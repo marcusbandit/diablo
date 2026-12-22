@@ -545,7 +545,7 @@ def overview(entries=None, now=None):
 
 
 def refresh_overview(entries=None):
-    """Write overview.json for nemurenai. Never in the way of logging: a failure only says so, and
+    """Write overview.json for the hub boxes. Never in the way of logging: a failure only says so, and
     returns False."""
     try:
         write_text(OVERVIEW, json.dumps(overview(entries)))
@@ -2947,7 +2947,7 @@ def cmd_sync(_):
                   f"{dt.datetime.fromtimestamp(newest['ts']):%a %d %b %H:%M}")
     else:
         print(f"inbox      {INBOX}: nothing in yet")
-    print("syncthing  folder pushup goes out to nemurenai, folder pushup-inbox comes back (docs/sync.md)")
+    print("syncthing  folder pushup goes out to the hub boxes, folder pushup-inbox comes back (docs/sync.md)")
 
 
 def cmd_gear(args):
@@ -3127,7 +3127,7 @@ def main():
     p.add_argument("action", nargs="?", choices=("on", "off"))
     p.add_argument("tools", nargs="*")
     p.set_defaults(fn=cmd_gear)
-    sub.add_parser("sync", help="write the overview for nemurenai now, and show what came in").set_defaults(fn=cmd_sync)
+    sub.add_parser("sync", help="write the overview for the hub boxes now, and show what came in").set_defaults(fn=cmd_sync)
     p = sub.add_parser("stretches", help="stretch cards on or off, in both modes")
     p.add_argument("value", nargs="?", choices=("on", "off"))
     p.set_defaults(fn=cmd_stretches)

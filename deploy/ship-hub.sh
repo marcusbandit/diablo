@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Ships hub/ and the web app from this checkout to the live hub on diablo-pi.
+# Ships hub/ and the web app from this checkout to the live hub: DIABLO_PI, else the hub in DIABLO_FLEET.
 # Usage: deploy/ship-hub.sh [--dry-run]
 # Builds the web app (web/, React) into web/dist here, keeps a dated copy of the
 # live hub/ and web/ first (the newest 5 are kept), sends hub/ and web/dist/,
@@ -8,10 +8,11 @@ set -euo pipefail
 LOCAL_ENV="${DIABLO_LOCAL_ENV:-$HOME/.config/diablo/local.env}"
 [[ -f "$LOCAL_ENV" ]] && . "$LOCAL_ENV"
 cd "$(dirname "$0")/.."
+. deploy/env.sh
 
-HOST=${DIABLO_PI:-diablo-pi}
+HOST=$(diablo_host DIABLO_PI hub)
 DEST=diablo-hub
-URL=${DIABLO_HUB_URL:-http://diablo-pi:8755}
+URL=${DIABLO_HUB_URL:-http://$HOST:8755}
 DRY=()
 [[ "${1:-}" == "--dry-run" ]] && DRY=(--dry-run)
 

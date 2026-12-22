@@ -132,13 +132,31 @@ class TestTaskSender(unittest.TestCase):
                 TaskSender().send("do it", {"delivery": 7})
 
     def test_without_a_hub_url_it_says_so(self):
-        with mock.patch.dict(os.environ, {"REMIND_HUB_TOKEN": "t0ken", "REMIND_HUB_URL": ""}):
+        with mock.patch.dict(os.environ, {"REMIND_HUB_TOKEN": "t0ken", **NO_HUB}):
             with self.assertRaisesRegex(SendError, "REMIND_HUB_URL"):
                 TaskSender().send("do it", {"delivery": 7})
 
     def test_the_unit_points_tasks_at_the_hub(self):
         unit = open(os.path.join(os.path.dirname(__file__), "..", "deploy", "diablo-reminders.service")).read()
-        self.assertIn("Environment=REMIND_HUB_URL=", unit)
+        self.assertIn("EnvironmentFile=-%h/.config/diablo/local.env", unit)
+        self.assertNotIn("REMIND_HUB_URL", unit)
+
+    def test_the_hub_address_falls_back_to_the_box_hub_url(self):
+        seen = []
+
+        def urlopen(request, timeout):
+            seen.append(request.full_url)
+            raise OSError("refused")
+
+        env = {"REMIND_HUB_TOKEN": "t0ken", **NO_HUB, "DIABLO_HUB_URL": "http://hubbox:8755/"}
+        with mock.patch.dict(os.environ, env), mock.patch("urllib.request.urlopen", side_effect=urlopen):
+            with self.assertRaises(SendError):
+                TaskSender().send("do it", {"delivery": 7})
+        env = {"REMIND_HUB_TOKEN": "t0ken", **NO_HUB, "DIABLO_HUB_BIND": "100.64.0.1"}
+        with mock.patch.dict(os.environ, env), mock.patch("urllib.request.urlopen", side_effect=urlopen):
+            with self.assertRaises(SendError):
+                TaskSender().send("do it", {"delivery": 7})
+        self.assertEqual(seen, ["http://hubbox:8755/v1/scheduled", "http://100.64.0.1:8755/v1/scheduled"])
 
 
 class Answer:
@@ -156,6 +174,7 @@ class Answer:
 
 
 HUB_ENV = {"REMIND_HUB_TOKEN": "t0ken", "REMIND_HUB_URL": "http://hub:8755"}
+NO_HUB = {"REMIND_HUB_URL": "", "DIABLO_HUB_URL": "", "DIABLO_HUB_BIND": ""}
 META = {"reminder": 3, "delivery": 7, "kind": "remind", "client_id": "task-3-100-90"}
 
 
@@ -183,7 +202,7 @@ class TestReminderToTheApp(unittest.TestCase):
         with mock.patch.dict(os.environ, HUB_ENV), mock.patch("urllib.request.urlopen", side_effect=down):
             self.sender().send("Drink water", META)
         self.assertEqual(self.telegram.sent, [("Drink water", META)])
-        with mock.patch.dict(os.environ, {"REMIND_HUB_TOKEN": "t0ken", "REMIND_HUB_URL": ""}):
+        with mock.patch.dict(os.environ, {"REMIND_HUB_TOKEN": "t0ken", **NO_HUB}):
             self.sender().send("Drink water", META)
         self.assertEqual(len(self.telegram.sent), 1)
 

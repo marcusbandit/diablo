@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Ships hub/ and web/ from this checkout to the standby hub on nemurenai.
+# Ships hub/ and web/ from this checkout to the standby hub: DIABLO_STANDBY, else the standby in DIABLO_FLEET.
 # Usage: deploy/ship-standby.sh [--dry-run]
 # First run also makes the venv, copies the Pi's config.toml with a [standby]
 # table added, and installs diablo-standby.service as a user unit.
@@ -7,11 +7,10 @@ set -euo pipefail
 LOCAL_ENV="${DIABLO_LOCAL_ENV:-$HOME/.config/diablo/local.env}"
 [[ -f "$LOCAL_ENV" ]] && . "$LOCAL_ENV"
 cd "$(dirname "$0")/.."
+. deploy/env.sh
 
-HOST=${DIABLO_STANDBY:-nemurenai}
-PI=${DIABLO_PI:-diablo-pi}
-PRIMARY=${DIABLO_HUB_URL:-http://diablo-pi:8755}
-URL=${DIABLO_STANDBY_URL:-http://nemurenai:8755}
+HOST=$(diablo_host DIABLO_STANDBY standby)
+URL=${DIABLO_STANDBY_URL:-http://$HOST:8755}
 DEST=diablo-hub
 DRY=()
 [[ "${1:-}" == "--dry-run" ]] && DRY=(--dry-run)
@@ -34,6 +33,8 @@ rsync -a "${DRY[@]}" -i web/dist/fonts/ "$HOST:$DEST/web/fonts/"
 [[ ${#DRY[@]} -gt 0 ]] && exit 0
 
 if ! ssh "$HOST" "test -f $DEST/config.toml"; then
+  PI=$(diablo_host DIABLO_PI hub)
+  PRIMARY=${DIABLO_HUB_URL:-http://$PI:8755}
   ssh "$PI" "cat $DEST/config.toml" | ssh "$HOST" "umask 077 && cat > $DEST/config.toml.new \
     && printf '\n[standby]\nprimary = \"%s\"\n' '$PRIMARY' >> $DEST/config.toml.new \
     && mv $DEST/config.toml.new $DEST/config.toml"

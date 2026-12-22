@@ -9,10 +9,11 @@ set -euo pipefail
 LOCAL_ENV="${DIABLO_LOCAL_ENV:-$HOME/.config/diablo/local.env}"
 [[ -f "$LOCAL_ENV" ]] && . "$LOCAL_ENV"
 cd "$(dirname "$0")/.."
+. deploy/env.sh
 
-HOST=${DIABLO_PI:-diablo-pi}
-STANDBY=${DIABLO_STANDBY:-nemurenai}
-URL=${DIABLO_HUB_URL:-http://diablo-pi:8755}
+HOST=$(diablo_host DIABLO_PI hub)
+STANDBY=$(diablo_host DIABLO_STANDBY standby 2>/dev/null || true)
+URL=${DIABLO_HUB_URL:-http://$HOST:8755}
 stamp=$(date +%Y%m%d-%H%M%S)
 
 read -r -d '' SET_TOKEN <<'PY' || true
@@ -70,7 +71,9 @@ if ! check; then
 fi
 echo "rotate: the hub accepts the new token"
 
-if ssh -o ConnectTimeout=5 "$STANDBY" "test -f diablo-hub/config.toml"; then
+if [[ -z $STANDBY ]]; then
+  echo "rotate: no standby hub set (DIABLO_STANDBY, or a standby entry in DIABLO_FLEET); skipped" >&2
+elif ssh -o ConnectTimeout=5 "$STANDBY" "test -f diablo-hub/config.toml"; then
   put "$STANDBY" diablo-hub/config.toml
   ssh "$STANDBY" "systemctl --user restart diablo-standby"
   echo "rotate: restarted diablo-standby on $STANDBY"

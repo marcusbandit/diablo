@@ -3,8 +3,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ConfigContext, ExpoConfig } from "expo/config";
 
-// Hub addresses are baked in at build time: the environment first, then local.env on this box,
-// then the tailnet names. Real values never live in the repo.
+// Hub addresses are baked in at build time: the environment first, then local.env on this box.
+// Real values never live in the repo, so a build with neither has no hub to call.
 function localEnv(): Record<string, string> {
   const file = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "diablo", "local.env");
   if (!existsSync(file)) return {};
@@ -100,6 +100,6 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   experiments: { typedRoutes: false },
   extra: {
     // The standby has no default: its address only ever comes from this box's own config.
-    hubs: [pick("DIABLO_HUB_URL", "http://diablo-pi:8755"), pick("DIABLO_STANDBY_URL", "")].filter(Boolean),
+    hubs: [pick("DIABLO_HUB_URL", ""), pick("DIABLO_STANDBY_URL", "")].filter(Boolean),
   },
 });

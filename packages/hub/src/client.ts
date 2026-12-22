@@ -37,7 +37,7 @@ export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 type Options = { fetch?: Fetch; timeoutMs?: number };
 
 /**
- * The hub's HTTP API for one hub base URL (`http://diablo-pi:8755`, or `""` for same origin on
+ * The hub's HTTP API for one hub base URL (`http://hubbox:8755`, or `""` for same origin on
  * the web). Every call except health and pairing needs a token.
  */
 export class Hub {
