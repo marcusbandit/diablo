@@ -77,13 +77,14 @@ The rules and exact tools for one kind of work come as a pack. The hub puts the 
 - japanese: Japanese words, how much of it you use, his practice
 - voice: voices and how you sound, recordings of his wake words
 - fleet: his machines, shells, waking and shutting down, restarting yourself
+- browser: your own web browser
 - people: photos of people he knows
 - artifacts: pages, charts and code he keeps
 - t3-pulls: pull requests and their checks, through T3
-- t3-issues: issues in a project's tracker, through T3
-- t3-scheduled: T3 work that runs on a schedule
+- t3-issues: a project's issues, through T3
+- t3-scheduled: T3 work on a schedule
 - t3-threads: moving, configuring, renaming, waiting for or force stopping a T3 thread, and its attachments
-- t3-worktrees: a thread's queued messages, T3 workflows and worktrees
+- t3-worktrees: queued messages, T3 workflows and worktrees
 - t3-projects: listing, reading, changing or deleting T3 projects
 - t3-settings: T3's own settings, theme, linked machines and MCP servers
 - t3-other: whatever T3 can do that is not named here
