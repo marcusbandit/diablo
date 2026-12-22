@@ -81,15 +81,16 @@
   font-size: 14.5px;
 }
 
-.out-host,
-.out-row {
+.nod-card.out-host,
+.nod-card.out-row {
   display: flex;
+  flex-direction: row;
   align-items: center;
   gap: 14px;
   padding: 14px 16px;
 }
 
-.out-row {
+.nod-card.out-row {
   align-items: flex-start;
 }
 
@@ -214,16 +215,20 @@
 }
 
 @media (max-width: 560px) {
-  .out-row {
+  .nod-card.out-row {
     flex-wrap: wrap;
   }
 
   .out-actions {
     flex-basis: 100%;
-    padding-left: 48px;
+    padding-left: 54px;
   }
 
   .out-token {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .out-token .button {
+    justify-content: center;
   }
 }

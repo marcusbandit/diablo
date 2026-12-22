@@ -106,7 +106,7 @@ class _Words(HTMLParser):
         self.quiet += tag in self.QUIET
         if tag in self.BLOCKS:
             self.parts.append("\n")
-        self.parts += [f" {value} " for name, value in attrs if name in self.TOLD and value and tag != "meta"]
+        self.parts += [f" {value} " for name, value in attrs if name in self.TOLD and value and tag != "meta" and (name != "value" or tag in ("input", "button"))]
 
     def handle_startendtag(self, tag, attrs):
         self.handle_starttag(tag, attrs)
