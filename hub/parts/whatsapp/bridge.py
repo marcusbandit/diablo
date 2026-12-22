@@ -138,6 +138,11 @@ def tools(place):
     return place
 
 
+def clear():
+    """Throws away the keys of the linked device alone."""
+    shutil.rmtree(program.folder(PROGRAM) / "data", ignore_errors=True)
+
+
 def forget():
     """Throws away the keys of the linked device and the program."""
     program.forget(PROGRAM)

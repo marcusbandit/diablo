@@ -126,6 +126,9 @@ async def session(given):
                 await listen(opened)
             finally:
                 now.update(open=None, bridge=None, me="")
+    except chatapps.Refused:
+        bridge.clear()
+        raise
     except program.Full:
         raise keeping.Later(PROBLEMS["memory"])
     except program.Missing as error:
