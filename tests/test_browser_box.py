@@ -1,0 +1,293 @@
+"""Diablo's own browser on its box (hub/parts/browser/box): where it may go, how he reads a page, and the real Chrome in its sandbox."""
+
+import asyncio
+import ipaddress
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+import fakesites
+from hub.parts.browser.box import outside, page
+
+try:
+    from hub.parts.browser.box import service, window
+except ImportError:
+    service = window = None
+READY = os.environ.get("DIABLO_BROWSER_TESTS") == "must" or bool(window and window.program() and shutil.which("bwrap"))
+
+
+class WhereItMayGo(unittest.TestCase):
+    def test_only_public_addresses_count(self):
+        for address in ("127.0.0.1", "172.17.0.9", "10.0.0.4", "169.254.169.254", "100.64.0.1", "192.168.1.1", "0.0.0.0", "224.0.0.1", "::1", "fe80::1",
+                        "fd12:3456::1", "::ffff:172.17.0.9", "64:ff9b::c0a8:101", "2002:c0a8:101::1", "::127.0.0.1"):
+            self.assertFalse(outside.public(ipaddress.ip_address(address)), address)
+        for address in ("93.184.215.14", "2606:2800:21f:cb07:6820:80da:af6b:8b2c"):
+            self.assertTrue(outside.public(ipaddress.ip_address(address)), address)
+
+    def test_his_own_network_is_shut_also_where_its_addresses_are_public(self):
+        listed = json.dumps([{"addr_info": [{"local": "2a02:db0:12:3401::5", "prefixlen": 64}, {"local": "203.0.113.9", "prefixlen": 24}]}])
+        own = outside.own_networks(lambda *a, **k: SimpleNamespace(stdout=listed))
+        self.assertFalse(outside.public(ipaddress.ip_address("2a02:db0:12:3455::9"), own))
+        self.assertTrue(outside.public(ipaddress.ip_address("2606:2800:21f::1"), own))
+
+    def test_a_name_that_leads_home_or_to_the_mail_port_is_refused(self):
+        async def look_up(host, port):
+            return {"mixed.example.com": ["93.184.215.14", "172.17.0.9"], "ok.example.com": ["93.184.215.14"]}[host]
+
+        out = outside.WayOut(look_up=look_up, own=list)
+        for host, port in (("mixed.example.com", 443), ("localhost", 80), ("hub.example.ts.net", 443), ("printer.local", 80), ("ok.example.com", 25)):
+            with self.assertRaises(outside.Refused, msg=host):
+                asyncio.run(out.address(host, port))
+        self.assertEqual(asyncio.run(out.address("OK.example.com.", 443)), ["93.184.215.14"])
+
+
+    def test_the_address_his_home_has_outside_is_his_own_too(self):
+        def run(command, **_):
+            return SimpleNamespace(stdout='{"Self": {"Addrs": ["203.0.113.7:41641", "[2a02:db0:12:3401::5]:41641"]}}' if command[0] == "tailscale" else "[]")
+
+        own = outside.own_networks(run)
+        with mock.patch.object(outside.ipaddress.IPv4Address, "is_global", True):
+            self.assertFalse(outside.public(ipaddress.ip_address("203.0.113.7"), own))
+        self.assertFalse(outside.public(ipaddress.ip_address("2a02:db0:12:3401::5"), own))
+
+    def test_a_box_that_cannot_say_where_it_is_gets_no_ipv6(self):
+        with self.assertLogs("diablo.browser", "WARNING"):
+            own = outside.own_networks(mock.Mock(side_effect=OSError("no ip")))
+        self.assertFalse(outside.public(ipaddress.ip_address("2606:2800:21f::1"), own))
+        self.assertTrue(outside.public(ipaddress.ip_address("93.184.215.14"), own))
+
+    def test_a_link_the_browser_left_is_not_written_through(self):
+        if window is None:
+            self.skipTest("needs playwright")
+        with tempfile.TemporaryDirectory() as folder:
+            profile, his = Path(folder) / "profile", Path(folder) / "his.json"
+            his.write_text('{"mine": 1}')
+            (profile / "Default").mkdir(parents=True)
+            (profile / "Default" / "Preferences").symlink_to(his)
+            window.prefer(profile)
+            self.assertEqual(his.read_text(), '{"mine": 1}')
+            self.assertNotIn("mine", (profile / "Default" / "Preferences").read_text())
+
+
+class WhatGoesOut(unittest.IsolatedAsyncioTestCase):
+    async def test_a_plain_request_goes_out_as_it_came_and_one_that_leads_nowhere_gets_no_answer(self):
+        got = []
+
+        async def connect(address, port):
+            async def answer(reader, writer):
+                got.append((await reader.readuntil(b"\r\n\r\n")).split(b"\r\n")[0].decode())
+                writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+                await writer.drain()
+                writer.close()
+
+            server = await asyncio.start_server(answer, "127.0.0.1", 0)
+            self.addAsyncCleanup(server.wait_closed)
+            self.addCleanup(server.close)
+            return await asyncio.open_connection(*server.sockets[0].getsockname()[:2])
+
+        async def look_up(host, port):
+            if host == "nobody.example.com":
+                raise OSError("no such name")
+            return ["172.17.0.9" if host == "home.example.com" else "93.184.215.14"]
+
+        out = outside.WayOut(look_up=look_up, connect=connect, own=list)
+        with tempfile.TemporaryDirectory() as folder:
+            await out.start(f"{folder}/s")
+            self.addAsyncCleanup(out.stop)
+
+            async def ask(target):
+                reader, writer = await asyncio.open_unix_connection(f"{folder}/s")
+                writer.write(f"GET {target} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+                said = await reader.read()
+                writer.close()
+                return said
+
+            for path in ("//a/b?x=1", "/a?", "/"):
+                self.assertTrue((await ask(f"http://ok.example.com{path}")).startswith(b"HTTP/1.1 200"))
+                self.assertEqual(got[-1], f"GET {path} HTTP/1.1")
+            await ask("http://ok.example.com?q=1")
+            self.assertEqual(got[-1], "GET /?q=1 HTTP/1.1")
+            for host in ("nobody.example.com", "home.example.com", "nas"):
+                self.assertEqual(await ask(f"http://{host}/"), b"", host)
+
+
+class HowAPageReads(unittest.TestCase):
+    def test_words_rows_and_controls(self):
+        tree = [{"role": "generic", "ref": "e1", "children": [
+            {"role": "heading", "name": "Tea shop", "level": 1, "ref": "e2"},
+            {"role": "paragraph", "text": "Open  today", "ref": "e3"},
+            {"role": "row", "children": [{"role": "cell", "name": "Green"}, {"role": "cell", "name": "12 kr"}]},
+            {"role": "link", "name": "Next", "ref": "e4", "url": "/2"},
+            {"role": "textbox", "name": "Password", "ref": "e5", "text": "hunter2"},
+            {"role": "generic", "ref": "e6", "cursor": "pointer", "children": ["Open", {"role": "generic", "text": "menu"}]},
+            {"role": "combobox", "name": "Size", "ref": "e7", "children": [{"role": "option", "name": "Small"}, {"role": "option", "name": "Large", "selected": True}]}]}]
+        self.assertEqual(page.lines(tree, "https://tea.example.com/1", {"e5"}), [
+            "# Tea shop", "Open today", "Green | 12 kr", '[e4] link "Next" -> https://tea.example.com/2', f'[e5] textbox "Password" = "{page.HIDDEN}"',
+            '[e6] clickable "Open menu"', '[e7] combobox "Size" = "Large"', "    choices: Small, Large"])
+
+    def test_a_long_page_comes_in_parts_and_can_be_searched(self):
+        found = [f"line {n} about {'ferns' if n == 50 else 'moss'}" for n in range(100)]
+        self.assertEqual("\n".join(page.parts(found, 300)), "\n".join(found))
+        self.assertTrue(all(len(each) <= 300 for each in page.parts(found, 300)))
+        text, hits = page.finds(found, "Ferns LINE")
+        self.assertEqual((hits, text.splitlines()), (1, ["line 49 about moss", "line 50 about ferns", "line 51 about moss"]))
+
+
+@unittest.skipUnless(READY, "needs Chrome, bwrap and playwright")
+class TheRealBrowser(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.home = self.enterContext(tempfile.TemporaryDirectory(prefix="dbr-"))
+        self.sites = self.enterContext(fakesites.served())
+        self.window = self.a_window()
+        self.addAsyncCleanup(self.ended)
+
+    async def ended(self):
+        await self.window.stop()
+
+    def a_window(self):
+        return window.Window(self.home, outside.WayOut(look_up=self.sites.look_up, connect=self.sites.connect, own=list))
+
+    async def refused(self, code, work):
+        with self.assertRaises(window.Trouble) as caught:
+            await work
+        self.assertEqual(caught.exception.code, code)
+
+    async def test_he_reads_a_page_and_its_parts(self):
+        found = await self.window.open("main", "http://garden.example.com/")
+        self.assertEqual((found["title"], found["status"], found["parts"]), ("Garden club", 200, 1))
+        self.assertIn("We meet every second Sunday.", found["text"])
+        self.assertIn("Fern | 45 kr", found["text"])
+        self.assertRegex(found["text"], r'\[e\d+\] link "Meetings" -> http://garden.example.com/meetings\?year=2027')
+        self.assertRegex(found["text"], r'\[e\d+\] button "More about ferns"')
+        found = await self.window.open("main", "http://garden.example.com/meetings")
+        self.assertGreater(found["parts"], 2)
+        tab = await self.window.tab("main")
+        self.assertIn("Meeting number 899", (await self.window.read(tab, found["parts"]))["text"])
+        self.assertEqual((await self.window.read(tab, find="plant 512"))["hits"], 1)
+        self.assertEqual((await self.window.look(tab))[:2], b"\xff\xd8")
+        self.assertEqual((await self.window.open("main", "http://garden.example.com/nothing"))["status"], 404)
+
+    async def test_what_stands_in_a_secret_field_is_never_read(self):
+        found = await self.window.open("main", "http://garden.example.com/form")
+        for secret in ("hunter2-secret", "4242424242424242", "998877", "untouchable-secret", "555-secret"):
+            self.assertNotIn(secret, json.dumps(found))
+        self.assertEqual(found["text"].count(page.HIDDEN), 7)
+        self.assertIn(f'combobox "Until" = "{page.HIDDEN}"', found["text"])
+        tab = await self.window.tab("main")
+        self.assertEqual(await tab.page.locator(window.SECRETS).count(), 6)
+        self.assertIn('"Name" = "Alex Example"', found["text"])
+        self.assertIn('combobox "Size" = "Large"', found["text"])
+
+    async def test_neither_he_nor_a_page_reaches_the_box_or_his_network(self):
+        for address in (f"http://127.0.0.1:{self.sites.port}/", "http://localhost/", "http://172.17.0.9/", "http://home.example.net/", "http://100.64.0.1:8755/", "http://hub.example.ts.net/"):
+            await self.refused("private", self.window.open("main", address))
+        for address in ("file:///etc/passwd", "chrome://settings", "javascript:alert(1)", "http://alex:pw@garden.example.com/", ""):
+            await self.refused("address", self.window.open("main", address))
+        await self.refused("nowhere", self.window.open("main", "http://nobody.example.com/"))
+        await self.refused("away", self.window.open("main", "http://moved.example.com/"))
+        before = len(self.sites.asked)
+        await self.window.open("main", "http://garden.example.com/spy")
+        tab = await self.window.tab("main")
+        await tab.page.wait_for_function("document.getElementById('out').textContent != 'waiting'")
+        said = await tab.page.inner_text("#out")
+        self.assertEqual(said, ", ".join(["blocked"] * 8))
+        self.assertEqual([each for each in self.sites.asked[before:] if "favicon" not in each], ["garden.example.com/spy"])
+        self.assertEqual(set(self.sites.dialed), {"93.184.215.14"})
+
+    async def test_the_browser_sees_nothing_of_the_disk(self):
+        await self.window.open("main", "http://garden.example.com/")
+        tab = await self.window.tab("main")
+        for path in (ROOT / "AGENTS.md", Path.home(), Path(self.home) / "cookies.json", Path("/etc/passwd")):
+            with self.assertRaises(window.Error, msg=str(path)):
+                await tab.page.goto(f"file://{path}")
+
+    async def test_a_sign_in_lasts_when_the_browser_closed(self):
+        await self.window.open("main", "http://garden.example.com/sign-in")
+        await self.window.stop()
+        self.assertFalse(self.window.running)
+        self.assertEqual((Path(self.home) / "cookies.json").stat().st_mode & 0o777, 0o600)
+        self.window = self.a_window()
+        await self.window.open("main", "http://garden.example.com/")
+        self.assertIn("visit=until-the-browser-closes", self.sites.cookies[-1] + self.sites.cookies[-2])
+
+    async def test_every_conversation_has_its_own_page(self):
+        await self.window.open("one", "http://garden.example.com/")
+        await self.window.open("two", "http://garden.example.com/form")
+        self.assertEqual((await self.window.read(await self.window.tab("one")))["title"], "Garden club")
+        await self.window.open("three", "http://garden.example.com/")
+        await self.window.open("four", "http://garden.example.com/")
+        self.assertEqual(len(self.window.tabs), window.PAGES)
+        await self.refused("nothing_open", self.window.tab("two"))
+
+    async def pages(self, most):
+        """How many pages the browser has, once the ones too many are closed."""
+        for _ in range(50):
+            if len(self.window.context.pages) <= most:
+                break
+            await asyncio.sleep(0.1)
+        return len(self.window.context.pages)
+
+    async def test_no_page_is_open_that_no_conversation_has(self):
+        with_the_first = window.PAGES + 1
+        await asyncio.gather(*(self.window.open("one", "http://garden.example.com/") for _ in range(4)))
+        self.assertEqual(await self.pages(2), 2)
+        found = await asyncio.gather(*(self.window.open(str(n), "http://garden.example.com/") for n in range(6)), return_exceptions=True)
+        self.assertLessEqual({each.code for each in found if isinstance(each, window.Trouble)}, {"full"})
+        self.assertLessEqual(await self.pages(with_the_first), with_the_first)
+        await self.window.open("one", "http://garden.example.com/windows")
+        self.assertLessEqual(await self.pages(with_the_first), with_the_first)
+
+    async def test_a_page_that_hangs_is_given_up_and_the_next_one_opens(self):
+        self.enterContext(mock.patch.object(window, "READ_S", 4))
+        await self.window.open("one", "http://garden.example.com/stuck")
+        tab = await self.window.tab("one")
+        await asyncio.sleep(3)
+        async with tab.lock:
+            await self.refused("crashed", self.window.look(tab, whole=True))
+        self.assertEqual((await self.window.open("one", "http://garden.example.com/"))["title"], "Garden club")
+
+    async def test_a_driver_that_died_is_started_again(self):
+        await self.window.open("one", "http://garden.example.com/")
+        subprocess.run(["pkill", "-KILL", "-P", str(os.getpid()), "-f", "run-driver"], check=True)
+        await asyncio.sleep(0.5)
+        self.assertEqual((await self.window.open("two", "http://garden.example.com/"))["title"], "Garden club")
+
+
+@unittest.skipUnless(READY, "needs Chrome, bwrap and playwright")
+class TheService(unittest.IsolatedAsyncioTestCase):
+    async def test_only_the_hub_with_its_key_is_answered_and_an_idle_one_ends(self):
+        import httpx
+
+        with fakesites.served() as sites, tempfile.TemporaryDirectory(prefix="dbr-") as home:
+            now = [0.0]
+            held = window.Window(home, outside.WayOut(look_up=sites.look_up, connect=sites.connect, own=list))
+            desk = service.Desk(held, "a-key-of-the-tests", clock=lambda: now[0])
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=desk.app), base_url="http://browser.example", timeout=60) as client:
+                for headers in ({}, {"X-Browser-Key": "wrong"}):
+                    self.assertEqual((await client.get("/health", headers=headers)).status_code, 403)
+                client.headers["X-Browser-Key"] = "a-key-of-the-tests"
+                self.assertEqual((await client.get("/health")).json(), {"version": service.version(), "program": True, "running": False, "pages": 0})
+                self.assertEqual((await client.post("/read", json={"who": "main"})).json()["problem"], "nothing_open")
+                found = (await client.post("/open", json={"who": "main", "address": "http://garden.example.com/"})).json()
+                self.assertEqual(found["title"], "Garden club")
+                self.assertEqual((await client.post("/look", json={"who": "main", "whole": True})).content[:2], b"\xff\xd8")
+                now[0] = service.IDLE_S - 1
+                self.assertFalse(desk.idle())
+                now[0] = service.IDLE_S * 2 + 1
+                self.assertTrue(desk.idle())
+                self.assertEqual((await client.post("/stop", json={})).json(), {"stopped": True})
+                self.assertFalse(held.running)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -6,7 +6,7 @@ import struct
 import threading
 import time
 
-from ... import deliver, questions
+from ... import deliver, money, questions
 from . import keyring, servers, store
 from .words import CARD
 
@@ -50,6 +50,7 @@ def card(connection, tool, arguments):
         "options": [{"label": CARD["once"]}, {"label": CARD["always"]}, {"label": CARD["no"]}],
         "allow_text": True,
         "approval": {"fields": fields, "body": body, "approve": YES + 1},
+        "money": money.named(tool.get("tool"), tool["title"], *money.keys(arguments)) or bool(money.SUM.search(body or " ".join(texts.values()))),
     }
 
 

@@ -72,7 +72,7 @@ def ask(device_id, came=""):
 
 async def show(question):
     await deliver.deliver(question["question"], KIND, objects=[questions.public(question)])
-    await deliver.card_to_telegram(question)
+    await deliver.card_out(question, "telegram")
 
 
 def settle(device_id):
