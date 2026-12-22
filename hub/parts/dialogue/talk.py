@@ -26,7 +26,7 @@ from .pieces import Pieces
 from .quiet import Quiet
 from .store import HE, NOTE, OWNER, THEY
 from .voice import Mute
-from .words import GO_ON, HE_SAID, HEARD_HALF, HEARD_NONE, INSTEAD, PLACES, SAID, SAID_ALREADY
+from .words import GO_ON, HE_SAID, HEARD_HALF, HEARD_NONE, INSTEAD, NOT_PRESSED, PLACES, SAID, SAID_ALREADY
 
 log = logging.getLogger("diablo.dialogue")
 
@@ -136,6 +136,7 @@ class Talk:
         self.writing = set()
         self.lines = []
         self.spoke_from = 0.0
+        self.off = None
 
     def clock(self):
         return asyncio.get_running_loop().time()
@@ -148,6 +149,11 @@ class Talk:
         for problem in await asyncio.gather(self.mind.open(), self.voice.ready([each for each in firm if each]), return_exceptions=True):
             if isinstance(problem, BaseException):
                 raise problem
+
+    def rings(self, off):
+        """Shows the talk while the line is not open yet. `off` ends it until then."""
+        self.off = off
+        live[self.id] = self
 
     async def run(self, line):
         """Talks on this line until it is over, and says why it ended."""
@@ -195,12 +201,16 @@ class Talk:
 
     async def close(self):
         """Lets go of the mind and the voice."""
+        live.pop(self.id, None)
         for each in (self.mind, self.voice):
             with contextlib.suppress(Exception):
                 await each.close()
 
     async def stop(self):
         """The owner hangs up: at once, without a goodbye."""
+        if self.line is None:
+            await self.off()
+            return
         self.closing = True
         self.line.hush()
         await self.line.hang_up("he")
@@ -569,6 +579,10 @@ class Talk:
         self.answer()
 
     async def press(self, keys):
+        if self.brief.check.presses(keys):
+            log.info("a key was held back")
+            self.told.append(NOT_PRESSED.format(keys=keys))
+            return
         if await self.line.press(keys):
             self.keep(NOTE, f"Pressed {keys}")
 

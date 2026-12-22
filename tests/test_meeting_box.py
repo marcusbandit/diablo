@@ -351,7 +351,7 @@ class ARealMeeting(Served):
 
     async def test_the_line_of_the_hub_sits_in_it_too(self):
         await self.with_others()
-        await self.others.come("Robin Example")
+        await self.others.come("Robin Example", 180)
         address = f"http://127.0.0.1:{self.port}"
         for where in (mock.patch.object(seats, "address", lambda: address), mock.patch.object(seats, "key", lambda: KEY)):
             self.enterContext(where)

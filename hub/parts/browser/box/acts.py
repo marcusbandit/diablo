@@ -32,14 +32,14 @@ SECRET = r"""field => {
     || ['text', 'tel', 'number'].includes(field.type) && /passw|passcode|adgangskode|kodeord|(^|[^a-z])(pwd|cvc|cvv)/i.test(`${field.name || ''} ${field.id || ''}`);
 }"""
 ABOUT = r"""(el, how) => {
-  const clean = (text, most = 300) => (text || '').replace(/\s+/g, ' ').trim().slice(0, most);
+  const clean = (text, most = 100000) => (text || '').replace(/\s+/g, ' ').trim().slice(0, most);
   const CONTROL = 'a[href],button,input,select,textarea,summary,label,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=switch],[role=radio],[role=option]';
   let at = el.closest(CONTROL) || el;
   if (at.tagName === 'LABEL' && at.control) at = at.control;
   const tag = at.tagName.toLowerCase();
   const kind = (at.getAttribute('type') || (tag === 'button' ? 'submit' : '')).toLowerCase();
   const secret = SECRET;
-  const named = field => clean(field.getAttribute('aria-label') || (field.labels && field.labels[0] && field.labels[0].innerText) || field.placeholder || field.name || field.id, 80);
+  const named = field => clean(field.getAttribute('aria-label') || (field.labels && field.labels[0] && field.labels[0].innerText) || field.placeholder || field.name || field.id);
   const own = clean(at.getAttribute('aria-label') || (['submit', 'button', 'reset'].includes(kind) && tag === 'input' ? at.value : '') || at.innerText || at.title || at.getAttribute('alt') || (at.querySelector('img[alt]') || {}).alt || (at.labels ? named(at) : ''));
   const form = at.form || at.closest('form');
   const button = form && [...form.elements].find(each => (each.type === 'submit' || each.type === 'image') && !each.disabled);
@@ -74,7 +74,7 @@ ABOUT = r"""(el, how) => {
       if (value) fields.push({name: named(each) || 'Text', value, secret: false, sum: ''});
     }
   }
-  const all = clean(near.innerText, 100000), line = clean(row.innerText, 200), about = all.length > 500 ? `${all.slice(0, 500)}…` : all;
+  const all = clean(near.innerText, 100000), line = clean(row.innerText, 5000);
   const CARD = "[autocomplete*='cc-number'],[autocomplete*='cc-csc'],[name*='cardnumber' i],[name*='card_number' i]";
   const FRAME = "iframe[src*='stripe' i],iframe[src*='adyen' i],iframe[src*='quickpay' i],iframe[src*='klarna' i],iframe[src*='paypal' i],iframe[title*='card' i]";
   let address = '';
@@ -88,7 +88,7 @@ ABOUT = r"""(el, how) => {
     submits, method: submits ? ((sender && sender.getAttribute('formmethod')) || form.getAttribute('method') || 'get').toLowerCase() : '',
     action: submits ? (sender && sender.getAttribute('formaction') ? sender.formAction : new URL(form.getAttribute('action') || '', document.baseURI).href) : '',
     pays: tag !== 'a' && !field && Boolean((submits ? form : near).querySelector(`${CARD},${FRAME}`)) || how === 'enter' && submits && Boolean(form.querySelector(CARD)),
-    fields, hidden, long, around: all.startsWith(line) ? about : `${line}\n${about}`, nth: twins.indexOf(at), banner, origin: location.origin,
+    fields, hidden, long, all, line, nth: twins.indexOf(at), banner, origin: location.origin,
     searches: at.type === 'search' || ['searchbox', 'combobox'].includes(at.getAttribute('role')) || Boolean(at.closest('[role=search],search')) || /search|søg|sök|suche|find|query|filter/i.test([named(at), at.name, at.id].join(' ')),
   };
 }""".replace("SECRET", SECRET)
@@ -258,18 +258,25 @@ class Guard:
 
 def summed(about, site, how, dialog):
     """Names one step with everything he said yes to."""
-    held = {key: about[key] for key in ("tag", "kind", "name", "address", "button", "method", "action", "fields", "hidden", "long", "around", "nth", "origin")}
+    held = {key: about[key] for key in ("tag", "kind", "name", "address", "button", "method", "action", "fields", "hidden", "long", "nth", "origin")} | {"around": around(about["all"], about["line"])}
     return hmac.new(SALT, json.dumps([held, site.removesuffix("#"), how, dialog], sort_keys=True).encode(), "sha256").hexdigest()
 
 
-def shown(about, site, how, dialog, pays):
-    """What the card says about a step. Of a secret only that it is there."""
+def around(near, line):
+    """The words around a button, with its own line first."""
+    line, short = line[:200], near if len(near) <= 500 else f"{near[:500]}…"
+    return short if near.startswith(line) else f"{line}\n{short}"
+
+
+def shown(about, site, how, dialog, clean):
+    """What the card says about a step. Of a secret only that it is there. `clean` takes out what may not be read before anything is cut short."""
+    (near,), (line,), (button,) = clean([about["all"]]), clean([about["line"]]), clean([about["button"] or about["name"]])
     return {
         "site": urlsplit(site).hostname or "", "secure": site.startswith("https://"), "frame": "" if about["origin"] in (origin(site), "null") else urlsplit(about["origin"]).hostname or "",
         "to": "" if not about["action"] or origin(about["action"]) == origin(site) else urlsplit(about["action"]).hostname or "",
-        "button": about["button"] or about["name"] or "a button without a name", "address": about["address"], "signs_in": any(field["secret"] for field in about["fields"]),
-        "fields": [{"name": field["name"], "value": "(filled in)" if field["secret"] else field["value"]} for field in about["fields"]],
-        "around": about["around"], "dialog": dialog, "pays": pays,
+        "button": button[:300] or "a button without a name", "address": about["address"], "signs_in": any(field["secret"] for field in about["fields"]),
+        "fields": [{"name": clean([field["name"]])[0][:80], "value": "(filled in)" if field["secret"] else field["value"]} for field in about["fields"]],
+        "around": around(near, line), "dialog": dialog, "pays": False,
     }
 
 
@@ -303,8 +310,8 @@ class Stuck(Exception):
 class Hands:
     """Carries out steps on one page of the browser. `go` opens an address the way the browser window does."""
 
-    def __init__(self, tab, go, settle):
-        self.tab, self.go, self.settle = tab, go, settle
+    def __init__(self, tab, go, settle, clean=list):
+        self.tab, self.go, self.settle, self.clean = tab, go, settle, clean
 
     def control(self, ref):
         ref = str(ref or "").strip().strip("[]")
@@ -361,7 +368,7 @@ class Hands:
 
     def asks(self, about, site, how, dialog):
         """Behind the sum stand the words of the site's own question, so the yes to it can be told from a yes without one."""
-        return Asks(f"{summed(about, site, how, dialog)}:{dialog}", shown(about, site, how, dialog, False))
+        return Asks(f"{summed(about, site, how, dialog)}:{dialog}", shown(about, site, how, dialog, self.clean))
 
     async def do(self, control, how):
         if how == "enter":
@@ -375,7 +382,7 @@ class Hands:
         asked, sent = [], []
 
         async def answer(dialog):
-            words = dialog.message[:300]
+            words = self.clean([" ".join(dialog.message.split())])[0][:300]
             if dialog.type in ("alert", "beforeunload") or words == said:
                 return await dialog.accept()
             asked.append(words)

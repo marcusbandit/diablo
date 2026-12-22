@@ -52,6 +52,8 @@ def change(body: ChangeIn, caller: dict = Depends(require_token)):
         himself(caller)
     if body.on is not None:
         settings.set_setting("meetings.use", "on" if body.on else "off")
+        if not body.on:
+            sitting.turned_off()
     if body.most_hours is not None:
         settings.set_setting("meetings.most_hours", f"{body.most_hours:g}")
     sitting.changed()

@@ -2,12 +2,14 @@
 
 import asyncio
 import json
+import sqlite3
+import time
 import types
 
 import pytest
 from fakedialogue import FakeEars, FakeLine, FakeMind, FakeVoice, run
 
-from hub import db, deliver, devices, events, gate, settings, think, tools
+from hub import db, deliver, devices, events, gate, loops, settings, think, tools
 from hub.parts.calls import PART, asking, calling, numbers, providers, routes, store, tool
 from hub.parts.connections import keyring
 from hub.parts.dialogue import holding, talk
@@ -24,6 +26,19 @@ class Problem(Exception):
         self.code = code
 
 
+class Held(FakeLine):
+    """A line that tells when the phone company knows that it is over."""
+
+    def __init__(self, script, over):
+        super().__init__(script)
+        self.over = over
+
+    async def hang_up(self, why="he"):
+        if not self.ended:
+            self.over()
+        await super().hang_up(why)
+
+
 class Phone:
     """Stands where the line does. `script` is who answers, or a Problem."""
 
@@ -31,7 +46,7 @@ class Phone:
 
     def __init__(self, script):
         self.script, self.dialled, self.let, self.checked = script, [], [], []
-        self.line = None
+        self.line, self.gone = None, True
 
     def Account(self, host, user, password, caller, **more):
         return types.SimpleNamespace(host=host, user=user, password=password, caller=caller, **more)
@@ -48,13 +63,12 @@ class Phone:
         if isinstance(self.script, Exception):
             on_kept(None)
             raise self.script
-        self.line = FakeLine(self.script)
-        self.line.on_kept = on_kept
+        self.line = Held(self.script, lambda: on_kept(None) if self.gone else None)
         return self.line
 
     async def let_go(self, account, kept):
         self.let.append(kept)
-        return True
+        return self.gone
 
 
 @pytest.fixture(autouse=True)
@@ -74,14 +88,15 @@ def world(tmp_path, monkeypatch):
     keyring.put(providers.KEY, "sip.zadarma.com", "example-password")
     for key, value in {"calls.use": "on", "calls.provider": "zadarma", "calls.user": "1000"}.items():
         settings.set_setting(key, value)
-    calling._going.update(loop=None, wake=None, call="", talk=None, dialling=None, stopped=False)
+    monkeypatch.setattr(said, "TRIES", (0.1, 0.1))
+    calling._going.update(loop=None, wake=None, call="", talk=None, dialling=None, stopped="")
     talk.live.clear()
     return types.SimpleNamespace(told=told, changes=changes)
 
 
-def made(monkeypatch, script, answers="Tak. [hang up]", arguments=None):
-    """Has one call made, from the tool to what he is told."""
-    phone = Phone(script)
+def made(monkeypatch, script, answers="Tak. [hang up]", arguments=None, beside=None):
+    """Has one call made, from the tool to what he is told. `beside` runs at the same time."""
+    phone = script if isinstance(script, Phone) else Phone(script)
     monkeypatch.setattr(calling, "phone", lambda: phone)
 
     async def hold(dialogue, language, owner, brief, opening, agree="", more="", **how):
@@ -92,8 +107,17 @@ def made(monkeypatch, script, answers="Tak. [hang up]", arguments=None):
 
     monkeypatch.setattr(holding, "hold", hold)
     call = calling.start(arguments or ASKED, {})
-    run(calling.one(store.get(call)))
+
+    async def go():
+        await asyncio.gather(calling.one(store.get(call)), *([beside(phone)] if beside else []))
+        await said.written(store.get, call)
+
+    run(go())
     return store.get(call), phone
+
+
+def left_by_another_hub(call):
+    store.note(call, run="another")
 
 
 @pytest.mark.parametrize("text, full", [("20 12 34 56", "+4520123456"), ("+45 33-12-34-56", "+4533123456"), ("0045 70 12 34 56", "+4570123456"), ("(80) 12 34 56", "+4580123456")])
@@ -102,7 +126,7 @@ def test_an_ordinary_number_is_called(text, full):
 
 
 @pytest.mark.parametrize("text", ["112", "+45112", "0045 112", "+45 1 1 2", "114", "1813", "118", "90 12 34 56", "+4590123456", "0045 9012 3456", "3712 3456 7890", "37 12 34 56", "116117", "10 12 34 56",
-                                  "+46 8 123 45 67", "0046812345678", "+1 900 123 4567", "tel:20123456", "20123456;ext=1", "20123456,,1", "+4520123456@example.com", "++4520123456", "", "2012345", "201234567", "٢٠١٢٣٤٥٦", None])
+                                  "+46 8 123 45 67", "0046812345678", "+1 900 123 4567", "tel:20123456", "20123456;ext=1", "20123456,,1", "+4520123456@example.com", "++4520123456", "", "2012345", "201234567", "٢٠١٢٣٤٥٦", "9\uff10 12 34 56", "3\uff17 12 34 56", "9\u0660123456", None])
 def test_every_other_number_is_refused(text):
     with pytest.raises(numbers.Refused):
         numbers.checked(text)
@@ -111,7 +135,7 @@ def test_every_other_number_is_refused(text):
 def test_a_number_abroad_is_called_once_he_put_it_on_the_list():
     assert numbers.checked("+46 8 123 45 67", {"+4681234567": 0.1}).kind == numbers.ABROAD
     settings.set_setting("calls.abroad", json.dumps([{"number": "+4681234567", "price": 0.1}]))
-    assert asking.wanted({**ASKED, "number": "+4681234567"})[1] == 1.5
+    assert {"label": "Highest price", "value": "€1.50"} in asking.card({**ASKED, "number": "+4681234567"})["fields"]
 
 
 def test_the_card_says_who_the_number_why_what_he_may_say_and_the_highest_price():
@@ -183,22 +207,131 @@ def test_a_call_nobody_took_costs_no_minute(monkeypatch, world, code, words):
     assert row["state"] == store.FAILED and words in world.told[0] and row["cost"] < 0.05
 
 
+async def nobody(line):
+    raise AssertionError("nobody should be on the line")
+
+
 def test_he_hangs_up_while_it_rings(monkeypatch, world):
+    async def soon(phone):
+        while not phone.dialled:
+            await asyncio.sleep(0.1)
+        ringing, = talk.live.values()
+        assert calling.restart_reasons() and said.get(ringing.id)["began"] is None
+        await ringing.stop()
+
+    row, phone = made(monkeypatch, nobody, beside=soon)
+    assert row["state"] == store.FAILED and "stopped" in world.told[0] and phone.line is None and not talk.live
+
+
+def test_he_hangs_up_the_moment_they_pick_up(monkeypatch, world):
+    before = calling.dialled
+
+    async def dialled(*details):
+        line = await before(*details)
+        assert await calling.stop()
+        return line
+
+    monkeypatch.setattr(calling, "dialled", dialled)
+    row, phone = made(monkeypatch, nobody)
+    assert phone.line.ended == "he" and row["state"] == store.FAILED and said.lines(row["dialogue"]) == []
+
+
+def test_a_call_that_waits_for_the_one_before_is_called_off(monkeypatch, world):
+    call = calling.start(ASKED, {})
+    assert asyncio.run(calling.stop()) and not asyncio.run(calling.stop())
+    row = store.get(call)
+    assert row["state"] == store.FAILED and row["cost"] == 0 and "stopped" in world.told[0]
+    phone = Phone(nobody)
+    monkeypatch.setattr(calling, "phone", lambda: phone)
+    run(calling.one(row))
+    assert not phone.dialled and len(world.told) == 1
+
+
+def test_a_talk_that_is_over_is_not_the_one_he_hangs_up(monkeypatch, world):
     async def person(line):
-        raise AssertionError("nobody should be on the line")
+        await line.say("Hej.")
+        await line.hang_up("they")
 
-    before = calling.one
+    async def summing(*_, **__):
+        assert not await calling.stop()
 
-    async def one(row):
-        async def soon():
-            await asyncio.sleep(1)
-            assert await calling.stop()
-
-        await asyncio.gather(before(row), soon())
-
-    monkeypatch.setattr(calling, "one", one)
+    monkeypatch.setattr(calling.summing, "read", summing)
     row, _ = made(monkeypatch, person)
-    assert row["state"] == store.FAILED and "stopped" in world.told[0]
+    assert row["state"] == store.DONE
+
+
+def test_switching_calls_off_stops_one_nobody_has_answered(monkeypatch, world):
+    async def soon(phone):
+        while not phone.dialled:
+            await asyncio.sleep(0.1)
+        calling._going["loop"] = asyncio.get_running_loop()
+        calling.turned_off()
+
+    row, phone = made(monkeypatch, nobody, beside=soon)
+    assert row["state"] == store.FAILED and phone.line is None
+
+
+def test_calls_switched_off_while_he_gets_ready_are_not_dialled(monkeypatch, world):
+    before = calling.dialled
+
+    async def dialled(*details):
+        settings.set_setting("calls.use", "off")
+        return await before(*details)
+
+    monkeypatch.setattr(calling, "dialled", dialled)
+    row, phone = made(monkeypatch, nobody)
+    assert not phone.dialled and "turned off" in world.told[0]
+
+
+def locked(work, *others, times=100):
+    """The same work, on a database that is locked so many times."""
+    left = [times]
+
+    def tried(*details, **fields):
+        if left[0] and all(other(details, fields) for other in others):
+            left[0] -= 1
+            raise sqlite3.OperationalError("database is locked")
+        return work(*details, **fields)
+
+    return tried
+
+
+def test_a_locked_database_never_leaves_somebody_alone_on_the_line(monkeypatch, world):
+    async def person(line):
+        await line.say("Restaurant Havnen.")
+        await line.until("det.")
+        await asyncio.sleep(10)
+
+    monkeypatch.setattr(store, "note", locked(store.note, lambda _, fields: fields.get("state") == store.TALKING))
+    row, phone = made(monkeypatch, person)
+    assert row["state"] == store.DONE and phone.line.ended == "he" and "AI-assistent" in str(said.lines(row["dialogue"]))
+
+
+def test_what_cannot_be_written_or_told_never_ends_the_loop(monkeypatch, world):
+    async def person(line):
+        await line.say("Restaurant Havnen.")
+        await line.until("det.")
+        await line.hang_up("they")
+
+    monkeypatch.setattr(deliver, "deliver", locked(deliver.deliver))
+    row, _ = made(monkeypatch, person)
+    assert row["state"] == store.DONE and row["cost"] is not None and "booked" in row["result"] and world.told == []
+    note = store.note
+    monkeypatch.setattr(store, "note", locked(note, lambda _, fields: fields.get("state") == store.DONE))
+    row, _ = made(monkeypatch, person)
+    assert row["state"] == store.TALKING
+    monkeypatch.setattr(store, "note", note)
+    asyncio.run(calling.tidy())
+    assert store.get(row["id"])["state"] == store.DONE and not calling.unfinished()
+
+
+def test_a_database_that_is_locked_for_a_moment_changes_nothing(monkeypatch, world):
+    async def person(line):
+        await line.hang_up("they")
+
+    monkeypatch.setattr(store, "note", locked(store.note, lambda _, fields: fields.get("state") == store.DONE, times=1))
+    row, _ = made(monkeypatch, person)
+    assert row["state"] == store.DONE and len(world.told) == 1
 
 
 def test_he_hangs_up_in_the_middle(monkeypatch, world):
@@ -243,12 +376,12 @@ def test_a_refused_call_leaves_his_yes_standing():
 def test_a_restart_in_the_middle_hangs_up_and_the_call_counts_in_full(monkeypatch, world):
     phone = Phone(None)
     monkeypatch.setattr(calling, "phone", lambda: phone)
-    monkeypatch.setattr(calling, "BORN", 2_000_000_000_000.0)
     call = calling.start(ASKED, {})
+    left_by_another_hub(call)
     dialogue = said.begin("call", "x", "y", "da")
     store.note(call, state=store.TALKING, kept=json.dumps({"call": "x"}), dialogue=dialogue)
     said.add(dialogue, said.THEY, "Hej.")
-    asyncio.run(calling.recover())
+    asyncio.run(calling.tidy())
     row = store.get(call)
     assert phone.let == [{"call": "x"}] and row["state"] == store.DONE and row["cost"] is None and store.spent() == row["expected"]
     assert "restarted" in world.told[0] and not calling.unfinished()
@@ -257,10 +390,91 @@ def test_a_restart_in_the_middle_hangs_up_and_the_call_counts_in_full(monkeypatc
 def test_a_call_that_was_never_dialled_is_not_made_after_a_restart(monkeypatch, world):
     phone = Phone(None)
     monkeypatch.setattr(calling, "phone", lambda: phone)
-    monkeypatch.setattr(calling, "BORN", 2_000_000_000_000.0)
     call = calling.start(ASKED, {})
-    asyncio.run(calling.recover())
+    left_by_another_hub(call)
+    asyncio.run(calling.tidy())
     assert store.get(call)["cost"] == 0 and not phone.dialled and "before it was made" in world.told[0]
+
+
+def test_a_clock_that_is_behind_dials_nobody_twice(monkeypatch, world):
+    phone = Phone(nobody)
+    monkeypatch.setattr(calling, "phone", lambda: phone)
+    call = calling.start(ASKED, {})
+    left_by_another_hub(call)
+    store.note(call, state=store.TALKING, kept="{}", created=time.time() + 60)
+    asyncio.run(calling.tidy())
+    run(calling.one(store.get(call)))
+    assert phone.let == [{}] and not phone.dialled and store.get(call)["state"] == store.DONE
+
+
+def test_a_hang_up_nobody_confirmed_is_tried_again_and_counts_in_full(monkeypatch, world):
+    async def person(line):
+        await line.until("det.")
+        await calling.stop()
+
+    phone = Phone(person)
+    phone.gone = False
+    row, _ = made(monkeypatch, phone)
+    assert row["state"] == store.DONE and row["kept"] and row["cost"] < row["expected"]
+    assert store.spent() == row["expected"] and calling.unfinished()
+    asyncio.run(calling.tidy())
+    assert phone.let == []
+    store.note(row["id"], ended=time.time() - calling.GRACE_S - 1)
+    asyncio.run(calling.tidy())
+    assert len(phone.let) == 1 and calling.unfinished()
+    phone.gone = True
+    asyncio.run(calling.tidy())
+    assert len(phone.let) == 2 and not calling.unfinished() and store.spent() == row["expected"]
+
+
+def test_a_hub_that_goes_down_stops_the_ringing(monkeypatch, world):
+    rang = []
+
+    class Slow(Phone):
+        async def dial(self, *details, **more):
+            try:
+                await asyncio.sleep(40)
+            finally:
+                await asyncio.sleep(1)
+                rang.append("let go")
+
+    phone = Slow(nobody)
+    monkeypatch.setattr(calling, "phone", lambda: phone)
+
+    async def hold(dialogue, language, owner, brief, opening, agree="", more="", **how):
+        return Talk(dialogue, FakeEars(), FakeVoice(), FakeMind(lambda _: "Tak."), Brief(language, owner, opening, Check(brief, agree), **how))
+
+    monkeypatch.setattr(holding, "hold", hold)
+    calling.start(ASKED, {})
+
+    async def go():
+        loop = asyncio.create_task(calling.keep())
+        await asyncio.sleep(5)
+        assert talk.live
+        monkeypatch.setattr(loops, "running", {"calls": loop})
+        await loops.end()
+        assert loop.done()
+
+    run(go())
+    assert rang == ["let go"] and not talk.live
+
+
+def test_the_price_of_a_call_stays_what_it_was_when_he_said_yes(monkeypatch, client):
+    async def person(line):
+        await line.until("det.")
+        assert client.delete("/v1/calls/account").status_code == 409
+        assert client.put("/v1/calls/account", json={"provider": "mifon", "user": "x", "password": "y"}).status_code == 409
+        settings.set_setting("calls.provider", "")
+        await asyncio.sleep(60)
+        await line.hang_up("they")
+
+    row, _ = made(monkeypatch, person, "[wait]")
+    assert row["cost"] > 0.03 and client.delete("/v1/calls/account").status_code == 200
+
+
+def test_a_company_of_his_own_is_counted_in_begun_minutes():
+    price = {"begin": 0.0, "minute": 0.5, "whole": True}
+    assert providers.cost(price, 61, 0) == 1.0 and providers.most(price, 10) == 6.0
 
 
 def test_calls_switched_off_after_his_yes_are_not_made(monkeypatch, world):

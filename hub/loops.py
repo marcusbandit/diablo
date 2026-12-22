@@ -92,6 +92,15 @@ async def settle(standby):
     return started, stopped
 
 
+async def end(most=4):
+    """The hub goes down: every loop ends now and has a moment to let go of what it holds outside the hub, such as a phone call."""
+    going = [task for task in running.values() if not task.done()]
+    for task in going:
+        task.cancel()
+    if going:
+        await asyncio.wait(going, timeout=most)
+
+
 async def keep(standby, changed):
     """The hub's own loop over all of them. `changed` is awaited when other parts are on than at the last look."""
     for held in (running, _offs, _leaving):

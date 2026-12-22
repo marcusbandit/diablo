@@ -11,6 +11,7 @@ import shutil
 import socket
 import time
 import uuid
+import weakref
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -18,7 +19,7 @@ from . import busy as busy_turns
 from . import session as hubsession
 from . import (
     agent, character, claudeauth, claudecli, claudeusage, context, cues, db, deliver, doors, duty, events, footprint, jev, llm, lockguard, models, outside,
-    packs, parts, personas, questions, replycheck, rolling, route, sentences, settings, streamer, talk, threads, turnnotes, usage,
+    packs, parts, personas, questions, replycheck, rolling, route, sandbox, sentences, settings, streamer, talk, threads, turnnotes, usage,
 )
 from . import followup, intro, learn, quick, skillbook, tools
 from .claudecli import effort, executable, identity, mcp_config, part_servers, write_private
@@ -408,6 +409,7 @@ class ClaudeSession:
         # until the first word of its answer is said.
         self.open = False
         self.fed = []
+        self.shut = None
 
     def alive(self):
         return self.proc is not None and self.proc.returncode is None
@@ -429,6 +431,10 @@ class ClaudeSession:
         binary = executable("claude")
         if not binary:
             raise RuntimeError("claude is not installed on this machine")
+        await self.left()
+        self.shut = await asyncio.to_thread(sandbox.begin)
+        if self.shut:
+            weakref.finalize(self, sandbox.finish, self.shut).atexit = False
         config_path = self.config_path()
         hubsession.end(self.hub_key)
         self.hub_key = hubsession.start(identity(self.conv, self.turn_key, self.persona, self.asks)) if hubsession.in_hub() else ""
@@ -462,6 +468,8 @@ class ClaudeSession:
         env["PATH"] = f"{Path.home() / '.local' / 'bin'}:{env.get('PATH', '/usr/bin:/bin')}"
         env.pop("CLAUDECODE", None)
         env.update(hubsession.environment(self.hub_key))
+        if self.shut:
+            argv, env = await asyncio.to_thread(sandbox.shut_in, argv, env, config_path, kept=self.shut)
         self.stderr.clear()
         self.spent = {}
         self.stray_texts = []
@@ -479,7 +487,21 @@ class ClaudeSession:
         self.model, self.effort_level = model, effort_level
         logger.info("claude session %s up for %s (%s, %s, %s)", self.session_id, self.key, model, effort_level, "resumed" if resume else "fresh")
 
+    async def left(self):
+        """Takes away what its CLI kept, once that is over."""
+        kept, self.shut = self.shut, None
+        if kept:
+            await asyncio.to_thread(sandbox.finish, kept)
+
     async def close(self):
+        kept, self.shut = self.shut, None
+        try:
+            await self.end()
+        finally:
+            if kept:
+                await asyncio.to_thread(sandbox.finish, kept)
+
+    async def end(self):
         proc, self.proc = self.proc, None
         self.tasks = []
         hubsession.end(self.hub_key)
@@ -514,7 +536,9 @@ class ClaudeSession:
     def current(self):
         config = mcp_config(self.conv, self.turn_key, self.persona, key="")
         flags = footprint.arguments(lockguard.guard_key(self.conv, self.turn_key), self.persona)
-        signature = hashlib.sha1(json.dumps([config, flags], sort_keys=True).encode()).hexdigest()
+        if self.shut:
+            sandbox.login(self.shut)
+        signature = hashlib.sha1(json.dumps([config, flags, sandbox.on()], sort_keys=True).encode()).hexdigest()
         return self.alive() and self.signature == signature, signature
 
     async def control(self, request):

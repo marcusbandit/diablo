@@ -1,4 +1,4 @@
-"""The meetings: what he said yes to, when, how far one got, and the notes that came of it."""
+"""The meetings: what he said yes to, when, how far one got, and the notes that came of it. `run` is the run of the hub that sits in it."""
 
 import json
 import secrets
@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS online_meetings (
     people TEXT NOT NULL DEFAULT '[]',
     problem TEXT NOT NULL DEFAULT '',
     result TEXT NOT NULL DEFAULT '',
+    run TEXT NOT NULL DEFAULT '',
     created REAL NOT NULL,
     joined REAL,
     ended REAL
@@ -30,6 +31,7 @@ CREATE INDEX IF NOT EXISTS online_meetings_state ON online_meetings (state);
 COMING, JOINING, THERE, DONE, FAILED, CALLED_OFF = "coming", "joining", "there", "done", "failed", "called off"
 OPEN = (COMING, JOINING, THERE)
 COMING_MOST = 50
+RUN = secrets.token_hex(8)
 
 
 class Twice(Exception):
@@ -68,7 +70,7 @@ def call_off(meeting, now=None):
 def take(meeting):
     """Marks one as begun. False when he called it off first."""
     with db.write() as conn:
-        return conn.execute("UPDATE online_meetings SET state = ? WHERE id = ? AND state = ?", (JOINING, meeting, COMING)).rowcount > 0
+        return conn.execute("UPDATE online_meetings SET state = ?, run = ? WHERE id = ? AND state = ?", (JOINING, RUN, meeting, COMING)).rowcount > 0
 
 
 def shaped(row):

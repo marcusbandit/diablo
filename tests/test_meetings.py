@@ -5,6 +5,7 @@ import asyncio
 import contextlib
 import datetime as dt
 import json
+import sqlite3
 import time
 import types
 
@@ -54,7 +55,8 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(owner, "called", lambda: "Alex")
     monkeypatch.setattr(think, "ask", lambda *_, **__: FOUND)
     paired("http://203.0.113.5:8764")
-    sitting._going.update(loop=None, wake=None, meeting="", talk=None, joining=None, stopped=False)
+    sitting._going.update(loop=None, wake=None, meeting="", talk=None, joining=None, stopped="")
+    monkeypatch.setattr(said, "TRIES", (0.1, 0.1))
     talk.live.clear()
     yield types.SimpleNamespace(told=told, changes=changes)
     talk.live.clear()
@@ -66,8 +68,8 @@ def paired(address):
     settings.set_setting("meetings.box", "laptop")
 
 
-def sat(monkeypatch, script, answers="Tak.", arguments=None):
-    """Has him sit in one meeting, from the tool to what he is told. `script` is who is there, or a Problem."""
+def sat(monkeypatch, script, answers="Tak.", arguments=None, beside=None):
+    """Has him sit in one meeting, from the tool to what he is told. `script` is who is there, or a Problem. `beside` runs at the same time."""
     seen = types.SimpleNamespace(line=None, joined=[], minds=[])
 
     async def join(link, name, notice, on_state=None):
@@ -88,8 +90,34 @@ def sat(monkeypatch, script, answers="Tak.", arguments=None):
     monkeypatch.setattr(seats, "join", join)
     monkeypatch.setattr(holding, "hold", hold)
     meeting = sitting.start(arguments or ASKED, {})
-    run(sitting.one(store.get(meeting)))
+
+    async def go():
+        await asyncio.gather(sitting.one(store.get(meeting)), *([beside(seen)] if beside else []))
+
+    run(go())
     return store.get(meeting), seen
+
+
+async def nobody(line):
+    raise AssertionError("nobody should be there")
+
+
+async def joining(seen):
+    while not seen.joined:
+        await asyncio.sleep(0.1)
+
+
+def locked(work, when=lambda _: True, times=100):
+    """The same work, on a database that is locked so many times."""
+    left = [times]
+
+    def tried(*details, **fields):
+        if left[0] and when(fields):
+            left[0] -= 1
+            raise sqlite3.OperationalError("database is locked")
+        return work(*details, **fields)
+
+    return tried
 
 
 def test_the_card_says_which_meeting_the_name_they_see_and_what_he_tells():
@@ -269,12 +297,57 @@ def test_a_restart_in_the_middle_leaves_and_keeps_the_notes_so_far(monkeypatch, 
         left.append(True)
 
     monkeypatch.setattr(seats, "let_go", let_go)
-    monkeypatch.setattr(sitting, "BORN", time.time() + 60)
     meeting, dialogue = sitting.start(ASKED, {}), said.begin("meeting", "x", "x", "da")
-    store.note(meeting, state=store.THERE, dialogue=dialogue, joined=time.time())
+    store.note(meeting, state=store.THERE, run="another", created=time.time() + 60, dialogue=dialogue, joined=time.time())
     said.add(dialogue, said.THEY, "Budgettet er 40000.", "Bo")
-    asyncio.run(sitting.recover())
+    asyncio.run(sitting.tidy())
     assert left and "restarted" in world.told[0][0] and store.get(meeting)["artifact"] and not sitting.unfinished()
+
+
+@pytest.mark.parametrize("how", ["leave", "off"])
+def test_he_is_called_back_while_nobody_has_let_him_in(monkeypatch, world, how):
+    async def soon(seen):
+        await joining(seen)
+        waiting, = talk.live.values()
+        assert said.get(waiting.id)["began"] is None
+        if how == "leave":
+            return await waiting.stop()
+        sitting._going["loop"] = asyncio.get_running_loop()
+        sitting.turned_off()
+
+    row, seen = sat(monkeypatch, nobody, beside=soon)
+    assert row["state"] == store.FAILED and seen.line is None and "called it off" in world.told[0][0] and not talk.live
+
+
+def test_he_is_called_back_the_moment_he_is_let_in(monkeypatch, world):
+    before = sitting.joined
+
+    async def joined(*details):
+        line = await before(*details)
+        assert await sitting.stop()
+        return line
+
+    monkeypatch.setattr(sitting, "joined", joined)
+    row, seen = sat(monkeypatch, nobody)
+    assert seen.line.ended == "he" and row["state"] == store.FAILED
+
+
+def test_a_locked_database_neither_leaves_him_there_nor_ends_the_loop(monkeypatch, world):
+    async def people(line):
+        await line.say("Budgettet er 40000 kroner.")
+        await asyncio.sleep(3)
+        await line.hang_up("they")
+
+    note = store.note
+    monkeypatch.setattr(store, "note", locked(note, lambda fields: fields.get("state") in (store.THERE, store.DONE)))
+    row, seen = sat(monkeypatch, people)
+    assert row["state"] == store.JOINING and seen.line.ended == "they" and not world.told
+    monkeypatch.setattr(store, "note", note)
+    asyncio.run(sitting.tidy())
+    assert not sitting.unfinished() and len(world.told) == 1
+    monkeypatch.setattr(deliver, "deliver", locked(deliver.deliver))
+    row, _ = sat(monkeypatch, people)
+    assert row["state"] == store.DONE and row["artifact"] and len(world.told) == 1
 
 
 def test_one_that_began_long_ago_is_not_joined_when_the_hub_comes_back(monkeypatch, world):

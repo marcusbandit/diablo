@@ -17,7 +17,7 @@ import subprocess
 from pathlib import Path
 from typing import NamedTuple
 
-from . import approval, localenv, sensitive, shellread, tools
+from . import approval, localenv, sandbox, sensitive, shellread, tools
 
 STRICT = {"a private key", "an API key", "a GitHub token", "a Slack token", "an AWS key", "a Google key", "a bot token", "a web token",
           "a personal id number"}
@@ -392,14 +392,9 @@ def _file(path, command, made, must=True):
             if must:
                 raise
         return
-    full = Path(shellread.joined(command.cwd, path))
     try:
-        data = b""
-        if full.is_file():
-            with open(full, "rb") as handle:
-                data = handle.read(FILE_MAX + 1)
-        elif must:
-            raise Unread(f"the file {path}")
+        with sandbox.opened(shellread.joined(command.cwd, path)) as handle:
+            data = handle.read(FILE_MAX + 1)
     except OSError:
         if must:
             raise Unread(f"the file {path}")
@@ -414,7 +409,7 @@ def _file(path, command, made, must=True):
 
 def _run(argv, cwd=None, timeout=12):
     try:
-        done = subprocess.run(argv, capture_output=True, timeout=timeout, cwd=cwd or None, env=dict(os.environ, GIT_OPTIONAL_LOCKS="0"))
+        done = sandbox.run(argv, capture_output=True, timeout=timeout, cwd=cwd or None, env=dict(os.environ, GIT_OPTIONAL_LOCKS="0"))
     except (OSError, subprocess.TimeoutExpired) as error:
         raise Unread(f"it, {type(error).__name__}")
     if len(done.stdout) > TEXT_MAX:
@@ -423,7 +418,7 @@ def _run(argv, cwd=None, timeout=12):
 
 
 def _remote(host, line):
-    code, out = _run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host, line])
+    code, out = _run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "--", host, line])
     if code:
         raise Unread(f"it on {host}")
     return out
@@ -478,7 +473,7 @@ def _commits(command, made, adds):
         return
     place = _place(command)
     everything = adds or any(re.fullmatch(r"-[a-zA-Z]*a[a-zA-Z]*|--all|--include|--only|-o|-i", word) for word in rest) or _paths(rest)
-    if not command.host and place and not Path(place).exists():
+    if not command.host and place and not os.path.exists(sandbox.outside(place)):
         raise Unread(f"the repo in {place}")
     born = command.host or _git(["rev-parse", "--verify", "-q", "HEAD"], place, command.host, quiet=True)
     yield "what is about to be committed", added_lines(

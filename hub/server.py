@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from pydantic import BaseModel, Field
 
 from . import deliver as delivery, settingsroutes
-from . import brainroutes, session, toolroutes
+from . import brainroutes, sandbox, session, toolroutes
 from . import offline
 from . import answering as answering_mod
 from . import replies
@@ -2688,8 +2688,10 @@ async def ears_duck(body: EarsDuckIn, caller: dict = Depends(require_token)):
 
 @app.on_event("shutdown")
 async def on_shutdown():
+    await loops.end()
     await brains.close_all()
     session.serve("")
+    await asyncio.to_thread(sandbox.close)
 
 
 def split_personas():
@@ -2729,6 +2731,9 @@ async def on_startup():
     closing.install()
     load.start()
     session.serve(devices.own_url() + toolroutes.PATH)
+    lockguard.settle()
+    if await asyncio.to_thread(sandbox.state) == "missing":
+        logger.warning("his shell is not shut in: bubblewrap and curl are not both here, or may make no namespace (docs/shell.md)")
     db.listeners.append(lambda message_id, source, meta: events.message_added(message_id, source, meta, MAIN_SOURCES))
     db.listeners.append(questions.link)
     db.listeners.append(livewords.message_added)

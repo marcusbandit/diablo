@@ -750,6 +750,9 @@ to date, so a client that fetches the message later sees the current state.
 - `POST /v1/gate/check {"tool", "arguments", "conv", "guard", "turn"?, "persona"?, "cwd"?}` with the hub token says whether a call may run in
   its session: `{"run", "said"}`. A turn that read text from outside asks it before every change (hub/outside.py), and so does a
   connector that writes to somebody. `cwd` is on the card of a command, and his yes is for that folder. When it may not, a card is up, or the call is left, and `said` is what the brain hears.
+- `POST /v1/session/tools` is the MCP server with the hub's own tools and `POST /v1/session/hook/{rules,outside}` the check
+  before a call, both for a session of the brain with its own key in `X-Diablo-Session` (docs/shell.md). `/v1/gate/check` takes
+  that key too, and no other route does.
 - `POST /v1/questions` with the hub token is how the MCP server's `ask_user` reaches the hub. An
   optional `ttl_s` (60 to 3600) gives the question its own expiry; a purchase's approval card uses it
   so the question runs out with its quote (docs/purchases.md).
@@ -976,6 +979,11 @@ Diablo's own browser (docs/browser.md, hub/parts/browser). Every change answers 
   `key`, `back`, `reload` or `answer`; `x` and `y` run from 0 to 1.
 - `POST /v1/browser/live/done` with `{conv, hold}` gives it back.
 - `GET /v1/browser/logins` answers `{logins: [{site, since, used}]}`, and `DELETE /v1/browser/logins/{site}` signs that site out for good.
+- `GET /v1/browser/vault` answers `{logins: [{id, site, name, code, refused}], cards: [{id, name, until}]}`, where `name` is only the start of it or the last four
+  digits, `code` says whether codes are worked out too, and `refused` whether the site did not take it. `broken` instead means that the file cannot be read.
+- `POST /v1/browser/vault` with one of `{login: {site, name?, password, seed?}}`, `{card: {number, month, year, holder?}}` and `{csv}` saves it on the browser's
+  machine and answers the same list, for a file with `kept` and `found`. `DELETE /v1/browser/vault/{id}` removes one, and with `unread` for the id puts a
+  broken file aside. All three are for paired devices only.
 
 ## Pictures
 

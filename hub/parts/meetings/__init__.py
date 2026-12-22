@@ -17,7 +17,7 @@ PART = Part(
     settings=SETTINGS,
     tables=".store:TABLES",
     tools=TOOLS,
-    screens=(Screen("meetings", "Meetings", icon="meeting", words="online meeting video google meet zoom teams notes minutes", place=46, setup=True),),
+    screens=(Screen("meetings", "Meetings", icon="meeting", words="online meeting video google meet zoom teams notes minutes", place=45, setup=True),),
     page=(Row("meetings.most_hours", "himself", "Longest online meeting", NUMBER, low=1, high=8, step=1, unit="h"),),
     routes=".routes:router",
     setup=("/v1/meetings", "/v1/meetings/setup"),

@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS dialogue_lines (
 CREATE INDEX IF NOT EXISTS dialogue_lines_of ON dialogue_lines (dialogue, id);
 """
 OPEN, OVER = "open", "over"
+TRIES = (1, 5, 15)
 THEY, HE, OWNER, NOTE = "they", "he", "owner", "note"
 FIELDS = "id, kind, title, about, language, state, created, began, ended, why, result, kept"
 
@@ -49,6 +50,23 @@ FIELDS = "id, kind, title, about, language, state, created, began, ended, why, r
 async def written(work, *details, **fields):
     """Does one thing with the database on the one thread that writes for talks, in its turn, since a write can wait for another one and the sound must not."""
     return await asyncio.get_running_loop().run_in_executor(PEN, partial(work, *details, **fields))
+
+
+async def patient(work):
+    """Awaits what work() gives, and tries again after a while when it goes wrong, as with a database that is busy."""
+    for pause in (*TRIES, None):
+        try:
+            return await work()
+        except Exception as error:
+            if pause is None:
+                raise
+            log.warning("once more in %s s: %s", pause, type(error).__name__)
+        await asyncio.sleep(pause)
+
+
+async def surely(work, *details, **fields):
+    """Writes something down that has to be, and is patient with a busy database."""
+    return await patient(lambda: written(work, *details, **fields))
 
 
 def later(work, *details, **fields):

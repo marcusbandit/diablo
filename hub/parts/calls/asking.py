@@ -72,7 +72,7 @@ def line(arguments, key, most):
 
 
 def wanted(arguments):
-    """The call and its highest price. The card and the run both start here, so what he said yes to is what happens. Raises Problem."""
+    """The call and what it costs. The card and the run both start here, so what he said yes to is what happens. Raises Problem."""
     try:
         number = numbers.checked(arguments.get("number"), providers.abroad())
     except numbers.Refused as refused:
@@ -82,7 +82,7 @@ def wanted(arguments):
         raise Problem("language is da or en")
     asked = Asked(number.full, number.kind, line(arguments, "who", WHO_CHARS), line(arguments, "why", WHY_CHARS), text(arguments, "task", TEXT_CHARS),
                   text(arguments, "may_say", TEXT_CHARS, needed=False), text(arguments, "may_agree", TEXT_CHARS, needed=False), language, providers.most_minutes())
-    price = providers.most(number, asked.minutes)
+    price = providers.price(number)
     if price is None:
         raise Problem("nobody knows what a minute to that number costs, he sets it on the Calls page")
     return asked, price
@@ -94,6 +94,7 @@ def money(euros):
 
 def card(arguments):
     asked, price = wanted(arguments)
+    most = providers.most(price, asked.minutes)
     parts = [("Task", asked.task), ("May tell", asked.may_say or "Nothing else"), ("May agree to", asked.may_agree or "Nothing"), ("First words", asked.opening)]
     return {
         "header": "Phone call",
@@ -102,7 +103,7 @@ def card(arguments):
         "no": "Don't call",
         "fields": [{"label": "Who", "value": asked.who}, {"label": "Number", "value": asked.phone.shown}, {"label": "Why", "value": asked.why},
                    {"label": "Language", "value": LANGUAGES[asked.language]}, {"label": "At most", "value": f"{asked.minutes} minutes"},
-                   {"label": "Highest price", "value": money(price)}],
+                   {"label": "Highest price", "value": money(most)}],
         "body": "\n\n".join(f"{label}:\n{words}" for label, words in parts),
     }
 
@@ -110,12 +111,13 @@ def card(arguments):
 def reserve(arguments, where):
     """Sets the money aside and gives the row of a call that is about to be made. Raises Problem."""
     asked, price = wanted(arguments)
+    most = providers.most(price, asked.minutes)
     missing = holding.lacks()
     if missing:
         raise Problem(f"{missing[0][1]} is missing")
     try:
-        return store.begin(asked.number, asked.who, {**asked.kept(), "where": where}, price, providers.cap())
+        return store.begin(asked.number, asked.who, {**asked.kept(), "where": where}, most, price, providers.cap())
     except store.Busy:
         raise Problem("another call is still going on, and there is one at a time") from None
     except store.OverCap as over:
-        raise Problem(f"it can cost {money(price)}, and {money(over.spent)} of this month's {money(providers.cap())} is used. Only he can raise the limit, on the Calls page") from None
+        raise Problem(f"it can cost {money(most)}, and {money(over.spent)} of this month's {money(providers.cap())} is used. Only he can raise the limit, on the Calls page") from None

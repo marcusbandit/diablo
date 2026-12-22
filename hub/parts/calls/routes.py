@@ -85,6 +85,8 @@ def change(body: ChangeIn, caller: dict = Depends(require_token)):
     for key, value in wanted.items():
         if value is not None:
             settings.set_setting(key, value if isinstance(value, str) else f"{value:g}")
+    if body.on is False:
+        calling.turned_off()
     calling.changed()
     return everything(caller)
 
@@ -94,6 +96,19 @@ def foreign(text):
     if not numbers.FULL.fullmatch(full) or full.startswith(numbers.HOME):
         raise numbers.Refused("Write a whole number abroad, beginning with + and the country.")
     return full
+
+
+def free():
+    """The account stays while a call goes on over it, or nobody could hang that one up."""
+    if store.open_ones():
+        raise HTTPException(status_code=409, detail="A call is going on.")
+
+
+def keep_account(where, password, wanted):
+    free()
+    keyring.put(providers.KEY, where, password)
+    for key, value in wanted.items():
+        settings.set_setting(key, value)
 
 
 @router.put("/v1/calls/account")
@@ -121,17 +136,17 @@ async def account(body: AccountIn, caller: dict = Depends(require_token)):
         raise HTTPException(status_code=400, detail="The number they see is no phone number.") from None
     except ValueError:
         raise HTTPException(status_code=400, detail="The server or the login is not written right.") from None
-    await asyncio.to_thread(keyring.put, providers.KEY, where, password)
-    for key, value in {"calls.provider": provider.id, "calls.host": "" if provider.host else where, "calls.user": body.user.strip(), "calls.caller": shown,
-                       "calls.price": "" if body.price is None else f"{body.price:g}"}.items():
-        settings.set_setting(key, value)
+    await asyncio.to_thread(keep_account, where, password, {
+        "calls.provider": provider.id, "calls.host": "" if provider.host else where, "calls.user": body.user.strip(), "calls.caller": shown,
+        "calls.price": "" if body.price is None else f"{body.price:g}"})
     calling.changed()
-    return everything(caller)
+    return await asyncio.to_thread(everything, caller)
 
 
 @router.delete("/v1/calls/account")
 def sign_out(caller: dict = Depends(require_token)):
     himself(caller)
+    free()
     keyring.drop(providers.KEY)
     for key in ("calls.provider", "calls.host", "calls.user", "calls.caller", "calls.price"):
         settings.set_setting(key, "")

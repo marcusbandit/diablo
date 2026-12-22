@@ -12,6 +12,12 @@ def shown(arguments):
     return ACT if arguments.get("kind") == "image" and arguments.get("url") else READ
 
 
+def looked_up(arguments):
+    from . import looking
+
+    return looking.brings(arguments)
+
+
 def personal(arguments):
     """The kinds of object that show where he goes, what he booked or who writes to him."""
     return str(arguments.get("kind") or "") in PRIVATE_OBJECTS
@@ -42,6 +48,7 @@ TOOLS = (
     Tool(name="usage_summary", does=READ, run=".modules.usage:call", label="usage summary", private=False, locked=False, loaded=0, order=810),
     Tool(name="usage_set_left", does=ACT, run=".modules.usage:call", label="usage set left", private=False, locked=False, loaded=0, refreshes="usage",
          order=820),
+    Tool(name="hub_look", does=READ, run=".looking:tool", brings=looked_up, label="the hub's records", private=True, locked=False, loaded=0, busy="looking it up", order=830),
     Tool(name="ask_user", does=READ, run=".questions:ask_tool", label="ask user", private=False, locked=True, loaded=6, busy="asking you", order=840),
     Tool(name="cancel_question", does=READ, run=".questions:ask_tool", label="cancel question", private=False, locked=True, loaded=0, order=850),
     Tool(name="guests", does=ACT, run=".character:guests_tool", label="guests", private=False, locked=True, loaded=14, order=900),

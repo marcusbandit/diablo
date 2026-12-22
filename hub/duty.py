@@ -18,6 +18,8 @@ WRITABLE = {
     ("POST", "/v1/feeling"),
     ("POST", "/v1/gate/check"),
     ("POST", "/v1/session/tools"),
+    ("POST", "/v1/session/hook/rules"),
+    ("POST", "/v1/session/hook/outside"),
 }
 
 ENDING = {("POST", "/v1/gate/check"), ("POST", "/v1/session/tools")}

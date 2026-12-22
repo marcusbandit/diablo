@@ -736,6 +736,23 @@ def test_the_sound_moves_and_is_held(cert, way, locked):
     run(go())
 
 
+def test_a_stranger_does_not_take_over_a_call_in_the_clear(cert):
+    async def go():
+        async with provider(cert, "udp", False, plays=tone(9, 1000)) as company:
+            line = await dial(company)
+            media = line.media
+            named = (media.theirs.host, media.theirs.port)
+            await until(lambda: media.where == named and media.named)
+            packet = sound.Packet(media.theirs.kind, 1, 1, 7, b"\0" * sound.STEP, False).write()
+            media._take(packet, ("127.0.0.1", 9))
+            assert media.where == named
+            media.where, media.named, media.moved = ("127.0.0.1", 9), False, media.loop.time()
+            await until(lambda: media.where == named)
+            await line.hang_up()
+
+    run(go())
+
+
 def test_what_they_ask_in_a_call_is_answered(cert):
     async def go():
         async with provider(cert) as company:

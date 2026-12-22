@@ -301,7 +301,8 @@ class TestHook(Case):
         patch = mock.patch.object(lockguard, "STATE", state)
         patch.start()
         self.addCleanup(patch.stop)
-        (state / lockguard.state_path("main").name).write_text(json.dumps({"restricted": True, "screen": "locked", "origin": VOICE}))
+        lockguard.state_path("main").parent.mkdir()
+        lockguard.state_path("main").write_text(json.dumps({"restricted": True, "screen": "locked", "origin": VOICE}))
         env = {**os.environ, "HOME": str(home)}
         event = json.dumps({"tool_name": "Bash", "tool_input": {"command": "loginctl unlock-session"}})
         done = subprocess.run(["bash", "-c", lockguard.hook_command("main")], input=event, capture_output=True,
@@ -313,6 +314,15 @@ class TestHook(Case):
         done = subprocess.run(["bash", "-c", lockguard.hook_command("main")], input=allowed, capture_output=True,
                               text=True, env=env, timeout=30)
         self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_a_mode_from_before_the_folder_goes_along_and_never_over_a_newer_one(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(lockguard, "STATE", Path(folder)):
+            for name in ("guests.json", "streamer.json"):
+                (Path(folder) / name).write_text("old")
+            (Path(folder) / lockguard.GUARD).mkdir()
+            (Path(folder) / lockguard.GUARD / "guests.json").write_text("new")
+            lockguard.settle()
+            self.assertEqual([(Path(folder) / lockguard.GUARD / name).read_text() for name in ("guests.json", "streamer.json")], ["new", "old"])
 
     def test_an_unrestricted_turn_never_starts_python(self):
         self.arm("unlocked")

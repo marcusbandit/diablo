@@ -57,6 +57,8 @@ DEFAULTS = {
     "brain.claude.model": "claude-sonnet-5-5",
     "brain.claude.effort": "medium",
     "brain.tools": "hub",
+    "brain.sandbox": "on",
+    "brain.writes": "~/Obsidian, ~/Pictures, ~/Documents, ~/Downloads, ~/Music, ~/Videos",
     "brain.fallback": "api",
     "brain.fallback.gemini": "openrouter|google/gemini-3.8-flash",
     "brain.api.provider": "",
