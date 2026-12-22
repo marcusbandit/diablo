@@ -19,4 +19,5 @@ PART = Part(
     offers={"health": "...modules.health", "healthdata": "...modules.healthdata", "store": ".store"},
     tables=".store:TABLES",
     routes=".routes:router",
+    keys=("health",),
 )

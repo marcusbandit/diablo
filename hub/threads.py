@@ -39,6 +39,7 @@ logger = logging.getLogger(__name__)
 
 STATE = Path.home() / ".local" / "state" / "diablo"
 INDEX_MAX = 12
+LINK_PAUSE_S = 0.2
 INDEX_OLDER = 3
 RELEVANT_MAX = 3
 FOLLOW_S = 120
@@ -851,6 +852,15 @@ def counts():
     if _counts["version"] != _version[0] or time.time() - _counts["at"] > 30:
         _counts.update(version=_version[0], at=time.time(), value=db.thread_counts())
     return _counts["value"]
+
+
+async def link_all():
+    """Fills the table of which message is in which thread, a little at a time, on a database that lacks it."""
+    try:
+        while await asyncio.to_thread(db.link_messages):
+            await asyncio.sleep(LINK_PAUSE_S)
+    except Exception:
+        logger.exception("could not link the messages to their threads")
 
 
 def migrate_prompt(shown, batch):
