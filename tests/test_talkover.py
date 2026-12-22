@@ -167,14 +167,27 @@ class TestWatch(unittest.TestCase):
         return voice
 
     def test_a_yeah_of_his_never_lends_somebody_else_his_voice(self):
-        for his in (0.3, 0.36, 0.5, 0.62):
-            for theirs in (0.0, 0.05, 0.12, 0.17):
-                for gap in (0.6, 1.0, 2.0, 4.0):
-                    for first in ("Yeah.", "The"):
-                        said = lambda clip, first=first: "They closed the bridge." if np.any(np.isclose(clip, THEM)) else first
-                        with self.subTest(his=his, theirs=theirs, gap=gap, first=first):
-                            whats = self.whats([(1.0, 0), (0.6, HIM), (gap, 0), (3.0, THEM), (2.0, 0)], said=said, voice=self.mixed(his, theirs))
-                            self.assertNotIn(talkover.CUT, whats)
+        for lately in (None, {"others": 0.0}):
+            for his in (0.3, 0.36, 0.5, 0.62):
+                for theirs in (0.0, 0.05, 0.12, 0.17):
+                    for gap in (0.24, 0.32, 0.4, 0.48, 0.6, 0.8, 1.0, 2.0, 4.0):
+                        for first in ("Yeah.", "The"):
+                            said = lambda clip, first=first: "They closed the bridge." if np.any(np.isclose(clip, THEM)) else first
+                            with self.subTest(his=his, theirs=theirs, gap=gap, first=first, lately=lately):
+                                whats = self.whats([(1.0, 0), (0.64, HIM), (gap, 0), (3.0, THEM), (2.0, 0)], said=said, voice=self.mixed(his, theirs), lately=lately and dict(lately))
+                                self.assertNotIn(talkover.CUT, whats)
+
+    def test_his_own_line_with_a_pause_in_it_still_stops_him(self):
+        for lately in (None, {"others": 0.0}):
+            for gap in (0.24, 0.32, 0.4):
+                with self.subTest(gap=gap, lately=lately):
+                    self.assertEqual(self.whats([(1.0, 0), (0.64, HIM), (gap, 0), (3.0, HIM)], lately=lately and dict(lately))[-1], talkover.CUT)
+
+    def test_a_no_of_somebody_else_right_after_a_yeah_of_his_is_not_his(self):
+        said = lambda clip: "Yeah. No." if np.any(np.isclose(clip, THEM)) else "Yeah."
+        for gap in (0.24, 0.32):
+            with self.subTest(gap=gap):
+                self.assertNotIn(talkover.CUT, self.whats([(1.0, 0), (0.4, HIM), (gap, 0), (0.4, THEM), (2.0, 0)], said=said, voice=self.mixed(0.6, 0.05)))
 
     def test_only_a_stop_of_an_untold_voice_is_kept_for_what_comes_next(self):
         for score, said, kept in ((0.27, "Stop.", True), (0.27, "Turn", False), (0.27, "Mm.", False), (0.27, "", False), (0.05, "Stop.", False)):
@@ -229,7 +242,7 @@ class TestWatch(unittest.TestCase):
         self.run_on([(1.0, 0), (0.4, HIM), (0.3, 0), (0.4, HIM), (3.0, 0)], said="", voice=lambda clip: heard.append(clip) or 0.2)
         for clip in heard:
             self.assertLess(np.mean(np.abs(clip) < 0.1), 0.35)
-        self.assertGreater(np.count_nonzero(heard[-1] > 0.4) / wake.RATE, 0.75)
+        self.assertGreater(max(np.count_nonzero(clip > 0.4) for clip in heard) / wake.RATE, 0.75)
 
     def test_a_small_pause_does_not_close_the_window_to_answer(self):
         def closes(*parts):

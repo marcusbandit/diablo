@@ -63,6 +63,7 @@ SPOKEN_S = 0.5
 BARS = ((0.0, 0.40, 0.10), (0.7, 0.42, 0.18), (1.1, 0.45, 0.20), (1.5, 0.50, 0.25))
 SURE = 0.45
 STOP_BAR = 0.28
+TAIL_S = 0.8
 STOP_S = 0.9
 AGAIN_S = 6.0
 
@@ -271,19 +272,34 @@ class Watch:
     def _ask(self, at):
         said = self.clip[self.first:]
         clip = np.concatenate([chunk for chunk, _ in said])
-        self.voiced = np.concatenate([chunk for n, (chunk, _) in enumerate(said) if any(speech for _, speech in said[max(0, n - 1):n + 2])])
-        spoken, voiced = self.spoken * STEP_S, self.voiced
+        voiced, since, quiet = [], 0, 0
+        for n, (chunk, speech) in enumerate(said):
+            if speech and quiet * STEP_S >= PAUSE_S:
+                since = max(0, len(voiced) - 1)
+            quiet = 0 if speech else quiet + 1
+            if any(speech for _, speech in said[max(0, n - 1):n + 2]):
+                voiced.append(chunk)
+        since = max(since, len(voiced) - int(TAIL_S / STEP_S))
+        tail = np.concatenate(voiced[since:]) if since else None
+        self.voiced = voiced = np.concatenate(voiced)
+        spoken = self.spoken * STEP_S
         before = self.before if self.before is not None and at - self.before.at <= AGAIN_S else None
         self.asked, self.covered, self.busy = at, self.spoken, True
         self.heard_s, self.near = spoken, self.line()
-        self.looks.start(lambda: self._look(clip, voiced, spoken, at, before), at)
+        self.looks.start(lambda: self._look(clip, voiced, spoken, at, before, tail), at)
 
-    def _look(self, clip, voiced, spoken_s, at, before=None):
-        """Whose voice is told from the speech alone: the silence round a word makes anybody's voice less their own."""
+    def _look(self, clip, voiced, spoken_s, at, before=None, tail=None):
+        """Whose voice is told from the speech alone: the silence round a word makes anybody's voice less their own. Two may
+        talk in one dip, a "yeah" of his and then somebody's answer, so the tail, what came since the last pause and no more
+        than the last TAIL_S, has to sound like him by itself too, or nothing counts yet."""
         if self.away():
             return Answer(OTHER, None, "", at)
         score = self.voice(voiced[-int(VOICE_S * RATE):])
         voice = whose(score, spoken_s, sure=self.wary)
+        if tail is not None and voice != OTHER:
+            own = self.voice(tail)
+            if own is None or own < STOP_BAR:
+                return Answer(None, own, "", at)
         both = self.voice(np.concatenate([before.voiced, voiced])[-int(VOICE_S * RATE):]) if before is not None and voice is None else None
         return Answer(voice, score, self.read(clip) if voice != OTHER else "", at, both)
 
