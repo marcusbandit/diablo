@@ -64,7 +64,7 @@ import re
 import threading
 import time
 from pathlib import Path
-from . import bedtime, owner, proactive, settings
+from . import bedtime, owner, parts, proactive, settings
 
 logger = logging.getLogger(__name__)
 
@@ -312,7 +312,7 @@ def awake_signs(now, since):
     for message in db.messages_since(since):
         if message.get("role") == "user" and message.get("source") in MESSAGE_SOURCES and message.get("ts"):
             signs.append(float(message["ts"]))
-    for row in db.health_records(["sleep", "steps"], since=since, until=now):
+    for row in [row for hook in parts.hooks("health records") for row in hook(["sleep", "steps"], since=since, until=now)]:
         if row["kind"] == "sleep":
             signs.append(float(row["end"]))
         elif float((row.get("data") or {}).get("count") or 0) >= STEPS_MIN:

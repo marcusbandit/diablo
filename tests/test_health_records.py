@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from hub import agent, db, devices, events, fleetview, lockguard, mcp_server, modules, server, settings, standby, toolcall, tools
 from hub.modules import health, healthdata
+from hub.parts.health import store as healthstore
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -62,11 +63,11 @@ class KeptTotalsTests(unittest.TestCase):
         db.init(str(Path(self.tmp.name) / "a.db"))
 
     def total(self, day=DAY):
-        rows = db.health_totals("total_calories", "kcal", at(4, day=day), at(4, day=day + dt.timedelta(days=1)))
+        rows = healthstore.health_totals("total_calories", "kcal", at(4, day=day), at(4, day=day + dt.timedelta(days=1)))
         return round(sum(row["total"] for row in rows))
 
     def put(self, *records, deleted=()):
-        db.put_health_records(records, deleted, received=at(12))
+        healthstore.put_health_records(records, deleted, received=at(12))
 
     def test_a_finished_day_is_read_once(self):
         self.put(rec("total_calories", "a", at(8), at(9), data={"kcal": 100}))
@@ -106,8 +107,8 @@ class KeptTotalsTests(unittest.TestCase):
     def test_what_is_handed_out_is_a_copy(self):
         self.put(rec("total_calories", "a", at(8), at(9), data={"kcal": 100}))
         span = ("total_calories", "kcal", at(4), at(4) + 86400)
-        db.health_totals(*span)[0]["total"] = 0
-        self.assertEqual(db.health_totals(*span)[0]["total"], 100)
+        healthstore.health_totals(*span)[0]["total"] = 0
+        self.assertEqual(healthstore.health_totals(*span)[0]["total"], 100)
 
 
 class RecordsCase(unittest.TestCase):
@@ -136,7 +137,7 @@ class TestIngest(RecordsCase):
             "not a record",
         )
         self.assertEqual(result, {"ok": True, "stored": 2, "deleted": 0, "skipped": 6})
-        rows = {r["id"]: r for r in db.health_records()}
+        rows = {r["id"]: r for r in healthstore.health_records()}
         self.assertEqual(set(rows), {"s1", "w1"})
         self.assertEqual(rows["w1"]["data"], {"weight_note": "x", "kg": 80.2})
         self.assertEqual(rows["s1"]["origin"], "com.example.watch")
@@ -146,7 +147,7 @@ class TestIngest(RecordsCase):
         self.put(rec("exercise", "e1", at(9), at(10), type="running", bad=float("nan"), big=10 ** 400,
                      note="y" * 400, nested=deep, flag=True, empty=None, obj=object.__name__,
                      route=[[at(9), 55.0, 12.0, None]] * 700, off="x"))
-        data = db.health_records()[0]["data"]
+        data = healthstore.health_records()[0]["data"]
         self.assertNotIn("bad", data)
         self.assertNotIn("big", data)
         self.assertEqual(len(data["note"]), 300)
@@ -159,23 +160,23 @@ class TestIngest(RecordsCase):
     def test_samples_are_capped(self):
         samples = [[at(9) + i, 60 + i % 30] for i in range(7000)]
         self.put(rec("heart_rate", "h1", at(9), at(11), samples=samples))
-        self.assertEqual(len(db.health_records()[0]["data"]["samples"]), 6000)
+        self.assertEqual(len(healthstore.health_records()[0]["data"]["samples"]), 6000)
 
     def test_upsert_and_delete_by_id_across_kinds(self):
         self.put(rec("steps", "a", at(9), at(10), count=100), rec("weight", "b", at(7), kg=81.0))
         self.put(rec("steps", "a", at(9), at(10), count=300))
-        rows = {r["id"]: r for r in db.health_records()}
+        rows = {r["id"]: r for r in healthstore.health_records()}
         self.assertEqual(rows["a"]["data"]["count"], 300)
         result = healthdata.ingest({"deleted": ["b", "missing", 5]}, now=at(14))
         self.assertEqual((result["stored"], result["deleted"]), (0, 1))
-        self.assertEqual([r["id"] for r in db.health_records()], ["a"])
+        self.assertEqual([r["id"] for r in healthstore.health_records()], ["a"])
 
     def test_old_records_are_pruned_after_the_kept_days(self):
         self.put(rec("weight", "old", on(401, 8), kg=82.0), rec("weight", "new", on(399, 8), kg=81.0))
-        self.assertEqual([r["id"] for r in db.health_records()], ["new"])
+        self.assertEqual([r["id"] for r in healthstore.health_records()], ["new"])
         settings.set_setting("health.keep_days", "30")
         self.put(rec("weight", "today", at(8), kg=80.0))
-        self.assertEqual([r["id"] for r in db.health_records()], ["today"])
+        self.assertEqual([r["id"] for r in healthstore.health_records()], ["today"])
 
     def test_bad_envelopes_are_refused(self):
         for body in ("x", {"records": {}}, {"deleted": "a"}, {"kinds": "sleep"},

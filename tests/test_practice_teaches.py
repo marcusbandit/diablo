@@ -12,6 +12,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import answers, coach, db, green, practice, practice_aids, practice_lines, practice_words, teaching
+from hub.parts.practice import store as practicestore
 from tests.test_practice import DAY, NOW, Base, said
 
 RED_WORDS = (("右", "みぎ", "right (direction)"), ("まっすぐ", "まっすぐ", "straight ahead"), ("おだいじに", "おだいじに", "get well soon, take care of yourself"),
@@ -37,11 +38,11 @@ class Case(Base):
         source = practice_words.BY_LINE.get(word) or practice._of_card(dict(coach.cards()[coach.HEARD][word]))
         state["again"] = [back for back in state["again"] if back["item"]["target"] != word]
         practice._ask(state, practice._item(source, kind, word, colour=coach.colour_of(word)), "?", at, self.rng)
-        db.coach_save(session, state["persona"], state)
+        practicestore.coach_save(session, state["persona"], state)
         return self.state["item"]
 
     def tries(self, word):
-        return [(one["how"], bool(one["right"])) for one in db.japanese_history()["tries"] if one["word"] == word]
+        return [(one["how"], bool(one["right"])) for one in practicestore.japanese_history()["tries"] if one["word"] == word]
 
     def back(self, word):
         return [back["at"] for back in self.state["again"] if back["item"]["target"] == word]
@@ -71,7 +72,7 @@ class MissCase(Case):
         self.ask("ふくろ")
         session, state = practice._open()
         state["plan"]["item"] = practice._item(practice_words.BY_LINE["水"] | {"line": "ください"}, answers.MEAN, "ください")
-        db.coach_save(session, state["persona"], state)
+        practicestore.coach_save(session, state["persona"], state)
         out = self.take("just tell me")
         self.assertNotIn("ください", " ".join(out["say"][:-1]))
         self.assertIn("ふくろ", out["say"][2])
@@ -139,7 +140,7 @@ class SentenceCase(Case):
         self.ask("いいえ")
         session, state = practice._open()
         state["plan"]["item"] = practice._item(practice_words.BY_LINE["大丈夫"], answers.MEAN, "大丈夫", colour=green.RED)
-        db.coach_save(session, state["persona"], state)
+        practicestore.coach_save(session, state["persona"], state)
         self.assertNotIn("大丈夫", self.take("No. Can you use it in a sentence?")["say"][1])
 
     def test_a_request_about_something_else_is_no_sentence_request(self):
@@ -162,7 +163,7 @@ class SentenceCase(Case):
             self.open("天気")
             session, state = practice._open()
             practice._ask(state, practice._item(prompt, answers.REPLY), "?", NOW, self.rng)
-            db.coach_save(session, state["persona"], state)
+            practicestore.coach_save(session, state["persona"], state)
             for text in texts:
                 out = self.take(text, said("unclear"))
             if len(texts) == 1:
@@ -247,7 +248,7 @@ class SpacingCase(Case):
         coach.mark("右", False, "みぎ", "right", now=NOW)
         coach.mark("右", True, how=green.TOLD, now=NOW + 60)
         coach.mark("右", True, how=green.TOLD_SAY, now=NOW + 70)
-        rows = db.japanese_history()
+        rows = practicestore.japanese_history()
         played = {card["how"]: card for card in coach.from_tries(rows["words"][0], rows["tries"])}
         for kept in rows["cards"]:
             self.assertEqual({key: played[kept["how"]][key] for key in ("box", "due", "right_count", "wrong_count")},
@@ -312,7 +313,7 @@ class FewCase(Case):
             del state[key]
         del state["plan"]["pool"]
         state["again"] = [{"item": dict(state["item"]), "at": 4}]
-        db.coach_save(session, state["persona"], state)
+        practicestore.coach_save(session, state["persona"], state)
         self.assertTrue(self.take("just tell me")["reply"])
         self.assertTrue(self.take("just tell me", at=NOW + 10)["reply"])
 
@@ -358,10 +359,10 @@ class EndingCase(Case):
         for text in ENDINGS:
             with self.subTest(text=text):
                 self.open("天気")
-                tries = len(db.japanese_history()["tries"])
+                tries = len(practicestore.japanese_history()["tries"])
                 out = self.take(text)
                 self.assertEqual((out["verdict"], out["coach"]), (answers.STOP, None))
-                self.assertEqual(len(db.japanese_history()["tries"]), tries)
+                self.assertEqual(len(practicestore.japanese_history()["tries"]), tries)
                 self.assertFalse(coach.coaching())
 
     def test_other_lines_do_not_end_it(self):
@@ -480,7 +481,7 @@ class AidsCase(Case):
             self.assertEqual(asyncio.run(practice.fill_aids(ask, NOW)), 0)
             ask.assert_awaited_once()
             self.assertEqual(json.loads(ask.await_args.args[0])[0], {"word": "傘立て", "reading": "かさたて", "meaning": "umbrella stand"})
-        db.coach_aids_add({"傘立て": {"sentence": "傘立てです", "meaning": "it is", "tip": "傘立て."}}, NOW)
+        practicestore.coach_aids_add({"傘立て": {"sentence": "傘立てです", "meaning": "it is", "tip": "傘立て."}}, NOW)
         self.assertEqual(teaching.of("傘立て")["sentence"], "傘立てです")
 
 
@@ -491,7 +492,7 @@ class ReturnCase(Case):
         state["again"] = [back for back in state["again"] if back["item"]["target"] != word]
         item = practice._coloured(dict(item, id="back", back=True, **practice.FRESH), coach.colour_of(word))
         practice._ask(state, item, practice._question(item, state, self.rng), at, self.rng)
-        db.coach_save(session, state["persona"], state)
+        practicestore.coach_save(session, state["persona"], state)
         return self.state
 
     def test_a_returning_word_is_announced_and_praised_only_when_it_stuck(self):
@@ -523,7 +524,7 @@ class ReturnCase(Case):
         session, state = practice._open()
         state["told"]["右"] = NOW - 400
         practice._ask(state, state["item"], "?", NOW, self.rng)
-        db.coach_save(session, state["persona"], state)
+        practicestore.coach_save(session, state["persona"], state)
         self.take("left", said("answer"))
         self.assertNotRegex(self.take("right")["say"][0], "stuck|kept|stayed")
 
@@ -539,7 +540,7 @@ class ReturnCase(Case):
             self.assertEqual(self.state["item"]["target"], last)
             session, state = practice._open()
             state["words"] = {last: {"meaning": "", "worked": True, "stuck": False}}
-            db.coach_save(session, state["persona"], state)
+            practicestore.coach_save(session, state["persona"], state)
             practice.stop(NOW + 3610 + seed * 60)
 
 

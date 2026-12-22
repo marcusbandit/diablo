@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from hub import db, devices, files, lockguard, mailbox, modules, server, standby, toolcall, tools
 from hub.modules import meals
+from hub.parts.meals import store as mealstore
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -74,23 +75,23 @@ class MealCase(unittest.TestCase):
             meal = meals.log("a big bowl of ramen", now=at(19))
             self.assertIsNone(meal["kcal"])
             self.assertEqual(meal["what"], "A big bowl of ramen")
-            self.assertEqual(db.meal(meal["id"])["text"], "a big bowl of ramen")
-        self.assertEqual(len(db.meals()), 3)
+            self.assertEqual(mealstore.meal(meal["id"])["text"], "a big bowl of ramen")
+        self.assertEqual(len(mealstore.meals()), 3)
 
     def test_any_estimate_error_keeps_the_meal(self):
         self.thought.side_effect = AttributeError("'list' object has no attribute 'get'")
         meal = meals.log("toast", now=at(9))
         self.assertIsNone(meal["kcal"])
-        self.assertEqual(len(db.meals()), 1)
+        self.assertEqual(len(mealstore.meals()), 1)
 
     def test_a_retry_with_the_same_client_id_logs_once(self):
         first = meals.log("two eggs", now=at(9), client_id="abc")
         again = meals.log("two eggs", now=at(9, 5), client_id="abc")
         self.assertEqual(first["id"], again["id"])
-        self.assertEqual(len(db.meals()), 1)
+        self.assertEqual(len(mealstore.meals()), 1)
         self.assertEqual(self.thought.call_count, 1)
         meals.log("two eggs", now=at(9, 6), client_id="other")
-        self.assertEqual(len(db.meals()), 2)
+        self.assertEqual(len(mealstore.meals()), 2)
 
     def test_an_out_of_range_ago_is_clamped(self):
         now = at(15)
@@ -226,7 +227,7 @@ class MealCase(unittest.TestCase):
             "protein_g": 18.0, "carbs_g": 90.0, "fat_g": 4.0, "saturated_fat_g": 1.0, "fibre_g": 2.0,
             "sugar_g": 3.0, "salt_g": 0.5, "iron_mg": 2.5}})
         meals.log("pasta with pesto", now=at(19))
-        db.add_meal(at(20), "an old toast", 120, {"what": "Toast", "items": [{"name": "Toast", "kcal": 120}],
+        mealstore.add_meal(at(20), "an old toast", 120, {"what": "Toast", "items": [{"name": "Toast", "kcal": 120}],
                                                   "estimated": True}, "app")
         sums = meals.today_sums(at(21))
         self.assertEqual((sums["kcal"], sums["meals"], sums["with_nutrients"], sums["without_nutrients"]), (1420, 3, 2, 1))
@@ -263,7 +264,7 @@ class MealCase(unittest.TestCase):
         self.assertEqual(meal["text"], "Rice 300 g, Broccoli 90 g")
         system, prompt, schema, model, effort = self.thought.call_args.args
         self.assertEqual((system, prompt, schema), (meals.ITEMS_SYSTEM, "Broccoli, 90 g", meals.ITEMS_SCHEMA))
-        self.assertEqual(db.meal(meal["id"])["detail"]["from"], "photo")
+        self.assertEqual(mealstore.meal(meal["id"])["detail"]["from"], "photo")
 
     def test_a_failed_item_estimate_keeps_the_food(self):
         self.thought.side_effect = RuntimeError("down")
@@ -290,10 +291,10 @@ class MealCase(unittest.TestCase):
     def test_a_meal_from_kept_photo_items_names_the_photo_model(self):
         base = meals.item(food("rice", 200, 260, 5, 56, 0.6))
         meal = meals.log_items([{"name": "Rice", "grams": 100, "base": base}], now=at(12), photo="c" * 24)
-        self.assertEqual(db.meal(meal["id"])["detail"]["model"], meals.MODEL)
+        self.assertEqual(mealstore.meal(meal["id"])["detail"]["model"], meals.MODEL)
         self.thought.assert_not_called()
         typed = meals.log_items([{"name": "Rice", "grams": 100, "base": base}], now=at(12))
-        self.assertNotIn("model", db.meal(typed["id"])["detail"])
+        self.assertNotIn("model", mealstore.meal(typed["id"])["detail"])
         with self.assertRaises(meals.MealError):
             meals.log_items([], now=at(18))
 
@@ -303,7 +304,7 @@ class MealCase(unittest.TestCase):
         self.assertEqual((meal["items"][0]["grams"], meal["items"][0]["kcal"]), (100, 260))
 
     def test_edit_and_reestimate(self):
-        db.add_meal(at(12), "chicken salad", 400, {"what": "Chicken salad", "items": [{"name": "Chicken salad", "kcal": 400}],
+        mealstore.add_meal(at(12), "chicken salad", 400, {"what": "Chicken salad", "items": [{"name": "Chicken salad", "kcal": 400}],
                                                    "estimated": True}, "app")
         old = meals.last()
         self.assertIsNone(old["nutrients"])
@@ -313,8 +314,8 @@ class MealCase(unittest.TestCase):
         self.assertEqual(again["nutrients"]["protein_g"], 35)
         edited = meals.edit(old["id"], [{"name": "Chicken salad", "grams": 175, "base": again["items"][0]}], what="Half a salad")
         self.assertEqual((edited["kcal"], edited["what"], edited["nutrients"]["protein_g"]), (210, "Half a salad", 17.5))
-        self.assertIn("edited", db.meal(old["id"])["detail"])
-        self.assertEqual(db.meal(old["id"])["text"], "Chicken salad 175 g")
+        self.assertIn("edited", mealstore.meal(old["id"])["detail"])
+        self.assertEqual(mealstore.meal(old["id"])["text"], "Chicken salad 175 g")
         with self.assertRaises(meals.MealError):
             meals.edit(old["id"], [])
         with self.assertRaises(meals.MealError):
@@ -328,7 +329,7 @@ class MealCase(unittest.TestCase):
         said = modules.act("meals", "log", {"items": [{"name": "apple", "grams": 180}], "client_id": "x1"})
         self.assertEqual(said, "Apple, about 95 kcal.")
         modules.act("meals", "log", {"items": [{"name": "apple", "grams": 180}], "client_id": "x1"})
-        self.assertEqual(len(db.meals()), 1)
+        self.assertEqual(len(mealstore.meals()), 1)
         meal = meals.recent()[0]
         said = modules.act("meals", "edit", {"id": meal["id"], "items": [{"name": "Apple", "grams": 90, "base": meal["items"][0]}]})
         self.assertEqual(said, "Apple, about 48 kcal.")
@@ -348,7 +349,7 @@ class MealCase(unittest.TestCase):
         self.assertEqual([i["name"] for i in draft["items"]], ["2 fried eggs", "Toast"])
         self.assertEqual((draft["kcal"], draft["nutrients"]["protein_g"], draft["photo"]), (285, 16.5, record["id"]))
         self.assertEqual(draft["items"][1]["confidence"], "medium")
-        self.assertEqual(len(db.meals()), 0)
+        self.assertEqual(len(mealstore.meals()), 0)
         with self.assertRaises(meals.MealError):
             meals.recognise(record["id"], vision=lambda data: {"food": False, "items": []})
         with self.assertRaises(meals.MealError):

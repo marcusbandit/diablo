@@ -10,6 +10,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import agent, answers, brains, charter, coach, db, furigana, green, intro, japanese, lockguard, mcp_server, practice, tools
+from hub.parts.practice import store as practicestore
 
 DAY = 86400
 NOW = 1_800_000_000
@@ -109,7 +110,7 @@ class CoachCase(unittest.TestCase):
         said = coach.tool({"action": "mark", "marks": [{"word": "水", "right": True}, {"right": True}]},
                           self.store.get, self.store.put, NOW)
         self.assertIn("nothing was recorded", said)
-        self.assertIsNone(db.japanese_word("水"))
+        self.assertIsNone(practicestore.japanese_word("水"))
 
     def test_only_a_real_yes_counts_as_right(self):
         self.assertEqual(coach.mark("水", "false", now=NOW)["wrong_count"], 1)
@@ -287,7 +288,7 @@ class SpellingCase(CoachCase):
         self.assertEqual((row["word"], row["colour"], row["days"], row["right"]), ("水", green.GREEN, 3, 3))
         self.assertEqual([one[1:] for one in all_tries()], [one[1:] for one in before])
         self.assertEqual({one[0] for one in all_tries()}, {"水"})
-        kept = db.japanese_word("水")
+        kept = practicestore.japanese_word("水")
         self.assertEqual((kept["right_count"], kept["added"]), (3, NOW - 9 * DAY))
         self.assertEqual(coach.settle(), {})
 
@@ -304,13 +305,13 @@ class SpellingCase(CoachCase):
         self.two_waters()
         with mock.patch.object(coach, "_keep", side_effect=OSError("full")):
             self.assertRaises(OSError, coach.settle)
-        self.assertEqual({row["word"] for row in db.japanese_words()}, {"みず", "水"})
+        self.assertEqual({row["word"] for row in practicestore.japanese_words()}, {"みず", "水"})
 
     def test_a_failed_write_changes_nothing(self):
         self.two_waters()
         with mock.patch.object(coach, "from_tries", return_value=[{"word": "水"}]):
             self.assertRaises(KeyError, coach.settle)
-        self.assertEqual({row["word"] for row in db.japanese_words()}, {"みず", "水"})
+        self.assertEqual({row["word"] for row in practicestore.japanese_words()}, {"みず", "水"})
         self.assertEqual(coach.settle(), {"みず": "水"})
 
     def test_a_kana_word_takes_the_spelling_of_the_practice_lines(self):
@@ -355,7 +356,7 @@ class SpellingCase(CoachCase):
         self.assertEqual(coach.cards()[coach.HEARD]["雨"], box)
 
     def test_the_words_opus_wrote_are_kept_under_one_spelling_too(self):
-        db.coach_bank_add([{"line": "みずがいい", "reading": "みずがいい", "meaning": "water is good", "level": 2, "accept": [],
+        practicestore.coach_bank_add([{"line": "みずがいい", "reading": "みずがいい", "meaning": "water is good", "level": 2, "accept": [],
                             "words": [{"word": "みず", "reading": "みず", "meaning": "water"}]}], NOW)
         self.assertEqual(coach.bank()[-1]["words"][0]["word"], "水")
 

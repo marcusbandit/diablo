@@ -15,7 +15,7 @@ import datetime as dt
 import logging
 import subprocess
 
-from . import checkins, creatine, db, mailbox
+from . import checkins, creatine, mailbox
 from .modules import meals
 
 log = logging.getLogger(__name__)
@@ -50,7 +50,7 @@ def ticked_days():
 def logged_days():
     """The days of meals that name creatine."""
     found = set()
-    for row in db.meals():
+    for row in meals.store.meals():
         meal = meals.shape(row)
         if checkins.meal_has_creatine(meal):
             found.add(meals.day_of(meal["ts"]).isoformat())
@@ -72,7 +72,7 @@ def doses(until, recent, recent_doses, earlier_doses, apply=False):
     already. Nothing is written unless apply."""
     days = creatine_days(until)
     newest = days[max(len(days) - recent, 0):] if recent > 0 else []
-    have = {d["day"] for d in db.creatine_doses()}
+    have = {d["day"] for d in meals.store.creatine_doses()}
     out = {"recent": [], "earlier": [], "had": [d for d in days if d in have], "applied": bool(apply)}
     for day in days:
         if day in have:
@@ -81,7 +81,7 @@ def doses(until, recent, recent_doses, earlier_doses, apply=False):
         out[which].append(day)
         if apply:
             for ml in (recent_doses if which == "recent" else earlier_doses):
-                db.add_creatine_dose(day, noon(day), float(ml), SOURCE, estimated=True)
+                meals.store.add_creatine_dose(day, noon(day), float(ml), SOURCE, estimated=True)
     out["filled"] = len(out["recent"]) + len(out["earlier"])
     return out
 
@@ -92,7 +92,7 @@ def entry_line(meal):
 
 
 def waiting():
-    return [m for m in (meals.shape(row) for row in db.meals()) if not has_creatine(m)]
+    return [m for m in (meals.shape(row) for row in meals.store.meals()) if not has_creatine(m)]
 
 
 def has_creatine(meal):
@@ -125,7 +125,7 @@ def read(batch):
 
 def store(meal_id, values):
     """Writes the creatine of an entry's foods into its stored detail, nothing else in it changes."""
-    row = db.meal(meal_id)
+    row = meals.store.meal(meal_id)
     if row is None:
         return False
     detail = dict(row["detail"] or {})
@@ -137,12 +137,12 @@ def store(meal_id, values):
     total = round(sum(values), 1)
     detail["nutrients"] = dict(detail.get("nutrients") or {}, creatine_g=total)
     detail["creatine_read"] = True
-    return db.update_meal(meal_id, row["kcal"], detail)
+    return meals.store.update_meal(meal_id, row["kcal"], detail)
 
 
 def food(apply=False, batch=BATCH):
     """Adds the food's creatine to every entry that has none. Returns how many entries it read and how many it could not."""
-    todo = [m for m in waiting() if not db.meal(m["id"])["detail"].get("creatine_read")]
+    todo = [m for m in waiting() if not meals.store.meal(m["id"])["detail"].get("creatine_read")]
     out = {"entries": len(todo), "read": 0, "missed": 0, "applied": bool(apply), "grams": 0.0}
     if not apply:
         return out

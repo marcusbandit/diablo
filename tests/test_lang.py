@@ -8,8 +8,9 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import answers, coach, db, furigana, grammar, japanese, lang, practice, practice_words, pronunciation, replycheck, romaji, saying, settings, stt
+from hub import answers, coach, db, furigana, japanese, lang, practice, practice_words, pronunciation, replycheck, romaji, saying, settings, stt
 from hub.lang import ja
+from hub.parts.practice import grammar, store as practicestore
 
 NOW = 1_800_000_000
 
@@ -91,7 +92,7 @@ class Database(unittest.TestCase):
 
 class StorageCase(Database):
     def test_every_practice_table_has_a_lang_column_defaulting_to_japanese(self):
-        for table in db.PRACTICE_TABLES:
+        for table in practicestore.PRACTICE_TABLES:
             columns = {row["name"]: row for row in db._conn.execute(f"PRAGMA table_info({table})")}
             self.assertIn("lang", columns, table)
             self.assertEqual(columns["lang"]["dflt_value"], "'ja'", table)
@@ -106,58 +107,58 @@ class StorageCase(Database):
         conn.commit()
         conn.close()
         db.init(old)
-        self.assertEqual([(row["word"], row["lang"]) for row in db.japanese_words()], [("水", "ja")])
+        self.assertEqual([(row["word"], row["lang"]) for row in practicestore.japanese_words()], [("水", "ja")])
         keys = sorted((row["pk"], row["name"]) for row in db._conn.execute("PRAGMA table_info(japanese_words)") if row["pk"])
         self.assertEqual([name for _, name in keys], ["lang", "word"])
         db.init(old)
-        self.assertEqual(len(db.japanese_words()), 1)
+        self.assertEqual(len(practicestore.japanese_words()), 1)
 
     def test_one_spelling_in_two_languages_is_two_words(self):
-        db.japanese_try("水", "みず", "water", True, "heard", "heard", 3, NOW, NOW)
-        db.japanese_try("水", "shuǐ", "water", False, "heard", "heard", 0, NOW, NOW, lang="zh")
-        ja_word, zh_word = db.japanese_word("水"), db.japanese_word("水", "zh")
+        practicestore.japanese_try("水", "みず", "water", True, "heard", "heard", 3, NOW, NOW)
+        practicestore.japanese_try("水", "shuǐ", "water", False, "heard", "heard", 0, NOW, NOW, lang="zh")
+        ja_word, zh_word = practicestore.japanese_word("水"), practicestore.japanese_word("水", "zh")
         self.assertEqual((ja_word["right_count"], ja_word["wrong_count"]), (1, 0))
         self.assertEqual((zh_word["right_count"], zh_word["wrong_count"]), (0, 1))
-        self.assertEqual(db.japanese_card("水", "heard")["box"], 3)
-        self.assertEqual(db.japanese_card("水", "heard", "zh")["box"], 0)
-        db.japanese_settle(db.japanese_words("zh"), db.japanese_cards("zh"), {}, "practice.settled.test", "1", lang="zh")
-        self.assertEqual(db.japanese_card("水", "heard")["box"], 3)
+        self.assertEqual(practicestore.japanese_card("水", "heard")["box"], 3)
+        self.assertEqual(practicestore.japanese_card("水", "heard", "zh")["box"], 0)
+        practicestore.japanese_settle(practicestore.japanese_words("zh"), practicestore.japanese_cards("zh"), {}, "practice.settled.test", "1", lang="zh")
+        self.assertEqual(practicestore.japanese_card("水", "heard")["box"], 3)
 
     def test_a_try_is_kept_under_its_language(self):
-        db.japanese_try("水", "みず", "water", True, "heard", "heard", 1, NOW, NOW)
-        db.japanese_try("agua", "", "water", True, "heard", "heard", 1, NOW, NOW, lang="es")
-        self.assertEqual([row["word"] for row in db.japanese_words()], ["水"])
-        self.assertEqual([row["word"] for row in db.japanese_words("es")], ["agua"])
-        self.assertEqual([row["word"] for row in db.japanese_cards("es")], ["agua"])
-        self.assertEqual([row["word"] for row in db.japanese_recent(5)], ["水"])
-        self.assertIsNone(db.japanese_card("agua", "heard"))
-        self.assertIsNone(db.japanese_word("水", "es"))
+        practicestore.japanese_try("水", "みず", "water", True, "heard", "heard", 1, NOW, NOW)
+        practicestore.japanese_try("agua", "", "water", True, "heard", "heard", 1, NOW, NOW, lang="es")
+        self.assertEqual([row["word"] for row in practicestore.japanese_words()], ["水"])
+        self.assertEqual([row["word"] for row in practicestore.japanese_words("es")], ["agua"])
+        self.assertEqual([row["word"] for row in practicestore.japanese_cards("es")], ["agua"])
+        self.assertEqual([row["word"] for row in practicestore.japanese_recent(5)], ["水"])
+        self.assertIsNone(practicestore.japanese_card("agua", "heard"))
+        self.assertIsNone(practicestore.japanese_word("水", "es"))
 
     def test_grammar_and_said_are_kept_under_their_language(self):
-        db.japanese_grammar_add("は", "told", NOW)
-        db.japanese_grammar_add("el", "told", NOW, lang="es")
-        self.assertEqual([row["point"] for row in db.japanese_grammar()], ["は"])
-        db.japanese_said_add({"word": "水", "line": "水", "reading": "みず", "problem": "", "at": NOW, "right": 1})
-        db.japanese_said_add({"word": "agua", "line": "agua", "reading": "", "problem": "", "at": NOW, "right": 1}, lang="es")
-        self.assertEqual([row["word"] for row in db.japanese_said()], ["水"])
-        self.assertEqual([row["word"] for row in db.japanese_said("agua", lang="es")], ["agua"])
+        practicestore.japanese_grammar_add("は", "told", NOW)
+        practicestore.japanese_grammar_add("el", "told", NOW, lang="es")
+        self.assertEqual([row["point"] for row in practicestore.japanese_grammar()], ["は"])
+        practicestore.japanese_said_add({"word": "水", "line": "水", "reading": "みず", "problem": "", "at": NOW, "right": 1})
+        practicestore.japanese_said_add({"word": "agua", "line": "agua", "reading": "", "problem": "", "at": NOW, "right": 1}, lang="es")
+        self.assertEqual([row["word"] for row in practicestore.japanese_said()], ["水"])
+        self.assertEqual([row["word"] for row in practicestore.japanese_said("agua", lang="es")], ["agua"])
 
     def test_settle_never_touches_another_language(self):
-        db.japanese_try("agua", "", "water", True, "heard", "heard", 1, NOW, NOW, lang="es")
+        practicestore.japanese_try("agua", "", "water", True, "heard", "heard", 1, NOW, NOW, lang="es")
         coach.mark("水", True, "みず", "water", now=NOW)
         coach.mark("みず", True, now=NOW + 60)
-        db.japanese_settle([], [], {}, "practice.settled.test", "1", lang="ja")
-        self.assertEqual(db.japanese_words(), [])
-        self.assertEqual([row["word"] for row in db.japanese_words("es")], ["agua"])
-        self.assertEqual([row["word"] for row in db.japanese_cards("es")], ["agua"])
-        self.assertEqual(len(db.japanese_history("es")["tries"]), 1)
+        practicestore.japanese_settle([], [], {}, "practice.settled.test", "1", lang="ja")
+        self.assertEqual(practicestore.japanese_words(), [])
+        self.assertEqual([row["word"] for row in practicestore.japanese_words("es")], ["agua"])
+        self.assertEqual([row["word"] for row in practicestore.japanese_cards("es")], ["agua"])
+        self.assertEqual(len(practicestore.japanese_history("es")["tries"]), 1)
 
     def test_coach_settles_only_the_active_language(self):
-        db.japanese_try("agua", "", "water", True, "heard", "heard", 1, NOW, NOW, lang="es")
+        practicestore.japanese_try("agua", "", "water", True, "heard", "heard", 1, NOW, NOW, lang="es")
         coach.mark("水", True, "みず", "water", now=NOW)
         self.assertEqual(coach.language(), "ja")
         self.assertEqual([row["word"] for row in coach.words()], ["水"])
-        self.assertEqual([row["word"] for row in db.japanese_words("es")], ["agua"])
+        self.assertEqual([row["word"] for row in practicestore.japanese_words("es")], ["agua"])
 
 
 class GateCase(Database):
@@ -195,7 +196,7 @@ class PracticeBugCase(Database):
     def test_a_clip_weighed_after_the_session_ended_is_dropped(self):
         job = {"session": 4, "word": "水", "again": None}
         with mock.patch.object(practice, "_open", return_value=(5, {"status": "asking"})), \
-                mock.patch.object(db, "coach_session", return_value=None), \
+                mock.patch.object(practicestore, "coach_session", return_value=None), \
                 mock.patch.object(practice.accent_lesson, "due") as due:
             practice._weighed(job, [], {}, "", None, {}, NOW, random.Random(1))
             practice._weighed(job, [], {}, "wrong", None, {}, NOW, random.Random(1))

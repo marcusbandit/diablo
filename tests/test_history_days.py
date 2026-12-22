@@ -13,6 +13,8 @@ from fastapi.testclient import TestClient
 
 from hub import db, devices, server, settings, standby
 from hub.modules import exercises, health, meals, workout
+from hub.parts.health import store as healthstore
+from hub.parts.meals import store as mealstore
 from test_modules import ModuleCase
 
 TOKEN = "test-token"
@@ -35,7 +37,7 @@ def burned(rid, start, end, kcal, origin="com.example.watch"):
 
 def eat(ago, hour, kcal=600, kind="meal", nutrients=None, minute=0):
     detail = {"what": "Food", "kind": kind, "kind_by": "him", "nutrients": nutrients}
-    return db.add_meal(at(hour, minute, ago), "food", kcal, detail, "app")
+    return mealstore.add_meal(at(hour, minute, ago), "food", kcal, detail, "app")
 
 
 class HistoryCase(unittest.TestCase):
@@ -45,7 +47,7 @@ class HistoryCase(unittest.TestCase):
         db.init(str(Path(self.tmp.name) / "diablo.db"))
 
     def watch(self, ago, kcal, origin="com.example.watch", hours=24):
-        db.put_health_records([burned(f"{origin}-{ago}", at(4, ago=ago), at(4, ago=ago) + hours * HOUR, kcal, origin)], received=at(12))
+        healthstore.put_health_records([burned(f"{origin}-{ago}", at(4, ago=ago), at(4, ago=ago) + hours * HOUR, kcal, origin)], received=at(12))
 
     def rows(self, since, until, now=None, detail=None):
         out = meals.days(day(since).isoformat(), day(until).isoformat(), detail, now=now or at(20))
@@ -54,7 +56,7 @@ class HistoryCase(unittest.TestCase):
 
 class BurnTest(HistoryCase):
     def test_a_record_across_the_roll_counts_for_the_part_inside(self):
-        db.put_health_records([burned("a", at(0, ago=1), at(8, ago=1), 800), burned("b", at(8, ago=1), at(4), 2000)], received=at(12))
+        healthstore.put_health_records([burned("a", at(0, ago=1), at(8, ago=1), 800), burned("b", at(8, ago=1), at(4), 2000)], received=at(12))
         found = health.burn(at(4, ago=1), at(4), now=at(20))
         self.assertEqual(found, {"kcal": 2400, "until": at(4), "state": "whole"})
 
@@ -69,18 +71,18 @@ class BurnTest(HistoryCase):
         self.assertEqual(health.burn(at(4, ago=1), at(4), now=at(20))["kcal"], 2300)
 
     def test_overlapping_records_never_count_twice(self):
-        db.put_health_records([burned("a", at(4, ago=1), at(4), 2000), burned("b", at(4, ago=1), at(4), 2000)], received=at(12))
+        healthstore.put_health_records([burned("a", at(4, ago=1), at(4), 2000), burned("b", at(4, ago=1), at(4), 2000)], received=at(12))
         self.assertEqual(health.burn(at(4, ago=1), at(4), now=at(20))["kcal"], 2000)
 
     def test_a_running_day_counts_one_apps_overlapping_records_once(self):
         hourly = [burned(f"h{n}", at(4) + n * HOUR, at(5) + n * HOUR, 100) for n in range(8)]
-        db.put_health_records([*hourly, burned("sum", at(4), at(12), 800)], received=at(12))
+        healthstore.put_health_records([*hourly, burned("sum", at(4), at(12), 800)], received=at(12))
         found = health.burn(at(4), at(4, ago=-1), now=at(12))
         self.assertEqual((round(found["kcal"]), found["state"], found["until"]), (800, "running", at(12)))
 
     def test_one_fragment_twice_does_not_cover_a_day(self):
         self.watch(1, 2300)
-        db.put_health_records([burned(f"x{n}", at(4, ago=1), at(17, ago=1), 2800, "com.example.other") for n in range(2)], received=at(12))
+        healthstore.put_health_records([burned(f"x{n}", at(4, ago=1), at(17, ago=1), 2800, "com.example.other") for n in range(2)], received=at(12))
         self.assertEqual(health.burn(at(4, ago=1), at(4), now=at(20))["kcal"], 2300)
 
     def test_a_day_half_covered_is_part_and_today_is_running(self):

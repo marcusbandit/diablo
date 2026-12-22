@@ -121,7 +121,9 @@ reference, `".file:name"` in the same folder:
 - `settings` are its keys with their defaults, read with `settings.get`. A longer list stands in the
   folder's `settings.py`. A default the box itself answers, such as a machine's name, is a function.
 - `tables` is its `CREATE TABLE IF NOT EXISTS` SQL. They are made on every hub, also while the part
-  is off, so nothing it stored is lost.
+  is off, so nothing it stored is lost. The functions that read and write them stand in the same
+  `store.py` and open the database with `db.read()`, `db.write()` or, to read and write as one step,
+  `db.transaction()`: `with db.write() as conn: conn.execute(...)`. hub/db.py holds only the core's tables.
 - `upgrade` names a function that gets the open database before that SQL runs, for a table that has
   changed since it was made: `db.add_columns(conn, "kettle_boils", {"cups": "INTEGER"})`.
 - `routes` is a FastAPI `APIRouter` with full paths such as `/v1/kettle`. The hub's token is asked
@@ -135,6 +137,9 @@ reference, `".file:name"` in the same folder:
   to be asked says so here, and whoever has the moment calls `parts.hooks("<moment>")`:
   - `notice`, `async (Notice)`: before a message for the owner goes out (hub/notices.py). It may change
     the notice, add to it, or answer itself, and then nothing is sent.
+  - `calendar`, `(first, last)`: the calendar entries between two ISO dates, for what comes up (hub/upcoming.py).
+  - `health records`, `(kinds, since, until)`: what a watch or phone recorded, for when he got up.
+  - `last heard`, `()`: when he last spoke in the part's own conversation, or None.
   - `packs needed`, `(text, machine, state)`: the names of the packs a line needs for sure.
   - `reminder`, `async (Notice)`: before a reminder that comes due goes out (hub/duereminders.py).
 - `needs` may name another part with `component("<id>")`. A part imports the core and the parts it

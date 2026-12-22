@@ -44,7 +44,8 @@ import subprocess
 import time
 from pathlib import Path
 
-from .. import creatine, db, owner, settings
+from .. import creatine, owner, settings
+from ..parts.meals import store
 from .common import ActFailed
 
 log_ = logging.getLogger(__name__)
@@ -551,7 +552,7 @@ def already(client_id, now):
     """The meal a client already logged under this id, so a retry after a lost answer adds nothing."""
     if not client_id:
         return None
-    for row in db.meals(since=now - 2 * 86400 - MAX_AGO_MIN * 60):
+    for row in store.meals(since=now - 2 * 86400 - MAX_AGO_MIN * 60):
         if (row.get("detail") or {}).get("client_id") == client_id:
             return shape(row)
     return None
@@ -597,9 +598,9 @@ def log(text, source="diablo", now=None, ago_min=None, client_id=None, kind=None
         detail["client_id"] = client_id
     kcal = guess["kcal"] if guess else None
     settle_kind(detail, text, kcal, kind, (guess or {}).get("kind"))
-    meal_id = db.add_meal(now - ago * 60, text, kcal, detail, source, created=now)
+    meal_id = store.add_meal(now - ago * 60, text, kcal, detail, source, created=now)
     note_creatine(meal_id, now - ago * 60, text, guess)
-    return shape(db.meal(meal_id))
+    return shape(store.meal(meal_id))
 
 
 def note_creatine(meal_id, ts, text, guess=None):
@@ -642,15 +643,15 @@ def log_items(raw_items, source="app", now=None, ago_min=None, client_id=None, w
         detail["client_id"] = client_id
     text = clean(foods_text(foods)) or what
     settle_kind(detail, text, sum_kcal(foods), kind)
-    meal_id = db.add_meal(now - ago * 60, text, sum_kcal(foods), detail, source, created=now)
-    return shape(db.meal(meal_id))
+    meal_id = store.add_meal(now - ago * 60, text, sum_kcal(foods), detail, source, created=now)
+    return shape(store.meal(meal_id))
 
 
 def _row(meal_id):
     number = _int(str(meal_id if meal_id is not None else "").strip().lstrip("#") or None, 1, 2 ** 62)
     if number is None:
         raise MealError("give the meal's id from meal_status")
-    row = db.meal(number)
+    row = store.meal(number)
     if row is None:
         raise MealError(f"no meal {number}")
     return row
@@ -676,8 +677,8 @@ def edit(meal_id, raw_items, what=None, now=None):
         detail.pop("nutrients", None)
     text = clean(foods_text(foods))
     settle_kind(detail, text, sum_kcal(foods))
-    db.update_meal(row["id"], sum_kcal(foods), detail, text=text)
-    return shape(db.meal(row["id"]))
+    store.update_meal(row["id"], sum_kcal(foods), detail, text=text)
+    return shape(store.meal(row["id"]))
 
 
 def reestimate(meal_id):
@@ -694,9 +695,9 @@ def reestimate(meal_id):
     if found:
         detail["nutrients"] = found
     settle_kind(detail, row["text"], guess["kcal"], model=guess.get("kind"))
-    db.update_meal(row["id"], guess["kcal"], detail)
+    store.update_meal(row["id"], guess["kcal"], detail)
     note_creatine(row["id"], row["ts"], row["text"], guess)
-    return shape(db.meal(row["id"]))
+    return shape(store.meal(row["id"]))
 
 
 def set_kind(kind, meal_id=None):
@@ -705,15 +706,15 @@ def set_kind(kind, meal_id=None):
     if kind is None:
         raise MealError("kind is meal, snack or drink")
     if meal_id in (None, ""):
-        rows = [r for r in db.meals(limit=LOOK_BACK) if not imported(r)]
+        rows = [r for r in store.meals(limit=LOOK_BACK) if not imported(r)]
         if not rows:
             raise MealError("nothing is logged yet")
         row = max(rows, key=lambda r: (r["created"] or 0, r["id"]))
     else:
         row = _row(meal_id)
-    if not db.set_meal_kind(row["id"], kind, "him"):
+    if not store.set_meal_kind(row["id"], kind, "him"):
         raise MealError(f"no meal {row['id']}")
-    return shape(db.meal(row["id"]))
+    return shape(store.meal(row["id"]))
 
 
 def sort_line(meal):
@@ -728,7 +729,7 @@ def sort_waiting():
     changed while it looked waits for the next look."""
     from .. import mailbox
 
-    rows = db.meals_to_sort(SORT_BATCH)
+    rows = store.meals_to_sort(SORT_BATCH)
     if not rows:
         return 0
     waiting = [shape(row) for row in rows]
@@ -739,7 +740,7 @@ def sort_waiting():
         raise MealError("the sorting gave no entries")
     said = {e.get("id"): e.get("kind") for e in entries if isinstance(e, dict) and e.get("kind") in KINDS}
     for row, meal in zip(rows, waiting):
-        db.set_meal_kind(meal["id"], said.get(meal["id"], meal["kind"]), "model", judged=row)
+        store.set_meal_kind(meal["id"], said.get(meal["id"], meal["kind"]), "model", judged=row)
     log_.info("sorted %s meal log entries into meals, snacks and drinks", len(waiting))
     return len(waiting)
 
@@ -822,8 +823,8 @@ def twins(rows):
 def keep_both(meal_id):
     """He said two entries that look the same are two meals."""
     row = _row(meal_id)
-    db.update_meal(row["id"], row["kcal"], dict(row["detail"], settled=True))
-    return shape(db.meal(row["id"]))
+    store.update_meal(row["id"], row["kcal"], dict(row["detail"], settled=True))
+    return shape(store.meal(row["id"]))
 
 
 def _ffmpeg():
@@ -931,14 +932,14 @@ def recognise(file_id, vision=None):
 
 def last(now=None):
     """The last real meal. Snacks and drinks never count as having eaten."""
-    return next((m for m in (shape(r) for r in db.meals(until=now, limit=LOOK_BACK)) if m["kind"] == MEAL), None)
+    return next((m for m in (shape(r) for r in store.meals(until=now, limit=LOOK_BACK)) if m["kind"] == MEAL), None)
 
 
 def small_since(meal, now=None):
     """The snacks and drinks since a meal, newest first; today's when there is no meal to count from."""
     now = time.time() if now is None else now
     since = meal["ts"] if meal else day_start(now)
-    return [m for m in (shape(r) for r in db.meals(since=since, until=now)) if m["kind"] != MEAL]
+    return [m for m in (shape(r) for r in store.meals(since=since, until=now)) if m["kind"] != MEAL]
 
 
 def usual(now=None):
@@ -947,7 +948,7 @@ def usual(now=None):
     now = time.time() if now is None else now
     since = day_start(day_start(now) - RHYTHM_DAYS * 86400)
     days = {}
-    for meal in (shape(r) for r in db.meals(since=since, until=now)):
+    for meal in (shape(r) for r in store.meals(since=since, until=now)):
         day = day_start(meal["ts"])
         if meal["kind"] == MEAL and (day not in days or (meal["kcal"] or 0) > (days[day]["kcal"] or 0)):
             days[day] = meal
@@ -977,7 +978,7 @@ def start_of(day):
 
 def today_meals(now=None):
     now = time.time() if now is None else now
-    return [shape(r) for r in db.meals(since=day_start(now), until=now)]
+    return [shape(r) for r in store.meals(since=day_start(now), until=now)]
 
 
 def today_total(now=None):
@@ -1010,12 +1011,12 @@ def today_sums(now=None):
 
 
 def recent(limit=RECENT):
-    return [shape(r) for r in db.meals(limit=limit)]
+    return [shape(r) for r in store.meals(limit=limit)]
 
 
 def remove(meal_id):
     row = _row(meal_id)
-    if not db.remove_meal(row["id"]):
+    if not store.remove_meal(row["id"]):
         raise MealError(f"no meal {row['id']}")
     return shape(row)
 
@@ -1253,7 +1254,7 @@ def room(now=None, sums=None):
     """The app's Meals room: today's sums and the latest meals with their foods, each with the start of
     the meal day it counts for, so the app groups them by the hub's own 04:00 roll."""
     now = time.time() if now is None else now
-    rows = [shape(r) for r in db.meals(limit=ROOM_MEALS)]
+    rows = [shape(r) for r in store.meals(limit=ROOM_MEALS)]
     same = twins(rows)
     return {
         "kind": "meals", "title": TITLE,
@@ -1313,7 +1314,7 @@ def day_rows(asked, now):
     """day_row() for each of the dates asked, which follow one another."""
     by_day = {}
     if asked:
-        for row in db.meals(since=start_of(asked[0]), until=min(now, start_of(asked[-1] + dt.timedelta(days=1)))):
+        for row in store.meals(since=start_of(asked[0]), until=min(now, start_of(asked[-1] + dt.timedelta(days=1)))):
             by_day.setdefault(day_of(row["ts"]), []).append(shape(row))
     return [day_row(day, by_day.get(day, []), now) for day in asked]
 
@@ -1338,7 +1339,7 @@ def days(since, until, detail=None, average=None, now=None):
     recent = recent_days(now)
     aims = goals.every(recent, now)
     rows = [dict(row, marks=goals.marks(row, aims)) for row in day_rows(asked, now)]
-    oldest = db.first_meal()
+    oldest = store.first_meal()
     out = {
         "today": today.isoformat(), "first": day_of(oldest).isoformat() if oldest is not None else None,
         "targets": targets(), "estimated": True, "now": now,
@@ -1365,7 +1366,7 @@ def goal_detail(key, since, until, now=None):
     if key not in goals.KINDS:
         raise MealError(f"no target called {key}")
     asked = wanted_days(since, until, day_of(now))
-    rows = [shape(r) for r in db.meals(since=start_of(asked[0]), until=min(now, start_of(asked[-1] + dt.timedelta(days=1)) - 1e-3))] if asked else []
+    rows = [shape(r) for r in store.meals(since=start_of(asked[0]), until=min(now, start_of(asked[-1] + dt.timedelta(days=1)) - 1e-3))] if asked else []
     found, total = goals.foods(key, rows)
     return {"goal": goals.every(recent_days(now), now)[key], "foods": found, "total": total}
 
@@ -1373,7 +1374,7 @@ def goal_detail(key, since, until, now=None):
 def day_meals(day, now):
     """One day's entries newest first, each with the entry near it that may be the same food."""
     start, end = start_of(day), min(now, start_of(day + dt.timedelta(days=1)))
-    near = [shape(r) for r in db.meals(since=start - TWIN_S, until=end + TWIN_S)]
+    near = [shape(r) for r in store.meals(since=start - TWIN_S, until=end + TWIN_S)]
     same = twins(near)
     return [dict(m, day=start, twin=same.get(m["id"])) for m in near if day_of(m["ts"]) == day and m["ts"] <= now]
 

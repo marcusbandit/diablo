@@ -25,13 +25,13 @@ from hub.part import Loop, Part, Tool
 
 HUB = ROOT / "hub"
 LEFT = {
-    "core imports a part": 123,
+    "core imports a part": 122,
     "a part imports one it does not need": 67,
-    "modules in an import cycle": 108,
+    "modules in an import cycle": 105,
     "files outside their part": 89,
     "tool names in the core": 55,
-    "setting keys in the core": 26,
-    "tables in the core": 21,
+    "setting keys in the core": 24,
+    "tables in the core": 1,
     "routes in the core": 23,
     "rooms and panels in the core": 51,
 }
@@ -243,6 +243,8 @@ def left():
 
     prefixes = {key for listed in partmap.SETTINGS.values() for key in listed.split()}
     prefixes |= {key for part in parts.PARTS for key in part.settings}
+    tables = {table for listed in partmap.TABLES.values() for table in listed.split()}
+    tables |= set(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", parts.tables()))
     return {
         "core imports a part": sum(1 for first, second in ties if not owner(first) and owner(second)),
         "a part imports one it does not need": sum(
@@ -252,7 +254,7 @@ def left():
         "files outside their part": sum(1 for name in found if owner(name) and not name.startswith("parts.")),
         "tool names in the core": held(word(tool) for tool in feature_tools()),
         "setting keys in the core": held(word(key) for key in prefixes),
-        "tables in the core": held(rf"(?i:from|into|update|join|table|exists|on) {table}\b" for listed in partmap.TABLES.values() for table in listed.split()),
+        "tables in the core": held(rf"(?i:from|into|update|join|table|exists|on) {table}\b" for table in tables),
         "routes in the core": held(re.escape(route) + r"(?![\w-])" for listed in partmap.ROUTES.values() for route in listed.split()),
         "rooms and panels in the core": held(rf"^{name}$" for part in parts.PARTS for name in (*part.room_ids, *part.modules)),
     }

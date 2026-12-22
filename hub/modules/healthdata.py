@@ -12,8 +12,9 @@ import re
 import time
 from zoneinfo import ZoneInfo
 
-from .. import db, settings
+from .. import settings
 from . import meals, mealsync
+from ..parts.health import store
 
 log = logging.getLogger(__name__)
 
@@ -284,7 +285,7 @@ def ingest(body, now=None):
     back = {r["id"] for r in kept}
     ids = [d for d in ids if d not in back]
     with mealsync.turn:
-        stored, removed = db.put_health_records(kept, ids, received=now, keep_days=keep_days())
+        stored, removed = store.put_health_records(kept, ids, received=now, keep_days=keep_days())
         mealsync.follow(kept, ids, now)
     if kinds is not None:
         remember_kinds(kinds, now)
@@ -302,7 +303,7 @@ def _zone(name):
 
 def phone_zone():
     """The phone's zone from its last activity report, else from its last phone report, else None (the hub's)."""
-    row = db.activity()
+    row = store.activity()
     zone = _zone((row or {}).get("report", {}).get("tz")) if row else None
     if zone is not None:
         return zone
@@ -482,9 +483,9 @@ def stage_text(record, wanted=("deep", "rem")):
 def sleep_line(now=None, zone=None):
     """One line on last night's sleep for health_status, or None without sleep records."""
     now = time.time() if now is None else now
-    recent = [r for r in db.health_records(["sleep"], since=now - 36 * 3600) if r["end"] <= now + 600]
+    recent = [r for r in store.health_records(["sleep"], since=now - 36 * 3600) if r["end"] <= now + 600]
     if not recent:
-        newest = db.health_records(["sleep"], limit=1)
+        newest = store.health_records(["sleep"], limit=1)
         if not newest:
             return None
         r = newest[0]
@@ -507,7 +508,7 @@ def sleep_line(now=None, zone=None):
 
 
 def available_line(skip=()):
-    have = db.health_kinds()
+    have = store.health_kinds()
     kinds = [k for k in KINDS if k in have and k not in skip]
     if not kinds:
         return None
@@ -540,7 +541,7 @@ def _query(args, now):
     wanted = str(args.get("type") or "").strip()
     detail = _flag(args.get("detail"))
     zone = phone_zone()
-    counts = db.health_kinds()
+    counts = store.health_kinds()
     shared, shared_at = shared_kinds()
     if wanted.lower() in LIST_WORDS:
         return list_text(counts, shared, shared_at, now, zone, detail)
@@ -554,7 +555,7 @@ def _query(args, now):
     until = window["until"]
     if style == "session" and "planned_exercise" in kinds and window["last"] == day_of(now, zone):
         until = now + 30 * 86400
-    rows = db.health_records(kinds, since=window["since"], until=until)
+    rows = store.health_records(kinds, since=window["since"], until=until)
     title = name_of(kinds[0]) if len(kinds) == 1 else "cycle tracking"
     note = None
     if shared is not None and not any(k in shared for k in kinds):
@@ -616,7 +617,7 @@ def nothing_text(kinds, title, window, counts, now, zone):
         return f"Nothing recorded for {title} {window['label']}: his phone has not sent any {title} records."
     line = f"Nothing recorded for {title} {window['label']}. The newest is from {day_label(newest, zone)} ({ago(now - newest)})"
     if KINDS[kinds[0]]["style"] == "point":
-        latest = db.health_records(kinds[:1], limit=1)
+        latest = store.health_records(kinds[:1], limit=1)
         value = point_value(kinds[0], latest[0]) if latest else None
         if value:
             line += f": {value}"
@@ -656,7 +657,7 @@ def _meters(value):
 def session_text(kind, rows, window, now, zone, detail):
     rows = sorted(rows, key=lambda r: r["start"], reverse=True)
     cap = SESSIONS_DETAIL if detail else SESSIONS
-    distances = db.health_records(["distance"], since=window["since"], until=window["until"]) if kind == "exercise" else []
+    distances = store.health_records(["distance"], since=window["since"], until=window["until"]) if kind == "exercise" else []
     lines = []
     if kind == "sleep" and window["days"] > 1:
         lines.append(sleep_average(rows, zone))
@@ -891,7 +892,7 @@ def series_text(kind, rows, window, now, zone, detail):
     z = zone_of(record, zone)
     lines = [f"{len(values)} samples: {_stats(values, fmt)}.",
              f"Latest {fmt(value)} at {day_label(ts, z)} {hm(ts, z)} ({ago(now - ts)})."]
-    if kind == "heart_rate" and not db.health_records(["resting_heart_rate"], since=window["since"], until=window["until"], limit=1):
+    if kind == "heart_rate" and not store.health_records(["resting_heart_rate"], since=window["since"], until=window["until"], limit=1):
         low = sorted(values)[:max(1, len(values) // 10)]
         lines.append(f"Resting estimate around {num(sum(low) / len(low), 0)} bpm, from the lowest tenth of the readings.")
     if kind == "skin_temperature":

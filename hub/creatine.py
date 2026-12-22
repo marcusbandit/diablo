@@ -11,7 +11,8 @@ the meal estimate second, or from a backfill (hub/creatinefill.py). Every gram f
 
 import re
 
-from . import db, settings
+from . import settings
+from .parts.meals import store
 
 DENSITY_KEY = "meals.creatine_g_per_ml"
 DENSITY_DEFAULT = 0.6
@@ -96,16 +97,16 @@ def day_of(ts):
 def note_meal(meal_id, ts, doses):
     """Keeps the doses a logged meal holds; nothing changes when it gives none."""
     cleaned = [round(float(ml), 2) for ml in doses or () if 0 < float(ml) <= MAX_DOSE_ML][:MAX_DOSES]
-    db.set_creatine_doses(meal_id, day_of(ts), ts, cleaned, "meal")
+    store.set_creatine_doses(meal_id, day_of(ts), ts, cleaned, "meal")
     return cleaned
 
 
 def meal_doses(meal_id):
-    return [d["ml"] for d in db.creatine_doses_of(meal_id)]
+    return [d["ml"] for d in store.creatine_doses_of(meal_id)]
 
 
 def day_doses(day):
-    return db.creatine_doses(day, day)
+    return store.creatine_doses(day, day)
 
 
 def summary(day, food_g=0.0):

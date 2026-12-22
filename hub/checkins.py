@@ -343,12 +343,13 @@ def meal_from(last_meal, cfg, now, woke=None, ate=()):
 def slept_until(now, rest_s):
     """When the longest sleep that ended today ended, by the records from his phone, or None. Sleeps a
     short while apart are one night."""
-    from . import db
+    from . import parts
     from .modules import meals
 
     start = meals.day_start(now)
     nights = []
-    for row in sorted(db.health_records(["sleep"], since=start - 86400, until=now), key=lambda r: r["start"]):
+    found = [row for hook in parts.hooks("health records") for row in hook(["sleep"], since=start - 86400, until=now)]
+    for row in sorted(found, key=lambda r: r["start"]):
         if nights and row["start"] - nights[-1][1] <= SLEEP_JOIN_S:
             nights[-1][1] = max(nights[-1][1], row["end"])
         else:
@@ -391,13 +392,12 @@ def meal_today(state, cfg, now):
     """Today so far, for meal_from: woke, when he got up, and ate, when he sat down to each real meal since.
     Entries close together are one meal, and a bare yes to Milim counts unless the log says what it was
     (covered). Without a time he got up, a meal in the day's first hours was the evening's."""
-    from . import db
     from .modules import meals
 
     woke = woke_at(state.get("active"), cfg, now)
     start = meals.day_start(now)
     since = max(start, woke - UP_UNSEEN_S) if woke else start
-    real = [m for m in db.meals(since=start, until=now) if meals.shape(m)["kind"] == meals.MEAL]
+    real = [m for m in meals.store.meals(since=start, until=now) if meals.shape(m)["kind"] == meals.MEAL]
     yeses = [at for at in (state.get("meal") or {}).get("yeses") or () if start <= at <= now]
     times = [m["ts"] for m in real]
     times += [at for before, at in zip([start, *yeses], yeses) if not told_after(at) and not covered(at, before, real)]
@@ -438,10 +438,9 @@ def said_yes(record):
 
 def told_after(at):
     """What he logged right after a yes at that moment, his answer to what he had."""
-    from . import db
     from .modules import meals
 
-    return [meals.shape(row) for row in db.meals(since=at - meals.MAX_AGO_MIN * 60, until=at + YES_LOGGED_S)
+    return [meals.shape(row) for row in meals.store.meals(since=at - meals.MAX_AGO_MIN * 60, until=at + YES_LOGGED_S)
             if at <= float(row["created"] or 0) <= at + YES_LOGGED_S and not meals.imported(row)]
 
 
@@ -548,7 +547,7 @@ def creatine_evidence(now, messages=None, meals_today=None):
 
     start = creatine_day_start(now)
     if meals_today is None:
-        meals_today = [meals.shape(row) for row in db.meals(since=start, until=now)]
+        meals_today = [meals.shape(row) for row in meals.store.meals(since=start, until=now)]
     if any(meal_has_creatine(meal) for meal in meals_today):
         return "meal"
     if messages is None:

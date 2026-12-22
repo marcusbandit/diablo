@@ -13,7 +13,7 @@ named on the line, so it never reads as a free morning:
                 ROWS_S, and before the next turn once a reminder tool wrote (forget()). One-off
                 ones always; a repeating one (bedtime, wake, the daily routine) only when it is the very
                 next thing. A task is his own work for Diablo, never listed.
-    calendar    his Diablo calendar (db.calendar_entries): a timed entry at its time, one with no time on
+    calendar    his Diablo calendar (hub/parts/study): a timed entry at its time, one with no time on
                 its day as all day.
     google      his Google Calendar through its private iCal address, DIABLO_CALENDAR_ICS in local.env,
                 fetched in the background at the first use and every FEED_S after. Daily and weekly
@@ -35,7 +35,7 @@ import time
 import urllib.request
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import localenv, owner, proactive, settings
+from . import localenv, owner, parts, proactive, settings
 
 logger = logging.getLogger(__name__)
 
@@ -388,9 +388,8 @@ def _reminder_rows():
 
 
 def _calendar_rows(first, last):
-    from . import db
-
-    return db.calendar_entries(first.isoformat(), last.isoformat())
+    """What the parts that keep a calendar have between two days."""
+    return [entry for hook in parts.hooks("calendar") for entry in hook(first.isoformat(), last.isoformat())]
 
 
 UNREAD = {"reminders": "His reminders could not be read.", "calendar": "His Diablo calendar could not be read.",

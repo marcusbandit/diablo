@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from accent import judge as accent_judge
 from accent import voice as accent_voice
 from hub import accent, answers, coach, db, devices, green, lang, practice, practice_lines, practice_settings, practice_words, server, settings, standby, wordtap
+from hub.parts.practice import store as practicestore
 from tests.test_accent_lesson import FLAT, Lesson, found
 from tests.test_practice import HEADERS, NOW, TOKEN, Base
 
@@ -89,7 +90,7 @@ class Length(Client):
         self.assertIsNone(self.state)
         self.assertFalse(coach.coaching())
         self.assertEqual(out["was"]["right"], True)
-        self.assertEqual(db.coach_sessions(1)[0]["state"]["results"], ["right"] * 5)
+        self.assertEqual(practicestore.coach_sessions(1)[0]["state"]["results"], ["right"] * 5)
         last = practice.view()["last"]
         self.assertEqual(last["at"], NOW + 50)
         self.assertEqual(last["seconds"], 50)
@@ -169,7 +170,7 @@ class Results(Client):
         session, state = practice._open()
         item = practice._item(practice_words.BY_LINE[line], answers.MEAN, line, colour=coach.colour_of(line))
         practice._ask(state, item, practice._question(item, state, self.rng), NOW, self.rng)
-        db.coach_save(session, state["persona"], state)
+        practicestore.coach_save(session, state["persona"], state)
 
     def test_each_question_leaves_how_it_went_and_the_colour_its_word_had(self):
         self.open_new("天気")
@@ -192,8 +193,8 @@ class Results(Client):
         self.assertEqual((last["at"], last["seconds"]), (NOW + 30, 30))
 
     def test_an_old_session_without_them_still_reads(self):
-        session = db.coach_open("diablo", {"right": 2, "missed": 1}, NOW)
-        db.coach_save(session, "diablo", {"right": 2, "missed": 1}, ended=NOW + 90)
+        session = practicestore.coach_open("diablo", {"right": 2, "missed": 1}, NOW)
+        practicestore.coach_save(session, "diablo", {"right": 2, "missed": 1}, ended=NOW + 90)
         last = practice.view()["last"]
         self.assertEqual((last["at"], last["seconds"], last["moved"]), (NOW + 90, 90, []))
 
@@ -377,7 +378,7 @@ class Takes(Lesson):
         with practice._lock:
             session, state = practice._open()
             state["tone_next"] = None
-            db.coach_save(session, state["persona"], state)
+            practicestore.coach_save(session, state["persona"], state)
         self.looked_at(wav())
         second = practice._open()[1]["tone_next"]["take"]
         self.assertNotEqual(first, second)

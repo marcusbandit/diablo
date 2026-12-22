@@ -11,6 +11,7 @@ import re
 from .profile import Profile
 
 CHARS = "\u3005\u3040-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9f"
+POINTS = ("は", "が", "を", "に", "で", "へ", "と", "も", "の", "から", "まで", "や", "か", "ね", "よ")
 
 
 def _levels():
@@ -24,8 +25,7 @@ def _level_samples():
 
 
 def _grammar():
-    from .. import grammar
-    return grammar.POINTS
+    return POINTS
 
 
 def _tokenize(text):

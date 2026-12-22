@@ -10,7 +10,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import answers, coach, db, furigana, grammar, green, practice, practice_lines, settings, tutor
+from hub import answers, coach, furigana, green, practice, practice_lines, settings, tutor
+from hub.parts.practice import grammar, store as practicestore
 from tests.test_practice import NOW
 from tests.test_tutor import Case, reply
 
@@ -23,7 +24,7 @@ class Talk(Case):
     def question(self, text):
         session, state = practice._open()
         state["question"] = text
-        db.coach_save(session, state["persona"], state)
+        practicestore.coach_save(session, state["persona"], state)
         return text
 
     def lines(self):

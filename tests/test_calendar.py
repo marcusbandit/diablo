@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from hub import charter, db, devices, events, lockguard, mcp_server, modules, packs, sections, server, standby, studyplan, toolcall, tools
 from hub.modules import calendar
+from hub.parts.study import store as studystore
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -311,10 +312,10 @@ class EntriesTest(CalendarCase):
         self.fill()
         out = self.call("calendar_add", course="X200", day="2030-12-10", time="9:00")
         self.assertIn("2030-12-10 09:00 Exam: Kite Design", out)
-        entry = db.calendar_entries()[0]
+        entry = studystore.calendar_entries()[0]
         self.assertEqual((entry["kind"], entry["ref"], entry["at"]), ("exam", "x200", "09:00"))
         self.call("calendar_add", id=entry["id"], day="2030-12-12", unconfirmed=True)
-        changed = db.calendar_entry(entry["id"])
+        changed = studystore.calendar_entry(entry["id"])
         self.assertEqual((changed["day"], changed["title"], changed["unconfirmed"]), ("2030-12-12", "Kite Design", True))
         self.assertIn("2030-12-12", self.call("study_plan"))
 
@@ -334,13 +335,13 @@ class EntriesTest(CalendarCase):
                     {"title": "x", "day": "2030-11-01", "until": "2030-10-01"}, {"title": "x", "day": "2030-11-01", "kind": "party"},
                     {"course": "nothing", "day": "2030-11-01"}, {"id": 99, "day": "2030-11-01"}):
             self.assertTrue(self.call("calendar_add", **bad).startswith("not done"), bad)
-        self.assertEqual(db.calendar_entries(), [])
+        self.assertEqual(studystore.calendar_entries(), [])
         self.assertIn("no calendar entry", self.call("calendar_remove", id=4))
 
     def test_removing(self):
         self.call("calendar_add", title="Essay", day="2030-11-01")
-        self.assertIn("Removed", self.call("calendar_remove", id=db.calendar_entries()[0]["id"]))
-        self.assertEqual(db.calendar_entries(), [])
+        self.assertIn("Removed", self.call("calendar_remove", id=studystore.calendar_entries()[0]["id"]))
+        self.assertEqual(studystore.calendar_entries(), [])
 
 
 class PanelTest(CalendarCase):

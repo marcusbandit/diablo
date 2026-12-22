@@ -28,4 +28,6 @@ PART = Part(
         ),
     ),
     used=("calendar_entries", "study_plans"),
+    hooks={"calendar": ".store:calendar_entries"},
+    tables=".store:TABLES",
 )
