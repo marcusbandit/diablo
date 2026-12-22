@@ -31,9 +31,9 @@ import socket
 import threading
 import time
 
-from . import agent, brains, closing, db, events, models, owner, questions, sections, standby
-from . import deliver as delivery
-from .modules import reminders
+from ... import agent, brains, closing, components, db, events, models, owner, questions, sections
+from ... import deliver as delivery
+from ...modules import reminders
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +69,6 @@ OUTDATED = "the reminder service on the hub is too old for this; update it first
 
 active = set()
 _tasks = set()
-_send = None
 # Held over every change he makes and every read of the service, so none of them works on an older picture than the last.
 _lock = threading.RLock()
 _read = {"at": 0.0, "ok": False, "error": ""}
@@ -243,7 +242,7 @@ def arrive(text, client_id, raw=None):
 
 
 def launch(client_id, resumed=False):
-    if client_id in active or standby.is_standby() or closing.closing():
+    if client_id in active or not components.main_hub() or closing.closing():
         return
     active.add(client_id)
     task = asyncio.create_task(_go(client_id, resumed))
@@ -392,10 +391,10 @@ async def _finish(row, turn, error):
 
 async def ping(row, text):
     """The phone notification a schedule asks for when a run ends."""
-    if _send is None or standby.is_standby():
+    if delivery.phone is None or not components.main_hub():
         return
     try:
-        await _send({"op": "notify", "title": row["title"], "text": " ".join(text.split())[:PING_CHARS], "label": "schedule"})
+        await delivery.phone({"op": "notify", "title": row["title"], "text": " ".join(text.split())[:PING_CHARS], "label": "schedule"})
     except Exception as error:
         logger.warning("scheduled run %s: the phone ping failed: %s", row["client_id"], error)
 
@@ -447,10 +446,8 @@ def prune(now=None):
            " (SELECT client_id FROM schedule_runs ORDER BY due DESC LIMIT ?))", (now - KEEP_DAYS * 86400, KEEP_RUNS))
 
 
-async def run(send=None):
-    """The main hub's loop. send hands a notification to the phone."""
-    global _send
-    _send = send
+async def run():
+    """The main hub's loop."""
     synced = pruned = 0.0
     while True:
         try:
@@ -487,7 +484,7 @@ def _tell(argv):
 def sync():
     """Copies the service's schedules and the outcomes only it knows. Writes nothing when nothing changed, since
     each write makes the standby fetch the whole database again. True when it could be read."""
-    if standby.is_standby():
+    if not components.main_hub():
         return False
     with _lock:
         return _sync()
@@ -584,7 +581,7 @@ def public(row, last=None):
 
 def listing():
     """Everything a client draws: the schedules, soonest first, and the latest runs."""
-    if not standby.is_standby():
+    if components.main_hub():
         with _lock:
             if time.time() - _read["at"] > FRESH_S:
                 sync()
@@ -593,7 +590,7 @@ def listing():
         "client_id IN (SELECT client_id FROM (SELECT client_id, ROW_NUMBER() OVER (PARTITION BY schedule ORDER BY due DESC,"
         " started DESC) AS place FROM schedule_runs) WHERE place = 1)")}
     rows.sort(key=lambda row: (row["status"] == "paused", row.get("next_due_utc") is None, row.get("next_due_utc") or "", row["id"]))
-    here = not standby.is_standby()
+    here = components.main_hub()
     return {"schedules": [public(row, last.get(row["id"])) for row in rows], "runs": history(),
             "timezone": owner.zone_name(), "writable": here and _read["ok"], "error": _read["error"] if here else "",
             "now": time.time()}
@@ -659,7 +656,7 @@ def _words(text):
 
 def _after(reply):
     """The schedule as it is now, once the change is mirrored."""
-    from . import upcoming
+    from ... import upcoming
 
     reminders._cache.clear()
     upcoming.forget()

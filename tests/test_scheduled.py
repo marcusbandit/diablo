@@ -11,7 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, db, devices, mailbox, schedules, server, settings
+from hub import brains, db, devices, mailbox, server, settings
+from hub.parts.reminders import schedules
 from hub.modules import mail, reminders
 
 TOKEN = "test-token"

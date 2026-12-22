@@ -271,15 +271,15 @@ def refusal(name, conv, arguments=None, where="hub"):
 
 
 def hook_command(conv, root=None, python=None):
-    """The hook's shell line. A typed turn costs one grep; a spoken one asks Python, which also
-    checks whether guests are over."""
+    """The hook's shell line. With no guest file nobody is over, which costs one test; a typed turn
+    costs one grep. Only a spoken turn while the file is there asks Python, which reads until when."""
     from . import lockguard
 
     root = root or str(Path(__file__).resolve().parent.parent)
     python = python or sys.executable
-    path = shlex.quote(str(lockguard.state_path(conv)))
+    path, over = shlex.quote(str(lockguard.state_path(conv))), shlex.quote(str(GUESTS))
     full = f"env PYTHONPATH={shlex.quote(root)} {shlex.quote(python)} -S -m hub.character hook {shlex.quote(str(conv))}"
-    return f"if [ ! -e {path} ] || ! grep -q '\"spoken\": true' {path}; then cat >/dev/null; exit 0; fi; {full} || exit 2"
+    return f"if [ ! -e {over} ] || [ ! -e {path} ] || ! grep -q '\"spoken\": true' {path}; then cat >/dev/null; exit 0; fi; {full} || exit 2"
 
 
 def hook_entry(conv):
