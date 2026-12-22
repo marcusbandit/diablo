@@ -1,7 +1,7 @@
 export type Route =
   | { view: "section"; id: string; at?: number }
   | { view: "search"; q: string }
-  | { view: "artifact"; id: string; version?: number }
+  | { view: "artifact"; id: string; version?: number; section?: string }
   | { view: "approvals"; always?: boolean }
   | { view: "tasks" }
   | { view: "memory" }
@@ -27,7 +27,7 @@ export function parseRoute(hash: string, main = "diablo"): Route {
   if (head === "search") return { view: "search", q: decoded(rest.join("/")) };
   const at = Number(rest[1]);
   const counts = Number.isInteger(at) && at > 0;
-  if (head === "artifact" && rest[0]) return { view: "artifact", id: decoded(rest[0]), ...(counts ? { version: at } : {}) };
+  if (head === "artifact" && rest[0]) return { view: "artifact", id: decoded(rest[0]), ...(counts ? { version: at } : {}), ...(rest[2] ? { section: decoded(rest[2]) } : {}) };
   if (head === "s" && rest[0]) return { view: "section", id: decoded(rest[0]), ...(counts ? { at } : {}) };
   if (head && !rest.length && /^[a-z-]+$/.test(head)) return { view: "part", id: head };
   return { view: "section", id: main };
@@ -49,7 +49,10 @@ export function routeHash(route: Route): string {
   if (route.view === "devices") return "#/devices";
   if (route.view === "intro") return "#/intro";
   if (route.view === "character") return "#/character";
-  if (route.view === "artifact") return `#/artifact/${encodeURIComponent(route.id)}${route.version ? `/${route.version}` : ""}`;
+  if (route.view === "artifact") {
+    const more = route.section ? `/${route.version ?? "newest"}/${encodeURIComponent(route.section)}` : route.version ? `/${route.version}` : "";
+    return `#/artifact/${encodeURIComponent(route.id)}${more}`;
+  }
   if (route.view === "settings") return route.section ? `#/settings/${route.section}` : "#/settings";
   if (route.view === "part") return `#/${route.id}`;
   if (route.view === "search") return route.q ? `#/search/${encodeURIComponent(route.q)}` : "#/search";
