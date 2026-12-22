@@ -918,6 +918,8 @@ Pages, documents, drawings, charts, tables, code, pictures and videos Diablo mad
 - `GET /v1/artifacts/{id}?version=` is the summary with `content`, `shown` (the version the content is) and
   `versions`, newest first: `{version, note, by, restored, created, size}`. `by` is `diablo`, `milim` or
   `owner`, and `restored` is the version it put back.
+- `GET /v1/artifacts/{id}/page` is the newest version as one HTML page that stands by itself, for the desktop:
+  `{id, title, kind, version, shown, page}`. `page` is empty when there is nothing in it to show. A deleted one is a 404.
 - `PATCH /v1/artifacts/{id}` with any of `{"title", "pinned", "deleted"}` renames, pins, or marks deleted and back.
 - `POST /v1/artifacts/{id}/restore {"version", "base_version"?}` puts an old version back as a new one. With
   `base_version` it is a 409 when that is no longer the newest.
@@ -999,6 +1001,20 @@ Pictures and videos he makes (docs/pictures.md, hub/parts/pictures). What was ma
 - `PUT /v1/pictures` with any of `{on, model, video_model, day_cap}` answers with the same. Only devices he approved, except
   `{"on": false}`. 409 when there is no key for it.
 - `POST /v1/pictures/make` with `{arguments, conv, turn, persona}` makes a picture and answers `{text}`, for hub/mcp_server.py.
+
+## Talking to others
+
+Conversations with somebody who is not him (docs/dialogue.md, hub/parts/dialogue). Every change publishes `{"kind": "dialogue", "id"}`,
+without a word of what was said. A talk is `{id, kind, title, about, language, state, created, began, ended, why, result, kept, live}`:
+`state` is `open` or `over`, `kept` false once its words were deleted. A line is `{id, at, who, name, text}` with `who` one of `they`,
+`he`, `owner` and `note`.
+
+- `GET /v1/dialogues?kind=&limit=` answers `{dialogues}`, newest first.
+- `GET /v1/dialogues/live` answers the ones going on, each with its `lines` and `now`, `{who, name, text}` of what is being said.
+- `GET /v1/dialogues/{id}` answers one the same way.
+- `POST /v1/dialogues/{id}/say` with `{text}` has Diablo say it word for word. Only devices he approved. 409 once it is over.
+- `POST /v1/dialogues/{id}/hang-up` ends it at once.
+- `DELETE /v1/dialogues/{id}/words` deletes its words and keeps what came of it. Only devices he approved.
 
 ## Online
 

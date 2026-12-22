@@ -7,6 +7,8 @@ CREATE INDEX coach_lines_client ON coach_lines (client_id)
 CREATE INDEX coach_lines_session ON coach_lines (session, id)
 CREATE INDEX creatine_doses_day ON creatine_doses (day)
 CREATE INDEX creatine_doses_meal ON creatine_doses (meal_id)
+CREATE INDEX dialogue_lines_of ON dialogue_lines (dialogue, id)
+CREATE INDEX dialogues_created ON dialogues (created)
 CREATE INDEX gate_calls_digest ON gate_calls (digest)
 CREATE INDEX groceries_state ON groceries (state, key)
 CREATE INDEX health_records_kind ON health_records (kind, start)
@@ -44,6 +46,7 @@ index sqlite_autoindex_connection_calls_1
 index sqlite_autoindex_connection_tools_1
 index sqlite_autoindex_connections_1
 index sqlite_autoindex_devices_1
+index sqlite_autoindex_dialogues_1
 index sqlite_autoindex_gate_calls_1
 index sqlite_autoindex_health_records_1
 index sqlite_autoindex_japanese_cards_1
@@ -96,6 +99,8 @@ CREATE TABLE connection_tools ( connection TEXT NOT NULL, tool TEXT NOT NULL, ca
 CREATE TABLE connections ( id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, address TEXT NOT NULL, auth TEXT NOT NULL, header TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1, approved TEXT NOT NULL DEFAULT '', question TEXT NOT NULL DEFAULT '', problem TEXT NOT NULL DEFAULT '', checked REAL, created REAL NOT NULL )
 CREATE TABLE creatine_doses ( id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, ts REAL NOT NULL, ml REAL NOT NULL, meal_id INTEGER, source TEXT, estimated INTEGER NOT NULL DEFAULT 0 )
 CREATE TABLE devices ( id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, token_hash TEXT UNIQUE, created REAL, last_seen REAL, revoked REAL, parent INTEGER, waits REAL )
+CREATE TABLE dialogue_lines ( id INTEGER PRIMARY KEY AUTOINCREMENT, dialogue TEXT NOT NULL, at REAL NOT NULL, who TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL )
+CREATE TABLE dialogues ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, about TEXT NOT NULL, language TEXT NOT NULL, state TEXT NOT NULL, created REAL NOT NULL, began REAL, ended REAL, why TEXT NOT NULL DEFAULT '', result TEXT NOT NULL DEFAULT '', kept INTEGER NOT NULL DEFAULT 1, late TEXT NOT NULL DEFAULT '[]' )
 CREATE TABLE fact_marks ( fact_id INTEGER PRIMARY KEY, heard INTEGER, stated INTEGER, sources TEXT, let_go REAL, reason TEXT, replaced_by INTEGER, edited REAL )
 CREATE TABLE facts ( id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, text TEXT, tags TEXT )
 CREATE TABLE gate_calls ( question TEXT PRIMARY KEY, digest TEXT NOT NULL, created REAL NOT NULL, used REAL )
