@@ -85,6 +85,22 @@ def test_one_the_hub_rests_on_never_stops(hub):
     assert asyncio.run(looked(kettle, OFF, ON, OFF)) == [(1, 0), (1, 0), (1, 0)]
 
 
+def test_one_with_something_unfinished_runs_until_that_is_done(hub):
+    kettle = hub(Kettle(Loop("kettle order", ".watch:run", unfinished=".watch:owed")))
+    owed = {"now": False}
+    kettle.part.load = lambda ref: (lambda: owed["now"]) if ref == ".watch:owed" else kettle.run
+
+    async def through():
+        seen = []
+        for owed["now"], (kettle.on, kettle.wanted) in ((False, OFF), (True, OFF), (True, OFF), (False, OFF), (False, OFF), (True, GONE), (False, GONE), (False, ON), (False, GONE)):
+            await loops.settle(False)
+            await asyncio.sleep(0)
+            seen.append((kettle.starts, kettle.ends))
+        return seen
+
+    assert asyncio.run(through()) == [(0, 0), (1, 0), (1, 0), (1, 1), (1, 1), (2, 1), (2, 2), (3, 2), (3, 3)]
+
+
 def test_one_finishes_what_it_is_at_and_never_runs_beside_itself(hub, monkeypatch):
     kettle, seen = hub(Kettle()), {"now": 0, "most": 0, "done": 0}
 

@@ -22,11 +22,14 @@ CREATE INDEX messages_counted ON messages (source, (CASE WHEN meta IS NOT NULL A
 CREATE INDEX messages_gone_id ON messages_gone (id)
 CREATE INDEX messages_ts ON messages (ts)
 CREATE INDEX order_seen_at ON order_seen (order_id, at)
+CREATE INDEX pictures_jobs_created ON pictures_jobs (created)
+CREATE INDEX pictures_jobs_state ON pictures_jobs (state)
 CREATE INDEX questions_conv ON questions (conv, state)
 CREATE INDEX schedule_runs_due ON schedule_runs (due)
 CREATE INDEX schedule_runs_schedule ON schedule_runs (schedule, due)
 CREATE INDEX screen_items_show ON screen_items (show)
 index sqlite_autoindex_activity_1
+index sqlite_autoindex_artifact_media_1
 index sqlite_autoindex_artifact_versions_1
 index sqlite_autoindex_artifacts_1
 index sqlite_autoindex_browser_yes_1
@@ -49,6 +52,7 @@ index sqlite_autoindex_order_hooks_1
 index sqlite_autoindex_order_seen_1
 index sqlite_autoindex_order_things_1
 index sqlite_autoindex_pair_codes_1
+index sqlite_autoindex_pictures_jobs_1
 index sqlite_autoindex_questions_1
 index sqlite_autoindex_queued_lines_1
 index sqlite_autoindex_schedule_runs_1
@@ -68,6 +72,7 @@ CREATE INDEX tastes_key ON tastes (person_key, category, item_key, context_key)
 CREATE INDEX usage_calls_ts ON usage_calls (ts)
 CREATE TABLE activity ( day TEXT PRIMARY KEY, report TEXT NOT NULL, received REAL NOT NULL )
 CREATE TABLE approval_rules ( id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, target TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '', created REAL NOT NULL, source TEXT NOT NULL DEFAULT '', uses INTEGER NOT NULL DEFAULT 0, last_used REAL, revoked REAL )
+CREATE TABLE artifact_media ( id TEXT PRIMARY KEY, type TEXT NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, size INTEGER NOT NULL, data TEXT NOT NULL, created REAL NOT NULL )
 CREATE TABLE artifact_touched ( id INTEGER PRIMARY KEY AUTOINCREMENT, artifact TEXT NOT NULL, conv TEXT NOT NULL, turn TEXT NOT NULL DEFAULT '', at REAL NOT NULL )
 CREATE TABLE artifact_versions ( artifact TEXT NOT NULL, version INTEGER NOT NULL, content TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', by TEXT NOT NULL DEFAULT '', restored INTEGER, created REAL NOT NULL, PRIMARY KEY (artifact, version) )
 CREATE TABLE artifacts ( id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL, lang TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL, conv TEXT NOT NULL DEFAULT '', persona TEXT NOT NULL DEFAULT '', pinned REAL, deleted REAL, created REAL NOT NULL, updated REAL NOT NULL, title_at REAL NOT NULL, pinned_at REAL NOT NULL, deleted_at REAL NOT NULL )
@@ -126,6 +131,7 @@ CREATE TABLE order_seen ( order_id INTEGER NOT NULL, event TEXT NOT NULL, at REA
 CREATE TABLE order_things ( order_id INTEGER NOT NULL, thing TEXT NOT NULL, print TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY (order_id, thing) )
 CREATE TABLE orders ( id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, text TEXT NOT NULL, kind TEXT NOT NULL, filters TEXT NOT NULL DEFAULT '{}', only_if TEXT NOT NULL DEFAULT '', look TEXT NOT NULL DEFAULT '{}', may TEXT NOT NULL DEFAULT '[]', cap INTEGER NOT NULL, options TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'active', newest TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT 'app', created REAL NOT NULL, updated REAL NOT NULL )
 CREATE TABLE pair_codes ( code_hash TEXT PRIMARY KEY, created REAL, expires REAL, used REAL, device_id INTEGER, minted_by INTEGER, his INTEGER )
+CREATE TABLE pictures_jobs ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL, model TEXT NOT NULL, title TEXT NOT NULL, asked TEXT NOT NULL, expected REAL NOT NULL, cost REAL, remote TEXT NOT NULL DEFAULT '', problem TEXT NOT NULL DEFAULT '', artifact TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL, ended REAL )
 CREATE TABLE profile ( id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT, embedding TEXT, threshold REAL )
 CREATE TABLE questions ( id TEXT PRIMARY KEY, conv TEXT, state TEXT, created REAL, updated REAL, data TEXT )
 CREATE TABLE queued_lines ( client_id TEXT PRIMARY KEY, section TEXT NOT NULL, created REAL NOT NULL, position REAL NOT NULL, state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', device TEXT NOT NULL DEFAULT '', body TEXT NOT NULL )
@@ -158,6 +164,8 @@ CREATE TABLE usage_calls ( id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, servic
 CREATE TABLE workspaces ( id TEXT PRIMARY KEY, name TEXT, created REAL )
 CREATE TABLE ws_chats ( chat_id TEXT PRIMARY KEY, workspace_id TEXT, title TEXT, state TEXT, last_touched REAL, created REAL )
 CREATE TABLE ws_todos ( id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT, text TEXT, state TEXT, created REAL )
+CREATE TRIGGER artifact_media_fixed BEFORE UPDATE ON artifact_media BEGIN SELECT RAISE(ABORT, 'a picture of an artifact never changes'); END
+CREATE TRIGGER artifact_media_kept BEFORE DELETE ON artifact_media BEGIN SELECT RAISE(ABORT, 'a picture of an artifact is kept'); END
 CREATE TRIGGER artifact_versions_fixed BEFORE UPDATE ON artifact_versions BEGIN SELECT RAISE(ABORT, 'a version of an artifact never changes'); END
 CREATE TRIGGER artifact_versions_kept BEFORE DELETE ON artifact_versions BEGIN SELECT RAISE(ABORT, 'every version of an artifact is kept'); END
 CREATE TRIGGER artifacts_kept BEFORE DELETE ON artifacts BEGIN SELECT RAISE(ABORT, 'an artifact is only ever marked deleted'); END

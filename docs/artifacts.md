@@ -1,7 +1,7 @@
 # Artifacts
 
 An artifact is something Diablo makes that the owner keeps: a web page with something to click, a
-document, a drawing, a chart, a table or a file of code. It has an id, a title, a kind and versions, opens
+document, a drawing, a chart, a table, a file of code, a picture or a video. It has an id, a title, a kind and versions, opens
 beside the chat in the web app and can be changed for as long as it lives. A quick answer to look at once
 stays an `emit_object` card in the reply.
 
@@ -15,6 +15,12 @@ stays an `emit_object` card in the reply.
 | `chart` | JSON: `type` (`line`, `area`, `bar`, `pie`), `labels`, `series` of `{name, values}` with a number or null for each label, and an optional `unit` |
 | `table` | CSV with a header row |
 | `code` | one file, with its language in `lang` |
+| `image` | JSON: `media`, `type`, `size`, `width`, `height`, `model`, `prompt`, `photo` when it came from a photo of his and `person` when a person was seen in that |
+| `video` | the same, with `seconds`, and `poster`, the file of a small still for the lists |
+
+The last two are made by the pictures part (docs/pictures.md) and never written by the brain's artifact tools. Their bytes are in
+`artifact_media` under the hash of what they are, so two versions with the same picture hold it once, and
+`GET /v1/files/{media}` serves them.
 
 ## Nothing is lost
 
