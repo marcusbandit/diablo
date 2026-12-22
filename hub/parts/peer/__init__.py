@@ -4,7 +4,7 @@ from .tools import TOOLS
 
 
 def address():
-    from ... import mailbox
+    from ..mail import mailbox
 
     return bool(mailbox.addresses("mail.autoreply"))
 
@@ -24,7 +24,7 @@ PART = Part(
         check("peer name", name, "DIABLO_PEER_NAME or the mail.names setting"),
         component("mail"),
     ),
-    modules=(Module("jorbis", "...modules.jorbis", order=150),),
+    modules=(Module("jorbis", ".jorbis", order=150),),
     tools=TOOLS,
     rooms=(
         Room(

@@ -79,7 +79,7 @@ def tool(body: ToolIn, _: dict = Depends(require_token)):
 
 @router.post("/v1/artifacts/take")
 def take(body: TakeIn, _: dict = Depends(require_token)):
-    """From a standby that is handing over (hub/standby.py)."""
+    """From a standby that is handing over (hub/parts/standby/standby.py)."""
     numbers = _tried(artifacts.take, body.artifact)
     tools.announce(artifacts.get(body.artifact["id"]))
     return {"id": body.artifact["id"], "versions": numbers}

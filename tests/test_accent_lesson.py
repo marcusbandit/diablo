@@ -1,4 +1,4 @@
-"""How he said a word, between the questions of a lesson (hub/accent.py, hub/accent_lesson.py). No service runs here: what it
+"""How he said a word, between the questions of a lesson (hub/parts/accent/accent.py, hub/accent_lesson.py). No service runs here: what it
 would find is made up, and a lesson goes on whether it answers or not."""
 
 import json
@@ -10,7 +10,8 @@ from unittest import mock
 import httpx
 from fastapi.testclient import TestClient
 
-from hub import accent, accent_lesson, answers, coach, db, devices, duty, practice, practice_tones, server, settings
+from hub import accent_lesson, answers, coach, db, devices, duty, practice, practice_tones, server, settings
+from hub.parts.accent import accent
 from hub.parts.practice import pitch
 from hub.parts.practice import store as practicestore
 from tests.test_practice import HEADERS, NOW, TOKEN, Base

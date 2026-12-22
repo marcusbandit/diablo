@@ -12,7 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 
 from hub import db, devices, duty, server, settings
-from hub.modules import exercises, health, meals, workout
+from hub.modules import exercises, meals, workout
+from hub.parts.health import health
 from hub.parts.health import store as healthstore
 from hub.parts.meals import store as mealstore
 from test_modules import ModuleCase

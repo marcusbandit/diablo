@@ -248,7 +248,7 @@ kept, and he speaks on the free tier until credit is added under API Billing.
 
 ## The voice catalogue
 
-hub/voicebook.py keeps a catalogue of Fish voices sorted by gender and mood, so a reply's voice is
+hub/parts/voices/voicebook.py keeps a catalogue of Fish voices sorted by gender and mood, so a reply's voice is
 chosen on purpose instead of being one setting the desk rereads once a minute. Male voices are
 Diablo's, female ones Milim's; neither picks from the other's.
 

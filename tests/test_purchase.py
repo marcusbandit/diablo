@@ -10,10 +10,11 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import charter, db, lockguard, mcp_server, modules, questions, tasks, tools
-from hub.modules import food, purchase
-from hub.modules.purchase import flow, providers
-from hub.modules.purchase.base import Cart, Line, Offer, Placed, Provider, ProviderError, Status
-from hub.modules.purchase.providers import ubereats
+from hub.parts.food import food
+from hub.parts.purchases import purchase
+from hub.parts.purchases.purchase import flow, providers
+from hub.parts.purchases.purchase.base import Cart, Line, Offer, Placed, Provider, ProviderError, Status
+from hub.parts.purchases.purchase.providers import ubereats
 
 
 class FakeShop(Provider):

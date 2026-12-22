@@ -8,7 +8,7 @@ frames from it.
 webcam ─ camera/server.py (diablo-camera.service, the box it hangs on, tailnet only)
             │  /stream.mjpg  /frame.jpg  /vision  /health  /power
             ├─ vision/service.py (diablo-vision.service) reads /stream.mjpg, posts /vision
-            ├─ hub/camera.py ─ GET /v1/camera, /v1/camera/stream, /v1/camera/vision ─ app/, phone/
+            ├─ hub/parts/camera/camera.py ─ GET /v1/camera, /v1/camera/stream, /v1/camera/vision ─ app/, phone/
             └─ a browser on the tailnet (/)
 ```
 

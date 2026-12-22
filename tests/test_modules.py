@@ -12,8 +12,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, db, devices, mailbox, mailcodes, mcp_server, modules, parcels, server, toolcall
-from hub.modules import lights, reminders, workout
+from hub import brains, db, devices, mcp_server, modules, server, toolcall
+from hub.parts.mail import mailbox
+from hub.parts.mailcodes import mailcodes
+from hub.parts.parcels import parcels
+from hub.modules import reminders, workout
+from hub.parts.hue import lights
 
 LAMP_STATES = [
     {"id": "left", "name": "desk lamp", "on": True, "color": "#f2f1ee", "bri": 127, "ct": 2700,

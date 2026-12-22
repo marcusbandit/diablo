@@ -10,9 +10,14 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import (accent_lesson, bedtime, bot, checkins, creatinefill, db, deskbox, duereminders, fleetview, needs, parts, practice, proactive, reminderfit,
-                 selftest, waiting, wakeup, watch)
-from hub.modules import deficit, food, goals, health, healthdata, machines, meals, mealsync, workout
+from hub import (accent_lesson, bedtime, bot, checkins, creatinefill, db, deskbox, duereminders, needs, parts, practice,
+                 proactive, reminderfit, waiting, wakeup, watch)
+from hub.parts.fleetview import fleetview
+from hub.parts.selftest import selftest
+from hub.modules import deficit, goals, meals, mealsync, workout
+from hub.parts.food import food
+from hub.parts.health import health, healthdata
+from hub.parts.fleetview import machines
 from hub.modules.common import Wrong
 
 

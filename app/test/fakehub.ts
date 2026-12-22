@@ -1604,7 +1604,7 @@ export function seedMail(hub: FakeHub) {
   for (const b of mailBlocks()) hub.say(`${b.from}: ${b.summary}`, "diablo", "assistant", { kind: "mail", pushed: true, objects: [b] });
 }
 
-/** The calendar as hub/modules/calendar.py sends it: an invented degree, the real plan and a what-if with an extra year. */
+/** The calendar as hub/parts/study/calendar.py sends it: an invented degree, the real plan and a what-if with an extra year. */
 export function calendarBlock(): Block {
   const c = (code: string, name: string, ects: number, state: string, more: Record<string, unknown> = {}) => ({
     key: code.toLowerCase(), code, name, ects, runs: [], state, term: "", period: "", grade: "", tries: [], optional: false, unconfirmed: false, note: "", warning: "", ...more,

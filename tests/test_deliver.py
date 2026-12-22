@@ -9,7 +9,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import bot, brains, db, deliver, devices, events, lockguard, mailbox, mailcodes, mcp_server, parcels, questions, server, settings
+from hub import bot, brains, db, deliver, devices, events, lockguard, mcp_server, questions, server, settings
+from hub.parts.mail import mailbox
+from hub.parts.mailcodes import mailcodes
+from hub.parts.parcels import parcels
 from hub.parts.telegram import voicenotes
 
 TOKEN = "test-token"

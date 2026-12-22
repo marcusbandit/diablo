@@ -977,7 +977,7 @@ _voice_lock = threading.Lock()
 
 
 def hear_voice(spec):
-    """The hub names the Fish voice a reply goes out in (hub/voicebook.py): the speaker says that
+    """The hub names the Fish voice a reply goes out in (hub/parts/voices/voicebook.py): the speaker says that
     persona's lines in it from now on, without waiting for the settings copy to refresh."""
     speaker = SPEAKER["speaker"]
     if speaker is not None and isinstance(spec, dict):
@@ -1149,7 +1149,7 @@ OFFERED_KEPT = 100
 
 
 def offer(text, ask=True, interview=False, persona=None, key=None):
-    """A line the hub says on its own (hub/proactive.py, hub/mailnews.py, hub/checkins.py,
+    """A line the hub says on its own (hub/proactive.py, hub/parts/mail/mailnews.py, hub/checkins.py,
     hub/interview.py): queued like a finished answer, so the main loop says it at once and, when ask,
     the question window opens after it, in persona's voice when one is named. (ok, why): only while he
     is not talking to Diablo, nothing waits to be said and the ears listen for the name. A key already

@@ -9,7 +9,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import db, personas, settings, voicebook
+from hub import db, personas, settings
+from hub.parts.voices import voicebook
 from voice import ears
 from voice import tts
 

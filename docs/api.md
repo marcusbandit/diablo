@@ -1057,7 +1057,7 @@ timeout to cancel. A chat reply or an APK download still running then is cut by 
 
 ## Updating himself after a merge
 
-hub/autoship.py runs in every hub started by systemd that has a repo to follow:
+hub/parts/autoship/autoship.py runs in every hub started by systemd that has a repo to follow:
 `DIABLO_REPO=owner/name` in ~/.config/diablo/local.env (`diablo setup hub` asks for it, and
 the answer defaults to no on a clone of this repo and to the fork on a fork). It is never a setting, so no paired device can point the hub at other code. Without it autoship is off, says so once in the log and
 never asks GitHub, so a hub someone else runs never pulls another person's `main`. The same
@@ -1242,7 +1242,7 @@ minutes, effort}]}]}`, at most 400 days, a day running 07:00 to 07:00. It reads 
 hub's inbox. `group` is the library's, or `other` for a move it does not know. A day after `first` with
 nothing in it is a rest day; one before it is unknown.
 
-`food_delivery_options` (hub/modules/food.py) answers "what should I order?" from Uber Eats, read
+`food_delivery_options` (hub/parts/food/food.py) answers "what should I order?" from Uber Eats, read
 only. It needs no login: Uber Eats' web endpoints (`getSearchFeedV1`, `getStoreV1` under
 `https://www.ubereats.com/_p/api/`) answer a browser User-Agent with the delivery point in the
 `uev2.loc` cookie. The point is `DIABLO_DELIVERY_AT=lat,lon` in the hub's local.env, else the
@@ -1262,7 +1262,7 @@ moves it), read on every ask. Above the list is his calorie budget: eaten today 
 when set, else the phone's burn projected to the end of the day at his resting rate, minus
 `food.deficit_kcal` (300), taken from his average burn once seven whole days of it are known.
 
-`pizza_size` (hub/modules/pizza.py, run from food.py) says how big a pizza is: diameter in cm with a 90%
+`pizza_size` (hub/parts/food/pizza.py, run from food.py) says how big a pizza is: diameter in cm with a 90%
 range and a confidence, area in cm², and calories for the whole pizza from the area. It takes an Uber
 Eats dish (`store` and `item`, looked up through the same cached search and menu reads), an `image_url`
 or an attached `file`. Sources, best first: a size the dish's text states (30 cm, Ø 32, 50x50 cm for a
@@ -1618,7 +1618,7 @@ from there until the billing period ends. `DELETE /v1/usage/left/cartesia` goes 
 count. Both answer 409 while the figure is live, 404 for a service it cannot be set for and 400 or 422
 for a bad value, and need the same token as other settings writes.
 
-The spend watch (hub/spendwatch.py) reads this report every `usage.watch_min` minutes (15) and tells
+The spend watch (hub/parts/spendwatch/spendwatch.py) reads this report every `usage.watch_min` minutes (15) and tells
 the owner once per period of a limit when it crosses 75% and 90% (Claude's five hour window only at
 90%), when it is used up, and when the pace so far runs it out before it renews (credits that never
 renew: within a week), with the projected run-out day. One app message per pass, and one spoken line
@@ -1850,7 +1850,7 @@ it does not know, so adding a kind never breaks an older client.
 | `readout`, `code`, `table`, `lights`, `git`, `artifact`, `converter` | see hub/agent.py `emit_object` | objects the brain shows in a reply. `code` may carry `lang`, and `question` when it is the whole of a command he is asked about. An `artifact` with an `artifact` field is one he keeps (docs/artifacts.md): that field is its id, `n` its version and `type` its kind; without it, it is a build |
 | `places` | `title?, origin?: {lat, lon, label?}, places: [{name, lat?, lon?, address?, kind_label?, note?, price?, hours?, url?, maps_url, distance_m?, walk_min?}]` | where to go, drawn as one map with a card per place, tied together (hub/places.py). The brain gives `name` and, for a pin, `lat` and `lon`; `note` is one line on why it fits, `price` a rough cost, `hours` how long it is open, `url` the place's own https page. `origin` is where he is or where he asked about: the map draws a you are here pin and the hub fills `distance_m` and `walk_min` (a walk at 80 m a minute with a quarter added for corners). The hub always adds `maps_url`, a Google Maps search link (name and address, else coordinates, else name). At most 12 places, a place without a name is dropped, and an object with none left is refused. Older objects with only `name, lat, lon, address, kind_label` still draw, the clients making the link themselves. Clients draw numbered pins on dark map tiles and a card per place, a carousel under the map when narrow and a list beside it when wide; Telegram gets the same as one text message with a link per place (`hub/places.py text_html`) |
 | `flight` | `airline?, booking?, passengers?, status?, legs: [{flight?, airline?, date?, from: {code, city?, terminal?, gate?}, to: {code, city?, terminal?, gate?}, depart?, depart_tz?, arrive?, arrive_tz?, arrive_date?, duration?, seat?, status?, was_depart?, was_arrive?}], notices?: [{title?, text?, tone, deadline?, options?: [{label, url?, say?}]}]` | a booking drawn as a boarding pass, one card for every leg. `status` is `on_time`, `changed`, `delayed` or `cancelled`; the booking's status is the worst of its own and its legs', so a cancelled leg never sits under an on time chip. Codes are IATA, times local `HH:MM`, dates `YYYY-MM-DD`. An option's `url` (https only) opens a page, its `say` is sent to the chat. hub/flights.py checks and tidies it |
-| `mail` | `id, from, address, subject, summary, account, url, unread, due?, due_words?, due_state?, note?, code?` | a mail he was told about, sent by the hub's mail push and the still unread reminder (hub/mailbox.py `mail_object`), never by `emit_object`. `unread` is true on the reminder; `due` is epoch seconds, `due_words` how it reads in his time and `due_state` `past`, `soon` or `later`; `note` says where it landed, like Gmail put this in Spam; `code` is a sign-in code. `url` (https) opens it in Gmail. The message's text is the same mail as one plain line, for the notification and the history; the app draws the card instead of that line |
+| `mail` | `id, from, address, subject, summary, account, url, unread, due?, due_words?, due_state?, note?, code?` | a mail he was told about, sent by the hub's mail push and the still unread reminder (hub/parts/mail/mailbox.py `mail_object`), never by `emit_object`. `unread` is true on the reminder; `due` is epoch seconds, `due_words` how it reads in his time and `due_state` `past`, `soon` or `later`; `note` says where it landed, like Gmail put this in Spam; `code` is a sign-in code. `url` (https) opens it in Gmail. The message's text is the same mail as one plain line, for the notification and the history; the app draws the card instead of that line |
 | `diff` | `title?, diff` | a unified diff as `git diff` prints it, drawn with added and removed lines |
 | `image` | `title?, caption?, file \| url`, and with `file` also `name, size, media_type` | a picture. `file` is an id for `GET /v1/files/{id}`: a picture the brain named by its path on the hub host is copied into the file store when the reply is kept, so every client can fetch it. `url` is an http or https address |
 | `question` | `id, header, question, options: [{label, description}], recommended, multi, allow_text, harmless, state, answer?, approval?, created, expires` | a question Diablo asked with choices, see Questions. A client that cannot answer by tap shows the options numbered and says that replying with the number answers |

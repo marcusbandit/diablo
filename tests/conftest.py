@@ -99,10 +99,10 @@ def line_origin_reads_no_real_lock(monkeypatch):
 def lock_state_in_tmp(tmp_path, monkeypatch):
     monkeypatch.setattr(lockguard, "STATE", tmp_path / "lockguard")
     monkeypatch.setattr(lockguard, "LOG", tmp_path / "lockguard" / "locked.log")
-    from hub import selftest
+    from hub.parts.selftest import selftest
 
     monkeypatch.setattr(selftest, "STATE", tmp_path / "selftest.json")
-    from hub import spendwatch
+    from hub.parts.spendwatch import spendwatch
 
     monkeypatch.setattr(spendwatch, "STATE", tmp_path / "spendwatch.json")
     from hub import checkins
@@ -277,7 +277,7 @@ def own_sound_starts_quiet():
 @pytest.fixture(autouse=True)
 def lamps_settle_at_once(monkeypatch):
     """A real bridge needs a moment before a lamp's read-back means anything; the fakes do not."""
-    from hub import hue
+    from hub.parts.hue import hue
     monkeypatch.setattr(hue, "SETTLE_S", 0)
 
 

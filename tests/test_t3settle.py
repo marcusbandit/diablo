@@ -12,7 +12,8 @@ from unittest import mock
 
 import httpx
 
-from hub import brains, db, devices, events, hisline, lockguard, pulls, selfrestart, selftest, server, t3settle, tasks, threads, watch
+from hub import brains, db, devices, events, hisline, lockguard, pulls, selfrestart, server, t3settle, tasks, threads, watch
+from hub.parts.selftest import selftest
 from hub.parts.t3 import said as t3said
 from hub.parts.t3 import cards, store as t3store, watching
 

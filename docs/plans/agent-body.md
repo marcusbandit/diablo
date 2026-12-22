@@ -130,9 +130,9 @@ label that a setting or a rename fixes.
   hub/replycheck.py:164 (every reply that needs a rewrite), hub/rolling.py:336 (the summary),
   hub/learn.py:86-87, hub/parts/workout/plainwords.py:58, hub/practice.py:209, hub/sumup.py:78,
   hub/reminderfit.py:308, hub/hooknames.py:57, hub/tutor.py:352, hub/threads.py:710-711.
-- hub/modules/meals.py:885, hub/modules/pizza.py:730 hard. Images go through `Quick` as Anthropic
+- hub/modules/meals.py:885, hub/parts/food/pizza.py:730 hard. Images go through `Quick` as Anthropic
   image blocks.
-- hub/mailbox.py:581-620 hard. Mail triage runs `claude -p --output-format json --json-schema`
+- hub/parts/mail/mailbox.py:581-620 hard. Mail triage runs `claude -p --output-format json --json-schema`
   and reads `structured_output`.
 - voice/live.py:2254-2352 hard. The live session keeps its own warm `claude -p` mind on the desktop
   box: one process open between questions, partial text spoken early, an `interrupt` control
@@ -156,7 +156,7 @@ label that a setting or a rename fixes.
 
 - hub/lockguard.py:413-445 hard. `hook_settings` is the one place a PreToolUse hook is added: the
   lock guard on every tool, then guests (hub/character.py:285), streamer mode
-  (hub/streamer.py:380), the Gmail connector ban (hub/mailtools.py:52) and the rules
+  (hub/streamer.py:380), the Gmail connector ban (hub/parts/mail/mailtools.py:52) and the rules
   (hub/rules.py:225). The hook reads `tool_name` and `tool_input` on stdin; exit 2 blocks.
 - hub/rules.py:94-97, 225-250 hard. The rules match Claude's tool names: `Bash` for the shell and
   the `mcp__t3-` prefix. `hookSpecificOutput.updatedInput` rewrites a Bash call to run in the
@@ -191,9 +191,9 @@ label that a setting or a rename fixes.
 - hub/brains.py:1690-1725 hard. While Claude waits for a sign-in, Gemini through OpenRouter answers
   and the reply says "Claude needs signing in again".
 - hub/claudeusage.py:26-40, 130-170, hub/dailylimit.py:1-3, hub/usage.py:239-270, 663-713,
-  hub/mailbox.py:1044-1051 hard. The plan's five hour and weekly windows, a `get_usage` control
+  hub/parts/mail/mailbox.py:1044-1051 hard. The plan's five hour and weekly windows, a `get_usage` control
   request, `modelUsage` cost and cache tokens, and a daily share taken from the weekly window.
-- hub/selftest.py:124-136, 253-272 hard. Runs `claude auth status` on every T3 box.
+- hub/parts/selftest/selftest.py:124-136, 253-272 hard. Runs `claude auth status` on every T3 box.
 - hub/models.py:14-18 hard in part. `OPUS = "claude-opus-5-6"` and `ENV` with
   `ANTHROPIC_DEFAULT_HAIKU_MODEL` for every claude process.
 - hub/route.py:50-59, 79-93 incidental. Tier defaults are `claude-opus-5-6|medium`; the
@@ -248,7 +248,7 @@ and the T3 loops. Most T3 code degrades through one choke point, `t3link.environ
 - hub/t3settle.py (whole file) hard. Settling, follow ups, held threads, `t3-finish.json`.
 - hub/pulls.py:47-74 hard; 78-181 neutral. Open pull requests come from T3, the GitHub half
   does not.
-- hub/newthread.py:74-179, hub/selftest.py:419-442, hub/interview.py:386-400 hard. The "new thread"
+- hub/newthread.py:74-179, hub/parts/selftest/selftest.py:419-442, hub/interview.py:386-400 hard. The "new thread"
   voice command, self-test fix threads and interview notes all launch or message T3 threads.
 
 ### Task cards and the waiting list

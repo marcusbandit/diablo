@@ -211,7 +211,7 @@ class TestTopUps(UsageCase):
         self.assertEqual((router["balance"]["value"], router["status"]), (4.5, "ok"))
         self.assertEqual((router["limits"][0]["max"], router["limits"][0]["renews"]), (14, True))
         self.assertIn("4.50 credit left", usage.headline(router)[1])
-        from hub import spendwatch
+        from hub.parts.spendwatch import spendwatch
         self.assertEqual(spendwatch.check([router], time.time(), {}), [])
 
     def test_spending_pruned_from_the_log_still_counts(self):

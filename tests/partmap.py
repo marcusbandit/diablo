@@ -3,37 +3,14 @@ folder in hub/parts (#915). A step that moves some of them takes their line out 
 
 FILES = {
     "telegram": "bot",
-    "fleetview": "fleetview modules.machines",
     "desktop": "onscreen pointing diagram timeline textplace choices proactive interview checkins waiting showcase",
-    "wake": "boot",
     "t3": "t3link t3settle t3threads watch autowatch newthread pulls fullsend",
-    "hue": "hue modules.lights",
-    "mail": "mailbox mailnews mailack mailtools modules.mail",
-    "peer": "modules.jorbis",
-    "mailcodes": "mailcodes",
-    "parcels": "parcels modules.parcels",
-    "standby": "standby",
-    "camera": "camera",
     "phone": "modules.phone bedtime wakeup hooknames",
-    "health": "modules.health modules.healthdata",
-    "food": "modules.food modules.pizza",
-    "purchases": "modules.purchase",
     "practice": "practice practice_aids practice_lines practice_scenes practice_settings practice_tones practice_words "
                 "coach tutor teaching wordtap green accent_lesson",
-    "accent": "accent",
-    "people": "modules.people",
     "reminders": "modules.reminders duereminders reminderfit moments",
-    "voices": "voicebook",
-    "vault": "brain",
-    "network": "modules.network",
-    "selftest": "selftest modules.selftest",
-    "spendwatch": "spendwatch",
-    "autoship": "autoship",
     "workout": "modules.workout modules.exercises",
     "meals": "modules.meals modules.goals modules.deficit modules.mealsync creatine creatinefill",
-    "groceries": "modules.groceries",
-    "taste": "modules.taste",
-    "study": "modules.calendar studyplan calendarpage",
 }
 TABLES = {}
 SETTINGS = {

@@ -4,7 +4,8 @@ from unittest import mock
 
 import pytest
 
-from hub import boot, brains, context, quick, route
+from hub import brains, context, quick, route
+from hub.parts.wake import boot
 from hub.parts.hue import quick as lights
 from hub.parts.wake import quick as booting
 from voice import commands

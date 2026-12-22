@@ -24,7 +24,7 @@ Four kinds, each a switch under On his own (checkins.meal, checkins.github, chec
     github  Diablo tells him about a failed CI run on the default branch of one of his own repos, an
             issue a stranger opened on one, or a person asking for his review. Pull request mail and
             his own activity never count, and neither does a failed run in Diablo's own repo, which is
-            always fixed by a thread the self-test starts (hub/selftest.py). GitHub is read every checkins.github_poll_min minutes.
+            always fixed by a thread the self-test starts (hub/parts/selftest/selftest.py). GitHub is read every checkins.github_poll_min minutes.
     t3      A watched T3 thread waits on his answer, or the hub needs his word on one (hub/waiting.py).
             Diablo asks it outright, options and all, even over a video with the sound ducked; "option one"
             answers it in T3 with t3_pending_request.

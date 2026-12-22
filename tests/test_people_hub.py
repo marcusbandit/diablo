@@ -16,7 +16,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import db, deskbox, devices, files, packs, server, streamer, toolcall, tools, visuals
-from hub.modules import people
+from hub.parts.people import people
 
 TOKEN = "test-token"
 

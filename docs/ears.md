@@ -288,7 +288,7 @@ light change, tries once more on a lamp that did not take (off, wrong brightness
 the lamp's gamut tolerance, wrong temperature, unreachable) and then says which lamp failed.
 "Boot my PC" (English or Danish, or Jev's `boot_pc` on a short line naming the machine) runs on
 the hub with no model: nothing is sent when the desktop already answers a tailnet ping, else the
-hub sends wake-on-LAN (`hub/boot.py`, `DIABLO_DESKTOP_HOST` and `DIABLO_WOL_MAC` in local.env) and
+hub sends wake-on-LAN (`hub/parts/wake/boot.py`, `DIABLO_DESKTOP_HOST` and `DIABLO_WOL_MAC` in local.env) and
 pings for `boot.timeout_s` (120 s), then says in the app whether it came up. Measured on 24 lines against the live Jev: about 0.25 to 0.3 s a
 decision, with no wrong action. Unsure lines ("show me T3 Code", "close it") went to Claude.
 

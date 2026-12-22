@@ -267,7 +267,7 @@ class TestActionCards(StoreCase):
         self.assertTrue(block["approval"]["always"])
         self.assertEqual(block["approval"]["scope"], "Share file for Agent")
         q = questions.get(block["id"])
-        with mock.patch("hub.mailbox.queue_decision", return_value="Allowed.") as queued:
+        with mock.patch("hub.parts.mail.mailbox.queue_decision", return_value="Allowed.") as queued:
             out = asyncio.run(deliver.answer_action(q, [], source="phone", always=True))
         queued.assert_called_once_with(7, "approve")
         self.assertEqual(out["reply"], "Allowed.")

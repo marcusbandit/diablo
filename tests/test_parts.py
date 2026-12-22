@@ -20,7 +20,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import partmap
-from hub import components, coretools, db, parts, standby, toolcall, tools
+from hub import components, coretools, db, parts, toolcall, tools
+from hub.parts.standby import standby
 from hub.part import Loop, Pack, Part, Tool
 
 HUB = ROOT / "hub"
@@ -28,7 +29,7 @@ LEFT = {
     "core imports a part": 0,
     "a part imports one it does not need": 0,
     "modules in an import cycle": 51,
-    "files outside their part": 88,
+    "files outside their part": 49,
     "tool names in the core": 29,
     "setting keys in the core": 17,
     "tables in the core": 0,

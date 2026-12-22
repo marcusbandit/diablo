@@ -2,7 +2,7 @@
 """Booking and train ticket mail, told on Telegram as it arrives.
 
 Login and verification codes are not told here any more: the hub tells them, from every account, with the one
-detector in hub/mailcode.py (hub/mailcodes.py, docs/mail.md). This watcher asks that detector for a booking PIN.
+detector in hub/mailcode.py (hub/parts/mailcodes/mailcodes.py, docs/mail.md). This watcher asks that detector for a booking PIN.
 Every mail is read with --preview, so it stays unread.
 """
 import fcntl

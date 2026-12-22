@@ -2,8 +2,8 @@
 
 The Diablo app on his phone reads Health Connect and sends what it reads to the hub in two shapes. The meal log is the one thing it also writes there
 (docs/meals.md, Google Health).
-Code: `hub/modules/health.py` (the daily activity report, `health_status`, the panel),
-`hub/modules/healthdata.py` (the records, `health_query`), `hub/parts/health/store.py` (`activity` and
+Code: `hub/parts/health/health.py` (the daily activity report, `health_status`, the panel),
+`hub/parts/health/healthdata.py` (the records, `health_query`), `hub/parts/health/store.py` (`activity` and
 `health_records`). The endpoints are in docs/api.md.
 
 - `POST /v1/activity`: today's totals (burned, active, steps, exercise), one report per day,
@@ -123,7 +123,7 @@ Cycle tracking:
 | `ovulation_test` | `result`? |
 | `sexual_activity` | `protection`? |
 
-A new kind goes in `KINDS` in `hub/modules/healthdata.py` with its style, name and field, and in
+A new kind goes in `KINDS` in `hub/parts/health/healthdata.py` with its style, name and field, and in
 this table.
 
 ## What the brain hears

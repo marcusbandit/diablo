@@ -1,6 +1,6 @@
 # Diablo's calendar
 
-Plans over time that the hub keeps itself (`hub/modules/calendar.py`). It never reads or writes
+Plans over time that the hub keeps itself (`hub/parts/study/calendar.py`). It never reads or writes
 Google Calendar. Two things are in it so far: dated entries, and a study plan.
 
 ## Dated entries
@@ -17,7 +17,7 @@ Another kind of entry is one more line in `KINDS`, and a name for it in `app/src
 
 ## The study plan
 
-`hub/studyplan.py` holds the model. A plan is one JSON document in `study_plans`: the degree, its
+`hub/parts/study/studyplan.py` holds the model. A plan is one JSON document in `study_plans`: the degree, its
 total ECTS, a note, the terms and the courses.
 
 - A **term** is an autumn (August to January, its January period in it) or a spring (February to July,
@@ -66,7 +66,7 @@ lose each other's writes.
 - **The app**: the Calendar room (`app/app/calendar.tsx`), from the panel's `calendar` block
   (docs/api.md). Changes are said to Diablo; a line sent from the room names the what-if on screen.
 - **The desktop**: `calendar_show` opens it in the central card as an HTML page
-  (`hub/calendarpage.py`), through the same route as `show_on_screen`.
+  (`hub/parts/study/calendarpage.py`), through the same route as `show_on_screen`.
 - **Other clients** show the plain `list` blocks beside the `calendar` block.
 
 From his locked desk these tools wait, since grades are in them (`hub/lockguard.py`).

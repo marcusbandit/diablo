@@ -9,7 +9,7 @@ off, how to put it right, and the line said right, and may try it again.
 phone ─ POST /v1/stt (the clip is there already) ─┐
 ears ── POST /v1/coach/voice ─────────────────────┤
                                                   ▼
-hub/practice.py ── what the line was ──▶ hub/accent.py ── POST /judge ──▶ accent/service.py (diablo-accent)
+hub/practice.py ── what the line was ──▶ hub/parts/accent/accent.py ── POST /judge ──▶ accent/service.py (diablo-accent)
                                           queue of 4, one thread           on the standby hub's box, tailnet only
                                                   │
 hub/accent_lesson.py ◀── what was measured ───────┘
@@ -154,7 +154,7 @@ neither passes, he hears no model and the lesson says the words alone.
 
 ## In the lesson
 
-- **The lesson never waits.** The clip and the line meet in `hub/accent.py` by their words, go on a queue of four and one
+- **The lesson never waits.** The clip and the line meet in `hub/parts/accent/accent.py` by their words, go on a queue of four and one
   thread asks the service. Away, slow or busy, the clip is dropped and nothing is tried twice; after a failure the service is
   left alone for a minute.
 - **The recording is never written down.** It is in memory until it has been looked at, 45 seconds at most. `japanese_said` keeps

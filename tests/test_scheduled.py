@@ -11,9 +11,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, db, devices, mailbox, mailcodes, parcels, server, settings
+from hub import brains, db, devices, server, settings
+from hub.parts.mail import mailbox
+from hub.parts.mailcodes import mailcodes
+from hub.parts.parcels import parcels
 from hub.parts.reminders import schedules
-from hub.modules import mail, reminders
+from hub.modules import reminders
+from hub.parts.mail import mail
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}

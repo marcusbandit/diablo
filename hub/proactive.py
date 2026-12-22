@@ -468,7 +468,7 @@ def withdraw():
 
 def view():
     """The settings the central card shows, and why the last look did not offer. mail is the new mail
-    announcements' two switches (hub/mailnews.py), checkins the spoken check-ins' (hub/checkins.py), asks the
+    announcements' two switches (hub/parts/mail/mailnews.py), checkins the spoken check-ins' (hub/checkins.py), asks the
     one for his open questions and task cards (hub/waiting.py) and bedtime the bedtime reading nudge's
     (hub/bedtime.py), which sit in the same section."""
     from . import checkins, waiting

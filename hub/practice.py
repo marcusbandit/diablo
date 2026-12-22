@@ -50,7 +50,7 @@ What he says is never lost (2026-12-14): his line stays on the screens with what
 out gets the same question again, word for word. Only what he said himself counts as right: a word the tutor had to give
 him, or correct the sound of, does not. The small words in a sentence are explained until he has them (hub/parts/practice/grammar.py).
 
-How he says the Japanese is taught beside all this (hub/accent.py, hub/accent_lesson.py). The clip of an answer is looked at
+How he says the Japanese is taught beside all this (hub/parts/accent/accent.py, hub/accent_lesson.py). The clip of an answer is looked at
 in the background, and what came of it waits for the next gap between two questions (_onwards()): one thing that was off, how
 to put it right, the line said right, and a try of his own. It never marks a card, and the question that was ready stays
 the next one.

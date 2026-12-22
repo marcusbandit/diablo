@@ -1,7 +1,7 @@
 # Self-test
 
 The hub looks over the whole fleet on its own, tells the owner about a new fault once, and starts a
-fix thread for any fault with a code cause (hub/selftest.py, #313). It runs two minutes after each
+fix thread for any fault with a code cause (hub/parts/selftest/selftest.py, #313). It runs two minutes after each
 hub start and then every `selftest.every_min` minutes (45). Never on the standby.
 
 ## What one run checks

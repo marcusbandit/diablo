@@ -12,7 +12,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import db, images, lockguard, modules, tools
-from hub.modules import food, pizza
+from hub.parts.food import food, pizza
 
 try:
     import numpy as np

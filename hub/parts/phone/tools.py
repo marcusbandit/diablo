@@ -1,7 +1,7 @@
 from ...part import Tool
 
 TOOLS = (
-    Tool(name="phone_status", run="...fleetview:phone_tool", label="your phone", private=True, locked=True, loaded=4, order=150),
+    Tool(name="phone_status", run="...parts.fleetview.fleetview:phone_tool", label="your phone", private=True, locked=True, loaded=4, order=150),
     Tool(name="phone_trip", run="...modules.phone:call", label="your phone", private=True, locked=True, loaded=0, order=560),
     Tool(name="phone_command", run="...modules.phone:call", label="your phone", private=True, locked=False, loaded=0, order=570),
     Tool(name="phone_recipe_save", run="...modules.phone:call", label="your phone", private=False, locked=False, loaded=0,

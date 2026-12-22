@@ -7,7 +7,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from hub import athome, checkins, db, deskbox, duereminders, fleetview, proactive, questions, server, settings, snooze
+from hub import athome, checkins, db, deskbox, duereminders, proactive, questions, server, settings, snooze
+from hub.parts.fleetview import fleetview
 from hub.modules import reminders
 from tests import test_duereminders as due
 from tests.test_duereminders import CLIENT, HEADERS, NOON, SAID

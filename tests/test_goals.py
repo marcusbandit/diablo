@@ -6,7 +6,9 @@ from unittest import mock
 from fastapi.testclient import TestClient
 
 from hub import devices, duty, modules, server, settings, toolcall
-from hub.modules import deficit, food, goals, health, meals
+from hub.modules import deficit, goals, meals
+from hub.parts.food import food
+from hub.parts.health import health
 from hub.parts.health import store as healthstore
 from hub.parts.meals import store as mealstore
 from test_history_days import DAY, HEADERS, TOKEN, HistoryCase, at, day, eat

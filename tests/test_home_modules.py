@@ -13,7 +13,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import httpx
 
 from hub import db, modules
-from hub.modules import lights, machines, network, reminders
+from hub.modules import reminders
+from hub.parts.hue import lights
+from hub.parts.fleetview import machines
+from hub.parts.network import network
 
 NOW = 1794199590.0
 

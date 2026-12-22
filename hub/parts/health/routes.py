@@ -5,7 +5,7 @@ import asyncio
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from ... import parts
-from ...modules import health, healthdata
+from . import health, healthdata
 from ...web import PHONE_REPORT_BYTES, require_token, small_json
 
 router = APIRouter()

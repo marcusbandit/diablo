@@ -583,7 +583,7 @@ class StreamPersonaCase(ServerCase):
         self.assertEqual(lines[-1]["done"]["voice"]["persona"], personas.MILIM)
 
     def test_a_voice_picked_in_the_turn_goes_out_before_the_next_line(self):
-        from hub import voicebook
+        from hub.parts.voices import voicebook
         calm = "4ded85577e3243dcae310903d0ae75cc"
         path = str(Path(self.tmp.name) / "voices.json")
         voicebook.save([{"id": calm, "name": "British butler", "gender": "male", "moods": ["calm"], "speed": 0.98}], path)

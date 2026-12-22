@@ -1,4 +1,4 @@
-"""The one path that tells a code from mail (hub/mailcodes.py): fast, once, from every inbox, mail left unread."""
+"""The one path that tells a code from mail (hub/parts/mailcodes/mailcodes.py): fast, once, from every inbox, mail left unread."""
 
 import asyncio
 import sys
@@ -9,7 +9,9 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import mailbox, mailcodes, mailnews, settings
+from hub import settings
+from hub.parts.mail import mailbox, mailnews
+from hub.parts.mailcodes import mailcodes
 from tests.test_mailbox import SPAM
 from tests.test_mailnews import NewsCase
 

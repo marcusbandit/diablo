@@ -7,7 +7,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import clock, db, fleetview, tools
+from hub import clock, db, tools
+from hub.parts.fleetview import fleetview
 
 NOW = 1_800_000_000.0
 
