@@ -228,6 +228,8 @@ reference, `".file:name"` in the same folder:
   the model and the level. The settings page offers a pick for every one (hub/brainlist.py).
 - `page` is its rows on the settings page, one `Row` each, and `keys` how the names of its settings
   start, so the page knows whose they are (hub/settingsinfo.py).
+- `grants` are its kinds of approval he may answer Always, `Grant("kettle.boil", "Boil for {name}")` with the words
+  the rule shows as (hub/standing.py).
 - `needs` may name another part with `component("<id>")`. A part imports the core and the parts it
   needs, nothing else, and the core imports no part.
 

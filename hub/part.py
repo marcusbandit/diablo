@@ -189,6 +189,17 @@ class Panel:
 
 
 @dataclass(frozen=True)
+class Grant:
+    """A kind of approval of the part's that he may answer Always (hub/standing.py), for one mail address. `words` say
+    what the rule allows, filled with its name, target and detail, and `details` are the only details it takes, () for
+    any one plain word."""
+
+    kind: str
+    words: str
+    details: tuple = ()
+
+
+@dataclass(frozen=True)
 class Loop:
     """Work the part does in the background: run names a coroutine function, started with the hub
     while the part is on. It takes no arguments; what it needs of the hub it imports from the core,
@@ -273,6 +284,7 @@ class Part:
     uses: tuple = ()
     quick: str = ""
     replies: tuple = ()
+    grants: tuple = ()
     # Its rows on the settings page, and how the keys of its settings start.
     page: tuple = ()
     keys: tuple = ()

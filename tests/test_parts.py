@@ -31,7 +31,7 @@ LEFT = {
     "modules in an import cycle": 0,
     "files outside their part": 0,
     "tool names in the core": 8,
-    "setting keys in the core": 10,
+    "setting keys in the core": 9,
     "tables in the core": 0,
     "routes in the core": 1,
     "rooms and panels in the core": 41,

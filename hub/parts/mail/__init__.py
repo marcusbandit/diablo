@@ -1,4 +1,4 @@
-from ...part import Loop, Module, Pack, Part, Room, Row, Uses, check, program
+from ...part import Grant, Loop, Module, Pack, Part, Room, Row, Uses, check, program
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -67,4 +67,8 @@ PART = Part(
         Row("mail.announce_spoken", "speaks", "Reads important mail aloud"),
     ),
     keys=("mail",),
+    grants=(
+        Grant("mail.task", "{detail} for {name}"),
+        Grant("mail.reply", "Reply to {name} past the limit", ("limit",)),
+    ),
 )
