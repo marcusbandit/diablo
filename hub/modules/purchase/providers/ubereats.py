@@ -11,6 +11,7 @@ the taste profile (hub/modules/taste.py), plus whatever the brain passes in avoi
 import uuid
 from pathlib import Path
 
+from .... import parts
 from ... import food
 from ..base import Cart, Line, Offer, Placed, Provider, ProviderError, Status
 
@@ -51,10 +52,9 @@ def names(word, text):
 
 def taste_rules():
     """His food dislikes from the taste profile, the same rules food_delivery_options goes by."""
-    from ... import taste
-
+    taste = parts.other("taste", "taste")
     try:
-        return taste.food_rules()
+        return taste.food_rules() if taste else []
     except Exception:
         return []
 

@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import db, devices, events, mailbox, server, standby
+from hub import clock, db, devices, duty, events, mailbox, server, standby, think
 from hub.modules import healthdata, meals, mealsync
 from hub.parts.health import store as healthstore
 from hub.parts.meals import store as mealstore
@@ -77,7 +77,7 @@ class SyncCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         db.init(str(Path(self.tmp.name) / "diablo.db"))
-        patch = mock.patch.object(mailbox, "think", side_effect=RuntimeError("no claude in tests"))
+        patch = mock.patch.object(think, "ask", side_effect=RuntimeError("no claude in tests"))
         self.thought = patch.start()
         self.addCleanup(patch.stop)
         self.phone = Phone()
@@ -158,11 +158,11 @@ class OutCase(SyncCase):
         for day in range(1, 6):
             self.eat("Breakfast", at(8, 15, day), 300)
             self.eat("Dinner", at(19, 40, day), 700)
-        before = {day: sum(m["kcal"] for m in self.log() if meals.day_start(m["ts"]) == meals.day_start(at(12, day=day)))
+        before = {day: sum(m["kcal"] for m in self.log() if clock.day_start(m["ts"]) == clock.day_start(at(12, day=day)))
                   for day in range(1, 6)}
         self.phone.sync(at(20))
         written = {day: sum(c["kcal"] for c in self.phone.food.values()
-                            if meals.day_start(c["ts"]) == meals.day_start(at(12, day=day))) for day in range(1, 6)}
+                            if clock.day_start(c["ts"]) == clock.day_start(at(12, day=day))) for day in range(1, 6)}
         self.assertEqual(written, before)
 
     def test_versions_go_up_even_when_the_clock_goes_back(self):
@@ -421,7 +421,7 @@ class RouteCase(SyncCase):
             config = mock.patch.object(target, "get_config", return_value={"hub_token": TOKEN})
             config.start()
             self.addCleanup(config.stop)
-        gate = mock.patch.object(standby, "is_standby", return_value=False)
+        gate = mock.patch.object(duty, "is_standby", return_value=False)
         gate.start()
         self.addCleanup(gate.stop)
         self.client = TestClient(server.app)
@@ -441,7 +441,7 @@ class RouteCase(SyncCase):
         self.assertEqual(self.client.post("/v1/health/meals", json={"after": "x"}, headers=HEADERS).status_code, 400)
 
     def test_a_standby_never_answers_the_phone(self):
-        with mock.patch.object(standby, "is_standby", return_value=True), mock.patch.dict(standby._state, {"state": "active"}):
+        with mock.patch.object(duty, "is_standby", return_value=True), mock.patch.dict(standby._state, {"state": "active"}):
             self.assertEqual(self.client.post("/v1/health/meals", json={"after": 0}, headers=HEADERS).status_code, 503)
 
 

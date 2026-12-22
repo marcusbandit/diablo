@@ -12,8 +12,9 @@ from unittest import mock
 
 import httpx
 
-from hub import brains, db, devices, events, lockguard, pulls, selfrestart, selftest, server, t3settle, tasks, threads, watch
-from hub.parts.t3 import store as t3store, watching
+from hub import brains, db, devices, events, hisline, lockguard, pulls, selfrestart, selftest, server, t3settle, tasks, threads, watch
+from hub.parts.t3 import said as t3said
+from hub.parts.t3 import cards, store as t3store, watching
 
 REPO = "example/app"
 HUB = {"id": "p1", "title": "Diablo", "repositoryIdentity": {"canonicalKey": "github.com/example/diablo"}}
@@ -124,9 +125,9 @@ class Case(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         db.init(str(Path(self.tmp.name) / "diablo.db"))
-        tasks._kinds.clear()
-        tasks._unreadable.clear()
-        tasks._asks.clear()
+        cards._kinds.clear()
+        cards._unreadable.clear()
+        cards._asks.clear()
         self.world = World()
         self.ask = mock.AsyncMock(return_value=brains.Turn(text="One line."))
         clock = mock.Mock(wraps=time)
@@ -138,7 +139,7 @@ class Case(unittest.TestCase):
             mock.patch.object(pulls, "fetch_checks", side_effect=lambda *a: self.world.fetch_checks(*a)),
             mock.patch.object(events, "publish"),
             mock.patch.object(watch.brains, "ask", self.ask),
-            *(mock.patch.object(module, "time", clock) for module in (db, t3store, t3settle, tasks, watch)),
+            *(mock.patch.object(module, "time", clock) for module in (db, t3store, t3settle, tasks, cards, watch)),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -741,22 +742,22 @@ class TestAnswers(Case):
         self.assertIsNone(t3settle.answered('About "Timer app": Let it go'))
         self.assertTrue(t3settle.answered('About "Timer app": Resume it'))
 
+    def line(self, text, source):
+        return hisline.Line(text=text, source=source, section={"id": "main"}, conv="main", body=server.ChatIn(text=text, source=source))
+
     def test_a_chat_line_answers_without_a_brain_turn(self):
         self.held()
         with contextlib.ExitStack() as stack:
             for target in (server, devices):
                 stack.enter_context(mock.patch.object(target, "get_config", return_value={"hub_token": "token"}))
-            body = server.ChatIn(text='About "Timer app": Yes', source="fleet")
-            section = {"id": "main"}
-            reply = asyncio.run(server.finish_turn(body.text, body, "fleet", section, {"master": True}))
+            reply = asyncio.run(t3said.settled(self.line('About "Timer app": Yes', "fleet")))
             self.assertEqual((reply["reply"], reply["backend"]), (W["reply_sent"], "t3"))
-            self.assertIsNone(asyncio.run(server.finish_turn("hello", body, "fleet", section, {"master": True})))
+            self.assertIsNone(asyncio.run(t3said.settled(self.line("hello", "fleet"))))
 
     def test_a_locked_desk_may_not_answer(self):
         self.held()
-        body = server.ChatIn(text='About "Timer app": Yes', source="voice")
         with mock.patch.object(lockguard, "for_turn", return_value=mock.Mock(restricted=True)):
-            self.assertIsNone(asyncio.run(server.finish_turn(body.text, body, "voice", {"id": "main"}, {"master": True})))
+            self.assertIsNone(asyncio.run(t3said.settled(self.line('About "Timer app": Yes', "voice"))))
         self.assertEqual((self.state(), self.world.sent), ("held", []))
 
 
@@ -796,7 +797,7 @@ class TestHeld(Case):
 
     def test_a_late_read_of_the_thread_leaves_the_question_up(self):
         stale = dict(t3store.get_watch("mcp:a"), state="open")
-        tasks.observe(stale, self.world.call("box-a", "t3_thread_read", {"threadId": "mcp:a"}))
+        cards.observe(stale, self.world.call("box-a", "t3_thread_read", {"threadId": "mcp:a"}))
         self.assertEqual(self.card()["state"], "waiting")
 
     def test_turned_off_the_card_closes(self):

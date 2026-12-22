@@ -9,7 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import coach, db, devices, furigana, pitch, server, standby, wordtap
+from hub import coach, db, devices, duty, furigana, server, wordtap
+from hub.parts.practice import pitch
 from hub.parts.practice import store as practicestore
 
 TOKEN = "test-token"
@@ -148,7 +149,7 @@ class Base(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         db.init(str(Path(self.tmp.name) / "diablo.db"))
-        for target in (server, devices, standby):
+        for target in (server, devices, duty):
             config = mock.patch.object(target, "get_config", return_value={"hub_token": TOKEN})
             config.start()
             self.addCleanup(config.stop)
@@ -203,7 +204,7 @@ class PitchCase(Base):
             self.assertIsNone(wordtap.contour("天気", "てんき"))
 
     def test_a_standby_only_reads(self):
-        with mock.patch.object(standby, "is_standby", return_value=True), \
+        with mock.patch.object(duty, "is_standby", return_value=True), \
                 mock.patch.object(pitch, "of", return_value=None), mock.patch.object(pitch, "work") as work:
             self.assertIsNone(wordtap.contour("天気", "てんき"))
         work.assert_not_called()
@@ -247,10 +248,10 @@ class WordsEndpointCase(Base):
         self.assertEqual(self.client.post("/v1/japanese/word", json={"surface": "天気"}).status_code, 403)
 
     def test_an_active_standby_answers_both(self):
-        with mock.patch.object(standby, "is_standby", return_value=True), \
-                mock.patch.dict(standby._state, {"state": "active"}):
-            self.assertTrue(standby.allowed("POST", "/v1/japanese/words"))
-            self.assertTrue(standby.allowed("POST", "/v1/japanese/word"))
+        with mock.patch.object(duty, "is_standby", return_value=True), \
+                mock.patch.dict(duty.now, {"state": "active"}):
+            self.assertTrue(duty.allowed("POST", "/v1/japanese/words"))
+            self.assertTrue(duty.allowed("POST", "/v1/japanese/word"))
 
 
 class WordEndpointCase(Base):

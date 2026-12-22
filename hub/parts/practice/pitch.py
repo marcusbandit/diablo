@@ -8,7 +8,7 @@ phrase. Nothing here is ever a model's guess, and a line gets no steps at all wh
 know a word in it, or reads it another way than the practice line says.
 
 The dictionary takes about 170 MB of memory, so it never loads in the hub: learn() hands the lines it has not seen to a short
-process of its own (`python -m hub.pitch`) and keeps the answers in pitch.json beside the database. of()
+process of its own (`python -m hub.parts.practice.pitch`) and keeps the answers in pitch.json beside the database. of()
 only looks there, so a question never waits for it.
 
 A contour is a list of accent phrases, {"moras": [[kana, 0 or 1], ...], "drop": whether the voice falls
@@ -25,7 +25,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import db, furigana
+from ... import db, furigana
 
 logger = logging.getLogger("diablo.hub.pitch")
 
@@ -122,8 +122,8 @@ def main():
 
 def _ask(pairs):
     """The contours of the lines, from a process that ends when it is done."""
-    root = Path(__file__).resolve().parent.parent
-    done = subprocess.run([sys.executable, "-m", "hub.pitch"], input=json.dumps(pairs), capture_output=True, text=True,
+    root = Path(__file__).resolve().parents[3]
+    done = subprocess.run([sys.executable, "-m", "hub.parts.practice.pitch"], input=json.dumps(pairs), capture_output=True, text=True,
                           timeout=WORK_S, cwd=root, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
     if done.returncode:
         raise RuntimeError((done.stderr or "").strip()[-200:])

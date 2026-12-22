@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 
 from hub import agent, brains, charter, db, devices, events, lockguard, mcp_server, server, t3settle, t3threads, tasks, tools, watch
-from hub.parts.t3 import store as t3store
+from hub.parts.t3 import cards, store as t3store
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -34,7 +34,7 @@ class DbCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         db.init(str(Path(self.tmp.name) / "diablo.db"))
-        tasks._kinds.clear()
+        cards._kinds.clear()
         self.events = []
         publish = mock.patch.object(events, "publish", side_effect=self.events.append)
         publish.start()
@@ -166,7 +166,7 @@ class TestThreadState(unittest.TestCase):
         ]
         for thread, run, expected in rows:
             with self.subTest(thread=thread, run=run):
-                self.assertEqual(tasks.thread_state(thread, run), expected)
+                self.assertEqual(cards.thread_state(thread, run), expected)
 
 
     def test_agrees_with_the_t3_thread_list(self):
@@ -175,7 +175,7 @@ class TestThreadState(unittest.TestCase):
                             ({"pendingRequestCount": 2}, {"status": "completed"}),
                             ({}, {"status": "completed"}), ({}, {"status": "failed"})]:
             with self.subTest(thread=thread):
-                state, _ = tasks.thread_state(thread, run)
+                state, _ = cards.thread_state(thread, run)
                 self.assertEqual(names[state], t3threads.state_of(thread, run))
 
 
@@ -187,36 +187,36 @@ class TestStep(unittest.TestCase):
             {"type": "reasoning", "title": "Thinking", "text": "hmm"},
             {"type": "checkpoint", "text": "[]"},
         ]
-        self.assertEqual(tasks.latest_step(items), "The rebase is done.")
+        self.assertEqual(cards.latest_step(items), "The rebase is done.")
 
     def test_tools_read_in_plain_words(self):
-        self.assertEqual(tasks.latest_step([{"type": "dynamic_tool", "title": "Read /home/user/x/shot.png"}]), "Read shot.png")
-        self.assertEqual(tasks.latest_step([{"type": "command_execution", "status": "in_progress", "text": "$ /usr/bin/cargo test"}]), "Running cargo")
-        self.assertIsNone(tasks.latest_step([{"type": "reasoning", "text": "x"}]))
-        self.assertIsNone(tasks.latest_step(None))
+        self.assertEqual(cards.latest_step([{"type": "dynamic_tool", "title": "Read /home/user/x/shot.png"}]), "Read shot.png")
+        self.assertEqual(cards.latest_step([{"type": "command_execution", "status": "in_progress", "text": "$ /usr/bin/cargo test"}]), "Running cargo")
+        self.assertIsNone(cards.latest_step([{"type": "reasoning", "text": "x"}]))
+        self.assertIsNone(cards.latest_step(None))
 
 
 class TestKind(unittest.TestCase):
     def setUp(self):
-        tasks._kinds.clear()
-        tasks._unreadable.clear()
+        cards._kinds.clear()
+        cards._unreadable.clear()
 
     def test_an_unreadable_project_is_not_asked_again_at_once(self):
         with mock.patch("hub.t3link.call_tool", side_effect=RuntimeError("down")) as call:
-            self.assertIsNone(tasks.resolve_kind("sparebox", "p9"))
-            self.assertIsNone(tasks.resolve_kind("sparebox", "p9"))
+            self.assertIsNone(cards.resolve_kind("sparebox", "p9"))
+            self.assertIsNone(cards.resolve_kind("sparebox", "p9"))
         self.assertEqual(call.call_count, 1)
 
     def test_diablo_is_self_improvement_and_the_rest_partner(self):
-        self.assertEqual(tasks.kind_of_project(DIABLO), "self_improvement")
-        self.assertEqual(tasks.kind_of_project(ANIBEAM), "partner")
-        self.assertEqual(tasks.kind_of_project({"workspaceRoot": "/home/user/Projects/diablo"}), "self_improvement")
-        self.assertEqual(tasks.kind_of_project({}), "partner")
+        self.assertEqual(cards.kind_of_project(DIABLO), "self_improvement")
+        self.assertEqual(cards.kind_of_project(ANIBEAM), "partner")
+        self.assertEqual(cards.kind_of_project({"workspaceRoot": "/home/user/Projects/diablo"}), "self_improvement")
+        self.assertEqual(cards.kind_of_project({}), "partner")
 
     def test_without_code_of_his_own_every_project_is_partner_work(self):
-        with mock.patch.object(tasks, "SELF_SLUG", ""), mock.patch.object(tasks, "SELF_REPO", ""):
-            self.assertEqual(tasks.kind_of_project(DIABLO), "partner")
-            self.assertEqual(tasks.kind_of_project({"workspaceRoot": "/srv/diablo"}), "partner")
+        with mock.patch.object(cards, "SELF_SLUG", ""), mock.patch.object(cards, "SELF_REPO", ""):
+            self.assertEqual(cards.kind_of_project(DIABLO), "partner")
+            self.assertEqual(cards.kind_of_project({"workspaceRoot": "/srv/diablo"}), "partner")
 
 
 def fake_t3(project, run_status="completed", active=None, completed=None, pending=0, prs=None, items=None, started=None,
@@ -361,7 +361,7 @@ class TestWatchLoop(DbCase):
         t3store.add_watch("t32", "box-b", "Deploy", "main")
         self.run_loop(fake_t3(ANIBEAM, run_status="running", active="r", pending=1, requests={}))
         card = tasks.public(db.get_task("t32"))
-        self.assertEqual((card["ask"]["kind"], card["ask"]["question"]), ("approval", tasks.APPROVAL_ASK["question"]))
+        self.assertEqual((card["ask"]["kind"], card["ask"]["question"]), ("approval", cards.APPROVAL_ASK["question"]))
 
     def test_the_question_leaves_with_the_wait(self):
         t3store.add_watch("t33", "box-b", "Asks", "main")
@@ -387,7 +387,7 @@ class TestWatchLoop(DbCase):
         old = time.time() - 3600
         call = fake_t3(ANIBEAM, completed=old + 600, started=old, requests={})
         with mock.patch("hub.t3link.call_tool", side_effect=call) as calls:
-            tasks.observe(t3store.open_watches()[0], call("box-a", "t3_thread_read", {"threadId": "t35"}))
+            cards.observe(t3store.open_watches()[0], call("box-a", "t3_thread_read", {"threadId": "t35"}))
         self.assertEqual(db.get_task("t35")["state"], "waiting")
         self.assertIsNone(db.get_task("t35")["ask"])
         self.assertNotIn("t3_pending_request", [c.args[1] for c in calls.call_args_list])

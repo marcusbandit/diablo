@@ -13,7 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from anyio.from_thread import start_blocking_portal
 from fastapi.testclient import TestClient
 
-from hub import brains, db, devices, duereminders, events, mcp_server, onscreen, proactive, questions, server, settings, standby
+from hub import brains, db, deskbox, devices, duereminders, duty, events, onscreen, proactive, questions, server, settings, snooze
+from hub.parts.desktop import screentools
 from hub.modules import phone, reminders
 
 TOKEN = "test-token"
@@ -69,7 +70,7 @@ class Base(unittest.TestCase):
     def ticks(self, times, loop=None):
         loop = loop or duereminders.Loop(path=self.state)
         out = []
-        with mock.patch.object(proactive, "desk_call", side_effect=self.desk), \
+        with mock.patch.object(deskbox, "call", side_effect=self.desk), \
                 mock.patch("hub.lockguard.screen", side_effect=lambda: self.screen), \
                 mock.patch("hub.selfrestart.ears_view", side_effect=lambda: {"state": self.ears, "age": self.ears_age}), \
                 mock.patch("hub.character.guests", side_effect=lambda: self.guests), \
@@ -93,10 +94,10 @@ class ParseCase(unittest.TestCase):
                  "snooze": None}
         for text, minutes in cases.items():
             with self.subTest(text=text):
-                self.assertEqual(duereminders.snooze_minutes(text), minutes)
+                self.assertEqual(snooze.snooze_minutes(text), minutes)
 
     def test_replies(self):
-        S, D, X = duereminders.SNOOZE, duereminders.DONE, duereminders.DISMISS
+        S, D, X = snooze.SNOOZE, snooze.DONE, snooze.DISMISS
         cases = {"done": (D, None), "I did it": (D, None), "yes, already done": (D, None), "snooze": (S, None),
                  "not yet": (S, None), "later": (S, None), "in ten minutes": (S, 10),
                  "Not yet, I am still making tea. Could you remind me again in 10 minutes?": (S, 10),
@@ -111,7 +112,7 @@ class ParseCase(unittest.TestCase):
                  "not yet I am still cooking remind me again in ten minutes": (S, 10)}
         for text, expected in cases.items():
             with self.subTest(text=text):
-                self.assertEqual(duereminders.reply_choice(text), expected)
+                self.assertEqual(snooze.reply_choice(text), expected)
 
     def test_only_the_reminder_services_client_ids_count(self):
         self.assertEqual(duereminders.parse_client(CLIENT), (31, int(NOON)))
@@ -152,7 +153,7 @@ class NextTimeCase(Base):
 
         duereminders.arrive(CLIENT, self.CLOSED, now=self.EVENING)
         found = self.entry()
-        with mock.patch.object(proactive, "desk_call", side_effect=self.desk):
+        with mock.patch.object(deskbox, "call", side_effect=self.desk):
             self.assertTrue(duereminders.Loop(path=self.state).speak(found, self.EVENING + 3600))
         asyncio.run(duereminders.ping(found, send, self.state, self.EVENING + 3600))
         self.assertEqual(self.said[0][1], SAID + "\n\nI shall remind you again tonight.")
@@ -498,7 +499,7 @@ class SettledCase(Base):
         self.stored("Time to get up.", MORNING)
         duereminders.note(self.woke()["client_id"], self.state, state="away")
         self.assertEqual(duereminders.bring_back(MORNING + 60), [])
-        with mock.patch.object(proactive, "desk_call", side_effect=self.desk):
+        with mock.patch.object(deskbox, "call", side_effect=self.desk):
             self.assertIsNone(duereminders.say_again(self.woke()["client_id"], MORNING + 3600))
         self.assertEqual((self.said, self.woke()["answer"]), ([], "up"))
 
@@ -531,7 +532,7 @@ class SettledCase(Base):
         self.assertEqual(duereminders.bring_back(spoken + duereminders.LATE_S - 1), [])
         later = spoken + duereminders.LATE_S
         self.assertEqual([f["client_id"] for f in duereminders.bring_back(later)], [CLIENT])
-        with mock.patch.object(proactive, "desk_call", side_effect=self.desk):
+        with mock.patch.object(deskbox, "call", side_effect=self.desk):
             self.assertTrue(duereminders.say_again(CLIENT, later))
             self.assertIsNone(duereminders.say_again(CLIENT, later + 10))
         self.assertEqual(self.said[-1], ("say", "Still open from earlier: Water the plants.", "diablo"))
@@ -563,7 +564,7 @@ class PassedCase(Base):
         return client
 
     def again(self, client, at):
-        with mock.patch.object(proactive, "desk_call", side_effect=self.desk):
+        with mock.patch.object(deskbox, "call", side_effect=self.desk):
             return duereminders.say_again(client, at)
 
     def lines(self):
@@ -728,7 +729,7 @@ class PassedCase(Base):
             asked.append((text, minutes))
             return 40, "Reminder #40 set"
 
-        question = dict(questions.get(self.entry(client)["question"]), answer={"choices": [duereminders.SNOOZE]})
+        question = dict(questions.get(self.entry(client)["question"]), answer={"choices": [snooze.SNOOZE]})
         duereminders.answer(question, HALF_PAST_TWELVE + MINUTE, self.state, again)
         self.assertEqual(asked, [("Meeting with Alex and Robin at 13:00 at the office, in 19 minutes. Have your notes ready.", 10)])
 
@@ -747,7 +748,7 @@ class PassedCase(Base):
 class ServerCase(Base):
     def setUp(self):
         super().setUp()
-        for target in (server, devices, standby):
+        for target in (server, devices, duty):
             config = mock.patch.object(target, "get_config", return_value={"hub_token": TOKEN})
             config.start()
             self.addCleanup(config.stop)
@@ -809,8 +810,8 @@ class ServerCase(Base):
         gone = self.client.post(f"/v1/screen/items/{item_id}", headers=HEADERS, json={"action": "hide"}).json()
         self.assertNotIn("open_question", gone)
         for reply in (hidden, cleared):
-            with mock.patch.object(mcp_server, "screen_call", return_value=(None, reply)):
-                told = mcp_server.on_screen({"action": "hide", "id": item_id} if "id" in reply else {"action": "clear"})
+            with mock.patch.object(screentools, "screen_call", return_value=(None, reply)):
+                told = screentools.on_screen({"action": "hide", "id": item_id} if "id" in reply else {"action": "clear"})
             self.assertIn(f"still open as question {question_id}", told)
 
     def late(self, minutes, text):

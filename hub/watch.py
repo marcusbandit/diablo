@@ -1,11 +1,10 @@
 import asyncio
-import datetime
 import json
 import logging
 import time
 
-from . import brains, checkins, components, fleet, owner, settings, t3link, t3settle, tasks
-from .parts.t3 import store
+from . import brains, clock, components, fleet, owner, parts, settings, t3link, t3settle, tasks
+from .parts.t3 import cards, store
 
 logger = logging.getLogger(__name__)
 
@@ -15,15 +14,6 @@ GRACE_SECONDS = 120
 EXPIRE_SECONDS = 36 * 3600
 GONE_AFTER_S = 300
 ACTIVE = {"running", "queued", "pending", "starting", "requested", "preparing"}
-
-
-def parse_time(value):
-    if not value:
-        return 0.0
-    try:
-        return datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
-    except ValueError:
-        return 0.0
 
 
 def judge(watch, data):
@@ -45,9 +35,9 @@ def judge(watch, data):
     status = str(latest.get("status") or thread.get("status") or "")
     if status in ACTIVE:
         return None, None
-    finished = parse_time(latest.get("completedAt"))
-    began = parse_time(latest.get("startedAt") or latest.get("requestedAt"))
-    if began and began < watch["created"] - tasks.REWATCH_GRACE_S and time.time() - watch["created"] < tasks.REWATCH_S:
+    finished = clock.parse(latest.get("completedAt"))
+    began = clock.parse(latest.get("startedAt") or latest.get("requestedAt"))
+    if began and began < watch["created"] - cards.REWATCH_GRACE_S and time.time() - watch["created"] < cards.REWATCH_S:
         return None, None
     if finished and finished >= watch["created"] - GRACE_SECONDS:
         return "done", f"its run ended with status {status or 'unknown'}"
@@ -65,7 +55,7 @@ def wakes(kind, state):
 
 def broke_off(task):
     """Whether the card says the run failed or was stopped."""
-    return (task or {}).get("state") == "failed" or (task or {}).get("step") == tasks.STOPPED_STEP
+    return (task or {}).get("state") == "failed" or (task or {}).get("step") == cards.STOPPED_STEP
 
 
 ASKS = owner.fill_all({
@@ -94,7 +84,8 @@ def event_text(watch, what, state="done", ask=None):
 
 
 def instruction(state):
-    if state == "waiting" and checkins.config()["t3"]:
+    checkins = parts.other("desktop", "checkins")
+    if checkins and state == "waiting" and checkins.config()["t3"]:
         return SPOKEN_WAITING
     return ASKS.get(state, ASKS["done"])
 
@@ -125,7 +116,7 @@ def read_thread(watch):
             after = following
     except Exception as error:
         logger.info("watch %s steps not readable: %s", watch["thread_id"], error)
-    return data, tasks.latest_step(items)
+    return data, cards.latest_step(items)
 
 
 async def check_once(deliver):
@@ -188,7 +179,7 @@ async def _check_watches(deliver):
             continue
         await asyncio.to_thread(t3settle.read_again, watch)
         try:
-            task = await asyncio.to_thread(tasks.observe, watch, data, step)
+            task = await asyncio.to_thread(cards.observe, watch, data, step)
         except Exception:
             logger.exception("task card for %s failed", watch["thread_id"])
             task = None

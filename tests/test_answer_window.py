@@ -20,7 +20,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import answering, answerwindow, brains, context, db, devices, intro, personas, route, server, standby
+from hub import answering, answerwindow, brains, context, db, devices, duty, intro, personas, route, server, standby
+from hub.parts.desktop import said as desksaid
+from hub.parts.workout import said as workoutsaid
 from voice import ears, timeline
 
 TOKEN = "test-token"
@@ -175,17 +177,16 @@ class TestBrainQuickPaths(unittest.TestCase):
             (brains, "conv_session", {"new": mock.AsyncMock(return_value=None)}),
             (brains.rolling, "enabled", {"return_value": False}),
             (brains.threads, "enabled", {"return_value": False}),
-            (brains.onscreen, "note", {"return_value": ""}),
-            (brains, "mail_note", {"return_value": ("", [])}),
+            (brains.turnnotes, "gather", {"return_value": []}),
+            (brains.turnnotes, "news", {"return_value": brains.turnnotes.News()}),
             (brains, "facts_note", {"return_value": None}),
-            (brains.japanese, "his_turn", {"return_value": False}),
         ]
         with contextlib.ExitStack() as stack:
             for target, name, kwargs in patches:
                 stack.enter_context(mock.patch.object(target, name, **kwargs))
             ask_jev = stack.enter_context(mock.patch.object(brains, "jev_answer", return_value=jev))
             direct = stack.enter_context(mock.patch.object(
-                brains, "run_direct", new=mock.AsyncMock(return_value=brains.Turn(text="Lights."))))
+                brains, "run_quick", new=mock.AsyncMock(return_value=brains.Turn(text="Lights."))))
             turn = asyncio.run(brains._ask("x", text, origin="voice", desktop=DESKTOP, answers=answers, needs=needs))
         return turn, ask_jev, direct
 
@@ -387,12 +388,12 @@ class TestChat(unittest.TestCase):
         folder = Path(self.tmp.name)
         db.init(str(folder / "diablo.db"))
         context._events.clear()
-        standby._state = {"state": "mirror"}
+        duty.now = standby._state = {"state": "mirror"}
         self.config = {"hub_token": TOKEN}
         for patch in (mock.patch.object(context, "STATE", folder / "context.json"),
                       mock.patch.object(server, "get_config", side_effect=lambda: self.config),
                       mock.patch.object(devices, "get_config", side_effect=lambda: self.config),
-                      mock.patch.object(standby, "get_config", side_effect=lambda: self.config)):
+                      mock.patch.object(duty, "get_config", side_effect=lambda: self.config)):
             patch.start()
             self.addCleanup(patch.stop)
         self.client = TestClient(server.app)
@@ -405,8 +406,10 @@ class TestChat(unittest.TestCase):
             return brains.Turn(text="Ado it is.", backend="claude")
 
         with mock.patch.object(brains, "ask", fake_ask), \
-                mock.patch.object(server, "proactive_turn", mock.AsyncMock(return_value=None)), \
-                mock.patch.object(server, "workout_card_turn", mock.AsyncMock(return_value=card)) as carded:
+                mock.patch.object(desksaid, "offered", mock.AsyncMock(return_value=None)), \
+                mock.patch.object(workoutsaid.selfrestart, "ears_view", return_value={"age": 1, "state": "listening"}), \
+                mock.patch.object(workoutsaid.cardwords, "command", return_value={"do": "start"}), \
+                mock.patch.object(workoutsaid.workout, "card_turn", return_value=card) as carded:
             reply = self.client.post("/v1/chat", json=body, headers=HEADERS)
         self.assertEqual(reply.status_code, 200, reply.text)
         return reply.json(), seen, carded

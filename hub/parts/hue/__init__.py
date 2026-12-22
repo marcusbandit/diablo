@@ -1,4 +1,4 @@
-from ...part import Panel, Part, setting
+from ...part import Module, Panel, Part, setting
 from .tools import TOOLS
 
 PART = Part(
@@ -9,9 +9,18 @@ PART = Part(
         setting("hue_bridge_ip"),
         setting("hue_app_key"),
     ),
-    modules=("lights",),
+    modules=(Module("lights", "...modules.lights", order=110, today=30),),
     tools=TOOLS,
     panels=(Panel("home", "lights", order=20),),
+    quick=".quick:QUICK",
+    hooks={
+        "room now": ".quick:room",
+        "step hue_light": ".quick:step",
+        "touched hue_light": ".quick:slot",
+        "card hue_light": ".quick:shown",
+    },
+    offers={"hue": "...hue"},
     doc="docs/setup.md",
+    routes=".routes:router",
     keys=("hue_bridge_ip", "hue_app_key"),
 )

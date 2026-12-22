@@ -1,11 +1,11 @@
-from ...part import Pack, Part, Room
+from ...part import Module, Pack, Part, Room
 from .tools import TOOLS
 
 PART = Part(
     id="study",
     title="Study plan and calendar",
     order=320,
-    modules=("calendar",),
+    modules=(Module("calendar", "...modules.calendar", order=70),),
     tools=TOOLS,
     packs=(
         Pack(
@@ -28,6 +28,6 @@ PART = Part(
         ),
     ),
     used=("calendar_entries", "study_plans"),
-    hooks={"calendar": ".store:calendar_entries"},
+    hooks={"calendar": ".store:calendar_entries", "calendar card": "...modules.calendar:screen"},
     tables=".store:TABLES",
 )

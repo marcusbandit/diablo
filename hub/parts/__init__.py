@@ -60,6 +60,23 @@ def mount(app, guards):
             app.include_router(part.load(part.open_routes))
 
 
+def writable():
+    """The writes a standby takes over for the main hub while that is down, as (method, path), with * for any
+    method on everything below the path."""
+    return {route for part in PARTS for route in part.writable}
+
+
+def replies():
+    """The functions that may answer a line of his at once (hub/hisline.py), in the order they try."""
+    listed = [(reply.order, part.load(reply.run)) for part in PARTS for reply in part.replies]
+    return [run for _, run in sorted(listed, key=lambda one: one[0])]
+
+
+def always_open():
+    """The paths a standby answers itself, also while the main hub is up."""
+    return {path for part in PARTS for path in part.always_open}
+
+
 def loops(standby, on):
     """The coroutine functions to start on this hub, of the parts that are on (components.on)."""
     here = "standby" if standby else "main"
@@ -70,7 +87,19 @@ def loops(standby, on):
 def hooks(name):
     """What the parts do at a named moment, in the order they are listed: a part's `hooks` says which function
     answers which moment, and the code that has the moment calls them."""
-    return [part.load(part.hooks[name]) for part in PARTS if name in part.hooks]
+    return [part.load(ref) for part in PARTS for ref in part.answers(name)]
+
+
+def ask(name, *args):
+    """The first answer the parts have at a named moment, or None."""
+    return next((said for said in (hook(*args) for hook in hooks(name)) if said), None)
+
+
+def other(part_id, name):
+    """What another part offers the parts beside it under that name (Part.offers), or None on a hub without that part.
+    It is for a part that says or does more with the other one there. One that cannot do without it names it in `needs`."""
+    part = next((part for part in PARTS if part.id == part_id), None)
+    return part and part.load(part.offers[name])
 
 
 def check():

@@ -21,8 +21,9 @@ Where the figures come from:
 
 import time
 
-from .. import settings
+from .. import clock, settings
 from . import deficit, meals
+from .common import Wrong
 
 FLOOR, CEILING, RANGE = "floor", "ceiling", "range"
 KCAL = "kcal"
@@ -173,22 +174,22 @@ def _wanted(value, key):
         return None
     number = _positive(str(value).strip().replace(",", "."))
     if number is None or number > TOP.get(key, 1000):
-        raise meals.MealError("a target is a number above zero")
+        raise Wrong("a target is a number above zero")
     return number
 
 
 def set_target(key, low=None, high=None):
     """A target of his own; with neither number the worked out one comes back."""
     if key not in KINDS:
-        raise meals.MealError(f"no target called {key}")
+        raise Wrong(f"no target called {key}")
     kind, low, high = KINDS[key], _wanted(low, key), _wanted(high, key)
     values = {FLOOR: [low], CEILING: [high], RANGE: [low, high]}[kind]
     if not any(values):
         values = []
     elif None in values:
-        raise meals.MealError("a range needs both its numbers")
+        raise Wrong("a range needs both its numbers")
     elif len(values) == 2 and low >= high:
-        raise meals.MealError("the lower number has to be under the higher one")
+        raise Wrong("the lower number has to be under the higher one")
     settings.set_setting(f"meals.target.{key}", "-".join(f"{value:g}" for value in values))
     if key == KCAL:
         settings.set_setting(CALORIE_SETTING, f"{high:g}" if values else "")
@@ -324,7 +325,7 @@ def status_lines(now=None):
     now = time.time() if now is None else now
     recent = meals.recent_days(now)
     goals = every(recent, now)
-    [today] = meals.day_rows([meals.day_of(now)], now)
+    [today] = meals.day_rows([clock.day_of(now)], now)
     found = marks(today, goals)
     parts = []
     for key in MAIN:

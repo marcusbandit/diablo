@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_replies import ReplyCase
 
-from hub import artifacts, context, db, personas, server
+from hub import artifacts, context, db, hisline, personas, server
 
 PAGE = "<h1>Tea timer</h1>\n<script>start()</script>"
 
@@ -142,6 +142,14 @@ class TestBeside(ReplyCase):
         response, ask = self.chat("Make it blue", client_id="g1", regenerates=first.json()["id"])
         self.assertEqual(response.status_code, 200, response.text)
         self.assertNotIn("needs", ask.call_args.kwargs)
+
+    def test_a_part_that_wants_a_line_alone_leaves_it(self):
+        with mock.patch.object(hisline, "answer", mock.AsyncMock(return_value=None)) as asked:
+            self.beside("Yes")
+            self.chat("Yes", client_id="c2")
+        beside, bare = (call.args[0] for call in asked.await_args_list)
+        self.assertEqual((beside.alone, beside.plain, beside.fresh), (False, False, True))
+        self.assertEqual((bare.alone, bare.plain, bare.fresh), (True, True, True))
 
     def test_a_line_without_one_is_as_before(self):
         response, ask = self.chat("hi", client_id="c1")

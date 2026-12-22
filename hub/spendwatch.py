@@ -32,7 +32,7 @@ import os
 import time
 from pathlib import Path
 
-from . import settings
+from . import deskbox, settings
 
 logger = logging.getLogger(__name__)
 
@@ -221,16 +221,14 @@ def once(now=None, report=None, path=None):
 
 async def tell(notices, deliver, desk=None, say=None):
     """One app message for the new notices, and one spoken line when he is at the desk."""
-    from . import proactive, selftest
-
     if not notices:
         return False
     text = message(notices)
     client = "spend-" + hashlib.sha1("|".join(sorted(n["key"] for n in notices)).encode()).hexdigest()[:16]
     await deliver(text, "usage", client_id=client)
     line = spoken(notices)
-    if line and await asyncio.to_thread(desk or selftest.at_desk):
-        said = await asyncio.to_thread(say or (lambda: proactive.desk_call(["tell", line])))
+    if line and await asyncio.to_thread(desk or deskbox.free):
+        said = await asyncio.to_thread(say or (lambda: deskbox.call(["tell", line])))
         if not said.get("ok"):
             logger.info("spend line not said: %s", said.get("why"))
     return True

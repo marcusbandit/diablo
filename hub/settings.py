@@ -214,3 +214,7 @@ def retire_models():
         db.set_setting(key, value)
         logger.info("the setting %s named a retired model, it is %s now", key, value)
     return [key for key, _ in moved]
+
+
+def is_on(value):
+    return str(value or "").strip().lower() not in ("0", "off", "false", "no", "")

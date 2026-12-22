@@ -44,9 +44,9 @@ import subprocess
 import time
 from pathlib import Path
 
-from .. import creatine, owner, settings
+from .. import clock, creatine, images, owner, parts, settings, think
 from ..parts.meals import store
-from .common import ActFailed
+from .common import ActFailed, Wrong as MealError
 
 log_ = logging.getLogger(__name__)
 
@@ -61,7 +61,6 @@ PHOTO_TIMEOUT_S = 90
 PHOTO_EDGE = 1568
 PHOTO_KEEP_BYTES = 1_200_000
 PHOTO_MAX_BYTES = 3_750_000
-DAY_ROLL_H = 4
 MAX_TEXT = 400
 MAX_WHAT = 60
 MAX_KCAL = 10000
@@ -293,10 +292,6 @@ TOOLS = owner.fill_all([
 ])
 
 
-class MealError(ValueError):
-    pass
-
-
 PART_RE = re.compile(r"[,;+&/()]|\b(?:and|with|og|med)\b", re.IGNORECASE)
 ADDITIVE_RE = re.compile(r"^(?:\S+ )?(?:creatine|kreatin|sugar|sukker|honey|syrup|sweetener|ice|cream|protein powder|collagen)$")
 DRINK_RE = re.compile(
@@ -469,10 +464,9 @@ def scale(food, grams):
 
 def estimate(text):
     """The model's reading of a meal note, or None when it failed, timed out or made no sense."""
-    from .. import mailbox
 
     try:
-        out = mailbox.think(ESTIMATE_SYSTEM, text, ESTIMATE_SCHEMA, MODEL, EFFORT, timeout=ESTIMATE_TIMEOUT)
+        out = think.ask(ESTIMATE_SYSTEM, text, ESTIMATE_SCHEMA, MODEL, EFFORT, timeout=ESTIMATE_TIMEOUT)
     except Exception:
         log_.exception("the meal estimate failed")
         return None
@@ -493,13 +487,12 @@ def estimate(text):
 
 def estimate_items(foods):
     """Each (name, grams) as an item with its numbers, in order; None for any the model left out."""
-    from .. import mailbox
 
     if not foods:
         return []
     text = "\n".join(f"{name}, {grams} g" if grams else name for name, grams in foods)
     try:
-        out = mailbox.think(ITEMS_SYSTEM, text, ITEMS_SCHEMA, MODEL, EFFORT, timeout=ESTIMATE_TIMEOUT)
+        out = think.ask(ITEMS_SYSTEM, text, ITEMS_SCHEMA, MODEL, EFFORT, timeout=ESTIMATE_TIMEOUT)
     except Exception:
         log_.exception("the item estimate failed")
         return [None] * len(foods)
@@ -727,13 +720,12 @@ def sort_waiting():
     """Has the model judge the entries only judged by their words so far, old ones included. How many it
     settled; raises when the model could not be asked. One it left out keeps what its words gave, and one that
     changed while it looked waits for the next look."""
-    from .. import mailbox
 
     rows = store.meals_to_sort(SORT_BATCH)
     if not rows:
         return 0
     waiting = [shape(row) for row in rows]
-    out = mailbox.think(SORT_SYSTEM, "\n".join(sort_line(m) for m in waiting), SORT_SCHEMA, MODEL, EFFORT,
+    out = think.ask(SORT_SYSTEM, "\n".join(sort_line(m) for m in waiting), SORT_SCHEMA, MODEL, EFFORT,
                         timeout=ESTIMATE_TIMEOUT)
     entries = out.get("entries") if isinstance(out, dict) else None
     if not isinstance(entries, list):
@@ -836,10 +828,9 @@ def _ffmpeg():
 def shrink(data):
     """A photo small enough to send fast: its long edge at most PHOTO_EDGE, as a JPEG. A small one is
     kept as it is; when ffmpeg fails, the original goes if it fits."""
-    from . import pizza
 
-    size = pizza.image_size(data)
-    if len(data) <= PHOTO_KEEP_BYTES and size and max(size) <= PHOTO_EDGE and pizza.media_type(data):
+    size = images.image_size(data)
+    if len(data) <= PHOTO_KEEP_BYTES and size and max(size) <= PHOTO_EDGE and images.media_type(data):
         return data
     fit = f"scale='if(gt(iw,ih),min({PHOTO_EDGE},iw),-2)':'if(gt(iw,ih),-2,min({PHOTO_EDGE},ih))'"
     try:
@@ -850,7 +841,7 @@ def shrink(data):
         log_.warning("ffmpeg could not shrink the meal photo: %s", done.stderr.decode(errors="replace")[-200:])
     except (OSError, subprocess.SubprocessError):
         log_.exception("ffmpeg could not shrink the meal photo")
-    if len(data) <= PHOTO_MAX_BYTES and pizza.media_type(data):
+    if len(data) <= PHOTO_MAX_BYTES and images.media_type(data):
         return data
     raise MealError("the photo could not be read; try another one")
 
@@ -876,9 +867,8 @@ def photo_model():
 def look(data):
     """What Claude sees on the plate, through the claude CLI on the subscription."""
     from .. import threads
-    from . import pizza
 
-    kind = pizza.media_type(data)
+    kind = images.media_type(data)
     if not kind:
         raise MealError("that is not a photo I can read")
     model, effort = photo_model()
@@ -938,7 +928,7 @@ def last(now=None):
 def small_since(meal, now=None):
     """The snacks and drinks since a meal, newest first; today's when there is no meal to count from."""
     now = time.time() if now is None else now
-    since = meal["ts"] if meal else day_start(now)
+    since = meal["ts"] if meal else clock.day_start(now)
     return [m for m in (shape(r) for r in store.meals(since=since, until=now)) if m["kind"] != MEAL]
 
 
@@ -946,39 +936,26 @@ def usual(now=None):
     """When he eats, as minutes after the day's 04:00 start: the middle of each day's biggest real meal over
     the last RHYTHM_DAYS, or None with fewer than RHYTHM_MIN_DAYS of them."""
     now = time.time() if now is None else now
-    since = day_start(day_start(now) - RHYTHM_DAYS * 86400)
+    since = clock.day_start(clock.day_start(now) - RHYTHM_DAYS * 86400)
     days = {}
     for meal in (shape(r) for r in store.meals(since=since, until=now)):
-        day = day_start(meal["ts"])
+        day = clock.day_start(meal["ts"])
         if meal["kind"] == MEAL and (day not in days or (meal["kcal"] or 0) > (days[day]["kcal"] or 0)):
             days[day] = meal
     if len(days) < RHYTHM_MIN_DAYS:
         return None
     times = [dt.datetime.fromtimestamp(m["ts"]) for m in days.values()]
-    return round(statistics.median((t.hour * 60 + t.minute - DAY_ROLL_H * 60) % 1440 for t in times))
+    return round(statistics.median((t.hour * 60 + t.minute - clock.DAY_ROLL_H * 60) % 1440 for t in times))
 
 
 def usual_clock(minutes):
-    hours, minutes = divmod((minutes + DAY_ROLL_H * 60) % 1440, 60)
+    hours, minutes = divmod((minutes + clock.DAY_ROLL_H * 60) % 1440, 60)
     return f"{hours:02d}:{minutes:02d}"
-
-
-def day_start(now=None):
-    return start_of(day_of(time.time() if now is None else now))
-
-
-def day_of(ts):
-    """The meal day a moment counts for, as a date."""
-    return (dt.datetime.fromtimestamp(ts) - dt.timedelta(hours=DAY_ROLL_H)).date()
-
-
-def start_of(day):
-    return dt.datetime.combine(day, dt.time(DAY_ROLL_H)).timestamp()
 
 
 def today_meals(now=None):
     now = time.time() if now is None else now
-    return [shape(r) for r in store.meals(since=day_start(now), until=now)]
+    return [shape(r) for r in store.meals(since=clock.day_start(now), until=now)]
 
 
 def today_total(now=None):
@@ -1021,21 +998,6 @@ def remove(meal_id):
     return shape(row)
 
 
-def since_text(seconds):
-    minutes = max(0, int(seconds // 60))
-    days, rest = divmod(minutes, 24 * 60)
-    hours, minutes = divmod(rest, 60)
-    if days:
-        return f"{days}d {hours}h"
-    if hours:
-        return f"{hours}h {minutes}m"
-    return f"{minutes}m"
-
-
-def clock(ts):
-    return time.strftime("%H:%M", time.localtime(ts))
-
-
 def kcal_text(kcal):
     return f"about {kcal} kcal" if kcal is not None else "calories unknown"
 
@@ -1076,7 +1038,7 @@ def creatine_today(now=None, sums=None):
     """Today's creatine as creatine.summary gives it: the powder's ml and estimated grams, the food's, the total."""
     now = time.time() if now is None else now
     sums = sums or today_sums(now)
-    return creatine.summary(day_of(now).isoformat(), sums["nutrients"].get("creatine_g", 0))
+    return creatine.summary(clock.day_of(now).isoformat(), sums["nutrients"].get("creatine_g", 0))
 
 
 def creatine_amounts(found):
@@ -1112,7 +1074,7 @@ def since_meal_text(now=None):
     latest = last(now)
     if latest is None:
         return "No real meal logged yet."
-    return f"Last real meal: {latest['what']}, {since_text(now - latest['ts'])} ago."
+    return f"Last real meal: {latest['what']}, {clock.since_text(now - latest['ts'])} ago."
 
 
 def recent_line(meal):
@@ -1141,34 +1103,35 @@ def status_text(now=None):
     if latest is None:
         lines.append("No real meal logged yet.")
     else:
-        lines.append(f"Last meal: {latest['what']}, {since_text(now - latest['ts'])} ago at {clock(latest['ts'])}, "
+        lines.append(f"Last meal: {latest['what']}, {clock.since_text(now - latest['ts'])} ago at {clock.time_of_day(latest['ts'])}, "
                      f"{kcal_text(latest['kcal'])}.")
     small = small_since(latest, now)
     if small:
         lines.append(("Since then" if latest else "Today") + " only " + ", ".join(
-            f"{m['what']} ({m['kind']}, {since_text(now - m['ts'])} ago)" for m in small[:RECENT]) + ".")
+            f"{m['what']} ({m['kind']}, {clock.since_text(now - m['ts'])} ago)" for m in small[:RECENT]) + ".")
     often = usual(now)
     if often is not None:
         lines.append(f"He usually eats around {usual_clock(often)}.")
-    from .. import checkins
-
-    lines.append(checkins.meal_ask_line(now))
+    checkins = parts.other("desktop", "checkins")
+    if checkins:
+        lines.append(checkins.meal_ask_line(now))
     rows = today_meals(now)
     sums = day_sums(rows)
-    line = f"Today since {DAY_ROLL_H:02d}:00: {sums['kcal']} kcal over {counted(rows)}"
+    line = f"Today since {clock.DAY_ROLL_H:02d}:00: {sums['kcal']} kcal over {counted(rows)}"
     lines.append(line + (f", {sums['without_kcal']} without an estimate." if sums["without_kcal"] else "."))
     if any(key in sums["nutrients"] for key in SPOKEN):
         line = f"Nutrients today, estimated: {nutrients_text(sums['nutrients'])}"
         missing = sums["without_nutrients"]
         lines.append(line + (f"; {missing} {'entries' if missing != 1 else 'entry'} without nutrients." if missing else "."))
-    from . import goals, health
+    from . import goals
 
     lines.extend(goals.status_lines(now))
-    burned = health.meals_line(now)
+    health = parts.other("health", "health")
+    burned = health and health.meals_line(now)
     if burned:
         lines.append(burned)
     found = creatine_today(now, sums)
-    lines.append(creatine_line(found, bool(found["ml"] or checkins.creatine_done(now, keep=False))))
+    lines.append(creatine_line(found, bool(found["ml"] or checkins and checkins.creatine_done(now, keep=False))))
     rows = recent()
     if rows:
         lines.append("Recent: " + "; ".join(recent_line(m) for m in rows))
@@ -1258,10 +1221,10 @@ def room(now=None, sums=None):
     same = twins(rows)
     return {
         "kind": "meals", "title": TITLE,
-        "day_start": day_start(now),
+        "day_start": clock.day_start(now),
         "today": sums or today_sums(now),
         "creatine": creatine_today(now, sums),
-        "meals": [dict(m, day=day_start(m["ts"]), twin=same.get(m["id"])) for m in rows],
+        "meals": [dict(m, day=clock.day_start(m["ts"]), twin=same.get(m["id"])) for m in rows],
         "keys": [{"key": k, "label": w, "unit": u} for k, w, u in NUTRIENTS],
         "now": now,
     }
@@ -1278,16 +1241,15 @@ def day_row(day, rows, now):
     misses something (an entry without calories, only snacks and drinks, or under DAY_KCAL_MIN in all), else
     whole. have counts the entries that carry each nutrient. balance is eaten minus burned, only where both
     sides are whole, or both are still running and the burn is read up to about now."""
-    from . import health
-
+    health = parts.other("health", "health")
     sums = day_sums(rows)
-    if day == day_of(now):
+    if day == clock.day_of(now):
         state = "running"
     elif not rows:
         state = "none"
     else:
         state = "part" if sums["without_kcal"] or not sums["kinds"][MEAL] or sums["kcal"] < DAY_KCAL_MIN else "whole"
-    burned = health.burn_on(day, now)
+    burned = health and health.burn_on(day, now)
     kcal = sums["kcal"] if any(m["kcal"] is not None for m in rows) else None
     even = burned and kcal is not None and state in ("whole", "running") and burned["state"] == state
     even = even and (state == "whole" or now - burned["until"] <= BURN_LATE_S)
@@ -1314,8 +1276,8 @@ def day_rows(asked, now):
     """day_row() for each of the dates asked, which follow one another."""
     by_day = {}
     if asked:
-        for row in store.meals(since=start_of(asked[0]), until=min(now, start_of(asked[-1] + dt.timedelta(days=1)))):
-            by_day.setdefault(day_of(row["ts"]), []).append(shape(row))
+        for row in store.meals(since=clock.start_of(asked[0]), until=min(now, clock.start_of(asked[-1] + dt.timedelta(days=1)))):
+            by_day.setdefault(clock.day_of(row["ts"]), []).append(shape(row))
     return [day_row(day, by_day.get(day, []), now) for day in asked]
 
 
@@ -1323,7 +1285,7 @@ def recent_days(now):
     """day_row() for the last deficit.WINDOW finished days, what targets and pace rest on."""
     from . import deficit
 
-    today = day_of(now)
+    today = clock.day_of(now)
     return day_rows([today - dt.timedelta(days=i) for i in range(deficit.WINDOW, 0, -1)], now)
 
 
@@ -1334,14 +1296,14 @@ def days(since, until, detail=None, average=None, now=None):
     from . import deficit, goals
 
     now = time.time() if now is None else now
-    today = day_of(now)
+    today = clock.day_of(now)
     asked = wanted_days(since, until, today)
     recent = recent_days(now)
     aims = goals.every(recent, now)
     rows = [dict(row, marks=goals.marks(row, aims)) for row in day_rows(asked, now)]
     oldest = store.first_meal()
     out = {
-        "today": today.isoformat(), "first": day_of(oldest).isoformat() if oldest is not None else None,
+        "today": today.isoformat(), "first": clock.day_of(oldest).isoformat() if oldest is not None else None,
         "targets": targets(), "estimated": True, "now": now,
         "days": rows, "goals": list(aims.values()), "pace": deficit.pace(recent, now),
     }
@@ -1365,18 +1327,18 @@ def goal_detail(key, since, until, now=None):
     now = time.time() if now is None else now
     if key not in goals.KINDS:
         raise MealError(f"no target called {key}")
-    asked = wanted_days(since, until, day_of(now))
-    rows = [shape(r) for r in store.meals(since=start_of(asked[0]), until=min(now, start_of(asked[-1] + dt.timedelta(days=1)) - 1e-3))] if asked else []
+    asked = wanted_days(since, until, clock.day_of(now))
+    rows = [shape(r) for r in store.meals(since=clock.start_of(asked[0]), until=min(now, clock.start_of(asked[-1] + dt.timedelta(days=1)) - 1e-3))] if asked else []
     found, total = goals.foods(key, rows)
     return {"goal": goals.every(recent_days(now), now)[key], "foods": found, "total": total}
 
 
 def day_meals(day, now):
     """One day's entries newest first, each with the entry near it that may be the same food."""
-    start, end = start_of(day), min(now, start_of(day + dt.timedelta(days=1)))
+    start, end = clock.start_of(day), min(now, clock.start_of(day + dt.timedelta(days=1)))
     near = [shape(r) for r in store.meals(since=start - TWIN_S, until=end + TWIN_S)]
     same = twins(near)
-    return [dict(m, day=start, twin=same.get(m["id"])) for m in near if day_of(m["ts"]) == day and m["ts"] <= now]
+    return [dict(m, day=start, twin=same.get(m["id"])) for m in near if clock.day_of(m["ts"]) == day and m["ts"] <= now]
 
 
 def panel(section):
@@ -1384,7 +1346,7 @@ def panel(section):
     latest = last(now)
     sums = today_sums(now)
     stats = [
-        {"label": S["since"], "value": since_text(now - latest["ts"]) if latest else S["none"], "icon": "clock"},
+        {"label": S["since"], "value": clock.since_text(now - latest["ts"]) if latest else S["none"], "icon": "clock"},
         {"label": S["today"], "value": str(sums["kcal"]), "unit": "kcal", "icon": "flame"},
     ]
     if "protein_g" in sums["nutrients"]:

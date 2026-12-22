@@ -1,4 +1,4 @@
-from ...part import Part, any_of, component, env
+from ...part import Module, Part, any_of, component, env
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -9,7 +9,7 @@ PART = Part(
     needs=(
         any_of(env("DIABLO_DELIVERY_AT"), component("phone"), label="DIABLO_DELIVERY_AT, or a phone that reports where it is"),
     ),
-    modules=("food",),
+    modules=(Module("food", "...modules.food", order=40),),
     tools=TOOLS,
     settings=SETTINGS,
     doc="docs/meals.md",

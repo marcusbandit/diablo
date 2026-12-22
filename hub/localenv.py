@@ -61,6 +61,11 @@ def own_repo():
     return github_repo(get("DIABLO_OWN_REPO").strip() or None)
 
 
+def mail_accounts():
+    """The names of his mail accounts, as DIABLO_MAIL_ACCOUNTS lists them."""
+    return [part.partition("=")[0].strip() for part in get("DIABLO_MAIL_ACCOUNTS").split(",") if part.strip()]
+
+
 def _run(argv):
     try:
         done = subprocess.run(argv, capture_output=True, text=True, timeout=3)

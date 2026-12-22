@@ -11,7 +11,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import answers, db, jev, learn, mailbox, models, plainwords, practice, settings
+from hub import answers, db, jev, learn, mailbox, models, practice, settings, think
+from hub.parts.workout import plainwords
 from hub.jev import choose as real_choose
 
 WORD = {"id": "x", "kind": answers.MEAN, "line": "みず", "reading": "みず", "meaning": "water", "accept": ["water"]}
@@ -147,7 +148,7 @@ class TestMail(Hub):
             return subprocess.CompletedProcess(argv, 0, stdout=json.dumps({"structured_output": {"category": "other", "important": False, "summary": "x"}}), stderr="")
 
         calls = self.jev(says())
-        with mock.patch.object(mailbox.subprocess, "run", fake), mock.patch.object(mailbox, "claude_bin", lambda: "claude"):
+        with mock.patch.object(think.subprocess, "run", fake), mock.patch.object(think, "claude_bin", lambda: "claude"):
             verdict = mailbox.sort_mail("news@example.com", {"List-Id": "x"}, "An invented newsletter.", "plain")
         self.assertFalse(verdict["important"])
         self.assertEqual(calls, [])
@@ -156,12 +157,12 @@ class TestMail(Hub):
     def test_the_same_model_under_two_names_sorts_once(self):
         asked = []
 
-        def think(system, prompt, schema, model, effort, timeout=180):
+        def answer(system, prompt, schema, model, effort, timeout=180):
             asked.append(model)
             return {"category": "money", "important": True, "summary": "x"}
 
         settings.set_setting("mail.model.default", "haiku")
-        with mock.patch.object(mailbox, "think", think):
+        with mock.patch.object(think, "ask", answer):
             mailbox.sort_mail("news@example.com", {"list-id": "x"}, "An invented bill.", "plain")
             self.assertEqual(asked, [models.OPUS])
             settings.set_setting("mail.model.default", "claude-sonnet-5-5")

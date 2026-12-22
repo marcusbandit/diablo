@@ -1,4 +1,4 @@
-from ...part import Loop, Pack, Part, Room, Row, Uses, check, program
+from ...part import Loop, Module, Pack, Part, Room, Row, Uses, check, program
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -17,7 +17,7 @@ PART = Part(
         program("himalaya", "DIABLO_HIMALAYA", "/usr/local/bin/himalaya"),
         check("mail accounts", accounts, "DIABLO_MAIL_ACCOUNTS or the mail.accounts setting"),
     ),
-    modules=("mail",),
+    modules=(Module("mail", "...modules.mail", order=130, today=50),),
     tools=TOOLS,
     charter=".charter:CHARTER",
     packs=(
@@ -51,6 +51,14 @@ PART = Part(
             ),
         ),
     ),
+    hooks={
+        "news": ".turns:news",
+        "action mail": ".asked:decide",
+        "restart reasons": ".asked:restart_reasons",
+        "instead of Gmail": "...mailtools:instead_of_gmail",
+        "mail fields": "...mailtools:card_fields",
+    },
+    offers={"mailbox": "...mailbox", "mailnews": "...mailnews"},
     settings=SETTINGS,
     doc="docs/mail.md",
     page=(

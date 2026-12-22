@@ -43,10 +43,10 @@ def public_url():
 
 
 def hubs():
-    from . import standby
+    from . import duty
 
     out = []
-    for url in (standby.primary_url() or public_url(), os.environ.get("DIABLO_STANDBY_URL", "")):
+    for url in (duty.primary_url() or public_url(), os.environ.get("DIABLO_STANDBY_URL", "")):
         url = str(url or "").strip().rstrip("/")
         if url and url not in out:
             out.append(url)

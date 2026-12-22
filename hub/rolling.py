@@ -35,7 +35,7 @@ import logging
 import re
 import time
 
-from . import context, db, owner, personas, settings, standby, talk, threads
+from . import context, db, owner, personas, settings, duty, talk, threads
 
 logger = logging.getLogger(__name__)
 
@@ -361,7 +361,7 @@ _worker = {"task": None, "at": 0.0}
 def fold_soon():
     """After a turn: fold the turns that left the window, off the hot path and at most every
     memory.fold_every_s."""
-    if not enabled() or standby.is_standby():
+    if not enabled() or duty.is_standby():
         return
     try:
         loop = asyncio.get_running_loop()

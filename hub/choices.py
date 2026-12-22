@@ -161,7 +161,7 @@ def draw(question, screen_of=None, publish=None):
 
     publish = publish or events.publish
     if screen_of is None:
-        from .mcp_server import desktop_screen as screen_of
+        from .parts.desktop.monitor import desktop_screen as screen_of
     try:
         screen = screen_of()
     except Exception:
@@ -181,6 +181,10 @@ def draw(question, screen_of=None, publish=None):
 def on_question(question, start=None, publish=None):
     """questions listener, called on every change: a pending question asked from his desk is drawn
     as cards beside the apps, once, and its cards come down once it is answered, withdrawn or gone."""
+    from . import duty
+
+    if duty.is_standby():
+        return
     if question.get("state") != "pending":
         settle(question, publish)
         return

@@ -10,7 +10,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import autowatch, brains, db, mcp_server, tasks
-from hub.parts.t3 import store as t3store, watching
+from hub.parts.t3 import cards, store as t3store, watching
 
 THREAD = "mcp:0000-1111"
 
@@ -20,7 +20,7 @@ class Case(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         db.init(str(Path(tmp.name) / "diablo.db"))
-        for target, name, value in ((autowatch, "begin", autowatch.watch), (tasks, "kind_at_watch", lambda env, thread_id: ("self_improvement", "project"))):
+        for target, name, value in ((autowatch, "begin", autowatch.watch), (cards, "kind_at_watch", lambda env, thread_id: ("self_improvement", "project"))):
             patch = mock.patch.object(target, name, value)
             patch.start()
             self.addCleanup(patch.stop)

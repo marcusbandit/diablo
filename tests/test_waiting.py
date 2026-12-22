@@ -12,9 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import (answering, brains, checkins, choices, db, devices, duereminders, events, interview, personas, proactive, questions,
-                 server, settings, standby, t3settle, tasks, waiting)
-from hub.parts.t3 import store as t3store
+from hub import (deskbox, answering, brains, checkins, choices, db, devices, duereminders, duty, events, interview, needs, personas, proactive, questions,
+                 server, settings, t3settle, tasks, waiting)
+from hub.parts.t3 import cards, store as t3store
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -40,7 +40,7 @@ class Base(unittest.TestCase):
             mock.patch.object(events, "publish", self.events.append),
             mock.patch.object(proactive, "STATE", Path(self.tmp.name) / "proactive.json"),
             mock.patch.object(duereminders, "STATE", Path(self.tmp.name) / "due.json"),
-            mock.patch.object(proactive, "desk_call", side_effect=self.desk),
+            mock.patch.object(deskbox, "call", side_effect=self.desk),
             mock.patch.object(interview, "asking", return_value=None),
             mock.patch.object(choices, "show", side_effect=lambda q, *a: self.drawn.append(q["id"])),
             mock.patch("hub.lockguard.screen", side_effect=lambda: self.screen),
@@ -48,7 +48,7 @@ class Base(unittest.TestCase):
             mock.patch("hub.character.guests", side_effect=lambda: self.guests),
             mock.patch("hub.brains.any_busy", side_effect=lambda: self.busy),
             *(mock.patch.object(module, "time", clock) for module in
-              (db, questions, proactive, checkins, tasks, waiting, duereminders, t3settle)),
+              (db, deskbox, needs, questions, proactive, checkins, tasks, waiting, duereminders, t3settle)),
         ]
         for patch in patches:
             patch.start()
@@ -153,7 +153,7 @@ class AskingCase(Base):
             self.assertEqual(self.run_for(3600), [])
 
     def test_an_approval_is_named_but_never_given_by_voice(self):
-        self.thread(state="asking", ask=tasks.APPROVAL_ASK)
+        self.thread(state="asking", ask=cards.APPROVAL_ASK)
         with mock.patch("hub.t3link.call_tool", return_value={"requestIds": []}):
             self.assertEqual(self.run_for(120), [waiting.LINES["t3_approval"].format(title="Timer app")])
             question = questions.get(self.drawn[-1])
@@ -195,7 +195,7 @@ class AskingCase(Base):
         self.card()
         self.thread()
         self.assertEqual(self.run_for(600), [])
-        self.assertEqual(len(waiting.needs(self.now)), 2)
+        self.assertEqual(len(needs.listed(self.now)), 2)
 
 
 class HeldBackCase(Base):
@@ -211,7 +211,7 @@ class HeldBackCase(Base):
 
     def test_night_waits_for_the_morning(self):
         self.card()
-        with mock.patch.object(proactive, "at_night", return_value=True):
+        with mock.patch.object(deskbox, "at_night", return_value=True):
             self.settle_in()
             self.present = False
             self.now += 200
@@ -223,7 +223,7 @@ class HeldBackCase(Base):
         self.card()
         self.settle_in()
         self.line("How is the parser rewrite going?")
-        self.assertEqual(self.run_for(waiting.TOPIC_S - 60), [])
+        self.assertEqual(self.run_for(needs.TOPIC_S - 60), [])
         self.assertEqual(len(self.run_for(120)), 1)
 
     def test_a_turn_about_something_else_does_not_hold_it(self):
@@ -257,7 +257,7 @@ class AwayCase(Base):
     def test_no_answer_means_away_and_no_timer_repeats_it(self):
         self.unanswered()
         self.assertEqual(self.run_for(6 * 3600, step=60), [])
-        self.assertEqual(len(waiting.needs(self.now)), 1, "the question is still open")
+        self.assertEqual(len(needs.listed(self.now)), 1, "the question is still open")
 
     def test_speaking_to_him_brings_it_back_after_the_reply(self):
         self.unanswered()
@@ -355,7 +355,7 @@ class NoNaggingCase(Base):
         self.assertEqual(self.run_for(7200, step=60), [])
         card = db.get_task("task-1")
         self.assertEqual((card["state"], card["step"]), ("working", "You answered: Drop it"))
-        self.assertEqual(waiting.needs(self.now), [])
+        self.assertEqual(needs.listed(self.now), [])
 
     def test_talking_about_something_else_lets_it_rest(self):
         self.ask()
@@ -391,13 +391,13 @@ class NoNaggingCase(Base):
         self.card()
         self.run_for(90)
         answered = self.answer("Drop it")
-        self.assertEqual(waiting.needs(self.now), [], "off the count at once")
+        self.assertEqual(needs.listed(self.now), [], "off the count at once")
         self.busy = True
         self.run_for(60)
         self.assertEqual(db.get_task("task-1")["state"], "waiting")
         questions.reopen(answered)
         self.busy = False
-        self.assertEqual(len(waiting.needs(self.now)), 1)
+        self.assertEqual(len(needs.listed(self.now)), 1)
         self.run_for(60)
         self.assertEqual(db.get_task("task-1")["state"], "waiting")
 
@@ -426,7 +426,7 @@ class QueueCase(Base):
             self.run_for(30)
             second = self.ask(LUNCH)
             self.assertEqual(questions.get(first["id"])["state"], "superseded")
-            self.assertEqual({n["id"] for n in waiting.needs(self.now)}, {first["id"], second["id"]})
+            self.assertEqual({n["id"] for n in needs.listed(self.now)}, {first["id"], second["id"]})
             self.run_for(30)
             self.line("Teal")
             questions.choose(questions.get(second["id"]), [0], "", "voice")
@@ -460,7 +460,7 @@ class QueueCase(Base):
         first = self.ask()
         self.ask(LUNCH)
         self.assertEqual(questions.cancel("main", first["id"])["state"], "cancelled")
-        self.assertEqual(len(waiting.needs()), 1)
+        self.assertEqual(len(needs.listed()), 1)
 
     def test_a_question_outlives_its_hour_but_a_plain_yes_no_longer_answers_it(self):
         question = self.ask()
@@ -486,15 +486,15 @@ class CountCase(Base):
         self.thread()
         questions.ask("reminder-1", {"question": "Water the plants", "options": ["Done", "Snooze"]}, action={"kind": "reminder"})
         questions.ask("web-1", dict(LUNCH))
-        self.assertEqual(sorted(n["kind"] for n in waiting.needs()), ["question", "question", "task", "task"])
+        self.assertEqual(sorted(n["kind"] for n in needs.listed()), ["question", "question", "task", "task"])
         self.assertEqual(len(waiting.items()), 3, "a reminder says itself, so it is not asked again from here")
         self.run_for(90)
-        self.assertEqual(len(waiting.needs()), 4, "asking one does not count it twice")
+        self.assertEqual(len(needs.listed()), 4, "asking one does not count it twice")
 
     def test_a_card_that_repeats_an_open_question_counts_once(self):
         self.ask()
         self.card(ask={"question": VENUE["question"], "options": VENUE["options"]})
-        self.assertEqual(len(waiting.needs()), 1)
+        self.assertEqual(len(needs.listed()), 1)
 
     def test_a_change_is_published_once(self):
         self.card()
@@ -515,7 +515,7 @@ class CountCase(Base):
 
 class NeedsCase(Base):
     def ids(self):
-        return [need["id"] for need in waiting.needs()]
+        return [need["id"] for need in needs.listed()]
 
     def test_news_is_never_counted(self):
         questions.ask("offers-1", {"question": "Shall I put some music on?", "options": ["Yes", "No"]},
@@ -524,14 +524,14 @@ class NeedsCase(Base):
                       action={"kind": "proactive", "checkin": "creatine"})
         tasks.save("task-done", {"title": "Index rebuilt", "state": "done", "step": "All files"})
         tasks.save("task-run", {"title": "Hub restarted", "state": "running"})
-        self.assertEqual(waiting.needs(), [])
+        self.assertEqual(needs.listed(), [])
         self.assertTrue(tasks.spoken_listing().startswith("nothing waiting on Alex"))
 
     def test_each_open_decision_is_counted_and_carries_its_question(self):
         made = [questions.ask(f"{kind}-1", {"question": f"Decide the {kind}?", "options": ["Yes", "No"]},
                               action={"kind": kind}) for kind in ("reminder", "mail", "pair_ask")]
         self.assertEqual(sorted(self.ids()), sorted(question["id"] for question in made))
-        for need in waiting.needs():
+        for need in needs.listed():
             self.assertEqual((need["kind"], need["question"]["id"], need["question"]["state"]), ("question", need["id"], "pending"))
 
     def test_an_item_leaves_once_it_is_dealt_with_anywhere(self):
@@ -558,7 +558,7 @@ class NeedsCase(Base):
     def test_a_card_that_repeats_a_question_is_still_waiting_on_him(self):
         question = self.ask()
         self.card(ask={"question": VENUE["question"], "options": VENUE["options"]})
-        need, = waiting.needs()
+        need, = needs.listed()
         self.assertEqual((need["id"], need["cards"]), (question["id"], ["task-1"]))
         listing = tasks.spoken_listing()
         self.assertIn("waiting: Parser rewrite", listing)
@@ -576,16 +576,16 @@ class NeedsCase(Base):
         self.ask()
         self.card()
         questions.ask("reminder-1", {"question": "Water the plants", "options": ["Done", "Snooze"]}, action={"kind": "reminder"})
-        before = waiting.needs()
+        before = needs.listed()
         db.init(str(Path(self.tmp.name) / "diablo.db"))
-        self.assertEqual(waiting.needs(), before)
+        self.assertEqual(needs.listed(), before)
 
     def test_list_tasks_names_what_the_count_counts(self):
         self.ask()
         self.card()
         questions.ask("reminder-1", {"question": "Water the plants", "options": ["Done", "Snooze"]}, action={"kind": "reminder"})
         listing = tasks.spoken_listing()
-        self.assertTrue(listing.startswith(f"{len(waiting.needs())} waiting on Alex"), listing)
+        self.assertTrue(listing.startswith(f"{len(needs.listed())} waiting on Alex"), listing)
         for words in ("Where should the team demo happen?", "Water the plants", "Parser rewrite"):
             self.assertIn(words, listing)
 
@@ -593,7 +593,7 @@ class NeedsCase(Base):
 class ServerCase(Base):
     def setUp(self):
         super().setUp()
-        for target in (server, devices, standby):
+        for target in (server, devices, duty):
             config = mock.patch.object(target, "get_config", return_value={"hub_token": TOKEN})
             config.start()
             self.addCleanup(config.stop)
@@ -617,7 +617,7 @@ class ServerCase(Base):
         self.card(ask=None, step="needs the licence text")
         reply = self.client.post("/v1/tasks/task-1/dismiss", headers=HEADERS)
         self.assertEqual((reply.status_code, reply.json()["task"]["state"]), (200, "done"))
-        self.assertEqual((waiting.needs(), self.lines()), ([], []))
+        self.assertEqual((needs.listed(), self.lines()), ([], []))
         self.brain.assert_not_called()
         self.assertEqual(self.client.post("/v1/tasks/task-1/dismiss", headers=HEADERS).status_code, 409)
 
@@ -632,7 +632,7 @@ class ServerCase(Base):
         self.thread(state="asking", ask={"id": "req-1", "question": "Ship it?", "options": ["Now", "Later"]})
         reply = self.client.post("/v1/tasks/mcp:a/dismiss", headers=HEADERS)
         self.assertEqual(reply.status_code, 409)
-        self.assertEqual([need["id"] for need in waiting.needs()], ["mcp:a"])
+        self.assertEqual([need["id"] for need in needs.listed()], ["mcp:a"])
 
     def test_let_it_go_on_a_card_stays_out_of_the_chat(self):
         self.card(ask=None, step="needs the licence text")
@@ -644,7 +644,7 @@ class ServerCase(Base):
                                  json={"choices": [index], "source": "desktop"})
         self.assertEqual((reply.status_code, reply.json()["quiet"], reply.json()["reply"]), (200, True, ""))
         self.assertEqual(db.get_task("task-1")["state"], "done")
-        self.assertEqual((waiting.needs(), self.lines()), ([], before))
+        self.assertEqual((needs.listed(), self.lines()), ([], before))
         self.brain.assert_not_called()
 
     def test_a_refused_tap_leaves_a_pushed_aside_question_parked(self):
@@ -733,9 +733,9 @@ class WordsCase(unittest.TestCase):
 
     def test_let_go(self):
         for text in ("let it go", "Just let it go, please.", "never mind", "forget it"):
-            self.assertTrue(waiting.is_let_go(text), text)
+            self.assertTrue(needs.is_let_go(text), text)
         for text in ("don't let it go", "let it run", "go"):
-            self.assertFalse(waiting.is_let_go(text), text)
+            self.assertFalse(needs.is_let_go(text), text)
 
     def test_every_line_keeps_the_house_style(self):
         for text in (*waiting.LINES.values(), *waiting.LABELS.values()):
@@ -753,24 +753,24 @@ class DueReminderCase(Base):
 
     def test_one_that_came_while_he_was_away_is_brought_up_at_the_desk_once(self):
         client = self.away("Water the plants.")
-        self.assertEqual([n["text"] for n in waiting.needs(self.now)], ["Water the plants."])
+        self.assertEqual([n["text"] for n in needs.listed(self.now)], ["Water the plants."])
         self.settle_in()
         said = self.run_for(600)
         self.assertEqual(said, ["Still open from earlier: Water the plants."])
         self.assertEqual(self.run_for(3 * 3600, step=60), [])
         found = duereminders.entry(client)
         self.assertEqual(questions.get(found["question"])["state"], "pending")
-        self.assertEqual([n["text"] for n in waiting.needs(self.now)], ["Water the plants."])
+        self.assertEqual([n["text"] for n in needs.listed(self.now)], ["Water the plants."])
 
     def test_a_meeting_hours_ago_is_asked_about_once_and_never_announced(self):
         self.away("Meeting with Alex and Robin, in 30 minutes. Have your notes ready.")
         self.now += 8 * 3600
         duereminders.Loop().drop_passed(self.now)
         self.assertEqual([item["text"] for item in waiting.items(self.now)], ["How was the meeting with Alex and Robin?"])
-        self.assertEqual(waiting.needs(self.now), [])
+        self.assertEqual(needs.listed(self.now), [])
         self.settle_in()
         self.assertEqual(self.run_for(900), ["How was the meeting with Alex and Robin?"])
-        self.assertEqual(waiting.needs(self.now), [])
+        self.assertEqual(needs.listed(self.now), [])
         self.assertEqual(self.run_for(3 * 3600, step=60), [])
 
     def test_a_wake_up_hours_ago_is_not_mentioned(self):

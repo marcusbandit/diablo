@@ -145,7 +145,7 @@ class HubTool(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
         lockguard._cache.update(at=0.0, screen="")
-        patch = mock.patch.object(mcp_server.settings, "get", return_value="")
+        patch = mock.patch.object(settings, "get", return_value="")
         patch.start()
         self.addCleanup(patch.stop)
         patch = mock.patch.dict(os.environ, {"DIABLO_CONVERSATION": "main"})

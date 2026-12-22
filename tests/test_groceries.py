@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import db, devices, lockguard, modules, sections, server, standby, toolcall, tools
+from hub import db, devices, duty, lockguard, modules, sections, server, toolcall, tools
 from hub.modules import groceries
 from hub.parts.groceries import store as grocerystore
 
@@ -161,7 +161,7 @@ class GroceryApiCase(unittest.TestCase):
             config.start()
             self.addCleanup(config.stop)
         for name, value in (("allowed", True), ("is_standby", False)):
-            gate = mock.patch.object(standby, name, return_value=value)
+            gate = mock.patch.object(duty, name, return_value=value)
             gate.start()
             self.addCleanup(gate.stop)
         self.client = TestClient(server.app)

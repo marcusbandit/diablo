@@ -3,7 +3,7 @@ under the Machines panel; the self_test tool reads it or starts a run."""
 
 import time
 
-from .. import fleetview, owner, selftest
+from .. import clock, owner, selftest
 from .common import ActFailed
 
 ID = "selftest"
@@ -30,7 +30,7 @@ def summary(found=None, now=None):
     if not at:
         head = "The self-test has not run yet."
     else:
-        head = f"Last self-test {fleetview.fmt_age(now - at)} ago, {len(found['open'])} open."
+        head = f"Last self-test {clock.fmt_age(now - at)} ago, {len(found['open'])} open."
     lines = [head]
     for item in found["open"]:
         fix = found["fixes"].get(item["key"]) or {}
@@ -51,9 +51,9 @@ def block(found=None, now=None):
     items = []
     for item in found["open"]:
         fix = found["fixes"].get(item["key"]) or {}
-        items.append({"title": item["what"], "trailing": "Fixing" if running(fix) else fleetview.fmt_age(now - float(item.get("first") or now))})
+        items.append({"title": item["what"], "trailing": "Fixing" if running(fix) else clock.fmt_age(now - float(item.get("first") or now))})
     return {"kind": "list", "title": "Self-test", "icon": "done" if not items else "alarm",
-            "caption": f"Last run {fleetview.fmt_age(now - at)} ago" if at else "Not run yet",
+            "caption": f"Last run {clock.fmt_age(now - at)} ago" if at else "Not run yet",
             "empty": "Nothing wrong", "items": items, "module": ID}
 
 

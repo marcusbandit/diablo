@@ -64,7 +64,7 @@ import re
 import threading
 import time
 from pathlib import Path
-from . import bedtime, owner, parts, proactive, settings
+from . import bedtime, owner, parts, settings
 
 logger = logging.getLogger(__name__)
 
@@ -118,7 +118,7 @@ def _clock(text, fallback=None):
 
 def config():
     return {
-        "enabled": proactive.on(settings.get("wake.routine")),
+        "enabled": settings.is_on(settings.get("wake.routine")),
         "time": str(settings.get("wake.time") or ""),
         "min_sleep_h": _number("wake.min_sleep_h"),
         "latest": str(settings.get("wake.latest") or settings.DEFAULTS["wake.latest"]),
@@ -127,8 +127,8 @@ def config():
         "look_min": _number("wake.look_min", 1.0),
         "still_min": _number("wake.still_min", 5.0),
         "night_from": str(settings.get("wake.night_from") or settings.DEFAULTS["wake.night_from"]),
-        "lights_off": proactive.on(settings.get("wake.lights_off")),
-        "hold": proactive.on(settings.get("wake.hold_reminders")),
+        "lights_off": settings.is_on(settings.get("wake.lights_off")),
+        "hold": settings.is_on(settings.get("wake.hold_reminders")),
         "playlist": str(settings.get("wake.playlist") or "").strip(),
     }
 
@@ -300,11 +300,12 @@ def save(state, path=None):
 
 def awake_signs(now, since):
     """Epochs since then at which something showed him up, from the hub's own records."""
-    from . import checkins, db
+    from . import db
 
     signs = []
     try:
-        touched = checkins.last_touch()
+        checkins = parts.other("desktop", "checkins")
+        touched = checkins and checkins.last_touch()
         if touched:
             signs.append(float(touched))
     except Exception:
@@ -321,15 +322,15 @@ def awake_signs(now, since):
 
 
 def lamps_on():
-    from . import hue
-
-    return any(lamp["on"] and lamp.get("reachable", True) for lamp in hue.lamp_states())
+    hue = parts.other("hue", "hue")
+    return bool(hue) and any(lamp["on"] and lamp.get("reachable", True) for lamp in hue.lamp_states())
 
 
 def lights(action, level=None):
     """(whether every lamp did it, what the bridge said)."""
-    from . import hue
-
+    hue = parts.other("hue", "hue")
+    if hue is None:
+        return False, "this hub has no lamps"
     if action == "off":
         done = hue.hue_light("off", "all")
     else:
@@ -373,9 +374,8 @@ def alarm_spec(now):
 
 
 def _reminder_rows():
-    from .modules import reminders
-
-    return reminders.upcoming()
+    reminders = parts.other("reminders", "reminders")
+    return reminders.upcoming() if reminders else []
 
 
 class Loop:

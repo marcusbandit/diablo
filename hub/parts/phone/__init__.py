@@ -1,4 +1,4 @@
-from ...part import Loop, Pack, Part, Row, setting
+from ...part import Loop, Module, Pack, Part, Row, setting
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -9,7 +9,7 @@ PART = Part(
     needs=(
         setting("phone.received", "a phone whose Diablo app has checked in"),
     ),
-    modules=("phone",),
+    modules=(Module("phone", "...modules.phone", order=90),),
     tools=TOOLS,
     packs=(
         Pack(
@@ -23,8 +23,12 @@ PART = Part(
     ),
     loops=(Loop("bedtime", "...bedtime:run"), Loop("wake-up", "...wakeup:run")),
     hooks={"reminder": "...wakeup:due", "phone command": "...modules.phone:send"},
+    offers={"phone": "...modules.phone", "bedtime": "...bedtime"},
     settings=SETTINGS,
     doc="docs/phone.md",
+    routes=".routes:router",
+    writable=(("POST", "/v1/phone/report"),),
+    open_routes=".routes:opened",
     page=(
         Row("bedtime.reading", "speaks", "Bedtime reminder"),
         Row("wake.routine", "speaks", "Wakes you up"),

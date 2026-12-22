@@ -7,7 +7,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import db, fleetview, tools
+from hub import clock, db, fleetview, tools
 
 NOW = 1_800_000_000.0
 
@@ -36,14 +36,14 @@ def report(**overrides):
 
 class TestAge(unittest.TestCase):
     def test_units_climb(self):
-        self.assertEqual(fleetview.fmt_age(None), "unknown age")
-        self.assertEqual(fleetview.fmt_age(-3), "0 s")
-        self.assertEqual(fleetview.fmt_age(42), "42 s")
-        self.assertEqual(fleetview.fmt_age(150), "2 min")
-        self.assertEqual(fleetview.fmt_age(3600), "1 h")
-        self.assertEqual(fleetview.fmt_age(3600 * 2 + 300), "2 h 5 min")
-        self.assertEqual(fleetview.fmt_age(86400 * 3), "3 d")
-        self.assertEqual(fleetview.fmt_age(86400 + 7200), "1 d 2 h")
+        self.assertEqual(clock.fmt_age(None), "unknown age")
+        self.assertEqual(clock.fmt_age(-3), "0 s")
+        self.assertEqual(clock.fmt_age(42), "42 s")
+        self.assertEqual(clock.fmt_age(150), "2 min")
+        self.assertEqual(clock.fmt_age(3600), "1 h")
+        self.assertEqual(clock.fmt_age(3600 * 2 + 300), "2 h 5 min")
+        self.assertEqual(clock.fmt_age(86400 * 3), "3 d")
+        self.assertEqual(clock.fmt_age(86400 + 7200), "1 d 2 h")
 
 
 class TestPhoneSummary(unittest.TestCase):

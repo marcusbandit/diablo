@@ -62,6 +62,12 @@ def marked(flag, name, arguments=None):
     return bool(held(arguments if isinstance(arguments, dict) else {})) if callable(held) else bool(held)
 
 
+def plain(name):
+    """A tool's own name, out of the one a session calls it by, such as mcp__diablo__emit_object or diablo_emit_object."""
+    short = str(name or "").rsplit("__", 1)[-1]
+    return max((own for own in BY_NAME if short == own or short.endswith("_" + own)), key=len, default=short)
+
+
 def refreshes(name):
     """The panel that shows what the tool changes."""
     tool = get(name)

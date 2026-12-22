@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, busy, closing, db, devices, events, load, selfrestart, server, standby
+from hub import brains, busy, closing, db, devices, duty, events, load, selfrestart, server
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -100,7 +100,7 @@ class Endpoint(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         db.init(str(Path(self.tmp.name) / "diablo.db"))
-        for target in (server, devices, standby):
+        for target in (server, devices, duty):
             patch = mock.patch.object(target, "get_config", return_value={"hub_token": TOKEN})
             patch.start()
             self.addCleanup(patch.stop)

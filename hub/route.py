@@ -46,7 +46,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import fleet, settings
+from . import fleet, quick, settings
 
 TIERS = ("fast", "voice", "standard", "chat", "deep")
 TIER_DEFAULTS = {
@@ -597,104 +597,28 @@ def classify(text, images=False):
 _last = {}
 
 
-def _threshold(key, default):
+def threshold(key, default):
     try:
         return float(settings.get(key) or default)
     except (TypeError, ValueError):
         return default
 
 
-DIRECT_ACTIONS = ("lights_on", "lights_off", "dim", "brighten", "color", "warmer", "cooler", "again", "undo")
-NEEDS_RECENT = ("again", "undo")
-
-
-def apply_jev(decision, answer, images=False, recent_light=False, needs_context=False):
-    """Jev understands the meaning, so a confident jev tier replaces the tree's.
-
-    The tree still wins for explicit phrases and short follow-ups. A direct
-    action needs jev sure of it, and either the tree agreeing that the line is
-    about the room or a short line right after a light change ("dim it a bit").
-    "it" and again/undo need that recent light change to point at.
-    """
+def apply_jev(decision, answer, needs_context=False):
+    """Jev understands the meaning, so a confident jev tier replaces the tree's. The tree still wins
+    for explicit phrases and short follow-ups."""
     if not answer:
         return decision
     decision.jev = answer
     followup = decision.subject == "other" and decision.path[-1].startswith("other: followup")
-    if not decision.explicit and not followup and answer["tier_confidence"] >= _threshold("route.jev_threshold", 0.75):
+    if not decision.explicit and not followup and answer["tier_confidence"] >= threshold("route.jev_threshold", 0.75):
         if answer["tier"] != decision.tier:
             decision.adjusted.append(f"jev {answer['tier_confidence']:.2f}: {decision.tier} -> {answer['tier']}")
         decision.tier, decision.source = answer["tier"], "jev"
         decision.reason = f"jev, confidence {answer['tier_confidence']:.2f} (tree said: {decision.reason})"
-    if needs_context:
-        if rank(decision.tier) < rank("voice"):
-            decision.adjusted.append(f"jev needs more context: {decision.tier} -> voice")
-            decision.tier = "voice"
-        return decision
-    action = answer.get("action")
-    if action not in DIRECT_ACTIONS or images or decision.explicit:
-        return decision
-    if answer["action_confidence"] < _threshold("route.direct_threshold", 0.9):
-        return decision
-    words = decision.features.get("words", 0)
-    # Jev all but certain of one light change is enough on its own: "that's wonderful, but
-    # can you warm them up a bit?" is ten words the keyword tree files as a lookup.
-    certain = answer["action_confidence"] >= _threshold("route.direct_certain", 0.97) and words <= 16
-    if not (decision.subject == "home_control" or (recent_light and words <= 8) or certain):
-        return decision
-    if action in NEEDS_RECENT and not recent_light:
-        return decision
-    target = answer.get("target") or "all"
-    if answer.get("target_confidence", 0) < 0.7:
-        target = "last" if recent_light else "all"
-    if target == "last" and not recent_light:
-        return decision
-    color = answer.get("color") if answer.get("color_confidence", 0) >= 0.7 else "none"
-    if action == "color" and (not color or color == "none"):
-        return decision
-    decision.direct = {"kind": "hue", "action": action, "target": target,
-                       "amount": answer.get("amount") or "normal", "color": color}
-    return decision
-
-
-BOOT_VERB = (r"(?:boot|wake|start|turn on|power on|switch on|fire up|tænd(?: for)?|start(?:e)?|væk(?:ke)?|boot(?:e)?)"
-             r"(?: up| op)?")
-BOOT_NOUNS = r"pc|computer|desktop|machine|pc'en|pcen|computeren|maskinen|desktoppen"
-BOOT_TAIL = r"(?:\s+(?:up|on|op|now|please|sir|nu|tak|for mig))*"
-BOOT_ASK = r"(?:(?:hey\s+)?(?:diablo|m(?:i|ee|e|y)l{1,2}(?:i|y|ee)m{1,2}),?\s+|please\s+|can you\s+|could you\s+|kan du\s+|vil du\s+|gider du\s+)*"
-BOOT_WORDS = 10
-
-
-def _boot_nouns():
-    from . import boot
-
-    name = boot.host()
-    return BOOT_NOUNS + ("|" + re.escape(name) if name else "")
-
-
-def boot_command(text):
-    """Whether the line is plainly one order to boot his desktop, in English or Danish. The desktop's
-    own host name counts as a name for it."""
-    text = str(text or "").strip()
-    if len(text.split()) > BOOT_WORDS:
-        return False
-    thing = rf"(?:(?:my|the|min|mit)\s+)?(?:{_boot_nouns()})"
-    pattern = (rf"^\s*{BOOT_ASK}(?:{BOOT_VERB}\s+{thing}|turn\s+{thing}\s+on|power\s+{thing}\s+on)"
-               rf"{BOOT_TAIL}\s*[.!?]*\s*$")
-    return bool(re.match(pattern, text, re.I))
-
-
-def apply_boot(decision, text, answer, images=False):
-    """A boot order runs direct: the phrase match alone, or Jev sure of it on a short line that names the machine."""
-    phrase = boot_command(text)
-    if images or decision.explicit or (decision.direct and not phrase):
-        return decision
-    words = len(str(text or "").split())
-    sure = bool(answer) and answer.get("action") == "boot_pc" and \
-        answer.get("action_confidence", 0) >= _threshold("route.direct_threshold", 0.9)
-    named = re.search(rf"\b(?:{_boot_nouns()})\b", str(text or ""), re.I)
-    if phrase or (sure and words <= BOOT_WORDS and named):
-        decision.direct = {"kind": "boot"}
-        decision.adjusted.append("direct boot of the desktop")
+    if needs_context and rank(decision.tier) < rank("voice"):
+        decision.adjusted.append(f"jev needs more context: {decision.tier} -> voice")
+        decision.tier = "voice"
     return decision
 
 
@@ -738,9 +662,9 @@ def desktop_action(answer, text, desktop):
     """
     if not answer or not desktop:
         return None
-    from . import newthread
+    from . import parts
 
-    if newthread.command(text) is not None:
+    if any(said(text) is not None for said in parts.hooks("new thread line")):
         return None
     action = answer.get("desktop")
     known = (DESKTOP_WINDOW + DESKTOP_WORKSPACE + DESKTOP_MEDIA + DESKTOP_SOUND + tuple(KEY_SAID)
@@ -748,8 +672,8 @@ def desktop_action(answer, text, desktop):
     if action not in known:
         return None
     # Closing or sending needs Jev sure; the rest is harmless and undone in a word.
-    sure = (_threshold("route.desktop_threshold", 0.8) if action in DESKTOP_SURE
-            else _threshold("route.desktop_light_threshold", 0.6))
+    sure = (threshold("route.desktop_threshold", 0.8) if action in DESKTOP_SURE
+            else threshold("route.desktop_light_threshold", 0.6))
     if answer.get("desktop_confidence", 0) < sure:
         return None
     # A long line is usually more than one command, but a long music or sound line can be just
@@ -758,7 +682,7 @@ def desktop_action(answer, text, desktop):
     if len(str(text or "").split()) > DESKTOP_WORDS:
         if action not in DESKTOP_MEDIA + DESKTOP_SOUND:
             return None
-        if answer.get("desktop_confidence", 0) < _threshold("route.desktop_threshold", 0.8):
+        if answer.get("desktop_confidence", 0) < threshold("route.desktop_threshold", 0.8):
             return None
     act = {"kind": "desktop", "action": action}
     if action in DESKTOP_WINDOW:
@@ -862,14 +786,14 @@ def plan_handoff(decision, answer):
     return decision
 
 
-def route(text, conv="main", images=False, now=None, jev=None, recent_light=False, needs_context=False, handoff=True):
-    """classify(), jev's answer, follow-up memory, the ceiling and floor, and the tier's model."""
+def route(text, conv="main", images=False, now=None, jev=None, event=None, needs_context=False, handoff=True):
+    """classify(), jev's answer, the plain orders (hub/quick.py), follow-up memory, the ceiling and floor, and the tier's model."""
     started = time.perf_counter_ns()
     now = time.time() if now is None else now
     decision = classify(text, images)
     decision.id = secrets.token_hex(4)
-    apply_jev(decision, jev, images, recent_light, needs_context)
-    apply_boot(decision, text, jev, images)
+    apply_jev(decision, jev, needs_context)
+    quick.pick(decision, text, jev, images, event, needs_context)
     if not decision.explicit:
         feats = decision.features
         if rank(decision.tier) > rank("standard") and not (feats["request"] or feats["question"]):
@@ -911,8 +835,7 @@ def describe():
         tree = DECISION_TREES[name]
         parts.append(render(tree, "  ") if isinstance(tree, Split) else f"  [{name}]\n  -> {tree.value}   # {tree.reason}")
     parts += ["", "DIRECT: no brain turn, each checked after it runs",
-              "  boot    'boot my PC', 'tænd min computer', or jev boot_pc   # wake-on-LAN from the Pi, then tailnet pings",
-              "  hue     jev " + ", ".join(DIRECT_ACTIONS) + "   # the bridge read back, one retry",
+              *(f"  {found.kind:<8}{found.shown}" for found in sorted(quick.listed(), key=lambda found: not found.first)),
               "  desktop jev desktop command on a line from the desk   # the ears read hyprctl, playerctl, wpctl back"]
     return "\n".join(parts)
 

@@ -1,11 +1,11 @@
-from ...part import Part, Room
+from ...part import Module, Part, Room
 from .tools import TOOLS
 
 PART = Part(
     id="groceries",
     title="Shopping list",
     order=300,
-    modules=("groceries",),
+    modules=(Module("groceries", "...modules.groceries", order=20, today=20),),
     tools=TOOLS,
     charter=".charter:CHARTER",
     packs=("food",),

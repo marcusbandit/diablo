@@ -25,10 +25,9 @@ import concurrent.futures
 import json
 import math
 import re
-import struct
 import urllib.request
 
-from .. import settings
+from .. import images, settings
 
 MODEL = "claude-opus-5-6"
 EFFORT = "medium"
@@ -617,57 +616,6 @@ def measure(found, width, height, prior):
     }
 
 
-def image_size(data):
-    """(width, height) of a JPEG, PNG, WebP or GIF from its header, or None."""
-    data = bytes(data or b"")
-    try:
-        if data[:8] == b"\x89PNG\r\n\x1a\n":
-            return struct.unpack(">II", data[16:24])
-        if data[:6] in (b"GIF87a", b"GIF89a"):
-            return struct.unpack("<HH", data[6:10])
-        if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-            chunk = data[12:16]
-            if chunk == b"VP8 ":
-                w, h = struct.unpack("<HH", data[26:30])
-                return w & 0x3FFF, h & 0x3FFF
-            if chunk == b"VP8L":
-                bits = int.from_bytes(data[21:25], "little")
-                return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
-            if chunk == b"VP8X":
-                return 1 + int.from_bytes(data[24:27], "little"), 1 + int.from_bytes(data[27:30], "little")
-        if data[:2] == b"\xff\xd8":
-            i = 2
-            while i + 9 < len(data):
-                if data[i] != 0xFF:
-                    i += 1
-                    continue
-                marker = data[i + 1]
-                if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7 or marker == 0xFF:
-                    i += 1 if marker == 0xFF else 2
-                    continue
-                length = struct.unpack(">H", data[i + 2:i + 4])[0]
-                if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
-                    h, w = struct.unpack(">HH", data[i + 5:i + 9])
-                    return w, h
-                i += 2 + length
-    except struct.error:
-        return None
-    return None
-
-
-def media_type(data):
-    head = bytes(data[:12])
-    if head[:8] == b"\x89PNG\r\n\x1a\n":
-        return "image/png"
-    if head[:3] == b"GIF":
-        return "image/gif"
-    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
-        return "image/webp"
-    if head[:2] == b"\xff\xd8":
-        return "image/jpeg"
-    return None
-
-
 def fetch_image(url):
     if not str(url or "").startswith("https://"):
         raise PizzaError("the picture needs an https address")
@@ -722,7 +670,7 @@ def look(data, context=""):
     """What Claude marks on the photo, through the claude CLI on the subscription."""
     from .. import threads
 
-    kind = media_type(data)
+    kind = images.media_type(data)
     if not kind:
         raise PizzaError("the picture is not a JPEG, PNG, WebP or GIF")
     model = str(settings.get("food.pizza_model") or MODEL)
@@ -759,7 +707,7 @@ def estimate(title="", desc="", section="", store_items=(), image=None, style=No
     photo = None
     problem = None
     if image is not None and (measure_photo or (measure_photo is None and not stated)):
-        size = image_size(image)
+        size = images.image_size(image)
         if not size or not all(size):
             problem = "the picture's size could not be read"
         else:
@@ -770,7 +718,7 @@ def estimate(title="", desc="", section="", store_items=(), image=None, style=No
     style = style_of(text, style, seen.get("style"))
     prior_cm, prior_sd, prior_reason = typical(text, style, word or size_word(text))
     if seen:
-        photo = measure(seen, *image_size(image), (prior_cm, prior_sd))
+        photo = measure(seen, *images.image_size(image), (prior_cm, prior_sd))
     if stated:
         cm = stated["cm"]
         out = _result(cm, cm - TEXT_RANGE_CM, cm + TEXT_RANGE_CM, "high", stated, stated["source"], stated["reason"],

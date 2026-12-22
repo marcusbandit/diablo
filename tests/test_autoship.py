@@ -8,7 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import autoship, brains, db, selfrestart, settings, standby
+from hub import autoship, brains, db, duty, selfrestart, settings
 
 SHA = "abcdef1234567890abcdef1234567890abcdef12"
 OLD = "1111111"
@@ -249,7 +249,7 @@ def test_a_failed_ship_tells_owner_once_and_waits_for_the_next_merge(primary, mo
 
 
 def test_the_standby_follows_the_primary_while_idle(root, monkeypatch):
-    monkeypatch.setattr(standby, "serving", lambda: False)
+    monkeypatch.setattr(duty, "serving", lambda: False)
     monkeypatch.setattr(autoship, "primary_revision", lambda: SHA[:7])
     monkeypatch.setattr(autoship, "resolve", lambda ref: {"sha": SHA, "title": "x"})
     monkeypatch.setattr(selfrestart, "under_systemd", lambda: False)
@@ -260,12 +260,12 @@ def test_the_standby_follows_the_primary_while_idle(root, monkeypatch):
 
 
 def test_the_standby_holds_while_it_serves(root, monkeypatch):
-    monkeypatch.setattr(standby, "serving", lambda: True)
+    monkeypatch.setattr(duty, "serving", lambda: True)
     assert run(autoship.standby_step()) == "idle"
 
 
 def test_the_standby_is_current_when_it_runs_the_primary_revision(root, monkeypatch):
-    monkeypatch.setattr(standby, "serving", lambda: False)
+    monkeypatch.setattr(duty, "serving", lambda: False)
     monkeypatch.setattr(autoship, "primary_revision", lambda: OLD)
     assert run(autoship.standby_step()) == "current"
 
@@ -320,7 +320,7 @@ def test_a_broken_hub_with_new_requirements_puts_the_old_packages_back(root, mon
 
 def test_the_standby_waits_when_it_starts_serving_mid_ship(root, monkeypatch):
     serving = iter([False, True, False])
-    monkeypatch.setattr(standby, "serving", lambda: next(serving))
+    monkeypatch.setattr(duty, "serving", lambda: next(serving))
     monkeypatch.setattr(autoship, "primary_revision", lambda: SHA[:7])
     monkeypatch.setattr(autoship, "resolve", lambda ref: {"sha": SHA, "title": "x"})
     monkeypatch.setattr(autoship, "ship", lambda sha: None)
@@ -332,7 +332,7 @@ def test_the_standby_waits_when_it_starts_serving_mid_ship(root, monkeypatch):
 
 def test_the_standby_remembers_a_failure_outside_the_mirrored_settings(root, monkeypatch):
     monkeypatch.setattr(autoship, "_standby_failed", {"sha": None})
-    monkeypatch.setattr(standby, "serving", lambda: False)
+    monkeypatch.setattr(duty, "serving", lambda: False)
     monkeypatch.setattr(autoship, "primary_revision", lambda: SHA[:7])
     monkeypatch.setattr(autoship, "resolve", lambda ref: {"sha": SHA, "title": "x"})
 
@@ -361,7 +361,7 @@ def test_with_no_repo_set_autoship_is_off_and_never_asks_github(root, monkeypatc
     asked = []
     monkeypatch.setattr(autoship.httpx, "get", lambda url, **kw: asked.append(url))
     monkeypatch.setattr(autoship, "primary_revision", lambda: asked.append("primary") or SHA[:7])
-    monkeypatch.setattr(standby, "is_standby", lambda: True)
+    monkeypatch.setattr(duty, "is_standby", lambda: True)
     with caplog.at_level("WARNING", logger=autoship.__name__):
         assert run(autoship.step()) == "unconfigured"
         assert run(autoship.standby_step()) == "unconfigured"
