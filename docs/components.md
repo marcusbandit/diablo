@@ -101,7 +101,8 @@ lines all come from it. Without `DIABLO_FLEET` the fleet is what the older keys 
 ## Adding a component
 
 A component is a part: one folder, `hub/parts/<id>/`, that holds everything it is made of. The hub
-finds the folder by looking, so no other file names it, and deleting the folder takes the part out.
+finds the folder by looking, so no other file names it, and deleting the folder takes the part out. A part
+that needs another one goes with it. tests/test_parts.py takes out each folder in turn, and all of them.
 Its `__init__.py` declares it (hub/part.py) and imports nothing heavy; the rest is named by
 reference, `".file:name"` in the same folder:
 
