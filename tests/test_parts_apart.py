@@ -20,7 +20,7 @@ from hub.parts.meals import creatinefill
 from hub.parts.reminders import duereminders, reminderfit
 from hub.parts.fleetview import fleetview
 from hub.parts.selftest import selftest
-from hub.parts.meals import deficit, goals, meals, mealsync
+from hub.parts.meals import deficit, goals, mealdays, meals, mealsync
 from hub.parts.workout import workout
 from hub.parts.food import food
 from hub.parts.health import health, healthdata
@@ -48,7 +48,7 @@ class ApartTests(unittest.TestCase):
         self.without("health", "desktop")
         self.assertIn("No real meal logged yet.", meals.status_text())
         self.assertEqual(deficit.measured("weight", time.time()), [])
-        self.assertIsNone(goals.every(meals.recent_days(time.time()))[goals.KCAL].get("kg"))
+        self.assertIsNone(goals.every(mealdays.recent_days(time.time()))[goals.KCAL].get("kg"))
         with self.assertRaises(Wrong):
             deficit.set_measure("weight", 80)
         self.assertIsNone(mealsync.catch_up() or None)

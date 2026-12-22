@@ -16,7 +16,7 @@ import logging
 import subprocess
 
 from ... import clock, parts, think
-from . import meals
+from . import entries, meals
 
 log = logging.getLogger(__name__)
 
@@ -53,7 +53,7 @@ def logged_days():
     checkins = parts.other("desktop", "checkins")
     found = set()
     for row in meals.store.meals() if checkins else ():
-        meal = meals.shape(row)
+        meal = entries.shape(row)
         if checkins.meal_has_creatine(meal):
             found.add(clock.day_of(meal["ts"]).isoformat())
     return found
@@ -94,7 +94,7 @@ def entry_line(meal):
 
 
 def waiting():
-    return [m for m in (meals.shape(row) for row in meals.store.meals()) if not has_creatine(m)]
+    return [m for m in (entries.shape(row) for row in meals.store.meals()) if not has_creatine(m)]
 
 
 def has_creatine(meal):

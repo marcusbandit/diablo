@@ -36,7 +36,7 @@ PART = Part(
     used=("meals",),
     settings=SETTINGS,
     offers={
-        "meals": ".meals", "goals": ".goals", "deficit": ".deficit", "mealsync": ".mealsync",
+        "meals": ".meals", "mealdays": ".mealdays", "goals": ".goals", "deficit": ".deficit", "mealsync": ".mealsync",
     },
     tables=".store:TABLES",
     routes=".routes:router",
