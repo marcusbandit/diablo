@@ -1,0 +1,296 @@
+=== diablo-accent.service
+[Unit]
+Description=Diablo pronunciation: hears how his Japanese was said, for the hub on the tailnet
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=%h/.local/share/diablo-accent
+EnvironmentFile=-%h/.config/diablo/local.env
+Environment=OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+ExecStart=%h/.local/share/diablo-accent/venv/bin/python -W ignore -m accent.service
+Restart=always
+RestartSec=3
+MemoryMax=700M
+MemorySwapMax=0
+CPUQuota=150%
+Nice=10
+
+[Install]
+WantedBy=default.target
+=== diablo-camera.service
+[Unit]
+Description=Diablo room camera: owns the webcam, frames on the tailnet only while someone watches
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=%h/.local/share/diablo-camera
+EnvironmentFile=-%h/.config/diablo/local.env
+ExecStart=/usr/bin/python3 -m camera.server
+Restart=always
+RestartSec=3
+MemoryMax=256M
+MemorySwapMax=0
+CPUQuota=150%
+Nice=5
+
+[Install]
+WantedBy=default.target
+=== diablo-door.service
+# Diablo's tailnet door: a second Tailscale node named `diablo`, run in userspace by the
+# hub's user, whose Tailscale Serve puts the hub at http://diablo and
+# https://diablo.<tailnet>.ts.net. Serve tells the hub who is calling, so the web app
+# pairs an owner's browser with no code. Set up once with deploy/door-up.sh.
+[Unit]
+Description=Diablo's tailnet door, http://diablo in front of the hub
+
+[Service]
+ExecStart=/usr/sbin/tailscaled --tun=userspace-networking --statedir=%h/.local/state/diablo-door --socket=%h/.local/state/diablo-door/tailscaled.sock --port=0
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+=== diablo-ears.service
+[Unit]
+Description=Diablo ears: say his name, he listens, he answers
+After=graphical-session.target pipewire.service gvoice.service
+PartOf=graphical-session.target
+Wants=pipewire.service
+
+[Service]
+WorkingDirectory=/home/you/Projects/diablo
+Environment=ORT_LOGGING_LEVEL=3
+# Dozens of threads on glibc's own settings each keep freed memory to themselves; with these it goes back.
+Environment=MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=1048576 MALLOC_TRIM_THRESHOLD_=8388608
+ExecStart=/home/you/Projects/diablo/.venv-voice/bin/python -m voice.ears run
+Restart=always
+RestartSec=3
+# The old 1500M killed a line half said (#740). What the ears need, measured: docs/ears.md, Memory.
+MemoryMax=2000M
+MemorySwapMax=0
+# The mouth worker and a live session give way first (voice/state.py, give_way); one of them killed is no reason to stop
+# the ears in the middle of his line.
+OOMPolicy=continue
+
+[Install]
+WantedBy=graphical-session.target
+=== diablo-fast.service
+[Unit]
+Description=Diablo fast tongue
+After=pipewire.service
+
+[Service]
+WorkingDirectory=/home/you/Projects/diablo
+ExecStart=/home/you/Projects/diablo/.venv-voice/bin/python -m pool.panel
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+=== diablo-hub.service
+[Unit]
+Description=Diablo hub
+After=network-online.target time-sync.target tailscaled.service
+Wants=network-online.target time-sync.target
+
+[Service]
+# A template: deploy/hub-install.sh fills in you and /home/you for the box it installs on.
+# DIABLO_HUB_BIND (this box's Tailscale IP) and the other per-box values come from local.env,
+# written by scripts/setup-local.sh. Without it the unit refuses to start rather than guess.
+User=you
+WorkingDirectory=/home/you/diablo-hub
+EnvironmentFile=/home/you/.config/diablo/local.env
+Environment=DIABLO_HUB_CONFIG=/home/you/diablo-hub/config.toml
+ExecStart=/home/you/diablo-hub/venv/bin/uvicorn hub.server:app --host ${DIABLO_HUB_BIND} --port 8755 --timeout-graceful-shutdown 5
+TimeoutStopSec=20
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+=== diablo-kokoro.service
+[Unit]
+Description=Diablo's local voice: Kokoro-82M for the ears when Cartesia cannot speak
+After=default.target
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=/home/you/Projects/diablo
+Environment=MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=1048576 MALLOC_TRIM_THRESHOLD_=8388608
+ExecStart=/home/you/Projects/diablo/.venv-voice/bin/python -m voice.kokoro_server 8769
+Restart=always
+RestartSec=1
+# Measured at about 2.1 GB resident with every voice loaded. Its own cap, apart from the ears:
+# an OOM here costs a line in Piper's voice, never the ears.
+MemoryMax=3G
+MemorySwapMax=0
+
+[Install]
+WantedBy=default.target
+=== diablo-livewords.service
+[Unit]
+Description=Diablo writes down what he says while he says it, for the chat
+After=default.target
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=/home/you/Projects/diablo
+Environment=MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=1048576 MALLOC_TRIM_THRESHOLD_=8388608
+ExecStart=/home/you/Projects/diablo/.venv-voice/bin/python -m voice.livewords_server
+Restart=always
+RestartSec=1
+# With the second Japanese reader the three models hold 2 GB over practice answers; a long line in coach mode comes on
+# top of that.
+# Its own cap, apart from the ears: an OOM here costs the live words of one line, never the ears.
+MemoryMax=3G
+MemorySwapMax=0
+# Two cores at most, and a build on the same box does not make the words late.
+CPUQuota=200%
+CPUWeight=1000
+
+[Install]
+WantedBy=default.target
+=== diablo-llm.service
+[Unit]
+Description=Diablo local brain: llama-server on 127.0.0.1 for offline agent work (docs/local-brain.md)
+
+[Service]
+# LLM_SERVER, LLM_MODEL and LLM_ARGS live on the box, never in the repo.
+EnvironmentFile=%h/.config/diablo/llm.env
+# The model leaves memory after LLM_IDLE seconds without a request and comes
+# back on the next one, so the unit can stay on without holding the RAM.
+ExecStart=/bin/sh -c 'exec "$LLM_SERVER" --host 127.0.0.1 --port "$${LLM_PORT:-8090}" --model "$LLM_MODEL" --alias diablo-local --sleep-idle-seconds "$${LLM_IDLE:-600}" $LLM_ARGS'
+Restart=on-failure
+RestartSec=5
+MemoryMax=17G
+MemorySwapMax=0
+CPUQuota=1200%
+
+[Install]
+WantedBy=default.target
+=== diablo-people-scan.service
+[Unit]
+Description=Diablo people index: faces in new photos
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/you/Projects/diablo
+ExecStart=/home/you/Projects/diablo/deploy/diablo-people scan --budget 2700
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=200%
+MemoryMax=2G
+MemorySwapMax=0
+=== diablo-people-scan.timer
+[Unit]
+Description=Diablo people index: scan every hour
+
+[Timer]
+OnBootSec=10min
+OnUnitInactiveSec=1h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+=== diablo-pool.service
+[Unit]
+Description=Diablo pool, the coordinator and the worker demons
+
+[Service]
+WorkingDirectory=/home/you/Projects/diablo
+ExecStart=/home/you/Projects/diablo/.venv-voice/bin/python -m pool
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+=== diablo-presence.service
+[Unit]
+Description=Diablo on the screen: the orb and his answer cards (its own Quickshell, not banditshell)
+After=graphical-session.target diablo-ears.service
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+# The session can reach graphical-session.target before Hyprland exports WAYLAND_DISPLAY;
+# starting Quickshell in that gap crashes it (xcb fallback, core dump).
+ExecStartPre=/home/you/Projects/diablo/deploy/wait-for-wayland.sh 60
+ExecStart=/usr/bin/qs -p /home/you/Projects/diablo/presence
+Restart=always
+RestartSec=2
+MemoryMax=600M
+MemorySwapMax=0
+
+[Install]
+WantedBy=graphical-session.target
+=== diablo-stagehand.service
+[Unit]
+Description=Diablo stagehand, keeps the stage standing
+After=graphical-session.target
+
+[Service]
+ExecStart=/home/you/Projects/diablo/deploy/stagehand.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+=== diablo-standby.service
+[Unit]
+Description=Diablo standby hub (serves the phone when the main hub is down)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=%h/diablo-hub
+EnvironmentFile=%h/.config/diablo/local.env
+Environment=DIABLO_HUB_CONFIG=%h/diablo-hub/config.toml
+Environment=MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=1048576 MALLOC_TRIM_THRESHOLD_=8388608
+ExecStart=%h/diablo-hub/venv/bin/uvicorn hub.server:app --host ${DIABLO_HUB_BIND} --port 8755 --timeout-graceful-shutdown 5
+TimeoutStopSec=20
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target
+=== diablo-stt.service
+[Unit]
+Description=Diablo local speech to text: Whisper on the GPU for the hub on the tailnet
+After=graphical-session.target
+PartOf=graphical-session.target
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=/home/you/Projects/diablo
+Environment=MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=1048576 MALLOC_TRIM_THRESHOLD_=8388608
+EnvironmentFile=-%h/.config/diablo/local.env
+EnvironmentFile=-%h/.config/diablo-stt/env
+ExecStart=/bin/sh -c 'ip="$${DIABLO_STT_BIND:-$(tailscale ip -4 | head -n1)}"; [ -n "$$ip" ] || exit 1; exec /home/you/Projects/diablo/.venv-stt/bin/python -m voice.stt_server --host "$$ip" --port "$${DIABLO_STT_PORT:-8757}"'
+Restart=always
+RestartSec=1
+MemoryMax=4G
+MemorySwapMax=0
+CPUQuota=400%
+
+[Install]
+WantedBy=graphical-session.target
+=== diablo-vision.service
+[Unit]
+Description=Diablo vision: pose, gestures and objects on the room camera
+After=diablo-camera.service
+Wants=diablo-camera.service
+StartLimitIntervalSec=0
+
+[Service]
+WorkingDirectory=%h/.local/share/diablo-vision
+EnvironmentFile=-%h/.config/diablo/local.env
+ExecStart=%h/.local/share/diablo-vision/venv/bin/python -m vision.service
+Restart=always
+RestartSec=5
+MemoryMax=900M
+MemorySwapMax=0
+CPUQuota=150%
+Nice=10
+
+[Install]
+WantedBy=default.target

@@ -49,7 +49,7 @@ def card(connection, tool, arguments):
         "question": CARD["question"].format(tool=tool["title"], name=connection["name"]),
         "options": [{"label": CARD["once"]}, {"label": CARD["always"]}, {"label": CARD["no"]}],
         "allow_text": True,
-        "approval": {"fields": fields, "body": body, "exact": True, "approve": YES + 1},
+        "approval": {"fields": fields, "body": body, "approve": YES + 1},
     }
 
 
@@ -117,7 +117,7 @@ def propose(connection, why="", turn=None):
         [CARD["add_yes"], CARD["add_no"]],
         {"kind": "connection", "connection": connection["id"], "print": terms(connection),
          "decisions": ["add", "leave"]},
-        approval={"fields": fields, "body": body, "exact": True, "approve": 1}, paired=True)
+        approval={"fields": fields, "body": body, "approve": 1}, paired=True)
     store.change(connection["id"], question=block["id"])
     if turn is not None:
         with _lock:

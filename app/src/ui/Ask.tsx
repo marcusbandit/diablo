@@ -57,7 +57,7 @@ export function ApprovalFields({ approval, brief = false }: { approval: Approval
             borderTopColor: color.line,
           }}
         >
-          <Text numberOfLines={1} style={{ width: 84, color: color.dim, fontFamily: font.medium, ...type.sub }}>
+          <Text numberOfLines={brief ? 1 : undefined} style={{ width: 84, color: color.dim, fontFamily: font.medium, ...type.sub }}>
             {f.label}
           </Text>
           <Text numberOfLines={brief ? 1 : undefined} style={{ flex: 1, minWidth: 0, color: brief ? color.sub : color.text, fontFamily: font.regular, ...(brief ? type.sub : type.body) }}>

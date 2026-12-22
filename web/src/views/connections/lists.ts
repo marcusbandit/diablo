@@ -36,13 +36,6 @@ export function parted(line: string): string[] | null {
   return parts;
 }
 
-/** The parts as one line again. A part with a space or a quote stands in quotes. */
-export function joined(parts: string[]): string {
-  return parts.map((p) => (p && !/[\s'"\\]/.test(p) ? p : `'${p.replace(/'/g, `'"'"'`)}'`)).join(" ");
-}
-
-export const whereOf = (connection: Connection) => (connection.kind === "stdio" ? joined(connection.command ?? []) : (connection.url ?? ""));
-
 /** The connection he signed in to since then: a new one, or the one he did it for once it works again. */
 export function signedInSince(before: Connection[], now: Connection[], id?: string): Connection | undefined {
   const had = new Map(before.map((c) => [c.id, c]));

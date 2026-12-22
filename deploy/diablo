@@ -399,7 +399,7 @@ def rename():
 # The task board. One record builder, one stale rule, one place that decides what a task is.
 # Everything else (the dashboard, the panels) reads this command and never the files.
 TASKS_DIR = Path(os.environ.get("DIABLO_TASKS_DIR") or Path.home() / ".local/state/diablo/tasks")
-THINK_FIFO = Path(os.environ.get("DIABLO_THINK_FIFO") or Path.home() / ".local/state/diablo/think.in")
+THINK_IN = Path(os.environ.get("DIABLO_THINK_FIFO") or Path.home() / ".local/state/diablo/think.in")
 TASK_STALE_S = 360
 TASK_MARK = {"running": "*", "done": "+", "canceled": "x", "interrupted": "!"}
 TASK_COLOR = {"running": CYAN, "done": GREEN, "canceled": DIM, "interrupted": RED}
@@ -556,32 +556,42 @@ def task_retry(r, as_json):
         f"earlier session is at {old_out} (opencode json events, the session id is inside). Read the "
         f"end of it to see how far it got, then continue and finish the work, then report concisely."
     )
-    # Open the fifo before writing any file, so a worker pool that is down leaves no litter behind.
+    # Reach them before writing any file, so a worker pool that is down leaves no litter behind.
     try:
-        fd = os.open(THINK_FIFO, os.O_WRONLY | os.O_NONBLOCK)
+        workers = reach_workers()
     except OSError as error:
-        if error.errno == 6:  # ENXIO: nobody has the fifo open for reading
+        if error.errno == 6:  # ENXIO: nobody listens
             task_answer(as_json, False, r["id"], "the workers are not listening")
             return 3
         task_answer(as_json, False, r["id"], f"retry failed: {error}")
         return 1
-    line = f"{new_id}|{r['name']}|{' '.join(prompt.split())}\n"
+    line = f"{new_id}|{r['name']}|{' '.join(prompt.split())}"
     try:
         TASKS_DIR.mkdir(parents=True, exist_ok=True)
         (TASKS_DIR / f"{new_id}.prompt").write_text(prompt)
         (TASKS_DIR / f"{new_id}.retry_of").write_text(r["id"])
-        os.write(fd, line.encode())
+        workers.line(line)
     except OSError as error:
         task_answer(as_json, False, r["id"], f"retry failed: {error}")
         return 1
     finally:
-        os.close(fd)
+        workers.close()
     task_answer(as_json, True, new_id, line=f"retrying as {new_id}: {r['name']}")
     return 0
 
 
+def reach_workers():
+    """A way to the worker pool. Raises OSError when it does not listen."""
+    root = str(Path(__file__).resolve().parent.parent)
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from voice import platform
+
+    return platform.ipc().reach(THINK_IN)
+
+
 def task_add(rest, as_json):
-    """Give the workers a new task: files first, then the fifo line."""
+    """Give the workers a new task: files first, then the line."""
     rest = list(rest)
     name = ""
     if rest and rest[0] != "--":
@@ -599,27 +609,27 @@ def task_add(rest, as_json):
     new_id = f"task-{int(time.time())}"
     while (TASKS_DIR / f"{new_id}.status").exists() or (TASKS_DIR / f"{new_id}.prompt").exists():
         new_id = f"task-{int(new_id[5:]) + 1}"
-    # Open the fifo before writing any file, so a worker pool that is down
+    # Reach them before writing any file, so a worker pool that is down
     # leaves no litter behind.
     try:
-        fd = os.open(THINK_FIFO, os.O_WRONLY | os.O_NONBLOCK)
+        workers = reach_workers()
     except OSError as error:
-        if error.errno == 6:  # ENXIO: nobody has the fifo open for reading
+        if error.errno == 6:  # ENXIO: nobody listens
             task_answer(as_json, False, "", "the workers are not listening")
             return 3
         task_answer(as_json, False, "", f"add failed: {error}")
         return 1
-    line = f"{new_id}|{name}|{prompt}\n"
+    line = f"{new_id}|{name}|{prompt}"
     try:
         TASKS_DIR.mkdir(parents=True, exist_ok=True)
         (TASKS_DIR / f"{new_id}.kind").write_text("task")
         (TASKS_DIR / f"{new_id}.prompt").write_text(prompt)
-        os.write(fd, line.encode())
+        workers.line(line)
     except OSError as error:
         task_answer(as_json, False, "", f"add failed: {error}")
         return 1
     finally:
-        os.close(fd)
+        workers.close()
     task_answer(as_json, True, new_id, line=f"dispatched: {new_id} {name}")
     return 0
 

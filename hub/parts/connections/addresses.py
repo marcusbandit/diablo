@@ -9,7 +9,9 @@ from .wire import Problem
 
 SHARED = ipaddress.ip_network("100.64.0.0/10")
 NUMBERS = re.compile(r"^(0x[0-9a-f]*|\d+)(\.(0x[0-9a-f]*|\d+)){0,3}$")
-KEYS = re.compile(r"key|token|secret|passw|pwd|auth|credential|signature|^sig$|^code$|^pat$", re.I)
+KEYS = {"pass", "passwd", "pwd", "auth", "authorization", "credential", "credentials", "signature", "sig", "code", "pat", "jwt", "bearer"}
+KEY_END = re.compile(r"(?:key|token|secret|password)s?$", re.I)
+WORD = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])")
 
 
 def private_host(host):
@@ -26,8 +28,14 @@ def private_host(host):
 
 
 def keyed(query):
-    """Whether an address carries what looks like a key behind its question mark."""
-    return any(value and (KEYS.search(name) or len(value) >= 32 and re.fullmatch(r"[A-Za-z0-9_.~+/=-]+", value)) for name, value in parse_qsl(query))
+    """Whether an address carries what looks like a key behind its question mark, also one without a name."""
+    for name, value in parse_qsl(query, keep_blank_values=True):
+        words = [name.lower(), *(word.lower() for word in WORD.findall(name))]
+        if value and any(word in KEYS or KEY_END.search(word) for word in words):
+            return True
+        if any(len(each) >= 32 and re.fullmatch(r"[A-Za-z0-9_.~+/=-]+", each) and re.search(r"\d", each) for each in (name, value)):
+            return True
+    return False
 
 
 def address(text, his=True):

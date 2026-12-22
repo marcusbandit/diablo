@@ -122,8 +122,8 @@ def _truthy(value):
     return bool(value)
 
 
-def clean(arguments, kinds=standing.ASKED):
-    """The question as stored, from ask_user's arguments. Raises ValueError with a reason Diablo can act on."""
+def clean(arguments, kinds=standing.ASKED, exact=False):
+    """The question as stored, from ask_user's arguments; exact as in clean_approval. Raises ValueError with a reason Diablo can act on."""
     arguments = arguments if isinstance(arguments, dict) else {}
     if str(arguments.get("command") or "").strip():
         return clean_command(arguments)
@@ -163,7 +163,7 @@ def clean(arguments, kinds=standing.ASKED):
         "allow_text": _truthy(arguments.get("allow_text", True)),
         "harmless": _truthy(arguments.get("harmless")),
     }
-    approval = clean_approval(arguments.get("approval"), options, multi, kinds, " ".join(str(arguments.get("question")).split()))
+    approval = clean_approval(arguments.get("approval"), options, multi, kinds, " ".join(str(arguments.get("question")).split()), exact)
     if approval:
         out["approval"] = approval
         out["harmless"] = False
@@ -275,9 +275,10 @@ def whole_texts(question, fields, body):
     return out
 
 
-def clean_approval(raw, options, multi=False, kinds=standing.ASKED, question=""):
+def clean_approval(raw, options, multi=False, kinds=standing.ASKED, question="", exact=False):
     """An approval block from ask_user's approval argument, or None. kinds are the standing kinds it may
-    name; the brain may name only standing.ASKED, the hub's own mail handler any of standing.KINDS."""
+    name; the brain may name only standing.ASKED, the hub's own mail handler any of standing.KINDS.
+    exact is the hub's own word that the card shows all of it just as it is, or is refused; never the brain's."""
     if isinstance(raw, str):
         try:
             raw = json.loads(raw)
@@ -297,7 +298,6 @@ def clean_approval(raw, options, multi=False, kinds=standing.ASKED, question="")
             given.append({"label": label, "value": str(entry["value"]).strip()})
         elif value and is_command(label):
             raise ValueError(f"a command in the approval would not be shown: give each field its own label, at most {FIELDS_MAX} of them")
-    exact = bool(raw.get("exact"))
     body, cut = (str(raw.get("body") or ""), False) if exact else _body(raw.get("body"))
     if exact:
         shown_whole(raw, fields, body)
@@ -582,6 +582,8 @@ def public(question):
     }
     if question.get("plain"):
         out["plain"] = True
+    if question.get("paired"):
+        out["paired"] = True
     quiet = quiet_options(question)
     if quiet:
         out["quiet"] = quiet
@@ -617,12 +619,13 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
     answer run that action (hub/deliver.py) instead of a brain turn. origin is where the turn that asked
     came from, as its turn file says, so a listener can tell a question asked at his desk. kinds are the
     standing approval kinds its approval block may name. about, {"task", "title"}, names the task card this
-    question stands for (hub/parts/desktop/waiting.py). paired makes it one the hub's own token cannot answer (barred()).
+    question stands for (hub/parts/desktop/waiting.py). paired makes it one the hub's own token cannot answer (barred()),
+    and one that shows everything as it is.
 
     An approval with no action that a standing rule covers is not asked: it comes back answered by the
     rule (answered_by_rule()), and nothing pending is touched."""
     now = time.time() if now is None else now
-    body = clean(arguments, kinds)
+    body = clean(arguments, kinds, exact=paired)
     conv = str(conv or "main")
     turn = turn if turn is not None else turns.get(conv)
     approval = body.get("approval") or {}

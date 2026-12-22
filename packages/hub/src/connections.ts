@@ -16,6 +16,8 @@ export type Connection = {
   kind: "http" | "stdio";
   url?: string;
   command?: string[];
+  /** What it reaches or runs, whole, with every sign nobody sees written out. */
+  shows: string;
   auth: ConnectionAuth;
   header: string;
   enabled: boolean;
