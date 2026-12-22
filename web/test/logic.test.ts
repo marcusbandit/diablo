@@ -372,13 +372,13 @@ describe("the sandbox of an artifact page (web/test/sandbox.py proves it in real
     expect(pageDoc("<script>mine()</script>", style, false)).toEndWith("</script><script>mine()</script>");
     expect(["Mozilla/5.0 (X11) Gecko/20100101 Firefox/162.0", "Version/26.0 Safari/605.1.15", "", "HeadlessChrome/150.0"].map(readsAhead)).toEqual([true, true, true, false]);
     expect(doc).not.toContain("mine()</script>");
-    expect(doc).toEndWith('document.write("\\u003cscript>mine()\\u003c/script>")</script>');
+    expect(doc).toEndWith('("\\u003cscript>mine()\\u003c/script>")</script>');
     expect(stillDoc("<p>x</p>", style)).not.toContain("script");
     expect(stillDoc(`<img srcset="a"><img/SRCSET = b>srcset`, style)).toEndWith(`<img data-srcset="a"><img/data-srcset = b>srcset`);
   });
   test("links and frames become harmless, and nothing else changes", () => {
     expect(tame(`<LINK rel=x><link/><iframe src=a></iframe><linked><link-x>a < link &lt;link`)).toBe(
-      `<meta rel=x><meta/><x-iframe src=a></x-iframe><linked><link-x>a < link &lt;link`,
+      `<base rel=x><base/><x-iframe src=a></x-iframe><linked><link-x>a < link &lt;link`,
     );
   });
   test("only the frame itself is heard, and only as text", () => {

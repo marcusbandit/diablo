@@ -25,7 +25,7 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, textplace, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wakeup, watch, wordtap
+from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, changes, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, textplace, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wakeup, watch, wordtap
 from . import artifacts, backup, confirmwords, cues, fleet, transcripts
 from . import owner
 from . import parts
@@ -802,7 +802,7 @@ def standby_status():
 async def standby_snapshot(request: Request, caller: dict = Depends(require_token)):
     if not caller.get("master"):
         raise HTTPException(status_code=403, detail="only the machine token reads the snapshot")
-    tag = standby.etag()
+    tag = await asyncio.to_thread(standby.etag)
     if request.headers.get("if-none-match") == tag:
         return Response(status_code=304, headers={"ETag": tag})
     restarting = JSONResponse({"detail": "restarting"}, status_code=503,
@@ -822,6 +822,20 @@ async def standby_snapshot(request: Request, caller: dict = Depends(require_toke
         headers={"ETag": tag, standby.SIZE_HEADER: str(os.path.getsize(target))},
         background=BackgroundTask(os.unlink, target),
     )
+
+
+@app.get("/v1/standby/changes")
+def standby_changes(after: int, mark: int, caller: dict = Depends(require_token)):
+    """The rows changed after the standby's last one; 409 tells it to take a whole copy (hub/changes.py)."""
+    if not caller.get("master"):
+        raise HTTPException(status_code=403, detail="only the standby hub reads this")
+    if closing.closing():
+        return JSONResponse({"detail": "restarting"}, status_code=503,
+                            headers={"Retry-After": "60", standby.RESTARTING_HEADER: "1"})
+    found = changes.delta(after, mark)
+    if found is None:
+        return JSONResponse({"detail": "take a whole copy"}, status_code=409)
+    return Response(json.dumps(found), media_type="application/json")
 
 
 @app.post("/v1/standby/replay")

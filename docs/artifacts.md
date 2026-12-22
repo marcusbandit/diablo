@@ -46,20 +46,35 @@ An `html` artifact runs its scripts in a frame that cannot reach the hub, the to
 - The app's policy in web/index.html, `frame-src 'none'`, stops the frame from going to another address. A page's own
   policy does not cover that.
 
-Two things get past all of that. Firefox reads ahead in a page's source and fetches a `srcset` before the policy holds, so
-in any browser but Chrome a script writes the page into the frame once the policy is there. An error then comes without its
-line. And Chrome lets a `<link>` connect early or prerender whatever a policy says, and WebRTC sends packets of its own. So no
-link element and no frame can exist in the page: its source is rewritten, and a script that starts before the page's own does
-the same for whatever its scripts make. That last part is a net, not a wall. What a page could send through a hole in it is
-what the page itself holds, since the first three layers keep everything else out of its reach.
+Some things get past all of that, and each has its own answer:
 
-The page gets a `localStorage` that forgets when it closes. It tells the app about errors and about clicked links. The app
-reads both as a stranger's words: an error is only quoted, and a link opens only after the owner saw its address.
+- Firefox reads ahead in a page's source and fetches a `srcset` before the policy holds. So in any browser but Chrome a
+  script writes the page into the frame once the policy is there. An error then comes without its line.
+- A `<link>` connects early or prerenders whatever a policy says, a `<meta>` turns name lookups on, and a frame inside the
+  page would bring back what was taken away. None of them can exist in the page: its source is rewritten, and a script that
+  starts before the page's own does the same for whatever its scripts make. WebRTC, which no policy covers, is gone too.
+- A middle click, or a click with ctrl or shift, opens a link in a new tab from any sandbox. The browser never gets those
+  clicks.
+- Firefox lets a frame go back in the tab's history, and take the keyboard while the owner types in the app. The first is
+  taken away. The app takes the keyboard back and shuts the frame off until he goes to it (`keepFocus`), so a page gets a
+  letter or two at most. With the pointer resting over the page and no typing going on, the app cannot tell a click from a
+  page that helps itself, and it lets that be.
+
+What the script takes away is a net, not a wall: a browser may come with a new way out. What a page could send through a hole
+in it is what the page itself holds, since the first three layers keep everything else out of its reach. One hole is known. A
+page that sends its own frame elsewhere is stopped, but Chrome has opened a connection to that address by then, with nothing
+asked over it. So a page can tell one host name and port of its choice that it was opened, and it is gone after that. A page
+can also read the address the app is served from, but not the part after the `#`.
+
+The page gets a `localStorage` that forgets when it closes. It tells the app about errors, about clicked links and about
+Escape. The app reads all of it as a stranger's words: an error is only quoted, and a link opens only after the owner saw its
+address. A browser without Trusted Types shows a page with its scripts off.
 
 A drawing, and an `html` block in a chat, get the same frame with no scripts at all. A script that never ends can freeze the
 tab in a browser that runs the frame in the app's own process, so a page starts only when its artifact is opened.
 
-`web/test/sandbox.py` runs hostile pages in Chrome and in Firefox and listens at the socket for anything that gets out.
+`web/test/sandbox.py` runs hostile pages in Chrome and in Firefox and listens at the socket for anything that gets out. Every
+way out it tries has to work in a frame without the sandbox, or the test fails.
 CI runs it. None of this needs https.
 
 ## In the web app
