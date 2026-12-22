@@ -1,14 +1,18 @@
-"""Language gate for Diablo's replies: English, Japanese, or Danish, nothing else.
+"""Language gate for Diablo's replies: the languages named as arguments, two-letter codes, nothing else.
 
 Reads text on stdin, exits 0 when the reply may pass, 1 when it is the wrong
 language. Detection is conservative: when uncertain, the reply passes, because
-dropping a good reply is worse than a rare slip through. Japanese is allowed
-whenever kana is present; Danish counts Norwegian and Swedish as kin.
+dropping a good reply is worse than a rare slip through. Kana says it is Japanese;
+Danish counts Norwegian and Swedish as kin. Without arguments: English, Japanese, Danish.
 """
 
 import sys
 
-ALLOWED = {"en", "da", "no", "sv"}
+SPOKEN = ("en", "ja", "da")
+KIN = {"da": ("no", "sv")}
+SCRIPTS = {"ru": (0x0400, 0x04FF), "uk": (0x0400, 0x04FF), "bg": (0x0400, 0x04FF), "sr": (0x0400, 0x04FF),
+           "ko": (0xAC00, 0xD7AF), "ar": (0x0600, 0x06FF), "fa": (0x0600, 0x06FF), "ur": (0x0600, 0x06FF),
+           "he": (0x0590, 0x05FF), "th": (0x0E00, 0x0E7F), "el": (0x0370, 0x03FF), "hi": (0x0900, 0x097F)}
 
 # Common English and Danish signals that beat a bad short-text guess.
 SIGNS = (
@@ -26,8 +30,11 @@ def has_han(text):
     return any("\u4e00" <= ch <= "\u9fff" for ch in text)
 
 
-def wrong_script(text):
+def wrong_script(text, spoken=SPOKEN):
+    own = [SCRIPTS[code] for code in spoken if code in SCRIPTS]
     for ch in text:
+        if any(first <= ord(ch) <= last for first, last in own):
+            continue
         if (
             "\u0400" <= ch <= "\u04ff"   # Cyrillic
             or "\uac00" <= ch <= "\ud7af"  # Hangul
@@ -58,13 +65,15 @@ def detect(text):
         return []
 
 
-def main():
+def main(spoken=()):
+    spoken = tuple(spoken) or SPOKEN
+    allowed = {*spoken, *(kin for code in spoken for kin in KIN.get(code, ()))}
     text = sys.stdin.read().strip()
     if not text or len(text) < 12:
         return 0
     if has_kana(text):
-        return 0
-    if wrong_script(text):
+        return 0 if "ja" in allowed else 1
+    if wrong_script(text, spoken):
         return 1
     padded = f" {text.lower()} "
     if any(sign in padded for sign in SIGNS):
@@ -72,7 +81,7 @@ def main():
     # Han without kana is usually Chinese: judge it directly, any length.
     if has_han(text):
         guesses = detect(text)
-        bad = bool(guesses) and guesses[0].lang not in ALLOWED and guesses[0].prob >= 0.9
+        bad = bool(guesses) and guesses[0].lang.split("-")[0] not in allowed and guesses[0].prob >= 0.9
         if bad:
             print(f"wrong language: {guesses[0].lang}", file=sys.stderr)
         return 1 if bad else 0
@@ -82,9 +91,9 @@ def main():
     if not guesses:
         return 0
     top = guesses[0]
-    if top.lang in ALLOWED:
+    if top.lang.split("-")[0] in allowed:
         return 0
-    if any(g.lang in ALLOWED and g.prob >= 0.4 for g in guesses):
+    if any(g.lang.split("-")[0] in allowed and g.prob >= 0.4 for g in guesses):
         return 0
     if top.prob < 0.9:
         return 0
@@ -93,4 +102,4 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

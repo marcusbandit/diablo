@@ -942,7 +942,17 @@ def test():
     return 0
 
 
-VOICE_PYTHON = Path.home() / "Projects/diablo/.venv-voice/bin/python"
+def checkout():
+    """The checkout that has the voice environment: DIABLO_REPO_DIR, else the one this command is in, else ~/Projects/diablo."""
+    here = Path(__file__).resolve().parent.parent
+    if str(here) not in sys.path:
+        sys.path.insert(0, str(here))
+    from hub import localenv
+
+    named = localenv.get("DIABLO_REPO_DIR")
+    if named:
+        return Path(os.path.expandvars(named)).expanduser()
+    return here if (here / ".venv-voice").is_dir() else Path.home() / "Projects/diablo"
 
 
 def messages():
@@ -953,7 +963,7 @@ def messages():
         return 1
     import subprocess
 
-    return subprocess.call([str(VOICE_PYTHON), "-m", "voice.messages", *sub], cwd=str(Path.home() / "Projects/diablo"))
+    return subprocess.call([str(checkout() / ".venv-voice/bin/python"), "-m", "voice.messages", *sub], cwd=str(checkout()))
 
 
 def talk():
@@ -978,7 +988,7 @@ def agent(resume=None):
     if resume:
         env["DIABLO_AGENT_RESUME"] = resume
     return subprocess.call(
-        [sys.executable, "-m", "pool.repl"], cwd=str(Path.home() / "Projects/diablo"), env=env
+        [sys.executable, "-m", "pool.repl"], cwd=str(checkout()), env=env
     )
 
 

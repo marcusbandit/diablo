@@ -39,6 +39,12 @@ def ctx(**extra):
     return out
 
 
+def setUpModule():
+    """The tests start their clock, not the import: the suite runs for longer than a question stays open."""
+    global T0
+    T0 = time.time()
+
+
 class BlockerCase(unittest.TestCase):
     def test_a_clear_moment(self):
         for kind in checkins.KINDS:

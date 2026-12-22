@@ -2,6 +2,8 @@
 replay runs the ears' own loop (answer_or_background, carry_on, say_answer) against a real hub over HTTP;
 only the brain, the voice service and the speakers are stand-ins."""
 
+import asyncio
+import contextlib
 import socket
 import sys
 import tempfile
@@ -70,11 +72,12 @@ class HubCase(unittest.TestCase):
         db.set_setting("brain.backend", "api")
         heard._pending.clear()
         brains._locks.clear()
-        self.answers, self.gates = {}, {}
+        self.answers, self.gates, self.at_the_brain = {}, {}, set()
 
         def brain(text, *rest, **more):
             said = max(self.answers, key=str(text).rfind)
             if said in self.gates:
+                self.at_the_brain.add(said)
                 self.gates[said].wait(10)
             return self.answers[said], []
 
@@ -99,9 +102,14 @@ class HubCase(unittest.TestCase):
         running.start()
         self.addCleanup(running.join, 5)
         self.addCleanup(setattr, self.hub, "should_exit", True)
+        self.addCleanup(self.let_go)
         self.wait(lambda: self.hub.started)
         self.cfg = {"hub_url": f"http://127.0.0.1:{port}", "hub_token": TOKEN, "ears.burst_quiet_s": "0.1"}
         self.settings = mock.Mock(get=lambda: self.cfg)
+
+    def let_go(self):
+        for gate in self.gates.values():
+            gate.set()
 
     def wait(self, ready, seconds=10):
         until = time.monotonic() + seconds
@@ -110,11 +118,14 @@ class HubCase(unittest.TestCase):
             time.sleep(0.01)
 
     def ask(self, text, reply, hold=False):
+        """Says a line. With hold the brain has it before this returns, and answers once its gate is set."""
         self.answers[text] = reply
         if hold:
             self.gates[text] = threading.Event()
         tl = timeline.Timeline("wake")
         ears.answer_or_background(lambda say: ears.answer_words(self.cfg, text, [], None, {}, tl, say), tl, text)
+        if hold:
+            self.wait(lambda: text in self.at_the_brain)
         return tl
 
     def speak(self, voice):
@@ -133,6 +144,35 @@ class HubCase(unittest.TestCase):
     def aloud(self, reply, state):
         self.wait(lambda: self.row(reply).get("aloud") == state)
         return self.row(reply)
+
+
+class TestAHeldLine(unittest.TestCase):
+    def test_the_brain_has_it_before_the_next_and_a_failure_lets_it_go(self):
+        seen = {}
+
+        class Fails(HubCase):
+            def runTest(self):
+                real = brains.in_turn
+
+                @contextlib.asynccontextmanager
+                async def slow(*args):
+                    if not seen:
+                        seen["first"] = True
+                        await asyncio.sleep(0.3)
+                    async with real(*args) as beside:
+                        yield beside
+
+                with mock.patch.object(brains, "in_turn", slow), mock.patch.object(ears, "INLINE_WAIT_S", 0.2):
+                    self.ask("the lamp button is broken", LAMP, hold=True)
+                    self.ask("introduce yourself in Japanese", MIXED)
+                    seen.update(pending=ears.PENDING.size(), busy=brains.any_busy())
+                self.fail("on purpose")
+
+        result = unittest.TestResult()
+        Fails().run(result)
+        self.assertEqual((len(result.failures), result.errors), (1, []))
+        self.assertEqual(seen, {"first": True, "pending": 2, "busy": True})
+        self.assertFalse(brains.any_busy())
 
 
 class TestReplay(HubCase):
