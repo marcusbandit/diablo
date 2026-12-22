@@ -268,6 +268,18 @@ class TestPick(Case):
 
 
 class TestParts(Case):
+    def test_a_part_declares_the_model_it_runs_on(self):
+        from hub import mailbox
+        from hub.modules import meals, pizza
+
+        runs = {"mail.people": (mailbox.DEFAULTS["mail.model.priority"], mailbox.DEFAULTS["mail.effort.priority"]),
+                "mail.machines": (mailbox.DEFAULTS["mail.model.default"], mailbox.DEFAULTS["mail.effort.default"]),
+                "mail.replies": (mailbox.DEFAULTS["mail.model.reply"], mailbox.DEFAULTS["mail.effort.reply"]),
+                "meals.photos": (meals.MODEL, meals.EFFORT), "food.orders": (pizza.MODEL, pizza.EFFORT),
+                "selftest.fixes": (settings.DEFAULTS["selftest.fix_model"], settings.DEFAULTS["selftest.fix_effort"])}
+        declared = {use.id: (use.model, use.effort) for part in components.COMPONENTS for use in part.uses}
+        self.assertEqual({pid: (brainlist.ALIASES.get(model, model), effort) for pid, (model, effort) in runs.items()}, declared)
+
     def test_the_routers_tiers_and_back_to_the_default(self):
         row = self.put("/v1/brain/parts/tier.deep", model="claude-fable-5-2", effort="xhigh")
         self.assertEqual((row["name"], row["effort"], row["default"]["effort"]), ("Fable 5.2", "xhigh", "high"))

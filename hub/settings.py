@@ -1,7 +1,7 @@
 import logging
 import re
 
-from . import db, fishaudio, fleet, localenv, models
+from . import db, fishaudio, fleet, localenv, models, parts
 
 logger = logging.getLogger(__name__)
 
@@ -219,6 +219,7 @@ DEFAULTS = {
     "food.uber_one_min_kr": "100",
     "food.delivery_guess_kr": "39",
 }
+DEFAULTS.update(parts.settings(DEFAULTS))
 
 
 BRAIN_BACKENDS = ("claude", "api")
@@ -245,6 +246,14 @@ def get(key):
 def stored():
     """The settings somebody set, as they are read."""
     return [{"key": row["key"], "value": models.setting(row["key"], row["value"])} for row in db.get_all_settings()]
+
+
+def peek(key):
+    """get(), or nothing while no database is open."""
+    try:
+        return get(key)
+    except Exception:
+        return ""
 
 
 def get_all():

@@ -1,0 +1,68 @@
+"""The hub's parts, one folder each, found by looking (hub/part.py, docs/components.md)."""
+
+import importlib
+import pkgutil
+
+from ..part import Part
+
+
+def found():
+    """Every folder here as its Part, in the order they are listed: by `order`, then by id. A part
+    that does not load stops the hub from starting, so a broken one never ships."""
+    listed = []
+    for entry in pkgutil.iter_modules(__path__):
+        part = importlib.import_module(f"{__name__}.{entry.name}").PART
+        if not isinstance(part, Part) or part.id != entry.name:
+            raise ValueError(f"hub/parts/{entry.name} must declare PART with the id {entry.name}")
+        listed.append(part)
+    return tuple(sorted(listed, key=lambda part: (part.order, part.id)))
+
+
+def settings(core):
+    """The defaults of every part's settings. A key has one owner: no part takes another's, nor one of the core's."""
+    merged = {}
+    for part in PARTS:
+        twice = (core.keys() | merged.keys()) & part.settings.keys()
+        if twice:
+            raise ValueError(f"{part.id} declares {', '.join(sorted(twice))}, which the core or another part already has")
+        merged.update(part.settings)
+    return merged
+
+
+def upgrade(conn):
+    """Lets each part bring the tables of an older hub up to date, before its SQL runs over them."""
+    for part in PARTS:
+        if part.upgrade:
+            part.load(part.upgrade)(conn)
+
+
+def tables():
+    """The SQL of every part's tables, made on every hub: a part that is off keeps what it stored."""
+    return "\n".join(part.load(part.tables) for part in PARTS if part.tables)
+
+
+def mount(app, guards):
+    """Adds every part's routes to the hub: `routes` behind the guards, `open_routes` as they are."""
+    for part in PARTS:
+        if part.routes:
+            app.include_router(part.load(part.routes), dependencies=guards)
+        if part.open_routes:
+            app.include_router(part.load(part.open_routes))
+
+
+def loops(standby, on):
+    """The coroutine functions to start on this hub, of the parts that are on (components.on)."""
+    here = "standby" if standby else "main"
+    return [part.load(loop.run) for part in PARTS for loop in part.loops
+            if loop.run and loop.where in (here, "both") and on(part.id)]
+
+
+def check():
+    """Follows every reference, so a part that cannot load stops hub.server from importing, which is
+    what autoship tries before it ships."""
+    for part in PARTS:
+        for ref in part.references:
+            part.load(ref)
+
+
+PARTS = found()

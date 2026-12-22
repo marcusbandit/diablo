@@ -3,18 +3,11 @@
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, StrictBool
 
-from . import brainlist, devices
-
-
-def require_token(x_diablo_token: Optional[str] = Header(default=None)) -> dict:
-    caller = devices.authorized(x_diablo_token)
-    if caller is None:
-        raise HTTPException(status_code=403, detail="forbidden")
-    return caller
-
+from . import brainlist
+from .web import require_token
 
 router = APIRouter(dependencies=[Depends(require_token)])
 
