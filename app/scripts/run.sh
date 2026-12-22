@@ -5,7 +5,8 @@
 #   start it first with: bunx expo start (in app/)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-PKG=com.marcusrosado.diablo.next
+PKG="${DIABLO_APP_ID:-$(sed -n 's/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}DIABLO_APP_ID=//p' "${DIABLO_LOCAL_ENV:-${XDG_CONFIG_HOME:-$HOME/.config}/diablo/local.env}" 2>/dev/null | tail -n 1 | tr -d "\"'")}"
+PKG="${PKG:-com.marcusrosado.diablo.next}"
 variant=debug
 build=1
 for arg in "$@"; do
