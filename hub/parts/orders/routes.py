@@ -68,8 +68,7 @@ async def propose_order(body: ProposeIn, caller: dict = Depends(require_token)):
     if not caller.get("master"):
         raise HTTPException(status_code=403, detail="only the hub token may ask")
     asked = await told(cards.propose, body.model_dump(include=set(OrderIn.model_fields)), body.id, body.origin[:160], body.persona)
-    if deliver.from_telegram(body.origin):
-        await deliver.card_to_telegram(asked)
+    await deliver.card_out(asked, body.origin)
     return {"question": questions.public(asked)}
 
 

@@ -49,7 +49,7 @@ CREATE INDEX IF NOT EXISTS calendar_events_day ON calendar_events (day, last);
 """
 COLORS = ("#7fb3d4", "#6fc49a", "#e0915a", "#a98fe0", "#d8c48c", "#f29ba8", "#6fc4c4", "#c48cc4")
 COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
-ACCOUNT = ("name", "problem", "checked")
+ACCOUNT = ("name", "user", "mine", "problem", "checked")
 CALENDAR = ("color", "painted", "shown")
 
 
@@ -76,6 +76,7 @@ def add_account(kind, name, address, user="", mine=(), account_id=""):
 
 def change_account(account_id, **fields):
     named = [name for name in ACCOUNT if name in fields]
+    fields = {name: json.dumps(list(value)) if name == "mine" else value for name, value in fields.items()}
     with db.write() as conn:
         conn.execute(f"UPDATE calendar_accounts SET {', '.join(f'{name} = ?' for name in named)} WHERE id = ?", (*(fields[name] for name in named), account_id))
 

@@ -156,7 +156,7 @@ class TestLock(Case):
 
 
 class TestOneWayIn(unittest.TestCase):
-    ELSEWHERE = {"backup.py", "private.py", "parts/fleet/remote.py", "parts/t3/t3link.py", "parts/selftest/selftest.py"}
+    ELSEWHERE = {"backup.py", "private.py", "parts/fleet/remote.py", "parts/t3/t3link.py", "parts/browser/setup.py", "parts/selftest/selftest.py"}
 
     def test_one_module_reaches_the_desktop_itself(self):
         """The rest that names ssh or scp talks to any machine of the fleet, not to his desk."""
