@@ -82,7 +82,7 @@ def folder(program):
 
 def forget(program):
     """Throws away what it knows and the program itself."""
-    shutil.rmtree(folder(program), ignore_errors=True)
+    shutil.rmtree(home() / program.id, ignore_errors=True)
 
 
 def room():
