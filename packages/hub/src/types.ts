@@ -169,6 +169,45 @@ export type Fact = {
   told?: boolean;
 };
 
+/** A fact as `/v1/memory` gives it (hub/memory.py public). `about` says in a few words how he came to hold it. */
+export type MemoryFact = Required<Pick<Fact, "id" | "ts" | "text" | "tags">> & {
+  stage: NonNullable<Fact["stage"]>;
+  stage_label: string;
+  about: string;
+  edited?: number | null;
+  let_go?: number | null;
+  persona?: string | null;
+};
+
+export type MemoryReason = { id: string; label: string };
+
+export type MemoryPage = {
+  q: string;
+  total: number;
+  groups: { stage: MemoryFact["stage"]; label: string; count: number; facts: MemoryFact[] }[];
+  reasons: MemoryReason[];
+};
+
+/** A line a fact came from; `section` is null when no room shows it. */
+export type MemorySource = { id: number; ts: number; who: string; channel_label: string; section: string | null; text: string };
+
+export type MemoryDetail = MemoryFact & {
+  sources: MemorySource[];
+  replacement: { id: number; text: string } | null;
+  replaces: { id: number; text: string }[];
+};
+
+/** A yes he gave once that holds for one kind of action on one target (hub/standing.py). */
+export type StandingRule = {
+  id: number;
+  label: string;
+  created: number;
+  since: string;
+  uses: number;
+  last_used: number | null;
+  revoked: number | null;
+};
+
 export type BrainInfo = {
   backend: string;
   /** `claude` or a provider's id, and the model's name for a screen. */
@@ -179,6 +218,28 @@ export type BrainInfo = {
   /** The hub picks the model for each message; `model` is what it uses with the router off. */
   router?: boolean;
   describe: string;
+};
+
+/** One thing he did for a reply, and the tool in a word or two. */
+export type TurnStep = { step: string; tool: string };
+
+/** What he wrote on the way to more work, with how many steps came before it. */
+export type TurnNote = { after: number; text: string };
+
+/** A chat turn running now (GET /v1/turns). `n` counts its events, `text` is the reply so far. */
+export type LiveTurn = {
+  turn: string;
+  section: string;
+  source: string;
+  client_id?: string;
+  message: number | null;
+  persona: string | null;
+  since: number;
+  state: "thinking" | "doing";
+  n: number;
+  steps: TurnStep[];
+  notes: TurnNote[];
+  text: string;
 };
 
 export type UploadedFile = {

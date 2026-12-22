@@ -10,6 +10,11 @@ import type {
   Health,
   HistoryPage,
   HubEvent,
+  LiveTurn,
+  MemoryDetail,
+  MemoryFact,
+  MemoryPage,
+  MemoryReason,
   Message,
   PairCode,
   Character,
@@ -19,6 +24,7 @@ import type {
   SaidHistory,
   SaidStanding,
   Section,
+  StandingRule,
   Task,
   UploadedFile,
   UsageReport,
@@ -183,7 +189,7 @@ export class Hub {
     text: string,
     clientId: string,
     source: string,
-    extra: { edits?: number; regenerates?: number; attachments?: string[] } = {},
+    extra: { edits?: number; regenerates?: number; reply_to?: number; attachments?: string[] } = {},
   ): Promise<ChatReply> {
     const out = await this.request<{
       reply?: string;
@@ -213,6 +219,39 @@ export class Hub {
 
   async addFact(text: string, tags: string[] = []): Promise<{ id: number }> {
     return this.request("POST", "/v1/facts", { text, tags });
+  }
+
+  /** Every fact by how sure he is of it, the forgotten ones last. */
+  memory(q = "", limit?: number): Promise<MemoryPage> {
+    const params = new URLSearchParams();
+    if (q.trim()) params.set("q", q.trim());
+    if (limit) params.set("limit", String(limit));
+    return this.request("GET", `/v1/memory?${params}`);
+  }
+
+  exportMemory(): Promise<{ markdown: string; filename: string; count: number }> {
+    return this.request("GET", "/v1/memory/export");
+  }
+
+  fact(id: number): Promise<{ fact: MemoryDetail; reasons: MemoryReason[] }> {
+    return this.request("GET", `/v1/facts/${id}`);
+  }
+
+  async editFact(id: number, text: string, tags?: string[]): Promise<MemoryFact> {
+    return (await this.request<{ fact: MemoryFact }>("PATCH", `/v1/facts/${id}`, { text, tags })).fact;
+  }
+
+  /** Forgetting keeps the fact with why, so restore brings it back. */
+  async changeFact(id: number, change: "forget" | "restore" | "confirm", reason?: string): Promise<MemoryFact> {
+    return (await this.request<{ fact: MemoryFact }>("POST", `/v1/facts/${id}/${change}`, reason ? { reason } : {})).fact;
+  }
+
+  async standingRules(): Promise<StandingRule[]> {
+    return (await this.request<{ rules: StandingRule[] }>("GET", "/v1/approvals/rules")).rules ?? [];
+  }
+
+  async revokeRule(id: number): Promise<void> {
+    await this.request("DELETE", `/v1/approvals/rules/${id}`);
   }
 
   /** How he says each word of Japanese he has practised. */
@@ -351,6 +390,20 @@ export class Hub {
     }
   }
 
+  /** A piece of a reply as audio, in the voice of the persona who gave it. */
+  async speech(text: string, extra: { message?: number; persona?: string } = {}): Promise<Blob> {
+    const response = await this.fetchFn(`${this.base}/v1/speech`, {
+      method: "POST",
+      headers: this.headers(true, true),
+      body: JSON.stringify({ text, ...extra }),
+    });
+    if (!response.ok) {
+      const detail = await response.json().then((x: { detail?: unknown }) => x.detail, () => null);
+      throw new HubError(response.status, typeof detail === "string" ? detail : `${response.status}`);
+    }
+    return response.blob();
+  }
+
   /** One hub setting, like `speaking_mode`, or null when it was never set. */
   async setting(key: string): Promise<string | null> {
     const out = await this.request<{ value?: string | null }>("GET", `/v1/settings/${encodeURIComponent(key)}`);
@@ -359,6 +412,11 @@ export class Hub {
 
   async putSetting(key: string, value: string): Promise<void> {
     await this.request("PUT", `/v1/settings/${encodeURIComponent(key)}`, { value });
+  }
+
+  /** The chat turns running now, with what each typed reply says so far. */
+  async turns(): Promise<LiveTurn[]> {
+    return (await this.request<{ turns: LiveTurn[] }>("GET", "/v1/turns")).turns;
   }
 
   async stopTurn(section: string): Promise<boolean> {
@@ -410,11 +468,13 @@ export class Hub {
     return { uri: `${this.base}/v1/camera/stream`, headers: this.headers(true) };
   }
 
-  /** The event stream as a URL with the token in it, for the browser's EventSource. */
-  eventsUrl(ping?: number): string {
+  /** The event stream as a URL with the token in it, for the browser's EventSource. `text` asks for
+   * typed replies word by word too (turn_text). */
+  eventsUrl(ping?: number, text = false): string {
     const q = new URLSearchParams();
     if (this.token) q.set("token", this.token);
     if (ping) q.set("ping", String(ping));
+    if (text) q.set("text", "1");
     return `${this.base}/v1/events?${q}`;
   }
 

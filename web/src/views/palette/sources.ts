@@ -18,6 +18,7 @@ const pages: PaletteSource = {
   entries: ({ go, parts }) => [
     { id: "search", title: WORDS.search.title, icon: "search", words: "find history messages", run: () => go({ view: "search", q: "" }) },
     { id: "approvals", title: "Approvals", icon: "shield", words: "questions asks", run: () => go({ view: "approvals" }) },
+    { id: "always", title: WORDS.standing.tab_always, icon: "shield", words: "standing approvals rules", run: () => go({ view: "approvals", always: true }) },
     { id: "tasks", title: "Tasks", icon: "tasks", words: "threads work", run: () => go({ view: "tasks" }) },
     { id: "memory", title: "Memory", icon: "memory", words: "facts", run: () => go({ view: "memory" }) },
     ...(parts.includes("practice")
