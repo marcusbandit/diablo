@@ -1,4 +1,4 @@
-from ...part import Loop, Part, component
+from ...part import Loop, Part, Uses, component
 
 PART = Part(
     id="purchases",
@@ -9,5 +9,6 @@ PART = Part(
     ),
     modules=("purchase",),
     loops=(Loop("order tracking"),),
+    uses=(Uses("food.orders", "Food orders", "food.pizza_model", "food.pizza_effort"),),
     doc="docs/purchases.md",
 )

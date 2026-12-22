@@ -12,7 +12,9 @@ const listeners = new Set<() => void>();
 const NONE: Attached[] = [];
 
 function put(room: string, change: (have: Attached[]) => Attached[]): void {
-  const next = change(trays.get(room) ?? NONE);
+  const had = trays.get(room) ?? NONE;
+  const next = change(had);
+  for (const f of had) if (!next.some((n) => n.key === f.key)) f.stop?.abort();
   if (next.length) trays.set(room, next);
   else trays.delete(room);
   for (const l of listeners) l();
@@ -44,9 +46,10 @@ const notSent = (name: string) => fill(WORDS.attachments.failed, { name });
 type Tell = (text: string, tone: "fail") => void;
 
 async function upload(hub: Hub, room: string, { key, file, name }: Attached, tell: Tell): Promise<void> {
-  patch(room, key, { state: "uploading", error: undefined });
+  const stop = new AbortController();
+  patch(room, key, { state: "uploading", error: undefined, stop });
   try {
-    const sent = await inTurn(async () => (waits(room, key) ? hub.uploadFile(file, name) : null));
+    const sent = await inTurn(async () => (waits(room, key) ? hub.uploadFile(file, name, stop.signal) : null));
     if (!sent) return;
     keepLocal(sent.id, file);
     patch(room, key, { state: "ready", sent });
@@ -56,6 +59,8 @@ async function upload(hub: Hub, room: string, { key, file, name }: Attached, tel
     tell(notSent(name), "fail");
   }
 }
+
+export const emptyTray = (room: string) => put(room, () => NONE);
 
 export type Attachments = ReturnType<typeof useAttachments>;
 
@@ -73,7 +78,7 @@ export function useAttachments(room: string, held = 0) {
   const add = useCallback(
     (picked: Iterable<File>) => {
       const { files: fresh, problems } = fitting([...picked], held + (trays.get(room) ?? NONE).length);
-      for (const p of problems) toast(p, "fail");
+      if (problems.length) toast(problems.join("\n"), "fail");
       const items = fresh.map((file): Attached => ({ key: newClientId(), name: file.name, file, state: "uploading" }));
       if (!items.length) return;
       put(room, (have) => [...have, ...items]);
@@ -83,10 +88,11 @@ export function useAttachments(room: string, held = 0) {
   );
   const retry = useCallback((item: Attached) => void upload(hub, room, item, toast), [hub, room, toast]);
   const remove = useCallback((key: string) => put(room, (have) => have.filter((f) => f.key !== key)), [room]);
-  const clear = useCallback(() => put(room, () => NONE), [room]);
+  const clear = useCallback(() => emptyTray(room), [room]);
 
   const remind = () => {
-    for (const f of files) if (f.state === "failed") toast(notSent(f.name), "fail");
+    const failed = files.filter((f) => f.state === "failed");
+    if (failed.length) toast(failed.map((f) => notSent(f.name)).join("\n"), "fail");
   };
 
   return { files, ready: files.every((f) => f.state === "ready"), add, retry, remove, clear, remind };

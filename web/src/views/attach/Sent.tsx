@@ -49,13 +49,10 @@ function Thumb({ file, onOpen, onBroken }: { file: UploadedFile; onOpen: () => v
     watch.observe(box.current);
     return () => watch.disconnect();
   }, []);
-  const { url, state } = usePicture(file.id, near);
-  useEffect(() => {
-    if (state === "failed") onBroken();
-  }, [state]);
+  const { url, state, again } = usePicture(file.id, near);
   return (
-    <button ref={box} type="button" className={`sentpic ${state}`} disabled={!url} onClick={onOpen} title={file.name} aria-label={fill(W.open, { name: file.name })}>
-      {url ? <img src={url} alt={file.name} onError={onBroken} /> : state === "gone" ? <span>{W.gone}</span> : null}
+    <button ref={box} type="button" className={`sentpic ${state}`} disabled={!url && state !== "failed"} onClick={url ? onOpen : again} title={file.name} aria-label={fill(W.open, { name: file.name })}>
+      {url ? <img src={url} alt={file.name} onError={onBroken} /> : state === "gone" ? W.gone : state === "failed" ? file.name : null}
     </button>
   );
 }

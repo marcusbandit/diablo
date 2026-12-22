@@ -1,4 +1,4 @@
-from ...part import Loop, Part, check, program
+from ...part import Loop, Part, Uses, check, program
 
 
 def accounts():
@@ -18,6 +18,11 @@ PART = Part(
     modules=("mail",),
     packs=("mail",),
     loops=(Loop("mailbox"), Loop("mail news")),
+    uses=(
+        Uses("mail.people", "Mail from people", "mail.model.priority", "mail.effort.priority"),
+        Uses("mail.machines", "Automated mail", "mail.model.default", "mail.effort.default"),
+        Uses("mail.replies", "Mail replies", "mail.model.reply", "mail.effort.reply"),
+    ),
     switch="DIABLO_MAIL",
     doc="docs/mail.md",
 )

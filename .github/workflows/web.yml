@@ -28,15 +28,32 @@ jobs:
         run: bun run --filter web test
       - name: typecheck and build
         run: bun run --filter web build
-      - uses: astral-sh/setup-uv@v6
-      - name: the composer in Firefox and Chrome
-        run: |
-          BROWSER_ONLY=firefox FAKE_HUB_PORT=8797 bun run --filter web test:browser & first=$!
-          BROWSER_ONLY=chrome FAKE_HUB_PORT=8798 bun run --filter web test:browser
-          wait $first
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push'
         with:
           name: web-dist
           path: web/dist/
           retention-days: 30
+
+  browser:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, chrome]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ hashFiles('bun.lock') }}
+      - run: bun install --frozen-lockfile
+      - run: bun run --filter web build
+      - name: the composer in the browser
+        run: bun run --filter web test:browser
+        env:
+          BROWSER_ONLY: ${{ matrix.browser }}

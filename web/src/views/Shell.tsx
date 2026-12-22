@@ -25,7 +25,8 @@ import { SpeakingSwitch } from "./Speaking";
 import { Standing } from "./Standing";
 import { Tasks } from "./Tasks";
 import { Usage } from "./Usage";
-import { applyTurnEvent, turnWords, type Turns } from "./turns";
+import { runningIn, turnWords } from "./turns";
+import { useTurns } from "./useTurns";
 
 const MAIN = "diablo";
 
@@ -56,7 +57,7 @@ export function Shell() {
   const { marks, unread, read } = useReadMarks(useMemo(() => rooms.map((s) => s.id), [rooms]));
   const notifications = useNotifications();
   const [parts, setParts] = useState<string[]>([]);
-  const [turns, setTurns] = useState<Turns>({});
+  const turns = useTurns();
   const [drawer, setDrawer] = useState(false);
   const [collapsed, setCollapsed] = useState(() => readSidebarCollapsed());
   const [theme, setTheme] = useState<Theme>(() => readTheme());
@@ -107,7 +108,6 @@ export function Shell() {
     if (e.kind === "sections") loadSections();
     if (e.kind === "panel" && wakesRoom(all ?? [], e.modules)) loadSections(true);
     if (e.kind === "coach" && !parts.includes("practice")) loadSections(true);
-    if (e.kind === "turn") setTurns((t) => applyTurnEvent(t, e, Date.now() / 1000));
     if (e.kind === "question" || e.kind === "task") loadCounts();
   });
 
@@ -191,7 +191,7 @@ export function Shell() {
         route={route.view === "section" ? route : {}}
         mark={marks && (marks[section.id] ?? 0)}
         onRead={(id) => read(section.id, id)}
-        turn={turns[section.id]}
+        turns={turns}
         sections={sections}
         go={goSection}
         brain={brain}
@@ -292,7 +292,7 @@ export function Shell() {
         <div className="sidegroup">Rooms</div>
         <ul className="sections">
           {rooms.map((s) => {
-            const turn = turns[s.id];
+            const turn = runningIn(turns, s.id);
             const on = openId === s.id;
             return (
               <li key={s.id}>
