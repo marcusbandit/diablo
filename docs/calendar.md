@@ -111,6 +111,23 @@ account the connector has. When it is another one of his he keeps it with "Uses 
   deadlines. Those rows carry a `source`, are not his to change there and count for no term.
 - **`upcoming.dated`** is what all of them read, so they never differ.
 
+### What they tell of
+
+Work he asked for can start on `calendar.new`, `calendar.changed` (moved, canceled or something else) and `calendar.soon`, a
+quarter of an hour before (`triggers.py`, `telling.py`, hub/happened.py). `store.replace` says what each read found next to the one
+before it, and `news.py` makes the news out of that:
+
+- A repeat is one piece of news however many of its times differ, and the text says whether it is only one of them.
+- The same change in a second calendar is not told again, and an event that went from one calendar to another was moved.
+- The first read of a calendar is none, nor is what changed while it was switched off, what is over, or a day that only now
+  came into the copy. While some of a calendar cannot be read, an event that is missing from it is not said to be canceled.
+- What Diablo changed himself is none. Its names are noted right before the write and forgotten once the copy has it, so what
+  somebody does to it after that is told. After a write without an answer they stay for half an hour.
+- What was not taken in is told again the next minute, with the same key.
+
+What these say is what somebody else wrote, so none is `proven`. `who` is the address of whoever created the event, and the text has the name with it; it is empty
+when that is him and "not known" when the calendar does not say.
+
 The routes are in docs/api.md, "Calendars".
 
 ## Dated entries
