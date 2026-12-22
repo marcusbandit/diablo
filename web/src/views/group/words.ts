@@ -18,7 +18,6 @@ export const WORDS = {
   close: "Close",
   clear: "Clear the room",
   keep: "Keep",
-  start: "The start of the room",
 };
 
 export const filled = (text: string, name: string) => text.replace("{name}", () => name);

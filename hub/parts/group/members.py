@@ -5,7 +5,7 @@ import re
 import secrets
 from dataclasses import dataclass
 
-from ... import personas, settings
+from ... import owner, personas, settings
 from .words import PROBLEMS
 
 KEY = "group.members"
@@ -70,7 +70,7 @@ def add(name, brief=""):
     """One of the hub's own two comes back by its name; any other name makes a new assistant."""
     name, members = " ".join(str(name or "").split()), listed()
     back = personas.valid(name)
-    if any(each.name.lower() == name.lower() for each in members):
+    if name.lower() in {owner.called().lower(), *(each.name.lower() for each in members)}:
         raise Refused(PROBLEMS["taken"])
     if back:
         return keep([*members, persona(back)])
@@ -97,6 +97,16 @@ def pattern(member):
 
 def opened(text, members):
     """Those whose names open a line, in the order they stand: "Milim and Diablo, ..." is both."""
+    return split(text, members)[0]
+
+
+def said(text, members):
+    """A line of his without the names it opens with."""
+    found, rest = split(text, members)
+    return rest.lstrip(" ,:;.!") if found else str(text or "")
+
+
+def split(text, members):
     found, rest = [], re.sub(rf"^\s*{personas.CALLS}", "", str(text or ""), flags=re.I)
     while True:
         rest = re.sub(r"^\s*(?:(?:,|&|and\b|og\b)\s*)?@?", "", rest, flags=re.I) if found else re.sub(r"^\s*@?", "", rest)
@@ -107,7 +117,7 @@ def opened(text, members):
                 rest = rest[hit.end():]
                 break
         else:
-            return found
+            return found, rest
 
 
 def tagged(text, members):

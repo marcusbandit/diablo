@@ -28,11 +28,18 @@ everything.
 
 - Diablo and Milim answer from a fork of their own session in the main conversation, with a guard of their own for the turn.
 - A turn another assistant set off may only look things up (`lockguard.RELAYED`): the tools that are open on a locked desktop, and of
-  those the ones that change nothing. So nobody gets something done by asking another.
+  those the ones that change nothing. It asks him nothing and takes no card away. So nobody gets something done by asking another.
 - A card is the assistant's who asked. A yes counts for that assistant in that room alone, never for another one and never in the
-  main conversation, and the other way round (`gate.said_yes`).
-- What an assistant writes is never an answer to a card. Only his own line or tap is, and it goes to whoever asked.
-- Only a device that counts as his writes there, not the hub's own token, which a brain can reach.
+  main conversation, and the other way round (`questions.counts_for`). That holds for the cards of the gate and of his connections.
+- The yes to a mail, an order, a merge, a delete or a command as root is kept elsewhere and does not know who asked. So none of these
+  is asked for or done in the room (`doors.ELSEWHERE`), and the assistant sends him to the main conversation.
+- What an assistant writes is never an answer to a card. Only his own line or tap is, and it goes to whoever asked. With cards of both
+  open his line has to name one of them. From a locked desktop a line answers no more than a tap does.
+- Clearing the room takes back its cards, and taking an assistant out takes back that one's.
+- Only a device that counts as his writes there or taps a card there, not the hub's own token, which a brain can reach.
 - The lines are handed to a brain with everything under their first row set in, so no text can pass for a line of somebody else.
+
+Work that outlives a turn, such as a T3 thread started from the room, reports in the main conversation as all such work does. The cards
+of the room stay in the room.
 
 Diablo and Milim answer there on the Claude brain only, since the other ones have no session to fork. The routes are in docs/api.md.

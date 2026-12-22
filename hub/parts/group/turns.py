@@ -9,15 +9,15 @@ import asyncio
 import collections
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from ... import answering, brains, busy, character, events, lockguard, models, owner, personas, questions, sections, settings, streamer, think
+from ... import answering, brains, busy, character, doors, events, hisline, lockguard, models, owner, personas, questions, sections, settings, streamer, think
 from . import book, lines, members, placing
 from .words import ADDED, ASKED, PROBLEMS, RELAYED, ROOM, SAID
 
 logger = logging.getLogger(__name__)
 
-CONV = "group"
+CONV = f"{doors.ROOM}group"
 REPLIES, EACH = 8, 2
 REPLY_S = 600
 READ_BACK = 40
@@ -28,8 +28,8 @@ now = {"task": None, "who": None, "words": ""}
 
 @dataclass
 class Line:
-    """Something said in the room that gets an answer. `origin` is where his line that set it off came from, `by` is the assistant who wrote it, or None for him, `to` who has to
-    answer it when that is known, and `note` what goes with it for the brain alone."""
+    """Something said in the room that gets an answer. `origin` is where his line that set it off came from, `at` when he wrote it, `by` the assistant
+    who wrote it, or None for him, `to` who has to answer it when that is known, and `note` what the brain of `asker` alone is told with it."""
 
     id: int
     text: str
@@ -37,6 +37,9 @@ class Line:
     by: object = None
     to: str = ""
     note: str = ""
+    asker: str = ""
+    source: str = "web"
+    at: float = field(default_factory=time.time)
 
 
 def tell():
@@ -51,24 +54,30 @@ def writing():
 
 async def say(text, origin, source="web", client=""):
     """Takes a line of his. The answers come by themselves."""
-    asked = await answers(text, source) if questions.pending(CONV) else None
-    line = Line(lines.add(lines.HIM, owner.called(), text, client=client), text, origin)
-    if asked is not None:
-        settled(line, asked)
-    begin(line)
+    begin(Line(lines.add(lines.HIM, owner.called(), text, client=client), text, origin, source=source))
 
 
-async def answers(text, source):
-    """The question of an assistant here that this line answers, as it is recorded, or None."""
-    found, verdict = await answering.match(CONV, text)
-    if found is None or not verdict.answers:
-        return None
-    return await asyncio.to_thread(answering.record, found, verdict, text, source)
+async def answers(line, named):
+    """Records his line as the answer when it answers a card of an assistant here. A name in it leaves only the cards of that one,
+    and with cards of several open a line that names none of them answers none. A locked desk answers nothing that matters."""
+    waiting = questions.pending(CONV)
+    asked = {questions.whose(each) for each in waiting} & {each.id for each in named or members.listed()}
+    if len(asked) != 1:
+        return
+    said = members.said(line.text, members.listed())
+    found, verdict = await answering.match(CONV, said, window=asked.pop(), before=line.at)
+    if found is None:
+        return
+    if verdict.answers and await hisline.may_answer(found, line.origin):
+        done = await asyncio.to_thread(answering.record, found, verdict, said, line.source)
+        if done is not None:
+            return settled(line, done)
+    line.note, line.asker = answering.still_open_note(found, verdict) or "", questions.whose(found)
 
 
 def settled(line, question):
     """Whoever asked gets the answer, and nobody else."""
-    line.to = questions.whose(question)
+    line.to = line.asker = questions.whose(question)
     line.note = "\n".join([questions.answer_line(question), *questions.run_note(question)])
 
 
@@ -76,6 +85,8 @@ async def answered(question, choices, text, source, always, origin):
     """The "card answered" hook: a tap on a card an assistant asked here is answered here."""
     if question.get("conv") != CONV:
         return None
+    if questions.by_machine.get():
+        raise questions.Problem(403, PROBLEMS["device"])
     done = await asyncio.to_thread(questions.choose, question, choices, text, source, always=always)
     shown = questions.shown_text(done)
     line = Line(lines.add(lines.HIM, owner.called(), shown), shown, origin)
@@ -92,7 +103,31 @@ def begin(line):
 
 
 async def stop():
-    """Ends what they are writing and all that waits."""
+    """Ends what they are writing and all that waits. A line he wrote while it ended is answered."""
+    await halt()
+    if _waiting:
+        now["task"] = brains.background(work())
+    tell()
+
+
+async def clear():
+    """Empties the room, with the cards nobody would see any more."""
+    await halt()
+    _waiting.clear()
+    withdraw()
+    lines.clear()
+    tell()
+
+
+def withdraw(who=None, unseen=None):
+    """Takes back the open cards of the room, or those of one assistant. unseen keeps it to what was asked since then and no line of
+    the room shows, as after an answer that was stopped."""
+    for question in questions.pending(CONV):
+        if (who is None or questions.whose(question) == who) and (unseen is None or not question.get("claimed") and question["created"] >= unseen):
+            questions.cancel(CONV, question["id"])
+
+
+async def halt():
     _waiting.clear()
     task = now["task"]
     if task is not None and not task.done():
@@ -100,7 +135,7 @@ async def stop():
     await brains.stop(CONV)
     if task is not None and not task.done():
         await asyncio.wait([task], timeout=10)
-    tell()
+    now["task"] = None
 
 
 async def work():
@@ -113,15 +148,19 @@ async def work():
 
 async def answer(line):
     here = members.listed()
-    first = [each for each in here if each.id == line.to] or members.named(line.text, here)
-    if not first:
+    named = members.named(line.text, here)
+    if not line.to and questions.pending(CONV):
+        await answers(line, named)
+    first = [each for each in here if each.id == line.to] if line.to else named
+    if not first and not line.to:
         first = [await asyncio.to_thread(placing.best, line.text, here, last_to_answer())]
     waits, spoke = collections.deque((each, line) for each in first), collections.Counter()
     while waits and sum(spoke.values()) < REPLIES:
         member, asked = waits.popleft()
         if asked.by is not None and _waiting:
             break
-        if spoke[member.id] >= EACH:
+        here = members.listed()
+        if spoke[member.id] >= EACH or member.id not in {each.id for each in here}:
             continue
         spoke[member.id] += 1
         said = await reply(member, asked)
@@ -139,6 +178,7 @@ def last_to_answer():
 async def reply(member, asked):
     """One assistant's answer to a line, kept in the room. The Line it is, or None when nothing came."""
     now.update(who=member, words="")
+    began = time.time()
     tell()
     text, objects, problem = "", [], ""
     try:
@@ -151,6 +191,7 @@ async def reply(member, asked):
         problem = f"{PROBLEMS['silent']} {str(error)[:200]}".strip()
     finally:
         now.update(who=None, words="")
+        withdraw(member.id, unseen=began if member.id in {each.id for each in members.listed()} else None)
         tell()
     if not text and not objects:
         problem = problem or PROBLEMS["silent"]
@@ -166,14 +207,14 @@ def read_by(member, asked, note=""):
     name = asked.by.name if asked.by else owner.called()
     said = book.written(before)
     parts = [ROOM.format(owner=owner.called(), others=others), RELAYED.format(name=name, owner=owner.called()) if asked.by else "",
-             f"{SAID}\n{said}" if said else "", note, f"{ASKED.format(name=name)}\n{asked.text}"]
+             f"{SAID}\n{said}" if said else "", note, f"{ASKED.format(name=name)}\n{book.set_in(asked.text) if asked.by else asked.text}"]
     return "\n\n".join(each for each in parts if each)
 
 
 async def limits(member, asked):
     """(origin, guard) of the turn. One that another assistant set off has none of his rights."""
     if asked.by is not None:
-        origin = f"the group room, asked by {asked.by.name}, another assistant"
+        origin = f"{asked.origin}, in the group room, asked by {asked.by.name}, another assistant"
         return origin, lockguard.Guard(kind=lockguard.RELAYED, restricted=True, origin=origin)
     origin = f"{asked.origin}, in the group room"
     return origin, await asyncio.to_thread(lockguard.for_turn, origin)
@@ -196,7 +237,7 @@ async def from_session(member, asked):
         tell()
 
     try:
-        turn = await brains.run_side(CONV, brains.prefix(origin, notes) + "\n" + read_by(member, asked, asked.note), None, step, origin=origin,
+        turn = await brains.run_side(CONV, brains.prefix(origin, notes) + "\n" + read_by(member, asked, asked.note if member.id == asked.asker else ""), None, step, origin=origin,
                                      persona=member.id, guard=guard, key=key, recap=asked.text, out_of=brains.MAIN)
     finally:
         busy.end(shown)

@@ -21,6 +21,16 @@ SPOKEN_ON = "spoken aloud on {host}, transcribed by Whisper, the reply is spoken
 CLIENT_SOURCES = {"launcher": "desktop", "assist": "phone", "watch": "phone"}
 
 
+ROOM = "room-"
+ELSEWHERE = ("his yes to a mail, an order, a merge, a delete or a command as root is asked for in the main conversation, never in this room. "
+             "Tell him to ask you there")
+
+
+def room(conv):
+    """Whether a conversation, or a turn beside it, is a room where he writes with several assistants at once."""
+    return str(conv or "").startswith(ROOM)
+
+
 CHAT_APP = re.compile(r"(?:(telegram)|chat app ([a-z]+))\b", re.I)
 
 

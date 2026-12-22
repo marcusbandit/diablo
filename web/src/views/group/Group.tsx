@@ -62,11 +62,14 @@ export function Group() {
     setDraft(text);
     setFocus((n) => n + 1);
   }, []);
+  const unsent = useRef<{ text: string; id: string } | null>(null);
   const send = useCallback(
     async (text: string) => {
       setLeaving(text);
       setDraft("");
-      if (!(await act(() => hub.sayInGroup(text, "web", newClientId())))) setDraft((now) => now || text);
+      const id = unsent.current?.text === text ? unsent.current.id : newClientId();
+      unsent.current = (await act(() => hub.sayInGroup(text, "web", id))) ? null : { text, id };
+      if (unsent.current) setDraft((now) => now || text);
       setLeaving("");
     },
     [act, hub],

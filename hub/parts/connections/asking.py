@@ -54,11 +54,13 @@ def card(connection, tool, arguments):
     }
 
 
-def said_yes(connection, tool, digest_now):
-    """The question he said yes to exactly this call on, when no run has had it yet, or None. It is used up by asking."""
+def said_yes(connection, tool, digest_now, turn):
+    """The question he said yes to exactly this call on, when no run has had it yet and it counts for this turn, or None. It is used up by asking."""
     for question_id in store.calls(connection["id"], tool["tool"], digest_now):
         question = questions.get(question_id) or {}
         answer = question.get("answer") or {}
+        if not questions.counts_for(question, turn.conv, turn.persona):
+            continue
         if question.get("state") == "answered" and answer.get("choices") in ([YES], [ALWAYS]) and time.time() - float(answer.get("at") or 0) <= GOOD_S:
             return question_id if store.use_call(question_id) else None
     return None

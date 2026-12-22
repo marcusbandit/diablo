@@ -233,7 +233,7 @@ class TestGate(Case):
         self.assertIn("Not run yet", self.use(text="milk"))
         self.answer(asking.YES)
         with mock.patch.object(asking.time, "time", return_value=time.time() + asking.GOOD_S + 5):
-            self.assertFalse(asking.said_yes(*gateway.offered()["notes-add_note"], asking.digest(store.tools("notes")[1], {"text": "milk"})))
+            self.assertFalse(asking.said_yes(*gateway.offered()["notes-add_note"], asking.digest(store.tools("notes")[1], {"text": "milk"}), gateway.Turn()))
         self.assertEqual(self.notes.ran, [])
 
     def test_always_counts_for_that_tool_until_the_server_changes_it(self):

@@ -71,9 +71,7 @@ async def stop(caller: dict = Depends(his)):
 
 @router.delete("/v1/group/lines")
 async def clear(caller: dict = Depends(his)):
-    await turns.stop()
-    lines.clear()
-    turns.tell()
+    await turns.clear()
     return shown(caller)
 
 
@@ -84,7 +82,9 @@ def add(body: Added, caller: dict = Depends(his)):
 
 @router.delete("/v1/group/members/{member}")
 def remove(member: str, caller: dict = Depends(his)):
-    return changed(caller, members.remove, member)
+    gone = changed(caller, members.remove, member)
+    turns.withdraw(member)
+    return gone
 
 
 def changed(caller, change, *given):

@@ -1342,6 +1342,7 @@ class AnswerIn(BaseModel):
 class CancelIn(BaseModel):
     conv: Optional[str] = None
     id: Optional[str] = None
+    persona: str = ""
 
 
 @app.post("/v1/questions")
@@ -1413,7 +1414,7 @@ def list_questions(state: str = "pending", caller: dict = Depends(require_token)
 
 @app.post("/v1/questions/cancel")
 def cancel_question(body: CancelIn, caller: dict = Depends(require_token)):
-    done = questions.cancel(body.conv if caller.get("master") else None, body.id)
+    done = questions.cancel(body.conv if caller.get("master") else None, body.id, persona=body.persona if caller.get("master") else None)
     return {"question": questions.public(done) if done else None}
 
 

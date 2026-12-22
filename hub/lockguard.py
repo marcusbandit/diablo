@@ -61,6 +61,7 @@ RELAYED = "relayed"
 RELAYED_REASON = ("refused: another assistant asked for this and not {called}, so {name} may not run on this turn. "
                   "Answer with what you know, or say what you would do so that he can ask you himself.")
 
+ASKING = {"ask_user", "cancel_question"}
 SAFE_BUILTINS = {"WebSearch", "WebFetch", "ToolSearch", "TodoWrite", "Skill"}
 SAFE_T3 = {
     "t3_thread_list", "t3_thread_read", "t3_thread_search", "t3_project_list", "t3_project_read",
@@ -426,8 +427,8 @@ def allowed(name, arguments=None):
 
 
 def may(state, name, arguments=None):
-    """Whether a turn under these limits may run the tool."""
-    if not allowed(name, arguments):
+    """Whether a turn under these limits may run the tool. One that another assistant set off puts nothing in front of him and takes nothing away."""
+    if not allowed(name, arguments) or state.get("kind") == RELAYED and tools.plain(name) in ASKING:
         return False
     tool = tools.BY_NAME.get(tools.plain(name)) if state.get("kind") == RELAYED else None
     return tool is None or (tool.does(arguments or {}) if callable(tool.does) else tool.does) == READ
