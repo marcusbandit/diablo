@@ -29,7 +29,8 @@ def start():
 
 
 def seed():
-    from hub import questions, schedules
+    from hub import questions
+    from hub.parts.reminders import schedules
 
     sys.path.insert(0, str(REPO / "reminders"))
     from diablo_reminders import schedule

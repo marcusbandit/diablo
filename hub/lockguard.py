@@ -32,6 +32,8 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
+from . import tools
+
 STATE = Path(os.environ.get("DIABLO_LOCK_STATE") or Path.home() / ".local" / "state" / "diablo")
 LOG = STATE / "locked.log"
 MARK = "--lockguard-hints--"
@@ -44,15 +46,6 @@ PROBE_SECONDS = 4
 CACHE_SECONDS = 3
 
 SAFE_BUILTINS = {"WebSearch", "WebFetch", "ToolSearch", "TodoWrite", "Skill"}
-SAFE_HOUSE = {
-    "hue_light", "phone_status", "fleet_where", "emit_object", "recall_facts",
-    "t3_where", "list_devices", "watch_t3_thread", "workout_stats", "workout_exercises",
-    "list_reminders", "list_schedules", "add_reminder", "now", "update_task", "ask_user", "cancel_question",
-    "show_on_screen", "open_settings", "keep_sound_up", "guests", "streamer_mode", "choose_voice", "japanese_level", "japanese_coach", "grocery_add", "grocery_list",
-    "meal_log", "meal_status", "meal_kind", "food_delivery_options", "pizza_size", "taste_add", "taste_list", "purchase_search", "purchase_status", "health_status", "health_query", "on_screen", "phone_trip", "phone_hooks",
-    "talk_to_milim", "talk_to_diablo", "load_pack",
-}
-LATER_TURNS = {"add_reminder"}
 SAFE_T3 = {
     "t3_thread_list", "t3_thread_read", "t3_thread_search", "t3_project_list", "t3_project_read",
     "t3_worktree_list", "t3_worktree_status", "t3_environment_read", "t3_environment_links",
@@ -107,15 +100,14 @@ def enabled():
 
 def host():
     """The box whose lock is read: the lock.host setting, else the desktop in DIABLO_FLEET, else none."""
-    from . import fleet
-
     try:
         from . import settings
 
-        chosen = str(settings.get("lock.host") or "").strip()
+        return settings.lock_host()
     except Exception:
-        chosen = ""
-    return chosen or fleet.by_role("desktop")
+        from . import fleet
+
+        return fleet.by_role("desktop")
 
 
 def probe(run=subprocess.run, target=None):
@@ -342,8 +334,7 @@ def armed(conv):
 def allowed(name, arguments=None):
     """Whether a tool may run while locked. Takes bare house names and Claude's mcp__server__tool names.
 
-    A reminder may be set, but not one that runs as a task: that turn would start later with no lock on it.
-    Nor may a command with an Execute button go up, to wait there for his click once he is back.
+    One of the hub's own says so itself (hub/tools.py); one nobody declared never runs.
     """
     name = str(name or "")
     short = name
@@ -357,16 +348,7 @@ def allowed(name, arguments=None):
             return False
     elif name in SAFE_BUILTINS:
         return True
-    if short not in SAFE_HOUSE:
-        return False
-    if short in LATER_TURNS and isinstance(arguments, dict) and arguments.get("task"):
-        return False
-    if short == "choose_voice" and isinstance(arguments, dict) and arguments.get("keep"):
-        return False
-    if short == "show_on_screen" and isinstance(arguments, dict):
-        blocks = arguments.get("code")
-        return not any(isinstance(block, dict) and block.get("run") for block in blocks) if isinstance(blocks, list) else not blocks
-    return True
+    return tools.marked("locked", short, arguments)
 
 
 def reason(name, screen="locked", where=""):

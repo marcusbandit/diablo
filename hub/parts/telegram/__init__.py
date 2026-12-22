@@ -1,0 +1,23 @@
+from ...part import Loop, Part, check
+from .tools import TOOLS
+
+
+def token():
+    from ...config import get_config
+    from ... import settings
+
+    found = str(settings.peek("telegram_bot_token") or get_config().get("telegram_bot_token") or "").strip()
+    return found not in ("", "CHANGE_ME", "...")
+
+
+PART = Part(
+    id="telegram",
+    title="Telegram",
+    order=10,
+    needs=(
+        check("telegram_bot_token", token, "a bot token: the telegram_bot_token setting or config.toml"),
+    ),
+    tools=TOOLS,
+    loops=(Loop("telegram bot"),),
+    doc="docs/setup.md",
+)

@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import charter, db, devices, lockguard, modules, sections, server, standby
+from hub import charter, db, devices, lockguard, modules, sections, server, standby, toolcall, tools
 from hub.modules import food, taste
 
 import test_food
@@ -109,28 +109,28 @@ class StoreTest(TasteCase):
 
 class ToolTest(TasteCase):
     def test_add_list_update_remove_through_the_modules(self):
-        out = modules.call("taste_add", {"entries": [{"item": "bell peppers", "stance": "dislike"},
+        out = toolcall.run("taste_add", {"entries": [{"item": "bell peppers", "stance": "dislike"},
                                                      {"item": "potato", "stance": "dislike", "context": "on pizza"},
                                                      {"item": "sushi", "stance": "love", "person": "Jamie"}]})
         self.assertIn("added Alex dislikes bell peppers", out)
         self.assertIn("dislikes potato on pizza", out)
-        listed = modules.call("taste_list", {})
+        listed = toolcall.run("taste_list", {})
         self.assertIn("Alex, food:", listed)
         self.assertIn("Jamie, food:\n- loves sushi (second hand)", listed)
         entry_id = db.tastes(category="food", person_key="jamie")[0]["id"]
-        self.assertIn("Updated: Jamie likes sushi", modules.call("taste_update", {"id": entry_id, "stance": "like"}))
-        self.assertIn("Removed: Jamie likes sushi", modules.call("taste_remove", {"id": entry_id}))
-        self.assertTrue(modules.call("taste_remove", {"id": entry_id}).startswith("not done"))
-        self.assertEqual(modules.call("taste_list", {"person": "Jamie"}), "Nothing in the taste profile matches.")
+        self.assertIn("Updated: Jamie likes sushi", toolcall.run("taste_update", {"id": entry_id, "stance": "like"}))
+        self.assertIn("Removed: Jamie likes sushi", toolcall.run("taste_remove", {"id": entry_id}))
+        self.assertTrue(toolcall.run("taste_remove", {"id": entry_id}).startswith("not done"))
+        self.assertEqual(toolcall.run("taste_list", {"person": "Jamie"}), "Nothing in the taste profile matches.")
 
     def test_one_flat_entry_is_taken_too(self):
-        self.assertIn("added", modules.call("taste_add", {"item": "rain", "stance": "love", "category": "other"}))
+        self.assertIn("added", toolcall.run("taste_add", {"item": "rain", "stance": "love", "category": "other"}))
 
     def test_wiring(self):
         for name in ("taste_add", "taste_list", "taste_update", "taste_remove"):
-            self.assertIs(modules.owner(name), taste)
-        self.assertEqual(modules.writer("taste_add"), "taste")
-        self.assertIn("taste_list", lockguard.SAFE_HOUSE)
+            self.assertEqual(tools.part_of(name), "taste")
+        self.assertEqual(tools.refreshes("taste_add"), "taste")
+        self.assertTrue(lockguard.allowed("taste_list"))
         self.assertEqual(sections.find("taste")["panels"], ["taste"])
         self.assertIn("read the taste profile with taste_list", charter.whole())
         self.assertIn("log it with taste_add", charter.whole())

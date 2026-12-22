@@ -2,15 +2,16 @@
 words or a new cadence, waits for his yes; every other change is done at once.
 
 Each card is a question in a conversation of its own, so no later question takes its place and several can wait. It is
-posted in his room by itself. His tap comes through hub/deliver.py, and a short yes or no in the chat through said().
+posted in his room by itself. His tap, and a short yes or no in the chat, come to take() by way of questions.TAKERS.
 """
 
 import datetime as dt
-import time
 import uuid
 
-from . import brains, db, deliver, owner, personas, proactive, questions, schedules, schedulewords, sections
+from ... import deliver, owner, personas, questions
+from . import schedules
 from .schedules import KINDS, Problem, coming, create, edit, options_of, title_of
+from .words import CARD, HISTORY
 
 KIND = "schedule"
 WHAT_RUNS = ("text", "repeat")
@@ -18,7 +19,6 @@ FIELDS = ("text", "due", "repeat", "name", "model", "effort", "lands", "notify")
 CLEARED = ("name", "model", "effort")
 AS_SHOWN = ("text", "anchor_local", "recurrence")
 CARD_S = 7 * 24 * 3600
-SAID_S = 15 * 60
 
 
 def propose(draft, number=None, origin="", persona=None):
@@ -34,7 +34,7 @@ def propose(draft, number=None, origin="", persona=None):
         if not any(name in draft for name in WHAT_RUNS):
             return {"schedule": edit(number, **draft)}
         # One card for each schedule: what an earlier one still asks for goes along on this one.
-        replaced = [old for old in cards() if old["action"]["id"] == number]
+        replaced = [old for old in waiting() if old["action"]["id"] == number]
         if replaced and replaced[0]["action"]["was"] == as_shown(row):
             draft = {**replaced[0]["action"]["draft"], **draft}
     text = schedules._words(draft.get("text") or (row or {}).get("text"))
@@ -51,13 +51,13 @@ def propose(draft, number=None, origin="", persona=None):
         repeats, first = row["repeats"], row.get("next_due_utc") or ""
     kind = draft.get("kind") or row["kind"]
     options = options_of({**((row or {}).get("options") or {}), **draft})
-    said, new = schedulewords.CARD, row is None
+    said, new = CARD, row is None
     single = repeats == "once"
     fields = [(said[f"field_{kind}"], title_of(options, text)),
               (said["field_when"], local_words(first) if single else repeats),
               (said["field_next"], "" if single else local_words(first)),
               (said["field_model"], " ".join(part for part in (options["model"], options["effort"]) if part)),
-              (said["field_answer"], schedulewords.HISTORY if options["lands"] == "history" else ""),
+              (said["field_answer"], HISTORY if options["lands"] == "history" else ""),
               (said["field_notify"], said["notify"] if options["notify"] else "")]
     for old in _same(draft) if row is None else replaced:
         questions.cancel(question_id=old["id"])
@@ -74,9 +74,13 @@ def propose(draft, number=None, origin="", persona=None):
     return {"question": asked}
 
 
+def waiting():
+    return [each for each in questions.pending() if (each.get("action") or {}).get("kind") == KIND]
+
+
 def _same(draft):
     """The cards that already ask for exactly this new schedule."""
-    return [old for old in cards() if old["action"]["id"] is None and old["action"]["draft"] == draft]
+    return [old for old in waiting() if old["action"]["id"] is None and old["action"]["draft"] == draft]
 
 
 def as_shown(row):
@@ -91,7 +95,7 @@ def told(question):
 
 def answer(question):
     """His answer to the card: the line to show him. Raises Problem when the service will not have it."""
-    action, said = question["action"], schedulewords.CARD
+    action, said = question["action"], CARD
     if ((question.get("answer") or {}).get("choices") or [1])[0] != 0:
         return said["left"]
     new = action.get("id") is None
@@ -106,38 +110,18 @@ def answer(question):
     return said["done_new" if new else "done_change"].format(title=done["title"], when=when)
 
 
-def cards(now=None):
-    """The cards that wait for him, newest first."""
-    return [each for each in questions.pending(now=now) if (each.get("action") or {}).get("kind") == KIND]
+def take(question):
+    """answer(), as questions.TAKERS wants it."""
+    try:
+        return answer(question)
+    except Problem as problem:
+        if problem.status == 503 and "in time" not in problem.detail:
+            # Nothing was set, so the card waits on. After a timeout it may have been.
+            raise questions.Problem(503, problem.detail) from None
+        raise deliver.Refused(problem.detail) from None
 
 
-def newer(than, to=None):
-    """Whether a card went up after this question."""
-    return any(questions.stamp(each) > questions.stamp(than) for each in cards() if questions.theirs(each, to))
-
-
-def said(text, to=None, now=None):
-    """(the card, the choice) for a short yes or no right after one went up, else (None, None). Once he has said anything
-    else or was asked anything else, the yes may be for that, and with several cards up only a tap can say which."""
-    now = time.time() if now is None else now
-    waiting = [each for each in cards(now) if questions.theirs(each, to)]
-    if len(waiting) != 1 or now - questions.stamp(waiting[0]) > SAID_S:
-        return None, None
-    card = waiting[0]
-    choices, _ = questions.parse_answer(card, text)
-    choice = choices[0] if choices else proactive.reply_choice(text)
-    if choice not in (0, 1):
-        return None, None
-    offer = proactive.pending_offer()
-    asked = questions.live(brains.MAIN, now) + ([offer] if offer else [])
-    if any(questions.stamp(each) > questions.stamp(card) for each in asked) or _talked_since(questions.stamp(card)):
-        return None, None
-    return card, choice
-
-
-def _talked_since(moment):
-    return any(line["role"] == "user" and (line["meta"] or {}).get("section", sections.MAIN_ID) == sections.MAIN_ID
-               for line in db.messages_since(moment))
+questions.TAKERS[KIND] = take
 
 
 def local_words(stamp):

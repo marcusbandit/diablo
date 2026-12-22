@@ -15,7 +15,8 @@ from fastapi.testclient import TestClient
 
 import asyncio
 
-from hub import agent, charter, components, db, devices, fleet, lockguard, mailbox, mcp_server, modules, packs, sections, server, settings, skillbook, watch
+from hub import agent, charter, components, db, devices, fleet, lockguard, mailbox, mcp_server, modules, packs, sections, server, settings, skillbook, toolcall, tools, watch
+from hub.parts import mail as mail_part, peer as peer_part
 
 REAL_COMPONENTS = True
 FLEET = "hubbox hub t3; sparebox standby t3; deskbox desktop t3 wake=00:11:22:33:44:55; lapbox laptop t3; nasbox"
@@ -148,11 +149,10 @@ class TestStates(Case):
         self.assertEqual(components.why_off("save_fact"), "")
 
     def test_every_tool_and_module_named_exists(self):
-        names = {entry["function"]["name"] for entry in agent.TOOLS} | {tool["name"] for tool in mcp_server.EXTRA}
-        names |= {tool["name"] for tool in (*modules.tools(), *mcp_server.TALK.values(), *skillbook.TOOLS)} | {packs.TOOL["name"]}
+        names = set(tools.BY_NAME)
         for comp in components.COMPONENTS:
             for tool in comp.tools:
-                self.assertIn(tool, names, comp.id)
+                self.assertIn(tool.name, names, comp.id)
             for module in comp.modules:
                 self.assertIn(module, modules.BY_ID, comp.id)
             for pack in comp.packs:
@@ -164,16 +164,16 @@ class TestStates(Case):
 
     def test_mail_follows_the_accounts_its_code_reads(self):
         with mock.patch.dict(mailbox.DEFAULTS, {"mail.accounts": ""}):
-            self.assertFalse(components._mail_accounts())
+            self.assertFalse(mail_part.accounts())
             settings.set_setting("mail.accounts", "home=you@example.com")
-            self.assertTrue(components._mail_accounts())
+            self.assertTrue(mail_part.accounts())
 
     def test_the_peer_needs_a_name_to_trust_its_signature(self):
-        self.assertTrue(components._peer_name())
+        self.assertTrue(peer_part.name())
         with mock.patch.dict(os.environ, {"DIABLO_PEER_NAME": ""}):
-            self.assertFalse(components._peer_name())
+            self.assertFalse(peer_part.name())
             settings.set_setting("mail.names", "robin@example.com=Robin")
-            self.assertTrue(components._peer_name())
+            self.assertTrue(peer_part.name())
 
     def test_the_report_says_what_is_missing(self):
         text = components.report()
@@ -209,16 +209,16 @@ class TestWhatTheBrainGets(Case):
     def test_a_module_tool_that_is_off_is_answered_with_why(self):
         settings.set_setting("components.people", "off")
         components.forget()
-        self.assertIn("components.people", modules.call("people_list", {}))
+        self.assertIn("components.people", toolcall.run("people_list", {}))
         self.assertNotIn("people_list", {tool["name"] for tool in mcp_server.tools()})
 
     def test_load_pack_offers_only_the_packs_that_are_on(self):
         components.forget()
-        offered = packs.tool_spec()["inputSchema"]["properties"]["names"]["items"]["enum"]
+        offered = tools.spec("load_pack")["inputSchema"]["properties"]["names"]["items"]["enum"]
         self.assertIn("t3", offered)
         self.assertNotIn("phone", offered)
         with mock.patch.object(components, "on", lambda cid: cid != "t3"):
-            offered = packs.tool_spec()["inputSchema"]["properties"]["names"]["items"]["enum"]
+            offered = tools.spec("load_pack")["inputSchema"]["properties"]["names"]["items"]["enum"]
         self.assertNotIn("t3", offered)
 
 

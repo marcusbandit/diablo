@@ -26,6 +26,8 @@ ACTION_TTL_S = 7 * 24 * 3600
 SPAN_RE = re.compile(r"<a\s+href=\"([^\"]*)\"\s*>(.*?)</a>|</?b>", re.IGNORECASE | re.DOTALL)
 TAG_RE = re.compile(r"<[^>]+>")
 MARKDOWN_RE = re.compile(r"([\\`*\[\]<>])")
+# How a part gives his phone a command, such as a notification of its own; the main hub sets it when it starts.
+phone = None
 
 
 def mode():
@@ -122,6 +124,13 @@ async def _telegram(text, markup, buttons, objects):
     return sent
 
 
+async def card_to_telegram(question):
+    """The card of a question that was asked for on Telegram, sent there."""
+    from . import bot
+
+    return await bot.push_card_of(question)
+
+
 def choice(conv, header, question, labels, action, approval=None):
     """A question block whose answer runs action instead of a brain turn. Its own conv, so it never
     replaces a question Diablo asked, and he cannot answer it from a typed reply. approval is the
@@ -155,16 +164,8 @@ async def run_action(question):
         from . import proactive
 
         return await asyncio.to_thread(proactive.answer, question)
-    if action.get("kind") == "schedule":
-        from . import schedulecards, schedules
-
-        try:
-            return await asyncio.to_thread(schedulecards.answer, question)
-        except schedules.Problem as problem:
-            if problem.status == 503 and "in time" not in problem.detail:
-                # Nothing was set, so the card waits on. After a timeout it may have been.
-                raise questions.Problem(503, problem.detail) from None
-            raise Refused(problem.detail) from None
+    if action.get("kind") in questions.TAKERS:
+        return await asyncio.to_thread(questions.TAKERS[action["kind"]], question)
     if action.get("kind") == "reminder":
         from . import duereminders
 

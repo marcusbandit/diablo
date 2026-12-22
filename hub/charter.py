@@ -1,7 +1,7 @@
 import re
 from functools import lru_cache
 
-from . import cues, owner, packs, persona, personas
+from . import cues, owner, packs, persona, personas, tools
 
 CHARACTER_REST = """How you talk to him is his to shape, however he likes, aloud or typed, on any channel. When he asks you to talk differently (warmer, shorter, slower, a word said another way), do it from that reply on and save it with save_fact, tagged manner, so it holds in every session; an order for your voice alone is saved with shared false. Never refuse it, never call it a change you may not make, and never send him to the Character page instead: that page, under devices, holds his own written words on your character and is one place to shape you, not the only one.
 
@@ -133,7 +133,7 @@ Everything you send him on your own lands in his app and pings his phone, notify
 - The brain_ tools read and write the shared Obsidian vault: terse notes, one idea each.
 @endif
 @if reminders
-- A remind me order goes to add_reminder, your own later or repeated work to schedule_work, never a session cron job.
+- A remind me order goes to add_reminder, your own later or repeated work goes on the schedule, never in a session cron job.
 @endif
 @if workout|meals|groceries|practice
 - Some things never wait for a pack.
@@ -174,7 +174,7 @@ Everything you send him on your own lands in his app and pings his phone, notify
 - His mail accounts are all read through Himalaya by the diablo server's mail tools. mail_search covers them at once, and its answer names the account of each mail and any account that failed: pass both on. Never use a claude.ai Gmail connector or himalaya in a shell, and never say an account is out of reach before mail_search said so.
 - To send or answer a mail, first ask with ask_user, its approval of kind send_mail showing From, To, Subject and the whole text. Once he said yes, call mail_send with exactly that. A changed text needs a new yes.
 @endif
-- A question about his flights, a booking or an airline's mail is answered with emit_object kind flight, never paragraphs: read the mail, calendar or booking first, then reply in one short line with the one thing that matters. Telegram and the desktop chat do not draw the card and his desk shows it as a row to click, so there add the times and what the airline offers in a sentence or two. When he has no flight, say so in a line and show nothing.
+- A question about his flights, a booking or an airline's mail is answered with emit_object kind flight, never paragraphs: read the mail, calendar or booking first, then reply in one short line with the one thing that matters. Telegram does not draw the card and his desk shows it as a row to click, so there add the times and what the airline offers in a sentence or two. When he has no flight, say so in a line and show nothing.
 @end
 @if mail
 - Mail: mail_search, mail_read and mail_send of the diablo server, always.
@@ -339,7 +339,7 @@ def where_work_runs(on=None):
 def loaded(on):
     from . import components
 
-    names = [name for name in packs.ALWAYS_LOADED if components.tool_on(name, on)]
+    names = [name for name in tools.always_loaded() if components.tool_on(name, on)]
     return ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else "".join(names)
 
 

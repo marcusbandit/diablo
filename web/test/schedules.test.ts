@@ -2,7 +2,7 @@ import { goesOut, laterTimes } from "../src/views/composer/later";
 import type { Schedule } from "@diablo/hub";
 import { describe, expect, test } from "bun:test";
 import { parseRoute, routeHash } from "../src/lib/route";
-import { addDays, changeOf, draftOf, draftOfIdea, dueOf, emptyDraft, newOf, nextOn, repeatOf, repeatsWords, timed, wallNow, weekday, whenWords, plainLine } from "../src/views/schedules/when";
+import { addDays, changeOf, draftOf, draftOfIdea, dueOf, emptyDraft, newOf, nextOn, recast, repeatOf, repeatsWords, timed, wallNow, weekday, whenWords, plainLine } from "../src/views/schedules/when";
 
 const ZONE = "Europe/Copenhagen";
 const NOW = { date: "2026-12-22", time: "10:00" };
@@ -94,4 +94,14 @@ test("the times to send later are the ones still to come", () => {
 test("a run's one line has no Markdown marks", () => {
   expect(plainLine("Moved **14 notes**. Two left: - `ideas` - [train times](https://example.com/a)")).toBe("Moved 14 notes. Two left: - ideas - train times");
   expect(plainLine("## Today 2 - 1 is 1")).toBe("Today 2 - 1 is 1");
+});
+
+test("another cadence keeps the weekday and lands on the next time that fits", () => {
+  const daily = { ...emptyDraft(NOW), cadence: "daily" as const, date: "2026-12-01", time: "08:00" };
+  expect(recast(daily, "none", 1, NOW).date).toBe("2026-12-23");
+  expect(recast({ ...daily, time: "12:00" }, "every", 1, NOW).date).toBe("2026-12-22");
+  const friday = { ...daily, cadence: "weekly" as const, date: "2026-12-18" };
+  const once = recast(friday, "none", weekday(friday.date), NOW);
+  expect(recast(once, "weekly", weekday(friday.date), NOW).date).toBe("2026-12-25");
+  expect(recast({ ...daily, date: "" }, "weekly", 1, NOW).date).toBe("2026-12-22");
 });

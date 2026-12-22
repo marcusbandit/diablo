@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from test_modules import HEADERS, ModuleCase, overview
 
-from hub import db, modules
+from hub import db, modules, toolcall
 from hub.modules import exercises, workout
 
 NOW = dt.datetime(2026, 3, 4, 15, 0).timestamp()
@@ -187,10 +187,10 @@ class TestSetsAndReps(SetsCase):
         self.assertEqual(self.lines(), [])
 
     def test_the_tool_reply_names_the_set_and_the_session(self):
-        modules.call("workout_log", {"kind": "set", "exercise": "push-ups", "did": 10})
-        said = modules.call("workout_log", {"kind": "set", "did": 8})
+        toolcall.run("workout_log", {"kind": "set", "exercise": "push-ups", "did": 10})
+        said = toolcall.run("workout_log", {"kind": "set", "did": 8})
         self.assertIn("logged set 2 of push-ups: 8 (this session: 10, 8)", said)
-        self.assertIn("closed the push-ups session: 2 sets, 10, 8", modules.call("workout_log", {"kind": "close"}))
+        self.assertIn("closed the push-ups session: 2 sets, 10, 8", toolcall.run("workout_log", {"kind": "close"}))
 
 
 class TestTheseOnes(SetsCase):
@@ -223,7 +223,7 @@ class TestTheseOnes(SetsCase):
     def test_with_nothing_logged_anywhere_it_asks_which_exercise(self):
         with self.assertRaisesRegex(ValueError, "say which exercise"):
             workout.log({"kind": "set", "did": 10}, now=NOW)
-        self.assertIn("not logged", modules.call("workout_log", {"kind": "set", "did": 10}))
+        self.assertIn("not logged", toolcall.run("workout_log", {"kind": "set", "did": 10}))
 
 
 class TestOldEntries(SetsCase):
