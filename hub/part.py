@@ -189,6 +189,36 @@ class Panel:
 
 
 @dataclass(frozen=True)
+class Topic:
+    """Something a line of his may be about that the part looks after (hub/intro.py): what Jev is told of it, and its place
+    among the others. What is said while the work begins stands in the part's intro_lines.json, by persona, kind of line
+    and topic."""
+
+    name: str
+    what: str
+    order: int = 1000
+
+
+@dataclass(frozen=True)
+class Card:
+    """A kind of card of the part's that stays off a stream (hub/streamer.py). With `private` an object of that kind in a
+    reply does too, and the brain making one counts as private."""
+
+    kind: str
+    private: bool = False
+
+
+@dataclass(frozen=True)
+class Step:
+    """What a step of the brain is called when its name fits `names`, a pattern such as "*mail*", whatever tool it is and
+    whoever brought it: its label on his screen, and what the hub is doing meanwhile."""
+
+    names: str
+    label: str
+    busy: str
+
+
+@dataclass(frozen=True)
 class Grant:
     """A kind of approval of the part's that he may answer Always (hub/standing.py), for one mail address. `words` say
     what the rule allows, filled with its name, target and detail, and `details` are the only details it takes, () for
@@ -285,6 +315,9 @@ class Part:
     quick: str = ""
     replies: tuple = ()
     grants: tuple = ()
+    steps: tuple = ()
+    cards: tuple = ()
+    topics: tuple = ()
     # Its rows on the settings page, and how the keys of its settings start.
     page: tuple = ()
     keys: tuple = ()

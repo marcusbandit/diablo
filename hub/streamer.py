@@ -25,6 +25,7 @@ from pathlib import Path
 
 from . import doors, lockguard, owner, tools
 from .coretools import PRIVATE_OBJECTS
+from .parts import PARTS
 
 STATE = Path.home() / ".local" / "state" / "diablo"
 PATH = STATE / "streamer.json"
@@ -38,7 +39,7 @@ DETAILS_THREAD = "streamer-details"
 SCRUB_MAX = 400_000
 
 BUILTIN_TOOLS = {"Bash", "Read", "Grep", "Glob"}
-DROPPED_CARDS = {"mail", "parcel", "reminder"}
+DROPPED_CARDS = {card.kind for part in PARTS for card in part.cards}
 DESK_VERBS = {"say", "tell", "ask"}
 QUICK_EVENTS = {"live_words"}
 

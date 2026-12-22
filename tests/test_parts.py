@@ -34,7 +34,7 @@ LEFT = {
     "setting keys in the core": 9,
     "tables in the core": 0,
     "routes in the core": 1,
-    "rooms and panels in the core": 41,
+    "rooms and panels in the core": 22,
 }
 
 DUMMY = {

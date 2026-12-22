@@ -1,4 +1,4 @@
-from ...part import Module, Panel, Part, setting
+from ...part import Module, Panel, Part, Step, Topic, setting
 from .tools import TOOLS
 
 PART = Part(
@@ -24,4 +24,6 @@ PART = Part(
     doc="docs/setup.md",
     routes=".routes:router",
     keys=("hue_bridge_ip", "hue_app_key"),
+    topics=(Topic("lights", "the lights or lamps", 40),),
+    steps=(Step("lights", "lights", "the lights"),),
 )

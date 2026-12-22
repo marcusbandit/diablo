@@ -228,6 +228,12 @@ reference, `".file:name"` in the same folder:
   the model and the level. The settings page offers a pick for every one (hub/brainlist.py).
 - `page` is its rows on the settings page, one `Row` each, and `keys` how the names of its settings
   start, so the page knows whose they are (hub/settingsinfo.py).
+- `topics` are what a line of his may be about that the part looks after, `Topic("kettle", "tea or hot water", order=95)`,
+  and its `intro_lines.json` holds the first sentences for it, as hub/intro_lines.json does for the core's (hub/intro.py).
+- `cards` are its kinds of card that stay off a stream (hub/streamer.py), `Card("kettle", private=True)`; private
+  holds back an object of that kind in a reply too.
+- `steps` say what a step is called that none of its tools declares, such as one of a connector:
+  `Step("*kettle*", "the kettle", "boiling water")`, a pattern for the name, the label and what the hub is doing.
 - `grants` are its kinds of approval he may answer Always, `Grant("kettle.boil", "Boil for {name}")` with the words
   the rule shows as (hub/standing.py).
 - `needs` may name another part with `component("<id>")`. A part imports the core and the parts it

@@ -1,8 +1,9 @@
 """The tools of the core itself (hub/tools.py)."""
 
 from .part import WORDS, Tool
+from .parts import PARTS
 
-PRIVATE_OBJECTS = {"places", "place", "map", "flight", "mail", "parcel"}
+PRIVATE_OBJECTS = {"places", "place", "map", "flight"} | {card.kind for part in PARTS for card in part.cards if card.private}
 
 
 def personal(arguments):

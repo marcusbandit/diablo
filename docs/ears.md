@@ -547,7 +547,7 @@ part of the reply and does not count towards the 1700. List items are said one b
 
 When a spoken line goes to Claude, and not to a plain command, a direct answer or a desktop act, the
 first thing he hears is the intro line: one short prepared sentence for the kind of line it is and what it
-is about, such as "Certainly, I will see to the reminder." (hub/intro.py, the lines in hub/intro_lines.json). Jev says both in
+is about, such as "Certainly, I will see to the reminder." (hub/intro.py, the lines in hub/intro_lines.json and in the folder of the part a subject belongs to). Jev says both in
 the call he already gets for the line, so it costs no call of its own; only a line that answers a question asked aloud is asked about alone. It is chosen beside everything else the turn does, the main brain
 included, and comes down the stream as `{"say": ..., "intro": true}`, so the ears say it like any first
 line. The stream's `{"brain": "claude", "intro_s": ...}` tells the ears it is on its way, and a turn

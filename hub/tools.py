@@ -7,6 +7,7 @@ description and its handler are read from the file that runs it when they are ne
 """
 
 from dataclasses import replace
+from fnmatch import fnmatchcase
 
 from . import coretools, parts
 
@@ -84,3 +85,8 @@ def refreshes(name):
 OWNERS = {}
 BY_NAME = found()
 LISTED = tuple(sorted(BY_NAME.values(), key=lambda tool: tool.order))
+
+
+def step(name):
+    """What the parts call a step with this name (Part.steps), or None."""
+    return next((step for part in parts.PARTS for step in part.steps if fnmatchcase(name, step.names)), None)
