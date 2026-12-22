@@ -11,6 +11,7 @@ from . import base, null
 
 MEDIA_KEYS = {"play": "playpause", "pause": "playpause", "toggle": "playpause", "next": "nextsong",
               "previous": "previoussong", "stop": "stopcd"}
+LOOKS = {"active": "activewindow", "windows": "clients", "monitors": "monitors"}
 
 
 def _said(out):
@@ -94,6 +95,11 @@ class Windows(null.NullWindows):
         from .. import window
 
         return window._json("monitors") or []
+
+    def look(self, part, timeout=10, instance=None):
+        from .. import window
+
+        return window._json(LOOKS[part], timeout=timeout, instance=instance)
 
     def find(self, target):
         from .. import window
@@ -206,6 +212,11 @@ class Media(null.NullMedia):
         from .. import quiet
 
         return quiet.players() or {}
+
+    def statuses(self):
+        from .. import commands
+
+        return commands._statuses()
 
     def control(self, action, player=""):
         """A named player is told itself; without one the media key goes where the desktop sends it.

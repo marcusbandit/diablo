@@ -36,6 +36,9 @@ class NullWindows:
     def monitors(self):
         return []
 
+    def look(self, part, timeout=10, instance=None):
+        return None
+
     def find(self, target):
         return None, "this platform cannot see windows"
 
@@ -97,6 +100,9 @@ class NullClipboard:
 
 class NullMedia:
     def players(self):
+        return {}
+
+    def statuses(self):
         return {}
 
     def control(self, action, player=""):

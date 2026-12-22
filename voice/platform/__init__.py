@@ -2,9 +2,10 @@
 
 current() picks one from the voice config key `platform`: "auto" (the default), "linux_hyprland",
 "null", "macos" or "windows". Auto takes linux_hyprland on Linux under Hyprland and null anywhere
-else. Nothing in voice/ calls this yet.
+else. voice/snapshot.py reads the desk through standing().
 """
 
+import functools
 import logging
 import sys
 
@@ -15,7 +16,7 @@ log = logging.getLogger("diablo.platform")
 AUTO = "auto"
 NAMES = ("linux_hyprland", "null", "macos", "windows")
 
-__all__ = ["AUTO", "NAMES", "SEAMS", "Platform", "Unsupported", "build", "current", "pick"]
+__all__ = ["AUTO", "NAMES", "SEAMS", "Platform", "Unsupported", "build", "current", "pick", "standing"]
 
 
 def pick(wanted=AUTO, environ=None, system=None):
@@ -62,3 +63,17 @@ def current(cfg=None, environ=None, system=None):
 
         cfg = load_config()
     return build(pick(cfg.get("platform", AUTO), environ, system))
+
+
+@functools.cache
+def standing():
+    """The adapter for a process that keeps reading the desk, picked once. Auto on Linux is
+    linux_hyprland even with no compositor up: the players still answer, and a compositor that
+    comes up later is found on the next read. A config nobody can read counts as auto."""
+    from ..config import load_config
+
+    try:
+        cfg = load_config()
+    except (OSError, ValueError):
+        cfg = {}
+    return current(cfg, {"HYPRLAND_INSTANCE_SIGNATURE": "any"})
