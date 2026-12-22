@@ -28,7 +28,7 @@ from . import talk
 from . import duereminders
 from . import accent, agent, answers, answerwindow, autoship, brains, busy, camera, cardwords, character, checkins, choices, claudeauth, closing, coach, components, cutoffs, db, devices, events, feelings, files, fleetview, flights, furigana, grams, hearing, hooknames, hue, interview, intro, jev, llm, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standby, standing, stt, sumup, t3link, t3settle, t3threads, tasks, textplace, threads, tts, usage, voicetimes, waiting, wakepack, watchlist, wordtap
 from . import backup, confirmwords, cues, fleet, transcripts
-from . import notices
+from . import artifacts, notices
 from . import owner
 from . import parts
 from . import streamer
@@ -43,7 +43,7 @@ from . import turnroutes
 from . import settings as app_settings
 from . import context as history_context
 from .config import get_config
-from .web import require_api_token, require_token
+from .web import desk_caller, for_desk, require_api_token, require_token
 
 logger = logging.getLogger(__name__)
 
@@ -964,21 +964,6 @@ def to_desk(body, caller):
         return True
     try:
         return bool(lockguard.kind_of(devices.origin_for(caller, source, voice_host(caller, body.host), body.client)))
-    except Exception:
-        return True
-
-
-def for_desk(caller, value):
-    """A response scrubbed of his private details while streamer mode is on and the reader sits at the desk."""
-    return streamer.scrub_deep(value) if streamer.on() and desk_caller(caller) else value
-
-
-def desk_caller(caller):
-    """Whether a reader of the history sits at the desk: the machines, or a device named after the desk box."""
-    if (caller or {}).get("master"):
-        return True
-    try:
-        return bool(lockguard.kind_of(devices.origin_for(caller, "desktop")))
     except Exception:
         return True
 
@@ -2361,16 +2346,16 @@ def history_out(m):
 
 @app.get("/v1/history")
 def history(before: int = 0, after: int = 0, limit: int = HISTORY_PAGE, q: str = "", channel: str = "",
-            persona: str = "", caller: dict = Depends(require_token)):
+            persona: str = "", section: str = "", caller: dict = Depends(require_token)):
     """Everything he said on every channel and every reply, one page at a time, oldest first
     within the page. `before` is the oldest id already shown, `more` says older ones remain.
     `after` is the newest id shown: only newer lines come back, and no channel counts. `persona`
-    keeps one persona's turns; every line says whose it is."""
+    keeps one persona's turns; every line says whose it is. `section` keeps one section's lines."""
     limit = max(1, min(limit, 200))
     sources = tuple(dict.fromkeys(x.strip() for x in channel.split(",") if x.strip()))[:12]
     hidden = tuple(s["id"] for s in sections.all_sections() if s.get("deleted"))
     rows = db.history(max(0, before), limit + 1, q.split()[:12], sources, after=max(0, after), hidden_sections=hidden,
-                      persona=personas.valid(persona))
+                      persona=personas.valid(persona), section=section)
     more = len(rows) > limit
     rows = rows[1:] if more and after > 0 else rows[:limit]
     body = {"messages": [history_out(m) for m in reversed(rows)], "more": more, "now": time.time()}
@@ -2919,7 +2904,7 @@ async def chat_completions(request: Request, caller: dict = Depends(require_api_
                 {"workspace": ws_id, "chat": chat_id, "device": device, "origin": origin, "guard_conv": conv},
             )
             asked = questions.claim(conv, started)
-            reply, objects, did = questions.put(cues.read(reply), asked), list(objects) + asked, ""
+            reply, objects, did = questions.put(cues.read(reply), asked), list(objects) + asked + artifacts.claim(conv, started), ""
         else:
             where = devices.origin_for(caller, "web")
             if device and device != (caller.get("device") or {}).get("name"):
