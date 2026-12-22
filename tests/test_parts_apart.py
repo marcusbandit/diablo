@@ -1,6 +1,7 @@
 """A part says and does what is left when the one beside it is not on this hub (parts.other)."""
 
 import asyncio
+import datetime as dt
 import sys
 import tempfile
 import time
@@ -107,7 +108,7 @@ class ApartTests(unittest.TestCase):
         self.assertIn("deskbox", selftest.fix_prompt({"what": "It is down", "host": "deskbox", "key": "x"}))
         self.assertTrue(watch.instruction("waiting"))
         self.assertNotIn("T3", bot.status_text())
-        self.assertIn("not planned", workout.plan({"days": 1, "schedule": True}))
+        self.assertIn("not planned", workout.plan({"days": 1, "schedule": True}, dt.datetime(2026, 12, 15, 9).timestamp()))
         self.assertIsNone(practice._listened("友達", 1, {}, {}, "right"))
         self.assertTrue(accent_lesson.BROUGHT_BACK)
         with mock.patch.object(machines, "machines_panel", return_value=[]):
