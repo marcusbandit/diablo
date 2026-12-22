@@ -7,17 +7,18 @@ import { Markdown } from "../../ui/Markdown";
 import { filled, titled } from "./titles";
 import { WORDS as W } from "./words";
 
-type Changed = (list: SkillList) => void;
+type Change = (work: () => Promise<SkillList>) => Promise<void>;
 
-/** Runs one change at a time and hands the new list on. */
-function useChange(onChanged: Changed) {
+/** Runs one change of a card at a time. */
+function useChange(onChange: Change) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
-  const change = async (work: Promise<SkillList>, done = "") => {
+  const change = async (work: () => Promise<SkillList>, done?: { words: string; then: () => void }) => {
     setBusy(true);
     try {
-      onChanged(await work);
-      if (done) toast(done);
+      await onChange(work);
+      if (done) toast(done.words);
+      done?.then();
     } catch (e) {
       toast(errorText(e), "fail");
     } finally {
@@ -27,9 +28,9 @@ function useChange(onChanged: Changed) {
   return { busy, change };
 }
 
-export function SkillCard({ skill, onChanged, onEdit }: { skill: Skill; onChanged: Changed; onEdit: () => void }) {
+export function SkillCard({ skill, onChange, onGone, onEdit }: { skill: Skill; onChange: Change; onGone: () => void; onEdit: () => void }) {
   const { hub } = useHub();
-  const { busy, change } = useChange(onChanged);
+  const { busy, change } = useChange(onChange);
   const [open, setOpen] = useState(false);
   const [sure, setSure] = useState(false);
   const [whole, setWhole] = useState<WholeSkill | null>(null);
@@ -66,7 +67,7 @@ export function SkillCard({ skill, onChanged, onEdit }: { skill: Skill; onChange
         </button>
         {sure ? (
           <div className="plan-card-actions">
-            <button type="button" className="button small danger" disabled={busy} onClick={() => void change(hub.forgetSkill(skill.name), W.forgotten)}>
+            <button type="button" className="button small danger" disabled={busy} onClick={() => void change(() => hub.forgetSkill(skill.name), { words: W.forgotten, then: onGone })}>
               {W.forget_sure}
             </button>
             <button
@@ -102,7 +103,7 @@ export function SkillCard({ skill, onChanged, onEdit }: { skill: Skill; onChange
               aria-checked={skill.on}
               aria-label={filled(W.switch, skill.name)}
               disabled={busy}
-              onClick={() => void change(hub.switchSkill(skill.name, !skill.on))}
+              onClick={() => void change(() => hub.switchSkill(skill.name, !skill.on))}
             >
               <span className="knob" aria-hidden />
             </button>
@@ -130,9 +131,9 @@ export function SkillCard({ skill, onChanged, onEdit }: { skill: Skill; onChange
   );
 }
 
-export function ForgottenCard({ skill, onChanged }: { skill: ForgottenSkill; onChanged: Changed }) {
+export function ForgottenCard({ skill, onChange, onGone }: { skill: ForgottenSkill; onChange: Change; onGone: () => void }) {
   const { hub } = useHub();
-  const { busy, change } = useChange(onChanged);
+  const { busy, change } = useChange(onChange);
   return (
     <article className="nod-card plan-card paused">
       <div className="plan-card-head skill-head">
@@ -145,7 +146,7 @@ export function ForgottenCard({ skill, onChanged }: { skill: ForgottenSkill; onC
           </span>
         </div>
         <div className="plan-card-actions">
-          <button type="button" className="button small" disabled={busy} onClick={() => void change(hub.restoreSkill(skill.name), W.restored)}>
+          <button type="button" className="button small" disabled={busy} onClick={() => void change(() => hub.restoreSkill(skill.name), { words: W.restored, then: onGone })}>
             <Icon name="retry" size={13} /> {W.restore}
           </button>
         </div>

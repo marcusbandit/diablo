@@ -898,7 +898,7 @@ An unknown id or version is a 404.
 ## Skills
 
 What he knows how to do (docs/learning.md, hub/parts/skills). Every change answers with the whole list and
-publishes `{"kind": "skills"}`.
+publishes `{"kind": "skills"}`. A desk on stream does not see a skill whose name holds something private.
 
 - `GET /v1/skills` answers `{"skills": [{name, description, learned, on}], "forgotten": [{name, description, at}]}`.
 - `GET /v1/skills/{name}` adds `steps` and `stamp`, which names this state of it. `stamp` is empty for a
@@ -907,7 +907,8 @@ publishes `{"kind": "skills"}`.
 - `PUT /v1/skills/{name}` with `{description, steps, stamp}` changes a learned one, 409 when it has
   changed since that stamp or came with him.
 - `PATCH /v1/skills/{name}` with `{"on": false}` switches any of them off or on.
-- `DELETE /v1/skills/{name}` forgets a learned one, `POST /v1/skills/{name}/restore` brings it back.
+- `DELETE /v1/skills/{name}` forgets a learned one, `POST /v1/skills/{name}/restore` brings it back,
+  under another name when he now ships with a skill of that one.
 
 A text that hub/skillbook.py refuses is a 400 with the reason in plain words.
 
@@ -1505,7 +1506,8 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
   `unanswered` in its meta. A `final` event for a line with pictures attached carries them in `visuals`,
   `[{"kind": "image", "file", "name", "caption"}]`, by their id in the file store.
 - `t3`: the list at `GET /v1/t3/threads` changed. Fetch it.
-- `skills`: a skill was written, changed, switched, forgotten or brought back. Fetch `GET /v1/skills`.
+- `skills`: a skill was changed on the Skills page. Fetch `GET /v1/skills`. One he wrote or forgot himself in a turn
+  comes with no event of its own: look again when a `turn` is `done`.
 - `screen`: something for the desktop's presence to show. `{"kind": "screen", "card", "size"}` from
   `POST /v1/screen`, `{"kind": "screen", "open"}` from `POST /v1/screen/open`, or `{"kind":
   "screen", "marks"}` from `POST /v1/screen/marks`, one beat of marks or `{"clear": true}`.

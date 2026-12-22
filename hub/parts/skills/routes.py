@@ -40,13 +40,20 @@ def refuse(code):
     raise HTTPException(status_code=STATUS[code], detail=REFUSED[code])
 
 
-def everything():
-    return {"skills": skillbook.listing(off=True), "forgotten": skillbook.forgotten()}
+def hidden(caller, row):
+    """Whether the name itself holds something private. Such a skill is not shown to a desk on stream at all."""
+    words = skillbook.title(row["name"])
+    return for_desk(caller, words) != words or for_desk(caller, row["name"]) != row["name"]
+
+
+def everything(caller):
+    found = {"skills": skillbook.listing(off=True), "forgotten": skillbook.forgotten()}
+    return for_desk(caller, {kind: [row for row in rows if not hidden(caller, row)] for kind, rows in found.items()})
 
 
 def changed(caller):
     publish({"kind": "skills"})
-    return for_desk(caller, everything())
+    return everything(caller)
 
 
 def found(name):
@@ -60,14 +67,14 @@ def found(name):
 
 @router.get("/v1/skills")
 def listing(caller: dict = Depends(require_token)):
-    return for_desk(caller, everything())
+    return everything(caller)
 
 
 @router.get("/v1/skills/{name}")
 def one(name: str, caller: dict = Depends(require_token)):
     """A skill in full. A desk that is on stream gets it scrubbed and with no stamp, so what it shows is never saved."""
     row, text = found(name)
-    if row is None:
+    if row is None or hidden(caller, row):
         refuse("missing")
     description, steps = skillbook.halves(text)
     whole = {**row, "description": description, "steps": steps}
@@ -77,20 +84,15 @@ def one(name: str, caller: dict = Depends(require_token)):
 
 @router.post("/v1/skills")
 def write(body: NewSkillIn, caller: dict = Depends(require_token)):
-    if skillbook.place(tried(skillbook.slug, body.name)).exists():
-        refuse("taken")
-    tried(skillbook.save, body.name, body.description, body.steps)
+    tried(skillbook.save, body.name, body.description, body.steps, was="")
     return changed(caller)
 
 
 @router.put("/v1/skills/{name}")
 def edit(name: str, body: EditIn, caller: dict = Depends(require_token)):
-    row, text = found(name)
-    if row is None:
+    if found(name)[0] is None:
         refuse("missing")
-    if skillbook.stamp(text) != body.stamp:
-        refuse("changed")
-    tried(skillbook.save, name, body.description, body.steps)
+    tried(skillbook.save, name, body.description, body.steps, was=body.stamp or "scrubbed")
     return changed(caller)
 
 

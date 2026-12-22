@@ -15,34 +15,50 @@ export function Skills() {
   const [list, setList] = useState<SkillList | null>(null);
   const [error, setError] = useState("");
   const [tab, setTab] = useState<Tab>("learned");
-  const [form, setForm] = useState<{ skill?: WholeSkill; start: SkillDraft } | null>(null);
+  const [form, setForm] = useState<{ key: number; skill?: WholeSkill; start: SkillDraft } | null>(null);
   const asked = useRef(0);
 
-  const show = useCallback((found: SkillList) => {
-    asked.current++;
-    setList(found);
-    setError("");
-  }, []);
+  const tabs = useRef<HTMLDivElement>(null);
+  const opening = useRef(0);
+
   const reload = useCallback(async () => {
     const mine = ++asked.current;
     try {
       const found = await hub.skills();
-      if (mine === asked.current) show(found);
+      if (mine !== asked.current) return;
+      setList(found);
+      setError("");
     } catch (e) {
       if (mine === asked.current) setError(errorText(e));
     }
-  }, [hub, show]);
+  }, [hub]);
+  /** One change. Its answer is the list, unless a later look at it is already under way. */
+  const change = useCallback(
+    async (work: () => Promise<SkillList>) => {
+      const mine = ++asked.current;
+      const found = await work();
+      if (mine === asked.current) setList(found);
+      else void reload();
+    },
+    [reload],
+  );
+  const leftList = () => tabs.current?.querySelector<HTMLElement>("[aria-selected=true]")?.focus();
   useEffect(() => {
     if (link === "live" || !asked.current) void reload();
   }, [link, reload]);
   useHubEvents((e) => {
-    if (e.kind === "skills" || (e.kind === "learned" && e.what === "skill")) void reload();
+    if (e.kind === "skills" || (e.kind === "learned" && e.what === "skill") || (e.kind === "turn" && e.state === "done")) void reload();
   });
 
+  const open = (next: { skill?: WholeSkill; start: SkillDraft }) => {
+    setForm({ ...next, key: ++opening.current });
+  };
   const edit = async (name: string) => {
+    const mine = ++opening.current;
     try {
       const skill = await hub.skill(name);
-      if (skill.stamp) setForm({ skill, start: { name, description: skill.description, steps: skill.steps } });
+      if (mine !== opening.current) return;
+      if (skill.stamp) open({ skill, start: { name, description: skill.description, steps: skill.steps } });
       else toast(W.hidden, "fail");
     } catch (e) {
       toast(errorText(e), "fail");
@@ -53,7 +69,7 @@ export function Skills() {
   const shipped = list ? shippedOf(list) : [];
   const gone = list?.forgotten ?? [];
   const rows = tab === "learned" ? learned : shipped;
-  const tabs: [Tab, string, number][] = [
+  const choices: [Tab, string, number][] = [
     ["learned", W.tab_learned, learned.length],
     ["shipped", W.tab_shipped, shipped.length],
     ["forgotten", W.tab_forgotten, gone.length],
@@ -63,14 +79,14 @@ export function Skills() {
     <div className="page nod-page">
       <div className="pagehead">
         <h1>{W.title}</h1>
-        <button type="button" className="button primary" disabled={!list} onClick={() => setForm({ start: { name: "", description: "", steps: "" } })}>
+        <button type="button" className="button primary" disabled={!list} onClick={() => open({ start: { name: "", description: "", steps: "" } })}>
           <Icon name="add" size={15} /> {W.new}
         </button>
       </div>
 
       <div className="filter-toolbar">
-        <div className="pill-tabs" role="tablist">
-          {tabs.map(([id, words, count]) => (
+        <div ref={tabs} className="pill-tabs" role="tablist">
+          {choices.map(([id, words, count]) => (
             <button key={id} type="button" role="tab" aria-selected={tab === id} className={`pill-tab ${tab === id ? "on" : ""}`} onClick={() => setTab(id)}>
               {words}
               {count ? <span className="pill-count">{count}</span> : null}
@@ -91,7 +107,7 @@ export function Skills() {
         gone.length ? (
           <div className="stack-list">
             {gone.map((skill) => (
-              <ForgottenCard key={skill.name} skill={skill} onChanged={show} />
+              <ForgottenCard key={skill.name} skill={skill} onChange={change} onGone={leftList} />
             ))}
           </div>
         ) : (
@@ -105,7 +121,7 @@ export function Skills() {
           {rows.length ? (
             <div className="stack-list">
               {rows.map((skill) => (
-                <SkillCard key={skill.name} skill={skill} onChanged={show} onEdit={() => void edit(skill.name)} />
+                <SkillCard key={skill.name} skill={skill} onChange={change} onGone={leftList} onEdit={() => void edit(skill.name)} />
               ))}
             </div>
           ) : null}
@@ -121,7 +137,7 @@ export function Skills() {
                     <article key={idea.name} className="plan-idea">
                       <h3>{idea.name}</h3>
                       <p className="skill-idea">{idea.steps}</p>
-                      <button type="button" className="button small" onClick={() => setForm({ start: idea })}>
+                      <button type="button" className="button small" onClick={() => open({ start: idea })}>
                         <Icon name="add" size={13} /> {W.add_idea}
                       </button>
                     </article>
@@ -135,11 +151,12 @@ export function Skills() {
 
       {form ? (
         <SkillForm
+          key={form.key}
           skill={form.skill}
           start={form.start}
           onClose={() => setForm(null)}
-          onSaved={(found) => {
-            show(found);
+          onSave={async (work) => {
+            await change(work);
             setTab("learned");
           }}
         />

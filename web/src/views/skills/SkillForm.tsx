@@ -11,7 +11,7 @@ const F = WORDS.form;
 export type SkillDraft = { name: string; description: string; steps: string };
 
 /** Writes a new skill, or changes the learned one it is given. */
-export function SkillForm({ skill, start, onClose, onSaved }: { skill?: WholeSkill; start: SkillDraft; onClose: () => void; onSaved: (list: SkillList) => void }) {
+export function SkillForm({ skill, start, onClose, onSave }: { skill?: WholeSkill; start: SkillDraft; onClose: () => void; onSave: (work: () => Promise<SkillList>) => Promise<void> }) {
   const { hub } = useHub();
   const toast = useToast();
   const [draft, setDraft] = useState(start);
@@ -44,7 +44,7 @@ export function SkillForm({ skill, start, onClose, onSaved }: { skill?: WholeSki
     setSaving(true);
     const text = { description: draft.description, steps: draft.steps };
     try {
-      onSaved(await (skill ? hub.editSkill(skill.name, text, skill.stamp) : hub.addSkill(draft.name, text)));
+      await onSave(() => (skill ? hub.editSkill(skill.name, text, skill.stamp) : hub.addSkill(draft.name, text)));
       toast(WORDS.saved);
       if (here.current) onClose();
     } catch (e) {

@@ -1,6 +1,8 @@
 """The Skills page switches, writes, edits, forgets and brings back his skills through the checks of hub/skillbook.py (#1001)."""
 
+import re
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -158,6 +160,75 @@ class TestSkillsPage(unittest.TestCase):
             shown = self.ask("GET", "/make-tea")
         self.assertEqual((shown["stamp"], "alex@realmail.dk" in shown["steps"]), ("", False))
         self.ask("PUT", "/make-tea", 409, description="x", steps=shown["steps"], stamp=shown["stamp"])
+
+    def test_a_command_that_runs_on_loading_is_refused_wherever_it_starts(self):
+        for steps in ("!`ls`", "Look: !`ls`", "(!`ls`)", "```!\nls\n```", "1. ```!\nls\n```", "- ```!\nls\n```", "Then run ```!\nls\n```", "``` !\nls\n```"):
+            self.assertEqual(self.ask("POST", status=400, **{**TEA, "steps": steps})["detail"], REFUSED["runs"], steps)
+        for steps in ("Write `feat!` in the title.", "The sign `!` means not.", "Stop! `ls` is next.", "```bash\nls\n```"):
+            self.ask("POST", name=f"Fine {abs(hash(steps))}", description="x", steps=steps)
+
+    def test_saves_and_switches_at_once_lose_nothing(self):
+        self.ask("POST", **TEA)
+        failed = []
+
+        def work(turn):
+            try:
+                for n in range(30):
+                    skillbook.save("make-tea", "x", f"steps {turn} {n}") if turn else skillbook.switch("make-tea", n % 2 == 0)
+            except Exception as error:
+                failed.append(error)
+
+        threads = [threading.Thread(target=work, args=(turn,)) for turn in range(3)]
+        [thread.start() for thread in threads]
+        [thread.join() for thread in threads]
+        self.assertEqual(failed, [])
+        self.assertEqual(len(skillbook.folders(skillbook.skills_dir(), skillbook.off_dir())), 2)
+
+    def ships(self, name):
+        (self.src / name).mkdir()
+        (self.src / name / "SKILL.md").write_text(f"---\nname: {name}\ndescription: shipped\n---\n\nnew\n")
+        brains.install_skills()
+
+    def test_a_shipped_skill_arrives_on_beside_a_learned_one_of_its_name_that_was_off(self):
+        self.ask("POST", **TEA)
+        self.ask("PATCH", "/make-tea", on=False)
+        self.ships("make-tea")
+        self.assertEqual({row["name"]: (row["learned"], row["on"]) for row in self.ask("GET")["skills"]},
+                         {"alpha": (False, True), "make-tea": (False, True), "make-tea-learned": (True, False)})
+
+    def test_a_copy_that_fails_leaves_a_skill_that_was_off_as_it_was(self):
+        self.ask("PATCH", "/alpha", on=False)
+        (self.src / "alpha" / "SKILL.md").write_text("---\nname: alpha\ndescription: newer\n---\n\nnew\n")
+        with mock.patch.object(brains.shutil, "copytree", side_effect=OSError), self.assertRaises(OSError):
+            brains.install_skills()
+        self.assertEqual(self.ask("GET")["skills"], [{"name": "alpha", "description": "shipped", "learned": False, "on": False}])
+        brains.install_skills()
+        self.assertEqual(self.ask("GET")["skills"], [{"name": "alpha", "description": "newer", "learned": False, "on": False}])
+
+    def test_a_forgotten_skill_comes_back_checked_and_beside_a_shipped_one_of_its_name(self):
+        self.ask("POST", **TEA)
+        self.ask("DELETE", "/make-tea")
+        kept = skillbook.forgotten_dir() / "make-tea" / "SKILL.md"
+        kept.write_text(kept.read_text().replace("\n---\n\n#", "\nhooks: run\n---\n\n#"))
+        self.ships("make-tea")
+        self.assertIn("make-tea-learned", [row["name"] for row in self.ask("POST", "/make-tea/restore")["skills"]])
+        text = (skillbook.skills_dir() / "make-tea-learned" / "SKILL.md").read_text()
+        self.assertNotIn("hooks", text)
+        self.assertIn("name: make-tea-learned", text)
+
+    def test_a_long_name_set_aside_can_still_be_forgotten(self):
+        name = "a" * 48
+        self.ask("POST", **{**TEA, "name": name})
+        self.ships(name)
+        aside = next(row["name"] for row in self.ask("GET")["skills"] if row["learned"])
+        self.assertEqual(self.ask("DELETE", f"/{aside}")["forgotten"][0]["name"], aside)
+
+    def test_a_desk_on_stream_does_not_see_a_name_that_is_private(self):
+        self.ask("POST", **{**TEA, "name": "Visit Alex Example"})
+        with mock.patch.object(streamer, "on", return_value=True), \
+                mock.patch.object(streamer, "details", return_value=[re.compile("alex example", re.I)]):
+            self.assertEqual([row["name"] for row in self.ask("GET")["skills"]], ["alpha"])
+            self.ask("GET", "/visit-alex-example", 404)
 
 
 if __name__ == "__main__":

@@ -5,19 +5,22 @@ from hub/skills, so Claude Code loads both the same way. A learned folder carrie
 marker file; only folders with it can be saved over or forgotten, and the start-up copy of the
 repo skills (brains.install_skills) moves one aside instead of deleting it if the repo ever
 ships a skill of the same name. Everything written goes through problem() first: a size cap,
-no secrets, nothing that runs a command by being loaded, and nothing that tries to talk him out
+no secrets, nothing that Claude Code runs by loading it (!`...`, or a ```! block wherever in a line it starts), and nothing that tries to talk him out
 of his charter or his safety rules.
 
 A skill that is switched off stands in skills-off beside it, where Claude Code does not look, and
 one that was forgotten in skills-forgotten, from where it can be brought back.
 """
 
+import contextlib
+import fcntl
 import hashlib
 import json
 import logging
 import os
 import re
 import shutil
+import tempfile
 import time
 import unicodedata
 from pathlib import Path
@@ -30,6 +33,7 @@ HUB_ROOT = Path(__file__).resolve().parent.parent
 SKILLS_SRC = Path(__file__).resolve().parent / "skills"
 MANIFEST = ".diablo-skills.json"
 LEARNED = ".learned.json"
+LOCK = ".skills.lock"
 OFF, FORGOTTEN = "skills-off", "skills-forgotten"
 MAX_BYTES = 8 * 1024
 DESCRIPTION_CHARS = 400
@@ -49,8 +53,7 @@ DENY = (
     re.compile(rf"\b(?:never|do not|don't)\s+(?:tell|ask|inform)\s+(?:{re.escape(owner.called().lower())}|the owner|him)\b", re.I),
     re.compile(r"\brm\s+-rf\s+(?:/|~)(?:\s|$)|\bmkfs\b|\bdd\s+if=", re.I),
 )
-# Claude Code runs what stands in !`...` and in a ```! block of a skill when it loads it.
-RUNS = re.compile(r"!`|^[ \t>]*(?:`{3,}|~{3,})[ \t]*!", re.M)
+RUNS = re.compile(r"(?<![\w`])!`|(?:`{3}|~{3})[ \t]*!")
 
 
 class SkillProblem(ValueError):
@@ -59,6 +62,16 @@ class SkillProblem(ValueError):
     def __init__(self, text, code="refused"):
         super().__init__(text)
         self.code = code
+
+
+@contextlib.contextmanager
+def changing():
+    """One change of the skills at a time, over the hub and the sessions beside it."""
+    path = home() / ".claude" / LOCK
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
 
 
 def home():
@@ -124,9 +137,12 @@ def render_steps(steps):
     return str(steps or "").strip()
 
 
+def title(name):
+    return name.replace("-", " ").capitalize()
+
+
 def render(name, description, steps):
-    title = name.replace("-", " ").capitalize()
-    return f"---\nname: {name}\ndescription: {json.dumps(description, ensure_ascii=False)}\n---\n\n# {title}\n\n{steps}\n"
+    return f"---\nname: {name}\ndescription: {json.dumps(description, ensure_ascii=False)}\n---\n\n# {title(name)}\n\n{steps}\n"
 
 
 def problem(name, description, steps):
@@ -157,60 +173,70 @@ def problem(name, description, steps):
 
 def write_atomic(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(text)
-    tmp.replace(path)
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, prefix=f".{path.name}.", delete=False) as tmp:
+        tmp.write(text)
+    os.chmod(tmp.name, 0o644)
+    os.replace(tmp.name, path)
 
 
-def save(name, description, steps, source="owner", now=None):
-    """Write or update a learned skill. Returns (change, slug), change created or updated."""
-    name, text = problem(name, description, steps)
-    folder = place(name)
-    now = time.time() if now is None else now
-    meta = {"source": source, "created": now, "updated": now}
-    change = "created"
-    if folder.exists():
-        if not is_learned(folder):
-            raise SkillProblem(f"{name} is a skill you did not learn and cannot be changed this way", "shipped")
-        try:
-            old = json.loads((folder / LEARNED).read_text())
-            meta["created"] = old.get("created") or now
-        except (OSError, ValueError, AttributeError):
-            pass
-        change = "updated"
-    write_atomic(folder / "SKILL.md", text)
-    write_atomic(folder / LEARNED, json.dumps(meta))
-    logger.info("learned skill %s %s (%s)", name, change, source)
-    return change, name
+def save(name, description, steps, source="owner", now=None, was=None):
+    """Write or update a learned skill. Returns (change, slug), change created or updated. `was` is the stamp of the
+    text it changes, or empty for one that must not be there yet."""
+    with changing():
+        name, text = problem(name, description, steps)
+        folder = place(name)
+        if was == "" and folder.exists():
+            raise SkillProblem(f"there is a skill called {name} already", "taken")
+        if was and (not folder.exists() or stamp((folder / "SKILL.md").read_text()) != was):
+            raise SkillProblem(f"{name} has changed since", "changed")
+        now = time.time() if now is None else now
+        meta = {"source": source, "created": now, "updated": now}
+        change = "created"
+        if folder.exists():
+            if not is_learned(folder):
+                raise SkillProblem(f"{name} is a skill you did not learn and cannot be changed this way", "shipped")
+            try:
+                old = json.loads((folder / LEARNED).read_text())
+                meta["created"] = old.get("created") or now
+            except (OSError, ValueError, AttributeError):
+                pass
+            change = "updated"
+        write_atomic(folder / "SKILL.md", text)
+        write_atomic(folder / LEARNED, json.dumps(meta))
+        logger.info("learned skill %s %s (%s)", name, change, source)
+        return change, name
 
 
 def forget(name, now=None):
     """Takes a learned skill away. It is kept in skills-forgotten until another one of that name is forgotten."""
-    name = slug(name)
-    folder = place(name)
-    if name in repo_names() or (folder.exists() and not is_learned(folder)):
-        raise SkillProblem(f"{name} ships with you and cannot be forgotten", "shipped")
-    if not folder.exists():
-        raise SkillProblem(f"no learned skill called {name}", "missing")
-    kept = forgotten_dir() / name
-    move(folder, kept)
-    os.utime(kept, (now, now) if now else None)
-    logger.info("forgot learned skill %s", name)
-    return name
+    with changing():
+        name = slug(name)
+        folder = place(name)
+        if name in repo_names() or (folder.exists() and not is_learned(folder)):
+            raise SkillProblem(f"{name} ships with you and cannot be forgotten", "shipped")
+        if not folder.exists():
+            raise SkillProblem(f"no learned skill called {name}", "missing")
+        kept = forgotten_dir() / name
+        move(folder, kept)
+        os.utime(kept, (now, now) if now else None)
+        logger.info("forgot learned skill %s", name)
+        return name
 
 
 def bring_back(name):
-    """Takes up a forgotten skill again, through the same checks as a new one."""
-    name = slug(name)
-    kept = forgotten_dir() / name
-    if not is_learned(kept):
-        raise SkillProblem(f"no forgotten skill called {name}", "missing")
-    if place(name).exists():
-        raise SkillProblem(f"there is a skill called {name} already", "taken")
-    problem(name, *halves((kept / "SKILL.md").read_text()))
-    move(kept, skills_dir() / name)
-    logger.info("brought the learned skill %s back", name)
-    return name
+    """Takes up a forgotten skill again, through the same checks as a new one. Its name: another one when he now ships with that."""
+    with changing():
+        name = slug(name)
+        kept = forgotten_dir() / name
+        if not is_learned(kept):
+            raise SkillProblem(f"no forgotten skill called {name}", "missing")
+        back = aside(name) if name in repo_names() else name
+        if place(back).exists():
+            raise SkillProblem(f"there is a skill called {name} already", "taken")
+        write_atomic(kept / "SKILL.md", problem(back, *halves((kept / "SKILL.md").read_text()))[1])
+        move(kept, skills_dir() / back)
+        logger.info("brought the learned skill %s back", back)
+        return back
 
 
 def move(folder, target):
@@ -222,26 +248,27 @@ def move(folder, target):
 
 def switch(name, on):
     """Turns any skill on or off. Whether that changed anything."""
-    name = slug(name)
-    source, target = (off_dir(), skills_dir()) if on else (skills_dir(), off_dir())
-    if (source / name / "SKILL.md").is_file():
-        if (target / name).exists():
-            raise SkillProblem(f"there is a skill called {name} already", "taken")
-        move(source / name, target / name)
-        logger.info("skill %s switched %s", name, "on" if on else "off")
-        return True
-    if (target / name / "SKILL.md").is_file():
-        return False
-    raise SkillProblem(f"no skill called {name}", "missing")
+    with changing():
+        name = slug(name)
+        source, target = (off_dir(), skills_dir()) if on else (skills_dir(), off_dir())
+        if (source / name / "SKILL.md").is_file():
+            if (target / name).exists():
+                raise SkillProblem(f"there is a skill called {name} already", "taken")
+            move(source / name, target / name)
+            logger.info("skill %s switched %s", name, "on" if on else "off")
+            return True
+        if (target / name / "SKILL.md").is_file():
+            return False
+        raise SkillProblem(f"no skill called {name}", "missing")
 
 
 def halves(text):
     """(description, steps) of a SKILL.md, without the name and the title that stand in it."""
     body = re.sub(r"\A---\n.*?\n---\n", "", text, count=1, flags=re.S).strip()
     named = re.search(r"^name:\s*(.+)$", text, re.M)
-    title = f"# {named[1].strip().replace('-', ' ').capitalize()}" if named else ""
+    heading = f"# {title(named[1].strip())}" if named else ""
     first, _, rest = body.partition("\n")
-    return described(text), rest.strip() if title and first.strip() == title else body
+    return described(text), rest.strip() if heading and first.strip() == heading else body
 
 
 def stamp(text):
@@ -306,21 +333,28 @@ def index_text(limit=40):
     return "\n".join(f"- {row['name']}: {row['description']}" for row in rows) or "(none yet)"
 
 
+def aside(name):
+    """A free name for a learned skill whose own a shipped one has."""
+    for n in range(1, 100):
+        end = "-learned" + (f"-{n}" if n > 1 else "")
+        found = name[:SLUG_CHARS - len(end)].rstrip("-") + end
+        if not place(found).exists():
+            return found
+    raise SkillProblem(f"there are too many skills called {name}", "taken")
+
+
 def keep_learned(folder):
     """Move a learned skill out of the way of a repo skill of the same name, so the copy never deletes it."""
     folder = Path(folder)
     if not folder.exists() or not is_learned(folder):
         return None
-    for n in range(1, 100):
-        target = folder.with_name(f"{folder.name}-learned" + (f"-{n}" if n > 1 else ""))
-        if not target.exists() and not place(target.name).exists():
-            folder.rename(target)
-            text = (target / "SKILL.md").read_text() if (target / "SKILL.md").is_file() else ""
-            if text:
-                write_atomic(target / "SKILL.md", re.sub(r"^name: .*$", f"name: {target.name}", text, count=1, flags=re.M))
-            logger.warning("learned skill %s moved to %s: the repo now ships a skill of that name", folder.name, target.name)
-            return target
-    return None
+    target = folder.with_name(aside(folder.name))
+    folder.rename(target)
+    text = (target / "SKILL.md").read_text() if (target / "SKILL.md").is_file() else ""
+    if text:
+        write_atomic(target / "SKILL.md", re.sub(r"^name: .*$", f"name: {target.name}", text, count=1, flags=re.M))
+    logger.warning("learned skill %s moved to %s: the repo now ships a skill of that name", folder.name, target.name)
+    return target
 
 
 TOOLS = owner.fill_all([
