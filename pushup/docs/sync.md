@@ -1,16 +1,16 @@
-# Sync with nemurenai
+# Sync with the hub boxes
 
-The training data lives on banditbox and is mirrored to nemurenai and diablo-pi by Syncthing, so
+The training data lives on the desktop box and is mirrored to the standby box and the Pi by Syncthing, so
 the Diablo hub on either box can show it and add to it, and the app shows it from the hub. Two
 folders, and every file in them has one writer, so nothing ever conflicts:
 
-| folder id | path on every box | banditbox | nemurenai | diablo-pi | what |
+| folder id | path on every box | desktop box | standby box | Pi | what |
 | --- | --- | --- | --- | --- | --- |
 | `pushup` | `~/.local/state/pushup` | send only | receive only | receive only | `log.jsonl` and `overview.json` |
 | `pushup-inbox` | `~/.local/state/pushup-inbox` | receive only | send and receive | send and receive | training and sets from other devices |
 
-nemurenai and diablo-pi also pass the files on between each other, so the Pi stays current from
-nemurenai while banditbox is off. The Diablo hub writes its own inbox file,
+The standby box and the Pi also pass the files on between each other, so the Pi stays current from
+the standby box while the desktop box is off. The Diablo hub writes its own inbox file,
 `diablo-<hostname>.jsonl`, through its `workout_log` tool (hub/modules/workout.py).
 
 `pushup` carries an allow-list `.stignore` on both boxes, so the daemon's own state files
@@ -24,7 +24,7 @@ nemurenai while banditbox is off. The Diablo hub writes its own inbox file,
 
 ## log.jsonl
 
-One JSON object a line, appended by pushup on banditbox only. Never edit it from elsewhere.
+One JSON object a line, appended by pushup on the desktop box only. Never edit it from elsewhere.
 
 - A card's set: `{"ts", "exercise", "reps", "did", "result"}`, plus `session_id` and `set_no` when
   the card is a session of several sets, and `swapped`, the moves he tabbed past on that card.
@@ -73,7 +73,7 @@ pushup's rules. `schema` goes up when a field changes meaning.
 
 ## The inbox
 
-Each writer keeps its own file, `~/.local/state/pushup-inbox/<writer>.jsonl` on nemurenai, and only
+Each writer keeps its own file, `~/.local/state/pushup-inbox/<writer>.jsonl` on the standby box, and only
 appends to it. pushup reads every file there as part of its log: a real session makes the rest of its day a rest
 day, and the receipts and the overview count it all. With `recovery = "estimated"` the cards also
 steer around muscles a session tired.
