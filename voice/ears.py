@@ -429,6 +429,10 @@ class Mic:
     """
 
     STEP = wake.CHUNK // 4
+    # How much sound the card keeps while the callback is late. The least it offers is 20 ms, and on a busy box the
+    # callback takes up to 40: at a load of 10 the mic lost 138 ms in a minute and a half, with no overflow told, and
+    # nothing with this. It puts the sound here 10 to 20 ms later (2026-12-22).
+    BUFFER_S = 0.1
     echo = None
 
     def __init__(self, cfg):
@@ -458,7 +462,7 @@ class Mic:
                 log.warning("noise filter unavailable, hearing the raw mic: %s", error)
         self.stream = sd.InputStream(
             samplerate=wake.RATE, channels=1, dtype="float32", blocksize=self.STEP,
-            latency="low", device=pick_device(cfg.get("mic_device", "")), callback=self._callback,
+            latency=self.BUFFER_S, device=pick_device(cfg.get("mic_device", "")), callback=self._callback,
         )
 
     def _callback(self, data, frames, when, status):

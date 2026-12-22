@@ -810,7 +810,9 @@ to the default sink's monitor, the exact audio going out, through `parec`.
   canceller is given the tap 20 ms ahead of the echo it measured (`LEAD_S`), since it cannot take out a sound
   that reaches it before its reference. Until 2026-12-22 it was given 50 ms behind, which took out nothing:
   0.2 dB in the room. A mic piece whose reference is not here yet waits for it, 100 ms at most: the tap comes in
-  bursts, and one piece in ten was early. Until the first line up,
+  bursts, and one piece in ten was early. The sound card keeps 0.1 s for a late callback (`Mic.BUFFER_S`). With the
+  least it offers, 20 ms, a busy box dropped bits of the mic all the time without a word: the line up moved 745 times
+  in six days, in some replies every 8 s, and the words of a request went through the same mic. Until the first line up,
   about 4 s into the first reply after a start, nothing is cleaned and the gate above stays
   shut, as it does whenever libspeexdsp is missing (`ears_echo` 0 in config.toml turns the
   canceller off). The mic marks each 80 ms block it cleaned whole; `speak_until_named` feeds

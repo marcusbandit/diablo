@@ -935,6 +935,12 @@ class TestBargeIn(unittest.TestCase):
 
 
 class TestMicBlocks(unittest.TestCase):
+    def test_the_card_keeps_the_sound_of_several_late_callbacks(self):
+        with mock.patch.dict("sys.modules", sounddevice=mock.Mock()) as modules, mock.patch.object(ears.echo, "available", return_value=False):
+            ears.Mic({"ears_denoise": "0"})
+            asked = modules["sounddevice"].InputStream.call_args.kwargs
+        self.assertGreaterEqual(asked["latency"], 4 * ears.Mic.STEP / wake.RATE)
+
     def test_four_20ms_pieces_make_one_80ms_block_and_the_level_is_the_newest(self):
         mic = ears.Mic.__new__(ears.Mic)
         mic.queue = queue.Queue()
