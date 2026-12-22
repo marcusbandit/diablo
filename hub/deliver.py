@@ -21,6 +21,8 @@ logger = logging.getLogger(__name__)
 
 SOURCE = "hub"
 ACTION_TTL_S = 7 * 24 * 3600
+# What carries out an answer of a kind the core itself asks, put here by the module that asks it.
+own_actions = {}
 SPAN_RE = re.compile(r"<a\s+href=\"([^\"]*)\"\s*>(.*?)</a>|</?b>", re.IGNORECASE | re.DOTALL)
 TAG_RE = re.compile(r"<[^>]+>")
 MARKDOWN_RE = re.compile(r"([\\`*\[\]<>])")
@@ -160,7 +162,7 @@ async def run_action(question):
             return await asyncio.to_thread(pairask.decide, question["action"].get("ask"), questions.decision(question))
         except LookupError as error:
             raise questions.Refused(str(error)) from None
-    for act in parts.hooks(f"action {kind}"):
+    for act in (*own_actions.get(kind, ()), *parts.hooks(f"action {kind}")):
         return await asyncio.to_thread(act, question)
     raise questions.Refused("That did nothing.")
 

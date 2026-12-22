@@ -1,9 +1,9 @@
-"""The routes of the Chat apps page (docs/chats.md). No answer holds a key, and a code goes only to a device he paired."""
+"""The routes of the Chat apps page (docs/chats.md). No answer holds a key, and a code goes only to a device of his."""
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from ... import chatapps
+from ... import chatapps, devices
 from ...web import for_desk, require_token
 from . import keeping, pairing, store, talk
 from .words import PROBLEMS
@@ -20,8 +20,9 @@ def refuse(status, words):
 
 
 def his(caller):
-    """Only a device he paired says whose account is his. The hub's token, which his brain can reach, may not."""
-    if caller.get("master"):
+    """Only a device that counts as his says whose account is his. The hub's token, which his brain can reach, may not, nor a
+    device he has not approved."""
+    if not devices.his(caller):
         refuse(403, PROBLEMS["device"])
 
 

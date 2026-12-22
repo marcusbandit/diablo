@@ -86,6 +86,7 @@ gives these per component as `lacks`, `{tool: [what it lacks]}`, and `python -m 
 | artifacts | Artifacts | nothing | tools artifact_*, pack artifacts (docs/artifacts.md) |
 | skills | Skills | nothing | the Skills page: see, switch, write and edit what he knows how to do (docs/learning.md) |
 | connections | Connections | nothing | MCP servers he adds himself, each tool behind a gate, and the tool connection_propose (docs/connections.md) |
+| calendar | Calendars | connections; a calendar account he connected, or `DIABLO_CALENDAR_ICS` | a copy of his own calendars for what comes up (docs/calendar.md) |
 | study | Study plan and calendar | nothing | panel calendar and its tools; pack study |
 | attachments | Files in the web app | nothing | the paperclip, pasting and dropping files in the web app's composer |
 
@@ -167,7 +168,10 @@ reference, `".file:name"` in the same folder:
   `parts.ask("<moment>")` when one answer is enough:
   - `notice`, `async (Notice)`: before a message for the owner goes out (hub/notices.py). It may change
     the notice, add to it, or answer itself, and then nothing is sent.
-  - `calendar`, `(first, last)`: the calendar entries between two ISO dates, for what comes up (hub/upcoming.py).
+  - `calendar`, `(first, last)`: the calendar entries between two ISO dates, for what comes up (hub/upcoming.py). An entry
+    with `source` names the calendar it is from, and `starts` is its moment when it has one.
+  - `calendars read`, `()`: how far his own calendars were read: `google`, `whole` and the names in `late`. The part
+    answers it when it is off too, so a calendar nobody reads any more is not a free day.
   - `calendar card`, `(variant)`: the calendar as a card for his desktop. It raises a ValueError with the reason when there is none.
   - `health records`, `(kinds, since, until)`: what a watch or phone recorded, for when he got up.
   - `last heard`, `()`: when he last spoke in the part's own conversation, or None.
@@ -302,10 +306,10 @@ reference, `".file:name"` in the same folder:
 
 `tools` are its tools, declared in the folder's `tools.py`, which imports nothing heavy either:
 
-    from ...part import Tool
+    from ...part import ACT, Tool
 
     TOOLS = (
-        Tool(name="kettle_boil", run=".boil:tool", label="the kettle", private=False, locked=True, loaded=0),
+        Tool(name="kettle_boil", does=ACT, run=".boil:tool", label="the kettle", private=False, locked=True, loaded=0),
     )
 
 - `run` names the handler. Its file has a list `TOOLS` with what the model reads: `name`,
@@ -315,6 +319,32 @@ reference, `".file:name"` in the same folder:
   lets a turn from the desk run it while the screen is locked, and `loaded` is 0 unless every
   session needs it from the start. Each has to be said. `private` and `locked` may be a function of
   the arguments.
+- `does` is what a call of it does, and with that whether he is asked first (hub/gate.py). Each tool says it, or
+  tests/test_gate.py fails. It may be a function of the arguments.
+
+  | `does` | the call | he is asked |
+  |---|---|---|
+  | `READ` | looks something up, or shows or tells him something in his own apps | never |
+  | `ACT` | changes something of his: a setting, a list, a light, a file, a window | no, as before |
+  | `SPEAK` | says something to somebody else: a mail, a message, a call the hub speaks in | with a card |
+  | `MONEY` | spends his money or binds him to | with a card, every time |
+  | `PUBLISH` | puts something where others see it | with a card |
+  | `SIGN_IN` | signs in as him, or gives somebody access to what is his | with a card |
+
+  A tool that is asked about needs no code for it. The first call answers "Not run yet" and puts up a card with every
+  argument on it; after his yes the brain makes the same call again and it runs once. His yes holds for exactly those
+  arguments and that card, for an hour. A plain "yes" said or typed is one; a yes with a change in it is none. `MONEY`, `PUBLISH` and `SIGN_IN` take his yes only from a device of his or
+  Telegram. Such a call runs in the hub's own process, not in the session's.
+- `to` says whom or what the call reaches: the name of an argument, or a function of the arguments that gives an
+  address, a site or a number, always written the same way. With it the card offers Always, which holds for this tool and
+  exactly that one. `MONEY` never has it.
+- `card=".boil:card"` names a function of the arguments that says it better than the arguments as they are:
+  `{"question": "Order this at Example Shop?", "fields": [{"label": "Total", "value": "120 kr"}], "body": "..."}`. It
+  names everything he has to know, what is behind an id too. It is read again when the call comes back: when
+  it says something else by then, such as another total, he is asked again.
+- A tool that did nothing at all raises `gate.NotDone("why")`, and his yes stays good for another try. One that may
+  have done it answers in text.
+- `asks=True` is for a tool that puts up a card of its own and checks the yes itself, as mail_send does. Do not add one.
 - `refreshes` names the panel that shows what it changes, `busy` says what the hub is doing
   meanwhile, and `brain` is `session` or `api` for a tool only one of the two has. The rest stands
   in hub/part.py.

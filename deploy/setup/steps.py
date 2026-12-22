@@ -847,6 +847,8 @@ def phone(ctx):
     state = reply.data.get("state") if reply and reply.ok and isinstance(reply.data, dict) else ""
     if state == "paired":
         ui.ok(t("phone.paired", name=reply.data.get("device") or ""))
+        if reply.data.get("waits"):
+            ui.para(t("phone.approve"))
         return Outcome(DONE)
     ui.warn(t("phone.not_paired"))
     problems.append(t("phone.not_paired"))

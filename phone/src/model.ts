@@ -488,7 +488,7 @@ class Model {
     for (const base of candidates) {
       let paired;
       try {
-        paired = await new Hub(base, null, { fetch: fetchFn }).pair(code, deviceName());
+        paired = await new Hub(base, this.state.hubs.includes(base) ? this.token : null, { fetch: fetchFn }).pair(code, deviceName());
       } catch (error) {
         const status = error instanceof HubError ? error.status : 0;
         if (status === 403) {

@@ -280,9 +280,9 @@ class TestRoutes(Case):
         self.assertEqual(self.http.post("/v1/chatapps/pigeon/code").status_code, 409)
 
     def test_the_brain_can_make_nobody_the_owner(self):
-        self.caller = {"master": True}
-        for method, path in (("POST", ""), ("POST", "/check"), ("POST", "/code"), ("DELETE", "")):
-            self.assertEqual(self.http.request(method, f"/v1/chatapps/pigeon{path}", json={"values": {"token": "pg-1"}}).status_code, 403, path)
+        for self.caller in ({"master": True}, {"master": False, "device": {"name": "new phone", "waits": 1.0}}):
+            for method, path in (("POST", ""), ("POST", "/check"), ("POST", "/code"), ("DELETE", "")):
+                self.assertEqual(self.http.request(method, f"/v1/chatapps/pigeon{path}", json={"values": {"token": "pg-1"}}).status_code, 403, path)
         self.app.connect.assert_not_awaited()
 
 
