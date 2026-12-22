@@ -44,8 +44,10 @@ FastAPI, uvicorn, binds the Pi's Tailscale address (`DIABLO_HUB_BIND` in local.e
 - GET /v1/messages?limit=50&source= -> {"messages": [...]} newest last
 - POST /v1/facts {"text": str, "tags": [str]} -> {"id": int}
 - GET /v1/facts?q=&limit=20 -> {"facts": [...]}
-- GET /v1/settings -> {"settings": {...all settings merged with defaults...}}
-- GET /v1/settings/{key} -> {"key": str, "value": str|null}
+- GET /v1/settings -> {"settings": {...all settings merged with defaults...}, "secrets": {key: is it set}}.
+  Keys and tokens are left out of `settings` for a paired device; only the machine token reads them.
+- GET /v1/settings/{key} -> {"key": str, "value": str|null}; a key or token answers
+  {"key", "value": null, "secret": true, "set": bool} to a paired device
 - PUT /v1/settings/{key} {"value": str} -> {"ok": true}
 - PUT /v1/profile {"name": str, "embedding": [float], "threshold": float} -> {"ok": true}
 - GET /v1/profile -> {"name": str, "embedding": [float], "threshold": float} or 404

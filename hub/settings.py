@@ -1,4 +1,5 @@
 import logging
+import re
 
 from . import db, fishaudio, fleet, localenv, models
 
@@ -213,6 +214,12 @@ DEFAULTS = {
 
 
 BRAIN_BACKENDS = ("claude", "api")
+SECRET_RE = re.compile(r"(?:^|[._])(?:api_?key|key|token|secret|password|passwd|cookies?|credentials?)$", re.I)
+
+
+def secret(key):
+    """Whether a setting holds a key or a password, which a paired device may set and never read."""
+    return bool(SECRET_RE.search(str(key or "")))
 
 
 def brain_backend():
@@ -232,6 +239,13 @@ def get_all():
     for row in db.get_all_settings():
         merged[row["key"]] = models.setting(row["key"], row["value"])
     return merged
+
+
+def readable():
+    """(settings, secrets) for a paired device: everything but the keys, and for each key whether it is set."""
+    merged = get_all()
+    secrets = {key: bool(value) for key, value in merged.items() if secret(key)}
+    return {key: value for key, value in merged.items() if key not in secrets}, secrets
 
 
 def set_setting(key, value):

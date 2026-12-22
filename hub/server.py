@@ -3257,13 +3257,18 @@ def japanese_word_card(body: JapaneseWordIn, _: None = Depends(require_token)):
 
 
 @app.get("/v1/settings")
-def all_settings(_: None = Depends(require_token)):
-    return {"settings": app_settings.get_all()}
+def all_settings(caller: dict = Depends(require_token)):
+    """The hub's own boxes speak and transcribe with these keys, so only the machine token reads them."""
+    shown, secrets = app_settings.readable()
+    return {"settings": app_settings.get_all() if caller.get("master") else shown, "secrets": secrets}
 
 
 @app.get("/v1/settings/{key}")
-def read_setting(key: str, _: None = Depends(require_token)):
-    return {"key": key, "value": db.get_setting(key)}
+def read_setting(key: str, caller: dict = Depends(require_token)):
+    value = db.get_setting(key)
+    if not app_settings.secret(key):
+        return {"key": key, "value": value}
+    return {"key": key, "value": value if caller.get("master") else None, "secret": True, "set": bool(value)}
 
 
 @app.put("/v1/settings/{key}")
@@ -3330,6 +3335,7 @@ def read_brain(_: None = Depends(require_token)):
         "backend": brains.backend(),
         "model": brains.model_for(brains.backend()),
         "effort": brains.effort(),
+        "router": brains.backend() == "claude" and brains.route.enabled(),
         "describe": brains.describe(),
     }
 
