@@ -6,7 +6,7 @@ import sqlite3
 import threading
 import time
 
-from . import cues, grams, personas
+from . import changes, cues, grams, parts, personas
 
 _conn = None
 MESSAGE = "id, ts, source, role, text, meta, expressive, voiced"
@@ -431,10 +431,11 @@ def _open(db_path):
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
     conn.execute("PRAGMA journal_size_limit=67108864")
-    conn.executescript(_SCHEMA)
-    _add_columns(conn, "messages", {"expressive": "TEXT", "voiced": "TEXT"})
+    parts.upgrade(conn)
+    conn.executescript(_SCHEMA + parts.tables())
+    add_columns(conn, "messages", {"expressive": "TEXT", "voiced": "TEXT"})
     for table in PRACTICE_TABLES:
-        _add_columns(conn, table, {"lang": "TEXT NOT NULL DEFAULT 'ja'"})
+        add_columns(conn, table, {"lang": "TEXT NOT NULL DEFAULT 'ja'"})
     _keyed_by_lang(conn, "japanese_words", ("lang", "word"))
     _keyed_by_lang(conn, "japanese_cards", ("lang", "word", "how"))
     conn.commit()
@@ -443,8 +444,6 @@ def _open(db_path):
     from . import history
 
     history.install(conn)
-    from . import changes
-
     changes.trim(conn)
     return conn
 
@@ -474,9 +473,11 @@ def _keyed_by_lang(conn, table, key):
 PRACTICE_TABLES = ("japanese_words", "japanese_tries", "japanese_cards", "japanese_grammar", "japanese_said")
 
 
-def _add_columns(conn, table, columns):
-    """Columns a database from an older hub lacks, added empty: no row is rewritten."""
+def add_columns(conn, table, columns):
+    """Columns a database from an older hub lacks, added empty: no row is rewritten. A table that is not there yet is left to its SQL."""
     have = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+    if not have:
+        return
     for name, kind in columns.items():
         if name not in have:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
@@ -621,6 +622,40 @@ def max_ids():
         seq = _conn.execute("SELECT seq FROM sqlite_sequence WHERE name = 'messages'").fetchone()
         fact = _conn.execute("SELECT COALESCE(MAX(id), 0) FROM facts").fetchone()[0]
     return max(message, seq[0] if seq else 0), fact
+
+
+def log_changes():
+    """Makes sure every change is logged for a standby (hub/changes.py). False when that cannot be."""
+    with _lock:
+        return changes.ensure(_conn)
+
+
+def last_change():
+    """(seq, mark) of the last logged change, None when this database has no log."""
+    with _lock:
+        return changes.last(_conn)
+
+
+def changes_since(after, mark):
+    """Every row changed after that line of the log, or None when only a whole copy will do."""
+    return changes.delta(_path, after, mark) if log_changes() else None
+
+
+def _drop_links(conn, found):
+    """A main hub from before the thread links sends none, and no trigger makes them on a mirror: link_messages()
+    fills them if this one is ever the main hub."""
+    if "message_threads" not in found["counts"]:
+        conn.execute("DELETE FROM message_threads")
+        conn.execute(NOT_LINKED)
+
+
+def take_changes(found):
+    """Writes what changes_since() gave on the main hub into this mirror, or raises changes.Apart."""
+    from . import history
+
+    with _lock:
+        changes.apply(_conn, found, history.SEARCHED, _drop_links)
+        _totals.clear()
 
 
 def start_messages_at(first_id):

@@ -116,19 +116,14 @@ def measure(db, path, runs, only=()):
 def standby_minute(db, path):
     """What the main hub does for its standby after a minute of small writes."""
     copy = path + ".copy"
-    try:
-        from hub import changes
-    except ImportError:
-        changes = None
-    else:
-        changes.ensure()
+    logged = hasattr(db, "log_changes") and db.log_changes()
 
     def minute():
-        after = changes.cursor() if changes else None
+        after = db.last_change() if logged else None
         for n in range(30):
             db.set_setting(f"state.item{n}", str(time.time()))
-        if changes:
-            assert changes.delta(*after)["lines"]
+        if logged:
+            assert db.changes_since(*after)["lines"]
             return
         db.snapshot_to(copy)
         os.unlink(copy)
