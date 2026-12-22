@@ -1257,7 +1257,7 @@ def side_key():
 
 
 async def run_side(conv, text, images, on_step, decision=None, on_say=None, origin="", message_id=None, persona=None,
-                   guard=None, key=None, under=None, recap=None):
+                   guard=None, key=None, under=None, recap=None, on_text=None):
     """A request answered at once beside the busy turn: one that has nothing to do with it, or one for the
     other persona. A fork of the persona's own session answers it and is closed after the one turn. It has
     a turn file and a guard of its own, so neither its origin nor its lock ever replaces the busy turn's. Without a guard it takes over the limits of
