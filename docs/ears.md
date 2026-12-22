@@ -904,7 +904,7 @@ of the owner's short words 55% score over 0.34, of 1160 "stop", "no" and the lik
 - **In speech control** the same talk opens the next line, so nothing said during a reply is lost (#25). A bare "stop" over a reply
   stops the reply and leaves speech control on.
 - **Not while he talks to others**: on a call, with guests, dictating into another window, and in a practice talk or the tour the
-  name is needed. A block the canceller could not clean counts for nothing, so for the first 3 s after a start the name is needed too. If
+  name is needed. A block the canceller could not clean counts for nothing, so for about the first 4 s of talk after a start the name is needed too. If
   one of these begins just after he went quiet, he goes on.
 - Nothing of it leaves the box: the words come from the local Whisper, never from the hub's cloud fallback.
 
