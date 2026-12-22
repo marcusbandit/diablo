@@ -262,6 +262,7 @@ POST /v1/publish/connect connect require_token
 POST /v1/publish/disconnect disconnect require_token
 POST /v1/publish/down down require_token
 POST /v1/publish/pages/{artifact} put require_token
+POST /v1/purchases/page buy require_token
 POST /v1/questions ask_question require_token
 POST /v1/questions/cancel cancel_question require_token
 POST /v1/questions/{question_id}/answer answer_question require_token

@@ -986,6 +986,8 @@ Diablo's own browser (docs/browser.md, hub/parts/browser). Every change answers 
 - `POST /v1/browser/vault` with one of `{login: {site, name?, password, seed?}}`, `{card: {number, month, year, holder?}}` and `{csv}` saves it on the browser's
   machine and answers the same list, for a file with `kept` and `found`. `DELETE /v1/browser/vault/{id}` removes one, and with `unread` for the id puts a
   broken file aside. All three are for paired devices only.
+- `POST /v1/purchases/page` with `{tool, arguments, conv, guard, turn, persona}` runs purchase_quote and purchase_confirm of a session for the web shop
+  (docs/purchases.md) and answers `{text}`.
 
 ## Pictures
 

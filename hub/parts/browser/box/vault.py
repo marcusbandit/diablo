@@ -94,7 +94,7 @@ SHOWN = r"""all => {
   const drawn = (each, part) => { const held = getComputedStyle(each, part).content; if (/^".*"$/s.test(held)) mixed.push([where.get(each) ?? 0, held.slice(1, -1)]); };
   const walk = root => {
     for (const node of root.childNodes) {
-      if (node.nodeType === 3 && node.data.trim()) for (const held of [texts, mixed]) held.push([where.get(root.host || root) ?? 0, node.data]);
+      if (node.nodeType === 3 && node.data.trim()) for (const held of [texts, mixed]) held.push([where.get(root instanceof ShadowRoot ? root.host : root) ?? 0, node.data]);
       if (node.nodeType !== 1 || ['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE'].includes(node.tagName)) continue;
       drawn(node, '::before');
       if (node.shadowRoot) walk(node.shadowRoot);
@@ -164,6 +164,11 @@ def belongs(host, saved):
     """Whether a host is this one or stands under it."""
     host = str(host or "").lower().strip(".").removeprefix("www.")
     return bool(saved) and (host == saved or host.endswith(f".{saved}"))
+
+
+def is_till(host):
+    """Whether a host is a payment service, which shops send their customers to."""
+    return any(belongs(host, till) for till in TILLS)
 
 
 def same(host, saved):
@@ -751,13 +756,21 @@ class Typist:
                 return ""
         return "unsure"
 
+    def takes_card(self, shop):
+        """The pages a card may be typed on for this shop: its own, and those of a payment service."""
+        def fits(address):
+            host = urlsplit(address).hostname
+            return address.startswith(("https://", "http://") if self.plain else "https://") and (same(host, shop) or is_till(host))
+
+        return fits
+
+    async def sees_card(self, shop):
+        return any(field["kind"] == "number" for _, field in await self.fields(self.takes_card(shop)))
+
     async def pay_with_card(self, shop):
         """Fills in a card on a page of this shop, or of a payment service in it. Never its security code: he types that.
         Whether there was a place for a card, and whether it wants the code."""
-        def fits(address):
-            host = urlsplit(address).hostname
-            return address.startswith(("https://", "http://") if self.plain else "https://") and (same(host, shop) or any(belongs(host, till) for till in TILLS))
-
+        fits = self.takes_card(shop)
         if not fits(self.tab.page.url):
             raise Refused("moved")
         found = await self.fields(fits)

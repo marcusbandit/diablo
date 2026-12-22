@@ -976,7 +976,7 @@ class SigningIn(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(any(each["x"] <= box["x"] + 1 and each["y"] <= box["y"] + 1 and each["y"] + each["height"] >= box["y"] + box["height"] - 1 for each in boxes), name)
         self.assertTrue(await self.window.look(tab))
         await self.window.open("main", "http://bank.example.org/ways")
-        self.assertEqual(set(await self.covered(tab, "each => each.id")), {"plain", "coded", "drawn", "gone", "one", "two"})
+        self.assertEqual(set(await self.covered(tab, "each => each.id")), {"plain", "coded", "drawn", "gone", "one", "two", "linked"})
         self.assertNotIn("ulip", json.dumps(await self.window.read(tab)).lower())
         for address in ("closed", "low", "fixed", "loud"):
             await self.window.open("main", f"http://bank.example.org/{address}")
