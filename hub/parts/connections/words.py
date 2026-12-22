@@ -14,6 +14,7 @@ PROBLEMS = {
     "missing": "That connection is gone.",
     "device": "Only you can do that, from a paired device.",
     "key": "The server did not accept the key.",
+    "not_allowed": "The server does not let you do that.",
     "sign_in": "The server wants you to sign in or type a key.",
     "moved": "That address sends on to another one. Type the last address.",
     "no_server": "There is no MCP server at that address.",
@@ -26,6 +27,13 @@ PROBLEMS = {
     "stopped": "The program stopped by itself.",
     "no_program": "That program is not on this computer.",
     "unasked": "It waits for your yes.",
+    "no_sign_in": "This service has no sign in that works here. Use a key.",
+    "no_register": "This service does not let a new app sign in. Use a key.",
+    "signed_out": "You are signed out there. Sign in again.",
+    "no_renew": "The service you signed in at does not answer.",
+    "said_no": "The sign in was not finished.",
+    "late": "That sign in is over. Start it again.",
+    "paste": "That is not the address of the page you ended on.",
     "off": "That connection is off.",
     "other_tool": "That tool changed just now. Look at it again.",
     "resting": "The server does not answer right now.",
@@ -50,4 +58,12 @@ CARD = {
     "left": "Left it unconnected.",
     "gone": "That connection was already answered or removed.",
     "other": "The connection changed after I asked. Ask again from Connections.",
+}
+
+SIGN_IN = {
+    "app": "Diablo",
+    "done": "{name} is connected",
+    "failed": "That did not work",
+    "close": "You can close this page.",
+    "out": "{name} signed me out. Sign in again on the Connections page, and I can use it again.",
 }

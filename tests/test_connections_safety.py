@@ -14,7 +14,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from hub import answering, approval, db, deliver, duty, hisline, lineup, questions, server, settings
-from hub.parts.connections import asking, catalog, checking, gateway, keyring, servers, store, wire
+from hub.parts.connections import addresses, asking, catalog, checking, gateway, keyring, servers, store, wire
 from hub.parts.connections.words import PROBLEMS
 from hub.parts.telegram import bot
 from tests.test_connections import FAKE, HUB, KEY, URL, Case
@@ -508,16 +508,16 @@ class TestKept(Case):
 
     def test_a_number_is_no_address_of_his_own_network(self):
         for host in ("134744072", "0x08080808", "8.8.2056", "[::ffff:8.8.8.8]", "99999999999"):
-            self.assertRaises(wire.Problem, servers.address, f"http://{host}/mcp")
+            self.assertRaises(wire.Problem, addresses.address, f"http://{host}/mcp")
         for host in ("127.1", "2130706433", "box"):
-            servers.address(f"http://{host}/mcp")
+            addresses.address(f"http://{host}/mcp")
 
     def test_a_key_in_an_address_is_refused(self):
         for query in ("api_key=abc", "notesApiKey=abc", "token=x", "s=0123456789abcdef0123456789abcdef", "sk_example_0123456789abcdef0123456789", "X-Auth=a", "accessToken=a", "code=abc"):
             self.assertEqual(self.ask("POST", "", 400, name="Notes", url=f"{URL}?{query}")["detail"], PROBLEMS["address_key"])
         for query in ("team=blue", "author=alex", "keywords=a", "country_code=DK", "project_id=11111111-2222-3333-4444-555555555555", "project=my-very-long-project-name-number", "v2"):
-            self.assertEqual(servers.address(f"{URL}?{query}"), f"{URL}?{query}")
-        self.assertRaises(wire.Problem, servers.address, "https://n\u043etes.example.com/mcp")
+            self.assertEqual(addresses.address(f"{URL}?{query}"), f"{URL}?{query}")
+        self.assertRaises(wire.Problem, addresses.address, "https://n\u043etes.example.com/mcp")
 
     def test_a_standby_uses_none(self):
         self.add()

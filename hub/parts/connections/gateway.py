@@ -30,7 +30,7 @@ SPOKEN_S, CALL_S = 8, 25
 SLACK_S = 2
 LISTED_CHARS = 600_000
 TOLD_MOST = 100
-UNSENT = ("resting", "busy", "key", "off", "unasked", "no_program", "moved", "no_server")
+UNSENT = ("resting", "busy", "key", "off", "unasked", "no_program", "moved", "no_server", "not_allowed", "other_tool", "no_renew", "signed_out")
 RESULT_CHARS, SPOKEN_CHARS = 20000, 6000
 ARGUMENT_BYTES = 64 * 1024
 BODY_BYTES = 256 * 1024
@@ -138,20 +138,26 @@ def use(name, arguments, turn):
             return asking.ask(connection, tool, arguments, now, turn)
     spoken = turn.spoken
     try:
-        result = servers.run(connection, tool["tool"], arguments, SPOKEN_S if spoken else CALL_S)
+        result = servers.run(connection, tool["tool"], arguments, SPOKEN_S if spoken else CALL_S, lambda: may(name, tool))
     except wire.Problem as problem:
         logger.info("connection %s, %s: %s", connection["id"], tool["called"], problem.code)
         if yes and problem.code in UNSENT:
             store.give_back(yes)
-        said = f" {wrapped(connection, clipped(problem.answer, 500))}" if problem.code == "refused" and problem.answer else ""
+        said = f" {wrapped(connection, clipped(connection, problem.answer, 500))}" if problem.code == "refused" and problem.answer else ""
         unsure = " It may have been done all the same, so do not repeat it before you looked." if problem.code in ("slow", "stopped", "away") else ""
         return f"{connection['name']} did not do it: {PROBLEMS[problem.code]}{unsure}{said}"
-    text = clipped(words_of(keyring.scrub(result)), SPOKEN_CHARS if spoken else RESULT_CHARS) or "(nothing)"
+    text = clipped(connection, words_of(keyring.scrub(result, connection["id"])), SPOKEN_CHARS if spoken else RESULT_CHARS) or "(nothing)"
     return f"{'It failed. ' if result.get('isError') else ''}{wrapped(connection, text)}"
 
 
-def clipped(text, limit):
-    text = keyring.scrub(str(text or ""))
+def may(name, tool):
+    """Whether a tool is still the one the call was let through for, and no stricter."""
+    _, now = offered().get(name) or (None, None)
+    return now is not None and now["print"] == tool["print"] and now["gate"] in (tool["gate"], store.ALLOW)
+
+
+def clipped(connection, text, limit):
+    text = keyring.scrub(str(text or ""), connection["id"])
     return text if len(text) <= limit else f"{text[:limit]}\n[{len(text) - limit} more characters left out]"
 
 

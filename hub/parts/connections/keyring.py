@@ -49,9 +49,10 @@ def _save(data):
     tmp.replace(target)
 
 
-def put(connection_id, address, secret):
+def put(connection_id, address, secret, about=None):
+    """Keeps a key, or the tokens of a sign in with what is known about them."""
     with _lock:
-        _save({**_load(), connection_id: {"address": address, "secret": secret}})
+        _save({**_load(), connection_id: {"address": address, "secret": secret, **({"about": about} if about else {})}})
 
 
 def drop(connection_id):
@@ -61,10 +62,34 @@ def drop(connection_id):
             _save(data)
 
 
+def both(connection_id, address):
+    """(the key for this connection at this address, what is known about its sign in), as they stood at one moment."""
+    kept = _load().get(connection_id)
+    return (kept.get("secret") or "", dict(kept.get("about") or {})) if isinstance(kept, dict) and kept.get("address") == address else ("", {})
+
+
 def get(connection_id, address):
     """The key typed for this connection at this address, or nothing."""
-    kept = _load().get(connection_id)
-    return kept["secret"] if isinstance(kept, dict) and kept.get("address") == address and kept.get("secret") else ""
+    return both(connection_id, address)[0]
+
+
+def note(connection_id, grant, secret=None, **facts):
+    """Adds to what is known about this one sign in, and keeps its renewed tokens. Whether it still is the one that counts."""
+    with _lock:
+        data = _load()
+        kept = data.get(connection_id)
+        if not isinstance(kept, dict) or not grant or (kept.get("about") or {}).get("grant") != grant:
+            return False
+        kept["about"].update(facts)
+        if secret:
+            kept["secret"] = secret
+        _save(data)
+        return True
+
+
+def about(connection_id, address):
+    """What is known about its sign in, or nothing."""
+    return both(connection_id, address)[1]
 
 
 def _texts(value):
@@ -75,9 +100,9 @@ def _texts(value):
     return [value] if isinstance(value, str) and len(value) >= SHORTEST else []
 
 
-def own():
-    """Every key of every connection."""
-    return [text for kept in _load().values() if isinstance(kept, dict) for text in _texts(kept.get("secret"))]
+def own(of=None):
+    """Every key of every connection. With `of`, what a service made up itself is left out unless that is the connection."""
+    return [text for name, kept in _load().items() if isinstance(kept, dict) and (of is None or name == of or not kept.get("about")) for text in _texts(kept.get("secret"))]
 
 
 def _strings(value):
@@ -97,9 +122,9 @@ def leaks(value):
     return any(secret in text for text in (*parts, "".join(parts)) for secret in held)
 
 
-def scrub(value, also=""):
-    """What a server said without the keys of the connections, should it say one back. also is one not kept yet."""
-    held = sorted({*own(), *_texts(also)}, key=len, reverse=True)
+def scrub(value, of, also=""):
+    """What the server of a connection said without the keys, should it say one back. also is one not kept yet."""
+    held = sorted({*own(of), *_texts(also)}, key=len, reverse=True)
 
     def clean(each):
         if isinstance(each, dict):

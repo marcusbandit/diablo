@@ -1,4 +1,4 @@
-import type { ConnectionTool, Gate } from "@diablo/hub";
+import type { Connection, ConnectionTool, Gate } from "@diablo/hub";
 
 export const GATES: Gate[] = ["allow", "ask", "blocked"];
 
@@ -34,4 +34,19 @@ export function parted(line: string): string[] | null {
   if (quote) return null;
   if (part !== null) parts.push(part);
   return parts;
+}
+
+/** The connection he signed in to since then: a new one, or the one he did it for once it works again. */
+export function signedInSince(before: Connection[], now: Connection[], id?: string): Connection | undefined {
+  const had = new Map(before.map((c) => [c.id, c]));
+  return now.find((c) => {
+    if (c.auth !== "oauth" || c.state !== "on" || (id && c.id !== id)) return false;
+    const old = had.get(c.id);
+    return id ? old?.auth !== "oauth" || old.signed_out || old.url !== c.url : !old;
+  });
+}
+
+/** Whether a text is the address a sign in ends on. The hub takes each of those once. */
+export function landed(text: string): boolean {
+  return /^\S+\/v1\/connections\/signed-in\?\S*$/.test(text.trim());
 }

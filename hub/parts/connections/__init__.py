@@ -9,7 +9,7 @@ PART = Part(
     tables=".store:TABLES",
     screens=(Screen("connections", "Connections", icon="connections", words="mcp server service tools", place=43),),
     routes=".routes:router",
-    open_routes=".gateway:opened",
+    open_routes=".routes:landing",
     loops=(Loop("connections", ".checking:run"),),
     hooks={
         "session servers": ".gateway:servers_for",

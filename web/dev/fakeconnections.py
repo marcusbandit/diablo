@@ -1,5 +1,6 @@
 """The connections of the fake hub. Every address is answered here, so nothing goes out: notes.example.com takes the
-key `notes-key-123`, board.example.com takes any, moved.example.com sends on, and every other one is down."""
+key `notes-key-123`, board.example.com takes any, calendar.example.com wants him to sign in at login.example.org (any code
+is good), moved.example.com sends on, and every other one is down."""
 
 import sys
 from pathlib import Path
@@ -8,7 +9,7 @@ import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from tests import fakemcp  # noqa: E402
+from tests import fakemcp, fakesignin  # noqa: E402
 
 
 def tool(name, title, description, **asks):
@@ -21,18 +22,35 @@ NOTES = [tool("find_note", "Find a note", "Finds the notes that hold these words
          tool("delete_note", "Delete a note", "Deletes a note for good.", number="which one")]
 BOARD = [tool("list_cards", "List the cards", "Every open card with its column and its due date."),
          tool("move_card", "Move a card", "Moves a card to another column.", card="which card", column="where to")]
+CALENDAR = [tool("list_days", "Look at the calendar", "What is on these days.", first="from", last="to"),
+            tool("add_event", "Add an event", "Puts something in the calendar.", what="what", day="when")]
+
+
+class Calendar(fakesignin.Service):
+    """Says yes to every code, since nobody opens its page."""
+
+    def tokens(self, form):
+        if form["grant_type"] == "authorization_code":
+            form = {"grant_type": "refresh_token", "refresh_token": f"refresh-token-number-{self.number}"}
+        return super().tokens(form)
+
+
+calendar = Calendar(CALENDAR, home="https://calendar.example.com")
 servers = {"notes.example.com": fakemcp.Server(NOTES, wants={"authorization": "Bearer notes-key-123"}), "board.example.com": fakemcp.Server(BOARD)}
 
 
 def answer(request):
     if request.url.host == "moved.example.com":
         return httpx.Response(302, headers={"Location": "https://notes.example.com/mcp"})
+    if request.url.host in ("calendar.example.com", "login.example.org"):
+        return calendar(request)
     return servers[request.url.host](request) if request.url.host in servers else httpx.Response(503)
 
 
 def ready():
-    from hub.parts.connections import servers as links
+    from hub.parts.connections import addresses, servers as links
 
+    addresses.resolved = lambda host, deadline: []
     links.transport = fakemcp.transport(answer)
 
 

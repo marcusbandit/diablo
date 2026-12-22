@@ -1,17 +1,13 @@
 """The open links to his servers, and what the hub does when one is slow or gone."""
 
 import hashlib
-import ipaddress
 import json
 import logging
-import re
-import socket
 import threading
 import time
-from urllib.parse import parse_qsl, urlsplit
 
 from ... import events
-from . import catalog, keyring, store, wire
+from . import catalog, keyring, signin, store, wire
 from .wire import Problem
 
 logger = logging.getLogger(__name__)
@@ -22,12 +18,6 @@ FAILS = 2
 AT_ONCE = 4
 IDLE_S = 600
 DOWN = ("away", "slow", "stopped", "no_program", "busy")
-
-NUMBERS = re.compile(r"^(0x[0-9a-f]*|\d+)(\.(0x[0-9a-f]*|\d+)){0,3}$")
-KEYS = {"pass", "passwd", "pwd", "auth", "authorization", "credential", "credentials", "signature", "sig", "pat", "jwt", "bearer"}
-KEY_END = re.compile(r"(?:key|token|secret|password)s?$", re.I)
-UUID = re.compile(r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", re.I)
-WORD = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])")
 
 transport = None
 _lock = threading.Lock()
@@ -41,7 +31,11 @@ def command_print(command):
 
 
 def headers(auth, header, secret):
-    if auth == "bearer":
+    if auth == signin.OAUTH:
+        secret = secret["access"]
+    if auth != "none" and not isinstance(secret, str):
+        raise Problem("key")
+    if auth in ("bearer", signin.OAUTH):
         return {"Authorization": f"Bearer {secret}"}
     return {header: secret} if auth == "header" else {}
 
@@ -55,21 +49,41 @@ def link(connection, secret):
     return wire.Http(connection["address"], headers(connection["auth"], connection["header"], secret), transport)
 
 
-def _of(connection):
-    """The link that is open for it, or a new one when anything about it changed."""
+def _of(connection, deadline):
+    """The link that is open for it, or a new one when its key changed. Raises Problem when he switched it off or changed it meanwhile."""
     secret = keyring.get(connection["id"], connection["address"]) if connection["auth"] != "none" else ""
+    if secret and connection["auth"] == signin.OAUTH:
+        secret = {"access": signin.access(connection, deadline, transport)}
     if connection["auth"] != "none" and not secret:
         raise Problem("key")
     state = hashlib.sha256(json.dumps([connection["kind"], connection["address"], connection["auth"], connection["header"], secret]).encode()).hexdigest()
     with _lock:
+        now = store.get(connection["id"])
+        if now is None or not now["enabled"] or any(now[key] != connection[key] for key in ("kind", "address", "auth", "header")):
+            raise Problem("off")
         had, found = _open.get(connection["id"], (None, None))
         if had == state:
             return found
         fresh = link(connection, secret)
         _open[connection["id"]] = (state, fresh)
     if found:
-        found.finish()
+        found.retire()
     return fresh
+
+
+def _asked(connection, work, deadline):
+    """What the work with its link comes to. A token the server no longer takes is renewed once; nothing ran with the old one."""
+    link_now = _of(connection, deadline)
+    try:
+        return work(link_now)
+    except Problem as problem:
+        if problem.code != "key" or connection["auth"] != signin.OAUTH:
+            raise
+    signin.access(connection, deadline, transport, refused=link_now.client.headers["authorization"].partition(" ")[2])
+    try:
+        return work(_of(connection, deadline))
+    except Problem as problem:
+        raise Problem("signed_out") if problem.code == "key" else problem from None
 
 
 def drop(connection_id):
@@ -103,16 +117,23 @@ def _went(connection_id, code):
             _rest.pop(connection_id, None)
 
 
-def run(connection, tool, arguments, seconds):
-    """The answer of one call. Raises Problem."""
+def run(connection, tool, arguments, seconds, still=lambda: True):
+    """The answer of one call. still says, right before it goes, whether he lets the tool do it. Raises Problem."""
     if resting(connection["id"]):
         raise Problem("resting")
     with _lock:
         slot = _slots.setdefault(connection["id"], threading.BoundedSemaphore(AT_ONCE))
     if not slot.acquire(blocking=False):
         raise Problem("busy")
+    deadline = wire.Deadline(seconds)
+
+    def call(link):
+        if not still():
+            raise Problem("other_tool")
+        return link.call("tools/call", {"name": tool, "arguments": arguments}, deadline)
+
     try:
-        found = _of(connection).call("tools/call", {"name": tool, "arguments": arguments}, wire.Deadline(seconds))
+        found = _asked(connection, call, deadline)
     except Problem as problem:
         _went(connection["id"], problem.code)
         raise
@@ -136,8 +157,9 @@ def check(connection_id, seconds=CHECK_S):
     connection = store.get(connection_id)
     if connection is None or connection["question"] or not connection["enabled"]:
         return connection
+    deadline = wire.Deadline(seconds)
     try:
-        listed, code = catalog.of(connection, _of(connection).tools(wire.Deadline(seconds))), ""
+        listed, code = catalog.of(connection, _asked(connection, lambda link: link.tools(deadline), deadline)), ""
     except Problem as problem:
         listed, code = None, problem.code
     with store.changing:
@@ -155,45 +177,3 @@ def check(connection_id, seconds=CHECK_S):
 
 def changed_now():
     events.publish({"kind": "connections"})
-
-
-def private_host(host):
-    """Whether an address stays on his own network, where it may be plain http."""
-    host = (host or "").rstrip(".").lower()
-    try:
-        address = ipaddress.ip_address(socket.inet_ntoa(socket.inet_aton(host)) if NUMBERS.match(host) else host)
-        address = getattr(address, "ipv4_mapped", None) or address
-    except (ValueError, OSError):
-        if NUMBERS.match(host):
-            return False
-        return "." not in host or host.endswith((".local", ".lan", ".internal", ".home.arpa", ".localhost", ".ts.net"))
-    return address.is_loopback or address.is_private or address in ipaddress.ip_network("100.64.0.0/10")
-
-
-def keyed(query):
-    """Whether an address carries what looks like a key behind its question mark, also one without a name."""
-    for name, value in parse_qsl(query, keep_blank_values=True):
-        words = [name.lower(), *(word.lower() for word in WORD.findall(name))]
-        if value and (name.lower() == "code" or any(word in KEYS or KEY_END.search(word) for word in words)):
-            return True
-        if any(len(each) >= 32 and re.fullmatch(r"[A-Za-z0-9_.~+/=-]+", each) and re.search(r"\d", each) and not UUID.match(each) for each in (name, value)):
-            return True
-    return False
-
-
-def address(text):
-    """An address as it is kept. Raises Problem for one no key may be sent to."""
-    text = str(text or "").strip()
-    try:
-        found = urlsplit(text)
-        port = found.port
-    except ValueError:
-        raise Problem("address") from None
-    if found.scheme not in ("http", "https") or not found.hostname or found.username or found.password or not text.isascii() or not text.isprintable() or " " in text or len(text) > 2000:
-        raise Problem("address")
-    if found.scheme == "http" and not private_host(found.hostname):
-        raise Problem("open_line")
-    if keyed(found.query):
-        raise Problem("address_key")
-    netloc = f"[{found.hostname}]" if ":" in found.hostname else found.hostname
-    return found._replace(netloc=f"{netloc}:{port}" if port else netloc, fragment="").geturl()

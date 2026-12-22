@@ -183,6 +183,10 @@ class Link:
         self.finished = True
         self.close()
 
+    def retire(self):
+        """Another link takes its place."""
+        self.finish()
+
 
 class Http(Link):
     def __init__(self, address, headers=None, transport=None):
@@ -204,6 +208,9 @@ class Http(Link):
     def finish(self):
         super().finish()
         self.client.close()
+
+    def retire(self):
+        """Another link takes its place, as with a renewed token. The calls under way end by themselves."""
 
     def tell(self, method, deadline):
         self._send({"jsonrpc": "2.0", "method": method}, None, deadline)
@@ -235,7 +242,7 @@ class Http(Link):
     def _check(self, reply):
         status = reply.status_code
         if status in (401, 403):
-            raise Problem("key", reply.headers.get("www-authenticate", ""))
+            raise Problem("key" if status == 401 else "not_allowed", reply.headers.get("www-authenticate", ""))
         if 300 <= status < 400:
             raise Problem("moved")
         if status == 404 and self.session.get("Mcp-Session-Id"):

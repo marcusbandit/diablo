@@ -99,6 +99,17 @@
   color: var(--muted);
 }
 
+.link-door {
+  grid-column: 1 / -1;
+  justify-self: start;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.plan-body[hidden] {
+  display: none;
+}
+
 .plan-idea .link-ask::before {
   content: "\201c";
 }

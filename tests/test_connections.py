@@ -17,7 +17,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from hub import agent, claudecli, components, db, deliver, devices, lockguard, questions, server, settings, skillbook, streamer, tools
-from hub.parts.connections import asking, catalog, checking, gateway, keyring, servers, store, wire
+from hub.parts.connections import addresses, asking, catalog, checking, gateway, keyring, servers, store, wire
 from hub.parts.connections.words import CARD, PROBLEMS
 from tests.fakemcp import TOOLS, Server, transport
 
@@ -123,9 +123,9 @@ class TestAdding(Case):
 
     def test_plain_http_is_for_his_own_network(self):
         for host in ("localhost", "127.0.0.1", "192.168." + "1.4", "[::1]", "box", "box.local"):
-            servers.address(f"http://{host}:8000/mcp")
+            addresses.address(f"http://{host}:8000/mcp")
         for host in ("example.com", "8.8.8.8", "box.local.example.com"):
-            self.assertRaises(wire.Problem, servers.address, f"http://{host}/mcp")
+            self.assertRaises(wire.Problem, addresses.address, f"http://{host}/mcp")
 
     def test_a_redirect_gets_no_key_and_no_second_request(self):
         for status in (301, 302, 303, 307, 308):

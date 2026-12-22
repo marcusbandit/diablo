@@ -3,6 +3,7 @@
 httpx counts its timeout anew for each read, so a server that sends one letter at a time would never run into it.
 """
 
+import ipaddress
 import socket
 import threading
 import time
@@ -14,16 +15,16 @@ _now = threading.local()
 
 
 class within:
-    """Everything this thread sends or reads inside ends at the deadline."""
+    """Everything this thread sends or reads inside ends at the deadline, and with public it goes nowhere on his own network."""
 
-    def __init__(self, deadline):
-        self.deadline = deadline
+    def __init__(self, deadline, public=False):
+        self.end, self.public = deadline.end, public
 
     def __enter__(self):
-        _now.end = self.deadline.end
+        _now.end, _now.public = self.end, self.public
 
     def __exit__(self, *_):
-        _now.end = None
+        _now.end, _now.public = None, False
 
 
 def _left(timeout, error):
@@ -57,7 +58,7 @@ class Stream(httpcore.NetworkStream):
         return self.stream.get_extra_info(info)
 
 
-def _found(host, port, timeout):
+def found(host, port, timeout):
     """The addresses of a name. The lookup itself cannot be stopped, so a thread is left to it when it takes too long."""
     out = []
 
@@ -83,7 +84,9 @@ class Backend(httpcore.NetworkBackend):
 
     def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
         failed = None
-        for address in _found(host, port, _left(timeout, httpcore.ConnectTimeout)):
+        for address in found(host, port, _left(timeout, httpcore.ConnectTimeout)):
+            if getattr(_now, "public", False) and not ipaddress.ip_address(address.partition("%")[0]).is_global:
+                raise httpcore.ConnectError("not a public address")
             try:
                 return Stream(self.under.connect_tcp(address, port, _left(timeout, httpcore.ConnectTimeout), local_address, socket_options))
             except (httpcore.ConnectError, httpcore.ConnectTimeout) as error:
