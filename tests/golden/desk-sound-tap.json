@@ -1,0 +1,140 @@
+{
+ "another output, all well": {
+  "gave": "headphones",
+  "ran": [
+   "run pactl get-default-sink timeout=5",
+   "start parec --device=speakers.monitor --format=float32le --rate=16000 --channels=1 --raw --latency-msec=40",
+   "2 times:",
+   "  sleep 30",
+   "  run pactl get-default-sink timeout=5",
+   "  terminated",
+   "run pactl get-default-sink timeout=5",
+   "start parec --device=headphones.monitor --format=float32le --rate=16000 --channels=1 --raw --latency-msec=40",
+   "sleep 30",
+   "run pactl get-default-sink timeout=5",
+   "sleep 30",
+   "  terminated"
+  ]
+ },
+ "no output, all well": {
+  "gave": "speakers",
+  "ran": [
+   "2 times:",
+   "  run pactl get-default-sink timeout=5",
+   "  sleep 30",
+   "2 times:",
+   "  run pactl get-default-sink timeout=5",
+   "start parec --device=speakers.monitor --format=float32le --rate=16000 --channels=1 --raw --latency-msec=40",
+   "sleep 30",
+   "  terminated"
+  ]
+ },
+ "another output, no PipeWire tools": {
+  "gave": "",
+  "ran": [
+   "4 times:",
+   "  run pactl get-default-sink timeout=5",
+   "  sleep 30"
+  ]
+ },
+ "no output, no PipeWire tools": {
+  "gave": "",
+  "ran": [
+   "3 times:",
+   "  run pactl get-default-sink timeout=5",
+   "  sleep 30"
+  ]
+ },
+ "another output, nothing answers": {
+  "gave": "",
+  "ran": [
+   "4 times:",
+   "  run pactl get-default-sink timeout=5",
+   "  sleep 30"
+  ]
+ },
+ "no output, nothing answers": {
+  "gave": "",
+  "ran": [
+   "3 times:",
+   "  run pactl get-default-sink timeout=5",
+   "  sleep 30"
+  ]
+ },
+ "another output, everything hangs": {
+  "gave": "",
+  "ran": [
+   "4 times:",
+   "  run pactl get-default-sink timeout=5",
+   "  sleep 30"
+  ]
+ },
+ "no output, everything hangs": {
+  "gave": "",
+  "ran": [
+   "3 times:",
+   "  run pactl get-default-sink timeout=5",
+   "  sleep 30"
+  ]
+ },
+ "another output, volumes cannot be set": {
+  "gave": "headphones",
+  "ran": [
+   "run pactl get-default-sink timeout=5",
+   "start parec --device=speakers.monitor --format=float32le --rate=16000 --channels=1 --raw --latency-msec=40",
+   "2 times:",
+   "  sleep 30",
+   "  run pactl get-default-sink timeout=5",
+   "  terminated",
+   "run pactl get-default-sink timeout=5",
+   "start parec --device=headphones.monitor --format=float32le --rate=16000 --channels=1 --raw --latency-msec=40",
+   "sleep 30",
+   "run pactl get-default-sink timeout=5",
+   "sleep 30",
+   "  terminated"
+  ]
+ },
+ "no output, volumes cannot be set": {
+  "gave": "speakers",
+  "ran": [
+   "2 times:",
+   "  run pactl get-default-sink timeout=5",
+   "  sleep 30",
+   "2 times:",
+   "  run pactl get-default-sink timeout=5",
+   "start parec --device=speakers.monitor --format=float32le --rate=16000 --channels=1 --raw --latency-msec=40",
+   "sleep 30",
+   "  terminated"
+  ]
+ },
+ "another output, no players": {
+  "gave": "headphones",
+  "ran": [
+   "run pactl get-default-sink timeout=5",
+   "start parec --device=speakers.monitor --format=float32le --rate=16000 --channels=1 --raw --latency-msec=40",
+   "2 times:",
+   "  sleep 30",
+   "  run pactl get-default-sink timeout=5",
+   "  terminated",
+   "run pactl get-default-sink timeout=5",
+   "start parec --device=headphones.monitor --format=float32le --rate=16000 --channels=1 --raw --latency-msec=40",
+   "sleep 30",
+   "run pactl get-default-sink timeout=5",
+   "sleep 30",
+   "  terminated"
+  ]
+ },
+ "no output, no players": {
+  "gave": "speakers",
+  "ran": [
+   "2 times:",
+   "  run pactl get-default-sink timeout=5",
+   "  sleep 30",
+   "2 times:",
+   "  run pactl get-default-sink timeout=5",
+   "start parec --device=speakers.monitor --format=float32le --rate=16000 --channels=1 --raw --latency-msec=40",
+   "sleep 30",
+   "  terminated"
+  ]
+ }
+}

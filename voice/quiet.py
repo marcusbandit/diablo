@@ -232,7 +232,7 @@ def probe():
     desk = look()
     key, full = window(desk)
     title, visible = in_view(desk)
-    nodes = streams()
+    nodes = desk.platform.mixer.nodes()
     playing = sound(nodes)
     status = desk.players
     if playing is not None and status:
@@ -297,13 +297,13 @@ def _ears_post(path, body, opener, timeout=5, whole=False):
 
 def play(wait_s=START_WAIT_S, sleep=time.sleep, clock=time.monotonic):
     """Resumes Spotify where he left it using real user input only."""
-    from . import desktop, hands, window
+    from . import platform
 
     found = players() or {}
     how = "resumed"
     if SPOTIFY not in found:
         if not spotify_running():
-            ok, why = hands.open_app_via_launcher("Spotify")
+            ok, why = platform.act("launch", "start", "Spotify")
             if not ok:
                 return {"ok": False, "why": f"could not start Spotify: {why}"}
             how = "started"
@@ -314,10 +314,10 @@ def play(wait_s=START_WAIT_S, sleep=time.sleep, clock=time.monotonic):
             sleep(0.5)
         sleep(1.0)
     if (run(["playerctl", "-p", SPOTIFY, "status"]) or "").strip() != "Playing":
-        sp_win, _ = window.find(SPOTIFY)
+        sp_win, _ = platform.standing().windows.find(SPOTIFY)
         if sp_win is not None:
-            window.bring(sp_win["address"])
-        if desktop.press_key("playpause") != "ok":
+            platform.act("windows", "bring", sp_win["address"])
+        if not platform.act("input", "key", "playpause")[0]:
             return {"ok": False, "why": "Spotify would not play"}
     until = clock() + PLAYING_WAIT_S
     while (run(["playerctl", "-p", SPOTIFY, "status"]) or "").strip() != "Playing":

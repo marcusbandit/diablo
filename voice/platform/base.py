@@ -36,11 +36,15 @@ class Audio(Protocol):
     def default_output(self) -> str:
         """The name of the output sound plays to by default, or ""."""
 
-    def monitor(self, rate: int):
-        """A process whose stdout is what the speakers play: mono float32 at rate."""
+    def monitor(self, rate: int, output: str = ""):
+        """A process whose stdout is what the speakers play: mono float32 at rate. output names the one to
+        listen to, the default one without it."""
 
     def play_file(self, path: str):
-        """A process playing one sound file."""
+        """A process playing one sound file under Diablo's own name."""
+
+    def record(self, path: str):
+        """A process writing the default microphone to a file until it is told to stop."""
 
 
 class Mixer(Protocol):
@@ -50,8 +54,14 @@ class Mixer(Protocol):
     def streams(self) -> list | None:
         """The playback streams with their volumes; None when they could not be read."""
 
+    def nodes(self) -> list | None:
+        """Every stream that plays or records, with its state; None when they could not be read."""
+
     def set_soft(self, index: int, values: list) -> tuple:
         """Sets a stream's own gain without touching the volume its app saved."""
+
+    def set_volume(self, index: int, values: list) -> tuple:
+        """Sets the volume the mixer shows for a stream, which is saved for its app."""
 
 
 class Windows(Protocol):
@@ -113,10 +123,21 @@ class Capture(Protocol):
     def screenshot(self, region: tuple | None = None) -> bytes | None:
         """A ppm of the region (x, y, w, h), or of every screen, without Diablo's own cards."""
 
+    def grab(self, region: tuple) -> tuple:
+        """(ppm, why): the same for one region with the reason there is none, "" when the capture ran and gave
+        no picture."""
+
+    def monitor(self, name: str, scale: float = 1.0, quality: int = 80) -> tuple:
+        """(jpeg, why): one screen by its name, scaled, for a turn he waits on."""
+
 
 class Ocr(Protocol):
     def ocr(self, region: tuple) -> tuple | None:
         """(words, size): every word in the region with its box, and the image size."""
+
+    def read(self, image: bytes) -> tuple:
+        """(words, why): every word of a ppm with its box, or None and the reason, "" when the reader ran and
+        failed."""
 
 
 class Accessibility(Protocol):
@@ -124,6 +145,12 @@ class Accessibility(Protocol):
 
     def read(self, window: dict, monitors: list):
         """One walk of the window's accessibility tree: its controls, texts and a hint."""
+
+    def listing(self) -> bool | None:
+        """Whether the apps are asked to list their controls, None when unknown."""
+
+    def ask(self, on: bool) -> tuple:
+        """Asks the apps to list their controls, or no longer to. Browsers only do it while somebody reads along."""
 
 
 class Clipboard(Protocol):
@@ -142,8 +169,18 @@ class Media(Protocol):
     def statuses(self) -> dict:
         """{player instance: status in lower case}, the players with nothing loaded too."""
 
+    def playing(self) -> list:
+        """The names of the players that play right now, one for each instance."""
+
+    def status(self, player: str) -> str:
+        """Playing, Paused or Stopped, "" when it does not say."""
+
+    def tell(self, player: str, action: str) -> tuple:
+        """Tells one player play or pause and nothing else, for the hold, which asks status() whether it did."""
+
     def control(self, action: str, player: str = "") -> tuple:
-        """play, pause, toggle, next, previous or stop."""
+        """play, pause, toggle, next, previous or stop, as he asked for it: a pause he orders is one the hold
+        never takes back."""
 
 
 class Lock(Protocol):
@@ -159,7 +196,8 @@ class Idle(Protocol):
 
 
 class Notify(Protocol):
-    def send(self, title: str, body: str = "") -> tuple: ...
+    def send(self, title: str, body: str = "", app: str = "", icon: str = "") -> tuple:
+        """Shows a note. app and icon say whose it is."""
 
 
 class Launch(Protocol):
@@ -175,6 +213,9 @@ class Launch(Protocol):
 
     def open(self, target: str) -> tuple:
         """Opens a link or a file with its default app."""
+
+    def browse(self, url: str, new_tab: bool = True) -> tuple:
+        """Goes to an address in the browser he has open, or the one that starts, the way he would."""
 
 
 class Platform:
