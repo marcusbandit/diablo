@@ -1,6 +1,7 @@
 DELETE /v1/approvals/rules/{rule_id} revoke_rule require_token
 DELETE /v1/devices/{device_id} revoke_device require_token
 DELETE /v1/phone/recipes/{name} phone_recipe_remove require_token
+DELETE /v1/queue/{client_id} take_back require_token
 DELETE /v1/usage/left/{service} usage_left_clear require_token
 GET / root open
 GET /api/events phone_events open
@@ -67,6 +68,7 @@ GET /v1/phone/trip phone_trip_state require_token
 GET /v1/proactive proactive_view require_token
 GET /v1/profile read_profile require_token
 GET /v1/questions list_questions require_token
+GET /v1/queue queue require_token
 GET /v1/read read_marks require_token
 GET /v1/reminders list_reminders require_token
 GET /v1/screen/items screen_items require_token
@@ -157,6 +159,8 @@ POST /v1/proxy/completions proxy_completions require_api_token
 POST /v1/questions ask_question require_token
 POST /v1/questions/cancel cancel_question require_token
 POST /v1/questions/{question_id}/answer answer_question require_token
+POST /v1/queue send require_token
+POST /v1/queue/{client_id}/now now require_token
 POST /v1/read mark_read require_token
 POST /v1/resolve resolve_words require_token
 POST /v1/restart restart require_token
@@ -198,6 +202,7 @@ PUT /v1/brain write_brain require_token
 PUT /v1/character write_character require_token
 PUT /v1/coach/settings coach_settings_put require_token
 PUT /v1/profile put_profile require_token
+PUT /v1/queue/{client_id} change require_token
 PUT /v1/sections put_sections require_token
 PUT /v1/settings/{key} write_setting require_token
 PUT /v1/usage/left/{service} usage_left_set require_token

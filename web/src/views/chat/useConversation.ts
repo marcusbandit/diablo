@@ -1,4 +1,4 @@
-import type { Block, HubEvent, Message, Pending as PendingAsk } from "@diablo/hub";
+import { HubError, type Block, type HubEvent, type Message, type Pending as PendingAsk } from "@diablo/hub";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { asksIn } from "../../lib/asks";
 import { errorText, useHub, useHubEvents } from "../../lib/hub";
@@ -6,10 +6,13 @@ import { clientIdOf, hearWords, mergeMessages, newClientId, patchQuestion, type 
 import { readOutbox, stillOpen, writeOutbox, type Outgoing } from "../../lib/outbox";
 import { useToast } from "../../lib/toast";
 import { standing, unread } from "../../lib/versions";
+import { useQueue } from "./useQueue";
 
 const PAGE = 60;
 const OLDER = 40;
 export const SOURCE = "web";
+/** The hub answers a line itself but keeps no queue: the standby while the main one is away. */
+const NO_QUEUE = [404, 405, 503];
 
 /** One room's conversation: its messages, the lines on their way out and what waits for his answer. */
 export function useConversation(id: string) {
@@ -24,11 +27,13 @@ export function useConversation(id: string) {
   const [old, setOld] = useState<Message[]>([]);
   const [spoken, setSpoken] = useState<Spoken[]>([]);
   const [asks, setAsks] = useState<PendingAsk[]>([]);
+  const queue = useQueue(id);
+  const { lines: queued, read: readQueue, setLines, news } = queue;
   const current = useRef(id);
   const lastId = useRef(0);
   const flying = useRef(new Set<string>());
-  const now = useRef({ messages, pending });
-  now.current = { messages, pending };
+  const now = useRef({ messages, pending, queued });
+  now.current = { messages, pending, queued };
   current.current = id;
   lastId.current = messages.length ? messages[messages.length - 1].id : 0;
 
@@ -46,7 +51,7 @@ export function useConversation(id: string) {
         setMessages(page);
         setMore(page.length >= PAGE);
         setLoaded(true);
-        setPending((p) => stillOpen(p, page, flying.current));
+        settleSoon.current();
       },
       (e) => {
         setLoaded(true);
@@ -90,30 +95,29 @@ export function useConversation(id: string) {
     }
   }, [hub, id]);
 
-  /** Asks the hub what became of the lines still open. It takes a line out again when its turn crashes, and
-   * may have answered one whose request was cut off. */
+  /** Asks the hub what became of the lines still open. It may have one whose request was cut off, in its
+   * queue or answered already, and it takes a line out of the history again when its turn crashes. */
   const settle = useCallback(async () => {
-    const open = new Set(now.current.pending.map((x) => x.clientId));
+    const open = new Set([...now.current.pending.map((x) => x.clientId), ...now.current.queued.map((x) => x.client_id)]);
     if (!open.size) return;
     const mine = now.current.messages.filter((m) => m.role === "user" && open.has(clientIdOf(m) ?? ""));
     const from = Math.min(lastId.current + 1, ...mine.map((m) => m.id));
-    const rows = await hub.messages(id, { after: from - 1, limit: 200 });
+    const [rows, lines] = await Promise.all([hub.messages(id, { after: from - 1, limit: 200 }), readQueue().catch(() => [])]);
     if (current.current !== id) return;
     const kept = new Set(rows.map((m) => m.id));
     const gone = new Set(mine.filter((m) => !kept.has(m.id)).map((m) => m.id));
     setMessages((have) => mergeMessages(have.filter((m) => !gone.has(m.id)), rows));
-    setPending((p) => stillOpen(p, rows, flying.current));
-  }, [hub, id]);
-  const settleSoon = useCallback(() => {
-    refresh().then(settle).catch(() => {});
-  }, [refresh, settle]);
+    setPending((p) => stillOpen(p, rows, flying.current, new Set(lines.map((x) => x.client_id))));
+  }, [hub, id, readQueue]);
+  const settleSoon = useRef(() => {});
+  settleSoon.current = () => void refresh().then(settle).catch(() => {});
 
   const wasLive = useRef(link === "live");
   useEffect(() => {
-    if (link === "live" && !wasLive.current) settleSoon();
+    if (link === "live" && !wasLive.current) settleSoon.current();
     wasLive.current = link === "live";
     if (link !== "live") setSpoken([]);
-  }, [link, settleSoon]);
+  }, [link]);
 
   useEffect(() => {
     if (!spoken.length) return;
@@ -130,7 +134,7 @@ export function useConversation(id: string) {
       refresh();
       loadAsks();
     } else if (e.kind === "turn" && e.section === id && (e.state === "done" || e.state === "failed")) {
-      settleSoon();
+      settleSoon.current();
       loadAsks();
     } else if (e.kind === "question" && e.question && typeof e.question === "object") {
       const question = e.question as Block;
@@ -165,20 +169,33 @@ export function useConversation(id: string) {
       const text = line.text.trim();
       if (!text) return;
       const { clientId = newClientId(), attachments, edits, replyTo } = line;
-      const out: Outgoing = { clientId, text, ts: Date.now() / 1000, state: "sending", attachments, edits, replyTo };
+      // An edit takes back everything after the line, so what he is answering now goes with it.
+      const first = line.now || edits != null;
+      const out: Outgoing = { clientId, text, ts: Date.now() / 1000, state: "sending", attachments, edits, replyTo, now: first };
+      const extra = {
+        ...(attachments?.length ? { attachments } : {}),
+        ...(edits != null ? { edits } : {}),
+        ...(replyTo != null ? { reply_to: replyTo } : {}),
+      };
       const others = (p: Outgoing[]) => p.filter((x) => x.clientId !== clientId);
       setPending((p) => [...others(p), out]);
       flying.current.add(clientId);
       try {
-        await hub.chat(id, text, clientId, SOURCE, {
-          ...(attachments?.length ? { attachments } : {}),
-          ...(edits != null ? { edits } : {}),
-          ...(replyTo != null ? { reply_to: replyTo } : {}),
-        });
-        await refresh();
+        const before = news.current;
+        try {
+          const kept = await hub.sendQueued(id, text, clientId, SOURCE, { ...extra, ...(first ? { now: true } : {}) });
+          if (current.current !== id) return;
+          // The event with the new queue came first most times; this is for when it did not.
+          if (kept && before === news.current) setLines((have) => [...have.filter((x) => x.client_id !== clientId), kept]);
+          if (!kept) await refresh();
+        } catch (e) {
+          if (!(e instanceof HubError) || !NO_QUEUE.includes(e.status)) throw e;
+          await hub.chat(id, text, clientId, SOURCE, extra);
+          await refresh();
+        }
         setPending(others);
       } catch (e) {
-        // The turn crashed, or only the connection did and he is still at it: the hub knows which.
+        // The hub refused it, or only the connection broke and the hub has it: it knows which.
         flying.current.delete(clientId);
         setPending((p) => p.map((x) => (x.clientId === clientId ? { ...x, error: errorText(e) } : x)));
         await settle().catch(() => setPending((p) => p.map((x) => (x.clientId === clientId ? { ...x, state: "failed" } : x))));
@@ -186,7 +203,7 @@ export function useConversation(id: string) {
         flying.current.delete(clientId);
       }
     },
-    [hub, id, refresh, settle],
+    [hub, id, news, refresh, setLines, settle],
   );
 
   /** Asks the same thing again. The reply it replaces stays, as an earlier version. */
@@ -209,9 +226,9 @@ export function useConversation(id: string) {
   const drop = useCallback((clientId: string) => setPending((all) => all.filter((x) => x.clientId !== clientId)), []);
 
   const waiting = useMemo(() => {
-    const sent = new Set(messages.map(clientIdOf));
+    const sent = new Set([...messages.map(clientIdOf), ...queued.map((x) => x.client_id)]);
     return pending.filter((p) => !sent.has(p.clientId));
-  }, [messages, pending]);
+  }, [messages, pending, queued]);
   const sent = new Set(messages.map(clientIdOf).filter(Boolean));
   const answered = useMemo(() => new Set(messages.filter((m) => m.role === "assistant").map(clientIdOf)), [messages]);
   return {
@@ -232,5 +249,6 @@ export function useConversation(id: string) {
     send,
     retry,
     drop,
+    queue,
   };
 }

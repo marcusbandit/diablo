@@ -1,6 +1,7 @@
-import type { Message } from "@diablo/hub";
+import type { Message, QueuedLine } from "@diablo/hub";
 import { expect, test } from "bun:test";
 import { readOutbox, stillOpen, writeOutbox, type Outgoing } from "../src/lib/outbox";
+import { moved, placeAt } from "../src/lib/lineup";
 import { pieces, spokenText } from "../src/lib/spoken";
 import { arrange, standing, unread } from "../src/lib/versions";
 
@@ -102,4 +103,20 @@ test("the first piece is short and none is too long", () => {
   expect(cut.join(" ")).toBe(text);
   expect(pieces("x".repeat(3000)).join("")).toBe("x".repeat(3000));
   expect(pieces("  ")).toEqual([]);
+});
+
+test("a waiting line goes before another or last, and nowhere when that one is gone", () => {
+  const lines = ["a", "b", "c"].map((client_id) => ({ client_id }) as QueuedLine);
+  const ids = (list: QueuedLine[]) => list.map((x) => x.client_id).join("");
+  expect(ids(moved(lines, "c", "a"))).toBe("cab");
+  expect(ids(moved(lines, "a", null))).toBe("bca");
+  expect(moved(lines, "a", "a")).toBe(lines);
+  expect(moved(lines, "a", "gone")).toBe(lines);
+  expect(moved(lines, "gone", "a")).toBe(lines);
+  expect([placeAt([10, 30, 50], 5), placeAt([10, 30, 50], 31), placeAt([10, 30, 50], 90)]).toEqual([0, 2, 3]);
+});
+
+test("a line in the hub's queue leaves the browser's outbox", () => {
+  const line: Outgoing = { clientId: "q", text: "q", ts: 1, state: "sending" };
+  expect(stillOpen([line], [], new Set(), new Set(["q"]))).toEqual([]);
 });

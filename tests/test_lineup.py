@@ -68,10 +68,11 @@ class Lane(Case):
         await self.still()
 
     async def until(self, done):
-        for _ in range(500):
+        end = time.monotonic() + 10
+        while time.monotonic() < end:
             if done():
                 return
-            await asyncio.sleep(0)
+            await asyncio.sleep(0.002)
         raise AssertionError("it never came")
 
     async def still(self):

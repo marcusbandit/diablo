@@ -26,6 +26,7 @@ index sqlite_autoindex_japanese_words_1
 index sqlite_autoindex_meal_in_1
 index sqlite_autoindex_pair_codes_1
 index sqlite_autoindex_questions_1
+index sqlite_autoindex_queued_lines_1
 index sqlite_autoindex_settings_1
 index sqlite_autoindex_steps_1
 index sqlite_autoindex_t3_watches_1
@@ -79,6 +80,7 @@ CREATE TABLE messages_gone ( gone_id INTEGER PRIMARY KEY AUTOINCREMENT, id INTEG
 CREATE TABLE pair_codes ( code_hash TEXT PRIMARY KEY, created REAL, expires REAL, used REAL, device_id INTEGER, minted_by INTEGER )
 CREATE TABLE profile ( id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT, embedding TEXT, threshold REAL )
 CREATE TABLE questions ( id TEXT PRIMARY KEY, conv TEXT, state TEXT, created REAL, updated REAL, data TEXT )
+CREATE TABLE queued_lines ( client_id TEXT PRIMARY KEY, section TEXT NOT NULL, created REAL NOT NULL, position REAL NOT NULL, state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', device TEXT NOT NULL DEFAULT '', body TEXT NOT NULL )
 CREATE TABLE screen_items ( id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', created REAL NOT NULL, updated REAL NOT NULL, shown REAL, visible INTEGER NOT NULL DEFAULT 0, until REAL, show TEXT NOT NULL DEFAULT '', data TEXT NOT NULL DEFAULT '{}' )
 CREATE TABLE settings ( key TEXT PRIMARY KEY, value TEXT )
 table sqlite_sequence
