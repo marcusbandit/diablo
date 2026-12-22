@@ -28,7 +28,8 @@ export function Popover({
     const above = at.top - 2 * GAP;
     const below = window.innerHeight - at.bottom - 2 * GAP;
     const up = above > below;
-    const left = Math.min(Math.max(GAP, at.left), window.innerWidth - width - GAP);
+    const start = at.left + at.right > window.innerWidth ? at.right - width : at.left;
+    const left = Math.min(Math.max(GAP, start), window.innerWidth - width - GAP);
     Object.assign(el.style, {
       width: `${width}px`,
       left: `${left}px`,

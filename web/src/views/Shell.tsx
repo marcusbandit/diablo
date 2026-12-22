@@ -17,6 +17,7 @@ import { IntroAgain } from "./Onboarding";
 import { SectionView } from "./Section";
 import { SpeakingSwitch } from "./Speaking";
 import { Tasks } from "./Tasks";
+import { Settings } from "./settings/Settings";
 import { Usage } from "./Usage";
 import { applyTurnEvent, turnWords, type Turns } from "./turns";
 
@@ -150,6 +151,8 @@ export function Shell() {
                 ? "Devices"
                 : route.view === "character"
                   ? "Character"
+                  : route.view === "settings"
+                    ? "Settings"
                   : route.view === "intro"
                     ? "Introduction"
                     : section?.name ?? "Diablo";
@@ -168,6 +171,7 @@ export function Shell() {
   else if (route.view === "usage") main = <Usage />;
   else if (route.view === "devices") main = <Devices />;
   else if (route.view === "character") main = <Character />;
+  else if (route.view === "settings") main = <Settings section={route.section} theme={theme} onTheme={toggleTheme} />;
   else if (route.view === "intro") main = <IntroAgain onClose={() => goSection(MAIN)} />;
   else if (!sections) main = <div className="page nod-page"><div className="empty-card">Reaching the hub</div></div>;
   else if (!section)
@@ -305,6 +309,10 @@ export function Shell() {
         </ul>
 
         <div className="sidefoot">
+          <a href={routeHash({ view: "settings" })} className={`sidelink ${route.view === "settings" ? "on" : ""}`} title="Settings">
+            <Icon name="settings" size={16} />
+            <span className="nav-label">Settings</span>
+          </a>
           <a href={routeHash({ view: "devices" })} className={`sidelink ${route.view === "devices" ? "on" : ""}`} title="Pair or revoke devices">
             <Icon name="devices" size={16} />
             <span className="nav-label">Devices</span>
