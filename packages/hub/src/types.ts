@@ -26,6 +26,25 @@ export type Message = {
   threads?: string[];
 };
 
+/** A line of the history: `channel` is where it was said, `section` is empty when it has none. */
+export type HistoryLine = {
+  id: number;
+  ts: number;
+  role: Role;
+  text: string;
+  channel: string;
+  section: string;
+  persona: string;
+  spoken?: boolean;
+};
+
+export type HistoryPage = {
+  messages: HistoryLine[];
+  more: boolean;
+  channels?: Record<string, number>;
+  personas?: Record<string, number>;
+};
+
 /** A block from a reply's `objects` or a panel. Told apart by `kind`; unknown kinds are skipped. */
 export type Block = { kind: string; [field: string]: unknown };
 
