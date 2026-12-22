@@ -326,7 +326,6 @@ export class Hub {
     }
   }
 
-  /** The bytes of a stored file. The hub keeps one for 90 days, then this is a 404. */
   async fileBytes(id: string): Promise<Blob> {
     const { uri, headers } = this.file(id);
     const response = await this.fetchFn(uri, { headers });

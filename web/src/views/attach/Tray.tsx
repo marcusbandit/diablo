@@ -5,7 +5,6 @@ import type { Attached } from "./files";
 
 const W = WORDS.attachments;
 
-/** The files that go with the message he is writing. */
 export function Tray({ files, onRetry, onRemove }: { files: Attached[]; onRetry: (file: Attached) => void; onRemove: (key: string) => void }) {
   if (!files.length) return null;
   return (

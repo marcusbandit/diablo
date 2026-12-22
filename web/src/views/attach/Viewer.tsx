@@ -7,7 +7,6 @@ import { useSave } from "./Sent";
 
 const W = WORDS.attachments;
 
-/** One message's pictures at full size. */
 export function Viewer({ files, at, onMove, onClose }: { files: UploadedFile[]; at: string; onMove: (id: string) => void; onClose: () => void }) {
   const save = useSave();
   const here = Math.max(0, files.findIndex((f) => f.id === at));
@@ -18,6 +17,7 @@ export function Viewer({ files, at, onMove, onClose }: { files: UploadedFile[]; 
     <Modal label={file.name} className="viewer" onClose={onClose}>
       <div
         className="viewer-in"
+        tabIndex={-1}
         onKeyDown={(e) => {
           if (e.key === "ArrowRight") move(1);
           else if (e.key === "ArrowLeft") move(-1);

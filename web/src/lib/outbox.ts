@@ -13,7 +13,6 @@ export type Outgoing = {
   state: "sending" | "failed";
   error?: string;
   attachments?: string[];
-  /** The same files, to show them while the line waits. */
   files?: UploadedFile[];
   edits?: number;
   replyTo?: number;

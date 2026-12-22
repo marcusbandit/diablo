@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 import asyncio
 
 from hub import agent, charter, components, db, devices, fleet, lockguard, mailbox, mcp_server, modules, packs, sections, server, settings, skillbook, watch
+from hub.parts import mail as mail_part, peer as peer_part
 
 REAL_COMPONENTS = True
 FLEET = "hubbox hub t3; sparebox standby t3; deskbox desktop t3 wake=00:11:22:33:44:55; lapbox laptop t3; nasbox"
@@ -164,16 +165,16 @@ class TestStates(Case):
 
     def test_mail_follows_the_accounts_its_code_reads(self):
         with mock.patch.dict(mailbox.DEFAULTS, {"mail.accounts": ""}):
-            self.assertFalse(components._mail_accounts())
+            self.assertFalse(mail_part.accounts())
             settings.set_setting("mail.accounts", "home=you@example.com")
-            self.assertTrue(components._mail_accounts())
+            self.assertTrue(mail_part.accounts())
 
     def test_the_peer_needs_a_name_to_trust_its_signature(self):
-        self.assertTrue(components._peer_name())
+        self.assertTrue(peer_part.name())
         with mock.patch.dict(os.environ, {"DIABLO_PEER_NAME": ""}):
-            self.assertFalse(components._peer_name())
+            self.assertFalse(peer_part.name())
             settings.set_setting("mail.names", "robin@example.com=Robin")
-            self.assertTrue(components._peer_name())
+            self.assertTrue(peer_part.name())
 
     def test_the_report_says_what_is_missing(self):
         text = components.report()

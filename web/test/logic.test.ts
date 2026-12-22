@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import type { Message, Pending, Section, TaskAsk, TonePhrase } from "@diablo/hub";
 import tokens from "../../design/tokens.json";
 import { barLayout } from "../src/blocks/bars";
-import { diffLines, sandboxDoc } from "../src/blocks/pure";
+import { knownBlocks } from "../src/blocks";
+import { converted, diffLines, plainRate, sandboxDoc, tabDoc } from "../src/blocks/pure";
 import { deviceLabel, takeTokenFromQuery } from "../src/lib/auth";
 import { answerable, askOptions, asksIn, questionHeader, questionText, taskAnswerText, taskAskKey, togglePick } from "../src/lib/asks";
+import { parseFlight, shortDate } from "../src/lib/flight";
 import { ago, countdown, resetsIn } from "../src/lib/format";
 import { blocksOf, hearWords, mergeMessages, newClientId, panelTouched, patchQuestion, stepsOf } from "../src/lib/messages";
 import { standing } from "../src/lib/versions";
@@ -19,6 +22,11 @@ const msg = (id: number, meta: Message["meta"] = null, text = `m${id}`): Message
 const room = (id: string, more: Partial<Section> = {}): Section => ({
   id, name: id, icon: "folder", accent: "#112233", brief: "", position: 0, hidden: false, deleted: false, updated: 1, ...more,
 });
+
+// emit_object's kinds, read out of the tool itself, so a kind added there fails here until it is drawn.
+const EMITTED: string[] = JSON.parse(
+  /"kind": \{"type": "string", "enum": (\["readout"[^\]]*\])/.exec(readFileSync(new URL("../../hub/agent.py", import.meta.url), "utf8"))![1],
+);
 
 describe("rooms", () => {
   const all = [
@@ -160,9 +168,59 @@ describe("blocks", () => {
     const fragment = sandboxDoc("<p>hi</p>", style);
     expect(fragment).toContain("--bg:#000;");
     expect(fragment).toContain("default-src 'none'");
-    expect(fragment).toContain("<body><p>hi</p></body>");
+    expect(fragment).toEndWith("<p>hi</p>");
     const full = sandboxDoc("<html><head><title>x</title></head><body>b</body></html>", style);
     expect(full.indexOf("Content-Security-Policy")).toBeLessThan(full.indexOf("<title>"));
+  });
+  test("nothing a page brings comes before the policy", () => {
+    const style = { getPropertyValue: () => "" };
+    for (const page of ["<script>1</script><head></head>", "<!-- <head> --><script>1</script>", "<script>'<html>'</script>"]) {
+      const doc = sandboxDoc(page, style);
+      expect(doc.indexOf("Content-Security-Policy")).toBeLessThan(doc.indexOf(page));
+      expect(doc).toEndWith(page);
+    }
+  });
+  test("a page in a tab of its own stays in a sandboxed frame", () => {
+    const tab = tabDoc(`<meta http-equiv="refresh" content="0;url=https://example.com">"></iframe><script>1</script>`, `a "b" <c>`);
+    expect(tab.match(/<iframe sandbox="" /g)).toHaveLength(1);
+    expect(tab).not.toContain("<script>");
+    expect(tab).not.toContain('"></iframe><');
+    expect(tab).toContain("<title>a &quot;b&quot; &lt;c></title>");
+  });
+  test("a converter turns an amount both ways, and only by a plain rate", () => {
+    expect(plainRate("7.46")).toBe(7.46);
+    expect(plainRate("7,46")).toBe(7.46);
+    expect(plainRate("1 EUR = 7.46 DKK")).toBeNull();
+    expect(plainRate("0")).toBeNull();
+    expect(plainRate("17,250")).toBeNull();
+    expect(plainRate("0,134")).toBe(0.134);
+    expect(converted("1,000", 2)).toBe("2000");
+    expect(converted("100", 7.46)).toBe("746");
+    expect(converted("1", 1 / 7.46)).toBe("0.134");
+    expect(converted("2,5", 2)).toBe("5");
+    expect(converted("", 2)).toBe("");
+    expect(converted("ten", 2)).toBe("");
+  });
+  test("the kinds the brain can send are all drawn", () => {
+    expect(knownBlocks(EMITTED.map((kind) => ({ kind }))).map((b) => b.kind)).toEqual(EMITTED);
+  });
+  test("a flight takes its worst status and drops a leg without airports", () => {
+    const flight = parseFlight({
+      booking: "exmpl1", status: "on_time",
+      legs: [
+        { from: { code: "aaa" }, to: { code: "BBB" }, date: "2030-05-03", arrive_date: "2030-05-04", status: "cancelled" },
+        { from: { code: "AAA" } },
+      ],
+      notices: [{ title: "Moved", options: [{ label: "Look", url: "javascript:1" }, { label: "Go", url: "https://example.com" }] }, {}],
+    });
+    expect(flight.status).toBe("cancelled");
+    expect(flight.booking).toBe("EXMPL1");
+    expect(flight.legs).toHaveLength(1);
+    expect(flight.legs[0].later).toBe(1);
+    expect(flight.notices).toHaveLength(1);
+    expect(flight.notices[0].options.map((o) => o.url)).toEqual(["", "https://example.com"]);
+    expect(shortDate("2030-05-03")).toBe("Fri 3 May");
+    expect(shortDate("soon")).toBe("soon");
   });
 });
 

@@ -11,7 +11,7 @@ import uuid
 
 import httpx
 
-from . import db, fleet, settings, voiced
+from . import changes, db, fleet, settings, voiced
 from .config import get_config
 
 logger = logging.getLogger(__name__)
@@ -20,6 +20,7 @@ PROBE_S = 10
 FAIL_AFTER = 6
 BACK_AFTER = 2
 SNAPSHOT_S = 60
+WHOLE_EVERY_S = 8 * 3600
 SNAPSHOT_CHUNK = 256 * 1024
 SIZE_HEADER = "X-Snapshot-Size"
 RESTARTING_HEADER = "X-Hub-Restarting"
@@ -132,6 +133,10 @@ def status():
 
 
 def etag():
+    """Names what the database holds: the last logged change (hub/changes.py), which a device's last_seen
+    never moves, else the times and sizes of its files."""
+    if db.log_changes() and (last := db.last_change()):
+        return f'"changes-{last[0]}-{last[1]}"'
     parts = []
     for suffix in ("", "-wal"):
         try:
@@ -281,7 +286,40 @@ def _verify(path):
         conn.close()
 
 
+async def pull_changes(client):
+    """Brings the mirror up to date with the rows that changed: True when it wrote some, False when there
+    was nothing to write, None when it takes a whole copy, as from a hub that keeps no log. When the two
+    went apart the tag of the last copy goes too: the main hub may still hold exactly that, and say so."""
+    last = await asyncio.to_thread(db.last_change)
+    if last is None:
+        return None
+    response = await client.get(primary_url() + "/v1/standby/changes", headers=_headers(),
+                                params={"after": last[0], "mark": last[1]}, timeout=60)
+    if response.status_code == 503 and response.headers.get(RESTARTING_HEADER):
+        return False
+    if response.status_code != 200:
+        if response.status_code == 409:
+            _state["etag"] = None
+        return None
+    found = response.json()
+    if not found["lines"]:
+        return False
+    try:
+        await asyncio.to_thread(db.take_changes, found)
+    except changes.Apart as why:
+        logger.warning("the changes do not fit this copy, taking a whole one: %s", why)
+        _state["etag"] = None
+        return None
+    _state.update(etag=None, snapshot_at=time.time())
+    _save()
+    return True
+
+
 async def pull(client, force=False):
+    if not force:
+        pulled = await pull_changes(client)
+        if pulled is not None and time.time() - (_state.get("whole_at") or 0) < WHOLE_EVERY_S:
+            return pulled
     headers = _headers()
     if _state.get("etag") and not force:
         headers["If-None-Match"] = _state["etag"]
@@ -289,6 +327,7 @@ async def pull(client, force=False):
     written = 0
     async with client.stream("GET", primary_url() + "/v1/standby/snapshot", headers=headers, timeout=60) as response:
         if response.status_code == 304:
+            _state["whole_at"] = time.time()
             return False
         if response.status_code == 503 and response.headers.get(RESTARTING_HEADER):
             logger.info("the primary is restarting, the snapshot waits for the next pull")
@@ -314,7 +353,7 @@ async def pull(client, force=False):
         os.unlink(incoming)
         raise
     await asyncio.to_thread(db.swap_in, incoming)
-    _state.update(etag=etag, snapshot_at=time.time())
+    _state.update(etag=etag, snapshot_at=time.time(), whole_at=time.time())
     _save()
     return True
 

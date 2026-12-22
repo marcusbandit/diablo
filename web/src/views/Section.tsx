@@ -11,7 +11,7 @@ import { useToast } from "../lib/toast";
 import { arrange, standing, type Picks } from "../lib/versions";
 import { Icon } from "../ui/Icon";
 import type { OnMessage } from "./chat/Actions";
-import { DropZone } from "./attach/DropZone";
+import { Intake } from "./attach/Intake";
 import { filesIn } from "./attach/Sent";
 import { useAttachments } from "./attach/useAttachments";
 import { AskBanner } from "./chat/AskBanner";
@@ -41,6 +41,7 @@ export function SectionView({
   sections,
   go,
   brain,
+  canAttach,
   onOpenApprovals,
 }: {
   section: Section;
@@ -53,6 +54,7 @@ export function SectionView({
   sections: Section[];
   go: (sectionId: string) => void;
   brain?: BrainInfo | null;
+  canAttach: boolean;
   onOpenApprovals?: () => void;
 }) {
   const { hub } = useHub();
@@ -60,7 +62,6 @@ export function SectionView({
   const id = section.id;
   const chat = useConversation(id, route.at);
   const { messages, old, loaded, more, older, asks, again, waiting, saying, loadOlder, refresh, retry, drop } = chat;
-  const { add: attach } = useAttachments(id);
   const { panel, put: putPanel, shown: hasPanel } = usePanel(section);
   const [showPanel, setShowPanel] = useState(false);
   const [saved] = useState(() => loadDraft(id));
@@ -69,9 +70,14 @@ export function SectionView({
   const [target, setTarget] = useState<Target | null>(saved.target);
   const [picks, setPicks] = useState<Picks>({});
   const kept = useRef(saved.aside);
+  const edited = target?.kind === "edit" ? target.message : null;
+  const files = useAttachments(edited ? `${id}/${edited.id}` : id, edited ? filesIn(edited.meta).length : 0);
+  const clearFiles = files.clear;
   const scroll = useStream([messages, chat.pending, chat.spoken, turn, loaded, again], () => loadOlder(hold), !chat.newer, chat.loadNewer);
   const { stream, inner, onScroll, follow, hold, away } = scroll;
   const { latest: toLatest, find } = useJump(route, chat, scroll);
+  const behind = useRef(chat.newer);
+  behind.current = chat.newer;
   const { newFrom, clear } = useReading(stream, { messages: useMemo(() => standing(messages), [messages]), newer: chat.newer, mark, onRead });
   const finding = useOpenPanel() === "find";
   useEffect(() => () => closePanel("find"), []);
@@ -101,9 +107,12 @@ export function SectionView({
 
   /** Leaves the edit or the quote. What he had written before the edit comes back. */
   const clearTarget = useCallback(() => {
-    if (target?.kind === "edit") write(kept.current);
+    if (target?.kind === "edit") {
+      clearFiles();
+      write(kept.current);
+    }
     setTarget(null);
-  }, [target, write]);
+  }, [target, write, clearFiles]);
 
   const latest = useRef({ draft, target });
   latest.current = { draft, target };
@@ -159,7 +168,7 @@ export function SectionView({
         if (target) go(target.id);
       },
       answer: async (qid, answer) => {
-        follow();
+        if (!behind.current) follow();
         try {
           await hub.answerAndWait(qid, answer, newClientId(), SOURCE);
           await refresh();
@@ -176,8 +185,9 @@ export function SectionView({
   // What a line on its way replaces is out of sight from the moment he sends it.
   const visible = useMemo(() => {
     const leaving = waiting.filter((p) => p.state === "sending" && p.edits != null).map((p) => p.edits as number);
-    return standing(messages, leaving).filter((m) => m.id !== again);
-  }, [messages, waiting, again]);
+    // Back at an old message the working card is not in sight, so the reply stays until the new one is there.
+    return standing(messages, leaving).filter((m) => chat.newer || m.id !== again);
+  }, [messages, waiting, again, chat.newer]);
   // Back at an old message, the page does not reach the end, and what stands there waits too.
   const ending = chat.newer ? { waiting: [], saying: [], turn: undefined } : { waiting, saying, turn };
   const busy = !!turn || again !== null || chat.pending.some((p) => p.state === "sending");
@@ -189,7 +199,7 @@ export function SectionView({
         <SectionHead section={section} turn={turn} hasPanel={hasPanel} showPanel={showPanel} onPanel={() => setShowPanel((s) => !s)} />
         <div className="sectionbody">
           <div className="chatcol">
-            <DropZone onDrop={attach} />
+            {canAttach ? <Intake onFiles={files.add} /> : null}
             <AskBanner asks={asks} onReview={onOpenApprovals} />
             <div className="streambox">
               {finding ? <FindBar room={id} onFound={find} /> : null}
@@ -223,14 +233,13 @@ export function SectionView({
               value={draft}
               onChange={setDraft}
               onSend={(text, added) => {
-                const edited = target?.kind === "edit" ? target.message : null;
-                const files = [...(edited ? filesIn(edited.meta) : []), ...added];
+                const all = [...(edited ? filesIn(edited.meta) : []), ...added];
                 setDraft(edited ? kept.current : "");
                 setTarget(null);
                 send({
                   text,
-                  attachments: files.length ? files.map((f) => f.id) : undefined,
-                  files,
+                  attachments: all.length ? all.map((f) => f.id) : undefined,
+                  files: all,
                   edits: edited?.id,
                   replyTo: target?.kind === "reply" ? target.message.id : undefined,
                 });
@@ -241,6 +250,8 @@ export function SectionView({
               focusKey={focusKey}
               sectionKey={id}
               brain={brain}
+              files={files}
+              canAttach={canAttach}
               target={target}
               onClearTarget={clearTarget}
             />
