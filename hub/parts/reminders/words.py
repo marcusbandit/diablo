@@ -9,6 +9,7 @@ WHY = {
     "too_late": "it was too late",
     "paused": "the schedule was paused",
     "deleted": "the schedule was deleted",
+    "off": "standing orders are switched off",
     "no_answer": "Diablo gave no answer",
 }
 CARD = {

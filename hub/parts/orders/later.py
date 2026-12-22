@@ -1,0 +1,79 @@
+"""What a run left for after it: the cards of what it may not do on its own, and the ring of his phone. None goes out in his
+quiet hours, and no card before the run has said what it did."""
+
+import asyncio
+import logging
+import time
+
+from ... import closing, components, deliver, loops, questions
+from ..reminders import schedules
+from . import authority, cards, doing, gateway, quiet, store
+from .words import STEP
+
+logger = logging.getLogger(__name__)
+LOOK_S = 15
+PRUNE_S = 86400
+
+
+async def run():
+    pruned = 0.0
+    while True:
+        try:
+            now = time.time()
+            if components.main_hub() and not closing.closing():
+                await due(now)
+                if now - pruned >= PRUNE_S:
+                    pruned = now
+                    await asyncio.to_thread(store.prune, now)
+        except Exception:
+            logger.exception("the standing orders loop failed")
+        if not await loops.rest(LOOK_S):
+            return
+
+
+async def due(now):
+    rows = store.held("state = 'held' AND at <= ?", (now,))
+    if rows and quiet.after(now) > now:
+        return
+    for row in rows:
+        held_by = schedules.get_run(row["run"])
+        if gateway.going(row["run"]) or held_by and held_by["state"] in schedules.LIVE:
+            continue
+        if row["what"] == "ping":
+            if store.move(row["id"], "held", "done") and held_by:
+                await schedules.ping(held_by, row["data"]["text"])
+        elif store.move(row["id"], "held", "asked"):
+            await put_up(row, held_by)
+
+
+async def put_up(row, held_by):
+    asked = cards.ask_step(row)
+    store.move(row["id"], "asked", "asked", question=asked["id"])
+    if held_by:
+        schedules._set_run(row["run"], asked=[*held_by["asked"], asked["id"]])
+    await deliver.deliver(asked["question"], cards.KIND, objects=[questions.public(asked)])
+
+
+def take(question):
+    """His answer to the card of one thing: it is done exactly as the card shows it, once."""
+    found = store.held("id = ?", (question["action"]["id"],))
+    row = found[0] if found else None
+    order = store.get(row["order_id"]) if row else None
+    if order is None or row["question"] != question["id"]:
+        raise questions.Refused(STEP["gone"])
+    if not cards.said_yes(question):
+        store.move(row["id"], "asked", "dropped")
+        return STEP["left"]
+    if not store.move(row["id"], "asked", "done"):
+        raise questions.Refused(STEP["gone"])
+    do, given, event = row["data"]["do"], row["data"]["arguments"], row["data"]["event"]
+    try:
+        if do == authority.SEND:
+            doing.send(given, order, event, row["run"], question["id"])
+            return STEP["sent"].format(to=given["address"])
+        if do == authority.START:
+            doing.start(given["project"], given["title"], order, event, row["run"], question["id"])
+            return STEP["started"].format(project=given["project"])
+        return doing.act(do, given, order, event, row["run"])
+    except doing.Undone as error:
+        raise questions.Refused(str(error)) from None
