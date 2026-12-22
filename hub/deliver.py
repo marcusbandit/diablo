@@ -16,7 +16,7 @@ import html
 import logging
 import re
 
-from . import cues, db, questions, sections, settings, standing
+from . import cues, db, parts, questions, sections, settings, standing
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +26,12 @@ ACTION_TTL_S = 7 * 24 * 3600
 SPAN_RE = re.compile(r"<a\s+href=\"([^\"]*)\"\s*>(.*?)</a>|</?b>", re.IGNORECASE | re.DOTALL)
 TAG_RE = re.compile(r"<[^>]+>")
 MARKDOWN_RE = re.compile(r"([\\`*\[\]<>])")
+
+
+async def phone(spec):
+    """Gives his phone a command, such as a notification of its own, and says how it went; None without a phone."""
+    for send in parts.hooks("phone command"):
+        return await send(spec)
 
 
 EVENT_KINDS = {"wake": "wake", "autoship": "autoship", "restart": "restart"}
