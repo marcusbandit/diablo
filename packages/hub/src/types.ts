@@ -112,7 +112,8 @@ export type TaskAsk = {
  * plus message, section and conv. `recommended` is one 0-based option index, or null.
  */
 /** What a yes covers, as the hub sends it. */
-export type Approval = { fields?: { label: string; value: string }[]; body?: string; cut?: boolean };
+/** `page` is there when a yes puts an artifact online: that version can be opened whole (Hub.onlineLook). */
+export type Approval = { fields?: { label: string; value: string }[]; body?: string; cut?: boolean; page?: { artifact: string; version: number } | null };
 
 export type Pending = Block & {
   id: string;

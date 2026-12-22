@@ -68,6 +68,7 @@ import fakebrowser  # noqa: E402
 import fakecalendars  # noqa: E402
 import fakeconnections  # noqa: E402
 import fakepictures  # noqa: E402
+import fakepublish  # noqa: E402
 import fakeskills  # noqa: E402
 from hub import agent, brainlist, brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, settingsinfo, standing, tasks, threads, usage  # noqa: E402
 from hub.parts.t3 import t3threads, watch  # noqa: E402
@@ -591,6 +592,7 @@ async def seeded():
     fakechats.start()
     fakebrowser.ready()
     fakepictures.ready(data)
+    fakepublish.ready()
     fakecalendars.ready()
     fakeskills.ready()
     if not args.core:
