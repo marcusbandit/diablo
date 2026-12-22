@@ -45,7 +45,7 @@ SPEAKS = {
     "route": {"focus_window": COMMAND, "stage_window": COMMAND, "calendar": LINE, "mail": LINE, "purchase": LINE},
     "japanesefirst": {"mail": LINE},
     "intro": {"calendar": "what a first line may name, his Google Calendar too"},
-    "upcoming": {"calendar": "which kind of source a plan came from", "reminders": "which kind of source could not be read"},
+    "upcoming": {"calendar": "which kind of source a plan came from, and the moment the parts answer with theirs", "reminders": "which kind of source could not be read"},
     "learn": {"projects": "the folder Claude Code keeps its transcripts in"},
     "transcripts": {"projects": "the folder Claude Code keeps its transcripts in"},
     "sttbackends": {"health": "whether a speech backend is asked if it is up"},

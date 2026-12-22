@@ -80,6 +80,7 @@ class Tool:
     brain      session or api when only one of the two brains has it
     persona    whose tool it is when only one of them has it
     shell      it runs its `command` as a shell line: "here" on this machine, "host" on the one its `host` names
+    approved   it sends what he said yes to in ask_user, word for word
     guests     held back from a spoken turn while guests are over, since it changes how he speaks: yes or no, a function
                of the arguments, or WORDS for a tool that keeps what its `text` and `tags` say
 
@@ -96,6 +97,7 @@ class Tool:
     brain: str = ""
     persona: str = ""
     shell: str = ""
+    approved: bool = False
     guests: object = False
     order: int = 100000
     package: str = "hub"

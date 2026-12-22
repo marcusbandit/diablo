@@ -1300,7 +1300,7 @@ def call(name, arguments, conv, turn=None, persona=None):
     return f"unknown tool {name}"
 
 
-MAIL_TOOL = parts.ask("mail goes out with")
+MAIL_TOOL = next((tool.name for tool in tools.LISTED if tool.approved), "")
 HOST_TOOL = next((tool.name for tool in tools.LISTED if tool.shell == "host"), "ssh")
 
 TOOLS = owner.fill_all([{
