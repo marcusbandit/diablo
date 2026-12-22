@@ -13,7 +13,7 @@ import uuid
 
 from ... import deliver, duty, gate, owner, personas, questions
 from ..connections.wire import Problem
-from . import accounts, store
+from . import accounts, news, store
 from .rules import EVERY
 from .shape import NOTE_CHARS, PLACE_CHARS, TITLE_CHARS, UNSEEN, line
 from .words import CARD, PROBLEMS
@@ -278,6 +278,11 @@ class Job:
         day = (start.astimezone(owner.zone()).date() if isinstance(start, dt.datetime) else start).isoformat()
         return {each["key"] for each in store.events(day, day, shown=False) if each["calendar"] == self.calendar["id"] and each["title"] == self.title and times(each)["start"] == start}
 
+    def _names(self):
+        """What this event may be known by in the next read, so that what is done here is no news."""
+        start = self.at[0].timestamp() if isinstance(self.at[0], dt.datetime) else self.at[0].isoformat()
+        return {news.title_at(self.what.get("title") or self.title, start)} | (news.names(self.event) if self.event else set())
+
     def _sure(self, before):
         """Whether what was not answered was done after all, as far as the copy that was just read can tell."""
         if self.do == MAKE:
@@ -287,6 +292,7 @@ class Job:
     def run(self):
         """Does it. One line on what is so now. Nothing after the write may raise, or it would be done twice."""
         writer, done, before = WRITERS[self.account["kind"]], True, self._there() if self.do == MAKE else set()
+        news.mine(self._names())
         try:
             if self.do == MAKE:
                 writer.make(self.account, self.calendar, self.what)

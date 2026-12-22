@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from ... import events, owner
 from ..connections import addresses
 from ..connections.wire import Problem
-from . import caldav, feed, google, outlook, secret, signing, store
+from . import caldav, feed, google, news, outlook, secret, signing, store
 from .words import NAMES
 
 logger = logging.getLogger(__name__)
@@ -53,7 +53,7 @@ def look(account_id):
             for calendar in store.calendars(account_id):
                 if calendar["shown"]:
                     try:
-                        store.replace(calendar["id"], *source.events(account, calendar, *window()))
+                        news.seen(calendar, store.replace(calendar["id"], *source.events(account, calendar, *window())), AHEAD_DAYS)
                     except Problem as failed:
                         if failed.code in ("key", "signed_out"):
                             raise
@@ -78,7 +78,7 @@ def refresh(calendar_id):
         turn = _looking.setdefault(account["id"], threading.Lock())
     try:
         with turn:
-            store.replace(calendar_id, *KINDS[account["kind"]].events(account, calendar, *window()))
+            news.seen(calendar, store.replace(calendar_id, *KINDS[account["kind"]].events(account, calendar, *window())), AHEAD_DAYS)
     except Exception as error:
         logger.info("a calendar could not be read after a change: %s", getattr(error, "code", type(error).__name__))
     changed_now()
