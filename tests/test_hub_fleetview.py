@@ -7,7 +7,9 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import clock, db, fleetview, tools
+from hub import clock, db, tools
+from hub.parts.fleetview import fleetview
+from hub.parts.phone import status
 
 NOW = 1_800_000_000.0
 
@@ -49,7 +51,7 @@ class TestAge(unittest.TestCase):
 class TestPhoneSummary(unittest.TestCase):
     def test_full_report(self):
         payload = {"report": report(), "received": NOW - 90, "age": 90, "fresh": True}
-        text = fleetview.phone_summary(payload, now=NOW)
+        text = status.phone_summary(payload, now=NOW)
         self.assertEqual(
             text,
             "Pixel 9, report 1 min old; battery 63%, charging; "
@@ -60,13 +62,13 @@ class TestPhoneSummary(unittest.TestCase):
 
     def test_no_report_is_said_plainly(self):
         empty = {"report": None, "received": None, "age": None, "fresh": False}
-        self.assertEqual(fleetview.phone_summary(empty), fleetview.NO_REPORT)
-        self.assertEqual(fleetview.phone_summary(None), fleetview.NO_REPORT)
-        self.assertEqual(fleetview.phone_summary({"detail": "not found"}), fleetview.NO_REPORT)
+        self.assertEqual(status.phone_summary(empty), status.NO_REPORT)
+        self.assertEqual(status.phone_summary(None), status.NO_REPORT)
+        self.assertEqual(status.phone_summary({"detail": "not found"}), status.NO_REPORT)
 
     def test_no_location(self):
         payload = {"report": report(location=None, screen_on=True), "age": 7200, "fresh": False}
-        text = fleetview.phone_summary(payload, now=NOW)
+        text = status.phone_summary(payload, now=NOW)
         self.assertTrue(text.startswith("Pixel 9, report 2 h old; "))
         self.assertIn("; no location shared; ", text)
         self.assertIn("; screen on; ", text)
@@ -74,17 +76,17 @@ class TestPhoneSummary(unittest.TestCase):
 
     def test_age_falls_back_to_the_report_stamp(self):
         payload = {"report": report(ts=(NOW - 600) * 1000, location=None)}
-        self.assertIn("report 10 min old", fleetview.phone_summary(payload, now=NOW))
+        self.assertIn("report 10 min old", status.phone_summary(payload, now=NOW))
 
     def test_thin_report_uses_the_model_and_skips_missing_parts(self):
         thin = {"device_info": {"model": "Fairphone"}, "battery": {"level": 5}}
-        text = fleetview.phone_summary({"report": thin, "age": 3}, now=NOW)
+        text = status.phone_summary({"report": thin, "age": 3}, now=NOW)
         self.assertEqual(text, "Fairphone, report 3 s old; battery 5%; no location shared")
 
     def test_low_hot_battery_and_an_old_location_are_said(self):
         battery = {"level": 9, "charging": False, "temp_c": 44.5}
         location = dict(report()["location"], ts=NOW - 7200)
-        text = fleetview.phone_summary({"report": report(battery=battery, location=location), "age": 60}, now=NOW)
+        text = status.phone_summary({"report": report(battery=battery, location=location), "age": 60}, now=NOW)
         self.assertIn("; battery 9%, low, hot at 44 °C; ", text)
         self.assertIn("last known location Testby (55.00012, 12.00346, ±12 m), from 2 h ago, so he may have moved since", text)
         self.assertNotIn("Diagnostics", text)
@@ -98,7 +100,7 @@ class TestPhoneSummary(unittest.TestCase):
             "bluetooth": [{"name": "Example Buds", "kind": "headphones"}],
             "app": {"version": "9.9.9", "last_health_sync": NOW - 720, "health_kinds": 18, "location": "while_using"},
         }
-        text = fleetview.phone_summary({"report": report(**extra), "age": 60}, now=NOW, detail=True)
+        text = status.phone_summary({"report": report(**extra), "age": 60}, now=NOW, detail=True)
         first, second = text.split("\n")
         self.assertIn("battery 80%, charging", first)
         self.assertEqual(
@@ -185,7 +187,7 @@ class TestGuards(unittest.TestCase):
     def test_unreachable_viewer_is_a_sentence(self):
         with mock.patch.dict(os.environ, {"DIABLO_FLEET_URL": "http://127.0.0.1:1/"}):
             self.assertEqual(fleetview.fleet_url(), "http://127.0.0.1:1")
-            self.assertEqual(fleetview.phone_status(), "the phone has not reported to the hub yet")
+            self.assertEqual(status.phone_status(), "the phone has not reported to the hub yet")
             self.assertTrue(fleetview.fleet_where().startswith("the fleet viewer at http://127.0.0.1:1 did not answer"))
             self.assertTrue(fleetview.fleet_power("deskbox", "wake").startswith("the fleet viewer at http://127.0.0.1:1 did not answer"))
 

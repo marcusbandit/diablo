@@ -108,12 +108,12 @@ PLAYER = ["pw-play", "-P", '{ application.name = "%s" }' % APP]
 def play(name, wait=False):
     """Plays a sound. Returns the player so a caller can wait on it, None on a platform that cannot play one."""
     now = time.monotonic()
-    ownsound.GATE.mark(now, now + START_S + seconds(name))
     try:
         proc = platform.standing().audio.play_file(path(name))
     except platform.Unsupported as error:
         log.info("no chime: %s", error)
         return None
+    ownsound.GATE.mark(now, now + START_S + seconds(name))
     if wait:
         proc.wait()
     return proc

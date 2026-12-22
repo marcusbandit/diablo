@@ -139,7 +139,7 @@ class TestDeskSessions(unittest.TestCase):
 
 class TestHubReadsDeskSessions(unittest.TestCase):
     def test_the_desktop_cards_sets_show_as_one_session(self):
-        from hub.modules import workout
+        from hub.parts.workout import workout
         now = time.time()
         tail = [{"ts": now - 300 + 120 * i, "exercise": "push-ups", "reps": 12, "did": did, "result": "done",
                  "session_id": "desk-9", "set_no": i + 1} for i, did in enumerate((12, 10, 9))]
@@ -149,7 +149,7 @@ class TestHubReadsDeskSessions(unittest.TestCase):
         self.assertTrue(session["closed"])
 
     def test_a_desktop_session_is_never_the_open_one(self):
-        from hub.modules import workout
+        from hub.parts.workout import workout
         now = time.time()
         tail = [{"ts": now - 60, "exercise": "push-ups", "reps": 12, "did": 12, "result": "done", "session_id": "desk-8", "set_no": 1}]
         with mock.patch.object(workout, "log_tail", return_value=tail):

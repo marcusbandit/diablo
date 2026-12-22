@@ -1,7 +1,7 @@
 import logging
 import re
 
-from ...modules import workout
+from . import workout
 
 logger = logging.getLogger(__name__)
 

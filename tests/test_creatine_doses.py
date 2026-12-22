@@ -8,8 +8,11 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import checkins, creatine, creatinefill, db, mailbox, settings, think
-from hub.modules import meals
+from hub import db, settings, think
+from hub.parts.desktop import checkins
+from hub.parts.meals import creatine, creatinefill
+from hub.parts.mail import mailbox
+from hub.parts.meals import entries, meals
 from hub.parts.meals import store as mealstore
 
 DAY = dt.date(2026, 3, 10)
@@ -195,7 +198,7 @@ class StatusCase(Base):
 
     def test_an_entry_with_only_creatine_is_still_without_nutrients(self):
         row = {"kcal": 100, "kind": "meal", "partial": False, "nutrients": {"creatine_g": 0.4}}
-        sums = meals.day_sums([row])
+        sums = entries.day_sums([row])
         self.assertEqual((sums["with_nutrients"], sums["without_nutrients"]), (0, 1))
         self.assertEqual(sums["nutrients"], {"creatine_g": 0.4})
 

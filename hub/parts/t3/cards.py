@@ -4,15 +4,14 @@ import logging
 import re
 import time
 
-from ... import clock, db, localenv, t3link, tasks, watchlist
+from ... import clock, db, localenv, tasks, watchlist
+from . import t3link, threadstate
 
 logger = logging.getLogger(__name__)
 
 SELF_SLUG = localenv.own_repo().lower()
 SELF_REPO = f"github.com/{SELF_SLUG}" if SELF_SLUG else ""
 QUEUED = {"queued", "pending", "requested"}
-REWATCH_S = 300
-REWATCH_GRACE_S = 120
 UNREADABLE_RETRY_S = 600
 APPROVAL_ASK = {"kind": "approval", "question": "It asks you to approve a step in T3"}
 REQUEST_ASK = {"kind": "question", "question": "It asks you something in T3"}
@@ -23,9 +22,7 @@ PATH = re.compile(r"(?:~|\.{0,2})?/[^\s\"']+")
 def thread_state(thread, run):
     """A T3 thread's state as a task state, read the same way as /v1/t3/threads, and the step
     to show when the state says it all."""
-    from ... import t3threads
-
-    shown = t3threads.state_of(thread, run)
+    shown = threadstate.state_of(thread, run)
     status = str((run or {}).get("status") or thread.get("status") or "")
     if shown == "working":
         return ("queued" if not thread.get("activeRunId") and status in QUEUED else "working"), None
@@ -158,8 +155,6 @@ def read_ask(env, thread, timeout=15):
 def observe(watch, data, step=None, ask=None):
     """Bring a watched thread's task card up to date from a t3_thread_read answer, with what it
     asks when it waits on the owner (read here when not given). Returns the task."""
-    from ... import t3threads
-
     known = db.get_task(watch["thread_id"])
     if known and watchlist.state(watch["thread_id"]) == "held":
         return tasks.public(known)
@@ -171,7 +166,7 @@ def observe(watch, data, step=None, ask=None):
     began = clock.parse(run.get("startedAt") or run.get("requestedAt"))
     created = float(watch.get("created") or 0)
     stale = bool(state in tasks.FINISHED and known and known.get("state") in tasks.ACTIVE and began and created
-                 and began < created - REWATCH_GRACE_S and time.time() - created < REWATCH_S)
+                 and began < created - threadstate.REWATCH_GRACE_S and time.time() - created < threadstate.REWATCH_S)
     if stale:
         state, fixed = known["state"], None
     fields = {
@@ -199,8 +194,8 @@ def observe(watch, data, step=None, ask=None):
         finished = ended or clock.parse(thread.get("updatedAt"))
         if finished:
             fields["finished_at"] = finished
-    pr = t3threads.newest_pr(thread)
-    links = {"thread": t3threads.open_link(thread)} if thread.get("link") else {}
+    pr = threadstate.newest_pr(thread)
+    links = {"thread": threadstate.open_link(thread)} if thread.get("link") else {}
     if pr and pr.get("url"):
         links.update({"pr": pr["url"], "pr_number": pr.get("number"), "pr_state": str(pr.get("state") or "")})
     fields["links"] = links
@@ -211,11 +206,3 @@ def observe(watch, data, step=None, ask=None):
         elif not known:
             fields.update(kind="partner", kind_source="guess")
     return tasks.save(watch["thread_id"], fields)
-
-
-def held(card, now):
-    """Whether the card of a thread nobody watches any more rightly waits on him with a question of the hub's."""
-    from ... import t3settle
-
-    return str(card.get("source") or "").startswith("t3:") and watchlist.state(card["id"]) not in watchlist.OPEN \
-        and t3settle.holds(card["id"])

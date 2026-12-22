@@ -8,7 +8,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import mcp_server, onscreen, tools
+from hub import mcp_server, tools
+from hub.parts.desktop import onscreen
 from hub.parts.desktop import screentools
 from hub.parts.desktop import routes
 from tests.test_hub_api import HEADERS, ApiCase

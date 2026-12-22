@@ -11,7 +11,8 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
-from ... import closing, db, sections, standby
+from ... import closing, db, sections
+from . import standby
 from ...events import publish
 from ...web import require_token
 

@@ -11,7 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import agent, bot, brains, db, deliver, devices, events, lockguard, mcp_server, questions, server, threads, tools
+from hub import agent, brains, db, deliver, devices, events, lockguard, mcp_server, questions, server, threads, tools
+from hub.parts.telegram import bot
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}

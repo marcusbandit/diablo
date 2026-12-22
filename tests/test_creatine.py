@@ -11,7 +11,8 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import checkins, deskbox, personas, proactive, questions, settings
+from hub import deskbox, personas, questions, settings
+from hub.parts.desktop import checkins, proactive
 from hub.parts.meals import store as mealstore
 
 from tests.test_checkins import CFG, ClockBase, said_at
@@ -199,7 +200,7 @@ class CreatineLoopCase(ClockBase):
         loop = self.loop()
         self.ticks([NOON + i * MINUTE for i in range(6)], loop=loop)
         card = proactive.pending_offer()
-        with mock.patch("hub.duereminders.set_again", return_value=(41, "Reminder #41 set")) as again:
+        with mock.patch("hub.parts.reminders.duereminders.set_again", return_value=(41, "Reminder #41 set")) as again:
             line = checkins.answer(questions.choose(card, [1], "", "voice"), now=NOON + 6 * MINUTE, path=self.state)
         again.assert_called_once_with(checkins.LINES["creatine_reminder"], 30.0)
         self.assertEqual(line, "Then I shall remind you in half an hour.")
@@ -218,7 +219,7 @@ class CreatineLoopCase(ClockBase):
         card = proactive.pending_offer()
         said = "Not yet, I am still making tea. Could you remind me again in 10 minutes?"
         self.assertEqual(checkins.reply_choice(card, said), 1)
-        with mock.patch("hub.duereminders.set_again", return_value=(42, "Reminder #42 set")) as again:
+        with mock.patch("hub.parts.reminders.duereminders.set_again", return_value=(42, "Reminder #42 set")) as again:
             line = checkins.answer(questions.choose(card, [1], "", "voice"), now=NOON + 6 * MINUTE, path=self.state)
         again.assert_called_once_with(checkins.LINES["creatine_reminder"], 10)
         self.assertEqual(line, "Then I shall remind you in 10 minutes.")
@@ -246,7 +247,7 @@ class CreatineLoopCase(ClockBase):
         loop = self.loop()
         self.ticks([NOON + i * MINUTE for i in range(6)], loop=loop)
         card = proactive.pending_offer()
-        with mock.patch("hub.duereminders.set_again", return_value=(None, "not set: the store is down")):
+        with mock.patch("hub.parts.reminders.duereminders.set_again", return_value=(None, "not set: the store is down")):
             checkins.answer(questions.choose(card, [1], "", "voice"), now=NOON + 6 * MINUTE, path=self.state)
         self.said.clear()
         out, _ = self.ticks([NOON + (36 + i) * MINUTE for i in range(4)], loop=loop)

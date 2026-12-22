@@ -14,7 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import agent, brains, charter, context, db, devices, duty, memory, personas, questions, rolling, route, server, standby, threads
+from hub import agent, brains, charter, context, db, devices, duty, memory, personas, questions, rolling, route, server, threads
+from hub.parts.standby import standby
 from hub.parts.desktop import said as desksaid
 from hub.parts.t3 import said as t3said
 

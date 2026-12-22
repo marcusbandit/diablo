@@ -15,7 +15,7 @@ from test_modules import ModuleCase
 from test_pushup_rename import load_pushup
 
 from hub import modules, toolcall
-from hub.modules import workout
+from hub.parts.workout import workout
 
 DAYTIME = dt.datetime(2026, 3, 4, 15, 0).timestamp()
 NIGHT = dt.datetime(2026, 3, 5, 4, 30).timestamp()

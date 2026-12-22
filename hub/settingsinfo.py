@@ -7,7 +7,7 @@ its default. GET /v1/settings-info, docs/api.md.
 
 import re
 
-from . import brainlist, components, events, settings, stt, voices
+from . import brainlist, components, events, settings, sttbackends, voices
 from .part import CHOICE, NUMBER, SWITCH, TEXT, TIMES, Row
 
 ON = ("1", "on", "true", "yes")
@@ -49,7 +49,7 @@ def _usable(key, value):
     if key == "tts.order":
         return voices.configured(first, settings.get) and (first not in ("cartesia", "openai") or bool(settings.get("tts_api_key")))
     if key == "transcription.backends":
-        return first in [each["name"] for each in stt.configured({"transcription.backends": value, **_stt()})]
+        return first in [each["name"] for each in sttbackends.configured({"transcription.backends": value, **_stt()})]
     return True
 
 

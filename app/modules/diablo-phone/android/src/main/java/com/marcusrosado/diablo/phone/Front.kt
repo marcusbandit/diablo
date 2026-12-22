@@ -15,7 +15,7 @@ import android.os.Process
 import org.json.JSONObject
 
 /**
- * The app in front and since when, for the hub's bedtime nudge (hub/bedtime.py), read from
+ * The app in front and since when, for the hub's bedtime nudge (hub/parts/phone/bedtime.py), read from
  * Android's usage events. It needs Usage access, which only he can grant in Android's settings;
  * nothing here reads what the app shows. The nudge itself is a plain notification. Before Android 9
  * there is no screen off event, so leaving the app counts as the end of its turn in front.

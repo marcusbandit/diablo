@@ -204,14 +204,14 @@ class TestHubRoute(ModuleCase):
         return run, calls
 
     def test_a_command_with_a_card_up_runs_with_no_brain_turn(self):
-        from hub.modules import workout
+        from hub.parts.workout import workout
 
         run, calls = self.runner({"kind": "card", "phase": "ready"}, {"said": "started"})
         self.assertEqual(workout.card_turn("Diablo, start the timer", run=run), cardwords.SAY["started"])
         self.assertIn("pushup/pushup card start --json", calls[-1])
 
     def test_no_card_up_leaves_the_line_to_the_brain(self):
-        from hub.modules import workout
+        from hub.parts.workout import workout
 
         run, calls = self.runner({"phase": "none"}, {"said": "no_card"})
         self.assertIsNone(workout.card_turn("stop", run=run))
@@ -219,27 +219,27 @@ class TestHubRoute(ModuleCase):
         self.assertEqual(len(calls), 1)
 
     def test_one_ssh_call_a_command(self):
-        from hub.modules import workout
+        from hub.parts.workout import workout
 
         run, calls = self.runner({"kind": "card", "phase": "holding"}, {"said": "paused"})
         self.assertEqual(workout.card_turn("pause", run=run), cardwords.SAY["paused"])
         self.assertEqual(len(calls), 1)
 
     def test_a_card_that_already_answered_is_still_a_card(self):
-        from hub.modules import workout
+        from hub.parts.workout import workout
 
         run, _ = self.runner({"kind": "card", "phase": "countdown", "ack": "abc", "said": "countdown", "n": 10}, {})
         self.assertEqual(workout.desk_card(run=run)["phase"], "countdown")
 
     def test_snooze_minutes_reach_the_card(self):
-        from hub.modules import workout
+        from hub.parts.workout import workout
 
         run, calls = self.runner({"kind": "card", "phase": "ready"}, {"said": "snoozed", "m": 10})
         self.assertEqual(workout.card_turn("snooze this for ten minutes", run=run), "Snoozed. Back in 10 minutes.")
         self.assertIn("card snooze 10 --json", calls[-1])
 
     def test_an_unreachable_desk_says_so(self):
-        from hub.modules import workout
+        from hub.parts.workout import workout
 
         def run(argv, **_):
             raise subprocess.TimeoutExpired(argv, 8)

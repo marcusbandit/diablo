@@ -8,7 +8,7 @@ PART = Part(
     needs=(
         program("tailscale"),
     ),
-    modules=(Module("network", "...modules.network", order=160),),
+    modules=(Module("network", ".network", order=160),),
     panels=(Panel("home", "network", order=10),),
     settings=SETTINGS,
 )

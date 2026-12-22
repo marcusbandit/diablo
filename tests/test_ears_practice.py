@@ -13,7 +13,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import answers, practice_words
+from hub import answers
+from hub.parts.practice import practice_words
 from voice import ears, presence, practice, timeline, tts
 
 BLOCK = np.zeros(1280, dtype=np.float32)

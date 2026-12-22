@@ -402,7 +402,7 @@ Window {
         return Object.assign({ id: "q2", question: "明日は雨です。 What does that tell you, in English?", ask: "明日は雨です", parts: ["明日は", "雨です"], say: "", colour: "yellow", word: "雨", right: 11, missed: 2, last: null,
             pitch: [{ moras: [["あ", 0], ["し", 1], ["た", 1], ["は", 0]], drop: false }, { moras: [["あ", 1], ["め", 0], ["で", 0], ["す", 0]], drop: false }] }, more);
     }
-    // Drawings as hub/accent_lesson.py makes them, of a made voice.
+    // Drawings as hub/parts/practice/accent_lesson.py makes them, of a made voice.
     readonly property var tones: ({
         flat: {"phrases": [{"moras": [["と", 0], ["も", 1], ["だ", 1], ["ち", 1]], "drop": false, "his": [[[0.94, 0.91]], [[0.15, 1.2], [0.52, 1.64], [0.83, 1.46]], [[0.02, 1.0], [0.53, 0.24], [0.82, -0.0]], [[0.62, 0.07], [0.78, 0.03]]], "held": [0.15, 0.13, 0.11, 0.2], "off": [2, 3]}], "kind": "fall", "colour": "green"},
         fixed: {"phrases": [{"moras": [["と", 0], ["も", 1], ["だ", 1], ["ち", 1]], "drop": false, "his": [[[0.94, 0.38]], [[0.15, 0.67], [0.52, 1.12], [0.83, 1.06]], [[0.53, 1.03], [0.82, 0.94]], [[0.62, 0.94], [0.86, 0.97]]], "held": [0.15, 0.13, 0.11, 0.2], "off": []}], "kind": "", "colour": "green"},

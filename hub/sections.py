@@ -1,7 +1,7 @@
 import json
 import re
 
-from . import brains, components, db, owner, parts
+from . import components, db, owner, parts, questions
 from . import settings
 from .part import Room
 
@@ -181,7 +181,7 @@ def unified():
 
 def conv_for(section_id):
     if section_id == MAIN_ID or unified():
-        return brains.MAIN
+        return questions.MAIN
     return f"sec-{section_id}"
 
 

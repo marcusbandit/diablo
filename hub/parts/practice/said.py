@@ -4,13 +4,14 @@ import asyncio
 import logging
 import time
 
-from ... import answers, coach, duty, personas, practice, sections, stt
+from ... import answers, duty, personas, sections, stt
+from . import coach, practice
 
 logger = logging.getLogger(__name__)
 
 
 async def practised(line):
-    """His line as part of Japanese practice (hub/practice.py): the first question when he asks for
+    """His line as part of Japanese practice (hub/parts/practice/practice.py): the first question when he asks for
     practice, or what practice makes of his answer. None when the line is for the main brain."""
     body, text = line.body, line.text
     if not line.plain and not (body.practice and line.fresh):

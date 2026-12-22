@@ -128,11 +128,11 @@ label that a setting or a rename fixes.
 - hub/threads.py:624-711 hard. `Quick`: one `claude -p` per call with `--tools ""`,
   `--strict-mcp-config`, `--no-session-persistence`, a spare process kept warm. Callers:
   hub/replycheck.py:164 (every reply that needs a rewrite), hub/rolling.py:336 (the summary),
-  hub/learn.py:86-87, hub/parts/workout/plainwords.py:58, hub/practice.py:209, hub/sumup.py:78,
-  hub/reminderfit.py:308, hub/hooknames.py:57, hub/tutor.py:352, hub/threads.py:710-711.
-- hub/modules/meals.py:885, hub/modules/pizza.py:730 hard. Images go through `Quick` as Anthropic
+  hub/learn.py:86-87, hub/parts/workout/plainwords.py:58, hub/parts/practice/practice.py:209, hub/sumup.py:78,
+  hub/parts/reminders/reminderfit.py:308, hub/parts/phone/hooknames.py:57, hub/parts/practice/tutor.py:352, hub/threads.py:710-711.
+- hub/parts/meals/meals.py:885, hub/parts/food/pizza.py:730 hard. Images go through `Quick` as Anthropic
   image blocks.
-- hub/mailbox.py:581-620 hard. Mail triage runs `claude -p --output-format json --json-schema`
+- hub/parts/mail/mailbox.py:581-620 hard. Mail triage runs `claude -p --output-format json --json-schema`
   and reads `structured_output`.
 - voice/live.py:2254-2352 hard. The live session keeps its own warm `claude -p` mind on the desktop
   box: one process open between questions, partial text spoken early, an `interrupt` control
@@ -156,7 +156,7 @@ label that a setting or a rename fixes.
 
 - hub/lockguard.py:413-445 hard. `hook_settings` is the one place a PreToolUse hook is added: the
   lock guard on every tool, then guests (hub/character.py:285), streamer mode
-  (hub/streamer.py:380), the Gmail connector ban (hub/mailtools.py:52) and the rules
+  (hub/streamer.py:380), the Gmail connector ban (hub/parts/mail/mailtools.py:52) and the rules
   (hub/rules.py:225). The hook reads `tool_name` and `tool_input` on stdin; exit 2 blocks.
 - hub/rules.py:94-97, 225-250 hard. The rules match Claude's tool names: `Bash` for the shell and
   the `mcp__t3-` prefix. `hookSpecificOutput.updatedInput` rewrites a Bash call to run in the
@@ -191,14 +191,14 @@ label that a setting or a rename fixes.
 - hub/brains.py:1690-1725 hard. While Claude waits for a sign-in, Gemini through OpenRouter answers
   and the reply says "Claude needs signing in again".
 - hub/claudeusage.py:26-40, 130-170, hub/dailylimit.py:1-3, hub/usage.py:239-270, 663-713,
-  hub/mailbox.py:1044-1051 hard. The plan's five hour and weekly windows, a `get_usage` control
+  hub/parts/mail/mailbox.py:1044-1051 hard. The plan's five hour and weekly windows, a `get_usage` control
   request, `modelUsage` cost and cache tokens, and a daily share taken from the weekly window.
-- hub/selftest.py:124-136, 253-272 hard. Runs `claude auth status` on every T3 box.
+- hub/parts/selftest/selftest.py:124-136, 253-272 hard. Runs `claude auth status` on every T3 box.
 - hub/models.py:14-18 hard in part. `OPUS = "claude-opus-5-6"` and `ENV` with
   `ANTHROPIC_DEFAULT_HAIKU_MODEL` for every claude process.
 - hub/route.py:50-59, 79-93 incidental. Tier defaults are `claude-opus-5-6|medium`; the
   `model|effort` pair itself is neutral.
-- hub/bot.py:48-49, 497-509, hub/server.py:3320-3343, hub/settings.py:60-65 incidental.
+- hub/parts/telegram/bot.py:48-49, 497-509, hub/server.py:3320-3343, hub/settings.py:60-65 incidental.
   `/brain` and `PUT /v1/brain` write `brain.claude.*` keys.
 - hub/components.py:140-143, 186 incidental. The `brain` need is `shutil.which(backend)`, labelled
   "Claude Code logged in".
@@ -225,39 +225,39 @@ label that a setting or a rename fixes.
 
 The `t3` component (hub/components.py:200-202) gates `t3_where`, `watch_t3_thread`, the `t3` packs
 and the T3 loops. Most T3 code degrades through one choke point, `t3link.environments()`
-(hub/t3link.py:43), which is empty while the component is off.
+(hub/parts/t3/t3link.py:43), which is empty while the component is off.
 
 ### Transport and sign-in
 
-- hub/t3link.py:26, 70-144 hard. `t3 pair` over ssh mints a pairing code; T3's own OAuth
+- hub/parts/t3/t3link.py:26, 70-144 hard. `t3 pair` over ssh mints a pairing code; T3's own OAuth
   (register, pairing-code decision, token with PKCE).
-- hub/t3link.py:212-326 hard. `mcp_servers()` builds the `t3-<env>` HTTP MCP entries;
+- hub/parts/t3/t3link.py:212-326 hard. `mcp_servers()` builds the `t3-<env>` HTTP MCP entries;
   `call_tool` is every hub-side T3 call. Gated through `environments()`.
 - hub/brains.py:239, 1435-1436 incidental. The T3 servers join each claude session's MCP config.
-- hub/server.py:3368-3465, hub/bot.py:541-546 incidental. `/v1/t3*` routes and the `/t3` command;
+- hub/server.py:3368-3465, hub/parts/telegram/bot.py:541-546 incidental. `/v1/t3*` routes and the `/t3` command;
   not gated, empty when off.
 
 ### Thread lifecycle
 
-- hub/autowatch.py:20-99 hard. Parses the claude stream for `mcp__t3-<env>__t3_thread_launch` and
+- hub/parts/t3/autowatch.py:20-99 hard. Parses the claude stream for `mcp__t3-<env>__t3_thread_launch` and
   `t3_thread_send` and watches what was launched.
 - hub/mcp_server.py:476-514, hub/db.py:71-79, 1824-1885 hard. `watch_t3_thread` and the
   `t3_watches` table.
-- hub/watch.py:101-236, hub/t3threads.py:26-264 hard. Polling, `[t3 event]` turns, T3 link
+- hub/parts/t3/watch.py:101-236, hub/parts/t3/t3threads.py:26-264 hard. Polling, `[t3 event]` turns, T3 link
   formats, thread state from `pendingRequestCount`, `activeRunId`, `pendingBackgroundTasks`.
-- hub/t3settle.py (whole file) hard. Settling, follow ups, held threads, `t3-finish.json`.
-- hub/pulls.py:47-74 hard; 78-181 neutral. Open pull requests come from T3, the GitHub half
+- hub/parts/t3/t3settle.py (whole file) hard. Settling, follow ups, held threads, `t3-finish.json`.
+- hub/parts/t3/pulls.py:47-74 hard; 78-181 neutral. Open pull requests come from T3, the GitHub half
   does not.
-- hub/newthread.py:74-179, hub/selftest.py:419-442, hub/interview.py:386-400 hard. The "new thread"
+- hub/parts/t3/newthread.py:74-179, hub/parts/selftest/selftest.py:419-442, hub/parts/desktop/interview.py:386-400 hard. The "new thread"
   voice command, self-test fix threads and interview notes all launch or message T3 threads.
 
 ### Task cards and the waiting list
 
 - hub/tasks.py:381-408, 412-610 hard. The sweep treats `source` starting with `t3:` apart;
   `kind_of_project` reads T3's repository identity; `read_ask` reads `t3_pending_request`.
-- hub/waiting.py:171-198, 503-547, 643-657 hard. T3 cards count as requests or held only through
+- hub/parts/desktop/waiting.py:171-198, 503-547, 643-657 hard. T3 cards count as requests or held only through
   `t3_watches`; a T3 card cannot be dismissed ("This can only be answered in T3").
-- hub/checkins.py:1392-1500 hard. Answers T3 requests aloud; switched by `checkins.t3`, not by the
+- hub/parts/desktop/checkins.py:1392-1500 hard. Answers T3 requests aloud; switched by `checkins.t3`, not by the
   component.
 - hub/server.py:1926-1945 hard. A tap on a held card goes straight to `t3settle.answer`.
 
@@ -289,7 +289,7 @@ card in `t3_watches` and `t3-finish.json`.
 These run or speak of T3 with the component off: the router's handoff (hub/route.py:890,
 hub/brains.py:2322), Jev's `work` question (hub/jev.py:404), `new_thread_turn`
 (hub/server.py:1233), `finish_turn` (hub/server.py:1926), the interview's notify
-(hub/interview.py:398), the `/v1/t3*` routes and Telegram `/t3`, the t3-pairing skill install
+(hub/parts/desktop/interview.py:398), the `/v1/t3*` routes and Telegram `/t3`, the t3-pairing skill install
 (hub/brains.py:111), the charter lines outside `@if t3`, and the default of `checkins.t3`.
 
 ## Seams that exist, and how far they get

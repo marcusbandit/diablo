@@ -1,6 +1,7 @@
 """A T3 thread another part starts on its own, watched from its first turn."""
 
-from ... import newthread, t3link, tasks
+from ... import tasks
+from . import newthread, t3link
 from . import store
 
 

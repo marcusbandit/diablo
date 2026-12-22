@@ -5,7 +5,8 @@ import time
 
 from fastapi import APIRouter
 
-from ... import brains, duty, t3link, t3threads, watchlist
+from ... import brains, duty, watchlist
+from . import t3link, t3threads
 
 router = APIRouter()
 

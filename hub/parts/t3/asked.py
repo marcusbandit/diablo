@@ -2,7 +2,8 @@
 
 import functools
 
-from ... import newthread, questions, t3link
+from ... import questions
+from . import newthread, t3link
 
 
 def new_thread(question):

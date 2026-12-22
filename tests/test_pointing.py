@@ -11,7 +11,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import character, lockguard, mcp_server, pointing, settings, tools
+from hub import character, lockguard, mcp_server, settings, tools
+from hub.parts.desktop import pointing
 from hub.parts.desktop import screentools
 from hub.parts.desktop import routes
 from tests.test_hub_api import HEADERS, ApiCase

@@ -11,9 +11,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, db, devices, mailbox, mailcodes, parcels, server, settings
+from hub import brains, db, devices, server, settings
+from hub.parts.mail import mailbox
+from hub.parts.mailcodes import mailcodes
+from hub.parts.parcels import parcels
 from hub.parts.reminders import schedules
-from hub.modules import mail, reminders
+from hub.parts.reminders import reminders
+from hub.parts.mail import mail
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -105,7 +109,7 @@ class TestScheduledEndpoint(Case):
             return True
 
         with mock.patch.object(brains, "ask", new=mock.AsyncMock(return_value=turn)) as ask, \
-                mock.patch("hub.bot.push", side_effect=push):
+                mock.patch("hub.parts.telegram.bot.push", side_effect=push):
             asyncio.run(self.due("[scheduled task #1] mail Robin", "task-9"))
             ask.assert_awaited_once()
             self.assertEqual(ask.await_args.kwargs["origin"], "scheduled task")

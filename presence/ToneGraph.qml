@@ -3,7 +3,7 @@ import QtQuick.Shapes
 import "tone.js" as Tone
 import "practice.js" as Practice
 
-// How he said a line (hub/accent_lesson.py): his voice over the steps it should take, mora by mora, with the morae
+// How he said a line (hub/parts/practice/accent_lesson.py): his voice over the steps it should take, mora by mora, with the morae
 // that went wrong marked. A second try has the first one behind it. The key under it plays his try and the target
 // (Coach.qml), and a click on a kana plays that one, the target's and then his.
 Column {

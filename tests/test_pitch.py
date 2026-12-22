@@ -10,7 +10,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import db, practice_words
+from hub import db
+from hub.parts.practice import practice_words
 from hub.parts.practice import pitch
 
 try:

@@ -9,7 +9,8 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 
-from hub import answering, approval, bot, brains, db, devices, heard, lockguard, mcp_server, personas, plainyes, questions, rules, server
+from hub import answering, approval, brains, db, devices, heard, lockguard, mcp_server, personas, plainyes, questions, rules, server
+from hub.parts.telegram import bot
 from tests.test_rules import Case
 
 TOKEN = "t" * 24

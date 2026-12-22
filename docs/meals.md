@@ -1,6 +1,6 @@
 # Meals: calories, nutrients and photos
 
-hub/modules/meals.py keeps what the owner ate. Every meal carries an estimate of its calories and
+hub/parts/meals/meals.py keeps what the owner ate. Every meal carries an estimate of its calories and
 nutrients, per food and summed; the app's Meals room (app/app/meals.tsx) shows a day, a week
 or a month and logs by text or photo. API: docs/api.md, Panels.
 
@@ -38,7 +38,7 @@ records each time, with nothing stored. The rules that keep the numbers honest:
 
 ## Creatine
 
-Creatine is counted two ways, both estimates (hub/creatine.py, hub/modules/meals.py).
+Creatine is counted two ways, both estimates (hub/parts/meals/creatine.py, hub/parts/meals/meals.py).
 
 - The supplement is measured in level scoops, so a dose is stored in ml (table `creatine_doses`) and
   shown as grams: ml times one density, the setting `meals.creatine_g_per_ml`, default 0.6. Change the
@@ -58,7 +58,7 @@ Creatine is counted two ways, both estimates (hub/creatine.py, hub/modules/meals
 total. The room's `creatine` block and `GET /v1/meals/days` `detail.creatine` are
 `{day, ml, doses, supplement_g, food_g, total_g, density, estimated, backfilled}`.
 
-hub/creatinefill.py backfills once, and does nothing twice. `doses(until, recent, recent_doses,
+hub/parts/meals/creatinefill.py backfills once, and does nothing twice. `doses(until, recent, recent_doses,
 earlier_doses, apply)` gives every day creatine was ticked (the tick log's yes answers, the last answer of a
 day deciding) or logged (a meal naming it) a dose as an estimate, `recent` newest days one set of doses,
 the earlier ones another, and skips a day that has doses. `food(apply)` has the model read the stored text
@@ -67,7 +67,7 @@ only look until `apply` is true.
 
 ## Targets
 
-`hub/modules/goals.py` is the only place a target is worked out or a day is judged. The app draws its answers and
+`hub/parts/meals/goals.py` is the only place a target is worked out or a day is judged. The app draws its answers and
 `meal_status` reads them out, so the room and both voices say the same.
 
 | | Kind | Worked out as |
@@ -92,7 +92,7 @@ first, then protein until three quarters of it is in.
 
 ## The deficit and its pace
 
-`hub/modules/deficit.py` sums the last 28 finished days for the room and `health_status`. Only days whose food and
+`hub/parts/meals/deficit.py` sums the last 28 finished days for the room and `health_status`. Only days whose food and
 burn are both whole count, and the answer says how many that was. The pace is the average balance times seven over 7,700
 kcal a kilo, an estimate that needs no weight, and `rough` under 14 full days. A waist, a weight and a goal in kilos are
 optional (act `body`); a weight from Health Connect counts the same as a typed one. With a goal, `takes` is how long it
@@ -106,7 +106,7 @@ candy is a snack, a bowl of ramen is a meal. All three count in the day's calori
 real meal counts as having eaten, so `meals.last()`, meal_status, the panel, the desktop card and the spoken
 check-in measure from the last one and name later snacks and drinks apart.
 
-- `rule`: the words alone (`meals.judge`), for an entry the model has not judged: one from before kinds, one
+- `rule`: the words alone (`entries.judge`), for an entry the model has not judged: one from before kinds, one
   whose estimate failed, or foods confirmed in the app. It holds from the first moment.
 - `model`: the estimate, or `meals.sorter`, which runs on the main hub every minute and has the model judge
   whatever only has a rule's kind. That is also how the entries from before kinds were filled in.
@@ -120,7 +120,7 @@ check-in weighs it with his last meal and when he got up.
 
 The log goes both ways between the hub and Google Health. Google Health shows the nutrition and water other apps
 keep in Health Connect on the phone and shares its own there, so Health Connect is the meeting point and the
-app's health module carries the records. Code: `hub/modules/mealsync.py` decides, `Meals.kt` in
+app's health module carries the records. Code: `hub/parts/meals/mealsync.py` decides, `Meals.kt` in
 app/modules/diablo-health writes.
 
 Out:

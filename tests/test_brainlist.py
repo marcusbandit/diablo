@@ -269,12 +269,13 @@ class TestPick(Case):
 
 class TestParts(Case):
     def test_a_part_declares_the_model_it_runs_on(self):
-        from hub import mailbox
-        from hub.modules import meals, pizza
+        from hub.parts.mail import mailstore
+        from hub.parts.meals import meals
+        from hub.parts.food import pizza
 
-        runs = {"mail.people": (mailbox.DEFAULTS["mail.model.priority"], mailbox.DEFAULTS["mail.effort.priority"]),
-                "mail.machines": (mailbox.DEFAULTS["mail.model.default"], mailbox.DEFAULTS["mail.effort.default"]),
-                "mail.replies": (mailbox.DEFAULTS["mail.model.reply"], mailbox.DEFAULTS["mail.effort.reply"]),
+        runs = {"mail.people": (mailstore.DEFAULTS["mail.model.priority"], mailstore.DEFAULTS["mail.effort.priority"]),
+                "mail.machines": (mailstore.DEFAULTS["mail.model.default"], mailstore.DEFAULTS["mail.effort.default"]),
+                "mail.replies": (mailstore.DEFAULTS["mail.model.reply"], mailstore.DEFAULTS["mail.effort.reply"]),
                 "meals.photos": (meals.MODEL, meals.EFFORT), "food.orders": (pizza.MODEL, pizza.EFFORT),
                 "selftest.fixes": (settings.DEFAULTS["selftest.fix_model"], settings.DEFAULTS["selftest.fix_effort"])}
         declared = {use.id: (use.model, use.effort) for part in components.COMPONENTS for use in part.uses}
