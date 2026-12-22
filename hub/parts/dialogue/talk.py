@@ -23,7 +23,7 @@ from .ears import Deaf
 from .line import RATE, WIDTH, seconds
 from .mind import Lost
 from .pieces import Pieces
-from .quiet import Quiet
+from .quiet import BEGIN_S, Quiet
 from .store import HE, NOTE, OWNER, THEY
 from .voice import Mute
 from .words import GO_ON, HE_SAID, HEARD_HALF, HEARD_NONE, INSTEAD, NOT_PRESSED, PLACES, SAID, SAID_ALREADY
@@ -39,6 +39,7 @@ GREET_S, GREETED_S, GREETING_MOST_S = 2.0, 0.5, 25
 STILL_S, WAIT_S, NAME_S = 9.0, 120.0, 3.0
 ANSWERED_S = 1.2
 LAST_S = 14
+TURN_S, APART_S = 2.5, 1.0
 LAST_READ_S = 6
 WAITING_MOST = 1500
 AGREES = {"ja", "jo", "nej", "ok", "okay", "mhm", "nemlig", "præcis", "fint", "godt", "super", "yes", "yeah", "right", "sure", "no", "uh", "øh"}
@@ -137,6 +138,7 @@ class Talk:
         self.lines = []
         self.spoke_from = 0.0
         self.off = None
+        self.whose, self.gap, self.parting, self.owed = "", None, None, ""
 
     def clock(self):
         return asyncio.get_running_loop().time()
@@ -187,6 +189,8 @@ class Talk:
 
     async def last_words(self):
         """Reads what they said right before it was over, since that may be that they want nothing kept."""
+        if self.parting is not None:
+            await asyncio.wait({self.parting}, timeout=LAST_READ_S)
         if not self.ears.length:
             return
         if not self.sure:
@@ -223,10 +227,13 @@ class Talk:
 
     async def listen(self, pcm):
         """Takes one piece of their sound, and does what is due."""
+        before, at = self.quiet.talking, self.ears.length
         now, talking = self.clock(), self.quiet.feed(pcm)
         if talking and not self.ears.length:
-            self.spoke_from = now
+            self.spoke_from, self.whose, self.gap = now, "", None
         self.ears.feed(pcm, talking)
+        if self.brief.named and self.opened and not self.closing:
+            self.follow(now, talking and not before, at)
         if talking:
             self.spoken_at = self.quiet_since = now
             self.silences = 0
@@ -241,7 +248,9 @@ class Talk:
             return self.leave(self.said["limit"], "limit")
         if self.to_say and not talking and not (self.speech and self.speech.firm):
             return self.say_his(self.to_say.pop(0))
-        if self.ears.length and not talking:
+        if self.owed and not self.ears.length and not self.busy() and self.quiet.still > DONE_S:
+            self.answer_owed()
+        elif self.ears.length and not talking:
             self.pause(now)
         elif not self.ears.length and not self.brief.named and not self.busy() and now - self.quiet_since > (WAIT_S if self.waiting else STILL_S):
             self.nobody(now)
@@ -296,6 +305,57 @@ class Talk:
         if self.quiet.still > enough(self.reading):
             self.done()
 
+    def follow(self, now, began, at):
+        """In a meeting: whose words these are. Whoever takes over begins a go of their own, and so does the one who speaks after a long quiet. A line may
+        say up to TURN_S late who speaks, so the go is parted at the last pause before that."""
+        who = self.line.speaker()
+        if began and at:
+            start = max(at - int(BEGIN_S * RATE) * WIDTH, 0)
+            if now - self.spoken_at > APART_S:
+                self.part(start)
+            else:
+                self.gap = now, start
+        if not who or who == self.whose:
+            return
+        if self.whose and self.ears.length:
+            if self.gap and now - self.gap[0] < TURN_S:
+                self.part(self.gap[1])
+            elif now - self.spoke_from > TURN_S:
+                self.part(self.ears.length)
+        self.whose = who
+
+    def part(self, at):
+        """Ends a go in the middle of the sound. What came before is read beside what goes on, and before it."""
+        done, pcm = self.ears.part(at)
+        self.drop_thought()
+        self.reading, self.sure, self.looked, self.lived, self.gap = "", False, 0, 0, None
+        self.spoke_from = self.clock() - self.ears.length / (RATE * WIDTH)
+        self.parting = self.job(self.parted(self.parting, done, pcm, self.whose))
+
+    async def parted(self, before, done, pcm, who):
+        if before is not None:
+            await asyncio.wait({before})
+        try:
+            text = f"{done} {await self.ears.hear(pcm)}".strip()
+        except Deaf:
+            text = done
+        if not text:
+            return
+        self.they(text, who)
+        if self.closing:
+            return
+        if checking.wants_no_notes(text):
+            return self.unkept(asked=named_in(text, self.brief.named))
+        if named_in(text, self.brief.named):
+            self.owed = text
+
+    def answer_owed(self):
+        """Somebody asked him, and another one spoke right after it."""
+        self.think(self.owed, taken=True)
+        self.owed = ""
+        self.unseen.clear()
+        self.answer()
+
     def look(self, sure, think=True):
         self.looked = self.ears.length
         self.lived = self.looked / (RATE * WIDTH)
@@ -304,6 +364,8 @@ class Talk:
     async def read(self, sure, think):
         spoken, go = self.spoken_at, self.ears.go
         try:
+            if self.parting is not None:
+                await asyncio.wait({self.parting})
             text = await self.ears.look()
         except Deaf:
             return self.leave(self.said["lost"], "lost")
@@ -322,7 +384,7 @@ class Talk:
 
     def wanted(self, text):
         """Whether he answers this: always on a call, and in a meeting only when his name was said, or was said just before."""
-        return not self.brief.named or named_in(text, self.brief.named) or self.spoke_from < self.called_until
+        return not self.brief.named or bool(self.owed) or named_in(text, self.brief.named) or self.spoke_from < self.called_until
 
     def typed(self, speaker, text):
         """Somebody on the line wrote this where all can read it, such as in the chat of a meeting. It counts as said."""
@@ -360,7 +422,7 @@ class Talk:
         if self.brief.named and named_in(text, self.brief.named) and len(re.findall(r"\w+", text)) <= 2:
             self.called_until = self.clock() + NAME_S
             return self.drop_thought()
-        self.called_until = 0.0
+        self.called_until, self.owed = 0.0, ""
         if self.speech:
             self.stop_speaking()
         honest = self.said["person" if checking.asks_whether_person(text) else "machine"] if checking.asks_whether_machine(text) else ""

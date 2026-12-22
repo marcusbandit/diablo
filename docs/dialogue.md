@@ -65,4 +65,13 @@ No sound, ever. The words are kept for `dialogue.keep_days` days, 90 until he ch
 the words of a talk himself. A talk that a restart of the hub cut off is closed when it starts again.
 
 The owner follows a talk while it goes on, types a line that is said word for word, and hangs up (docs/api.md, Talking to others).
-Events say only that a talk changed, never what was said.
+From `talk.rings(off)` on it is among the live ones, so he can call it off before anybody has answered. Events say only that a talk
+changed, never what was said.
+
+## In a meeting
+
+`hold(..., named=NAMES, place="meeting")` has him listen to several people and answer only when one of them says a name of his. Then what
+is said to nobody in particular is kept and not answered, no short word fills a gap, and `live_s` says how often a long speech is
+read before its end. Whoever takes over begins a go of their own, also without a pause, and what came before is read beside it and
+kept under the first one's name. The line may say up to 2.5 s late who speaks. `talk.typed(who, text)` takes a line of the chat like a spoken one. What nobody asked him for, such as that the
+time is up, he writes in the chat instead of saying it into the meeting.

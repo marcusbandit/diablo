@@ -445,11 +445,11 @@ def tone(hertz, seconds, loud=0.4):
     return struct.pack(f"<{count}h", *(int(32767 * loud * min(1, at / 80, (count - at) / 80) * math.sin(2 * math.pi * hertz * at / RATE)) for at in range(count)))
 
 
-def voice(words, speed=150):
+def voice(words, speed=150, who="en"):
     """Somebody saying these words: a computer voice where the machine has one, else noise with the rhythm of speech."""
     program = shutil.which("espeak-ng")
     if program:
-        made = subprocess.run([program, "--stdout", "-v", "en", "-s", str(speed), words], capture_output=True, check=True).stdout
+        made = subprocess.run([program, "--stdout", "-v", who, "-s", str(speed), words], capture_output=True, check=True).stdout
         rate, sound = struct.unpack_from("<I", made, 24)[0], made[44:]
         held = struct.unpack(f"<{len(sound) // 2}h", sound[:len(sound) // 2 * 2])
         step = rate / RATE

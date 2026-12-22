@@ -44,6 +44,8 @@ OPEN_S, WAITING_S, LINE_S = 90, 1800, 20
 START_S, LOOK_S, PRESS_S, LAST_S, END_S = 30, 10, 4, 6, 5
 SOON_S, TICK_S, AGAIN_S, PEOPLE_S = 0.25, 1, 8, 15
 LEFT_S = 0.1
+LIGHT = 8
+"""A look at the page is followed by a rest of so many times its length, SOON_S to TICK_S long: often enough to know who speaks, and light on a heavy page."""
 TRIES = 3
 CHAT_CHARS, KEPT = 2000, 500
 
@@ -357,7 +359,9 @@ class Seat:
                 if over.why == "line":
                     await self.go(tree, "line")
                 raise
+            asked = self.clock()
             tree = await self.look()
+            tick = min(TICK_S, max(SOON_S, LIGHT * (self.clock() - asked)))
             state = self.room.state(tree, bool(self.been))
             if state in FINAL:
                 raise Over(state)
@@ -368,9 +372,9 @@ class Seat:
                 self.been = self.been or self.clock()
                 self.ears = self.ears or Ears(self.told, self.clock)
                 self.turn("in")
-            wait = TICK_S
+            wait = tick
             if state == "in":
-                wait = SOON_S if await self.stay(tree) else TICK_S
+                wait = SOON_S if await self.stay(tree) else tick
             elif not self.been:
                 step = self.room.step(tree, self.name, self.lately())
                 if step and step[0] in self.lately():

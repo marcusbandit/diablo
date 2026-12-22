@@ -32,6 +32,6 @@ export const WORDS = {
   joining: "Joining",
   recent: "Recent",
   none: "No meetings yet",
-  failed: "Not let in",
+  failed: "Not joined",
   notes: "Open the notes",
 };

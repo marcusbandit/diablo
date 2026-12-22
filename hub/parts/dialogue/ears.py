@@ -101,6 +101,15 @@ class Ears:
     def whole(self, text):
         return f"{self.done} {text}".strip()
 
+    def part(self, at):
+        """Takes out what came before this point: the words read of it, and the sound that is still to be read. The rest begins a new go."""
+        at = max(at - self.read_away, 0)
+        at -= at % WIDTH
+        done, first, rest = self.done, bytes(self.clip[:at]), bytes(self.clip[at:])
+        self.over()
+        self.clip += rest
+        return done, first
+
     def over(self):
         """They are done: the next sound begins a new go."""
         self.clip.clear()
