@@ -10,6 +10,10 @@ import type {
   Health,
   HistoryPage,
   HubEvent,
+  MemoryDetail,
+  MemoryFact,
+  MemoryPage,
+  MemoryReason,
   Message,
   PairCode,
   Character,
@@ -19,6 +23,7 @@ import type {
   SaidHistory,
   SaidStanding,
   Section,
+  StandingRule,
   Task,
   UploadedFile,
   UsageReport,
@@ -233,6 +238,39 @@ export class Hub {
 
   async addFact(text: string, tags: string[] = []): Promise<{ id: number }> {
     return this.request("POST", "/v1/facts", { text, tags });
+  }
+
+  /** Every fact by how sure he is of it, the forgotten ones last. */
+  memory(q = "", limit?: number): Promise<MemoryPage> {
+    const params = new URLSearchParams();
+    if (q.trim()) params.set("q", q.trim());
+    if (limit) params.set("limit", String(limit));
+    return this.request("GET", `/v1/memory?${params}`);
+  }
+
+  exportMemory(): Promise<{ markdown: string; filename: string; count: number }> {
+    return this.request("GET", "/v1/memory/export");
+  }
+
+  fact(id: number): Promise<{ fact: MemoryDetail; reasons: MemoryReason[] }> {
+    return this.request("GET", `/v1/facts/${id}`);
+  }
+
+  async editFact(id: number, text: string, tags?: string[]): Promise<MemoryFact> {
+    return (await this.request<{ fact: MemoryFact }>("PATCH", `/v1/facts/${id}`, { text, tags })).fact;
+  }
+
+  /** Forgetting keeps the fact with why, so restore brings it back. */
+  async changeFact(id: number, change: "forget" | "restore" | "confirm", reason?: string): Promise<MemoryFact> {
+    return (await this.request<{ fact: MemoryFact }>("POST", `/v1/facts/${id}/${change}`, reason ? { reason } : {})).fact;
+  }
+
+  async standingRules(): Promise<StandingRule[]> {
+    return (await this.request<{ rules: StandingRule[] }>("GET", "/v1/approvals/rules")).rules ?? [];
+  }
+
+  async revokeRule(id: number): Promise<void> {
+    await this.request("DELETE", `/v1/approvals/rules/${id}`);
   }
 
   /** How he says each word of Japanese he has practised. */

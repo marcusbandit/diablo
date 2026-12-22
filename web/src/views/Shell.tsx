@@ -13,12 +13,13 @@ import { ArtifactAlone, BesideChat } from "./artifacts/Host";
 import { Character } from "./Character";
 import { Devices } from "./Devices";
 import { Japanese } from "./Japanese";
-import { Memory } from "./Memory";
+import { Memory } from "./memory/Memory";
 import { IntroAgain } from "./Onboarding";
 import { PaletteButton, PaletteHost } from "./palette/Palette";
 import { Search } from "./search/Search";
 import { SectionView } from "./Section";
 import { SpeakingSwitch } from "./Speaking";
+import { Standing } from "./Standing";
 import { Tasks } from "./Tasks";
 import { Usage } from "./Usage";
 import { applyTurnEvent, turnWords, type Turns } from "./turns";
@@ -165,7 +166,8 @@ export function Shell() {
   const goSection = useCallback((id: string) => go({ view: "section", id }), [go]);
 
   let main;
-  if (route.view === "approvals") main = <Approvals onCount={setPendingCount} onOpenSection={goSection} />;
+  if (route.view === "approvals" && route.always) main = <Standing />;
+  else if (route.view === "approvals") main = <Approvals onCount={setPendingCount} onOpenSection={goSection} />;
   else if (route.view === "tasks") main = <Tasks onActiveCount={setActiveTasks} />;
   else if (route.view === "memory") main = <Memory />;
   else if (route.view === "japanese") main = <Japanese />;

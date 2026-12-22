@@ -55,10 +55,11 @@ Some things get past all of that, and each has its own answer:
   starts before the page's own does the same for whatever its scripts make. WebRTC, which no policy covers, is gone too.
 - A middle click, or a click with ctrl or shift, opens a link in a new tab from any sandbox. The browser never gets those
   clicks.
-- Firefox lets a frame go back in the tab's history, and take the keyboard while the owner types in the app. The first is
-  taken away. The app takes the keyboard back and shuts the frame off until he goes to it (`keepFocus`), so a page gets a
-  letter or two at most. With the pointer resting over the page and no typing going on, the app cannot tell a click from a
-  page that helps itself, and it lets that be.
+- Firefox lets a frame go back in the tab's history, which is taken away. A frame can also take the keyboard while the
+  owner types in the app: in Firefox at any time, in Chrome once he has clicked in it. The app takes the keyboard back,
+  and hides a page that keeps at it until he goes to it (`keepFocus`), so a page gets a few letters at most. With the
+  pointer resting over the page and no typing going on, the app cannot tell a click from a page that helps itself, and
+  it lets that be.
 
 What the script takes away is a net, not a wall: a browser may come with a new way out. What a page could send through a hole
 in it is what the page itself holds, since the first three layers keep everything else out of its reach. One hole is known. A
@@ -74,8 +75,7 @@ A drawing, and an `html` block in a chat, get the same frame with no scripts at 
 tab in a browser that runs the frame in the app's own process, so a page starts only when its artifact is opened.
 
 `web/test/sandbox.py` runs hostile pages in Chrome and in Firefox and listens at the socket for anything that gets out. Every
-way out it tries has to work in a frame without the sandbox, or the test fails.
-CI runs it. None of this needs https.
+way out it tries has to work in a frame without the sandbox, or the test fails. CI runs it. None of this needs https.
 
 ## In the web app
 
