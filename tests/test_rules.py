@@ -3,6 +3,7 @@ that covers one action once, and what happens when one crashes."""
 
 import io
 import json
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -539,6 +540,18 @@ class TestHook(Case):
         standing.revoke(rule["id"])
         self.assertEqual(self.hook(self.bash("gh pr merge 12 -R acme/lamp")).returncode, 2)
         self.assertEqual(standing.get(rule["id"])["uses"], 2)
+
+    def test_a_count_that_cannot_be_kept_holds_no_merge_up(self):
+        rule = standing.add("merge_pr", "acme/lamp")
+        other = sqlite3.connect(db.path(), isolation_level=None)
+        self.addCleanup(other.close)
+        other.execute("BEGIN IMMEDIATE")
+        started = time.monotonic()
+        for _ in range(2):
+            self.assertEqual(self.hook(self.bash("gh pr merge 12 -R acme/lamp")).returncode, 0)
+        self.assertLess(time.monotonic() - started, 5)
+        other.execute("ROLLBACK")
+        self.assertEqual(standing.get(rule["id"])["uses"], 0)
 
     def test_a_delete_by_folder_or_command_reaches_the_check(self):
         tree = str(self.dir / ".t3" / "worktrees" / "lamp" / "feat-x")

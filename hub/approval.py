@@ -34,6 +34,7 @@ from pathlib import Path
 from . import lockguard, plainyes, risky, shellread
 
 HOUR_S = 3600
+COUNT_WAIT_S = 0.2
 KEEP_S = 2 * 24 * 3600
 WHY_S = 3 * HOUR_S
 SHOWN_CHARS = 300
@@ -58,11 +59,11 @@ FEEDS = re.compile(r"[$`<(]|\{\}|(?<!\|)\|(?!\|)|\bxargs\b|\bparallel\b")
 HARMLESS = re.compile(r"^(?:-y|--yes|--noconfirm|--no-pager|--now|--no-ask-password|-n|-q|--quiet|-v|--verbose|-f|-r|-rf|-fr|-h)$")
 
 
-def database(mode="ro"):
+def database(mode="ro", wait_s=3):
     """A connection of its own to the hub's database, which may not be open in this process."""
     opened = getattr(sys.modules.get("hub.db"), "_path", None)
     path = Path(opened or os.environ.get("DIABLO_HUB_DB") or Path(__file__).resolve().parent.parent / "diablo.db")
-    conn = sqlite3.connect(f"file:{path}?mode={mode}", uri=True, timeout=3)
+    conn = sqlite3.connect(f"file:{path}?mode={mode}", uri=True, timeout=wait_s)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -127,9 +128,10 @@ def spend(source, action, now=None):
 
 
 def count(repo):
-    """The standing rule's own count of what it allowed. The rule holds whether or not the count is kept."""
+    """The standing rule's own count of what it allowed. The rule holds whether or not the count is kept, so a
+    merge waits no longer than COUNT_WAIT_S for it."""
     try:
-        with contextlib.closing(database("rw")) as conn, conn:
+        with contextlib.closing(database("rw", COUNT_WAIT_S)) as conn, conn:
             conn.execute("UPDATE approval_rules SET uses = uses + 1, last_used = ? WHERE kind = 'merge_pr' AND target = ? AND revoked IS NULL",
                          (time.time(), repo.lower()))
     except Exception as error:
