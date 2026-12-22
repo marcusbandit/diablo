@@ -269,6 +269,14 @@ def _install_links(conn):
 
 def _open(db_path):
     conn = sqlite3.connect(db_path, check_same_thread=False, timeout=15)
+    try:
+        return _prepare(conn)
+    except BaseException:
+        conn.close()
+        raise
+
+
+def _prepare(conn):
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
@@ -386,6 +394,8 @@ def init(db_path):
     global _conn, _path
     with _lock, _reading.closed():
         os.makedirs(os.path.dirname(db_path) or ".", exist_ok=True)
+        if not os.path.exists(db_path):
+            _move(db_path + BEFORE, db_path)
         _conn = _open(db_path)
         _path = db_path
         grams.forget()
@@ -442,20 +452,45 @@ def snapshot_to(target, stop=None):
         reader.close()
 
 
+BEFORE = ".before"
+
+
+def _move(source, target):
+    """Moves a closed database with the files beside it, the database itself last."""
+    for suffix in ("-wal", "-shm", ""):
+        if os.path.exists(source + suffix):
+            os.replace(source + suffix, target + suffix)
+
+
+def _remove(path):
+    for suffix in ("-wal", "-shm", ""):
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(path + suffix)
+
+
 def swap_in(snapshot):
-    """Replaces the live database with the file at snapshot and reopens it."""
+    """Replaces the live database with the file at snapshot and reopens it. When that fails, the one before stays: it waits
+    beside the new one until that is open, and init() takes it back when the hub stopped in between."""
     global _conn
+    kept = _path + BEFORE
     with _lock, _reading.closed():
+        if os.path.exists(_path):
+            _remove(kept)
         _conn.close()
-        for suffix in ("-wal", "-shm"):
-            try:
-                os.unlink(_path + suffix)
-            except FileNotFoundError:
-                pass
-        os.replace(snapshot, _path)
-        _conn = _open(_path)
-        grams.forget()
-        usagedays.forget()
+        try:
+            _move(_path, kept)
+            os.replace(snapshot, _path)
+            _conn = _open(_path)
+        except BaseException:
+            if os.path.exists(kept):
+                _remove(_path)
+            _move(kept, _path)
+            _conn = _open(_path)
+            raise
+        finally:
+            grams.forget()
+            usagedays.forget()
+        _remove(kept)
 
 
 def max_ids():

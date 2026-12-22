@@ -2,6 +2,7 @@ import asyncio
 import datetime
 import inspect
 import json
+import os
 import random
 import sqlite3
 import sys
@@ -306,6 +307,41 @@ class TestReadConnections(Speed):
         swap.join(10)
         self.assertFalse(swap.is_alive())
         self.assertEqual([m["text"] for m in db.history()], ["old"])
+
+    def put_in(self, copy, error):
+        with self.assertRaises(error):
+            db.swap_in(copy)
+        db.set_setting("lamp", "on")
+        db.add_message("voice", "user", "later", None)
+        self.assertEqual(([m["text"] for m in db.history()], db.get_setting("lamp")), (["later", "here"], "on"))
+        self.assertFalse(os.path.exists(self.path + db.BEFORE))
+
+    def test_a_copy_that_cannot_be_moved_leaves_the_database_it_had(self):
+        db.add_message("voice", "user", "here", None)
+        self.put_in(self.path + ".gone", FileNotFoundError)
+
+    def test_what_another_connection_keeps_out_of_the_file_is_not_lost(self):
+        other = sqlite3.connect(self.path)
+        self.addCleanup(other.close)
+        other.execute("BEGIN")
+        other.execute("SELECT count(*) FROM messages").fetchone()
+        db.add_message("voice", "user", "here", None)
+        self.put_in(self.path + ".gone", FileNotFoundError)
+
+    def test_a_copy_that_does_not_open_leaves_the_database_it_had(self):
+        db.add_message("voice", "user", "here", None)
+        copy = self.path + ".copy"
+        db.snapshot_to(copy)
+        full = sqlite3.OperationalError("database or disk is full")
+        with unittest.mock.patch.object(db.changes, "trim", side_effect=[full, None]):
+            self.put_in(copy, sqlite3.OperationalError)
+
+    def test_a_hub_that_stopped_while_a_copy_went_in_starts_on_the_one_it_had(self):
+        db.add_message("voice", "user", "here", None)
+        db._conn.close()
+        os.replace(self.path, self.path + db.BEFORE)
+        db.init(self.path)
+        self.assertEqual([m["text"] for m in db.history()], ["here"])
 
     def test_the_file_is_swapped_while_reads_keep_coming(self):
         for n in range(300):
