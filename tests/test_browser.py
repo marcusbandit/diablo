@@ -471,7 +471,7 @@ class SavedForHim(Case):
         self.assertEqual(self.asked, [])
         question = questions.pending("main")[0]
         self.assertTrue(question["paired"])
-        self.assertEqual(question["question"], "Sign in to bank.example.org?")
+        self.assertEqual(question["question"], "Shall I sign in to bank.example.org with browser fill login (signing in)?")
         questions.choose(question, [0], source="app")
         self.assertIn("Signed in as al…", self.tool("browser_fill_login", site="bank.example.org"))
         self.assertEqual(self.asked, [("/sign-in", {"who": "main", "site": "bank.example.org", "sites": ANY})])
@@ -509,6 +509,40 @@ class SavedForHim(Case):
         found = self.client.post("/v1/browser/vault", headers={"X-Diablo-Token": "his"}, json={"login": {"password": secret}})
         self.assertEqual(found.status_code, 422)
         self.assertNotIn(secret, found.text)
+
+    def test_the_key_to_it_stays_the_same_one_and_goes_only_where_it_is_needed(self):
+        sent = []
+        real = httpx.Client.send
+        with mock.patch.object(httpx.Client, "send", lambda client, request, **k: (sent.append((request.url.path, request.headers.get("X-Browser-Vault"))) if request.url.host == httpx.URL(ADDRESS).host else None, real(client, request, **k))[1]):
+            for method, path in (("GET", "/v1/browser/vault"), ("DELETE", "/v1/browser/vault/a1"), ("GET", "/v1/browser/vault")):
+                self.call(method, path)
+            self.answers["/logins"] = {"logins": []}
+            self.call("GET", "/v1/browser/logins")
+        keys = dict(sent)
+        self.assertEqual([path for path, _ in sent], ["/vault", "/vault/drop", "/vault", "/logins"])
+        self.assertRegex(keys["/vault"], "^[0-9a-f]{64}$")
+        self.assertEqual((keys["/vault/drop"], keys["/logins"], {key for path, key in sent if path == "/vault"}), (keys["/vault"], None, {keys["/vault"]}))
+        self.assertNotEqual(link.vault_key("the key of another box"), keys["/vault"])
+        for name in ("", "sparebox", "SpareBox", "hubbox"):
+            settings.set_setting("browser.box", name)
+            self.call("GET", "/v1/browser/vault")
+        self.assertEqual(link.vault_key(KEY), keys["/vault"])
+        self.assertTrue(keyring.leaks([keys["/vault"]]))
+        self.assertNotIn(keys["/vault"], json.dumps(settings.get_all()) + "".join(db_text()) + json.dumps(self.call("GET", "/v1/browser")))
+
+    def test_keys_that_cannot_be_read_are_never_written_over_by_a_new_one(self):
+        link.vault_key(KEY)
+        keyring.path().write_text("{")
+        with self.assertRaises(link.Problem) as caught:
+            link.vault_key(KEY)
+        self.assertEqual(caught.exception.code, "keys")
+        for change in (lambda: keyring.put("notes", "https://notes.example.com", "a-key-of-notes"), lambda: keyring.drop("notes"), lambda: keyring.note("notes", "grant")):
+            self.assertRaises(ValueError, change)
+        self.assertEqual(keyring.path().read_text(), "{")
+
+    def test_a_lost_key_is_said_on_the_page(self):
+        self.answers["/vault"] = {"logins": [], "cards": [], "broken": True, "lost": True}
+        self.assertIs(self.call("GET", "/v1/browser/vault")["lost"], True)
 
     def test_only_a_paired_device_puts_one_in_or_takes_one_out(self):
         self.call("POST", "/v1/browser/vault", 403, "hub-token", csv="url,username,password")

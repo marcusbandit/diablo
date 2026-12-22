@@ -18,7 +18,7 @@ from hub import brains, chatapps, db, files, questions, web
 from hub.parts.chats import keeping, pairing, routes, store, talk
 from hub.parts.chats.words import WORDS
 
-PICK = {"header": "Lamp", "question": "Which lamp?", "options": ["Desk", "Shelf"]}
+PICK = {"header": "Lamp", "question": "Which lamp shall I turn on?", "options": ["Desk", "Shelf"]}
 HTTPS = {"DIABLO_HTTPS_URL": "https://hub.example.com"}
 
 
@@ -138,7 +138,7 @@ class TestShared(Case):
             got = [words for _, words in self.talks("draw it", brains.Turn(text="Done, sir.", backend="claude", objects=[q]))]
         self.assertEqual(got[0], "Done, sir.")
         self.assertIn(chatapps.WORDS["unshown"][:20], " ".join(got))
-        self.assertIn("Which lamp?", " ".join(got))
+        self.assertIn("Which lamp shall I turn on?", " ".join(got))
 
     def test_why_a_turn_failed_stays_out(self):
         got = self.talks("open it", brains.Turn(text="", backend="claude", error="cannot reach box-7", note="on the spare brain"))

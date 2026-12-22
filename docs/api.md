@@ -692,6 +692,11 @@ option he `recommended` (an index from 0, or null), whether more than one may be
 whether the owner may answer in his own words (`allow_text`), and whether it is `harmless` enough to
 answer from a locked desktop. The hub keeps it with an `id` (`q` and eight hex digits).
 
+Every question says what it is about (`questions.describes`): three words or more, one of them naming something,
+so "Do this?", "Go ahead?" or "Shall I?" is refused with a 400 that says to write one full sentence on what will
+happen, to what and where. That holds for every card the hub puts up, its own included; a question somebody
+else wrote, such as one from a T3 thread, gets what it comes from in front (`questions.framed`).
+
 The reply that asked carries it in `objects` as a block of kind `question` (see Block kinds), with
 its `state`: `pending`, then `answered` (with `answer: {choices, labels, text, source, at}`),
 `expired` (an `ask_user` question after 36 hours, any other after `questions.ttl_s`, an hour by default,
@@ -982,7 +987,8 @@ Diablo's own browser (docs/browser.md, hub/parts/browser). Every change answers 
 - `POST /v1/browser/live/done` with `{conv, hold}` gives it back.
 - `GET /v1/browser/logins` answers `{logins: [{site, since, used}]}`, and `DELETE /v1/browser/logins/{site}` signs that site out for good.
 - `GET /v1/browser/vault` answers `{logins: [{id, site, name, code, refused}], cards: [{id, name, until}]}`, where `name` is only the start of it or the last four
-  digits, `code` says whether codes are worked out too, and `refused` whether the site did not take it. `broken` instead means that the file cannot be read.
+  digits, `code` says whether codes are worked out too, and `refused` whether the site did not take it. `broken` instead means that the file cannot be read,
+  and `lost` with it that the hub does not have its key.
 - `POST /v1/browser/vault` with one of `{login: {site, name?, password, seed?}}`, `{card: {number, month, year, holder?}}` and `{csv}` saves it on the browser's
   machine and answers the same list, for a file with `kept` and `found`. `DELETE /v1/browser/vault/{id}` removes one, and with `unread` for the id puts a
   broken file aside. All three are for paired devices only.

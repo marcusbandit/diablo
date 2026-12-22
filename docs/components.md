@@ -355,6 +355,11 @@ reference, `".file:name"` in the same folder:
   argument on it; after his yes the brain makes the same call again and it runs once. His yes holds for exactly those
   arguments and that card, for an hour. A plain "yes" said or typed is one; a yes with a change in it is none. `MONEY`, `PUBLISH` and `SIGN_IN` take his yes only from a device of his or
   Telegram. Such a call runs in the hub's own process, not in the session's.
+  The card's question is one sentence that says what is about to happen, to what and where, never a bare "Do this?"
+  (gate.asked): a command is asked about in its own `description` and the machines it reaches, such as "Shall I
+  uninstall Blender and Steam on laptop?", or the command itself when it is short; a long one with no description that
+  says anything is sent back to the brain to describe. Any other call is named by its tool and its first short arguments.
+  The description only words the question: his yes holds for the command, as the card shows it.
 - `to` says whom or what the call reaches: the name of an argument, or a function of the arguments that gives an
   address, a site or a number, always written the same way. With it the card offers Always, which holds for this tool and
   exactly that one. `MONEY` never has it.

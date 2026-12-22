@@ -258,7 +258,7 @@ class TestChat(Base):
 
     def test_a_locked_desk_refuses_a_tap_that_claims_another_host(self):
         with mock.patch.object(lockguard, "host", return_value="deskbox"), mock.patch.object(lockguard, "screen", return_value="locked"):
-            asked = questions.ask("main", {"question": "Delete it?", "options": [{"label": "Yes"}, {"label": "No"}]})
+            asked = questions.ask("main", {"question": "Shall I delete the old lamp notes?", "options": [{"label": "Yes"}, {"label": "No"}]})
             response = self.client.post(f"/v1/questions/{asked['id']}/answer", headers=HEADERS, json={
                 "choices": [0], "source": "desktop", "client": "launcher", "host": "lapbox", "window": "detached"})
         self.assertEqual(response.status_code, 423, response.text)
@@ -295,7 +295,7 @@ class TestChat(Base):
         self.assertEqual(db.get_message(out["user_id"])["meta"]["origin"]["title"], "Phone assistant on Test Fold")
 
     def test_a_tap_on_an_action_card_keeps_its_origin_and_never_waits_on_the_lock(self):
-        asked = questions.ask("main", {"question": "Done?", "options": [{"label": "Yes"}, {"label": "No"}]},
+        asked = questions.ask("main", {"question": "Is the lamp fix done?", "options": [{"label": "Yes"}, {"label": "No"}]},
                               action={"kind": "test"})
         answer = mock.AsyncMock(return_value={"reply": "ok"})
         with mock.patch.object(hisline, "may_answer", mock.AsyncMock(return_value=True)), \

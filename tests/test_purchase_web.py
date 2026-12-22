@@ -163,7 +163,7 @@ class InAWebShop(Case):
     def test_a_card_that_made_room_for_another_question_says_nothing_about_paying(self):
         self.paid, self.after = {"state": "his", "why": "card_code", "pressed": False}, {"state": "open"}
         quote_id, _ = self.buy()
-        questions.ask("main", {"question": "Tea?", "options": [{"label": "Yes"}, {"label": "No"}]})
+        questions.ask("main", {"question": "Shall I make some tea?", "options": [{"label": "Yes"}, {"label": "No"}]})
         self.assertNotIn("he did not pay", self.tool("purchase_confirm", quote_id=quote_id))
         with flow.store() as data:
             self.assertEqual(flow.spent_today(data), 14100)

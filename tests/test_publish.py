@@ -512,7 +512,7 @@ class What(Case):
         self.assertNotEqual(online.named("0" * 12, "x"), online.named("1" * 12, "x"))
 
     def test_the_brain_cannot_name_a_page_on_a_card_of_its_own(self):
-        asked = questions.clean({"question": "Do it?", "options": ["Yes", "No"], "approval": {"fields": [{"label": "A", "value": "b"}], "page": {"artifact": "0" * 12, "version": 1}}})
+        asked = questions.clean({"question": "Shall I put the lamp page online?", "options": ["Yes", "No"], "approval": {"fields": [{"label": "A", "value": "b"}], "page": {"artifact": "0" * 12, "version": 1}}})
         self.assertNotIn("page", asked["approval"])
 
 

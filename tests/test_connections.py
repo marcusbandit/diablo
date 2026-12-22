@@ -166,6 +166,17 @@ class TestAdding(Case):
         self.assertEqual((keyring.own(), store.tools(), gateway.offered()), ([], [], {}))
 
 
+    def test_while_the_keys_cannot_be_read_nothing_is_added_changed_or_removed(self):
+        self.add()
+        kept, before = keyring.path().read_text(), store.every()
+        keyring.path().write_text("{")
+        for method, path, body in (("DELETE", "/notes", {}), ("PATCH", "/notes", {"auth": "bearer", "secret": KEY}), ("POST", "", {"name": "Lamps", "url": before[0]["address"], "auth": "bearer", "secret": KEY})):
+            self.assertIn("cannot read the file with its keys", self.ask(method, path, status=400, **body)["detail"])
+            self.assertEqual((store.every(), keyring.path().read_text()), (before, "{"))
+        keyring.path().write_text(kept)
+        self.assertEqual(self.ask("DELETE", "/notes"), {"connections": []})
+
+
 class TestKeys(Case):
     def test_no_answer_log_event_or_row_holds_the_key(self):
         logs = []

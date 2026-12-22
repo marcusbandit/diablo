@@ -470,6 +470,8 @@ def update_tool(arguments, ctx):
             return "a question needs a list of two to four options"
         if fields.get("state", "waiting") != "waiting":
             return "a question goes on a waiting card; leave state out or give waiting"
+        if not questions.describes(arguments["question"]):
+            return questions.BARE
         ask = clean_ask({"question": arguments["question"], "options": options,
                                "recommended": arguments.get("recommended")})
         if not ask or len(ask["options"]) != len(options):

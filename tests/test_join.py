@@ -177,8 +177,8 @@ class Join(Stream):
     def test_stop_gives_a_question_it_answered_back_to_him(self):
         db.listeners.append(server.questions.link)
         self.addCleanup(db.listeners.remove, server.questions.link)
-        card = server.questions.ask("main", {"question": "Which table?", "options": [{"label": "Garden"}, {"label": "Window"}]})
-        db.add_message("web", "assistant", "Which table?", {"section": "diablo", "objects": server.questions.claim("main", 0)})
+        card = server.questions.ask("main", {"question": "Which table shall I book?", "options": [{"label": "Garden"}, {"label": "Window"}]})
+        db.add_message("web", "assistant", "Which table shall I book?", {"section": "diablo", "objects": server.questions.claim("main", 0)})
 
         async def run():
             cli = FakeClaude(lambda lines: "", tool=True)

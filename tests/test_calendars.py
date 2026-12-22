@@ -328,6 +328,17 @@ class TestAccounts(Case):
         self.assertEqual((store.calendars(), self.titles(), keyring._load()), ([], [], {}))
         self.ask("DELETE", f"/{account}", status=404)
 
+    def test_while_the_keys_cannot_be_read_no_account_comes_or_goes(self):
+        self.dav.add("Home")
+        account = self.caldav()["accounts"][0]["id"]
+        kept = keyring.path().read_text()
+        keyring.path().write_text("{")
+        self.ask("DELETE", f"/{account}", status=400)
+        self.ask("POST", status=400, kind="caldav", address=ADDRESS, user="sam@example.com", password=KEY)
+        self.assertEqual([each["id"] for each in store.accounts()], [account])
+        keyring.path().write_text(kept)
+        self.assertEqual(self.ask("DELETE", f"/{account}")["accounts"], [])
+
     def test_a_standby_answers_from_its_copy_and_changes_nothing(self):
         self.dav.add("Home", ["UID:a", "DTSTART;TZID=Europe/Berlin:20261219T130000", "SUMMARY:Dentist"])
         account = self.caldav()["accounts"][0]

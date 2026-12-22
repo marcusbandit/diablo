@@ -7,6 +7,7 @@ it and he would be signed out each time.
 
 import asyncio
 import contextlib
+import contextvars
 import json
 import logging
 import os
@@ -38,7 +39,8 @@ PICTURE_QUALITY = 70
 WHOLE_PIXELS = 6000
 ADDRESS_CHARS = 2000
 FLAGS = ["--disable-quic", "--disable-dev-shm-usage", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--renderer-process-limit=3",
-         "--disable-background-networking", "--disable-component-update", "--disable-sync", "--no-first-run", "--disable-features=Translate,OptimizationHints,MediaRouter,AutofillServerCommunication"]
+         "--disable-background-networking", "--disable-component-update", "--disable-sync", "--no-first-run", "--disk-cache-size=48000000", "--disable-features=Translate,OptimizationHints,MediaRouter,AutofillServerCommunication"]
+IN_MEMORY = ("Sessions", "Sessions_Encrypted", "Cache")
 PREFERENCES = {"https_only_mode_enabled": False, "https_first_balanced_mode_enabled": False, "credentials_enable_service": False, "credentials_enable_autosignin": False,
                "profile": {"password_manager_enabled": False}, "autofill": {"profile_enabled": False, "credit_card_enabled": False}}
 SECRETS = "input[type=password], [data-was-secret], input:is([name*=passw i], [id*=passw i], [name*=passcode i], [id*=passcode i], [name*=adgangskode i], [id*=adgangskode i], [name*=kodeord i], [id*=kodeord i], [name*=pwd i], [id*=pwd i], [name*=cvc i], [id*=cvc i], [name*=cvv i], [id*=cvv i]):not([type=checkbox], [type=submit], [type=button], [type=hidden]), [autocomplete*='cc-' i], [autocomplete*='one-time-code' i], [autocomplete*='current-password' i], [autocomplete*='new-password' i]"
@@ -54,6 +56,21 @@ class Trouble(Exception):
 
 def program():
     return next((found for name in PROGRAMS if (found := shutil.which(name))), "")
+
+
+def forget_typed(profile):
+    """Takes away what Chrome wrote down of the pages it had open and where it was, with all that was typed into them. outfit.sh keeps the new
+    of it in memory, on top of these folders."""
+    for name in ("History", "History-journal", "Favicons", "Favicons-journal", *IN_MEMORY):
+        path = profile / "Default" / name
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        else:
+            path.unlink(missing_ok=True)
+        if name in IN_MEMORY:
+            path.mkdir(mode=0o700)
+        if name == "Favicons":
+            path.symlink_to("/tmp/Favicons")
 
 
 def prefer(profile):
@@ -125,7 +142,9 @@ class Tab:
 
     @contextlib.contextmanager
     def answering(self, answer):
-        self.answer = answer
+        """The browser tells of a question from outside of the request that waits for it, which has the key to what he saved (sealed.py)."""
+        here = contextvars.copy_context()
+        self.answer = lambda dialog: asyncio.create_task(answer(dialog), context=here)
         try:
             yield
         finally:
@@ -178,6 +197,7 @@ class Window:
             for left in profile.glob("Singleton*"):
                 left.unlink(missing_ok=True)
             await asyncio.to_thread(prefer, profile)
+            await asyncio.to_thread(forget_typed, profile)
             await self.way_out.start(str(run / "proxy.sock"))
             self.playwright = await async_playwright().start()
             try:
