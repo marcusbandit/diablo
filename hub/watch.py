@@ -4,7 +4,8 @@ import json
 import logging
 import time
 
-from . import brains, checkins, components, db, fleet, owner, settings, t3link, t3settle, tasks
+from . import brains, checkins, components, fleet, owner, settings, t3link, t3settle, tasks
+from .parts.t3 import store
 
 logger = logging.getLogger(__name__)
 
@@ -175,10 +176,10 @@ async def _unread(deliver, watch, error):
 
 
 async def _check_watches(deliver):
-    for watch in db.open_watches():
+    for watch in store.open_watches():
         old = time.time() - watch["created"] > EXPIRE_SECONDS
         if old and not t3settle.enabled():
-            db.set_watch(watch["thread_id"], "expired", watch["created"])
+            store.set_watch(watch["thread_id"], "expired", watch["created"])
             continue
         try:
             data, step = await asyncio.to_thread(read_thread, watch)
@@ -215,7 +216,7 @@ async def _check_watches(deliver):
                 logger.info("t3 thread %s broke off but its work is merged or not known yet, no turn", watch["thread_id"])
                 continue
         else:
-            db.set_watch(watch["thread_id"], state, watch["created"])
+            store.set_watch(watch["thread_id"], state, watch["created"])
         if what is None:
             continue
         card = "waiting" if state == "asking" else (task or {}).get("state") or "done"

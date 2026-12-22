@@ -422,37 +422,21 @@ def model_selection():
 def default_launch(item, cfg):
     """Starts the fix thread: {"thread", "env"}, or None when no box with the diablo project is up
     or he has no code of his own to fix it in."""
-    from . import db, newthread, t3link, tasks
+    from . import parts
 
     if not localenv.own_repo():
         return None
-    rows = [r for r in newthread.projects() if newthread.norm(r["title"]) == PROJECT]
-    order = cfg["fix_envs"] or [r["env"] for r in rows]
-    project = next((r for env in order for r in rows if r["env"] == env), None)
-    if project is None:
-        return None
-    title = f"Self-test: {item['what']}"[:80]
-    data = t3link.call_tool(project["env"], "t3_thread_launch", {
-        "projectId": project["id"], "title": title, "message": fix_prompt(item), "runtimeMode": "full-access",
-        "modelSelection": model_selection(),
-        "workspaceStrategy": {"type": "worktree", "baseRef": "origin/main", "startFromOrigin": True},
-        "clientRequestId": "selftest-" + hashlib.sha1(f"{item['key']}|{time.time():.0f}".encode()).hexdigest()[:16],
-    }, 60)
-    data = data if isinstance(data, dict) else {}
-    thread = str(data.get("threadId") or (data.get("thread") or {}).get("id") or "")
-    if not thread:
-        raise RuntimeError(f"T3 gave no thread back: {str(data)[:160]}")
-    db.add_watch(thread, project["env"], title, "main")
-    tasks.save(thread, {"kind": "self_improvement", "kind_source": "arg", "machine": project["env"], "state": "working",
-                        "step": "Starting", "source": f"t3:{thread}", "title": title})
-    return {"thread": thread, "env": project["env"]}
+    key = "selftest-" + hashlib.sha1(f"{item['key']}|{time.time():.0f}".encode()).hexdigest()[:16]
+    for start in parts.hooks("start thread"):
+        return start(PROJECT, f"Self-test: {item['what']}"[:80], fix_prompt(item), model_selection(), cfg["fix_envs"], key)
+    return None
 
 
 def fix_running(fix, task_of=None):
-    from . import db
+    from . import db, watchlist
 
     task = (task_of or db.get_task)(fix.get("thread")) if fix.get("thread") else None
-    if not task or (db.get_watch(fix["thread"]) or {}).get("state") == "held":
+    if not task or watchlist.state(fix["thread"]) == "held":
         return False
     return task.get("state") in ("queued", "working", "waiting")
 

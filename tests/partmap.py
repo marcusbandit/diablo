@@ -35,9 +35,7 @@ FILES = {
     "taste": "modules.taste",
     "study": "modules.calendar studyplan calendarpage",
 }
-TABLES = {
-    "t3": "t3_watches",
-}
+TABLES = {}
 SETTINGS = {
     "telegram": "telegram_bot_token telegram_chat_id",
     "fleetview": "fleet.url",

@@ -175,7 +175,7 @@ def card_key(card):
 
 def items(now=None):
     """Everything that waits on him, oldest first, read fresh from the stores."""
-    from . import db, duereminders, questions
+    from . import db, duereminders, questions, watchlist
 
     now = time.time() if now is None else now
     out = [{"key": f"question:{q['id']}", "id": q["id"], "kind": "question", "switch": OWN, "title": q.get("header") or "",
@@ -185,7 +185,7 @@ def items(now=None):
         ask = card.get("ask") or {}
         kind = "card"
         if str(card.get("source") or "").startswith("t3:"):
-            kind = {"asking": "request", "held": "held"}.get((db.get_watch(card["id"]) or {}).get("state"))
+            kind = {"asking": "request", "held": "held"}.get(watchlist.state(card["id"]))
             if kind is None or (kind == "held" and not ask):
                 continue
         else:

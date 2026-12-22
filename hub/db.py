@@ -67,15 +67,6 @@ CREATE TABLE IF NOT EXISTS ws_todos (
     state TEXT,
     created REAL
 );
-CREATE TABLE IF NOT EXISTS t3_watches (
-    thread_id TEXT PRIMARY KEY,
-    env TEXT,
-    title TEXT,
-    conv TEXT,
-    state TEXT,
-    created REAL,
-    checked REAL
-);
 CREATE TABLE IF NOT EXISTS devices (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT,
@@ -1252,74 +1243,6 @@ def remove_todo(todo_id):
 def has_rows(table):
     with _lock:
         return _conn.execute(f"SELECT EXISTS (SELECT 1 FROM {table})").fetchone()[0] == 1
-
-
-def add_watch(thread_id, env, title, conv):
-    with _lock:
-        _conn.execute(
-            "INSERT INTO t3_watches (thread_id, env, title, conv, state, created, checked)"
-            " VALUES (?, ?, ?, ?, 'open', ?, 0)"
-            " ON CONFLICT(thread_id) DO UPDATE SET env = excluded.env,"
-            " title = CASE WHEN excluded.title = '' THEN t3_watches.title ELSE excluded.title END,"
-            " conv = excluded.conv, state = 'open', created = excluded.created",
-            (thread_id, env, title, conv, time.time()),
-        )
-        _conn.commit()
-
-
-def open_watches():
-    with _lock:
-        rows = _conn.execute(
-            "SELECT thread_id, env, title, conv, state, created, checked FROM t3_watches"
-            " WHERE state IN ('open', 'asking') ORDER BY created ASC"
-        ).fetchall()
-    return [dict(row) for row in rows]
-
-
-def recent_watches(since):
-    with _lock:
-        rows = _conn.execute(
-            "SELECT thread_id, env, title, conv, state, created, checked FROM t3_watches"
-            " WHERE created >= ? OR state IN ('open', 'asking') ORDER BY created DESC",
-            (since,),
-        ).fetchall()
-    return [dict(row) for row in rows]
-
-
-def watch_is_open(thread_id):
-    with _lock:
-        row = _conn.execute("SELECT 1 FROM t3_watches WHERE thread_id = ? AND state IN ('open', 'asking')",
-                            (thread_id,)).fetchone()
-    return row is not None
-
-
-def get_watch(thread_id):
-    with _lock:
-        row = _conn.execute("SELECT thread_id, env, title, conv, state, created, checked FROM t3_watches"
-                            " WHERE thread_id = ?", (thread_id,)).fetchone()
-    return dict(row) if row else None
-
-
-def watches_in(*states):
-    """Every watch in one of these states, however old, newest first."""
-    with _lock:
-        rows = _conn.execute(
-            "SELECT thread_id, env, title, conv, state, created, checked FROM t3_watches"
-            f" WHERE state IN ({', '.join('?' * len(states))}) ORDER BY created DESC", states).fetchall()
-    return [dict(row) for row in rows]
-
-
-def set_watch(thread_id, state, created=None):
-    """Whether the watch took the state. With created, only while it is still that same watch: a thread
-    watched again meanwhile keeps its fresh one."""
-    query, args = "UPDATE t3_watches SET state = ?, checked = ? WHERE thread_id = ?", [state, time.time(), thread_id]
-    if created is not None:
-        query += " AND created = ?"
-        args.append(created)
-    with _lock:
-        done = _conn.execute(query, args).rowcount
-        _conn.commit()
-    return done > 0
 
 
 TASK_COLS = ("id", "title", "kind", "kind_source", "machine", "state", "step", "started_at", "finished_at",

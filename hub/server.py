@@ -26,7 +26,7 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import accent, agent, answers, answerwindow, autoship, brains, busy, camera, cardwords, character, checkins, choices, claudeauth, closing, coach, components, cutoffs, db, devices, events, feelings, files, fleetview, flights, furigana, grams, hearing, hooknames, hue, interview, intro, jev, llm, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standby, standing, stt, sumup, t3link, t3settle, t3threads, tasks, textplace, threads, tts, usage, voicetimes, waiting, wakepack, wordtap
+from . import accent, agent, answers, answerwindow, autoship, brains, busy, camera, cardwords, character, checkins, choices, claudeauth, closing, coach, components, cutoffs, db, devices, events, feelings, files, fleetview, flights, furigana, grams, hearing, hooknames, hue, interview, intro, jev, llm, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standby, standing, stt, sumup, t3link, t3settle, t3threads, tasks, textplace, threads, tts, usage, voicetimes, waiting, wakepack, watchlist, wordtap
 from . import backup, confirmwords, cues, fleet, transcripts
 from . import artifacts, notices
 from . import owner
@@ -3358,7 +3358,7 @@ async def reset_brain(conv: str = brains.MAIN, _: None = Depends(require_token))
 
 @app.get("/v1/t3")
 def t3_status(_: None = Depends(require_token)):
-    return {"status": t3link.status(), "watches": db.open_watches()}
+    return {"status": t3link.status(), "watches": watchlist.running()}
 
 
 @app.get("/v1/t3/threads")

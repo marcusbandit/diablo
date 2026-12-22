@@ -146,6 +146,8 @@ reference, `".file:name"` in the same folder:
   - `rows replaced`, `()`: a standby got rows from the main hub, so what a part keeps in memory of them is old.
   - `phone command`, `async (spec)`: gives his phone a command and says how it went (hub/deliver.py).
   - `reminder`, `async (Notice)`: before a reminder that comes due goes out (hub/duereminders.py).
+  - `start thread`, `(project, title, message, model, envs, key)`: starts work on the owner's code by itself.
+  - `watches`, `(*states)`, and `watch`, `(thread_id)`: work outside the hub it keeps an eye on (hub/watchlist.py).
 - `uses` is its work that runs on a model of its own, one `Uses` each with the two settings that hold
   the model and the level. The settings page offers a pick for every one (hub/brainlist.py).
 - `page` is its rows on the settings page, one `Row` each, and `keys` how the names of its settings

@@ -12,7 +12,8 @@ import re
 import time
 from urllib.parse import quote, unquote
 
-from . import db, events, t3link, tasks
+from . import events, t3link, tasks
+from .parts.t3 import store
 from .watch import parse_time
 
 logger = logging.getLogger(__name__)
@@ -137,7 +138,7 @@ def chosen(watches):
 
 async def refresh():
     global _read_at, _rows
-    watches = chosen(db.recent_watches(time.time() - WINDOW_S))
+    watches = chosen(store.recent_watches(time.time() - WINDOW_S))
     rows = list(await asyncio.gather(*(one(w) for w in watches))) if watches else []
     before = shape(listed())
     _rows = {r["id"]: r for r in rows}
