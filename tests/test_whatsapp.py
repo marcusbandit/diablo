@@ -417,6 +417,13 @@ class TestProgram(unittest.TestCase):
         with mock.patch.object(program, "transport", httpx.MockTransport(lambda request: httpx.Response(200, content=self.packed))):
             return asyncio.run(program.ready(which))
 
+    def test_forgetting_what_was_never_here_makes_no_folder(self):
+        program.forget(self.program())
+        self.assertFalse(program.home().exists())
+        self.ready(self.program())
+        program.forget(self.program())
+        self.assertEqual(list(program.home().iterdir()), [])
+
     def test_the_one_file_it_was_checked_to_be_is_taken(self):
         place = self.ready(self.program())
         self.assertTrue(place.read_text().startswith("#!/bin/sh"))
