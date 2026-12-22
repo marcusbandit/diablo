@@ -23,6 +23,7 @@ import type {
   PairStatus,
   Paired,
   Pending,
+  QueuedLine,
   SaidHistory,
   SaidStanding,
   Section,
@@ -491,6 +492,44 @@ export class Hub {
   /** The chat turns running now, with what each typed reply says so far. */
   async turns(): Promise<LiveTurn[]> {
     return (await this.request<{ turns: LiveTurn[] }>("GET", "/v1/turns")).turns;
+  }
+
+  /** The lines of a section that wait their turn, in order. */
+  async queue(section: string): Promise<QueuedLine[]> {
+    return (await this.request<{ lines: QueuedLine[] }>("GET", `/v1/queue?section=${encodeURIComponent(section)}`)).lines;
+  }
+
+  /** Hands a typed line over: it runs when nothing else does, or with `now` at once, and what runs is
+   * stopped. The same client id again is the same line. Null when it was answered already. */
+  async sendQueued(
+    section: string,
+    text: string,
+    clientId: string,
+    source: string,
+    extra: { edits?: number; reply_to?: number; attachments?: string[]; now?: boolean } = {},
+  ): Promise<QueuedLine | null> {
+    const body = { text, section, source, client_id: clientId, ...extra };
+    return (await this.request<{ line: QueuedLine | null }>("POST", "/v1/queue", body)).line;
+  }
+
+  /** Changes a line that has not started: its words, a hold while he edits it, or its place (before a
+   * line, or last for null). With now it goes next and what runs is stopped. 409 once he is at it. */
+  async changeQueued(clientId: string, change: { text?: string; attachments?: string[]; held?: boolean; before?: string | null; now?: boolean }): Promise<void> {
+    await this.request("PUT", `/v1/queue/${encodeURIComponent(clientId)}`, change);
+  }
+
+  async dropQueued(clientId: string): Promise<void> {
+    await this.request("DELETE", `/v1/queue/${encodeURIComponent(clientId)}`);
+  }
+
+  /** Puts a waiting line first and stops what runs before it. */
+  async sendQueuedNow(clientId: string): Promise<void> {
+    await this.request("POST", `/v1/queue/${encodeURIComponent(clientId)}/now`);
+  }
+
+  /** Adds a waiting line to the reply he is writing now. */
+  async joinQueued(clientId: string): Promise<void> {
+    await this.request("POST", `/v1/queue/${encodeURIComponent(clientId)}/join`);
   }
 
   async stopTurn(section: string): Promise<boolean> {

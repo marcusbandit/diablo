@@ -168,10 +168,10 @@ function Plot({ spec, width }: { spec: ChartSpec; width: number }) {
           </Tip>
         ) : null}
       </div>
-      <p className="unseen" role="status">
+      <p className="artunseen" role="status">
         {at === null ? "" : said(at)}
       </p>
-      <table className="unseen">
+      <table className="artunseen">
         <thead>
           <tr>
             <td />
