@@ -3,7 +3,8 @@ after it handed them on. The gate asks him first (does SIGN_IN), and his Always 
 """
 
 from ... import gate, owner
-from . import link, reading
+from . import acting, link, reading
+from .calls import turn_of
 from .link import Problem
 from .words import said
 
@@ -15,14 +16,16 @@ TOOLS = owner.fill_all([
             "types it, the code from his authenticator too when he saved that, and you never see it. For a page with a sign in, before "
             "browser_hand_over."
         ),
-        "inputSchema": {"type": "object", "properties": {"site": {"type": "string", "description": "the site the page is on, such as example.com"}}, "required": ["site"]},
+        "inputSchema": {"type": "object", "properties": {"site": {"type": "string", "description": "the whole host of the page that is open, such as login.example.com"}}, "required": ["site"]},
     },
 ])
 
 
 def fill_login(arguments, ctx):
+    if acting.used_up(turn_of(ctx)):
+        raise gate.NotDone(f"Not signed in. {said('time', detail=link.minutes())}")
     try:
-        found = link.ask("/sign-in", {"who": ctx.conv, "site": str(arguments.get("site") or "")}, wait=90)
+        found = link.ask("/sign-in", {"who": ctx.conv, "site": str(arguments.get("site") or ""), "sites": link.sites()}, wait=90)
     except Problem as problem:
         if problem.code in link.UNSURE:
             return f"{problem} Whether it signed in is not known, so read the page."

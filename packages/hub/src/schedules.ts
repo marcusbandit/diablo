@@ -1,6 +1,6 @@
 /** Scheduled work: docs/api.md, "Scheduled work". */
 
-export type ScheduleKind = "task" | "message" | "remind";
+export type ScheduleKind = "task" | "message" | "remind" | "order";
 export type RunState = "running" | "waiting" | "retry" | "needs_input" | "done" | "failed" | "did_not_run";
 
 export type ScheduleRun = {
@@ -21,6 +21,8 @@ export type ScheduleRun = {
   lands: "room" | "history";
   /** The id of the answer in his room. */
   message: number | null;
+  /** What happened that started it, for a standing order; "" for the rest. */
+  because: string;
   /** One line of the answer; the whole of it on a WholeRun. */
   reply: string;
 };

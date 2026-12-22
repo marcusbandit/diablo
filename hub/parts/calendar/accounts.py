@@ -32,7 +32,7 @@ def window():
 
 
 def changed_now():
-    events.publish({"kind": "panel", "modules": ["calendar", "today"]})
+    events.publish({"kind": "panel", "modules": ["calendar", "calendars", "today"]})
     events.publish({"kind": "calendars"})
 
 
@@ -65,6 +65,23 @@ def look(account_id):
             problem = failed.code
         store.change_account(account_id, problem=problem, checked=time.time())
         return problem
+
+
+def refresh(calendar_id):
+    """Reads one calendar again right after something in it was changed. When that fails the next round does it: the change is made, so nothing
+    here may say otherwise."""
+    calendar = next((each for each in store.calendars() if each["id"] == calendar_id), None)
+    account = store.account(calendar["account"]) if calendar else None
+    if account is None:
+        return
+    with _lock:
+        turn = _looking.setdefault(account["id"], threading.Lock())
+    try:
+        with turn:
+            store.replace(calendar_id, *KINDS[account["kind"]].events(account, calendar, *window()))
+    except Exception as error:
+        logger.info("a calendar could not be read after a change: %s", getattr(error, "code", type(error).__name__))
+    changed_now()
 
 
 def add(kind, address, *, name="", user="", password=""):
@@ -145,6 +162,7 @@ def signed_in(said):
         raise Problem({"not_allowed": "unticked", "api_off": "api_off_new"}.get(problem.code, problem.code)) from None
     look(account["id"])
     changed_now()
+    events.publish({"kind": "calendars", "signed_in": account["id"]})
     return account["name"]
 
 

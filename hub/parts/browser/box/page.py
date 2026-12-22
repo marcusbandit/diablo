@@ -83,8 +83,8 @@ def holds_control(node):
     return any(isinstance(child, dict) and (child.get("role") in CONTROLS or holds_control(child)) for child in node.get("children") or [])
 
 
-def lines(tree, base="", secret=()):
-    """The page as lines."""
+def lines(tree, base="", secret=(), clean=list):
+    """The page as lines. `clean` takes out of all of them what may not be read, before anything is cut short."""
     out, plain = [], []
 
     def flush():
@@ -148,7 +148,7 @@ def lines(tree, base="", secret=()):
     for node in tree if isinstance(tree, list) else [tree]:
         walk(node, base)
     flush()
-    return [line if len(line) <= LINE_CHARS else f"{line[:LINE_CHARS]}..." for line in once(out)]
+    return [line if len(line) <= LINE_CHARS else f"{line[:LINE_CHARS]}..." for line in clean(once(out))]
 
 
 def once(out):

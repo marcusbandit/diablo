@@ -50,6 +50,10 @@ gives these per component as `lacks`, `{tool: [what it lacks]}`, and `python -m 
 |---|---|---|---|
 | brain | Brain and memory, the core | Claude Code logged in on this box, or `brain.backend` api with `llm_api_key` | panels today, usage |
 | telegram | Telegram | a bot token: the `telegram_bot_token` setting or config.toml | tool send_voice; the bot |
+| chats | Chat apps | nothing | the Chat apps page, the pairing codes and what every chat app does alike; the trigger `chats.message` (docs/chats.md) |
+| slack | Slack | chats | his line to Slack, set up from the Chat apps page (docs/chats.md) |
+| discord | Discord | chats | his line to Discord as a bot, set up from the Chat apps page (docs/chats.md) |
+| whatsapp | WhatsApp | chats | his line to WhatsApp as a linked device, through a program that is fetched when he sets it up (docs/chats.md) |
 | fleet | Machines over ssh | another machine in `DIABLO_FLEET`; ssh | tools fleet_run, fleet_fetch, fleet_put; pack fleet |
 | fleetview | Fleet viewer | `DIABLO_FLEET_URL` | panel machines; tools fleet_where, fleet_power; pack fleet |
 | desktop | His desk | a desktop in `DIABLO_FLEET` | the screen and desk tools (show_on_screen, point_on_screen, draw_diagram, show_timeline, on_screen, open_settings, calendar_show, keep_sound_up, focus_window, stage_window, desk_call, play_at_desk, review_wake_clips, the hands tools, start_task); packs screen, voice; the lock guard; proactive offers, interviews and spoken check-ins |
@@ -83,8 +87,9 @@ gives these per component as `lacks`, `{tool: [what it lacks]}`, and `python -m 
 | artifacts | Artifacts | nothing | tools artifact_*, pack artifacts (docs/artifacts.md) |
 | skills | Skills | nothing | the Skills page: see, switch, write and edit what he knows how to do (docs/learning.md) |
 | connections | Connections | nothing | MCP servers he adds himself, each tool behind a gate, and the tool connection_propose (docs/connections.md) |
+| orders | Standing orders | the reminders part | work he starts by himself when something happens: the tools order_add and order_change (docs/orders.md) |
 | browser | His own browser | connections; set up once on the Browser page: a machine in `DIABLO_FLEET` with Chrome or Chromium and bubblewrap | tools browser_*, pack browser, the Browser page (docs/browser.md) |
-| calendar | Calendars | connections; a calendar account he connected, or `DIABLO_CALENDAR_ICS` | a copy of his own calendars for what comes up (docs/calendar.md) |
+| calendar | Calendars | connections; a calendar account he connected, or `DIABLO_CALENDAR_ICS` | a copy of his own calendars for what comes up, and the `calendar_agenda`, `calendar_find`, `calendar_create`, `calendar_move`, `calendar_cancel` and `calendar_answer` tools (docs/calendar.md) |
 | study | Study plan and calendar | nothing | panel calendar and its tools; pack study |
 | attachments | Files in the web app | nothing | the paperclip, pasting and dropping files in the web app's composer |
 
@@ -205,6 +210,7 @@ reference, `".file:name"` in the same folder:
   - `copy out`, `async (text, markup, buttons, objects, origin)`: sends a copy of a message for him somewhere else, when it is one
     for there. `origin` is where the turn behind it came from. It answers True when Telegram got it, and any other chat app with
     its name.
+  - `chat app`, `()`: the chat app the part is, as the Chat apps page shows it and how it is set up (`App` in hub/chatapps.py, docs/chats.md).
   - `card out`, `async (question, origin)`: sends one question that waits in a conversation of its own there, when it was asked
     for there.
   - `card goes`, `(question)`: how a card of the part's goes when it is not like any other question: `quiet`, the places of the
@@ -213,6 +219,8 @@ reference, `".file:name"` in the same folder:
     chat counts as a tap on it (hub/answering.py). It comes with an `action <kind>`.
   - `happened`, `async (event)`, and `waited for`, `(kind)`: something a part tells of happened, and whether work he asked for
     waits on that kind (hub/happened.py, `triggers` below).
+  - `run <kind>`, `()`: an object that does the runs of a kind the part brings to the history of scheduled work, with `turn(row,
+    resumed)` and `ping(row, text)`, both async (hub/parts/reminders/schedules.py, line_up).
   - `screen event`, `(event)`: reads each event before it goes out and gives it back, with what is on his desktop now.
   - `charter end`, `()`: a line at the end of the charter that is read anew for each one.
   - `api prompt`, `()`: a tuple of `Passage`s for the prompt of the API brain, by the place hub/agent.py gives them:
@@ -240,6 +248,8 @@ reference, `".file:name"` in the same folder:
   - `coaching`, `()`, `practice words`, `()`, and `language practised`, `()`: whether a lesson is running, the words he can be asked, and the code of the language he practises.
   - `opening line`, `(line, text, rng)`: the prepared first line of a reply, opened with a word he has learned.
   - `tool guards`, `()`: a PreToolUse entry the part puts in front of a claude session's tools (hub/guards.py).
+  - `connectors left out`, `()`: the claude.ai connectors the part does the work of, each with what to use instead, or
+    nothing while they are still needed (hub/connectors.py).
   - `instead of Gmail`, `()`: which tools reach his mail, for a call to the Gmail connector, which is always refused.
   - `clip judged`, `(job, contour, found)`: how he said a word (hub/parts/accent/accent.py).
   - `clip expected`, `(named, early)`: the question a recording from a client answers, as an object with `asks(readings)`, what

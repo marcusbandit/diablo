@@ -241,7 +241,7 @@ export type StandbyStatus = { role?: string; state?: string; primary?: string };
 export type Health = { ok: boolean; role?: string; stt?: string; revision?: string };
 
 /** A page of Diablo's browser in his hands (docs/browser.md). `writes` says whether what he types lands in a field, and whether that one hides it. */
-export type WebView = { address: string; title: string; writes: "" | "text" | "secret"; dialog: { text: string; kind: string } | null; width: number; height: number };
+export type WebView = { hold: string; n: number; address: string; title: string; writes: "" | "text" | "secret"; field: string; dialog: { text: string; kind: string } | null; width: number; height: number };
 
 /** One thing he does on it. `x` and `y` run from 0 to 1. */
 export type WebTouch =

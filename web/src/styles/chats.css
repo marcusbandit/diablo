@@ -1,0 +1,243 @@
+/* The chat apps: the cards share the look of the schedules and the skills. */
+
+.chat-card .plan-card-open {
+  cursor: default;
+}
+
+.chats-all {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  font-size: 14.5px;
+}
+
+.chats-all .toggle {
+  flex: none;
+  width: auto;
+}
+
+/* The walk through one app */
+
+.chat-form h2:focus {
+  outline: none;
+}
+
+.chat-form .plan-body {
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 236px;
+  align-content: start;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.chat-gets ul {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chat-gets li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.chat-gets li .icon {
+  flex: none;
+  margin-top: 4px;
+  color: var(--accent);
+}
+
+.chat-gets li.cost,
+.chat-gets li.cost .icon {
+  color: var(--muted);
+}
+
+.chat-look {
+  display: grid;
+  gap: 8px;
+  padding: 18px;
+  border-radius: var(--nod-radius-md);
+  background: var(--press);
+}
+
+.chat-look span {
+  max-width: 82%;
+  padding: 8px 14px;
+  border-radius: 16px;
+  font-size: 14.5px;
+}
+
+.chat-look .him {
+  justify-self: end;
+  border-bottom-right-radius: 5px;
+  background: var(--accent);
+  color: #fff;
+}
+
+.chat-look .he {
+  justify-self: start;
+  border-bottom-left-radius: 5px;
+  background: var(--bg);
+}
+
+.chat-count {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.chat-step ol {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 22px;
+}
+
+.chat-step li::marker {
+  color: var(--muted);
+}
+
+.chat-form .chat-pair,
+.chat-form .chat-done {
+  align-content: center;
+  justify-items: center;
+  gap: 22px;
+  text-align: center;
+}
+
+.chat-choice {
+  display: grid;
+  gap: 8px;
+}
+
+.chat-choice label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--nod-radius-md);
+  background: var(--bg);
+  cursor: pointer;
+}
+
+.chat-choice label:hover {
+  background: var(--press);
+}
+
+.chat-choice label:has(:checked) {
+  border-color: var(--ink);
+}
+
+.chat-choice input {
+  margin: 0;
+  accent-color: var(--ink);
+}
+
+.chat-form .chat-scan {
+  justify-items: center;
+  gap: 18px;
+}
+
+.chat-scan ol {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 22px;
+}
+
+.chat-scan li::marker {
+  color: var(--muted);
+}
+
+.chat-qr {
+  width: 232px;
+  height: 232px;
+  border-radius: var(--nod-radius-md);
+  background: #fff;
+  line-height: 0;
+  overflow: hidden;
+}
+
+.chat-qr:empty {
+  background: var(--press);
+}
+
+.chat-qr svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.chat-code {
+  display: flex;
+  gap: 0.6em;
+  padding: 14px 22px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--nod-radius-md);
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 30px;
+  letter-spacing: 0.12em;
+  cursor: copy;
+}
+
+.chat-code:hover {
+  background: var(--press);
+}
+
+.chat-wait {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+}
+
+.chat-pulse {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: chat-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes chat-pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.chat-check {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: var(--nod-good);
+  color: var(--tone-ink);
+}
+
+.chat-done p {
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-pulse {
+    animation: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .chat-card .plan-card-head {
+    flex-wrap: wrap;
+  }
+
+  .chat-code {
+    font-size: 24px;
+  }
+}

@@ -956,20 +956,22 @@ Diablo's own browser (docs/browser.md, hub/parts/browser). Every change answers 
 - `POST /v1/browser/stop` closes it now, with every page in it.
 - `POST /v1/browser/open` with `{address, conv, guard, turn, persona}` and `POST /v1/browser/act` with `{steps, ...}` are browser_open and
   browser_act of a session, whose tools run beside the hub. Both answer `{text}`, and a step that needs a yes puts its card in `conv`.
-- `POST /v1/browser/hand-over` with `{why, what, ...}` is browser_hand_over of a session. The card it asks is for paired devices only and carries `page: "browser"`:
-  a client opens the live page from it.
+- `POST /v1/browser/hand-over` with `{why, what, ...}` is browser_hand_over of a session. The card it asks is for paired devices only and carries `page: "browser"`
+  and its `conv`: a client opens the live page of that conversation from it.
 - `POST /v1/browser/live/take` with `{conv, width, height, address?}` takes the page of a conversation over at that size, after opening
-  `address` when there is one. It answers `{address, title, writes, dialog, width, height}`: `writes` is `text` or `secret` while a field has the
-  focus, and `dialog` the site's own question, `{text, kind}`. Paired devices only, as the three below.
-- `GET /v1/browser/live?conv=` is the page as `multipart/x-mixed-replace` JPEGs, until it is given back.
-- `POST /v1/browser/live/touch` with `{conv, do, x, y, dx, dy, text, yes}` does one thing on it and answers the same. `do` is `tap`, `scroll`, `type`,
+  `address` when there is one. It answers `{hold, n, address, title, writes, field, dialog, width, height}`: `writes` is `text` or `secret` while a field has the
+  focus, `field` names that field, and `dialog` is the site's own question, `{text, kind}`. `hold` names this taking over and goes with every call below: once
+  another screen took the page, those get 409. `n` counts up, so the newer of two answers is known. Paired devices only, as the three below.
+- `GET /v1/browser/live?conv=&hold=` is the page as `multipart/x-mixed-replace` JPEGs, with the same answer as a part in JSON whenever it changed. It ends when
+  the page is given back, closes, or was not touched for ten minutes.
+- `POST /v1/browser/live/touch` with `{conv, hold, do, x, y, dx, dy, text, yes}` does one thing on it and answers the same. `do` is `tap`, `scroll`, `type`,
   `key`, `back`, `reload` or `answer`; `x` and `y` run from 0 to 1.
-- `POST /v1/browser/live/done` with `{conv}` gives it back.
+- `POST /v1/browser/live/done` with `{conv, hold}` gives it back.
 - `GET /v1/browser/logins` answers `{logins: [{site, since, used}]}`, and `DELETE /v1/browser/logins/{site}` signs that site out for good.
-- `GET /v1/browser/vault` answers `{logins: [{id, site, name, code}], cards: [{id, name, until}]}`, where `name` is only the start of it or the last four
-  digits, and `code` whether codes are worked out too.
+- `GET /v1/browser/vault` answers `{logins: [{id, site, name, code, refused}], cards: [{id, name, until}]}`, where `name` is only the start of it or the last four
+  digits, `code` says whether codes are worked out too, and `refused` whether the site did not take it.
 - `POST /v1/browser/vault` with one of `{login: {site, name?, password, seed?}}`, `{card: {number, month, year, holder?}}` and `{csv}` saves it on the browser's
-  machine and answers the same list, for a file with `kept` and `found`. `DELETE /v1/browser/vault/{id}` removes one. Paired devices only.
+  machine and answers the same list, for a file with `kept` and `found`. `DELETE /v1/browser/vault/{id}` removes one. All three are for paired devices only.
 - `POST /v1/purchases/page` with `{tool, arguments, conv, guard, turn, persona}` runs purchase_quote and purchase_confirm of a session for the web shop
   (docs/purchases.md) and answers `{text}`.
 
@@ -981,6 +983,8 @@ standby. No answer holds a password or a secret address.
 
 - `GET /v1/calendars` answers `{"accounts": [{id, kind, name, user, problem, signed_out, checked, fixed, calendars: [{id, name,
   color, shown, writes}]}]}`. `problem` says in words why it could not be read last time; `fixed` is the one set in local.env.
+- `GET /v1/calendars/agenda?days=` answers `{today, entries: [{kind, title, day, until, at, end, source, color, note, unconfirmed}]}` from today on, up to
+  62 days, seven when left out. His exams and deadlines are in it with an empty `source`, and a thing in two of them is there once.
 - `POST /v1/calendars` with `{kind: "caldav", address, user, password, name?}` or `{kind: "ics", address, name?}` reads it and keeps
   it once it answered. Paired devices only.
 - `DELETE /v1/calendars/{id}` lets it go with its copy and its key. Paired devices only.
@@ -991,6 +995,8 @@ standby. No answer holds a password or a secret address.
 - `POST /v1/calendars/sign-in` with `{kind, page, client?, secret?, id?}` answers `{url, at, paste}`, the page he is to open. `id` signs in again
   to an account, without `client` with the app it has. Nothing is kept before it is done. Paired devices only.
 - `POST /v1/calendars/signed-in` with `{address}` ends one with the address he ended on. Paired devices only.
+- `POST /v1/calendars/wishes` with `{do: "make" | "move" | "cancel" | "answer", wish: {...}, persona?}` is what the calendar tools call
+  with the hub's own token. It answers `{said}` once it is done, or `{question}`, the id of the card that asks him first.
 - `GET /v1/calendars/signed-in` is where the service sends his browser. It needs no token, only a state the hub gave out.
 
 ## Connections
@@ -1019,6 +1025,21 @@ No answer holds a key.
 - `POST /v1/connections/signed-in` with `{address}` ends one with that address. Paired devices only.
 - `GET /v1/connections/signed-in` is where the service sends his browser. It needs no token, only a state the hub gave out.
 - `POST /v1/connections/proposals` with `{name, url | command, why, conv, turn}` is what the brain uses to suggest one.
+
+## Chat apps
+
+The apps he can write to Diablo in (docs/chats.md). No answer holds a key.
+
+- `GET /v1/chatapps` answers `{"apps": [{id, name, can, costs, steps, state, problem, bot, link, owned, owner, since, code_until, pairs, scan, delivery, can_leave}]}`.
+  `state` is `off`, `starting`, `on` or `problem`, with the reason in `problem`. `owned` says whether it is known which account
+  there is his, `since` from when, and `code_until` when the code that waits for him ends, or 0. `steps` are `{do, link, copy, fields: [{key, label}]}`.
+- `POST /v1/chatapps/{id} {"values": {key: typed}}` tries what he typed and keeps it only when the app takes it; a 400 says why not.
+- `POST /v1/chatapps/{id}/check {"values": {key: typed}}` tries what he typed so far and keeps nothing. It answers `{"steps"}`, as they are
+  from there on, or a 400 with why not.
+- `POST /v1/chatapps/{id}/code` answers `{"code", "until"}`, good for ten minutes and one use, while the line is open.
+- `DELETE /v1/chatapps/{id}` forgets the keys and whose account it was. Its answer and that of the set up also have `left`, what he still has to do in the app himself.
+
+The writes want a device he paired: the hub's own token gets a 403.
 
 ## Interfaces and models
 
@@ -1093,7 +1114,7 @@ tasks, `{id, kind, title, text, due, repeat}`, for the parts of the hub that are
 repeating ones of his own.
 
 A run is `{id, schedule, kind, title, state, error, due, started, finished, attempt, next_try, late, manual, missed, lands,
-message, reply}`, times in Unix seconds, `reply` cut to one line and `message` the id of the answer in his room.
+message, because, reply}`, times in Unix seconds, `reply` cut to one line and `message` the id of the answer in his room.
 
 | state | what it means |
 |---|---|
@@ -1136,6 +1157,28 @@ he has said nothing else and was asked nothing else since. A yes that waited in 
 yes there counts the same. A second change to one schedule joins the first on one card. A line in the room says what was set. A schedule that changed after its card went up is
 left as it is, and a card tapped while the service is away answers 503 and waits on. A new time, name or option, a
 pause, a run now and a delete are done at once.
+
+## Standing orders
+
+Work Diablo starts by himself when something happens (docs/orders.md). Their runs are runs as above, with `kind` `order`,
+`schedule` the order's number below zero, and `because`, what happened, in one line. The event `schedules` covers them too.
+
+`GET /v1/orders` answers `{"orders", "triggers", "may", "reads", "writable"}`; 404 on a hub without them. An order is
+
+    {id, title, text, kind, filters, only_if, may, cap, model, effort, lands, notify, status, created, when, may_words, there, newest, today, last}
+
+`when` and `may_words` are it in words, `there` is false while the part that tells of its trigger is off, `newest` is the
+latest thing it fits, and `today` counts its runs. A trigger is `{kind, title, what, who, fields: [{name, label, options}]}`,
+and the `may` of the list is what an order can be given, `[{do, title}]`.
+
+- `POST /v1/orders {"text", "kind", "title"?, "filters"?, "only_if"?, "may"?, "cap"?, "model"?, "effort"?, "lands"?, "notify"?}`
+  adds one and `PATCH /v1/orders/{id}` changes any of it. 400 says what does not fit. A grant is `{"do", "to"}`: `to` is an address or
+  `sender` for `send_mail`, a project for `start_work`, or empty for the one the event is about.
+- `POST /v1/orders/{id}/pause`, `/resume` and `/try`, and `DELETE /v1/orders/{id}`. A try runs it at once on `newest`; 409 when there is none.
+- `GET /v1/orders/{id}/runs?before=&limit=` is its history.
+- With the hub token, an order that may send a mail or start work cannot be added, changed, resumed or tried: 403. That takes a device that counts as his, and one he has not approved yet gets the same 403.
+- `POST /v1/orders/propose`, for the hub token alone, puts a new order or a change up as a card.
+- `POST /v1/orders/mcp` is for the runs themselves, each with a key of its own. Anyone else gets a 404.
 
 ## Messages he sends on his own
 
@@ -1633,6 +1676,7 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
 - `t3`: the list at `GET /v1/t3/threads` changed. Fetch it.
 - `skills`: a skill was changed on the Skills page. Fetch `GET /v1/skills`. One he wrote or forgot himself in a turn
   comes with no event of its own: look again when a `turn` is `done`.
+- `chats`: a chat app came on, broke or got its owner. Fetch `GET /v1/chatapps`.
 - `connections`: a connection, its state or a gate changed. Fetch `GET /v1/connections`.
 - `browser`: his own browser is being set up, is ready, or was switched. Fetch `GET /v1/browser`.
 - `screen`: something for the desktop's presence to show. `{"kind": "screen", "card", "size"}` from

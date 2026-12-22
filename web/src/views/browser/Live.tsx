@@ -3,12 +3,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { errorText, useHub } from "../../lib/hub";
 import { useToast } from "../../lib/toast";
 import { Icon } from "../../ui/Icon";
-import { pressed, sizeFor } from "./touch";
+import { newer, pressed, sizeFor, TouchLine, within } from "./touch";
 import { WORDS } from "./words";
 
 const L = WORDS.live;
 const MOVED = 8;
 const AGAIN_MS = 1200;
+const LEAVE_MS = 5000;
 
 /** The page of his browser in the owner's hands: what he sees is live, and his clicks, scrolling and typing go to it. */
 export function Live({ conv, address, leave: left = false, onEnd }: { conv: string; address?: string; leave?: boolean; onEnd: (done: boolean) => void }) {
@@ -22,20 +23,28 @@ export function Live({ conv, address, leave: left = false, onEnd }: { conv: stri
   const [error, setError] = useState("");
   const [words, setWords] = useState("");
   const [leaving, setLeaving] = useState(false);
-  const chain = useRef<Promise<unknown>>(Promise.resolve());
+  const hold = useRef("");
+  const line = useRef<TouchLine>(null);
+  const told = useCallback((next: BrowserView) => setView((held) => newer(held, next)), []);
 
   useEffect(() => {
     const stop = new AbortController();
-    const read = async () => {
-      const { uri, headers } = hub.browserStream(conv);
+    /** Whether it is worth reading again: a page that is gone or no longer his is not. */
+    const read = async (): Promise<boolean> => {
+      const { uri, headers } = hub.browserStream(conv, hold.current);
       const reply = await fetch(uri, { headers, signal: stop.signal, cache: "no-store" });
-      if (!reply.ok || !reply.body) throw new Error(((await reply.json().catch(() => ({}))) as { detail?: string }).detail || L.lost);
+      if (!reply.ok || !reply.body) {
+        setError(((await reply.json().catch(() => ({}))) as { detail?: string }).detail || L.lost);
+        return reply.status >= 500;
+      }
       const parts = new StreamParts();
       const reader = reply.body.getReader();
       for (;;) {
         const { done, value } = await reader.read();
-        if (done) return;
-        const last = parts.push(value).at(-1);
+        if (done) return true;
+        const came = parts.push(value);
+        for (const each of came) if (each.headers["content-type"] === "application/json" && !stop.signal.aborted) told(JSON.parse(new TextDecoder().decode(each.body)) as BrowserView);
+        const last = came.filter((each) => each.headers["content-type"] === "image/jpeg").at(-1);
         if (!last) continue;
         const picture = await createImageBitmap(new Blob([last.body], { type: "image/jpeg" }));
         const el = canvas.current;
@@ -53,14 +62,17 @@ export function Live({ conv, address, leave: left = false, onEnd }: { conv: stri
       const size = sizeFor(room.current?.clientWidth ?? 0, window.innerHeight);
       if (stop.signal.aborted) return;
       try {
-        setView(await hub.takeBrowser({ conv, ...size, ...(address ? { address } : {}) }));
+        const taken = await hub.takeBrowser({ conv, ...size, ...(address ? { address } : {}) });
+        hold.current = taken.hold;
+        if (stop.signal.aborted) return void hub.leaveBrowser(conv, taken.hold).catch(() => undefined);
+        setView(taken);
       } catch (e) {
         if (!stop.signal.aborted) setError(errorText(e));
         return;
       }
       while (!stop.signal.aborted) {
         try {
-          await read();
+          if (!(await read())) return;
         } catch (e) {
           if (!stop.signal.aborted) setError(errorText(e));
         }
@@ -68,38 +80,22 @@ export function Live({ conv, address, leave: left = false, onEnd }: { conv: stri
       }
     })();
     return () => stop.abort();
-  }, [hub, conv, address]);
+  }, [hub, conv, address, told]);
 
-  /** What he does goes there one after another, in the order he did it. */
   const touch = useCallback(
     (what: BrowserTouch) => {
-      const run = chain.current.then(async () => {
+      line.current ??= new TouchLine(async (next) => {
         try {
-          setView(await hub.touchBrowser(conv, what));
+          told(await hub.touchBrowser(conv, hold.current, next));
         } catch (e) {
           toast(errorText(e), "fail");
         }
       });
-      chain.current = run;
-      return run;
+      line.current.push(what);
     },
-    [hub, conv, toast],
+    [hub, conv, toast, told],
   );
-
-  const wheel = useRef<{ x: number; y: number; dx: number; dy: number } | null>(null);
-  const scroll = useCallback(
-    (x: number, y: number, dx: number, dy: number) => {
-      const waits = wheel.current;
-      wheel.current = { x, y, dx: (waits?.dx ?? 0) + dx, dy: (waits?.dy ?? 0) + dy };
-      if (waits) return;
-      void chain.current.then(() => {
-        const now = wheel.current;
-        wheel.current = null;
-        if (now) void touch({ do: "scroll", ...now });
-      });
-    },
-    [touch],
-  );
+  const scroll = useCallback((x: number, y: number, dx: number, dy: number) => touch({ do: "scroll", x, y, dx, dy }), [touch]);
   const placed = useCallback((e: { clientX: number; clientY: number }) => {
     const box = canvas.current!.getBoundingClientRect();
     return { x: (e.clientX - box.left) / box.width, y: (e.clientY - box.top) / box.height, scale: canvas.current!.width / box.width };
@@ -120,18 +116,14 @@ export function Live({ conv, address, leave: left = false, onEnd }: { conv: stri
   const finger = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const writes = view?.writes ?? "";
   useEffect(() => {
+    setWords("");
     if (writes && matchMedia("(pointer: coarse)").matches) field.current?.focus();
-    if (!writes) setWords("");
-  }, [writes, view?.address]);
+  }, [writes, view?.field, view?.address]);
 
   const leave = async (done: boolean) => {
     setLeaving(true);
-    try {
-      await chain.current;
-      await hub.leaveBrowser(conv);
-    } catch (e) {
-      toast(errorText(e), "fail");
-    }
+    await line.current?.finish(LEAVE_MS);
+    if (hold.current) await within(LEAVE_MS, hub.leaveBrowser(conv, hold.current));
     onEnd(done);
   };
   useEffect(() => {
@@ -141,10 +133,10 @@ export function Live({ conv, address, leave: left = false, onEnd }: { conv: stri
   return (
     <section className="web-live" ref={room} aria-label={WORDS.title}>
       <header>
-        <button type="button" className="icon-btn" disabled={!view} onClick={() => void touch({ do: "back" })} title={L.back} aria-label={L.back}>
+        <button type="button" className="icon-btn" disabled={!view} onClick={() => touch({ do: "back" })} title={L.back} aria-label={L.back}>
           <Icon name="back" size={16} />
         </button>
-        <button type="button" className="icon-btn" disabled={!view} onClick={() => void touch({ do: "reload" })} title={L.reload} aria-label={L.reload}>
+        <button type="button" className="icon-btn" disabled={!view} onClick={() => touch({ do: "reload" })} title={L.reload} aria-label={L.reload}>
           <Icon name="retry" size={16} />
         </button>
         <span className="web-where">{view?.address ?? address ?? ""}</span>
@@ -186,29 +178,30 @@ export function Live({ conv, address, leave: left = false, onEnd }: { conv: stri
             finger.current = null;
             if (!from || from.moved || e.button) return;
             const { x, y } = placed(e);
-            void touch({ do: "tap", x, y });
+            setWords("");
+            touch({ do: "tap", x, y });
           }}
           onPointerCancel={() => (finger.current = null)}
           onKeyDown={(e) => {
             const what = pressed(e);
             if (!what) return;
             e.preventDefault();
-            void touch(what);
+            touch(what);
           }}
           onPaste={(e) => {
             const text = e.clipboardData.getData("text/plain");
-            if (text) void touch({ do: "type", text });
+            if (text) touch({ do: "type", text });
           }}
         />
         {view?.dialog ? (
           <div className="web-dialog" role="alertdialog" aria-label={view.dialog.text}>
             <p>{view.dialog.text}</p>
             <div className="buttons">
-              <button type="button" className="button primary small" onClick={() => void touch({ do: "answer", yes: true })}>
+              <button type="button" className="button primary small" onClick={() => touch({ do: "answer", yes: true })}>
                 {L.yes}
               </button>
               {view.dialog.kind === "alert" ? null : (
-                <button type="button" className="button small" onClick={() => void touch({ do: "answer", yes: false })}>
+                <button type="button" className="button small" onClick={() => touch({ do: "answer", yes: false })}>
                   {L.no}
                 </button>
               )}
@@ -224,7 +217,7 @@ export function Live({ conv, address, leave: left = false, onEnd }: { conv: stri
             e.preventDefault();
             const text = words;
             setWords("");
-            void touch(text ? { do: "type", text } : { do: "key", text: "Enter" });
+            touch(text ? { do: "type", text } : { do: "key", text: "Enter" });
           }}
         >
           <input ref={field} className="input" type={writes === "secret" ? "password" : "text"} autoComplete="off" autoCapitalize="off" spellCheck={false} aria-label={L.write} placeholder={L.write} value={words} onChange={(e) => setWords(e.target.value)} />

@@ -13,7 +13,7 @@ import hmac
 import json
 import re
 import secrets
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from playwright.async_api import Error, TimeoutError as Slow
 
@@ -21,10 +21,16 @@ STEPS = 12
 TEXT_CHARS = 5000
 STEP_S = 10
 AFTER_S = 0.8
+LINGER_S = 2.5
 KEYS = ("Enter", "Escape", "Tab", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "PageDown", "PageUp", "Home", "End")
 FREE, ASKS, PAYS = "free", "asks", "pays"
 SALT = secrets.token_bytes(16)
 
+SECRET = r"""field => {
+  const about = (field.getAttribute('autocomplete') || '').toLowerCase();
+  return field.type === 'password' || field.hasAttribute('data-was-secret') || /(^|\s)(cc-|one-time-code|current-password|new-password)/.test(about)
+    || ['text', 'tel', 'number'].includes(field.type) && /passw|passcode|adgangskode|kodeord|(^|[^a-z])(pwd|cvc|cvv)/i.test(`${field.name || ''} ${field.id || ''}`);
+}"""
 ABOUT = r"""(el, how) => {
   const clean = (text, most = 300) => (text || '').replace(/\s+/g, ' ').trim().slice(0, most);
   const CONTROL = 'a[href],button,input,select,textarea,summary,label,[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=switch],[role=radio],[role=option]';
@@ -32,10 +38,7 @@ ABOUT = r"""(el, how) => {
   if (at.tagName === 'LABEL' && at.control) at = at.control;
   const tag = at.tagName.toLowerCase();
   const kind = (at.getAttribute('type') || (tag === 'button' ? 'submit' : '')).toLowerCase();
-  const secret = field => {
-    const about = (field.getAttribute('autocomplete') || '').toLowerCase();
-    return field.type === 'password' || /(^|\s)(cc-|one-time-code|current-password|new-password)/.test(about);
-  };
+  const secret = SECRET;
   const named = field => clean(field.getAttribute('aria-label') || (field.labels && field.labels[0] && field.labels[0].innerText) || field.placeholder || field.name || field.id, 80);
   const own = clean(at.getAttribute('aria-label') || (['submit', 'button', 'reset'].includes(kind) && tag === 'input' ? at.value : '') || at.innerText || at.title || at.getAttribute('alt') || (at.querySelector('img[alt]') || {}).alt || (at.labels ? named(at) : ''));
   const form = at.form || at.closest('form');
@@ -43,25 +46,41 @@ ABOUT = r"""(el, how) => {
   const submits = Boolean(form) && (how === 'enter' ? !['textarea', 'button'].includes(tag) : ['button', 'input'].includes(tag) && ['submit', 'image'].includes(kind));
   const sender = how === 'enter' ? button : at;
   const near = at.closest('dialog,[role=dialog],[role=alertdialog],form,li,tr,article,section,main') || document.body;
+  const BANNER = "[id*='cookie' i],[class*='cookie' i],[aria-label*='cookie' i],[id*='consent' i],[class*='consent' i],[id*='onetrust' i],[id*='cybot' i],[id*='didomi' i],[id*='usercentrics' i]";
+  const banner = Boolean(at.closest(BANNER)) || Boolean(at.closest('dialog,[role=dialog],[role=alertdialog]')) && /\bcookies?\b/i.test(near.innerText);
+  let row = at;
+  while (row.parentElement && row !== document.body && clean(row.innerText, 5000).length < own.length + 3) row = row.parentElement;
+  const twins = [...at.getRootNode().querySelectorAll(at.tagName)].filter(each => each.innerText === at.innerText && each.value === at.value);
   const field = ['input', 'textarea', 'select'].includes(tag) && !['submit', 'button', 'reset', 'image'].includes(kind) || at.isContentEditable;
-  const fields = [], hidden = [];
+  const fields = [], hidden = [], long = [];
   const filled = submits ? form.elements : tag === 'a' || field ? [] : near.querySelectorAll('input,select,textarea');
   for (const each of filled) {
     const type = (each.type || '').toLowerCase();
     if (each.disabled || ['submit', 'button', 'reset', 'image', 'fieldset', 'output'].includes(type)) continue;
-    if (type === 'hidden') { if (each.value.length <= 24 && fields.length + hidden.length < 200) hidden.push([each.name, each.value]); continue; }
+    if (type === 'hidden') { (each.value.length <= 24 && fields.length + hidden.length < 200 ? hidden : long).push([each.name, each.value]); continue; }
     let value = each.value;
     if (type === 'checkbox' || type === 'radio') { if (!each.checked) continue; value = each.value === 'on' ? 'yes' : value; }
     if (each.tagName === 'SELECT') value = [...each.selectedOptions].map(option => clean(option.textContent)).join(', ');
     if (type === 'file') value = [...each.files].map(file => file.name).join(', ');
     if (value) fields.push({name: named(each) || type, value: secret(each) ? '' : value, secret: secret(each), sum: secret(each) ? each.value : ''});
   }
+  if (field && how === 'enter' && !submits) { const value = clean(at.isContentEditable ? at.innerText : at.value, 100000); if (value) fields.push({name: named(at) || 'Text', value: secret(at) ? '' : value, secret: secret(at), sum: secret(at) ? at.value : ''}); }
+  if (tag !== 'a' && !(field && !submits)) {
+    for (const each of (submits ? form : near).querySelectorAll("[contenteditable='' i],[contenteditable=true i],[contenteditable=plaintext-only i],iframe")) {
+      let from = each;
+      if (each.tagName === 'IFRAME') { try { from = each.contentDocument.body; if (!from.isContentEditable && each.contentDocument.designMode !== 'on') continue; } catch { continue; } }
+      else if (each.parentElement && each.parentElement.isContentEditable) continue;
+      const value = clean(from.innerText, 100000);
+      if (value) fields.push({name: named(each) || 'Text', value, secret: false, sum: ''});
+    }
+  }
+  const all = clean(near.innerText, 100000), line = clean(row.innerText, 200), about = all.length > 500 ? `${all.slice(0, 500)}…` : all;
   const CARD = "[autocomplete*='cc-number'],[autocomplete*='cc-csc'],[name*='cardnumber' i],[name*='card_number' i]";
   const FRAME = "iframe[src*='stripe' i],iframe[src*='adyen' i],iframe[src*='quickpay' i],iframe[src*='klarna' i],iframe[src*='paypal' i],iframe[title*='card' i]";
   let address = '';
   if (tag === 'a') { try { address = new URL(at.getAttribute('href'), document.baseURI).href; } catch {} }
   return {
-    tag, kind, role: at.getAttribute('role') || '', name: own || (how === 'enter' && button ? clean(button.innerText || button.value) : ''), address,
+    tag, kind, here: Boolean(address) && address.split('#')[0] === location.href.split('#')[0], role: at.getAttribute('role') || '', name: own || (how === 'enter' && button ? clean(button.innerText || button.value) : ''), address,
     button: submits && sender ? clean(sender.innerText || sender.value) : '',
     download: tag === 'a' && at.hasAttribute('download'), secret: ['input', 'textarea'].includes(tag) && secret(at), file: kind === 'file',
     field, toggles: ['checkbox', 'radio'].includes(kind) || ['checkbox', 'radio', 'switch'].includes(at.getAttribute('role')),
@@ -69,38 +88,53 @@ ABOUT = r"""(el, how) => {
     submits, method: submits ? ((sender && sender.getAttribute('formmethod')) || form.getAttribute('method') || 'get').toLowerCase() : '',
     action: submits ? (sender && sender.getAttribute('formaction') ? sender.formAction : new URL(form.getAttribute('action') || '', document.baseURI).href) : '',
     pays: tag !== 'a' && !field && Boolean((submits ? form : near).querySelector(`${CARD},${FRAME}`)) || how === 'enter' && submits && Boolean(form.querySelector(CARD)),
-    fields, hidden, around: clean(near.innerText, 500), origin: location.origin,
+    fields, hidden, long, around: all.startsWith(line) ? about : `${line}\n${about}`, nth: twins.indexOf(at), banner, origin: location.origin,
+    searches: at.type === 'search' || ['searchbox', 'combobox'].includes(at.getAttribute('role')) || Boolean(at.closest('[role=search],search')) || /search|søg|sök|suche|find|query|filter/i.test([named(at), at.name, at.id].join(' ')),
   };
-}"""
+}""".replace("SECRET", SECRET)
 
-PAY = re.compile(r"\b(pay|pay now|buy|buy now|place (my |your )?order|order now|submit order|(complete|confirm|finish) (my |your |the )?(order|purchase|payment|checkout|booking)|purchase|donate|"
-                 r"betal|betaling|køb|køb nu|bestil|bestil nu|afgiv (din )?(ordre|bestilling)|(gennemfør|bekræft|godkend|afslut) (din |dit )?(køb|ordre|bestilling|betaling)|mobilepay|paypal|apple pay|google pay|klarna)\b", re.I)
-CART = re.compile(r"^(add|læg|tilføj|put)\b.{0,24}\b(cart|basket|bag|trolley|kurv|kurven|indkøbskurv|indkøbskurven)$|^(\+|-|−|–)$|^(increase|decrease|øg|forøg|reducer|formindsk)\b.{0,30}$", re.I)
+PICKED = "each => [...document.querySelectorAll('input[type=radio]')].filter(one => one.name === each.name && one.form === each.form).findIndex(one => one.checked)"
+PICK = """(each, at) => { const all = [...document.querySelectorAll('input[type=radio]')].filter(one => one.name === each.name && one.form === each.form); each.checked = false; if (all[at]) all[at].checked = true; }"""
+
+PAY = re.compile(r"^order$|\b(pay|pay now|buy|buy now|(place|send) (my |your |the |an )?order|order now|(submit|complete|confirm|finish|make|send|authori[sz]e|process|place) (my |your |the |a )?(order|purchase|payment|checkout|booking)|purchase|donate|"
+                 r"betal|betaling|køb|køb nu|bestil|bestil nu|afgiv (din )?(ordre|bestilling)|(gennemfør|bekræft|godkend|afslut|send) (din |dit )?(køb|ordre|bestilling|betaling)|"
+                 r"betala|köp|köp nu|beställ|(slutför|bekräfta|genomför|lägg|skicka) (ditt |din )?(köp|order|beställning|betalning)|kjøp|kjøp nå|bestill|(fullfør|bekreft|gjennomfør|send) (ditt |din )?(kjøp|ordre|bestilling|betaling)|"
+                 r"kaufen|bestellen|bezahlen|zahlungspflichtig|kostenpflichtig|(bestellung|kauf|zahlung) (abschicken|absenden|aufgeben|abschließen|bestätigen)|betalen|koop nu|"
+                 r"payer|acheter|commander|(valider|confirmer|passer) (la |ma |votre )?commande|pagar|comprar|(realizar|confirmar) (el |tu )?pedido|paga|acquista|ordina|zapłać|kup teraz|kupuję|zamawiam|"
+                 r"mobilepay|paypal|apple pay|google pay|klarna)\b", re.I)
+ONWARD = re.compile(r"^(((continue|go|proceed|next|on|back|return)( on)?:? )(to )|(gå |fortsæt |videre |næste:? |tilbage )(videre )?(til )|(gå |fortsätt |vidare |tillbaka )(vidare )?(till )|(gå |fortsett |videre |tilbake )(videre )?(til )|weiter (zur? |zum ))"
+                    r"(the |your |din |dit )?(payment|shipping|delivery|review|summary|betaling|levering|forsendelse|fragt|oversigt|betalning|leverans|frakt|zahlung|versand)( (method|methods|options|details|step|page|info|information))?$", re.I)
+CART = re.compile(r"^(add|læg|tilføj|put)\b.{0,24}\b(cart|basket|bag|trolley|kurv|kurven|indkøbskurv|indkøbskurven)$|^(\+|-|\u2212|\u2013)$|"
+                  r"^(increase|decrease|øg|forøg|reducer|formindsk)( (the )?(quantity|qty|item|items|number|antal|antallet|mængde|mængden)\b.{0,40})?$", re.I)
 REJECTS = re.compile(r"^(reject|decline|deny|refuse|afvis|nej tak|no,? thanks)\b.{0,30}$|^((accept|allow|use|tillad|accepter|brug)? ?(only|kun) .{0,12}(necessary|essential|nødvendige)|necessary only)\b.{0,20}$", re.I)
-CONSENTS = re.compile(r"^(accept|allow|agree|ok|got it|accepter|tillad|godkend)\b.{0,24}$", re.I)
-COOKIES = re.compile(r"\bcookies?\b", re.I)
+CONSENTS = re.compile(r"^(i )?(accept|allow|agree|ok|okay|got it|accepter|tillad|godkend)( (all|any|selected|and close|and continue|alle|alt|valgte|og luk|(all |alle )?(the )?cookies))*$", re.I)
 HARMLESS = re.compile(r"^(close|dismiss|luk|not now|ikke nu|skip|spring over|menu|search|søg|find|filters?|filtrer|sort( by)?|sorter|apply filters?|anvend( filtre)?|"
                       r"((show|see|load|view|read|vis|læs|hent|se)\b.{0,30})|(next|previous|næste|forrige)( page| side)?|\d{1,4}|print|zoom (in|out)|(continue|keep|fortsæt)( with| med)?( at)? ?(shopping|handle)|((go|proceed|continue|gå|fortsæt) (to|til) )?(the |your |din )?(checkout|cart|basket|kasse|kassen|kurv|kurven)|til kassen)$", re.I)
-SEARCHES = re.compile(r"search|søg|query|find|filter", re.I)
-ENDS = re.compile(r"\b(log ?out|sign ?out|log ud|unsubscribe|afmeld|opt ?out|delete|slet|remove|fjern|confirm|bekræft|approve|godkend|vote)\b", re.I)
-ENDS_PATH = re.compile(r"(^|[/_.=&?-])(log-?out|sign-?out|log-?ud|unsubscribe|afmeld|opt-?out|delete|remove|slet|confirm|approve|vote|add-?to-?(cart|basket|wishlist))($|[/_.=&?-])", re.I)
+ENDS = re.compile(r"\b(log ?(out|off)|sign ?(out|off)|log ud|unsubscribe|afmeld|opt ?out|delete|slet|remove|fjern|confirm|bekræft|approve|godkend|vote|accept|accepter|decline|reject|afvis)\b", re.I)
+ENDS_PATH = re.compile(r"(^|[/_.=&?-])(log[-_]?(out|off)|sign[-_]?(out|off)|log[-_]?ud|unsubscribe|afmeld|opt[-_]?out|delete|remove|slet|confirm|approve|accept|decline|reject|vote|add[-_]?to[-_]?(cart|basket|wishlist)|"
+                       r"(one|1)[-_]?click([-_]?\w+)?|(buy|order)[-_]?now|(place|submit)[-_]?order)($|[/_.=&?-])", re.I)
 READS = {"GET", "HEAD", "OPTIONS"}
-NOISE = re.compile(r"analytics|collect|metrics|telemetry|beacon|sentry|doubleclick|googletag|facebook|hotjar|clarity|segment|/rum\b|/track|/log\b|/events?\b|cookie|consent", re.I)
+ASKING = re.compile(r"(^|/)(_?m?search|suggest(ions?)?|autocomplete|typeahead)(/(products?|suggestions?|results?|query))?(\.\w{2,4})?/?$", re.I)
+NOISE_HOSTS = re.compile(r"(^|[.-])(analytics|google-analytics|googletagmanager|doubleclick|facebook|hotjar|clarity|segment|sentry|newrelic|nr-data|datadoghq|mixpanel|amplitude|fullstory|cookiebot|onetrust|cookielaw|didomi|usercentrics)([.-]|$)", re.I)
+NOISE = re.compile(r"(^|/)(collect|beacon|rum|metrics|telemetry|analytics|csp-report|cookie-?consent|consent-?log)/?$", re.I)
+QUIET = re.compile(r"^\W*(\d{1,3}|.{0,20}\b(ping|pong|heartbeat)\b.{0,40})?\W*$", re.I | re.S)
 SEARCH_HOSTS = (".algolia.net", ".algolianet.com", ".algolia.io", ".typesense.net")
 
 
 def commits(address, name=""):
     """Whether merely opening an address could do something: sign out, unsubscribe, confirm."""
     found = urlsplit(address)
-    return bool(ENDS_PATH.search(found.path) or ENDS_PATH.search(f"?{found.query}") or ENDS.search(name))
+    return any(ENDS_PATH.search(unquote(part)) for part in (found.path, f"?{found.query}")) or bool(ENDS.search(name))
 
 
 def group(about, how="click"):
     """Whether a step runs at once, waits for a yes, or pays and so is not taken here at all."""
     name = about["button"] or about["name"]
     harmless = CART.search(name) or REJECTS.search(name) or HARMLESS.search(name)
-    if about["submits"] and (about["pays"] and not harmless or PAY.search(name)) or how == "click" and not about["submits"] and not about["field"] and not about["toggles"] and not about["address"] and (
-            PAY.search(name) or about["pays"] and not about["opens"] and not harmless):
+    pays = PAY.search(name) and not ONWARD.search(name)
+    leads = about["address"].startswith(("http://", "https://")) and not about["here"]
+    if about["submits"] and (about["pays"] and not harmless or pays) or how == "click" and not about["submits"] and not about["field"] and not about["toggles"] and not leads and (
+            pays or about["pays"] and not about["address"] and not about["opens"] and not harmless):
         return PAYS
     if about["address"].startswith(("http://", "https://")) and how == "click":
         return ASKS if commits(about["address"], about["name"]) else FREE
@@ -109,10 +143,12 @@ def group(about, how="click"):
             return ASKS
         if CART.search(name) or about["method"] == "get" and not commits(about["action"], name):
             return FREE
-        return FREE if SEARCHES.search(urlsplit(about["action"]).path) and (HARMLESS.search(name) or not name) else ASKS
+        return FREE if ASKING.search(urlsplit(about["action"]).path) and (HARMLESS.search(name) or not name) else ASKS
+    if how == "enter" and about["field"] and about["fields"] and not about["searches"]:
+        return ASKS
     if how == "enter" or about["field"] or about["toggles"] or about["opens"]:
         return FREE
-    if harmless or CONSENTS.search(name) and COOKIES.search(about["around"]):
+    if harmless or CONSENTS.search(name) and about["banner"]:
         return FREE
     return ASKS
 
@@ -120,13 +156,13 @@ def group(about, how="click"):
 def lets_through(about):
     """Whether what the button sends is what it is for: a thing in the cart, or an answer about cookies."""
     name = about["button"] or about["name"]
-    return bool(CART.search(name) or COOKIES.search(about["around"]) and (REJECTS.search(name) or CONSENTS.search(name)) or about["submits"])
+    return bool(CART.search(name) or about["banner"] and (REJECTS.search(name) or CONSENTS.search(name)))
 
 
 def reads(request):
     """Whether a request that sends something only asks for something: a search, or a GraphQL query."""
     found = urlsplit(request.url)
-    if (found.hostname or "").endswith(SEARCH_HOSTS) or re.search(r"search|suggest|autocomplete|typeahead", found.path, re.I):
+    if (found.hostname or "").endswith(SEARCH_HOSTS) or ASKING.search(found.path):
         return True
     try:
         sent = json.loads(request.post_data or "null")
@@ -136,35 +172,94 @@ def reads(request):
     return bool(asked) and all(isinstance(each, dict) and isinstance(each.get("query"), str) and re.match(r"\s*(query\b|\{|fragment\b)", each["query"]) and "mutation" not in each["query"] for each in asked)
 
 
+def noise(request):
+    """Whether a request only counts visitors, so that stopping it needs no word."""
+    found = urlsplit(request.url)
+    return request.resource_type == "ping" or bool(NOISE_HOSTS.search(found.hostname or "") or NOISE.search(found.path))
+
+
 class Guard:
-    """While it is on, nothing is sent to a site but what only asks. `stopped` names what was."""
+    """While it is on, the pages of one tab send nothing to a site but what only asks. `stopped` names what was held back. It stays on
+    while a card waits, since a page tries again by itself."""
 
-    def __init__(self, context):
-        self.context = context
-        self.stopped = []
+    def __init__(self, tab, context):
+        self.tab, self.context = tab, context
+        self.on, self.stopped, self.ending, self.turn = False, [], None, asyncio.Lock()
 
-    async def __aenter__(self):
-        await self.context.route("**/*", self.look)
-        return self
+    @contextlib.asynccontextmanager
+    async def watch(self, linger=0.0):
+        await self.up()
+        try:
+            yield self
+        finally:
+            if linger:
+                self.ending = asyncio.create_task(self.later(linger))
+            elif not self.stopped:
+                await self.off()
 
-    async def __aexit__(self, *_):
-        with contextlib.suppress(Error):
-            await self.context.unroute("**/*", self.look)
+    def stay(self):
+        """Lets what was to end it by itself not do so."""
+        if self.ending is not None:
+            self.ending.cancel()
+            self.ending = None
+
+    async def later(self, seconds):
+        await asyncio.sleep(seconds)
+        self.ending = None
+        await self.off()
+
+    async def up(self):
+        self.stay()
+        async with self.turn:
+            self.stopped = []
+            if not self.on:
+                self.on = True
+                await self.context.route("**/*", self.look)
+
+    async def off(self):
+        self.stay()
+        async with self.turn:
+            if self.on:
+                self.on = False
+                with contextlib.suppress(Error):
+                    await self.context.unroute("**/*", self.look)
+
+    def ours(self, request):
+        try:
+            return request.frame.page in self.tab.pages
+        except Error:
+            return True
 
     async def look(self, route):
         request = route.request
         with contextlib.suppress(Error):
-            if request.method in READS or reads(request):
+            if not self.on or not self.ours(request) or request.method in READS or reads(request):
                 return await route.fallback()
-            if request.resource_type != "ping" and not NOISE.search(request.url):
+            if not noise(request):
                 self.stopped.append(urlsplit(request.url).hostname or "")
             await route.abort("blockedbyclient")
+
+    async def listen(self, page):
+        """Stands between a page and its web sockets."""
+        def opened(socket):
+            server = socket.connect_to_server()
+
+            def said(message):
+                if self.on and not QUIET.match(message if isinstance(message, str) else message.decode(errors="replace")):
+                    self.stopped.append(urlsplit(socket.url).hostname or "")
+                else:
+                    server.send(message)
+
+            socket.on_message(said)
+
+        with contextlib.suppress(Error):
+            await page.route_web_socket(re.compile(""), opened)
 
 
 def summed(about, site, how, dialog):
     """Names one step with everything he said yes to."""
-    held = {key: about[key] for key in ("tag", "kind", "name", "address", "button", "method", "action", "fields", "hidden", "around", "origin")}
-    return hmac.new(SALT, json.dumps([held, site, how, dialog], sort_keys=True).encode(), "sha256").hexdigest()
+    held = {key: about[key] for key in ("tag", "kind", "name", "address", "button", "method", "action", "fields", "hidden", "long", "around", "nth", "origin")}
+    return hmac.new(SALT, json.dumps([held, site.removesuffix("#"), how, dialog], sort_keys=True).encode(), "sha256").hexdigest()
 
 
 def shown(about, site, how, dialog, pays):
@@ -208,8 +303,8 @@ class Stuck(Exception):
 class Hands:
     """Carries out steps on one page of the browser. `go` opens an address the way the browser window does."""
 
-    def __init__(self, tab, context, go, settle):
-        self.tab, self.context, self.go, self.settle = tab, context, go, settle
+    def __init__(self, tab, go, settle):
+        self.tab, self.go, self.settle = tab, go, settle
 
     def control(self, ref):
         ref = str(ref or "").strip().strip("[]")
@@ -275,29 +370,57 @@ class Hands:
             await control.click(timeout=STEP_S * 1000)
 
     async def pressed(self, control, how, about, site, said):
-        """The click he said yes to. A question the site asks on it is answered only when he saw that too."""
-        asked = []
+        """The click he said yes to. A question the site asks on it is answered only when he saw that too. From the moment it is pressed the
+        yes is used up (`tab.acted`), whatever comes of it."""
+        asked, sent = [], []
 
         async def answer(dialog):
-            asked.append(dialog.message[:300])
-            await (dialog.accept() if dialog.type == "beforeunload" or dialog.message[:300] == said else dialog.dismiss())
+            words = dialog.message[:300]
+            if dialog.type in ("alert", "beforeunload") or words == said:
+                return await dialog.accept()
+            asked.append(words)
+            await dialog.dismiss()
 
-        with self.tab.answering(answer):
-            await self.do(control, how)
-            await asyncio.sleep(AFTER_S)
-        if asked and asked[-1] != said:
+        def saw(request):
+            if request.method not in READS and not reads(request) and not noise(request):
+                sent.append(request.url)
+
+        await self.tab.guard.off()
+        if how != "enter":
+            await control.click(trial=True, timeout=STEP_S * 1000)
+        self.tab.acted = True
+        page, late = self.tab.page, False
+        page.on("request", saw)
+        try:
+            with self.tab.answering(answer):
+                try:
+                    await self.do(control, how)
+                except Slow:
+                    late = True
+                await asyncio.sleep(AFTER_S)
+        finally:
+            page.remove_listener("request", saw)
+        if asked and not sent:
             raise self.asks(about, site, how, asked[-1])
+        if asked or late:
+            raise Stuck("asked" if asked else "late")
 
     async def guarded(self, control, how, about, site):
+        guard = self.tab.guard
         if lets_through(about) and (about["submits"] or not about["field"]):
+            await guard.off()
             await self.do(control, how)
             return await asyncio.sleep(AFTER_S)
-        async with Guard(self.context) as guard:
+        before = await control.evaluate(PICKED) if about["toggles"] else None
+        async with guard.watch():
             await self.do(control, how)
             await asyncio.sleep(AFTER_S)
             if guard.stopped and about["toggles"]:
                 with contextlib.suppress(Error):
-                    await self.do(control, how)
+                    if about["kind"] == "radio":
+                        await control.evaluate(PICK, before)
+                    else:
+                        await self.do(control, how)
                     await asyncio.sleep(AFTER_S)
         if guard.stopped:
             raise self.asks(await self.about(control, how) if await control.count() else about, site, how, "")
@@ -310,7 +433,7 @@ class Hands:
             raise Stuck("no_field")
         if len(text) > TEXT_CHARS:
             raise Stuck("long")
-        async with Guard(self.context):
+        async with self.tab.guard.watch(linger=LINGER_S):
             if text or not enter:
                 await control.fill(text, timeout=STEP_S * 1000)
                 await asyncio.sleep(AFTER_S / 2)
@@ -322,7 +445,7 @@ class Hands:
         if about["tag"] != "select":
             raise Stuck("no_field")
         before = await control.evaluate("each => [...each.selectedOptions].map(option => option.value)")
-        async with Guard(self.context) as guard:
+        async with self.tab.guard.watch(linger=LINGER_S) as guard:
             try:
                 await control.select_option(label=text, timeout=2000)
             except Slow:
@@ -341,8 +464,8 @@ class Hands:
             focused = self.tab.page.locator("*:focus").last
             if not await focused.count():
                 raise Stuck("no_such")
-            return await self.press(focused, "enter", yes)
-        async with Guard(self.context):
+            return await self.press(focused, "enter" if (await self.about(focused, "enter"))["field"] else "click", yes)
+        async with self.tab.guard.watch(linger=LINGER_S):
             await self.tab.page.keyboard.press(text)
             await asyncio.sleep(AFTER_S / 2)
 

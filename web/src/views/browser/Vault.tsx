@@ -100,7 +100,7 @@ export function Vault() {
     setBusy(false);
   };
   const text = (form: FormData, name: string) => String(form.get(name) ?? "").trim();
-  const rows = saved ? [...saved.cards.map((card) => ({ id: card.id, title: card.name, about: card.until, tag: V.card })), ...saved.logins.map((login) => ({ id: login.id, title: login.site, about: login.name, tag: login.code ? V.with_code : "" }))] : [];
+  const rows = saved ? [...saved.cards.map((card) => ({ id: card.id, title: card.name, about: card.until, tag: V.card, warn: false })), ...saved.logins.map((login) => ({ id: login.id, title: login.site, about: login.name, tag: login.refused ? V.refused : login.code ? V.with_code : "", warn: login.refused }))] : [];
 
   return (
     <section className="web-recent">
@@ -138,7 +138,7 @@ export function Vault() {
           {rows.map((row) => (
             <li key={row.id} className="web-login">
               <span className="web-title">
-                {row.title} <span className="web-site">{row.about}</span> {row.tag ? <span className="mini-tag">{row.tag}</span> : null}
+                {row.title} <span className="web-site">{row.about}</span> {row.tag ? <span className={row.warn ? "status-pill warn" : "mini-tag"}>{row.tag}</span> : null}
               </span>
               <span />
               <button type="button" className="icon-btn" disabled={busy} onClick={() => void drop(row.id)} title={V.remove} aria-label={`${V.remove} ${row.title}`}>
