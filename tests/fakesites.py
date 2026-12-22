@@ -12,9 +12,10 @@ from urllib.parse import parse_qs, urlsplit
 
 HEAD = "<!doctype html><html lang=en><meta charset=utf-8><title>{title}</title>{body}"
 SPILLS = """<style nonce=x>p { height: 30px } #before::before { content: "Tulip-Fern 77&"; position: absolute } #narrow { width: 40px; white-space: nowrap } #flat, #parts, #loud { height: 0 } #none { display: contents }
-#parts { visibility: hidden } b { visibility: visible } #loud { visibility: visible !important; margin-top: 60px } #half::before { content: "Tulip-" }</style><p id=narrow>Tulip-Fern 77&amp;</p>
+#parts { visibility: hidden } b { visibility: visible } #loud { visibility: visible !important; margin-top: 60px } #half::before { content: "Tulip-" } li, i { display: block; height: 0; margin-top: 30px } li::before, i::before { content: "•" }</style><p id=narrow>Tulip-Fern 77&amp;</p>
 <p id=flat>Tulip-Fern 77&amp;</p><p></p><p><span id=none>Tulip-Fern 77&amp;</span></p><p id=before></p><p id=parts><b>Tulip-Fern</b> <b>77&amp;</b></p><p id=loud>Tulip-Fern 77&amp;</p><p></p>
-<p id=half>Fern 77&amp;</p><select id=pick><option label="Tulip-Fern 77&amp;">x</option></select>"""
+<p id=half>Fern 77&amp;</p><select id=pick><option label="Tulip-Fern 77&amp;">x</option></select><ul><li>Tulip-Fern</li><li>77&amp;</li></ul><p>Tulip-<i></i>Fern 77&amp;</p>
+<form><input type=hidden name=style><input type=hidden name=children>Tulip-Fern 77&amp;</form>"""
 PAGES = {
     "garden.example.com/": ("Garden club", """
 <nav aria-label=Main><a href=/>Home</a> <a href="/meetings?year=2027">Meetings</a></nav>
@@ -70,6 +71,7 @@ PAGES = {
 <img id=gone src=/no-such alt="Tulip-Fern 77&amp;" width=200 height=40><ul><li id=one>Tulip-Fern</li><li id=two>77&amp;</li></ul>"""),
     "bank.example.org/spills": ("Spills", SPILLS),
     "bank.example.org/strict": ("Strict", SPILLS),
+    "bank.example.org/loud": ("Loud", """<style>p::before { content: "Tulip-Fern 77&"; visibility: visible !important }</style><p style="transition-duration:2s">It is </p>"""),
     "bank.example.org/closed": ("Closed", """<h1>Closed</h1><div id=host></div><script>const root = host.attachShadow({mode: 'closed'}); setTimeout(() => { root.innerHTML = '<p>Tulip-Fern 77&amp;</p>'; }, 50)</script>"""),
     "bank.example.org/long": ("Long", """<h1>Long</h1><a href="/again?from=""" + "m" * 250 + """&amp;pw=Tulip-Fern+77%26">Again</a><form method=post action=/note><p>""" + "m" * 487 + """ Tulip-Fern 77&amp;</p><button>Send</button></form>"""),
     "bank.example.org/choose": ("Bank", """<h1>Your password</h1><form method=post action=/choose><label>Password <input type=password name=pw></label><label>Repeat password <input type=password name=again></label><button>Save</button></form>"""),

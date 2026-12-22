@@ -90,11 +90,11 @@ WRITTEN = re.compile(r"(?:%[0-9a-f]{2})+|&(?:#\d{1,7}|#x[0-9a-f]{1,6}|[a-z]{2,8}
 TWICE = re.compile(r"(?:%(?:25)*[0-9a-f]{2})+|&(?:amp;)*(?:#\d{1,7}|#x[0-9a-f]{1,6}|[a-z]{2,8});|\\+u[0-9a-f]{4}|\\+[\"\\/]|[\s+|\-]+", re.I)
 SHOWN = r"""all => {
   window.__shown = all;
-  const texts = [], extras = [], where = new Map(all.map((each, at) => [each, at]));
-  const drawn = (each, part) => { const held = getComputedStyle(each, part).content; if (/^".*"$/s.test(held)) texts.push([where.get(each) ?? 0, held.slice(1, -1)]); };
+  const texts = [], mixed = [], extras = [], where = new Map(all.map((each, at) => [each, at]));
+  const drawn = (each, part) => { const held = getComputedStyle(each, part).content; if (/^".*"$/s.test(held)) mixed.push([where.get(each) ?? 0, held.slice(1, -1)]); };
   const walk = root => {
     for (const node of root.childNodes) {
-      if (node.nodeType === 3 && node.data.trim()) texts.push([where.get(root.host || root) ?? 0, node.data]);
+      if (node.nodeType === 3 && node.data.trim()) for (const held of [texts, mixed]) held.push([where.get(root.host || root) ?? 0, node.data]);
       if (node.nodeType !== 1 || ['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE'].includes(node.tagName)) continue;
       drawn(node, '::before');
       if (node.shadowRoot) walk(node.shadowRoot);
@@ -109,26 +109,35 @@ SHOWN = r"""all => {
     const said = [each.value, each.placeholder, each.getAttribute('alt'), each.tagName === 'SELECT' ? [...each.selectedOptions].map(one => `${one.label}\n${one.text}`).join(' ') : '', ...drawn, ...(drawn.length ? [...each.attributes].map(one => one.value) : [])].filter(what => typeof what === 'string' && what.trim());
     if (said.length) extras.push([at, said.join('\n')]);
   });
-  return {texts, extras};
+  return {texts: [texts, mixed], extras};
 }"""
 COVER = """([ats, name]) => {
   const hid = window.__hid ??= new Map();
+  const real = (kind, what, each) => Object.getOwnPropertyDescriptor(kind.prototype, what).get.call(each);
   const hide = each => {
-    if (each.style && !hid.has(each)) {
-      hid.set(each, [each.hasAttribute('style'), ...['visibility', 'transition'].map(what => [what, each.style.getPropertyValue(what), each.style.getPropertyPriority(what)])]);
-      each.style.setProperty('transition', 'none', 'important');
-      each.style.setProperty('visibility', 'hidden', 'important');
+    const kind = [HTMLElement, SVGElement, MathMLElement].find(one => each instanceof one);
+    if (kind && !hid.has(each)) {
+      const style = real(kind, 'style', each);
+      const held = {style, styled: each.hasAttribute('style'), whole: style.cssText, old: ['visibility', 'transition'].map(what => [what, style.getPropertyValue(what), style.getPropertyPriority(what)])};
+      hid.set(each, held);
+      style.setProperty('transition', 'none', 'important');
+      style.setProperty('visibility', 'hidden', 'important');
+      held.set = style.cssText;
     }
-    for (const below of [...(each.shadowRoot?.children ?? []), ...each.children]) hide(below);
+    for (const below of [...(each.shadowRoot?.children ?? []), ...real(Element, 'children', each)]) hide(below);
   };
   for (const at of ats) { window.__shown[at].setAttribute(name, ''); hide(window.__shown[at]); }
 }"""
-BARE = "([ats, name]) => ats.filter(at => !window.__shown[at].hasAttribute(name)).length"
+BARE = """([ats, name]) => ats.filter(at => {
+  const each = window.__shown[at], seen = part => getComputedStyle(each, part).visibility !== 'hidden';
+  return !each.hasAttribute(name) || seen() || ['::before', '::after'].some(part => !['none', 'normal'].includes(getComputedStyle(each, part).content) && seen(part));
+}).length"""
 UNCOVER = """(all, name) => {
   all.forEach(each => each.removeAttribute(name));
-  for (const [each, [styled, ...old]] of window.__hid ?? []) {
-    for (const [what, value, weight] of old) value ? each.style.setProperty(what, value, weight) : each.style.removeProperty(what);
-    if (!styled && !each.style.length) each.removeAttribute('style');
+  for (const [each, {style, styled, whole, set, old}] of window.__hid ?? []) {
+    if (style.cssText === set) style.cssText = whole;
+    else for (const [what, value, weight] of old) value ? style.setProperty(what, value, weight) : style.removeProperty(what);
+    if (!styled && !style.length) each.removeAttribute('style');
   }
   delete window.__hid;
 }"""
@@ -451,15 +460,17 @@ class Vault:
         return one(found) if forms else found
 
     async def places_on(self, frame):
-        """The elements of a frame that show a value, by their place in what the page was asked last."""
+        """The elements of a frame that show a value, by their place in what the page was asked last. The text is searched both without what the
+        style draws before and after an element and with it."""
         found = await frame.locator("*").evaluate_all(SHOWN)
         covered = {at for at, said in found["extras"] if self.on_it(said)}
-        text, spans = "", []
-        for at, said in found["texts"]:
-            spans.append((len(text), len(text) + len(said), at))
-            text += f"{said}\n"
-        for start, end in places(text, self.on_it(text)):
-            covered |= {at for begin, stop, at in spans if begin < end and stop > start}
+        for texts in found["texts"]:
+            text, spans = "", []
+            for at, said in texts:
+                spans.append((len(text), len(text) + len(said), at))
+                text += f"{said}\n"
+            for start, end in places(text, self.on_it(text)):
+                covered |= {at for begin, stop, at in spans if begin < end and stop > start}
         return sorted(covered)
 
     async def picture(self, page, take):
@@ -476,9 +487,9 @@ class Vault:
             if await self.behind(page):
                 break
             frames = [frame for frame in page.frames if not frame.is_detached()]
-            for frame in frames:
-                await frame.evaluate(COVER, [await self.places_on(frame), name])
             try:
+                for frame in frames:
+                    await frame.evaluate(COVER, [await self.places_on(frame), name])
                 taken = await take([frame.locator(f"[{name}]") for frame in frames], hidden)
                 now = [frame for frame in page.frames if not frame.is_detached()]
                 if set(now) <= set(frames) and not any([await frame.evaluate(BARE, [await self.places_on(frame), name]) for frame in now]) and not await self.behind(page):
