@@ -21,6 +21,8 @@ import tempfile
 import time
 from pathlib import Path
 
+import httpx
+
 REPO = Path(__file__).resolve().parents[2]
 TOKEN = "fake-hub-master-token-0123456789abcdef"
 
@@ -57,7 +59,7 @@ import fakeschedules  # noqa: E402
 
 fakeschedules.begin(data, f"http://{args.host}:{args.port}", TOKEN)
 
-from hub import agent, brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, standing, t3threads, tasks, threads, usage, watch  # noqa: E402
+from hub import agent, brainlist, brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, standing, t3threads, tasks, threads, usage, watch  # noqa: E402
 
 
 
@@ -85,6 +87,34 @@ async def offline(self, text):
 
 
 threads.Quick.ask = offline
+
+# What the settings page picks from: Claude Code's list, and one provider that takes the key "example-key".
+if not args.core:
+    brains.executable = lambda name: sys.executable if name == "claude" else None
+LEVELS = ["low", "medium", "high", "xhigh", "max"]
+brainlist._ask_claude = lambda binary: [
+    {"resolvedModel": "claude-opus-5-6", "displayName": "Opus 5.6", "supportedEffortLevels": LEVELS},
+    {"resolvedModel": "claude-fable-5-2", "displayName": "Fable 5.2", "supportedEffortLevels": LEVELS},
+    {"resolvedModel": "claude-sonnet-5-6", "displayName": "Sonnet 5.6", "supportedEffortLevels": LEVELS},
+    {"resolvedModel": "claude-opus-4-6", "displayName": "Opus 4.6", "overflow": True, "supportedEffortLevels": LEVELS[:3] + ["max"]},
+    {"resolvedModel": "claude-sonnet-4-6", "displayName": "Sonnet 4.6", "overflow": True, "supportedEffortLevels": LEVELS[:3]},
+]
+MODELS = [{"id": f"example/{name.lower().replace(' ', '-')}", "name": name, "supported_parameters": takes}
+          for name, takes in [("Thinker", ["tools", "reasoning"]), ("Plain", ["tools"])]
+          + [(f"{kind} {n}", ["tools", "reasoning"]) for kind in ("Harbor", "Lantern", "Meadow", "Quarry") for n in range(1, 41)]]
+
+
+def web(method, url, headers=None, **_):
+    """Stands in for every service: a wrong key is refused, a right one gets the list or a one word reply."""
+    time.sleep(0.6)
+    sent = " ".join((headers or {}).values())
+    body = {"choices": [{"message": {"content": "ready"}}]} if method == "POST" else {"data": MODELS}
+    good = "example-key" in sent or "127.0.0.1" in url
+    return httpx.Response(200 if good else 401, request=httpx.Request(method, url), json=body if good else {"error": "invalid key"})
+
+
+httpx.get = lambda url, **kwargs: web("GET", url, **kwargs)
+httpx.post = lambda url, **kwargs: web("POST", url, **kwargs)
 
 # The brain: a short pause, a couple of steps, a canned answer.
 
@@ -502,6 +532,8 @@ def seed():
     standing.use(standing.add("merge_pr", "example/garden-plan"))
     standing.add("send_mail", "alex@example.com", name="Alex Example")
     # Claude's plan windows, so Usage shows when they start over.
+    settings.set_setting("provider.openrouter.api_key", "example-key")
+    settings.set_setting("provider.openrouter.model", "example/thinker")
     settings.set_setting("limits.claude", json.dumps({"at": now, "windows": {
         "five_hour": {"utilization": 0.41, "resetsAt": now + 3 * 3600 + 20 * 60},
         "seven_day": {"utilization": 0.78, "resetsAt": now + 4 * day}}}))

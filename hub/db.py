@@ -2540,10 +2540,11 @@ def flight_replies(since, hidden_sections=(), limit=200):
     return out
 
 
-def history(before=0, limit=60, words=(), sources=(), after=0, hidden_sections=(), persona=None):
+def history(before=0, limit=60, words=(), sources=(), after=0, hidden_sections=(), persona=None, section=None):
     """Every message on every channel, newest first, below id `before` (0 means the newest); with
     `after`, only the ones above it, oldest first. `words` must all appear, any case; `sources`
-    keeps those channels; `persona` keeps one persona's turns (hub/personas.py)."""
+    keeps those channels; `persona` keeps one persona's turns (hub/personas.py); `section` keeps
+    the lines that section shows, as section_messages has them."""
     words = [w.casefold() for w in words if w.strip()]
     where, args = _shown(hidden_sections)
     holding, held = _holding(words)
@@ -2555,6 +2556,10 @@ def history(before=0, limit=60, words=(), sources=(), after=0, hidden_sections=(
     if persona:
         where += f" AND {PERSONA_OF} = ?"
         args.append(personas.of(persona))
+    if section:
+        main = f" OR ({SECTION_OF} = '' AND +source IN ({','.join('?' for _ in MAIN_SOURCES)}))" if section == "diablo" else ""
+        where += f" AND ({SECTION_OF} = ?{main})"
+        args.extend((section, *(MAIN_SOURCES if main else ())))
     order = "ASC" if after > 0 else "DESC"
     with _reading() as conn:
         rows = conn.execute(
