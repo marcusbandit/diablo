@@ -326,17 +326,14 @@ def newer_card(than, to=None):
     return any(questions.stamp(each) > questions.stamp(than) for each in cards() if questions.theirs(each, to))
 
 
-def card_said(text, to=None, now=None, before=None):
+def card_said(text, to=None, now=None):
     """(the card, the choice) for a short yes or no right after one went up, else (None, None). Once he has said anything
-    else or was asked anything else, the yes may be for that, and with several cards up only a tap can say which.
-    before is when he wrote a line that waited in the queue: a card that went up after that he had not seen."""
+    else or was asked anything else, the yes may be for that, and with several cards up only a tap can say which."""
     now = time.time() if now is None else now
     found = [each for each in cards(now) if questions.theirs(each, to)]
     if len(found) != 1 or now - questions.stamp(found[0]) > CARD_SAID_S:
         return None, None
     card = found[0]
-    if before is not None and questions.stamp(card) > before:
-        return None, None
     choices, _ = questions.parse_answer(card, text)
     choice = choices[0] if choices else {"yes": 0, "no": 1}.get(_short(text))
     if choice not in (0, 1):

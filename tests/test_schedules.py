@@ -682,21 +682,16 @@ class TestFromChat(Service):
             self.assertEqual((len(self.listed()), schedulecards.waiting()), (count, []))
         self.assertEqual(self.asked, [])
 
-    def test_a_yes_that_waited_in_line_counts_only_for_a_card_he_had_seen(self):
+    def test_a_yes_that_waited_in_line_sets_nothing(self):
         early = time.time()
         time.sleep(0.01)
         self.tool("schedule_work", kind="task", text="Sort the notes", due="08:00", repeat="daily")
-
-        def waited(client_id, written):
+        for client_id, written in (("before", early), ("after", time.time())):
             line = {"text": "yes", "source": "web", "client_id": client_id}
             asyncio.run(server.run_queued(line, {"master": True}, written=written))
-
-        waited("before", early)
-        self.assertEqual((len(self.listed()), len(schedulecards.waiting()), len(self.asked)), (0, 1, 1))
-        db.delete_message(db.by_client_id("before", "diablo")[0]["id"])
-        waited("after", time.time())
-        self.assertEqual((len(self.listed()), schedulecards.waiting(), len(self.asked)), (1, [], 1))
-        self.assertIsNotNone(db.by_client_id("after", "diablo")[1])
+        self.assertEqual((self.listed(), len(schedulecards.waiting()), len(self.asked)), ([], 1, 2))
+        self.tap(0)
+        self.assertEqual(len(self.listed()), 1)
 
     def test_a_yes_that_can_mean_something_else_leaves_the_card(self):
         self.tool("schedule_work", kind="task", text="Sort the notes", due="08:00")
