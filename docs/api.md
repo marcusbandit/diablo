@@ -495,9 +495,25 @@ knows where his answer lands.
 `/stop` does in Telegram, and answers `{"stopped": true}`, or `false` when nothing was running. The
 waiting `POST /v1/chat` then returns with whatever the brain had. 404 for an unknown section.
 A typed reply he stopped keeps the words it had, with `stopped` in its meta.
+
+Typed lines can wait on the hub instead of in an open request. `POST /v1/queue {"text", "client_id",
+"section", "source", "attachments", "edits", "reply_to", "persona", "now"}` answers at once with `{"line":
+{client_id, section, text, state, error, created, persona, source, ...}}`, and the line runs as a chat turn
+when nothing else runs with that persona in that section; spoken lines go first. The same `client_id` again
+is the same line, and `{"line": null}` says it was answered already. `now` puts it first and stops what
+runs. `state` is `waiting`, `running`, `failed` (its turn broke off; `error` is `restarted` when the hub
+went down under it; the same POST sends it again) or `held` (it waits until he sends it: he is editing it,
+or the hub was away for more than 45 seconds). A line is gone once its reply is stored.
+`GET /v1/queue?section=<id>` lists them in order.
+`PUT /v1/queue/{client_id} {"text", "attachments", "held", "before"}` changes one that has not started:
+`now` with it sends it at once, `before` is the client id it goes in front of, or null for the last place. `DELETE` takes it back and `POST
+/v1/queue/{client_id}/now` sends it now. `POST /v1/queue/{client_id}/join` adds it to the typed reply being
+written with that persona: his line then has that reply's id in `meta.answered_by`. If that reply is over before
+the line is read, or cannot take it (the turn's id is then in `alone`), the line waits in its place again; 409 when no reply takes one. 409 once he is at it, 404 when there is none. The standby keeps no
+queue and answers 503: send the line to `POST /v1/chat` then (hub/lineup.py).
 `GET /v1/turns` answers `{"turns": [{turn, section, source, client_id, message, persona, since, state, n,
 steps: [{step, tool}], notes: [{after, text}], text}], "now"}`, the chat turns running now, oldest first.
-`message` is the id of his line, `text` what a typed reply says so far and `notes` what he wrote on the
+`message` is the id of his line, `joins` is true when a waiting line can be added to its reply, `text` what a typed reply says so far and `notes` what he wrote on the
 way to more work, each `after` that many steps. A stored reply has the same `notes` in its meta.
 `GET /v1/events?text=1` also sends typed replies word by word (`turn_text` below).
 `GET /v1/events?ping=<seconds>` sets how often the stream sends a keepalive comment (5 to 600,
@@ -978,7 +994,7 @@ From chat, the tools `schedule_work`, `list_schedules` and `change_schedule` (hu
 fields (see Questions, above), and so with a change to its text or cadence, since it will run without him there
 (hub/parts/reminders/cards.py). The hub posts the card in his room by itself, in a conversation of its own, so several can wait.
 A tap on yes makes the change, and so does a short yes in the chat within 15 minutes, while it is the only card and
-he has said nothing else and was asked nothing else since. One asked for on Telegram goes there too, and a tap or a
+he has said nothing else and was asked nothing else since. A yes that waited in line behind a reply sets nothing. One asked for on Telegram goes there too, and a tap or a
 yes there counts the same. A second change to one schedule joins the first on one card. A line in the room says what was set. A schedule that changed after its card went up is
 left as it is, and a card tapped while the service is away answers 503 and waits on. A new time, name or option, a
 pause, a run now and a delete are done at once.
@@ -1477,6 +1493,8 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
   `client_id` and `persona`, and `n` counts both kinds from 1. When a number is missing, or after a
   reconnect, read `GET /v1/turns` and go on from its `n`. The stored message replaces the text. Nothing
   is sent while streamer mode is on, and a spoken turn has none (hub/liveturns.py).
+- `queue`: the lines that wait in a section changed. `{"kind": "queue", "section", "lines"}`, all of them as
+  in `GET /v1/queue`.
 - `busy`: every turn the hub runs right now, whatever started it (chat, the ears, Telegram, a T3
   or wake watcher, a scheduled task). `{"kind": "busy", "turns": [{id, conv, origin, persona, since,
   words, step}], "at"}`, oldest first, sent when a turn starts, at each tool step and when it ends.

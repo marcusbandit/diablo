@@ -225,7 +225,7 @@ async def judge(question, text, spoken=False):
     return verdict
 
 
-async def match(conv, text, judged=True, spoken=False, about="", to=None, skip=None, unheard=(), window=None, called=None):
+async def match(conv, text, judged=True, spoken=False, about="", to=None, skip=None, unheard=(), window=None, called=None, before=None):
     """The question in conv he was asked last and the verdict on this line, or (None, None). In the main
     conversation the questions the hub asks about task cards count too. judged false keeps to the rules,
     for lines that are not his, like another agent's. about, to, skip and unheard tell whether his line can be meant
@@ -234,10 +234,13 @@ async def match(conv, text, judged=True, spoken=False, about="", to=None, skip=N
     goes before the other one's, and a line that drops one ("let it go") never drops the other one's.
 
     A question in plain words is held against every line, whoever of the two it was for, since only his very
-    next one may answer it. One that was for the other persona then still answers their own question."""
+    next one may answer it. One that was for the other persona then still answers their own question.
+
+    before is when he wrote a line that waited in the queue (hub/lineup.py): what he was asked after that he had
+    not seen, so the line neither answers nor closes it."""
     if judged:
         questions.take_back(conv, text)
-    found = open_in(conv)
+    found = [question for question in open_in(conv) if before is None or questions.seen_at(question) <= before]
     if judged:
         for question in found[1:]:
             if question.get("plain"):
