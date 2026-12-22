@@ -64,7 +64,11 @@ const components: Components = {
       <table>{children}</table>
     </div>
   ),
-  img: ({ src, alt }) => (typeof src === "string" && /^https?:/.test(src) ? <img src={src} alt={alt ?? ""} title={alt ?? undefined} loading="lazy" /> : null),
+  img: ({ src, alt }) => (typeof src === "string" && /^https?:/.test(src) ? (
+    <a href={src} target="_blank" rel="noopener noreferrer" title={src}>
+      {alt || src}
+    </a>
+  ) : null),
 };
 
 /** A reply's Markdown, GitHub flavoured. Raw HTML stays text: react-markdown never runs it. */

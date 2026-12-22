@@ -3,7 +3,8 @@ there with an @. That ends by itself: a line of his sets off REPLIES replies at 
 his goes before what they still wanted from each other.
 
 Diablo and Milim answer from a fork of their own session, so each has their own memory, tools and limits, and nothing said here
-goes into the one main conversation. On a turn another assistant set off they may only look things up (lockguard.RELAYED)."""
+goes into the one main conversation. On a turn another assistant set off they may only look things up (lockguard.RELAYED).
+What one of them reads from outside counts for all who read the room after it, and his line is what a turn may do then (hub/outside.py)."""
 
 import asyncio
 import collections
@@ -11,7 +12,7 @@ import logging
 import time
 from dataclasses import dataclass, field
 
-from ... import answering, brains, busy, character, doors, events, hisline, lockguard, models, owner, personas, questions, sections, settings, streamer, think
+from ... import answering, brains, busy, character, doors, events, hisline, lockguard, models, outside, owner, personas, questions, sections, settings, streamer, think
 from . import book, lines, members, placing
 from .words import ADDED, ASKED, PROBLEMS, RELAYED, ROOM, SAID
 
@@ -244,7 +245,8 @@ async def from_session(member, asked):
 
     try:
         turn = await brains.run_side(CONV, brains.prefix(origin, notes) + "\n" + read_by(member, asked, asked.note if member.id == asked.asker else ""), None, step, origin=origin,
-                                     persona=member.id, guard=guard, key=key, recap=asked.text, out_of=brains.MAIN)
+                                     persona=member.id, guard=guard, key=key, recap=asked.text, out_of=brains.MAIN,
+                                     order="" if asked.by else asked.text, untrusted=outside.told_him(brains.MAIN))
     except BaseException:
         withdraw(turn=key)
         raise

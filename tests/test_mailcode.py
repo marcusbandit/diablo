@@ -1,6 +1,7 @@
 """The one code detector, hub/mailcode.py, on invented mail: one case for each way the old watcher went wrong."""
 
 import sys
+import unittest
 from pathlib import Path
 
 import pytest
@@ -187,3 +188,32 @@ def test_a_summary_never_claims_a_code_the_detector_did_not_find():
     assert mailcode.scrub("Your Example code is 482913", "482913") == "Your Example code is 482913"
     assert mailcode.scrub("Sign-in code 771203 for Example", "") == "Sign-in code for Example"
     assert mailcode.scrub("482913 is your Example code", "") == "That is your Example code"
+class TestWhatLetsIn(unittest.TestCase):
+    def test_a_code_or_a_subject_that_says_so(self):
+        for subject, body in (("G-318274 is your Example verification code", ""), ("Reset your password", "Follow this"), ("Sign-in link for Example", ""), ("Hello", "Your login code is: 318274"),
+                              ("Hello", "Your temporary login code is: bunko-lamuf-sapid"), ("Hello", "Your confirmation code is below\n\nXQK-PLM"), ("Hello", "Your code: 4 8 2 1 9 3"), ("Hello", "Here is your sign-in number: 482193")):
+            self.assertTrue(mailcode.lets_in(subject, body), subject)
+        for subject, body in (("Sale", "Your code: SAVE20 gives 20% off at checkout"), ("Your bank", "We never ask for your security code or password."), ("Order", "Your order number is: 123456")):
+            self.assertFalse(mailcode.lets_in(subject, body), subject)
+        self.assertFalse(mailcode.lets_in("Your parcel is on its way", "If you did not place this order, change your password at https://shop.example/account"))
+
+    def test_a_mail_is_read_without_the_links_that_let_somebody_in(self):
+        for body in ("Here is your link to sign in: https://x.example/a?token=abc", "Use this to reach your account: https://x.example/magic/4kd93jdk", "Continue: https://x.example/v/a8f3k2l9d0s7f6g5h4j3k2",
+                     "It comes on Friday. Did you not order? Change your password at https://shop.example/account"):
+            self.assertNotIn("https://", mailcode.shut(body), body)
+            self.assertIn("(a link, left out)", mailcode.shut(body))
+        self.assertIn("It comes on Friday", mailcode.shut("It comes on Friday, see https://shop.example/account and change your password"))
+        self.assertEqual(mailcode.shut("The programme: https://club.example/spring"), "The programme: https://club.example/spring")
+
+        for body, kept in (("Click to log in:\nexample.com/reset?token=abc", "Click to log in:"), ("Activate here: www.example.com/activate?token=abc123", "Activate here:"),
+                           ("https://x.example/a\n?token=abc123def", "")):
+            self.assertNotIn("abc", mailcode.shut(body))
+            self.assertIn(kept, mailcode.shut(body))
+        self.assertEqual(mailcode.shut("See www.example.com/menu and read/write on 12/24"), "See www.example.com/menu and read/write on 12/24")
+
+    def test_a_code_the_hub_told_him_is_no_word_of_a_turn(self):
+        told = {"text": "Example: 318274 is your Example login code. Code 318 274.", "meta": {"objects": [{"kind": "mail", "code": "318274"}]}}
+        self.assertEqual(mailcode.hidden(told), "Example: (left out) is your Example login code. Code (left out).")
+        self.assertEqual(mailcode.hidden({"text": "Tea at 318274", "meta": None}), "Tea at 318274")
+
+

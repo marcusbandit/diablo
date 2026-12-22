@@ -684,7 +684,7 @@ async def announce(now=None):
             write("UPDATE steps SET told = ? WHERE id = ?", (now, step["id"]))
             continue
         try:
-            sent = await deliver.deliver(tell_text(row), "parcel", markup="html", client_id=f"parcel-{parcel_id}-{step['id']}")
+            sent = await deliver.deliver(tell_text(row), "parcel", markup="html", client_id=f"parcel-{parcel_id}-{step['id']}", meta={"brought": "a mail you received"})
         except Exception:
             log.exception("parcel #%s: could not tell %s", parcel_id, owner.called())
             sent = None

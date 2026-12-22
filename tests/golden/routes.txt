@@ -149,7 +149,7 @@ PATCH /v1/calendars/{account_id}/{calendar_id} change require_token
 PATCH /v1/connections/{connection_id} change require_token
 PATCH /v1/facts/{fact_id} edit_fact require_token
 PATCH /v1/orders/{number} change_order require_token
-PATCH /v1/schedules/{number} change_schedule require_token
+PATCH /v1/schedules/{number} change_schedule his require_token
 PATCH /v1/skills/{name} switch require_token
 PATCH /v1/threads/{thread_id} patch_thread require_token
 POST /api/phone phone_report open
@@ -208,6 +208,7 @@ POST /v1/facts/{fact_id}/restore restore_fact require_token
 POST /v1/feeling feeling require_token
 POST /v1/files upload_file require_token
 POST /v1/furigana furigana_readings require_token
+POST /v1/gate/check check_gated require_token
 POST /v1/gate/run run_gated require_token
 POST /v1/group/lines say his require_token
 POST /v1/group/members add his require_token
@@ -260,7 +261,7 @@ POST /v1/read mark_read require_token
 POST /v1/resolve resolve_words require_token
 POST /v1/restart restart require_token
 POST /v1/scheduled scheduled require_token
-POST /v1/schedules add_schedule require_token
+POST /v1/schedules add_schedule his require_token
 POST /v1/schedules/propose propose_schedule require_token
 POST /v1/schedules/{number}/{verb} act_on_schedule require_token
 POST /v1/screen screen require_token

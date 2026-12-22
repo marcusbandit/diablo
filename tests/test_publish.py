@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient
 
-from hub import components, db, devices, duty, gate, owner, questions, server, settings, streamer, toolcall
+from hub import components, db, devices, duty, gate, owner, outside, questions, server, settings, streamer, toolcall
 from hub.parts.artifacts import artifacts
 from hub.parts.connections import keyring
 from hub.parts.publish import chart, cloudflare, hosts, online, pages, scan, store, tool
@@ -424,7 +424,7 @@ class What(Case):
 
     def test_the_card_names_the_sites_a_page_leads_to(self):
         seen = self.call("GET", f"/v1/publish/pages/{self.page('<a href=https://Maps.example.com/x>map</a><script>open(`https://forms.example.org/${a}`)</script><svg xmlns=http://www.w3.org/2000/svg></svg>')}")
-        self.assertIn({"label": "Links to", "value": "forms.example.org, maps.example.com"}, seen["fields"])
+        self.assertTrue(seen["body"].startswith("Links to: forms.example.org, maps.example.com\n"), seen["body"])
 
     def test_every_way_to_write_the_address_of_a_site(self):
         for text, site in ((r'<script>x = {"map": "https:\/\/maps.example.com\/x"}</script>', "maps.example.com"), ("<script>open('//maps.example.com')</script>", "maps.example.com"),
@@ -466,6 +466,21 @@ class What(Case):
             seen = self.call("GET", f"/v1/publish/pages/{self.page(content)}")
             self.assertIn(words, next(field["value"] for field in seen["fields"] if field["label"] == "Won't work online"))
         self.assertNotIn("Won't work", json.dumps(self.call("GET", f"/v1/publish/pages/{self.page()}")["fields"]))
+
+    def test_the_fullest_card_is_asked_in_a_turn_that_read_something_from_outside(self):
+        page = "<p>Mail sam@example.com. " + "Long. " * 900 + "</p>" + "".join(f"<a href='https://{'x' * 40}{n}.example.com'>{n}</a>" for n in range(9))
+        made = self.page(page + "<img src='https://example.com/a.png'><script>parent.postMessage({ask: 1}, '*'); navigator.geolocation</script>", title="T" * 90)
+        self.addCleanup(outside.end, "main")
+        outside.mark("main", outside.PAGE, "a mail you received")
+        fields = self.yes(made)["approval"]["fields"]
+        self.assertEqual([field["label"] for field in fields], ["Title", "Address", "Version", "Looks personal", "Won't work online", "Why"])
+        self.assertIn("online, version 1", self.tool("publish_put", artifact=made))
+        with mock.patch.object(outside, "covers", lambda *_: False):
+            self.assertIn("Not run yet", self.tool("publish_down", artifact=made))
+            [card] = questions.pending("main")
+            self.assertEqual([field["label"] for field in card["approval"]["fields"]], ["Title", "Address", "Why"])
+            self.assertEqual(len(self.host.scripts), 1)
+            self.assertIn("Not run: It is not online", self.tool("publish_down", artifact="0" * 12))
 
     def test_a_document_a_drawing_and_a_chart_stand_by_themselves(self):
         document = pages.shown("markdown", "Plan", "# The plan\n\n[down](#the-end)\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<script>alert(1)</script>\n\n[bad](javascript:alert(1))\n\n## The end")

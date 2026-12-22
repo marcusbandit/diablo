@@ -4,9 +4,9 @@ run taken up again after a restart does none of them twice."""
 import hashlib
 import json
 
-from ... import components, models, parts, toolcall, tools
+from ... import components, gate, models, parts, toolcall, tools
 from . import authority, store
-from .words import DOING
+from .words import DOING, SOURCE
 
 TITLE_CHARS = 80
 
@@ -32,9 +32,29 @@ def trimmed(name, arguments):
     return {key: value for key, value in arguments.items() if key in known}
 
 
+def room(order):
+    """The conversation its tools run in, which also notes what they read from outside (hub/outside.py)."""
+    return f"order-{order['id']}"
+
+
 def hub_tool(name, arguments, order):
-    conv = f"order-{order['id']}"
-    return str(toolcall.run(name, trimmed(name, arguments), toolcall.Call(conv=conv, guard=conv)))
+    """Runs a tool his sentence covers. What a run read before it takes nothing away from that."""
+    def covered(called, given):
+        tool = tools.BY_NAME[called]
+        return gate.clear(tool, given, call) if gate.asks(tool, given) else gate.Verdict(True)
+
+    call = toolcall.Call(conv=room(order), guard=room(order), check=covered)
+    return str(toolcall.run(name, trimmed(name, arguments), call))
+
+
+def of(order):
+    """Where he reads that words came from which a run brought him."""
+    return SOURCE.format(title=order["title"])
+
+
+def source(order, event):
+    """The same for what set it off, or nothing when only this hub can say that it happened."""
+    return "" if event["own"] else of(order)
 
 
 def act(name, arguments, order, event, run):

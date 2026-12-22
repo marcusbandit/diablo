@@ -11,7 +11,7 @@ from .hosts import Problem, Unsure
 from .words import CARD, LABELS, MISSING, said
 
 WAIT_S = 90
-BODY_CHARS = 2600
+BODY_CHARS = 2350
 FOUND_CHARS = 900
 LINE_CHARS = 190
 FOUND_LINE = 160
@@ -73,8 +73,8 @@ def card_of(plan):
         fields.append({"label": CARD["personal"], "value": CARD["nothing"]})
     if plan["missing"]:
         fields.append({"label": CARD["missing"], "value": _row_of([MISSING[name] for name in plan["missing"]])})
-    if plan["links"]:
-        fields.append({"label": CARD["links"], "value": _row_of([_short(site, 60) for site in plan["links"]])})
+    # Five lines at most, since the gate may have one more to say (hub/outside.py). The sites stand first in what follows.
+    links = f"{CARD['links']}: {_row_of([_short(site, 60) for site in plan['links']])}" if plan["links"] else ""
     lines, left = [], 0
     for kind, text in plan["personal"]:
         line = _short(f"{LABELS[kind]}: {text}" if text else LABELS[kind], FOUND_LINE)
@@ -84,10 +84,10 @@ def card_of(plan):
             lines.append(line)
     if left:
         lines.append(CARD["others"].format(n=left))
-    text, room = gate.spelled(plan["words"]), BODY_CHARS - sum(len(line) + 1 for line in lines)
+    text, room = gate.spelled(plan["words"]), BODY_CHARS - sum(len(line) + 1 for line in lines) - len(links)
     if len(text) > room:
         text = f"{text[:room].rstrip()}\n{CARD['more'].format(n=f'{len(text) - len(text[:room].rstrip()):,}')}"
-    body = "\n\n".join(part for part in ("\n".join(lines), f"{CARD['text']}:\n{text}" if text else "") if part)
+    body = "\n\n".join(part for part in (links, "\n".join(lines), f"{CARD['text']}:\n{text}" if text else "") if part)
     return {"header": CARD["header"], "question": CARD["update"] if plan["online"] else CARD["new"], "fields": fields, "body": body,
             "page": {"artifact": plan["artifact"], "version": plan["version"]}}
 
@@ -100,6 +100,14 @@ def card(arguments):
         return card_of(plan)
     except Problem as problem:
         raise gate.NotDone(words_of(problem)) from None
+
+
+def down_card(arguments):
+    """Which page it is, for when he is asked."""
+    row = next((row for row in online.listing() if row["artifact"] == _wanted(arguments)), None)
+    if not row:
+        raise gate.NotDone(words_of(Problem("not_online")))
+    return {"fields": [{"label": CARD["title"], "value": _short(row["title"])}, {"label": CARD["address"], "value": row["address"]}]}
 
 
 def put(arguments):
