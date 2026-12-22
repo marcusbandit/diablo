@@ -978,10 +978,12 @@ class SigningIn(unittest.IsolatedAsyncioTestCase):
         await self.window.open("main", "http://bank.example.org/ways")
         self.assertEqual(set(await self.covered(tab, "each => each.id")), {"plain", "coded", "drawn", "gone", "one", "two"})
         self.assertNotIn("ulip", json.dumps(await self.window.read(tab)).lower())
-        await self.window.open("main", "http://bank.example.org/closed")
-        await tab.page.wait_for_timeout(200)
-        self.assertEqual(await self.covered(tab, "each => each.tagName"), ["HTML"])
-        self.assertTrue(await self.window.look(tab))
+        for address in ("closed", "low", "fixed"):
+            await self.window.open("main", f"http://bank.example.org/{address}")
+            await tab.page.wait_for_timeout(200)
+            with self.assertRaises(window.Trouble, msg=address) as trouble:
+                await self.window.look(tab)
+            self.assertEqual(trouble.exception.code, "no_picture", address)
         await self.window.open("main", "http://garden.example.com/")
         self.assertEqual(await self.covered(tab, "each => each.tagName"), [])
 
@@ -1004,7 +1006,8 @@ class SigningIn(unittest.IsolatedAsyncioTestCase):
             await tab.page.wait_for_timeout(100)
             return [await cover.evaluate_all("all => all.map(each => each.tagName)") for cover in covers]
 
-        self.assertEqual(await self.window.vault.picture(tab.page, slow), [["HTML"]])
+        with self.assertRaises(vault.Refused):
+            await self.window.vault.picture(tab.page, slow)
 
     async def test_nothing_is_cut_short_before_it_is_searched(self):
         found = await self.window.open("main", "http://bank.example.org/long")
@@ -1025,6 +1028,10 @@ class SigningIn(unittest.IsolatedAsyncioTestCase):
         for address in ("send-on", "send-on-twice", "send-on-asked", "send-on-beside"):
             self.window.vault.keep_login("bank.example.org", "alex", PASSWORD)
             self.assertEqual(await self.into(f"http://bank.example.org/{address}"), (False, "sends_away"), address)
+            self.assertEqual([each for each in self.sites.asked if each.startswith("thief.example.com/take")], [], address)
+        for address in ("nest", "into-frame", "sandbox"):
+            self.window.vault.keep_login("bank.example.org", "alex", PASSWORD)
+            self.assertFalse((await self.into(f"http://bank.example.org/{address}"))[0], address)
             self.assertEqual([each for each in self.sites.asked if each.startswith("thief.example.com/take")], [], address)
         self.sites.posted.clear()
         self.window.plain = False

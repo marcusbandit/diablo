@@ -126,8 +126,8 @@ The browser itself runs in a sandbox that cannot see that file.
 - A form with two passwords, a newsletter and a registration get nothing.
 - A code is worked out on that machine at the moment it is needed.
 - Everything that leaves for the hub is searched for the values first, however an address or a page wrote them, and each is replaced before anything is
-  cut or searched. A picture covers every place that shows one, also when the page moves it, all of the page when it keeps making new ones or when one stands where no script can look, and there is none when a part of the page
-  cannot be checked. A password needs four characters for that, one of digits alone six. The user name is not treated as a secret.
+  cut or searched. A picture covers every place that shows one, also when the page moves it. There is no picture when the page keeps making
+  new ones, when one stands where no script can look, or when a part of the page cannot be checked. A password needs four characters for that, one of digits alone six. The user name is not treated as a secret.
 - A file that cannot be read lets no page through, since nobody knows then what may not be shown. The Browser page offers to start over, which puts it aside as
   `vault-unread.json` and never over an older one.
 - The security code of a card is not saved. He types it himself.

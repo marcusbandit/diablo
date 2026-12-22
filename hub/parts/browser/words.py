@@ -55,6 +55,7 @@ PROBLEMS = {
     "no_form": "There is no sign in on this page.",
     "sends_away": "The form on this page would send his login to another site, so it was not sent.",
     "vault": "The saved logins on {box} cannot be read.",
+    "no_picture": "This page shows something that was saved in a place that cannot be covered, so there is no picture of it. Read it with browser_read.",
     "vault_full": "There is no room for more logins.",
     "login_site": "That is not the address of a site.",
     "login_empty": "A login needs a password.",
