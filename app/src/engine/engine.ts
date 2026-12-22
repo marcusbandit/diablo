@@ -1264,7 +1264,7 @@ export class Engine {
     for (const base of bases) {
       let paired;
       try {
-        paired = await new Hub(base, null, this.o.fetch).pair(code, this.o.deviceName);
+        paired = await new Hub(base, this.hubs().includes(base) ? this.token : null, this.o.fetch).pair(code, this.o.deviceName);
       } catch (error) {
         const status = error instanceof HubError ? error.status : 0;
         if (status === 403) {
