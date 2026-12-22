@@ -119,6 +119,6 @@ def running(part_id):
     return True
 
 
-KEPT = frozenset({"rows replaced", "setting changed", "tool guards", "watch", "watches", "card held", "restart reasons",
+KEPT = frozenset({"rows replaced", "setting changed", "tool guards", "watch", "watches", "card held", "card goes", "restart reasons",
                   "let go", "thread let go"})
 PARTS = found()

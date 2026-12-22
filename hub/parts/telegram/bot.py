@@ -16,6 +16,7 @@ from ... import agent, brains, cues, db, devices, events, files, parts as hubpar
 from ... import answering as answerjudge
 from ... import origin as origins
 from ... import parts as hub_parts
+from . import copies
 
 logging.basicConfig(level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -424,8 +425,10 @@ async def refresh_card(question):
             logger.warning("could not edit question %s: %s", question.get("id"), error)
 
 
-async def copy(text, markup, buttons, objects):
+async def copy(text, markup, buttons, objects, origin=""):
     """A copy of a message of the hub's, with its cards and questions. Whether it went out."""
+    if not copies.wanted(origin):
+        return False
     if markup == "html" or buttons:
         sent = await push_card(text, buttons)
     else:

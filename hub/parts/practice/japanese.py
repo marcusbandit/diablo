@@ -29,7 +29,7 @@ import re
 import threading
 import time
 
-from ... import furigana, localenv, owner, personas, romaji, settings
+from ... import furigana, localenv, owner, parts, personas, romaji, settings
 from ...lang import ja
 from ...lang.ja import LEVELS
 
@@ -119,11 +119,8 @@ def _not_japanese():
             word = part.partition("=")[0].strip().lower()
             if word:
                 words.add(word)
-    try:
-        hosts = settings.get("t3.environments") or ""
-    except Exception:
-        hosts = ""
-    words.update(part.strip().lower() for part in str(hosts).split(",") if part.strip())
+    boxes = parts.other("t3", "boxes")
+    words.update(box.lower() for box in (boxes() if boxes else ()))
     return words
 
 

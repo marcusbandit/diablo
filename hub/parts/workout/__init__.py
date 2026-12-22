@@ -23,7 +23,7 @@ PART = Part(
             what="training, sleep, steps and other health numbers",
             when="the line is about training, exercise, sleep, steps, weight or his body, or reports a set he did, like a number of reps or I did some of these",
             tools=("workout_*", "health_*"),
-            text=".charter:HEALTH",
+            text=".charter:pack",
             order=50,
         ),
     ),

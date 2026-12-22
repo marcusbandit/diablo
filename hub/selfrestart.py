@@ -276,4 +276,4 @@ async def announce(deliver):
     except Exception:
         logger.exception("restart announcement turn failed")
         text = ""
-    await deliver(text or f"I restarted myself: {note['reason']}.", {"conv": conv, "thread_id": "restart"})
+    await deliver(text or f"I restarted myself: {note['reason']}.", {"conv": conv, "thread_id": "restart", "kind": "restart"})

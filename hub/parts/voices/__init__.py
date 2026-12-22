@@ -1,4 +1,5 @@
 from ...part import Pack, Part, Row, check
+from .settings import SETTINGS
 from .tools import TOOLS
 
 
@@ -16,13 +17,14 @@ PART = Part(
         check("fish key", key, "a Fish Audio key: fish.api_key or FISH_API_KEY"),
     ),
     tools=TOOLS,
+    settings=SETTINGS,
     packs=(
         Pack(
             name="voice",
             what="voices and how you sound, recordings of his wake words",
             when="the line is about how the assistant sounds, its voice, or recordings of its name being said",
             tools=("catalogue_voice", "review_wake_clips", "play_at_desk"),
-            text=".charter:VOICE",
+            text=".charter:pack",
             order=90,
         ),
     ),

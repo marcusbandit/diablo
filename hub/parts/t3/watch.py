@@ -150,7 +150,7 @@ async def tell(deliver, watch, what, card, ask=None):
     except Exception:
         logger.exception("event turn failed")
         return
-    await deliver(turn.text.strip() or f"{watch['title'] or 'A thread'} on {watch['env']}: {what}.", watch)
+    await deliver(turn.text.strip() or f"{watch['title'] or 'A thread'} on {watch['env']}: {what}.", {**watch, "kind": "t3"})
 
 
 async def _unread(deliver, watch, error):
@@ -246,7 +246,7 @@ async def check_wakes(deliver):
             logger.exception("wake turn failed")
             continue
         if turn.text.strip():
-            await deliver(turn.text.strip(), {"conv": job.get("conv") or brains.MAIN, "thread_id": "wake"})
+            await deliver(turn.text.strip(), {"conv": job.get("conv") or brains.MAIN, "thread_id": "wake", "kind": "wake"})
 
 
 async def run():

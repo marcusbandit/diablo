@@ -2,7 +2,8 @@
 
 import httpx
 
-from ... import deliver, mcp_server, owner, settings, tts
+from ... import mcp_server, owner, settings, tts
+from . import copies
 
 
 TOOLS = owner.fill_all([
@@ -26,7 +27,7 @@ def send_voice(text, language):
     language = str(language or "en").strip().lower()[:2] or "en"
     if not text:
         return "nothing to say"
-    if not deliver.to_telegram(mcp_server.turn_origin()):
+    if not copies.wanted(mcp_server.turn_origin()):
         said = mcp_server.notify(text, "voice")
         return f"{said}, as text: voice notes go to Telegram only on a turn he wrote there"
     token = settings.get("telegram_bot_token")

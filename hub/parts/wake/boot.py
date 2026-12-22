@@ -10,7 +10,7 @@ import ipaddress
 import subprocess
 import time
 
-from ... import fleet, localenv, settings
+from ... import fleet, localenv, parts, settings
 
 DEFAULT_TIMEOUT_S = 120
 POLL_S = 5
@@ -55,9 +55,9 @@ def send_wake():
     if not address:
         return False
     attempts = [["wakeonlan", address]]
-    subnet = str(settings.get("network.home_subnet") or "")
+    network = parts.other("network", "network")
     try:
-        attempts.append(["wakeonlan", "-i", str(ipaddress.ip_network(subnet, strict=False).broadcast_address), address])
+        attempts.append(["wakeonlan", "-i", str(ipaddress.ip_network(network.home_subnet() if network else "", strict=False).broadcast_address), address])
     except ValueError:
         pass
     return any([_run(argv, 10)[0] for argv in attempts])

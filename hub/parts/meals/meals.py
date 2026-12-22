@@ -1087,7 +1087,8 @@ def room(now=None, sums=None):
 
 def targets():
     """The daily targets he has set, by key; none is ever made up: food.target_kcal and meals.target.<nutrient>."""
-    asked = [("kcal", settings.get("food.target_kcal"))] + [(key, settings.get(f"meals.target.{key}")) for key in KEYS if key not in NO_TARGET]
+    kcal = parts.other("food", "target")
+    asked = [("kcal", kcal and kcal())] + [(key, settings.get(f"meals.target.{key}")) for key in KEYS if key not in NO_TARGET]
     return {key: value for key, value in ((key, _amount(raw)) for key, raw in asked) if value}
 
 

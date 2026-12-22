@@ -16,6 +16,7 @@ PART = Part(
     ),
     loops=(Loop("standby mirror", ".standby:run", where="standby", always=True),),
     doc="docs/standby.md",
+    keys=("handover",),
     routes=".routes:router",
     always_open=("/v1/standby/status",),
     open_routes=".routes:opened",

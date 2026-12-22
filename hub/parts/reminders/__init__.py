@@ -18,6 +18,7 @@ PART = Part(
         "reminders open": ".duereminders:open_note",
         "notice": ".duereminders:notice",
         "card question": ".duereminders:card_question",
+        "card goes": ".duereminders:goes",
         "question": ".duereminders:on_question",
         "action reminder": ".duereminders:answer",
         "action schedule": ".cards:take",

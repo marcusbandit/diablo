@@ -35,6 +35,7 @@ PART = Part(
         "still to ask": ".waiting:keeps",
         "thread let go": ".waiting:let_go",
         "only an offer": ".proactive:is_mine",
+        "card goes": ".deskcards:goes",
         "action proactive": ".ownwords:answer",
         "persona asking": ".checkins:persona_of",
         "screen event": ".onscreen:observe",
@@ -62,6 +63,6 @@ PART = Part(
         Row("checkins.meal", "speaks", "Asks about meals"),
         Row("checkins.github", "speaks", "Tells you about GitHub"),
     ),
-    keys=("lock", "asks", "origin", "proactive"),
+    keys=("lock", "asks", "origin", "proactive", "checkins", "interview", "ears"),
     replies=(Reply(".said:interviewed", 20), Reply(".said:put_off", 40), Reply(".said:offered", 60)),
 )

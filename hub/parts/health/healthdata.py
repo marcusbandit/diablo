@@ -14,6 +14,7 @@ import time
 from zoneinfo import ZoneInfo
 
 from ... import clock, parts, settings
+from ..phone import reports
 from . import store
 
 log = logging.getLogger(__name__)
@@ -316,11 +317,8 @@ def phone_zone():
     zone = _zone((row or {}).get("report", {}).get("tz")) if row else None
     if zone is not None:
         return zone
-    try:
-        report = json.loads(settings.get("phone.report") or "null")
-    except ValueError:
-        report = None
-    if isinstance(report, dict) and isinstance(report.get("time"), dict):
+    report = reports.last()
+    if report and isinstance(report.get("time"), dict):
         return _zone(report["time"].get("tz"))
     return None
 

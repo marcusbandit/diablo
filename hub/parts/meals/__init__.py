@@ -16,7 +16,7 @@ PART = Part(
             what="what he eats and should eat, ordering food",
             when="the line is about food, drink, a meal, hunger, groceries, ordering, or what he likes and dislikes",
             tools=("meal_*", "food_delivery_options", "pizza_size", "grocery_*", "purchase_*"),
-            text=".charter:FOOD",
+            text=".charter:pack",
             order=40,
         ),
     ),

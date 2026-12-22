@@ -209,18 +209,9 @@ def packed():
     return built()[2]
 
 
-def fleet_lines():
-    """The machines of the fleet that no T3 line names, with their notes (hub/fleet.py)."""
-    from . import components, fleet
-
-    if not components.on("fleet"):
-        return ""
-    extra = [box.host for box in fleet.boxes() if box.roles == ("other",) and not box.t3]
-    if not extra:
-        return ""
-    found = fleet.notes()
-    notes = "; ".join(f"{h}: {found[h]}" for h in extra if found.get(h))
-    return f"More fleet hosts on this box: {', '.join(extra)}." + (f" Notes: {notes}." if notes else "")
+def last_lines():
+    """What the parts say at the end of the charter, read anew for each one."""
+    return "\n".join(line for line in (say() for say in parts.hooks("charter end")) if line)
 
 
 def own_words(who=None):
@@ -255,7 +246,7 @@ def charter(who=None):
     byte-stable on its own, so each session's prompt cache holds."""
     diablo, milim, _ = built()
     text = milim if personas.of(who) == personas.MILIM else diablo
-    more = fleet_lines()
+    more = last_lines()
     if more:
         text += "\n" + more
     words = own_words(who)

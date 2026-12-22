@@ -233,6 +233,12 @@ def waits_for_reply(now=None):
     return bool(awaiting_reply(now) or just_asked(now))
 
 
+def goes(question):
+    """Every answer to a reminder settles it with no line in the chat, and any conversation may withdraw it."""
+    if (question.get("action") or {}).get("kind") == KIND:
+        return {"quiet": list(range(len(question.get("options") or []))), "anywhere": True}
+
+
 def just_asked(now=None, path=None):
     """Whether a question about what has been was put to him so lately that he may be answering it."""
     now = time.time() if now is None else now

@@ -43,7 +43,7 @@ class Showcase(unittest.TestCase):
                 self.assertIsNone(showcase.note("main", line))
 
     def test_the_skill_ships(self):
-        skill = Path(showcase.__file__).parents[2] / "skills" / "showcase" / "SKILL.md"
+        skill = Path(showcase.__file__).parent / "skills" / "showcase" / "SKILL.md"
         self.assertIn("name: showcase", skill.read_text())
 
 

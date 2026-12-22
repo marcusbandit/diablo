@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, charter, db, devices, duty, server
+from hub import brains, charter, db, devices, duty, parts, server, skillbook
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -148,9 +148,11 @@ class SkillCase(unittest.TestCase):
         self.home = Path(self.tmp.name) / "home"
         (self.src / "alpha").mkdir(parents=True)
         (self.src / "alpha" / "SKILL.md").write_text("one")
-        patch = mock.patch.object(brains, "SKILLS_SRC", self.src)
-        patch.start()
-        self.addCleanup(patch.stop)
+        self.parts = Path(self.tmp.name) / "parts"
+        for name, folder in (("SKILLS_SRC", self.src), ("PARTS_SRC", self.parts)):
+            patch = mock.patch.object(skillbook, name, folder)
+            patch.start()
+            self.addCleanup(patch.stop)
         env = mock.patch.dict("os.environ", {"DIABLO_HOME": str(self.home)})
         env.start()
         self.addCleanup(env.stop)
@@ -193,6 +195,29 @@ class TestInstallSkills(SkillCase):
         self.assertFalse(self.installed().parent.exists())
         self.assertTrue(self.installed("beta").exists())
         self.assertTrue((foreign / "SKILL.md").exists())
+
+    def test_the_skill_of_a_part_comes_and_goes_with_it(self):
+        lamp = self.parts / "hue" / "skills" / "lamp"
+        lamp.mkdir(parents=True)
+        (lamp / "SKILL.md").write_text("light")
+        for on, names in ((True, ["alpha", "lamp"]), (False, ["alpha"]), (True, ["alpha", "lamp"])):
+            with mock.patch.object(parts, "running", lambda part: on):
+                self.assertEqual(brains.install_skills(), names)
+            self.assertEqual(self.installed("lamp").exists(), on)
+            self.assertIn("lamp", skillbook.repo_names())
+
+    def test_a_skill_he_switched_off_stays_off_while_its_part_was_off(self):
+        lamp = self.parts / "hue" / "skills" / "lamp"
+        lamp.mkdir(parents=True)
+        (lamp / "SKILL.md").write_text("light")
+        with mock.patch.object(parts, "running", lambda part: True):
+            brains.install_skills()
+        skillbook.switch("lamp", False)
+        for on in (False, True):
+            with mock.patch.object(parts, "running", lambda part: on):
+                brains.install_skills()
+        self.assertFalse(self.installed("lamp").exists())
+        self.assertTrue((skillbook.off_dir() / "lamp" / "SKILL.md").exists())
 
     def test_start_removes_the_old_opencode_config(self):
         self.home.mkdir(parents=True, exist_ok=True)

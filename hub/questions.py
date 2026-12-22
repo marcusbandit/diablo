@@ -525,21 +525,19 @@ def fits(labels):
 LET_GO = "Let it go"
 
 
+def let_go(question):
+    """The places of the options that let the thing rest."""
+    return [i for i, option in enumerate(question.get("options") or []) if isinstance(option, dict) and option.get("label") == LET_GO]
+
+
+def goes(question):
+    """How a part's card goes when it is not like any other question (the "card goes" hook), or an empty dict."""
+    return parts.ask("card goes", question) or {}
+
+
 def quiet_options(question):
-    action = question.get("action") or {}
-    options = question.get("options") or []
-    every = list(range(len(options)))
-    let_go = [i for i, option in enumerate(options) if isinstance(option, dict) and option.get("label") == LET_GO]
-    if action.get("kind") == "reminder":
-        return every
-    if action.get("kind") == "proactive":
-        checkin = action.get("checkin")
-        if checkin in ("creatine", "t3_look"):
-            return every
-        if checkin == "t3_held":
-            return let_go
-        return every[1:2] if checkin in (None, "meal") else []
-    return let_go if (question.get("about") or {}).get("let_go") else []
+    """The places of the options that settle it with no line in the chat."""
+    return goes(question).get("quiet", let_go(question) if (question.get("about") or {}).get("let_go") else [])
 
 
 def public(question):
@@ -865,7 +863,7 @@ def cancel(conv=None, question_id=None, now=None):
         question = get(question_id, now)
         if question is None or not (question["state"] == "pending" or question["state"] == "superseded" and question.get("parked")):
             return None
-        if conv and question["conv"] != conv and (question.get("action") or {}).get("kind") != "reminder":
+        if conv and question["conv"] != conv and not goes(question).get("anywhere"):
             return None
     else:
         found = pending(conv, now)
