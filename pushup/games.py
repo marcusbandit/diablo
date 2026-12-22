@@ -34,6 +34,7 @@ from pathlib import Path
 PROC = Path("/proc")
 FROZEN = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "pushup" / "frozen.json"
 GAP_S = 0.3
+SETTLE_S = 2.0
 WEB_WAIT_S = 0.5
 MARKS = ("INST_ID", "HEROIC_APP_NAME", "LUTRIS_GAME_UUID")
 STEAM_PORTS = (27036,)
@@ -304,6 +305,13 @@ def send(entry, sig):
             pass
 
 
+def settle(entries):
+    """Waits until each has stopped: a stop signal only counts once the process gets a turn, late on a busy box."""
+    ends = time.monotonic() + SETTLE_S
+    while time.monotonic() < ends and any(now and now[2] == start and now[0] not in "TtZX" for now, start in ((stat(pid), start) for pid, start in entries)):
+        time.sleep(0.005)
+
+
 def thaw():
     """Wake whatever is written down as frozen. Safe to call at any time, any number of times."""
     try:
@@ -344,6 +352,7 @@ def guard(window, pids):
             time.sleep(GAP_S)
         for entry in rest:
             send(entry, signal.SIGSTOP)
+        settle([*first, *rest])
         print("frozen", flush=True)
         select.select([sys.stdin, inbox], [], [])
     finally:

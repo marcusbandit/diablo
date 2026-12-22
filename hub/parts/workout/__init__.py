@@ -16,6 +16,7 @@ PART = Part(
     modules=(Module("workout", ".workout", order=10, today=10),),
     tools=TOOLS,
     charter=".charter:CHARTER",
+    offers={"cardwords": ".cardwords"},
     hooks={"packs needed": ".packs:needed"},
     packs=(
         Pack(

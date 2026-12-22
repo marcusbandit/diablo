@@ -174,6 +174,13 @@ def sources():
     return found
 
 
+def desk_sources():
+    """The same for the desk's modules, by their dotted name with `voice.`."""
+    voice = HUB.parent / "voice"
+    return {"voice." + ".".join(path.relative_to(voice).with_suffix("").parts): (path, ast.parse(path.read_text(), str(path)))
+            for path in sorted(voice.rglob("*.py"))}
+
+
 def edges(found):
     """Every import of one hub module by another, the ones inside functions too."""
     ties = set()
@@ -411,13 +418,13 @@ class TestParts(unittest.TestCase):
     def test_a_part_asks_only_for_what_another_offers(self):
         offers = {part.id: part.offers for part in parts.PARTS}
         asked = set()
-        for name, (path, tree) in sources().items():
+        for name, (path, tree) in {**sources(), **desk_sources()}.items():
             for call in ast.walk(tree):
                 if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == "other"
                         and isinstance(call.func.value, ast.Name) and call.func.value.id in ("parts", "hubparts")):
                     continue
                 part, offered = (arg.value for arg in call.args)
-                self.assertTrue(owner(name), f"{name} is the core, which asks no part by name")
+                self.assertTrue(owner(name) or name.startswith("voice."), f"{name} is the core, which asks no part by name")
                 self.assertNotEqual(owner(name), part, f"{name} asks its own part")
                 self.assertIn(offered, offers[part], f"{name} asks {part} for {offered}")
                 asked.add((part, offered))

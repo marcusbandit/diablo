@@ -1932,7 +1932,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         card, labels = context.card(events, room)
         asked = parts.ask("desk questions", desktop) if desktop and not images and not machine and not quiet else None
         if asked and spoken(origin):
-            card = (card + "\n\n" if card else "") + parts.ask("desk note", desktop)
+            card = (card + "\n\n" if card else "") + (parts.ask("desk note", desktop) or "")
         ahead = running_said[conv] + [each for each in [earlier.said if earlier is not None else ""] if each not in running_said[conv]]
         ahead += [his["text"] for his, _ in unsaid or () if his]
         queue_check = jev.after_question(ahead) if (busy(conv) or earlier is not None or unsaid) and spoken(origin) \

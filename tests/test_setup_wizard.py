@@ -320,10 +320,22 @@ def no_real_world(monkeypatch):
     monkeypatch.setattr(urllib.request, "urlopen", refuse)
 
 
-def run_wizard(home, argv, answers, system, stdin=""):
+def checkout(folder, built):
+    """This checkout under another path, with or without a built web app, whichever this one has."""
+    (folder / "web").mkdir(parents=True)
+    for each in ROOT.iterdir():
+        if each.name not in ("web", ".git"):
+            (folder / each.name).symlink_to(each)
+    if built:
+        (folder / "web/dist").mkdir()
+        (folder / "web/dist/index.html").write_text("<title>Diablo</title>")
+    return folder
+
+
+def run_wizard(home, argv, answers, system, stdin="", repo=ROOT):
     out = io.StringIO()
     console = Console(out=out, inp=io.StringIO(stdin), answers=answers, color=False)
-    code = wizard.main(argv, system=system, console=console, paths=Paths(home, ROOT))
+    code = wizard.main(argv, system=system, console=console, paths=Paths(home, repo))
     return code, out.getvalue()
 
 
@@ -356,10 +368,12 @@ FULL = {
 }
 
 
-def test_whole_wizard_on_a_fresh_home(tmp_path, no_real_world):
+@pytest.mark.parametrize("web_built", (True, False))
+def test_whole_wizard_on_a_fresh_home(tmp_path, no_real_world, web_built):
     home = tmp_path / "home"
     system = FakeSystem(replies=dict(HUB_REPLIES))
-    code, out = run_wizard(home, [], FULL, system)
+    repo = checkout(tmp_path / "repo", web_built)
+    code, out = run_wizard(home, [], FULL, system, repo=repo)
     assert code == 0, out
     env = EnvFile(home / ".config/diablo/local.env")
     assert mode(env.path) == 0o600
@@ -373,7 +387,7 @@ def test_whole_wizard_on_a_fresh_home(tmp_path, no_real_world):
     assert env.get("DIABLO_HOME_SUBNET") == "192.0.2.0/24"
     assert env.get("DIABLO_DESKTOP_HOST") == "boxa"
     assert env.get("DIABLO_FLEET") == "boxa hub desktop t3 wake=00:00:5e:00:53:01; boxb standby"
-    assert env.get("DIABLO_REPO_DIR") == str(ROOT)
+    assert env.get("DIABLO_REPO_DIR") == str(repo)
     hub_config = TomlFile(home / "diablo-hub/config.toml")
     token = hub_config.get("hub_token")
     assert len(token) > 40 and mode(hub_config.path) == 0o600
@@ -383,7 +397,6 @@ def test_whole_wizard_on_a_fresh_home(tmp_path, no_real_world):
     for secret in (token, BOT_TOKEN, TTS_KEY, STT_KEY, "hue-key-not-real"):
         assert secret not in out
     state = State(home / ".config/diablo/setup-state.json")
-    web_built = (ROOT / "web/dist/index.html").is_file()
     assert state.status("hub") == (DONE if web_built else "partial"), state.note("hub")
     assert TEXT["hub.copy_failed"].split("{")[0] not in out
     for step in ("welcome", "network", "brain", "talk", "voice", "hue", "t3", "values"):
@@ -407,7 +420,7 @@ def test_whole_wizard_on_a_fresh_home(tmp_path, no_real_world):
     assert puts["telegram_bot_token"] == {"value": BOT_TOKEN}
     assert puts["transcription_api_key"] == {"value": STT_KEY}
     assert puts["transcription_model"] == {"value": "whisper-large-v3-turbo"}
-    helper = ROOT / "deploy" / "install-units.sh"
+    helper = repo / "deploy" / "install-units.sh"
     for name in ("diablo-pool", "diablo-fast", "diablo-stagehand"):
         if helper.is_file():
             assert f"{helper} --enable --restart {name}.service" in commands, name
@@ -752,7 +765,7 @@ def test_a_hub_whose_packages_did_not_install_is_not_started(tmp_path, no_real_w
     env.parent.mkdir(parents=True)
     env.write_text("DIABLO_HUB_BIND=0.0.0.0\n")
     system = Stranger(venv_fails=True, replies=dict(HUB_REPLIES))
-    code, out = run_wizard(home, ["hub"], {"welcome.roles": "hub"}, system)
+    code, out = run_wizard(home, ["hub"], {"welcome.roles": "hub"}, system, repo=checkout(tmp_path / "repo", built=False))
     state = State(home / ".config/diablo/setup-state.json")
     assert state.status("hub") == "failed"
     assert TEXT["hub.not_started"] in state.note("hub")

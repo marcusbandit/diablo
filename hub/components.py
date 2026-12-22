@@ -180,9 +180,9 @@ def states(fresh=False):
 def forget():
     with _lock:
         _cache.update(at=0.0, states=None)
+        _desk.update(at=0.0, lacks=None)
     for tell in changed:
         tell()
-        _desk.update(at=0.0, lacks=None)
 
 
 def desk_lacks():
