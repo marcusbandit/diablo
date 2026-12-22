@@ -881,10 +881,10 @@ level is asked again without one.
 - `GET /v1/keys` answers `{keys: [{id, name, group, key, set, keyless, page, address, can_move, can_remove}]}`
   (hub/keys.py): every provider (group `models`), the voices and speech to text (`voice`), and the keys that only
   read what was spent (`usage`). `page` is where a key is made. No answer ever holds a key.
-- `PUT /v1/keys/{id} {"key"?, "address"?}` tries the key on its service and stores it only when the service takes it.
+- `PUT /v1/keys/{id} {"key"?, "address"?, "new"?}` tries the key on its service and stores it only when the service takes it.
   400 when it is refused, 502 when the service does not answer, 409 when the address moved meanwhile or another
   provider has it, and nothing is stored in any of those. A new address drops the old key first. A new `id` with an
-  `address` adds an OpenAI-compatible server. `cartesia` is the OpenAI voice while `tts_provider` says so.
+  `address` adds an OpenAI-compatible server; with `new` true it only adds, and an `id` in use is a 409. `cartesia` is the OpenAI voice while `tts_provider` says so.
 - `DELETE /v1/keys/{id}` forgets a key, and with it a server added that way. 409 for the one that answers him now, and
   for a server that stands in when Claude cannot answer.
 
@@ -1758,7 +1758,7 @@ it does not know, so adding a kind never breaks an older client.
 | `diff` | `title?, diff` | a unified diff as `git diff` prints it, drawn with added and removed lines |
 | `image` | `title?, caption?, file \| url`, and with `file` also `name, size, media_type` | a picture. `file` is an id for `GET /v1/files/{id}`: a picture the brain named by its path on the hub host is copied into the file store when the reply is kept, so every client can fetch it. `url` is an http or https address |
 | `question` | `id, header, question, options: [{label, description}], recommended, multi, allow_text, harmless, state, answer?, approval?, created, expires` | a question Diablo asked with choices, see Questions. A client that cannot answer by tap shows the options numbered and says that replying with the number answers |
-| `html` | `title, html, height?` | a whole web page the brain wrote, drawn live and sandboxed. `html` is a full document or a fragment, at most 512 KB of UTF-8; the hub refuses a bigger one with a tool error and never stores it. `height` is a hint in pixels for the inline view, 1 to 4000. Clients that cannot sandbox it show the title with Open in browser and Save. The desktop's sandbox is described in desktop/README.md, HTML pages |
+| `html` | `title, html, height?` | a whole web page the brain wrote, drawn sandboxed: no script in it runs and it loads nothing from the network. `html` is a full document or a fragment, at most 512 KB of UTF-8; the hub refuses a bigger one with a tool error and never stores it. `height` is a hint in pixels for the inline view, 1 to 4000. Clients that cannot sandbox it show the title with Open in browser and Save. |
 
 `icon` values are names, not images: `flame`, `dumbbell`, `run`, `lightbulb`, `lamp`, `home`, `alarm`,
 `calendar`, `done`, `add`, `insights`, `trend`, `clock`, `off`, `dim`, `bright`, `cosy`, `mail` and more in

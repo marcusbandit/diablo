@@ -199,9 +199,10 @@ class TestHook(Case):
         home = Path(self.tmp.name) / "home"
         state = home / ".local" / "state" / "diablo"
         state.mkdir(parents=True)
-        patch = mock.patch.object(lockguard, "STATE", state)
-        patch.start()
-        self.addCleanup(patch.stop)
+        for module, name, value in ((lockguard, "STATE", state), (character, "GUESTS", state / "guests.json")):
+            patch = mock.patch.object(module, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
         (state / lockguard.state_path("main").name).write_text(
             json.dumps({"restricted": False, "spoken": True, "origin": VOICE}))
         (state / "guests.json").write_text(json.dumps({"until": character.time.time() + 3600}))
@@ -213,7 +214,21 @@ class TestHook(Case):
         self.assertIn("guests", done.stderr)
         self.assertIn("talk to him like a parent", (state / "character.jsonl").read_text())
 
+    def test_a_spoken_turn_starts_python_only_while_guests_are_over(self):
+        self.arm(VOICE)
+        command = character.hook_command("main", python="/nonexistent/python")
+
+        def run():
+            return subprocess.run(["bash", "-c", command], input=json.dumps({"tool_name": "Write"}),
+                                  capture_output=True, text=True, timeout=30).returncode
+        self.assertEqual(run(), 0)
+        character.set_guests(True)
+        self.assertEqual(run(), 2)
+        character.set_guests(False)
+        self.assertEqual(run(), 0)
+
     def test_a_typed_turn_never_starts_python(self):
+        character.set_guests(True)
         self.arm(TYPED)
         command = character.hook_command("main", python="/nonexistent/python")
         done = subprocess.run(["bash", "-c", command], input=json.dumps({"tool_name": "Write"}),
