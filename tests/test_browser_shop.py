@@ -104,6 +104,10 @@ class WhatAPageSays(unittest.TestCase):
         self.assertEqual([each[:2] for each in found["items"]], [("Poster 500 x 700 mm", 0), ("Cola 6 x 330 ml", 0), ("Fern", 2)])
         self.assertFalse(found["adds"])
 
+    def test_a_number_alone_in_its_cell_is_how_many(self):
+        found = till.made(page("Fern | 2 | 90,00 kr", "Shoe | 42 | 1 | 39,00 kr", "Total | 3 | 129,00 kr", lang="da"))
+        self.assertEqual((found["items"], found["total"]), ([("Fern", 2, 9000), ("Shoe 42 1", 0, 3900)], 12900))
+
     def test_what_comes_when_and_where_is_part_of_the_yes(self):
         text = "Total $49.00\nFree returns within 30 days of delivery\nOrder within 2 hours for delivery tomorrow\nDelivery in 2-4 days\nShip to\nAlex Example\nExample Street 12\n1234 Sometown\nChange\nPayment"
         first = till.made(page("Total $49.00", text=text))

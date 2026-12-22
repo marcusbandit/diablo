@@ -786,6 +786,8 @@ class WhatHeSaved(unittest.TestCase):
         self.refused("login_site", self.vault.keep_login, "not a site", "alex", PASSWORD)
         self.refused("login_empty", self.vault.keep_login, "bank.example.org", "alex", "")
         self.refused("login_short", self.vault.keep_login, "bank.example.org", "alex", "a-b c")
+        self.refused("login_short", self.vault.keep_login, "bank.example.org", "alex", "40 71")
+        self.refused("login_site", self.vault.keep_login, "https://stra\u00dfe.example.org", "alex", PASSWORD)
         self.refused("login_site", self.vault.keep_login, "android://key@com.example.bank/", "alex", PASSWORD)
         self.refused("login_seed", self.vault.keep_login, "bank.example.org", "alex", PASSWORD, "1!")
         self.refused("card_number", self.vault.keep_card, "4242424242424241", 8, 39)
@@ -800,6 +802,13 @@ class WhatHeSaved(unittest.TestCase):
             self.refused("vault", self.vault.veil, {"text": "a page"})
             self.refused("vault", self.vault.keep_login, "bank.example.org", "alex", PASSWORD)
             self.assertEqual((self.home / "vault.json").read_text(), broken)
+            self.assertTrue(self.vault.told()["broken"])
+            self.vault.start_over()
+            self.assertEqual(self.vault.told(), {"logins": [], "cards": []})
+            self.assertEqual((self.home / "vault-unread.json").read_text(), broken)
+        self.vault.keep_login("bank.example.org", "alex", PASSWORD)
+        self.vault.start_over()
+        self.assertEqual(len(self.vault.told()["logins"]), 1)
 
     def test_two_that_save_at_once_both_do(self):
         import threading
@@ -843,7 +852,21 @@ class WhatHeSaved(unittest.TestCase):
         said = self.vault.veil({"text": f"it is {PASSWORD}, 4242 4242-4242 4242, {code[:3]} {code[3:]} and {SEED}", "address": "https://x.example/?pw=Tulip-Fern%2077%26", "rows": [PASSWORD, 4]})
         self.assertEqual(said, {"text": "it is (hidden), (hidden), (hidden) and (hidden)", "address": "https://x.example/?pw=(hidden)", "rows": ["(hidden)", 4]})
         for shape in ("Tulip-Fern+77%26", "tulip-fern 77&amp;", "TULIP FERN 77&#38;", '"Tulip-Fern 77\\u0026"', "Tulip-Fern  77&", "Tulip%2DFern%2077%26", "Tulip-\nFern 77&"):
-            self.assertEqual(self.vault.veil(f"<{shape}>").replace('"', ""), "<(hidden)>", shape)
+            self.assertEqual(self.vault.veil(f"<{shape}>").replace('"', "").replace("\n", ""), "<(hidden)>", shape)
+        self.assertEqual(self.vault.veil("?next=%2Fgot%3Fpw%3DTulip-Fern%2B77%2526&b=1"), "?next=%2Fgot%3Fpw%3D(hidden)&b=1")
+        for shape in ("4242 | 4242 | 4242 | 4242", "4242.4242.4242.4242", "4242 / 4242 / 4242 / 4242", "&amp;".join(["Tulip-Fern 77", ""])):
+            self.assertEqual(self.vault.veil(f"<{shape}>"), "<(hidden)>", shape)
+        self.assertEqual(self.vault.clean(["- Tulip-Fern", "77& and more", "the end"]), ["- (hidden)", " and more", "the end"])
+        self.assertEqual(self.vault.veil("Up 25%25 and %zz, 100%"), "Up 25%25 and %zz, 100%")
+
+    def test_a_login_nobody_knows_the_end_of_goes_in_twice_at_most(self):
+        self.vault.keep_login("bank.example.org", "alex", PASSWORD)
+        for _ in range(vault.TRIES):
+            self.vault.sent(self.vault.login("bank.example.org"), False)
+        self.refused("not_taken", self.vault.login, "bank.example.org")
+        self.vault.tried.clear()
+        self.vault.sent(self.vault.login("bank.example.org"), True)
+        self.assertTrue(self.vault.login("bank.example.org"))
 
 
 @unittest.skipUnless(READY, "needs Chrome, bwrap and playwright")
@@ -911,6 +934,17 @@ class SigningIn(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.into("http://bank.example.org/slow"), (True, ""))
         self.assertEqual(await self.into("http://bank.example.org/silent"), (False, "unsure"))
         self.assertFalse(self.window.vault.told()["logins"][0]["refused"])
+        self.assertEqual(await self.into("http://bank.example.org/asks"), (True, ""))
+        for page in ("menu", "stays"):
+            self.window.vault.keep_login("bank.example.org", "alex", PASSWORD)
+            self.assertEqual(await self.into(f"http://bank.example.org/{page}"), (False, "not_taken"), page)
+            self.assertTrue(self.window.vault.told()["logins"][0]["refused"])
+
+    async def test_a_sign_in_that_leads_to_a_site_he_may_not_be_on_ends_there(self):
+        await self.window.open("main", "http://bank.example.org/hops")
+        found = await self.window.sign_in("main", "bank.example.org", {"never": ["shop.example.org"]})
+        self.assertEqual((found["signed"], found["why"], found["detail"], found["address"]), (False, "site", "shop.example.org", "about:blank"))
+        self.assertNotIn("moss", json.dumps(found).lower())
 
     async def test_only_a_sign_in_gets_it(self):
         self.assertEqual(await self.into("http://bank.example.org/choose"), (False, "no_form"))
@@ -930,11 +964,31 @@ class SigningIn(unittest.IsolatedAsyncioTestCase):
             box = await tab.page.locator(name).bounding_box()
             self.assertTrue(any(each and each["x"] <= box["x"] + 1 and each["y"] <= box["y"] + 1 and each["y"] + each["height"] >= box["y"] + box["height"] - 1 for each in boxes), name)
         self.assertTrue(await self.window.look(tab))
+        await self.window.open("main", "http://bank.example.org/ways")
+        covered = {await each.get_attribute("id") for each in await self.window.vault.covers(tab.page)}
+        self.assertEqual(covered, {"plain", "coded", "drawn", "gone", "one", "two"})
+        self.assertNotIn("ulip", json.dumps(await self.window.read(tab)).lower())
+        await self.window.open("main", "http://bank.example.org/closed")
+        await tab.page.wait_for_timeout(200)
+        self.assertEqual([await each.evaluate("each => each.tagName") for each in await self.window.vault.covers(tab.page)], ["HTML"])
+        self.assertTrue(await self.window.look(tab))
+        await self.window.open("main", "http://garden.example.com/")
+        self.assertEqual(await self.window.vault.covers(tab.page), [])
+
+    async def test_nothing_is_cut_short_before_it_is_searched(self):
+        found = await self.window.open("main", "http://bank.example.org/long")
+        self.assertNotIn("ulip", json.dumps(found).lower())
+        send = next(line for line in found["text"].splitlines() if '"Send"' in line)
+        asks = (await self.window.act("main", [{"do": "click", "on": send[1:send.index("]")]}]))["asks"]
+        self.assertNotIn("ulip", json.dumps(asks).lower())
+        self.assertIn("mmm", asks["card"]["around"])
 
     async def test_no_other_site_gets_it(self):
         for address, site, why in (("http://thief.example.com/", "bank.example.org", "other_site"), ("http://thief.example.com/form", "thief.example.com", "no_login"),
                                    ("http://bank.example.org/frame", "bank.example.org", "no_form"), ("http://bank.example.org/away", "bank.example.org", "sends_away"),
-                                   ("http://bank.example.org/button", "bank.example.org", "sends_away"), ("http://bank.example.org/in", "bank.example.org@thief.example.com", "other_site")):
+                                   ("http://bank.example.org/button", "bank.example.org", "sends_away"), ("http://bank.example.org/image", "bank.example.org", "sends_away"),
+                                   ("http://bank.example.org/named", "bank.example.org", "sends_away"), ("http://bank.example.org/turns", "bank.example.org", "sends_away"), ("http://bank.example.org/in", "bank.example.org@thief.example.com", "other_site")):
+            self.window.vault.tried.clear()
             self.assertEqual(await self.into(address, site), (False, why), address)
         self.assertEqual(self.sites.posted, [])
         self.window.plain = False

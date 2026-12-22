@@ -85,7 +85,7 @@ export function Vault() {
     setBusy(true);
     try {
       setSaved(await hub.dropFromBrowser(id));
-      toast(V.removed);
+      if (id !== "unread") toast(V.removed);
     } catch (e) {
       toast(errorText(e), "fail");
     } finally {
@@ -107,13 +107,13 @@ export function Vault() {
       <div className="web-heading">
         <h2>{V.title}</h2>
         <span className="web-actions">
-          <button type="button" className="button small" disabled={busy || !saved} onClick={() => setOpen("login")}>
+          <button type="button" className="button small" disabled={busy || !saved || saved.broken} onClick={() => setOpen("login")}>
             {V.add_login}
           </button>
-          <button type="button" className="button small" disabled={busy || !saved} onClick={() => file.current?.click()}>
+          <button type="button" className="button small" disabled={busy || !saved || saved.broken} onClick={() => file.current?.click()}>
             {V.import}
           </button>
-          <button type="button" className="button small" disabled={busy || !saved} onClick={() => setOpen("card")}>
+          <button type="button" className="button small" disabled={busy || !saved || saved.broken} onClick={() => setOpen("card")}>
             {V.add_card}
           </button>
         </span>
@@ -132,6 +132,13 @@ export function Vault() {
       {error ? (
         <div className="plan-trouble" role="alert">
           {error}
+        </div>
+      ) : saved?.broken ? (
+        <div className="plan-trouble" role="alert">
+          {V.broken}
+          <button type="button" className="button small" disabled={busy} onClick={() => void drop("unread")}>
+            {V.start_over}
+          </button>
         </div>
       ) : rows.length ? (
         <ul>

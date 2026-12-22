@@ -6,8 +6,8 @@ PART = Part(
     title="Artifacts",
     order=315,
     tools=TOOLS,
-    hooks={"shown in turn": ".artifacts:claim", "written beside": ".artifacts:about"},
-    offers={"artifacts": ".artifacts"},
+    hooks={"shown in turn": ".artifacts:claim", "written beside": ".artifacts:about", "stored file": ".media:stored"},
+    offers={"artifacts": ".artifacts", "media": ".media", "tool": ".tool"},
     tables=".store:TABLES",
     packs=(
         Pack(

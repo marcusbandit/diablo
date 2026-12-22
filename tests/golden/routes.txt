@@ -93,6 +93,7 @@ GET /v1/phone/hooks phone_hooks_read require_token
 GET /v1/phone/hooks/names phone_hook_names require_token
 GET /v1/phone/recipes phone_recipes_read require_token
 GET /v1/phone/trip phone_trip_state require_token
+GET /v1/pictures pictures require_token
 GET /v1/pins list_pins require_token
 GET /v1/proactive proactive_view require_token
 GET /v1/profile read_profile require_token
@@ -230,6 +231,7 @@ POST /v1/phone/hooks/names phone_hook_names_make require_token
 POST /v1/phone/recipes phone_recipe_add require_token
 POST /v1/phone/report phone_report_v1 require_token
 POST /v1/phone/trip phone_trip_report require_token
+POST /v1/pictures/make make require_token
 POST /v1/proactive proactive_change require_token
 POST /v1/proxy/completions proxy_completions require_api_token
 POST /v1/purchases/page buy require_token
@@ -291,6 +293,7 @@ PUT /v1/character write_character require_token
 PUT /v1/coach/settings coach_settings_put require_token
 PUT /v1/connections/{connection_id}/tools gate require_token
 PUT /v1/keys/{service} write_key require_token
+PUT /v1/pictures change require_token
 PUT /v1/pins/{message_id} put_pin require_token
 PUT /v1/profile put_profile require_token
 PUT /v1/queue/{client_id} change require_token

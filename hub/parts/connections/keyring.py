@@ -129,8 +129,8 @@ def scrub(value, of, also=""):
     def clean(each):
         if isinstance(each, dict):
             return {clean(name): clean(held_) for name, held_ in each.items()}
-        if isinstance(each, list):
-            return [clean(one) for one in each]
+        if isinstance(each, (list, tuple)):
+            return type(each)(clean(one) for one in each)
         if isinstance(each, str):
             for secret in held:
                 each = each.replace(secret, "[key]")

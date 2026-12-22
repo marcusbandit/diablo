@@ -10,6 +10,7 @@ import base64
 import binascii
 import contextlib
 import csv
+import functools
 import hashlib
 import hmac
 import html
@@ -29,7 +30,8 @@ from . import live
 from .kept import write
 
 HIDDEN = "(hidden)"
-LEAST = 4
+LEAST, LEAST_DIGITS = 4, 6
+TRIES, TRIED_S = 2, 3600
 SEEN_S = 600
 LOGINS, CARDS = 3000, 10
 STEPS = 4
@@ -66,26 +68,34 @@ FIELDS = r"""() => {
     options: field.tagName === 'SELECT' ? [...field.options].map(each => [each.value, each.textContent.trim()]) : []}));
 }"""
 BUTTON = r"""
-  const form = field.form, all = form ? [...form.elements].filter(each => each.type === 'submit' || each.type === 'image') : [];
+  const form = field.form, attr = (each, name) => Element.prototype.getAttribute.call(each, name);
+  const all = form ? [...document.querySelectorAll('button,input')].filter(each => each.form === form && (each.type === 'submit' || each.type === 'image')) : [];
   const button = all.find(each => !each.disabled && each.getBoundingClientRect().width > 4);
 """
 SEND = f"field => {{ {BUTTON} return button || field; }}"
 GOES = f"""field => {{ {BUTTON}
-  const used = button || all.find(each => !each.disabled), own = used && used.getAttribute('formaction');
-  return form ? new URL(own || form.getAttribute('action') || '', document.baseURI).href : ''; }}"""
+  const used = button || all.find(each => !each.disabled), own = used && attr(used, 'formaction');
+  return form ? new URL(own || attr(form, 'action') || '', document.baseURI).href : ''; }}"""
 SIGNS = re.compile(r"\b(log ?in|log ?on|sign ?in|continue|next|log ind|login|fortsæt|næste|logga in|logg inn|anmelden|weiter|einloggen|connexion|username|user name|brugernavn)\b", re.I)
 LISTS = re.compile(r"\b(newsletters?|subscribe|nyhedsbrev\w*|tilmeld\w*|sign ?up|register|registrer|create (an )?account|opret|join)\b", re.I)
-WRONG = re.compile(r"\b(incorrect|wrong|invalid|not recogni[sz]ed|(do|does|did)(n't| not) match|forkert\w*|ugyldig\w*|try again|prøv igen|(login|log ?in|sign ?in) failed|could not (log|sign) you in|too many attempts|locked|spærret|fejlede)\b", re.I)
-INSIDE = re.compile(r"\b(log ?out|sign ?out|log ?off|log ud|logga ut|logg ut|abmelden|déconnexion|(my|your) (account|profile|orders)|min (konto|profil|side)|mine ordrer|you are (now )?(signed|logged) in|du er (nu )?logget ind)\b|^\s*(welcome|velkommen|hi|hello|hej)\b(?! to\b)", re.I | re.M)
-APART = re.compile(r"[\s+\-]+")
-WRITTEN = re.compile(r"(?:%[0-9a-f]{2})+|&(?:#\d{1,7}|#x[0-9a-f]{1,6}|[a-z]{2,8});|\\u[0-9a-f]{4}|\\[\"\\/]|[\s+\-]+", re.I)
-
-
-ALL_TEXT = r"""() => {
-  const out = [];
-  const walk = root => { out.push(root.textContent || ''); for (const each of root.querySelectorAll('*')) if (each.shadowRoot) walk(each.shadowRoot); };
-  walk(document.documentElement);
-  return out.join('\n');
+SECRET_WORDS = r"(passwords?|user ?names?|e-?mail( address)?|credentials|login|log ?in|adgangskode\w*|kodeord\w*|brugernavn\w*|passwort|kennwort|benutzername|passord\w*|lösenord\w*|användarnamn\w*|wachtwoord|mot de passe|code|kode\w*)"
+WRONG_WORDS = r"(incorrect|wrong|invalid|not (correct|right|valid|recogni[sz]ed)|(do|does|did)(n['\u2019]?t| not) match|passer ikke|stemmer ikke|stämmer inte|(er|är|var) (forkert\w*|ugyldig\w*|feil|fel\w*)|forkert\w*|ugyldig\w*|feil|fel|felaktig\w*|falsch\w*|ungültig\w*|stimmt nicht|onjuist|incorrecte?|failed|fejlede)"
+WRONG = re.compile(rf"\b{WRONG_WORDS}\b(\W+\w+){{0,3}}?\W+{SECRET_WORDS}\b|\b{SECRET_WORDS}\b(\W+\w+){{0,5}}?\W+{WRONG_WORDS}\b|\b(could(n['\u2019]?t| not) (log|sign) you in|couldn['\u2019]?t find your account|too many (failed )?(attempts|tries)|for mange forsøg|account (is |has been )?locked|kontoen er (spærret|låst))\b", re.I)
+OUT = re.compile(r"\b(log ?out|sign ?out|log ?off|log ud|logga ut|logg ut|abmelden|déconnexion|you are (now )?(signed|logged) in|du er (nu )?logget ind)\b", re.I)
+INSIDE = re.compile(r"\b((my|your) (account|profile|orders)|min (konto|profil|side)|mine ordrer)\b|^\s*(welcome|velkommen|hi|hello|hej)\b(?! to\b)", re.I | re.M)
+APART = re.compile(r"[\s+|\-]+")
+WRITTEN = re.compile(r"(?:%[0-9a-f]{2})+|&(?:#\d{1,7}|#x[0-9a-f]{1,6}|[a-z]{2,8});|\\u[0-9a-f]{4}|\\[\"\\/]|[\s+|\-]+", re.I)
+TWICE = re.compile(r"(?:%(?:25)*[0-9a-f]{2})+|&(?:amp;)*(?:#\d{1,7}|#x[0-9a-f]{1,6}|[a-z]{2,8});|\\+u[0-9a-f]{4}|\\+[\"\\/]|[\s+|\-]+", re.I)
+SHOWN = r"""all => {
+  const texts = [], extras = [];
+  all.forEach((each, at) => {
+    if (['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE'].includes(each.tagName)) return;
+    for (const node of each.childNodes) if (node.nodeType === 3 && node.data.trim()) texts.push([at, node.data]);
+    const drawn = ['::before', '::after', '::marker'].map(part => getComputedStyle(each, part).content).filter(what => what && !['none', 'normal'].includes(what));
+    const said = [each.value, each.placeholder, each.getAttribute('alt'), each.tagName === 'SELECT' ? [...each.selectedOptions].map(one => one.text).join(' ') : '', ...drawn, ...(drawn.length ? [...each.attributes].map(one => one.value) : [])].filter(what => typeof what === 'string' && what.trim());
+    if (said.length) extras.push([at, said.join('\n')]);
+  });
+  return {texts, extras};
 }"""
 
 
@@ -98,7 +108,8 @@ def host_of(address):
     text = str(address or "").strip().lower()
     try:
         found = urlsplit(text if "://" in text else f"https://{text}")
-        host = (found.hostname or "").strip(".").encode("idna").decode()
+        host = (found.hostname or "").strip(".")
+        host = "" if re.search("[\u00df\u03c2\u200c\u200d]", host) else host.encode("idna").decode()
     except (ValueError, UnicodeError):
         return ""
     return host.removeprefix("www.") if found.scheme in ("http", "https") and "." in host and re.fullmatch(r"[a-z0-9_.-]+", host) else ""
@@ -123,7 +134,6 @@ def same(host, saved):
 
 def written(token):
     """What a piece of text stands for that an address, a page or JSON wrote in another way."""
-    token = token[0]
     if token[0] == "%":
         return APART.sub("", unquote(token))
     if token[0] == "&":
@@ -133,25 +143,50 @@ def written(token):
     return ""
 
 
-def bare(text):
+def twice(token):
+    """The same for what was written that way more than once."""
+    if token[0] == "\\":
+        return written("\\" + (token.lstrip("\\") or "\\"))
+    return written(re.sub(r"^&(?:amp;)+(?=.)", "&", re.sub(r"%(?:25)+(?=[0-9a-fA-F]{2})", "%", token)))
+
+
+WAYS = ((WRITTEN, written), (TWICE, twice))
+
+
+def bare(text, way=WAYS[0]):
     """A text without what may differ between two ways to write the same value: capitals, spaces, dashes and escapes."""
-    return WRITTEN.sub(written, text).lower()
+    how, said = way
+    return how.sub(lambda token: said(token[0]), text).lower()
+
+
+@functools.lru_cache(maxsize=4096)
+def loose(needle):
+    """A long number, whatever stands between its digits. None for anything else."""
+    return re.compile(r"[^\w]{0,5}".join(needle)) if needle.isdecimal() and len(needle) >= 6 else None
+
+
+def stands(text, needles):
+    """Those of the bare values that stand in a text."""
+    plain = {bare(text, way) for way in WAYS}
+    return [needle for needle in needles if any(needle in each for each in plain) or loose(needle) and loose(needle).search(text)]
 
 
 def places(text, needles):
     """Where in a text any of these bare values stands, as (start, end)."""
-    out, at, last = [], [], 0
-    for token in WRITTEN.finditer(text):
-        at += [(place, place + 1) for place in range(last, token.start()) for _ in text[place].lower()]
-        at += [token.span()] * len(written(token).lower())
-        last = token.end()
-    at += [(place, place + 1) for place in range(last, len(text)) for _ in text[place].lower()]
-    plain = bare(text)
-    for needle in needles:
-        start = plain.find(needle)
-        while start >= 0:
-            out.append((at[start][0], at[start + len(needle) - 1][1]))
-            start = plain.find(needle, start + len(needle))
+    out = [found.span() for needle in needles if loose(needle) for found in loose(needle).finditer(text)]
+    for way in WAYS:
+        at, last = [], 0
+        for token in way[0].finditer(text):
+            at += [(place, place + 1) for place in range(last, token.start()) for _ in text[place].lower()]
+            at += [token.span()] * len(way[1](token[0]).lower())
+            last = token.end()
+        at += [(place, place + 1) for place in range(last, len(text)) for _ in text[place].lower()]
+        plain = bare(text, way)
+        for needle in needles:
+            start = plain.find(needle)
+            while start >= 0:
+                out.append((at[start][0], at[start + len(needle) - 1][1]))
+                start = plain.find(needle, start + len(needle))
     return out
 
 
@@ -160,7 +195,7 @@ def hide(text, needles):
     out, last = [], 0
     for start, end in sorted(places(text, needles)):
         if start >= last:
-            out += [text[last:start], HIDDEN]
+            out += [text[last:start], HIDDEN, "\n" * text[start:end].count("\n")]
         last = max(last, end)
     return "".join(out) + text[last:]
 
@@ -220,7 +255,7 @@ def from_csv(text):
 class Vault:
     def __init__(self, home):
         self.path = Path(home) / "vault.json"
-        self.shown = {}
+        self.shown, self.tried = {}, {}
         self.turn = threading.RLock()
 
     def held(self):
@@ -240,7 +275,10 @@ class Vault:
 
     def told(self):
         """What may leave the box about them."""
-        held = self.held()
+        try:
+            held = self.held()
+        except Refused:
+            return {"logins": [], "cards": [], "broken": True}
         return {
             "logins": [{"id": each["id"], "site": each["site"], "name": hint(each["name"]), "code": bool(each.get("seed")), "refused": bool(each.get("refused"))} for each in sorted(held["logins"], key=lambda each: each["site"])],
             "cards": [{"id": each["id"], "name": f"•••• {each['number'][-4:]}", "until": f"{each['month']:02d}/{each['year'] % 100:02d}"} for each in held["cards"]],
@@ -267,7 +305,7 @@ class Vault:
         with self.changing() as held:
             for site, name, password, seed in found:
                 host, name, ready = host_of(site), str(name or "").strip(), seed_of(seed)
-                short = len(bare(password)) < LEAST
+                short = len(bare(password)) < (LEAST_DIGITS if bare(password).isdecimal() else LEAST)
                 if not host or short or len(password) > 500 or len(name) > 300 or seed and not ready and strict:
                     if strict:
                         raise Refused("login_site" if not host else "login_seed" if seed and not ready else "login_short" if password and short else "login_empty")
@@ -294,6 +332,14 @@ class Vault:
             held["cards"] = [each for each in held["cards"] if each["number"] != number][-CARDS + 1:]
             held["cards"].append({"id": secrets.token_hex(6), "number": number, "month": month, "year": year, "holder": str(holder or "").strip()[:100]})
 
+    def start_over(self):
+        """Puts a file that cannot be read aside, so that he can save his logins again."""
+        with self.turn:
+            try:
+                self.held()
+            except Refused:
+                self.path.replace(self.path.with_name("vault-unread.json"))
+
     def drop(self, entry):
         with self.changing() as held:
             for key, rows in held.items():
@@ -313,9 +359,14 @@ class Vault:
             raise Refused("no_login")
         if len(found) > 1:
             raise Refused("two_logins")
-        if found[0].get("refused"):
+        times, last = self.tried.get(found[0]["id"], (0, 0.0))
+        if found[0].get("refused") or times >= TRIES and time.monotonic() - last < TRIED_S:
             raise Refused("not_taken")
         return found[0]
+
+    def sent(self, login, worked):
+        """Counts how often a login went in with nobody knowing whether it worked, since a site may lock him out after a few."""
+        self.tried[login["id"]] = (0 if worked else self.tried.get(login["id"], (0, 0.0))[0] + 1, time.monotonic())
 
     def card(self):
         cards = self.held()["cards"]
@@ -337,13 +388,13 @@ class Vault:
 
     def on_it(self, text):
         """The values that stand in a text."""
-        plain = bare(text)
-        return [form for form in self.values() if form in plain]
+        return stands(text, self.values())
 
     def clean(self, lines):
-        """Lines of a page without any value of the vault."""
-        here = self.on_it("\n".join(lines))
-        return [hide(line, here) for line in lines] if here else list(lines)
+        """Lines of a page without any value of the vault, also one that runs over more than one line. There are as many lines as before."""
+        text = "\n".join(each.replace("\n", " ") for each in lines)
+        here = self.on_it(text)
+        return hide(text, here).split("\n") if here else list(lines)
 
     def veil(self, found):
         """An answer for the hub with every value of the vault taken out of it."""
@@ -351,8 +402,7 @@ class Vault:
 
         def one(each):
             if isinstance(each, str):
-                plain = bare(each)
-                here = [form for form in forms if form in plain]
+                here = stands(each, forms)
                 return hide(each, here) if here else each
             if isinstance(each, dict):
                 return {key: one(value) for key, value in each.items()}
@@ -366,17 +416,47 @@ class Vault:
         out = []
         if not self.values():
             return out
+        if await self.behind(page):
+            return [page.locator("html")]
         for frame in page.frames:
             if frame.is_detached():
                 continue
-            here = self.on_it(await frame.evaluate(ALL_TEXT))
-            fields = frame.locator("input,textarea,select,button")
-            values = await fields.evaluate_all("fields => fields.map(field => [field.value, field.placeholder].join(' '))")
-            out += [fields.nth(at) for at, value in enumerate(values) if self.on_it(value)]
-            if here:
-                spots = frame.get_by_text(re.compile("|".join(r"[\s+-]*".join(re.escape(each) for each in form) for form in here), re.I))
-                out.append(spots if await spots.count() else frame.locator("html"))
+            every = frame.locator("*")
+            found = await every.evaluate_all(SHOWN)
+            covered = {at for at, said in found["extras"] if self.on_it(said)}
+            text, spans = "", []
+            for at, said in found["texts"]:
+                spans.append((len(text), len(text) + len(said), at))
+                text += f"{said}\n"
+            for start, end in places(text, self.on_it(text)):
+                covered |= {at for begin, stop, at in spans if begin < end and stop > start}
+            out += [every.nth(at) for at in sorted(covered)]
         return out
+
+    async def behind(self, page):
+        """Whether a part of the page that no script can look into, a closed shadow root, shows a value."""
+        for frame in page.frames:
+            try:
+                tool = await page.context.new_cdp_session(page if frame is page.main_frame else frame)
+            except Error:
+                continue
+            try:
+                found = await tool.send("DOMSnapshot.captureSnapshot", {"computedStyles": []})
+            finally:
+                with contextlib.suppress(Error):
+                    await tool.detach()
+            names = found["strings"]
+            for held in found["documents"]:
+                nodes, closed = held["nodes"], set()
+                roots = {at for at, kind in zip(nodes["shadowRootType"]["index"], nodes["shadowRootType"]["value"]) if names[kind] == "closed"}
+                for at, above in enumerate(nodes["parentIndex"]):
+                    if at in roots or above in closed:
+                        closed.add(at)
+                said = [names[value] for at, value in zip(held["layout"]["nodeIndex"], held["layout"]["text"]) if at in closed and value >= 0]
+                said += [names[value] for at, value in zip(nodes["inputValue"]["index"], nodes["inputValue"]["value"]) if at in closed and value >= 0]
+                if said and self.on_it("\n".join(said)):
+                    return True
+        return False
 
 
 def hint(name):
@@ -427,6 +507,28 @@ class Typist:
         if where and not fits(where):
             raise Refused("sends_away")
 
+    @contextlib.asynccontextmanager
+    async def only(self, fits):
+        """While it is on, no page is opened with a saved value on its way there but one that `fits` lets through, whatever the form or its
+        button say. Raises Refused at the end when one was stopped."""
+        context, stopped = self.tab.page.context, []
+
+        async def look(route):
+            request = route.request
+            if request.is_navigation_request() and not fits(request.url) and self.vault.on_it(f"{request.url}\n{(request.post_data_buffer or b'').decode(errors='replace')}"):
+                stopped.append(request.url)
+                return await route.abort("blockedbyclient")
+            await route.fallback()
+
+        await context.route("**/*", look)
+        try:
+            yield
+        finally:
+            with contextlib.suppress(Error):
+                await context.unroute("**/*", look)
+        if stopped:
+            raise Refused("sends_away")
+
     async def send(self, handle, fits):
         await self.goes(handle, fits)
         button = (await handle.evaluate_handle(SEND)).as_element()
@@ -445,9 +547,12 @@ class Typist:
             raise Refused("other_site")
         login, done = self.vault.login(host), set()
         try:
-            why = await self.signing(login, done)
+            async with self.only(lambda address: self.on(address, login["site"])):
+                why = await self.signing(login, done)
         except Refused as refused:
             why = str(refused)
+        if "password" in done:
+            self.vault.sent(login, not why)
         if why == "not_taken" and "code" not in done:
             self.vault.refused(login)
         return {"signed": not why, "typed": bool(done), "why": why, "name": hint(login["name"]), "site": login["site"]}
@@ -515,13 +620,16 @@ class Typist:
 
     async def outcome(self, asked=False):
         """What the page after the last one says: nothing when it is clear that he is in, else why it is not. A page that still
-        `asked` for the password lets nobody in, whatever its menu says."""
+        `asked` for the password did not take it, whatever its menu says, and one that says both that he is in and that something was wrong
+        is not clear."""
+        if asked:
+            return "not_taken"
         with contextlib.suppress(Error):
             text = (await self.tab.page.inner_text("body", timeout=3000))[:20000]
-            if INSIDE.search(text) and not asked:
-                return ""
             if WRONG.search(text):
-                return "not_taken"
+                return "unsure" if OUT.search(text) else "not_taken"
+            if OUT.search(text) or INSIDE.search(text):
+                return ""
         return "unsure"
 
     def takes_card(self, shop):

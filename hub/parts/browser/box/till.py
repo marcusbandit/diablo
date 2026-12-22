@@ -57,6 +57,7 @@ NOT_WHEN = re.compile(r"\b(returns?|refunds?|exchange|retur\w*|fortryd\w*|ombyt\
 MEASURE = r"\s?(?:mm|cm|m|km|in|inch(?:es)?|px|g|kg|ml|cl|dl|l|x|×)\b"
 MANY = re.compile(rf"(?<![\w.,])(?<![x×] )(?P<a>\d{{1,3}}) ?(?:x|×|stk\b\.?|pcs\b)(?![^\W\d])(?!\s?\d+(?:[.,]\d+)?{MEASURE})|(?<!\w)(?<!\d )(?:x|×) ?(?P<b>\d{{1,3}})(?![\w.,])(?!{MEASURE})|"
                   r"\b(?:qty|quantity|antal|menge|anzahl)\b\W{0,3}(?P<c>\d{1,3})\b", re.I)
+CELL = re.compile(r"\|\s*(\d{1,3})\s*(?=\||$)")
 THANKS = re.compile(r"\bthank(s| you)( very much| so much)?,?( \w+,?)? for (your|the|placing (your|an)) (order|purchase|payment)\b|\btak for (din|dit|jeres) (ordre|køb|bestilling|handel|betaling)|\btack för (din|ditt) (order|köp|beställning)|\btakk for (din |ditt )?(ordre|kjøp|bestilling)|"
                     r"\bvielen dank für (ihre|deine|ihren|deinen) (bestellung|einkauf)|\bbedankt voor (je|uw) (bestelling|aankoop)|\bmerci (pour|de) votre (commande|achat)|\bgracias por (tu|su) (pedido|compra)|"
                     r"\byour order (has been|is|was)? ?(confirmed|placed|received|complete)\b|\border (has been|is|was) (confirmed|placed|received|complete)\b|"
@@ -210,7 +211,10 @@ def counted(row):
     if row["count"]:
         return row["count"]
     many = MANY.search(row["text"])
-    return int(many["a"] or many["b"] or many["c"]) if many else 0
+    if many:
+        return int(many["a"] or many["b"] or many["c"])
+    alone = CELL.findall(row["text"])
+    return int(alone[0]) if len(alone) == 1 else 0
 
 
 def things(rows):
@@ -229,7 +233,7 @@ def things(rows):
             continue
         price = next((each["value"] for each in reversed(found) if not WAS.search(each["label"]) and not LESS.search(each["label"])), found[-1]["value"])
         name = next((each["label"] for each in found if LETTERS.search(each["label"])), "") or found[-1]["after"]
-        name = re.sub(r"\b(remove|fjern|edit|rediger|qty|quantity|antal|update|opdater)\b", " ", WAS.sub(" ", MANY.sub(" ", name)), flags=re.I)
+        name = re.sub(r"\b(remove|fjern|edit|rediger|qty|quantity|antal|update|opdater)\b", " ", WAS.sub(" ", MANY.sub(" ", CELL.sub(" ", name) if counted(row) else name)), flags=re.I)
         name = tidy(name.replace("|", " "), NAME).strip(" ,:;|·-\u2013")
         if LETTERS.search(name):
             out.append((name, counted(row), price))

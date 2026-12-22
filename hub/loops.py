@@ -2,7 +2,9 @@
 
 keep() looks when a setting changed what is on, and every LOOK_S for what changes outside the hub. A loop starts once
 its part is on. When he switches the part off, or one it cannot do without, the loop finishes what it is at and ends
-where it rests: rest() then answers False. It is never cut in the middle, and never runs beside its old self. A need
+where it rests: rest() then answers False. It is never cut in the middle, and never runs beside its old self. A loop with something
+unfinished goes on until that is done, also with its part off and after a restart (Loop.unfinished), and
+it ends as soon as its part is not on, whatever the reason. A need
 that goes away by itself, such as a machine that sleeps, stops nothing. One that ended by itself stays ended until its
 part was off and is on again.
 """
@@ -70,17 +72,18 @@ async def settle(standby):
     """Starts and stops what has to be. The names of what it started and of what it stopped."""
     await asyncio.to_thread(components.states)
     here = {(part.id, loop.name): (part, loop) for part, loop in parts.loops_of(standby)}
+    kept_up = await asyncio.to_thread(lambda: {key for key, (part, loop) in here.items() if parts.kept_up(part, loop)})
     for key in [key for key in _leaving if running[key].done()]:
         _leaving.discard(key)
         del running[key], _offs[key]
     started, stopped = [], []
     for key, (part, loop) in here.items():
         if key in running:
-            if key not in _leaving and not loop.always and not components.wanted(part):
+            if key not in _leaving and key not in kept_up and (not components.wanted(part) or loop.unfinished and not components.on(part.id)):
                 _offs[key].set()
                 _leaving.add(key)
                 stopped.append(key)
-        elif loop.always or components.on(part.id):
+        elif key in kept_up or components.on(part.id):
             running[key], _offs[key] = _start(part, loop)
             started.append(key)
     if stopped:

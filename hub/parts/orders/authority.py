@@ -14,7 +14,8 @@ from ... import components, standing, tools
 from .words import MAY, READ
 
 READS = ("now", "recall_facts", "brain_search", "brain_read", "list_tasks", "list_reminders", "grocery_list", "meal_status", "taste_list",
-         "calendar_list", "mail_recent", "mail_search", "mail_read", "parcels", "workout_stats", "health_status", "phone_status", "fleet_where")
+         "calendar_list", "calendar_agenda", "calendar_find", "mail_recent", "mail_search", "mail_read", "parcels", "workout_stats",
+         "health_status", "phone_status", "fleet_where")
 ACTS = ("grocery_add", "grocery_mark", "add_reminder", "cancel_reminder", "workspace_todo", "calendar_add", "brain_log", "taste_add", "hue_light",
         "mail_acknowledge")
 LEFT_OUT = {"add_reminder": ("task",), "mail_acknowledge": ("all",)}
