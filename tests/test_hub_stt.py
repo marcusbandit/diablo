@@ -416,6 +416,15 @@ class TestNamePrompt(SttCase):
         self.assertNotIn('name="prompt"', self.sent()[1])
 
 
+class TestSpokenLanguage(SttCase):
+    def test_every_backend_is_told_the_language_the_caller_knows(self):
+        self.local.text = ""
+        text, _, name = stt.transcribe_from(b"wav", "line.wav", caller="dialogue", language="en")
+        self.assertEqual((text, name), ("from groq", "cloud"))
+        for server in (self.local, self.cloud):
+            self.assertIn(b'name="language"\r\n\r\nen', server.posts[0]["body"])
+
+
 class TestPhoneOrder(SttCase):
     def setUp(self):
         super().setUp()

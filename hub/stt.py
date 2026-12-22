@@ -213,15 +213,15 @@ def _post(b, data, filename, language="", words=(), prompt=""):
     return str(body.get("text", "")).strip(), _language(body.get("language") or body.get("language_code")), model
 
 
-def _biased(b, data, filename):
-    """One plain reading, with Whisper told the listed names. Not in coach mode, where a prompt in
+def _biased(b, data, filename, language=""):
+    """One plain reading, with Whisper told the listed names and, when it is known, the language. Not in coach mode, where a prompt in
     Latin letters would pull his Japanese away from its own script. A reading with nothing in it
     but the prompt's words is taken again without it, and that one stands."""
     told = "" if b.get("kind") == "elevenlabs" or parts.ask("coaching") else hearing.prompt()
     if not told:
-        return _post(b, data, filename)
-    heard = _post(b, data, filename, prompt=told)
-    return _post(b, data, filename) if hearing.echoes(heard[0], told) else heard
+        return _post(b, data, filename, language)
+    heard = _post(b, data, filename, language, prompt=told)
+    return _post(b, data, filename, language) if hearing.echoes(heard[0], told) else heard
 
 
 def _tidies(b):
@@ -238,12 +238,12 @@ def _quietly(b, data, filename, language="", words=()):
         return ""
 
 
-def _heard(b, data, filename, expect, meaning, readings=None, enough=None):
+def _heard(b, data, filename, expect, meaning, readings=None, enough=None, language=""):
     """(text, language, model) from one backend. While expect, the Japanese asked for, is open, the
     clip is heard as Japanese and as English side by side, so what was plainly English stays so. While he is asked for
     a meaning, a line that is not enough by itself is heard as Japanese too, for the tutor to read beside it."""
     if not expect:
-        heard = _biased(b, data, filename)
+        heard = _biased(b, data, filename, language)
         if enough is not None and readings is not None and not _tidies(b) and heard[0] and not enough(heard[0]):
             japanese = _quietly(b, data, filename, "ja")
             if japanesefirst.believable(japanese) and japanese != heard[0]:
@@ -276,14 +276,14 @@ def _practising(backends):
     return sorted([*backends, *(b for b in configured() if b["name"] not in names)], key=_tidies)
 
 
-def transcribe_from(data, filename, skip=(), caller="", expect=(), meaning="", readings=None, enough=None, own=False):
+def transcribe_from(data, filename, skip=(), caller="", expect=(), meaning="", readings=None, enough=None, own=False, language=""):
     """(text, language, backend). skip names backends the caller already knows are likely out,
     the desk's own Whisper after gvoice failed; they are tried last instead of first. caller, such
     as phone, picks transcription.<caller>.backends when that is set, so a paid service can serve
     the phone while the desk stays on the free ones. expect is the Japanese an open practice question
     asks for, meaning its English, and readings a list that gets every way the clip was heard. enough, given
     while a practice question is open, says whether a text answers it by itself. own asks only a box of his own, never a paid or a counted
-    service, for a clip he may still be in the middle of."""
+    service, for a clip he may still be in the middle of. language is what is spoken, when the caller knows."""
     skipped = []
     empty = None
     backends = configured(caller=caller)
@@ -298,7 +298,7 @@ def transcribe_from(data, filename, skip=(), caller="", expect=(), meaning="", r
             continue
         start = time.monotonic()
         try:
-            text, language, model = _heard(b, data, filename, expect, meaning, readings, enough)
+            text, found, model = _heard(b, data, filename, expect, meaning, readings, enough, language)
         except ERRORS as error:
             _failed(b, error)
             if isinstance(error, httpx.HTTPStatusError) and error.response.status_code in (401, 403):
@@ -308,13 +308,13 @@ def transcribe_from(data, filename, skip=(), caller="", expect=(), meaning="", r
         took = time.monotonic() - start
         _served(b)
         if not text:
-            empty = empty or (b, language, model, took)
+            empty = empty or (b, found, model, took)
             skipped.append(f"{b['name']} heard nothing")
             continue
-        return _done(b, text, language, model, took, skipped)
+        return _done(b, text, found, model, took, skipped)
     if empty:
-        b, language, model, took = empty
-        return _done(b, "", language, model, took, skipped)
+        b, found, model, took = empty
+        return _done(b, "", found, model, took, skipped)
     reason = "; ".join(skipped) or "no transcription backend is set up"
     log.warning("stt failed on every backend: %s", reason)
     raise TranscriptionError(reason)

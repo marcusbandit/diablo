@@ -278,6 +278,7 @@ class TestParts(Case):
                 "mail.replies": (mailstore.DEFAULTS["mail.model.reply"], mailstore.DEFAULTS["mail.effort.reply"]),
                 "meals.photos": (meals.MODEL, meals.EFFORT), "food.orders": (pizza.MODEL, pizza.EFFORT),
                 "orders.judge": (settings.DEFAULTS["orders.judge.model"], settings.DEFAULTS["orders.judge.effort"]),
+                "dialogue.mind": (settings.DEFAULTS["dialogue.model"], settings.DEFAULTS["dialogue.effort"]),
                 "selftest.fixes": (settings.DEFAULTS["selftest.fix_model"], settings.DEFAULTS["selftest.fix_effort"])}
         declared = {use.id: (use.model, use.effort) for part in components.COMPONENTS for use in part.uses}
         self.assertEqual({pid: (brainlist.ALIASES.get(model, model), effort) for pid, (model, effort) in runs.items()}, declared)
