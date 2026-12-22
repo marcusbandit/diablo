@@ -214,10 +214,23 @@ async def send_commands(message, objects):
 
 
 async def send_pictures(message, objects):
-    """The pictures a tool showed in the turn, sent as photos: Telegram draws no image block."""
+    """The pictures and videos a tool showed in the turn, sent as such: Telegram draws no image block."""
     for record, caption in chatapps.pictures(objects):
+        send = message.reply_video if record["media_type"].startswith("video/") else message.reply_photo
         with open(record["path"], "rb") as handle:
-            await message.reply_photo(handle, caption=caption or None)
+            await send(handle, caption=caption or None)
+
+
+async def push_pictures(objects):
+    """The same with a message of the hub's own, such as a video that is ready."""
+    chat_id = settings.get("telegram_chat_id") or owner()
+    for record, caption in chatapps.pictures(objects):
+        send = _app.bot.send_video if record["media_type"].startswith("video/") else _app.bot.send_photo
+        try:
+            with open(record["path"], "rb") as handle:
+                await send(int(chat_id), handle, caption=caption or None)
+        except Exception:
+            logger.exception("telegram did not take %s", record["name"])
 
 
 async def card_said(message, text):
@@ -348,6 +361,8 @@ async def copy(text, markup, buttons, objects, origin=""):
         sent = await push(text)
     for card in command_cards(objects) + place_cards(objects) if sent else ():
         await push_card(card)
+    if sent:
+        await push_pictures(objects)
     if sent and not buttons and any(isinstance(o, dict) and o.get("kind") == "question" for o in objects or []):
         await push_questions()
     return sent

@@ -450,12 +450,12 @@ def command_texts(objects):
 
 
 def pictures(objects):
-    """(the stored file, its caption) for each picture a tool showed in the turn."""
+    """(the stored file, its caption) for each picture and video a tool showed in the turn."""
     for block in objects or []:
-        if isinstance(block, dict) and block.get("kind") == "image" and block.get("shown"):
+        if isinstance(block, dict) and block.get("shown") and (block.get("kind") == "image" or block.get("type") == "video"):
             record = files.get(block.get("file"))
             if record is not None:
-                yield record, str(block.get("caption") or "")[:200]
+                yield record, str(block.get("caption") or block.get("title") or "")[:200]
 
 
 async def send_unsent(chat, conv=None):

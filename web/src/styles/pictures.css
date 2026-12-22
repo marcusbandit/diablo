@@ -1,0 +1,125 @@
+/* The Pictures page. Its cards share the look of the browser's page (browser.css) and the schedules. */
+
+.pic-fox {
+  display: block;
+  width: 88%;
+  height: auto;
+  border-radius: var(--nod-radius-md);
+}
+
+.pic-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr));
+  gap: 14px;
+}
+
+/* The price stands at the end of a choice, so nothing may cut it off before he turns it on. */
+.web-setup .pic-choices {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.pic-card .pic-choices {
+  padding: 8px 8px 10px;
+}
+
+.pic-pick {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.pic-pick .input,
+.pic-key .input {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  padding: 0 34px 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--nod-radius-md);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 14.5px;
+}
+
+.pic-pick .plan-select > .icon {
+  top: 13px;
+}
+
+.pic-limit {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  color: var(--ink);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pic-limit output {
+  min-width: 52px;
+  text-align: center;
+}
+
+.pic-key {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.pic-key .input {
+  padding-right: 14px;
+}
+
+.pic-key .button {
+  min-height: 40px;
+}
+
+.web-recent .pic-job {
+  grid-template-columns: 17px minmax(0, 1fr) auto 92px;
+  align-items: center;
+}
+
+.pic-job > .icon {
+  color: var(--faint);
+}
+
+.pic-job .web-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.pic-open {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.pic-open:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 560px) {
+  .web-recent .pic-job {
+    grid-template-columns: 17px minmax(0, 1fr) auto;
+  }
+
+  .pic-job .web-title {
+    grid-column: auto;
+  }
+
+  .pic-job time {
+    display: none;
+  }
+}

@@ -71,13 +71,14 @@ def shaped(raw):
     start, end = when(raw.get("start") or {}), when(raw.get("end") or {})
     if start is None or end is None or not raw.get("id"):
         return None
-    host = raw.get("organizer") or {}
+    host, maker = raw.get("organizer") or {}, raw.get("creator") or {}
     return event(
         key=raw["id"], uid=raw.get("iCalUID") or "", title=raw.get("summary"), start=start, end=end, place=raw.get("location"), note=plain(raw.get("description")),
         people=[dict(person(each.get("displayName"), each.get("email"), ANSWERS.get(each.get("responseStatus"), "")), me=bool(each.get("self")))
                 for each in raw.get("attendees") or [] if isinstance(each, dict) and not each.get("resource")],
         host=person(host.get("displayName"), host.get("email")) if host else None, his=not host or bool(host.get("self")), series=raw.get("recurringEventId") or "",
-        maybe=raw.get("status") == "tentative", free=raw.get("transparency") == "transparent", link=raw.get("htmlLink") or "", ref=raw["id"])
+        maybe=raw.get("status") == "tentative", free=raw.get("transparency") == "transparent", link=raw.get("htmlLink") or "", ref=raw["id"],
+        maker=person(maker.get("displayName"), maker.get("email")) if maker else None)
 
 
 def plain(text):
