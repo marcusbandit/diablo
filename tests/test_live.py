@@ -453,8 +453,8 @@ def test_the_warm_sessions_take_turns_and_only_the_newest_word_waits():
         assert done.wait(10)
         assert got[-1] == "word5"
         safe = []
-        mind.safe(view.rows[0], lambda ok: (safe.append(ok), done.set()))
         done.clear()
+        mind.safe(view.rows[0], lambda ok: (safe.append(ok), done.set()))
         assert done.wait(10) and safe == [True]
         assert log.judges["opus"]["cost"] == pytest.approx(0.01 * log.judges["opus"]["asked"])
     finally:
