@@ -20,12 +20,11 @@ LOCK = "lock"
 IDLE = "idle"
 NOTIFY = "notify"
 LAUNCH = "launch"
-OVERLAY = "overlay"
 IPC = "ipc"
+OVERLAY = "overlay"
 
-SEAMS = (AUDIO, MIXER, WINDOWS, INPUT, CAPTURE, OCR, ACCESSIBILITY, CLIPBOARD, MEDIA, LOCK, IDLE, NOTIFY, LAUNCH, IPC)
-# What the hub is told of: the seams, and the overlay, which presence/ draws without one.
-REPORTED = (*SEAMS, OVERLAY)
+SEAMS = (AUDIO, MIXER, WINDOWS, INPUT, CAPTURE, OCR, ACCESSIBILITY, CLIPBOARD, MEDIA, LOCK, IDLE, NOTIFY, LAUNCH, IPC,
+         OVERLAY)
 
 
 class Unsupported(RuntimeError):
@@ -234,6 +233,14 @@ class Ipc(Protocol):
         """Puts every line sent to a path into sink, from a thread of its own, until this process ends."""
 
 
+class Overlay(Protocol):
+    def draws(self) -> bool:
+        """Whether something shows the cards voice/presence.py keeps."""
+
+    def boxes(self) -> list:
+        """Every (x, y, w, h) it draws in right now, in global logical pixels."""
+
+
 class Platform:
     """An adapter: one object per seam, and the seams it implements."""
 
@@ -254,6 +261,7 @@ class Platform:
     notify: Notify
     launch: Launch
     ipc: Ipc
+    overlay: Overlay
 
     def capabilities(self):
         return set(self.CAPABILITIES)
@@ -263,7 +271,7 @@ class Platform:
 
     def report(self):
         """Every capability the hub is told of, and whether this platform has it (hub/deskcan.py)."""
-        return {name: self.has(name) for name in REPORTED}
+        return {name: self.has(name) for name in SEAMS}
 
     def __repr__(self):
         return f"<platform {self.name}: {', '.join(sorted(self.CAPABILITIES)) or 'nothing'}>"

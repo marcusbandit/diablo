@@ -1,9 +1,9 @@
 """Words in live mode that used to be read wrong: a yes for a held button, a stop inside a search, a pause right after an
-act, going back by seconds, and two controls that fit equally well (voice/live.py, voice/livequeue.py)."""
+act, going back by seconds, and two controls that fit equally well (voice/modules/live/live.py, voice/modules/live/livequeue.py)."""
 
 from test_live import Eye, Talk, thing, window
 
-from voice import live, livequeue
+from voice.modules.live import live, livequeue
 
 
 class Approving(Eye):

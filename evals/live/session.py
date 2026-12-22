@@ -1,10 +1,10 @@
-"""The session the replay talks to: voice/live.py as it is, but deaf to the mouse and keys on this desk, which are not
+"""The session the replay talks to: voice/modules/live/live.py as it is, but deaf to the mouse and keys on this desk, which are not
 the rig's. With "judges" it also writes what Jev and Opus were asked and said to stderr; all of it is invented here."""
 
 import sys
 import time
 
-from voice import handwatch, live, liveplan
+from voice.modules.live import handwatch, live, liveplan
 
 
 def told(cls, name, show):

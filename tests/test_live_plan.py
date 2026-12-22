@@ -1,4 +1,4 @@
-"""The steps ahead and typing in a live session (voice/liveplan.py, voice/live.py)."""
+"""The steps ahead and typing in a live session (voice/modules/live/liveplan.py, voice/modules/live/live.py)."""
 
 import json
 import threading
@@ -7,7 +7,8 @@ import time
 import pytest
 from test_live import Talk, thing, window
 
-from voice import hands, live, liveback, livelog, liveplan, reflex
+from voice import hands, reflex
+from voice.modules.live import live, liveback, livelog, liveplan
 
 
 class Planner:

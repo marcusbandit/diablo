@@ -15,8 +15,8 @@ from voice.platform import base, linux_hyprland, null
 REAL_COMPONENTS = True
 FLEET = "hubbox hub t3; deskbox desktop t3; lapbox laptop t3"
 TOKEN = "desk-can-token"
-ALL = dict.fromkeys(base.REPORTED, True)
-NONE = dict.fromkeys(base.REPORTED, False)
+ALL = dict.fromkeys(base.SEAMS, True)
+NONE = dict.fromkeys(base.SEAMS, False)
 DESK = {tool.name for tool in tools.LISTED if tool.desk}
 
 
@@ -77,7 +77,7 @@ class TestWhatItSaid(Case):
         self.assertFalse(self.hear(NONE, ""))
         self.assertEqual(deskcan.lacks(), frozenset())
         self.assertTrue(self.hear(NONE, "DeskBox.example.com"))
-        self.assertEqual(deskcan.lacks(), set(base.REPORTED))
+        self.assertEqual(deskcan.lacks(), set(base.SEAMS))
         settings.set_setting("desktop.host", "lapbox")
         self.assertEqual(deskcan.lacks(), frozenset())
 
@@ -145,8 +145,8 @@ class TestTools(Case):
         self.assertEqual([need["needs"] for need in found["needs"]], ["a screen overlay on the desktop", "a way to tell him"])
 
     def test_every_need_is_one_a_desk_reports_and_has_words(self):
-        self.assertLessEqual({name for tool in tools.LISTED for name in tool.desk}, set(base.REPORTED))
-        self.assertEqual(set(deskcan.WORDS), set(base.REPORTED))
+        self.assertLessEqual({name for tool in tools.LISTED for name in tool.desk}, set(base.SEAMS))
+        self.assertEqual(set(deskcan.WORDS), set(base.SEAMS))
 
     def test_a_tool_that_reaches_the_desk_says_what_it_needs(self):
         """start_task hands work to Raphael, who needs none of these."""

@@ -11,7 +11,7 @@ Training data, all under DATA:
 - samples/room: the room with nobody talking, and the breaks between names in a setup
 - samples/live-pos, samples/live-neg: wakes from everyday use, his real calls and misfires,
   labelled by what followed (voice/ears.py wake_label), and near misses he judged himself
-  (voice/nearmiss.py)
+  (voice/modules/nearmiss/nearmiss.py)
 - samples/voices: near misses of the name said by many synthetic voices (synth_voices)
 - acav_head.bin: about 850 hours of other speech, music and noise as ready features, the
   first 2.4M rows of openWakeWord's public ACAV100M set, used as negatives
@@ -411,7 +411,7 @@ LIVE_KEEP = 2000
 
 
 def _reviewed(wav):
-    """Whether Marcus himself judged this clip (voice/nearmiss.py): those are never pruned."""
+    """Whether Marcus himself judged this clip (voice/modules/nearmiss/nearmiss.py): those are never pruned."""
     try:
         return bool(json.loads(wav.with_suffix(".json").read_text()).get("reviewed"))
     except (OSError, ValueError, AttributeError):

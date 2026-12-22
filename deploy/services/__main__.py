@@ -1,7 +1,7 @@
 import sys
 from pathlib import Path
 
-from . import SERVICES, units
+from . import every, units
 
 DEPLOY = Path(__file__).resolve().parent.parent
 
@@ -14,7 +14,7 @@ def main(args):
     if args:
         print("usage: python3 -m deploy.services [--write]", file=sys.stderr)
         return 2
-    for one in SERVICES:
+    for one in every():
         print(f"{one.name:<19} {one.box:<8} {one.by:<28} {', '.join(one.needs)}")
     return 0
 

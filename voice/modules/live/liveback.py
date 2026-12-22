@@ -104,7 +104,7 @@ class Acts:
 
 def field_again(target, view):
     """That field as it is now. One without a name is the one that still has the keyboard."""
-    from voice import liveplan
+    from voice.modules.live import liveplan
 
     same = [row for row in liveplan.fields(view) if (row.kind, row.text) == (target.kind, target.text)]
     same = [row for row in same if "focused" in row.states] or same

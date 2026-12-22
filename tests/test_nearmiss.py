@@ -11,7 +11,8 @@ from unittest import mock
 
 import numpy as np
 
-from voice import clips, ears, ears_api, hubclient, nearmiss, quiet, wake
+from voice import clips, ears, ears_api, hubclient, quiet, wake
+from voice.modules.nearmiss import nearmiss
 
 BARS = {"diablo": 0.97, "milim": 0.97}
 NOW = 1_800_000_000.0

@@ -428,6 +428,20 @@ class Ipc(null.NullIpc):
         return mailbox.listen(path, sink, name)
 
 
+class Overlay(null.NullOverlay):
+    """presence/, for as long as the module is on; with it off this answers as the null one does."""
+
+    def draws(self):
+        from .. import modules
+
+        return modules.on("presence")
+
+    def boxes(self):
+        from .. import clean
+
+        return clean.boxes()
+
+
 class LinuxHyprland(null.NullPlatform):
     name = "linux_hyprland"
     CAPABILITIES = frozenset({
@@ -450,3 +464,4 @@ class LinuxHyprland(null.NullPlatform):
         self.notify = Notify()
         self.launch = Launch()
         self.ipc = Ipc()
+        self.overlay = Overlay()

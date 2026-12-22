@@ -183,10 +183,16 @@ class System:
         return hue
 
     def hue_discover(self):
-        return self._room().discover()
+        try:
+            return self._room().discover()
+        except ModuleNotFoundError:
+            return []
 
     def hue_pair(self, host):
-        hue = self._room()
+        try:
+            hue = self._room()
+        except ModuleNotFoundError:
+            return None, "the folder room/ is not in this checkout"
         try:
             return hue.pair(host, devicetype=f"diablo#{self.hostname()[:18]}"), ""
         except hue.LinkButtonNotPressed:

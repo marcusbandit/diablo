@@ -1,7 +1,7 @@
 """The steps ahead in a live session (docs/live-session.md): at a pause a small Opus session of its own writes what his words
 ask for beyond the next press, one step a line, and the first is done while the rest is still being written.
 
-Nothing in here presses or types. voice/live.py finds each step's control in the window as it is then, and it goes
+Nothing in here presses or types. voice/modules/live/live.py finds each step's control in the window as it is then, and it goes
 through the same checks as a control he named himself. What is typed has to be what he said: a step whose words he
 did not say is thrown away, whatever stands on the screen."""
 
@@ -10,7 +10,7 @@ import re
 import threading
 from dataclasses import dataclass, field
 
-from . import hands, rolling
+from ... import hands, rolling
 
 MOST = 6
 TEXT_MOST = 300
@@ -185,7 +185,7 @@ def joining(holds, text):
 
 def fields(view):
     """What can be typed into, named or not."""
-    from . import reflex
+    from ... import reflex
 
     rows = getattr(getattr(view, "screen", None), "elements", None) or view.rows
     return [row for row in rows if row.kind in KINDS and row.node is not None and row.value is not None and "disabled" not in row.states and not reflex.private(row)

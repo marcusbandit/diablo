@@ -134,7 +134,7 @@ label that a setting or a rename fixes.
   image blocks.
 - hub/parts/mail/mailbox.py:581-620 hard. Mail triage runs `claude -p --output-format json --json-schema`
   and reads `structured_output`.
-- voice/live.py:2254-2352 hard. The live session keeps its own warm `claude -p` mind on the desktop
+- voice/modules/live/live.py:2254-2352 hard. The live session keeps its own warm `claude -p` mind on the desktop
   box: one process open between questions, partial text spoken early, an `interrupt` control
   request when he talks over it (2298), `total_cost_usd` and a `get_usage` control request. voice/reflex.py:686 runs
   `claude -p --model opus` for a hands plan. Both bypass the hub.
@@ -219,7 +219,7 @@ label that a setting or a rename fixes.
 
 - evals/voice/run.py:7-16, 40-45, 201-222 hard. The voice eval subclasses `ClaudeSession`, calls
   `run_claude` and starts fake tools through `--mcp-config` (evals/voice/fake_tools.py:9).
-  evals/live and evals/reflex inherit voice/live.py and voice/reflex.py.
+  evals/live and evals/reflex inherit voice/modules/live/live.py and voice/reflex.py.
 
 ## Ties to T3 Code
 
@@ -410,7 +410,7 @@ over a new route, `POST /v1/complete` with the hub token: system, text, images a
 out, nothing stored. The existing `/v1/chat/completions` (hub/server.py:2816) will not do: it is a
 full chat turn that drops the system message, stores the line in his history and runs the brain.
 
-The live session's mind (voice/live.py:2254) does not fit a call that returns text once. It keeps
+The live session's mind (voice/modules/live/live.py:2254) does not fit a call that returns text once. It keeps
 one process open between questions, speaks from partial text and stops an answer when he talks over
 it. It stays on Claude until there is a streaming small-brain route with cancel (step 13).
 
