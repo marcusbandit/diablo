@@ -50,7 +50,7 @@ PART = Part(
         "speaking up": ".proactive:config",
         "asking him": ".waiting:waiting_on_him",
     },
-    offers={"checkins": ".checkins", "onscreen": ".onscreen"},
+    offers={"checkins": ".checkins", "commands": ".commands", "onscreen": ".onscreen"},
     loops=(Loop("proactive offers", ".proactive:run"), Loop("interviews", ".interview:run"), Loop("spoken check-ins", ".checkins:run")),
     settings=SETTINGS,
     doc="docs/presence.md",

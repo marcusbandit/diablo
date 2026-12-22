@@ -255,6 +255,14 @@ class TestTestsLeaveHisCardAlone(unittest.TestCase):
         self.assertNotIn(ctl.STATE_DIR, (ctl.CARD.parent, ctl.CONTROL.parent))
         self.assertIsNone(workcard.handle("Stop."))
 
+    def test_without_the_workout_part_a_line_goes_on_as_usual(self):
+        from hub import parts
+        from voice import workcard
+
+        left = [part for part in parts.PARTS if part.id != "workout"]
+        with mock.patch.object(parts, "PARTS", left), mock.patch.object(workcard, "card_up", return_value=True):
+            self.assertIsNone(workcard.handle("start the timer"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -9,7 +9,7 @@ hub's direct route shares.
 import importlib.util
 from pathlib import Path
 
-from hub.parts.workout import cardwords
+from hub import parts
 
 CARDCTL = Path(__file__).resolve().parent.parent / "pushup" / "cardctl.py"
 _ctl = []
@@ -33,8 +33,9 @@ def card_up():
 
 def handle(text):
     """(words to say, the command's answer) when the line is a card command and a card is up, else None."""
-    found = cardwords.command(text)
-    if found is None or not card_up():
+    cardwords = parts.other("workout", "cardwords")
+    found = cardwords and cardwords.command(text)
+    if not found or not card_up():
         return None
     cmd, minutes = found
     answer = ctl().run(cmd, minutes)

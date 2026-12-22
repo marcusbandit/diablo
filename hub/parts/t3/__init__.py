@@ -34,7 +34,7 @@ PART = Part(
         "beside the line": ".said:beside",
         "about to speak": ".t3threads:voice_threads",
     },
-    offers={"t3link": ".t3link", "t3settle": ".t3settle", "boxes": ".charter:t3_boxes"},
+    offers={"t3link": ".t3link", "t3settle": ".t3settle", "boxes": ".charter:t3_boxes", "threadwords": ".threadwords"},
     tables=".store:TABLES",
     loops=(Loop("T3 links", ".watch:keep_links"), Loop("T3 watches", ".watch:run"), Loop("T3 threads", ".t3threads:run")),
     rooms=(
