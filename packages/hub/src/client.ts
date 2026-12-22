@@ -1,6 +1,6 @@
 import type { CameraStatus } from "./camera";
 import type { SaidHistory, SaidStanding } from "./practice";
-import type { NewOrder, Order, OrderList } from "./orders";
+import type { Hook, NewOrder, Order, OrderList } from "./orders";
 import type { ComingTimes, NewSchedule, Schedule, ScheduleChange, ScheduleList, ScheduleRun, WholeRun } from "./schedules";
 import { sseParser } from "./sse";
 import type { Artifact, ArtifactAbout, ArtifactHead, ArtifactListed } from "./artifacts";
@@ -196,6 +196,33 @@ export class Hub {
   /** Makes a waiting device his. Only a device that already is may say so. */
   async approveDevice(id: number): Promise<void> {
     await this.request("POST", `/v1/devices/${id}/approve`);
+  }
+
+  /** The web addresses that can start a standing order, with their latest calls. The addresses themselves stay with the hub. */
+  async hooks(): Promise<Hook[]> {
+    return (await this.request<{ hooks: Hook[] }>("GET", "/v1/hooks")).hooks;
+  }
+
+  addHook(name: string): Promise<unknown> {
+    return this.request("POST", "/v1/hooks", { name });
+  }
+
+  /** The whole address, secret and all, for him to copy. */
+  async hookAddress(id: number): Promise<string> {
+    return (await this.request<{ address: string }>("GET", `/v1/hooks/${id}/address`)).address;
+  }
+
+  /** The key its calls are signed with, "" to take any call. */
+  signHook(id: number, key: string): Promise<unknown> {
+    return this.request("PUT", `/v1/hooks/${id}/key`, { key });
+  }
+
+  testHook(id: number): Promise<unknown> {
+    return this.request("POST", `/v1/hooks/${id}/test`);
+  }
+
+  deleteHook(id: number): Promise<unknown> {
+    return this.request("DELETE", `/v1/hooks/${id}`);
   }
 
   async revokeDevice(id: number): Promise<void> {

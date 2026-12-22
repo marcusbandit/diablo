@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { errorText, useHub } from "../../lib/hub";
 import { useToast } from "../../lib/toast";
 import { Icon } from "../../ui/Icon";
+import { Hooks } from "./Hooks";
 import { emptyOrder, orderDraft, type OrderDraft } from "./order";
 import { OrderCard } from "./OrderCard";
 import { OrderForm } from "./OrderForm";
@@ -19,7 +20,7 @@ const PAGE = 50;
 
 /** Everything that runs without him: what comes, what starts when something happens, what is paused, and what became of it. */
 export function Schedules() {
-  const { list, orders, error, reload } = useSchedules();
+  const { list, orders, hooks, error, reload } = useSchedules();
   const [tab, setTab] = useState<Tab>("upcoming");
   const [form, setForm] = useState<{ row?: Schedule; start: Draft } | null>(null);
   const [order, setOrder] = useState<{ row?: Order; start: OrderDraft } | null>(null);
@@ -83,6 +84,7 @@ export function Schedules() {
               <strong>{tab === "paused" ? P.empty_paused : tab === "orders" ? P.empty_orders : P.empty_upcoming}</strong>
             </div>
           )}
+          {tab === "orders" && orders?.triggers.some((each) => each.kind === "web.hook") ? <Hooks hooks={hooks} writable={orders.writable} zone={zone} onChanged={reload} /> : null}
           {tab === "upcoming" && list.ideas.length && writable ? (
             <section className="plan-ideas">
               <h2>{P.ideas}</h2>

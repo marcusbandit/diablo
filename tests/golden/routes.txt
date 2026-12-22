@@ -4,6 +4,7 @@ DELETE /v1/calendars/{account_id} remove require_token
 DELETE /v1/chatapps/{app_id} leave require_token
 DELETE /v1/connections/{connection_id} remove require_token
 DELETE /v1/devices/{device_id} revoke_device require_token
+DELETE /v1/hooks/{number} delete_hook his require_token
 DELETE /v1/keys/{service} remove_key require_token
 DELETE /v1/orders/{number} delete_order require_token
 DELETE /v1/phone/recipes/{name} phone_recipe_remove require_token
@@ -66,6 +67,8 @@ GET /v1/health health open
 GET /v1/health/meals health_meals_state require_token
 GET /v1/hearing hearing_words require_token
 GET /v1/history history require_token
+GET /v1/hooks list_hooks require_token
+GET /v1/hooks/{number}/address hook_address his require_token
 GET /v1/interviews interview_list require_token
 GET /v1/interviews/{interview_id} interview_get require_token
 GET /v1/keys read_keys require_token
@@ -145,6 +148,7 @@ PATCH /v1/skills/{name} switch require_token
 PATCH /v1/threads/{thread_id} patch_thread require_token
 POST /api/phone phone_report open
 POST /api/phone/request phone_request open
+POST /h/{secret} called open
 POST /v1/act act require_token
 POST /v1/activity activity_report require_token
 POST /v1/artifacts/take take require_token
@@ -201,6 +205,8 @@ POST /v1/furigana furigana_readings require_token
 POST /v1/gate/run run_gated require_token
 POST /v1/health/meals health_meals require_token
 POST /v1/health/records health_records require_token
+POST /v1/hooks add_hook his require_token
+POST /v1/hooks/{number}/test test_hook his require_token
 POST /v1/interviews interview_create require_token
 POST /v1/interviews/{interview_id}/answer interview_answer require_token
 POST /v1/interviews/{interview_id}/cancel interview_cancel require_token
@@ -288,6 +294,7 @@ PUT /v1/browser/use use require_token
 PUT /v1/character write_character require_token
 PUT /v1/coach/settings coach_settings_put require_token
 PUT /v1/connections/{connection_id}/tools gate require_token
+PUT /v1/hooks/{number}/key sign_hook his require_token
 PUT /v1/keys/{service} write_key require_token
 PUT /v1/pictures change require_token
 PUT /v1/pins/{message_id} put_pin require_token

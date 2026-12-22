@@ -3059,7 +3059,7 @@
      },
      "kind": {
       "type": "string",
-      "description": "what it starts on, with its filters: mail (from, subject, category, important, name, account); parcel (state, shop, carrier); github.build (repo, workflow); calendar.new (who, calendar); github.review (from, repo, title); calendar.changed (who, calendar, change); github.issue (from, repo, title); calendar.soon (who, calendar); t3.thread (state, title); network.device (device, state); chats.message (from, app); connection.poll (text)"
+      "description": "what it starts on, with its filters: mail (from, subject, category, important, name, account); parcel (state, shop, carrier); github.build (repo, workflow); calendar.new (who, calendar); github.review (from, repo, title); calendar.changed (who, calendar, change); github.issue (from, repo, title); calendar.soon (who, calendar); t3.thread (state, title); network.device (device, state); chats.message (from, app); connection.poll (text); web.hook (hook, text)"
      },
      "filters": {
       "type": "object",

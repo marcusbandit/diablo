@@ -20,6 +20,6 @@ PART = Part(
         "shown in turn": ".asking:shown",
         "action connection": ".asking:decided",
     },
-    offers={"looking": ".looking"},
+    offers={"keyring": ".keyring", "looking": ".looking"},
     doc="docs/connections.md",
 )
