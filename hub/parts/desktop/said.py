@@ -2,8 +2,8 @@
 
 import asyncio
 
-from ... import answering, approval, brains, parts, personas, questions
-from . import interview, proactive, waiting
+from ... import answering, approval, db, parts, personas, questions
+from . import deskcards, interview, ownwords, proactive, waiting
 
 
 async def interviewed(line):
@@ -37,12 +37,20 @@ async def offered(line):
 
 async def _offered(line):
     found = proactive.pending_offer()
-    if found is None or not questions.theirs(found, line.to) or \
-            any(questions.stamp(q) > questions.stamp(found) for q in answering.open_in(brains.MAIN) if questions.theirs(q, line.to)) or \
-            answering.newer_card(found, line.to):
+    choice = ownwords.reply_for(found, line.text) if found is not None and questions.theirs(found, line.to) else None
+    if choice is None or await asyncio.to_thread(asked_else, found, line):
         return None
-    out = await line.settle(found, proactive.reply_for(found, line.text))
+    out = await line.settle(found, choice)
     if out is None:
         return None
     persona = personas.spoke(parts.ask("persona asking", found) or personas.DIABLO)
     return dict(out, backend="proactive", threads=[], persona=persona)
+
+
+def asked_else(offer, line):
+    """Whether the line may be for something he was asked after the offer. A short yes or no may be for whatever a reply
+    asked since, unless he said it right after hearing the offer. An answer that names an option of the card is only in
+    doubt when another question waits."""
+    said = " ".join((db.get_message(offer.get("message") or 0) or {"text": ""})["text"].split())
+    heard = line.asked is not None and " ".join(line.asked.question.split()) in said
+    return answering.asked_since(offer, line.section["id"], line.to, lines=deskcards.reply_choice(line.text) is not None and not heard)

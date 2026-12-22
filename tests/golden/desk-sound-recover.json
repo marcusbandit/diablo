@@ -1,0 +1,127 @@
+{
+ "soft, all well": {
+  "gave": null,
+  "ran": [
+   "run pw-dump timeout=3",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.0079996338, 0.0079996338 ] }' timeout=3",
+   "run pw-dump timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 1.0000000000, 1.0000000000 ] }' timeout=3"
+  ]
+ },
+ "from before the soft volume, all well": {
+  "gave": null,
+  "ran": [
+   "run pw-dump timeout=3",
+   "run pactl set-sink-input-volume 7 65536 65536 timeout=3",
+   "run pw-dump timeout=3"
+  ]
+ },
+ "nothing saved, all well": {
+  "gave": null,
+  "ran": [
+   "run pw-dump timeout=3"
+  ]
+ },
+ "soft, no PipeWire tools": {
+  "gave": null,
+  "ran": [
+   "2 times:",
+   "  run pw-dump timeout=3"
+  ]
+ },
+ "from before the soft volume, no PipeWire tools": {
+  "gave": null,
+  "ran": [
+   "2 times:",
+   "  run pw-dump timeout=3"
+  ]
+ },
+ "nothing saved, no PipeWire tools": {
+  "gave": null,
+  "ran": [
+   "run pw-dump timeout=3"
+  ]
+ },
+ "soft, nothing answers": {
+  "gave": null,
+  "ran": [
+   "2 times:",
+   "  run pw-dump timeout=3"
+  ]
+ },
+ "from before the soft volume, nothing answers": {
+  "gave": null,
+  "ran": [
+   "2 times:",
+   "  run pw-dump timeout=3"
+  ]
+ },
+ "nothing saved, nothing answers": {
+  "gave": null,
+  "ran": [
+   "run pw-dump timeout=3"
+  ]
+ },
+ "soft, everything hangs": {
+  "gave": null,
+  "ran": [
+   "2 times:",
+   "  run pw-dump timeout=3"
+  ]
+ },
+ "from before the soft volume, everything hangs": {
+  "gave": null,
+  "ran": [
+   "2 times:",
+   "  run pw-dump timeout=3"
+  ]
+ },
+ "nothing saved, everything hangs": {
+  "gave": null,
+  "ran": [
+   "run pw-dump timeout=3"
+  ]
+ },
+ "soft, volumes cannot be set": {
+  "gave": null,
+  "ran": [
+   "run pw-dump timeout=3",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 1.0000000000, 1.0000000000 ] }' timeout=3",
+   "run pw-dump timeout=3"
+  ]
+ },
+ "from before the soft volume, volumes cannot be set": {
+  "gave": null,
+  "ran": [
+   "2 times:",
+   "  run pw-dump timeout=3"
+  ]
+ },
+ "nothing saved, volumes cannot be set": {
+  "gave": null,
+  "ran": [
+   "run pw-dump timeout=3"
+  ]
+ },
+ "soft, no players": {
+  "gave": null,
+  "ran": [
+   "run pw-dump timeout=3",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 1.0000000000, 1.0000000000 ] }' timeout=3",
+   "run pw-dump timeout=3"
+  ]
+ },
+ "from before the soft volume, no players": {
+  "gave": null,
+  "ran": [
+   "2 times:",
+   "  run pw-dump timeout=3"
+  ]
+ },
+ "nothing saved, no players": {
+  "gave": null,
+  "ran": [
+   "run pw-dump timeout=3"
+  ]
+ }
+}

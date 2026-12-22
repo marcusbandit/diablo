@@ -291,7 +291,7 @@ a pick or a new default, is heard on the very next spoken reply.
 ## How much Japanese he speaks
 
 Two things decide it: his green words say which Japanese Diablo and Milim may use, and his level says how
-much of it and in what shape (hub/japanese.py).
+much of it and in what shape (hub/parts/practice/japanese.py).
 
 **Only green words.** Every word has one colour, worked out in hub/parts/practice/green.py from his tries and nothing else:
 

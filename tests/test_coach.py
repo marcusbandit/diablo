@@ -9,7 +9,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import answers, charter, db, furigana, intro, japanese, lockguard, tools, turnnotes
+from hub import answers, charter, db, furigana, intro, lockguard, tools, turnnotes
+from hub.parts.practice import japanese
 from hub.parts.practice import coach, green, practice
 from hub.parts.practice import store as practicestore
 from hub.parts.practice import turns
@@ -469,7 +470,7 @@ class GreenWordsCase(CoachCase):
                 mock.patch.object(japanese, "note", return_value="[japanese]") as made:
             turns.note(turnnotes.Asked(text="hello", his=True))
         self.assertEqual([word["word"] for word in made.call_args.kwargs["green"]], ["もちろん"])
-        with mock.patch.object(intro.japanese, "opened", return_value="") as made:
+        with mock.patch.object(japanese, "opened", return_value="") as made:
             intro.greened("Sure, adding it now.", "hello", random)
         self.assertEqual([word["word"] for word in made.call_args.kwargs["green"]], ["もちろん"])
 

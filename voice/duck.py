@@ -47,6 +47,8 @@ import threading
 import time
 from pathlib import Path
 
+from . import platform
+
 log = logging.getLogger("diablo.duck")
 
 CONFIG_FILE = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "diablo" / "duck.json"
@@ -97,7 +99,8 @@ def save_settings(changes, path=None):
 
 
 class PipeWire:
-    """The playback streams, read with pw-dump and turned down through their soft volume.
+    """What the Linux mixer seam is made of: the playback streams, read with pw-dump and turned down through
+    their soft volume.
 
     A stream has two volumes. channelVolumes is the one pactl, pavucontrol and the app itself
     set, and WirePlumber saves it per app. softVolumes is the gain PipeWire applies, which a
@@ -174,6 +177,19 @@ class PipeWire:
             return False
         gains = ", ".join(f"{linear(v):.10f}" for v in values)
         return self._run(["pw-cli", "set-param", str(node), "Props", f"{{ softVolumes: [ {gains} ] }}"]) is not None
+
+
+class Mixer:
+    """The mixer seam of this platform, as the duck asks for it. Without one there are no streams to turn down."""
+
+    def streams(self):
+        return platform.standing().mixer.streams()
+
+    def set_soft(self, index, values):
+        return platform.act("mixer", "set_soft", index, values)[0]
+
+    def set_volume(self, index, values):
+        return platform.act("mixer", "set_volume", index, values)[0]
 
 
 def discord(props):
@@ -262,7 +278,7 @@ class Ducker:
     """One per ears process. update() follows the ears' state; the thread does the rest."""
 
     def __init__(self, backend=None, config_file=None, state_file=None, clock=time.monotonic, wall=time.time):
-        self.backend = backend or PipeWire()
+        self.backend = backend or Mixer()
         self.config_file = config_file or CONFIG_FILE
         self.state_file = Path(state_file or STATE_FILE)
         self.clock, self.wall = clock, wall

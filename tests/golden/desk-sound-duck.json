@@ -1,0 +1,381 @@
+{
+ "a conversation, all well": {
+  "gave": [
+   [
+    7,
+    8
+   ],
+   []
+  ],
+  "ran": [
+   "run pw-dump timeout=3",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.3943687292, 0.3943687292 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.1971846327, 0.1971846327 ] }' timeout=3",
+   "sleep 0.03",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.1016283004, 0.1016283004 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.0508141015, 0.0508141015 ] }' timeout=3",
+   "sleep 0.03",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.0079996338, 0.0079996338 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.0039997791, 0.0039997791 ] }' timeout=3",
+   "run pw-dump timeout=3",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.0079996338, 0.0079996338 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.0039997791, 0.0039997791 ] }' timeout=3",
+   "run pw-cli set-param 111 Props '{ softVolumes: [ 0.3943687292, 0.3943687292 ] }' timeout=3",
+   "sleep 0.03",
+   "run pw-cli set-param 111 Props '{ softVolumes: [ 0.1016283004, 0.1016283004 ] }' timeout=3",
+   "sleep 0.03",
+   "run pw-cli set-param 111 Props '{ softVolumes: [ 0.0079996338, 0.0079996338 ] }' timeout=3",
+   "run pw-dump timeout=3",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.0370361893, 0.0370361893 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.0185180297, 0.0185180297 ] }' timeout=3",
+   "run pw-cli set-param 111 Props '{ softVolumes: [ 0.0370361893, 0.0370361893 ] }' timeout=3",
+   "sleep 0.05",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.1016283004, 0.1016283004 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.0508141015, 0.0508141015 ] }' timeout=3",
+   "run pw-cli set-param 111 Props '{ softVolumes: [ 0.1016283004, 0.1016283004 ] }' timeout=3",
+   "sleep 0.05",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.2159983521, 0.2159983521 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.1079992255, 0.1079992255 ] }' timeout=3",
+   "run pw-cli set-param 111 Props '{ softVolumes: [ 0.2159983521, 0.2159983521 ] }' timeout=3",
+   "sleep 0.05",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.3943687292, 0.3943687292 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.1971846327, 0.1971846327 ] }' timeout=3",
+   "run pw-cli set-param 111 Props '{ softVolumes: [ 0.3943687292, 0.3943687292 ] }' timeout=3",
+   "sleep 0.05",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.6509618169, 0.6509618169 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.3254815541, 0.3254815541 ] }' timeout=3",
+   "run pw-cli set-param 111 Props '{ softVolumes: [ 0.6509618169, 0.6509618169 ] }' timeout=3",
+   "sleep 0.05",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 1.0000000000, 1.0000000000 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.5000012207, 0.5000012207 ] }' timeout=3",
+   "run pw-cli set-param 111 Props '{ softVolumes: [ 1.0000000000, 1.0000000000 ] }' timeout=3",
+   "run pw-dump timeout=3"
+  ]
+ },
+ "a dim, all well": {
+  "gave": null,
+  "ran": [
+   "run pw-dump timeout=3",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.5787037037, 0.5787037037 ] }' timeout=3",
+   "sleep 0.03",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.2962962963, 0.2962962963 ] }' timeout=3",
+   "sleep 0.03",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.1250000000, 0.1250000000 ] }' timeout=3",
+   "run pw-dump timeout=3",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.1984953704, 0.1984953704 ] }' timeout=3",
+   "sleep 0.05",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.2962962963, 0.2962962963 ] }' timeout=3",
+   "sleep 0.05",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.4218750000, 0.4218750000 ] }' timeout=3",
+   "sleep 0.05",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.5787037037, 0.5787037037 ] }' timeout=3",
+   "sleep 0.05",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.7702546296, 0.7702546296 ] }' timeout=3",
+   "sleep 0.05",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 1.0000000000, 1.0000000000 ] }' timeout=3"
+  ]
+ },
+ "stopping, all well": {
+  "gave": null,
+  "ran": [
+   "run pw-dump timeout=3",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.3943687292, 0.3943687292 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.1971846327, 0.1971846327 ] }' timeout=3",
+   "sleep 0.03",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.1016283004, 0.1016283004 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.0508141015, 0.0508141015 ] }' timeout=3",
+   "sleep 0.03",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.0079996338, 0.0079996338 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.0039997791, 0.0039997791 ] }' timeout=3",
+   "run pw-dump timeout=3",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 1.0000000000, 1.0000000000 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.5000012207, 0.5000012207 ] }' timeout=3"
+  ]
+ },
+ "calls, all well": {
+  "gave": [
+   12
+  ],
+  "ran": [
+   "run pw-dump timeout=3"
+  ]
+ },
+ "a conversation, no PipeWire tools": {
+  "gave": [
+   [],
+   []
+  ],
+  "ran": [
+   "3 times:",
+   "  run pw-dump timeout=3"
+  ]
+ },
+ "a dim, no PipeWire tools": {
+  "gave": null,
+  "ran": [
+   "2 times:",
+   "  run pw-dump timeout=3"
+  ]
+ },
+ "stopping, no PipeWire tools": {
+  "gave": null,
+  "ran": [
+   "run pw-dump timeout=3"
+  ]
+ },
+ "calls, no PipeWire tools": {
+  "gave": [],
+  "ran": [
+   "run pw-dump timeout=3"
+  ]
+ },
+ "a conversation, nothing answers": {
+  "gave": [
+   [],
+   []
+  ],
+  "ran": [
+   "3 times:",
+   "  run pw-dump timeout=3"
+  ]
+ },
+ "a dim, nothing answers": {
+  "gave": null,
+  "ran": [
+   "2 times:",
+   "  run pw-dump timeout=3"
+  ]
+ },
+ "stopping, nothing answers": {
+  "gave": null,
+  "ran": [
+   "run pw-dump timeout=3"
+  ]
+ },
+ "calls, nothing answers": {
+  "gave": [],
+  "ran": [
+   "run pw-dump timeout=3"
+  ]
+ },
+ "a conversation, everything hangs": {
+  "gave": [
+   [],
+   []
+  ],
+  "ran": [
+   "3 times:",
+   "  run pw-dump timeout=3"
+  ]
+ },
+ "a dim, everything hangs": {
+  "gave": null,
+  "ran": [
+   "2 times:",
+   "  run pw-dump timeout=3"
+  ]
+ },
+ "stopping, everything hangs": {
+  "gave": null,
+  "ran": [
+   "run pw-dump timeout=3"
+  ]
+ },
+ "calls, everything hangs": {
+  "gave": [],
+  "ran": [
+   "run pw-dump timeout=3"
+  ]
+ },
+ "a conversation, volumes cannot be set": {
+  "gave": [
+   [
+    7,
+    8
+   ],
+   []
+  ],
+  "ran": [
+   "run pw-dump timeout=3",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.3943687292, 0.3943687292 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.1971846327, 0.1971846327 ] }' timeout=3",
+   "sleep 0.03",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.1016283004, 0.1016283004 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.0508141015, 0.0508141015 ] }' timeout=3",
+   "sleep 0.03",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.0079996338, 0.0079996338 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.0039997791, 0.0039997791 ] }' timeout=3",
+   "run pw-dump timeout=3",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.0079996338, 0.0079996338 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.0039997791, 0.0039997791 ] }' timeout=3",
+   "run pw-cli set-param 111 Props '{ softVolumes: [ 0.3943687292, 0.3943687292 ] }' timeout=3",
+   "sleep 0.03",
+   "run pw-cli set-param 111 Props '{ softVolumes: [ 0.1016283004, 0.1016283004 ] }' timeout=3",
+   "sleep 0.03",
+   "run pw-cli set-param 111 Props '{ softVolumes: [ 0.0079996338, 0.0079996338 ] }' timeout=3",
+   "run pw-dump timeout=3",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.0370361893, 0.0370361893 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.0185180297, 0.0185180297 ] }' timeout=3",
+   "run pw-cli set-param 111 Props '{ softVolumes: [ 0.0370361893, 0.0370361893 ] }' timeout=3",
+   "sleep 0.05",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.1016283004, 0.1016283004 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.0508141015, 0.0508141015 ] }' timeout=3",
+   "run pw-cli set-param 111 Props '{ softVolumes: [ 0.1016283004, 0.1016283004 ] }' timeout=3",
+   "sleep 0.05",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.2159983521, 0.2159983521 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.1079992255, 0.1079992255 ] }' timeout=3",
+   "run pw-cli set-param 111 Props '{ softVolumes: [ 0.2159983521, 0.2159983521 ] }' timeout=3",
+   "sleep 0.05",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.3943687292, 0.3943687292 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.1971846327, 0.1971846327 ] }' timeout=3",
+   "run pw-cli set-param 111 Props '{ softVolumes: [ 0.3943687292, 0.3943687292 ] }' timeout=3",
+   "sleep 0.05",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.6509618169, 0.6509618169 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.3254815541, 0.3254815541 ] }' timeout=3",
+   "run pw-cli set-param 111 Props '{ softVolumes: [ 0.6509618169, 0.6509618169 ] }' timeout=3",
+   "sleep 0.05",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 1.0000000000, 1.0000000000 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.5000012207, 0.5000012207 ] }' timeout=3",
+   "run pw-cli set-param 111 Props '{ softVolumes: [ 1.0000000000, 1.0000000000 ] }' timeout=3",
+   "run pw-dump timeout=3"
+  ]
+ },
+ "a dim, volumes cannot be set": {
+  "gave": null,
+  "ran": [
+   "run pw-dump timeout=3",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.5787037037, 0.5787037037 ] }' timeout=3",
+   "sleep 0.03",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.2962962963, 0.2962962963 ] }' timeout=3",
+   "sleep 0.03",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.1250000000, 0.1250000000 ] }' timeout=3",
+   "run pw-dump timeout=3"
+  ]
+ },
+ "stopping, volumes cannot be set": {
+  "gave": null,
+  "ran": [
+   "run pw-dump timeout=3",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.3943687292, 0.3943687292 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.1971846327, 0.1971846327 ] }' timeout=3",
+   "sleep 0.03",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.1016283004, 0.1016283004 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.0508141015, 0.0508141015 ] }' timeout=3",
+   "sleep 0.03",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.0079996338, 0.0079996338 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.0039997791, 0.0039997791 ] }' timeout=3",
+   "run pw-dump timeout=3",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 1.0000000000, 1.0000000000 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.5000012207, 0.5000012207 ] }' timeout=3"
+  ]
+ },
+ "calls, volumes cannot be set": {
+  "gave": [
+   12
+  ],
+  "ran": [
+   "run pw-dump timeout=3"
+  ]
+ },
+ "a conversation, no players": {
+  "gave": [
+   [
+    7,
+    8
+   ],
+   []
+  ],
+  "ran": [
+   "run pw-dump timeout=3",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.3943687292, 0.3943687292 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.1971846327, 0.1971846327 ] }' timeout=3",
+   "sleep 0.03",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.1016283004, 0.1016283004 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.0508141015, 0.0508141015 ] }' timeout=3",
+   "sleep 0.03",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.0079996338, 0.0079996338 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.0039997791, 0.0039997791 ] }' timeout=3",
+   "run pw-dump timeout=3",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.0079996338, 0.0079996338 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.0039997791, 0.0039997791 ] }' timeout=3",
+   "run pw-cli set-param 111 Props '{ softVolumes: [ 0.3943687292, 0.3943687292 ] }' timeout=3",
+   "sleep 0.03",
+   "run pw-cli set-param 111 Props '{ softVolumes: [ 0.1016283004, 0.1016283004 ] }' timeout=3",
+   "sleep 0.03",
+   "run pw-cli set-param 111 Props '{ softVolumes: [ 0.0079996338, 0.0079996338 ] }' timeout=3",
+   "run pw-dump timeout=3",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.0370361893, 0.0370361893 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.0185180297, 0.0185180297 ] }' timeout=3",
+   "run pw-cli set-param 111 Props '{ softVolumes: [ 0.0370361893, 0.0370361893 ] }' timeout=3",
+   "sleep 0.05",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.1016283004, 0.1016283004 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.0508141015, 0.0508141015 ] }' timeout=3",
+   "run pw-cli set-param 111 Props '{ softVolumes: [ 0.1016283004, 0.1016283004 ] }' timeout=3",
+   "sleep 0.05",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.2159983521, 0.2159983521 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.1079992255, 0.1079992255 ] }' timeout=3",
+   "run pw-cli set-param 111 Props '{ softVolumes: [ 0.2159983521, 0.2159983521 ] }' timeout=3",
+   "sleep 0.05",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.3943687292, 0.3943687292 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.1971846327, 0.1971846327 ] }' timeout=3",
+   "run pw-cli set-param 111 Props '{ softVolumes: [ 0.3943687292, 0.3943687292 ] }' timeout=3",
+   "sleep 0.05",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.6509618169, 0.6509618169 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.3254815541, 0.3254815541 ] }' timeout=3",
+   "run pw-cli set-param 111 Props '{ softVolumes: [ 0.6509618169, 0.6509618169 ] }' timeout=3",
+   "sleep 0.05",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 1.0000000000, 1.0000000000 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.5000012207, 0.5000012207 ] }' timeout=3",
+   "run pw-cli set-param 111 Props '{ softVolumes: [ 1.0000000000, 1.0000000000 ] }' timeout=3",
+   "run pw-dump timeout=3"
+  ]
+ },
+ "a dim, no players": {
+  "gave": null,
+  "ran": [
+   "run pw-dump timeout=3",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.5787037037, 0.5787037037 ] }' timeout=3",
+   "sleep 0.03",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.2962962963, 0.2962962963 ] }' timeout=3",
+   "sleep 0.03",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.1250000000, 0.1250000000 ] }' timeout=3",
+   "run pw-dump timeout=3",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.1984953704, 0.1984953704 ] }' timeout=3",
+   "sleep 0.05",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.2962962963, 0.2962962963 ] }' timeout=3",
+   "sleep 0.05",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.4218750000, 0.4218750000 ] }' timeout=3",
+   "sleep 0.05",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.5787037037, 0.5787037037 ] }' timeout=3",
+   "sleep 0.05",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.7702546296, 0.7702546296 ] }' timeout=3",
+   "sleep 0.05",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 1.0000000000, 1.0000000000 ] }' timeout=3"
+  ]
+ },
+ "stopping, no players": {
+  "gave": null,
+  "ran": [
+   "run pw-dump timeout=3",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.3943687292, 0.3943687292 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.1971846327, 0.1971846327 ] }' timeout=3",
+   "sleep 0.03",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.1016283004, 0.1016283004 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.0508141015, 0.0508141015 ] }' timeout=3",
+   "sleep 0.03",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 0.0079996338, 0.0079996338 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.0039997791, 0.0039997791 ] }' timeout=3",
+   "run pw-dump timeout=3",
+   "run pw-cli set-param 107 Props '{ softVolumes: [ 1.0000000000, 1.0000000000 ] }' timeout=3",
+   "run pw-cli set-param 108 Props '{ softVolumes: [ 0.5000012207, 0.5000012207 ] }' timeout=3"
+  ]
+ },
+ "calls, no players": {
+  "gave": [
+   12
+  ],
+  "ran": [
+   "run pw-dump timeout=3"
+  ]
+ }
+}

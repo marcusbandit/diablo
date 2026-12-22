@@ -16,10 +16,9 @@ import hashlib
 import re
 import time
 
-from . import db, events, origin, parts, personas, questions, tasks, watchlist
+from . import db, events, origin, parts, personas, questions, watchlist
 
 T3, OWN = "t3", "asks"
-LET_GO = "Let go"
 LEAD = r"(?:(?:no|nope|ok|okay|maybe|please|sir|just|well|thanks|thank you) )*"
 TAIL = r"(?: (?:please|thanks|thank you|sir|for now|then))*"
 LET_GO_RE = re.compile(
@@ -130,19 +129,6 @@ def asked(now=None):
 
 
 def on_question(question):
-    announce()
-
-
-def let_go(task_id, now=None):
-    card = db.get_task(task_id)
-    if card is None:
-        raise questions.Problem(404, "no such task")
-    if card.get("state") != "waiting":
-        raise questions.Problem(409, "This is no longer waiting on you.")
-    if not str(card.get("source") or "").startswith("t3:"):
-        tasks.save(task_id, {"state": "done", "step": LET_GO}, now)
-    elif not parts.ask("let go", task_id, now):
-        raise questions.Problem(409, "This can only be answered in T3.")
     announce()
 
 

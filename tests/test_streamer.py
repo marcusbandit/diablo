@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import db, deskbox, devices, events, lockguard, server, streamer
+from hub import db, deskbox, devices, events, guards, lockguard, server, streamer
 from hub.parts.desktop import proactive
 from voice import onair
 
@@ -256,7 +256,7 @@ class TestLive(Case):
         self.assertIn("streamer mode", err.getvalue())
 
     def test_hook_is_in_the_settings(self):
-        self.assertIn("hub.streamer hook", lockguard.hook_settings("main"))
+        self.assertIn("hub.streamer hook", guards.hook_settings("main"))
 
 
 class TestApi(Case):

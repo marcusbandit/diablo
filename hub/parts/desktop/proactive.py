@@ -25,7 +25,7 @@ An offer is a question in its own conversation (CONV) with an action of kind pro
 replaces a question Diablo asked himself. The ears say the line (voice/quiet.py say, then the
 question window opens); when they cannot, the question is withdrawn and nothing counts. A tap runs
 the action through hub/deliver.py; a short spoken or typed yes or no reaches it through
-reply_choice in the chat path, with no brain turn.
+hub/parts/desktop/ownwords.py in the chat path, with no brain turn.
 """
 
 import asyncio
@@ -40,25 +40,15 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from ... import deskbox, parts, personas, settings
+from ... import deskbox, settings
+from . import waiting
+from .deskcards import CONV, KIND, OFFER_TTL_S
 
 logger = logging.getLogger(__name__)
 
-CONV = "proactive"
-KIND = "proactive"
 STATE = Path(os.environ.get("DIABLO_PROACTIVE_STATE") or Path.home() / ".local" / "state" / "diablo" / "proactive.json")
-OFFER_TTL_S = 600
 PLAY_TIMEOUT_S = 40
 QUIET_CHOICES = (10, 20, 30)
-REPLY_WORDS = 6
-YES = set("""yes yeah yep yup yea sure please ok okay alright go ahead do it play music some put on that
-sounds good great lovely absolutely definitely ja gerne course of let's lets the a would love then""".split())
-NO = set("""no nope nah not now later don't dont stop skip nej ikke thanks thank you maybe another time pass
-i'm im fine good it's its quiet is""".split())
-YES_KEYS = {"yes", "yeah", "yep", "yup", "yea", "sure", "please", "ok", "okay", "alright", "absolutely",
-            "definitely", "ja", "gerne", "play", "go"}
-NO_KEYS = {"no", "nope", "nah", "not", "later", "don't", "dont", "stop", "skip", "nej", "ikke", "pass"}
-WORD_RE = re.compile(r"[a-zæøå']+")
 
 
 @dataclass
@@ -261,23 +251,6 @@ def settle(record, question, now):
     return record
 
 
-def reply_choice(text):
-    """0 for a short yes, 1 for a short no, None for anything else, which goes to the brain as usual."""
-    low = personas.WAKE_RE.sub("", " ".join(str(text or "").replace("’", "'").lower().split()), count=1)
-    words = WORD_RE.findall(low)
-    if not words or len(words) > REPLY_WORDS:
-        return None
-    joined = " ".join(words)
-    if re.search(r"\bwhy not\b", joined):
-        rest = WORD_RE.findall(re.sub(r"\bwhy not\b", " ", joined))
-        return 0 if all(w in YES for w in rest) else None
-    if NO_KEYS.intersection(words) and all(w in NO or w in YES for w in words):
-        return 1
-    if YES_KEYS.intersection(words) and all(w in YES for w in words):
-        return 0
-    return None
-
-
 def load(path=None):
     try:
         found = json.loads(Path(path or STATE).read_text())
@@ -326,15 +299,6 @@ def is_mine(question):
     return isinstance(question, dict) and (question.get("action") or {}).get("kind") == KIND
 
 
-def waiting_on_him(now=None):
-    """A question already waits on him: Diablo's own in the main conversation, unless he let it rest
-    (hub/parts/desktop/waiting.py), or anything he is being asked aloud."""
-    from ... import brains, questions
-    from . import waiting
-
-    return any(not waiting.settled(q["id"]) for q in questions.live(brains.MAIN)) or waiting.busy(now)
-
-
 class Loop:
     """One look at the desk and, when every check passes, one offer."""
 
@@ -366,7 +330,7 @@ class Loop:
         ears = selfrestart.ears_view()
         ears_state = ears["state"] if ears["age"] is not None and ears["age"] <= 60 else snapshot.get("ears")
         why = blockers(snapshot, cfg, now, screen=lockguard.screen(), ears=ears_state, busy=brains.any_busy(),
-                       guests=character.guests(), waiting=waiting_on_him(), streaming=streamer.on(),
+                       guests=character.guests(), waiting=waiting.waiting_on_him(), streaming=streamer.on(),
                        talked=talk(now, cfg["after_turn_min"] * 60))
         self.last = {"at": now, "why": why, "desk": {k: snapshot.get(k) for k in ("idle_s", "quiet_s", "sound", "call")}}
         if why:
@@ -410,10 +374,6 @@ def answer(question, now=None, path=None):
     """A yes or a no on an offer: a yes runs the goal's action. The line to say back."""
     now = time.time() if now is None else now
     action = question.get("action") or {}
-    if action.get("checkin"):
-        from . import checkins
-
-        return checkins.answer(question, now)
     goal = GOALS.get(action.get("goal"))
     picked = (question.get("answer") or {}).get("choices") or []
     if goal is None or not picked:
@@ -435,13 +395,8 @@ def answer(question, now=None, path=None):
     return goal.started if ok else goal.failed
 
 
-def reply_for(question, text):
-    """A short reply to an open offer or check-in, as its option index, or None."""
-    if (question.get("action") or {}).get("checkin"):
-        from . import checkins
-
-        return checkins.reply_choice(question, text)
-    return reply_choice(text)
+def status():
+    return _loop.last
 
 
 def watched():
@@ -465,41 +420,6 @@ def withdraw():
     if found is None or str((found.get("action") or {}).get("checkin") or "").startswith("t3_"):
         return None
     return questions.cancel(question_id=found["id"])
-
-
-def view():
-    """The settings the central card shows, and why the last look did not offer. mail is the new mail
-    announcements' two switches (hub/parts/mail/mailnews.py), checkins the spoken check-ins' (hub/parts/desktop/checkins.py), asks the
-    one for his open questions and task cards (hub/parts/desktop/waiting.py) and bedtime the bedtime reading nudge's
-    (hub/parts/phone/bedtime.py), which sit in the same section."""
-    from . import checkins, waiting
-
-    bedtime, mailnews = parts.other("phone", "bedtime"), parts.other("mail", "mailnews")
-    cfg = config()
-    return {"enabled": cfg["enabled"], "quiet_min": int(cfg["quiet_min"]), "choices": list(QUIET_CHOICES),
-            "last": _loop.last, "mail": mailnews and mailnews.view(), "checkins": checkins.view(), "checkins_last": checkins.status(),
-            "asks": waiting.enabled(),
-            "bedtime": bedtime and bedtime.view(), "bedtime_last": bedtime and bedtime.status()}
-
-
-def change(enabled=None, quiet_min=None, mail=None, mail_spoken=None, checkins=None, bedtime=None, asks=None):
-    from . import checkins as spoken, waiting
-
-    reading, mailnews = parts.other("phone", "bedtime"), parts.other("mail", "mailnews")
-    if checkins:
-        spoken.change(checkins)
-    if asks is not None:
-        waiting.change(asks)
-    if bedtime is not None and reading:
-        reading.change(bedtime)
-
-    if enabled is not None:
-        settings.set_setting("proactive.enabled", "on" if enabled else "off")
-    if quiet_min is not None:
-        settings.set_setting("proactive.quiet_min", str(max(1, min(240, int(quiet_min)))))
-    if mailnews and (mail is not None or mail_spoken is not None):
-        mailnews.change(mail, mail_spoken)
-    return view()
 
 
 _loop = Loop()

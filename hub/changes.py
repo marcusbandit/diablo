@@ -196,7 +196,7 @@ def _where(key):
 
 def apply(conn, found, searched, also):
     """Writes a delta into this mirror, all of it or nothing. Raises Apart when it does not fit. searched
-    names the search tables to fill beside it (history.SEARCHED), and also(conn, found) sets right what else
+    names the search tables to fill beside it (historytables.SEARCHED), and also(conn, found) sets right what else
     a trigger would have."""
     conn.commit()
     conn.setconfig(sqlite3.SQLITE_DBCONFIG_ENABLE_TRIGGER, False)

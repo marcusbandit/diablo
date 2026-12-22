@@ -30,7 +30,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import hands, reading
+from . import hands, platform, reading
 
 MAX_STEPS = 12
 CHOICES = 8
@@ -316,11 +316,11 @@ def grab(region):
     """The pixels of a region of the screen, held in memory only."""
     import numpy as np
 
-    done = hands.capture(region)
-    if done.returncode != 0 or not done.stdout:
-        raise HandBack("the screen could not be captured")
-    wide, high = hands.ppm_size(done.stdout)
-    return np.frombuffer(done.stdout, np.uint8, count=wide * high * 3, offset=len(done.stdout) - wide * high * 3).reshape(high, wide, 3)
+    image, why = platform.standing().capture.grab(region)
+    if image is None:
+        raise hands.HandsError(why) if why else HandBack("the screen could not be captured")
+    wide, high = hands.ppm_size(image)
+    return np.frombuffer(image, np.uint8, count=wide * high * 3, offset=len(image) - wide * high * 3).reshape(high, wide, 3)
 
 
 class Reflex:
@@ -364,7 +364,10 @@ class Reflex:
         return self.by_tree(client, monitors, (win["x"], win["y"], win["w"], win["h"]), started)
 
     def by_tree(self, client, monitors, box, started):
-        tree = hands.Tree(client, monitors)
+        try:
+            tree = platform.standing().accessibility.read(client, monitors)
+        except platform.Unsupported as why:
+            raise HandBack(str(why)) from None
         found = [Element(f"a{n}", node.kind, hands.clean(node.name or ""), node.box, "atspi", node.states,
                          None if node.value is None else str(node.value), node)
                  for n, node in enumerate(tree.items, 1)]
@@ -513,7 +516,7 @@ class Reflex:
         until = time.perf_counter() + FOCUS_S
         while time.perf_counter() < until:
             try:
-                if acc.get_state_set().contains(screen.tree.Atspi.StateType.FOCUSED):
+                if screen.tree.has_focus(acc):
                     return True
             except Exception:
                 return False
@@ -659,16 +662,15 @@ class Reflex:
 
 
 class Tesseract:
-    """The reader without its models: tesseract over the whole frame, slower, same shape of answer."""
+    """The reader without its models: the desk's own OCR over the whole frame, slower, same shape of answer."""
 
     def read(self, image):
         head = f"P6\n{image.shape[1]} {image.shape[0]}\n255\n".encode()
-        done = hands._run(["tesseract", "stdin", "stdout", "--psm", "11", "-l", hands.ocr_langs(), "tsv"], timeout=30,
-                          data=head + image.tobytes(), text=False)
-        if done.returncode != 0:
-            raise HandBack("the window could not be read")
+        words, why = platform.standing().ocr.read(head + image.tobytes())
+        if words is None:
+            raise hands.HandsError(why) if why else HandBack("the window could not be read")
         lines = []
-        for row in hands.rows_of(hands.parse_tsv(done.stdout.decode(errors="replace"))):
+        for row in hands.rows_of(words):
             x, y, w, h = hands.union(row)
             lines.append({"text": " ".join(word["text"] for word in row), "box": (x, y, x + w, y + h)})
         return lines, {"whole": True}

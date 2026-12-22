@@ -1,12 +1,13 @@
 import contextlib
 import json
 import os
+import shutil
 import re
 import sqlite3
 import threading
 import time
 
-from . import changes, cues, grams, parts, personas, usagedays
+from . import changes, cues, grams, historytables, parts, personas, usagedays
 
 _conn = None
 MESSAGE = "id, ts, source, role, text, meta, expressive, voiced"
@@ -269,6 +270,14 @@ def _install_links(conn):
 
 def _open(db_path):
     conn = sqlite3.connect(db_path, check_same_thread=False, timeout=15)
+    try:
+        return _prepare(conn)
+    except BaseException:
+        conn.close()
+        raise
+
+
+def _prepare(conn):
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
@@ -279,9 +288,7 @@ def _open(db_path):
     conn.commit()
     conn.executescript(_MESSAGE_INDEXES)
     _install_links(conn)
-    from . import history
-
-    history.install(conn)
+    historytables.install(conn)
     changes.trim(conn)
     return conn
 
@@ -442,20 +449,59 @@ def snapshot_to(target, stop=None):
         reader.close()
 
 
-def swap_in(snapshot):
-    """Replaces the live database with the file at snapshot and reopens it."""
-    global _conn
-    with _lock, _reading.closed():
-        _conn.close()
-        for suffix in ("-wal", "-shm"):
+BEFORE = ".before"
+BESIDE = ("-wal", "-shm")
+
+
+def _remove(path, suffixes=(*BESIDE, "")):
+    for suffix in suffixes:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(path + suffix)
+
+
+def _keep(path, kept):
+    """A second name for a closed database and what is beside it, or a copy on a disk that has no links."""
+    for suffix in (*BESIDE, ""):
+        if os.path.exists(path + suffix):
             try:
-                os.unlink(_path + suffix)
-            except FileNotFoundError:
-                pass
-        os.replace(snapshot, _path)
-        _conn = _open(_path)
-        grams.forget()
-        usagedays.forget()
+                os.link(path + suffix, kept + suffix)
+            except OSError:
+                shutil.copy2(path + suffix, kept + suffix)
+
+
+def _put_back(kept, path):
+    """Renaming one name of a file to another name of it leaves both, so the second one goes at the end."""
+    _remove(path, BESIDE)
+    for suffix in ("", *BESIDE):
+        if os.path.exists(kept + suffix):
+            os.replace(kept + suffix, path + suffix)
+    _remove(kept)
+
+
+def swap_in(snapshot):
+    """Replaces the live database with the file at snapshot and reopens it. When that fails, the one before is put back:
+    it keeps a second name until the new one is open, so its own name is never without a database."""
+    global _conn
+    kept = _path + BEFORE
+    with _lock, _reading.closed():
+        _remove(kept)
+        _conn.close()
+        try:
+            _keep(_path, kept)
+            try:
+                _remove(_path, BESIDE)
+                os.replace(snapshot, _path)
+                _conn = _open(_path)
+            except BaseException:
+                _put_back(kept, _path)
+                raise
+        except BaseException:
+            _conn = _open(_path)
+            raise
+        finally:
+            grams.forget()
+            usagedays.forget()
+        _remove(kept)
 
 
 def max_ids():
@@ -493,10 +539,8 @@ def _drop_links(conn, found):
 
 def take_changes(found):
     """Writes what changes_since() gave on the main hub into this mirror, or raises changes.Apart."""
-    from . import history
-
     with _lock:
-        changes.apply(_conn, found, history.SEARCHED, _drop_links)
+        changes.apply(_conn, found, historytables.SEARCHED, _drop_links)
         usagedays.forget()
         for hook in parts.hooks("rows replaced"):
             hook()

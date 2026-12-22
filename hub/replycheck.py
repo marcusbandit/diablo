@@ -2,7 +2,7 @@
 
 A dash is replaced in place, by rule, which costs microseconds. Code, quotes, links and a draft in a
 foreign language he asked for keep theirs. A reply that as a whole is not English, Danish, Japanese or the
-language he practises (hub/lang, practice.language) is written again by a small model; that takes a few
+language he practises (hub/lang) is written again by a small model; that takes a few
 seconds and only ever happens to such a reply. Names and single foreign words never count: the language
 is told by the small words of a whole reply, three of them at least and twice as many as English and
 Danish have in it.

@@ -15,7 +15,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import backup, db, footprint, history, settings, talk, threads, transcripts
+from hub import backup, db, footprint, history, historytables, settings, talk, threads, transcripts
 from hub.parts.selftest import selftest
 
 DAY = 86400
@@ -119,7 +119,7 @@ class TestAppendOnly(Case):
         db.delete_message(line)
         talk.record("diablo", "hi", "hello")
         history.add_steps([{"call": "c1", "kind": "call", "tool": "Bash", "text": "ls"}])
-        for table in history.KEPT_TABLES:
+        for table in historytables.KEPT_TABLES:
             with db._lock, self.assertRaises(sqlite3.DatabaseError, msg=table):
                 db._conn.execute(f"DELETE FROM {table}")
             db._conn.rollback()
@@ -163,7 +163,7 @@ class TestAppendOnly(Case):
         busy.execute("BEGIN IMMEDIATE")
         try:
             other = sqlite3.connect(self.root / "hub.db", timeout=0)
-            history.install(other)
+            historytables.install(other)
             other.close()
         finally:
             busy.execute("ROLLBACK")
@@ -174,8 +174,8 @@ class TestAppendOnly(Case):
             self.said(f"marble number {i}")
         conn = sqlite3.connect(self.root / "hub.db", isolation_level=None)
         conn.execute("DELETE FROM messages_fts")
-        with mock.patch.object(history, "BATCH", 5):
-            history.install(conn)
+        with mock.patch.object(historytables, "BATCH", 5):
+            historytables.install(conn)
         conn.close()
         self.assertEqual(len(history.search("marble", limit=20)["messages"]), 12)
 
@@ -247,6 +247,60 @@ class TestTranscripts(Case):
                 {"type": "tool_use", "id": name, "name": "Bash", "input": {"command": f"one{mark}two"}}]}}
             (self.claude / f"{name}.jsonl").write_text(json.dumps(line, ensure_ascii=False) + "\n")
         self.assertEqual(self.ingest(), (3, 3))
+
+    def cut(self, *names):
+        """Transcripts as they were read before #973, by a reader that also cut lines at the marks in CUT_AT."""
+        head = {"type": "user", "message": {"role": "user", "content": "Diablo keeps a history of his own"}}
+        for name in names:
+            path = self.claude / f"{name}.jsonl"
+            lines = [head, use(f"{name}1", "Bash", {"command": "ls"}), result(f"{name}1", "three\x85four"),
+                     use(f"{name}2", "Read", {"path": "one\u2028two"}), result(f"{name}2", "plain"), use(f"{name}3", "Grep", {"for": "five\u2029six"})]
+            path.write_text("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines))
+            transcripts.archive(path, self.claude, self.archive)
+            steps, persona = transcripts.steps_of(path.read_text().splitlines(), name)
+            self.assertEqual(history.add_steps(steps, str(path.relative_to(self.claude.parent)), path.stat().st_size, persona), 2)
+
+    def steps(self):
+        return sorted(tuple(row) for row in db._conn.execute("SELECT session, call, kind, tool, persona FROM steps"))
+
+    def test_steps_lost_at_a_line_separator_come_back_once(self):
+        self.cut("a", "b", "c")
+        self.assertEqual((self.ingest(), len(self.steps())), ((3, 0), 6))
+        self.assertEqual(transcripts.read_again(self.archive, files=2), 6)
+        self.assertEqual({step[0] for step in self.steps() if step[1].endswith("3")}, {"a", "b"})
+        self.assertEqual(transcripts.read_again(self.archive, files=2), 3)
+        self.assertEqual(self.steps(), sorted((name, f"{name}{call}", kind, tool, "milim") for name in "abc" for call, kind, tool in (
+            (1, "call", "Bash"), (1, "result", "Bash"), (2, "call", "Read"), (2, "result", "Read"), (3, "call", "Grep"))))
+        with mock.patch.object(transcripts, "_pieces") as pieces:
+            self.assertEqual(transcripts.read_again(self.archive), 0)
+        pieces.assert_not_called()
+        self.assertEqual((self.ingest(), len(self.steps())), ((3, 0), 15))
+        self.assertEqual({(step["kind"], step["tool"]) for step in history.search("read plain")["steps"]}, {("result", "Read")})
+
+    def test_whose_session_it_is_comes_back_with_the_line_that_says_so(self):
+        path = self.claude / "a.jsonl"
+        head = {"type": "user", "message": {"role": "user", "content": "One\u2028two. Diablo keeps a history of his own"}}
+        lines = [head, use("a1", "Bash", {"command": "one\u2028two"})]
+        path.write_text("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines))
+        transcripts.archive(path, self.claude, self.archive)
+        key = str(path.relative_to(self.claude.parent))
+        history.add_steps([], key, path.stat().st_size)
+        self.assertEqual(transcripts.read_again(self.archive), 1)
+        self.assertEqual((self.steps(), history.transcript_read(key)), ([("a", "a1", "call", "Bash", "milim")], (path.stat().st_size, "milim")))
+
+    def test_a_transcript_only_the_archive_still_has_is_read_again_too(self):
+        self.cut("a")
+        (self.claude / "a.jsonl").unlink()
+        self.assertEqual(transcripts.read_again(self.archive), 3)
+
+    def test_a_lock_or_a_broken_file_does_not_lose_the_others(self):
+        self.cut("a", "b")
+        with mock.patch.object(history, "add_steps", side_effect=sqlite3.OperationalError("database is locked")):
+            with self.assertRaises(sqlite3.OperationalError):
+                transcripts.read_again(self.archive)
+        with mock.patch.object(transcripts, "_pieces", side_effect=[OSError("gone"), transcripts._pieces(self.claude / "b.jsonl", 0)]), \
+                self.assertLogs(transcripts.logger, "WARNING"):
+            self.assertEqual(transcripts.read_again(self.archive), 3)
 
     def test_a_locked_database_ends_the_pass(self):
         for name in ("a", "b"):

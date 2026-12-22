@@ -26,6 +26,7 @@ const PATHS: Record<string, string> = {
   phone: "M7 2h10v20H7zM11 18h2",
   desktop: "M3 4h18v12H3zM8 20h8M12 16v4",
   laptop: "M5 5h14v10H5zM2 19h20",
+  other: "M5 5h14v14H5zM9.5 9.5h5v5h-5z",
   server: "M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01",
   menu: "M3 6h18M3 12h18M3 18h18",
   close: "M6 6l12 12M18 6L6 18",
@@ -73,6 +74,8 @@ const PATHS: Record<string, string> = {
   picture: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01",
   table: "M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14",
   artifacts: "M4 4h7v7H4zM13 13h7v7h-7zM13 7.5a3.5 3.5 0 1 0 7 0 3.5 3.5 0 0 0-7 0zM7.5 13l3.5 7H4z",
+  cart: "M3 4h2.5l2.2 11h10.3L20 8H6.3M9 19.5h.01M17 19.5h.01",
+  package: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9M8 5.3l8 4.5",
 };
 
 export function Icon({ name, size = 16, title }: { name?: string; size?: number; title?: string }) {

@@ -3,7 +3,7 @@
 When he tells Diablo to do something, the thread that does it uses the full-send skill: it finishes the
 change, proves it, opens the pull request, sees it through checks and merges it. The skill starts on the
 words "full send", so the first brief of every new work thread starts with them. The brain's launches get
-them from this module's PreToolUse hook (lockguard.hook_settings puts it in every session), the hub's own
+them from this module's PreToolUse hook (guards.hook_settings puts it in every session), the hub's own
 launches (self-test fixes and the like) from hub/parts/t3/t3link.py.
 
     t3_thread_launch   message

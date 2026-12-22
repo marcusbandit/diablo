@@ -27,7 +27,7 @@ PART = Part(
         "action new_thread": ".asked:new_thread",
         "machine up": ".asked:up",
         "title in T3": ".asked:title",
-        "card held": ".cards:held",
+        "card held": ".t3settle:held",
         "tool guards": ".fullsend:hook_entry",
         "let go": ".t3settle:let_go",
         "new thread line": ".newthread:command",

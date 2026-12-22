@@ -8,11 +8,14 @@ class NullAudio:
     def default_output(self):
         return ""
 
-    def monitor(self, rate):
+    def monitor(self, rate, output=""):
         raise Unsupported(base.AUDIO, "the speaker monitor")
 
     def play_file(self, path):
         raise Unsupported(base.AUDIO, "playing a file")
+
+    def record(self, path):
+        raise Unsupported(base.AUDIO, "recording")
 
 
 class NullMixer:
@@ -22,7 +25,13 @@ class NullMixer:
     def streams(self):
         return None
 
+    def nodes(self):
+        return None
+
     def set_soft(self, index, values):
+        raise Unsupported(base.MIXER, "stream volume")
+
+    def set_volume(self, index, values):
         raise Unsupported(base.MIXER, "stream volume")
 
 
@@ -88,10 +97,19 @@ class NullCapture:
     def screenshot(self, region=None):
         return None
 
+    def grab(self, region):
+        return None, "this platform cannot capture the screen"
+
+    def monitor(self, name, scale=1.0, quality=80):
+        return None, "this platform cannot capture the screen"
+
 
 class NullOcr:
     def ocr(self, region):
         return None
+
+    def read(self, image):
+        return None, "this platform cannot read a picture"
 
 
 class NullAccessibility:
@@ -100,6 +118,12 @@ class NullAccessibility:
 
     def read(self, window, monitors):
         raise Unsupported(base.ACCESSIBILITY, "the accessibility tree")
+
+    def listing(self):
+        return None
+
+    def ask(self, on):
+        raise Unsupported(base.ACCESSIBILITY, "asking apps to list their controls")
 
 
 class NullClipboard:
@@ -120,6 +144,15 @@ class NullMedia:
     def statuses(self):
         return {}
 
+    def playing(self):
+        return []
+
+    def status(self, player):
+        return ""
+
+    def tell(self, player, action):
+        raise Unsupported(base.MEDIA, "media control")
+
     def control(self, action, player=""):
         raise Unsupported(base.MEDIA, "media control")
 
@@ -138,7 +171,7 @@ class NullIdle:
 
 
 class NullNotify:
-    def send(self, title, body=""):
+    def send(self, title, body="", app="", icon=""):
         raise Unsupported(base.NOTIFY, "notifications")
 
 
@@ -156,6 +189,9 @@ class NullLaunch:
         raise Unsupported(base.LAUNCH, "opening apps")
 
     def open(self, target):
+        raise Unsupported(base.LAUNCH, "opening links")
+
+    def browse(self, url, new_tab=True):
         raise Unsupported(base.LAUNCH, "opening links")
 
 

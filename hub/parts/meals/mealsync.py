@@ -32,7 +32,7 @@ import time
 from pathlib import Path
 
 from ... import db, events, parts, settings
-from . import meals
+from . import entries, meals
 
 log_ = logging.getLogger(__name__)
 
@@ -94,7 +94,7 @@ def digest(value):
 
 def meal_type(kind, ts):
     """Health Connect's meal type: a snack or a drink is a snack, a meal goes by the hour he had it."""
-    if kind != meals.MEAL:
+    if kind != entries.MEAL:
         return "snack"
     hour = dt.datetime.fromtimestamp(ts).hour
     return "breakfast" if 4 <= hour < 11 else "lunch" if 11 <= hour < 16 else "dinner"
@@ -102,11 +102,11 @@ def meal_type(kind, ts):
 
 def water(meal):
     """Litres of water in an entry that is one plain drink with its volume said, like "500 ml water"."""
-    if meal["kind"] != meals.DRINK or meal["kcal"] is None or meal["kcal"] > WATER_KCAL:
+    if meal["kind"] != entries.DRINK or meal["kcal"] is None or meal["kcal"] > WATER_KCAL:
         return None
     found = VOLUME_RE.findall(meal["text"])
-    named = meals.parts_of(VOLUME_RE.sub(" ", meal["text"]))
-    if len(found) != 1 or len(named) != 1 or not meals.is_drink(named[0]) or COUNT_RE.search(meal["text"]):
+    named = entries.parts_of(VOLUME_RE.sub(" ", meal["text"]))
+    if len(found) != 1 or len(named) != 1 or not entries.is_drink(named[0]) or COUNT_RE.search(meal["text"]):
         return None
     litres = float(found[0][0].replace(",", ".")) * LITRES.get(found[0][1].lower(), 1)
     return round(litres, 3) if 0 < litres <= MAX_WATER_L else None
@@ -114,9 +114,9 @@ def water(meal):
 
 def outgoing(row):
     """What the phone writes for a meal, only what the log knows, or None for one that came from another app."""
-    if meals.imported(row):
+    if entries.imported(row):
         return None
-    meal = meals.shape(row)
+    meal = entries.shape(row)
     out = {"ts": round(meal["ts"], 3), "name": meal["what"], "meal": meal_type(meal["kind"], meal["ts"])}
     if meal["kcal"] is not None:
         out["kcal"] = meal["kcal"]
@@ -208,16 +208,16 @@ def incoming(record, now):
     nutrients = meals.amounts({ours: listed[theirs] / factor for ours, theirs, factor in NUTRIENTS
                                if isinstance(listed.get(theirs), (int, float)) and not isinstance(listed[theirs], bool)})
     said = data.get("meal") if data.get("meal") in TYPE_HOUR else None
-    name = meals.short(data.get("name"))
+    name = entries.short(data.get("name"))
     what = name or (said or "food").capitalize()
     if name:
-        kind = meals.judge(name, kcal=kcal)
-        if said in FILLING and kind != meals.DRINK:
-            kind = meals.MEAL
-        elif said == "snack" and kind == meals.MEAL:
-            kind = meals.SNACK
+        kind = entries.judge(name, kcal=kcal)
+        if said in FILLING and kind != entries.DRINK:
+            kind = entries.MEAL
+        elif said == "snack" and kind == entries.MEAL:
+            kind = entries.SNACK
     else:
-        kind = meals.SNACK if said == "snack" or said is None and kcal is not None and kcal < meals.SMALL_KCAL else meals.MEAL
+        kind = entries.SNACK if said == "snack" or said is None and kcal is not None and kcal < entries.SMALL_KCAL else entries.MEAL
     food = meals.item({"name": what, "kcal": kcal, "n": nutrients})
     detail = {"what": what, "items": [food] if food else [], "estimated": False, "from": "health", "kind": kind, "kind_by": "health",
               "health": {"id": record["id"], "app": app_name(record.get("origin")), "start": record["start"],
@@ -317,7 +317,7 @@ def back_up(now=None):
 
 def status():
     state = _state()
-    rows = [meals.shape(r) for r in meals.store.meals()]
+    rows = [entries.shape(r) for r in meals.store.meals()]
     out = meals.store.meal_out_counts(state.get("cursor") or 0)
     return {
         "logged": sum(1 for m in rows if not m["app"]),

@@ -47,7 +47,7 @@ import secrets
 import shlex
 import time
 
-from . import db, events, fleet, localenv, owner, parts, personas, settings, standing
+from . import db, events, fleet, localenv, owner, parts, personas, settings, standing, tools
 
 logger = logging.getLogger(__name__)
 
@@ -221,7 +221,7 @@ def clean_command(arguments):
     if machine in {name.lower() for name in fleet.LOCAL}:
         machine = ""
     try:
-        actions = risky.found("fleet_run" if machine else "Bash", {"command": command, "host": machine})
+        actions = list(dict.fromkeys(risky.in_shell(command, machine)))
     except (risky.Unclear, shellread.Unreadable) as error:
         raise ValueError(f"the command cannot be followed ({error}), so no yes could cover it; write it as a plain command")
     if any(action.kind != "root" for action in actions):
@@ -1300,6 +1300,9 @@ def call(name, arguments, conv, turn=None, persona=None):
     return f"unknown tool {name}"
 
 
+MAIL_TOOL = next((tool.name for tool in tools.LISTED if tool.approved), "")
+HOST_TOOL = next((tool.name for tool in tools.LISTED if tool.shell == "host"), "ssh")
+
 TOOLS = owner.fill_all([{
     "name": "ask_user",
     "description": (
@@ -1316,7 +1319,7 @@ TOOLS = owner.fill_all([{
         "properties": {
             "question": {"type": "string", "description": "one sentence ending in a question mark; with command, what it changes and where"},
             "command": {"type": "string", "description": "a command as root, the whole line as you will run it, with full paths"},
-            "machine": {"type": "string", "description": "with command, the host fleet_run gets"},
+            "machine": {"type": "string", "description": f"with command, the host {HOST_TOOL} gets"},
             "header": {"type": "string", "description": "a label of one to three words, like Ship it"},
             "options": {
                 "type": "array",
@@ -1357,7 +1360,9 @@ TOOLS = owner.fill_all([{
                         "items": {"type": "object", "properties": {"label": {"type": "string"}, "value": {"type": "string"}},
                                   "required": ["label", "value"]},
                     },
-                    "body": {"type": "string", "description": "the whole text that will be sent, word for word as mail_send gets it; he sees its first lines"},
+                    "body": {"type": "string",
+                             "description": "the whole text that will be sent, word for word"
+                                            + (f" as {MAIL_TOOL} gets it" if MAIL_TOOL else "") + "; he sees its first lines"},
                 },
             },
         },
