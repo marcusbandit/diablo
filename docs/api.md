@@ -917,8 +917,8 @@ timeout to cancel. A chat reply or an APK download still running then is cut by 
 ## Updating himself after a merge
 
 hub/autoship.py runs in every hub started by systemd that has a repo to follow:
-`DIABLO_REPO=owner/name` in ~/.config/diablo/local.env (`diablo setup hub` asks for it, offering
-the checkout's `origin`). It is never a setting, so no paired device can point the hub at other code. Without it autoship is off, says so once in the log and
+`DIABLO_REPO=owner/name` in ~/.config/diablo/local.env (`diablo setup hub` asks for it, and
+the answer defaults to no on a clone of this repo and to the fork on a fork). It is never a setting, so no paired device can point the hub at other code. Without it autoship is off, says so once in the log and
 never asks GitHub, so a hub someone else runs never pulls another person's `main`. The same
 `DIABLO_REPO` is where `GET /v1/app/release` looks for app releases. The primary asks GitHub for the
 head of `main` of that repo every `autoship.interval_s` (180) seconds. A commit that changes `hub/` or `web/` against the running
@@ -1558,7 +1558,7 @@ deleted.
 | --- | --- |
 | `id` | the T3 thread id, or `task-<hex>` for a card made with `update_task`. It can hold colons |
 | `title` | a few words naming the work |
-| `kind` | `self_improvement` (work on Diablo himself, the diablo repo) or `partner` (the owner's other projects, or anything he asked for) |
+| `kind` | `self_improvement` (work on Diablo himself, the repo in `DIABLO_OWN_REPO`, else `DIABLO_REPO`) or `partner` (the owner's other projects, or anything he asked for) |
 | `machine` | where it runs: `deskbox`, `sparebox`, `hubbox`, `lapbox`, or empty |
 | `state` | `queued`, `working`, `waiting` (an approval or a question for the owner), `done` or `failed`. A stopped T3 run is `done` with the step `Stopped` |
 | `step` | the current step in one line of at most 120 characters, or empty |

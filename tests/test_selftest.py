@@ -10,7 +10,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import db, selftest, settings, t3link
+from hub import db, localenv, selftest, settings, t3link
 from hub.modules import selftest as panel_module
 
 NOW = dt.datetime(2026, 12, 9, 14, 0, tzinfo=dt.timezone.utc).timestamp()
@@ -129,6 +129,20 @@ class OtherChecksCase(unittest.TestCase):
         self.assertEqual([(f["key"], f["code"]) for f in found], [("ci:web", True)])
         self.assertIn("A change", found[0]["detail"])
         self.assertIsNone(selftest.check_ci(mock.Mock(side_effect=RuntimeError("offline"))))
+
+    def test_without_code_of_his_own_ci_is_not_read_and_no_fix_thread_starts(self):
+        read, projects = mock.Mock(), mock.Mock()
+        with mock.patch.object(localenv, "own_repo", return_value=""), mock.patch("hub.newthread.projects", projects):
+            self.assertEqual(selftest.check_ci(read), [])
+            self.assertIsNone(selftest.default_launch({"key": "ci:web", "what": "x", "host": "github"}, {}))
+        read.assert_not_called()
+        projects.assert_not_called()
+
+    def test_ci_is_read_from_his_own_repo_not_the_one_followed(self):
+        with mock.patch.object(localenv, "own_repo", return_value="you/diablo"), \
+                mock.patch("hub.autoship.gh", return_value={}) as gh:
+            self.assertEqual(selftest.check_ci(), [])
+        self.assertEqual(gh.call_args.args, ("actions/runs", "you/diablo"))
 
     def test_the_phone_counts_only_real_phones(self):
         rows = [{"name": "Google Pixel 10", "last_seen": NOW - 30 * 3600},

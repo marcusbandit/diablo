@@ -88,6 +88,15 @@ class EnvFile:
             self.changed.append(key)
         return True
 
+    def unset(self, key):
+        kept = [line for line in self.lines if not ((match := self._match(line)) and match.group(1) == key)]
+        if len(kept) == len(self.lines):
+            return False
+        self.lines = kept
+        if key not in self.changed:
+            self.changed.append(key)
+        return True
+
     def save(self):
         changed, self.changed = self.changed, []
         if changed or not self.path.exists():

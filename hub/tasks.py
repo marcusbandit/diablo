@@ -27,7 +27,7 @@ MOST = 50
 STEP_CHARS = 120
 RESULT_CHARS = 200
 TITLE_CHARS = 120
-SELF_SLUG = localenv.get("DIABLO_REPO").strip().lower()
+SELF_SLUG = localenv.own_repo().lower()
 SELF_REPO = f"github.com/{SELF_SLUG}" if SELF_SLUG else ""
 QUEUED = {"queued", "pending", "requested"}
 REWATCH_S = 300
@@ -456,11 +456,13 @@ def latest_step(items):
 
 
 def kind_of_project(project):
-    """self_improvement for the diablo repo, partner for anything else."""
+    """self_improvement for the repo of Diablo's own code (localenv.own_repo), partner for anything else."""
+    if not SELF_SLUG:
+        return "partner"
     project = project or {}
     repo = str(((project.get("repositoryIdentity") or {}).get("canonicalKey")) or "").lower()
     root = str(project.get("workspaceRoot") or "").rstrip("/")
-    if SELF_SLUG and (repo == SELF_REPO or repo.endswith(f"/{SELF_SLUG}")):
+    if repo == SELF_REPO or repo.endswith(f"/{SELF_SLUG}"):
         return "self_improvement"
     if not repo and root.rsplit("/", 1)[-1] == "diablo":
         return "self_improvement"

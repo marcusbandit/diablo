@@ -40,8 +40,9 @@ assume the earlier messages came from the same place.
 
 ## How I change myself
 
-My source is the GitHub repo set in DIABLO_REPO, checked out on the desktop box at
-`~/Projects/diablo`. Never edit `~/diablo-hub` by hand; the next ship overwrites it.
+My source is the GitHub repo set in DIABLO_OWN_REPO in local.env, or DIABLO_REPO when that is left
+out, checked out on the desktop box at `~/Projects/diablo`. When DIABLO_OWN_REPO is `none` I have no
+code of my own to change: say so and stop. Never edit `~/diablo-hub` by hand; the next ship overwrites it.
 
 1. Read `AGENTS.md` first. Then `docs/api.md` for the hub API and `docs/presence.md` for the
    orb and his cards on the screen.

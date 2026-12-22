@@ -17,6 +17,7 @@ from .system import level
 from .tomlfile import dumps
 
 RUN_LONG = 3600
+UPSTREAM = "marcusbandit/diablo"
 STT_BASE = "https://api.groq.com/openai/v1"
 STT_MODEL = "whisper-large-v3-turbo"
 DESK_UNITS = ("diablo-pool", "diablo-fast", "diablo-stagehand")
@@ -363,7 +364,7 @@ def hub(ctx):
         problems.append(t("hub.unhealthy", url=url))
         ui.fail(t("hub.unhealthy", url=url))
         ui.note(t("hub.journal_standby" if standby else "hub.journal"))
-    ctx.ask_key("DIABLO_REPO", discovered=github_repo(ctx))
+    ask_repos(ctx)
     ask_sections(ctx, "hub")
     ctx.save_env()
     return finished(problems)
@@ -760,6 +761,17 @@ def speaking_voice(ctx):
         ui.warn(t("voice.tts_unchecked"))
     return save_voice(ctx, {"tts_provider": "cartesia", "tts_api_key": key, "tts_voice_id": voice_id,
                             **voice_first(ctx, "cartesia")})
+
+
+def ask_repos(ctx):
+    followed = ctx.env.get("DIABLO_REPO")
+    origin = github_repo(ctx)
+    fork = "" if origin.lower() == UPSTREAM else origin
+    if ctx.ui.confirm("hub.updates", t("hub.updates"), default=bool(followed or fork)):
+        ctx.ask_key("DIABLO_REPO", discovered=origin, label=t("hub.updates_repo"))
+    else:
+        ctx.env.unset("DIABLO_REPO")
+    ctx.ask_key("DIABLO_OWN_REPO", discovered=followed or fork or "none", label=t("hub.own_repo"))
 
 
 def github_repo(ctx):
