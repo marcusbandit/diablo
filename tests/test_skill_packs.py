@@ -433,7 +433,7 @@ class TestStanding(Case):
         sha = "0123456789abcdef0123456789abcdef01234567"
         self.repo({"press/SKILL.md": PRESS}, ref=sha)
         self.assertEqual(self.ask("look", link=f"https://github.com/example/garden/tree/{sha}")["from"], f"github.com/example/garden@{sha}")
-        for one, two, same in (("github.com/example/garden", "github.com/example/garden@v2/press", True), ("github.com/example/garden", f"github.com/example/garden@{sha}", False)):
+        for one, two, same in (("github.com/example/garden", "github.com/example/garden@v2/press", True), ("github.com/example/garden", f"github.com/example/garden@{sha}", False), ("github.com/example/garden", "github.com/example/garden@v1.0-5-gabcdef1", False)):
             self.assertEqual(packs.owner_of(one) == packs.owner_of(two), same, two)
         for link in (f"archive/{sha}.zip", f"zipball/{sha}", "files/123/evil.zip"):
             self.web({f"https://github.com/example/garden/{link}": zipped({"SKILL.md": PRESS})})

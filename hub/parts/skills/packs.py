@@ -54,7 +54,7 @@ SKIPPED = {"node_modules", "__pycache__", "__MACOSX"}
 TURNS = re.compile("[\u202a-\u202e\u2066-\u2069\U000e0000-\U000e0fff]")
 UNSEEN = re.compile("[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200e\u200f\u2028\u2029\u2060-\u2065\u206a-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb\U0001bca0-\U0001bca3\U0001d173-\U0001d17a]")
 HOST = re.compile(r"^(?:[A-Za-z0-9._-]+|[0-9A-Fa-f:.]+)$")
-SHA = re.compile(r"^[0-9a-f]{4,64}$", re.I)
+SHA = re.compile(r"^(?:.*-g)?[0-9a-f]{4,64}$", re.I)
 REF = re.compile(r"^(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9_.+-]{0,99}$")
 READS = re.compile(r"(\$\w+)@(?=[^\s@])|(?<![\w.+\\-])@(?=[^\s@])")
 PATH_CHARS = 400

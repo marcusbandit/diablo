@@ -46,7 +46,7 @@ a file he picks there (hub/parts/skills/packs.py). It goes in two steps:
    (hub/parts/skills/touches.py). That list is read from its words. It helps him decide and is no fence: what a skill leads to
    still passes the guards every turn has.
 2. His yes installs just what the look held, all of what he picked or none, within 15 minutes. Only a device he paired may look or
-   install. The hub's own token, which a session can reach, may not.
+   install. The hub's own token, which a session can reach, may not. It can still pair a new device, which then may (#1024).
 
 - Only the name, the description, the steps and the text files are taken over. `allowed-tools`, hooks and anything else at the
   top of a `SKILL.md` are dropped, and so are hidden files, links, and files that are no text, hold a secret or are over 128 KB. An `@` in the
