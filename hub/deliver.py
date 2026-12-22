@@ -155,6 +155,13 @@ async def run_action(question):
         from . import proactive
 
         return await asyncio.to_thread(proactive.answer, question)
+    if action.get("kind") == "schedule":
+        from . import schedules
+
+        try:
+            return await asyncio.to_thread(schedules.answer, question)
+        except schedules.Problem as problem:
+            raise Refused(problem.detail) from None
     if action.get("kind") == "reminder":
         from . import duereminders
 

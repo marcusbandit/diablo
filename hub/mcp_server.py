@@ -11,7 +11,7 @@ import uuid
 
 import httpx
 
-from . import agent, character, components, db, deliver, devices, fleet, lockguard, memory, modules, onscreen, owner, packs, personas, questions, settings, skillbook, streamer, t3link, talk, tasks, tts, voicebook
+from . import agent, character, components, db, deliver, devices, fleet, lockguard, memory, modules, onscreen, owner, packs, personas, questions, scheduletools, settings, skillbook, streamer, t3link, talk, tasks, tts, voicebook
 from .modules import purchase
 from .config import get_config
 
@@ -1319,6 +1319,7 @@ ON_SCREEN_TOOL = owner.fill_all({
     },
 })
 EXTRA.append(ON_SCREEN_TOOL)
+EXTRA.extend(scheduletools.TOOLS)
 
 
 def item_line(row):
@@ -1555,6 +1556,8 @@ def call(name, arguments):
         return skillbook.call(name, arguments)
     if name in ("ask_user", "cancel_question"):
         return ask_through_hub(name, arguments, os.environ.get("DIABLO_CONVERSATION") or "main")
+    if name in scheduletools.NAMES:
+        return scheduletools.call(name, arguments, conv, turn_origin(), **asker())
     if name in purchase.TOOL_NAMES:
         return purchase.call(name, arguments, ask=lambda card, ttl_s: hub_question(card, conv, ttl_s),
                              look=questions.get, save_task=save_task, conv=conv)

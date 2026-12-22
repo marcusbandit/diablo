@@ -38,7 +38,7 @@ PRIVATE_TOOLS = {
     "mail_recent", "mail_search", "mail_read", "mail_send", "mail_agent", "mail_acknowledge", "mail_approvals",
     "health_status", "health_query", "calendar_list", "calendar_show", "phone_trip", "phone_status",
     "phone_command", "phone_recipes", "fleet_where", "fleet_run", "fleet_fetch", "run_shell", "room_camera",
-    "parcels", "parcels_show", "brain_search", "brain_read", "thread_history", "recall_facts", "list_reminders",
+    "parcels", "parcels_show", "brain_search", "brain_read", "thread_history", "recall_facts", "list_reminders", "list_schedules",
     "meal_status", "purchase_status", "purchase_search", "purchase_quote", "taste_list", "workout_stats",
     "workout_exercises", "people_show", "people_list", "people_unnamed", "people_name",
 }

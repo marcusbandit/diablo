@@ -256,7 +256,7 @@ COMPONENTS = (
     Component("people", "People in his photos", (any_of(setting("people.host"), role("desktop"), label="a desktop in DIABLO_FLEET"), program("ssh")),
               modules=("people",), packs=("people",), doc="docs/people.md"),
     Component("reminders", "Reminders", (program("remind", "DIABLO_REMIND_BIN", "~/.local/bin/remind"),),
-              modules=("reminders",), loops=("due reminders", "schedules"), doc="reminders/README.md"),
+              modules=("reminders",), tools=("schedule_work", "list_schedules", "change_schedule"), loops=("due reminders", "schedules"), doc="reminders/README.md"),
     Component("voices", "Fish Audio voices", (check("fish key", _fish_key, "a Fish Audio key: fish.api_key or FISH_API_KEY"),),
               tools=("choose_voice", "catalogue_voice"), packs=("voice",), doc="docs/voice.md"),
     Component("vault", "Notes vault", (folder("DIABLO_BRAIN", "~/Obsidian/Agent"),), tools=("brain_search", "brain_read", "brain_log")),

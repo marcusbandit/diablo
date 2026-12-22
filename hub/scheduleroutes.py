@@ -7,7 +7,7 @@ from typing import Annotated, Literal, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from . import devices, schedules
+from . import devices, questions, schedules
 
 
 def require_token(x_diablo_token: Optional[str] = Header(default=None)) -> dict:
@@ -50,6 +50,15 @@ class ChangeIn(OptionsIn):
     repeat: Optional[str] = None
 
 
+class ProposeIn(ChangeIn):
+    id: Optional[int] = None
+    kind: Optional[str] = None
+    conv: str = ""
+    origin: str = ""
+    turn: str = ""
+    persona: str = ""
+
+
 async def _told(call, *args, **kwargs):
     try:
         return await asyncio.to_thread(call, *args, **kwargs)
@@ -73,6 +82,23 @@ async def list_schedules():
 @router.post("/v1/schedules")
 async def add_schedule(body: NewIn):
     return {"schedule": await _told(schedules.create, **body.model_dump())}
+
+
+@router.get("/v1/schedules/when")
+async def next_times(due: str = "", repeat: str = "none", count: int = 3):
+    return await _told(schedules.coming, due, repeat, max(1, min(count, 10)))
+
+
+@router.post("/v1/schedules/propose")
+async def propose_schedule(body: ProposeIn, caller: dict = Depends(require_token)):
+    """schedule_work and change_schedule from the MCP server."""
+    if not caller.get("master"):
+        raise HTTPException(status_code=403, detail="only the hub token may ask")
+    done = await _told(schedules.propose, body.model_dump(include=set(schedules.FIELDS) | {"kind"}), body.id, body.conv or "main",
+                       body.origin[:160], body.turn[:40] or questions.turns.get(body.conv or "main"), body.persona)
+    if "question" in done:
+        return {"question": questions.public(done["question"]), "said": questions.tool_text(done["question"])}
+    return done
 
 
 @router.get("/v1/schedules/runs")

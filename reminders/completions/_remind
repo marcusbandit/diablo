@@ -19,7 +19,7 @@ _remind() {
     '--db[reminders database]:database:_files' \
     '--json[print JSON instead of text]' \
     '(-h --help)'{-h,--help}'[show help]' \
-    '1:command:((add\:"set a reminder" list\:"show reminders" edit\:"change the text, the time or how it repeats" pause\:"nothing comes until it is resumed" resume\:"on again from now" now\:"one run at once" overview\:"every schedule and what came due lately" cancel\:"cancel a reminder by id" home\:"only when he is home, on or off" run\:"run the scheduler loop"))' \
+    '1:command:((add\:"set a reminder" list\:"show reminders" edit\:"change the text, the time or how it repeats" pause\:"nothing comes until it is resumed" resume\:"on again from now" now\:"one run at once" when\:"the next times a cadence gives" overview\:"every schedule and what came due lately" cancel\:"cancel a reminder by id" home\:"only when he is home, on or off" run\:"run the scheduler loop"))' \
     '*::arg:->args' && return
   case $line[1] in
     add)
@@ -38,6 +38,11 @@ _remind() {
         '--due[a new time]:due:(+10m +1h +1d 08\:00)' \
         '(-r --repeat)'{-r,--repeat}'[recurrence]:recurrence:_remind_repeats' \
         '1:reminder:_remind_ids' ;;
+    when)
+      _arguments \
+        '(-r --repeat)'{-r,--repeat}'[recurrence]:recurrence:_remind_repeats' \
+        '(-n --count)'{-n,--count}'[how many times]:count:(1 3 5 10)' \
+        '1:due (2026-11-08T13\:00, 13\:00 or +20m):(+10m +1h +1d 08\:00 now)' ;;
     overview)
       _arguments '--days[how far back]:days:(1 7 30)' '--limit[at most this many runs]:runs:(50 200 500)' ;;
     cancel|pause|resume|now)

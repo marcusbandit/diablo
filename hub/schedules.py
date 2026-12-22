@@ -24,6 +24,7 @@ conversation, or "history", only the run), notify (a phone notification when it 
 """
 
 import asyncio
+import datetime as dt
 import json
 import logging
 import re
@@ -31,9 +32,11 @@ import socket
 import threading
 import time
 
-from . import agent, brains, closing, db, events, models, owner, questions, sections, standby
+from . import (agent, brains, closing, components, db, events, models, owner, questions, schedulewords, sections,
+               standby)
 from . import deliver as delivery
 from .modules import reminders
+from .schedulewords import WHY
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +54,14 @@ TEXT_CHARS = 8000
 LEVELS = ("low", "medium", "high", "xhigh", "max")
 LANDS = ("room", "history")
 KINDS = ("message", "task")
+FEW = 3
+IDEAS = (
+    {"id": "brief", "part": None, "at": "07:30", "repeat": "weekdays", "day": None},
+    {"id": "mail", "part": "mail", "at": "08:00", "repeat": "weekdays", "day": None},
+    {"id": "workout", "part": "workout", "at": "18:00", "repeat": "weekly", "day": 2},
+    {"id": "groceries", "part": "groceries", "at": "10:00", "repeat": "weekly", "day": 5},
+    {"id": "week", "part": None, "at": "17:00", "repeat": "weekly", "day": 6},
+)
 ORIGIN = "scheduled task"
 LIVE = ("running", "waiting", "retry")
 MODEL_RE = re.compile(r"^[\w.:/\[\]-]{1,80}$")
@@ -61,10 +72,10 @@ UNREACHED_RE = re.compile(
     r"|unreachable|temporarily unavailable|service unavailable|bad gateway|gateway timeout|internal server error|dns"
     r"|name resolution|\b(?:429|500|502|503|504|529)\b", re.I)
 RESUMED = "The hub stopped while you were on this. Look at what is already done before you do any of it again."
-OVERTAKEN = "a later run took its place"
-STILL_GOING = "the run before it was still going"
-CUT_OFF = "the hub stopped before it was done"
-UNREACHED = "the model could not be reached"
+OVERTAKEN = WHY["overtaken"]
+STILL_GOING = WHY["still_going"]
+CUT_OFF = WHY["cut_off"]
+UNREACHED = WHY["unreached"]
 OUTDATED = "the reminder service on the hub is too old for this; update it first"
 
 active = set()
@@ -366,7 +377,7 @@ async def _finish(row, turn, error):
     client_id = row["client_id"]
     reply = _answer(turn) if not error else ""
     if not error and not reply:
-        error = _text(turn.error) or "he gave no answer"
+        error = _text(turn.error) or WHY["no_answer"]
     state = "failed" if error else "done"
     shown = reply or (agent.FALLBACK if turn is not None and not _text(turn.error) else f"That failed: {error[:ERROR_CHARS]}")
     objects, did = _list(getattr(turn, "objects", None)), _text(getattr(turn, "did", ""))
@@ -424,7 +435,7 @@ def take_up(now=None):
             _set_run(client_id, state="failed" if row["attempt"] else "did_not_run", error=CUT_OFF, finished=now, next_try=None)
         elif row["state"] == "retry":
             if not wanted(row):
-                _move(client_id, ("retry",), state="did_not_run", error="it was paused or deleted", finished=now, next_try=None)
+                _move(client_id, ("retry",), state="did_not_run", error=WHY["paused"], finished=now, next_try=None)
             elif (row["next_try"] or 0) <= now and _move(client_id, ("retry",), state="running", next_try=None):
                 launch(client_id)
         elif row["state"] == "running":
@@ -518,7 +529,7 @@ def _sync():
         if not row["own"] and row["state"] == "retry" and client_id not in seen:
             # The service was still trying it when its schedule was deleted, and speaks of it no more.
             moved = _write("UPDATE schedule_runs SET state = 'did_not_run', error = ?, next_try = NULL, finished = ?"
-                           " WHERE client_id = ? AND own = 0", ("it was deleted", time.time(), client_id)) == 1 or moved
+                           " WHERE client_id = ? AND own = 0", (WHY["deleted"], time.time(), client_id)) == 1 or moved
     _read.update(at=time.time(), ok=True, error="")
     if moved:
         changed()
@@ -534,7 +545,7 @@ def _import(each, held):
         state = "retry"
     if state is None or held is not None and held["own"]:
         return False
-    error = "it came too late to run" if each.get("stale") else "it was cancelled" if each["status"] == "cancelled" else each["error"] or ""
+    error = WHY["too_late"] if each.get("stale") else "it was cancelled" if each["status"] == "cancelled" else each["error"] or ""
     next_try = each["next_attempt_at"] if state == "retry" else None
     if held is not None:
         if (held["state"], held["error"] or "", held["next_try"]) == (state, error[:ERROR_CHARS], next_try):
@@ -595,8 +606,31 @@ def listing():
     rows.sort(key=lambda row: (row["status"] == "paused", row.get("next_due_utc") is None, row.get("next_due_utc") or "", row["id"]))
     here = not standby.is_standby()
     return {"schedules": [public(row, last.get(row["id"])) for row in rows], "runs": history(),
-            "timezone": owner.zone_name(), "writable": here and _read["ok"], "error": _read["error"] if here else "",
+            "ideas": ideas(rows), "timezone": owner.zone_name(), "writable": here and _read["ok"], "error": _read["error"] if here else "",
             "now": time.time()}
+
+
+def ideas(rows, now=None):
+    """Ready-made schedules for someone with few of his own, from the parts of the hub that are on."""
+    if sum(row["kind"] in KINDS and row["recurrence"] != "none" for row in rows) >= FEW:
+        return []
+    taken = {title_of(options_of(row.get("options")), row["text"]).lower() for row in rows}
+    today = (now or dt.datetime.now(owner.zone())).date()
+    found = []
+    for idea in IDEAS:
+        said = schedulewords.IDEAS[idea["id"]]
+        if said["title"].lower() in taken or idea["part"] and not components.on(idea["part"]):
+            continue
+        due = idea["at"]
+        if idea["day"] is not None:
+            due = f"{today + dt.timedelta(days=(idea['day'] - today.weekday() - 1) % 7 + 1)}T{idea['at']}"
+        found.append({"id": idea["id"], "kind": "task", **said, "due": due, "repeat": idea["repeat"]})
+    return found
+
+
+def coming(due, repeat="none", count=3):
+    """The next times a time and a cadence come to, before anything is set. Raises Problem."""
+    return _tell(["when", f"--repeat={_plain(repeat or 'none')}", f"--count={int(count)}", "--", _plain(str(due or "").strip()) or "now"])["result"]
 
 
 def history(schedule=None, before=None, limit=50):
@@ -722,5 +756,79 @@ def act(number, verb):
     if verb in ("pause", "delete"):
         for row in _runs("schedule = ? AND own = 1 AND state IN ('waiting', 'retry')", (number,)):
             _move(row["client_id"], ("waiting", "retry"), state="did_not_run", finished=time.time(), next_try=None,
-                     error="it was paused" if verb == "pause" else "it was deleted")
+                  error=WHY["paused" if verb == "pause" else "deleted"])
     return done
+
+
+# From chat: a card for what will run, everything else at once
+
+WHAT_RUNS = ("text", "repeat")
+FIELDS = ("text", "due", "repeat", "name", "model", "effort", "lands", "notify")
+CARD_S = 7 * 24 * 3600
+
+
+def when_words(repeats, coming_words):
+    return repeats if repeats and repeats != "once" else coming_words or repeats
+
+
+def propose(draft, number=None, conv=brains.MAIN, origin="", turn=None, persona=None):
+    """What Diablo wants to schedule in a conversation. A new schedule, or one whose words or cadence change, goes up as
+    a card for him to confirm, since it will run without him there; the rest is done at once. Returns
+    {"question"} or {"schedule"}. Raises Problem."""
+    draft = {name: draft[name] for name in FIELDS + ("kind",) if draft.get(name) not in (None, "")}
+    row = _row(number) if number is not None else None
+    if row is None and draft.get("kind") not in KINDS:
+        raise Problem(400, "kind must be message or task")
+    draft.update(_checked(draft))
+    if row is not None and not any(name in draft for name in WHAT_RUNS):
+        return {"schedule": edit(number, **{name: draft.get(name) for name in FIELDS})}
+    text = _words(draft.get("text") or (row or {}).get("text"))
+    repeat = str(draft.get("repeat") or (row or {}).get("recurrence") or "none")
+    due = str(draft.get("due") or (str(row["anchor_local"])[:16] if row else ""))
+    if row is None or "due" in draft or "repeat" in draft:
+        if not due and repeat != "manual" and not repeat.startswith("cron"):
+            raise Problem(400, "it needs a time")
+        times = coming(due, repeat, 1)
+        draft["repeat"] = times["recurrence"]
+        if draft.get("due", "").startswith("+") and times["next"]:
+            # A relative time counts from now, not from his tap on the card.
+            at = dt.datetime.fromisoformat(times["next"][0].replace("Z", "+00:00")).astimezone(owner.zone())
+            draft["due"] = at.strftime("%Y-%m-%dT%H:%M")
+    else:
+        times = {"repeats": row["repeats"], "words": ""}
+    options = options_of({**((row or {}).get("options") or {}), **draft})
+    said = schedulewords.CARD
+    fields = [(said["field_what"], title_of(options, text)), (said["field_when"], when_words(times["repeats"], times["words"])),
+              (said["field_next"], times["words"] if times["repeats"] != "once" else ""),
+              (said["field_model"], " ".join(part for part in (options["model"], options["effort"]) if part)),
+              (said["field_answer"], schedulewords.HISTORY if options["lands"] == "history" else "")]
+    new = row is None
+    asked = questions.ask(conv, {
+        "header": said["header"], "question": said["question_new" if new else "question_change"],
+        "options": [{"label": said["yes_new" if new else "yes_change"]}, {"label": said["no"]}], "allow_text": False,
+        "approval": {"fields": [{"label": label, "value": value} for label, value in fields if value], "body": text, "approve": 0},
+    }, ttl_s=CARD_S, action={"kind": "schedule", "id": number, "draft": draft}, origin=origin, turn=turn, persona=persona)
+    return {"question": asked}
+
+
+def answer(question):
+    """His tap on the card: the line to show him. Raises Problem when the service will not have it."""
+    action, said = question["action"], schedulewords.CARD
+    if ((question.get("answer") or {}).get("choices") or [1])[0] != 0:
+        return said["left"]
+    draft = dict(action["draft"])
+    if action.get("id") is None:
+        done = create(source="diablo", **draft)
+    else:
+        draft.pop("kind", None)
+        done = edit(action["id"], **draft)
+    when = done["repeats"] if done["recurrence"] != "none" else local_words(done["next"])
+    return said["done_new" if action.get("id") is None else "done_change"].format(title=done["title"], when=when)
+
+
+def local_words(stamp):
+    """"24 December at 09:00" for a time in UTC, in his zone."""
+    if not stamp:
+        return ""
+    at = dt.datetime.fromisoformat(stamp.replace("Z", "+00:00")).astimezone(owner.zone())
+    return f"{at.day} {at:%B} at {at:%H:%M}"

@@ -168,6 +168,17 @@ class Store:
             )
         return self.get(cur.lastrowid)
 
+    @classmethod
+    def coming(cls, wall, recurrence, now, count):
+        """The next times of a schedule that is not stored, at most count of them. Raises ValueError as add() would."""
+        recurrence = schedule.normalize_recurrence(recurrence)
+        anchor, following = cls._times(wall, recurrence, now)
+        found = []
+        while following is not None and len(found) < count:
+            found.append(following)
+            following = schedule.next_after(anchor, recurrence, schedule.to_utc(following))
+        return recurrence, anchor, found
+
     @staticmethod
     def _times(wall, recurrence, now):
         """(the anchor, the first time from now on or None) for a first time he gave."""

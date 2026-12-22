@@ -388,6 +388,14 @@ class TestCli(Base):
         code, told = self.run_cli("overview")
         self.assertEqual((code, len(told["result"]["schedules"])), (0, 2))
 
+    def test_when_tells_the_next_times_and_sets_nothing(self):
+        code, told = self.run_cli("when", "08:30", "--repeat", "weekdays", "--count", "2", now=utc(2026, 11, 6, 12))
+        self.assertEqual((code, told["result"]["next"]), (0, ["2026-11-09T07:30:00Z", "2026-11-10T07:30:00Z"]))
+        self.assertEqual(told["result"]["repeats"], "every weekday at 08:30")
+        self.assertEqual(self.run_cli("when", "now", "--repeat", "manual")[1]["result"]["next"], [])
+        self.assertEqual(self.run_cli("when", "2001-01-01T08:00")[0], 2)
+        self.assertEqual(self.store.list(), [])
+
     def test_by_hand_and_cron_need_no_first_time(self):
         self.assertIn("only when you say so", self.run_cli("add", "--task", "--repeat", "manual", "now", "Sort the notes")[1]["message"])
         self.assertEqual(self.run_cli("add", "--task", "--repeat", "cron 0 9 * * *", "now", "Read the news")[1]["result"]["next_local"], "2026-11-09T09:00")
