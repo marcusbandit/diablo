@@ -9,7 +9,7 @@ import datetime as dt
 import time
 import uuid
 
-from . import brains, deliver, owner, personas, proactive, questions, schedules, schedulewords
+from . import brains, db, deliver, owner, personas, proactive, questions, schedules, schedulewords, sections
 from .schedules import KINDS, Problem, coming, create, edit, options_of, title_of
 
 KIND = "schedule"
@@ -33,14 +33,18 @@ def propose(draft, number=None, origin="", persona=None):
         draft.pop("kind", None)
         if not any(name in draft for name in WHAT_RUNS):
             return {"schedule": edit(number, **draft)}
+        # One card for each schedule: what an earlier one still asks for goes along on this one.
+        replaced = [old for old in cards() if old["action"]["id"] == number]
+        if replaced and replaced[0]["action"]["was"] == as_shown(row):
+            draft = {**replaced[0]["action"]["draft"], **draft}
     text = schedules._words(draft.get("text") or (row or {}).get("text"))
     if row is None or "due" in draft or "repeat" in draft:
         repeat = str(draft.get("repeat") or (row or {}).get("recurrence") or "none")
         times = coming(draft.get("due"), repeat, 1, number)
         draft["repeat"] = times["recurrence"]
-        draft.pop("due", None)
-        if times["recurrence"] != "manual" and not times["recurrence"].startswith("cron "):
-            # The very time the card shows, however long he takes to tap it.
+        dated = draft.pop("due", None)
+        if times["recurrence"] != "manual" and (dated or not times["recurrence"].startswith("cron ")):
+            # The very time the card shows, however long he takes to tap it. A cron one starts there, when it was given one.
             draft["due"] = times["time"]
         repeats, first = times["repeats"], next(iter(times["next"]), "")
     else:
@@ -55,9 +59,8 @@ def propose(draft, number=None, origin="", persona=None):
               (said["field_model"], " ".join(part for part in (options["model"], options["effort"]) if part)),
               (said["field_answer"], schedulewords.HISTORY if options["lands"] == "history" else ""),
               (said["field_notify"], said["notify"] if options["notify"] else "")]
-    for old in cards():
-        if old["action"]["id"] == number and (number is not None or old["action"]["draft"].get("text") == draft["text"]):
-            questions.cancel(question_id=old["id"])
+    for old in _same(draft) if row is None else replaced:
+        questions.cancel(question_id=old["id"])
     asked = questions.ask(f"schedule-card-{uuid.uuid4().hex[:12]}", {
         "header": said["header"], "question": said["question_new" if new else "question_change"],
         "options": [{"label": said["yes_new" if new else "yes_change"]}, {"label": said["no"]}], "allow_text": False,
@@ -69,6 +72,11 @@ def propose(draft, number=None, origin="", persona=None):
         blocks.append({"kind": "code", "title": said["whole"], "lang": "text", "code": text, "question": asked["id"]})
     deliver.store(asked["question"], KIND, blocks, meta={"pushed": False, "persona": personas.of(persona)})
     return {"question": asked}
+
+
+def _same(draft):
+    """The cards that already ask for exactly this new schedule."""
+    return [old for old in cards() if old["action"]["id"] is None and old["action"]["draft"] == draft]
 
 
 def as_shown(row):
@@ -103,17 +111,33 @@ def cards(now=None):
     return [each for each in questions.pending(now=now) if (each.get("action") or {}).get("kind") == KIND]
 
 
+def newer(than, to=None):
+    """Whether a card went up after this question."""
+    return any(questions.stamp(each) > questions.stamp(than) for each in cards() if questions.theirs(each, to))
+
+
 def said(text, to=None, now=None):
-    """(the card, the choice) for a short yes or no right after one went up, else (None, None). A question he was asked
-    since goes first, and with several cards up only a tap can say which."""
+    """(the card, the choice) for a short yes or no right after one went up, else (None, None). Once he has said anything
+    else or was asked anything else, the yes may be for that, and with several cards up only a tap can say which."""
     now = time.time() if now is None else now
     waiting = [each for each in cards(now) if questions.theirs(each, to)]
-    fresh = [each for each in waiting if now - questions.stamp(each) <= SAID_S]
-    if len(waiting) != 1 or not fresh or any(questions.stamp(each) > questions.stamp(fresh[0]) for each in questions.live(brains.MAIN, now)):
+    if len(waiting) != 1 or now - questions.stamp(waiting[0]) > SAID_S:
         return None, None
-    choices, _ = questions.parse_answer(fresh[0], text)
+    card = waiting[0]
+    choices, _ = questions.parse_answer(card, text)
     choice = choices[0] if choices else proactive.reply_choice(text)
-    return (fresh[0], choice) if choice in (0, 1) else (None, None)
+    if choice not in (0, 1):
+        return None, None
+    offer = proactive.pending_offer()
+    asked = questions.live(brains.MAIN, now) + ([offer] if offer else [])
+    if any(questions.stamp(each) > questions.stamp(card) for each in asked) or _talked_since(questions.stamp(card)):
+        return None, None
+    return card, choice
+
+
+def _talked_since(moment):
+    return any(line["role"] == "user" and (line["meta"] or {}).get("section", sections.MAIN_ID) == sections.MAIN_ID
+               for line in db.messages_since(moment))
 
 
 def local_words(stamp):

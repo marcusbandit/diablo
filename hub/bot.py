@@ -12,7 +12,7 @@ from telegram.error import BadRequest, NetworkError, TimedOut
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 from telegram.request import HTTPXRequest
 
-from . import agent, brains, cues, db, devices, events, files, personas, places, questions, settings, stt, t3link, tts
+from . import agent, brains, cues, db, devices, events, files, personas, places, questions, schedulecards, settings, stt, t3link, tts
 from . import answering as answerjudge
 from . import origin as origins
 
@@ -203,6 +203,26 @@ async def send_pictures(message, objects):
             await message.reply_photo(handle, caption=str(block.get("caption") or "")[:200] or None)
 
 
+async def answer_schedule(question, choice):
+    """His yes or no to a schedule's card (hub/schedulecards.py), acted on by the hub itself. The line to show him."""
+    from . import deliver
+
+    return (await deliver.answer_action(question, [choice], source="telegram"))["reply"]
+
+
+async def schedule_said(message, text):
+    """Whether this message was a short yes or no to a schedule's card, and is answered."""
+    card, choice = await asyncio.to_thread(schedulecards.said, text)
+    if card is None:
+        return False
+    try:
+        told = await answer_schedule(card, choice)
+    except questions.Problem as problem:
+        told = problem.detail
+    await message.reply_text(told)
+    return True
+
+
 async def take_answer(message, text):
     """(the question this message answers, already recorded, or None; the note for the brain when a
     question is open and this message leaves it open). A message that does not answer leaves the
@@ -235,6 +255,8 @@ async def answer(update, context, text, images=None, meta=None, answering=None, 
     message = update.effective_message
     settings.set_setting("telegram_chat_id", str(message.chat_id))
     if answering is None and left_open is None and not images:
+        if await schedule_said(message, text):
+            return None
         answering, left_open = await take_answer(message, text)
     if answering is not None:
         meta = dict(meta or {}, **questions.answer_meta(answering))
@@ -356,6 +378,12 @@ async def send_question(chat_id, question, bot=None):
     return sent
 
 
+async def push_card_of(question):
+    """Send one question here that sits in a conversation of its own, such as a schedule's card."""
+    chat_id = settings.get("telegram_chat_id") or owner()
+    return bool(_app is not None and chat_id and await send_question(chat_id, question))
+
+
 async def push_questions(conv=None):
     """Send the questions a turn that did not come from Telegram asked, like a T3 event, when hub/deliver.py
     sends that turn here too."""
@@ -419,6 +447,15 @@ async def _on_question_tap(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.answer("That question is closed." if question else "")
         if question is not None:
             await refresh_card(question)
+        return
+    if (question.get("action") or {}).get("kind") == schedulecards.KIND and isinstance(tap[1], int):
+        try:
+            told = await answer_schedule(question, tap[1])
+        except questions.Problem as problem:
+            await query.answer(problem.detail[:180])
+            return
+        await query.answer("Got it.")
+        await query.message.reply_text(told)
         return
     if question["conv"] != brains.MAIN:
         await query.answer("Answer this one in the app that asked it.")
@@ -618,6 +655,8 @@ async def _on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             return
         if not text:
             await message.reply_text(VOICE_UNSUPPORTED_TEXT)
+            return
+        if await schedule_said(message, text):
             return
         answering, left_open = await take_answer(message, text)
         if not tts.available():

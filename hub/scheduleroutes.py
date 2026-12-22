@@ -7,7 +7,8 @@ from typing import Annotated, Literal, Optional
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
 
-from . import devices, questions, schedulecards, schedules
+from . import bot, devices, questions, schedulecards, schedules
+from . import deliver as delivery
 
 
 def require_token(x_diablo_token: Optional[str] = Header(default=None)) -> dict:
@@ -95,6 +96,8 @@ async def propose_schedule(body: ProposeIn, caller: dict = Depends(require_token
     done = await _told(schedulecards.propose, body.model_dump(include=set(schedulecards.FIELDS) | {"kind"}), body.id,
                        body.origin[:160], body.persona)
     if "question" in done:
+        if delivery.from_telegram(body.origin):
+            await bot.push_card_of(done["question"])
         return {"question": questions.public(done["question"]), "said": schedulecards.told(done["question"])}
     return done
 
