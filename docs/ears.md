@@ -809,7 +809,7 @@ to the default sink's monitor, the exact audio going out, through `parec`.
   just as well as the one ringing now, so a place within 0.5 s of where the stamps or the line up in use put it goes first
   (`NEAR_S`), and any other has to be found twice in sound that shares nothing. Until 2026-12-22 it did not: 10 of 64 replays of two
   chimes moved to the wrong one, and 6 of those stayed there for the whole next reply, since it was only looked for around the wrong
-  place. Now it is 2 of 48, right again within a second of the next reply. Both are PipeWire streams
+  place. Now it is 4 of 60, right again within a second and a half of the next reply. Both are PipeWire streams
   on one clock, so counting samples keeps them lined up; a mic overflow or a reopened tap starts over. The
   canceller is given the tap 20 ms ahead of the echo it measured (`LEAD_S`), since it cannot take out a sound
   that reaches it before its reference. Until 2026-12-22 it was given 50 ms behind, which took out nothing:
