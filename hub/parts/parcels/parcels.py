@@ -27,7 +27,7 @@ import threading
 import time
 from pathlib import Path
 
-from ... import events, localenv, owner, settings
+from ... import events, happened, localenv, owner, settings
 
 log = logging.getLogger(__name__)
 
@@ -429,6 +429,14 @@ def record(carrier, value, shop="", state="shipped", detail="", source="mail", a
     return fresh, step
 
 
+async def moved_on(row, step):
+    """Tells of a step a parcel took as something that happened (hub/happened.py)."""
+    await happened.tell(happened.Event(
+        "parcel", key=str(step), title=f"{shop_name(row)}: {label(row['state'])}",
+        text=f"{row['detail']}\n\nCarrier: {row['carrier']}, number {row['number']}".strip(),
+        fields={"state": row["state"], "shop": row["shop"], "carrier": row["carrier"]}, about=f"parcel {row['id']}"))
+
+
 async def on_mail(row, headers, body, verified, in_spam=False, now=None):
     """A sorted mail from any inbox: record every parcel it names and tell the owner about the ones that moved."""
     if not on() or in_spam or row.get("category") in ("spam", "promotions", "newsletters"):
@@ -442,6 +450,7 @@ async def on_mail(row, headers, body, verified, in_spam=False, now=None):
                              account=row.get("account", ""), mail_id=row.get("id"), now=now)
         if step is not None:
             moved.append(fresh["id"])
+            await moved_on(fresh, step)
             log.info("parcel #%s %s from mail #%s", fresh["id"], fresh["state"], row.get("id"))
     if moved:
         await announce(now)
@@ -558,8 +567,10 @@ async def tick(now=None, get=None):
     give_up(now)
     moved = 0
     for row in due(now):
-        if await asyncio.to_thread(poll_one, row, get, now) is not None:
+        step = await asyncio.to_thread(poll_one, row, get, now)
+        if step is not None:
             moved += 1
+            await moved_on(parcel(row["id"]), step)
     await announce(now)
     return moved
 

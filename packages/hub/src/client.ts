@@ -1,5 +1,6 @@
 import type { CameraStatus } from "./camera";
 import type { SaidHistory, SaidStanding } from "./practice";
+import type { NewOrder, Order, OrderList } from "./orders";
 import type { ComingTimes, NewSchedule, Schedule, ScheduleChange, ScheduleList, ScheduleRun, WholeRun } from "./schedules";
 import { sseParser } from "./sse";
 import type { Artifact, ArtifactAbout, ArtifactHead, ArtifactListed } from "./artifacts";
@@ -168,6 +169,26 @@ export class Hub {
 
   async scheduleRun(id: string): Promise<WholeRun> {
     return (await this.request<{ run: WholeRun }>("GET", `/v1/schedules/runs/${encodeURIComponent(id)}`)).run;
+  }
+
+  orders(): Promise<OrderList> {
+    return this.request("GET", "/v1/orders");
+  }
+
+  addOrder(made: NewOrder): Promise<{ order: Order }> {
+    return this.request("POST", "/v1/orders", made);
+  }
+
+  changeOrder(id: number, change: Partial<NewOrder>): Promise<{ order: Order }> {
+    return this.request("PATCH", `/v1/orders/${id}`, change);
+  }
+
+  actOnOrder(id: number, act: "pause" | "resume" | "try" | "delete"): Promise<{ order: Order }> {
+    return act === "delete" ? this.request("DELETE", `/v1/orders/${id}`) : this.request("POST", `/v1/orders/${id}/${act}`);
+  }
+
+  async orderRuns(id: number, limit = 10): Promise<ScheduleRun[]> {
+    return (await this.request<{ runs: ScheduleRun[] }>("GET", `/v1/orders/${id}/runs?limit=${limit}`)).runs;
   }
 
   /** Makes a waiting device his. Only a device that already is may say so. */

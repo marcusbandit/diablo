@@ -5,6 +5,7 @@ const PATHS: Record<string, string> = {
   lightbulb: "M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z",
   lamp: "M8 3h8l3 8H5l3-8zM12 11v8M8 21h8",
   home: "M3 11l9-7 9 7M5 9.5V20h14V9.5M10 20v-6h4v6",
+  bolt: "M13 3L5 14h6l-1 7 8-11h-6z",
   alarm: "M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4l2.5 2.5M3 5l3-2M21 5l-3-2",
   calendar: "M4 6h16v15H4zM4 10h16M8 3v5M16 3v5",
   done: "M4 12.5l5 5L20 6.5",
