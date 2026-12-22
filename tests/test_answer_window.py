@@ -156,7 +156,7 @@ class TestQuestionJudge(unittest.TestCase):
 
 
 class TestBrainQuickPaths(unittest.TestCase):
-    def run_ask(self, text, answers=None, jev=None, decision=None):
+    def run_ask(self, text, answers=None, jev=None, decision=None, needs=()):
         async def claude(*args, **kwargs):
             return brains.Turn(text="Ado it is.", backend="claude")
 
@@ -186,7 +186,7 @@ class TestBrainQuickPaths(unittest.TestCase):
             ask_jev = stack.enter_context(mock.patch.object(brains, "jev_answer", return_value=jev))
             direct = stack.enter_context(mock.patch.object(
                 brains, "run_quick", new=mock.AsyncMock(return_value=brains.Turn(text="Lights."))))
-            turn = asyncio.run(brains._ask("x", text, origin="voice", desktop=DESKTOP, answers=answers))
+            turn = asyncio.run(brains._ask("x", text, origin="voice", desktop=DESKTOP, answers=answers, needs=needs))
         return turn, ask_jev, direct
 
     def test_next_after_which_one_is_an_answer_not_a_track_skip(self):
@@ -200,6 +200,16 @@ class TestBrainQuickPaths(unittest.TestCase):
         turn, _, direct = self.run_ask("Stop.", answers=asked("Stop."), decision=decision)
         direct.assert_not_called()
         self.assertIsNone(decision.direct)
+
+    def test_blue_beside_an_open_artifact_is_no_light_and_gets_a_brain_that_can_write_a_page(self):
+        decision = route.Decision(subject="home", tier="fast", reason="", path=[],
+                                  direct={"kind": "hue", "action": "color", "target": "all"})
+        turn, ask_jev, direct = self.run_ask("Make it blue.", decision=decision, needs=("artifacts",))
+        ask_jev.assert_not_called()
+        direct.assert_not_called()
+        self.assertIsNone(decision.direct)
+        self.assertEqual(decision.tier, "standard")
+        self.assertIn("artifacts", brains.last_needed["x"])
 
     def test_a_command_with_no_open_question_still_fires(self):
         turn, ask_jev, _ = self.run_ask("Next.", jev=jev_row("next", player="spotify"))
