@@ -18,6 +18,7 @@ from .till import Unclear
 PAGES = 3
 AFTER_S = 25
 EACH_S = 0.6
+FEES_S = 1.5
 WALLETS = re.compile(r"\b(apple pay|google pay|g ?pay|paypal|klarna|mobilepay|mobile pay|shop ?pay|amazon pay|viabill|anyday)\b", re.I)
 BANK = re.compile(r"3-?d-?s|3dsecure|challenge|/acs\b|acs\.|authenticat|mitid|nemid|securecode|verifiedby", re.I)
 
@@ -26,15 +27,16 @@ PAGE = r"""() => {
   const seen = each => { const box = each.getBoundingClientRect(); return box.width > 1 && box.height > 1 && each.checkVisibility({opacityProperty: true, visibilityProperty: true}); };
   const SKIP = 'script,style,noscript,template,select,option,button,del,s,strike';
   const block = each => { while (each !== document.body && /^(inline|contents)/.test(getComputedStyle(each).display)) each = each.parentElement; return each; };
+  const struck = each => { for (let up = 0; each && up < 4; up++, each = each.parentElement) if (getComputedStyle(each).textDecorationLine.includes('line-through')) return true; return false; };
   const said = root => {
     let out = '', from = null, within = null;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (node.nodeType === 1) { if (node.tagName === 'BR') out += ' '; continue; }
       const parent = node.parentElement, text = node.textContent.replace(/\s+/g, ' ');
-      if (!parent || parent.closest(SKIP) || text.trim() && !seen(parent)) continue;
+      if (!parent || parent.closest(SKIP) || text.trim() && (!seen(parent) || struck(parent))) continue;
       const here = block(parent);
-      if (within && here !== within) out += ' ';
+      if (within && here !== within) out += /\d\s*$/.test(out) && /^\s*\d/.test(text) || /^(TD|TH)$/.test(here.tagName) ? ' | ' : ' ';
       else if (/\d$/.test(out) && /^\d/.test(text) && parent !== from) out += !parent.closest('sup') ? '\u00a6' : /^\d\d$/.test(text.trim()) && !/[.,]\d\d$/.test(out) ? '.' : ' ';
       out += text; from = parent; within = here;
     }
@@ -67,13 +69,18 @@ PAGE = r"""() => {
     const node = walker.nextNode();
     if (!node) break;
     let at = node.parentElement;
-    if (!/\d/.test(node.textContent) || !at || at.closest(SKIP) || !seen(at)) continue;
+    if (!/\d/.test(node.textContent) || !at || at.closest(SKIP) || !seen(at) || struck(at)) continue;
     const told = at.closest('dd'), term = told && told.previousElementSibling;
     if (term) { keep(told, node, clean(`${said(term)} ${said(told)}`)); continue; }
     for (let up = 0; up < 6 && at.parentElement && at !== document.body && !words(clean(at.innerText)); up++) at = at.parentElement;
     const line = at.closest('tr,li'), whole = line && said(line);
     if (whole && whole.length <= 300) keep(line, node, whole);
     else keep(at, node, said(at));
+  }
+  const codes = [], everything = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = everything.nextNode(); node && codes.length < 50; node = everything.nextNode()) {
+    const parent = node.parentElement;
+    if (/\b(DKK|SEK|NOK|ISK|EUR|USD|GBP|CHF|PLN|CAD|AUD|NZD|SGD|HKD|MXN|TWD|BRL)\b|\b[A-Z]{1,2} ?\$/.test(node.data) && parent && !parent.closest('script,style,noscript,template,select,option,footer,header,nav,[role=listbox],[role=menu],[role=contentinfo],[role=banner]') && seen(parent)) codes.push(node.data.slice(0, 300));
   }
   const buttons = [...document.querySelectorAll('button,input[type=submit],input[type=image],[role=button],a[href]')].filter(each => seen(each));
   window.__buttons = buttons;
@@ -82,22 +89,31 @@ PAGE = r"""() => {
   const CARDS = "input[autocomplete*='cc-' i],input[name*='cardnumber' i],input[name*='card_number' i],iframe[src*='stripe' i],iframe[src*='adyen' i],iframe[src*='quickpay' i],iframe[src*='klarna' i],iframe[src*='paypal' i],iframe[title*='card' i]";
   const places = [...document.querySelectorAll('input')].filter(each => ['text', 'tel', 'search'].includes(each.type) && seen(each) && each.value && /address|adresse|street|gade|postal|postcode|postnr|postnummer|zip|city/i.test(`${each.autocomplete} ${each.name} ${each.id}`) && !/mail|billing|faktura/i.test(`${each.autocomplete} ${each.name} ${each.id}`));
   return {
-    rows, many: rows.length >= 400, title: document.title, lang: document.documentElement.lang || '', text: (document.body.innerText || '').slice(0, 60000),
+    rows, codes, many: rows.length >= 400, title: document.title, lang: document.documentElement.lang || '', text: (document.body.innerText || '').slice(0, 60000),
     heads: [...document.querySelectorAll('h1,h2,h3,[role=status],[role=alert],[role=heading]')].filter(seen).map(each => clean(each.innerText)).filter(Boolean).slice(0, 40),
     card: [...document.querySelectorAll(CARDS)].some(seen), places: [...new Set(places.map(each => clean(each.value).slice(0, 80)))].slice(0, 6),
-    buttons: buttons.map((each, at) => ({at, name: clean(each.getAttribute('aria-label') || each.value || each.innerText || each.title).slice(0, 100), link: leads(each), to: goes(each),
-      form: each.tagName !== 'A' && each.form ? JSON.stringify([goes(each), [...each.form.elements].filter(one => one.type === 'hidden').map(one => [one.name, one.value])]) : '',
+    buttons: buttons.map((each, at) => ({at, name: clean(each.getAttribute('aria-label') || (each.tagName === 'INPUT' ? each.value || each.alt : each.innerText) || each.title).slice(0, 100), link: leads(each), to: goes(each) + (each.name && each.form ? `#${each.name}=${each.value}` : ''),
+      form: each.tagName !== 'A' && each.form ? JSON.stringify([goes(each), each.name, each.name ? each.value : '', [...each.form.elements].filter(one => one.type === 'hidden').map(one => [one.name, one.value])]) : '',
       off: Boolean(each.disabled) || each.getAttribute('aria-disabled') === 'true' })).filter(each => each.name),
   };
 }"""
 
-HOLD = r"""at => { window.__his = true; window.__used = false; const button = (window.__buttons || [])[at]; if (button) button.addEventListener('click', () => { window.__used = true; }, true); }"""
+HOLD = r"""() => {
+  window.__his = true; window.__used = false;
+  const used = () => { window.__used = true; };
+  document.addEventListener('submit', used, true);
+  document.addEventListener('click', each => { if (each.target.closest && each.target.closest('button,a,summary,[role=button],[role=link],input[type=submit],input[type=image],input[type=button]')) used(); }, true);
+  window.addEventListener('blur', () => { if (document.activeElement && document.activeElement.tagName === 'IFRAME') used(); });
+}"""
+STEP = re.compile(r"^(\d+\.? ?)?(betaling|payment|zahlung|bezahlung|betalning|checkout|order|ordre)( (method|methods|details|information|options))?$", re.I)
+METHOD = re.compile(r"^(pay|betal\w*|bezahl\w*|mit|med|with|by) (.{0,12} )?(with|by|via|med|mit|per|card|kort|karte)\b", re.I)
+STILL = re.compile(r"\b(pay|betal|bezahlen|payer|pagar|retry payment|complete (your )?payment)\b", re.I)
 
 
 def pays(button):
     """Whether this is a button that pays here. The buttons of wallets do not count, nor do those that lead on to a step before it."""
     name = button["name"]
-    return bool(acts.PAY.search(name)) and not button["link"] and not any(words.search(name) for words in (acts.HARMLESS, acts.CART, acts.ONWARD, WALLETS))
+    return bool(acts.PAY.search(name)) and not button["link"] and not any(words.search(name) for words in (acts.HARMLESS, acts.CART, acts.ONWARD, WALLETS, STEP))
 
 
 def the_button(buttons):
@@ -110,7 +126,7 @@ def the_button(buttons):
     if not ready:
         raise Unclear("not_ready")
     summed = {each["at"] for each in ready if any(sign for _, _, sign in till.amounts(each["name"]))}
-    ready = [each for each in ready if each["at"] in summed] or ready
+    ready = [each for each in ready if each["at"] in summed] or [each for each in ready if not METHOD.search(each["name"])] or ready
     if len({(each["name"].lower(), each["form"] or ("" if each["at"] in summed else each["at"])) for each in ready}) > 1:
         raise Unclear("two_buttons")
     return ready[-1]
@@ -145,7 +161,7 @@ class Shopper:
     @staticmethod
     def thanks(page, before=()):
         """The number of an order that went through, empty for one without a number, else None. A page where something can still be paid has not said so."""
-        return None if page["card"] or any(pays(each) for each in page["buttons"]) else till.bought(page, before)
+        return None if page["card"] or any(pays(each) or STILL.search(each["name"]) for each in page["buttons"]) else till.bought(page, before)
 
     async def read(self):
         found, _, _ = await self._made()
@@ -153,7 +169,7 @@ class Shopper:
 
     async def press(self, button):
         handle = (await self.tab.page.evaluate_handle("at => window.__buttons[at]", button["at"])).as_element()
-        name = await handle.evaluate("each => (each.getAttribute('aria-label') || each.value || each.innerText || each.title || '').replace(/\\s+/g, ' ').trim().slice(0, 100)") if handle else ""
+        name = await handle.evaluate("each => (each.getAttribute('aria-label') || (each.tagName === 'INPUT' ? each.value || each.alt : each.innerText) || each.title || '').replace(/\\s+/g, ' ').trim().slice(0, 100)") if handle else ""
         if name != button["name"]:
             raise Unclear("changed")
         await handle.click(timeout=8000)
@@ -171,7 +187,7 @@ class Shopper:
                         raise Unclear("changed")
                     approved = found
                 elif (found["total"], found["currency"], found["site"]) != (approved["total"], approved["currency"], approved["site"]):
-                    return {**self.his("other_total"), **({"total": found["total"], "currency": found["currency"]} if found["site"] == approved["site"] else {})}
+                    return {**self.his("other_total"), "total": found["total"], "currency": found["currency"]}
                 place = self.tab.page.url.partition("#")[0].partition("?")[0]
                 if place in places:
                     return self.his("stuck")
@@ -180,10 +196,11 @@ class Shopper:
                 card = await self.typist.pay_with_card(found["site"])
                 if card.get("why") or card["code"]:
                     if not pressed:
-                        await self.leave(digest, button)
+                        await self.leave(digest)
                     return self.his(card.get("why") or "card_code", pressed)
                 if card["card"]:
                     carded = True
+                    await asyncio.sleep(FEES_S)
                     again, button, page = await self._made()
                     if again["digest"] != found["digest"]:
                         raise Unclear("changed")
@@ -212,9 +229,9 @@ class Shopper:
                 return state
         return self.his("stuck")
 
-    async def leave(self, digest, button):
+    async def leave(self, digest):
         """Leaves the page for him with nothing pressed, and marks it, to know later whether it is still that page and whether he pressed."""
-        await self.tab.page.evaluate(HOLD, button["at"])
+        await self.tab.page.evaluate(HOLD)
         self.tab.due = digest
 
     def his(self, why, pressed=True):
@@ -251,7 +268,7 @@ class Shopper:
         order = self.thanks(page, self.tab.before)
         if order is not None:
             return {"state": "paid", "order": order}
-        if self.tab.pressed or not self.tab.due or not await self.tab.page.evaluate("window.__his === true && window.__used === false"):
+        if self.tab.pressed or not self.tab.due or not await self.tab.page.evaluate("window.__his === true && window.__used === false && !(document.activeElement && document.activeElement.tagName === 'IFRAME')"):
             return {"state": "unclear"}
         try:
             found, _, _ = await self._made()

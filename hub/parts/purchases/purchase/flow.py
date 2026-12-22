@@ -236,6 +236,10 @@ def search(provider_name, query, constraints=None, now=None):
     return "\n".join(lines)
 
 
+def _short(text, limit):
+    return text if len(text) <= limit else f"{text[:limit - 1].rstrip()}…"
+
+
 def _ask_card(quote_id, provider, cart):
     total, items = money(cart.total, cart.currency), items_text(cart)
     shop = [{"label": "Shop", "value": cart.merchant}] if provider.OPEN_PAGE else [{"label": "Shop", "value": provider.TITLE}, {"label": "Merchant", "value": cart.merchant}]
@@ -243,7 +247,7 @@ def _ask_card(quote_id, provider, cart):
     long = provider.OPEN_PAGE and len(items) + len(short) > questions.FIELD_VALUE_CHARS
     fields = [*shop, {"label": "Items", "value": f"{len(cart.lines)}, listed below{short}" if long else f"{items}{short}" if items else "Not listed on the page"}, {"label": "Total", "value": total_text(cart)}]
     if provider.OPEN_PAGE:
-        fields.append({"label": "Delivery", "value": f"{cart.eta[:80] or 'No date on the page'}, to {cart.to[:110] or 'an address the page does not show'}"})
+        fields.append({"label": "Delivery", "value": f"{_short(cart.eta, 70) or 'No date on the page'}, to {_short(cart.to, 120) or 'an address the page does not show'}"})
     elif cart.eta:
         fields.append({"label": "Delivery", "value": cart.eta})
     if cart.note:

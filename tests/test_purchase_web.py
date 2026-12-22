@@ -143,6 +143,20 @@ class InAWebShop(Case):
         questions.choose(questions.pending("main")[0], [handing.DONE], source="app")
         self.assertIn("Ordered at fern.example.org", self.tool("purchase_confirm", quote_id=quote_id))
 
+    def test_a_card_that_made_room_for_another_question_says_nothing_about_paying(self):
+        self.paid, self.after = {"state": "his", "why": "card_code", "pressed": False}, {"state": "open"}
+        quote_id, _ = self.buy()
+        questions.ask("main", {"question": "Tea?", "options": [{"label": "Yes"}, {"label": "No"}]})
+        self.assertNotIn("he did not pay", self.tool("purchase_confirm", quote_id=quote_id))
+        with flow.store() as data:
+            self.assertEqual(flow.spent_today(data), 14100)
+
+    def test_a_long_address_is_cut_with_a_mark(self):
+        self.page["to"] = "Alex Example, " + "Long Street " * 20
+        value = next(each["value"] for each in self.quote()[1]["approval"]["fields"] if each["label"] == "Delivery")
+        self.assertTrue(value.endswith("Street…") or value.endswith("Long…") or value.endswith("…"), value)
+        self.assertNotIn(" …", value)
+
     def test_a_dearer_order_he_paid_himself_counts_as_what_it_cost(self):
         self.paid = {"state": "his", "why": "other_total", "pressed": True, "total": 19900, "currency": "DKK"}
         quote_id, _ = self.buy()

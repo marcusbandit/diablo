@@ -81,7 +81,8 @@ class Web(Provider):
         return handing.hand_over("other", HIS.get(why, STUCK), turn)
 
     def finish(self, cart):
-        if handing.asked(cart.ref["conv"]):
+        states = handing.states(cart.ref["conv"])
+        if "pending" in states:
             raise ProviderError("he has not answered the card for the page yet")
         handing.back(cart.ref["conv"])
         try:
@@ -91,6 +92,8 @@ class Web(Provider):
                 raise ProviderError("he still has the page in his hands") from None
             raise
         if found.get("state") == "open":
+            if states - {"answered"}:
+                raise ProviderError("the page is not paid yet, and he can still do that")
             return None
         if found.get("state") == "paid":
             return Placed(order_id=str(found.get("order") or ""), known=bool(found.get("order")))

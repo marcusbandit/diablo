@@ -66,6 +66,26 @@ class WhatAPageSays(unittest.TestCase):
                 till.made(page(*rows, **about))
             self.assertEqual(str(unclear.exception), why, rows)
 
+    def test_the_tax_the_shipping_and_a_discount_never_pass_for_the_total(self):
+        for rows, lang, total in (
+            (("Fern 149,00 kr", "Rabat -20,00 kr", "Total (inkl. 25,80 kr moms) 129,00 kr"), "da", 12900), (("Fern £29.99", "Discount -£5.00", "Total (incl. £4.17 VAT) £24.99"), "en", 2499),
+            (("Fern 1 350 kr", "Rabatt -100 kr", "Frakt totalt 49 kr", "Totalsumma 1 299 kr"), "sv", 129900), (("Total inc VAT £24.99",), "en", 2499), (("Order total £24.99 (£4.17 VAT)",), "en", 2499),
+            (("I alt 129,00 kr heraf moms 25,80 kr",), "da", 12900), (("Total 129,00 kr", "Heraf moms 25,80 kr."), "da", 12900), (("I alt | 2 | 129,00 kr",), "da", 12900),
+            (("Fern 20 kr", "Fri levering over 499 kr", "Sum 20 kr"), "da", 2000), (("Free UK delivery over £50", "Total £20.00"), "en", 2000), (("Kostenloser Versand ab 49,00 €", "Summe 20,00 €"), "de", 2000),
+            (("Totalsumma 129 kr",), "sv", 12900), (("Ordretotal 129 kr",), "nb", 12900), (("Fern 90 kr", "Varesum 90 kr", "Fragttotal 39 kr", "Total 129 kr"), "da", 12900),
+        ):
+            self.assertEqual(self.total(*rows, lang=lang)[0], total, rows)
+        self.assertEqual(till.made(page("Total 129,00 kr", "Heraf moms 25,80 kr.", lang="da"))["items"], [])
+        with self.assertRaises(till.Unclear) as unclear:
+            self.total("Fern 1 350 kr", "Rabatt -100 kr", "Total 49 kr", lang="sv")
+        self.assertEqual(str(unclear.exception), "more_than_total")
+
+    def test_paying_again_is_shown_in_any_words_and_before_an_offer_of_credit(self):
+        for said in ("Derefter 49 kr. hver måned", "Därefter 49 kr varje månad", "Then 49 kr every 4 weeks", "9,99 € jeden Monat"):
+            note = till.made(page("Total 129 kr", lang="da", text=f"Total 129 kr\nAs low as 15 kr/mo with Affirm\n{said}"))["note"]
+            self.assertTrue(note.startswith(said), note)
+            self.assertIn("Affirm", note)
+
     def test_the_currency_is_not_taken_from_a_word_and_not_against_the_country(self):
         words = "Total 400 kr\nDet er nok den bedste bregne\nPå lager om 30 sek"
         self.assertEqual(self.total("Total 400 kr", lang="da", host="fern.example.dk", text=words), (40000, "DKK"))
@@ -112,6 +132,8 @@ class WhatAPageSays(unittest.TestCase):
         self.assertEqual(till.bought(page(text="Thank you for your order! You will get a mail.")), "")
         self.assertEqual(till.bought(page(text="Vielen Dank für Ihre Bestellung")), "")
         for text in ("We send the order confirmation to you@example.com", "Payment accepted: Visa, Mastercard", "Ordrebekræftelse", "Order complete", "You will receive an order confirmation when your order is placed", "Your order could not be placed", "Din ordre", "Thank you for your patience"):
+            self.assertIsNone(till.bought(page(text=text)), text)
+        for text in ("Thank you for your order\nYour payment was declined", "Thank you for your order\nPayment pending", "Tak for din ordre\nBetalingen afventer"):
             self.assertIsNone(till.bought(page(text=text)), text)
         steps = page(text="Cart\nPayment\nOrder confirmation")
         self.assertIsNone(till.bought(steps, till.spoken(steps)))
@@ -193,10 +215,34 @@ class InAShop(unittest.IsolatedAsyncioTestCase):
         await self.window.open("main", "http://fern.example.org/code")
         self.assertEqual(await self.window.buy("main", "after"), {"state": "unclear"})
 
-    async def test_two_buttons_with_the_same_words_are_one_only_when_they_do_the_same(self):
+    async def test_he_can_pay_in_any_way_and_it_is_not_said_that_he_did_not(self):
+        for used in ("document.body.insertAdjacentHTML('beforeend', '<a href=#x id=other>MobilePay</a>'); document.getElementById('other').click()",
+                     "document.querySelector('form').addEventListener('submit', each => each.preventDefault()); document.querySelector('form').requestSubmit()",
+                     "document.body.insertAdjacentHTML('beforeend', '<iframe srcdoc=\"<input id=n>\"></iframe>'); const frame = document.querySelector('iframe'); frame.focus()"):
+            self.assertEqual((await self.pay("http://fern.example.org/code"))["why"], "no_card")
+            tab = await self.window.tab("main")
+            await tab.page.evaluate(used)
+            self.assertEqual(await self.window.buy("main", "after"), {"state": "unclear"}, used)
+
+    async def test_a_thanks_with_something_left_to_pay_is_not_paid(self):
+        self.short(3)
+        for address in ("on-hold", "unpaid"):
+            self.assertEqual((await self.pay(f"http://fern.example.org/{address}"))["state"], "his", address)
+
+    async def test_an_ordinary_danish_checkout_is_read(self):
+        found = await self.read("http://fern.example.org/dansk")
+        self.assertEqual((found["total"], found["currency"], found["button"], found["to"]), (12900, "DKK", "Gennemfør køb", "Alex Example, Example Street 12, 1234 Sometown"))
+        self.assertEqual([tuple(each) for each in found["items"]], [("Bregne", 2, 9000), ("Mos", 1, 3900)])
+        self.assertEqual((await self.window.buy("main", "pay", found["digest"]))["state"], "paid")
         with self.assertRaises(window.Trouble) as trouble:
-            await self.read("http://fern.example.org/upsell")
-        self.assertEqual(trouble.exception.code, "two_buttons")
+            await self.read("http://fern.example.org/step-only")
+        self.assertEqual(trouble.exception.code, "no_pay_button")
+
+    async def test_two_buttons_with_the_same_words_are_one_only_when_they_do_the_same(self):
+        for address in ("upsell", "two-doors"):
+            with self.assertRaises(window.Trouble) as trouble:
+                await self.read(f"http://fern.example.org/{address}")
+            self.assertEqual(trouble.exception.code, "two_buttons")
         self.assertEqual((await self.read("http://fern.example.org/twice"))["goes"], "fern.example.org/done")
 
     async def test_a_card_that_was_declined_is_not_tried_again(self):

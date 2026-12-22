@@ -66,9 +66,9 @@ def waits():
     return None
 
 
-def asked(conv):
-    """Whether a card that hands him the page of this conversation still waits for his answer."""
-    return any((questions.get(hand["question"]) or {}).get("state") == "pending" for hand in store.hands(conv))
+def states(conv):
+    """How the cards stand that handed him the page of this conversation and are not dealt with yet."""
+    return {(questions.get(hand["question"]) or {}).get("state") or "gone" for hand in store.hands(conv)}
 
 
 def back(conv):

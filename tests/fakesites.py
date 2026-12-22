@@ -134,9 +134,20 @@ TILLS = {
 <div style="opacity:0"><p>Ghost $99.00</p></div><p>Total <b>$67.50</b></p><p>Ship to</p><p>Alex Example</p><p>Example Street 12, 1234 Sometown</p>
 <section><h2>Customers also bought</h2><div><h3>Cactus</h3><p>Cactus $900.00</p></div></section><form action=/done method=post><button>Place order</button></form>""",
     "fern.example.org/split": "<p>Total <span>$12</span><span>99</span></p><form action=/done method=post><button>Place order</button></form>",
+    "fern.example.org/two-doors": SUM + "<form method=post action=/done><button name=go value=pay>Buy now</button><button name=go value=pay-and-join>Buy now</button></form>",
+    "fern.example.org/dansk": """<header>Valuta: <span>DKK</span> <span>EUR</span> <span>USD</span></header><ol><li><button>Levering</button></li><li><button>Betaling</button></li></ol><table><tr><td>Bregne<td>2<td>90,00 kr</tr>
+<tr><td>Mos <span style="text-decoration:line-through">400,00 kr</span><td>1<td>39,00 kr</tr><tr><td>I alt<td>3<td>129,00 kr</tr></table><p>Heraf moms 25,80 kr.</p><p>Fri levering over 499 kr</p>
+<h2>Leveres til d\u00f8ren p\u00e5 2 dage</h2><h2>Leveringsadresse</h2><p>Alex Example</p><p>Example Street 12</p><p>1234 Sometown</p>
+<form method=post action=/done><button value=complete>Gennemf\u00f8r k\u00f8b</button></form>""",
+    "fern.example.org/step-only": "<p>I alt 129,00 kr</p><button>Betaling</button>",
+    "fern.example.org/on-hold": SUM + "<form method=post action=/held><button>Place order</button></form>",
+    "fern.example.org/held-page": "<h1>Thank you for your order</h1><p>Order number: FE-2231</p><p>Your payment was declined</p>",
+    "fern.example.org/unpaid": SUM + "<form method=post action=/not-paid><button>Place order</button></form>",
+    "fern.example.org/unpaid-page": "<h1>Thank you for your order</h1><p>Order number: FE-2231</p><a href=/later>Pay now</a>",
     "fern.example.org/thanks": "<h1>Thank you for your order</h1><p>Order number: FE-2231</p>",
 }
-GOES = {"fern.example.org/done": "http://fern.example.org/thanks", "fern.example.org/to-the-till": "http://till.quickpay.net/", "fern.example.org/to-the-dear-till": "http://till.quickpay.net/dear",
+GOES = {"fern.example.org/held": "http://fern.example.org/held-page", "fern.example.org/not-paid": "http://fern.example.org/unpaid-page",
+        "fern.example.org/done": "http://fern.example.org/thanks", "fern.example.org/to-the-till": "http://till.quickpay.net/", "fern.example.org/to-the-dear-till": "http://till.quickpay.net/dear",
         "fern.example.org/declined": "http://fern.example.org/declined-page?try=1", "fern.example.org/to-step-two": "http://fern.example.org/step-two",
         "till.quickpay.net/paid": "http://fern.example.org/thanks"}
 
