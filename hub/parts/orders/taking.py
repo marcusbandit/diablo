@@ -87,7 +87,8 @@ def over(order, event, client_id, most):
     only the first one left out stands in the history."""
     why, stands = WHY["cap"].format(cap=most), schedules.get_run(client_id)
     if schedules._runs("schedule = ? AND state = 'did_not_run' AND error = ? AND due >= ?", (-order["id"], why, midnight())):
-        store.see(order["id"], print_of(event))
+        if not event.get("once"):
+            store.see(order["id"], print_of(event))
         if stands:
             schedules.drop(client_id)
         return False

@@ -51,14 +51,15 @@ form or plain words, and hears `{"ok": true}` at once; the run comes after.
 
 - The hub is on his own network, so what can call an address is his: Home Assistant, a script, an app on one of his devices. A service on
   the internet cannot reach it, and nothing here opens the hub to it. The page says so.
-- The secret in the address is all a call needs. It is a setting nobody can read back, the table holds only its print, and the log of
-  requests shows `/h/...`. Only a device that counts as his can make an address, copy it, test it or delete it.
+- The secret in the address is all a call needs. It stands with the keys of his connections, in a file no setting, backup or standby has. The
+  table holds only its print, and the log of requests shows `/h/...`. Only a device that counts as his can make an address, copy it, test it or delete it.
 - With a signature key a call has to carry the HMAC-SHA256 of its body, as Gitea, Forgejo, Grafana and GitHub send it: `X-Hub-Signature-256`, `X-Gitea-Signature`,
   `X-Forgejo-Signature`, `X-Grafana-Alerting-Signature`, `X-Signature-256` or `X-Signature`. A call without a good one gets a 401 and starts nothing.
-- A body has at most 64 KB and ten seconds, an address takes 30 calls a minute, and someone who guesses gets 20.
+  Nothing but the body is signed, so a body that came before with a good signature starts the order again as a call nobody vouches for.
+- A body has at most 64 KB and ten seconds, an address takes 30 calls a minute, and someone who guesses or signs wrongly gets 20.
 - A call with a number of its own (`X-Gitea-Delivery`, `X-GitHub-Delivery`, `Idempotency-Key` and the like) counts once. Without one, the same body within ten
   seconds is the same call.
-- What was sent is data, like a mail. Work in a project starts by itself only when the order names the address and the call was signed.
+- What was sent is data, like a mail. Work in a project starts by itself only when the order names the address, the call was signed and its body is new.
 
 ## What a run may do
 

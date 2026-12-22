@@ -1,10 +1,13 @@
 """Web addresses that start a standing order (hub/parts/orders/hooks.py): who may call one, what it starts, and what it never does."""
 
+import asyncio
 import hashlib
 import hmac
 import json
 import logging
+import os
 import sys
+import tempfile
 from pathlib import Path
 from unittest import mock
 
@@ -13,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 
 from hub import components, db, devices, server, settings
+from hub.parts.connections import keyring
 from hub.parts.orders import authority, hookroutes, hooks, orders, store
 from hub.parts.reminders import schedules
 from tests.test_orders import HEADERS, TOKEN, Case
@@ -24,6 +28,11 @@ class Hooked(Case):
     def setUp(self):
         super().setUp()
         hooks._called.clear()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        keys = mock.patch.dict(os.environ, {"DIABLO_CONNECTION_KEYS": str(Path(folder.name) / "keys" / "connections.json")})
+        keys.start()
+        self.addCleanup(keys.stop)
         self.patch(components, "main_hub", lambda: True)
         self.patch(devices, "get_config", lambda: {"hub_token": TOKEN})
         self.patch(devices, "https_url", lambda: "https://hub.example.com")
@@ -76,7 +85,8 @@ class Calling(Hooked):
         self.assertNotIn(self.path.removeprefix("/h/"), shown)
         with db.read() as conn:
             self.assertNotIn(self.path.removeprefix("/h/"), str([tuple(row) for row in conn.execute("SELECT * FROM order_hooks")]))
-        self.assertTrue(all(settings.secret(hooks.kept(1, what)) for what in ("secret", "key")))
+        self.assertNotIn(self.path.removeprefix("/h/"), json.dumps(settings.get_all()))
+        self.assertTrue(keyring.leaks({"text": f"it is {self.path}"}))
 
     def test_another_address_starts_nothing(self):
         self.bell()
@@ -100,10 +110,26 @@ class Calling(Hooked):
         self.call(b"who=postman&door=front", **{"content-type": "application/x-www-form-urlencoded"})
         self.assertIn("Doorbell: postman", [run["because"] for run in self.wait()])
 
+    def test_a_cut_emoji_and_a_deep_nest_are_only_odd_words(self):
+        self.call(b'{"title": "bell \\ud83d"}')
+        self.bell()
+        self.call(b'{"title": "bell \\ud83d", "n": 2}')
+        self.assertEqual([run["because"] for run in self.wait()], ["Doorbell: bell ?"])
+        with mock.patch.object(hooks.finding, "text", side_effect=[RecursionError, "deep"]):
+            self.call({"title": "Deep"})
+        self.assertEqual(self.states()[0], "taken")
+
+    def test_calls_past_the_cap_leave_nothing_behind(self):
+        self.bell(cap=1)
+        for number in range(6):
+            self.call({"number": number})
+        with db.read() as conn:
+            self.assertEqual(conn.execute("SELECT count(*) FROM order_seen").fetchone()[0], 0)
+
     def test_too_much_is_turned_away(self):
         self.bell()
         self.call(b"x" * (hooks.BODY_BYTES + 1), status=413)
-        for number in range(hooks.A_MINUTE - 1):
+        for number in range(hooks.A_MINUTE):
             self.call({"number": number})
         self.call(status=429)
         self.assertEqual((self.states()[0], len(hooks.public(hooks.the(1))["calls"])), ("busy", hooks.CALLS_SHOWN))
@@ -123,7 +149,7 @@ class Calling(Hooked):
         self.bell()
         self.assertEqual(self.client.delete("/v1/hooks/1", headers=self.paired).status_code, 200)
         self.call(status=404)
-        self.assertEqual((settings.get(hooks.kept(1, "secret")) or "", self.wait()), ("", []))
+        self.assertEqual((hooks.kept(1), self.wait()), ({}, []))
 
 
 class Signing(Hooked):
@@ -138,6 +164,36 @@ class Signing(Hooked):
         self.call(self.raw, status=401, **{"x-hub-signature-256": f"sha256={self.sign(self.raw, 'another key')}"})
         self.call(self.raw + b" ", status=401, **{"x-signature": self.sign(self.raw)})
         self.assertEqual((schedules.history(-1), self.states()), ([], ["signature"]))
+
+    def test_bad_ones_never_keep_a_good_one_out(self):
+        for _ in range(hooks.STRANGERS):
+            self.call(self.raw, status=401)
+        self.call(self.raw, status=429)
+        with mock.patch.object(hooks, "STRANGERS", 100):
+            for _ in range(hooks.A_MINUTE + 1):
+                self.call(self.raw, status=401)
+            self.call(self.raw, **{"x-signature": self.sign(self.raw)})
+
+    def test_one_sent_again_is_not_vouched_for(self):
+        self.bell()
+        proven = []
+        for number in range(3):
+            self.call(self.raw, **{"x-signature": self.sign(self.raw), "x-request-id": str(number)})
+            proven.append(store.get(1)["newest"]["proven"])
+        self.assertEqual((proven, len(schedules.history(-1))), ([True, False, False], 3))
+
+    def test_a_call_on_its_way_while_the_address_goes_is_nothing(self):
+        self.bell()
+        hook = hooks.the(1)
+        hooks.delete(1)
+        self.assertEqual(asyncio.run(hooks.take(hook, self.raw, {})), "gone")
+        self.assertEqual(schedules.history(-1), [])
+
+    def test_no_setting_reads_or_changes_a_key(self):
+        for token in (HEADERS, self.paired):
+            self.assertNotIn(KEY, self.client.get("/v1/settings", headers=token).text)
+        self.client.put("/v1/settings/orders.hook.1.key", json={"value": "mine"}, headers=HEADERS)
+        self.call(self.raw, status=401, **{"x-signature": self.sign(self.raw, "mine")})
 
     def test_a_good_one_starts_it_and_counts_as_proven(self):
         self.order(kind="web.hook", text="Look into it", filters={"hook": "Doorbell"}, may=[{"do": "start_work", "to": "kettle"}])
@@ -176,6 +232,14 @@ class Tending(Hooked):
         record = logging.LogRecord("uvicorn.access", logging.INFO, "", 0, '%s - "%s %s HTTP/%s" %d', ("198.51.100.7:1", "POST", self.path, "1.1", 200), None)
         self.assertTrue(hookroutes.Unsaid().filter(record))
         self.assertNotIn(self.path, record.getMessage())
+        secret = self.path.removeprefix("/h/")
+        for path in (f"//h/{secret}", f"/%68/{secret}", f"/h%2F{secret}"):
+            record = logging.LogRecord("uvicorn.access", logging.INFO, "", 0, "%s", (path,), None)
+            hookroutes.Unsaid().filter(record)
+            self.assertNotIn(secret, record.getMessage())
+
+    def test_a_name_never_reads_as_an_address_at_another(self):
+        self.assertEqual(self.made("me@ci")["name"], "me ci")
 
 
 del Case

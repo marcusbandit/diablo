@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS order_seen (
     at REAL NOT NULL,
     PRIMARY KEY (order_id, event)
 );
+CREATE INDEX IF NOT EXISTS order_seen_at ON order_seen (order_id, at);
 CREATE TABLE IF NOT EXISTS order_made (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     order_id INTEGER NOT NULL,
@@ -151,8 +152,15 @@ def seen_since(number, since):
 
 
 def see(number, event):
+    """Remembers an event. False when it was known."""
     with db.write() as conn:
-        conn.execute("INSERT OR IGNORE INTO order_seen (order_id, event, at) VALUES (?, ?, ?)", (number, event, time.time()))
+        return conn.execute("INSERT OR IGNORE INTO order_seen (order_id, event, at) VALUES (?, ?, ?)", (number, event, time.time())).rowcount == 1
+
+
+def forget(number, event=None):
+    """Takes a see() back, or all of them."""
+    with db.write() as conn:
+        conn.execute("DELETE FROM order_seen WHERE order_id = ? AND (? IS NULL OR event = ?)", (number, event, event))
 
 
 def made(order, run, tool, event, ref=""):

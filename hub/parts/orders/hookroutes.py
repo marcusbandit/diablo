@@ -3,9 +3,12 @@ hub, and those the page makes and tends them with. Only a device that counts as 
 
 import asyncio
 import logging
+from collections import Counter
+from urllib.parse import unquote
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
+from starlette.requests import ClientDisconnect
 
 from ... import components, devices
 from ...web import require_token
@@ -17,7 +20,9 @@ router = APIRouter()
 opened = APIRouter()
 opened.include_router(gateway.opened)
 READ_S = 10
-ANSWERS = {hooks.UNSIGNED: 401, hooks.BUSY: 503}
+ANSWERS = {hooks.UNSIGNED: (401, "the signature does not match"), hooks.BUSY: (429, "too many calls"), hooks.GONE: (404, "Not Found"),
+           hooks.FAILED: (503, "try again")}
+reading = Counter()
 
 
 class Unsaid(logging.Filter):
@@ -25,7 +30,7 @@ class Unsaid(logging.Filter):
 
     def filter(self, record):
         if isinstance(record.args, tuple):
-            record.args = tuple(f"{hooks.PATH}..." if isinstance(each, str) and each.startswith(hooks.PATH) else each for each in record.args)
+            record.args = tuple(f"{hooks.PATH}..." if isinstance(each, str) and hooks.PATH in unquote(each) else each for each in record.args)
         return True
 
 
@@ -54,23 +59,36 @@ async def body_of(request):
 async def called(secret: str, request: Request):
     if not components.main_hub():
         raise HTTPException(status_code=503, detail="the main hub is away")
+    who = f"from {request.client.host if request.client else ''}"
     hook = await asyncio.to_thread(hooks.of, secret) if components.on("orders") else None
     if hook is None:
-        full = not hooks.room(f"from {request.client.host if request.client else ''}", hooks.STRANGERS)
+        full = not hooks.room(who, hooks.STRANGERS)
         raise HTTPException(status_code=429 if full else 404, detail="too many calls" if full else "Not Found")
-    if not hooks.room(hook["id"], hooks.A_MINUTE):
-        await asyncio.to_thread(hooks.note, hook, hooks.BUSY)
+    busy = hooks.full(hook["id"], hooks.A_MINUTE)
+    if busy or hooks.full(f"bad {who}", hooks.STRANGERS) or reading[who] >= hooks.READS_AT_ONCE:
+        if busy:
+            await asyncio.to_thread(hooks.note, hook, hooks.BUSY)
         raise HTTPException(status_code=429, detail="too many calls")
+    reading[who] += 1
     try:
         raw = await asyncio.wait_for(body_of(request), READ_S)
     except asyncio.TimeoutError:
         raise HTTPException(status_code=408, detail="too slow") from None
+    except ClientDisconnect:
+        raise HTTPException(status_code=400, detail="cut off") from None
+    finally:
+        reading[who] -= 1
+        if not reading[who]:
+            del reading[who]
     if raw is None:
+        hooks.room(f"bad {who}", hooks.STRANGERS)
         await asyncio.to_thread(hooks.note, hook, hooks.LARGE)
         raise HTTPException(status_code=413, detail="too large")
     state = await hooks.take(hook, raw, request.headers)
+    if state == hooks.UNSIGNED:
+        hooks.room(f"bad {who}", hooks.STRANGERS)
     if state in ANSWERS:
-        raise HTTPException(status_code=ANSWERS[state], detail="the signature does not match" if state == hooks.UNSIGNED else "try again")
+        raise HTTPException(status_code=ANSWERS[state][0], detail=ANSWERS[state][1])
     return {"ok": True}
 
 

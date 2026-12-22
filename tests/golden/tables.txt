@@ -20,6 +20,7 @@ CREATE INDEX messages_client ON messages ((CASE WHEN json_valid(meta) THEN json_
 CREATE INDEX messages_counted ON messages (source, (CASE WHEN meta IS NOT NULL AND json_valid(meta) AND lower(trim(COALESCE(json_extract(meta, '$.persona'), ''))) = 'milim' THEN 'milim' ELSE 'diablo' END), COALESCE((CASE WHEN json_valid(meta) THEN json_extract(meta, '$.section') END), '')) WHERE (meta IS NULL OR NOT json_valid(meta) OR json_extract(meta, '$.superseded_by') IS NULL)
 CREATE INDEX messages_gone_id ON messages_gone (id)
 CREATE INDEX messages_ts ON messages (ts)
+CREATE INDEX order_seen_at ON order_seen (order_id, at)
 CREATE INDEX questions_conv ON questions (conv, state)
 CREATE INDEX schedule_runs_due ON schedule_runs (due)
 CREATE INDEX schedule_runs_schedule ON schedule_runs (schedule, due)
