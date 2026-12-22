@@ -1,5 +1,6 @@
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 # Tests never read this box's own values: no local.env, a made-up tailnet and home subnet.
@@ -55,13 +56,16 @@ def every_component_on(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def a_database_there(tmp_path_factory):
+def a_database_there():
     """A test that opens no database of its own reads an empty one, not the deleted file of the test before it."""
     from hub import db
 
-    if db.path() is None or not os.path.exists(db.path()):
-        db.init(str(tmp_path_factory.mktemp("hub") / "diablo.db"))
-    yield
+    if db.path() is not None and os.path.exists(db.path()):
+        yield
+        return
+    with tempfile.TemporaryDirectory(prefix="diablo-empty-") as folder:
+        db.init(os.path.join(folder, "diablo.db"))
+        yield
 
 
 @pytest.fixture(autouse=True)
