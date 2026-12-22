@@ -11,6 +11,7 @@ import type { Pictures, PicturesChange } from "./pictures";
 import type { Agenda, CalendarAccount, Door, NewCalendarAccount } from "./calendars";
 import type { Connection, ConnectionChange, ConnectionTool, Gate, NewConnection, SignInStart } from "./connections";
 import type { PickedFile, SkillList, SkillLook, SkillText, WholeSkill } from "./skills";
+import type { GroupRoom } from "./group";
 import type {
   Block,
   BrainInfo,
@@ -777,6 +778,31 @@ export class Hub {
 
   async putSetting(key: string, value: string): Promise<void> {
     await this.request("PUT", `/v1/settings/${encodeURIComponent(key)}`, { value });
+  }
+
+  group(): Promise<GroupRoom> {
+    return this.request("GET", "/v1/group");
+  }
+
+  /** One line of his in the group room. The answers come one by one, each with a `group` event. */
+  sayInGroup(text: string, source: string, clientId: string): Promise<GroupRoom> {
+    return this.request("POST", "/v1/group/lines", { text, source, client_id: clientId }, { timeoutMs: 45_000 });
+  }
+
+  stopGroup(): Promise<GroupRoom> {
+    return this.request("POST", "/v1/group/stop", undefined, { timeoutMs: 30_000 });
+  }
+
+  clearGroup(): Promise<GroupRoom> {
+    return this.request("DELETE", "/v1/group/lines", undefined, { timeoutMs: 30_000 });
+  }
+
+  addToGroup(name: string, brief = ""): Promise<GroupRoom> {
+    return this.request("POST", "/v1/group/members", { name, brief });
+  }
+
+  removeFromGroup(id: string): Promise<GroupRoom> {
+    return this.request("DELETE", `/v1/group/members/${encodeURIComponent(id)}`);
   }
 
   /** The chat turns running now, with what each typed reply says so far. */
