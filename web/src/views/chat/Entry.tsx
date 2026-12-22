@@ -1,6 +1,7 @@
 import type { Message } from "@diablo/hub";
 import { memo } from "react";
 import { Blocks, knownBlocks } from "../../blocks";
+import { AboutArtifact } from "../../blocks/artifact";
 import { clock, fullDate } from "../../lib/format";
 import { blocksOf, notesOf, stepsOf } from "../../lib/messages";
 import type { Row } from "../../lib/versions";
@@ -40,6 +41,7 @@ export const Entry = memo(function Entry({ row, busy, on }: { row: Row; busy: bo
       <div className="msgbody">
         {role === "user" ? (
           <>
+            <AboutArtifact about={message.meta?.about} />
             <Quote meta={message.meta} />
             <div className="you">{message.text}</div>
             <SentFiles files={filesIn(message.meta)} />
