@@ -5,6 +5,7 @@ DELETE /v1/phone/recipes/{name} phone_recipe_remove require_token
 DELETE /v1/pins/{message_id} drop_pin require_token
 DELETE /v1/queue/{client_id} take_back require_token
 DELETE /v1/schedules/{number} delete_schedule require_token
+DELETE /v1/skills/{name} forget require_token
 DELETE /v1/usage/left/{service} usage_left_clear require_token
 GET / root open
 GET /api/events phone_events open
@@ -93,6 +94,8 @@ GET /v1/sections/{section_id}/panel section_panel require_token
 GET /v1/settings all_settings require_token
 GET /v1/settings-info read_settings require_token
 GET /v1/settings/{key} read_setting require_token
+GET /v1/skills listing require_token
+GET /v1/skills/{name} one require_token
 GET /v1/standby/changes standby_changes require_token
 GET /v1/standby/snapshot standby_snapshot require_token
 GET /v1/standby/status standby_status open
@@ -117,6 +120,7 @@ GET /v1/workspaces/{ws_id}/todos list_todos require_token
 PATCH /v1/artifacts/{artifact_id} change require_token
 PATCH /v1/facts/{fact_id} edit_fact require_token
 PATCH /v1/schedules/{number} change_schedule require_token
+PATCH /v1/skills/{name} switch require_token
 PATCH /v1/threads/{thread_id} patch_thread require_token
 POST /api/phone phone_report open
 POST /api/phone/request phone_request open
@@ -197,6 +201,8 @@ POST /v1/screen/items/{item_id} screen_item_change require_token
 POST /v1/screen/marks screen_marks require_token
 POST /v1/screen/open screen_open require_token
 POST /v1/screen/text screen_text require_token
+POST /v1/skills write require_token
+POST /v1/skills/{name}/restore bring_back require_token
 POST /v1/speech speech require_token
 POST /v1/standby/replay standby_replay require_token
 POST /v1/streamer streamer_change require_token
@@ -234,6 +240,7 @@ PUT /v1/queue/{client_id} change require_token
 PUT /v1/sections put_sections require_token
 PUT /v1/settings-info/{key} write_setting require_token
 PUT /v1/settings/{key} write_setting require_token
+PUT /v1/skills/{name} edit require_token
 PUT /v1/usage/left/{service} usage_left_set require_token
 PUT /v1/wake/{file} wake_upload require_token
 

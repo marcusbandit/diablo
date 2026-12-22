@@ -895,6 +895,22 @@ Pages, documents, drawings, charts, tables and code Diablo made and the owner ke
 
 An unknown id or version is a 404.
 
+## Skills
+
+What he knows how to do (docs/learning.md, hub/parts/skills). Every change answers with the whole list and
+publishes `{"kind": "skills"}`.
+
+- `GET /v1/skills` answers `{"skills": [{name, description, learned, on}], "forgotten": [{name, description, at}]}`.
+- `GET /v1/skills/{name}` adds `steps` and `stamp`, which names this state of it. `stamp` is empty for a
+  desk on stream, which gets the text scrubbed.
+- `POST /v1/skills` with `{name, description, steps}` writes a new one, 409 when the name is taken.
+- `PUT /v1/skills/{name}` with `{description, steps, stamp}` changes a learned one, 409 when it has
+  changed since that stamp or came with him.
+- `PATCH /v1/skills/{name}` with `{"on": false}` switches any of them off or on.
+- `DELETE /v1/skills/{name}` forgets a learned one, `POST /v1/skills/{name}/restore` brings it back.
+
+A text that hub/skillbook.py refuses is a 400 with the reason in plain words.
+
 ## Interfaces and models
 
 An interface is the way to a model: `claude` (Claude Code on the hub's box, the default), `default` (the
@@ -1489,6 +1505,7 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
   `unanswered` in its meta. A `final` event for a line with pictures attached carries them in `visuals`,
   `[{"kind": "image", "file", "name", "caption"}]`, by their id in the file store.
 - `t3`: the list at `GET /v1/t3/threads` changed. Fetch it.
+- `skills`: a skill was written, changed, switched, forgotten or brought back. Fetch `GET /v1/skills`.
 - `screen`: something for the desktop's presence to show. `{"kind": "screen", "card", "size"}` from
   `POST /v1/screen`, `{"kind": "screen", "open"}` from `POST /v1/screen/open`, or `{"kind":
   "screen", "marks"}` from `POST /v1/screen/marks`, one beat of marks or `{"clear": true}`.

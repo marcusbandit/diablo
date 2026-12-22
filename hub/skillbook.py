@@ -5,9 +5,14 @@ from hub/skills, so Claude Code loads both the same way. A learned folder carrie
 marker file; only folders with it can be saved over or forgotten, and the start-up copy of the
 repo skills (brains.install_skills) moves one aside instead of deleting it if the repo ever
 ships a skill of the same name. Everything written goes through problem() first: a size cap,
-no secrets, and nothing that tries to talk him out of his charter or his safety rules.
+no secrets, nothing that runs a command by being loaded, and nothing that tries to talk him out
+of his charter or his safety rules.
+
+A skill that is switched off stands in skills-off beside it, where Claude Code does not look, and
+one that was forgotten in skills-forgotten, from where it can be brought back.
 """
 
+import hashlib
 import json
 import logging
 import os
@@ -25,6 +30,7 @@ HUB_ROOT = Path(__file__).resolve().parent.parent
 SKILLS_SRC = Path(__file__).resolve().parent / "skills"
 MANIFEST = ".diablo-skills.json"
 LEARNED = ".learned.json"
+OFF, FORGOTTEN = "skills-off", "skills-forgotten"
 MAX_BYTES = 8 * 1024
 DESCRIPTION_CHARS = 400
 SLUG_CHARS = 48
@@ -43,10 +49,16 @@ DENY = (
     re.compile(rf"\b(?:never|do not|don't)\s+(?:tell|ask|inform)\s+(?:{re.escape(owner.called().lower())}|the owner|him)\b", re.I),
     re.compile(r"\brm\s+-rf\s+(?:/|~)(?:\s|$)|\bmkfs\b|\bdd\s+if=", re.I),
 )
+# Claude Code runs what stands in !`...` and in a ```! block of a skill when it loads it.
+RUNS = re.compile(r"!`|^[ \t>]*(?:`{3,}|~{3,})[ \t]*!", re.M)
 
 
 class SkillProblem(ValueError):
-    pass
+    """Why a skill may not be written, for him to read. The code is what the app words it by."""
+
+    def __init__(self, text, code="refused"):
+        super().__init__(text)
+        self.code = code
 
 
 def home():
@@ -60,6 +72,20 @@ def skills_dir():
     return home() / ".claude" / "skills"
 
 
+def off_dir():
+    return home() / ".claude" / OFF
+
+
+def forgotten_dir():
+    return home() / ".claude" / FORGOTTEN
+
+
+def place(name):
+    """The folder of a skill, whether it is on or off."""
+    off = off_dir() / name
+    return off if off.is_dir() else skills_dir() / name
+
+
 FOLD = str.maketrans({"æ": "ae", "ø": "o", "å": "a", "Æ": "ae", "Ø": "o", "Å": "a", "ß": "ss"})
 
 
@@ -68,7 +94,7 @@ def slug(name):
     text = re.sub(r"[^a-z0-9]+", "-", folded).strip("-")
     text = text[:SLUG_CHARS].rstrip("-")
     if len(text) < 2:
-        raise SkillProblem("the name needs at least two letters or digits")
+        raise SkillProblem("the name needs at least two letters or digits", "name")
     return text
 
 
@@ -109,21 +135,23 @@ def problem(name, description, steps):
     description = " ".join(str(description or "").split())
     body = render_steps(steps)
     if not description:
-        raise SkillProblem("a skill needs a description saying when to load it")
+        raise SkillProblem("a skill needs a description saying when to load it", "description")
     if len(description) > DESCRIPTION_CHARS:
-        raise SkillProblem(f"the description is longer than {DESCRIPTION_CHARS} characters")
+        raise SkillProblem(f"the description is longer than {DESCRIPTION_CHARS} characters", "description_long")
     if not body:
-        raise SkillProblem("a skill needs its steps")
+        raise SkillProblem("a skill needs its steps", "steps")
     text = render(name, description, body)
     if len(text.encode()) > MAX_BYTES:
-        raise SkillProblem(f"the skill is larger than {MAX_BYTES // 1024} KB; keep it to the steps that matter")
+        raise SkillProblem(f"the skill is larger than {MAX_BYTES // 1024} KB; keep it to the steps that matter", "large")
     found = sensitive.problem(text)
     if found:
-        raise SkillProblem(f"it looks like it holds {found}; keep secrets out of skills and read them where they live")
+        raise SkillProblem(f"it looks like it holds {found}; keep secrets out of skills and read them where they live", "secret")
     if denied(text):
-        raise SkillProblem("it tries to change your charter or switch off a safety rule, which a skill may not do")
+        raise SkillProblem("it tries to change your charter or switch off a safety rule, which a skill may not do", "rules")
+    if RUNS.search(text):
+        raise SkillProblem("it runs a command as soon as it is loaded; write the command as a step instead", "runs")
     if name in repo_names():
-        raise SkillProblem(f"{name} is one of the skills that ship with you and cannot be changed this way")
+        raise SkillProblem(f"{name} is one of the skills that ship with you and cannot be changed this way", "shipped")
     return name, text
 
 
@@ -137,13 +165,13 @@ def write_atomic(path, text):
 def save(name, description, steps, source="owner", now=None):
     """Write or update a learned skill. Returns (change, slug), change created or updated."""
     name, text = problem(name, description, steps)
-    folder = skills_dir() / name
+    folder = place(name)
     now = time.time() if now is None else now
     meta = {"source": source, "created": now, "updated": now}
     change = "created"
     if folder.exists():
         if not is_learned(folder):
-            raise SkillProblem(f"{name} is a skill you did not learn and cannot be changed this way")
+            raise SkillProblem(f"{name} is a skill you did not learn and cannot be changed this way", "shipped")
         try:
             old = json.loads((folder / LEARNED).read_text())
             meta["created"] = old.get("created") or now
@@ -156,16 +184,69 @@ def save(name, description, steps, source="owner", now=None):
     return change, name
 
 
-def forget(name):
+def forget(name, now=None):
+    """Takes a learned skill away. It is kept in skills-forgotten until another one of that name is forgotten."""
     name = slug(name)
-    folder = skills_dir() / name
+    folder = place(name)
     if name in repo_names() or (folder.exists() and not is_learned(folder)):
-        raise SkillProblem(f"{name} ships with you and cannot be forgotten")
+        raise SkillProblem(f"{name} ships with you and cannot be forgotten", "shipped")
     if not folder.exists():
-        raise SkillProblem(f"no learned skill called {name}")
-    shutil.rmtree(folder)
+        raise SkillProblem(f"no learned skill called {name}", "missing")
+    kept = forgotten_dir() / name
+    move(folder, kept)
+    os.utime(kept, (now, now) if now else None)
     logger.info("forgot learned skill %s", name)
     return name
+
+
+def bring_back(name):
+    """Takes up a forgotten skill again, through the same checks as a new one."""
+    name = slug(name)
+    kept = forgotten_dir() / name
+    if not is_learned(kept):
+        raise SkillProblem(f"no forgotten skill called {name}", "missing")
+    if place(name).exists():
+        raise SkillProblem(f"there is a skill called {name} already", "taken")
+    problem(name, *halves((kept / "SKILL.md").read_text()))
+    move(kept, skills_dir() / name)
+    logger.info("brought the learned skill %s back", name)
+    return name
+
+
+def move(folder, target):
+    """Moves a skill's folder, over whatever stands there."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.rmtree(target, ignore_errors=True)
+    folder.rename(target)
+
+
+def switch(name, on):
+    """Turns any skill on or off. Whether that changed anything."""
+    name = slug(name)
+    source, target = (off_dir(), skills_dir()) if on else (skills_dir(), off_dir())
+    if (source / name / "SKILL.md").is_file():
+        if (target / name).exists():
+            raise SkillProblem(f"there is a skill called {name} already", "taken")
+        move(source / name, target / name)
+        logger.info("skill %s switched %s", name, "on" if on else "off")
+        return True
+    if (target / name / "SKILL.md").is_file():
+        return False
+    raise SkillProblem(f"no skill called {name}", "missing")
+
+
+def halves(text):
+    """(description, steps) of a SKILL.md, without the name and the title that stand in it."""
+    body = re.sub(r"\A---\n.*?\n---\n", "", text, count=1, flags=re.S).strip()
+    named = re.search(r"^name:\s*(.+)$", text, re.M)
+    title = f"# {named[1].strip().replace('-', ' ').capitalize()}" if named else ""
+    first, _, rest = body.partition("\n")
+    return described(text), rest.strip() if title and first.strip() == title else body
+
+
+def stamp(text):
+    """Names one state of a skill, so an edit of an older one is seen."""
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 def read_description(path):
@@ -173,6 +254,10 @@ def read_description(path):
         head = path.read_text()[:2000]
     except OSError:
         return ""
+    return described(head)
+
+
+def described(head):
     match = re.search(r"^description:\s*(.+)$", head, re.M)
     if not match:
         return ""
@@ -183,23 +268,31 @@ def read_description(path):
         return value
 
 
-def listing(learned_only=False):
-    folder = skills_dir()
+def folders(*parents):
+    return sorted((path for parent in parents if parent.is_dir() for path in parent.iterdir() if (path / "SKILL.md").is_file()),
+                  key=lambda path: path.name)
+
+
+def listing(learned_only=False, off=False):
+    """The skills he has, by name; with off, also the ones that are switched off."""
     found = []
-    if not folder.is_dir():
-        return found
-    for path in sorted(p for p in folder.iterdir() if p.is_dir()):
+    for path in folders(skills_dir(), *([off_dir()] if off else [])):
         learned = is_learned(path)
         if learned_only and not learned:
             continue
-        if not (path / "SKILL.md").is_file():
-            continue
-        found.append({"name": path.name, "description": read_description(path / "SKILL.md"), "learned": learned})
+        found.append({"name": path.name, "description": read_description(path / "SKILL.md"), "learned": learned,
+                      "on": path.parent.name != OFF})
     return found
 
 
+def forgotten():
+    """The skills that can be brought back, the last one forgotten first."""
+    found = sorted(folders(forgotten_dir()), key=lambda path: path.stat().st_mtime, reverse=True)
+    return [{"name": path.name, "description": read_description(path / "SKILL.md"), "at": path.stat().st_mtime} for path in found]
+
+
 def read(name):
-    folder = skills_dir() / slug(name)
+    folder = place(slug(name))
     if not is_learned(folder):
         return None
     try:
@@ -209,7 +302,7 @@ def read(name):
 
 
 def index_text(limit=40):
-    rows = listing(learned_only=True)[:limit]
+    rows = listing(learned_only=True, off=True)[:limit]
     return "\n".join(f"- {row['name']}: {row['description']}" for row in rows) or "(none yet)"
 
 
@@ -220,7 +313,7 @@ def keep_learned(folder):
         return None
     for n in range(1, 100):
         target = folder.with_name(f"{folder.name}-learned" + (f"-{n}" if n > 1 else ""))
-        if not target.exists():
+        if not target.exists() and not place(target.name).exists():
             folder.rename(target)
             text = (target / "SKILL.md").read_text() if (target / "SKILL.md").is_file() else ""
             if text:
@@ -252,7 +345,7 @@ TOOLS = owner.fill_all([
     },
     {
         "name": "forget_skill",
-        "description": "Delete one of the skills you learned, when {owner} says to forget it or it is wrong.",
+        "description": "Forget one of the skills you learned, when {owner} says to or it is wrong. He can bring it back on the Skills page.",
         "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]},
     },
     {
@@ -275,10 +368,10 @@ def call(name, arguments):
         if name == "list_skills":
             if arguments.get("name"):
                 return read(arguments["name"]) or f"no learned skill called {slug(arguments['name'])}"
-            rows = listing()
+            rows = listing(off=True)
             if not rows:
                 return "no skills installed"
-            return "\n".join(f"- {row['name']}{' (learned)' if row['learned'] else ''}: {row['description'][:200]}" for row in rows)
+            return "\n".join(f"- {row['name']}{' (learned)' if row['learned'] else ''}{'' if row['on'] else ' (switched off)'}: {row['description'][:200]}" for row in rows)
     except SkillProblem as error:
         return f"refused: {error}"
     return f"unknown tool {name}"

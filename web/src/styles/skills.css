@@ -1,0 +1,44 @@
+/* What he knows how to do: the cards share the look of the schedules. */
+
+.toggle.skill-switch {
+  width: auto;
+  margin-left: 4px;
+  padding: 10px 8px;
+  border-radius: var(--nod-radius-full);
+}
+
+.skill-part {
+  min-width: 0;
+}
+
+.skill-part h3 {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.plan-idea .skill-idea {
+  white-space: pre-line;
+}
+
+.skill-leave {
+  flex: 1;
+  color: var(--ink);
+  font-size: 14px;
+}
+
+@media (max-width: 560px) {
+  .plan-card-head.skill-head {
+    flex-wrap: nowrap;
+  }
+
+  .skill-head .plan-card-open {
+    flex-basis: 0;
+    gap: 10px;
+  }
+
+  .skill-head .plan-card-actions {
+    padding-left: 0;
+  }
+}
