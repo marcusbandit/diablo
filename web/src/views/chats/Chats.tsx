@@ -1,4 +1,4 @@
-import type { ChatApp } from "@diablo/hub";
+import type { ChatApp, ChatApps } from "@diablo/hub";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorText, useHub, useHubEvents } from "../../lib/hub";
 import { useToast } from "../../lib/toast";
@@ -12,6 +12,7 @@ export function Chats() {
   const toast = useToast();
   const [list, setList] = useState<ChatApp[] | null>(null);
   const [error, setError] = useState("");
+  const [left, setLeft] = useState("");
   const [open, setOpen] = useState<{ id: string; pairing: boolean } | null>(null);
   const asked = useRef(0);
 
@@ -27,10 +28,11 @@ export function Chats() {
     }
   }, [hub]);
   /** One change, whose answer is the list. */
-  const change = useCallback(async (work: () => Promise<ChatApp[]>) => {
+  const change = useCallback(async (work: () => Promise<ChatApps>) => {
     const mine = ++asked.current;
     const found = await work();
-    if (mine === asked.current) setList(found);
+    if (mine === asked.current) setList(found.apps);
+    setLeft(found.left);
   }, []);
   useEffect(() => {
     if (link === "live" || !asked.current) void reload();
@@ -48,6 +50,11 @@ export function Chats() {
       {error ? (
         <div className="plan-trouble" role="alert">
           {error}
+        </div>
+      ) : null}
+      {left ? (
+        <div className="plan-trouble" role="alert">
+          {left}
         </div>
       ) : null}
       {list ? (

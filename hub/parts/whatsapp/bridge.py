@@ -6,7 +6,7 @@ import contextlib
 import secrets
 import shutil
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 import httpx
 
@@ -35,16 +35,19 @@ class Problem(RuntimeError):
 
 
 class Bridge:
-    """The program while it runs. `events` gets what it tells, and GONE once it has stopped by itself."""
+    """The program while it runs. `events` gets what it tells, and GONE once it has stopped by itself. `early` holds the messages
+    that came before it was known whose number this is."""
 
     def __init__(self, address, password, data):
         self.http = httpx.AsyncClient(base_url=address, auth=("hub", password), timeout=WAIT_S, transport=transport, follow_redirects=False)
         self.data = data
+        self.device = DEVICE
         self.events = asyncio.Queue()
+        self.early = []
 
     async def call(self, method, path, **sent):
         """The `results` of one call, or a Problem."""
-        response = await self.http.request(method, path, headers={"X-Device-Id": DEVICE}, **sent)
+        response = await self.http.request(method, path, headers={"X-Device-Id": self.device}, **sent)
         try:
             said = response.json()
         except ValueError:
@@ -54,8 +57,12 @@ class Bridge:
             raise Problem(response.status_code, str(said.get("code") or "")[:60])
         return said.get("results")
 
+    def _own(self, what):
+        return f"/devices/{quote(self.device, safe='')}/{what}"
+
     async def started(self):
-        """Waits until it answers, and gives it the one device it has here."""
+        """Waits until it answers, and finds the one device it has here. A linked one has an id of its own after a start, since the
+        program keeps the names it was given in memory alone."""
         async with asyncio.timeout(STARTS_S):
             while True:
                 try:
@@ -65,21 +72,33 @@ class Bridge:
                     if not self.events.empty():
                         raise Problem(0, "it stopped")
                     await asyncio.sleep(0.2)
-        if not any(isinstance(each, dict) and each.get("id") == DEVICE for each in (known or {}).get("data") or []):
+        listed = [each for each in (known or {}).get("data") or [] if isinstance(each, dict) and each.get("id")]
+        linked = next((str(each["id"]) for each in listed if each.get("jid")), "")
+        if linked:
+            self.device = linked
+        elif not any(each["id"] == DEVICE for each in listed):
             await self.call("POST", "/devices", json={"device_id": DEVICE})
 
     async def status(self):
         """(whether it is signed in and connected, whose number it is), as far as it knows by now."""
-        known = await self.call("GET", f"/devices/{DEVICE}/status") or {}
+        known = await self.call("GET", self._own("status")) or {}
         return bool(known.get("is_logged_in") and known.get("is_connected")), str(known.get("jid") or "")
 
     async def code(self):
         """(the picture of a fresh QR code, how many seconds it is good for)."""
-        known = await self.call("GET", f"/devices/{DEVICE}/login") or {}
+        known = await self.call("GET", self._own("login")) or {}
         picture = await self.http.get(urlsplit(str(known.get("qr_link") or "")).path)
         if picture.status_code != 200 or not picture.content.startswith(b"\x89PNG"):
             raise Problem(picture.status_code, "no code")
         return picture.content, max(5, int(known.get("qr_duration") or 0))
+
+    async def sign_out(self):
+        """Takes the hub off the linked devices of the number. Whether that went through: the program says yes even when it is not
+        connected, and then the device stays on his phone."""
+        on, _ = await self.status()
+        if on:
+            await self.call("POST", self._own("logout"))
+        return on
 
     async def send(self, kind, phone, name="", data=b"", media_type="", **more):
         """Sends one message and gives its id. kind is message, image, file or audio."""
@@ -141,7 +160,8 @@ async def opened(fresh):
             "PATH": f"{tools(path.parent / 'bin')}:/usr/bin:/bin", "GOMEMLIMIT": "80MiB",
             "APP_HOST": "127.0.0.1", "APP_PORT": str(port), "APP_BASIC_AUTH": f"hub:{password}", "APP_OS": "Diablo",
             "APP_UI_ENABLED": "false", "MCP_ENABLED": "false", "APP_STATICS_REQUIRE_AUTH": "true",
-            "CHAT_STORAGE_URI": "file:hubchats?mode=memory&cache=shared", "WHATSAPP_AUTO_DOWNLOAD_MEDIA": "false", "WHATSAPP_PRESENCE_PULSE_ENABLED": "false",
+            "CHAT_STORAGE_URI": "file:hubchats?mode=memory&cache=shared", "CHAT_STORAGE_MAX_OPEN_CONNS": "1",
+            "WHATSAPP_AUTO_DOWNLOAD_MEDIA": "false", "WHATSAPP_PRESENCE_PULSE_ENABLED": "false",
             "WHATSAPP_WEBHOOK": address, "WHATSAPP_WEBHOOK_SECRET": secret, "WHATSAPP_WEBHOOK_EVENTS": ",".join(EVENTS),
             "WHATSAPP_WEBHOOK_IGNORE_JIDS": "@g.us,@newsletter,status@broadcast",
         }

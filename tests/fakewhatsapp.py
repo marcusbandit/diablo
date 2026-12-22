@@ -31,7 +31,8 @@ class Bridge:
         self.data = None
         self.process = None
         self.starts = 0
-        self.added = False
+        self.device = ""
+        self.online = True
         self.good_s = 20
 
     def __call__(self, request):
@@ -55,17 +56,22 @@ class Bridge:
             place.write_bytes(self.media[name])
             return answer({"file_path": f"statics/media/{name}.bin"})
         if (request.method, path) == ("POST", "/devices"):
-            if self.added:
+            if self.device:
                 return httpx.Response(409, json={"code": "ALREADY_EXISTS"})
-            self.added = True
-        if path.endswith("/logout"):
+            self.device = fields["device_id"]
+        if path.startswith("/devices/") and (path.split("/")[2] != self.device or request.headers["x-device-id"] != self.device):
+            return httpx.Response(404, json={"code": "DEVICE_NOT_FOUND"})
+        if path.endswith("/logout") and self.online:
             self.linked = False
-        return answer({"/devices": {"data": [{"id": "hub", "state": "disconnected"}] if self.added else []}, "/devices/hub/login": {"qr_link": "http://127.0.0.1/statics/code.png", "qr_duration": self.good_s},
-                       "/devices/hub/status": {"is_connected": self.linked, "is_logged_in": self.linked, "jid": ME.replace("@", ":7@") if self.linked else ""}}.get(path))
+        jid, up = ME if self.linked else "", self.linked and self.online
+        return answer({"devices": {"data": [{"id": self.device, "state": "disconnected", "jid": jid}] if self.device else []},
+                       "login": {"qr_link": "http://127.0.0.1/statics/code.png", "qr_duration": self.good_s},
+                       "status": {"is_connected": up, "is_logged_in": up, "jid": jid}}.get(path.split("/")[-1]))
 
     @contextlib.asynccontextmanager
     async def running(self, path, *args, env=None, cwd=None):
         self.starts += 1
+        self.device = ME.replace("@", ":7@") if self.linked else ""
         self.env, self.data, self.process = env, cwd, Process()
         yield self.process
 

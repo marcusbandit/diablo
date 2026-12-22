@@ -79,8 +79,9 @@ def public(app, caller):
             "delivery": app.mode(), "can_leave": app.leave is not None}
 
 
-def everything(caller):
-    return for_desk(caller, {"apps": [public(app, caller) for app in talk.apps() if app.connect or app.state and app.state().is_ == "on"]})
+def everything(caller, left=""):
+    """left is what he still has to do himself in the app after a change."""
+    return for_desk(caller, {"left": left or "", "apps": [public(app, caller) for app in talk.apps() if app.connect or app.state and app.state().is_ == "on"]})
 
 
 @router.get("/v1/chatapps")
@@ -96,13 +97,13 @@ async def set_up(app_id: str, body: SetUp, caller: dict = Depends(require_token)
         refuse(404, PROBLEMS["missing"])
     values = typed(app, body.values, whole=True)
     try:
-        await app.connect(values)
+        left = await app.connect(values)
     except chatapps.Refused as problem:
         refuse(400, str(problem))
     keeping.say(app.id, "starting")
     keeping.wake(app.id)
     keeping.changed()
-    return everything(caller)
+    return everything(caller, left)
 
 
 @router.post("/v1/chatapps/{app_id}/check")
@@ -134,9 +135,9 @@ async def leave(app_id: str, caller: dict = Depends(require_token)):
     app = found(app_id)
     if app.leave is None:
         refuse(404, PROBLEMS["missing"])
-    await app.leave()
+    left = await app.leave()
     pairing.drop(app.id)
     store.forget(app.id)
     keeping.wake(app.id)
     keeping.changed()
-    return everything(caller)
+    return everything(caller, left)

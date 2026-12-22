@@ -8,6 +8,7 @@ import io
 import logging
 import os
 import platform
+import shlex
 import shutil
 import socket
 import tarfile
@@ -56,9 +57,22 @@ class Program:
     disk_mb: int = 100
 
 
+def home():
+    """The folder over those of every program."""
+    return Path(os.environ.get("DIABLO_HUB_DB", os.path.expanduser("~/diablo-hub/diablo.db"))).resolve().parent / "bridges"
+
+
+def hook_entry():
+    """The PreToolUse entry that keeps a claude session from coming across the keys of a linked device, which are the whole account.
+    It is no wall, since a session is the same user (hub/parts/connections/keyring.py)."""
+    known = r"(^|[^A-Za-z0-9_-])bridges/|/bridges([^A-Za-z0-9_-]|$)"
+    return {"matcher": "*", "hooks": [{"type": "command", "command":
+            f"if grep -qE {shlex.quote(known)}; then echo 'refused: the keys of his chat apps are for the hub alone' >&2; exit 2; fi; exit 0"}]}
+
+
 def folder(program):
     """Where it keeps what it knows, such as the keys of the linked device. Nobody else on this machine can read it."""
-    base = Path(os.environ.get("DIABLO_HUB_DB", os.path.expanduser("~/diablo-hub/diablo.db"))).resolve().parent / "bridges"
+    base = home()
     place = base / program.id
     place.mkdir(parents=True, exist_ok=True)
     for each in (base, place):

@@ -85,6 +85,11 @@ anew each time, and what it tells the hub is signed. It keeps the keys of the li
 database, readable by the hub's user alone, and no chats. Idle and not linked it took 42 MB on a PC. It does not start with less than
 360 MB free, and it is the first to go when the memory runs out, never the hub.
 
+The chats it needs for a moment are in its memory alone, and so are the names of its devices: after a start the linked one has an id of
+its own, which the hub asks for. What the owner forwards there reaches Diablo as somebody else's words. It never answers a question and is
+never a command. When he disconnects WhatsApp the hub takes itself off his linked devices, and if WhatsApp cannot be reached the page
+tells him to do it on the phone. A claude session is refused the folder with the keys (`program.hook_entry`).
+
 WhatsApp signs a linked device out when the phone was away for about two weeks. The page says so, and he links it again.
 
 ## Signal

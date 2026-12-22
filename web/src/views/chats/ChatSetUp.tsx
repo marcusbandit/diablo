@@ -1,4 +1,4 @@
-import type { ChatApp, ChatCode } from "@diablo/hub";
+import type { ChatApp, ChatApps, ChatCode } from "@diablo/hub";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorText, useHub } from "../../lib/hub";
 import { useToast } from "../../lib/toast";
@@ -13,7 +13,7 @@ const CODE_MS = 600_000;
 
 /** Walks him through one app: what he gets, each step with its exact clicks, then the code that says which account is his.
  *  A key typed here lives only in this form. */
-export function ChatSetUp({ app, pairing, onChange, onClose }: { app: ChatApp; pairing: boolean; onChange: (work: () => Promise<ChatApp[]>) => Promise<void>; onClose: () => void }) {
+export function ChatSetUp({ app, pairing, onChange, onClose }: { app: ChatApp; pairing: boolean; onChange: (work: () => Promise<ChatApps>) => Promise<void>; onClose: () => void }) {
   const { hub } = useHub();
   const toast = useToast();
   const { name } = app;

@@ -4,8 +4,10 @@ Nothing here reaches WhatsApp or starts the real program."""
 import asyncio
 import hashlib
 import io
+import json
 import os
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -45,13 +47,14 @@ class Case(unittest.TestCase):
     async def ready(self, which):
         return program.folder(which) / "program-1"
 
-    def on_the_line(self, then, number="spare", linked=fake.ME):
+    def on_the_line(self, then, number="spare", linked=fake.ME, wait=True):
         """Runs then() while the hub's session is open to the fake, and gives how the session ended."""
         async def run():
             keys.put("whatsapp", bridge.ADDRESS, {"number": number, "linked": linked})
             session = asyncio.create_task(line.session((number, linked)))
             state = lambda: keeping.state("whatsapp")
-            await self.bridge.until(lambda: state().is_ == "on" or state().scan or session.done())
+            if wait:
+                await self.bridge.until(lambda: state().is_ == "on" or state().scan or session.done())
             try:
                 await then()
                 await asyncio.sleep(0)
@@ -119,12 +122,14 @@ class TestSpareNumber(Case):
             chat = line.own(fake.HIM)
             await chat.card(q)
             await chat.code("rm '```' hub/__init__.py")
+            await chat.code("rm -rf *.log ~/_old_")
 
         self.on_the_line(then)
-        card, command = (each["message"] for each in self.bridge.sent)
-        self.assertTrue(card.startswith("*Run it*\nRemove hub/__init__.py and ~~old~~?\n"))
+        card, command, other = (each["message"] for each in self.bridge.sent)
+        self.assertTrue(card.startswith("*Run it*\n```Remove hub/__init__.py and ~~old~~?```\n"))
         self.assertIn("> # See [the plan](https://example.com)\n", card)
-        self.assertEqual(command, "rm '```' hub/__init__.py")
+        self.assertEqual(command, "```rm '`\u2060`\u2060`' hub/__init__.py```")
+        self.assertEqual(other, "```\nrm -rf *.log ~/_old_\n```")
 
     def test_a_picture_comes_in_and_leaves_nothing_on_disk(self):
         self.bridge.media["IN1"] = b"\x89PNG lamp"
@@ -185,7 +190,7 @@ class TestSpareNumber(Case):
 
     def test_a_ban_and_a_crash_end_it_differently(self):
         async def banned():
-            await self.bridge.tells("device.temporary_ban", {"code": 101})
+            await self.bridge.tells("device.temporary_ban", {"code": 101, "expires_in_seconds": 7200})
             await asyncio.sleep(0.1)
 
         async def crashed():
@@ -193,7 +198,8 @@ class TestSpareNumber(Case):
             await asyncio.sleep(0.1)
 
         self.on_the_line(banned)
-        self.assertEqual(str(self.ended), line.PROBLEMS["banned"])
+        self.assertEqual((str(self.ended), self.ended.wait_s), (line.PROBLEMS["banned"], 7200))
+        self.assertIsNotNone(line.configured())
         keeping._states.clear()
         self.on_the_line(crashed)
         self.assertIsInstance(self.ended, bridge.Problem)
@@ -207,7 +213,57 @@ class TestSpareNumber(Case):
             keeping._states.clear()
             self.on_the_line(then)
             self.assertIsInstance(self.ended, asyncio.CancelledError)
-        self.assertEqual(len([1 for call in self.bridge.calls if call[:2] == ("POST", "/devices")]), 1)
+        self.assertEqual([call for call in self.bridge.calls if call[:2] == ("POST", "/devices")], [])
+
+    def test_what_came_while_it_was_away_is_answered_once_it_is_signed_in(self):
+        self.bridge.online = False
+
+        async def then():
+            await self.bridge.until(lambda: any(path.endswith("/status") for _, path, _ in self.bridge.calls))
+            for number in range(2):
+                await self.bridge.tells("message", fake.message(f"line {number}", id=f"W{number}"))
+            await asyncio.sleep(0.05)
+            self.assertEqual(self.ask.await_count, 0)
+            self.bridge.online = True
+            await self.bridge.until(lambda: self.ask.await_count == 2)
+
+        self.on_the_line(then, wait=False)
+        self.assertEqual([call.args[1] for call in self.ask.call_args_list], ["line 0", "line 1"])
+
+    def test_a_yes_to_another_message_is_no_yes_to_the_card(self):
+        async def then():
+            chat = line.own(fake.HIM)
+            card = {"id": "q", "whatsapp": {"message": "3EB0AAAA"}}
+            with mock.patch.object(chatapps.answering, "card_said", return_value=(card, 0)), mock.patch.object(chatapps, "answer_card", mock.AsyncMock(return_value="Done.")):
+                for replied, taken in (("3EB0BBBB", False), ("3EB00000", False), ("AC123", False), ("3EB0AAAA", True), (None, True)):
+                    self.assertEqual(await chatapps.card_said(chat, chatapps.Said(id="X", replies_to=replied), "yes"), taken, replied)
+
+        self.on_the_line(then)
+
+    def test_what_he_forwards_is_read_and_is_no_order(self):
+        q = questions.ask("main", PICK)
+
+        async def then():
+            await self.bridge.tells("message", fake.message("1", id="F1", forwarded=True))
+            await self.bridge.until(lambda: self.ask.await_count == 1)
+            await self.bridge.tells("message", fake.message("/stop", id="F2", forwarded=True))
+            await self.bridge.until(lambda: self.ask.await_count == 2)
+
+        self.on_the_line(then)
+        self.assertEqual(questions.get(q["id"])["state"], "pending")
+        self.assertEqual([call.args[1] for call in self.ask.call_args_list], ["Forwarded:\n1", "Forwarded:\n/stop"])
+        self.assertIn(talk.FORWARDED, self.ask.call_args.kwargs["notes"])
+
+    def test_a_forwarded_voice_note_is_a_file_and_not_his_voice(self):
+        self.bridge.media["IN1"] = b"OggS"
+
+        async def then():
+            await self.bridge.tells("message", fake.message(audio={"url": "https://example.com/x"}, forwarded=True))
+            await self.bridge.until(lambda: self.bridge.sent)
+
+        with mock.patch.object(stt, "transcribe") as heard:
+            self.on_the_line(then)
+        self.assertEqual((heard.call_count, len(db.get_messages(5)[0]["meta"]["attachments"])), (0, 1))
 
     def test_the_bridge_listens_here_alone_and_knows_its_secrets_from_the_environment(self):
         async def then():
@@ -218,6 +274,7 @@ class TestSpareNumber(Case):
         self.assertEqual((env["APP_HOST"], env["APP_UI_ENABLED"], env["MCP_ENABLED"], env["APP_STATICS_REQUIRE_AUTH"]), ("127.0.0.1", "false", "false", "true"))
         self.assertTrue(env["WHATSAPP_WEBHOOK"].startswith("http://127.0.0.1:"))
         self.assertIn("mode=memory", env["CHAT_STORAGE_URI"])
+        self.assertEqual(env["CHAT_STORAGE_MAX_OPEN_CONNS"], "1")
         self.assertNotIn("HOME", env)
 
 
@@ -280,7 +337,7 @@ class TestLinking(Case):
             await self.bridge.until(lambda: len([1 for _, path, _ in self.bridge.calls if path.endswith("/login")]) > 1)
             await asyncio.sleep(0.3)
 
-        with mock.patch.object(line, "LINK_S", 0.3), mock.patch.object(bridge.Bridge, "code", mock.AsyncMock(return_value=(fake.PNG, 0.1))):
+        with mock.patch.object(line, "LINK_S", 0.3), mock.patch.object(line, "PAIRS_S", 0.05), mock.patch.object(bridge.Bridge, "code", mock.AsyncMock(return_value=(fake.PNG, 0.1))):
             async def short():
                 await asyncio.sleep(0.6)
             self.on_the_line(short, linked="")
@@ -304,11 +361,34 @@ class TestLinking(Case):
         self.bridge.linked = True
 
         async def then():
-            await app.leave()
+            self.assertEqual(await app.leave(), "")
 
         self.on_the_line(then)
-        self.assertIn("/devices/hub/logout", [path for _, path, _ in self.bridge.calls])
+        self.assertIn("/devices/4520000001:7@s.whatsapp.net/logout", [path for _, path, _ in self.bridge.calls])
+        self.assertFalse(self.bridge.linked)
         self.assertIsNone(line.configured())
+
+    def test_leaving_says_what_is_left_when_whatsapp_could_not_be_told(self):
+        self.bridge.linked, self.bridge.online = True, False
+
+        async def then():
+            await self.bridge.until(lambda: line.now["open"])
+            self.assertEqual(await app.leave(), line.PROBLEMS["stays"])
+
+        self.on_the_line(then, wait=False)
+        keys.put("whatsapp", bridge.ADDRESS, {"number": "own", "linked": fake.ME})
+        self.assertEqual(asyncio.run(app.connect({"number": "spare"})), line.PROBLEMS["stays"])
+        self.assertEqual(asyncio.run(app.leave()), "")
+
+    def test_a_code_scanned_as_it_runs_out_still_links(self):
+        async def then():
+            await self.bridge.until(lambda: not keeping.state("whatsapp").scan)
+            await self.bridge.scans()
+            await self.bridge.until(lambda: keeping.state("whatsapp").is_ == "on")
+
+        with mock.patch.object(bridge.Bridge, "code", mock.AsyncMock(return_value=(fake.PNG, 0.1))) as code:
+            self.on_the_line(then, linked="")
+        self.assertEqual(code.await_count, 1)
 
 
 class TestProgram(unittest.TestCase):
@@ -361,6 +441,15 @@ class TestProgram(unittest.TestCase):
 
         self.assertIsNotNone(asyncio.run(run()))
         self.assertEqual((place.parent / "last").read_text().strip(), "900")
+
+
+    def test_a_session_does_not_come_across_the_keys(self):
+        command = program.hook_entry()["hooks"][0]["command"]
+        place = program.home() / "whatsapp" / "data" / "storages" / "whatsapp.db"
+        for tool, passes in ((f"cp {place} /tmp/x", False), ("cd ~/diablo-hub && ls bridges/", False), ("find ~/diablo-hub/bridges", False),
+                             ("cat hub/parts/whatsapp/bridge.py", True), ("build two bridges", True), ("ls footbridges/", True)):
+            ran = subprocess.run(["sh", "-c", command], input=json.dumps({"tool_input": {"command": tool}}), text=True, capture_output=True)
+            self.assertEqual(ran.returncode, 0 if passes else 2, tool)
 
 
 class TestMarks(unittest.TestCase):
