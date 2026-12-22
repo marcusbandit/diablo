@@ -72,8 +72,14 @@ def outward_specs():
     return found
 
 
+def whole_specs(order):
+    """What his yes fixed down to the last word. There is nothing to fill in."""
+    return [{"name": each["do"], "description": TOLD[each["do"]].format(to=each["to"]), "inputSchema": {"type": "object", "properties": {}}}
+            for each in order["may"] if each["do"] in authority.WHOLE and authority.whole(each["do"])]
+
+
 def listed(run):
-    return [doing.spec(name) for name in [*authority.reads(run.order), *authority.there(authority.ACTS)]] + outward_specs()
+    return [doing.spec(name) for name in [*authority.reads(run.order), *authority.there(authority.ACTS)]] + outward_specs() + whole_specs(run.order)
 
 
 def use(run, name, arguments):
@@ -95,6 +101,9 @@ def use(run, name, arguments):
             said = mailed(run, arguments)
         elif name == authority.START and components.on("t3"):
             said = started(run, arguments)
+        elif authority.given(run.order, name):
+            run.acted = True
+            said = doing.whole(name, run.order, run.event, run.id)
         else:
             return TOLD["no_tool"]
     except doing.Undone as error:

@@ -100,6 +100,21 @@ def send(draft, order, event, run, yes):
     return DOING["sent"].format(to=draft["address"])
 
 
+def whole(do, order, event, run):
+    """One of authority.WHOLE, exactly as his yes to the order fixed it."""
+    allowed(do)
+    part = authority.whole(do)
+    if part is None:
+        raise Undone(DOING["off"].format(tool=permissions.title(do)))
+    if not store.claim(order, run, do, event, do):
+        raise Undone(DOING["again"])
+    try:
+        part.start(authority.given(order, do), {"conv": room(order), "origin": ""}, event.get("begins") or 0)
+    except ValueError as error:
+        raise Undone(str(error)) from None
+    return DOING[do].format(to=part.name(authority.given(order, do)))
+
+
 def start(project, title, order, event, run, yes):
     """Starts work in a project of his. What it is told is his own sentence, and what happened as data."""
     if not store.claim(order, run, authority.START, event, yes):

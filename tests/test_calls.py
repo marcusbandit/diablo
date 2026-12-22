@@ -176,10 +176,10 @@ def test_no_call_without_his_yes_to_exactly_that_one():
     assert gate.digest(made_tool, ASKED, asking.card(ASKED)) != first
 
 
-def test_no_standing_order_is_given_a_call():
+def test_a_number_alone_is_no_call_for_a_standing_order():
     from hub.parts.orders import authority
 
-    assert "call_make" not in (*authority.READS, *authority.ACTS, *authority.OUTWARD)
+    assert "call_make" not in (*authority.READS, *authority.ACTS)
     with pytest.raises(authority.Unfit):
         authority.clean([{"do": "call_make", "to": "+4520123456"}], types.SimpleNamespace(kind="mail", fields=()))
 

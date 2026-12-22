@@ -10,7 +10,7 @@ from ..reminders.schedules import Problem
 from . import authority, hooks, polling, store, taking
 from .words import READ, WHY
 
-CAP, CAP_MOST = 10, 100
+CAP, CAP_MOST, CALLS_MOST = 10, 100, 1
 TITLE_CHARS, TEXT_CHARS, IF_CHARS, FILTER_CHARS = 80, 2000, 300, 200
 OPTIONS = ("model", "effort", "lands", "notify")
 WHAT_RUNS = ("text", "kind", "filters", "only_if", "look", "may", "cap")
@@ -43,9 +43,11 @@ def draft(given, old=None):
     if not 1 <= cap <= CAP_MOST:
         raise Problem(400, f"cap is from 1 to {CAP_MOST} runs a day")
     try:
-        may = authority.clean(whole.get("may"), trigger)
+        may = authority.clean(whole.get("may"), trigger, text)
     except authority.Unfit as error:
         raise Problem(400, str(error)) from None
+    if any(each["do"] == authority.CALL for each in may):
+        cap = min(cap, CALLS_MOST)
     options = schedules.options_of({**((old or {}).get("options") or {}), **schedules._checked({name: given.get(name) for name in OPTIONS})})
     if trigger.kind == hooks.KIND:
         hooks.known((whole.get("filters") or {}).get("hook"), ((old or {}).get("filters") or {}).get("hook"))

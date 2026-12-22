@@ -30,6 +30,7 @@ class Event:
     about   what it is on, such as a mail thread or a chat: events with the same one belong together, "" for one alone
     proven  whether the part knows for sure who it is from, such as a mail whose sender was checked
     at      when it happened, in epoch seconds, 0 for now: one that is hours old is known to be so
+    begins  when what it tells of begins, such as a meeting that starts soon, 0 for nothing of the kind
     once    whether nobody will tell of it again, so one that starts nothing need not be remembered"""
 
     kind: str
@@ -40,6 +41,7 @@ class Event:
     about: str = ""
     proven: bool = False
     at: float = 0
+    begins: float = 0
     once: bool = False
 
 
@@ -77,7 +79,7 @@ def tidy(event, known):
     names = {each.name for each in known.fields}
     fields = {name: line(value, VALUE_CHARS) for name, value in event.fields.items() if name in names and line(value, VALUE_CHARS)}
     return Event(event.kind, line(event.key, KEY_CHARS), line(event.title, TITLE_CHARS), plain(event.text)[:TEXT_CHARS], fields,
-                 line(event.about, KEY_CHARS), bool(event.proven), float(event.at or time.time()), bool(event.once))
+                 line(event.about, KEY_CHARS), bool(event.proven), float(event.at or time.time()), float(event.begins or 0), bool(event.once))
 
 
 async def tell(event):

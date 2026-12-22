@@ -3,7 +3,8 @@
 import type { ScheduleRun } from "./schedules";
 
 /** One thing an order may do without asking, and to whom or where. */
-export type OrderGrant = { do: string; to: string };
+/** `given` is all of a call or a meeting, which his yes fixed down to the last word. */
+export type OrderGrant = { do: string; to: string; given?: Record<string, string | number> };
 
 export type OrderField = { name: string; label: string; options: [string, string][] };
 

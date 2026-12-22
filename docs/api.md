@@ -1276,6 +1276,7 @@ and the `may` of the list is what an order can be given, `[{do, title}]`.
 - `POST /v1/orders {"text", "kind", "title"?, "filters"?, "only_if"?, "look"?, "may"?, "cap"?, "model"?, "effort"?, "lands"?, "notify"?}`
   adds one and `PATCH /v1/orders/{id}` changes any of it. 400 says what does not fit. A grant is `{"do", "to"}`: `to` is an address or
   `sender` for `send_mail`, a project for `start_work`, or empty for the one the event is about.
+  `call_make` and `meeting_join` have `given` instead, all of the call or the meeting as his yes fixed it, and `to` is its name.
 - `POST /v1/orders/{id}/pause`, `/resume` and `/try`, and `DELETE /v1/orders/{id}`. A try runs it at once on `newest`; 409 when there is none.
 - `GET /v1/orders/{id}/runs?before=&limit=` is its history.
 - With the hub token, an order that may send a mail or start work cannot be added, changed, resumed or tried: 403. That takes a device that counts as his, and one he has not approved yet gets the same 403.

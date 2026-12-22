@@ -68,9 +68,10 @@ def _begins(each):
     return each["start"] if each["start"] is not None else each["day"]
 
 
-def _made(kind, item, key, at, **fields):
+def _made(kind, item, key, at, begins=0, **fields):
     each = item["event"]
-    return happened.Event(kind, hashlib.sha256(repr(key).encode()).hexdigest(), each["title"], _text(item), {"who": address(each), "calendar": each["in"], **fields}, about=each["uid"] or each["series"] or each["key"], at=at)
+    return happened.Event(kind, hashlib.sha256(repr(key).encode()).hexdigest(), each["title"], _text(item), {"who": address(each), "calendar": each["in"], **fields}, about=each["uid"] or each["series"] or each["key"], at=at,
+                          begins=begins)
 
 
 def event(item):
@@ -136,7 +137,7 @@ async def soon_out(now=None):
         key = news.called(each)
         if each["start"] is None or key in _soon or not now < each["start"] <= now + SOON_S:
             continue
-        if await happened.tell(_made(SOON, {"event": each}, ("soon", key), now)):
+        if await happened.tell(_made(SOON, {"event": each}, ("soon", key), now, begins=each["start"])):
             _soon[key] = each["start"]
 
 

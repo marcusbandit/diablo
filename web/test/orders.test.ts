@@ -53,6 +53,13 @@ describe("a standing order", () => {
     expect(orderOf({ ...row, title: "New" }, poll).look).toBeUndefined();
     expect(orderOf({ ...row, look: { ...row.look, inputs: { ...row.look.inputs, limit: "6" } } }, poll).look?.arguments).toEqual({ limit: "6", filter: { state: "open" }, ids: [1, 2] });
   });
+  test("keeps a call as his yes fixed it, or takes it away whole", () => {
+    const may = [{ do: "call_make", to: "Example Bikes", given: { who: "Example Bikes", number: "+4520123456", most: 0.6 } }];
+    const row = orderDraft({ title: "Bike", text: "Call Example Bikes", kind: "mail", filters: {}, only_if: "", look: {}, may, cap: 1, model: "", effort: "", lands: "room", notify: false } as unknown as Order);
+    expect(row.does).toEqual([]);
+    expect(mayOf(row, mail)).toEqual(may);
+    expect(mayOf({ ...row, whole: [] }, mail)).toEqual([]);
+  });
   test("comes back from the form the way it went in", () => {
     const may = [{ do: "add_task", to: "" }, { do: "send_mail", to: "sender" }, { do: "send_mail", to: "alex@example.com" }];
     const row = { title: "Parcels", text: "Put it on my list", kind: "mail", filters: { from: "shop@example.com" }, only_if: "", look: {}, may, cap: 5, model: "", effort: "", lands: "room", notify: false } as unknown as Order;

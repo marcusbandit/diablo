@@ -15,7 +15,8 @@ GIVEN = ("title", "text", "kind", "filters", "only_if", "look", "may", "cap", "l
 def TOOLS():
     known = "; ".join(f"{each.kind} ({', '.join(field.name for field in each.fields) or 'no filters'})" for each in happened.triggers())
     may = (f"What {{owner}}'s sentence lets it do without asking, nothing more: {', '.join(authority.ACTS)}, send_mail with to as one address or "
-           "\"sender\", start_work with to as the project or left out for the one it is about. All else it does is asked first. Reading and telling him need nothing.")
+           "\"sender\", start_work with to as the project or left out for the one it is about, call_make with given holding all call_make takes and reason, his own words for what the call is for, "
+           "meeting_join with given holding all meeting_join takes but at. For these two his sentence itself has to name the person or the meeting, and each time is exactly the same. All else it does is asked first. Reading and telling him need nothing.")
     fields = {
         "text": {"type": "string", "description": "what to do each time, in {owner}'s own words with every name and detail"},
         "kind": {"type": "string", "description": f"what it starts on, with its filters: {known}"},
@@ -23,7 +24,7 @@ def TOOLS():
         "only_if": {"type": "string", "description": "a condition no filter can say, such as: it is about a parcel. It costs a model call each time, so filters first"},
         "look": {"type": "object", "description": ("only for connection.poll: {tool: the name of a connection tool he always allows that lists things, arguments, every: minutes from 5, "
                                                     "key: the field that tells one thing from another, when it is not id or url, changed: true to start on a changed one too}")},
-        "may": {"type": "array", "items": {"type": "object", "properties": {"do": {"type": "string"}, "to": {"type": "string"}}, "required": ["do"]}, "description": may},
+        "may": {"type": "array", "items": {"type": "object", "properties": {"do": {"type": "string"}, "to": {"type": "string"}, "given": {"type": "object"}}, "required": ["do"]}, "description": may},
         "cap": {"type": "integer", "description": "most runs a day, 10 by default"},
         "title": {"type": "string", "description": "two or three words"},
         "lands": {"type": "string", "enum": ["room", "history"], "description": "history keeps the line out of the chat"},

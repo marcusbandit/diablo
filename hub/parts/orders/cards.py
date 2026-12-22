@@ -29,6 +29,7 @@ def propose(given, number=None, origin="", persona=None):
     draft = orders.draft(given, old)
     may = "; ".join(authority.words(draft["may"]))
     options, trigger = draft["options"], happened.trigger(draft["kind"])
+    whole = authority.details(draft["may"])
     fields = [(CARD["field_when"], orders.when_words(draft)), (CARD["field_inputs"], polling.inputs(draft["look"]) if draft["look"] else ""), (CARD["field_only_if"], draft["only_if"]), (CARD["field_may"], may),
               (CARD["field_cap"], CARD["cap"].format(cap=draft["cap"]) if draft["cap"] > 1 else CARD["once"]),
               (CARD["field_answer"], HISTORY if options["lands"] == "history" else ""), (CARD["field_notify"], CARD["notify"] if options["notify"] else "")]
@@ -42,13 +43,18 @@ def propose(given, number=None, origin="", persona=None):
         asked = questions.ask(f"order-card-{uuid.uuid4().hex[:12]}", {
             "header": CARD["header"], "question": CARD["question_new" if new else "question_change"],
             "options": [{"label": CARD["yes_new" if new else "yes_change"]}, {"label": CARD["no"]}], "allow_text": False,
-            "approval": {"fields": [{"label": label, "value": value} for label, value in fields if value], "body": draft["text"], "approve": 0},
+            "approval": {"fields": [{"label": label, "value": value} for label, value in fields if value], "body": "\n\n".join([draft["text"], *(spelled(card) for card in whole)]), "approve": 0},
         }, ttl_s=CARD_S, action={"kind": KIND, "id": number, "draft": draft, "was": shape(old), "trigger": trigger.kind}, origin=origin, turn="",
             persona=persona or None, paired=authority.outward(draft["may"]), exact=True)
     except ValueError as error:
         raise Problem(400, str(error)) from None
     deliver.store(asked["question"], KIND, [questions.public(asked)], meta={"pushed": False, "persona": personas.of(persona)})
     return asked
+
+
+def spelled(card):
+    """All that is on the card of a call or a meeting, in lines, since the card of an order has few fields."""
+    return "\n".join([card["question"], *(f"{each['label']}: {each['value']}" for each in card["fields"]), "", card["body"]])
 
 
 def shape(order):

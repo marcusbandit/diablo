@@ -5,12 +5,13 @@
               says so, so a stranger's words can never have it answer with something of his
     ACTS      things of his own hub: done at once when the list names them, else he is asked. An order that sends something
               out never hears what such a tool said, since that can hold things of his
-    OUTWARD   what others see: a mail, work in a repository. Once a run, and only to exactly whom the list names
+    OUTWARD   what others see: a mail, work in a repository, a call, a seat in a meeting. Once a run, and only to exactly whom the list names
+    WHOLE     the ones of these that are fixed down to the last word when he says yes ("given" in the list), so a run only says when
 
 Anything else, such as buying, paying, a shell or a fact to remember, no run is ever offered.
 """
 
-from ... import components, standing, tools
+from ... import components, parts, standing, tools
 from .words import MAY, READ
 
 READS = ("now", "recall_facts", "brain_search", "brain_read", "list_tasks", "list_reminders", "grocery_list", "meal_status", "taste_list",
@@ -20,7 +21,9 @@ ACTS = ("grocery_add", "grocery_mark", "add_reminder", "cancel_reminder", "works
         "mail_acknowledge")
 LEFT_OUT = {"add_reminder": ("task",), "mail_acknowledge": ("all",)}
 SEND, START = "send_mail", "start_work"
-OUTWARD = (SEND, START)
+CALL, JOIN = "call_make", "meeting_join"
+WHOLE = {CALL: "calls", JOIN: "meetings"}
+OUTWARD = (SEND, START, CALL, JOIN)
 SENDER = "sender"
 MAIL = "mail"
 
@@ -39,14 +42,36 @@ def offered():
     return [{"do": name, "title": MAY[name].format(to="").strip()} for name in names]
 
 
-def clean(raw, trigger):
-    """The list as it is kept. Raises Unfit."""
+def whole(do):
+    """The part that does one of WHOLE, or None while it is off."""
+    return parts.other(WHOLE[do], "ordered") if components.tool_on(do) else None
+
+
+def fixed(do, given, text):
+    """One of WHOLE as it is kept: all of it, and named in his own sentence. Raises Unfit."""
+    part, sentence = whole(do), " ".join(text.casefold().split())
+    if part is None:
+        raise Unfit(f"{do} is not set up on this hub")
+    try:
+        given = part.fixed(given if isinstance(given, dict) else {}, lambda words: " ".join(words.casefold().split()) in sentence)
+    except ValueError as error:
+        raise Unfit(f"{do}: {error}") from None
+    return {"do": do, "to": part.name(given), "given": given}
+
+
+def clean(raw, trigger, text=""):
+    """The list as it is kept. `text` is his sentence. Raises Unfit."""
     out = []
     for each in raw or []:
         each = {"do": each} if isinstance(each, str) else each
         if not isinstance(each, dict):
             raise Unfit("may is a list of {do, to}")
         do, to = str(each.get("do") or "").strip(), " ".join(str(each.get("to") or "").split())
+        if do in WHOLE:
+            if any(kept["do"] == do for kept in out):
+                raise Unfit(f"an order does {do} for one thing only, so make two orders of it")
+            out.append(fixed(do, each.get("given"), text))
+            continue
         if do in READS or do in ACTS:
             to = ""
         elif do == SEND:
@@ -85,6 +110,16 @@ def words(may):
 def reads(order):
     named = [each["do"] for each in order["may"]]
     return there([name for name in READS if name in named or not outward(order["may"]) or name == "now"])
+
+
+def given(order, do):
+    """All of the one thing of WHOLE this order may do, or None."""
+    return next((each["given"] for each in order["may"] if each["do"] == do and do in WHOLE), None)
+
+
+def details(may):
+    """The cards of what is fixed down to the last word, to stand on the card of the order."""
+    return [whole(each["do"]).card(each["given"]) for each in may if each["do"] in WHOLE]
 
 
 def named(order, do, to=""):

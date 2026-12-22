@@ -10,6 +10,10 @@ docs/dialogue.md, and the seat itself is a service beside his browser (docs/brow
 the chat and what he may tell. The link comes from him or from an event in his calendar. Google, Outlook and calendar files keep the way
 into an online meeting in a field of its own, which the calendar part puts at the end of the note, so `calendar_find` shows it.
 
+A standing order joins only a meeting his own sentence names (`ordered.py`). The meeting, its link and what may be told are fixed on the card of
+the order, so an invitation from somebody else can neither send him to another link nor give him more to say. With an order that starts when an
+event begins soon, he is there a minute before it begins.
+
 With a time he joins by himself when it begins. One that began more than half an hour ago while the hub was off is left alone, and he
 says so. Meetings that come can be called off on the Meetings page. One at a time.
 

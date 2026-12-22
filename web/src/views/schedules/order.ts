@@ -22,6 +22,7 @@ export type OrderDraft = {
   sender: boolean;
   mail: string | null;
   work: string | null;
+  whole: OrderGrant[];
   cap: string;
   model: string;
   effort: string;
@@ -33,7 +34,7 @@ export const CAP = 10;
 export const CAP_MOST = 100;
 
 export function emptyOrder(kind: string): OrderDraft {
-  return { title: "", text: "", kind, filters: {}, only_if: "", look: LOOK, does: [], sender: false, mail: null, work: null, cap: String(CAP), model: "", effort: "", lands: "room", notify: false };
+  return { title: "", text: "", kind, filters: {}, only_if: "", look: LOOK, does: [], sender: false, mail: null, work: null, whole: [], cap: String(CAP), model: "", effort: "", lands: "room", notify: false };
 }
 
 const named = (may: OrderGrant[], what: string) => {
@@ -54,8 +55,9 @@ export function orderDraft(row: Order): OrderDraft {
   const { text, kind, filters, only_if, model, effort, lands, notify } = row;
   return {
     title: row.title, text, kind, filters, only_if, model, effort, lands, notify, look: lookDraft(row.look), cap: String(row.cap),
-    does: row.may.filter((each) => !["send_mail", "start_work"].includes(each.do)).map((each) => each.do),
+    does: row.may.filter((each) => !each.given && !["send_mail", "start_work"].includes(each.do)).map((each) => each.do),
     sender: row.may.some((each) => each.do === "send_mail" && each.to === SENDER), mail: named(row.may, "send_mail"), work: named(row.may, "start_work"),
+    whole: row.may.filter((each) => each.given),
   };
 }
 
@@ -69,6 +71,7 @@ export function mayOf(d: OrderDraft, trigger?: OrderTrigger): OrderGrant[] {
     ...(d.sender && trigger?.kind === MAIL ? [{ do: "send_mail", to: SENDER }] : []),
     ...(d.mail === null ? [] : listed(d.mail).map((to) => ({ do: "send_mail", to }))),
     ...work.map((to) => ({ do: "start_work", to })),
+    ...d.whole,
     ...(d.work !== null && !work.length && hasRepo(trigger) ? [{ do: "start_work", to: "" }] : []),
   ];
 }

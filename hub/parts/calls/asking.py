@@ -7,6 +7,7 @@ from ..dialogue import holding
 from ..dialogue.words import DANISH, ENGLISH, LANGUAGES
 from . import numbers, providers, store
 
+HIGHEST = "Highest price"
 WHO_CHARS, WHY_CHARS, TEXT_CHARS = 80, 120, 1200
 OPENING = {
     DANISH: "Hej, jeg er en AI-assistent, der ringer for {name} om {why}. Jeg skriver samtalen ned til {name}, men gemmer ingen lyd, så sig endelig til, hvis du ikke vil have det.",
@@ -103,7 +104,7 @@ def card(arguments):
         "no": "Don't call",
         "fields": [{"label": "Who", "value": asked.who}, {"label": "Number", "value": asked.phone.shown}, {"label": "Why", "value": asked.why},
                    {"label": "Language", "value": LANGUAGES[asked.language]}, {"label": "At most", "value": f"{asked.minutes} minutes"},
-                   {"label": "Highest price", "value": money(most)}],
+                   {"label": HIGHEST, "value": money(most)}],
         "body": "\n\n".join(f"{label}:\n{words}" for label, words in parts),
     }
 

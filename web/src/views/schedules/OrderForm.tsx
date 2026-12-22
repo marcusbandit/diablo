@@ -2,6 +2,7 @@ import type { Order, OrderList } from "@diablo/hub";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { errorText, useHub } from "../../lib/hub";
 import { useToast } from "../../lib/toast";
+import { fill } from "../../lib/words";
 import { Icon } from "../../ui/Icon";
 import { Modal } from "../../ui/Modal";
 import { Field, HowFields, Pick } from "./fields";
@@ -134,6 +135,11 @@ export function OrderForm({ row, start, list, kinds, onClose, onSaved }: { row?:
               {list.reads.filter((each) => start.does.includes(each.do)).map((each) => (
                 <Chip key={each.do} on={draft.does.includes(each.do)} onClick={() => flip(each.do)}>
                   {each.title}
+                </Chip>
+              ))}
+              {start.whole.map((each) => (
+                <Chip key={each.do} on={draft.whole.includes(each)} onClick={() => set({ whole: draft.whole.includes(each) ? draft.whole.filter((one) => one !== each) : [...draft.whole, each] })}>
+                  {fill(each.do === "call_make" ? O.call : O.join, { name: each.to })}
                 </Chip>
               ))}
               {mail && trigger?.kind === MAIL ? (
