@@ -86,9 +86,10 @@ def flat(routes, guards=()):
 
 
 def guard(route, guards):
-    """What a request must pass before the handler: the names of the dependencies of the route and its router."""
+    """What a request must pass before the handler: the names of the dependencies of the route and its router, but not the
+    gate of the part it belongs to, which tests/test_parts_off.py holds."""
     own = [need.call for need in route.dependant.dependencies] if hasattr(route, "dependant") else []
-    return " ".join(sorted({call.__name__ for call in (*guards, *own)}))
+    return " ".join(sorted({call.__name__ for call in (*guards, *own)} - {"refuse"}))
 
 
 def routes():

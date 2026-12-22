@@ -40,7 +40,7 @@ the one exception: `deploy/hub-install.sh` renders it on the hub box and install
 | `diablo-presence.service` | `diablo setup orb`, or `deploy/install-units.sh --enable --restart diablo-presence.service` | `DIABLO_REPO_DIR`; the orb reads `DIABLO_HUB_URL` (unless config.toml has `hub_url`) |
 | `diablo-livewords.service` | `deploy/livewords-install.sh` | `DIABLO_REPO_DIR` |
 | `diablo-people-scan.service`, `.timer` | `deploy/people-install.sh` | `DIABLO_REPO_DIR` |
-| `diablo-stagehand.service`, `diablo-fast.service`, `diablo-pool.service` | `diablo setup voice` | `DIABLO_REPO_DIR` |
+| `diablo-stagehand.service`, `diablo-fast.service`, `diablo-pool.service` | `diablo setup voice` | `DIABLO_REPO_DIR`; the pool and the fast panel read `DIABLO_OWNER_NAME` (else the name git commits with) and `DIABLO_LANGUAGES` |
 | `diablo-llm.service` | `deploy/install-units.sh --enable diablo-llm.service` | nothing; its model lives in `~/.config/diablo/llm.env` (docs/local-brain.md) |
 
 diablo-stt listens on this box's `tailscale ip -4` unless `DIABLO_STT_BIND` names another address,

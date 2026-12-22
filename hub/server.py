@@ -39,7 +39,7 @@ from . import settings as app_settings
 from . import context as history_context
 from .config import get_config
 from .origin import LINE_ORIGIN, with_origin
-from .web import desk_caller, for_desk, require_api_token, require_token
+from .web import desk_caller, for_desk, gate, require_api_token, require_token
 
 logger = logging.getLogger(__name__)
 
@@ -1752,9 +1752,8 @@ def list_modules(_: None = Depends(require_token)):
 @app.get("/v1/components")
 def list_components(_: None = Depends(require_token)):
     """Every component of the hub, whether it is on, and what one that is off still needs (docs/components.md)."""
-    rows = components.listing()
-    return {"components": rows, "on": [row["id"] for row in rows if row["on"]],
-            "shown": components.showing()}
+    rows, shown = components.listing(), components.showing()
+    return {"components": rows, "on": [row["id"] for row in rows if row["on"]], "shown": shown, "screens": components.screens(shown)}
 
 
 @app.get("/v1/flights/next")
@@ -2584,7 +2583,7 @@ def split_personas():
 
 
 app.include_router(pins.routes)
-parts.mount(app, [Depends(require_token)])
+parts.mount(app, [Depends(require_token)], gate)
 parts.check()
 modules.listed()
 

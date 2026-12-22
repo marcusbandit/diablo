@@ -25,7 +25,7 @@ describe("connections", () => {
   test("a name goes in as it is", () => expect(named("Use {name}", "$& notes")).toBe("Use $& notes"));
 
   test("the page has its own address", () => {
-    expect(parseRoute("#/connections")).toEqual({ view: "connections" });
-    expect(routeHash({ view: "connections" })).toBe("#/connections");
+    expect(parseRoute("#/connections")).toEqual({ view: "part", id: "connections" });
+    expect(routeHash({ view: "part", id: "connections" })).toBe("#/connections");
   });
 });

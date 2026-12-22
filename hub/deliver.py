@@ -153,6 +153,17 @@ def choice(conv, header, question, labels, action, approval=None, paired=False):
     return questions.public(asked)
 
 
+def open_for(question):
+    """Raises questions.Problem with the reason when the part that carries out this card is off, before the answer counts:
+    the card stays for when the part is on again."""
+    from . import components
+
+    kind = (question.get("action") or {}).get("kind")
+    takers = [part.id for part in parts.PARTS if f"action {kind}" in part.hooks]
+    if takers and not any(map(parts.running, takers)):
+        raise questions.Problem(409, components.off_reason(takers[0]))
+
+
 async def run_action(question):
     """Hand an answered action question to what it was for: the part that answers "action <kind>". The line to show
     the owner, or (line, question block) when the answer asks a further question, like the next page of a new
@@ -195,6 +206,7 @@ def quieted(question):
 async def act_quietly(question, choices, source="fleet", client_id=None):
     if question.get("state") == "answered" and client_id is not None and question.get("tap") == str(client_id):
         return quieted(question)
+    open_for(question)
     answered = questions.choose(question, choices, "", source)
     try:
         if answered.get("action"):
@@ -225,6 +237,7 @@ async def answer_action(question, choices, text="", source="fleet", client_id=No
     stored = answered_before(question, client_id)
     if stored is not None:
         return stored
+    open_for(question)
     answered = questions.choose(question, choices, text, source, always=always)
     kind = (answered.get("action") or {}).get("kind") or "action"
     base = {"section": sections.MAIN_ID, "answers": answered["id"]}

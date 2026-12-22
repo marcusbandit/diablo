@@ -217,7 +217,7 @@ fn relaunch_tui() -> String {
         Some(home) => home,
         None => return "failed: no home directory".to_string(),
     };
-    let repo = home.join("Projects/diablo");
+    let repo = crate::place::checkout();
     if !repo.join("tui/Cargo.toml").is_file() {
         return format!("failed: no TUI checkout at {}", repo.display());
     }
