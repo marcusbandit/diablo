@@ -28,6 +28,7 @@ from . import duereminders
 from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, textplace, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wakeup, watch, wordtap
 from . import backup, confirmwords, cues, fleet, transcripts
 from . import owner
+from . import pins
 from . import streamer
 from . import visuals
 from . import heard as heard_place
@@ -494,6 +495,9 @@ def require_token(x_diablo_token: Optional[str] = Header(default=None)) -> dict:
     if caller is None:
         raise HTTPException(status_code=403, detail="forbidden")
     return caller
+
+
+app.include_router(pins.router(require_token))
 
 
 def require_api_token(

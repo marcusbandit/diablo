@@ -244,6 +244,11 @@ The section only adds a note with its brief to the turn.
   with the position as it now stands. It only moves forward and never past the newest message
   (hub/readmarks.py). Post it when he really saw the messages. A standby refuses the write, so keep
   it and post it again later.
+- `GET /v1/pins?section=<id>`: the messages he pinned, the newest pin first, in one room or in all:
+  `{"pins": [{"id", "ts", "role", "text", "section", "persona", "pinned"}]}`, `pinned` being when. A
+  message an edit withdrew or whose room was deleted is left out (hub/pins.py).
+- `PUT /v1/pins/{id}` and `DELETE /v1/pins/{id}`: pin a message, or take the pin off. Both may be
+  repeated. 404 for a message no room shows. Each change is a `{"kind": "pins", "id", "on"}` event.
 
 ## Threads
 

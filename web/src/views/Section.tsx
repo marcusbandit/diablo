@@ -29,6 +29,8 @@ import { FindBar } from "./find/FindBar";
 import { useJump } from "./find/useJump";
 import { useReading } from "./notify/reading";
 import { closePanel, usePanel as useOpenPanel } from "./palette/store";
+import { PinContext, usePins } from "./pins/pins";
+import { PinnedList } from "./pins/PinnedList";
 import type { Turn } from "./turns";
 
 /** One room: its conversation, the composer and its panel. Shell keys it by room, so it starts fresh in each. */
@@ -71,10 +73,17 @@ export function SectionView({
   const kept = useRef(saved.aside);
   const scroll = useStream([messages, chat.pending, chat.spoken, turn, loaded, again], () => loadOlder(hold), !chat.newer, chat.loadNewer);
   const { stream, inner, onScroll, follow, hold, away } = scroll;
-  const { latest: toLatest, find } = useJump(route, chat, scroll);
+  const { jump, latest: toLatest, find } = useJump(route, chat, scroll);
   const { newFrom, clear } = useReading(stream, { messages: useMemo(() => standing(messages), [messages]), newer: chat.newer, mark, onRead });
-  const finding = useOpenPanel() === "find";
-  useEffect(() => () => closePanel("find"), []);
+  const opened = useOpenPanel();
+  const pins = usePins(id);
+  useEffect(
+    () => () => {
+      closePanel("find");
+      closePanel("pins");
+    },
+    [],
+  );
 
   useEffect(() => {
     saveDraft(id, { text: draft, target, aside: kept.current });
@@ -185,73 +194,76 @@ export function SectionView({
 
   return (
     <BlockContext.Provider value={ctx}>
-      <div className={`sectionview ${hasPanel ? "has-panel" : ""} ${hasPanel && showPanel ? "panel-open" : ""}`} style={{ "--section": section.accent } as React.CSSProperties}>
-        <SectionHead section={section} turn={turn} hasPanel={hasPanel} showPanel={showPanel} onPanel={() => setShowPanel((s) => !s)} />
-        <div className="sectionbody">
-          <div className="chatcol">
-            <DropZone onDrop={attach} />
-            <AskBanner asks={asks} onReview={onOpenApprovals} />
-            <div className="streambox">
-              {finding ? <FindBar room={id} onFound={find} /> : null}
-              <div className="stream" ref={stream} onScroll={onScroll}>
-                <div className="streaminner" ref={inner}>
-                  {loaded && !more ? <div className="streamstart">The start of {section.name}</div> : null}
-                  {older ? <div className="streamstart">Reading older messages</div> : null}
-                  <Rows rows={rows} busy={busy} on={on} newFrom={newFrom} />
-                  {ending.waiting.map((p) => (
-                    <PendingRow key={p.clientId} line={p} onRetry={() => send(p)} onDrop={() => drop(p.clientId)} />
-                  ))}
-                  {ending.saying.map((s) => (
-                    <SpokenRow key={s.clientId} line={s} />
-                  ))}
-                  {ending.turn ? <Working turn={ending.turn} /> : null}
-                  {loaded && !visible.length && !waiting.length && !saying.length && !turn ? (
-                    <div className="emptystate">
-                      <span className="face" style={{ maskImage: `url("${restingFace}")` }} />
-                      <h2>How may I help, sir?</h2>
-                    </div>
+      <PinContext.Provider value={pins}>
+        <div className={`sectionview ${hasPanel ? "has-panel" : ""} ${hasPanel && showPanel ? "panel-open" : ""}`} style={{ "--section": section.accent } as React.CSSProperties}>
+          <SectionHead section={section} turn={turn} hasPanel={hasPanel} showPanel={showPanel} onPanel={() => setShowPanel((s) => !s)} />
+          <div className="sectionbody">
+            <div className="chatcol">
+              <DropZone onDrop={attach} />
+              <AskBanner asks={asks} onReview={onOpenApprovals} />
+              <div className="streambox">
+                {opened === "find" ? <FindBar room={id} onFound={find} /> : null}
+                <div className="stream" ref={stream} onScroll={onScroll}>
+                  <div className="streaminner" ref={inner}>
+                    {loaded && !more ? <div className="streamstart">The start of {section.name}</div> : null}
+                    {older ? <div className="streamstart">Reading older messages</div> : null}
+                    <Rows rows={rows} busy={busy} on={on} newFrom={newFrom} />
+                    {ending.waiting.map((p) => (
+                      <PendingRow key={p.clientId} line={p} onRetry={() => send(p)} onDrop={() => drop(p.clientId)} />
+                    ))}
+                    {ending.saying.map((s) => (
+                      <SpokenRow key={s.clientId} line={s} />
+                    ))}
+                    {ending.turn ? <Working turn={ending.turn} /> : null}
+                    {loaded && !visible.length && !waiting.length && !saying.length && !turn ? (
+                      <div className="emptystate">
+                        <span className="face" style={{ maskImage: `url("${restingFace}")` }} />
+                        <h2>How may I help, sir?</h2>
+                      </div>
+                    ) : null}
+                  </div>
+                  {away || chat.newer ? (
+                    <button type="button" className="tolatest" onClick={toLatest} title={WORDS.toLatest} aria-label={WORDS.toLatest}>
+                      <Icon name="down" size={18} />
+                    </button>
                   ) : null}
                 </div>
-                {away || chat.newer ? (
-                  <button type="button" className="tolatest" onClick={toLatest} title={WORDS.toLatest} aria-label={WORDS.toLatest}>
-                    <Icon name="down" size={18} />
-                  </button>
-                ) : null}
               </div>
+              <Composer
+                value={draft}
+                onChange={setDraft}
+                onSend={(text, added) => {
+                  const edited = target?.kind === "edit" ? target.message : null;
+                  const files = [...(edited ? filesIn(edited.meta) : []), ...added];
+                  setDraft(edited ? kept.current : "");
+                  setTarget(null);
+                  send({
+                    text,
+                    attachments: files.length ? files.map((f) => f.id) : undefined,
+                    files,
+                    edits: edited?.id,
+                    replyTo: target?.kind === "reply" ? target.message.id : undefined,
+                  });
+                }}
+                running={busy}
+                onStop={stop}
+                placeholder={id === "diablo" ? "Talk to Diablo" : `Talk about ${section.name}`}
+                focusKey={focusKey}
+                sectionKey={id}
+                brain={brain}
+                target={target}
+                onClearTarget={clearTarget}
+              />
             </div>
-            <Composer
-              value={draft}
-              onChange={setDraft}
-              onSend={(text, added) => {
-                const edited = target?.kind === "edit" ? target.message : null;
-                const files = [...(edited ? filesIn(edited.meta) : []), ...added];
-                setDraft(edited ? kept.current : "");
-                setTarget(null);
-                send({
-                  text,
-                  attachments: files.length ? files.map((f) => f.id) : undefined,
-                  files,
-                  edits: edited?.id,
-                  replyTo: target?.kind === "reply" ? target.message.id : undefined,
-                });
-              }}
-              running={busy}
-              onStop={stop}
-              placeholder={id === "diablo" ? "Talk to Diablo" : `Talk about ${section.name}`}
-              focusKey={focusKey}
-              sectionKey={id}
-              brain={brain}
-              target={target}
-              onClearTarget={clearTarget}
-            />
+            {hasPanel ? (
+              <aside className="panel" aria-label={`${section.name} panel`}>
+                {panel.length ? <Blocks blocks={panel} /> : <div className="empty-line">Reading the panel</div>}
+              </aside>
+            ) : null}
           </div>
-          {hasPanel ? (
-            <aside className="panel" aria-label={`${section.name} panel`}>
-              {panel.length ? <Blocks blocks={panel} /> : <div className="empty-line">Reading the panel</div>}
-            </aside>
-          ) : null}
         </div>
-      </div>
+        {opened === "pins" ? <PinnedList onOpen={jump} /> : null}
+      </PinContext.Provider>
     </BlockContext.Provider>
   );
 }

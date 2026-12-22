@@ -28,6 +28,9 @@ export type Message = {
   threads?: string[];
 };
 
+/** A message he pinned; `pinned` is when. */
+export type Pin = { id: number; ts: number; role: Role; text: string; section: string; persona: string; pinned: number };
+
 /** A line of the history: `channel` is where it was said, `section` is empty when it has none. */
 export type HistoryLine = {
   id: number;
