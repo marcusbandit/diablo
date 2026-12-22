@@ -31,7 +31,7 @@ PREFIX = "persona."
 LIMIT = 4000
 STATE = Path.home() / ".local" / "state" / "diablo"
 LOG = STATE / "character.jsonl"
-GUESTS = STATE / "guests.json"
+GUESTS = STATE / lockguard.GUARD / "guests.json"
 GUEST_HOURS = 12
 
 TAGS = {"persona", "personality", "character", "tone", "manner", "nickname", "roleplay"}
@@ -104,7 +104,7 @@ def set_guests(present, hours=None):
         hours = GUEST_HOURS
     hours = min(max(hours, 0.25), 48)
     until = time.time() + hours * 3600
-    STATE.mkdir(parents=True, exist_ok=True)
+    GUESTS.parent.mkdir(parents=True, exist_ok=True)
     temp = GUESTS.with_suffix(".tmp")
     temp.write_text(json.dumps({"until": until, "set": time.time()}))
     os.replace(temp, GUESTS)

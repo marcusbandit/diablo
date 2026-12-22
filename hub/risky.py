@@ -14,7 +14,7 @@ import shlex
 import subprocess
 from typing import NamedTuple
 
-from . import shellread, tools
+from . import sandbox, shellread, tools
 
 T3 = re.compile(r"^mcp__t3-(.+?)__(\w+)$")
 T3_DELETE = re.compile(r"^(?:t3_)?(?:(project|thread|worktree)s?_(?:delete|remove)|(?:delete|remove)_(project|thread|worktree)s?)$")
@@ -236,7 +236,7 @@ def origin(command):
     if command.host or "$" in command.cwd:
         return ""
     try:
-        done = subprocess.run(["git", "-C", command.cwd or ".", "remote", "get-url", "origin"], capture_output=True, text=True, timeout=3)
+        done = sandbox.run(["git", "-C", command.cwd or ".", "remote", "get-url", "origin"], capture_output=True, text=True, timeout=3)
     except (OSError, subprocess.TimeoutExpired):
         return ""
     match = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?\s*$", done.stdout)

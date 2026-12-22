@@ -39,11 +39,10 @@ def checked(which, raw, who):
     if which == "outside":
         code = outside.hook(who.guard, io.StringIO(raw), said, lambda call: gate.said_of(call["tool"], call["arguments"], caller(who), call.get("cwd") or ""))
     else:
-        code = rules.hook(who.guard, io.StringIO(raw), changed, said)
-        refused = sandbox.refused(command_of(raw)) if not code and sandbox.on() else None
+        refused = sandbox.refused(command_of(raw)) if sandbox.on() else None
         if refused:
-            code = 2
-            said.write(refused)
+            return f"2\n{refused}"
+        code = rules.hook(who.guard, io.StringIO(raw), changed, said)
     return f"{code}\n{said.getvalue() if code else changed.getvalue()}"
 
 

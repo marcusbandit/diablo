@@ -7,7 +7,7 @@ import subprocess
 import time
 
 from . import (
-    character, charter, db, events, fleet, flights, llm, lockguard, owner, parts, persona, personas, places, rules, settings, streamer, toolcall,
+    character, charter, db, events, fleet, flights, llm, lockguard, owner, parts, persona, personas, places, rules, sandbox, settings, streamer, toolcall,
     voices,
 )
 
@@ -213,14 +213,12 @@ def _run_shell(command):
     lowered = command.lower()
     if "diablo-hub.service" in lowered or ("diablo-hub" in lowered and re.search(r"systemct[l].*(restart|stop|kill)", lowered)):
         return "refused: a shell command does not restart my own service; the restart_self tool does, after it checks that it is safe"
-    from . import sandbox
-
     argv, env = ["sh", "-c", command], None
     if sandbox.on():
         refused = sandbox.refused(command)
         if refused:
             return refused
-        argv, env = sandbox.wrap(argv), sandbox.environment(dict(os.environ))
+        argv, env = sandbox.shut_in(argv, dict(os.environ))
     try:
         proc = subprocess.run(
             argv,
@@ -306,13 +304,22 @@ def image_problem(arguments):
     target = os.path.expanduser(path)
     if os.path.splitext(target)[1].lower() not in IMAGE_SUFFIXES:
         return "the picture must be png, jpeg, webp, gif or svg"
-    if not os.path.isfile(target):
+    try:
+        with sandbox.opened(path) as handle:
+            size, head = os.fstat(handle.fileno()).st_size, handle.read(4096)
+    except OSError:
         return f"there is no file at {path}"
-    if os.path.getsize(target) == 0:
+    if size == 0:
         return f"the file at {path} is empty"
-    if os.path.getsize(target) > files.FILE_BYTES:
+    if size > files.FILE_BYTES:
         return "the picture is over 20 MB"
-    return ""
+    return "" if picture(head) else f"the file at {path} is no picture"
+
+
+def picture(head):
+    from . import images
+
+    return bool(images.media_type(head)) or b"<svg" in head
 
 
 def object_problem(arguments):
@@ -371,7 +378,7 @@ def keep_object(arguments):
         from . import files
         target = os.path.expanduser(str(obj["path"]))
         name = os.path.basename(target)
-        with open(target, "rb") as handle:
+        with sandbox.opened(target) as handle:
             record = files.save(handle.read(), name, IMAGE_SUFFIXES.get(os.path.splitext(name)[1].lower(), ""))
         obj["file"] = record["id"]
         obj.pop("path", None)

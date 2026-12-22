@@ -6,8 +6,8 @@ of it (#458).
 ## The tools run in the hub
 
 A session gets the hub's tools by address, `POST /v1/session/tools`, one MCP server in the hub itself (hub/toolroutes.py).
-It has a key of its own for that (hub/session.py): made when it starts, gone when a turn beside another ends or the hub
-restarts. The key says which conversation, turn and persona calls. It opens three routes: the tools, `/v1/gate/check` and
+It has a key of its own for that (hub/session.py): made when its process starts and gone when that ends. The key says which
+conversation, turn and persona calls. It opens the tools, those of his connections, and `/v1/gate/check` and
 `/v1/session/hook/{rules,outside}`, where the hooks of the session ask what they cannot look up themselves. Every other
 route answers 403, so nothing in a session can answer an approval or pair a device.
 
@@ -15,25 +15,39 @@ route answers 403, so nothing in a session can answer an approval or pair a devi
 
 ## The shell is shut in
 
-Where bubblewrap works, the session and all it runs sit in a box of their own (hub/sandbox.py). In it:
+Where bubblewrap works, the session and all it runs sit in a box of their own (hub/sandbox.py). In it the whole machine can be
+read and nothing of it changed, but for this:
 
-| gone | still there |
+| can be written | not there at all |
 |---|---|
-| the hub's `config.toml`, `diablo.db` and their old copies | the hub's `home`, `files` and web build |
-| what is in `~/.config/diablo`, but for the word lists | everything else in his home |
-| the folders a part names with the hook `kept from his shell` | the internet, `git`, `gh` |
-| the private keys of ssh | ssh itself: an agent of the hub signs |
-| the processes outside, and the user's service manager | the journal |
-| keys in the environment | those the claude CLI and `gh` need |
+| the hub's `home`, but for its `.claude` | the hub's folder, but for its code, `home`, `files`, the web build and the docs |
+| the folders the setting `brain.writes` names, such as `~/Pictures` | `~/.config/diablo` but for the word lists, and `~/.local/state/diablo` but for `guard` |
+| a `/tmp`, `/var/tmp` and `~/.cache` of its own, which its sessions share | the private keys of ssh |
+| what the claude CLI keeps in `~/.claude` | the folders a part names with the hook `kept from his shell`, and the usual places for keys |
+| | the processes outside, and every socket in `/run` and in his home but the two below |
+| | keys in the environment, but for those the claude CLI and `gh` need |
 
-The hub's code can be read and not changed. The shell of the api brain is shut in the same way.
+So nothing that later runs outside can be changed from inside: his programs, the start files of his shell, his services, the
+skills and settings of other sessions, a program `~/.local/bin` points at, the plugins of a vault.
 
-What the shell did with those it does another way:
+Two sockets are doors of the hub's own (hub/shelldoors.py):
+
+- ssh. An agent of the hub has the keys. Its door lists them and signs, and signs a login only for a box that proved which one
+  it is, never for the hub's own. ssh has to be 8.9 or later for that.
+- tailscale. `tailscale status` and `tailscale ping` answer, and nothing can be changed over it.
+
+What the shell did with the rest it does another way:
 
 - `hub_look` reads the hub's database with one SELECT. It never writes, `devices` and `pair_codes` stay closed, and a
-  setting that is a key says only that it is set.
+  setting that is a key says only that it is set. For a day after the hub told him a login code, no text has it.
 - ssh to the hub's own box is refused, since it leads out. So is anything as root on that box: he gets the command to run
   himself. As root on another box it goes over ssh, after his yes, as before (docs/rules.md).
+- `systemctl` answers for the services of the system. Those of his own user it cannot ask; `journalctl --user` still reads them.
+- What a command leaves running ends with its session.
+
+A file a session names to the hub, such as a picture to show, is opened only when the session could see it itself, wherever a link
+leads. When the rules look into a repository before a commit or a push, git runs in the box too, since the settings of a
+repository can name programs.
 
 `brain.sandbox` set to `off` goes back. A session takes up a change of either setting before its next turn. `brain.tools` on
 `beside` turns the sandbox off too, since the tools then need the files it hides.
@@ -43,5 +57,7 @@ to be there too. Without them the shell runs as it did, and the hub says so in i
 
 ## What it does not hold
 
-Another box of his that this one reaches over ssh may reach back. Somebody who steers the brain onto that box and from there
-to the hub's is outside. The rules read ssh to this box and nothing further.
+- Another box of his that this one reaches over ssh may reach back. Somebody who steers the brain onto that box and from there
+  to the hub's is outside.
+- A T3 thread works outside, which is what it is for. Whether a turn may start one is up to the gate (docs/rules.md).
+- The login of the claude CLI and of `gh` can be read, since both run in there.

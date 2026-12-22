@@ -1,3 +1,4 @@
+PATH=/usr/local/bin:/usr/bin:/bin
 p=$(cat)
 if [ "$1" = bash ]; then
     case "$DIABLO_SESSION_KEY$p" in
@@ -7,7 +8,7 @@ if [ "$1" = bash ]; then
     esac
 fi
 if [ -n "$DIABLO_SESSION_KEY" ] && command -v curl >/dev/null; then
-    said=$(printf '%s' "$p" | curl -sf -m 25 -H "X-Diablo-Session: $DIABLO_SESSION_KEY" -H "Content-Type: application/json" --data-binary @- "$DIABLO_HUB_URL/v1/session/hook/rules")
+    said=$(printf '%s' "$p" | curl -q -sf --noproxy '*' -m 25 -H "X-Diablo-Session: $DIABLO_SESSION_KEY" -H "Content-Type: application/json" --data-binary @- "$DIABLO_HUB_URL/v1/session/hook/rules")
     r=$?
     if [ $r = 0 ]; then
         case ${said%%"

@@ -2697,6 +2697,7 @@ async def on_startup():
     closing.install()
     load.start()
     session.serve(devices.own_url() + toolroutes.PATH)
+    lockguard.settle()
     if await asyncio.to_thread(sandbox.state) == "missing":
         logger.warning("his shell is not shut in: bubblewrap and curl are not both here, or may make no namespace (docs/shell.md)")
     db.listeners.append(lambda message_id, source, meta: events.message_added(message_id, source, meta, MAIN_SOURCES))

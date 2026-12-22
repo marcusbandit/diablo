@@ -1,3 +1,4 @@
+PATH=/usr/local/bin:/usr/bin:/bin
 p=$(cat)
 kind=$1 marks=$2
 if [ ! -s "$marks" ]; then
@@ -11,15 +12,15 @@ if [ ! -s "$marks" ]; then
                 *) exit 0 ;;
             esac
             ;;
-        "a web page" | "a web search") printf '%s\n' "$kind" >>"$marks" && exit 0 ;;
+        "a web page" | "a web search") { printf '%s\n' "$kind" >>"$marks"; } 2>/dev/null && exit 0 ;;
     esac
-elif [ "$kind" = "a web search" ]; then
+elif [ "$kind" = "a web search" ] && [ -w "$marks" ]; then
     grep -qxF "$kind" "$marks" || printf '%s\n' "$kind" >>"$marks"
     touch "$marks"
     exit 0
 fi
 if [ -n "$DIABLO_SESSION_KEY" ] && command -v curl >/dev/null; then
-    said=$(printf '%s' "$p" | curl -sf -m 25 -H "X-Diablo-Session: $DIABLO_SESSION_KEY" -H "Content-Type: application/json" --data-binary @- "$DIABLO_HUB_URL/v1/session/hook/outside")
+    said=$(printf '%s' "$p" | curl -q -sf --noproxy '*' -m 25 -H "X-Diablo-Session: $DIABLO_SESSION_KEY" -H "Content-Type: application/json" --data-binary @- "$DIABLO_HUB_URL/v1/session/hook/outside")
     r=$?
     if [ $r = 0 ]; then
         case ${said%%"

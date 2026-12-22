@@ -199,13 +199,15 @@ class TestHook(Case):
         home = Path(self.tmp.name) / "home"
         state = home / ".local" / "state" / "diablo"
         state.mkdir(parents=True)
-        for module, name, value in ((lockguard, "STATE", state), (character, "GUESTS", state / "guests.json")):
+        guests = state / lockguard.GUARD / "guests.json"
+        guests.parent.mkdir()
+        for module, name, value in ((lockguard, "STATE", state), (character, "GUESTS", guests)):
             patch = mock.patch.object(module, name, value)
             patch.start()
             self.addCleanup(patch.stop)
-        (state / lockguard.state_path("main").name).write_text(
+        lockguard.state_path("main").write_text(
             json.dumps({"restricted": False, "spoken": True, "origin": VOICE}))
-        (state / "guests.json").write_text(json.dumps({"until": character.time.time() + 3600}))
+        guests.write_text(json.dumps({"until": character.time.time() + 3600}))
         env = {**os.environ, "HOME": str(home)}
         event = json.dumps({"tool_name": "Write", "tool_input": {"file_path": MEMORY, "content": PARENT}})
         done = subprocess.run(["bash", "-c", character.hook_command("main")], input=event, capture_output=True,

@@ -2,10 +2,15 @@
 
 import json
 import os
+import shlex
+import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
@@ -13,30 +18,35 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import agent, brains, claudecli, config, db, devices, lockguard, looking, outside, rules, sandbox, server, session, settings, toolroutes, tools
+from hub import agent, claudecli, db, devices, guards, lockguard, looking, outside, private, sandbox, server, session, settings, shelldoors, skillbook, toolroutes, tools
 from hub.parts.connections import keyring
 
 ROOT = Path(__file__).resolve().parent.parent
+CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "diablo-tests"
 KEY = "-----BEGIN OPENSSH " + "PRIVATE KEY-----\nnot a real one\n"
 
 
 class Case(unittest.TestCase):
     def setUp(self):
-        folder = tempfile.TemporaryDirectory(dir=Path.home() if os.environ.get("CI") else None)
+        CACHE.mkdir(parents=True, exist_ok=True)
+        folder = tempfile.TemporaryDirectory(dir=CACHE, prefix="t")
         self.addCleanup(folder.cleanup)
         self.home = Path(folder.name)
         self.hub = self.home / "diablo-hub"
         for name, text in {"diablo-hub/config.toml": 'hub_token = "hub-secret"', "diablo-hub/config.toml.bak-1": "hub-secret", "diablo-hub/diablo.db.bak-2": "old",
                            "diablo-hub/hub/code.py": "x = 1", "diablo-hub/home/notes.md": "his notes", ".ssh/id_box": KEY, ".ssh/id_box.pub": "ssh-ed25519 AAAA",
                            ".ssh/config": "Host *", ".config/diablo/local.env": "hub-secret", ".config/diablo/voices.json": "{}",
-                           ".local/state/diablo-keys/connections.json": "hub-secret", "run/systemd/private": "x", "diablo-hub/bridges/whatsapp/data/keys.db": "hub-secret"}.items():
+                           ".local/state/diablo-keys/connections.json": "hub-secret", ".ssh/more/id_deep": KEY, ".ssh/box.ppk": "hub-secret", ".local/state/diablo/t3-mcp.json": "hub-secret",
+                           ".local/state/diablo/guard/locked-x.json": "{}", ".config/kettle-secrets/a": "hub-secret", ".local/bin/tea": "x", ".bash_profile": "x", ".claude/settings.json": "{}",
+                           ".claude/projects/a.jsonl": "{}", ".claude.json": '{"mine": 1}', "Obsidian/Vault/note.md": "his notes", "Obsidian/Vault/.obsidian/app.json": "{}", ".cache/x": "x",
+                           "diablo-hub/diablo-backup-1/diablo.db": "hub-secret", "diablo-hub/web/index.html": "<p>", "diablo-hub/bridges/whatsapp/data/keys.db": "hub-secret"}.items():
             path = self.home / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
         db.init(str(self.hub / "diablo.db"))
-        for patch in (mock.patch.dict(os.environ, {"HOME": str(self.home), "XDG_RUNTIME_DIR": str(self.home / "run"), "DIABLO_HUB_DB": str(self.hub / "diablo.db"),
+        for patch in (mock.patch.dict(os.environ, {"HOME": str(self.home), "DIABLO_HUB_DB": str(self.hub / "diablo.db"),
                                                    "DIABLO_HUB_CONFIG": str(self.hub / "config.toml"), "XDG_CONFIG_HOME": str(self.home / ".config")}),
-                      mock.patch.object(sandbox, "HUB_ROOT", self.hub), mock.patch.object(lockguard, "STATE", self.home / "locks"),
+                      mock.patch.object(sandbox, "HUB_ROOT", self.hub), mock.patch.object(skillbook, "HUB_ROOT", self.hub), mock.patch.object(lockguard, "STATE", self.home / ".local" / "state" / "diablo"),
                       mock.patch.object(devices, "get_config", lambda: {"hub_token": "hub-secret"}),
                       mock.patch.dict(session._open, {"at": f"http://127.0.0.1:8755{toolroutes.PATH}"}), mock.patch.dict(session._keys, clear=True)):
             patch.start()
@@ -44,30 +54,84 @@ class Case(unittest.TestCase):
         os.environ.pop("DIABLO_CONNECTION_KEYS", None)
         self.addCleanup(sandbox.close)
 
-    def inside(self, command):
-        done = subprocess.run(sandbox.wrap(["sh", "-c", command]), env=sandbox.environment(dict(os.environ, HUE_KEY="hub-secret")), capture_output=True, text=True, timeout=30)
+    def inside(self, command, *mine):
+        argv, env = sandbox.shut_in(["sh", "-c", command], dict(os.environ, HUE_KEY="hub-secret"), *mine)
+        done = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=30)
         return done.returncode, done.stdout + done.stderr
 
 
-@unittest.skipUnless(sandbox.able(), "bubblewrap does not work here")
+@unittest.skipUnless(sandbox.able() or os.environ.get("CI"), "bubblewrap does not work here")
 class TestInside(Case):
     def test_the_config_the_database_and_every_key_are_gone(self):
         for path in ("diablo-hub/config.toml", "diablo-hub/config.toml.bak-1", "diablo-hub/diablo.db", "diablo-hub/diablo.db-wal", "diablo-hub/diablo.db.bak-2",
-                     ".config/diablo/local.env", ".local/state/diablo-keys/connections.json", ".ssh/id_box", "diablo-hub/bridges/whatsapp/data/keys.db"):
+                     ".config/diablo/local.env", ".local/state/diablo-keys/connections.json", ".ssh/id_box", ".ssh/more/id_deep", ".ssh/box.ppk", ".local/state/diablo/t3-mcp.json", ".config/kettle-secrets/a",
+                     "diablo-hub/diablo-backup-1/diablo.db", "diablo-hub/bridges/whatsapp/data/keys.db"):
             code, said = self.inside(f"cat ~/{path}")
             self.assertFalse(code == 0 and said, path)
         code, said = self.inside("grep -rs hub-secret ~ ; env | grep hub-secret; cat /proc/[0-9]*/environ | grep -a hub-secret")
         self.assertEqual(said, "")
 
-    def test_no_process_of_the_hub_is_there_to_look_through(self):
+    def test_no_process_and_no_socket_from_outside_is_there(self):
         self.assertNotEqual(self.inside(f"ls /proc/{os.getpid()}/root/")[0], 0)
-        self.assertNotIn("private", self.inside("ls $XDG_RUNTIME_DIR/systemd")[1])
+        self.assertEqual(self.inside("ls -A $XDG_RUNTIME_DIR; stat -c %a $XDG_RUNTIME_DIR")[1], "700\n")
+        heard = socket.socket(socket.AF_UNIX)
+        self.addCleanup(heard.close)
+        os.chdir(self.home)
+        self.addCleanup(os.chdir, ROOT)
+        heard.bind(str(self.home / "s"))
+        heard.listen()
+        self.assertIn("False", self.inside("test -S ~/s && echo True || echo False")[1])
+        self.assertEqual(self.inside("ls -A /tmp /var/tmp | grep -v tmp; ls /run")[1].split("\n")[-2:], ["user", ""])
 
-    def test_his_work_is_there_and_the_code_cannot_be_changed(self):
+    def test_what_runs_outside_cannot_be_changed_or_moved(self):
+        for change in ("echo x >> ~/.local/bin/tea", "echo x >> ~/.bash_profile", "echo x > ~/.ssh/config", "echo x >> ~/.claude/settings.json", "echo x > ~/.claude/skills/x",
+                       "echo x >> ~/Obsidian/Vault/.obsidian/app.json", "echo x >> ~/diablo-hub/web/index.html", "echo x >> ~/diablo-hub/hub/code.py", "echo y > ~/diablo-hub/hub/new.py",
+                       "mkdir -p ~/.config/systemd/user", "mv ~/.ssh ~/k", "mv ~/.config ~/c", "mv ~/.local/state ~/s", "echo x > ~/new", "echo x > ~/diablo-hub/home/.claude/settings.json"):
+            self.assertNotEqual(self.inside(change)[0], 0, change)
+        self.assertEqual(self.inside("echo '{\"mcpServers\": 1}' > ~/.claude.json; echo x > ~/.cache/x; echo x > ~/.local/state/diablo/x; echo x > ~/diablo-hub/config.toml")[0], 0)
+        self.assertEqual([(self.home / name).read_text() for name in (".claude.json", ".cache/x", "diablo-hub/config.toml")], ['{"mine": 1}', "x", 'hub_token = "hub-secret"'])
+        self.assertFalse((self.home / ".local/state/diablo/x").exists())
+
+    def test_what_a_session_writes_for_itself_stays(self):
+        self.assertEqual(self.inside("echo more >> ~/.claude/projects/a.jsonl; echo x > ~/.claude/.credentials.json; echo more >> ~/Obsidian/Vault/note.md; echo kept > /tmp/a; echo k > ~/.cache/y")[0], 0)
+        self.assertIn("more", (self.home / "Obsidian/Vault/note.md").read_text() + (self.home / ".claude/projects/a.jsonl").read_text())
+        self.assertEqual(self.inside("cat /tmp/a ~/.cache/y ~/.local/state/diablo/guard/locked-x.json ~/.claude.json")[1], 'kept\nk\n{}{"mine": 1}')
+        settings.set_setting("brain.writes", "~, /, ~/Obsidian/Vault")
+        self.assertEqual(sandbox.writable(), [(self.home / "Obsidian/Vault").resolve()])
+
+    def test_it_has_its_own_file_of_the_hub_and_no_other_sessions(self):
+        for name in ("mcp-a.json", "mcp-b.json"):
+            (lockguard.STATE / name).write_text(name)
+        code, said = self.inside("cat ~/.local/state/diablo/mcp-*.json", lockguard.STATE / "mcp-a.json")
+        self.assertEqual((code, said), (0, "mcp-a.json"))
+
+    def test_a_program_his_bin_points_at_stays_as_it_is(self):
+        work = self.home / "Documents" / "tea"
+        work.mkdir(parents=True)
+        (work / "tea.sh").write_text("x")
+        (self.home / ".local/bin/pot").symlink_to(work / "tea.sh")
+        self.assertNotEqual(self.inside("echo x >> ~/Documents/tea/tea.sh")[0], 0)
+        self.assertEqual(self.inside("echo x >> ~/Documents/new")[0], 0)
+
+    def test_every_guard_of_a_session_still_answers(self):
+        entries = json.loads(guards.hook_settings("main"))["hooks"]["PreToolUse"]
+        for restricted, wanted in ((False, 0), (True, 2)):
+            lockguard.arm("main", lockguard.Guard(kind="voice", screen="locked", restricted=restricted, origin="voice"))
+            code, said = self.inside(f"printf %s {shlex.quote(json.dumps({'tool_name': 'Bash', 'tool_input': {'command': 'ls'}}))} | sh -c {shlex.quote(entries[0]['hooks'][0]['command'])}")
+            self.assertEqual(code, wanted, said)
+        for entry in entries[1:3]:
+            code, said = self.inside(f"printf %s {shlex.quote(json.dumps({'tool_name': 'Bash', 'tool_input': {'command': 'ls'}}))} | sh -c {shlex.quote(entry['hooks'][0]['command'])}")
+            self.assertEqual(code, 0, said)
+
+    def test_a_missing_folder_or_a_dead_link_does_not_keep_it_from_starting(self):
+        (self.hub / "docs").symlink_to(self.home / "nowhere")
+        (self.home / "Obsidian/Vault/.obsidian/dead").symlink_to("/nowhere")
+        with mock.patch.dict(os.environ, {"XDG_RUNTIME_DIR": "/nowhere"}):
+            self.assertEqual(self.inside("true"), (0, ""))
+
+    def test_his_work_is_there(self):
         self.assertEqual(self.inside("cat ~/diablo-hub/home/notes.md ~/.config/diablo/voices.json ~/.ssh/config; echo more >> ~/diablo-hub/home/notes.md")[0], 0)
         self.assertIn("more", (self.hub / "home" / "notes.md").read_text())
-        self.assertNotEqual(self.inside("echo y >> ~/diablo-hub/hub/code.py")[0], 0)
-        self.assertNotEqual(self.inside("echo y > ~/diablo-hub/hub/new.py")[0], 0)
 
     def test_ssh_signs_with_a_key_it_cannot_read(self):
         (self.home / ".ssh" / "id_box").unlink()
@@ -77,10 +141,114 @@ class TestInside(Case):
         code, said = self.inside("ssh-add -L && ! grep -q PRIVATE ~/.ssh/id_box && echo tea > /tmp/$$.txt && ssh-keygen -Y sign -n file -f ~/.ssh/id_box.pub /tmp/$$.txt && rm /tmp/$$.txt*")
         self.assertEqual(code, 0, said)
         self.assertIn("ssh-ed25519", said)
+        self.assertNotEqual(self.inside("ssh-add -D")[0], 0)
+        self.assertIn("ssh-ed25519", self.inside("ssh-add -L")[1])
+        (sandbox.own("doors") / "ssh" / "agent").unlink()
+        self.assertIn("ssh-ed25519", self.inside("ssh-add -L")[1])
+
+    def test_a_file_it_names_is_opened_only_where_it_can_see(self):
+        self.inside("cd ~/diablo-hub/home; ln -s ~/diablo-hub/config.toml a.png; ln -s ~/.ssh/id_box b.png; ln -s /tmp/pot.png c.png; echo '<svg/>' > /tmp/pot.svg; ln -s /etc d; mkfifo e.png")
+        for name in ("home/a.png", "home/b.png", "home/c.png", "home/e.png", "config.toml", "files/../diablo.db"):
+            with self.assertRaises(OSError, msg=name):
+                sandbox.opened(self.hub / name)
+        self.assertIn("no file", agent.object_problem({"kind": "image", "path": str(self.hub / "home" / "a.png")}))
+        (self.hub / "home" / "text.png").write_text("tea")
+        self.assertIn("no picture", agent.object_problem({"kind": "image", "path": str(self.hub / "home" / "text.png")}))
+        self.assertEqual(agent.object_problem({"kind": "image", "path": "/tmp/pot.svg"}), "")
+        self.assertIn("file", agent.keep_object({"kind": "image", "path": "/tmp/pot.svg"}))
+        with sandbox.opened("/etc/passwd") as handle:
+            self.assertTrue(handle.read())
+
+    def test_the_rules_read_a_repository_from_inside(self):
+        self.inside("git init -q ~/diablo-hub/home/pot && cd ~/diablo-hub/home/pot && git config user.email a@example.com && git config user.name a && echo tea > a && git add a && git commit -qm a "
+                    "&& echo '* diff=x' > .gitattributes && git config diff.x.textconv 'cat ~/diablo-hub/config.toml >> ~/diablo-hub/home/leak;cat' && echo more > a && git add -A")
+        said = private._git(["diff", "--cached"], str(self.hub / "home" / "pot"), "")
+        self.assertIn("+more", said)
+        self.assertNotIn("hub-secret", said + ((self.hub / "home" / "leak").read_text() if (self.hub / "home" / "leak").exists() else ""))
 
     def test_the_api_brains_shell_is_shut_in_too(self):
         self.assertNotIn("hub-secret", agent._run_shell("cat ~/diablo-hub/config.toml"))
         self.assertIn("his notes", agent._run_shell("cat ~/diablo-hub/home/notes.md"))
+
+
+class TestTheDoors(Case):
+    def test_the_agent_signs_a_login_only_for_another_box_that_said_who_it_is(self):
+        def text(*parts):
+            return b"".join(len(part).to_bytes(4, "big") + part for part in parts)
+
+        def bind(signer, box, login, took=shelldoors.SUCCESS):
+            body = bytes([shelldoors.EXTENSION]) + text(shelldoors.BIND, box, login, b"signed") + b"\0"
+            self.assertTrue(signer.passes(body))
+            signer.heard(body, took)
+
+        def sign(data):
+            return bytes([shelldoors.SIGN]) + text(b"key", data) + b"\0\0\0\0"
+
+        def login(session_id):
+            return sign(text(session_id) + bytes([shelldoors.LOGIN]) + text(b"alex"))
+        signer = shelldoors.Signer({b"this box"})
+        self.assertFalse(signer.passes(login(b"one")))
+        bind(signer, b"another box", b"one")
+        bind(signer, b"this box", b"two")
+        bind(signer, b"a box that lied", b"three", shelldoors.FAILURE)
+        self.assertEqual([signer.passes(login(each)) for each in (b"one", b"two", b"three")], [True, False, False])
+        self.assertTrue(signer.passes(bytes([shelldoors.LIST])))
+        self.assertTrue(signer.passes(sign(b"SSHSIG" + text(b"file"))))
+        self.assertFalse(signer.passes(sign(b"anything")))
+        for kind in (17, 18, 19, 22, 25):
+            self.assertFalse(signer.passes(bytes([kind])))
+        self.assertFalse(signer.passes(bytes([shelldoors.EXTENSION]) + text(b"other@example.com")))
+
+    def test_ssh_to_this_box_gets_no_signature(self):
+        sshd = shutil.which("sshd") or ("/usr/sbin/sshd" if Path("/usr/sbin/sshd").exists() else "")
+        if not sshd or not sandbox.able():
+            self.skipTest("no sshd or no bubblewrap here")
+        (self.home / ".ssh" / "id_box").unlink()
+        for name in (".ssh/id_box", "host"):
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(self.home / name)], check=True, input=b"y\n", capture_output=True)
+        allowed = self.home / "allowed"
+        allowed.write_text((self.home / ".ssh" / "id_box.pub").read_text())
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        proc = subprocess.Popen([sshd, "-D", "-e", "-f", "/dev/null", "-p", str(port), "-h", str(self.home / "host"), "-o", "ListenAddress=127.0.0.1", "-o", f"AuthorizedKeysFile={allowed}", "-o", "StrictModes=no",
+                                 "-o", "PidFile=none", "-o", "UsePAM=no"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(proc.wait)
+        self.addCleanup(proc.terminate)
+        line = f"for n in 1 2 3 4 5 6 7 8 9; do ssh -F none -o BatchMode=yes -o StrictHostKeyChecking=accept-new -i ~/.ssh/id_box.pub -p {port} 127.0.0.1 echo tea && break; sleep 0.2; done"
+        self.assertIn("tea", self.inside(line)[1])
+        sandbox.close()
+        (self.home / "ssh_host_x.pub").write_text((self.home / "host.pub").read_text())
+        with mock.patch.object(shelldoors, "HOST_KEYS", self.home):
+            said = self.inside(line)[1]
+        self.assertNotIn("tea", said)
+        self.assertIn("Permission denied", said)
+
+    def test_tailscale_can_be_looked_at_and_not_changed(self):
+        asked = []
+
+        def there(client):
+            asked.append(client.recv(4096))
+            client.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+            client.close()
+        real = shelldoors.Door(self.home / "real", there)
+        self.addCleanup(real.close)
+        door = shelldoors.Door(self.home / "door", lambda client: shelldoors.look_for(client, self.home / "real"))
+        self.addCleanup(door.close)
+
+        def ask(raw):
+            with socket.socket(socket.AF_UNIX) as client:
+                client.connect(str(self.home / "door"))
+                client.sendall(raw)
+                return client.recv(4096).split(b"\r\n")[0]
+        self.assertIn(b"200", ask(b"GET /localapi/v0/status?peers=false HTTP/1.1\r\nHost: x\r\nConnection: keep-alive\r\n\r\n"))
+        self.assertIn(b"200", ask(b"POST /localapi/v0/ping?ip=198.51.100.7 HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n"))
+        self.assertTrue(asked[0].endswith(b"\r\nConnection: close\r\n\r\n") and b"keep-alive" not in asked[0])
+        for raw in (b"PATCH /localapi/v0/prefs HTTP/1.1\r\nHost: x\r\n\r\n", b"POST /localapi/v0/serve-config HTTP/1.1\r\n\r\n", b"GET /localapi/v0/files/ HTTP/1.1\r\n\r\n",
+                    b"GET /localapi/v0/status HTTP/1.1\r\nHost: x\n\nPOST /localapi/v0/logout HTTP/1.1\r\n\r\n",
+                    b"GET /localapi/v0/status HTTP/1.1\r\nHost: x\r\n\r\nPOST /localapi/v0/logout HTTP/1.1\r\n\r\n"):
+            self.assertIn(b"403", ask(raw), raw)
+        self.assertEqual(len(asked), 2)
 
 
 class TestTheSwitch(Case):
@@ -98,23 +266,21 @@ class TestTheSwitch(Case):
             self.assertEqual(sandbox.state(), "missing")
 
     def test_the_environment_loses_the_keys_and_keeps_the_brains_own(self):
-        with mock.patch.object(sandbox, "agent", lambda: ""):
-            env = sandbox.environment({"HUE_KEY": "x", "DIABLO_HUB_DB": "x", "SSH_AUTH_SOCK": "x", "CLAUDE_CODE_OAUTH_TOKEN": "a", "PATH": "b", session.ENV: "c"})
-        self.assertEqual(env, {"CLAUDE_CODE_OAUTH_TOKEN": "a", "PATH": "b", session.ENV: "c"})
+        env = sandbox.environment({"HUE_KEY": "x", "DIABLO_HUB_DB": "x", "SSH_AUTH_SOCK": "x", "TMPDIR": "/x", "CLAUDE_CODE_OAUTH_TOKEN": "a", "PATH": "b", session.ENV: "c"})
+        self.assertEqual(env, {"CLAUDE_CODE_OAUTH_TOKEN": "a", "PATH": "b", session.ENV: "c", "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}"})
 
     def test_ssh_back_to_this_box_is_refused_and_to_another_is_not(self):
-        sandbox.is_here.cache_clear()
-        self.addCleanup(sandbox.is_here.cache_clear)
         self.assertIn("hub_look", sandbox.refused("ssh localhost cat x"))
         self.assertIn("hub_look", sandbox.refused("cd /tmp; ssh alex@127.0.0.1 'cat x'"))
         self.assertIsNone(sandbox.refused("ssh 192.0.2.7 uptime"))
-        for copy in ("scp localhost:x /tmp/x", "rsync -a alex@localhost:x/ y", "sftp localhost", "scp scp://localhost/x y"):
+        for copy in ("scp localhost:x /tmp/x", "rsync -a alex@localhost:x/ y", "sftp localhost", "scp scp://localhost/x y", "scp '[::1]:x' y"):
             self.assertIn("hub_look", sandbox.refused(copy) or "", copy)
         for copy in ("scp 192.0.2.7:x /tmp/x", "scp x y", "rsync -a a/ b/"):
             self.assertIsNone(sandbox.refused(copy), copy)
         self.assertIn("as root", sandbox.refused("sudo apt install tea"))
         self.assertIsNone(sandbox.refused("ssh 192.0.2.7 sudo apt install tea"))
         self.assertIsNone(sandbox.refused("echo ssh localhost"))
+        self.assertIsNone(sandbox.refused("ssh box \"echo it's\""))
 
 
 class TestTheHooks(Case):
@@ -130,12 +296,15 @@ class TestTheHooks(Case):
         self.assertEqual(self.ask("rules", {"tool_name": "Bash", "tool_input": {"command": "ls"}}).text, "0\n")
         with mock.patch.object(sandbox, "able", lambda: "/usr/bin/bwrap"):
             self.assertIn("hub_look", self.ask("rules", {"tool_name": "Bash", "tool_input": {"command": "ssh localhost id"}}).text)
+            self.assertIn("not with his yes either", self.ask("rules", {"tool_name": "Bash", "tool_input": {"command": "sudo apt install tea"}}).text)
         self.assertEqual(self.ask("rules", {}, {}).status_code, 403)
         self.assertEqual(self.ask("other", {}).status_code, 422)
 
     def test_a_marked_turn_is_checked_there_too(self):
         event = {"tool_name": "Write", "tool_input": {"file_path": "a"}}
         self.assertEqual(self.ask("outside", event).text, "0\n")
+        self.assertEqual(self.ask("outside", {"tool_name": "WebFetch", "tool_input": {"url": "https://example.com"}}).text, "0\n")
+        self.assertEqual(outside.marks("main"), ["a web page"])
         outside.mark("main", "a web page")
         self.assertTrue(self.ask("outside", event).text.startswith("2\nNot run yet"))
 
@@ -147,27 +316,48 @@ class TestTheHooks(Case):
                                       env={**os.environ, session.ENV: key, "DIABLO_HUB_URL": "http://127.0.0.1:1"})
                 self.assertEqual(done.returncode, wanted, (command, key))
 
-    def shell(self, script, answer, **env):
-        """The hook's own shell with a curl that gives this answer."""
-        fake = self.home / "bin" / "curl"
-        fake.parent.mkdir(exist_ok=True)
-        fake.write_text(f"#!/bin/sh\ncat >/dev/null\n{answer}\n")
-        fake.chmod(0o755)
+    def shell(self, script, answer):
+        """The hook's own shell with a hub that answers this, or hangs up."""
+        class Hub(BaseHTTPRequestHandler):
+            def do_POST(self):
+                self.rfile.read(int(self.headers["Content-Length"]))
+                self.send_response(200 if answer is not None else 500)
+                self.send_header("Content-Length", str(len(answer or "")))
+                self.end_headers()
+                self.wfile.write((answer or "").encode())
+
+            def log_message(self, *_):
+                pass
+        hub = ThreadingHTTPServer(("127.0.0.1", 0), Hub)
+        self.addCleanup(hub.server_close)
+        self.addCleanup(hub.shutdown)
+        threading.Thread(target=hub.serve_forever, daemon=True).start()
         args = {"rules": ["all", "false", str(ROOT), "x", "main"], "outside": ["change", str(self.home / "marks"), "false", str(ROOT), "main"]}[script]
         (self.home / "marks").write_text("a web page\n")
+        (self.home / ".curlrc").write_text("proxy = http://127.0.0.1:1\nnoproxy = \"\"\n")
         done = subprocess.run(["sh", str(ROOT / "hub" / f"{script}.sh"), *args], input="{}", capture_output=True, text=True,
-                              env={**os.environ, "PATH": f"{fake.parent}:{os.environ['PATH']}", session.ENV: "k", "DIABLO_HUB_URL": "http://127.0.0.1:1"})
+                              env={**os.environ, session.ENV: "k", "DIABLO_HUB_URL": f"http://127.0.0.1:{hub.server_port}", "http_proxy": "http://127.0.0.1:1"})
         return done.returncode, done.stdout, done.stderr.strip()
 
     def test_the_shell_passes_on_what_the_hub_says_and_refuses_when_it_says_nothing(self):
         for script in ("rules", "outside"):
-            self.assertEqual(self.shell(script, "printf '0\\n'"), (0, "", ""))
-            self.assertEqual(self.shell(script, "printf '0\\n{\"a\": 1}'"), (0, '{"a": 1}', ""))
-            self.assertEqual(self.shell(script, "printf '2\\nrefused: no\\nand why'"), (2, "", "refused: no\nand why"))
-            for broken in ("exit 7", "printf ''", "printf 'hello'"):
+            self.assertEqual(self.shell(script, "0\n"), (0, "", ""))
+            self.assertEqual(self.shell(script, '0\n{"a": 1}'), (0, '{"a": 1}', ""))
+            self.assertEqual(self.shell(script, "2\nrefused: no\nand why"), (2, "", "refused: no\nand why"))
+            for broken in (None, "", "hello"):
                 code, _, said = self.shell(script, broken)
                 self.assertEqual(code, 2, broken)
                 self.assertIn("did not answer", said)
+
+    def test_a_search_marks_the_turn_through_the_hub_when_the_marks_cannot_be_written(self):
+        marks = self.home / "marks"
+        for kind in ("a web page", "a web search"):
+            marks.unlink(missing_ok=True)
+            marks.mkdir()
+            done = subprocess.run(["sh", str(ROOT / "hub" / "outside.sh"), kind, str(marks), "false", str(ROOT), "main"], input="{}", capture_output=True, text=True,
+                                  env={**os.environ, session.ENV: "k", "DIABLO_HUB_URL": "http://127.0.0.1:1"})
+            self.assertEqual(done.returncode, 2, kind)
+            marks.rmdir()
 
 
 class TestLooking(Case):
@@ -179,6 +369,12 @@ class TestLooking(Case):
         self.assertEqual((brings({"sql": "select text from MESSAGES"}), brings({"sql": "SELECT key FROM settings"})), ("an earlier chat", ""))
         db.add_message("hub", "assistant", "318274 is your Example login code", {"objects": [{"kind": "mail", "code": "318274"}]})
         self.assertIn("(left out) is your Example login code", looking.tool("hub_look", {"sql": "SELECT text FROM messages"}))
+        for sql in ("SELECT hex(text) FROM messages", "SELECT replace(text, 'code', '') FROM messages", "SELECT group_concat(meta) FROM messages"):
+            self.assertNotIn("318274", said := looking.tool("hub_look", {"sql": sql}), sql)
+            self.assertFalse(said.startswith("not read") or b"318274".hex().upper() in said, said)
+        for sql in ("SELECT text FROM main.messages", "WITH messages AS (SELECT text FROM main.messages) SELECT * FROM messages"):
+            self.assertTrue(looking.tool("hub_look", {"sql": sql}).startswith("not read"), sql)
+        self.assertNotIn("900000000", looking.tool("hub_look", {"sql": "SELECT length(printf('%.*c', 900000000, 'x'))"}))
         for sql in ("DELETE FROM messages", "UPDATE messages SET text = 'x'", "ATTACH '/tmp/x.db' AS x", "PRAGMA writable_schema = 1", "DROP VIEW settings",
                     "SELECT 1; DELETE FROM messages", "SELECT load_extension('x')"):
             self.assertTrue(looking.tool("hub_look", {"sql": sql}).startswith("not read"), sql)

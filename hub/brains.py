@@ -465,7 +465,7 @@ class ClaudeSession:
         env.pop("CLAUDECODE", None)
         env.update(hubsession.environment(self.hub_key))
         if self.shut:
-            argv, env = await asyncio.to_thread(sandbox.shut, argv, env, config_path)
+            argv, env = await asyncio.to_thread(sandbox.shut_in, argv, env, config_path)
         self.stderr.clear()
         self.spent = {}
         self.stray_texts = []
