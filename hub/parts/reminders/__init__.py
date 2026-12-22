@@ -1,4 +1,4 @@
-from ...part import Loop, Module, Panel, Part, Reply, Row, program
+from ...part import Loop, Module, Panel, Part, Reply, Row, Screen, program
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -27,6 +27,7 @@ PART = Part(
     },
     offers={"reminders": ".reminders", "duereminders": ".duereminders"},
     panels=(Panel("home", "reminders", order=40),),
+    screens=(Screen("schedules", "Schedules", icon="calendar", words="reminders send later repeat cron", place=30),),
     settings=SETTINGS,
     tables=".tables:TABLES",
     routes=".routes:router",

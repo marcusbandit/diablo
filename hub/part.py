@@ -181,6 +181,20 @@ class Panel:
 
 
 @dataclass(frozen=True)
+class Screen:
+    """A page of its own in the app's menu, there while the part has a place in the app. The app draws the ids it
+    knows (web/src/views/parts). `hint` is said on hover, `words` find it in the palette too, and `place` is its spot
+    in the menu, where the core has tasks at 20, memory at 40 and usage at 60."""
+
+    id: str
+    title: str
+    icon: str
+    hint: str = ""
+    words: str = ""
+    place: int = 100
+
+
+@dataclass(frozen=True)
 class Loop:
     """Work the part does in the background: run names a coroutine function, started with the hub
     while the part is on. It takes no arguments; what it needs of the hub it imports from the core,
@@ -250,6 +264,7 @@ class Part:
     core: bool = False
     rooms: tuple = ()
     panels: tuple = ()
+    screens: tuple = ()
     used: object = None
     order: int = 1000
     settings: dict = field(default_factory=dict)

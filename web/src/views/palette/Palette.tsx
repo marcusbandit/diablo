@@ -47,7 +47,7 @@ function Palette({ context }: { context: PaletteContext }) {
   const list = useRef<HTMLDivElement>(null);
   const latest = useRef(context);
   latest.current = context;
-  const { hub, go, rooms, parts, sections } = context;
+  const { hub, go, rooms, screens, sections } = context;
   const term = query.trim();
 
   useEffect(() => {
@@ -63,7 +63,7 @@ function Palette({ context }: { context: PaletteContext }) {
     return () => {
       gone = true;
     };
-  }, [rooms, parts]);
+  }, [rooms, screens]);
 
   useEffect(() => {
     setHits([]);

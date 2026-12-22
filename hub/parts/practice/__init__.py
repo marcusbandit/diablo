@@ -1,4 +1,4 @@
-from ...part import Loop, Pack, Part, Reply, Room, setting
+from ...part import Loop, Pack, Part, Reply, Room, Screen, setting
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -49,6 +49,7 @@ PART = Part(
             ),
         ),
     ),
+    screens=(Screen("japanese", "Japanese", icon="japanese", hint="How your Japanese sounds", words="practice", place=50),),
     used=("coach_sessions", "japanese_tries", "japanese_said"),
     settings=SETTINGS,
     doc="docs/learning.md",

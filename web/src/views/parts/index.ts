@@ -1,0 +1,15 @@
+import type { PartScreen } from "@diablo/hub";
+import type { ReactElement } from "react";
+
+/** How the app draws a page of one of the hub's parts. `wakes` is the hub event that can bring its first content. */
+export type Drawn = { draw: () => ReactElement; wakes?: string };
+
+const files = import.meta.glob<{ screen: Drawn }>("./*.tsx", { eager: true });
+
+/** By the page's id, which is the name of its file here. */
+export const SCREENS: Record<string, Drawn> = Object.fromEntries(
+  Object.entries(files).map(([path, file]) => [path.slice(2, -4), file.screen]),
+);
+
+/** The hub's pages this app can draw. */
+export const drawn = (screens: PartScreen[]): PartScreen[] => screens.filter((s) => SCREENS[s.id]);

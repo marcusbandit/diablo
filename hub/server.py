@@ -1711,9 +1711,8 @@ def list_modules(_: None = Depends(require_token)):
 @app.get("/v1/components")
 def list_components(_: None = Depends(require_token)):
     """Every component of the hub, whether it is on, and what one that is off still needs (docs/components.md)."""
-    rows = components.listing()
-    return {"components": rows, "on": [row["id"] for row in rows if row["on"]],
-            "shown": components.showing()}
+    rows, shown = components.listing(), components.showing()
+    return {"components": rows, "on": [row["id"] for row in rows if row["on"]], "shown": shown, "screens": components.screens(shown)}
 
 
 @app.get("/v1/flights/next")

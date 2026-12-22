@@ -1,4 +1,4 @@
-import type { BrainInfo, HubEvent, Section } from "@diablo/hub";
+import type { BrainInfo, HubEvent, PartScreen, PartsShown, Section } from "@diablo/hub";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { answerable } from "../lib/asks";
 import { errorText, useHub, useHubEvents, type Link } from "../lib/hub";
@@ -11,7 +11,6 @@ import { Icon } from "../ui/Icon";
 import { Approvals } from "./Approvals";
 import { Character } from "./Character";
 import { Devices } from "./Devices";
-import { Japanese } from "./Japanese";
 import { Memory } from "./memory/Memory";
 import { IntroAgain } from "./Onboarding";
 import { NotifyHost } from "./notify/NotifyHost";
@@ -19,8 +18,8 @@ import { NotifySwitch } from "./notify/NotifySwitch";
 import { useReadMarks } from "./notify/reading";
 import { useNotifications } from "./notify/store";
 import { PaletteButton, PaletteHost } from "./palette/Palette";
-import { Schedules } from "./schedules/Schedules";
 import { Search } from "./search/Search";
+import { drawn, SCREENS } from "./parts";
 import { SectionView } from "./Section";
 import { SpeakingSwitch } from "./Speaking";
 import { Standing } from "./Standing";
@@ -31,6 +30,8 @@ import { runningIn, turnWords } from "./turns";
 import { useTurns } from "./useTurns";
 
 const MAIN = "diablo";
+/** Where the hub's menu has the memory (hub/part.py Screen). */
+const MEMORY = 40;
 
 function useRoute(): [Route, (r: Route) => void] {
   const [route, setRoute] = useState(() => parseRoute(window.location.hash, MAIN));
@@ -58,7 +59,9 @@ export function Shell() {
   const rooms = useMemo(() => roomsShown(all ?? []), [all]);
   const { marks, unread, read } = useReadMarks(useMemo(() => (sections ?? []).map((s) => s.id), [sections]));
   const notifications = useNotifications();
-  const [parts, setParts] = useState<string[]>([]);
+  const [found, setFound] = useState<PartsShown | null>(null);
+  const parts = found?.shown ?? [];
+  const screens = useMemo(() => drawn(found?.screens ?? []), [found]);
   const turns = useTurns();
   const [drawer, setDrawer] = useState(false);
   const [collapsed, setCollapsed] = useState(() => readSidebarCollapsed());
@@ -76,7 +79,7 @@ export function Shell() {
         if (!quiet) toast(errorText(e), "fail");
       },
     );
-    hub.shownComponents().then(setParts, () => {});
+    hub.partsShown().then(setFound, () => {});
   }, [hub, toast]);
 
   const loadCounts = useCallback(() => {
@@ -118,13 +121,15 @@ export function Shell() {
     loadBrain();
   }, [link, loadSections, loadBrain]);
 
-  const openId = route.view === "section" ? route.id : null;
+  const screen = route.view === "part" ? screens.find((s) => s.id === route.id) : undefined;
+  const lost = route.view === "part" && !SCREENS[route.id];
+  const openId = route.view === "section" ? route.id : lost ? MAIN : null;
 
   useHubEvents((e: HubEvent) => {
     if (e.kind === "sections") loadSections();
     if (e.kind === "brain") loadBrain();
     if (e.kind === "panel" && wakesRoom(all ?? [], e.modules)) loadSections(true);
-    if (e.kind === "coach" && !parts.includes("practice")) loadSections(true);
+    if (Object.entries(SCREENS).some(([id, one]) => one.wakes === e.kind && !screens.some((s) => s.id === id))) loadSections(true);
     if (e.kind === "question" || e.kind === "task") loadCounts();
   });
 
@@ -159,12 +164,8 @@ export function Shell() {
       ? "Approvals"
       : route.view === "tasks"
         ? "Tasks"
-        : route.view === "schedules"
-          ? "Schedules"
         : route.view === "memory"
           ? "Memory"
-          : route.view === "japanese"
-            ? "Japanese"
             : route.view === "usage"
               ? "Usage"
               : route.view === "devices"
@@ -177,7 +178,7 @@ export function Shell() {
                     ? "Introduction"
                     : route.view === "search"
                       ? "Search"
-                    : section?.name ?? "Diablo";
+                    : section?.name ?? screen?.title ?? "Diablo";
 
   const goSection = useCallback((id: string) => go({ view: "section", id }), [go]);
 
@@ -185,9 +186,8 @@ export function Shell() {
   if (route.view === "approvals" && route.always) main = <Standing />;
   else if (route.view === "approvals") main = <Approvals onCount={setPendingCount} onOpenSection={goSection} />;
   else if (route.view === "tasks") main = <Tasks onActiveCount={setActiveTasks} />;
-  else if (route.view === "schedules") main = <Schedules />;
   else if (route.view === "memory") main = <Memory />;
-  else if (route.view === "japanese") main = <Japanese />;
+  else if (route.view === "part" && !lost) main = SCREENS[route.id].draw();
   else if (route.view === "usage") main = <Usage />;
   else if (route.view === "devices") main = <Devices />;
   else if (route.view === "character") main = <Character />;
@@ -223,7 +223,16 @@ export function Shell() {
       />
     );
 
-  const palette = { hub, go, route, rooms, sections: sections ?? [], parts, toast, theme, toggleTheme, toggleSidebar: toggleCollapse, notifications };
+  const screenLink = (s: PartScreen) => (
+    <li key={s.id}>
+      <a href={routeHash({ view: "part", id: s.id })} className={`nav-link ${screen === s ? "on" : ""}`} title={s.hint || s.title}>
+        <Icon name={s.icon} size={16} />
+        <span className="nav-label">{s.title}</span>
+      </a>
+    </li>
+  );
+
+  const palette = { hub, go, route, rooms, sections: sections ?? [], screens, toast, theme, toggleTheme, toggleSidebar: toggleCollapse, notifications };
 
   return (
     <div className={`shell ${drawer ? "drawer-open" : ""} ${collapsed ? "sidebar-collapsed" : ""}`}>
@@ -282,12 +291,7 @@ export function Shell() {
               {activeTasks > 0 ? <span className="nav-badge">{activeTasks}</span> : null}
             </a>
           </li>
-          <li>
-            <a href={routeHash({ view: "schedules" })} className={`nav-link ${route.view === "schedules" ? "on" : ""}`} title="Schedules">
-              <Icon name="calendar" size={16} />
-              <span className="nav-label">Schedules</span>
-            </a>
-          </li>
+          {screens.filter((s) => s.place < MEMORY).map(screenLink)}
           <li>
             <a
               href={routeHash({ view: "memory" })}
@@ -298,14 +302,7 @@ export function Shell() {
               <span className="nav-label">Memory</span>
             </a>
           </li>
-          {parts.includes("practice") ? (
-            <li>
-              <a href={routeHash({ view: "japanese" })} className={`nav-link ${route.view === "japanese" ? "on" : ""}`} title="How your Japanese sounds">
-                <Icon name="japanese" size={16} />
-                <span className="nav-label">Japanese</span>
-              </a>
-            </li>
-          ) : null}
+          {screens.filter((s) => s.place >= MEMORY).map(screenLink)}
           <li>
             <a
               href={routeHash({ view: "usage" })}

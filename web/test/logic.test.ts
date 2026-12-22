@@ -74,7 +74,7 @@ describe("routes", () => {
       { view: "approvals" },
       { view: "tasks" },
       { view: "memory" },
-      { view: "japanese" },
+      { view: "part", id: "japanese" },
       { view: "usage" },
       { view: "devices" },
       { view: "character" },
@@ -86,7 +86,7 @@ describe("routes", () => {
   });
   test("anything else is the main section", () => {
     expect(parseRoute("")).toEqual({ view: "section", id: "diablo" });
-    expect(parseRoute("#/nowhere")).toEqual({ view: "section", id: "diablo" });
+    expect(parseRoute("#/no/where")).toEqual({ view: "section", id: "diablo" });
   });
 });
 

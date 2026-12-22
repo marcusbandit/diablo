@@ -18,6 +18,7 @@ import os
 import shutil
 import threading
 import time
+from dataclasses import asdict
 from functools import lru_cache
 from pathlib import Path
 
@@ -205,6 +206,12 @@ def showing():
     if ",".join(found) != kept:
         settings.set_setting(SHOWN_KEY, ",".join(found))
     return found
+
+
+def screens(ids):
+    """The pages the parts in ids add to the app's menu, in its order."""
+    found = [screen for comp in COMPONENTS if comp.id in ids for screen in comp.screens]
+    return [asdict(screen) for screen in sorted(found, key=lambda screen: screen.place)]
 
 
 def room_shown(section, ids):

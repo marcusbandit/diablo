@@ -1180,7 +1180,9 @@ A bad argument is a 400. A write the bridge refuses (`<label>: refused`) is a 50
 A module whose component is off (docs/components.md) shows no panel and refuses its taps.
 
 `GET /v1/components` lists the hub's components: `{"components": [{id, title, core, enabled, configured,
-on, needs: [{needs, kind, met}], modules, tools, packs, loops, doc}], "on": [ids], "shown": [ids]}`, `shown` the ones with a place in the app. docs/components.md.
+on, needs: [{needs, kind, met}], modules, tools, packs, loops, doc}], "on": [ids], "shown": [ids],
+"screens": [{id, title, icon, hint, words, place}]}`, `shown` the ones with a place in the app and `screens` the pages they add
+to its menu, in order. docs/components.md.
 
 `GET /v1/reminders` lists the reminders that are set, soonest first: `{"reminders": [{id, text, kind,
 repeats, next_local, next_due_utc}], "now"}`. A single one held until he is home stays in the list with no next time. `next_due_utc` is ISO 8601 in UTC and `kind` is `remind` or

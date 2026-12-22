@@ -1,4 +1,4 @@
-import type { Hub, Section } from "@diablo/hub";
+import type { Hub, PartScreen, Section } from "@diablo/hub";
 import { score, wordsOf } from "../../lib/find";
 import type { Route } from "../../lib/route";
 
@@ -21,8 +21,8 @@ export type PaletteContext = {
   /** The rooms the sidebar shows, and every room that can still be opened. */
   rooms: Section[];
   sections: Section[];
-  /** The ids of the parts of the hub that have a place in the app. */
-  parts: string[];
+  /** The pages the parts of the hub add. */
+  screens: PartScreen[];
   theme: "dark" | "light";
   toggleTheme: () => void;
   toggleSidebar: () => void;
