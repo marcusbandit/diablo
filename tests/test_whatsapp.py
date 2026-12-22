@@ -20,7 +20,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).
 import httpx
 
 import fakewhatsapp as fake
-from hub import brains, chatapps, db, files, questions, stt, tts
+from hub import brains, chatapps, db, files, outside, questions, stt, tts
 from hub.parts.chats import keeping, keys, marks, pairing, program, store, talk
 from hub.parts.whatsapp import app, bridge, line
 
@@ -257,6 +257,8 @@ class TestSpareNumber(Case):
         self.assertEqual(questions.get(q["id"])["state"], "pending")
         self.assertEqual([call.args[1] for call in self.ask.call_args_list], ["Forwarded:\n1", "Forwarded:\n/stop"])
         self.assertIn(talk.FORWARDED, self.ask.call_args.kwargs["notes"])
+        self.assertEqual((self.ask.call_args.kwargs["order"], self.ask.call_args.kwargs["untrusted"]), ("", outside.FORWARDED))
+        self.assertTrue(all(row["meta"]["forwarded"] for row in db.get_messages(5) if row["role"] == "user"))
 
     def test_a_forwarded_voice_note_is_a_file_and_not_his_voice(self):
         self.bridge.media["IN1"] = b"OggS"

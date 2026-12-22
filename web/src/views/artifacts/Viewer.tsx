@@ -14,6 +14,7 @@ import { Icon } from "../../ui/Icon";
 import { Markdown } from "../../ui/Markdown";
 import { Ask, hasDraft, type Asked } from "./Ask";
 import { Body, drawable } from "./Body";
+import { PutOnline } from "../publish/PutOnline";
 import { fileOf } from "./content";
 
 /** The artifact, kept up to date. `version` null follows its newest; a number stays on that one. */
@@ -172,6 +173,9 @@ function Title({ found, naming, setNaming, onSave }: { found: Artifact; naming: 
   );
 }
 
+/** The kinds that make a page by themselves (hub/parts/publish/pages.py). */
+const GOES_ONLINE = new Set(["html", "markdown", "svg", "chart"]);
+
 /** The answer to a line the hub may still be at work on from the time before: 409 until it is done. */
 async function whenDone<T>(ask: () => Promise<T>): Promise<T> {
   for (;;) {
@@ -235,6 +239,7 @@ export function Viewer({
   const [copied, setCopied] = useState(false);
   const [marked, setMarked] = useState("");
   const [asking, setAsking] = useState(false);
+  const [putting, setPutting] = useState(false);
   const [answer, setAnswer] = useState("");
   const shown = found?.shown;
   const box = useRef<HTMLDivElement>(null);
@@ -405,6 +410,7 @@ export function Viewer({
                   {alone ? null : item("open", W.own_window, () => window.open(`${window.location.pathname}${routeHash({ view: "artifact", id, ...(old ? { version: found.shown } : {}), section })}`, `artifact-${id}`, "popup,width=1100,height=800"))}
                   {item("pencil", W.rename, () => setNaming(true))}
                   {item("pin", found.pinned ? W.unpin : W.pin, () => change(() => hub.changeArtifact(id, { pinned: !found.pinned })))}
+                  {found.deleted || !GOES_ONLINE.has(found.kind) ? null : item("web", W.put_online, () => setPutting(true))}
                   {found.deleted ? null : item("trash", W.remove, () => change(() => hub.changeArtifact(id, { deleted: true })), true)}
                 </div>
               );
@@ -464,6 +470,7 @@ export function Viewer({
       <div className="artbody" onPointerUp={markHere} onKeyUp={markHere}>
         <Body found={found} source={source} onNews={onNews} />
       </div>
+      {putting ? <PutOnline artifact={id} version={found.shown} onClose={() => setPutting(false)} onSetUp={() => window.location.assign(routeHash({ view: "part", id: "publish" }))} /> : null}
       {answer ? (
         <div className="artstrip">
           <div className="artanswer">

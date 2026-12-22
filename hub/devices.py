@@ -44,6 +44,12 @@ def public_url():
     return url.rstrip("/")
 
 
+def own_url():
+    """Where this very process answers, for what runs on this box. On a standby public_url() is the main hub."""
+    bind = os.environ.get("DIABLO_HUB_BIND") or "127.0.0.1"
+    return f"http://{'127.0.0.1' if bind == '0.0.0.0' else bind}:8755"
+
+
 def hubs():
     from . import duty
 

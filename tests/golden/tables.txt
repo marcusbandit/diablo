@@ -7,6 +7,8 @@ CREATE INDEX coach_lines_client ON coach_lines (client_id)
 CREATE INDEX coach_lines_session ON coach_lines (session, id)
 CREATE INDEX creatine_doses_day ON creatine_doses (day)
 CREATE INDEX creatine_doses_meal ON creatine_doses (meal_id)
+CREATE INDEX dialogue_lines_of ON dialogue_lines (dialogue, id)
+CREATE INDEX dialogues_created ON dialogues (created)
 CREATE INDEX gate_calls_digest ON gate_calls (digest)
 CREATE INDEX groceries_state ON groceries (state, key)
 CREATE INDEX health_records_kind ON health_records (kind, start)
@@ -44,6 +46,7 @@ index sqlite_autoindex_connection_calls_1
 index sqlite_autoindex_connection_tools_1
 index sqlite_autoindex_connections_1
 index sqlite_autoindex_devices_1
+index sqlite_autoindex_dialogues_1
 index sqlite_autoindex_gate_calls_1
 index sqlite_autoindex_health_records_1
 index sqlite_autoindex_japanese_cards_1
@@ -54,6 +57,8 @@ index sqlite_autoindex_order_seen_1
 index sqlite_autoindex_order_things_1
 index sqlite_autoindex_pair_codes_1
 index sqlite_autoindex_pictures_jobs_1
+index sqlite_autoindex_publish_looks_1
+index sqlite_autoindex_publish_pages_1
 index sqlite_autoindex_questions_1
 index sqlite_autoindex_queued_lines_1
 index sqlite_autoindex_schedule_runs_1
@@ -94,6 +99,8 @@ CREATE TABLE connection_tools ( connection TEXT NOT NULL, tool TEXT NOT NULL, ca
 CREATE TABLE connections ( id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, address TEXT NOT NULL, auth TEXT NOT NULL, header TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1, approved TEXT NOT NULL DEFAULT '', question TEXT NOT NULL DEFAULT '', problem TEXT NOT NULL DEFAULT '', checked REAL, created REAL NOT NULL )
 CREATE TABLE creatine_doses ( id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, ts REAL NOT NULL, ml REAL NOT NULL, meal_id INTEGER, source TEXT, estimated INTEGER NOT NULL DEFAULT 0 )
 CREATE TABLE devices ( id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, token_hash TEXT UNIQUE, created REAL, last_seen REAL, revoked REAL, parent INTEGER, waits REAL )
+CREATE TABLE dialogue_lines ( id INTEGER PRIMARY KEY AUTOINCREMENT, dialogue TEXT NOT NULL, at REAL NOT NULL, who TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL )
+CREATE TABLE dialogues ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, about TEXT NOT NULL, language TEXT NOT NULL, state TEXT NOT NULL, created REAL NOT NULL, began REAL, ended REAL, why TEXT NOT NULL DEFAULT '', result TEXT NOT NULL DEFAULT '', kept INTEGER NOT NULL DEFAULT 1, late TEXT NOT NULL DEFAULT '[]' )
 CREATE TABLE fact_marks ( fact_id INTEGER PRIMARY KEY, heard INTEGER, stated INTEGER, sources TEXT, let_go REAL, reason TEXT, replaced_by INTEGER, edited REAL )
 CREATE TABLE facts ( id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, text TEXT, tags TEXT )
 CREATE TABLE gate_calls ( question TEXT PRIMARY KEY, digest TEXT NOT NULL, created REAL NOT NULL, used REAL )
@@ -136,6 +143,8 @@ CREATE TABLE orders ( id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
 CREATE TABLE pair_codes ( code_hash TEXT PRIMARY KEY, created REAL, expires REAL, used REAL, device_id INTEGER, minted_by INTEGER, his INTEGER )
 CREATE TABLE pictures_jobs ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL, model TEXT NOT NULL, title TEXT NOT NULL, asked TEXT NOT NULL, expected REAL NOT NULL, cost REAL, remote TEXT NOT NULL DEFAULT '', problem TEXT NOT NULL DEFAULT '', artifact TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL, ended REAL )
 CREATE TABLE profile ( id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT, embedding TEXT, threshold REAL )
+CREATE TABLE publish_looks ( digest TEXT PRIMARY KEY, found TEXT, at REAL NOT NULL )
+CREATE TABLE publish_pages ( artifact TEXT PRIMARY KEY, host TEXT NOT NULL, account TEXT NOT NULL, name TEXT NOT NULL, address TEXT NOT NULL, state TEXT NOT NULL, version INTEGER NOT NULL, first REAL NOT NULL, changed REAL NOT NULL )
 CREATE TABLE questions ( id TEXT PRIMARY KEY, conv TEXT, state TEXT, created REAL, updated REAL, data TEXT )
 CREATE TABLE queued_lines ( client_id TEXT PRIMARY KEY, section TEXT NOT NULL, created REAL NOT NULL, position REAL NOT NULL, state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', device TEXT NOT NULL DEFAULT '', body TEXT NOT NULL )
 CREATE TABLE schedule_runs ( client_id TEXT PRIMARY KEY, schedule INTEGER NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', options TEXT NOT NULL DEFAULT '{}', recurrence TEXT NOT NULL DEFAULT '', due REAL NOT NULL, manual INTEGER NOT NULL DEFAULT 0, missed INTEGER NOT NULL DEFAULT 0, late INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', started REAL, finished REAL, attempt INTEGER NOT NULL DEFAULT 0, next_try REAL, resumed INTEGER NOT NULL DEFAULT 0, hub TEXT NOT NULL DEFAULT '', said INTEGER, reply_id INTEGER, reply TEXT, steps TEXT NOT NULL DEFAULT '[]', asked TEXT NOT NULL DEFAULT '[]', model TEXT NOT NULL DEFAULT '', own INTEGER NOT NULL DEFAULT 1 )

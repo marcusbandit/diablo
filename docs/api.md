@@ -743,6 +743,9 @@ to date, so a client that fetches the message later sees the current state.
 - `POST /v1/gate/run {"tool", "arguments", "conv", "guard", "turn", "persona", "message", "workspace"}` with the hub token runs a
   session's call of a tool that needs his yes (hub/gate.py, docs/components.md `does`): `{"text", "failed"}`. Without a yes to
   exactly this call it runs nothing, puts up the card and says so in `text`; with one it runs once.
+- `POST /v1/gate/check {"tool", "arguments", "conv", "guard", "turn"?, "persona"?, "cwd"?}` with the hub token says whether a call may run in
+  its session: `{"run", "said"}`. A turn that read text from outside asks it before every change (hub/outside.py), and so does a
+  connector that writes to somebody. `cwd` is on the card of a command, and his yes is for that folder. When it may not, a card is up, or the call is left, and `said` is what the brain hears.
 - `POST /v1/questions` with the hub token is how the MCP server's `ask_user` reaches the hub. An
   optional `ttl_s` (60 to 3600) gives the question its own expiry; a purchase's approval card uses it
   so the question runs out with its quote (docs/purchases.md).
@@ -997,6 +1000,22 @@ without a word of what was said. A talk is `{id, kind, title, about, language, s
 - `POST /v1/dialogues/{id}/hang-up` ends it at once.
 - `DELETE /v1/dialogues/{id}/words` deletes its words and keeps what came of it. Only devices he approved.
 
+## Online
+
+Artifacts he put online (docs/publish.md, hub/parts/publish). No answer holds the token.
+
+- `GET /v1/publish` answers `{on, host, home, pages}`. `host` is `{id, name, token_page}`, `home` what every address of his ends in. A page is `{artifact,
+  title, kind, version, newest, deleted, address, state, first, changed}`: `version` is online, `newest` is here, and `state` is `online` or `unsure`.
+- `POST /v1/publish/connect` with `{token}` tries it at the host, keeps it and answers with the same. `POST /v1/publish/disconnect` with `{leave}` forgets
+  it, and is a 409 while pages are online unless `leave` is true. Both only from a device he approved.
+- `GET /v1/publish/pages/{artifact}?version=` answers what would go online: `{artifact, title, kind, version, online, address, question, fields, body, page, mark}`.
+  `page` is the page people see, word for word, `online` the version it replaces or 0. 409 with the reason when it may not go.
+- `POST /v1/publish/pages/{artifact}` with `{version, mark}` puts exactly that online, only from a device he approved. 409 when it changed since. 504 when the host did not say
+  how it went.
+- `DELETE /v1/publish/pages/{artifact}` takes it down, with a 504 when the host did not say how it went. `POST /v1/publish/down` with `{artifact}` does the same for hub/mcp_server.py and answers `{text}`.
+
+An approval card that puts something online has `page`, `{artifact, version}`, beside `fields` and `body`: open it with the third of these.
+
 ## Calendars
 
 His own calendars (docs/calendar.md, hub/parts/calendar). Every change answers with the whole list and publishes
@@ -1164,7 +1183,8 @@ message, because, reply}`, times in Unix seconds, `reply` cut to one line and `m
 | `done`, `failed` | over |
 | `did_not_run` | it came too late, a later run took its place, the run before it was still going, or it was paused or deleted |
 
-- `POST /v1/schedules {"kind", "text", "due", "repeat"?, "name"?, "model"?, "effort"?, "lands"?, "notify"?}` adds one.
+- `POST /v1/schedules {"kind", "text", "due", "repeat"?, "name"?, "model"?, "effort"?, "lands"?, "notify"?}` adds one. Only a device he
+  approved adds or changes one this way: the hub's token gets 403 and proposes one to him instead.
   `due` is a local wall time (`2026-12-24T09:00`), a clock time (`09:00`) or `+20m`; a cron or manual one needs none.
   `lands` is `room`, the default, or `history`, which keeps the answer on the run alone. `notify` rings the phone when a
   run ends. `model` is a Claude Code model and `effort` its level; left out, they follow the
@@ -1725,6 +1745,7 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
 - `chats`: a chat app came on, broke or got its owner. Fetch `GET /v1/chatapps`.
 - `connections`: a connection, its state or a gate changed. Fetch `GET /v1/connections`.
 - `pictures`: a picture or video was asked for, is there or failed, or the settings of it changed. Fetch `GET /v1/pictures`.
+- `publish`: something went online or was taken down, or the host changed. Fetch `GET /v1/publish`.
 - `browser`: his own browser is being set up, is ready, or was switched. Fetch `GET /v1/browser`.
 - `screen`: something for the desktop's presence to show. `{"kind": "screen", "card", "size"}` from
   `POST /v1/screen`, `{"kind": "screen", "open"}` from `POST /v1/screen/open`, or `{"kind":

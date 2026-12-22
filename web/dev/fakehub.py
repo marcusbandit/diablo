@@ -70,6 +70,7 @@ import fakecalendars  # noqa: E402
 import fakeconnections  # noqa: E402
 import fakecalls  # noqa: E402
 import fakepictures  # noqa: E402
+import fakepublish  # noqa: E402
 import fakeskills  # noqa: E402
 from hub import agent, brainlist, brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, settingsinfo, standing, tasks, threads, usage  # noqa: E402
 from hub.parts.t3 import t3threads, watch  # noqa: E402
@@ -184,7 +185,7 @@ async def fake_turn(conv, text, on_step, typed, **kwargs):
                 await on_step(step)
         await asyncio.sleep(0.4 * args.pace)
         if "crash" not in text.lower() and "goes wrong" not in text.lower():
-            made = await asyncio.to_thread(fakecalls.answer, text, conv) or await asyncio.to_thread(fakepictures.answer, text, conv) or fakeartifacts.answer(text, kwargs.get("notes") if kwargs.get("needs") else None)
+            made = await asyncio.to_thread(fakecalls.answer, text, conv) or await asyncio.to_thread(fakepublish.answer, text, conv) or await asyncio.to_thread(fakepictures.answer, text, conv) or fakeartifacts.answer(text, kwargs.get("notes") if kwargs.get("needs") else None)
             reply = made[0] if made else "\n\n".join(answer(each) for each in [text] + [line.said for line in added.get(typed, ())])
             for word in re.findall(r"\S+\s*", reply) if writer else []:
                 writer.add(word)
@@ -596,6 +597,7 @@ async def seeded():
     fakebrowser.ready()
     fakepictures.ready(data)
     fakecalls.ready()
+    fakepublish.ready()
     fakecalendars.ready()
     fakeskills.ready()
     if not args.core:

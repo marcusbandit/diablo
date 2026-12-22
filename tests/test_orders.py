@@ -16,11 +16,12 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient
 
-from hub import components, db, deliver, devices, gate, happened, questions, server, think, toolcall, tools
+from hub import components, db, deliver, devices, gate, happened, outside, questions, server, think, toolcall, tools
 from hub.parts.mail import mailbox, mailtools
 from hub.parts.orders import authority, cards, chat, gateway, later, orders, quiet, running, store, taking
 from hub.parts.reminders import schedules
 
+toolcall_run = toolcall.run
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
 SHOP = "news@example.com"
@@ -360,6 +361,35 @@ class May(Case):
         self.assertEqual(len(self.sent), 1)
         self.assertIn(f"To: {SHOP}", self.sent[0])
         self.assertEqual(len(store.held("state = 'held'")), 1)
+
+    def test_a_mail_that_carries_a_key_goes_to_him_first(self):
+        self.order(text="Thank them", may=[{"do": "send_mail", "to": "sender"}])
+        self.does = [("send_mail", {"reply_to": "home/inbox/1", "text": "Your card: 4242 4242 4242 4242"})]
+        self.tell(mail())
+        self.assertEqual(self.sent, [])
+        self.later()
+        self.assertIn("Contains", [field["label"] for field in self.card()["approval"]["fields"]])
+
+    def test_what_the_order_names_is_done_though_the_run_read_a_mail_before(self):
+        self.patch(toolcall, "run", toolcall_run)
+        done = []
+        tool = tools.BY_NAME["grocery_add"]
+        with mock.patch.object(type(tool), "handler", lambda each: lambda name: done.append(name) or "done"):
+            self.order()
+            self.does = [("mail_recent", {}), ("grocery_add", {"items": ["parcel"]})]
+            self.tell(mail())
+        self.assertEqual(done, ["mail_recent", "grocery_add"])
+        self.assertEqual(questions.pending(), [])
+
+    def test_the_line_of_a_run_says_that_others_had_a_word_in_it(self):
+        self.order(title="Parcels")
+        self.tell(mail())
+        self.assertEqual(outside.told_him("main"), ["the standing order Parcels"])
+
+    def test_the_line_about_what_only_his_hub_saw_is_nobody_elses(self):
+        self.order(kind="github.build", may=[])
+        self.tell(build())
+        self.assertEqual((len(self.room()), outside.told_him("main")), (1, []))
 
     def test_a_sender_nobody_checked_is_not_answered(self):
         self.order(text="Thank them", may=[{"do": "send_mail", "to": "sender"}])

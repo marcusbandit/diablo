@@ -103,11 +103,16 @@ class Tool:
     to         whom or what it reaches: the name of an argument, or a function of the arguments. With it he may answer
                Always, which holds for this tool and exactly that one
     card       names a function of the arguments, "module:function", for a card that says it better than the arguments as
-               they are: a dict with question, and header, fields and body as it needs them
+               they are: a dict with question, and header, fields and body as it needs them, and page {artifact, version}
+               when what goes out can be opened whole (GET /v1/publish/pages/{artifact})
+    brings     where the text it answers with was written, such as "a mail you received", when that is outside: what the turn
+               does after it is held to his own words (hub/outside.py)
+    unasked    in such a turn, a call his words do not ask for is left undone with no card: for what it does by itself, such
+               as keeping a fact
     asks       it asks him by itself and runs only what he said yes to there, so the gate lets it through
     rooms      with asks: in a room with several assistants it does what takes no yes and turns down the rest by itself
 
-    private, locked and does may be a function of the arguments, for a tool that is one thing or the other by what it is asked."""
+    private, locked, does and brings may be a function of the arguments, for a tool that is one thing or the other by what it is asked."""
 
     name: str
     run: str
@@ -127,6 +132,8 @@ class Tool:
     to: object = ""
     card: str = ""
     asks: bool = False
+    brings: object = ""
+    unasked: bool = False
     rooms: bool = False
     order: int = 100000
     package: str = "hub"
@@ -144,6 +151,9 @@ class Tool:
     def card_of(self, arguments):
         module, _, name = self.card.partition(":")
         return getattr(importlib.import_module(module, self.package), name)(arguments)
+
+    def locked_for(self, arguments):
+        return bool(self.locked(arguments) if callable(self.locked) else self.locked)
 
     def offered_to(self, brain, persona=""):
         return self.brain in ("", brain) and (not self.persona or self.persona == persona)
