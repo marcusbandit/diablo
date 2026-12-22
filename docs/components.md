@@ -169,6 +169,8 @@ reference, `".file:name"` in the same folder:
   - `notes`, `(words, count)`: his notes that hold these words.
   - `out of credits`, `()`: a paid voice or model said its money is gone.
   - `handoff`, `(handoff)`: a line for the brain about work it hands on.
+- `uses` is its work that runs on a model of its own, one `Uses` each with the two settings that hold
+  the model and the level. The settings page offers a pick for every one (hub/brainlist.py).
 - `needs` may name another part with `component("<id>")`. A part imports the core and the parts it
   needs, nothing else, and the core imports no part.
 

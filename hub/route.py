@@ -30,7 +30,8 @@ the tier's model. When he asked aloud for the big brain ("think hard", "use opus
 gets the work as a background run instead (brains.run_deep), and its outcome lands
 in the app. Typed lines, voice notes and machine turns keep the tier's model.
 
-Settings: route.enabled (on/off; off still computes and logs the decision),
+Settings: route.enabled (on/off; off keeps every line on the model he picked, while plain commands and
+work for T3 are still told apart, brains.pick_tier),
 route.max_tier, route.min_tier, route.tier.<tier>, route.spoken, route.spoken_quick,
 route.spoken_think_tier. Log: ~/.local/state/diablo/route.jsonl.
 Trees are data at the bottom of this file; `python -m hub.route show` prints them,
