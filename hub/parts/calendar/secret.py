@@ -2,6 +2,7 @@
 
 from ... import localenv
 from ..connections import keyring
+from ..connections.wire import Problem
 
 FEED, FEED_KEY = "feed", "DIABLO_CALENDAR_ICS"
 
@@ -18,6 +19,12 @@ def fed():
 
 def of(account):
     return fed() if account["id"] == FEED else keyring.get(named(account["id"]), account["address"])
+
+
+def usable():
+    """Raises Problem while no key can be kept or dropped, so that no account is left without its key or a key without its account."""
+    if not keyring.usable():
+        raise Problem("keys")
 
 
 def put(account, secret, about=None):

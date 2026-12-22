@@ -317,7 +317,7 @@ def plain(path):
 class Vault:
     def __init__(self, home):
         self.path = Path(home) / "vault.json"
-        self.shown = {}
+        self.shown, self.taken = {}, False
         self.turn = threading.RLock()
 
     def held(self):
@@ -330,7 +330,9 @@ class Vault:
                     found = sealed.unseal(found)
                 elif found is not MISSING:
                     sealed.key()
-                    with contextlib.suppress(OSError):
+                    self.taken = False
+                if not self.taken:
+                    with contextlib.suppress(OSError, *([sealed.NoKey] if found is MISSING else [])):
                         self.seal_all()
             except sealed.NoKey:
                 raise Refused("vault_key") from None
@@ -350,13 +352,22 @@ class Vault:
             raise Refused("vault_key") from None
 
     def seal_all(self):
-        """Seals what an older version wrote down as it was: the file itself, also when it is damaged, and those put aside. Raises sealed.NoKey."""
+        """Seals what an older version wrote down as it was: the file itself, also when it is damaged, and those put aside. One that fails does not
+        keep the others from it, and all are tried again until none is left (`taken`). Raises sealed.NoKey, or the OSError of one that failed."""
         with self.turn:
+            sealed.key()
+            failed = None
             for path in sorted(self.path.parent.glob("vault*.json"), key=lambda path: path != self.path):
-                found = plain(path)
-                if not sealed.is_sealed(found):
-                    write(path, sealed.seal(found if path == self.path and isinstance(found, dict) else {"unread": text_of(path)}))
+                try:
+                    found = plain(path)
+                    if not sealed.is_sealed(found):
+                        write(path, sealed.seal(found if path == self.path and isinstance(found, dict) else {"unread": text_of(path)}))
+                except OSError as error:
+                    failed = failed or error
             self.path.with_name(f"{self.path.name}.new").unlink(missing_ok=True)
+            if failed:
+                raise failed
+            self.taken = True
 
     def told(self):
         """What may leave the box about them."""
@@ -429,7 +440,8 @@ class Vault:
                 self.held()
             except Refused:
                 try:
-                    self.seal_all()
+                    if not sealed.is_sealed(plain(self.path)):
+                        raise Refused("vault")
                     beside = (self.path.with_name(f"vault-unread{at or ''}.json") for at in itertools.count())
                     self.path.replace(next(each for each in beside if not each.exists()))
                 except OSError:

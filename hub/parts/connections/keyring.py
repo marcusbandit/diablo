@@ -57,6 +57,15 @@ def _kept():
     return data
 
 
+def usable():
+    """Whether a key can be kept or dropped now, to be asked before anything else is changed for it."""
+    try:
+        _kept()
+    except (OSError, ValueError):
+        return False
+    return True
+
+
 def _save(data):
     target = path()
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)

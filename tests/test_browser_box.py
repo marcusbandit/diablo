@@ -842,7 +842,6 @@ class WhatHeSaved(unittest.TestCase):
                 self.refused("vault_key", self.vault.keep_login, "shop.example.org", "alex", PASSWORD)
                 self.refused("vault_key", self.vault.keep_card, CARD, 8, 39)
                 self.refused("vault_key", self.vault.drop, "any")
-                self.vault.seal_all()
             self.assertEqual({each.name: each.read_bytes() for each in self.home.iterdir()}, {"vault.json": before})
         self.assertEqual(len(self.vault.told()["logins"]), 1)
 
@@ -888,6 +887,22 @@ class WhatHeSaved(unittest.TestCase):
             self.assertEqual({each.name: each.read_text() for each in self.home.iterdir()}, {"vault.json": "{"})
         (self.home / "vault.json").write_text(plain)
         self.assertEqual(len(self.vault.told()["logins"]), 1)
+        self.assertEqual(on_the_disk(self.home, PASSWORD), [])
+
+    def test_one_put_aside_that_could_not_be_sealed_is_tried_again(self):
+        self.fill()
+        fresh, real = vault.Vault(self.home), vault.write
+        (self.home / "vault-unread.json").write_text(PASSWORD)
+
+        def full(path, held):
+            if "unread" in path.name:
+                raise OSError(28, "full")
+            real(path, held)
+
+        with mock.patch.object(vault, "write", full):
+            self.assertEqual(len(fresh.told()["logins"]), 1)
+            self.assertEqual(on_the_disk(self.home, PASSWORD), [PASSWORD])
+        fresh.told()
         self.assertEqual(on_the_disk(self.home, PASSWORD), [])
 
     def test_a_plain_file_is_taken_over_once_and_no_plain_copy_stays(self):
