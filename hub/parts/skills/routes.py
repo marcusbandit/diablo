@@ -142,7 +142,7 @@ async def look(request: Request, caller: dict = Depends(require_token)):
     for skill in found["skills"]:
         skill["problem"] = REFUSED.get(skill["problem"], skill["problem"])
     shown = for_desk(caller, found)
-    return shown if shown is found else {**shown, "id": ""}
+    return shown if shown == found else {**shown, "id": ""}
 
 
 @router.post("/v1/skills/install")

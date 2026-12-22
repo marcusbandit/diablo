@@ -55,7 +55,9 @@ TURNS = re.compile("[\u202a-\u202e\u2066-\u2069\U000e0000-\U000e0fff]")
 UNSEEN = re.compile("[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200e\u200f\u2028\u2029\u2060-\u2065\u206a-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb\U0001bca0-\U0001bca3\U0001d173-\U0001d17a]")
 HOST = re.compile(r"^(?:[A-Za-z0-9._-]+|[0-9A-Fa-f:.]+)$")
 SHA = re.compile(r"^[0-9a-f]{4,64}$", re.I)
-READS = re.compile(r"(?<!\S)@(?=[^\s@])")
+REF = re.compile(r"^(?!.*\.\.)[A-Za-z0-9_][A-Za-z0-9_.+-]{0,99}$")
+READS = re.compile(r"(\$\w+)@(?=[^\s@])|(?<![\w.+\\-])@(?=[^\s@])")
+PATH_CHARS = 400
 ESCAPED = re.compile(r"\\u([0-9a-fA-F]{4})")
 GITHUB = re.compile(r"^/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/(tree|blob)/([^/]+)(?:/(.+?))?)?/?$")
 _lock = threading.Lock()
@@ -132,6 +134,8 @@ def from_link(link, transport=None):
     if host == "github.com" and found:
         owner, repo, kind, ref, path = found.groups()
         path = (path or "").strip("/")
+        if ref and not REF.match(ref):
+            refuse("link")
         if kind == "blob" and path.endswith(".md") and not path.endswith("SKILL.md"):
             return from_link(f"https://raw.githubusercontent.com/{owner}/{repo}/{ref}/{path}", transport)
         top = path.rpartition("/")[0] if kind == "blob" else path
@@ -140,7 +144,7 @@ def from_link(link, transport=None):
         source = f"github.com/{owner}/{repo}{f'@{ref}' if ref and ref != 'HEAD' else ''}{f'/{top}' if top else ''}"
         return source, {name.partition("/")[2]: held for name, held in files.items()}, repo
     _, body = fetch(link, transport)
-    source = f"{where.netloc}{where.path}".rstrip("/") + asked_for(where.query)
+    source = f"{'https://' if host == 'github.com' else ''}{where.netloc.lower()}{where.path}".rstrip("/") + asked_for(where.query)
     parts = [part for part in PurePosixPath(unquote(where.path)).parts if part != "/"]
     if body.startswith(b"PK\x03\x04"):
         return source, unpacked(body), PurePosixPath(parts[-1]).stem if parts else host
@@ -192,7 +196,7 @@ def placed(path):
     """A path in a pack as it can be kept, or "" for one that leads anywhere else."""
     path = str(path or "").replace("\\", "/")
     parts = path.rstrip("/").split("/")
-    return "" if path.startswith("/") or any(part in ("", ".", "..") for part in parts) or "\0" in path else "/".join(parts)
+    return "" if len(path) > PATH_CHARS or path.startswith("/") or any(part in ("", ".", "..") for part in parts) or "\0" in path else "/".join(parts)
 
 
 def homes(paths):
@@ -291,8 +295,9 @@ def seen(text):
     return "".join(char for char in text if unicodedata.category(char) != "Cf")
 
 
-def failing(texts):
-    """The first lines that no skill may have, as {"file", "number", "text"}."""
+def failing(texts, description=""):
+    """The first lines that no skill may have, as {"file", "number", "text"}. Words that only break a rule once they are
+    joined in the description are shown by where that starts."""
     for path, text in texts.items():
         lines = text.split("\n")
         for number, line in enumerate(lines, 1):
@@ -306,6 +311,8 @@ def failing(texts):
         for number, line in enumerate(lines if path == "SKILL.md" else [], 1):
             if sensitive.problem(line):
                 return {"file": path, "number": number, "text": line.strip()[:300]}
+    if not skillbook.denied(description) and not skillbook.RUNS.search(description) and not sensitive.problem(description):
+        return None
     return next(({"file": "SKILL.md", "number": number, "text": line.strip()[:300]} for number, line in enumerate(texts.get("SKILL.md", "").split("\n"), 1)
                  if line.startswith("description:")), None)
 
@@ -322,7 +329,7 @@ def skill_of(top, files, named):
         asked = about.get("allowed-tools") or about.get("tools") or []
         found.tools = asked if isinstance(asked, list) else listed(asked)
         first, _, rest = body.strip().partition("\n")
-        found.steps = READS.sub(r"\\@", rest.strip() if first.startswith("# ") and slugged(first[2:]) == slugged(found.name) else body.strip())
+        found.steps = READS.sub(r"\1\\@", rest.strip() if first.startswith("# ") and slugged(first[2:]) == slugged(found.name) else body.strip())
         room = FILES_BYTES
         for path, data in sorted(files.items()):
             end = PurePosixPath(path).suffix.lower()
@@ -344,7 +351,7 @@ def skill_of(top, files, named):
             refuse("rules")
     except SkillProblem as problem:
         found.problem = problem
-        found.line = found.line or (failing({"SKILL.md": (raw or b"").decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n"), **found.files}) if problem.code in ("rules", "runs", "secret", "hidden") else None)
+        found.line = found.line or (failing({"SKILL.md": (raw or b"").decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n"), **found.files}, seen(found.description)) if problem.code in ("rules", "runs", "secret", "hidden") else None)
     except ValueError:
         found.problem = SkillProblem("it is no text", "no_skill")
     return found
@@ -388,7 +395,8 @@ def fitting(files):
 
 
 def owner_of(source):
-    """Whose skills these are: a whole repo on GitHub, whichever folder or branch of it he gave, or else the very same link.
+    """Whose skills these are: a whole repo on GitHub, whichever folder or branch of it he gave, or else the very same link. Any
+    other page of GitHub starts with https:// here, so the file of a stranger there never counts as the repo.
     A single commit is one of its own, since GitHub shows those of a stranger's copy under the same address."""
     if not source.startswith("github.com/"):
         return source

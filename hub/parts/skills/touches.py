@@ -5,7 +5,7 @@ whole text beside it.
 """
 
 import re
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 MOST = 40
 SHELL = {"sh", "bash", "zsh", "shell", "console", "fish", "terminal"}
@@ -14,11 +14,11 @@ grep java jq ksh kill kubectl launchctl ln magick make mkdir mv nc node npm npx 
 python3 rclone rm rsync ruby scp sed sftp sh sqlite3 ssh sudo systemctl tar tee terraform tmux touch uv uvx unzip wget xdg-open yarn zip zsh""".split())
 WORDS = set("""if then else elif fi for in do done while until case esac function return local export set unset echo printf cd true false test exit
 read shift source eval exec trap wait break continue declare readonly let""".split())
-FENCE = re.compile(r"^\s*(`{3,}|~{3,})\s*([\w+-]*)")
+FENCE = re.compile(r"^[\s>*+-]*(?:\d+[.)]\s+)?(`{3,}|~{3,})\s*([\w+-]*)")
 INLINE = re.compile(r"(?<!`)`([^`\n]{2,200})`(?!`)")
-SITE = re.compile(r"\bhttps?://([^\s\"'`<>|/?#]+)", re.I)
+SITE = re.compile(r"\bhttps?://([^\s\"'`<>|/?#\\]+)", re.I)
 HERE = re.compile(r"(?<!<)<<-?(?!<)\s*['\"]?(\w+)")
-READER = re.compile(r"^(?:\S*/)?(?:(?:ba|z|da|k|fi)?sh|ssh|sudo|env|exec|python3?|perl|ruby|node)\b")
+READER = re.compile(r"(?<![^\s|;&(/])(?:(?:ba|z|da|k|fi)?sh|ssh|python3?|perl|ruby|node)(?![^\s|;&)])")
 FILES = re.compile(r"(?<![\w/.:~$-])((?:~|\$HOME|\$\{HOME\}|/(?:etc|usr|var|home|Users|opt|root|tmp|mnt|srv|Library))(?:/[\w.@*+-]+)*)")
 TOOL = re.compile(r"\bmcp__\w+")
 PROGRAM = re.compile(r"^[A-Za-z0-9][\w.+-]{1,30}$")
@@ -37,7 +37,7 @@ def programs(text, known=False):
         if line.startswith("#"):
             continue
         here = HERE.search(re.split(r"\s#", line, maxsplit=1)[0])
-        if here and ends.get(here[1], -1) > at and not READER.match(line):
+        if here and ends.get(here[1], -1) > at and not READER.search(line):
             until = here[1]
         for part in re.split(r"\|\|?|&&?|;|\$\(|`|\(", line):
             words = [word for word in part.split() if not re.match(r"^\w+=", word)]
@@ -60,11 +60,13 @@ def fenced(text):
     for line in text.split("\n"):
         found = FENCE.match(line)
         if fence:
-            if found and found[1].startswith(fence):
+            if found and found[1].startswith(fence) and not found[2]:
                 fence = ""
-            else:
+                continue
+            if not found or not found[2]:
                 out[-1][1].append(line)
-        elif found:
+                continue
+        if found:
             fence = found[1]
             out.append((found[2], []))
     return [(name, "\n".join(held)) for name, held in out]
@@ -75,10 +77,10 @@ def sites(text):
     out = []
     for place in SITE.findall(text):
         try:
-            host = (urlsplit(f"https://{place}").hostname or "").rstrip(".,;:!)]}*_")
+            host = unquote(urlsplit(f"https://{place}").hostname or "").rstrip(".,;:!)]}*_")
         except ValueError:
             host = place
-        if "." in host or ":" in host or host == "localhost":
+        if host:
             out.append(ascii(host)[1:-1][:120])
     return out
 
@@ -86,10 +88,11 @@ def sites(text):
 def of(steps, files, tools, own=()):
     """{"programs", "sites", "files", "tools"}, each without doubles, and in "more" how many did not fit. `own` are the programs it brings along."""
     run = list(own)
-    for name, held in fenced(steps):
-        run += programs(held, known=name.lower() not in SHELL)
-    for held in INLINE.findall(steps):
-        run += programs(held, known=True)
+    for text in (steps, *(text for path, text in files.items() if path.lower().endswith(".md"))):
+        for name, held in fenced(text):
+            run += programs(held, known=name.lower() not in SHELL)
+        for held in INLINE.findall(text):
+            run += programs(held, known=True)
     for path, text in files.items():
         if path.endswith((".sh", ".bash", ".zsh")):
             run += programs(text)
