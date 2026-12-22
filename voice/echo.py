@@ -398,18 +398,20 @@ class Echo:
         far = self.reference.take(start, span + 2 * search)
         if far is None or _db(far) < ALIGN_FAR_DB or _db(near) < ALIGN_MIN_DB:
             return False
-        likely = [place - (start - (end - span)) for place in (guess, None if self.offset is None else self.offset - lead) if place is not None]
+        used = self.offset
+        likely = [place + end - span - start for place in ([guess] if used is None else [guess, used - lead])]
         shift, sharp = lag(near, far, search, rate, likely)
         if sharp < ALIGN_SHARP or epoch != self.reference.epoch:
             return False
         offset = start + shift - (end - span) + lead
         # A first line up, or one that moved, must be found twice in a row before it is used, RETRY_S apart so a third
         # of what the second look hears is new, and all of it for one far from where it should be.
-        if self.seen is None or abs(offset - self.seen[0]) > MOVE:
-            self.seen = offset, end
-        apart = end - self.seen[1]
+        seen = self.seen
+        if seen is None or end < seen[1] or abs(offset - seen[0]) > MOVE:
+            seen = offset, end
+        self.seen = seen
         moved = not self._covers(offset)
-        if moved and apart < (1 if _near(shift, likely, rate) else span):
+        if moved and end - seen[1] < (1 if _near(shift, likely, rate) else span):
             self.checked_at = None
             return False
         self.checked_at = self.active_s
