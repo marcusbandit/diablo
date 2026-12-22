@@ -39,8 +39,9 @@ brain. A session can be opened or resumed, given a turn, fed one more line, canc
 another model and closed. A turn yields neutral events: text, message end, tool call, tool result,
 usage, compaction and the end of the turn. Each adapter declares capabilities, and the body asks
 for a capability where it now asks for the name `claude`. Every tool a brain runs on its own passes
-one policy check through the adapter's permission seam: the PreToolUse hook for Claude,
-`session/request_permission` for ACP, in process for the api brain. Tools reach any brain through
+one policy check on every call: through the PreToolUse hook for Claude, in process for the api
+brain, and for an ACP agent only when its shell and file writes run through the hub; a brain that
+cannot be checked that way gets the hub's tools and none of its own. Tools reach any brain through
 the existing MCP server. Claude's stream-json stays the first adapter and the default. The Agent
 Client Protocol (ACP) is the seam for every other agent program. The api brain covers plain
 OpenAI-compatible providers. A second, tiny seam, `complete(system, text)`, takes over the
@@ -103,11 +104,16 @@ label that a setting or a rename fixes.
 - hub/brains.py:1358 hard. `join_turn` hands a follow up to the running turn through `feed`
   (hub/followup.py:42).
 - hub/brains.py:1532-1563 hard. `run_claude` recovers from "No conversation found" on stderr.
-- hub/brains.py:2286-2649 hard. 18 body features ask `chosen == "claude"`: the intro line (2286,
-  2356, 2361), the quick context card and desk questions (2288), the beat while he works (2371),
-  packs (2406), turns beside (2438-2441), follow ups (2441, 2542), the queue while busy (2486),
-  persona sessions (2502-2511), rolling memory marks (2624). `run_opencode` (1587) takes no
-  `on_say`, so nothing is spoken until the end.
+- hub/brains.py:2286-2673 hard. `_ask` and its helpers ask `chosen == "claude"` 18 times. The body
+  features behind them: the intro line (2286, 2356, 2361), the quick context card and desk
+  questions (2288), the beat while he works (2371), packs (2406), turns beside a busy one (2438,
+  2440), follow ups that join the running turn (2441, 2542), the persona lock that lets a line to
+  the idle persona run beside the other (2490), and the persona's own or rolling session
+  (2502-2511). The rest pick the session to run in (2550, 2649), write a log line (2486) and
+  describe the brain (2673). Beside them, `laned` (1122), `keep_warm` (1433) and the rolling memory
+  marks (2624) test the backend name, and a reply from any other backend gets the whole-text reply
+  check instead of the streamed one (2579). `run_opencode` (1587) takes no `on_say`, so nothing is
+  spoken until the end.
 - hub/threads.py:599-601, hub/rolling.py:148, hub/context.py:407, hub/learn.py:153 hard. The
   backend name `claude` is read as "a warm session already holds this turn" or "a transcript
   exists". That is a capability, not a name.
@@ -128,7 +134,8 @@ label that a setting or a rename fixes.
 - hub/mailbox.py:581-620 hard. Mail triage runs `claude -p --output-format json --json-schema`
   and reads `structured_output`.
 - voice/live.py:2254-2352 hard. The live session keeps its own warm `claude -p` mind on the desktop
-  box, with `total_cost_usd` and a `get_usage` control request. voice/reflex.py:686 runs
+  box: one process open between questions, partial text spoken early, an `interrupt` control
+  request when he talks over it (2298), `total_cost_usd` and a `get_usage` control request. voice/reflex.py:686 runs
   `claude -p --model opus` for a hands plan. Both bypass the hub.
 
 ### Tools and their names
@@ -288,7 +295,7 @@ hub/brains.py:2322), Jev's `work` question (hub/jev.py:404), `new_thread_turn`
 
 - The backend switch. `brain.backend` (hub/brains.py:25, 137) with `PUT /v1/brain`
   (hub/server.py:3332), the bot and the wizard. It gives a brain that answers. It does not give
-  the body: see the 18 gates above.
+  the body: see the gates above.
 - The api brain. hub/agent.py:942 `run_agent` and hub/llm.py:16 `resolve_brain`: any
   OpenAI-compatible provider, the house tools in process, all four policy checks in front of every
   tool (hub/agent.py:995-998). Missing: streaming, a session (it rebuilds 20 lines of history per
@@ -372,25 +379,39 @@ brain a pack lists the exact tools it needs, which it already does.
 
 - `ask_user` and `cancel_question` stay hub tools. Any brain that calls MCP tools can ask him.
 - Every tool the brain runs on its own (a shell, file edits, web) passes one function,
-  `policy.check(tool, kind, arguments, guard, cwd)`, through the adapter: the PreToolUse hook for
-  Claude, `session/request_permission` for ACP, in process for the api brain. A check that needs
-  his yes becomes an ask_user card, the way hub/approval.py works now.
+  `policy.check(tool, kind, arguments, guard, cwd)`, before it runs. It returns allow, refuse with
+  a reason, or allow with rewritten input: the rules put a no-op in front of a `sleep` so the CLI
+  can move it to the background (hub/rules.py:203-210). Claude's PreToolUse hook runs it on every
+  call (matcher `*`) and applies a rewrite; the api brain runs it in process on every call. A check
+  that needs his yes becomes an ask_user card, the way hub/approval.py works now.
+- ACP's `session/request_permission` is not the same gate. An agent asks only about the calls its
+  own policy flags, and an answer of allow for the session or allow always (Hermes offers both)
+  skips every later ask. So the ACP adapter only ever answers allow once or reject once. An ACP
+  agent counts as `gated_tools` only when every tool of its own either runs through the hub (it
+  hands `terminal/*` and `fs/*` to the client, so the hub runs the command or the write itself) or
+  is shown in tests to ask before every call; any other tool it has is switched off in its config.
+  A rewrite cannot be sent back over ACP, so such a call is refused with the reason instead.
 - Tool kinds replace Claude's names in the rules: shell, edit, read, web, work. Claude maps `Bash`
   to shell; ACP tool calls carry a `kind` (`execute`, `edit`, `read` and so on); Pi's shell is
   `bash`.
-- A brain whose own tools cannot pass the check gets none: it runs with the hub's MCP tools and no
-  shell of its own. This keeps #457 true whatever the brain.
-- ACP also lets the client run the agent's terminal and file writes (`terminal/*`, `fs/*`). Where an
-  agent supports that, the hub runs every command itself and the check cannot be skipped.
+- A brain whose own tools cannot pass the check on every call gets none: it runs with the hub's MCP
+  tools and no shell, file or web tools of its own. This keeps #457 true whatever the brain.
 
 ### The small brain
 
 `complete(system, text, images=None, schema=None, model=None, effort=None) -> text`, one function
 the 15 `Quick` callers, mail triage and the meal and pizza photo reads go through. The `claude`
 implementation is today's `Quick`. The `api` implementation is `llm.chat` on `brain.small`
-(provider and model). voice/ may not import hub/ (tests/test_architecture.py), so the live mind
-and reflex's planner ask the hub over HTTP; the hub already serves `/v1/chat/completions`
-(hub/server.py:2816).
+(provider and model).
+
+Reflex's planner runs on the desktop box and the hub on the hub box, so it reaches `complete()`
+over a new route, `POST /v1/complete` with the hub token: system, text, images and schema in, text
+out, nothing stored. The existing `/v1/chat/completions` (hub/server.py:2816) will not do: it is a
+full chat turn that drops the system message, stores the line in his history and runs the brain.
+
+The live session's mind (voice/live.py:2254) does not fit a call that returns text once. It keeps
+one process open between questions, speaks from partial text and stops an answer when he talks over
+it. It stays on Claude until there is a streaming small-brain route with cancel (step 13).
 
 ### Usage, sign-in and history
 
@@ -400,7 +421,8 @@ and reflex's planner ask the hub over HTTP; the hub already serves `/v1/chat/com
 - Sign-in: the `brain` component asks its adapter. Claude: logged in. ACP: the command exists and
   `initialize` and `authenticate` pass. api: a key and one real reply.
 - History: the hub writes `steps` from `tool_call` and `tool_result` events as they stream, for
-  every brain. transcripts.py stays as Claude's archive. Nothing is removed: steps are added beside
+  every brain, under a call key that is unique across sessions (step 8). transcripts.py stays as
+  Claude's archive. Nothing is removed: steps are added beside
   the transcripts, never instead (AGENTS.md, Nothing said is ever lost).
 - Skills: a `load_skill` tool on the MCP server reads a skill by name, for brains without a skills
   folder. Claude keeps its folder.
@@ -429,13 +451,16 @@ requests, comes only when someone without T3 needs it.
 | Brain | Route | Stream | Feed | Fork | Model switch | Hub tools | Permission seam |
 |---|---|---|---|---|---|---|---|
 | Claude Code | native stream-json, today | yes | yes | yes | yes | `--mcp-config` | PreToolUse hook |
-| Claude Code | ACP via claude-agent-acp | yes | no | no | config option | `mcpServers` | `request_permission` |
-| Hermes Agent | `hermes acp` | yes | no | no | not checked | `mcpServers`, fixed per session | `request_permission` |
-| Gemini CLI, Codex, opencode, Copilot CLI | ACP | yes | no | no | config option | `mcpServers` | `request_permission` |
+| Claude Code | ACP via claude-agent-acp | yes | no | not checked | config option | `mcpServers` | `request_permission`, allow once only |
+| Hermes Agent | `hermes acp` | yes | no | not checked | not checked | `mcpServers`, fixed per session | `request_permission`, allow once only |
+| Gemini CLI, Codex, opencode, Copilot CLI | ACP | yes | no | not checked | config option | `mcpServers` | `request_permission`, allow once only |
 | Pi | `pi --mode rpc`, or pi-acp | yes | yes, `steer` and `follow_up` | yes, `fork` | yes | its own mcp.json; pi-acp drops them | not checked |
 | Any OpenAI-compatible API | hub/agent.py, streamed in #460 | to build | no | no | per call | in process | in process |
 
-"No" under ACP means the fetched method list has no such call in protocol version 1.
+"No" under Feed for ACP means the fetched version 1 method list has no call that adds a line to a
+running prompt. Fork for ACP is not checked: the fetched list has no `session/fork`, but the
+unstable methods were not read. An ACP agent's own tools count as gated only on the terms under
+"Questions and approvals".
 
 ## Order of work
 
@@ -448,27 +473,38 @@ Sizes: S is a day or less, M a few days, L a week or more.
    that yields the events above and a consumer in brains.py that turns events into a `Turn` and
    spoken lines. Replay tests: recorded streams, with invented content, give the same `Turn`, the
    same spoken lines and the same fed acks as today.
-3. Capabilities instead of names (S). The 18 `chosen == "claude"` checks and the name checks in
-   threads.py, rolling.py, context.py, learn.py and talk.py ask the adapter. Claude says yes to all,
-   opencode and api to none: the same behavior.
+3. Capabilities instead of names (S). The 18 `chosen == "claude"` checks in `_ask` and its
+   helpers, `laned` (hub/brains.py:1122), `keep_warm` (1433), the rolling marks (2624), the
+   whole-text reply check (2579), and the name checks in threads.py, rolling.py, context.py,
+   learn.py and talk.py ask the adapter. Claude says yes to all, opencode and api to none: the same
+   behavior.
 4. One policy check (M). `policy.check` composes the lock guard, guests, streamer, the Gmail ban and
-   the rules, with tool kinds. The hooks, mcp_server.py and agent.py call it. Claude's kind map is
-   today's names, so every refusal stays the same; the rules log keeps its format.
+   the rules, with tool kinds, and returns allow, refuse or a rewritten input. The hooks,
+   mcp_server.py and agent.py call it. Claude's kind map is today's names, so every refusal and the
+   `sleep` rewrite stay the same; the rules log keeps its format.
 5. One small-brain call (M). `complete()` in front of `Quick`, mail triage and the photo reads;
-   `brain.small` defaults to `claude`. The live mind and reflex get an HTTP path to it, off by
-   default.
+   `brain.small` defaults to `claude`. Reflex's planner gets `POST /v1/complete`, off by default.
+   The live mind stays as it is.
 6. Bare tool names in the charter and packs (S). The Claude adapter spells them as today; a test
    holds Claude's charter byte for byte against main so the cache holds.
 7. Usage and sign-in per adapter (M). One usage store fed by `usage` events; the `brain` component
    asks the adapter; the app's Claude screens show only for `claude`.
 8. Steps from events (M). The hub records tool calls as they stream, for every brain, beside the
-   transcript import, deduplicated by tool call id.
+   transcript import. The `steps` table is unique on (call, kind) across every session
+   (hub/history.py:114-123, `INSERT OR IGNORE` at 244-252), and ACP agents and many
+   OpenAI-compatible models reuse ids like `call_0` from one session to the next, so a step from an
+   event is stored under `<adapter>:<session>:<call id>`. Claude's tool use ids are unique already,
+   so the Claude adapter writes them bare and the transcript import finds them taken. No schema
+   change.
 9. The ACP adapter (L). `brain.backend = "acp"` with `brain.acp.command`, using the Apache-2.0
    Python SDK (`agent-client-protocol`) or a small client in the style of mcp_server.py. Events
-   mapped, `request_permission` to `policy.check`, `mcpServers` from `mcp_config()`, stored ids
-   through `session/load` or `session/resume`, the model through config options. Tested against a
-   fake ACP agent in CI; on a spare box against claude-agent-acp and `hermes acp`, with
-   `evals.voice` scored for each beside the native Claude score.
+   mapped; `request_permission` answered from `policy.check` with allow once or reject once only;
+   the agent's own tools switched off unless they run through the hub (`terminal/*`, `fs/*`);
+   `mcpServers` from `mcp_config()`; stored ids through `session/load` or `session/resume`, both
+   optional, so without `loadSession` or `sessionCapabilities.resume` a turn starts fresh with the
+   rolling window; the model through config options. Tested against a fake ACP agent in CI; on a
+   spare box against claude-agent-acp and `hermes acp`, with `evals.voice` scored for each beside
+   the native Claude score.
 10. The api brain on the same events (L, #460). Streamed chat completions, the real charter, packs,
     skills through `load_skill`, and `brain.fallback` as an ordered list of adapters.
 11. T3 as a work runner (M). t3link, watch, t3settle and the T3 parts of tasks.py move behind
@@ -476,8 +512,9 @@ Sizes: S is a day or less, M a few days, L a week or more.
 12. Setup and docs (S). `diablo setup brain` offers claude, an ACP agent from a short list, or an
     API, and checks each with one real reply. docs/components.md, AGENTS.md "The hub brain" and
     docs/setup.md follow. The opencode backend goes (#443), since `opencode acp` covers it.
-13. Later, only if needed: a native Pi adapter on its RPC mode for feed and fork, a second work
-    runner, and Diablo as an ACP agent so an editor can talk to him.
+13. Later, only if needed: a streaming small-brain route with cancel for the live mind, a native Pi
+    adapter on its RPC mode for feed and fork, a second work runner, and Diablo as an ACP agent so
+    an editor can talk to him.
 
 ## Open questions for the owner
 
@@ -488,15 +525,16 @@ Sizes: S is a day or less, M a few days, L a week or more.
    after that, on its RPC mode, because pi-acp does not pass MCP servers on.
 2. Is ACP the main seam? Recommendation: yes for agent programs, since 58 agents are listed and the
    spec has MCP pass-through and a permission request built in. Keep a native adapter only where
-   ACP loses something the body needs: for Claude that is feed, fork, live model switching and the
-   plan windows.
+   ACP loses something the body needs: for Claude that is feed, live model switching and the plan
+   windows, and fork until ACP's fork is checked.
 3. What happens to Claude-only features on other brains? Recommendation: they become capabilities
    with the fallbacks above. A follow up waits instead of joining; a turn beside starts fresh with
    the rolling window; the plan windows and the Claude sign-in screen show only on Claude; the
    claude.ai Calendar and Drive connectors become components with their own MCP servers or stay
    Claude-only; skills load through `load_skill`.
-4. May a brain without a permission seam have its own shell? Recommendation: no. It gets the hub's
-   tools only. Coding work goes to a work runner anyway, and this keeps #457 and #458 true.
+4. May a brain whose own tools are not checked on every call keep them? Recommendation: no. It gets
+   the hub's tools only, and an ACP agent qualifies only when its shell and file writes run through
+   the hub. Coding work goes to a work runner anyway, and this keeps #457 and #458 true.
 5. What is T3's role? Recommendation: T3 stays the owner's runner and the only one for now. The
    runner interface lands with T3 behind it; a second runner waits for a user without T3.
 6. Licence. The repo is public with no LICENSE file, which reads as all rights reserved, so nobody
@@ -566,6 +604,9 @@ Not verified:
 
 - whether any ACP agent other than Pi's native RPC can take a line into a running prompt; the v1
   method list has no such call, and the v2 preview was not read
+- whether ACP's unstable methods include `session/fork`, and whether claude-agent-acp supports it
+- whether any ACP agent asks permission before every call, which decides whether its own tools may
+  stay on
 - whether Hermes can switch model in a live ACP session, and which of its tools ask permission
 - whether Pi has a way to gate its own tools before they run (its extension events may allow it)
 - which ACP agents hand `terminal/*` and `fs/*` to the client
