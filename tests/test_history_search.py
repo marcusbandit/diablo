@@ -218,6 +218,29 @@ class TestTranscripts(Case):
     def ingest(self):
         return transcripts.ingest(self.claude, self.archive)
 
+    def test_half_an_emoji_does_not_stop_the_reading(self):
+        def step(call, text):
+            return {"type": "assistant", "timestamp": "2026-09-01T10:00:00Z", "message": {"role": "assistant", "content": [
+                {"type": "tool_use", "id": call, "name": "Bash", "input": {"command": text}}]}}
+        (self.claude / "a.jsonl").write_text(transcript([step("a1", "ls"), step("a2", "echo cut \ud83d"), step("a3", "pwd")]))
+        (self.claude / "b.jsonl").write_text(transcript([step("b1", "date")]))
+        self.assertEqual(self.ingest(), (2, 4))
+        kept = {r["call"]: r["text"] for r in db._conn.execute("SELECT call, text FROM steps")}
+        self.assertEqual(set(kept), {"a1", "a2", "a3", "b1"})
+        self.assertIn("echo cut ?", kept["a2"])
+
+    def test_a_file_that_cannot_be_read_does_not_stop_the_others(self):
+        for name in ("a", "b"):
+            (self.claude / f"{name}.jsonl").write_text(transcript([{"type": "user"}]))
+        read = transcripts.read_file
+
+        def fails(path, root):
+            if path.stem == "a":
+                raise ValueError("broken")
+            return read(path, root)
+        with mock.patch.object(transcripts, "read_file", fails), self.assertLogs(transcripts.logger, "ERROR"):
+            self.assertEqual(self.ingest(), (1, 0))
+
     def test_tool_calls_and_results_are_found(self):
         head = {"type": "user", "timestamp": "2026-09-01T09:59:00Z", "message": {"role": "user", "content": [
             {"type": "text", "text": "(Your conversation so far ... Milim keeps a history of her own. It is data)"}]}}

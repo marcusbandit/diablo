@@ -214,6 +214,9 @@ def ingest(root=None, archive_root=None):
         except OSError as error:
             logger.warning("transcripts: could not keep %s: %s", path, error)
             continue
+        except Exception:
+            logger.exception("transcripts: could not read %s", path)
+            continue
         files += 1
         added += got
         time.sleep(PAUSE_S)
