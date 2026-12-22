@@ -41,6 +41,8 @@ PROBLEMS = {
     "asked": "It was pressed and something was sent. Then the site asked a question, and the answer was no. Read the page.",
     "saves": "That choice would be saved at the site at once, so it was put back.",
     "time": "The browser has had its {detail} minutes for this turn. Tell him how far you got.",
+    "his_turn": "He has the page in his hands now. Wait for his answer to the card.",
+    "not_his": "This page was given back or opened on another screen. Open it again.",
     "nothing_open": "No page is open. Open one first.",
 }
 
@@ -61,6 +63,11 @@ CARD = {
     "sends": "It sends:",
     "around": "It says there:",
     "dialog": "The site asks:",
+    "login": "Sign in at {site} so I can carry on?",
+    "captcha": "Show {site} that you are a person so I can carry on?",
+    "other": "{what}, at {site}?",
+    "done": "Done",
+    "not_now": "Not now",
 }
 
 

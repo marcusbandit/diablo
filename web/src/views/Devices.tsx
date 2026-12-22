@@ -1,6 +1,7 @@
 import type { Device, PairCode, PairStatus } from "@diablo/hub";
 import QRCode from "qrcode";
 import { useCallback, useEffect, useState } from "react";
+import { HERE } from "../lib/desktop";
 import { ago, countdown, fullDate } from "../lib/format";
 import { errorText, useHub, useHubEvents } from "../lib/hub";
 import { useToast } from "../lib/toast";
@@ -72,7 +73,7 @@ function DeviceRow({ device, now, onApprove, onRevoke }: RowProps) {
       <div className="devicetext">
         <span className="devicename">
           {device.name}
-          {device.current ? <span className="tag">this browser</span> : null}
+          {device.current ? <span className="tag">{HERE.name}</span> : null}
           {device.waits ? <span className="tag">waiting for approval</span> : null}
         </span>
         <span className="devicemeta" title={`Paired ${device.created ? fullDate(device.created) : "?"}, last seen ${seen ? fullDate(seen) : "never"}`}>
@@ -179,7 +180,7 @@ export function Devices() {
     <div className="page">
       <header className="pagehead">
         <h1>Devices</h1>
-        {me ? <span className="pagemeta">{me.device ? `This browser is ${me.device.name} on ${me.hub}` : `This browser holds the hub token for ${me.hub}`}</span> : null}
+        {me ? <span className="pagemeta">{me.device ? `${HERE.title} is ${me.device.name} on ${me.hub}` : `${HERE.title} holds the hub token for ${me.hub}`}</span> : null}
       </header>
 
       <section className="pagesection">
@@ -215,10 +216,10 @@ export function Devices() {
       </section>
 
       <section className="pagesection">
-        <h2>This browser</h2>
+        <h2>{HERE.title}</h2>
         {leaving ? (
           <span className="confirm">
-            <span>Forget the key and lock this browser out?</span>
+            <span>Forget the key and lock {HERE.name} out?</span>
             <button type="button" className="button danger small" onClick={unpair}>
               Unpair
             </button>
@@ -229,7 +230,7 @@ export function Devices() {
         ) : (
           <div className="buttons">
             <button type="button" className="button" onClick={() => setLeaving(true)}>
-              Unpair this browser
+              Unpair {HERE.name}
             </button>
           </div>
         )}

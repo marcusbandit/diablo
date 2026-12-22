@@ -62,12 +62,12 @@ import fakeschedules  # noqa: E402
 
 fakeschedules.begin(data, f"http://{args.host}:{args.port}", TOKEN)
 
+import fakegroup  # noqa: E402
 import fakeartifacts  # noqa: E402
 import fakechats  # noqa: E402
 import fakebrowser  # noqa: E402
 import fakecalendars  # noqa: E402
 import fakeconnections  # noqa: E402
-import fakegroup  # noqa: E402
 import fakepictures  # noqa: E402
 import fakeskills  # noqa: E402
 from hub import agent, brainlist, brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, settingsinfo, standing, tasks, threads, usage  # noqa: E402
@@ -588,10 +588,10 @@ def seed():
 
 @server.app.on_event("startup")
 async def seeded():
+    fakegroup.ready(args.pace)
     fakeconnections.ready()
     fakechats.start()
     fakebrowser.ready()
-    fakegroup.ready(args.pace)
     fakepictures.ready(data)
     fakecalendars.ready()
     fakeskills.ready()

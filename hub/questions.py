@@ -609,6 +609,8 @@ def public(question):
         out["money"] = True
     if question.get("paired") or question.get("gate") or question.get("exact"):
         out["exact"] = True
+    if question.get("page"):
+        out.update(page=question["page"], conv=question["conv"])
     quiet = quiet_options(question)
     if quiet:
         out["quiet"] = quiet
@@ -634,7 +636,7 @@ turns = {}
 
 
 def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin="", kinds=standing.ASKED, persona=None,
-        about=None, paired=False, gate="", exact=False):
+        about=None, paired=False, gate="", exact=False, page=""):
     """Store a new pending question in conv; the pending ones there are superseded, except those the other
     persona asked. Raises ValueError.
 
@@ -646,7 +648,8 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
     standing approval kinds its approval block may name. about, {"task", "title"}, names the task card this
     question stands for (hub/parts/desktop/waiting.py). paired makes it one the hub's own token cannot answer (barred()),
     and one that shows everything as it is. gate names the tool whose call this is about (hub/gate.py): it shows everything
-    too, and its yes covers that call and nothing else. exact alone only shows everything as it is.
+    too, and its yes covers that call and nothing else. exact alone only shows everything as it is. page is the id of a part's
+    page (hub/part.py Screen) he answers it on, and the card has a button that opens it.
 
     In a room with several assistants no card offers Always, since that holds for all of them.
 
@@ -686,6 +689,8 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
         question["gate"] = gate
     if exact:
         question["exact"] = True
+    if page:
+        question["page"] = page
     if ttl_s:
         question["fixed"] = True
     moot = question.pop("moot_s", None)

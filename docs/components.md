@@ -90,11 +90,11 @@ gives these per component as `lacks`, `{tool: [what it lacks]}`, and `python -m 
 | connections | Connections | nothing | MCP servers he adds himself, each tool behind a gate, and the tool connection_propose (docs/connections.md) |
 | orders | Standing orders | the reminders part | work he starts by himself when something happens: the tools order_add and order_change (docs/orders.md) |
 | browser | His own browser | connections; set up once on the Browser page: a machine in `DIABLO_FLEET` with Chrome or Chromium and bubblewrap | tools browser_*, pack browser, the Browser page (docs/browser.md) |
-| group | Group room | nothing | the Group room page, where he writes with several assistants at once, and the tool group_read (docs/group.md) |
 | pictures | Pictures and videos | artifacts; switched on on the Pictures page, with an OpenRouter or Gemini key | tools picture_make and video_make, pack pictures, the Pictures page, three rows in Settings, the loop that brings videos home (docs/pictures.md) |
 | calendar | Calendars | connections; a calendar account he connected, or `DIABLO_CALENDAR_ICS` | a copy of his own calendars for what comes up, and the `calendar_agenda`, `calendar_find`, `calendar_create`, `calendar_move`, `calendar_cancel` and `calendar_answer` tools (docs/calendar.md) |
 | study | Study plan and calendar | nothing | panel calendar and its tools; pack study |
 | attachments | Files in the web app | nothing | the paperclip, pasting and dropping files in the web app's composer |
+| group | Group room | nothing | the Group room page, where he writes with several assistants at once, and the tool group_read (docs/group.md) |
 
 ## In the app
 

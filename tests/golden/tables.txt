@@ -31,6 +31,7 @@ index sqlite_autoindex_activity_1
 index sqlite_autoindex_artifact_media_1
 index sqlite_autoindex_artifact_versions_1
 index sqlite_autoindex_artifacts_1
+index sqlite_autoindex_browser_hands_1
 index sqlite_autoindex_browser_yes_1
 index sqlite_autoindex_calendar_accounts_1
 index sqlite_autoindex_calendar_calendars_1
@@ -74,6 +75,7 @@ CREATE TABLE artifact_media ( id TEXT PRIMARY KEY, type TEXT NOT NULL, width INT
 CREATE TABLE artifact_touched ( id INTEGER PRIMARY KEY AUTOINCREMENT, artifact TEXT NOT NULL, conv TEXT NOT NULL, turn TEXT NOT NULL DEFAULT '', at REAL NOT NULL )
 CREATE TABLE artifact_versions ( artifact TEXT NOT NULL, version INTEGER NOT NULL, content TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', by TEXT NOT NULL DEFAULT '', restored INTEGER, created REAL NOT NULL, PRIMARY KEY (artifact, version) )
 CREATE TABLE artifacts ( id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL, lang TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL, conv TEXT NOT NULL DEFAULT '', persona TEXT NOT NULL DEFAULT '', pinned REAL, deleted REAL, created REAL NOT NULL, updated REAL NOT NULL, title_at REAL NOT NULL, pinned_at REAL NOT NULL, deleted_at REAL NOT NULL )
+CREATE TABLE browser_hands ( question TEXT PRIMARY KEY, conv TEXT NOT NULL, site TEXT NOT NULL, why TEXT NOT NULL, at REAL NOT NULL )
 CREATE TABLE browser_pages ( id INTEGER PRIMARY KEY, at REAL NOT NULL, conv TEXT NOT NULL, site TEXT NOT NULL, title TEXT NOT NULL )
 CREATE TABLE browser_yes ( question TEXT PRIMARY KEY, conv TEXT NOT NULL, digest TEXT NOT NULL, site TEXT NOT NULL, what TEXT NOT NULL, created REAL NOT NULL, used REAL )
 CREATE TABLE calendar_accounts ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, address TEXT NOT NULL, user TEXT NOT NULL DEFAULT '', mine TEXT NOT NULL DEFAULT '[]', problem TEXT NOT NULL DEFAULT '', checked REAL, created REAL NOT NULL )

@@ -1,4 +1,5 @@
 DELETE /v1/approvals/rules/{rule_id} revoke_rule require_token
+DELETE /v1/browser/logins/{site} forget require_token
 DELETE /v1/calendars/{account_id} remove require_token
 DELETE /v1/chatapps/{app_id} leave require_token
 DELETE /v1/connections/{connection_id} remove require_token
@@ -29,6 +30,8 @@ GET /v1/brain read_brain require_token
 GET /v1/brain/choices brain_choices require_token
 GET /v1/brain/models/{interface} brain_models require_token
 GET /v1/browser browser require_token
+GET /v1/browser/live watch require_token
+GET /v1/browser/logins logins require_token
 GET /v1/busy busy_now require_token
 GET /v1/calendars listing require_token
 GET /v1/calendars/agenda coming require_token
@@ -152,6 +155,10 @@ POST /v1/artifacts/tool tool require_token
 POST /v1/artifacts/{artifact_id}/restore restore require_token
 POST /v1/brain/reset reset_brain require_token
 POST /v1/browser/act act require_token
+POST /v1/browser/hand-over hand_over require_token
+POST /v1/browser/live/done done require_token
+POST /v1/browser/live/take take require_token
+POST /v1/browser/live/touch touch require_token
 POST /v1/browser/open open_page require_token
 POST /v1/browser/setup set_up require_token
 POST /v1/browser/stop stop require_token

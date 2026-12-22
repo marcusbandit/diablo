@@ -9,6 +9,7 @@ export * from "./calendars";
 export * from "./connections";
 export * from "./group";
 export * from "./orders";
+export * from "./parts";
 export * from "./schedules";
 export * from "./settings";
 export * from "./skills";
