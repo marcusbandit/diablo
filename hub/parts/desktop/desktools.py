@@ -246,7 +246,7 @@ def play_at_desk(arguments, run=None):
 
 
 def review_wake_clips(arguments, run=None):
-    """One step of the near miss review, run in the ears on the desktop box (voice/nearmiss.py), which
+    """One step of the near miss review, run in the ears on the desktop box (voice/modules/nearmiss/nearmiss.py), which
     hold the clips: they never leave that box."""
     action = str(arguments.get("action") or "next")
     clip = str(arguments.get("id") or "").strip()

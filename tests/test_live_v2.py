@@ -11,7 +11,8 @@ import pytest
 
 from hub import intro, route
 from tests.fakepointer import FakePointer
-from voice import apps, commands, deskmode, desktop, ears, hands, live, liveaudit, liveclauses, livedesk, livewords, reflex, rolling, shortcuts, speakers, timeline, window
+from voice import apps, commands, deskmode, desktop, ears, hands, liveaudit, livewords, reflex, rolling, shortcuts, speakers, timeline, window
+from voice.modules.live import live, liveclauses, livedesk
 
 
 def _done(stdout="", stderr="", rc=0):

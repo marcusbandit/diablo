@@ -93,7 +93,7 @@ Tags: **official** is OpenAI's own page or help article, **seen** is a reviewer 
 ## Ours today, measured
 
 Live mode hears words through the streaming word server, reads the front window over AT-SPI, and has
-three judges: code (`voice/liveclauses.py`, `named()`), Jev, and two warm Opus processes (one picks
+three judges: code (`voice/modules/live/liveclauses.py`, `named()`), Jev, and two warm Opus processes (one picks
 a control, one writes steps). Input is ydotool and wtype; reads are hyprctl and playerctl.
 
 From his own session logs (aggregate numbers only):

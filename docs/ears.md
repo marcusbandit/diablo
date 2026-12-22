@@ -124,7 +124,7 @@ every line, also the ones no other screen gets. A line that did something is kep
 ### A live session
 
 "Diablo, live" (also "Diablo, go live", "start a live session") opens a session in which the desktop does what he says while he
-says it (docs/live-session.md). The ears keep the mic and run `live_loop`; `voice/livedesk.py` starts `voice/live.py` as a program of
+says it (docs/live-session.md). The ears keep the mic and run `live_loop`; `voice/modules/live/livedesk.py` starts `voice/modules/live/live.py` as a program of
 its own and writes it every new word. It starts only on his own line and never by itself.
 
 - A line's words wait until the voice check passes what was heard of it, and are judged again with every word, so somebody else in the
@@ -186,7 +186,7 @@ that. In the same decimal MB the cap of 2000M is 2097 MB, so the rest is headroo
 `ears.turn_max_s` goes up to 600 s, which needs more than was measured here.
 
 The ears are not alone in their cgroup: the mouth worker (`voice.mouth --worker`, about 850 MB with its aligner on the
-GPU) and a live session (`voice.live run` and its claude processes, a few hundred MB more) count against the same cap. On
+GPU) and a live session (`voice.modules.live.live run` and its claude processes, a few hundred MB more) count against the same cap. On
 2026-12-19 a live session that started in the middle of a long line took the ears over it, and the kernel killed the mouth
 worker and then the ears. Every ears crash from 2026-12-11 to 2026-12-19 but one was that cap. Now both helpers run in a scope of their own with a cap
 of their own (`state.own_scope`: `diablo-mouth-*` 1800M, `diablo-live-*` 1500M, no swap), so they no longer count against
@@ -1028,7 +1028,7 @@ says nothing, and he keeps answering through it.
 ## Near misses, judged by him
 
 A sound that scored under what a wake needs, or a wake the voice check refused, wakes nobody but is
-kept as one short clip for him to judge (`voice/nearmiss.py`): those are often him, and they are the
+kept as one short clip for him to judge (`voice/modules/nearmiss/nearmiss.py`): those are often him, and they are the
 calls the models most need. One utterance gives one clip, from 2 s before its highest moment to half
 a second after it, in `~/.local/share/diablo/wake/unconfirmed` with the name, the score and the time
 beside it. The loop only compares scores the detector already made, and a thread writes the file.

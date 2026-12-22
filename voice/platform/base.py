@@ -21,8 +21,10 @@ IDLE = "idle"
 NOTIFY = "notify"
 LAUNCH = "launch"
 IPC = "ipc"
+OVERLAY = "overlay"
 
-SEAMS = (AUDIO, MIXER, WINDOWS, INPUT, CAPTURE, OCR, ACCESSIBILITY, CLIPBOARD, MEDIA, LOCK, IDLE, NOTIFY, LAUNCH, IPC)
+SEAMS = (AUDIO, MIXER, WINDOWS, INPUT, CAPTURE, OCR, ACCESSIBILITY, CLIPBOARD, MEDIA, LOCK, IDLE, NOTIFY, LAUNCH, IPC,
+         OVERLAY)
 
 
 class Unsupported(RuntimeError):
@@ -231,6 +233,14 @@ class Ipc(Protocol):
         """Puts every line sent to a path into sink, from a thread of its own, until this process ends."""
 
 
+class Overlay(Protocol):
+    def draws(self) -> bool:
+        """Whether something shows the cards voice/presence.py keeps."""
+
+    def boxes(self) -> list:
+        """Every (x, y, w, h) it draws in right now, in global logical pixels."""
+
+
 class Platform:
     """An adapter: one object per seam, and the seams it implements."""
 
@@ -251,6 +261,7 @@ class Platform:
     notify: Notify
     launch: Launch
     ipc: Ipc
+    overlay: Overlay
 
     def capabilities(self):
         return set(self.CAPABILITIES)

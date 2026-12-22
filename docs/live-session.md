@@ -288,7 +288,7 @@ ten actions, the control under the pointer, and where the ring was last. Opus ge
 
 ### Thinking ahead
 
-A second small Opus session (`voice/liveplan.py`) gets the whole sentence at each pause of 0.55 s and writes steps, one line
+A second small Opus session (`voice/modules/live/liveplan.py`) gets the whole sentence at each pause of 0.55 s and writes steps, one line
 at a time: press, scroll to, type. The first is done while the rest are being written. "I want to write in Norwegian" is then Keyboard, Add
 layout, Norwegian, without him naming any of them.
 

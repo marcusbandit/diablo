@@ -9,7 +9,8 @@ import pytest
 from PIL import Image
 
 from tests.deskrig import EDITOR, Rig, held
-from voice import clean, hands, live, reflex, surroundings, tour
+from voice import clean, hands, reflex, surroundings, tour
+from voice.modules.live import live
 
 REGION = (0, 0, 40, 30)
 FAULTS = {

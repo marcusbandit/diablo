@@ -206,6 +206,14 @@ class NullIpc:
         raise Unsupported(base.IPC, "listening for another process")
 
 
+class NullOverlay:
+    def draws(self):
+        return False
+
+    def boxes(self):
+        return []
+
+
 class NullPlatform(base.Platform):
     name = "null"
     CAPABILITIES = frozenset()
@@ -225,3 +233,4 @@ class NullPlatform(base.Platform):
         self.notify = NullNotify()
         self.launch = NullLaunch()
         self.ipc = NullIpc()
+        self.overlay = NullOverlay()

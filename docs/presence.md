@@ -251,7 +251,7 @@ straight from the live transcription on this computer.
 ### The ring of a live session
 
 While a live session is on (docs/live-session.md) a ring stands on the control his words are taken to mean
-(`Ring.qml`, from `~/.local/state/diablo/live.json`, written by `voice/live.py`), in always-on live mode and in a
+(`Ring.qml`, from `~/.local/state/diablo/live.json`, written by `voice/modules/live/live.py`), in always-on live mode and in a
 session run for an ordinary "Diablo, <order>" turn alike. It is thin while it is a guess and slides to the next one,
 breathes after a second without an answer, and fills with a ripple when the control is pressed. On a control that
 may send, delete or buy it turns yellow, thicker, breathes, and carries a "Say yes" chip: the press waits for his

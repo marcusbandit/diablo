@@ -7,7 +7,8 @@ from types import SimpleNamespace
 import pytest
 
 from tests.deskrig import BROWSER, EDITOR, MUSIC, Rig, held
-from voice import act, apps, ears, hands, live, quiet, window
+from voice import act, apps, ears, hands, quiet, window
+from voice.modules.live import live
 
 ENTRY = "[Desktop Entry]\nType=Application\nName={}\nExec={}\n"
 FAULTS = {
