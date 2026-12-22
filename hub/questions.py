@@ -423,6 +423,14 @@ def stamp(question):
     return max(float(question.get("created") or 0), float(question.get("asked_at") or 0))
 
 
+def seen_at(question):
+    """When he could first read it. One in plain words has no card and stands only in the reply that ends with it."""
+    if not question.get("plain"):
+        return stamp(question)
+    reply = db.get_message(question["message"]) if question.get("message") else None
+    return max(stamp(question), float(reply["ts"])) if reply else float("inf")
+
+
 def live(conv=None, now=None):
     """The pending questions a plain line of his may still answer, newest ask first: one the hub only keeps
     open needs a fresh ask, or his tap, so a yes hours later never lands on it."""

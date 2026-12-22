@@ -15,7 +15,7 @@ export function Popover({
   className: string;
   title: string;
   /** What is picked, for a screen reader, which hears the label in place of the face. */
-  now: string;
+  now?: string;
   disabled?: boolean;
   children: (close: () => void) => ReactNode;
 }) {
@@ -62,7 +62,7 @@ export function Popover({
         type="button"
         className={className}
         title={title}
-        aria-label={`${title}: ${now}`}
+        aria-label={now ? `${title}: ${now}` : title}
         aria-haspopup="dialog"
         aria-expanded={open}
         disabled={disabled}
