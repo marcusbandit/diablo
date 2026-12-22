@@ -25,7 +25,7 @@ export type ScheduleRun = {
   reply: string;
 };
 
-export type WholeRun = ScheduleRun & { text: string; steps: string[]; model: string };
+export type WholeRun = ScheduleRun & { text: string; steps: { step: string; tool: string }[]; model: string };
 
 export type ScheduleOptions = { name: string; model: string; effort: string; lands: "room" | "history"; notify: boolean };
 

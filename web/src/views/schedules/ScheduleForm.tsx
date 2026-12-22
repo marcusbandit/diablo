@@ -1,11 +1,11 @@
 import type { ComingTimes, Schedule } from "@diablo/hub";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { errorText, useHub } from "../../lib/hub";
 import { useToast } from "../../lib/toast";
 import { Icon } from "../../ui/Icon";
 import { Modal } from "../../ui/Modal";
 import { LEVEL_WORDS, levelsOf, useModels } from "./useSchedules";
-import { CADENCES, changeOf, dueOf, newOf, nextOn, repeatOf, timed, wallNow, WEEKDAYS, weekday, whenWords, type Cadence, type Draft, type Unit } from "./when";
+import { CADENCES, changeOf, dueOf, newOf, nextOn, recast, repeatOf, timed, wallNow, WEEKDAYS, weekday, whenWords, type Cadence, type Draft, type Unit } from "./when";
 import { WORDS } from "./words";
 
 const F = WORDS.form;
@@ -20,10 +20,10 @@ function Field({ label, wide, children }: { label: string; wide?: boolean; child
   );
 }
 
-function Pick({ value, on, onChange, children }: { value: string; on?: boolean; onChange: (value: string) => void; children: ReactNode }) {
+function Pick({ value, on, label, onChange, children }: { value: string; on?: boolean; label?: string; onChange: (value: string) => void; children: ReactNode }) {
   return (
     <span className="plan-select">
-      <select className="input" value={value} disabled={on === false} onChange={(e) => onChange(e.target.value)}>
+      <select className="input" aria-label={label} value={value} disabled={on === false} onChange={(e) => onChange(e.target.value)}>
         {children}
       </select>
       <Icon name="chevron" size={14} />
@@ -40,24 +40,36 @@ export function ScheduleForm({ row, start, zone, onClose, onSaved }: { row?: Sch
   const [chosen, setChosen] = useState(Boolean(row) || start.text !== "");
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState("");
+  const text = useRef<HTMLTextAreaElement>(null);
+  const day = useRef(weekday(start.date));
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    text.current?.focus();
+    return () => {
+      here.current = false;
+    };
+  }, []);
   const set = (change: Partial<Draft>) => {
     setDraft((d) => ({ ...d, ...change }));
     setProblem("");
   };
 
-  const { coming, wrong } = useComing(draft);
   const change = useMemo(() => (row ? changeOf(start, draft) : null), [row, start, draft]);
-  const retimed = !change || change.due !== undefined || change.repeat !== undefined;
+  const retimed = !row || dueOf(draft) !== dueOf(start) || repeatOf(draft) !== repeatOf(start);
+  const { coming, wrong } = useComing(draft, retimed, row?.id, change?.due);
   const ready = draft.text.trim() !== "" && (!retimed || (timed(draft) && !wrong)) && (!change || Object.keys(change).length > 0);
 
   const setKind = (kind: Draft["kind"]) => set(chosen ? { kind } : { kind, cadence: kind === "message" ? "none" : "daily" });
   const setCadence = (cadence: Cadence) => {
     setChosen(true);
-    const now = wallNow(zone);
-    const past = `${draft.date}T${draft.time}` <= `${now.date}T${now.time}`;
-    set({ cadence, ...((cadence === "none" || cadence === "every") && past ? { date: nextOn(weekday(now.date), draft.time, now) } : {}) });
+    set(recast(draft, cadence, day.current, wallNow(zone)));
   };
-  const setWeekday = (day: number) => set({ date: nextOn(day, draft.time, wallNow(zone)) });
+  const setDate = (date: string) => {
+    if (date) day.current = weekday(date);
+    set({ date });
+  };
+  const setWeekday = (picked: number) => setDate(nextOn(picked, draft.time, wallNow(zone)));
   const setTime = (time: string) => set({ time, ...(draft.cadence === "weekly" && time ? { date: nextOn(weekday(draft.date), time, wallNow(zone)) } : {}) });
 
   const save = async () => {
@@ -68,8 +80,9 @@ export function ScheduleForm({ row, start, zone, onClose, onSaved }: { row?: Sch
       else await hub.addSchedule(newOf(draft));
       toast(WORDS.toasts.saved);
       onSaved();
-      onClose();
+      if (here.current) onClose();
     } catch (e) {
+      if (!here.current) return toast(errorText(e), "fail");
       setProblem(errorText(e));
       setSaving(false);
     }
@@ -112,7 +125,7 @@ export function ScheduleForm({ row, start, zone, onClose, onSaved }: { row?: Sch
             </div>
           )}
           <Field label={draft.kind === "task" ? F.task_text : F.message_text} wide>
-            <textarea className="input" rows={4} value={draft.text} maxLength={8000} autoFocus onChange={(e) => set({ text: e.target.value })} />
+            <textarea ref={text} className="input" rows={4} value={draft.text} maxLength={8000} onChange={(e) => set({ text: e.target.value })} />
           </Field>
           {works ? (
             <Field label={F.name} wide>
@@ -132,8 +145,8 @@ export function ScheduleForm({ row, start, zone, onClose, onSaved }: { row?: Sch
           {draft.cadence === "every" ? (
             <Field label={F.every}>
               <span className="plan-pair">
-                <input className="input" type="number" min={1} max={999} value={draft.every} onChange={(e) => set({ every: e.target.value })} />
-                <Pick value={draft.unit} onChange={(v) => set({ unit: v as Unit })}>
+                <input className="input" type="number" min={1} value={draft.every} onChange={(e) => set({ every: e.target.value })} />
+                <Pick label={F.unit} value={draft.unit} onChange={(v) => set({ unit: v as Unit })}>
                   {UNITS.map(([unit, words]) => (
                     <option key={unit} value={unit}>
                       {words}
@@ -161,7 +174,7 @@ export function ScheduleForm({ row, start, zone, onClose, onSaved }: { row?: Sch
           ) : null}
           {dated ? (
             <Field label={draft.cadence === "every" ? F.first : F.date}>
-              <input className="input" type="date" value={draft.date} onChange={(e) => set({ date: e.target.value })} />
+              <input className="input" type="date" value={draft.date} onChange={(e) => setDate(e.target.value)} />
             </Field>
           ) : null}
           {clocked ? (
@@ -204,8 +217,9 @@ export function ScheduleForm({ row, start, zone, onClose, onSaved }: { row?: Sch
                 </Pick>
               </Field>
               <Field label={F.level}>
-                <Pick value={draft.effort} on={levels.length > 0} onChange={(effort) => set({ effort })}>
+                <Pick value={draft.effort} on={levels.length > 0 || draft.effort !== ""} onChange={(effort) => set({ effort })}>
                   <option value="">{F.level_same}</option>
+                  {draft.effort && !levels.includes(draft.effort) ? <option value={draft.effort}>{LEVEL_WORDS[draft.effort] ?? draft.effort}</option> : null}
                   {levels.map((level) => (
                     <option key={level} value={level}>
                       {LEVEL_WORDS[level] ?? level}
@@ -244,11 +258,11 @@ export function sentence(words: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** The next times of what the form holds, as the reminder service works them out, or why they do not fit. */
-function useComing(draft: Draft): { coming: ComingTimes | null; wrong: string } {
+/** The next times of what the form holds, or of the change it makes to a stored one, as the reminder service works them out, or why they do not fit. */
+function useComing(draft: Draft, asked: boolean, id?: number, moved?: string): { coming: ComingTimes | null; wrong: string } {
   const { hub } = useHub();
   const [found, setFound] = useState<{ coming: ComingTimes | null; wrong: string }>({ coming: null, wrong: "" });
-  const due = timed(draft) ? dueOf(draft) : null;
+  const due = !asked || !timed(draft) ? null : id === undefined ? dueOf(draft) : (moved ?? "");
   const repeat = repeatOf(draft);
   useEffect(() => {
     if (due === null) {
@@ -257,7 +271,7 @@ function useComing(draft: Draft): { coming: ComingTimes | null; wrong: string } 
     }
     let current = true;
     const wait = setTimeout(() => {
-      hub.comingTimes(due, repeat).then(
+      hub.comingTimes(due, repeat, 3, id).then(
         (coming) => current && setFound({ coming, wrong: "" }),
         (e) => current && setFound({ coming: null, wrong: (e as { status?: number }).status === 400 ? errorText(e) : "" }),
       );
@@ -266,6 +280,6 @@ function useComing(draft: Draft): { coming: ComingTimes | null; wrong: string } 
       current = false;
       clearTimeout(wait);
     };
-  }, [hub, due, repeat]);
+  }, [hub, due, repeat, id]);
   return found;
 }

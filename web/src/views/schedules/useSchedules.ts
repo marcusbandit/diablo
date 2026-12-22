@@ -2,6 +2,8 @@ import type { BrainModel, ScheduleList } from "@diablo/hub";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorText, useHub, useHubEvents } from "../../lib/hub";
 
+const LOOK_AGAIN_MS = 15_000;
+
 /** The list, read again when the hub says it changed. */
 export function useSchedules(): { list: ScheduleList | null; error: string; reload: () => Promise<void> } {
   const { hub, link } = useHub();
@@ -27,6 +29,13 @@ export function useSchedules(): { list: ScheduleList | null; error: string; relo
     if (link === "live") void reload();
   }, [link, reload]);
   useEffect(() => () => clearTimeout(wait.current), []);
+  // Nothing tells that the reminder service or the hub is back, so the page looks.
+  const away = error !== "" || (list !== null && !list.writable);
+  useEffect(() => {
+    if (!away) return;
+    const again = setInterval(() => void reload(), LOOK_AGAIN_MS);
+    return () => clearInterval(again);
+  }, [away, reload]);
   useHubEvents((e) => {
     if (e.kind !== "schedules" && e.kind !== "question") return;
     clearTimeout(wait.current);

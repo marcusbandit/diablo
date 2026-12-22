@@ -56,6 +56,19 @@ export function nextOn(day: number, time: string, now: Wall): string {
   return addDays(now.date, ahead === 0 && time <= now.time ? 7 : ahead);
 }
 
+/** Today while that time is still to come, else tomorrow. */
+export function soonest(time: string, now: Wall): string {
+  return time > now.time ? now.date : addDays(now.date, 1);
+}
+
+/** The form after he picks another cadence. day is the weekday he last chose, kept while the date goes elsewhere. */
+export function recast(d: Draft, cadence: Cadence, day: number, now: Wall): Draft {
+  let date = d.date || now.date;
+  if (cadence === "weekly") date = weekday(date) === day ? date : nextOn(day, d.time, now);
+  else if ((cadence === "none" || cadence === "every") && `${date}T${d.time}` <= `${now.date}T${now.time}`) date = soonest(d.time, now);
+  return { ...d, cadence, date };
+}
+
 export function emptyDraft(now: Wall): Draft {
   return {
     kind: "task", text: "", name: "", cadence: "daily", date: addDays(now.date, 1), time: "09:00", every: "3", unit: "h", cron: "0 9 * * 1-5",

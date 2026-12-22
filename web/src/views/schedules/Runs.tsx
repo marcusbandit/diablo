@@ -5,6 +5,7 @@ import { routeHash } from "../../lib/route";
 import { fill } from "../../lib/words";
 import { Icon } from "../../ui/Icon";
 import { Markdown } from "../../ui/Markdown";
+import { Steps } from "../chat/Steps";
 import { sentence } from "./ScheduleForm";
 import { plainLine, whenWords } from "./when";
 import { WORDS } from "./words";
@@ -38,6 +39,7 @@ export function RunRow({ run, zone, titled }: { run: ScheduleRun; zone: string; 
   useEffect(() => {
     if (!open || run.kind === "remind") return;
     let current = true;
+    setProblem("");
     hub.scheduleRun(run.id).then((found) => current && setWhole(found), (e) => current && setProblem(errorText(e)));
     return () => {
       current = false;
@@ -46,7 +48,7 @@ export function RunRow({ run, zone, titled }: { run: ScheduleRun; zone: string; 
 
   const when = whenWords(new Date((run.started ?? run.due) * 1000), zone);
   const error = run.error ? sentence(run.error) : "";
-  const more = run.kind !== "remind" && (run.reply !== "" || run.state === "done" || run.state === "failed");
+  const more = run.kind !== "remind" && (run.reply !== "" || run.message !== null || run.state === "done" || run.state === "failed");
   return (
     <li className={`plan-run ${open ? "open" : ""}`}>
       <button type="button" className="plan-run-head" aria-expanded={more ? open : undefined} disabled={!more} onClick={() => setOpen((o) => !o)}>
@@ -65,6 +67,7 @@ export function RunRow({ run, zone, titled }: { run: ScheduleRun; zone: string; 
           {error ? <p className="plan-run-error">{error}</p> : null}
           {problem ? <p className="plan-run-error">{sentence(problem)}</p> : null}
           {whole?.reply ? <Markdown source={whole.reply} /> : null}
+          {whole?.steps.length ? <Steps steps={whole.steps} /> : null}
           {run.message ? (
             <a className="button small" href={routeHash({ view: "section", id: "diablo", at: run.message })}>
               <Icon name="open" size={13} /> {WORDS.actions.open_room}

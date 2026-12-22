@@ -113,8 +113,9 @@ function History({ latest, zone }: { latest: ScheduleRun[]; zone: string }) {
     if (!last || busy) return;
     setBusy(true);
     try {
-      const found = await hub.scheduleRuns({ before: last.due, limit: PAGE });
-      setOlder((had) => [...had, ...found]);
+      // Two can be due at the very same time, so the last one's own time is asked for again; what is held already goes.
+      const found = await hub.scheduleRuns({ before: last.due + 0.001, limit: PAGE });
+      setOlder((had) => [...had, ...found.filter((run) => !had.some((each) => each.id === run.id))]);
       setMore(found.length === PAGE);
     } catch (e) {
       toast(errorText(e), "fail");

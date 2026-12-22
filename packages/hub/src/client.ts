@@ -137,9 +137,9 @@ export class Hub {
     return act === "delete" ? this.request("DELETE", `/v1/schedules/${id}`) : this.request("POST", `/v1/schedules/${id}/${act}`);
   }
 
-  /** The next times a time and a cadence come to. Nothing is stored; 400 says why they do not fit. */
-  comingTimes(due: string, repeat: string, count = 3): Promise<ComingTimes> {
-    return this.request("GET", `/v1/schedules/when?${new URLSearchParams({ due, repeat, count: String(count) })}`);
+  /** The next times a time and a cadence come to, or a change of schedule `id`. Nothing is stored; 400 says why they do not fit. */
+  comingTimes(due: string, repeat: string, count = 3, id?: number): Promise<ComingTimes> {
+    return this.request("GET", `/v1/schedules/when?${new URLSearchParams({ due, repeat, count: String(count), ...(id === undefined ? {} : { id: String(id) }) })}`);
   }
 
   /** Runs, newest first; before is the due time of the last one already read. */

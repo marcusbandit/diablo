@@ -55,6 +55,7 @@ export const WORDS = {
     minutes: "minutes",
     hours: "hours",
     days: "days",
+    unit: "Unit",
     cron: "Cron expression",
     next: "Next runs",
     model: "Model",

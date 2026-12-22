@@ -1,9 +1,10 @@
 import type { Schedule, ScheduleRun } from "@diablo/hub";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { errorText, useHub } from "../../lib/hub";
 import { useToast } from "../../lib/toast";
 import { Icon } from "../../ui/Icon";
 import { RunRow, StatePill } from "./Runs";
+import { LEVEL_WORDS } from "./useSchedules";
 import { repeatsWords, whenWords } from "./when";
 import { WORDS } from "./words";
 
@@ -18,6 +19,11 @@ export function ScheduleCard({ row, zone, writable, onEdit, onChanged }: { row: 
   const [open, setOpen] = useState(false);
   const [sure, setSure] = useState(false);
   const [busy, setBusy] = useState(false);
+  const bin = useRef<HTMLSpanElement>(null);
+  const keep = () => {
+    setSure(false);
+    requestAnimationFrame(() => bin.current?.querySelector("button")?.focus());
+  };
   const [runs, setRuns] = useState<ScheduleRun[]>([]);
 
   useEffect(() => {
@@ -44,6 +50,12 @@ export function ScheduleCard({ row, zone, writable, onEdit, onChanged }: { row: 
   };
 
   const paused = row.status === "paused";
+  const broken = row.status === "broken";
+  const set = [
+    [row.model, row.effort && (LEVEL_WORDS[row.effort] ?? row.effort)].filter(Boolean).join(", "),
+    row.lands === "history" ? WORDS.form.lands_history : "",
+    row.notify ? WORDS.form.notify : "",
+  ].filter(Boolean);
   const last = row.last && row.last.state !== "done" ? row.last : null;
   const button = (icon: string, label: string, run: () => void) => (
     <button type="button" className="icon-btn" disabled={busy || !writable} onClick={run} title={label} aria-label={`${label}: ${row.title}`}>
@@ -63,7 +75,7 @@ export function ScheduleCard({ row, zone, writable, onEdit, onChanged }: { row: 
             <span className="plan-card-when">
               {row.next && !paused ? <span className="plan-card-next">{whenWords(new Date(row.next), zone)}</span> : null}
               {row.recurrence !== "none" || !row.next || paused ? <span>{repeatsWords(row)}</span> : null}
-              {row.status === "broken" ? <StatePill state="failed" /> : last ? <StatePill state={last.state} /> : null}
+              {broken ? <StatePill state="failed" /> : last ? <StatePill state={last.state} /> : null}
             </span>
           </span>
         </button>
@@ -72,22 +84,31 @@ export function ScheduleCard({ row, zone, writable, onEdit, onChanged }: { row: 
             <button type="button" className="button small danger" disabled={busy} onClick={() => void act("delete")}>
               {A.delete_sure}
             </button>
-            <button type="button" className="button small" autoFocus onClick={() => setSure(false)}>
+            <button type="button" className="button small" autoFocus onClick={keep}>
               {A.keep}
             </button>
           </div>
         ) : (
           <div className="plan-card-actions">
-            {button("play", A.run, () => void act("run"))}
-            {row.status === "broken" ? null : paused ? button("clock", A.resume, () => void act("resume")) : button("pause", A.pause, () => void act("pause"))}
-            {button("edit", A.edit, onEdit)}
-            {button("trash", A.delete, () => setSure(true))}
+            {broken ? null : button("play", A.run, () => void act("run"))}
+            {broken ? null : paused ? button("clock", A.resume, () => void act("resume")) : button("pause", A.pause, () => void act("pause"))}
+            {broken ? null : button("edit", A.edit, onEdit)}
+            <span ref={bin}>{button("trash", A.delete, () => setSure(true))}</span>
           </div>
         )}
       </div>
       {open ? (
         <div className="plan-card-more">
           <p className="plan-text">{row.text}</p>
+          {set.length ? (
+            <div className="plan-set">
+              {set.map((words) => (
+                <span key={words} className="mini-tag">
+                  {words}
+                </span>
+              ))}
+            </div>
+          ) : null}
           {runs.length ? (
             <ul className="plan-runs">
               {runs.map((run) => (
