@@ -1,0 +1,340 @@
+"""Lines he typed wait where he can see and change them (hub/lineup.py). Every conversation here is invented."""
+
+import asyncio
+import contextlib
+import sys
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from fastapi import HTTPException
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from hub import brains, busy, db, events, lineup, liveturns, personas, server
+from test_followup import Case
+
+MASTER = {"master": True}
+
+
+class Lane(Case):
+    """The queue with a chat turn that takes as long as the test says."""
+
+    def setUp(self):
+        super().setUp()
+        self.ran, self.gates, self.stopped, self.fails = [], {}, [], {}
+        self.told = []
+        for store in (busy.running, liveturns.running, lineup._tasks):
+            store.clear()
+            self.addCleanup(store.clear)
+        lineup._looking["soon"] = False
+        for patch in (mock.patch.object(lineup, "run_line", self.run_line), mock.patch.object(lineup, "stop_turn", self.stop_turn),
+                      mock.patch.object(busy, "ended", [lineup.look_soon]), mock.patch.object(liveturns, "ended", [lineup.look_soon]),
+                      mock.patch.object(lineup.standby, "is_standby", return_value=False),
+                      mock.patch.object(events, "publish", side_effect=self.told.append)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    async def run_line(self, body, caller):
+        self.ran.append(body["text"])
+        gate = self.gates[body["text"]] = asyncio.Event()
+        section, persona = body["section"], lineup.persona_of({"body": body})
+        live = liveturns.Live(section, "web", body["client_id"], None, persona)
+        try:
+            await gate.wait()
+            if body["text"] in self.fails:
+                raise self.fails[body["text"]]
+        finally:
+            live.end("done")
+
+    async def stop_turn(self, section, persona):
+        self.stopped.append((section, persona))
+        for text in self.ran:
+            self.gates[text].set()
+        return True
+
+    def type(self, text, client_id=None, now=False, caller=MASTER, **more):
+        return lineup.add({"text": text, "client_id": client_id or text, "source": "web", **more}, caller, now)
+
+    def lines(self):
+        return [(line["text"], line["state"]) for line in lineup.listing()]
+
+    async def finish(self, *texts):
+        for text in texts:
+            await self.until(lambda: text in self.gates)
+            self.gates[text].set()
+        await self.still()
+
+    async def until(self, done):
+        for _ in range(500):
+            if done():
+                return
+            await asyncio.sleep(0)
+        raise AssertionError("it never came")
+
+    async def still(self):
+        for _ in range(20):
+            await asyncio.sleep(0)
+
+
+class TestOrder(Lane):
+    def test_the_first_line_runs_at_once_and_the_rest_one_by_one(self):
+        async def run():
+            for text in ("one", "two", "three"):
+                self.type(text)
+            await self.still()
+            self.assertEqual(self.lines(), [("one", "running"), ("two", "waiting"), ("three", "waiting")])
+            await self.finish("one")
+            self.assertEqual(self.ran, ["one", "two"])
+            await self.finish("two", "three")
+
+        asyncio.run(run())
+        self.assertEqual(self.ran, ["one", "two", "three"])
+        self.assertEqual(self.lines(), [])
+
+    def test_the_same_line_twice_is_one_line(self):
+        async def run():
+            self.type("one")
+            self.type("one")
+            await self.still()
+            self.type("one")
+            await self.finish("one")
+            db.add_message("web", "user", "one", {"section": "diablo", "client_id": "one"})
+            db.add_message("web", "assistant", "Done.", {"section": "diablo", "client_id": "one"})
+            self.assertIsNone(self.type("one"), "it was answered")
+            await self.still()
+
+        asyncio.run(run())
+        self.assertEqual(self.ran, ["one"])
+
+    def test_a_turn_of_another_client_goes_first(self):
+        async def run():
+            other = busy.start(brains.MAIN, "spoken aloud at his desk")
+            self.type("typed")
+            await self.still()
+            self.assertEqual(self.ran, [])
+            later = busy.start(brains.MAIN, "spoken aloud at his desk")
+            busy.end(other)
+            await self.still()
+            self.assertEqual(self.ran, [], "a spoken line that waits for the brain goes before it")
+            busy.end(later)
+            await self.still()
+            self.assertEqual(self.ran, ["typed"])
+            await self.finish("typed")
+
+        asyncio.run(run())
+
+    def test_other_rooms_the_other_persona_and_background_runs_hold_nothing_up(self):
+        async def run():
+            deep = busy.start(brains.MAIN, brains.DEEP_ORIGIN)
+            self.type("here")
+            self.type("Milim, there")
+            self.type("elsewhere", section="workout")
+            await self.still()
+            self.assertEqual(sorted(self.ran), ["Milim, there", "elsewhere", "here"])
+            await self.finish(*list(self.ran))
+            busy.end(deep)
+
+        asyncio.run(run())
+
+    def test_a_turn_that_never_ended_does_not_block_forever(self):
+        async def run():
+            key = busy.start(brains.MAIN, "telegram")
+            busy.running[key]["since"] -= busy.MAX_AGE_S + 1
+            self.type("typed")
+            await self.finish("typed")
+
+        asyncio.run(run())
+        self.assertEqual(self.ran, ["typed"])
+
+
+class TestChange(Lane):
+    def busy_with(self, *texts):
+        self.type("first")
+        for text in texts:
+            self.type(text)
+
+    def test_a_waiting_line_is_changed_moved_and_taken_back(self):
+        async def run():
+            self.busy_with("a", "b", "c", "d")
+            await self.still()
+            lineup.change("a", text="a, better")
+            lineup.change("d", before="a")
+            lineup.change("b", before=None)
+            lineup.remove("c")
+            await self.finish("first", "d", "a, better", "b")
+
+        asyncio.run(run())
+        self.assertEqual(self.ran, ["first", "d", "a, better", "b"])
+
+    def test_a_running_line_cannot_be_changed_any_more(self):
+        async def run():
+            self.busy_with()
+            await self.still()
+            for change in (lambda: lineup.change("first", text="x"), lambda: lineup.remove("first")):
+                with self.assertRaises(lineup.Problem) as caught:
+                    change()
+                self.assertEqual(caught.exception.status, 409)
+            with self.assertRaises(lineup.Problem) as caught:
+                lineup.remove("nothing")
+            self.assertEqual(caught.exception.status, 404)
+            await self.finish("first")
+
+        asyncio.run(run())
+
+    def test_a_line_he_edits_does_not_start_and_keeps_its_place(self):
+        async def run():
+            self.busy_with("a", "b", "c")
+            await self.still()
+            lineup.change("a", held=True)
+            await self.finish("first")
+            self.assertEqual(self.ran, ["first", "b"])
+            lineup.change("a", text="a, better", held=False)
+            await self.finish("b", "a, better", "c")
+
+        asyncio.run(run())
+        self.assertEqual(self.ran, ["first", "b", "a, better", "c"])
+
+    def test_send_now_stops_the_reply_and_goes_first(self):
+        async def run():
+            self.busy_with("a", "b")
+            await self.still()
+            await lineup.send_now("b")
+            await self.still()
+            self.assertEqual(self.ran, ["first", "b"])
+            self.assertEqual(self.stopped, [("diablo", personas.DIABLO)])
+            await self.finish("b", "a")
+
+        asyncio.run(run())
+
+    def test_send_now_with_nothing_running_stops_nothing(self):
+        async def run():
+            self.type("only")
+            await lineup.send_now("only")
+            await self.finish("only")
+
+        asyncio.run(run())
+        self.assertEqual((self.ran, self.stopped), (["only"], []))
+
+
+class TestLost(Lane):
+    def test_a_line_whose_turn_broke_off_stays_and_can_go_again(self):
+        self.fails["one"] = HTTPException(status_code=502, detail="the agent failed")
+
+        async def run():
+            self.type("one")
+            self.type("two")
+            await self.finish("one")
+            self.assertEqual(self.lines(), [("one", "failed"), ("two", "running")])
+            self.assertEqual(lineup.listing()[0]["error"], "the agent failed")
+            self.fails.clear()
+            self.type("one")
+            await self.finish("two")
+            await self.finish("one")
+
+        asyncio.run(run())
+        self.assertEqual((self.ran, self.lines()), (["one", "two", "one"], []))
+
+    def test_after_a_restart_waiting_lines_go_on_and_a_half_done_one_is_his_to_send(self):
+        async def before():
+            for text in ("half done", "waits", "old"):
+                self.type(text)
+            await self.still()
+            lineup._write("UPDATE queued_lines SET created = ? WHERE client_id = 'old'", (time.time() - lineup.STALE_S - 1,))
+            db.add_message("web", "user", "half done", {"section": "diablo", "client_id": "half done"})
+
+        with contextlib.suppress(asyncio.CancelledError):
+            asyncio.run(before())
+        self.assertEqual(dict(self.lines()), {"half done": "running", "waits": "waiting", "old": "waiting"})
+        busy.running.clear()
+        liveturns.running.clear()
+
+        async def after():
+            lineup.start(self.run_line, self.stop_turn)
+            await self.still()
+            self.assertEqual(self.lines(), [("half done", "failed"), ("waits", "running"), ("old", "held")])
+            self.assertEqual(lineup.listing()[0]["error"], lineup.RESTARTED)
+            self.assertIsNone(db.by_client_id("half done", "diablo")[0])
+            await self.finish("waits")
+
+        asyncio.run(after())
+        self.assertEqual(self.ran, ["half done", "waits"])
+
+    def test_a_line_answered_just_before_the_restart_is_done(self):
+        async def before():
+            self.type("answered")
+            await self.still()
+
+        with contextlib.suppress(asyncio.CancelledError):
+            asyncio.run(before())
+        db.add_message("web", "assistant", "Done.", {"section": "diablo", "client_id": "answered"})
+        lineup.settle()
+        self.assertEqual(self.lines(), [])
+
+    def test_a_device_he_revoked_sends_nothing(self):
+        async def run():
+            self.type("one", caller={"master": False, "device": {"id": 77, "name": "old laptop"}})
+            await self.still()
+
+        asyncio.run(run())
+        self.assertEqual((self.ran, self.lines()), ([], [("one", "failed")]))
+
+    def test_a_standby_answers_none_of_them(self):
+        lineup.standby.is_standby.return_value = True
+
+        async def run():
+            self.type("one")
+            await self.still()
+
+        asyncio.run(run())
+        self.assertEqual((self.ran, self.lines()), ([], [("one", "waiting")]))
+
+
+class TestRoutes(Lane):
+    def setUp(self):
+        super().setUp()
+        from fastapi.testclient import TestClient
+
+        self.web = TestClient(server.app)
+        self.key = busy.start(brains.MAIN, "telegram")
+
+    def call(self, method, path, body=None, token="test-token"):
+        return self.web.request(method, path, json=body, headers={"X-Diablo-Token": token})
+
+    def test_every_route_and_what_the_pages_hear(self):
+        self.assertEqual(self.call("GET", "/v1/queue", token="wrong").status_code, 403)
+        for text in ("a", "b"):
+            line = self.call("POST", "/v1/queue", {"text": text, "client_id": text}).json()["line"]
+            self.assertEqual((line["text"], line["state"], line["section"]), (text, "waiting", "diablo"))
+        self.assertEqual(self.call("PUT", "/v1/queue/b", {"before": "a"}).status_code, 200)
+        self.assertEqual(self.call("PUT", "/v1/queue/a", {"text": "a2", "held": True}).json()["line"]["state"], "held")
+        self.assertEqual([line["text"] for line in self.call("GET", "/v1/queue?section=diablo").json()["lines"]], ["b", "a2"])
+        self.assertEqual(self.call("GET", "/v1/queue?section=workout").json()["lines"], [])
+        self.assertEqual(self.call("DELETE", "/v1/queue/b").status_code, 200)
+        self.assertEqual(self.call("DELETE", "/v1/queue/b").status_code, 404)
+        last = [event for event in self.told if event["kind"] == "queue"][-1]
+        self.assertEqual((last["section"], [line["text"] for line in last["lines"]]), ("diablo", ["a2"]))
+        self.assertNotIn("device", last["lines"][0])
+        self.assertEqual(self.call("POST", "/v1/queue", {"text": " ", "client_id": "c"}).status_code, 400)
+        self.assertEqual(self.call("POST", "/v1/queue", {"text": "x", "client_id": "c", "section": "nowhere"}).status_code, 404)
+
+    def test_now_goes_through_the_real_chat_turn(self):
+        self.assertEqual(self.call("POST", "/v1/queue", {"text": "a", "client_id": "a", "now": True}).json()["line"]["state"], "waiting")
+        self.assertEqual(self.stopped, [("diablo", personas.DIABLO)])
+
+        async def run():
+            with mock.patch.object(lineup, "run_line", server.run_queued), \
+                    mock.patch.object(brains, "ask", mock.AsyncMock(return_value=brains.Turn(text="Done.", backend="claude"))):
+                busy.end(self.key)
+                await self.until(lambda: not lineup.listing())
+
+        with mock.patch.object(server.answering_mod, "match", mock.AsyncMock(return_value=(None, None))):
+            asyncio.run(run())
+        rows = db.get_messages(5)
+        self.assertEqual([(m["role"], m["text"], m["source"]) for m in rows], [("user", "a", "web"), ("assistant", "Done.", "web")])
+
+
+if __name__ == "__main__":
+    unittest.main()

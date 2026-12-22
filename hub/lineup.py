@@ -199,7 +199,7 @@ def blocked(section, persona):
     conv = sections.conv_for(section)
     return any(turn["conv"] == conv and turn["persona"] == persona and turn["origin"] != brains.DEEP_ORIGIN and now - turn["since"] < busy.MAX_AGE_S
                for turn in busy.running.values()) \
-        or any(live.where["section"] == section and personas.of(live.persona) == persona and now - live.since < liveturns.MAX_AGE_S
+        or any(live.where["section"] == section and personas.of(live.where.get("persona")) == persona and now - live.since < liveturns.MAX_AGE_S
                for live in liveturns.running.values())
 
 
