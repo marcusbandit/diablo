@@ -1,0 +1,101 @@
+import random
+import sqlite3
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from evals.speed import seed
+from hub import db
+
+
+class Speed(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = str(Path(self.tmp.name) / "diablo.db")
+        db.init(self.path)
+        self.addCleanup(lambda: db._conn.close())
+
+    def plan(self, work):
+        """How SQLite reads the tables for the statements work() runs."""
+        asked = []
+        db._conn.set_trace_callback(asked.append)
+        try:
+            work()
+        finally:
+            db._conn.set_trace_callback(None)
+        return " | ".join(row["detail"] for sql in asked if sql.lstrip().startswith("SELECT")
+                          for row in db._conn.execute("EXPLAIN QUERY PLAN " + sql))
+
+
+class TestMessageIndexes(Speed):
+    def test_the_hot_lookups_never_read_the_whole_table(self):
+        for work, index in ((lambda: db.by_client_id("c1", "diablo"), "messages_client"),
+                            (lambda: db.reply_by_client_id("c1"), "messages_client"),
+                            (lambda: db.chat_messages("web1"), "messages_chat"),
+                            (lambda: db.messages_since(1.0), "COVERING INDEX messages_ts"),
+                            (lambda: db.flight_replies(1.0, ("old",)), "messages_ts"),
+                            (lambda: db.history_counts(("old",)), "INDEX messages_counted")):
+            with self.subTest(index):
+                plan = self.plan(work)
+                self.assertIn(index, plan)
+                self.assertNotIn("SCAN messages |", plan + " |")
+
+    def test_a_channel_page_stops_at_its_limit(self):
+        for page in ({"sources": ("phone",)}, {"sources": ("phone", "voice"), "hidden_sections": ("old",)}, {"persona": "milim"}):
+            plan = self.plan(lambda: db.history(before=50, **page))
+            self.assertIn("INTEGER PRIMARY KEY", plan)
+            self.assertNotIn("TEMP B-TREE", plan)
+
+    def test_a_number_json_does_not_know_keeps_the_line_findable(self):
+        kept = db.add_message("voice", "user", "odd", {"client_id": "c1", "section": "diablo", "size": [float("nan"), float("inf"), 1.5]})
+        self.assertEqual(db.by_client_id("c1", "diablo")[0]["meta"]["size"], [None, None, 1.5])
+        db.set_message_meta(kept, {"client_id": "c2", "section": "diablo", "size": float("-inf")})
+        self.assertEqual(db.by_client_id("c2", "diablo")[0]["id"], kept)
+
+    def test_a_meta_that_is_no_json_stops_nothing(self):
+        db._conn.execute("DROP INDEX messages_client")
+        db._conn.execute("DROP INDEX messages_chat")
+        db._conn.execute("DROP INDEX messages_counted")
+        db._conn.execute("INSERT INTO messages (ts, source, role, text, meta) VALUES (1, 'voice', 'user', 'broken', '{no')")
+        db._conn.commit()
+        db._conn.close()
+        for _ in range(2):
+            db.init(self.path)
+        kept = db.add_message("voice", "user", "The lamp, please.", {"client_id": "c1", "section": "diablo", "chat": "web1"})
+        self.assertEqual(db.by_client_id("c1", "diablo")[0]["id"], kept)
+        self.assertEqual([m["id"] for m in db.chat_messages("web1")], [kept])
+        self.assertEqual(db.history_counts()[0], {"voice": 2})
+
+    def test_the_counts_are_what_history_shows(self):
+        seed.fill(db._conn, 400)
+        db.add_message(None, "user", "no channel", None)
+        db.add_message("voice", "user", "taken back", {"superseded_by": 3})
+        for hidden in ((), ("mail", "japanese")):
+            channels, by_persona = db.history_counts(hidden)
+            shown = db.history(limit=10_000, hidden_sections=hidden)
+            self.assertEqual(channels, {s or "": sum(m["source"] == s for m in shown) for s in {m["source"] for m in shown}})
+            self.assertEqual(by_persona, {p: len(db.history(limit=10_000, hidden_sections=hidden, persona=p)) for p in by_persona})
+
+    def test_messages_since_keeps_the_newest_by_id_oldest_first(self):
+        rng = random.Random(3)
+        for n in range(60):
+            db._conn.execute("INSERT INTO messages (ts, source, role, text) VALUES (?, 'voice', 'user', ?)", (rng.randint(0, 50), str(n)))
+        db._conn.commit()
+        rows = [(r["id"], r["ts"]) for r in db._conn.execute("SELECT id, ts FROM messages ORDER BY id")]
+        for since in (0, 20, 45, 99):
+            for limit in (5, 500):
+                self.assertEqual([m["id"] for m in db.messages_since(since, limit)], [i for i, ts in rows if ts >= since][-limit:])
+
+    def test_an_edit_moves_a_line_out_of_the_counts(self):
+        first = db.add_message("voice", "user", "The lamp, please.", {"section": "diablo"})
+        db.supersede([first], first + 1)
+        self.assertEqual(db.history_counts()[0], {})
+        self.assertEqual(db._conn.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+
+
+if __name__ == "__main__":
+    unittest.main()
