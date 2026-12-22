@@ -241,7 +241,8 @@ class Desk:
 @pytest.fixture
 def desk(monkeypatch):
     found = Desk()
-    monkeypatch.setattr(commands, "_run", found.run)
+    monkeypatch.setattr(subprocess, "run",
+                        lambda cmd, **kwargs: subprocess.CompletedProcess(cmd, 0, stdout=found.run(cmd)[1], stderr=""))
     monkeypatch.setattr(commands, "VERIFY_WAIT_S", 0)
     monkeypatch.setattr(commands, "_held", lambda: set())
     return found

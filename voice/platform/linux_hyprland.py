@@ -5,18 +5,26 @@ module stays cheap to import. Where no such function exists it runs the same com
 already uses. Idle has no source on the desk yet, so it stays the null one and is not reported.
 """
 
+import re
 import subprocess
 
 from . import base, null
 
 MEDIA_KEYS = {"play": "playpause", "pause": "playpause", "toggle": "playpause", "next": "nextsong",
               "previous": "previoussong", "stop": "stopcd"}
-LOOKS = {"active": "activewindow", "windows": "clients", "monitors": "monitors"}
+LOOKS = {"active": "activewindow", "windows": "clients", "monitors": "monitors", "workspace": "activeworkspace"}
+VOLUME = re.compile(r"Volume:\s*([0-9.]+)(\s*\[MUTED\])?")
 
 
 def _said(out):
     """desktop.py answers "ok" or what went wrong; the seams answer (ok, why)."""
     return (True, "") if out == "ok" else (False, str(out))
+
+
+def _session():
+    from .. import window
+
+    return window.session_env()
 
 
 def _run(cmd, timeout=5, **kwargs):
@@ -64,9 +72,9 @@ class Mixer(null.NullMixer):
         return self._pipewire
 
     def volume(self):
-        from .. import commands
-
-        return commands._volume()
+        ok, out = _run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], timeout=2, env=_session())
+        found = VOLUME.search(out) if ok else None
+        return (float(found.group(1)), bool(found.group(2))) if found else None
 
     def streams(self):
         return self._pw().streams()
@@ -111,6 +119,31 @@ class Windows(null.NullWindows):
 
         return window.focus(address)
 
+    def bring(self, address):
+        from .. import window
+
+        return window.bring(address)
+
+    def stage(self, address):
+        from .. import window
+
+        return window.stage(address)
+
+    def holder(self, address):
+        from .. import window
+
+        return window.holder(address)
+
+    def workspace(self, number, carry=False):
+        from .. import apps
+
+        return (apps.move_to_workspace if carry else apps.switch_workspace)({"number": number}, None)
+
+    def close(self):
+        from .. import desktop
+
+        return _said(desktop.press_key("super+q"))
+
     def cursor(self):
         from .. import desktop
 
@@ -144,9 +177,9 @@ class Input(null.NullInput):
         return _said(desktop.type_text(text))
 
     def paste(self, text):
-        from .. import commands
+        from .. import desktop
 
-        return commands.type_text(text)
+        return desktop.paste(text)
 
 
 class Capture(null.NullCapture):
@@ -185,25 +218,21 @@ class Accessibility(null.NullAccessibility):
 
 class Clipboard(null.NullClipboard):
     def read(self):
-        from .. import commands
+        from .. import desktop
 
-        return commands._clipboard()
+        return desktop.clipboard()
 
     def write(self, text):
         """wl-copy stays behind to serve the text, so its output is never captured: that would wait on it."""
-        from .. import window
-
         try:
             done = subprocess.run(["wl-copy"], input=str(text).encode(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                  timeout=10, env=window.session_env())
+                                  timeout=10, env=_session())
         except (OSError, subprocess.SubprocessError) as error:
             return False, f"wl-copy failed: {error}"
         return (True, "") if done.returncode == 0 else (False, "wl-copy failed")
 
     def clear(self):
-        from .. import window
-
-        ok, out = _run(["wl-copy", "--clear"], timeout=3, env=window.session_env())
+        ok, out = _run(["wl-copy", "--clear"], timeout=3, env=_session())
         return (True, "") if ok else (False, out)
 
 
@@ -214,9 +243,13 @@ class Media(null.NullMedia):
         return quiet.players() or {}
 
     def statuses(self):
-        from .. import commands
-
-        return commands._statuses()
+        ok, out = _run(["playerctl", "-a", "-f", "{{playerInstance}}\t{{status}}", "status"], timeout=2, env=_session())
+        rows = {}
+        for line in out.splitlines() if ok else []:
+            name, _, state = line.strip().partition("\t")
+            if name and state:
+                rows[name] = state.strip().lower()
+        return rows
 
     def control(self, action, player=""):
         """A named player is told itself; without one the media key goes where the desktop sends it.
@@ -271,6 +304,14 @@ class Launch(null.NullLaunch):
         from .. import apps
 
         return apps.open_app({"name": name}, {})
+
+    def start(self, name):
+        from .. import hands
+
+        try:
+            return hands.open_app_via_launcher(name)
+        except hands.HandsError as error:
+            return False, str(error)
 
     def open(self, target):
         from .. import apps

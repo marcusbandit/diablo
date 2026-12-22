@@ -1,0 +1,350 @@
+{
+ "type": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run wl-paste --list-types env=WAYLAND_DISPLAY timeout=2",
+   "run wl-paste --no-newline --type text/plain env=WAYLAND_DISPLAY timeout=3",
+   "run wl-copy -- 'Dear Sam, it is green.' env=WAYLAND_DISPLAY timeout=5",
+   "run wtype -M ctrl -k v -m ctrl env=WAYLAND_DISPLAY timeout=4",
+   "sleep 0.35",
+   "run wl-copy --type text/plain env=WAYLAND_DISPLAY timeout=5 input=b'before'"
+  ],
+  "kept": []
+ },
+ "type nothing": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [],
+  "kept": []
+ },
+ "type in a terminal": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run wl-paste --list-types env=WAYLAND_DISPLAY timeout=2",
+   "run wl-paste --no-newline --type text/plain env=WAYLAND_DISPLAY timeout=3",
+   "run wl-copy -- 'Dear Sam, it is green.' env=WAYLAND_DISPLAY timeout=5",
+   "run wtype -M ctrl -M shift -k v -m shift -m ctrl env=WAYLAND_DISPLAY timeout=4",
+   "sleep 0.35",
+   "run wl-copy --type text/plain env=WAYLAND_DISPLAY timeout=5 input=b'before'"
+  ],
+  "kept": []
+ },
+ "an empty clipboard": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run wl-paste --list-types env=WAYLAND_DISPLAY timeout=2",
+   "run wl-copy -- 'Dear Sam, it is green.' env=WAYLAND_DISPLAY timeout=5",
+   "run wtype -M ctrl -k v -m ctrl env=WAYLAND_DISPLAY timeout=4",
+   "sleep 0.35",
+   "run wl-copy --clear env=WAYLAND_DISPLAY timeout=3"
+  ],
+  "kept": []
+ },
+ "a picture on the clipboard": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run wl-paste --list-types env=WAYLAND_DISPLAY timeout=2",
+   "run wl-paste --no-newline --type image/png env=WAYLAND_DISPLAY timeout=3",
+   "run wl-copy -- 'Dear Sam, it is green.' env=WAYLAND_DISPLAY timeout=5",
+   "run wtype -M ctrl -k v -m ctrl env=WAYLAND_DISPLAY timeout=4",
+   "sleep 0.35",
+   "run wl-copy --type image/png env=WAYLAND_DISPLAY timeout=5 input=b'\\x89PNG'"
+  ],
+  "kept": []
+ },
+ "no window list": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run wl-paste --list-types env=WAYLAND_DISPLAY timeout=2",
+   "run wl-paste --no-newline --type text/plain env=WAYLAND_DISPLAY timeout=3",
+   "run wl-copy -- 'Dear Sam, it is green.' env=WAYLAND_DISPLAY timeout=5",
+   "run wtype -M ctrl -k v -m ctrl env=WAYLAND_DISPLAY timeout=4",
+   "sleep 0.35",
+   "run wl-copy --type text/plain env=WAYLAND_DISPLAY timeout=5 input=b'before'"
+  ],
+  "kept": []
+ },
+ "no clipboard to write to": {
+  "gave": [
+   false,
+   "the clipboard could not be reached"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run wl-paste --list-types env=WAYLAND_DISPLAY timeout=2",
+   "run wl-paste --no-newline --type text/plain env=WAYLAND_DISPLAY timeout=3",
+   "run wl-copy -- 'Dear Sam, it is green.' env=WAYLAND_DISPLAY timeout=5"
+  ],
+  "kept": []
+ },
+ "the clipboard hangs": {
+  "gave": [
+   false,
+   "the clipboard could not be reached"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run wl-paste --list-types env=WAYLAND_DISPLAY timeout=2",
+   "run wl-paste --no-newline --type text/plain env=WAYLAND_DISPLAY timeout=3",
+   "run wl-copy -- 'Dear Sam, it is green.' env=WAYLAND_DISPLAY timeout=5"
+  ],
+  "kept": []
+ },
+ "a clipboard that cannot be read": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run wl-paste --list-types env=WAYLAND_DISPLAY timeout=2",
+   "run wl-copy -- 'Dear Sam, it is green.' env=WAYLAND_DISPLAY timeout=5",
+   "run wtype -M ctrl -k v -m ctrl env=WAYLAND_DISPLAY timeout=4",
+   "sleep 0.35",
+   "run wl-copy --clear env=WAYLAND_DISPLAY timeout=3"
+  ],
+  "kept": []
+ },
+ "the first keys fail": {
+  "gave": [
+   true,
+   ""
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run wl-paste --list-types env=WAYLAND_DISPLAY timeout=2",
+   "run wl-paste --no-newline --type text/plain env=WAYLAND_DISPLAY timeout=3",
+   "run wl-copy -- 'Dear Sam, it is green.' env=WAYLAND_DISPLAY timeout=5",
+   "run wtype -M ctrl -k v -m ctrl env=WAYLAND_DISPLAY timeout=4",
+   "run ydotool key 29:1 47:1 47:0 29:0 env=WAYLAND_DISPLAY timeout=4",
+   "sleep 0.35",
+   "run wl-copy --type text/plain env=WAYLAND_DISPLAY timeout=5 input=b'before'"
+  ],
+  "kept": []
+ },
+ "no keys at all": {
+  "gave": [
+   false,
+   "the paste keys did not go through, so the words are on the clipboard"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run wl-paste --list-types env=WAYLAND_DISPLAY timeout=2",
+   "run wl-paste --no-newline --type text/plain env=WAYLAND_DISPLAY timeout=3",
+   "run wl-copy -- 'Dear Sam, it is green.' env=WAYLAND_DISPLAY timeout=5",
+   "run wtype -M ctrl -k v -m ctrl env=WAYLAND_DISPLAY timeout=4",
+   "run ydotool key 29:1 47:1 47:0 29:0 env=WAYLAND_DISPLAY timeout=4"
+  ],
+  "kept": []
+ },
+ "a tab": {
+  "gave": [
+   true,
+   "went to the mail tab"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 11 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 31 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 49 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 65 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 78 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 90 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 99 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 105 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 110 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "  run hyprctl -j cursorpos timeout=3",
+   "  run ydotool mousemove -x 112 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 110 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 105 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 99 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 90 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 78 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 65 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 49 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 31 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 11 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "2 times:",
+   "  run hyprctl -j cursorpos timeout=3",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 29:1 38:1 38:0 29:0 env=YDOTOOL_SOCKET timeout=15",
+   "run ydotool type -D 10 '% mail' env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.45",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ],
+  "kept": [
+   {
+    "action": "browser_tab",
+    "did": "went to the mail tab",
+    "before": {
+     "address": "0xa1",
+     "workspace": 1
+    }
+   }
+  ]
+ },
+ "a tab, no browser": {
+  "gave": [
+   false,
+   "no browser is open"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=4"
+  ],
+  "kept": []
+ },
+ "a tab, no compositor": {
+  "gave": [
+   false,
+   "no browser is open"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=4"
+  ],
+  "kept": []
+ },
+ "a tab, no keys": {
+  "gave": [
+   false,
+   "could not bring the browser forward: that window would not come forward"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3",
+   "run ydotool mousemove -x 11 -y 0 env=YDOTOOL_SOCKET timeout=15",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 106:1 106:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10"
+  ],
+  "kept": []
+ },
+ "the volume, no keys": {
+  "gave": [
+   false,
+   "the sound control failed: ydotool failed: [Errno 2] No such file or directory: 'ydotool'"
+  ],
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run wpctl get-volume @DEFAULT_AUDIO_SINK@ env=WAYLAND_DISPLAY timeout=2",
+   "run ydotool key -d 12 115:1 115:0 env=YDOTOOL_SOCKET timeout=15"
+  ],
+  "kept": []
+ },
+ "reopen an app that is up": {
+  "gave": [
+   true,
+   "reopened Spotify"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j activeworkspace env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 4:1 4:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.08",
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run hyprctl -j cursorpos timeout=3"
+  ],
+  "kept": []
+ },
+ "reopen an app that is gone": {
+  "gave": [
+   true,
+   "reopened Editor"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 57:1 57:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "sleep 0.25",
+   "run wtype -- Editor env=own timeout=30",
+   "sleep 0.15",
+   "run ydotool key -d 12 28:1 28:0 env=YDOTOOL_SOCKET timeout=15"
+  ],
+  "kept": []
+ },
+ "reopen, no keys": {
+  "gave": [
+   false,
+   "I don't know how to start kitty again"
+  ],
+  "ran": [
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=10",
+   "run ydotool key -d 12 125:1 57:1 57:0 125:0 env=YDOTOOL_SOCKET timeout=15",
+   "run wtype -M logo -k space -m logo env=own timeout=5"
+  ],
+  "kept": []
+ }
+}
