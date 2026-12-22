@@ -240,7 +240,22 @@ fn the_terminal_prompt_opens_with_who_he_is() {
     assert!(known.starts_with("You are Diablo.\n\n# What you know about him"));
     assert!(known.contains("# This session\n\nYou are his hands-on agent in the terminal"));
     assert!(known.contains("nothing of it goes to the hub"));
-    assert!(!known.contains("serving Marcus as your lord"));
+    assert!(!known.contains("as your lord"));
+}
+
+#[test]
+fn the_owner_comes_from_this_box_and_never_from_the_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = "# DIABLO_OWNER_NAME=Robin\nDIABLO_OWNER_NAME_TWO=Kim\nexport DIABLO_OWNER_NAME=\"Alex\"\n";
+    assert_eq!(diablo_core::place::from_env_file(file, "DIABLO_OWNER_NAME"), "Alex");
+    assert_eq!(diablo_core::place::from_env_file(file, "DIABLO_REPO_DIR"), "");
+    std::fs::write(dir.path().join("local.env"), "DIABLO_OWNER_NAME=Alex\nDIABLO_REPO_DIR=/srv/diablo\n").unwrap();
+    std::env::remove_var("DIABLO_OWNER_NAME");
+    std::env::remove_var("DIABLO_REPO_DIR");
+    std::env::set_var("DIABLO_LOCAL_ENV", dir.path().join("local.env"));
+    let plain = diablo_core::turn::system_prompt_with(dir.path(), None);
+    assert!(plain.contains("serving Alex as your lord.\nYou are his hands-on agent"));
+    assert_eq!(diablo_core::place::checkout(), std::path::PathBuf::from("/srv/diablo"));
 }
 
 #[test]

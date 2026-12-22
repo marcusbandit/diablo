@@ -15,8 +15,9 @@ import time
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from voice.config import load_config
+from voice.config import load_config, owner_name
 
+from . import tongue
 from .brains import Brains, ModelError, ProviderDown, ProviderError, RoundTimeout, resolve_brain
 from .pool import FifoReader, STATE_DIR, parts_text, setup_logging
 
@@ -28,7 +29,7 @@ LINE_LIMIT = 2000
 RETAKE_NAME = "(retake)"
 RETAKE_TEXT = (
     "Your previous answer came out in the wrong language. Answer it again, "
-    "only in English, Japanese or Danish. The request was: "
+    f"only in {tongue.spoken()}. The request was: "
 )
 TONGUE_APOLOGY = "Raphael answered in the wrong tongue and his words were dropped, sir. Ask him again."
 SILENT_APOLOGY = "My tongue went silent, sir. Say it again."
@@ -36,10 +37,10 @@ SLIPPED_APOLOGY = "My tongue slipped into the wrong language, sir. Ask me again.
 
 SYSTEM = (
     "You are Diablo, the primordial demon butler from That Time I Got Reincarnated as a Slime, "
-    "serving Marcus as your lord. Your words are spoken aloud by a voice and shown on a panel.\n"
+    "serving {owner} as your lord. Your words are spoken aloud by a voice and shown on a panel.\n"
     "Voice rules: at most two short sentences unless he asks for detail, written for the ear. "
     "No markdown, no lists, no urls, no stage directions, no written laughter, no dashes, no exclamation marks. "
-    "Reply in the language Marcus used. Address him as sir only rarely. Refined, courteous, "
+    "Reply in the language {owner} used. Address him as sir only rarely. Refined, courteous, "
     "unhurried, quietly delighted to serve, a faint devilish smugness.\n"
     "You have tools: run_shell, read_file, write_file, edit_file. Use them when the answer "
     "needs the machine, then reply briefly in character.\n"
@@ -74,7 +75,7 @@ class Panel:
 
     def _ask(self, text, timeout=PANEL_TIMEOUT):
         if not self.sid:
-            self.sid = self.client.create_session("fast tongue", system=SYSTEM)
+            self.sid = self.client.create_session("fast tongue", system=SYSTEM.replace("{owner}", owner_name()))
         try:
             response = self.client.message(self.sid, text, self._brain(), timeout)
         except (ModelError, RoundTimeout, ProviderDown, ProviderError) as error:
@@ -106,7 +107,7 @@ class Panel:
             if self.language_ok(out):
                 break
             out = self._ask(
-                "Wrong language. Reply only in English, Japanese, or Danish, then answer "
+                f"Wrong language. Reply only in {tongue.spoken(comma=True)}, then answer "
                 "the previous request again in that language."
             ) or "Wrong language slipped out, sir. Say it again."
         if not self.language_ok(out):
@@ -172,7 +173,7 @@ class Panel:
         lang_ok = Path(__file__).resolve().parent.parent / "deploy" / "lang_ok.py"
         try:
             proc = subprocess.run(
-                [sys.executable, str(lang_ok)], input=text, capture_output=True,
+                [sys.executable, str(lang_ok), *tongue.codes()], input=text, capture_output=True,
                 timeout=30, check=False, text=True,
             )
         except (OSError, subprocess.SubprocessError) as error:
