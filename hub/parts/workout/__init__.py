@@ -20,7 +20,7 @@ PART = Part(
     packs=(
         Pack(
             name="health",
-            what="training, workouts, sleep, steps and other health numbers",
+            what="training, sleep, steps and other health numbers",
             when="the line is about training, exercise, sleep, steps, weight or his body, or reports a set he did, like a number of reps or I did some of these",
             tools=("workout_*", "health_*"),
             text=".charter:HEALTH",

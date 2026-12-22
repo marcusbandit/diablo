@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import httpx
 from fastapi.testclient import TestClient
 
-from hub import changes, db, devices, history, server, standby
+from hub import artifacts, changes, db, devices, history, server, standby
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -152,6 +152,22 @@ class TestDelta(TwoHubs):
         self.assertEqual([m["text"] for m in history.search("parrot")["gone"]], ["the green parrot"])
         with self.assertRaises(sqlite3.IntegrityError):
             db._conn.execute("DELETE FROM messages_gone")
+
+    def test_an_artifact_reaches_the_mirror_with_every_version(self):
+        self.copy()
+        made = artifacts.create("markdown", "Packing list", "socks", conv="main", touch=True)
+        self.pull()
+        self.on(self.main)
+        artifacts.update(made["id"], 1, content="socks and a map")
+        artifacts.change(made["id"], pinned=True)
+        artifacts.claim("main", 0)
+        self.pull()
+        self.assertEqual(everything(self.main), everything(self.spare))
+        self.on(self.spare)
+        self.assertEqual([artifacts.get(made["id"], n)["content"] for n in (1, 2)], ["socks", "socks and a map"])
+        with self.assertRaises(sqlite3.Error):
+            db._conn.execute("DELETE FROM artifact_versions")
+        db._conn.rollback()
 
     def test_a_key_that_moves_leaves_no_old_row(self):
         db.set_setting("before", "1")
