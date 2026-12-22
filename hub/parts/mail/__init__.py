@@ -1,4 +1,4 @@
-from ...part import Loop, Pack, Part, Room, check, program
+from ...part import Loop, Pack, Part, Room, Uses, check, program
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -36,6 +36,11 @@ PART = Part(
         ),
     ),
     loops=(Loop("mailbox", "...mailbox:run"), Loop("mail news", "...mailnews:run")),
+    uses=(
+        Uses("mail.people", "Mail from people", "mail.model.priority", "mail.effort.priority"),
+        Uses("mail.machines", "Automated mail", "mail.model.default", "mail.effort.default"),
+        Uses("mail.replies", "Mail replies", "mail.model.reply", "mail.effort.reply"),
+    ),
     switch="DIABLO_MAIL",
     rooms=(
         Room(

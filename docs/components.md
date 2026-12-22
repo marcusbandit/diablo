@@ -152,6 +152,8 @@ reference, `".file:name"` in the same folder:
   - `meal asks`, `()`, and `creatine answers`, `(days)`: when he was asked about food, and what he said.
   - `card question`, `(show)`: the open question a card on his desktop belongs to.
   - `words said`, `()`: how he says each word he practised.
+- `uses` is its work that runs on a model of its own, one `Uses` each with the two settings that hold
+  the model and the level. The settings page offers a pick for every one (hub/brainlist.py).
 - `needs` may name another part with `component("<id>")`. A part imports the core and the parts it
   needs, nothing else, and the core imports no part.
 

@@ -17,7 +17,7 @@ ROUTED = "anthropic/claude-opus-5.6"
 RETIRED = "haiku"
 ENV = {"ANTHROPIC_DEFAULT_HAIKU_MODEL": OPUS, "ANTHROPIC_SMALL_FAST_MODEL": OPUS}
 
-_KEY = re.compile(r"(?:^|[._])model(?:$|[._])|^route\.(?:tier\.|spoken)|^japanese\.tutor$|^rank\.")
+_KEY = re.compile(r"(?:^|[._])model(?:$|[._])|^route\.(?:tier\.|spoken)|^japanese\.tutor$|^brain\.scheduled$|^rank\.")
 _ROUTED = re.compile(rf"~?anthropic/(?:claude-)?(?:[\d.]+-)*{RETIRED}[\w.:-]*", re.I)
 _NAME = re.compile(rf"(?:claude-)?(?:[\d.]+-)*{RETIRED}[\w.:-]*", re.I)
 

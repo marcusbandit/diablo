@@ -11,7 +11,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
-from ... import changes, closing, db, sections, standby
+from ... import closing, db, sections, standby
 from ...events import publish
 from ...web import require_token
 
@@ -66,7 +66,7 @@ def standby_changes(after: int, mark: int, caller: dict = Depends(require_token)
     if closing.closing():
         return JSONResponse({"detail": "restarting"}, status_code=503,
                             headers={"Retry-After": "60", standby.RESTARTING_HEADER: "1"})
-    found = changes.delta(after, mark)
+    found = db.changes_since(after, mark)
     if found is None:
         return JSONResponse({"detail": "take a whole copy"}, status_code=409)
     return Response(json.dumps(found), media_type="application/json")
