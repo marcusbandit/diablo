@@ -11,7 +11,44 @@ and `macos` and `windows` (stubs on top of null). The voice config key `platform
 `null` everywhere else. `voice.platform.current()` returns the picked adapter and
 `capabilities()` on it says which seams it implements.
 
-Nothing calls voice/platform yet. The steps in issue #882 move each caller over one at a time.
+The desk snapshot below is the first caller. The steps in issue #882 move the others over one at a
+time.
+
+## The desk snapshot
+
+`voice.snapshot.take()` hands back a `Desk`: the focused window, the windows, the screens, the
+players, the lock and the idle time, all through the seams. A part is read the first time it is
+used and kept, so a reader waits only for what it needs and everybody who shares a `Desk` sees the
+same moment.
+
+| Part | Seam | Unknown |
+|---|---|---|
+| `active`, `windows`, `monitors` | `windows.look(part)`, the compositor's own answer, hidden and unmapped windows too | None; nothing focused is `{}` |
+| `players` | `media.players()`, by name, those with something loaded | `{}` |
+| `statuses` | `media.statuses()`, every player instance | `{}` |
+| `locked` | `lock.locked()` | None, never "unlocked" |
+| `idle_s` | `idle.idle_s()` | None, which it always is until a platform has a source |
+
+Three readers take their parts from it:
+
+- `commands.desktop_state()`, what a voice line carries to the hub: `active`, `windows`, `statuses`.
+- `voice/surroundings.py`, the notes of a turn: `active`, `windows`, `monitors`. The look at the wake
+  shares one `Desk` between these notes, `desktop_state()` and the picture.
+- `python3 -m voice.quiet probe`, what the hub's goals read over ssh: `active`, `windows`, `monitors`,
+  `players`. It asks the first compositor on the box (`instance=0`), since ssh brings no session.
+
+The snapshot reads through `voice.platform.standing()`, which differs from `current()` in one way:
+auto on Linux is `linux_hyprland` even while no compositor runs, because the players still answer
+and a compositor that comes up later has to be found.
+
+Two readers keep their own way of asking:
+
+- `hub/lockguard.py` decides what a turn may do while the screen is locked. The hub cannot import
+  voice/, and its probe is one shell line that needs neither Python nor the checkout on the desk. It
+  also counts logind's LockedHint, which `locked` does not, and anything unreadable stays locked.
+- `room/room/signals.py` is a program of its own that does not load voice/. Its lock is logind's
+  LockedHint, not the compositor's, its players carry the address and title of what they play, and it
+  reads each on its own timer.
 
 ## Seams
 
@@ -30,7 +67,7 @@ Each row names the capability an adapter reports for it and the files that touch
 | Clipboard | `clipboard` | `wl-copy`, `wl-paste` | voice/commands.py, voice/apps.py, presence/CardActions.qml |
 | Media players | `media` | `playerctl` over MPRIS | voice/commands.py, voice/quiet.py, voice/speakers.py, voice/liveaudit.py, room/room/signals.py, pushup/pushup |
 | Lock | `lock` | `hyprctl locked`, `loginctl` LockedHint, `hyprlock` to lock | voice/clean.py, voice/apps.py, room/room/signals.py, pushup/pushup, hub/lockguard.py over ssh |
-| Idle | `idle` | nothing on the desk yet; step 3 of #882 adds it to the desk snapshot | |
+| Idle | `idle` | no source on the desk yet, so `idle_s` in the desk snapshot is None | voice/snapshot.py |
 | Notifications | `notify` | `notify-send` | voice/apps.py, voice/ears.py, room/room/daemon.py |
 | Launching apps and links | `launch` | `.desktop` entries for the app index, `xdg-open` for links and files, the launcher key for apps | voice/apps.py, voice/hands.py, voice/commands.py, voice/window.py, voice/act.py, presence/CardActions.qml |
 | Overlay | `overlay` | Quickshell (presence/), Gtk4LayerShell (presence/webcard.py, pushup/pushup_ui.py) | presence/, pushup/pushup_ui.py |

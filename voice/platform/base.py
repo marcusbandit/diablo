@@ -64,6 +64,11 @@ class Windows(Protocol):
     def monitors(self) -> list:
         """The screens."""
 
+    def look(self, part: str, timeout: float = 10, instance: int | None = None) -> dict | list | None:
+        """"active", "windows" or "monitors" as the compositor tells it, hidden and unmapped windows too.
+        None when it did not answer, so nothing focused ({}) and no answer stay apart. instance picks
+        one compositor when several run."""
+
     def find(self, target: str) -> tuple:
         """(window, why) for the window whose class or title holds the words."""
 
@@ -118,6 +123,9 @@ class Clipboard(Protocol):
 class Media(Protocol):
     def players(self) -> dict:
         """{player: status}."""
+
+    def statuses(self) -> dict:
+        """{player instance: status in lower case}, the players with nothing loaded too."""
 
     def control(self, action: str, player: str = "") -> tuple:
         """play, pause, toggle, next, previous or stop."""

@@ -20,6 +20,8 @@ import subprocess
 import time
 from pathlib import Path
 
+from . import snapshot
+
 log = logging.getLogger("diablo.surroundings")
 
 GVOICE_HISTORY = Path.home() / ".local/share/gvoice/history.json"
@@ -41,20 +43,8 @@ _SCREEN_RE = re.compile(
 )
 
 
-def _run(cmd, timeout=3.0, text=True):
-    try:
-        done = subprocess.run(cmd, capture_output=True, text=text, timeout=timeout)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return done.stdout if done.returncode == 0 else None
-
-
-def _json(cmd):
-    out = _run(cmd)
-    try:
-        return json.loads(out) if out else None
-    except ValueError:
-        return None
+def _look():
+    return snapshot.take(timeout=3)
 
 
 def _title(win):
@@ -65,12 +55,11 @@ def _title(win):
     return f"{cls}: {title}" if title and title != cls else cls
 
 
-def windows(monitors=None):
-    """(focused, others on visible workspaces), as hyprctl gives them, or (None, [])."""
-    active = _json(["hyprctl", "-j", "activewindow"]) or None
-    clients = _json(["hyprctl", "-j", "clients"]) or []
-    monitors = (_json(["hyprctl", "-j", "monitors"]) or []) if monitors is None else monitors
-    shown = {m.get("activeWorkspace", {}).get("id") for m in monitors}
+def windows(desk=None):
+    """(focused, others on visible workspaces), as the compositor gives them, or (None, [])."""
+    desk = desk or _look()
+    active, clients = desk.active, desk.windows or []
+    shown = {m.get("activeWorkspace", {}).get("id") for m in desk.monitors or []}
     focus = (active or {}).get("address")
     others = [
         c for c in clients
@@ -99,10 +88,10 @@ def dictations(now=None, path=GVOICE_HISTORY):
     return out[-DICTATIONS_MAX:]
 
 
-def lines(now=None, monitors=None):
+def lines(desk=None):
     """Short notes for the turn about what is on his screen right now."""
     out = []
-    focused, others = windows(monitors)
+    focused, others = windows(desk)
     if focused:
         out.append(f"Focused window: {_title(focused)} (workspace {focused.get('workspace', {}).get('name', '?')})")
     if others:
@@ -118,7 +107,7 @@ def points_at_screen(text):
 
 def screenshot(monitors=None):
     """The focused monitor as JPEG bytes, about SHOT_WIDTH wide, or None."""
-    monitors = (_json(["hyprctl", "-j", "monitors"]) or []) if monitors is None else monitors
+    monitors = (_look().monitors or []) if monitors is None else monitors
     focused = [m for m in monitors if m.get("focused")] or monitors
     if not focused:
         return None
@@ -151,10 +140,10 @@ class Snapshot:
             # The windows and players first: cheap, and what a plain desktop command needs.
             from . import commands
 
-            self.desktop = commands.desktop_state()
-            monitors = _json(["hyprctl", "-j", "monitors"]) or []
-            self.notes = lines(monitors=monitors)
-            self.shot = screenshot(monitors)
+            desk = snapshot.take(timeout=4)
+            self.desktop = commands.desktop_state(desk)
+            self.notes = lines(desk)
+            self.shot = screenshot(desk.monitors or [])
         except Exception:
             log.exception("surroundings failed")
         finally:
