@@ -8,7 +8,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import answers, coach, db, furigana, japanese, lang, practice, practice_words, pronunciation, replycheck, romaji, saying, settings, stt
+from hub import answers, db, furigana, japanese, lang, pronunciation, replycheck, romaji, saying, settings, stt
+from hub.parts.practice import coach, practice, practice_words
 from hub.lang import ja
 from hub.parts.practice import grammar, store as practicestore
 

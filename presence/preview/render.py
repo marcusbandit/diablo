@@ -63,7 +63,7 @@ def wait_for_port(port, seconds=10):
 def diagram_beats(screen=(1920, 1080)):
     """The sample diagram's beats as the hub would send them, laid out for the preview's screen."""
     sys.path.insert(0, str(ROOT))
-    from hub import diagram, pointing
+    from hub.parts.desktop import diagram, pointing
 
     beats, _ = diagram.plan(diagram.SAMPLE, {"x": 0, "y": 0, "w": screen[0], "h": screen[1]}, show="preview")
     return json.dumps([pointing.clean_payload(beat) for beat in beats])
@@ -72,7 +72,7 @@ def diagram_beats(screen=(1920, 1080)):
 def choice_beats(scene, screen=(1920, 1080)):
     """The sample question's cards as the hub would send them; choices-four adds a fourth option."""
     sys.path.insert(0, str(ROOT))
-    from hub import choices, pointing
+    from hub.parts.desktop import choices, pointing
 
     question = dict(choices.SAMPLE)
     if scene == "choices-four":
@@ -86,7 +86,7 @@ def choice_beats(scene, screen=(1920, 1080)):
 def timeline_beats(screen=(1920, 1080)):
     """The sample timeline as the hub would send it: one beat, every piece with its own start time."""
     sys.path.insert(0, str(ROOT))
-    from hub import pointing, timeline
+    from hub.parts.desktop import pointing, timeline
 
     doc = timeline.validate(timeline.SAMPLE)
     beat = timeline.plan(doc, {"x": 0, "y": 0, "w": screen[0], "h": screen[1]}, show="preview")

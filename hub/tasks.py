@@ -1,6 +1,6 @@
 """Live task cards: what Diablo runs or watches, kept by the hub with no model turn.
 
-A watched T3 thread is a task whose id is the thread id; hub/watch.py and hub/t3threads.py
+A watched T3 thread is a task whose id is the thread id; hub/parts/t3/watch.py and hub/parts/t3/t3threads.py
 update it from the thread's state. Other work is a task made with the update_task tool.
 Every change publishes {"kind": "task", "change", "task"} on /v1/events.
 """
@@ -353,7 +353,7 @@ def bare_wait_s():
 def sweep(now=None):
     """Finishes the cards nothing keeps true any more, so none stays working or waiting forever:
     a T3 thread's card whose watch is closed (one that asks him what to do with the thread stays until
-    he answers, hub/t3settle.py), a card made with update_task that has had no update
+    he answers, hub/parts/t3/t3settle.py), a card made with update_task that has had no update
     for UNTRACKED_S, a card that has waited on the owner with no question on it for bare_wait_s, and
     an update_task card whose question has gone unanswered for ASKED_KEPT_S. One a part has still to
     ask him aloud stays until then.

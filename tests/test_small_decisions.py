@@ -11,7 +11,9 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import answers, db, jev, learn, mailbox, models, practice, settings, think
+from hub import answers, db, jev, learn, models, settings, think
+from hub.parts.practice import practice
+from hub.parts.mail import mailbox
 from hub.parts.workout import plainwords
 from hub.jev import choose as real_choose
 

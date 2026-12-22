@@ -15,9 +15,9 @@ PART = Part(
         env("DIABLO_REPO", "DIABLO_REPO, the GitHub repo to follow"),
         check("systemd", under_systemd, "the hub running as a systemd unit"),
     ),
-    loops=(Loop("autoship", "...autoship:run", where="both"),),
+    loops=(Loop("autoship", ".autoship:run", where="both"),),
     switch="DIABLO_AUTOSHIP",
-    offers={"autoship": "...autoship"},
+    offers={"autoship": ".autoship"},
     doc="docs/api.md",
     page=(
         Row("autoship.enabled", "himself", "Updates himself"),

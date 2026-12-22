@@ -9,7 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 
 from hub import charter, db, devices, duty, lockguard, modules, sections, server, toolcall, tools
-from hub.modules import food, taste
+from hub.parts.food import food
+from hub.parts.taste import taste
 from hub.parts.taste import store as tastestore
 
 import test_food

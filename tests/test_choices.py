@@ -5,7 +5,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import choices, pointing
+from hub.parts.desktop import choices, pointing
 
 SCREEN = {"x": 0, "y": 0, "w": 1920, "h": 1080}
 QUESTION = {

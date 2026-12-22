@@ -14,7 +14,7 @@
 // --hum <seconds>. POST /fake/mute {"on": true} makes every voice fail. POST /fake/reply {"text": "..."}
 // is what the next reply says, and what the app tells of a reply it read aloud is printed.
 // The hook audit's upload is taken and dropped. Hook names are invented, or with --real-names made by the
-// real hub/hooknames.py through this box's claude login and kept in a temporary folder.
+// real hub/parts/phone/hooknames.py through this box's claude login and kept in a temporary folder.
 // --release 0.13.1=path/to.apk offers that APK as the newest app release, served at about 4 MB/s
 // so the download's progress can be seen.
 import { fakeSay, FakeHub, seed, seedCues, seedDays, seedFlight, seedGroups, seedJapanese, seedLong, seedMail, seedMilim, seedPlaces, seedWork } from "./fakehub";
@@ -82,7 +82,7 @@ const namesDir = realNames ? (await import("node:fs")).mkdtempSync(`${(await imp
 const python = process.env.DIABLO_PYTHON ?? `${repo}.venv-voice/bin/python`;
 const NAME_PY = [
   "import asyncio, json, sys",
-  "from hub import hooknames",
+  "from hub.parts.phone import hooknames",
   "b = json.load(sys.stdin)",
   "print(json.dumps(asyncio.run(hooknames.name_app(b['package'], b.get('label'), b['hooks']))) if b.get('hooks') is not None else json.dumps({'apps': hooknames.names()}))",
 ].join("\n");

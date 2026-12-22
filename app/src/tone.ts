@@ -1,4 +1,4 @@
-/** How he said a line of Japanese, as the hub drew it (hub/accent_lesson.py), laid out for the graph. Heights run from 0,
+/** How he said a line of Japanese, as the hub drew it (hub/parts/practice/accent_lesson.py), laid out for the graph. Heights run from 0,
  * the low step, to 1, the high one; presence/tone.js draws the same at the desk. */
 
 import type { Colour, Phrase } from "./practice";

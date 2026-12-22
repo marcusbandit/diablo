@@ -1,6 +1,6 @@
 """Japanese practice at the desk: quick turns with no name, no chime and no thinking sound.
 
-The hub runs the practice (hub/practice.py) and hands over one question at a time with the answers it
+The hub runs the practice (hub/parts/practice/practice.py) and hands over one question at a time with the answers it
 takes and the words that follow a right one. Once a reply of the hub carries a question (keep()), the
 ears' main loop calls run(): it says the question, listens, and sends his answer, until he stops, says a
 name over it, or goes quiet.
@@ -35,6 +35,11 @@ EARLY_TALK_S = 30.0
 REFUSED_MAX = 3
 KIND = "coach"
 CUT = "cut"
+
+
+def coached(get):
+    """Whether the coach is on, from the hub's settings."""
+    return str(get("japanese.coach") or "off").strip().lower() in ("on", "1", "true", "yes")
 
 
 class Waiting:

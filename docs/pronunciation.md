@@ -9,10 +9,10 @@ off, how to put it right, and the line said right, and may try it again.
 phone ─ POST /v1/stt (the clip is there already) ─┐
 ears ── POST /v1/coach/voice ─────────────────────┤
                                                   ▼
-hub/practice.py ── what the line was ──▶ hub/accent.py ── POST /judge ──▶ accent/service.py (diablo-accent)
+hub/parts/practice/practice.py ── what the line was ──▶ hub/parts/accent/accent.py ── POST /judge ──▶ accent/service.py (diablo-accent)
                                           queue of 4, one thread           on the standby hub's box, tailnet only
                                                   │
-hub/accent_lesson.py ◀── what was measured ───────┘
+hub/parts/practice/accent_lesson.py ◀── what was measured ───────┘
    one thing, one fix, a drawing ──▶ the next gap
 ```
 
@@ -46,7 +46,7 @@ not at least 90% sure. Besides that:
   either way.
 - Where a dictionary gives a word more than one accent, each of them is right (`accent/accents.py`: UniDic and Kanjium's list).
   Where no dictionary backs the accent the card draws, the pitch is never called wrong. Of the 116 phrases in
-  hub/practice_words.py that is so for 17.
+  hub/parts/practice/practice_words.py that is so for 17.
 - A length or a stress that is suspect without being sure is not told, but then the line is not called right either.
 - A recording cut so close to the voice that its noise cannot be told needs as much certainty as a whole sentence.
 - A noun that falls after its last mora and goes on with の: most lose the fall there, 男の, and some keep it.
@@ -154,7 +154,7 @@ neither passes, he hears no model and the lesson says the words alone.
 
 ## In the lesson
 
-- **The lesson never waits.** The clip and the line meet in `hub/accent.py` by their words, go on a queue of four and one
+- **The lesson never waits.** The clip and the line meet in `hub/parts/accent/accent.py` by their words, go on a queue of four and one
   thread asks the service. Away, slow or busy, the clip is dropped and nothing is tried twice; after a failure the service is
   left alone for a minute.
 - **The recording is never written down.** It is in memory until it has been looked at, 45 seconds at most. `japanese_said` keeps
@@ -171,7 +171,7 @@ neither passes, he hears no model and the lesson says the words alone.
   cannot be told. It waits while the next question is about the same word. He is also told when a word he used to say wrong is right, and every eighth time that one simply was.
 - **The words that went wrong come back.** `accent.returning()` gives them to `practice.choose()` as something to say: minutes later, and the next
   day when it was off more than once in a row. Each comes once in a session, and three of them at most. This history is apart from the colours. Knowing a word and saying it are two things.
-- **No model writes any of it.** The lines are in `hub/practice_tones.py`, filled in with the morae that were measured.
+- **No model writes any of it.** The lines are in `hub/parts/practice/practice_tones.py`, filled in with the morae that were measured.
 
 The setting `japanese.accent` turns it off. `DIABLO_ACCENT_URL` on the hub points it at another box than the standby's.
 

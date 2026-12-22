@@ -1,7 +1,7 @@
 # Proactive goals
 
 The owner asked on 2026-12-07 for Diablo to act on his goals without being asked: "If I say I would like
-to listen to music more, you are supposed to just start." hub/proactive.py is that, as a small
+to listen to music more, you are supposed to just start." hub/parts/desktop/proactive.py is that, as a small
 framework. A goal is a trigger read from the desk, a question (one spoken line plus a yes or no card)
 and an action that a yes runs. Music is the first one.
 
@@ -59,12 +59,12 @@ not running.
 
 The central card's Settings has an On his own section: a switch for the offers and how long the quiet
 lasts first (10, 20 or 30 minutes), then the new mail announcements: Announce new mail, and under it
-Speak aloud at the desk (docs/mail.md, hub/mailnews.py). It reads `GET /v1/proactive` and writes
+Speak aloud at the desk (docs/mail.md, hub/parts/mail/mailnews.py). It reads `GET /v1/proactive` and writes
 `POST /v1/proactive` `{"enabled", "quiet_min", "mail", "mail_spoken"}` with the hub token.
 
 ## Adding a goal
 
-Add a `Goal` to `GOALS` in hub/proactive.py: its tag, header, question, a few spoken lines, the yes and
+Add a `Goal` to `GOALS` in hub/parts/desktop/proactive.py: its tag, header, question, a few spoken lines, the yes and
 no labels and the lines said after, a `trigger(desk, cfg)` that returns None when the moment is right
 or the reason it is not, and an `act()` that returns `(ok, why)`. Desk work belongs in voice/quiet.py
 as another verb. The shared blockers and limits apply to every goal.
@@ -72,7 +72,7 @@ as another verb. The shared blockers and limits apply to every goal.
 ## Spoken check-ins
 
 The owner asked on 2026-12-09 to be talked to, not only shown cards: "have you eaten today, this thing
-on GitHub happened, something in T3 needs your input." hub/checkins.py runs beside the goals, started
+on GitHub happened, something in T3 needs your input." hub/parts/desktop/checkins.py runs beside the goals, started
 with the hub (not on the standby), and looks every 15 seconds. Each kind has a switch under On his own
 in the central card's Settings (`checkins.meal`, `checkins.github`, `checkins.t3`, `checkins.creatine`,
 all on).
@@ -177,13 +177,13 @@ not gated by any of this (Due reminders, below). Every line is a fixed template,
 
 Until 2026-12-13 the count on the orb said something waited on him and nothing asked him. A T3 question was
 offered once and then forgotten, a thread the hub held for him and an update_task card in `waiting` were
-never spoken, and an `ask_user` question died after an hour or when a newer one came. hub/waiting.py is now
+never spoken, and an `ask_user` question died after an hour or when a newer one came. hub/parts/desktop/waiting.py is now
 the one list of it, and the check-in loop asks it at his desk, aloud and with the choice cards, one thing at
 a time:
 
 - his open `ask_user` questions, also the ones a newer question pushed aside (`asks.desk`),
 - update_task cards in `waiting` (`asks.desk`); his answer reaches Diablo with the card's id,
-- watched T3 threads with a question or an approval, and the ones hub/t3settle.py holds for his word
+- watched T3 threads with a question or an approval, and the ones hub/parts/t3/t3settle.py holds for his word
   (`checkins.t3`); the hub carries that answer to the thread itself.
 
 `GET /v1/needs` and the `needs` event are the list of everything with an action or a decision still open for
@@ -228,7 +228,7 @@ card finishes quietly. A failed card whose thread was settled, deleted or comple
 
 A reminder he set himself is not a nudge. Until 2026-12-12 a due one only became a line in the main
 conversation: nothing said it at the desk, and the app has no notifier for such lines, so it passed
-unnoticed. hub/duereminders.py now takes every due reminder from the reminder service's `POST /v1/notify`
+unnoticed. hub/parts/reminders/duereminders.py now takes every due reminder from the reminder service's `POST /v1/notify`
 (client id `remind-task-<reminder>-<due>-<claimed>`) and sees that it reaches him three ways:
 
 - The phone gets a `notify` command at once, at the desk or away. One no phone picked up is sent again, at
@@ -276,7 +276,7 @@ twice. `reminders.speak` off leaves the card and the phone ping.
 ### Its words run out
 
 A reminder for a meeting was read aloud as still open many hours after it, "in 30 minutes" and all. A reminder is written for the minute it comes due, so every road that says, shows, pings or lists one asks
-hub/moments.py first. It reads the words, the due time and the clock by rules, with no model.
+hub/parts/reminders/moments.py first. It reads the words, the due time and the clock by rules, with no model.
 
 - The words are over at the clock time or time left they name. A wake-up, a bedtime or a "get ready" that names none is over
   half an hour after it came due. "This morning", "tonight" and "today" end with that part of the day. A chore
@@ -300,7 +300,7 @@ hub/moments.py first. It reads the words, the due time and the clock by rules, w
 
 A lights out reminder that said to finish the chapter and put the phone down was said aloud while he
 watched a video at the desk, with the phone unused. What is said, shown on the card and pinged is now worded
-for that moment (hub/reminderfit.py); the stored text never changes.
+for that moment (hub/parts/reminders/reminderfit.py); the stored text never changes.
 
 - Only a reminder whose words assume a moment (the phone, a chapter, a video, a game, the computer) is
   looked at. Everything else goes out as written, with no look and no model.
@@ -370,7 +370,7 @@ one still open. A snooze of one keeps the flag.
 ## Bedtime reading
 
 The owner asked on 2026-12-11: "remind me on my phone if you can see that I'm reading manhwa for a long
-time ... I enjoy your presence everywhere, so why not just use that presence." hub/bedtime.py runs
+time ... I enjoy your presence everywhere, so why not just use that presence." hub/parts/phone/bedtime.py runs
 beside the check-ins, on the main hub only, and looks every 30 seconds.
 
 - Lights out comes from his reminders: the daily one whose text says lights out (`remind list`), the
@@ -397,7 +397,7 @@ claimed counts even when its answer comes late, and one it refuses (notification
 
 ## Waking up and sleeping
 
-hub/wakeup.py wakes him only when he is asleep and has slept enough, holds reminders while he sleeps, and
+hub/parts/phone/wakeup.py wakes him only when he is asleep and has slept enough, holds reminders while he sleeps, and
 switches the lamps off once he has fallen asleep with them on. Only the main hub runs it.
 
 His watch's nights reach the hub hours after he wakes (Fitbit writes a night into Health Connect once it is

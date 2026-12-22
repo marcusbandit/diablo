@@ -424,7 +424,7 @@ def claim(conv, since, turn=None):
     return [block(one) for one in found if not one["deleted"]]
 
 
-# What a standby wrote while it served, and putting it back on the hub (hub/standby.py).
+# What a standby wrote while it served, and putting it back on the hub (hub/parts/standby/standby.py).
 
 def changed_since(since):
     """The ids of the artifacts changed in any way since then."""

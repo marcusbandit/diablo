@@ -8,13 +8,13 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SHIM = ROOT.parent / "hub" / "modules" / "reminders.py"
+SHIM = ROOT.parent / "hub" / "parts" / "reminders" / "reminders.py"
 
 
 def load_shim(remind_bin):
     os.environ["DIABLO_REMIND_BIN"] = remind_bin
     sys.path.insert(0, str(ROOT.parent))
-    import hub.modules.reminders as module
+    import hub.parts.reminders.reminders as module
 
     module.REMIND = remind_bin
     module._cache.clear()

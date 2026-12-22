@@ -12,7 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from evals.tutor import __main__ as evaluate
 from evals.tutor.lines import LINES
-from hub import answers, coach, green, japanesefirst, practice, practice_aids, server, settings, teaching, tutor
+from hub import answers, japanesefirst, server, settings
+from hub.parts.practice import coach, green, practice, practice_aids, teaching, tutor
 from hub.parts.practice import store as practicestore
 from tests.test_practice import HEADERS, NOW, Base, ServerCase
 

@@ -13,8 +13,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, checkins, clock, db, deskbox, devices, duty, events, localenv, personas, proactive, questions, server, settings
-from hub.modules import meals
+from hub import brains, clock, db, deskbox, devices, duty, events, localenv, personas, questions, server, settings
+from hub.parts.desktop import checkins, proactive
+from hub.parts.meals import meals
 from hub.parts.meals import store as mealstore
 
 TOKEN = "test-token"
@@ -410,7 +411,7 @@ class T3LoopCase(LoopBase):
                 return request
             return {"sequence": 1}
 
-        with mock.patch("hub.t3link.call_tool", side_effect=call_tool):
+        with mock.patch("hub.parts.t3.t3link.call_tool", side_effect=call_tool):
             request_id, found = checkins.read_request("box", "thread-1")
             line, block = checkins.pick_block({"env": "box", "thread_id": "thread-1", "title": "Fix", "request_id": request_id,
                                                "questions": found, "answers": {}}, 0)
@@ -439,7 +440,7 @@ class MoreT3Case(LoopBase):
     def test_the_full_label_goes_back_to_t3(self):
         long = "Use the existing worker pool and add a retry queue for the jobs that time out (Recommended)"
         question = {"id": "q", "question": "How?", "options": [{"label": "Start over"}, {"label": long}]}
-        with mock.patch("hub.t3link.call_tool", side_effect=self.tool(question)):
+        with mock.patch("hub.parts.t3.t3link.call_tool", side_effect=self.tool(question)):
             request_id, found = checkins.read_request("box", "thread-1")
             line, block = checkins.pick_block({"env": "box", "thread_id": "thread-1", "title": "Fix", "request_id": request_id,
                                                "questions": found, "answers": {}}, 0)
@@ -450,7 +451,7 @@ class MoreT3Case(LoopBase):
 
     def test_a_multi_pick_question_stays_in_t3(self):
         question = {"id": "q", "question": "Which?", "multiSelect": True, "options": [{"label": "A"}, {"label": "B"}]}
-        with mock.patch("hub.t3link.call_tool", side_effect=self.tool(question)):
+        with mock.patch("hub.parts.t3.t3link.call_tool", side_effect=self.tool(question)):
             self.assertEqual(checkins.read_request("box", "thread-1"), (None, "multi"))
 
 
@@ -552,7 +553,7 @@ class ServerCase(LoopBase):
         with mock.patch.object(server.brains, "ask", mock.AsyncMock(return_value=turn)) as ask, \
                 mock.patch.object(server, "publish"), \
                 mock.patch.object(server.lockguard, "for_turn", return_value=mock.Mock(restricted=True)), \
-                mock.patch("hub.t3link.call_tool") as tool:
+                mock.patch("hub.parts.t3.t3link.call_tool") as tool:
             self.client.post("/v1/chat", headers=HEADERS, json={"text": "option two", "source": "voice"})
         tool.assert_not_called()
         ask.assert_called_once()
@@ -583,7 +584,7 @@ class StreamPersonaCase(ServerCase):
         self.assertEqual(lines[-1]["done"]["voice"]["persona"], personas.MILIM)
 
     def test_a_voice_picked_in_the_turn_goes_out_before_the_next_line(self):
-        from hub import voicebook
+        from hub.parts.voices import voicebook
         calm = "4ded85577e3243dcae310903d0ae75cc"
         path = str(Path(self.tmp.name) / "voices.json")
         voicebook.save([{"id": calm, "name": "British butler", "gender": "male", "moods": ["calm"], "speed": 0.98}], path)

@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 
 from hub import db, devices, duty, lockguard, modules, sections, server, toolcall, tools
-from hub.modules import groceries
+from hub.parts.groceries import groceries
 from hub.parts.groceries import store as grocerystore
 
 TOKEN = "test-token"

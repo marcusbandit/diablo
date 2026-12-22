@@ -18,8 +18,10 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient
 
-from hub import agent, answering, bot, brains, closing, db, deliver, devices, duty, lockguard, proactive, questions, route, server
-from hub.modules import reminders
+from hub import agent, answering, brains, closing, db, deliver, devices, duty, lockguard, questions, route, server
+from hub.parts.telegram import bot
+from hub.parts.desktop import proactive
+from hub.parts.reminders import reminders
 from hub.parts.reminders import cards as schedulecards
 from hub.parts.reminders import schedules, scheduling
 

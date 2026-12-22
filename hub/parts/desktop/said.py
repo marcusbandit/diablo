@@ -2,7 +2,8 @@
 
 import asyncio
 
-from ... import answering, approval, brains, interview, parts, personas, proactive, questions, waiting
+from ... import answering, approval, brains, parts, personas, questions
+from . import interview, proactive, waiting
 
 
 async def interviewed(line):
@@ -13,7 +14,7 @@ async def interviewed(line):
 
 
 async def put_off(line):
-    """ "Later" or "ask me in an hour" to something the hub just asked at his desk (hub/waiting.py): asked
+    """ "Later" or "ask me in an hour" to something the hub just asked at his desk (hub/parts/desktop/waiting.py): asked
     again when he is back after that."""
     noted = await asyncio.to_thread(waiting.put_off, line.text, to=line.to) if line.plain else None
     if noted is None:
@@ -23,7 +24,7 @@ async def put_off(line):
 
 
 async def offered(line):
-    """A short yes or no to an offer Diablo made on his own (hub/proactive.py), the way a tap on its card
+    """A short yes or no to an offer Diablo made on his own (hub/parts/desktop/proactive.py), the way a tap on its card
     is. When the line is no answer to it, or he was asked something else since, the offer goes away. A yes
     to one of them never takes the other one's offer."""
     if not line.plain:

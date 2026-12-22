@@ -11,7 +11,7 @@ folders, and every file in them has one writer, so nothing ever conflicts:
 
 The standby box and the Pi also pass the files on between each other, so the Pi stays current from
 the standby box while the desktop box is off. The Diablo hub writes its own inbox file,
-`diablo-<hostname>.jsonl`, through its `workout_log` tool (hub/modules/workout.py).
+`diablo-<hostname>.jsonl`, through its `workout_log` tool (hub/parts/workout/workout.py).
 
 `pushup` carries an allow-list `.stignore` on both boxes, so the daemon's own state files
 (`next_due`, `day_start` and the rest) stay local:
@@ -103,7 +103,7 @@ few sets of one exercise:
     {"id": "diablo-6f5e4d3c2b1a", "ts": 1793903690, "logged": 1793903690, "result": "manual", "exercise": "push-ups", "did": 10, "session_id": "s-0a1b2c3d4e", "set_no": 2, "source": "app"}
     {"id": "diablo-0f0e0d0c0b0a", "ts": 1793903800, "logged": 1793903800, "result": "close", "session_id": "s-0a1b2c3d4e", "source": "diablo"}
 
-- `exercise` is always one id from `hub/modules/exercises.py`, which uses the `EXERCISES` keys
+- `exercise` is always one id from `hub/parts/workout/exercises.py`, which uses the `EXERCISES` keys
   where pushup knows the move, so there are no near duplicates. Moves that never come up on a card
   (bench press, chin-ups, deadlifts and the rest) are in `catalog.LOGGED`, so a logged set lands on
   the muscles it worked instead of counting as push.

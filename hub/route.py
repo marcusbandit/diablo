@@ -658,7 +658,7 @@ def desktop_action(answer, text, desktop):
     route.desktop_light_threshold 0.6 for the rest), the line short unless it is music or sound, and the
     target clear: a named window jev is unsure of, or a workspace with no number, goes
     to Claude instead of a guess. A "new thread" line is never one: the hub makes that T3
-    thread itself (hub/newthread.py), where a new tab or window would be a wrong guess.
+    thread itself (hub/parts/t3/newthread.py), where a new tab or window would be a wrong guess.
     """
     if not answer or not desktop:
         return None

@@ -249,7 +249,7 @@ def japanese_grammar_add(point, how, now, lang="ja"):
 
 
 def japanese_said_add(row, lang="ja"):
-    """Keeps how he said a word once (hub/accent.py): no recording, only what was measured. Returns its id."""
+    """Keeps how he said a word once (hub/parts/accent/accent.py): no recording, only what was measured. Returns its id."""
     keys = ("word", "line", "reading", "at", "session", "right", "problem", "mora", "sure", "again")
     with db.write() as conn:
         cur = conn.execute(f"INSERT INTO japanese_said ({', '.join(keys)}, detail, lang) VALUES ({', '.join('?' * (len(keys) + 2))})",

@@ -7,7 +7,8 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from ... import coach, furigana, green, parts, practice, practice_settings, stt, wordtap
+from ... import furigana, parts, stt
+from . import coach, green, practice, practice_settings, wordtap
 from . import confirmwords
 
 router = APIRouter()
@@ -32,7 +33,7 @@ def coach_view():
 
 @router.get("/v1/coach/words")
 def coach_words():
-    """His Japanese words by colour (hub/green.py), and on how many separate days a green one was right."""
+    """His Japanese words by colour (hub/parts/practice/green.py), and on how many separate days a green one was right."""
     return {"words": coach.colour_list(), "green_days": green.days_needed(), "said": parts.ask("words said") or {}}
 
 
@@ -63,7 +64,7 @@ class PracticeSettingsIn(BaseModel):
 
 @router.get("/v1/coach/settings")
 def coach_settings():
-    """The practice settings with what each may be (hub/practice_settings.py)."""
+    """The practice settings with what each may be (hub/parts/practice/practice_settings.py)."""
     return practice_settings.read()
 
 

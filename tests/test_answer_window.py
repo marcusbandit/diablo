@@ -20,7 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import answering, answerwindow, brains, context, db, devices, duty, intro, personas, route, server, standby
+from hub import answering, answerwindow, brains, context, db, devices, duty, intro, personas, route, server
+from hub.parts.standby import standby
 from hub.parts.desktop import said as desksaid
 from hub.parts.workout import said as workoutsaid
 from voice import ears, timeline
