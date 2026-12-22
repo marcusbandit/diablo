@@ -45,6 +45,11 @@ export function asksIn(list: Pending[], sectionId: string): Pending[] {
   return list.filter((q) => answerable(q) && (q.section || MAIN_SECTION) === sectionId);
 }
 
+/** The questions a typed line may answer before the ones that take only a tap. */
+export function typedFirst(asks: Pending[]): Pending[] {
+  return [...asks].sort((a, b) => Number(a.allow_text === false) - Number(b.allow_text === false));
+}
+
 /** The picks after a tap: a single question answers with that one, a multi one toggles it. */
 export function togglePick(picked: number[], index: number, multi: boolean): number[] {
   if (!multi) return [index];

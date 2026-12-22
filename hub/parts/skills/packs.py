@@ -50,6 +50,7 @@ PART = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_ .@+-]{0,79}$")
 SKIPPED = {"node_modules", "__pycache__", "__MACOSX"}
 TURNS = re.compile("[\u202a-\u202e\u2066-\u2069\U000e0000-\U000e0fff]")
 UNSEEN = re.compile("[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200e\u200f\u2028\u2029\u2060-\u2065\u206a-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb\U0001bca0-\U0001bca3\U0001d173-\U0001d17a]")
+HOST = re.compile(r"^(?:[A-Za-z0-9._-]+|[0-9A-Fa-f:.]+)$")
 GITHUB = re.compile(r"^/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/(tree|blob)/([^/]+)(?:/(.+?))?)?/?$")
 _lock = threading.Lock()
 _held = {}
@@ -85,7 +86,7 @@ def fetch(url, transport=None):
                 where.port
             except ValueError:
                 refuse("link")
-            if where.scheme != "https" or not where.hostname or where.username or where.password or not url.isascii() or not url.isprintable():
+            if where.scheme != "https" or not HOST.match(where.hostname or "") or where.username or where.password or not url.isascii() or not url.isprintable():
                 refuse("link")
             try:
                 with client.stream("GET", url, headers={"Accept-Encoding": "identity"}, timeout=httpx.Timeout(20, connect=8)) as reply:
@@ -182,14 +183,14 @@ def homes(paths):
 
 
 def from_upload(files):
-    """The files he picked, each {"path", "data"} with the data in base64, or a single zip."""
+    """The files he picked, each {"path", "data"} with the data in base64 or None for one too large to send, or a single zip."""
     out = {}
     for each in files[:MEMBERS]:
         try:
-            data = base64.b64decode(each["data"], validate=True)
+            data = None if each["data"] is None else base64.b64decode(each["data"], validate=True)
         except (binascii.Error, ValueError):
             refuse("no_skill")
-        out[placed(each["path"])] = data if len(data) <= FILE_BYTES or len(files) == 1 else None
+        out[placed(each["path"])] = data if data is None or len(data) <= FILE_BYTES or len(files) == 1 else None
     out.pop("", None)
     if len(out) == 1:
         path, data = next(iter(out.items()))
@@ -324,13 +325,18 @@ def skills_in(files, named):
     return out
 
 
+def owner_of(source):
+    """Whose skills these are: a whole repo on GitHub, whichever folder of it he gave, or else the very same link."""
+    return "/".join(source.split("/")[:3]) if source.startswith("github.com/") else source
+
+
 def standing(skill, source):
     """What is there under its name now: "" for nothing, "update", or "edited" when he changed it since. Raises SkillProblem when it is another one."""
     folder = skillbook.place(skill.name)
     if not folder.exists():
         return ""
     came = skillbook.pack_of(folder)
-    if not came or not source or came.get("source") != source:
+    if not came or not source or owner_of(str(came.get("source"))) != owner_of(source):
         refuse("taken")
     try:
         return "update" if skillbook.stamp((folder / "SKILL.md").read_text()) == came.get("stamp") else "edited"
@@ -348,7 +354,7 @@ def shown(skill, source):
             problem = taken
     return {"name": skill.name, "description": skill.description, "steps": skill.steps, "there": there, "problem": problem.code if problem else "", "line": skill.line,
             "files": [{"path": path, "text": text, "runs": PurePosixPath(path).suffix.lower() in RUN} for path, text in skill.files.items()],
-            "left_out": skill.left[:LEFT_MOST], "touches": touches.of(skill.steps, skill.files, skill.tools)}
+            "left_out": skill.left[:LEFT_MOST], "touches": touches.of(skill.steps, skill.files, skill.tools, [path for path in skill.files if PurePosixPath(path).suffix.lower() in RUN])}
 
 
 def look(source, files, named):

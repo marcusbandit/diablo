@@ -205,6 +205,10 @@ class Context:
             self.ui.fail(str(problem))
             return None
 
+    def voice_settings(self):
+        found = self.voice_config()
+        return found.data if found else {}
+
     def hub_url(self):
         url = self.env.get("DIABLO_HUB_URL")
         if not url and self.plays("hub") and self.env.get("DIABLO_HUB_BIND"):

@@ -6,6 +6,7 @@ already uses. Idle has no source on the desk yet, so it stays the null one and i
 """
 
 import re
+import socket
 import subprocess
 
 from . import base, null
@@ -356,6 +357,12 @@ class Lock(null.NullLock):
         found = state.get("locked") if isinstance(state, dict) else None
         return found if isinstance(found, bool) else None
 
+    def secured(self):
+        """The guard's own look, the one the hub runs over ssh, so both always count the same as locked."""
+        from hub import lockguard
+
+        return {"locked": True, "unlocked": False}.get(lockguard.probe(target=socket.gethostname()))
+
     def lock(self):
         from .. import apps
 
@@ -421,11 +428,25 @@ class Ipc(null.NullIpc):
         return mailbox.listen(path, sink, name)
 
 
+class Overlay(null.NullOverlay):
+    """presence/, for as long as the module is on; with it off this answers as the null one does."""
+
+    def draws(self):
+        from .. import modules
+
+        return modules.on("presence")
+
+    def boxes(self):
+        from .. import clean
+
+        return clean.boxes()
+
+
 class LinuxHyprland(null.NullPlatform):
     name = "linux_hyprland"
     CAPABILITIES = frozenset({
         base.AUDIO, base.MIXER, base.WINDOWS, base.INPUT, base.CAPTURE, base.OCR, base.ACCESSIBILITY,
-        base.CLIPBOARD, base.MEDIA, base.LOCK, base.NOTIFY, base.LAUNCH, base.IPC,
+        base.CLIPBOARD, base.MEDIA, base.LOCK, base.NOTIFY, base.LAUNCH, base.IPC, base.OVERLAY,
     })
 
     def __init__(self):
@@ -443,3 +464,4 @@ class LinuxHyprland(null.NullPlatform):
         self.notify = Notify()
         self.launch = Launch()
         self.ipc = Ipc()
+        self.overlay = Overlay()

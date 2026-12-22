@@ -5,7 +5,6 @@ import os
 import re
 import shlex
 import socket
-import subprocess
 import uuid
 
 from ... import deskbox, owner
@@ -208,16 +207,14 @@ def play_at_desk(arguments, run=None):
     here = [p for p in paths if os.path.isfile(p)]
     if sum(os.path.getsize(p) for p in here) > CLIPS_MAX_BYTES:
         return "the clips are over 100 MB together"
-    run = run or subprocess.run
     host = deskbox.host_name()
     if socket.gethostname() == host or not here:
         targets = paths
     else:
         folder = f"{DESK_CLIPS}/{uuid.uuid4().hex[:12]}"
-        ssh = ["-o", "ConnectTimeout=8", "-o", "BatchMode=yes"]
         targets = []
         try:
-            made = run(["ssh", *ssh, host, f"mkdir -p {shlex.quote(folder)}"], capture_output=True, text=True, timeout=20)
+            made = deskbox.shell(f"mkdir -p {shlex.quote(folder)}", timeout=20, host=host, run=run)
             if made.returncode != 0:
                 return f"could not reach {host}: {(made.stderr or '').strip()[-200:]}"
             for i, path in enumerate(paths):
@@ -226,12 +223,12 @@ def play_at_desk(arguments, run=None):
                     continue
                 safe = re.sub(r"[^\w.-]", "_", os.path.basename(path))
                 target = f"{folder}/{i:02d}-{safe}"
-                sent = run(["scp", "-q", *ssh, path, f"{host}:{target}"], capture_output=True, text=True, timeout=120)
+                sent = deskbox.copy(path, target, timeout=120, host=host, run=run)
                 if sent.returncode != 0:
                     return f"could not copy {os.path.basename(path)} to {host}: {(sent.stderr or '').strip()[-200:]}"
                 targets.append(f"~/{target}")
-        except (OSError, subprocess.TimeoutExpired) as error:
-            return f"could not copy the clips to {host}: {error}"
+        except deskbox.Unreachable as error:
+            return f"could not copy the clips to {host}: {error.__cause__}"
     try:
         done = deskbox.run(["python3", "-m", "voice.quiet", "clip", *targets], timeout=40, run=run)
     except deskbox.Unreachable as error:
@@ -249,7 +246,7 @@ def play_at_desk(arguments, run=None):
 
 
 def review_wake_clips(arguments, run=None):
-    """One step of the near miss review, run in the ears on the desktop box (voice/nearmiss.py), which
+    """One step of the near miss review, run in the ears on the desktop box (voice/modules/nearmiss/nearmiss.py), which
     hold the clips: they never leave that box."""
     action = str(arguments.get("action") or "next")
     clip = str(arguments.get("id") or "").strip()

@@ -125,7 +125,7 @@ def his(caller):
 def looked(body):
     """The look at a link, or at the files he picked."""
     picked = body.get("files") if isinstance(body, dict) else None
-    if isinstance(picked, list) and picked and all(isinstance(each, dict) and isinstance(each.get("path"), str) and isinstance(each.get("data"), str) for each in picked):
+    if isinstance(picked, list) and picked and all(isinstance(each, dict) and isinstance(each.get("path"), str) and isinstance(each.get("data"), str | None) for each in picked):
         return packs.look("", *packs.from_upload(picked))
     if isinstance(body, dict) and isinstance(body.get("link"), str) and 0 < len(body["link"]) <= 2000:
         return packs.look(*packs.from_link(body["link"], transport))

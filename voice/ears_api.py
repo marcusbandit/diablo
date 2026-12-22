@@ -18,7 +18,7 @@
                                      {"kind": "activation" or "training", "word", "id"} one of a
                                      name's recordings
     POST /v1/ears/review             {"action", "id"} one step through the near misses, sounds that came
-                                     close to a name and woke nobody (voice/nearmiss.py): next, yes,
+                                     close to a name and woke nobody (voice/modules/nearmiss/nearmiss.py): next, yes,
                                      no, skip, again, stop or status; yes, no and skip name the clip
     POST /v1/ears/duck               {"on", "level"} the setting for turning other sound down
                                      while he talks; {"keep_up": bool} keeps it up for this
@@ -53,7 +53,7 @@ from pathlib import Path
 from urllib.parse import parse_qs
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import clips, duck, nearmiss, platform, wake, wakeclips
+from . import clips, duck, modules, platform, wake, wakeclips
 
 log = logging.getLogger("diablo.ears.api")
 
@@ -423,6 +423,10 @@ class Controller:
         return (200, {"ok": True, "seconds": round(seconds, 2)}) if ok else (409, {"ok": False, "why": why})
 
     def review(self, body):
+        if not modules.on("nearmiss"):
+            return 409, {"ok": False, "why": "near misses are switched off on this desk"}
+        from .modules.nearmiss import nearmiss
+
         def play(path):
             code, found = self.clip({"paths": [str(path)]})
             return code == 200, str(found.get("why") or found.get("error") or "")

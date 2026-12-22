@@ -1,4 +1,4 @@
-"""The live session's rules, with a made-up window and judges that answer when the test says so (voice/live.py)."""
+"""The live session's rules, with a made-up window and judges that answer when the test says so (voice/modules/live/live.py)."""
 
 import io
 import json
@@ -7,7 +7,8 @@ import threading
 
 import pytest
 
-from voice import live, livelog, reflex
+from voice.modules.live import live, livelog
+from voice import reflex
 
 
 @pytest.fixture(autouse=True)

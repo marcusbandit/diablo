@@ -5,7 +5,7 @@ import { sseParser } from "./sse";
 import type { Artifact, ArtifactAbout, ArtifactHead, ArtifactListed } from "./artifacts";
 import type { BrainChoices, BrainPart, BrainPatch, FallbackCase, Fallbacks, KeyRow, ModelInfo, SettingRow, SettingsInfo } from "./settings";
 import type { Connection, ConnectionChange, ConnectionTool, Gate, NewConnection, SignInStart } from "./connections";
-import type { SkillList, SkillText, WholeSkill } from "./skills";
+import type { PickedFile, SkillList, SkillLook, SkillText, WholeSkill } from "./skills";
 import type {
   Block,
   BrainInfo,
@@ -465,6 +465,16 @@ export class Hub {
 
   skill(name: string): Promise<WholeSkill> {
     return this.request("GET", `/v1/skills/${encodeURIComponent(name)}`);
+  }
+
+  /** Takes skills in from a link or from picked files and shows them. Nothing is kept. */
+  lookAtSkills(from: { link: string } | { files: PickedFile[] }): Promise<SkillLook> {
+    return this.request("POST", "/v1/skills/look", from);
+  }
+
+  /** Keeps these skills of a look just as it showed them. */
+  installSkills(id: string, names: string[]): Promise<SkillList> {
+    return this.request("POST", "/v1/skills/install", { id, names });
   }
 
   addSkill(name: string, text: SkillText): Promise<SkillList> {

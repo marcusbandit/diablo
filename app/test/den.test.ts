@@ -78,6 +78,7 @@ describe("lettered choices", () => {
     expect(paired([{ label: "text", value: "milk" }])).toBe(true);
     expect(paired([{ label: "text", value: "milk" }], "more")).toBe(false);
     expect(paired([{ label: "text", value: "m".repeat(60) }])).toBe(false);
+    expect(paired([{ label: "text", value: "牛乳を買う" }])).toBe(false);
     expect(paired([{ label: "a long argument name", value: "milk" }])).toBe(false);
   });
 

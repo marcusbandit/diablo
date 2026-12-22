@@ -1,9 +1,9 @@
-"""A live session on names said in full: code settles them, with no judge asked which (voice/live.py, named)."""
+"""A live session on names said in full: code settles them, with no judge asked which (voice/modules/live/live.py, named)."""
 
 import pytest
 from test_live import Talk, thing
 
-from voice import live
+from voice.modules.live import live
 
 
 def found(text, *names, start=0, going=False):

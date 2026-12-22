@@ -49,9 +49,9 @@ def programs(text, known=False):
     return out
 
 
-def of(steps, files, tools):
-    """{"programs", "sites", "files", "tools"}, each without doubles."""
-    run = []
+def of(steps, files, tools, own=()):
+    """{"programs", "sites", "files", "tools"}, each without doubles. `own` are the programs it brings along."""
+    run = list(own)
     for _, name, held in FENCE.findall(steps):
         run += programs(held, known=name.lower() not in SHELL)
     for held in INLINE.findall(steps):

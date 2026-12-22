@@ -123,8 +123,10 @@ READS_EMPTY = {
     ("windows", "look"): None, ("windows", "holder"): "", ("media", "statuses"): {},
     ("capture", "screenshot"): None, ("ocr", "ocr"): None, ("accessibility", "available"): False,
     ("accessibility", "listing"): None,
-    ("clipboard", "read"): None, ("media", "players"): {}, ("media", "playing"): [], ("media", "status"): "", ("lock", "locked"): None,
+    ("clipboard", "read"): None, ("media", "players"): {}, ("media", "playing"): [], ("media", "status"): "",
+    ("lock", "locked"): None, ("lock", "secured"): None,
     ("idle", "idle_s"): None, ("launch", "apps"): [], ("launch", "find_app"): None,
+    ("overlay", "draws"): False, ("overlay", "boxes"): [],
 }
 
 SAYS_WHY = {("windows", "find"), ("capture", "grab"), ("capture", "monitor"), ("ocr", "read")}
@@ -160,7 +162,7 @@ def test_every_protocol_method_has_a_null_one():
     protocols = {"audio": base.Audio, "mixer": base.Mixer, "windows": base.Windows, "input": base.Input,
                  "capture": base.Capture, "ocr": base.Ocr, "accessibility": base.Accessibility,
                  "clipboard": base.Clipboard, "media": base.Media, "lock": base.Lock, "idle": base.Idle,
-                 "notify": base.Notify, "launch": base.Launch, "ipc": base.Ipc}
+                 "notify": base.Notify, "launch": base.Launch, "ipc": base.Ipc, "overlay": base.Overlay}
     assert set(protocols) == set(base.SEAMS)
     for seam, protocol in protocols.items():
         wanted = {n for n, _ in inspect.getmembers(protocol, inspect.isfunction) if not n.startswith("_")}
@@ -170,11 +172,25 @@ def test_every_protocol_method_has_a_null_one():
 
 # ---- linux with hyprland ------------------------------------------------------
 
+def test_the_lock_is_secured_as_the_hubs_guard_counts_it(monkeypatch):
+    from hub import lockguard
+
+    lock, ran = linux_hyprland.LinuxHyprland().lock, []
+    for said, hint, secured in (("true", "no", True), ("false", "yes", True), ("false", "no", False), ("no compositor", "no", None)):
+        def run(argv, **_):
+            ran.append(argv)
+            return SimpleNamespace(returncode=0, stdout=f"{said}\n{lockguard.MARK}\nActive=yes\nLockedHint={hint}\n")
+
+        monkeypatch.setattr(lockguard.probe, "__defaults__", (run, None))
+        assert lock.secured() is secured
+    assert ran == [["bash", "-c", lockguard.PROBE]] * 4
+
+
 def test_linux_hyprland_reports_what_it_implements():
     adapter = linux_hyprland.LinuxHyprland()
     caps = adapter.capabilities()
     assert caps == {"audio", "mixer", "windows", "input", "capture", "ocr", "accessibility", "clipboard", "media",
-                    "lock", "notify", "launch", "ipc"}
+                    "lock", "notify", "launch", "ipc", "overlay"}
     assert caps <= set(base.SEAMS)
     for seam in base.SEAMS:
         part = type(getattr(adapter, seam))

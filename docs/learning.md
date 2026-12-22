@@ -36,6 +36,27 @@ The start-up copy (`brains.install_skills`) only replaces the folders the repo s
 the ones it stopped shipping. It never touches a folder with the marker; if the repo ever ships
 a skill with the same name as a learned one, the learned one is renamed `<name>-learned` first.
 
+## Skills from elsewhere
+
+The Skills page installs a skill from a link (a repo, a folder or a file on GitHub, a zip, or one `SKILL.md`) or from a folder or
+a file he picks there (hub/parts/skills/packs.py). It goes in two steps:
+
+1. A look takes everything in and keeps nothing. He sees each skill with its whole text as it is written, its files, what is left
+   out, and what it can touch: the programs it runs, the sites and files it names, and the tools it asks for
+   (hub/parts/skills/touches.py). That list is read from its words. It helps him decide and is no fence: what a skill leads to
+   still passes the guards every turn has.
+2. His yes installs just what the look held, all of what he picked or none, within 15 minutes. Only a device he paired may look or
+   install. The hub's own token, which a session can reach, may not.
+
+- Only the name, the description, the steps and the text files are taken over. `allowed-tools`, hooks and anything else at the
+  top of a `SKILL.md` are dropped, and so are hidden files, links, and files that are no text, hold a secret or are over 128 KB.
+- The checks above hold for it, with 48 KB for the text, and the rules hold for its files too. A line that breaks one is shown. Text
+  that turns the reading direction around or hides letters is refused, and other signs nobody sees are taken out.
+- A link is https, goes to public addresses alone and through at most five redirects, and brings at most 25 MB. A zip is never unpacked past
+  the size of the files a skill may have.
+- An installed skill is a learned one with a `.pack.json` that says where it came from. The same source may replace it, and he is told
+  first when he changed it himself. It never replaces a skill from elsewhere, one he wrote, or one that ships.
+
 ## Learning a skill after a turn that worked
 
 After a claude turn with at least five tool calls, a reply, and no error, the hub queues a

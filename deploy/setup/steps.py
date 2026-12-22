@@ -864,8 +864,18 @@ def install_user_unit(ctx, name, start=True):
     return not start or unit_active(ctx, name)
 
 
+def offers(ctx, mid):
+    """Whether this checkout has a module and he did not switch it off in config.toml."""
+    from voice import modules
+
+    return mid in modules.found() and modules.enabled(mid, ctx.voice_settings())
+
+
 def orb(ctx):
     ui = ctx.ui
+    if not offers(ctx, "presence"):
+        ui.note(t("components.off", title=t("orb.title")))
+        return Outcome(DONE)
     if not ctx.sys.which("qs"):
         ui.fail(t("orb.no_quickshell"))
         return Outcome(FAILED, t("orb.no_quickshell"))
@@ -896,7 +906,7 @@ def hue(ctx):
     problems = []
     if not ctx.hub_up() or not ctx.put_settings({"hue_bridge_ip": host, "hue_app_key": key}):
         problems.append(t("hue.hub_later"))
-    if ctx.plays("desktop") and ui.confirm("hue.room", t("hue.room"), False):
+    if ctx.plays("desktop") and offers(ctx, "room") and ui.confirm("hue.room", t("hue.room"), False):
         ran = system.run([ctx.paths.repo / "room" / "install.sh"], cwd=ctx.paths.repo / "room", timeout=600)
         if ran.ok:
             ui.ok(t("hue.room_ok"))
@@ -936,10 +946,12 @@ def reminders(ctx):
 
 def camera(ctx):
     ui, system, problems = ctx.ui, ctx.sys, []
-    devices = system.cameras()
+    devices = system.cameras() if offers(ctx, "camera") else []
     if devices:
         ui.ok(t("camera.found", count=len(devices)))
-    device = ctx.ask_key("DIABLO_CAMERA_DEVICE", discovered=devices[0] if devices else "", describe=True)
+    device = ""
+    if offers(ctx, "camera"):
+        device = ctx.ask_key("DIABLO_CAMERA_DEVICE", discovered=devices[0] if devices else "", describe=True)
     if device and ui.confirm("camera.more", t("camera.more"), False):
         ask_prefix(ctx, "DIABLO_CAMERA_", skip={"DIABLO_CAMERA_DEVICE", "DIABLO_CAMERA_URL"})
     ctx.save_env()
@@ -950,7 +962,7 @@ def camera(ctx):
         else:
             problems.append(t("camera.failed"))
             ui.fail(t("camera.failed"))
-    if device and ui.confirm("camera.vision", t("camera.vision"), False):
+    if device and offers(ctx, "vision") and ui.confirm("camera.vision", t("camera.vision"), False):
         ask_prefix(ctx, "DIABLO_VISION_")
         ctx.save_env()
         ran = system.run([ctx.paths.repo / "deploy" / "vision-install.sh"], cwd=ctx.paths.repo, timeout=RUN_LONG)

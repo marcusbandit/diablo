@@ -4,6 +4,7 @@ import { errorText, useHub, useHubEvents } from "../../lib/hub";
 import { useToast } from "../../lib/toast";
 import { Icon } from "../../ui/Icon";
 import { ForgottenCard, SkillCard } from "./SkillCard";
+import { SkillInstall } from "./SkillInstall";
 import { SkillForm, type SkillDraft } from "./SkillForm";
 import { learnedOf, shippedOf, type Tab } from "./titles";
 import { WORDS as W } from "./words";
@@ -16,6 +17,7 @@ export function Skills() {
   const [error, setError] = useState("");
   const [tab, setTab] = useState<Tab>("learned");
   const [form, setForm] = useState<{ key: number; skill?: WholeSkill; start: SkillDraft } | null>(null);
+  const [installing, setInstalling] = useState(false);
   const asked = useRef(0);
 
   const tabs = useRef<HTMLDivElement>(null);
@@ -79,9 +81,14 @@ export function Skills() {
     <div className="page nod-page">
       <div className="pagehead">
         <h1>{W.title}</h1>
-        <button type="button" className="button primary" disabled={!list} onClick={() => open({ start: { name: "", description: "", steps: "" } })}>
-          <Icon name="add" size={15} /> {W.new}
-        </button>
+        <div className="skill-new">
+          <button type="button" className="button" disabled={!list} onClick={() => setInstalling(true)}>
+            <Icon name="down" size={15} /> {W.install}
+          </button>
+          <button type="button" className="button primary" disabled={!list} onClick={() => open({ start: { name: "", description: "", steps: "" } })}>
+            <Icon name="add" size={15} /> {W.new}
+          </button>
+        </div>
       </div>
 
       <div className="filter-toolbar">
@@ -149,6 +156,15 @@ export function Skills() {
         </>
       )}
 
+      {installing ? (
+        <SkillInstall
+          onClose={() => setInstalling(false)}
+          onSave={async (work) => {
+            await change(work);
+            setTab("learned");
+          }}
+        />
+      ) : null}
       {form ? (
         <SkillForm
           key={form.key}

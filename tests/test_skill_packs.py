@@ -126,7 +126,7 @@ class TestLooking(Case):
         press = found["skills"][1]
         self.assertEqual(press["files"], [{"path": "scripts/dry.py", "text": "print('dry')\n", "runs": True}])
         self.assertEqual(press["left_out"], ["photo.png"])
-        self.assertEqual(press["touches"], {"programs": ["sudo", "rsync", "curl"], "sites": ["flowers.example.com"],
+        self.assertEqual(press["touches"], {"programs": ["scripts/dry.py", "sudo", "rsync", "curl"], "sites": ["flowers.example.com"],
                                             "files": ["~/Garden/notes.md", "~/Garden", "/mnt/copy"], "tools": ["Bash(curl:*)", "mcp__garden__list"]})
         self.assertEqual(self.installed(), ["alpha"])
         self.assertEqual(self.said, [])
@@ -165,6 +165,9 @@ class TestLooking(Case):
         self.picked({"a.zip": b"PK\x03\x04 broken"}, status=400)
         self.ask("look", 400)
         self.ask("look", 400, files=[{"path": 3}])
+        self.ask("look", 400, files=[{"path": "a.zip", "data": None}])
+        found = self.ask("look", files=[{"path": "ferns/SKILL.md", "data": base64.b64encode(OTHER.encode()).decode()}, {"path": "ferns/photo.png", "data": None}])
+        self.assertEqual(found["skills"][0]["left_out"], ["photo.png"])
         self.ask("look", 400, files=[{"path": "SKILL.md", "data": "%%%"}])
 
     def test_lists_and_folded_texts_at_the_top(self):
@@ -276,6 +279,13 @@ class TestStanding(Case):
         self.assertEqual((found["skills"][0]["there"], answer.status_code), ("update", 200))
         self.assertIn("3. Wait.", self.text())
         self.assertEqual(sorted(path.name for path in skillbook.place("press-flowers").glob("*.md")), ["SKILL.md", "new.md"])
+
+    def test_another_folder_of_the_same_repo_is_the_same_source(self):
+        self.install()
+        self.repo({"press/SKILL.md": PRESS})
+        self.assertEqual(self.ask("look", link="https://github.com/example/garden/tree/HEAD/press")["skills"][0]["there"], "update")
+        self.assertNotEqual(packs.owner_of("github.com/example/garden"), packs.owner_of("github.com/example/garden-2"))
+        self.assertNotEqual(packs.owner_of("example.com/a/b/one.zip"), packs.owner_of("example.com/a/b/two.zip"))
 
     def test_his_own_edit_is_told_before_it_is_replaced(self):
         self.install()

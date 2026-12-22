@@ -1,4 +1,4 @@
-"""Taking the last thing back, "this one", a tie picked for him, and the keyboard as a stop (voice/live.py, voice/liveback.py)."""
+"""Taking the last thing back, "this one", a tie picked for him, and the keyboard as a stop (voice/modules/live/live.py, voice/modules/live/liveback.py)."""
 
 import json
 from types import SimpleNamespace
@@ -6,7 +6,8 @@ from types import SimpleNamespace
 import pytest
 from test_live import Talk, thing, window
 
-from voice import live, liveback, reflex
+from voice.modules.live import live, liveback
+from voice import reflex
 
 
 def page(*things, heading="", address="0x1"):

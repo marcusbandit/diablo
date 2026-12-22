@@ -28,6 +28,138 @@
   font-size: 14px;
 }
 
+.skill-new {
+  display: flex;
+  gap: 8px;
+}
+
+.skill-paths {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.skill-title {
+  overflow-wrap: anywhere;
+}
+
+.skill-pick {
+  flex-flow: row wrap;
+}
+
+.plan-body.skill-found {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.skill-one {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--nod-radius-md);
+  background: var(--nod-surface-subtle);
+}
+
+.skill-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 15px;
+}
+
+.skill-check input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+
+.skill-check > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.skill-one .status-pill {
+  text-transform: none;
+}
+
+.skill-tells {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding-left: 30px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.skill-tells p,
+.skill-tells dl,
+.skill-tells dd,
+.skill-tells figure {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.skill-tells pre {
+  max-height: 320px;
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border-radius: var(--nod-radius-sm);
+  background: var(--bg);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  white-space: pre-wrap;
+}
+
+.skill-tells summary {
+  cursor: pointer;
+}
+
+.skill-tells details details {
+  margin-top: 8px;
+}
+
+.skill-tells summary .status-pill {
+  margin-left: 8px;
+}
+
+.skill-line figcaption,
+.skill-touches dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.skill-touches {
+  display: grid;
+  gap: 6px;
+}
+
+.skill-touches > div {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.skill-touches dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.skill-tells code {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
 @media (max-width: 560px) {
   .plan-card-head.skill-head {
     flex-wrap: nowrap;
@@ -40,5 +172,14 @@
 
   .skill-head .plan-card-actions {
     padding-left: 0;
+  }
+
+  .skill-tells {
+    padding-left: 0;
+  }
+
+  .skill-touches > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
   }
 }

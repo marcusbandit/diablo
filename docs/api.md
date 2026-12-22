@@ -902,8 +902,8 @@ An unknown id or version is a 404.
 What he knows how to do (docs/learning.md, hub/parts/skills). Every change answers with the whole list and
 publishes `{"kind": "skills"}`. A desk on stream does not see a skill whose name holds something private.
 
-- `GET /v1/skills` answers `{"skills": [{name, description, learned, on}], "forgotten": [{name, description, at}]}`.
-- `GET /v1/skills/{name}` adds `steps` and `stamp`, which names this state of it. `stamp` is empty for a
+- `GET /v1/skills` answers `{"skills": [{name, description, learned, on, from?}], "forgotten": [{name, description, at}]}`.
+- `GET /v1/skills/{name}` adds `steps`, `files` (the paths an installed one brought) and `stamp`, which names this state of it. `stamp` is empty for a
   desk on stream, which gets the text scrubbed.
 - `POST /v1/skills` with `{name, description, steps}` writes a new one, 409 when the name is taken.
 - `PUT /v1/skills/{name}` with `{description, steps, stamp}` changes a learned one, 409 when it has
@@ -911,6 +911,12 @@ publishes `{"kind": "skills"}`. A desk on stream does not see a skill whose name
 - `PATCH /v1/skills/{name}` with `{"on": false}` switches any of them off or on.
 - `DELETE /v1/skills/{name}` forgets a learned one, `POST /v1/skills/{name}/restore` brings it back,
   under another name when he now ships with a skill of that one.
+- `POST /v1/skills/look` with `{"link"}` or `{"files": [{"path", "data"}]}`, the data in base64 or null for a file too large to
+  send, takes skills in and keeps nothing: `{"id", "from", "skills": [{name, description, steps, there, problem, line, files:
+  [{path, text, runs}], left_out, touches: {programs, sites, files, tools}}]}`. `there` is `update` or `edited` when it takes
+  the place of one from the same source. One with a `problem` cannot be installed; `line` is `{file, number, text}` of where it stands.
+- `POST /v1/skills/install` with `{"id", "names"}` keeps these skills just as the look held them, 409 when that is over 15
+  minutes ago. Paired devices only, both.
 
 A text that hub/skillbook.py refuses is a 400 with the reason in plain words.
 
@@ -1155,6 +1161,13 @@ to ~/.local/state/diablo/autoship.jsonl. A manual ship of a branch stays until t
 (`asleep`, `waking`, `listening`, `thinking`, `speaking`, `untrained`, `training`, `off`), every 15 s and
 on each change, and `off` when they stop. The answer carries `guests`, whether guest mode is on, which
 stops the ears keeping near misses (docs/ears.md, "Near misses, judged by him").
+
+With `host` it may carry `lock`, `locked` or `unlocked`, the screen of that box, and `stamp`, the one from the
+hub's last answer to a report. The lock guard (hub/lockguard.py) then asks that box over ssh only when the report
+cannot be trusted. `locked` counts for 20 s. `unlocked` counts for 3 s, as an answer over ssh does, from the
+moment the hub gave out that stamp, so a report that was long on its way is never believed and the clocks of the
+two boxes do not matter. No `lock`, any other word, a stamp the hub did not give, or a report from another box:
+the box is asked over ssh.
 
 `POST /v1/ears/words {"id", "text", "seq", "persona", "section", "over", "noise"}` (hub token only) is how the
 ears send what he has said so far while he is still speaking; it goes out as `live_words` events. `seq` goes up with

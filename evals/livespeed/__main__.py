@@ -3,7 +3,7 @@ moment they are done, with nothing on the real desktop.
 
     .venv-voice/bin/python -m evals.livespeed [--runs N] [--out results.json]
 
-The real code of voice/live.py's Eye runs every step. Only the programs it calls are replaced: hyprctl, ydotool, wtype,
+The real code of voice/modules/live/live.py's Eye runs every step. Only the programs it calls are replaced: hyprctl, ydotool, wtype,
 playerctl and busctl answer from an invented browser window and take the time they take on the desktop box, which is
 measured there and kept below. ydotool's own waits between key events are slept for real, so a slower key costs here what
 it costs there. A walk of the browser's accessibility tree takes TREE_S, the median the real sessions spent before the first
@@ -180,7 +180,8 @@ def bench(runs):
     os.environ["XDG_STATE_HOME"] = tempfile.mkdtemp(prefix="livespeed-")
     os.environ.pop("DIABLO_JEV_URL", None)
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
-    from voice import clean, hands, live, liveaudit, shortcuts, speakers
+    from voice import clean, hands, liveaudit, shortcuts, speakers
+    from voice.modules.live import live
 
     real_run, real_popen = subprocess.run, subprocess.Popen
     out = {}
