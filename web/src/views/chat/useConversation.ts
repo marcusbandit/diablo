@@ -190,9 +190,9 @@ export function useConversation(id: string, at?: number) {
   const back = queued.filter((x) => x.state !== "running" && messages.some((m) => m.role === "user" && clientIdOf(m) === x.client_id)).map((x) => x.client_id).join(" ");
   useEffect(() => {
     if (!back) return;
-    const timer = setTimeout(() => settleSoon.current(), BACK_MS);
+    const timer = setTimeout(settleSoon, BACK_MS);
     return () => clearTimeout(timer);
-  }, [back]);
+  }, [back, settleSoon]);
 
   const wasLive = useRef(link === "live");
   useEffect(() => {
