@@ -26,6 +26,7 @@ class Discord:
         self.ids = 1000
         self.address = "wss://gateway.example.com"
         self.resumes = True
+        self.greets = True
 
     def __call__(self, request):
         url = str(request.url)
@@ -63,7 +64,8 @@ class Discord:
 
         async def serves(socket):
             self.socket = socket
-            await socket.send(json.dumps({"op": 10, "d": {"heartbeat_interval": 40000}}))
+            if self.greets:
+                await socket.send(json.dumps({"op": 10, "d": {"heartbeat_interval": 40000}}))
             with contextlib.suppress(ConnectionClosed):
                 async for raw in socket:
                     frame = json.loads(raw)

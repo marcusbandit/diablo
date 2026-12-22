@@ -55,6 +55,8 @@ def typed(app, given, whole):
             refuse(400, PROBLEMS["fields"])
         if field.choices and value not in dict(field.choices):
             refuse(400, PROBLEMS["fields"])
+        if not value.isascii() or not value.isprintable() or " " in value:
+            refuse(400, PROBLEMS["signs"].format(label=field.label))
         if field.starts and not value.startswith(field.starts):
             refuse(400, PROBLEMS["starts"].format(label=field.label, starts=field.starts))
         values[field.key] = value

@@ -49,6 +49,8 @@ class Talk(chatapps.Chat):
     limit = 4000
     most = 3
     buttons = False
+    bold = "**"
+    """What stands around a title on a card."""
     brief = ("Write short paragraphs there, with no tables and no headings. A picture you show him and an artifact you make reach his own chat, "
              "the artifact as a link.")
 
@@ -69,8 +71,12 @@ class Talk(chatapps.Chat):
     async def post(self, text):
         raise NotImplementedError
 
+    async def plain(self, text):
+        """A text the way it is written, with nothing of it read as Markdown on the way."""
+        return await self.post(text)
+
     async def card(self, question):
-        return await self.post(card_text(question, self.buttons, self.literal))
+        return await self.plain(card_text(question, self.buttons, self.literal, self.bold))
 
     async def recard(self, question, message):
         """The card as it stands now, in the place of the one that is there. An app that cannot change a message leaves it."""
@@ -104,10 +110,14 @@ class Talk(chatapps.Chat):
         last = next(pieces(listed[self.most - 1], self.limit - len(end) - 8))
         return [*listed[:self.most - 1], shut(last) + end]
 
+    async def code(self, text):
+        """A command, with every sign of it in sight. One that could end its own code block goes without one."""
+        for piece in pieces(self.literal(text) if "```" in text else f"```\n{text}\n```", self.limit):
+            await self.plain(piece)
+
     async def extras(self, objects, spoken=False):
         for command in chatapps.command_texts(objects):
-            for piece in pieces(f"```\n{command}\n```", self.limit):
-                await self.post(piece)
+            await self.code(command)
         for record, caption in chatapps.pictures(objects):
             await self.picture(record["path"], record["name"], record["media_type"], caption)
         for block in objects or []:
@@ -211,9 +221,9 @@ def card_lines(question, buttons=False):
     return [*lines, ("", ""), ("", f"{hint} {WORDS['own_words']}" if question.get("allow_text") else hint)]
 
 
-def card_text(question, buttons=False, literal=str):
-    """The card as Markdown, each line of it through `literal`, which writes out what the app would take for markup."""
-    drawn = {"title": lambda text: f"**{literal(text)}**", "quote": lambda text: "\n".join(f"> {literal(line)}" for line in text.splitlines()), "": literal}
+def card_text(question, buttons=False, literal=str, bold="**"):
+    """The card as one text, each line of it through `literal`, which writes out what the app would take for markup."""
+    drawn = {"title": lambda text: f"{bold}{literal(text)}{bold}", "quote": lambda text: "\n".join(f"> {literal(line)}" for line in text.splitlines()), "": literal}
     return "\n".join(drawn[kind](text) for kind, text in card_lines(question, buttons))
 
 

@@ -132,6 +132,14 @@ class TestShared(Case):
         self.assertEqual([chat for chat, _ in got], ["team", "c1"])
         self.assertIn("#/artifact/a1", got[1][1])
 
+    def test_a_question_comes_also_when_a_picture_does_not(self):
+        q = questions.public(questions.ask("main", PICK))
+        with mock.patch.object(Pigeon, "extras", mock.AsyncMock(side_effect=RuntimeError("no upload"))):
+            got = [words for _, words in self.talks("draw it", brains.Turn(text="Done, sir.", backend="claude", objects=[q]))]
+        self.assertEqual(got[0], "Done, sir.")
+        self.assertIn(chatapps.WORDS["unshown"][:20], " ".join(got))
+        self.assertIn("Which lamp?", " ".join(got))
+
     def test_why_a_turn_failed_stays_out(self):
         got = self.talks("open it", brains.Turn(text="", backend="claude", error="cannot reach box-7", note="on the spare brain"))
         self.assertEqual(got, [("team", chatapps.WORDS["failed"])])
@@ -278,6 +286,10 @@ class TestRoutes(Case):
         self.assertEqual(pairing._codes, {})
         keeping._states.clear()
         self.assertEqual(self.http.post("/v1/chatapps/pigeon/code").status_code, 409)
+
+    def test_a_key_that_was_copied_masked_is_refused_with_why(self):
+        got = self.http.post("/v1/chatapps/pigeon", json={"values": {"token": "pg-\u2022\u2022\u2022"}})
+        self.assertEqual((got.status_code, got.json()["detail"]), (400, "Token has a character that does not belong in it. Copy it again."))
 
     def test_the_brain_can_make_nobody_the_owner(self):
         for self.caller in ({"master": True}, {"master": False, "device": {"name": "new phone", "waits": 1.0}}):

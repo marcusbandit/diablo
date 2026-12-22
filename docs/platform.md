@@ -207,6 +207,7 @@ module stands for is loaded when it starts or is first used, so one that is off 
 | `hands` | windows, input | `diablo-hands` refuses, whatever the needs say; it reads the switch on every call |
 | `dictation` | gvoice's token | nobody watches gvoice, so a name in a dictated sentence can wake him |
 | `nearmiss` | nothing | no clip is kept and none is offered for judging; those already kept stay until it is on again |
+| `talkover` | `deploy/talkover-install.sh` run on this box | he stops only when he hears his name (docs/ears.md, Talking over him) |
 | `presence` | windows, Quickshell | the null overlay: no card is kept for anybody to draw |
 | `pushup` | its command installed | the workout card takes no spoken line |
 | `room` | windows, its command installed | setup does not offer it |

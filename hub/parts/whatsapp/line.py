@@ -28,6 +28,7 @@ now = {"bridge": None, "me": "", "own": False}
 class WhatsApp(talk.Talk):
     app, name = "whatsapp", "WhatsApp"
     limit = 4000
+    bold = "*"
 
     def _signed(self, text):
         """In his chat with himself every line looks like his own, so each of these says whose it is."""
@@ -40,7 +41,10 @@ class WhatsApp(talk.Talk):
         return made
 
     async def post(self, text):
-        return await self._send("message", message=self._signed(marks.starred(text)))
+        return await self.plain(marks.starred(text))
+
+    async def plain(self, text):
+        return await self._send("message", message=self._signed(text))
 
     async def picture(self, path, name, media_type, caption):
         await self._file(PICTURES.get(media_type, "file"), path, name, media_type, caption)

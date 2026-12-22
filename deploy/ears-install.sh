@@ -29,6 +29,8 @@ uv pip install --python "$py" -q --no-deps \
 # on first use: here, so no reply waits for it.
 "$py" -c 'import pyopenjtalk; pyopenjtalk.g2p("あ")' || echo "no Japanese dictionary yet: the mouth reads only kana"
 
+"$here/deploy/talkover-install.sh" || echo "talking over him needs his name until deploy/talkover-install.sh has run"
+
 mkdir -p "$HOME/.local/bin" "$HOME/.local/share/zsh/site-functions" \
   "$HOME/.local/share/bash-completion/completions" "$HOME/.config/systemd/user"
 ln -sf "$repo/deploy/diablo-ears" "$HOME/.local/bin/diablo-ears"

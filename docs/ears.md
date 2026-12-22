@@ -336,7 +336,8 @@ A line goes, in order, to:
 it, never a request by itself. The line ends at the first pause without asking Jev, the listening
 chime plays, and the next line is the request, taken the way a woken turn takes it: plain commands,
 then Claude, with no name needed, under speech control's caps. After the name said alone, words he
-goes straight on with are kept; after a cut the request starts at the chime. Once that request is
+goes straight on with are kept; after a cut the request starts at the chime. Talk over an answer without the name is no
+break: it opens the next line (Talking over him). Once that request is
 handled, speech control goes on where it was. A bare "stop" or a goodbye as the request ends it, and
 the name again starts another break.
 
@@ -855,6 +856,52 @@ to the default sink's monitor, the exact audio going out, through `parec`.
   `PUT /v1/settings/speech_hold`; the ears read it within a minute.
 - The setup pauses the players. A take said while the computer still played sound is kept
   and learned all the same, only marked `bled` in the session.
+
+## Talking over him
+
+While he speaks, and for 4 s after, the owner can just start talking (`voice/modules/talkover/`, #521). Asleep he needs
+his name as always, and the name still cuts a reply off as before.
+
+An earlier version did this live and was given up: it stopped a reply for good on a quarter of a second of anything
+that sounded like speech, so a cough or a video ended it. Hermes Agent goes quiet first and decides after, and that is
+what this does:
+
+1. **Hear.** Every mic block the echo canceller cleaned goes through Silero. Six of eight frames of 32 ms over 0.6, and
+   louder than -50 dB, count as somebody talking.
+2. **Go quiet.** The voice fades out in 60 ms and keeps its place (`Speaker.hush`, `Output.hold`). The mouth rests and the
+   card stops on that word.
+3. **Make sure.** From half a second of speech on, every 0.4 s and on every pause, a thread asks two things of what was
+   said so far: is it the owner's voice, and are there real words in it. A voice that is somebody else's settles it before
+   anything is transcribed.
+4. **Stop or go on.** His voice and real words stop the reply for good. Somebody else's voice, no words, nothing decided
+   after 2.4 s or an answer that never comes: he goes on from the start of the word he stopped on.
+
+What counts as words (`words.py`): "mm", "yeah", "okay", a laugh and the like do not, in English and Danish. "Stop",
+"wait", "no" and "hold on" count from the first one on, everything else after half a second of talk. Four words or more
+that stand in the line he is saying are his own line heard back and count as nothing.
+
+Whose voice it is: resemblyzer, which the wake check uses, needs over a second. This is CAM++ from 3D-Speaker (30 MB, ONNX, one
+thread, about 50 ms a look), against a print made on the box from the owner's dictations. `deploy/talkover-install.sh` fetches the
+one and makes the other. The shorter the talk, the lower the bar for the owner and the harder it is to be called somebody else (`BARS`).
+
+- **On its guard.** Once somebody else has made him go quiet, or two dips came to nothing, he keeps talking until a second of speech
+  sounds like the owner (`WARY_BAR`), and stops only for a voice that is surely the owner's (`SURE`). The replies of the next 90 s
+  start that way too, so a video in the room costs a dip or two and not one a sentence. After a reply has ended it is the same.
+- **The first words are kept.** The talk so far opens the next line, from up to 1.2 s before the first word, or on its guard from the
+  last pause on, up to 6 s back: no listening chime, no name, and the mic is not drained. The request check gets the barge-in slack
+  of 0.1, as after a cut by name.
+- **A bare "stop" only stops.** Nothing is sent. After a bare "wait" or "no" the ears stay open for 8 s without a sound.
+- **What the brain learns** is what it learns from a cut by name: the lines heard to the end and the one he stopped, up to the word
+  he went quiet on. A question he heard to its end is the one his words answer; one he never heard asks him nothing.
+- **In speech control** the same talk opens the next line, so nothing said during a reply is lost (#25). A bare "stop" over a reply
+  stops the reply and leaves speech control on.
+- **Not while he talks to others**: on a call, with guests, dictating into another window, and in a practice talk or the tour the
+  name is needed. A block the canceller could not clean counts for nothing, so for the first 3 s after a start the name is needed too. If
+  one of these begins just after he went quiet, he goes on.
+- Nothing of it leaves the box: the words come from the local Whisper, never from the hub's cloud fallback.
+
+`ears.talk_over` 1 turns it on (0, the default, leaves it to the name), and `ears.barge` 0 turns both off. Without the model or
+the print, or with `talkover = false` under `[modules]`, the name is what stops him.
 
 ## Other sound goes quiet while he talks
 

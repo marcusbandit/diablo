@@ -114,6 +114,15 @@ class TestLine(Case):
         self.assertIn("other people read along", self.ask.call_args.kwargs["origin"])
         self.assertEqual((self.posts()[0]["channel"], self.posts()[0]["thread_ts"]), (fake.CHANNEL, "1700000200.000001"))
 
+    def test_a_command_cannot_end_its_own_code_block(self):
+        command = "sudo true ``` ; sudo rm -r /srv/example"
+
+        async def then():
+            await line.Slack(fake.DM).code(command)
+
+        self.on_the_line(then)
+        self.assertEqual(self.posts()[0]["blocks"][0]["elements"], [{"type": "rich_text_preformatted", "elements": [{"type": "text", "text": command}]}])
+
     def test_a_card_shows_its_text_as_it_is(self):
         body = "Hi *Alex*, see [the plan](https://example.com/x)\n<!channel> ~now~"
         q = questions.ask("main", {"header": "Send it?", "question": "Send this?", "options": ["Send it", "No"],

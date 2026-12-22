@@ -25,7 +25,9 @@ GO_ON = 4000
 ROW, ROWS = 5, 5
 SECONDS = 48000
 AGAIN_S = (1, 5)
-MARKUP = re.compile(r"(https?://[^\s<]+)|([\\*_~`|>#<\[\]()\-])")
+HELLO_S = 20
+MARKUP = re.compile(r"(?<!\S)(https?://[\w./:?=&%#+,;@!$'-]+)(?!\S)|([\\*_~`|>#<\[\]()\-])")
+"""What Discord would draw as something else. An address stays whole only when it stands alone and none of its signs could hide what is around it."""
 now = {"token": "", "me": ""}
 
 
@@ -70,10 +72,10 @@ class Discord(talk.Talk):
         *first, last = self._card(question)
         for piece in first:
             await self.post(piece)
-        return await wire.post(now["token"], self.chat, {"content": last, "components": rows(question)})
+        return await wire.post(now["token"], self.chat, {"content": last, "components": rows(question), "flags": wire.NO_PREVIEWS})
 
     async def recard(self, question, message):
-        await wire.change(now["token"], self.chat, message, {"content": self._card(question)[-1], "components": rows(question)})
+        await wire.change(now["token"], self.chat, message, {"content": self._card(question)[-1], "components": rows(question), "flags": wire.NO_PREVIEWS})
 
     def _card(self, question):
         return list(talk.pieces(talk.card_text(question, True, self.literal), self.limit))
@@ -141,7 +143,7 @@ async def run():
 async def session(token):
     """One line from its start to its end. The next one goes on where it stopped."""
     from websockets.asyncio.client import connect
-    from websockets.exceptions import ConnectionClosed
+    from websockets.exceptions import ConnectionClosed, InvalidHandshake
 
     talk.here()
     if _place.token != token:
@@ -167,6 +169,9 @@ async def session(token):
         if code in DEAD:
             raise chatapps.Refused(PROBLEMS["revoked"])
         raise
+    except (OSError, TimeoutError, InvalidHandshake):
+        _place.address = ""
+        raise
 
 
 def forget(token):
@@ -175,7 +180,7 @@ def forget(token):
 
 
 async def listen(socket, token, known):
-    hello = json.loads(await socket.recv())
+    hello = json.loads(await asyncio.wait_for(socket.recv(), HELLO_S))
     beats = Beats(socket, hello["d"]["heartbeat_interval"] / 1000)
     beating = asyncio.create_task(beats.run())
     try:
