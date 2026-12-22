@@ -82,12 +82,12 @@ export class Hub {
     return this.request("GET", "/v1/health", undefined, { auth: false });
   }
 
+  /** With the token this device already has, so his own phone that pairs again stays his. */
   async pair(code: string, name: string): Promise<Paired> {
     const out = await this.request<{ token: string; device?: { id: number; name: string }; hub?: string }>(
       "POST",
       "/v1/pair",
       { code, name },
-      { auth: false },
     );
     if (!out.token) throw new HubError(500, "the hub sent no token");
     return { token: out.token, deviceId: out.device?.id ?? 0, device: out.device?.name ?? name, hub: out.hub ?? "" };
@@ -112,7 +112,7 @@ export class Hub {
     return this.request("GET", `/v1/pair/status?code=${encodeURIComponent(code)}`);
   }
 
-  whoami(): Promise<{ master: boolean; device: { id: number; name: string } | null; hub: string; https?: string }> {
+  whoami(): Promise<{ master: boolean; device: { id: number; name: string; waits?: boolean } | null; hub: string; https?: string }> {
     return this.request("GET", "/v1/whoami");
   }
 
@@ -187,6 +187,11 @@ export class Hub {
 
   async orderRuns(id: number, limit = 10): Promise<ScheduleRun[]> {
     return (await this.request<{ runs: ScheduleRun[] }>("GET", `/v1/orders/${id}/runs?limit=${limit}`)).runs;
+  }
+
+  /** Makes a waiting device his. Only a device that already is may say so. */
+  async approveDevice(id: number): Promise<void> {
+    await this.request("POST", `/v1/devices/${id}/approve`);
   }
 
   async revokeDevice(id: number): Promise<void> {

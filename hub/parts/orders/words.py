@@ -70,7 +70,7 @@ CARD = {
     "done_change": "I have changed the standing order: {title}.",
     "changed_since": "This standing order has changed since, so I have left it as it is.",
     "left": "Very well, I will leave it as it is.",
-    "device": "I can only accept that from a paired device.",
+    "device": "I can only accept that from a device you approved.",
 }
 HISTORY = "History only"
 STEP = {

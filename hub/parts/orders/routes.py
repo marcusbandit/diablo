@@ -1,5 +1,5 @@
 """The routes of standing orders (docs/api.md): his apps list, add and change them here, and Diablo's own tools ask for a card.
-An order that may send something out or start work is made, changed or let run again only from a device he paired."""
+An order that may send something out or start work is made, changed or let run again only from a device that counts as his."""
 
 import asyncio
 from typing import Annotated, Literal, Optional
@@ -7,7 +7,7 @@ from typing import Annotated, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from ... import deliver, questions
+from ... import deliver, devices, questions
 from ...web import require_token
 from ..reminders import schedules
 from . import authority, cards, orders
@@ -45,8 +45,9 @@ async def told(call, *args, **kwargs):
 
 
 def his(caller, *lists):
-    """Only a device he paired may let something out. The hub's token, which his brain can reach, may not."""
-    if caller.get("master") and any(authority.outward(may) for may in lists):
+    """Only a device that counts as his may let something out. The hub's token, which his brain can reach, may not, nor a device
+    he has not approved."""
+    if not devices.his(caller) and any(authority.outward(may) for may in lists):
         raise HTTPException(status_code=403, detail=CARD["device"])
 
 

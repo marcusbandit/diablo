@@ -70,6 +70,11 @@ def writable():
     return {route for part in PARTS for route in part.writable}
 
 
+def guarded(on_only=False):
+    """The settings that say who he is, which only he changes. With on_only, those of the parts that are on."""
+    return {key for part in PARTS if not on_only or running(part.id) for key in part.guarded}
+
+
 def replies():
     """The functions that may answer a line of his at once (hub/hisline.py), in the order they try."""
     listed = [(reply.order, part.load(reply.run)) for part in PARTS if part.replies and running(part.id) for reply in part.replies]
@@ -124,5 +129,5 @@ def running(part_id):
 
 
 KEPT = frozenset({"rows replaced", "setting changed", "tool guards", "watch", "watches", "card held", "card goes", "restart reasons",
-                  "let go", "thread let go"})
+                  "let go", "thread let go", "calendars read"})
 PARTS = found()

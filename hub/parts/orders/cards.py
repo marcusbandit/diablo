@@ -2,7 +2,7 @@
 yes, with everything it may do on it. And one for each thing a run could not do on his sentence alone, exactly as it would
 be done. Each is a question in a conversation of its own.
 
-An order that may send something out or start work takes a yes from a device he paired, and so does such a step: the hub's
+An order that may send something out or start work takes a yes from a device that counts as his, and so does such a step: the hub's
 own token, which his brain can reach, cannot give it."""
 
 import uuid

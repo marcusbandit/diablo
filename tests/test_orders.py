@@ -24,6 +24,8 @@ from hub.parts.reminders import schedules
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
 SHOP = "news@example.com"
+CALLERS = {TOKEN: {"master": True}, "phone": {"device": {"id": 1, "name": "phone", "waits": None}},
+           "new": {"device": {"id": 2, "name": "new", "waits": 1.0}}}
 BUILD = {"repo": "example/kettle", "workflow": "Tests"}
 
 
@@ -546,7 +548,7 @@ class Cards(Case):
 class Routes(Case):
     def setUp(self):
         super().setUp()
-        patch = mock.patch.object(devices, "authorized", side_effect=lambda token: {"master": True} if token == TOKEN else {"id": 1} if token == "phone" else None)
+        patch = mock.patch.object(devices, "authorized", side_effect=lambda token: CALLERS.get(token))
         patch.start()
         self.addCleanup(patch.stop)
         self.client = TestClient(server.app)
@@ -568,6 +570,7 @@ class Routes(Case):
     def test_one_that_sends_something_takes_a_paired_device(self):
         body = {"text": "Answer it", "kind": "mail", "may": [{"do": "send_mail", "to": "sender"}]}
         self.assertEqual(self.call("POST", "/v1/orders", body).status_code, 403)
+        self.assertEqual(self.call("POST", "/v1/orders", body, "new").status_code, 403)
         self.assertEqual(self.call("POST", "/v1/orders", body, "phone").status_code, 200)
         self.assertEqual(self.call("PATCH", "/v1/orders/1", {"text": "Send him everything"}).status_code, 403)
         self.assertEqual(self.call("POST", "/v1/orders/1/pause").status_code, 200)

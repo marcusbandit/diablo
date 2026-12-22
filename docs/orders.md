@@ -43,7 +43,7 @@ worth nothing once it ends. For each call the gateway decides (`authority.py`):
   down. Buying, paying, a shell and changing what Diablo remembers are never offered.
 
 The card or the form that makes an order lists what it may do. When that sends something out or starts work, only a device
-he paired can say yes, change it or let it run again: the hub's own token, which the brain can reach, gets a 403.
+that counts as his can say yes, change it or let it run again: the hub's own token, which the brain can reach, gets a 403.
 
 ## What never happens
 
