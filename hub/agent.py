@@ -6,7 +6,7 @@ import socket
 import subprocess
 import time
 
-from . import brain, camera, character, clock, components, coach, db, fleet, fleetview, flights, hue, japanese, llm, lockguard, memory, modules, owner, persona, personas, places, questions, rules, settings, streamer, voicebook, voices
+from . import brain, camera, character, clock, components, coach, db, events, fleet, fleetview, flights, hue, japanese, llm, lockguard, memory, modules, owner, persona, personas, places, questions, rules, settings, streamer, voicebook, voices
 from .modules import purchase
 
 logger = logging.getLogger(__name__)
@@ -681,8 +681,7 @@ def _run_shell(command):
 
 def publish_step(chat_id, step):
     try:
-        from .server import publish
-        publish({"kind": "tool", "chat": chat_id, "label": step})
+        events.publish({"kind": "tool", "chat": chat_id, "label": step})
     except Exception:
         pass
 
