@@ -5,7 +5,8 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from ... import modules, parts
+from ... import parts
+from ...modules import meals
 from ...events import publish
 
 router = APIRouter()
@@ -29,15 +30,15 @@ class MealPhotoIn(BaseModel):
 
 @router.get("/v1/meals")
 def meals_state():
-    return dict(modules.meals.card_state(), asked_at=None, ate_at=None, ask_from=None) | (parts.ask("meal asks") or {})
+    return dict(meals.card_state(), asked_at=None, ate_at=None, ask_from=None) | (parts.ask("meal asks") or {})
 
 
 @router.get("/v1/meals/days")
 def meals_days(since: str, until: str, detail: str | None = None, average: str | None = None):
     """The meal log by day, with calories, nutrients, what he burned and how it stands against his targets."""
     try:
-        return modules.meals.days(since, until, detail, average)
-    except modules.meals.MealError as error:
+        return meals.days(since, until, detail, average)
+    except meals.MealError as error:
         raise HTTPException(status_code=400, detail=str(error))
 
 
@@ -45,8 +46,8 @@ def meals_days(since: str, until: str, detail: str | None = None, average: str |
 def meals_goal(key: str, since: str, until: str):
     """One daily target, why it is what it is, and the foods that gave the most of it."""
     try:
-        return modules.meals.goal_detail(key, since, until)
-    except modules.meals.MealError as error:
+        return meals.goal_detail(key, since, until)
+    except meals.MealError as error:
         raise HTTPException(status_code=400, detail=str(error))
 
 
@@ -61,14 +62,14 @@ def meals_log(body: MealIn):
     source = (body.source or "desktop")[:20]
     try:
         if body.items:
-            meal = modules.meals.log_items(body.items, source=source, ago_min=body.minutes_ago,
+            meal = meals.log_items(body.items, source=source, ago_min=body.minutes_ago,
                                            client_id=body.client_id, what=body.what, photo=body.photo)
         else:
-            meal = modules.meals.log(body.text, source=source, ago_min=body.minutes_ago, client_id=body.client_id)
-    except modules.meals.MealError as error:
+            meal = meals.log(body.text, source=source, ago_min=body.minutes_ago, client_id=body.client_id)
+    except meals.MealError as error:
         raise HTTPException(status_code=400, detail=str(error))
-    publish({"kind": "panel", "modules": [modules.meals.ID, "today"]})
-    state = modules.meals.card_state()
+    publish({"kind": "panel", "modules": [meals.ID, "today"]})
+    state = meals.card_state()
     return {"meal": meal, "today_kcal": state["today_kcal"], "today": state["today"], "now": state["now"]}
 
 
@@ -76,6 +77,6 @@ def meals_log(body: MealIn):
 def meals_photo(body: MealPhotoIn):
     """What is on a stored food photo, as a draft he corrects and confirms; nothing is logged here."""
     try:
-        return {"draft": modules.meals.recognise(body.file)}
-    except modules.meals.MealError as error:
+        return {"draft": meals.recognise(body.file)}
+    except meals.MealError as error:
         raise HTTPException(status_code=422, detail=str(error))

@@ -4,7 +4,8 @@ import asyncio
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from ... import modules, parts
+from ... import parts
+from ...modules import health, healthdata
 from ...web import PHONE_REPORT_BYTES, require_token, small_json
 
 router = APIRouter()
@@ -19,9 +20,9 @@ def _mealsync():
 
 @router.get("/v1/activity")
 def activity_state():
-    report = modules.health.current()
-    kcal, count = modules.health.eaten(report)
-    return {"report": modules.health.latest(), "eaten_kcal": kcal, "meals": count}
+    report = health.current()
+    kcal, count = health.eaten(report)
+    return {"report": health.latest(), "eaten_kcal": kcal, "meals": count}
 
 
 @router.post("/v1/activity")
@@ -32,19 +33,19 @@ async def activity_report(request: Request, caller: dict = Depends(require_token
         raise HTTPException(status_code=400, detail="the report must be JSON")
     device = (caller.get("device") or {}).get("name")
     try:
-        report = modules.health.record(body, device=device)
-    except modules.health.ReportError as error:
+        report = health.record(body, device=device)
+    except health.ReportError as error:
         raise HTTPException(status_code=400, detail=str(error))
-    kcal, count = modules.health.eaten(report)
+    kcal, count = health.eaten(report)
     return {"ok": True, "day": report["day"], "eaten_kcal": kcal, "meals": count}
 
 
 @router.post("/v1/health/records")
 async def health_records(request: Request):
-    body = await small_json(request, modules.healthdata.MAX_BYTES, "the body")
+    body = await small_json(request, healthdata.MAX_BYTES, "the body")
     try:
-        result = await asyncio.to_thread(modules.healthdata.ingest, body)
-    except modules.healthdata.RecordsError as error:
+        result = await asyncio.to_thread(healthdata.ingest, body)
+    except healthdata.RecordsError as error:
         raise HTTPException(status_code=400, detail=str(error))
     return result
 
