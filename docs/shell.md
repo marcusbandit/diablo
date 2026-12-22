@@ -23,13 +23,19 @@ read and nothing of it changed, but for this:
 | the hub's `home`, but for its `.claude` | the hub's folder, but for its code, `home`, `files`, the web build and the docs |
 | the folders the setting `brain.writes` names, such as `~/Pictures` | `~/.config/diablo` but for the word lists, and `~/.local/state/diablo` but for `guard` |
 | a `/tmp`, `/var/tmp` and `~/.cache` of its own, which its sessions share | the private keys of ssh |
-| a `~/.claude` of its own, with the box's settings and skills to read and its transcripts to write | the folders a part names with the hook `kept from his shell`, and the usual places for keys |
+| a new `~/.claude` in every session, with the box's settings and skills to read and the transcripts of the hub's sessions to write | the folders a part names with the hook `kept from his shell`, and the usual places for keys |
 | | the processes outside, and every socket in `/run` and in his home but the two below |
 | | keys in the environment, but for those the claude CLI and `gh` need |
 
 So nothing that later runs outside can be changed from inside: his programs, the start files of his shell, his services, the
-skills and settings of other sessions, a program `~/.local/bin` points at, the plugins of a vault, the hooks and settings of a
-repository. A folder in `brain.writes` is for data: a vault or a repository a session makes there itself is not kept from it.
+skills, memory and settings of other sessions, a program `~/.local/bin` points at, the plugins of a vault, the `.git` of a
+repository. So a commit in a repository in one of those folders is made outside, such as in a T3 thread. A folder with hundreds
+of repositories is only read. The rest of what is in `brain.writes` is data, and nobody should run it unread. That goes for a
+script, and for a vault or a repository a session makes there itself or that lies more than four folders deep.
+
+With the token the app's sign-in leaves (hub/claudeauth.py) a session has no login file. Without one it has a copy of the login
+`claude auth login` left. The hub brings a renewal over from either side, and takes one from inside only when it is a later one for
+the same account and he is still signed in.
 
 Two sockets are doors of the hub's own (hub/shelldoors.py):
 
@@ -62,3 +68,7 @@ to be there too. Without them the shell runs as it did, and the hub says so in i
   to the hub's is outside.
 - A T3 thread works outside, which is what it is for. Whether a turn may start one is up to the gate (docs/rules.md).
 - The login of the claude CLI and of `gh` can be read, since both run in there.
+- Without the hub's own token a session can change its copy of the login into one that still looks like his, and the hub
+  takes that over. He would have to sign in again.
+- A program `~/.local/bin` points at that is a single file in one of the folders is guarded until something outside puts a new
+  file in its place, and again from the next session on.

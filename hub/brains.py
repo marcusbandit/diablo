@@ -408,7 +408,7 @@ class ClaudeSession:
         # until the first word of its answer is said.
         self.open = False
         self.fed = []
-        self.shut = False
+        self.shut = None
 
     def alive(self):
         return self.proc is not None and self.proc.returncode is None
@@ -430,7 +430,8 @@ class ClaudeSession:
         binary = executable("claude")
         if not binary:
             raise RuntimeError("claude is not installed on this machine")
-        self.shut = await asyncio.to_thread(sandbox.on)
+        await self.left()
+        self.shut = await asyncio.to_thread(sandbox.begin)
         config_path = self.config_path()
         hubsession.end(self.hub_key)
         self.hub_key = hubsession.start(identity(self.conv, self.turn_key, self.persona, self.asks)) if hubsession.in_hub() else ""
@@ -465,7 +466,7 @@ class ClaudeSession:
         env.pop("CLAUDECODE", None)
         env.update(hubsession.environment(self.hub_key))
         if self.shut:
-            argv, env = await asyncio.to_thread(sandbox.shut_in, argv, env, config_path)
+            argv, env = await asyncio.to_thread(sandbox.shut_in, argv, env, config_path, kept=self.shut)
         self.stderr.clear()
         self.spent = {}
         self.stray_texts = []
@@ -483,7 +484,19 @@ class ClaudeSession:
         self.model, self.effort_level = model, effort_level
         logger.info("claude session %s up for %s (%s, %s, %s)", self.session_id, self.key, model, effort_level, "resumed" if resume else "fresh")
 
+    async def left(self):
+        """Takes away what its CLI kept, once that is over."""
+        kept, self.shut = self.shut, None
+        if kept:
+            await asyncio.to_thread(sandbox.finish, kept)
+
     async def close(self):
+        try:
+            await self.end()
+        finally:
+            await self.left()
+
+    async def end(self):
         proc, self.proc = self.proc, None
         self.tasks = []
         hubsession.end(self.hub_key)
@@ -519,7 +532,7 @@ class ClaudeSession:
         config = mcp_config(self.conv, self.turn_key, self.persona, key="")
         flags = footprint.arguments(lockguard.guard_key(self.conv, self.turn_key), self.persona)
         if self.shut:
-            sandbox.login()
+            sandbox.login(self.shut)
         signature = hashlib.sha1(json.dumps([config, flags, sandbox.on()], sort_keys=True).encode()).hexdigest()
         return self.alive() and self.signature == signature, signature
 

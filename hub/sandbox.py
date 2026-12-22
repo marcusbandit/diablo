@@ -27,7 +27,7 @@ import time
 import uuid
 from pathlib import Path
 
-from . import config, files, lockguard, session, settings, shelldoors, shellread, skillbook
+from . import claudeauth, config, files, lockguard, session, settings, shelldoors, shellread, skillbook, transcripts
 from .skillbook import HUB_ROOT
 
 logger = logging.getLogger(__name__)
@@ -39,8 +39,12 @@ HELD = (".gnupg", ".password-store", ".aws", ".kube", ".docker", ".netrc", ".pki
         ".local/state/diablo-*", ".local/share/keyrings", ".t3/userdata", ".config/*secret*", ".local/share/*secret*", ".local/state/*secret*")
 CLI_OWN = {".credentials.json", "projects", "sessions", "session-env", "shell-snapshots", "todos", "tasks", "file-history", "debug", "cache", "backups", "plans", "telemetry", "statsig", "state",
            "downloads", "history.jsonl", "paste-cache", "jobs", ".last-cleanup"}
-GUARDED = {".obsidian": ("",), ".git": ("hooks", "config")}
-DEEP, WALK_S = 4, 60
+GUARDED = {".obsidian", ".git"}
+BARE = {"objects", "refs"}
+DEEP, WALK_S, MOST = 4, 60, 400
+SIGNED = re.compile(r"sk-ant-[\w-]{8,500}")
+LOGIN = ("accessToken", "refreshToken", "expiresAt", "refreshTokenExpiresAt")
+LOGIN_BYTES, LOGIN_DAYS = 100_000, 30
 CACHES = ("ms-playwright",)
 LEFT = re.compile(r"^(?:DBUS_SESSION_BUS_ADDRESS|DIABLO_HUB_DB|DIABLO_HUB_CONFIG|NOTIFY_SOCKET|LISTEN_\w+|INVOCATION_ID|TMPDIR|SSH_AUTH_SOCK)$")
 NEEDED = ("CLAUDE_", "ANTHROPIC_", "GH_")
@@ -56,6 +60,7 @@ KEY_S = 10
 _doors = {"proc": None, "keys": None, "agent": None, "tailscale": None}
 _swept = {"next": 0.0}
 _walked = {"of": None, "found": [], "until": 0.0}
+_kept = set()
 _lock = threading.Lock()
 
 
@@ -138,10 +143,15 @@ def held():
     return list(dict.fromkeys(path.resolve() for path in found if path.exists()))
 
 
+def named():
+    """The folders brain.writes names, as he wrote them."""
+    return [path for path in (Path(each.strip()).expanduser() for each in str(settings.get("brain.writes") or "").split(",") if each.strip()) if path.is_absolute()]
+
+
 def writable():
     """The folders of his a shell may change."""
-    named = (Path(each.strip()).expanduser() for each in str(settings.get("brain.writes") or "").split(",") if each.strip())
-    return [path.resolve() for path in named if path.is_absolute() and path.is_dir() and path.resolve() not in (Path.home().resolve(), *Path.home().resolve().parents)]
+    home = Path.home().resolve()
+    return [path.resolve() for path in named() if path.is_dir() and path.resolve() not in (home, *home.parents)]
 
 
 def shown():
@@ -153,7 +163,7 @@ def shown():
 
 def runs_outside(places):
     """What lies in a folder a shell may write and yet runs outside it: the programs his ~/.local/bin points at, what a vault loads
-    into Obsidian, and what git runs in a repository. With each the folder above it, down from the one that may be written."""
+    into Obsidian, and a repository's own folder, which names programs git runs. With each the folder it lies in."""
     key = tuple(map(str, places))
     if _walked["of"] != key or time.monotonic() > _walked["until"]:
         _walked.update(of=key, found=walked(places), until=time.monotonic() + WALK_S)
@@ -165,13 +175,22 @@ def runs_outside(places):
 
 
 def walked(places):
+    """A folder with more of them than a command line can name is only read as a whole."""
     found = []
     for place in places:
-        for at, folders, _ in os.walk(place):
+        here = []
+        for at, folders, names in os.walk(place):
             at = Path(at)
-            for name in GUARDED.keys() & set(folders):
-                found += [(place, at / name / part) for part in GUARDED[name] if (at / name / part).exists()]
-            folders[:] = [] if len(at.relative_to(place).parts) >= DEEP else [name for name in folders if not name.startswith(".") and name != "node_modules"]
+            if "HEAD" in names and BARE <= set(folders):
+                here.append(at)
+                folders[:] = []
+                continue
+            here += [at / name for name in GUARDED.intersection([*folders, *names]) if not (at / name).is_symlink()]
+            folders[:] = [] if len(at.relative_to(place).parts) >= DEEP else [name for name in folders if name not in GUARDED and name != "node_modules"]
+        if len(here) + len({above for path in here for above in path.relative_to(place).parents}) > MOST:
+            logger.warning("%s holds too many repositories to guard each, so his shell only reads it", place)
+            here = [place]
+        found += [(place, path) for path in here]
     return found
 
 
@@ -188,43 +207,89 @@ def guard_binds(places):
     return out
 
 
-def claude_binds():
-    """The CLI has a folder of its own for what it keeps, with his login and the transcripts of the sessions in it. The rest is what
-    his other sessions on the box have, to be read: they run what stands there, so nothing of it changes and nothing is added."""
-    kept = os.environ.get("CLAUDE_CONFIG_DIR")
-    place = Path(kept).expanduser() if kept else Path.home() / ".claude"
+def claude_dir():
+    return Path(os.path.realpath(Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser()))
+
+
+def begin():
+    """A folder for what the CLI of one session keeps, or None when it is not shut in. finish() takes it away."""
+    if not on():
+        return None
+    for left in set(own("cli").iterdir()) - _kept:
+        finish(left)
+    kept = own("cli", uuid.uuid4().hex)
+    _kept.add(kept)
+    return kept
+
+
+def finish(kept):
+    if kept:
+        login(kept)
+        _kept.discard(kept)
+        shutil.rmtree(kept, ignore_errors=True)
+
+
+def claude_binds(kept):
+    """The CLI has a new folder of its own in every session, with the login and the transcripts of the hub's sessions in it. The rest is
+    what his other sessions on the box have, to be read: they run what stands there, so nothing of it changes and nothing is added."""
+    place, talks = claude_dir(), transcripts.folder()
     if not place.is_dir():
         return []
-    login()
-    (place / "projects").mkdir(exist_ok=True)
-    out = ["--bind", str(own("cli")), str(place), "--bind", str(place / "projects"), str(place / "projects")]
+    (kept / "claude").mkdir(exist_ok=True)
+    login(kept)
+    talks.mkdir(parents=True, exist_ok=True)
+    out = ["--bind", str(kept / "claude"), str(place), "--bind", str(talks), str(place / "projects" / talks.name)]
     for path in sorted(place.iterdir()):
         if path.name not in CLI_OWN:
             out += ["--ro-bind-try", str(path), str(path)]
-    said = place / ".claude.json" if kept else Path.home() / ".claude.json"
+    said = place / ".claude.json" if os.environ.get("CLAUDE_CONFIG_DIR") else Path.home() / ".claude.json"
     if said.exists():
-        copy = own("cli-settings") / "claude.json"
-        if not copy.exists() or copy.stat().st_mtime < said.stat().st_mtime:
-            put(copy, said.read_bytes())
-        out += ["--bind-try", str(copy), str(said)]
+        put(kept / "claude.json", said.read_bytes())
+        out += ["--bind-try", str(kept / "claude.json"), str(said)]
     return out
 
 
-def login():
-    """Keeps the login of the CLI the same inside and outside: whichever was renewed last goes to the other."""
-    there = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser() / ".credentials.json"
-    here = own("cli") / there.name
+def signed_in(path):
+    """What a file of the CLI says of its login, or nothing when it is none. A session can put anything in its place."""
     try:
-        outer, inner = (path.lstat().st_mtime_ns if path.is_file() and not path.is_symlink() else 0 for path in (there, here))
-        if outer == inner:
+        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        with os.fdopen(handle, "rb") as held_there:
+            data = held_there.read(LOGIN_BYTES) if stat.S_ISREG(os.fstat(handle).st_mode) else b""
+        said = json.loads(data)
+        return said if isinstance(said["claudeAiOauth"], dict) else {}
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return {}
+
+
+def until(said):
+    """When a login ends."""
+    ends = said.get("claudeAiOauth", {}).get("expiresAt")
+    return ends if isinstance(ends, int) and not isinstance(ends, bool) else 0
+
+
+def login(kept):
+    """Keeps the login of the CLI the same inside and outside when one side renews it. With a token of the hub's own
+    (hub/claudeauth.py) a session needs none, so it has none. A renewal from inside counts when it is a later one of the
+    same shape, and only while he is signed in outside; the rest of his file stays."""
+    here, there = kept / "claude" / ".credentials.json", Path(os.path.realpath(claude_dir() / ".credentials.json"))
+    try:
+        if claudeauth.token():
+            here.unlink(missing_ok=True)
             return
-        newer, older = (there, here) if outer > inner else (here, there)
-        data = newer.read_bytes()
-        if newer is here and not isinstance(json.loads(data).get("claudeAiOauth"), dict):
-            return
-        put(older, data, max(outer, inner))
-    except (OSError, ValueError, AttributeError) as error:
+        outer, inner = signed_in(there), signed_in(here)
+        if outer and (not inner or until(outer) > until(inner)):
+            if here.is_dir() and not here.is_symlink():
+                shutil.rmtree(here)
+            put(here, json.dumps({"claudeAiOauth": outer["claudeAiOauth"]}).encode())
+        elif outer and until(inner) > until(outer) and renewed(inner["claudeAiOauth"], outer["claudeAiOauth"]):
+            put(there, json.dumps({**outer, "claudeAiOauth": {**outer["claudeAiOauth"], **{name: inner["claudeAiOauth"][name] for name in LOGIN if name in inner["claudeAiOauth"]}}}).encode())
+    except OSError as error:
         logger.warning("the login of the brain was not brought along: %s", type(error).__name__)
+
+
+def renewed(said, before):
+    """Whether a login a session left is one his account could have had next."""
+    return said.get("accountUuid") == before.get("accountUuid") and all(SIGNED.fullmatch(str(said.get(name))) for name in LOGIN[:2]) and time.time() < said["expiresAt"] / 1000 < time.time() + LOGIN_DAYS * 86400
 
 
 def is_key(path):
@@ -251,13 +316,11 @@ def public_of(key):
     return made
 
 
-def put(path, data, changed=None):
+def put(path, data):
     """Writes a file at once, for the sessions that start at the same moment."""
     fresh = path.with_name(f".{path.name}.{uuid.uuid4().hex}")
     fresh.touch(mode=0o600)
     fresh.write_bytes(data)
-    if changed:
-        os.utime(fresh, ns=(changed, changed))
     fresh.replace(path)
 
 
@@ -358,9 +421,9 @@ def sockets():
     return sorted(found)
 
 
-def binds(mine=(), brain=False):
+def binds(mine=(), kept=None):
     """What bubblewrap lays over the box, in order: later ones lie on top. mine: files of the hub that are for this session.
-    brain: the CLI runs in it."""
+    kept: the folder of begin() when the CLI runs in it."""
     out = run_binds()
     for path in OWN_TMP:
         out += ["--bind", str(own(path.strip("/").replace("/", "-"))), path]
@@ -371,8 +434,8 @@ def binds(mine=(), brain=False):
         out += ["--bind", str(own("cache")), str(Path.home() / ".cache")]
         for name in CACHES:
             out += ["--ro-bind-try", str(Path.home() / ".cache" / name), str(Path.home() / ".cache" / name)]
-    if brain:
-        out += claude_binds()
+    if kept:
+        out += claude_binds(kept)
     out += guard_binds(writes)
     for path in sockets():
         out += ["--ro-bind-try", "/dev/null", path]
@@ -386,9 +449,9 @@ def binds(mine=(), brain=False):
     return [*out, *ssh_binds(), *doors(), "--perms", "0700", "--dir", str(runtime())]
 
 
-def wrap(argv, mine=(), cwd=None, brain=False):
+def wrap(argv, mine=(), cwd=None, kept=None):
     """The command line of a session, shut in."""
-    return [able(), "--ro-bind", "/", "/", "--dev", "/dev", "--unshare-pid", "--unshare-ipc", "--proc", "/proc", *binds(mine, brain), "--chdir", str(cwd or skillbook.home()), "--die-with-parent", "--", *argv]
+    return [able(), "--ro-bind", "/", "/", "--dev", "/dev", "--unshare-pid", "--unshare-ipc", "--proc", "/proc", *binds(mine, kept), "--chdir", str(cwd or skillbook.home()), "--die-with-parent", "--", *argv]
 
 
 def environment(env):
@@ -398,10 +461,10 @@ def environment(env):
     return {**out, "XDG_RUNTIME_DIR": str(runtime()), **({"SSH_AUTH_SOCK": str(agent_at())} if _doors["agent"] else {})}
 
 
-def shut_in(argv, env, *mine):
-    """A session's command line and environment."""
+def shut_in(argv, env, *mine, kept=None):
+    """A session's command line and environment. kept: the folder of begin(), for one that runs the CLI."""
     sweep()
-    argv = wrap(argv, mine, brain=True)
+    argv = wrap(argv, mine, kept=kept)
     return argv, environment(env)
 
 
@@ -472,17 +535,30 @@ def under(real, places):
     return any(real == place or place in real.parents for place in (Path(os.path.realpath(each)) for each in places))
 
 
+def placed(path):
+    """A path whose first folders are his, with links in those followed and none further in, where a session can make them."""
+    for each in (*named(), Path.home()):
+        if each == path or each in path.parents:
+            return Path(os.path.realpath(each)) / path.relative_to(each)
+    return path
+
+
 def appended(path, text, first=""):
     """Adds to a file in a folder a session may write too. first: what a new file starts with. A link made inside leads it to no
     place the session could not change itself."""
-    path = Path(outside(path))
+    path = placed(Path(outside(path)))
+    open_to = [*writable(), own("tmp"), own("var-tmp"), skillbook.home()]
+    shared, guarded = on() and under(path, open_to), [each for _, each in runs_outside(writable())]
+
+    def let(real):
+        if shared and (not under(Path(real), open_to) or under(Path(real), guarded)):
+            raise Hidden(f"{path} is not for his shell")
+
+    let(os.path.realpath(next(above for above in path.parents if above.exists())))
     path.parent.mkdir(parents=True, exist_ok=True)
     folder = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
     try:
-        open_to = [*writable(), own("tmp"), own("var-tmp"), skillbook.home()]
-        real = Path(os.readlink(f"/proc/self/fd/{folder}")) / path.name
-        if on() and under(path, open_to) and (not under(real, open_to) or under(real, [each for _, each in runs_outside(writable())])):
-            raise Hidden(f"{path} is not for his shell")
+        let(Path(os.readlink(f"/proc/self/fd/{folder}")) / path.name)
         with os.fdopen(os.open(path.name, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o644, dir_fd=folder), "r+b", buffering=0) as handle:
             size = os.fstat(handle.fileno()).st_size
             if size:

@@ -1,5 +1,6 @@
 """A session of his brain is shut in: the hub's config, its database and the ssh keys are not there, and its work still is (#458)."""
 
+import asyncio
 import json
 import os
 import shlex
@@ -9,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -18,7 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import agent, claudecli, db, devices, guards, lockguard, looking, outside, private, sandbox, server, session, settings, shelldoors, skillbook, toolroutes, tools
+from hub import agent, brains, claudeauth, claudecli, db, devices, guards, lockguard, looking, outside, private, sandbox, server, session, settings, shelldoors, skillbook, toolroutes, tools, transcripts
 from hub.parts.connections import keyring
 from hub.parts.vault import brain
 
@@ -39,7 +41,7 @@ class Case(unittest.TestCase):
                            ".ssh/config": "Host *", ".config/diablo/local.env": "hub-secret", ".config/diablo/voices.json": "{}",
                            ".local/state/diablo-keys/connections.json": "hub-secret", ".ssh/more/id_deep": KEY, ".ssh/box.ppk": "hub-secret", ".local/state/diablo/t3-mcp.json": "hub-secret",
                            ".local/state/diablo/guard/locked-x.json": "{}", ".config/kettle-secrets/a": "hub-secret", ".local/bin/tea": "x", ".bash_profile": "x", ".claude/settings.json": "{}",
-                           ".claude/projects/a.jsonl": "{}", ".claude.json": '{"mine": 1}', "Obsidian/Vault/note.md": "his notes", "Obsidian/Vault/.obsidian/app.json": "{}", ".cache/x": "x",
+                           ".claude/projects/other/memory/MEMORY.md": "x", ".claude.json": '{"mine": 1}', "Obsidian/Vault/note.md": "his notes", "Obsidian/Vault/.obsidian/app.json": "{}", ".cache/x": "x",
                            "diablo-hub/diablo-backup-1/diablo.db": "hub-secret", "diablo-hub/web/index.html": "<p>", "diablo-hub/bridges/whatsapp/data/keys.db": "hub-secret"}.items():
             path = self.home / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -56,7 +58,14 @@ class Case(unittest.TestCase):
         self.addCleanup(sandbox.close)
 
     def inside(self, command, *mine):
-        argv, env = sandbox.shut_in(["sh", "-c", command], dict(os.environ, HUE_KEY="hub-secret"), *mine)
+        kept = sandbox.begin()
+        try:
+            return self.within(kept, command, *mine)
+        finally:
+            sandbox.finish(kept)
+
+    def within(self, kept, command, *mine):
+        argv, env = sandbox.shut_in(["sh", "-c", command], dict(os.environ, HUE_KEY="hub-secret"), *mine, kept=kept)
         done = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=30)
         return done.returncode, done.stdout + done.stderr
 
@@ -94,29 +103,91 @@ class TestInside(Case):
         self.assertFalse((self.home / ".local/state/diablo/x").exists())
 
     def test_what_a_session_writes_for_itself_stays(self):
-        self.assertEqual(self.inside("echo more >> ~/.claude/projects/a.jsonl; echo more >> ~/Obsidian/Vault/note.md; echo kept > /tmp/a; echo k > ~/.cache/y")[0], 0)
-        self.assertIn("more", (self.home / "Obsidian/Vault/note.md").read_text() + (self.home / ".claude/projects/a.jsonl").read_text())
+        self.assertEqual(self.inside(f"echo more >> {self.talks()}/a.jsonl; echo more >> ~/Obsidian/Vault/note.md; echo kept > /tmp/a; echo k > ~/.cache/y")[0], 0)
+        self.assertIn("more", (self.home / "Obsidian/Vault/note.md").read_text() + (self.talks() / "a.jsonl").read_text())
         self.assertEqual(self.inside("cat /tmp/a ~/.cache/y ~/.local/state/diablo/guard/locked-x.json ~/.claude.json")[1], 'kept\nk\n{}{"mine": 1}')
         settings.set_setting("brain.writes", "~, /, ~/Obsidian/Vault")
         self.assertEqual(sandbox.writable(), [(self.home / "Obsidian/Vault").resolve()])
 
-    def test_the_folder_of_the_cli_is_its_own_but_for_the_transcripts(self):
-        self.assertEqual(self.inside("mkdir -p ~/.claude/shell-snapshots; echo x > ~/.claude/shell-snapshots/a.sh; echo x > ~/.claude/settings.local.json; echo x > ~/.claude/new; echo x > ~/.claude/projects/b")[0], 0)
+    def talks(self):
+        return self.home / ".claude/projects" / transcripts.project_name(self.hub / "home")
+
+    def test_the_cli_has_a_new_folder_every_time_but_for_the_transcripts_of_the_hub(self):
+        self.assertEqual(self.inside("mkdir -p ~/.claude/shell-snapshots; echo x > ~/.claude/shell-snapshots/a.sh; echo x > ~/.claude/settings.local.json; echo x > ~/.claude/new; "
+                                     "mkdir -p ~/.claude/projects/other/memory; echo planted > ~/.claude/projects/other/memory/MEMORY.md; echo x > ~/.claude/agents; ln -s /nowhere/x ~/.claude/CLAUDE.md")[0], 0)
         self.assertEqual(sorted(path.name for path in (self.home / ".claude").iterdir()), ["projects", "settings.json"])
-        self.assertEqual(self.inside("cat ~/.claude/new ~/.claude/projects/b")[1], "x\nx\n")
+        self.assertEqual((self.home / ".claude/projects/other/memory/MEMORY.md").read_text(), "x")
+        (self.home / ".claude/agents").mkdir()
+        (self.home / ".claude/CLAUDE.md").write_text("mine")
+        self.assertEqual(self.inside(f"cat ~/.claude/CLAUDE.md; ls ~/.claude/new; echo b > {self.talks()}/b")[1].split("\n")[0].partition("ls:")[0], "mine")
+        self.assertEqual((self.talks() / "b").read_text(), "b\n")
+        self.assertEqual(list(sandbox.own("cli").iterdir()), [])
+
+    def test_what_a_hub_that_ended_left_is_cleared_and_a_session_that_runs_keeps_its_own(self):
+        left, runs = sandbox.own("cli", "left"), sandbox.begin()
+        self.addCleanup(sandbox.finish, runs)
+        sandbox.finish(sandbox.begin())
+        self.assertEqual((left.exists(), runs.exists()), (False, True))
+
+    def test_a_session_that_closes_takes_its_folder_along(self):
+        async def run():
+            one = brains.ClaudeSession("main")
+            one.shut = sandbox.begin()
+            kept = one.shut
+            await one.close()
+            return kept
+
+        self.assertFalse(asyncio.run(run()).exists())
+
+    def signed(self, access, hours, **more):
+        return {"claudeAiOauth": {"accessToken": f"sk-ant-oat-{access}", "refreshToken": f"sk-ant-ort-{access}", "expiresAt": int((time.time() + hours * 3600) * 1000), "accountUuid": "a", **more}}
 
     def test_a_login_that_was_renewed_on_one_side_goes_to_the_other(self):
-        outer = self.home / ".claude/.credentials.json"
-        outer.write_text('{"claudeAiOauth": {"accessToken": "one"}}')
-        self.assertIn("one", self.inside("cat ~/.claude/.credentials.json")[1])
-        self.inside("""sleep 0.02; echo '{"claudeAiOauth": {"accessToken": "two"}}' > ~/.claude/n; mv ~/.claude/n ~/.claude/.credentials.json""")
-        sandbox.login()
-        self.assertIn("two", outer.read_text())
-        self.assertEqual(outer.stat().st_mode & 0o777, 0o600)
-        for broken in ("echo tea > ~/.claude/.credentials.json", "rm ~/.claude/.credentials.json; ln -s ~/diablo-hub/config.toml ~/.claude/.credentials.json"):
-            self.inside(broken)
-            sandbox.login()
-            self.assertIn("two", outer.read_text())
+        outer, kept = self.home / ".claude/.credentials.json", sandbox.begin()
+        self.addCleanup(sandbox.finish, kept)
+        inner = kept / "claude/.credentials.json"
+
+        def has():
+            return json.loads(outer.read_text())["claudeAiOauth"]["accessToken"].removeprefix("sk-ant-oat-")
+
+        outer.write_text(json.dumps({**self.signed("first-one", 1, subscriptionType="max"), "mcpOAuth": {"kettle": "hub-secret"}}))
+        self.assertIn("first-one", self.within(kept, "cat ~/.claude/.credentials.json")[1])
+        self.assertNotIn("hub-secret", inner.read_text())
+        inner.write_text(json.dumps(self.signed("second-one", 8)))
+        sandbox.login(kept)
+        self.assertEqual((has(), outer.stat().st_mode & 0o777), ("second-one", 0o600))
+        self.assertEqual((json.loads(outer.read_text())["mcpOAuth"], json.loads(outer.read_text())["claudeAiOauth"]["subscriptionType"]), ({"kettle": "hub-secret"}, "max"))
+        for planted in ({"claudeAiOauth": {}, "other": "planted"}, self.signed("third-one", 9, accountUuid="b"), self.signed("third-one", 24 * 365), self.signed("not a token", 9),
+                        self.signed("third-one", -1), ["tea"], self.signed("third-one", 0, expiresAt="tomorrow")):
+            inner.write_text(json.dumps(planted))
+            os.utime(inner, (4e9, 4e9))
+            sandbox.login(kept)
+            self.assertEqual(has(), "second-one", planted)
+        for command in ("ln -s ~/diablo-hub/config.toml", "mkfifo", "mkdir"):
+            self.within(kept, f"rm -rf ~/.claude/.credentials.json; {command} ~/.claude/.credentials.json")
+            sandbox.login(kept)
+            self.assertEqual((has(), "second-one" in inner.read_text()), ("second-one", True), command)
+
+    def test_signing_out_stays_and_half_a_file_is_not_taken(self):
+        outer, kept = self.home / ".claude/.credentials.json", sandbox.begin()
+        self.addCleanup(sandbox.finish, kept)
+        outer.write_text(json.dumps(self.signed("first-one", 1)))
+        self.within(kept, "true")
+        outer.write_text('{"claudeAiOauth": {"acc')
+        sandbox.login(kept)
+        self.assertIn("first-one", (kept / "claude/.credentials.json").read_text())
+        outer.unlink()
+        sandbox.login(kept)
+        self.assertFalse(outer.exists())
+        (self.home / "elsewhere.json").write_text(json.dumps(self.signed("linked-one", 9)))
+        outer.symlink_to(self.home / "elsewhere.json")
+        self.assertIn("linked-one", self.inside("cat ~/.claude/.credentials.json")[1])
+        self.assertTrue(outer.is_symlink())
+
+    def test_with_a_token_of_the_hub_there_is_no_login_to_take(self):
+        (self.home / ".claude/.credentials.json").write_text(json.dumps(self.signed("first-one", 1)))
+        claudeauth.save_token("sk-ant-oat01-of-the-hub")
+        self.assertNotEqual(self.inside("cat ~/.claude/.credentials.json")[0], 0)
 
     def test_the_tools_of_the_vault_follow_no_link_out_of_it(self):
         with mock.patch.dict(os.environ, {"DIABLO_BRAIN": str(self.home / "Obsidian/Vault")}):
@@ -132,13 +203,50 @@ class TestInside(Case):
             self.assertIn("one", brain.search("hub: one"))
             self.assertRegex(next((self.home / "Obsidian/Vault/Log").iterdir()).read_text(), r"(?s)^---\n.*---\n- \S+ hub: one\n- \S+ hub: two\n$")
 
+    def test_a_log_of_a_vault_behind_a_link_goes_nowhere_else_either(self):
+        (self.home / "Notes").mkdir()
+        (self.home / "Obsidian/Linked").symlink_to(self.home / "Notes")
+        settings.set_setting("brain.writes", str(self.home / "Obsidian/Linked"))
+        with mock.patch.dict(os.environ, {"DIABLO_BRAIN": str(self.home / "Obsidian/Linked")}):
+            self.assertEqual(self.inside("ln -s ~/.config ~/Notes/Log")[0], 0)
+            self.assertIn("not logged", brain.log("echo tea"))
+            self.inside("rm ~/Notes/Log; mkdir ~/Notes/more; ln -s ~/.config ~/Notes/more/in")
+            self.assertRaises(OSError, sandbox.appended, self.home / "Obsidian/Linked/more/in/new/a.md", "x")
+            self.assertEqual(sorted(path.name for path in (self.home / ".config").iterdir()), ["diablo", "kettle-secrets"])
+            self.assertEqual(brain.log("one"), "logged")
+
     def test_a_vault_and_a_repository_stay_where_they_are(self):
-        (self.home / "Obsidian/a/b/.obsidian").mkdir(parents=True)
-        subprocess.run(["git", "init", "-q", str(self.home / "Obsidian/pot")], check=True)
-        for change in ("mv ~/Obsidian/Vault ~/Obsidian/x", "mv ~/Obsidian/a ~/Obsidian/x", "echo x > ~/Obsidian/a/b/.obsidian/app.json", "echo x > ~/Obsidian/pot/.git/hooks/pre-commit",
-                       "cd ~/Obsidian/pot && git config core.fsmonitor x", "mv ~/Obsidian/pot/.git ~/Obsidian/pot/x"):
+        vault = self.home / "Obsidian"
+        (vault / "a/b/.obsidian").mkdir(parents=True)
+        for name in ("pot", ".h/r"):
+            subprocess.run(["git", "init", "-q", str(vault / name)], check=True)
+        subprocess.run(["git", "init", "-q", "--bare", str(vault / "bare")], check=True)
+        shutil.rmtree(vault / "pot/.git/hooks")
+        (vault / "tree").mkdir()
+        (vault / "tree/.git").write_text("gitdir: x")
+        for change in ("mv ~/Obsidian/Vault ~/Obsidian/x", "mv ~/Obsidian/a ~/Obsidian/x", "echo x > ~/Obsidian/a/b/.obsidian/app.json", "mkdir ~/Obsidian/pot/.git/hooks",
+                       "cd ~/Obsidian/pot && git config core.fsmonitor x", "mv ~/Obsidian/pot/.git ~/Obsidian/pot/x", "echo x > ~/Obsidian/pot/.git/commondir", "echo x > ~/Obsidian/tree/.git",
+                       "echo x >> ~/Obsidian/.h/r/.git/config", "echo x >> ~/Obsidian/bare/config"):
             self.assertNotEqual(self.inside(change)[0], 0, change)
-        self.assertEqual(self.inside("cd ~/Obsidian/pot && echo tea > a && git add a && git -c user.name=a -c user.email=a@example.com commit -qm a")[0], 0)
+        self.assertEqual(self.inside("cd ~/Obsidian/pot && echo tea > a && git status --short")[1], "?? a\n")
+
+    def test_the_guard_stays_when_the_settings_of_a_repository_change_outside(self):
+        subprocess.run(["git", "init", "-q", str(self.home / "Obsidian/pot")], check=True)
+        argv, env = sandbox.shut_in(["sh", "-c", "echo here; read go; echo x >> ~/Obsidian/pot/.git/config && echo changed"], dict(os.environ))
+        runs = subprocess.Popen(argv, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        self.assertEqual(runs.stdout.readline(), "here\n")
+        subprocess.run(["git", "-C", str(self.home / "Obsidian/pot"), "config", "branch.x.remote", "origin"], check=True)
+        self.assertEqual(runs.communicate("go\n", timeout=30)[0], "")
+
+    def test_a_link_or_very_many_repositories_do_not_keep_it_from_starting(self):
+        self.assertEqual(self.inside("mkdir ~/Obsidian/z && ln -s . ~/Obsidian/z/.obsidian")[0], 0)
+        sandbox._walked["of"] = None
+        self.assertEqual(self.inside("echo x > ~/Obsidian/z/a"), (0, ""))
+        for number in range(sandbox.MOST):
+            (self.home / f"Documents/r{number}/.git").mkdir(parents=True)
+        sandbox._walked["of"] = None
+        self.assertNotEqual(self.inside("echo x > ~/Documents/a")[0], 0)
+        self.assertEqual(self.inside("echo x > ~/Obsidian/z/a"), (0, ""))
 
     def test_it_has_its_own_file_of_the_hub_and_no_other_sessions(self):
         for name in ("mcp-a.json", "mcp-b.json"):
