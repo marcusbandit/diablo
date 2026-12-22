@@ -882,7 +882,9 @@ that stand in the line he is saying are his own line heard back and count as not
 
 Whose voice it is: resemblyzer, which the wake check uses, needs over a second. This is CAM++ from 3D-Speaker (30 MB, ONNX, one
 thread, about 50 ms a look), against a print made on the box from the owner's dictations. `deploy/talkover-install.sh` fetches the
-one and makes the other. The shorter the talk, the lower the bar for the owner and the harder it is to be called somebody else (`BARS`).
+one and makes the other. The shorter the talk, the lower the bar for the owner and the harder it is to be called somebody else (`BARS`). One word on its own is the hard case:
+of the owner's short words 55% score over 0.34, of 1160 "stop", "no" and the like from strangers none. A stop so needs only 0.30
+(`STOP_BAR`), which takes 66% of the owner's and 0.3% of theirs. A second "stop" or two more words settle it.
 
 - **On its guard.** Once somebody else has made him go quiet, or two dips came to nothing, he keeps talking until a second of speech
   sounds like the owner (`WARY_BAR`), and stops only for a voice that is surely the owner's (`SURE`). The replies of the next 90 s

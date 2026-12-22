@@ -58,6 +58,7 @@ SPOKEN_S = 0.5
 
 BARS = ((0.0, 0.34, 0.10), (0.7, 0.34, 0.18), (1.1, 0.38, 0.28), (1.5, 0.40, 0.30))
 SURE = 0.45
+STOP_BAR = 0.30
 
 
 def whose(score, spoken_s, sure=False):
@@ -262,7 +263,8 @@ class Watch:
             self.lately["others"] = answer.upto
             return self._go_on("somebody else")
         said = words.kind(answer.text, self.near)
-        if answer.voice != HIS or said not in (words.STOP, words.WORDS):
+        near_enough = said == words.STOP and not self.wary and answer.score is not None and answer.score >= STOP_BAR
+        if not near_enough and (answer.voice != HIS or said not in (words.STOP, words.WORDS)):
             return None
         if said == words.WORDS and self.heard_s < SPOKEN_S:
             return None

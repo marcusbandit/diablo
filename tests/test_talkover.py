@@ -131,6 +131,12 @@ class TestWatch(unittest.TestCase):
         self.assertLess(events[1][0] - 1.0, 1.1)
         self.assertEqual(watch.why, words.STOP)
 
+    def test_a_stop_needs_a_little_less_of_a_voice_than_other_words(self):
+        for score, said, lately, whats in ((0.31, "Stop.", None, [talkover.HUSH, talkover.CUT]), (0.31, "Lamp.", None, [talkover.HUSH, talkover.GO_ON]),
+                                           (0.27, "Stop.", None, [talkover.HUSH, talkover.GO_ON]), (0.31, "Stop.", {"others": 5.0}, [])):
+            with self.subTest(score=score, said=said, lately=lately):
+                self.assertEqual(self.whats([(1.0, 0), (0.6, HIM), (3.0, 0)], said=said, voice=lambda clip: score, lately=lately), whats)
+
     def test_a_stop_heard_is_kept_whatever_the_rest_of_the_block_holds(self):
         for takes in np.arange(0.2, 1.0, 0.016):
             with self.subTest(takes=round(float(takes), 3)):
