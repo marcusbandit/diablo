@@ -271,7 +271,8 @@ class Typing(Case):
             self.addCleanup(patch.stop)
         self.node = mock.Mock(kind="field")
         self.node.acc.get_state_set.return_value.contains = lambda _: self.focus[0]
-        self.screen = Screen(CLIENT, MONITORS, [], "atspi", tree=mock.Mock(_text=lambda acc: self.reads))
+        self.screen = Screen(CLIENT, MONITORS, [], "atspi", tree=mock.Mock(
+            _text=lambda acc: self.reads, has_focus=lambda acc: acc.get_state_set().contains("focused")))
         self.world = reflex.Reflex(jev=reflex.Jev(ask=lambda *a, **k: None), live=True)
         self.world.address = "0xa"
         self.step = reflex.validate({"steps": [{"do": "type", "want": "x", "words": ["Nickname"], "text": "Example fox"}]})[0]

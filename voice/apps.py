@@ -15,7 +15,7 @@ import urllib.parse
 from functools import partial
 from pathlib import Path
 
-from . import desktop, playback, window
+from . import desktop, platform, playback, window
 
 APP_DIRS = [Path(p).expanduser() for p in ("/usr/share/applications", "~/.local/share/applications",
             "/var/lib/flatpak/exports/share/applications", "~/.local/share/flatpak/exports/share/applications")]
@@ -113,24 +113,17 @@ def find_app(query):
 
 
 def open_app(args, ctx):
-    from . import hands
-
     query = str(args.get("name") or "").strip()
     app = find_app(query)
     if app is None:
         names = {e["name"].lower(): e["name"] for e in apps_index()}
         close = [names[k] for k in difflib.get_close_matches(query.lower(), list(names), n=3, cutoff=0.3)]
         return False, f"no app called {query}" + ("; closest: " + ", ".join(close) if close else "")
-    try:
-        ok, why = hands.open_app_via_launcher(app["name"])
-    except hands.HandsError as error:
-        return False, str(error)
+    ok, why = platform.act("launch", "start", app["name"])
     return ok, f"opened {app['name']}" if ok else why
 
 
 def open_url(args, ctx):
-    from . import hands
-
     url = str(args.get("url") or "").strip()
     if not url:
         return False, "open which address?"
@@ -138,24 +131,16 @@ def open_url(args, ctx):
     scheme = urllib.parse.urlsplit(url).scheme.lower()
     if scheme not in ("http", "https"):
         return False, f"I only open http and https links, not {scheme}"
-    try:
-        ok, why = hands.open_url_in_browser(url, new_tab=True)
-    except hands.HandsError as error:
-        return False, str(error)
+    ok, why = platform.act("launch", "browse", url)
     return ok, f"opened {url}" if ok else why
 
 
 def web_search(args, ctx):
-    from . import hands
-
     query = str(args.get("query") or "").strip()
     if not query:
         return False, "search for what?"
     template = (ctx.get("cfg") or {}).get("search_url") or "https://duckduckgo.com/?q={q}"
-    try:
-        ok, why = hands.open_url_in_browser(template.replace("{q}", urllib.parse.quote_plus(query)), new_tab=True)
-    except hands.HandsError as error:
-        return False, str(error)
+    ok, why = platform.act("launch", "browse", template.replace("{q}", urllib.parse.quote_plus(query)))
     return ok, f"searching for {query}" if ok else why
 
 
@@ -227,8 +212,8 @@ move_to_workspace = partial(_workspace_call, prefix="super+shift", said="moved i
 
 def notify(args, ctx):
     title = str(args.get("title") or "Diablo").strip() or "Diablo"
-    ok, out = _query(["notify-send", title, str(args.get("body") or "").strip()])
-    return ok, "notified" if ok else out
+    ok, why = platform.act("notify", "send", title, str(args.get("body") or "").strip())
+    return ok, "notified" if ok else why
 
 
 def read_clipboard(args, ctx):

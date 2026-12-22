@@ -8,7 +8,7 @@ def runs_nothing(arguments):
 
 
 TOOLS = (
-    Tool(name="start_task", run="...agent:start_task", label="start task", private=False, locked=False, loaded=0, brain="api", order=42),
+    Tool(name="start_task", run=".raphael:start_task", label="start task", private=False, locked=False, loaded=0, brain="api", order=42),
     Tool(name="show_on_screen", run=".screentools:show_on_screen", label="show on screen", private=False, locked=runs_nothing, loaded=0,
          brain="session", order=860),
     Tool(name="open_settings", run=".screentools:open_settings", label="open settings", private=False, locked=True, loaded=0,

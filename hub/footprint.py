@@ -16,7 +16,7 @@ brain home.
     T3 tools           every one of every server, the ones T3 adds later too: he wants its whole
                        reach, so nothing here may deny one
     connectors         all but CONNECTORS_LEFT_OUT. Gmail is one: his mail goes through Himalaya
-                       (hub/parts/mail/mailtools.py); hub/lockguard.py refuses the connector by hook if it shows up
+                       (hub/parts/mail/mailtools.py); hub/guards.py refuses the connector by hook if it shows up
     skill list         names and descriptions within SKILL_LIST_CHARS; over that the CLI keeps
                        every name and drops descriptions, so it cannot grow with each learned one
     shell output       clipped to BASH_CHARS; the CLI keeps the rest in a file and says where.
@@ -33,7 +33,8 @@ import json
 import os
 from pathlib import Path
 
-from . import charter, lockguard, transcripts
+from . import charter, claudeauth, claudecli, db, guards, lockguard, personas, skillbook, transcripts
+from .mcp_server import DB_PATH
 
 BUILTINS = ("Bash", "Read", "Write", "Edit", "Skill", "ToolSearch", "WebSearch", "WebFetch", "TaskStop")
 RULE_FILES = ("**/CLAUDE.md", "**/CLAUDE.local.md", "**/.claude/rules/**")
@@ -55,7 +56,7 @@ def box_hooks():
 
 def session_settings(guard):
     """The --settings json: the lock guard's hooks first, then the box's own, and what not to load."""
-    settings = json.loads(lockguard.hook_settings(guard))
+    settings = json.loads(guards.hook_settings(guard))
     hooks = settings.setdefault("hooks", {})
     for event, entries in box_hooks().items():
         hooks[event] = hooks.get(event, []) + entries
@@ -94,20 +95,18 @@ def measure(persona=None, prompt="Reply with the single word ok."):
     """The result event of one fresh session with this box's own MCP servers, not stored anywhere."""
     import subprocess
 
-    from . import brains, claudeauth
-
-    config = brains.mcp_config("footprint", persona=persona)
-    path = brains.STATE / "mcp-footprint.json"
-    brains.write_private(path, json.dumps(config))
+    config = claudecli.mcp_config("footprint", persona=persona)
+    path = lockguard.STATE / "mcp-footprint.json"
+    claudecli.write_private(path, json.dumps(config))
     env = environment(claudeauth.env())
     env.pop("CLAUDECODE", None)
     try:
         done = subprocess.run(
-            [brains.executable("claude"), "-p", "--output-format", "json", "--no-session-persistence",
-             "--model", brains.model_for("claude"), "--effort", brains.effort(),
+            [claudecli.executable("claude"), "-p", "--output-format", "json", "--no-session-persistence",
+             "--model", claudecli.model(), "--effort", claudecli.effort(),
              "--permission-mode", "bypassPermissions", "--allow-dangerously-skip-permissions",
              "--mcp-config", str(path), *arguments("footprint", persona)],
-            input=prompt, cwd=str(brains.home()), env=env, capture_output=True, text=True, timeout=180)
+            input=prompt, cwd=str(skillbook.home()), env=env, capture_output=True, text=True, timeout=180)
     finally:
         path.unlink(missing_ok=True)
     if not done.stdout.strip():
@@ -122,9 +121,6 @@ def tokens(result):
 
 
 def main():
-    from . import db, personas
-    from .mcp_server import DB_PATH
-
     db.init(DB_PATH)
     for persona in personas.PERSONAS:
         print(f"{persona}: {tokens(measure(persona)):,} tokens in a fresh session")

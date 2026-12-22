@@ -33,6 +33,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from . import tools
+from .doors import KINDS, SPOKEN_ON, spoken
 
 STATE = Path(os.environ.get("DIABLO_LOCK_STATE") or Path.home() / ".local" / "state" / "diablo")
 LOG = STATE / "locked.log"
@@ -51,8 +52,6 @@ SAFE_T3 = {
     "t3_worktree_list", "t3_worktree_status", "t3_environment_read", "t3_environment_links",
     "task_status", "list_scheduled_tasks", "orchestrator_capabilities",
 }
-
-GMAIL = "mcp__claude_ai_Gmail__"
 
 _cache = {"at": 0.0, "screen": ""}
 _elsewhere = {}
@@ -149,10 +148,7 @@ def screen(now=None, run=subprocess.run, target=None):
 
 @lru_cache(maxsize=1)
 def spoken_on():
-    """What a spoken origin looks like. Read when first asked: hub.devices brings the database with it, which
-    the hooks, run anew for every tool call, do not need."""
-    from .devices import SPOKEN_ON
-
+    """What a spoken origin looks like."""
     head, _, tail = SPOKEN_ON.partition("{host}")
     return re.compile(re.escape(head) + r"([\w-]+)" + re.escape(tail))
 
@@ -169,8 +165,6 @@ def kind_of(origin):
     The desktop app and the launcher are doors on the lock host, so an unnamed one counts; a named
     one counts when its device name carries the host's name, as "<host> desktop" does.
     """
-    from .devices import KINDS
-
     text = " ".join(str(origin or "").split())
     if text.startswith(KINDS["voice"].split(",")[0]) or spoken_on().match(text):
         return "voice"
@@ -236,10 +230,8 @@ def state_path(conv):
 def arm(conv, guard):
     """Leave this turn's guard where the tool layers can read it. A restricted turn that cannot be armed fails."""
     path = state_path(conv)
-    from . import character
-
     body = json.dumps({"restricted": guard.restricted, "screen": guard.screen, "kind": guard.kind,
-                       "origin": guard.origin[:160], "host": guard.host, "spoken": character.spoken(guard.origin),
+                       "origin": guard.origin[:160], "host": guard.host, "spoken": spoken(guard.origin),
                        "ts": time.time()})
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -390,27 +382,6 @@ def hook_command(conv, root=None, python=None):
     full = f"env PYTHONPATH={shlex.quote(root)} {shlex.quote(python)} -S -m hub.lockguard hook {shlex.quote(str(conv))}"
     free = f"grep -qs '\"restricted\": false' {path}" if is_side(conv) else f"[ ! -e {path} ] || grep -q '\"restricted\": false' {path}"
     return (f"if {free}; then cat >/dev/null; exit 0; fi; {full} || exit 2")
-
-
-def gmail_entry():
-    """The PreToolUse hook that refuses the Gmail connector and names the tools to use instead, when a part has them."""
-    from . import parts
-
-    said = "refused: his mail never goes through the claude.ai Gmail connector." + "".join(f" {way()}" for way in parts.hooks("instead of Gmail"))
-    return {"matcher": f"{GMAIL}.*",
-            "hooks": [{"type": "command", "command": f"cat >/dev/null; printf '%s\\n' {shlex.quote(said)} >&2; exit 2"}]}
-
-
-def hook_settings(conv):
-    """The --settings json that puts the PreToolUse guard in front of every tool in a claude session, with
-    the hub's other hooks behind it: guests, the Gmail connector, which is refused whatever the screen says
-    (gmail_entry), and the rules of hub/rules.py, then those the parts bring (the moment "tool guards"). This list is
-    the one place a further hook of the core is added."""
-    from . import character, parts, rules, streamer
-
-    return json.dumps({"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": hook_command(conv)}]},
-                                                character.hook_entry(conv), streamer.hook_entry(conv), gmail_entry(),
-                                                *rules.entries(conv), *(guard() for guard in parts.hooks("tool guards"))]}})
 
 
 def hook(conv, stdin=sys.stdin, stderr=sys.stderr):

@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from . import brainlist, components, events, fishaudio, llm, settings, stt, usage
+from . import brainlist, components, events, fishaudio, llm, settings, sttbackends, usage
 from .brainlist import Problem
 
 logger = logging.getLogger(__name__)
@@ -74,10 +74,10 @@ def _voice():
 
 def _transcriber(sid, backend, name, page, check):
     """A speech to text backend at the address hub/stt.py sends its key to, and with the key it reads."""
-    address = stt.backend(backend)["base_url"]
+    address = sttbackends.backend(backend)["base_url"]
     key = f"transcription.{backend}.api_key"
     if backend == "cloud" and not settings.get(key):
-        key = stt.LEGACY["api_key"]
+        key = sttbackends.LEGACY["api_key"]
     host = urlsplit(address).hostname or ""
     own = urlsplit(settings.DEFAULTS["transcription_base_url" if backend == "cloud" else f"transcription.{backend}.base_url"]).hostname
     return Service(sid, name if host == own else host or name, "voice", key, page if host == own else "", check, address)

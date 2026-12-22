@@ -1,4 +1,4 @@
-from ...part import Loop, Module, Panel, Part, Reply, Row, program
+from ...part import Card, Loop, Module, Panel, Part, Reply, Row, program
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -36,5 +36,6 @@ PART = Part(
         Row("upcoming.enabled", "speaks", "Mentions what is coming up"),
     ),
     keys=("reminders",),
+    cards=(Card("reminder"),),
     replies=(Reply(".said:reminded", 30), Reply(".said:carded", 55)),
 )

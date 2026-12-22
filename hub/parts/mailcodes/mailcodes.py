@@ -84,12 +84,12 @@ def on():
 
 
 def tables():
-    from ..mail import mailbox
+    from ..mail import mailstore
 
-    path = str(mailbox.db_path())
+    path = str(mailstore.db_path())
     if path not in _ready:
-        with mailbox._lock:
-            mailbox.conn().executescript(SCHEMA_SQL)
+        with mailstore._lock:
+            mailstore.conn().executescript(SCHEMA_SQL)
         _ready.add(path)
 
 

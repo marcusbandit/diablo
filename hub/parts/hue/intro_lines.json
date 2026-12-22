@@ -1,0 +1,22 @@
+{
+  "diablo": {
+    "order": {
+      "lights": [
+        "Certainly, I shall see to the lights.",
+        "Very good, attending to the lamps.",
+        "Leave the lighting to me at once.",
+        "I will adjust the room lights."
+      ]
+    }
+  },
+  "milim": {
+    "order": {
+      "lights": [
+        "Okay, taking care of the lights.",
+        "On it, adjusting the lamps for you.",
+        "Sure, handling the room lights.",
+        "Handling the lighting for you now."
+      ]
+    }
+  }
+}

@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from hub import answering, brains, db, devices, events, lockguard, questions, server
 from hub.parts.telegram import bot
-from hub.parts.desktop import choices, onscreen
+from hub.parts.desktop import choicecards, choices, onscreen
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -40,7 +40,7 @@ class Cards(unittest.TestCase):
             self.addCleanup(patch.stop)
 
     def listen(self, question):
-        choices.on_question(question, start=lambda job: job())
+        choicecards.on_question(question, start=lambda job: job())
 
     def ask(self, conv="main", **extra):
         question = questions.ask(conv, dict(WAKE, **extra), origin="desktop app")

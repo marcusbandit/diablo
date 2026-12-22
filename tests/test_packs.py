@@ -11,7 +11,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import brains, charter, db, japanese, jev, lockguard, mcp_server, packs, personas, tools
+from hub import brains, charter, db, jev, lockguard, mcp_server, packs, personas, tools
+from hub.parts.practice import japanese
 from hub.parts.t3 import t3link
 from hub.parts.practice import coach
 from hub.parts.workout import workout

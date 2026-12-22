@@ -45,8 +45,9 @@ import time
 from pathlib import Path
 
 from ... import clock, images, owner, parts, settings, think
-from . import creatine
-from . import store
+from . import creatine, deficit, goals, store
+from .entries import KEYS, KINDS, MAX_WHAT, MEAL, NUTRIENTS, clean, day_sums, imported, kind_of, places, shape, short, sum_amounts
+from .mealdays import day_rows, recent_days
 from ...modules.common import ActFailed, Wrong as MealError
 
 log_ = logging.getLogger(__name__)
@@ -62,8 +63,6 @@ PHOTO_TIMEOUT_S = 90
 PHOTO_EDGE = 1568
 PHOTO_KEEP_BYTES = 1_200_000
 PHOTO_MAX_BYTES = 3_750_000
-MAX_TEXT = 400
-MAX_WHAT = 60
 MAX_KCAL = 10000
 MAX_GRAMS = 5000
 MAX_AMOUNT = 100000
@@ -72,10 +71,6 @@ MAX_AGO_MIN = 48 * 60
 RECENT = 8
 ROOM_MEALS = 60
 MAX_DAYS = 120
-BURN_LATE_S = 2 * 3600
-DAY_KCAL_MIN = 800
-MEAL, SNACK, DRINK = KINDS = ("meal", "snack", "drink")
-SMALL_KCAL = 200
 LOOK_BACK = 200
 RHYTHM_DAYS = 21
 RHYTHM_MIN_DAYS = 3
@@ -83,21 +78,6 @@ SORT_S = 60
 SORT_RETRY_S = 1800
 SORT_BATCH = 40
 
-NUTRIENTS = (
-    ("protein_g", "protein", "g"),
-    ("carbs_g", "carbs", "g"),
-    ("fat_g", "fat", "g"),
-    ("saturated_fat_g", "saturated fat", "g"),
-    ("fibre_g", "fibre", "g"),
-    ("sugar_g", "sugar", "g"),
-    ("salt_g", "salt", "g"),
-    ("calcium_mg", "calcium", "mg"),
-    ("iron_mg", "iron", "mg"),
-    ("potassium_mg", "potassium", "mg"),
-    ("vitamin_c_mg", "vitamin C", "mg"),
-    ("creatine_g", "creatine", "g"),
-)
-KEYS = tuple(key for key, _, _ in NUTRIENTS)
 MACROS = KEYS[:7]
 NO_TARGET = ("creatine_g",)
 TWIN_S = 2 * 3600
@@ -293,52 +273,6 @@ TOOLS = owner.fill_all([
 ])
 
 
-PART_RE = re.compile(r"[,;+&/()]|\b(?:and|with|og|med)\b", re.IGNORECASE)
-ADDITIVE_RE = re.compile(r"^(?:\S+ )?(?:creatine|kreatin|sugar|sukker|honey|syrup|sweetener|ice|cream|protein powder|collagen)$")
-DRINK_RE = re.compile(
-    r"\b(?:latte|macchiato|cappuccino|espresso|americano|cortado|flat white|mocha|frapp[eé]|coffee|kaffe|tea|chai|matcha|"
-    r"juice|smoothie|milkshake|shake|soda|cola|coke|pepsi|fanta|sprite|lemonade|water|vand|milk|mælk|cocoa|kakao|"
-    r"hot chocolate|kombucha|beer|øl|wine|vin|cider|cocktail|energy drink|red bull|drink)"
-    r"(?:\s+(?:zero|light|max|free|black|iced|cold|hot|powder))*$")
-SNACK_RE = re.compile(
-    r"\b(?:licorice|liquorice|lakrids|cand(?:y|ies)|sweets|slik|chocolates?|chokolade|crisps|chips|popcorn|\w*nuts?|"
-    r"almonds?|cashews?|pretzels?|crackers?|cookies?|biscuits?|brownies?|muffins?|(?<!fish )(?<!crab )cakes?|kage|"
-    r"ice ?cream|gumm(?:y|ies)|gum|(?:protein|granola|energy|snack|muesli) bars?|apples?|bananas?|oranges?|pears?|"
-    r"grapes|\w*berr(?:y|ies)|fruit|frugt)"
-    r"(?:\s+(?:bars?|pieces?|slices?|chunks?|bits?))*$")
-AMOUNT_RE = re.compile(r"\b\d+(?:[.,]\d+)?\s*(?:g|kg|ml|cl|dl|l|mg|grams?|gram)?\b")
-
-
-def parts_of(text):
-    """The separate foods named in a line, in lower case, without amounts and what is only stirred in."""
-    text = re.sub(r"\([^)]*\)", " ", str(text or "").lower())
-    found = [re.sub(r"\s+", " ", AMOUNT_RE.sub(" ", part)).strip(" .!?:") for part in PART_RE.split(text)]
-    return [part for part in found if part and not ADDITIVE_RE.search(part)]
-
-
-def is_drink(part):
-    return bool(DRINK_RE.search(part)) and " in " not in part
-
-
-def judge(text, foods=(), kcal=None):
-    """Meal, snack or drink from the words and the calories alone, for an entry no model has judged."""
-    names = [food.get("name") for food in foods or () if isinstance(food, dict) and food.get("name")]
-    parts = [part for name in (names or [text]) for part in parts_of(name)]
-    other = [part for part in parts if not is_drink(part) and not SNACK_RE.search(part)]
-    if not parts:
-        return SNACK
-    if other:
-        return SNACK if kcal is not None and kcal < SMALL_KCAL else MEAL
-    return DRINK if all(is_drink(part) for part in parts) else SNACK
-
-
-def kind_of(detail, text, kcal):
-    """The kind an entry carries, or the one its words give while nobody has judged it."""
-    if detail.get("kind") in KINDS:
-        return detail["kind"]
-    return judge(detail.get("what") or text, detail.get("items"), kcal)
-
-
 def wanted_kind(kind):
     if kind in (None, ""):
         return None
@@ -360,16 +294,6 @@ def settle_kind(detail, text, kcal, said=None, model=None):
     else:
         detail.pop("kind", None)
         detail.update(kind=kind_of(detail, text, kcal), kind_by="rule")
-
-
-def clean(text, limit=MAX_TEXT):
-    text = re.sub(r"\s+", " ", str(text or "")).strip()
-    return text[:limit].strip()
-
-
-def short(text):
-    text = clean(text, MAX_WHAT).strip(".,;: ")
-    return text[:1].upper() + text[1:] if text else ""
 
 
 def _key(name):
@@ -394,17 +318,13 @@ def _amount(value, places=1):
     return round(number, places)
 
 
-def _places(key):
-    return 2 if key == "creatine_g" else 1
-
-
 def amounts(source):
     """The nutrients in a dict, only the known keys with sane numbers, or None when there are none."""
     if not isinstance(source, dict):
         return None
     out = {}
     for key in KEYS:
-        value = _amount(source.get(key), _places(key))
+        value = _amount(source.get(key), places(key))
         if value is not None:
             out[key] = value
     return out or None
@@ -430,20 +350,6 @@ def items_of(raw):
     return [x for x in (item(r) for r in (raw or [])[:MAX_ITEMS]) if x]
 
 
-def sum_amounts(rows):
-    """The nutrients of several items or meals added up, or None when none of them has any."""
-    total, seen = {}, False
-    for row in rows:
-        found = row.get("n") if "n" in row else row.get("nutrients")
-        if not found:
-            continue
-        seen = True
-        for key in KEYS:
-            if key in found:
-                total[key] = round(total.get(key, 0) + found[key], _places(key))
-    return total if seen else None
-
-
 def sum_kcal(rows):
     known = [r["kcal"] for r in rows if r.get("kcal") is not None]
     return sum(known) if known else None
@@ -457,7 +363,7 @@ def scale(food, grams):
     out = {"name": food["name"], "grams": grams,
            "kcal": None if food.get("kcal") is None else min(round(food["kcal"] * factor), MAX_KCAL)}
     if food.get("n"):
-        out["n"] = {k: round(min(v * factor, MAX_AMOUNT), _places(k)) for k, v in food["n"].items()}
+        out["n"] = {k: round(min(v * factor, MAX_AMOUNT), places(k)) for k, v in food["n"].items()}
     if food.get("confidence"):
         out["confidence"] = food["confidence"]
     return out
@@ -753,33 +659,6 @@ async def sorter():
         await asyncio.sleep(wait)
 
 
-def imported(row):
-    """Whether an entry came from another app through Health Connect."""
-    return isinstance((row.get("detail") or {}).get("health"), dict)
-
-
-def shape(row):
-    if row is None:
-        return None
-    detail = row.get("detail") or {}
-    return {
-        "id": row["id"],
-        "ts": row["ts"],
-        "what": detail.get("what") or short(row["text"]),
-        "kind": kind_of(detail, row["text"], row["kcal"]),
-        "kcal": row["kcal"],
-        "items": detail.get("items") or [],
-        "nutrients": detail.get("nutrients") or None,
-        "estimated": bool(detail.get("estimated")),
-        "partial": bool(detail.get("partial")),
-        "photo": detail.get("photo"),
-        "text": row["text"],
-        "source": row["source"],
-        "app": (detail["health"].get("app") or "Health Connect") if imported(row) else None,
-        "settled": bool(detail.get("settled")),
-    }
-
-
 def twin_words(meal):
     names = [meal["what"], *(i.get("name") for i in meal["items"])]
     words = {w for name in names for w in re.findall(r"[^\W\d_]{3,}", str(name or "").lower())}
@@ -963,27 +842,6 @@ def today_total(now=None):
     return sum(m["kcal"] or 0 for m in today_meals(now))
 
 
-def has_nutrients(meal):
-    """Whether an entry has nutrients worth the name: the creatine alone, which a backfill may have added to an
-    old entry, does not make it estimated."""
-    return any(key != "creatine_g" for key in meal.get("nutrients") or ())
-
-
-def day_sums(rows):
-    """A day's meals added up: kcal, the nutrients of the meals that have them, and how many have none."""
-    with_n = [m for m in rows if has_nutrients(m)]
-    return {
-        "kcal": sum(m["kcal"] or 0 for m in rows),
-        "meals": len(rows),
-        "kinds": {kind: sum(1 for m in rows if m["kind"] == kind) for kind in KINDS},
-        "nutrients": sum_amounts([m for m in rows if m.get("nutrients")]) or {},
-        "with_nutrients": len(with_n),
-        "without_nutrients": len(rows) - len(with_n),
-        "without_kcal": sum(1 for m in rows if m["kcal"] is None or m["partial"]),
-        "estimated": True,
-    }
-
-
 def today_sums(now=None):
     return day_sums(today_meals(now))
 
@@ -1124,8 +982,6 @@ def status_text(now=None):
         line = f"Nutrients today, estimated: {nutrients_text(sums['nutrients'])}"
         missing = sums["without_nutrients"]
         lines.append(line + (f"; {missing} {'entries' if missing != 1 else 'entry'} without nutrients." if missing else "."))
-    from . import goals
-
     lines.extend(goals.status_lines(now))
     health = parts.other("health", "health")
     burned = health and health.meals_line(now)
@@ -1175,8 +1031,6 @@ def call(name, arguments):
 
 
 def act(action, args):
-    from . import deficit, goals
-
     source = str(args.get("source") or "app")[:20]
     try:
         if action == "log":
@@ -1237,31 +1091,6 @@ def targets():
     return {key: value for key, value in ((key, _amount(raw)) for key, raw in asked) if value}
 
 
-def day_row(day, rows, now):
-    """One day of the history. state is none with nothing logged, running for today, part when the log plainly
-    misses something (an entry without calories, only snacks and drinks, or under DAY_KCAL_MIN in all), else
-    whole. have counts the entries that carry each nutrient. balance is eaten minus burned, only where both
-    sides are whole, or both are still running and the burn is read up to about now."""
-    health = parts.other("health", "health")
-    sums = day_sums(rows)
-    if day == clock.day_of(now):
-        state = "running"
-    elif not rows:
-        state = "none"
-    else:
-        state = "part" if sums["without_kcal"] or not sums["kinds"][MEAL] or sums["kcal"] < DAY_KCAL_MIN else "whole"
-    burned = health and health.burn_on(day, now)
-    kcal = sums["kcal"] if any(m["kcal"] is not None for m in rows) else None
-    even = burned and kcal is not None and state in ("whole", "running") and burned["state"] == state
-    even = even and (state == "whole" or now - burned["until"] <= BURN_LATE_S)
-    return {
-        "day": day.isoformat(), "state": state, "kcal": kcal, "entries": len(rows), "kinds": sums["kinds"],
-        "without_kcal": sums["without_kcal"], "nutrients": sums["nutrients"],
-        "have": {key: count for key in KEYS if (count := sum(1 for m in rows if key in (m["nutrients"] or {})))},
-        "burned": burned, "balance": kcal - burned["kcal"] if even else None,
-    }
-
-
 def wanted_days(since, until, today):
     """since and until as dates, until at most today; raises MealError on anything else."""
     try:
@@ -1273,29 +1102,10 @@ def wanted_days(since, until, today):
     return [first + dt.timedelta(days=i) for i in range((last_day - first).days + 1)]
 
 
-def day_rows(asked, now):
-    """day_row() for each of the dates asked, which follow one another."""
-    by_day = {}
-    if asked:
-        for row in store.meals(since=clock.start_of(asked[0]), until=min(now, clock.start_of(asked[-1] + dt.timedelta(days=1)))):
-            by_day.setdefault(clock.day_of(row["ts"]), []).append(shape(row))
-    return [day_row(day, by_day.get(day, []), now) for day in asked]
-
-
-def recent_days(now):
-    """day_row() for the last deficit.WINDOW finished days, what targets and pace rest on."""
-    from . import deficit
-
-    today = clock.day_of(now)
-    return day_rows([today - dt.timedelta(days=i) for i in range(deficit.WINDOW, 0, -1)], now)
-
-
 def days(since, until, detail=None, average=None, now=None):
     """The history the app draws: a row per day from since to until, days without food included, each with its
     marks against his targets (goals), the pace of the last finished days (deficit.pace), with detail the entries
     of that one day and what matters most on it, and with average the means of the full days from that date on."""
-    from . import deficit, goals
-
     now = time.time() if now is None else now
     today = clock.day_of(now)
     asked = wanted_days(since, until, today)
@@ -1323,8 +1133,6 @@ def days(since, until, detail=None, average=None, now=None):
 
 def goal_detail(key, since, until, now=None):
     """One target with the foods that gave the most of it from since to until."""
-    from . import goals
-
     now = time.time() if now is None else now
     if key not in goals.KINDS:
         raise MealError(f"no target called {key}")

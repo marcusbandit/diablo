@@ -30,7 +30,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import db, history, personas, duty
+from . import db, duty, history, personas, skillbook
 
 logger = logging.getLogger(__name__)
 
@@ -61,9 +61,7 @@ def project_name(path):
 
 
 def folder():
-    from . import brains
-
-    return claude_dir() / "projects" / project_name(brains.home())
+    return claude_dir() / "projects" / project_name(skillbook.home())
 
 
 def guard(settings_path=None):
