@@ -1,0 +1,12 @@
+from ...part import Part, any_of, component, env
+
+PART = Part(
+    id="accent",
+    title="Pronunciation check",
+    order=190,
+    needs=(
+        component("practice"),
+        any_of(env("DIABLO_ACCENT_URL"), env("DIABLO_STANDBY_URL"), label="DIABLO_ACCENT_URL"),
+    ),
+    doc="docs/pronunciation.md",
+)

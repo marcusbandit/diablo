@@ -1,0 +1,98 @@
+"""What a part of the hub is: one folder in hub/parts that says what it needs and what it brings (docs/components.md).
+
+A part's folder holds everything it is made of, and its __init__.py declares it as PART. Nothing
+else in the hub names it: hub/parts finds the folder and the core takes what the part brings, so a
+part is added by adding its folder and taken out by deleting it.
+
+A reference such as ".routes:router" names something in the part's own files. It is read when it is
+used, so a declaration imports nothing heavy.
+"""
+
+import importlib
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class Need:
+    kind: str
+    name: str = ""
+    label: str = ""
+    options: tuple = ()
+
+
+def env(key, label=""):
+    return Need("env", key, label)
+
+
+def setting(key, label=""):
+    return Need("setting", key, label)
+
+
+def program(name, path_env="", default="", label=""):
+    return Need("program", name, label, (path_env, default))
+
+
+def role(name, label=""):
+    return Need("role", name, label)
+
+
+def t3(label=""):
+    return Need("t3", "", label)
+
+
+def folder(path_env, default, label=""):
+    return Need("folder", path_env, label, (default,))
+
+
+def config(key, label=""):
+    return Need("config", key, label)
+
+
+def component(cid, label=""):
+    return Need("component", cid, label)
+
+
+def any_of(*needs, label=""):
+    return Need("any", "", label, tuple(needs))
+
+
+def check(name, fn, label):
+    return Need("check", name, label, (fn,))
+
+
+@dataclass(frozen=True)
+class Loop:
+    """Work the part does in the background: run names a coroutine function without arguments,
+    started with the hub while the part is on. The standby never starts one."""
+
+    name: str
+    run: str = ""
+
+
+@dataclass(frozen=True)
+class Part:
+    id: str
+    title: str
+    needs: tuple = ()
+    modules: tuple = ()
+    tools: tuple = ()
+    packs: tuple = ()
+    loops: tuple = ()
+    doc: str = ""
+    switch: str = ""
+    core: bool = False
+    rooms: tuple = ()
+    used: object = None
+    order: int = 1000
+    settings: dict = field(default_factory=dict)
+    tables: str = ""
+    routes: str = ""
+
+    @property
+    def folder(self):
+        return f"hub.parts.{self.id}"
+
+    def load(self, ref):
+        """What a reference in the declaration names: ".file:name" in the part's folder."""
+        module, _, name = ref.partition(":")
+        return getattr(importlib.import_module(module, self.folder), name)
