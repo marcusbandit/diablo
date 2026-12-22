@@ -37,6 +37,8 @@ PROBLEMS = {
     "long": "That is too long to write.",
     "covered": "It could not be used: something lies over it, or it does not react.",
     "pays": "That button pays, and you do not press those.",
+    "late": "It was pressed, but the site had not answered yet. Read the page before you do anything else.",
+    "asked": "It was pressed and something was sent. Then the site asked a question, and the answer was no. Read the page.",
     "saves": "That choice would be saved at the site at once, so it was put back.",
     "time": "The browser has had its {detail} minutes for this turn. Tell him how far you got.",
     "nothing_open": "No page is open. Open one first.",

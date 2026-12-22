@@ -32,7 +32,7 @@ def open_page(arguments, ctx):
 
 def opened(address, turn):
     """Opens an address in the hub. What the brain hears."""
-    if acting.over_time(turn.key):
+    if acting.used_up(turn):
         return f"Not opened. {said('time', detail=link.minutes())}"
     try:
         found, _, asked = acting.open_address(address, turn)

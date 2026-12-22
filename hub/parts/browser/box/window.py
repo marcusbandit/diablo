@@ -87,8 +87,9 @@ class Tab:
     """The page of one conversation. A page that opens another hands its place to it until that one closes. `opening` until it was opened
     once, so that no other conversation takes its place before."""
 
-    def __init__(self, page):
+    def __init__(self, page, context):
         self.page = page
+        self.guard, self.acted, self.listening = acts.Guard(self, context), False, set()
         self.opening = True
         self.under = []
         self.used = time.monotonic()
@@ -111,6 +112,9 @@ class Tab:
         self.under.append(self.page)
         self.page, self.status = page, 0
         self.watch(page)
+        work = asyncio.ensure_future(self.guard.listen(page))
+        self.listening.add(work)
+        work.add_done_callback(self.listening.discard)
 
     def closed(self, page):
         self.under = [each for each in self.under if each is not page]
@@ -141,6 +145,7 @@ class Tab:
 
     async def end(self):
         pages, self.under = self.pages, []
+        await self.guard.off()
         for page in pages:
             with contextlib.suppress(Error, TimeoutError):
                 await asyncio.wait_for(page.close(), SETTLE_S)
@@ -190,6 +195,7 @@ class Window:
                 raise Trouble("no_start") from None
             context.on("close", lambda *_: self._gone())
             context.on("page", self.came)
+            await context.add_init_script("delete globalThis.SharedWorker")
             with contextlib.suppress(OSError, ValueError, Error):
                 await context.add_cookies(json.loads((self.home / "cookies.json").read_text()))
             self.context = context
@@ -262,7 +268,9 @@ class Window:
                 self.tabs.pop(name, None)
                 await each.end()
             try:
-                held = self.tabs[who] = Tab(await self.context.new_page())
+                page = await self.context.new_page()
+                held = self.tabs[who] = Tab(page, self.context)
+                await held.guard.listen(page)
                 return held
             except (Error, AttributeError):
                 self._gone()
@@ -336,18 +344,18 @@ class Window:
         for the first of them. What came of it, and the page as it is then."""
         tab = await self.tab(who)
         async with tab.lock:
-            tab.waits, done, out = 0.0, 0, {}
+            tab.waits, tab.acted, done, out = 0.0, False, 0, {}
 
             async def follow(tab, address):
                 await self.go(tab, await self.allowed(address, sites))
 
-            hands = acts.Hands(tab, self.context, follow, self.settle)
+            hands = acts.Hands(tab, follow, self.settle)
             try:
                 async with asyncio.timeout(ACT_S):
                     for at, step in enumerate(steps[:acts.STEPS]):
                         await hands.take(step if isinstance(step, dict) else {}, yes if at == 0 else "")
-                        await self.stay(tab, sites)
                         done += 1
+                        await self.stay(tab, sites)
             except acts.Asks as asks:
                 tab.waits = time.monotonic() + WAIT_S
                 out = {"asks": {"digest": asks.digest, "card": asks.card}}
@@ -364,12 +372,13 @@ class Window:
             except Trouble as trouble:
                 page = {"address": tab.page.url, "title": "", "text": "", "part": 1, "parts": 1}
                 out = {"stuck": trouble.code, "detail": trouble.detail, **out}
-            return {**page, "done": done, **out}
+            return {**page, "done": done, "pressed": tab.acted, **out}
 
     async def go(self, tab, address):
         """Takes a page to an address. From an error page Chrome starts the way there a second time, when https did not answer,
         and Playwright gives up on the first: then the second is waited for."""
         page = tab.page
+        await tab.guard.off()
         try:
             answer = await page.goto(address, wait_until="commit", timeout=OPEN_S * 1000)
             tab.status = answer.status if answer else 0

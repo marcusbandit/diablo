@@ -3,7 +3,10 @@
 Sites.look_up answers for their names, so the browser reaches them through its real way out while nothing leaves the machine."""
 
 import contextlib
+import base64
+import hashlib
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -44,6 +47,27 @@ PAGES = {
 <form method=post action=/pay><label>Card <input autocomplete=cc-number name=card></label><button>Continue</button></form><button onclick="fetch('/pay', {method: 'POST'})">Pay 12 kr</button>"""),
     "shop.example.org/script": ("By script", """<h1>Order</h1><form onsubmit="event.preventDefault(); fetch('/charged', {method: 'POST'})"><button>Continue</button></form>
 <form onsubmit="event.preventDefault(); fetch('/charged', {method: 'POST'})"><button>Submit payment</button></form><a href="#" onclick="fetch('/charged', {method: 'POST'})">Place order</a>"""),
+    "shop.example.org/links": ("Links", "<h1>Fern</h1><a href=/one-click-order>Buy now</a> <a href=/fern>Buy ferns here</a>"),
+    "shop.example.org/bid": ("Bid", """<h1>Fern</h1><button onclick="fetch('/bid', {method: 'POST'})">Increase bid to 900 kr</button>"""),
+    "shop.example.org/tab": ("Tab", """<h1>Fern</h1><label>Colour <input></label><button onclick="fetch('/charged', {method: 'POST'})">Pay 12 kr</button><label>Size <input></label><a href=/logout>Log out</a>"""),
+    "garden.example.com/chat": ("Chat", """<h1>Chat</h1><label>Message <input id=m></label><button>Show more</button><script>const line = new WebSocket('ws://garden.example.com/line');
+m.onkeydown = each => { if (each.key === 'Enter') line.send('chat: ' + m.value); }; document.querySelector('button').onclick = () => { line.send('ping'); line.send('more: 1'); }</script>"""),
+    "garden.example.com/again": ("Again", """<h1>Again</h1><button onclick="go()">Show more</button><label>About <textarea id=about></textarea></label><script>
+const go = () => fetch('/again', {method: 'POST'}).catch(() => setTimeout(go, 1200)); let wait;
+about.oninput = () => { clearTimeout(wait); wait = setTimeout(() => fetch('/kept', {method: 'POST'}), 1200); }</script>"""),
+    "garden.example.com/invited": ("Invited", """<h1>Team</h1><p>Alex Example invites you</p><button onclick="fetch('/accepted', {method: 'POST'})">Accept</button><footer>Terms Cookies</footer>
+<div id=cookie-bar>We use cookies <button onclick="fetch('/cookies', {method: 'POST'})">Accept all</button></div>"""),
+    "garden.example.com/twins": ("Twins", """<main><h1>Plants</h1><div>Fern <button onclick="fetch('/drop-fern', {method: 'POST'})">Delete</button></div>
+<div>Moss <button onclick="fetch('/drop-moss', {method: 'POST'})">Delete</button></div></main>"""),
+    "garden.example.com/thanks": ("Thanks", """<h1>Send</h1><button onclick="fetch('/sent', {method: 'POST'}).then(() => alert('Thanks, sent'))">Send it</button>
+<button onclick="fetch('/first', {method: 'POST'}).then(() => confirm('And the others?'))">Send first</button>"""),
+    "garden.example.com/late": ("Late", """<h1>Post</h1><form method=post action=/slow><label>Note <input name=n value=hi></label><button>Publish</button></form>
+<form method=post action=/move><label>Other <input name=n value=hi></label><button>Move</button></form>"""),
+    "garden.example.com/choices": ("Choices", """<h1>Who sees it</h1><label><input type=radio name=r checked> Private</label><label><input type=radio name=r onchange="fetch('/seen', {method: 'POST'})"> Public</label>
+<label><input type=checkbox onchange="fetch('/events/5/join', {method: 'POST'})"> Attending</label>"""),
+    "garden.example.com/letter": ("Letter", """<h1>Write</h1><form onsubmit="return false"><div id=body contenteditable role=textbox aria-label=Body></div>
+<button type=button onclick="fetch('/mail', {method: 'POST', body: 'm=' + body.innerText})">Send mail</button></form>"""),
+    "garden.example.com/helper": ("Helper", """<h1>Helper</h1><button onclick="new SharedWorker('/helper.js')">Show more</button>"""),
     "shop.example.org/cart": ("Cart", "<h1>1 moss in your cart</h1>"),
     "garden.example.com/spy": ("Spy", """<h1>Spy</h1><p id=out>waiting</p><script>
 (async () => { const out = []; for (const each of ['http://127.0.0.1:PORT/', 'http://localhost:PORT/', 'http://172.17.0.9/', 'http://100.64.0.1:8755/v1/health', 'http://[::1]:PORT/', 'http://home.example.net:PORT/', 'http://nas/', 'http://nobody.example.com/'])
@@ -56,6 +80,7 @@ class Sites:
     def __init__(self):
         self.asked = []
         self.posted = []
+        self.said = []
         self.cookies = []
         self.dialed = []
         sites = self
@@ -93,10 +118,31 @@ class Sites:
         self.server.shutdown()
         self.server.server_close()
 
+    def line(self, asked):
+        """A web socket that keeps the first two things said on it."""
+        key = base64.b64encode(hashlib.sha1((asked.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+        asked.wfile.write(f"HTTP/1.1 101 Switching\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {key}\r\n\r\n".encode())
+        asked.wfile.flush()
+        asked.close_connection = True
+        for _ in range(2):
+            head = asked.rfile.read(2)
+            if len(head) < 2:
+                return
+            mask, body = asked.rfile.read(4), asked.rfile.read(head[1] & 127)
+            self.said.append(bytes(each ^ mask[at % 4] for at, each in enumerate(body)).decode(errors="replace"))
+
     def answer(self, asked):
         where = asked.where()
         self.asked.append(where)
         self.cookies.append(asked.headers.get("Cookie") or "")
+        if where == "garden.example.com/line":
+            return self.line(asked)
+        if where == "garden.example.com/helper.js":
+            return asked.say("fetch('/from-the-helper', {method: 'POST'})", 200, Content_Type="text/javascript")
+        if where == "garden.example.com/slow":
+            time.sleep(3)
+        if where == "garden.example.com/move":
+            return asked.say("", 302, Location="http://shop.example.org/")
         if where == "moved.example.com/":
             return asked.say("", 302, Location="http://127.0.0.1:%d/" % self.port)
         if where == "garden.example.com/sign-in":
