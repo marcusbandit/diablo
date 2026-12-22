@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from diablo_reminders import cli, schedule, scheduler, telegram
-from diablo_reminders.store import PAUSED, REPLACED, Store, run_id
+from diablo_reminders.store import MOVED, PAUSED, REPLACED, Store, run_id
 from diablo_reminders.telegram import Router, SendError
 
 
@@ -268,6 +268,85 @@ class TestZones(Base):
         self.assertEqual(self.store.rezone(now=NOW), 0)
 
 
+    def test_the_loop_reads_a_row_from_another_zone_at_its_own_moment(self):
+        """The CLI already runs in the new zone, the loop still in the old one."""
+        row = self.store.add("Read the news", NINE, "daily", now=NOW)
+        due = utc(2026, 11, 9, 14)
+        self.store.conn.execute("UPDATE reminders SET tz = 'America/New_York', next_due = ? WHERE id = ?", (due.timestamp(), row["id"]))
+        self.tick(due)
+        self.assertEqual(self.store.get(row["id"])["next_due"], utc(2026, 11, 10, 14).timestamp())
+        self.assertEqual(len(self.hub.sent), 1)
+
+
+class TestCloseCalls(Base):
+    def test_run_now_in_the_second_the_series_comes_due_loses_nothing(self):
+        row = self.store.add("Read the news", NINE, "daily", now=NOW, kind="task")
+        pressed = utc(2026, 11, 9, 8) + timedelta(milliseconds=300)
+        self.store.run_now(row["id"], now=pressed)
+        self.tick(pressed)
+        self.assertEqual(len(self.hub.sent), 1)
+        self.assertEqual(self.store.deliveries()[-1]["status"], "sent")
+
+    def test_run_now_and_the_series_in_one_second_are_two_ids(self):
+        row = self.store.add("Read the news", NINE, "daily", now=NOW, kind="task")
+        pressed = utc(2026, 11, 9, 8) + timedelta(milliseconds=300)
+        self.store.run_now(row["id"], now=pressed)
+        scheduler.deliver_ready(self.store, Router(self.hub, self.hub), pressed)
+        self.tick(pressed + timedelta(milliseconds=200))
+        ids = [meta["client_id"] for _, meta in self.hub.sent]
+        self.assertEqual((len(ids), len(set(ids))), (2, 2))
+
+    def test_a_single_one_moved_while_it_waits_goes_out_once(self):
+        row = self.store.add("Mail Robin", NINE, now=NOW, kind="task")
+        self.hub.down = True
+        self.tick(utc(2026, 11, 9, 8))
+        self.store.edit(row["id"], due="2026-11-09T12:00", now=utc(2026, 11, 9, 8, 5))
+        self.hub.down = False
+        self.tick(utc(2026, 11, 9, 8, 10))
+        self.assertEqual(self.hub.sent, [])
+        self.tick(utc(2026, 11, 9, 11))
+        self.tick(utc(2026, 11, 9, 11, 30))
+        self.assertEqual(len(self.hub.sent), 1)
+        self.assertEqual([each["last_error"] for each in self.store.deliveries() if each["status"] == "dropped"], [MOVED])
+
+    def test_a_series_given_a_new_time_still_makes_the_one_that_was_due(self):
+        row = self.store.add("Read the news", NINE, "daily", now=NOW)
+        late = utc(2026, 11, 9, 8, 0) + timedelta(seconds=40)
+        self.store.edit(row["id"], recurrence="weekdays", now=late)
+        self.tick(late)
+        self.assertEqual(len(self.hub.sent), 1)
+        self.assertEqual(self.store.get(row["id"])["next_local"], "2026-11-10T09:00")
+
+    def test_words_changed_while_another_is_sent_are_the_ones_that_go_out(self):
+        self.store.add("First", NINE, now=NOW)
+        second = self.store.add("Second", NINE, now=NOW)
+        store, hub = self.store, self.hub
+
+        class Slow(Hub):
+            def send(self, text, meta=None):
+                if not hub.sent:
+                    store.edit(second["id"], text="Third", now=NOW)
+                hub.sent.append((text, meta))
+
+        scheduler.tick(self.store, Router(Slow(), Slow()), now=utc(2026, 11, 9, 8))
+        self.assertIn("Third", self.hub.sent[1][0])
+
+    def test_a_series_made_single_keeps_its_next_time(self):
+        row = self.store.add("Read the news", NINE, "daily", now=NOW)
+        self.tick(utc(2026, 11, 9, 8))
+        single = self.store.edit(row["id"], recurrence="none", now=utc(2026, 11, 9, 12))
+        self.assertEqual((single["recurrence"], single["next_local"]), ("none", "2026-11-10T09:00"))
+        by_hand = self.store.add("Sort the notes", NINE, "manual", now=NOW)
+        with self.assertRaises(ValueError):
+            self.store.edit(by_hand["id"], recurrence="none", now=NOW)
+
+    def test_after_half_a_year_off_the_latest_time_is_still_found(self):
+        end = utc(2026, 11, 9, 8)
+        count, last = schedule.occurrences_between(datetime(2026, 4, 1), "every 15m", end - timedelta(days=180), end)
+        self.assertGreaterEqual(count, 10000)
+        self.assertEqual(schedule.to_utc(last), end)
+
+
 class TestSending(unittest.TestCase):
     def test_a_message_goes_the_way_of_a_task_with_its_schedule(self):
         seen = []
@@ -298,6 +377,16 @@ class TestCli(Base):
         self.assertEqual([(run["schedule"], run["status"], run["manual"]) for run in told["runs"]], [(1, "sent", True)])
         self.assertEqual(told["runs"][0]["client_id"], self.hub.sent[0][1]["client_id"])
         self.assertEqual(self.run_cli("edit", "1")[0], 2)
+
+    def test_a_broken_row_hides_none_of_the_others(self):
+        row = self.store.add("Stretch", NINE, "daily", now=NOW)
+        self.store.add("Read the news", NINE, "daily", now=NOW)
+        self.store.conn.execute("UPDATE reminders SET status = 'broken', next_due = NULL WHERE id = ?", (row["id"],))
+        for argv in (("list", "--all"), ("list", "--paused")):
+            code, told = self.run_cli(*argv)
+            self.assertEqual((code, len(told["result"])), (0, 2))
+        code, told = self.run_cli("overview")
+        self.assertEqual((code, len(told["result"]["schedules"])), (0, 2))
 
     def test_by_hand_and_cron_need_no_first_time(self):
         self.assertIn("only when you say so", self.run_cli("add", "--task", "--repeat", "manual", "now", "Sort the notes")[1]["message"])

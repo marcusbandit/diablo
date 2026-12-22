@@ -100,9 +100,13 @@ def about(row, now):
 
 def deliver_ready(store, sender, now):
     """Try every delivery whose attempt is due. Returns how many were sent. The ones that are only for when he
-    is home go last, since the hub waits for his phone before it answers."""
+    is home go last, since the hub waits for his phone before it answers. Each is read again just before it goes,
+    so a change made while the one before it was sent still counts."""
     sent = 0
-    for row in sorted(store.ready(now), key=lambda row: bool(row["home_only"])):
+    for each in sorted(store.ready(now), key=lambda row: bool(row["home_only"])):
+        row = store.pending(each["id"])
+        if row is None:
+            continue
         home_only = bool(row["home_only"])
         until = schedule.held_until(schedule.parse_wall(row["due_local"])) if home_only else None
         if home_only and now >= until:

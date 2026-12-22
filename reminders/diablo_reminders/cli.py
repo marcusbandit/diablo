@@ -44,7 +44,7 @@ def _view(row, store, now):
         "created_at": row["created_at"],
         "options": json.loads(row["options"] or "{}"),
     }
-    if row["next_local"]:
+    if row["next_local"] and row["next_due"] is not None:
         wall = schedule.parse_wall(row["next_local"])
         view["next"] = schedule.describe(wall, now)
         view["next_words"] = schedule.coming(wall, now)

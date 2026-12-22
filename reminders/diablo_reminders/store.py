@@ -35,6 +35,7 @@ KINDS = ("remind", "task", "message")
 TASK_AT_HOME = "only when he is home is for reminders, not for tasks"
 OPTIONS_MOST = 4000
 REPLACED = "a later run took its place"
+MOVED = "it was given another time"
 PAUSED = "it was paused"
 
 SCHEMA = """
@@ -88,7 +89,8 @@ def default_path():
 
 def run_id(row):
     """The id of one occurrence at the hub, the same on every try: the hub runs or stores each id once."""
-    return f"task-{row['reminder_id']}-{int(row['due_at'])}-{int(row['claimed_at'])}"
+    asked = "-now" if row["manual"] else ""
+    return f"task-{row['reminder_id']}-{int(row['due_at'])}-{int(row['claimed_at'])}{asked}"
 
 
 def clean_options(options):
@@ -265,7 +267,7 @@ class Store:
         """On again from now: the times that passed while it was paused stay passed."""
         now = now or datetime.now(timezone.utc)
         with self.transaction() as conn:
-            row = self._changeable(conn, reminder_id, "active", "paused")
+            row = self._in_his_zone(conn, self._changeable(conn, reminder_id, "active", "paused"), now)
             if row["status"] == "paused":
                 following = schedule.next_after(schedule.parse_wall(row["anchor_local"]), row["recurrence"], now)
                 if following is None and row["recurrence"] != "manual":
@@ -276,9 +278,11 @@ class Store:
 
     def run_now(self, reminder_id, now=None):
         """One more occurrence, due now, delivered like any other. The series keeps its own next time; a single
-        one is done with it."""
+        one is done with it. It is due between two whole seconds, so it never takes the place of an occurrence of
+        the series that comes due in the same second."""
         now = now or datetime.now(timezone.utc)
         stamp = now.timestamp()
+        due_at = stamp if stamp % 1 else stamp + 0.001
         with self.transaction() as conn:
             row = self._changeable(conn, reminder_id, "active", "paused")
             if self.waits(row["id"]):
@@ -286,7 +290,7 @@ class Store:
             done = conn.execute(
                 "INSERT OR IGNORE INTO deliveries (reminder_id, due_local, due_at, claimed_at, status, next_attempt_at, manual)"
                 " VALUES (?, ?, ?, ?, 'pending', ?, 1)",
-                (row["id"], schedule.format_wall(schedule.to_wall(now)), int(stamp), stamp, stamp)).rowcount
+                (row["id"], schedule.format_wall(schedule.to_wall(now)), due_at, stamp, stamp)).rowcount
             if not done:
                 raise ValueError(f"#{row['id']} is already on its way")
             if row["recurrence"] == "none":
@@ -296,10 +300,16 @@ class Store:
 
     def edit(self, reminder_id, text=None, due=None, recurrence=None, options=None, now=None):
         """Changes what is given and leaves the rest. A single one that is done can be given a new time, and is
-        then on again. Raises ValueError and changes nothing when any of it does not fit."""
+        then on again; the old time goes, also while it is still on its way. Of a series, an occurrence whose time
+        has come is claimed first, so a new time never skips it. Raises ValueError and changes nothing when any of
+        it does not fit."""
         now = now or datetime.now(timezone.utc)
+        if due is not None or recurrence is not None:
+            before = self.get(reminder_id)
+            if before is not None and before["recurrence"] != "none":
+                self._claim_one(before["id"], now)
         with self.transaction() as conn:
-            row = self._changeable(conn, reminder_id, "active", "paused", "done")
+            row = self._in_his_zone(conn, self._changeable(conn, reminder_id, "active", "paused", "done"), now)
             fields = {"updated_at": now.timestamp()}
             if text is not None:
                 fields["text"] = str(text).strip()
@@ -308,15 +318,25 @@ class Store:
             if options is not None:
                 fields["options"] = clean_options(options)
             repeats = row["recurrence"] if recurrence is None else schedule.normalize_recurrence(recurrence)
-            if row["status"] == "done" and due is None:
+            if row["status"] == "done" and due is None and (recurrence is not None or not self.waits(row["id"])):
                 raise ValueError(f"#{row['id']} is already done; give it a new time")
             if due is not None or repeats != row["recurrence"]:
                 anchor = schedule.parse_wall(row["anchor_local"])
-                wall = anchor if due is None else schedule.moved(anchor, due, repeats, now)
+                if due is not None:
+                    wall = schedule.moved(anchor, due, repeats, now)
+                elif repeats == "none":
+                    wall = schedule.next_after(anchor, row["recurrence"], now)
+                    if wall is None:
+                        raise ValueError("a single one needs a time")
+                else:
+                    wall = anchor
                 anchor, following = self._times(wall, repeats, now)
                 fields.update(anchor_local=schedule.format_wall(anchor), recurrence=repeats, tz=schedule.TZ_NAME)
                 if row["status"] == "done":
                     fields["status"] = "active"
+                if row["recurrence"] == "none":
+                    conn.execute("UPDATE deliveries SET status = 'dropped', last_error = ? WHERE reminder_id = ?"
+                                 " AND status IN ('pending', 'sending')", (MOVED, row["id"]))
                 if row["status"] != "paused":
                     fields["next_local"], fields["next_due"] = self._columns(following)
             conn.execute(f"UPDATE reminders SET {', '.join(f'{name} = ?' for name in fields)} WHERE id = ?",
@@ -326,21 +346,30 @@ class Store:
     def rezone(self, now=None):
         """Rows written in another zone than the owner's keep the moment they come next, told in his zone from
         then on. Returns how many changed."""
-        rows = self.conn.execute("SELECT * FROM reminders WHERE tz != ? AND status IN ('active', 'paused')", (schedule.TZ_NAME,)).fetchall()
+        now = now or datetime.now(timezone.utc)
         changed = 0
-        for row in rows:
-            zone = schedule.zone(row["tz"])
-            if zone is None:
-                log.error("reminder %s is in the unknown zone %s; left as it is", row["id"], row["tz"])
-                continue
-            following = schedule.to_wall(datetime.fromtimestamp(row["next_due"], timezone.utc)) if row["next_due"] else None
-            anchor = following or schedule.to_wall(schedule.parse_wall(row["anchor_local"]).replace(tzinfo=zone))
-            with self.transaction() as conn:
-                conn.execute("UPDATE reminders SET anchor_local = ?, next_local = ?, tz = ?, updated_at = ? WHERE id = ? AND tz = ?",
-                             (schedule.format_wall(anchor), schedule.format_wall(following) if following else None, schedule.TZ_NAME,
-                              (now or datetime.now(timezone.utc)).timestamp(), row["id"], row["tz"]))
-            changed += 1
+        with self.transaction() as conn:
+            for row in conn.execute("SELECT * FROM reminders WHERE tz != ? AND status IN ('active', 'paused')",
+                                    (schedule.TZ_NAME,)).fetchall():
+                changed += self._in_his_zone(conn, row, now)["tz"] != row["tz"]
         return changed
+
+    @staticmethod
+    def _in_his_zone(conn, row, now):
+        """The row with its wall times in the zone this process reads them in, for use inside a transaction. The
+        CLI and the loop can disagree on the zone from the day it is changed until the loop is started again."""
+        if row["tz"] == schedule.TZ_NAME:
+            return row
+        zone = schedule.zone(row["tz"])
+        if zone is None:
+            log.error("reminder %s is in the unknown zone %s; left as it is", row["id"], row["tz"])
+            return row
+        following = schedule.to_wall(datetime.fromtimestamp(row["next_due"], timezone.utc)) if row["next_due"] else None
+        anchor = following or schedule.to_wall(schedule.parse_wall(row["anchor_local"]).replace(tzinfo=zone))
+        conn.execute("UPDATE reminders SET anchor_local = ?, next_local = ?, tz = ?, updated_at = ? WHERE id = ?",
+                     (schedule.format_wall(anchor), schedule.format_wall(following) if following else None, schedule.TZ_NAME,
+                      now.timestamp(), row["id"]))
+        return conn.execute("SELECT * FROM reminders WHERE id = ?", (row["id"],)).fetchone()
 
     def version(self):
         """Changes when another process has written to the file."""
@@ -400,6 +429,7 @@ class Store:
                 "SELECT * FROM reminders WHERE id = ? AND status = 'active' AND next_due <= ?", (reminder_id, stamp)
             ).fetchone()
             if row is not None:
+                row = self._in_his_zone(conn, row, now)
                 anchor = schedule.parse_wall(row["anchor_local"])
                 due = schedule.parse_wall(row["next_local"])
                 due_instant = datetime.fromtimestamp(row["next_due"], timezone.utc)
@@ -448,14 +478,17 @@ class Store:
             cur = conn.execute("UPDATE deliveries SET status = 'pending' WHERE status = 'sending'")
         return cur.rowcount
 
+    _DELIVERY = ("SELECT d.*, r.text, r.recurrence, r.anchor_local, r.next_local, r.status AS reminder_status, r.kind, r.source,"
+                 " r.home_only, r.options FROM deliveries d JOIN reminders r ON r.id = d.reminder_id WHERE d.status = 'pending'")
+
     def ready(self, now):
-        rows = self.conn.execute(
-            "SELECT d.*, r.text, r.recurrence, r.anchor_local, r.next_local, r.status AS reminder_status, r.kind, r.source, r.home_only, r.options"
-            " FROM deliveries d JOIN reminders r ON r.id = d.reminder_id"
-            " WHERE d.status = 'pending' AND d.next_attempt_at <= ? ORDER BY d.due_at, d.id",
-            (now.timestamp(),),
-        )
+        rows = self.conn.execute(f"{self._DELIVERY} AND d.next_attempt_at <= ? ORDER BY d.due_at, d.id", (now.timestamp(),))
         return [dict(row) for row in rows]
+
+    def pending(self, delivery_id):
+        """One delivery as it is this moment, or None when it no longer waits."""
+        row = self.conn.execute(f"{self._DELIVERY} AND d.id = ?", (delivery_id,)).fetchone()
+        return dict(row) if row else None
 
     def begin_attempt(self, delivery_id, now):
         """Mark one attempt as in flight. False if the delivery is no longer pending."""

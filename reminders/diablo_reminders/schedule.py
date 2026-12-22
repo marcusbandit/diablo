@@ -341,11 +341,14 @@ def next_after(anchor, recurrence, after):
 
 
 def occurrences_between(anchor, recurrence, start, end, limit=10000):
-    """Occurrences in the instants (start, end]: (how many, wall time of the last or None)."""
+    """Occurrences in the instants (start, end]: (how many, wall time of the last or None). Past the limit it skips
+    to the last days, so the last one is always right and only the count falls short."""
     count = 0
     cursor = start
     last = None
-    while count < limit:
+    while True:
+        if count == limit:
+            cursor = max(cursor, end - timedelta(days=8))
         wall = next_after(anchor, recurrence, cursor)
         if wall is None or to_utc(wall) > end:
             break
