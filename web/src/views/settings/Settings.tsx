@@ -36,7 +36,7 @@ export function Settings({ section, theme, onTheme }: { section?: string; theme:
 
   let body;
   if (open === "model") body = <BrainSettings rows={shown("auto")} onSave={save} />;
-  else if (open === "keys") body = <KeySettings />;
+  else if (open === "keys") body = <KeySettings onChange={load} />;
   else if (open === "app") body = <AppSettings theme={theme} onTheme={onTheme} />;
   else if (error) body = <Failed error={error} onRetry={load} />;
   else if (rows)

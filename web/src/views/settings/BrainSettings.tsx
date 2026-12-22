@@ -72,22 +72,28 @@ function Face({ name, level }: { name: string; level?: string | null }) {
   );
 }
 
-function PartPick({ part, onSave }: { part: BrainPart; onSave: (part: BrainPart, pick: { model?: string; effort?: string }) => void }) {
+function PartPick({ part, onSave }: { part: BrainPart; onSave: (part: BrainPart, pick: { model?: string; effort?: string }) => Promise<void> }) {
+  const [busy, setBusy] = useState<string | null>(null);
   const { models } = useModels(CLAUDE);
   const levels = models?.find((m) => m.id === part.model)?.levels ?? [];
+  // One pick at a time: a level goes out with the model it is for.
+  const save = (row: string, pick: { model?: string; effort?: string }) => {
+    setBusy(row);
+    void onSave(part, pick).finally(() => setBusy(null));
+  };
   const usual = part.default;
   const standard = !!usual && part.model === usual.model && part.effort === usual.effort;
   const back = part.can_follow
-    ? { id: "same", label: W.same, on: part.model === null, onPick: () => onSave(part, {}) }
-    : { id: "usual", label: W.usual(usual?.name ?? ""), on: standard, onPick: () => onSave(part, {}) };
+    ? { id: "same", label: W.same, on: part.model === null, onPick: () => save("same", {}) }
+    : { id: "usual", label: W.usual(usual?.name ?? ""), on: standard, onPick: () => save("usual", {}) };
   return (
-    <Popover className="set-pick" title={part.label} face={<Face name={part.name ?? W.same} level={part.effort} />}>
+    <Popover className="set-pick" title={part.label} now={`${part.name ?? W.same} ${part.effort ? (LEVELS[part.effort] ?? part.effort) : ""}`.trim()} face={<Face name={part.name ?? W.same} level={part.effort} />}>
       {() => (
         <>
-          <ModelList from={CLAUDE} value={standard ? null : part.model} extras={[back]} onPick={(m) => onSave(part, { model: m.id })} />
+          <ModelList from={CLAUDE} value={standard ? null : part.model} extras={[back]} busy={busy} onPick={(m) => save(m.id, { model: m.id })} />
           {part.model && levels.length ? (
             <div className="set-pop-foot">
-              <Levels levels={levels} value={part.effort} onPick={(effort) => part.model && onSave(part, { model: part.model, effort })} />
+              <Levels levels={levels} value={part.effort} disabled={busy !== null} onPick={(effort) => part.model && save("level", { model: part.model, effort })} />
             </div>
           ) : null}
         </>
@@ -119,7 +125,7 @@ function Fallback({ when, label, choices, onChange }: { when: FallbackCase; labe
 
   return (
     <Line label={label}>
-      <Popover className="set-pick" title={label} face={<Face name={now?.name ?? W.nobody} />}>
+      <Popover className="set-pick" title={label} now={now?.name ?? W.nobody} face={<Face name={now?.name ?? W.nobody} />}>
         {(close) => (
           <>
             <Interfaces all={able} value={looking} onPick={setLooking} />
@@ -138,7 +144,7 @@ function Fallback({ when, label, choices, onChange }: { when: FallbackCase; labe
 }
 
 export function BrainSettings({ rows, onSave }: { rows: SettingRow[]; onSave: (row: SettingRow, value: string) => void }) {
-  const { hub } = useHub();
+  const { hub, link } = useHub();
   const toast = useToast();
   const [choices, setChoices] = useState<BrainChoices | null>(null);
   const [error, setError] = useState("");
@@ -152,6 +158,10 @@ export function BrainSettings({ rows, onSave }: { rows: SettingRow[]; onSave: (r
     );
   }, [hub]);
   useEffect(load, [load]);
+  // What changed while the page was cut off comes with no event.
+  useEffect(() => {
+    if (link === "live") load();
+  }, [link, load]);
   useHubEvents((e) => {
     if (e.kind === "brain") load();
   });

@@ -244,9 +244,10 @@ export class Hub {
     return this.request("GET", "/v1/brain");
   }
 
-  /** Counts from the next message. A provider's model has to answer once first, which can take a while. */
+  /** Counts from the next message. A provider's model has to answer once first. The hub waits up to 60 s for each of
+   * three tries and stores what it took even after a client left, so this waits longer than the hub does. */
   async setBrain(patch: BrainPatch): Promise<BrainInfo> {
-    return this.request("PUT", "/v1/brain", patch, { timeoutMs: 75_000 });
+    return this.request("PUT", "/v1/brain", patch, { timeoutMs: 210_000 });
   }
 
   async brainModels(from: string, refresh = false): Promise<ModelInfo[]> {
@@ -264,7 +265,7 @@ export class Hub {
   }
 
   async setFallback(when: FallbackCase, pick: { interface?: string; model?: string }): Promise<Fallbacks> {
-    const out = await this.request<{ fallbacks: Fallbacks }>("PUT", `/v1/brain/fallbacks/${when}`, pick, { timeoutMs: 75_000 });
+    const out = await this.request<{ fallbacks: Fallbacks }>("PUT", `/v1/brain/fallbacks/${when}`, pick, { timeoutMs: 210_000 });
     return out.fallbacks;
   }
 
@@ -281,7 +282,7 @@ export class Hub {
   }
 
   /** Tries a key on its service and stores it only when the service takes it. */
-  async saveKey(id: string, typed: { key?: string; address?: string }): Promise<KeyRow[]> {
+  async saveKey(id: string, typed: { key?: string; address?: string; new?: boolean }): Promise<KeyRow[]> {
     return (await this.request<{ keys: KeyRow[] }>("PUT", `/v1/keys/${encodeURIComponent(id)}`, typed, { timeoutMs: 30_000 })).keys;
   }
 

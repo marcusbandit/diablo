@@ -1,5 +1,5 @@
 import type { SettingRow } from "@diablo/hub";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { errorText, useHub } from "../../lib/hub";
 import { useToast } from "../../lib/toast";
 import { Icon } from "../../ui/Icon";
@@ -76,14 +76,21 @@ function Amount({ row, onSave }: { row: SettingRow; onSave: (value: string) => v
 const padded = (time: string) => time.trim().padStart(5, "0");
 
 function Times({ row, onSave }: { row: SettingRow; onSave: (value: string) => void }) {
-  const [from = "", to = ""] = String(row.value).split("-").map(padded);
-  const save = (a: string, b: string) => a && b && onSave(`${a}-${b}`);
+  const [typed, setTyped] = useState<string[] | null>(null);
+  const stored = String(row.value).split("-").map(padded);
+  const [from = "", to = ""] = typed ?? stored;
+  // Every digit is a change, so a time is saved once he is done with the field.
+  const save = () => {
+    if (typed && from && to && typed.join("-") !== stored.join("-")) onSave(`${from}-${to}`);
+    setTyped(null);
+  };
+  const done = { onBlur: save, onKeyDown: (e: KeyboardEvent) => e.key === "Enter" && save() };
   return (
     <Line label={row.label}>
       <div className="set-times">
-        <input className="input" type="time" aria-label={`${row.label}: ${W.from}`} value={from} onChange={(e) => save(e.target.value, to)} />
+        <input className="input" type="time" aria-label={`${row.label}: ${W.from}`} value={from} onChange={(e) => setTyped([e.target.value, to])} {...done} />
         <Icon name="send" size={13} />
-        <input className="input" type="time" aria-label={`${row.label}: ${W.to}`} value={to} onChange={(e) => save(from, e.target.value)} />
+        <input className="input" type="time" aria-label={`${row.label}: ${W.to}`} value={to} onChange={(e) => setTyped([from, e.target.value])} {...done} />
       </div>
     </Line>
   );
@@ -118,18 +125,25 @@ export function useSettings() {
   }, [hub]);
   useEffect(load, [load]);
 
+  /** The last save of each setting. The next one waits for it, and only the newest answer is shown. */
+  const saving = useRef(new Map<string, Promise<unknown>>());
   const save = useCallback(
     async (row: SettingRow, value: string) => {
       const put = (next: SettingRow) => setRows((all) => (all ?? []).map((r) => (r.key === row.key ? next : r)));
       put({ ...row, value: row.type === "switch" ? value === "on" : value });
+      const before = saving.current.get(row.key) ?? Promise.resolve();
+      const mine = before.catch(() => undefined).then(() => hub.saveSetting(row.key, value));
+      saving.current.set(row.key, mine);
+      const newest = () => saving.current.get(row.key) === mine;
       try {
-        put(await hub.saveSetting(row.key, value));
+        const next = await mine;
+        if (newest()) put(next);
       } catch (e) {
-        put(row);
+        if (newest()) load();
         toast(errorText(e), "fail");
       }
     },
-    [hub, toast],
+    [hub, toast, load],
   );
   return { rows, groups, error, load, save };
 }

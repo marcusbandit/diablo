@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 const GAP = 8;
 
@@ -7,17 +7,21 @@ export function Popover({
   face,
   className,
   title,
+  now,
   disabled,
   children,
 }: {
   face: ReactNode;
   className: string;
   title: string;
+  /** What is picked, for a screen reader, which hears the label in place of the face. */
+  now: string;
   disabled?: boolean;
   children: (close: () => void) => ReactNode;
 }) {
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const id = useId();
   const [open, setOpen] = useState(false);
 
   const place = useCallback(() => {
@@ -58,28 +62,25 @@ export function Popover({
         type="button"
         className={className}
         title={title}
-        aria-label={title}
+        aria-label={`${title}: ${now}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         disabled={disabled}
-        onClick={() => {
-          place();
-          panel.current?.togglePopover();
-        }}
+        popoverTarget={id}
       >
         {face}
       </button>
       <div
         ref={panel}
+        id={id}
         popover="auto"
         role="dialog"
         aria-label={title}
         className="set-pop"
-        onToggle={(e) => {
-          setOpen(e.newState === "open");
-          // A row that was disabled while its pick was saved let go of the focus, so the browser has none to hand back.
-          if (e.newState === "closed" && (!document.activeElement || document.activeElement === document.body)) button.current?.focus();
+        onBeforeToggle={(e) => {
+          if (e.newState === "open") place();
         }}
+        onToggle={(e) => setOpen(e.newState === "open")}
         onKeyDown={(e) => e.stopPropagation()}
       >
         {open ? children(close) : null}

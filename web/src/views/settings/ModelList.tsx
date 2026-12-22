@@ -1,4 +1,4 @@
-import type { ModelInfo } from "@diablo/hub";
+import type { Hub, ModelInfo } from "@diablo/hub";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { errorText, useHub } from "../../lib/hub";
 import { Icon } from "../../ui/Icon";
@@ -6,29 +6,39 @@ import { LEVELS, W } from "./words";
 
 /** Lists already read in this visit, shown at once while the hub is asked again. */
 const held = new Map<string, ModelInfo[]>();
+/** The lists being read now, so a page full of menus asks the hub once. */
+const asked = new Map<string, Promise<ModelInfo[]>>();
 const SEARCH_FROM = 12;
 const SHOWN = 60;
 
+function read(hub: Hub, from: string): Promise<ModelInfo[]> {
+  const running = asked.get(from);
+  if (running) return running;
+  const call = hub.brainModels(from).finally(() => asked.delete(from));
+  asked.set(from, call);
+  return call;
+}
+
 export function useModels(from: string): { models: ModelInfo[] | null; error: string; retry: () => void } {
   const { hub } = useHub();
-  const [read, setRead] = useState<{ from: string; models: ModelInfo[] | null; error: string }>({ from, models: held.get(from) ?? null, error: "" });
+  const [last, setLast] = useState<{ from: string; models: ModelInfo[] | null; error: string }>({ from, models: held.get(from) ?? null, error: "" });
   const wanted = useRef(from);
   wanted.current = from;
 
   const load = useCallback(() => {
-    setRead({ from, models: held.get(from) ?? null, error: "" });
-    hub.brainModels(from).then(
+    setLast({ from, models: held.get(from) ?? null, error: "" });
+    read(hub, from).then(
       (models) => {
         held.set(from, models);
-        if (wanted.current === from) setRead({ from, models, error: "" });
+        if (wanted.current === from) setLast({ from, models, error: "" });
       },
-      (e) => wanted.current === from && setRead((r) => ({ ...r, error: errorText(e) })),
+      (e) => wanted.current === from && setLast((r) => ({ ...r, error: errorText(e) })),
     );
   }, [hub, from]);
 
   useEffect(load, [load]);
-  const mine = read.from === from;
-  return { models: mine ? read.models : (held.get(from) ?? null), error: mine ? read.error : "", retry: load };
+  const mine = last.from === from;
+  return { models: mine ? last.models : (held.get(from) ?? null), error: mine ? last.error : "", retry: load };
 }
 
 export function Levels({ levels, value, disabled, onPick }: { levels: string[]; value: string | null; disabled?: boolean; onPick: (level: string) => void }) {
@@ -41,8 +51,8 @@ export function Levels({ levels, value, disabled, onPick }: { levels: string[]; 
           role="radio"
           aria-checked={level === value}
           className={`set-level ${level === value ? "on" : ""}`}
-          disabled={disabled}
-          onClick={() => level !== value && onPick(level)}
+          aria-disabled={disabled}
+          onClick={() => !disabled && level !== value && onPick(level)}
         >
           {LEVELS[level] ?? level}
         </button>
@@ -51,9 +61,10 @@ export function Levels({ levels, value, disabled, onPick }: { levels: string[]; 
   );
 }
 
+/** A row that waits stays focusable, so a pick with the keyboard keeps its place in the list. */
 function Row({ on, busy, disabled, onClick, children }: { on: boolean; busy: boolean; disabled: boolean; onClick: () => void; children: ReactNode }) {
   return (
-    <button type="button" className={`set-model ${on ? "on" : ""}`} aria-pressed={on} disabled={disabled} onClick={onClick}>
+    <button type="button" className={`set-model ${on ? "on" : ""}`} aria-pressed={on} aria-disabled={disabled} onClick={() => !disabled && onClick()}>
       <span className="set-model-name">{children}</span>
       {busy ? <span className="set-busy">{W.trying}</span> : on ? <Icon name="done" size={15} /> : null}
     </button>
@@ -64,11 +75,11 @@ function step(e: KeyboardEvent<HTMLDivElement>) {
   // The menu sits inside the composer's form, so Enter in the search box would send the message.
   if (e.key === "Enter" && e.target instanceof HTMLInputElement) {
     e.preventDefault();
-    e.currentTarget.querySelector<HTMLElement>(".set-model:not(:disabled)")?.click();
+    if (e.target.value.trim()) e.currentTarget.querySelector<HTMLElement>(".set-model")?.click();
     return;
   }
   if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-  const rows = Array.from(e.currentTarget.querySelectorAll<HTMLElement>("input, .set-model:not(:disabled), .set-older"));
+  const rows = Array.from(e.currentTarget.querySelectorAll<HTMLElement>("input, .set-model, .set-older"));
   const next = rows[rows.indexOf(document.activeElement as HTMLElement) + (e.key === "ArrowDown" ? 1 : -1)];
   if (!next) return;
   e.preventDefault();

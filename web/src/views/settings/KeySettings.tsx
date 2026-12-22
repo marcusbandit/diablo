@@ -18,17 +18,19 @@ function KeyForm({
   onSave,
   onRemove,
   onClose,
+  busy,
 }: {
   row: KeyRow | null;
-  onSave: (id: string, typed: { key?: string; address?: string }) => Promise<string>;
+  onSave: (id: string, typed: { key?: string; address?: string; new?: boolean }) => Promise<string>;
   onRemove?: () => Promise<string>;
   onClose: () => void;
+  /** While the hub tries a key it cannot be called back, so the form stays until the answer is in. */
+  busy: boolean;
 }) {
   const [name, setName] = useState("");
   const [address, setAddress] = useState(row?.address ?? "");
   const [key, setKey] = useState("");
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
   const moves = !row || row.can_move;
   const moved = moves && address.trim() !== (row?.address ?? "");
@@ -36,12 +38,10 @@ function KeyForm({
   const ready = !!id && (moves ? !!address.trim() && (!!key.trim() || moved || !!row?.keyless) : !!key.trim());
 
   const run = async (call: () => Promise<string>) => {
-    setBusy(true);
     setError("");
     const problem = await call();
     if (problem) {
       setError(problem);
-      setBusy(false);
       setAsking(false);
     }
   };
@@ -52,7 +52,7 @@ function KeyForm({
       autoComplete="off"
       onSubmit={(e) => {
         e.preventDefault();
-        if (ready && !busy) void run(() => onSave(id, { key: key.trim(), ...(moved ? { address: address.trim() } : {}) }));
+        if (ready && !busy) void run(() => onSave(id, { key: key.trim(), ...(moved ? { address: address.trim() } : {}), ...(row ? {} : { new: true }) }));
       }}
     >
       {row ? null : <input className="input" value={name} placeholder={W.serverName} aria-label={W.serverName} maxLength={24} autoFocus onChange={(e) => setName(e.target.value)} />}
@@ -79,7 +79,7 @@ function KeyForm({
           <button type="button" className="button danger small" disabled={busy} onClick={() => void run(onRemove)}>
             {W.remove}
           </button>
-          <button type="button" className="button small" onClick={() => setAsking(false)}>
+          <button type="button" className="button small" disabled={busy} onClick={() => setAsking(false)}>
             {W.keep}
           </button>
         </div>
@@ -94,11 +94,11 @@ function KeyForm({
               <Icon name="open" size={13} />
             </a>
           ) : null}
-          <button type="button" className="button small" onClick={onClose}>
+          <button type="button" className="button small" disabled={busy} onClick={onClose}>
             {W.cancel}
           </button>
           {row && onRemove && (row.set || row.can_remove) ? (
-            <button type="button" className="button danger-soft small set-remove" onClick={() => setAsking(true)}>
+            <button type="button" className="button danger-soft small set-remove" disabled={busy} onClick={() => setAsking(true)}>
               {W.remove}
             </button>
           ) : null}
@@ -108,12 +108,13 @@ function KeyForm({
   );
 }
 
-export function KeySettings() {
+export function KeySettings({ onChange }: { onChange: () => void }) {
   const { hub } = useHub();
   const toast = useToast();
   const [rows, setRows] = useState<KeyRow[] | null>(null);
   const [error, setError] = useState("");
   const [open, setOpen] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const load = useCallback(() => {
     hub.keys().then(
       (k) => {
@@ -125,28 +126,31 @@ export function KeySettings() {
   }, [hub]);
   useEffect(load, [load]);
 
-  const done = (next: KeyRow[], words: string) => {
-    setRows(next);
-    setOpen(null);
-    toast(words);
-    return "";
-  };
-  const save = async (id: string, typed: { key?: string; address?: string }) => {
+  const change = async (call: () => Promise<KeyRow[]>, words: (next: KeyRow[]) => string) => {
+    setBusy(true);
     try {
-      const next = await hub.saveKey(id, typed);
-      const name = next.find((r) => r.id === id)?.name ?? id;
-      return done(next, typed.key ? W.works(name) : W.connected(name));
+      const next = await call();
+      setRows(next);
+      setOpen(null);
+      toast(words(next));
+      onChange();
+      return "";
     } catch (e) {
       return errorText(e);
+    } finally {
+      setBusy(false);
     }
   };
-  const remove = async (row: KeyRow) => {
-    try {
-      return done(await hub.removeKey(row.id), W.removed(row.name));
-    } catch (e) {
-      return errorText(e);
-    }
-  };
+  const save = (id: string, typed: { key?: string; address?: string; new?: boolean }) =>
+    change(
+      () => hub.saveKey(id, typed),
+      (next) => (typed.key ? W.works : W.connected)(next.find((r) => r.id === id)?.name ?? id),
+    );
+  const remove = (row: KeyRow) =>
+    change(
+      () => hub.removeKey(row.id),
+      () => W.removed(row.name),
+    );
 
   if (!rows) return error ? <Failed error={error} onRetry={load} /> : null;
   return (
@@ -162,20 +166,20 @@ export function KeySettings() {
                   <div className="set-control">
                     <span className={`set-state ${row.set ? "ok" : ""}`}>{row.set ? W.isSet : row.keyless ? W.noKeyNeeded : W.noKey}</span>
                     {open === row.id ? null : (
-                      <button type="button" className="button small" aria-label={`${row.name}: ${row.set || row.keyless ? W.change : W.add}`} onClick={() => setOpen(row.id)}>
+                      <button type="button" className="button small" disabled={busy} aria-label={`${row.name}: ${row.set || row.keyless ? W.change : W.add}`} onClick={() => setOpen(row.id)}>
                         {row.set || row.keyless ? W.change : W.add}
                       </button>
                     )}
                   </div>
                 </div>
-                {open === row.id ? <KeyForm row={row} onSave={save} onRemove={() => remove(row)} onClose={() => setOpen(null)} /> : null}
+                {open === row.id ? <KeyForm row={row} onSave={save} onRemove={() => remove(row)} onClose={() => setOpen(null)} busy={busy} /> : null}
               </div>
             ))}
           {group !== "models" ? null : open === "new" ? (
-            <KeyForm row={null} onSave={save} onClose={() => setOpen(null)} />
+            <KeyForm row={null} onSave={save} onClose={() => setOpen(null)} busy={busy} />
           ) : (
             <div className="buttons">
-              <button type="button" className="button small" onClick={() => setOpen("new")}>
+              <button type="button" className="button small" disabled={busy} onClick={() => setOpen("new")}>
                 <Icon name="add" size={13} />
                 {W.addServer}
               </button>
