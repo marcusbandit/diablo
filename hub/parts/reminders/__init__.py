@@ -18,6 +18,8 @@ PART = Part(
         "card question": "...duereminders:card_question",
         "question": "...duereminders:on_question",
         "action reminder": "...duereminders:answer",
+        "action schedule": ".cards:take",
+        "own card": ".cards:own",
         "reminders ahead": "...modules.reminders:_upcoming",
     },
     panels=(Panel("home", "reminders", order=40),),

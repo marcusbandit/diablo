@@ -3,5 +3,5 @@
 from ...part import Passage
 
 CHARTER = (
-    Passage("tools", """- Every remind me order goes to add_reminder, never a session cron job, which dies with the hub.""", order=20),
+    Passage("tools", """- A remind me order goes to add_reminder, your own later or repeated work to the schedule, never a session cron job.""", order=20),
 )

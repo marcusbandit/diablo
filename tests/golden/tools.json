@@ -71,6 +71,9 @@
    "list_reminders",
    "update_reminder",
    "cancel_reminder",
+   "schedule_work",
+   "list_schedules",
+   "change_schedule",
    "mail_recent",
    "mail_search",
    "mail_read",
@@ -199,6 +202,9 @@
    "list_reminders",
    "update_reminder",
    "cancel_reminder",
+   "schedule_work",
+   "list_schedules",
+   "change_schedule",
    "mail_recent",
    "mail_search",
    "mail_read",
@@ -336,6 +342,9 @@
    "list_reminders",
    "update_reminder",
    "cancel_reminder",
+   "schedule_work",
+   "list_schedules",
+   "change_schedule",
    "mail_recent",
    "mail_search",
    "mail_read",
@@ -2607,6 +2616,148 @@
     },
     "required": [
      "id"
+    ]
+   }
+  },
+  {
+   "name": "schedule_work",
+   "description": "Schedule a task you will do yourself, once or on a cadence, or a message Alex wants sent to you later. He gets a card and nothing is set until he confirms it. A reminder for himself goes to add_reminder.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "task",
+       "message"
+      ]
+     },
+     "text": {
+      "type": "string",
+      "description": "a task: your own instruction, clear enough to act on cold, with every name and detail. A message: his words as he gave them"
+     },
+     "due": {
+      "type": "string",
+      "description": "the first time, his local time: 2026-11-08T13:00, 08:00 or +2h. None for a cron or manual one"
+     },
+     "repeat": {
+      "type": "string",
+      "description": "none, hourly, daily, weekdays, weekly, manual, every 3h, every 2d, or cron 0 9 * * 1-5"
+     },
+     "name": {
+      "type": "string",
+      "description": "a name of two or three words"
+     },
+     "model": {
+      "type": "string",
+      "description": "a Claude Code model, only when he names one; empty follows the hub again"
+     },
+     "effort": {
+      "type": "string",
+      "enum": [
+       "medium",
+       "high",
+       "xhigh"
+      ],
+      "description": "only when he asks for it"
+     },
+     "lands": {
+      "type": "string",
+      "enum": [
+       "room",
+       "history"
+      ],
+      "description": "history keeps the answer out of the chat; room by default"
+     },
+     "notify": {
+      "type": "boolean",
+      "description": "true rings his phone when a run ends"
+     }
+    },
+    "required": [
+     "kind",
+     "text"
+    ]
+   }
+  },
+  {
+   "name": "list_schedules",
+   "description": "What is scheduled, reminders too: ids, cadence, next time, whether it is paused, and how the last run went. history lists the latest runs instead, id only those of one schedule.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "history": {
+      "type": "boolean"
+     },
+     "id": {
+      "type": "integer"
+     }
+    }
+   }
+  },
+  {
+   "name": "change_schedule",
+   "description": "Pause, resume, run now, delete or edit a schedule by its id from list_schedules. An edit takes only what changes; due 08:00 moves a repeating one to that time. New text or a new cadence goes to him as a card first.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "integer"
+     },
+     "action": {
+      "type": "string",
+      "enum": [
+       "pause",
+       "resume",
+       "run",
+       "delete",
+       "edit"
+      ]
+     },
+     "text": {
+      "type": "string"
+     },
+     "due": {
+      "type": "string",
+      "description": "the first time, his local time: 2026-11-08T13:00, 08:00 or +2h. None for a cron or manual one"
+     },
+     "repeat": {
+      "type": "string",
+      "description": "none, hourly, daily, weekdays, weekly, manual, every 3h, every 2d, or cron 0 9 * * 1-5"
+     },
+     "name": {
+      "type": "string",
+      "description": "a name of two or three words"
+     },
+     "model": {
+      "type": "string",
+      "description": "a Claude Code model, only when he names one; empty follows the hub again"
+     },
+     "effort": {
+      "type": "string",
+      "enum": [
+       "medium",
+       "high",
+       "xhigh"
+      ],
+      "description": "only when he asks for it"
+     },
+     "lands": {
+      "type": "string",
+      "enum": [
+       "room",
+       "history"
+      ],
+      "description": "history keeps the answer out of the chat; room by default"
+     },
+     "notify": {
+      "type": "boolean",
+      "description": "true rings his phone when a run ends"
+     }
+    },
+    "required": [
+     "id",
+     "action"
     ]
    }
   },

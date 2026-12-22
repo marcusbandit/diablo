@@ -11,6 +11,7 @@
   remind pause 3        and resume 3
   remind now 3          one run at once, the series goes on as before
   remind cancel 3
+  remind when 08:00 --repeat weekdays     the next times that would give, nothing is set
   remind overview     every schedule and what came due lately, as the hub reads it
   remind run          the scheduler loop, run by diablo-reminders.service
 """
@@ -112,6 +113,26 @@ def cmd_add(args, store, now):
     return view, message
 
 
+def cmd_when(args, store, now):
+    """What a time and a cadence come to, for the hub to show before anything is set."""
+    row = None if args.id is None else store.get(args.id)
+    if args.id is not None and row is None:
+        raise ValueError(f"no reminder #{args.id}")
+    recurrence = schedule.normalize_recurrence(args.repeat or (row["recurrence"] if row else "none"))
+    if row:
+        wall = store.moved(row, args.due, recurrence, now)
+    elif args.due is None:
+        raise ValueError("it needs a time")
+    else:
+        wall = _first(args.due, recurrence, now)
+    recurrence, anchor, walls = store.coming(wall, recurrence, now, max(1, min(args.count, 20)))
+    view = {"recurrence": recurrence, "repeats": schedule.describe_recurrence(recurrence, anchor), "timezone": schedule.TZ_NAME,
+            "time": schedule.format_wall(anchor),
+            "next": [schedule.to_utc(wall).strftime("%Y-%m-%dT%H:%M:%SZ") for wall in walls],
+            "words": schedule.coming(walls[0], now) if walls else ""}
+    return view, "\n".join(schedule.describe(wall, now) for wall in walls) or "Only when you say so."
+
+
 def cmd_edit(args, store, now):
     given = {"text": args.text, "due": args.due, "recurrence": args.repeat, "options": args.options}
     if all(value is None for value in given.values()):
@@ -196,6 +217,11 @@ def parser():
     listing = sub.add_parser("list", help="show reminders")
     listing.add_argument("--all", "-a", action="store_true", help="include done and cancelled ones")
     listing.add_argument("--paused", "-p", action="store_true", help="include paused ones")
+    when = sub.add_parser("when", help="the next times a time and a cadence give, without setting anything")
+    when.add_argument("due", nargs="?", help="as for add; with --id, as for edit")
+    when.add_argument("--repeat", "-r", help=repeats)
+    when.add_argument("--id", type=int, help="what a change of this one would come to")
+    when.add_argument("--count", "-n", type=int, default=3, help="how many times to show")
     edit = sub.add_parser("edit", help="change the text, the time or how it repeats")
     edit.add_argument("id", type=int)
     edit.add_argument("--text", help="what it says")
@@ -217,7 +243,7 @@ def parser():
     return top
 
 
-COMMANDS = {"add": cmd_add, "list": cmd_list, "edit": cmd_edit, "pause": cmd_pause, "resume": cmd_resume, "now": cmd_now,
+COMMANDS = {"add": cmd_add, "list": cmd_list, "edit": cmd_edit, "pause": cmd_pause, "resume": cmd_resume, "now": cmd_now, "when": cmd_when,
             "overview": cmd_overview, "cancel": cmd_cancel, "home": cmd_home}
 
 

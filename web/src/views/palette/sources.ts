@@ -33,7 +33,7 @@ const pages: PaletteSource = {
 const actions: PaletteSource = {
   id: "actions",
   title: W.group_actions,
-  entries: ({ hub, go, route, theme, toggleTheme, toggleSidebar, toast }) => [
+  entries: ({ hub, go, route, theme, toggleTheme, toggleSidebar, notifications, toast }) => [
     ...(route.view === "section"
       ? [
           { id: "find", title: W.act_find, icon: "search", words: "search messages", keys: "Ctrl Shift F", run: () => openPanel("find") },
@@ -58,6 +58,13 @@ const actions: PaletteSource = {
       run: toggleTheme,
     },
     { id: "sidebar", title: W.act_sidebar, icon: "sidebar", words: "menu", run: toggleSidebar },
+    {
+      id: "notifications",
+      title: notifications.on ? WORDS.notifications.turn_off : WORDS.notifications.turn_on,
+      icon: "bell",
+      words: "alerts toasts",
+      run: () => void notifications.set(!notifications.on),
+    },
     { id: "shortcuts", title: W.act_shortcuts, icon: "keyboard", words: "keys hotkeys help", keys: "Ctrl /", run: () => openPanel("shortcuts") },
     { id: "intro", title: W.act_intro, icon: "flame", words: "help welcome onboarding", run: () => go({ view: "intro" }) },
   ],
