@@ -3,9 +3,9 @@
 import json
 from typing import Optional
 
-from fastapi import Header, HTTPException, Request
+from fastapi import Depends, Header, HTTPException, Request
 
-from . import devices, lockguard, streamer
+from . import components, devices, duty, lockguard, streamer
 
 PHONE_REPORT_BYTES = 20 * 1024
 
@@ -30,6 +30,18 @@ def require_api_token(
     if caller is None:
         raise HTTPException(status_code=403, detail="forbidden")
     return caller
+
+
+def gate(part):
+    """What stands before every route of a part: while the part is off each answers the same 404, which says why and names
+    the part in X-Diablo-Off. The paths of its `setup` still answer until it is set up. A standby answers from its copy of
+    the main hub, whatever it has itself."""
+    def refuse(request: Request):
+        if components.on(part.id) or duty.is_standby() or request.url.path in part.setup and components.enabled(part):
+            return
+        raise HTTPException(status_code=404, detail=components.off_reason(part.id), headers={"X-Diablo-Off": part.id})
+
+    return Depends(refuse)
 
 
 async def small_json(request: Request, limit: int, what: str):

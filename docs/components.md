@@ -31,7 +31,10 @@ theirs off. The state is read again at most every 30 seconds: tools, panels and 
 themselves, while charter text and background loops follow on the next start of the hub.
 
 A tool of a component that is off is not offered. A call that names it anyway gets one line back
-saying which component it belongs to and what it lacks.
+saying which component it belongs to and what it lacks. Its routes all give the same answer: a 404 whose
+`detail` says that line and whose `X-Diablo-Off` header names the component. It takes no part in a turn
+either: its hooks, its plain orders and its replies to a line stay out, all but the hooks that keep what
+is stored right (`KEPT` in hub/parts). Listeners to `question` follow on the next start, as loops do.
 
 | Component | What it is | Needs | Brings |
 |---|---|---|---|
@@ -132,6 +135,8 @@ reference, `".file:name"` in the same folder:
 - `routes` is a FastAPI `APIRouter` with full paths such as `/v1/kettle`. The hub's token is asked
   for on every one. A route that answers without it goes in a second router, `open_routes`. A
   handler that wants to know who called takes `Depends(require_token)` from hub/web.py.
+- `setup` are the paths that answer before the part is set up, such as the first report that sets it up.
+  They are off with the rest once he switches the part off.
 - `writable` are the writes a standby takes over while the main hub is down, as `(method, path)` (`("*", "/v1/kettle/")` for everything below it), and
   `always_open` the paths it answers at any time (hub/duty.py). A read needs neither.
 - `loops` are coroutine functions without arguments, started with the hub while the part is on. They

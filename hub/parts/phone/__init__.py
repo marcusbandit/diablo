@@ -29,6 +29,7 @@ PART = Part(
     routes=".routes:router",
     writable=(("POST", "/v1/phone/report"),),
     open_routes=".routes:opened",
+    setup=("/v1/phone/report", "/api/phone", "/api/events"),
     page=(
         Row("bedtime.reading", "speaks", "Bedtime reminder"),
         Row("wake.routine", "speaks", "Wakes you up"),

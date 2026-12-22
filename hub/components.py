@@ -171,6 +171,9 @@ def on(cid):
     return bool(found and found["on"])
 
 
+parts.running = lambda cid: on(cid)
+
+
 def shown(cid):
     """Whether the app has a place for it: on, and for one that needs no setup also used once, or
     switched on by hand."""
@@ -251,11 +254,16 @@ def why_off(tool):
     short, owner = tools.short(tool), tools.part_of(tool)
     if not owner or on(owner):
         return ""
-    found = states()[owner]
+    return f"{short} is off: {off_reason(owner)}"
+
+
+def off_reason(cid):
+    """Why a component is off: he switched it off, or what it lacks."""
+    found = states()[cid]
     if not found["enabled"]:
-        return f"{short} is off: {found['title']} is switched off on this hub (setting components.{found['id']})."
+        return f"{found['title']} is switched off on this hub (setting components.{found['id']})."
     missing = "; ".join(need["needs"] for need in found["needs"] if not need["met"])
-    return f"{short} is off: {found['title']} is not set up on this hub. It needs {missing}."
+    return f"{found['title']} is not set up on this hub. It needs {missing}."
 
 
 def listing(fresh=True):

@@ -1184,6 +1184,7 @@ A bad argument is a 400. A write the bridge refuses (`<label>: refused`) is a 50
 
 `GET /v1/modules` lists the modules, their brain tools, whether they take actions and whether each is `on`.
 A module whose component is off (docs/components.md) shows no panel and refuses its taps.
+Every route of a component that is off answers 404 with `{"detail"}` saying why and an `X-Diablo-Off` header with its id.
 
 `GET /v1/components` lists the hub's components: `{"components": [{id, title, core, enabled, configured,
 on, needs: [{needs, kind, met}], modules, tools, packs, loops, doc}], "on": [ids], "shown": [ids],

@@ -276,6 +276,7 @@ class Part:
     open_routes: str = ""
     writable: tuple = ()
     always_open: tuple = ()
+    setup: tuple = ()
     charter: str = ""
     uses: tuple = ()
     quick: str = ""

@@ -38,7 +38,7 @@ from . import settings as app_settings
 from . import context as history_context
 from .config import get_config
 from .origin import LINE_ORIGIN, with_origin
-from .web import desk_caller, for_desk, require_api_token, require_token
+from .web import desk_caller, for_desk, gate, require_api_token, require_token
 
 logger = logging.getLogger(__name__)
 
@@ -2544,7 +2544,7 @@ def split_personas():
 
 
 app.include_router(pins.routes)
-parts.mount(app, [Depends(require_token)])
+parts.mount(app, [Depends(require_token)], gate)
 parts.check()
 modules.listed()
 

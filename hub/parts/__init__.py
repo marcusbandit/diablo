@@ -53,13 +53,15 @@ def tables():
     return "\n".join(part.load(part.tables) for part in PARTS if part.tables)
 
 
-def mount(app, guards):
-    """Adds every part's routes to the hub: `routes` behind the guards, `open_routes` as they are."""
+def mount(app, guards, gate):
+    """Adds every part's routes to the hub: `routes` behind the guards, `open_routes` as they are. gate(part) gives what
+    refuses them all while the part is off."""
     for part in PARTS:
+        shut = gate(part)
         if part.routes:
-            app.include_router(part.load(part.routes), dependencies=guards)
+            app.include_router(part.load(part.routes), dependencies=[*guards, shut])
         if part.open_routes:
-            app.include_router(part.load(part.open_routes))
+            app.include_router(part.load(part.open_routes), dependencies=[shut])
 
 
 def writable():
@@ -70,7 +72,7 @@ def writable():
 
 def replies():
     """The functions that may answer a line of his at once (hub/hisline.py), in the order they try."""
-    listed = [(reply.order, part.load(reply.run)) for part in PARTS for reply in part.replies]
+    listed = [(reply.order, part.load(reply.run)) for part in PARTS if part.replies and running(part.id) for reply in part.replies]
     return [run for _, run in sorted(listed, key=lambda one: one[0])]
 
 
@@ -87,9 +89,9 @@ def loops(standby, on):
 
 
 def hooks(name):
-    """What the parts do at a named moment, in the order they are listed: a part's `hooks` says which function
-    answers which moment, and the code that has the moment calls them."""
-    return [part.load(ref) for part in PARTS for ref in part.answers(name)]
+    """What the parts that are on do at a named moment, in the order they are listed: a part's `hooks` says which function
+    answers which moment, and the code that has the moment calls them. One of KEPT is answered by a part that is off too."""
+    return [part.load(ref) for part in PARTS if part.hooks.get(name) and (name in KEPT or running(part.id)) for ref in part.answers(name)]
 
 
 def ask(name, *args):
@@ -112,4 +114,10 @@ def check():
             part.load(ref)
 
 
+def running(part_id):
+    """Whether a part is on. hub/components.py knows and puts its own answer here; where it is not loaded, all are."""
+    return True
+
+
+KEPT = frozenset({"rows replaced", "setting changed", "tool guards"})
 PARTS = found()
