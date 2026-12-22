@@ -15,6 +15,7 @@ knows nothing about artifacts still draws a card.
 """
 
 import contextlib
+import csv
 import json
 import re
 import secrets
@@ -322,9 +323,20 @@ def listing(query="", deleted=False, limit=500):
 
 
 def snippet(kind, start):
-    """The first words of an artifact, for a list. A page's tags, styles and scripts are not words."""
+    """The first words of an artifact, for a list: of a chart what it compares, of a table its columns. Tags, styles,
+    scripts and markup are not words."""
     if kind == "chart":
-        return ""
+        names = re.findall(r'"name":\s*("(?:[^"\\]|\\.)*")', start)
+        labels = re.search(r'"labels":\s*\[(.*?)(?:\]|\Z)', start, re.S)
+        if len(names) < 2 and labels:
+            names = re.findall(r'"(?:[^"\\]|\\.)*"', labels[1])
+        return ", ".join(json.loads(name, strict=False) for name in names)[:SNIPPET]
+    if kind == "table":
+        return ", ".join(cell.strip() for cell in next(csv.reader(start.splitlines()), []) if cell.strip())[:SNIPPET]
+    if kind == "markdown":
+        start = re.sub(r"(?m)^[ \t]*(?:[-|: \t]{3,}|```.*)$|^[ \t]*(?:#+|>|[-+*])[ \t]+", " ", start)
+        start = re.sub(r"\[([^\[\]\n]*)\]\([^()\n]*\)", r"\1", start)
+        start = re.sub(r"[*`|]+", " ", start)
     if kind in ("html", "svg"):
         start = re.sub(r"(?is)<(head|style|script|defs)\b.*?(?:</\1\s*>|\Z)", " ", start)
         start = re.sub(r"(?s)<!--.*?(?:-->|\Z)|<[^>]*(?:>|\Z)", " ", start)

@@ -171,6 +171,15 @@ class TestListing(Case):
         made = self.make("Page", "<head><title>t</title></head><style>p{}</style><!-- c --><p class='a'>Hello <b>you</b></p><script>1", kind="html")
         self.assertEqual(artifacts.listing()[0]["snippet"], "Hello you")
         self.assertEqual(artifacts.listing()[0]["id"], made["id"])
+        for kind, content, said in (
+            ("markdown", "# Plan\n\n- **Train** at [nine](https://example.com)\n\n| a | b |\n|---|---|\n", "Plan Train at nine a b"),
+            ("table", 'Town,"Trains, a day",\nSometown,38,x\n', "Town, Trains, a day"),
+            ("chart", json.dumps(CHART), ", ".join(one["name"] for one in CHART["series"]) if len(CHART["series"]) > 1 else ", ".join(CHART["labels"])),
+        ):
+            self.assertEqual(artifacts.snippet(kind, content), said)
+        for cut in range(1, 80):
+            artifacts.snippet("chart", json.dumps(CHART)[:cut])
+            artifacts.snippet("table", 'a,"b\n' * cut)
 
 
 class TestTools(Case):
