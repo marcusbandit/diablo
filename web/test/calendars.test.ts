@@ -19,6 +19,17 @@ describe("calendars", () => {
     ]);
   });
 
+  test("something with a time over several days says when it begins, that it goes on, and when it ends", () => {
+    const days = byDay("2026-12-18", [one("Conference", "2026-12-17", { at: "09:00", end: "17:00", until: "2026-12-19" }), one("Walk", "2026-12-20", { at: "13:00", end: "10:00", until: "2026-12-22" })]);
+    expect(days.map((d) => [d.day, ...d.entries.map((e) => `${e.at} ${e.end}`)])).toEqual([["2026-12-18", " "], ["2026-12-19", "00:00 17:00"], ["2026-12-20", "13:00 "], ["2026-12-21", " "], ["2026-12-22", "00:00 10:00"]]);
+  });
+
+  test("another account that was only read again is no sign in", () => {
+    const old = account("a", { checked: 100 });
+    expect(signedInSince([old], [{ ...old, checked: 400 }], "google")).toBeUndefined();
+    expect(signedInSince([old], [{ ...old, checked: 400 }], "google", "a", "a")?.id).toBe("a");
+  });
+
   test("a sign in is done when its account is there", () => {
     expect(signedInSince([], [account("a", { kind: "ics" })], "google")).toBeUndefined();
     expect(signedInSince([account("a")], [account("a"), account("b")], "google")?.id).toBe("b");

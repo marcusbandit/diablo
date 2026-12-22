@@ -22,7 +22,7 @@ function CalendarRow({ calendar, busy, onShow, onColor }: { calendar: OwnCalenda
                 type="button"
                 className={color === calendar.color ? "on" : ""}
                 style={{ "--cal": color } as CSSProperties}
-                aria-label={color}
+                aria-label={W.colors[color]}
                 aria-pressed={color === calendar.color}
                 disabled={busy}
                 onClick={() => {

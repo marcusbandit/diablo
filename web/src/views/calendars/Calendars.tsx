@@ -22,6 +22,7 @@ export function Calendars() {
   const [walk, setWalk] = useState<{ kind: AccountKind; account?: CalendarAccount } | null>(null);
   const before = useRef<CalendarAccount[]>([]);
   const asked = useRef(0);
+  const [came, setCame] = useState("");
   const adding = useRef<HTMLButtonElement>(null);
 
   const reload = useCallback(async () => {
@@ -53,22 +54,24 @@ export function Calendars() {
     if (link === "live" || !asked.current) void reload();
   }, [link, reload]);
   useHubEvents((e) => {
+    if (e.kind === "calendars" && typeof (e as { signed_in?: string }).signed_in === "string") setCame((e as { signed_in?: string }).signed_in!);
     if (e.kind === "calendars" || (e.kind === "panel" && (e as { modules?: string[] }).modules?.includes("calendar"))) void reload();
   });
 
   const open = (kind: AccountKind, account?: CalendarAccount) => {
     before.current = list ?? [];
+    setCame("");
     setPicking(false);
     setWalk({ kind, account });
   };
   /** A sign in ends in another tab: the walk closes when the account is there. */
   useEffect(() => {
     if (!walk || !list || !signs(walk.kind)) return;
-    const done = signedInSince(before.current, list, walk.kind, walk.account?.id);
+    const done = signedInSince(before.current, list, walk.kind, walk.account?.id, came);
     if (!done) return;
     setWalk(null);
     toast(named(W.added, done.name));
-  }, [walk, list, toast]);
+  }, [walk, list, came, toast]);
 
   const ideas = (
     <div className="cal-ideas">
@@ -132,7 +135,7 @@ export function Calendars() {
           </div>
         </Modal>
       ) : null}
-      {walk ? <Walk key={`${walk.kind}-${walk.account?.id ?? ""}`} kind={walk.kind} account={walk.account} agenda={agenda} onClose={() => setWalk(null)} onSave={change} /> : null}
+      {walk ? <Walk key={`${walk.kind}-${walk.account?.id ?? ""}`} kind={walk.kind} account={walk.account} agenda={agenda} before={before.current} onClose={() => setWalk(null)} onSave={change} /> : null}
     </div>
   );
 }

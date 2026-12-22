@@ -7,14 +7,14 @@ import { Icon } from "../../ui/Icon";
 import { Modal } from "../../ui/Modal";
 import { named } from "../connections/lists";
 import { Agenda } from "./Agenda";
-import { FEED_SETTINGS, PROVIDERS, sample, signs, type Provider } from "./lists";
+import { added, FEED_SETTINGS, PROVIDERS, sample, signs, type Provider } from "./lists";
 import { WORDS } from "./words";
 
 const W = WORDS.walk;
 type Page = "promise" | "steps" | "fields" | "sign";
 
 /** Walks him through connecting one kind of calendar, one thing at a time. What he types lives only here. */
-export function Walk({ kind, account, agenda, onClose, onSave }: { kind: AccountKind; account?: CalendarAccount; agenda: Planned | null; onClose: () => void; onSave: (work: () => Promise<CalendarAccount[]>) => Promise<CalendarAccount[]> }) {
+export function Walk({ kind, account, agenda, before, onClose, onSave }: { kind: AccountKind; account?: CalendarAccount; agenda: Planned | null; before: CalendarAccount[]; onClose: () => void; onSave: (work: () => Promise<CalendarAccount[]>) => Promise<CalendarAccount[]> }) {
   const { hub } = useHub();
   const toast = useToast();
   const [page, setPage] = useState<Page>(account ? "sign" : "promise");
@@ -68,38 +68,47 @@ export function Walk({ kind, account, agenda, onClose, onSave }: { kind: Account
     [run, hub, kind, account],
   );
 
+  const knock = useCallback(async () => {
+    if (!signs(kind)) return null;
+    const found = (await hub.calendarDoors(window.location.origin))[kind];
+    if (here.current) setDoor(found);
+    return found;
+  }, [hub, kind]);
+
   const first = useRef(true);
   useEffect(() => {
     if (!first.current) return;
     first.current = false;
     if (account) void begin();
-    else if (signs(kind))
-      void run(async () => {
-        const doors = await hub.calendarDoors(window.location.origin);
-        if (here.current) setDoor(doors[kind]);
-      });
-  }, [account, begin, hub, kind, run]);
+    else if (signs(kind)) void run(knock);
+  }, [account, begin, kind, knock, run]);
 
   const steps = kind === "google" ? (door?.paste ? W.google_paste : W.google) : kind === "outlook" ? W.outlook : own ? W[provider] : W.ics;
   const link = own ? PROVIDERS[provider].open : kind === "ics" ? FEED_SETTINGS : (door?.open ?? "");
   const opens = own ? (provider === "other" ? "" : W.open[provider]) : W.open[kind as "google" | "outlook" | "ics"];
   const pasted = kind === "outlook" || (kind === "google" && !door?.paste);
   const ready =
-    page === "promise" ? !signs(kind) || !!door : page === "steps" ? true : page === "sign" ? !!started?.paste && !!text("ended") : own ? !!address && !!text("user") && !!text("password") : signs(kind) ? !!text("client") && (kind === "outlook" || !!text("secret")) : !!address;
+    page === "promise" || page === "steps" ? true : page === "sign" ? !!started?.paste && !!text("ended") : own ? !!address && !!text("user") && !!text("password") : signs(kind) ? !!text("client") && (kind === "outlook" || !!text("secret")) : !!address;
 
   const next = async () => {
     if (!ready || busy) return;
-    if (page === "promise") return door?.known && kind === "outlook" ? begin() : go("steps");
+    if (page === "promise") {
+      let there = door;
+      if (signs(kind) && !there) await run(async () => (there = await knock()));
+      if (signs(kind) && !there) return;
+      return there?.known && kind === "outlook" ? begin() : go("steps");
+    }
     if (page === "steps") return go("fields");
     await run(async () => {
-      if (page === "sign") await onSave(() => hub.endCalendarSignIn(text("ended")));
+      let found: CalendarAccount[];
+      if (page === "sign") found = await onSave(() => hub.endCalendarSignIn(text("ended")));
       else if (signs(kind)) return begin({ client: text("client"), ...(kind === "google" ? { secret: text("secret") } : {}) });
       else {
         const called = own ? (provider === "other" ? "" : W.providers[provider]) : text("name");
-        await onSave(() => hub.addCalendars({ kind: own ? "caldav" : "ics", address, ...(called ? { name: called } : {}), ...(own ? { user: text("user"), password: text("password") } : {}) }));
+        found = await onSave(() => hub.addCalendars({ kind: own ? "caldav" : "ics", address, ...(called ? { name: called } : {}), ...(own ? { user: text("user"), password: text("password") } : {}) }));
       }
       if (!here.current) return;
-      toast(named(WORDS.added, name));
+      toast(named(WORDS.added, added(before, found)?.name ?? name));
       onClose();
     });
   };
@@ -124,7 +133,13 @@ export function Walk({ kind, account, agenda, onClose, onSave }: { kind: Account
       />
     </label>
   );
-  const back = page === "steps" ? "promise" : page === "fields" ? "steps" : page === "sign" && !account && !door?.known ? "fields" : null;
+  const back = page === "steps" ? (account ? "sign" : "promise") : page === "fields" ? "steps" : page === "sign" ? (account || door?.known ? "steps" : "fields") : null;
+  /** Back to the steps from a sign in the hub had an app for: he can bring another. */
+  const goBack = () => {
+    if (!back) return;
+    if (page === "sign" && !door) void run(async () => (await knock()) && here.current && setPage(back));
+    else go(back);
+  };
 
   return (
     <Modal label={named(account ? W.again : W.title, name)} className="plan-modal" onClose={() => (busy ? undefined : onClose())}>
@@ -162,7 +177,10 @@ export function Walk({ kind, account, agenda, onClose, onSave }: { kind: Account
             {own ? (
               <div className="pill-tabs plan-kinds" role="tablist">
                 {(Object.keys(PROVIDERS) as Provider[]).map((id) => (
-                  <button key={id} type="button" role="tab" aria-selected={provider === id} className={`pill-tab ${provider === id ? "on" : ""}`} onClick={() => setProvider(id)}>
+                  <button key={id} type="button" role="tab" aria-selected={provider === id} className={`pill-tab ${provider === id ? "on" : ""}`} onClick={() => {
+                      setProvider(id);
+                      setTyped({});
+                    }}>
                     {W.providers[id]}
                   </button>
                 ))}
@@ -237,7 +255,7 @@ export function Walk({ kind, account, agenda, onClose, onSave }: { kind: Account
             </span>
           ) : null}
           {back ? (
-            <button type="button" className="button" disabled={busy} onClick={() => go(back)}>
+            <button type="button" className="button" disabled={busy} onClick={goBack}>
               {W.back}
             </button>
           ) : null}
