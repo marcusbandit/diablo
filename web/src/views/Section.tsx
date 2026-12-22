@@ -154,6 +154,7 @@ export function SectionView({
   const lastTop = useRef(0);
   const current = useRef(id);
   const lastId = useRef(0);
+  const panelAsk = useRef(0);
   current.current = id;
   lastId.current = messages.length ? messages[messages.length - 1].id : 0;
   const panelled = (section.panels?.length ?? 0) > 0;
@@ -195,13 +196,14 @@ export function SectionView({
 
   const loadPanel = useCallback(() => {
     if (!panelled) return;
+    const ask = ++panelAsk.current;
     hub.panel(id).then(
       (blocks) => {
-        if (current.current !== id) return;
+        if (current.current !== id || ask !== panelAsk.current) return;
         setPanel(blocks);
         setPanelRead(true);
       },
-      () => current.current === id && setPanelRead(true),
+      () => {},
     );
   }, [hub, id, panelled]);
   useEffect(loadPanel, [loadPanel]);
@@ -336,7 +338,11 @@ export function SectionView({
       act: async (body) => {
         try {
           const out = await hub.act(body, id);
-          if (out.panel) setPanel(out.panel);
+          if (out.panel) {
+            panelAsk.current++;
+            setPanel(out.panel);
+            setPanelRead(true);
+          }
           if (out.message && out.message !== "done") toast(out.message);
           return true;
         } catch (e) {
@@ -377,7 +383,7 @@ export function SectionView({
 
   return (
     <BlockContext.Provider value={ctx}>
-      <div className={`sectionview ${hasPanel ? "has-panel" : ""} ${showPanel ? "panel-open" : ""}`} style={{ "--section": section.accent } as React.CSSProperties}>
+      <div className={`sectionview ${hasPanel ? "has-panel" : ""} ${hasPanel && showPanel ? "panel-open" : ""}`} style={{ "--section": section.accent } as React.CSSProperties}>
         <header className="sectionhead">
           <span className="accent" />
           <h1 title={section.brief || section.name}>{section.name}</h1>
