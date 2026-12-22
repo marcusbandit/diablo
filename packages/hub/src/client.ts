@@ -38,6 +38,9 @@ export type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 type Options = { fetch?: Fetch; timeoutMs?: number };
 
+/** The hub gives the reminder service 30 s for each of the two steps of a change. Giving up sooner would call one failed that was made. */
+const SCHEDULING = { timeoutMs: 65_000 };
+
 /**
  * The hub's HTTP API for one hub base URL (`http://hubbox:8755`, or `""` for same origin on
  * the web). Every call except health and pairing needs a token.
@@ -126,15 +129,15 @@ export class Hub {
   }
 
   addSchedule(made: NewSchedule): Promise<{ schedule: Schedule }> {
-    return this.request("POST", "/v1/schedules", made);
+    return this.request("POST", "/v1/schedules", made, SCHEDULING);
   }
 
   changeSchedule(id: number, change: ScheduleChange): Promise<{ schedule: Schedule }> {
-    return this.request("PATCH", `/v1/schedules/${id}`, change);
+    return this.request("PATCH", `/v1/schedules/${id}`, change, SCHEDULING);
   }
 
   actOnSchedule(id: number, act: "pause" | "resume" | "run" | "delete"): Promise<{ schedule: Schedule }> {
-    return act === "delete" ? this.request("DELETE", `/v1/schedules/${id}`) : this.request("POST", `/v1/schedules/${id}/${act}`);
+    return act === "delete" ? this.request("DELETE", `/v1/schedules/${id}`, undefined, SCHEDULING) : this.request("POST", `/v1/schedules/${id}/${act}`, undefined, SCHEDULING);
   }
 
   /** The next times a time and a cadence come to, or a change of schedule `id`. Nothing is stored; 400 says why they do not fit. */

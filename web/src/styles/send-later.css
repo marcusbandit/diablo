@@ -56,6 +56,11 @@
   padding: 8px 4px 4px;
 }
 
+.later-pick .input {
+  min-width: 0;
+  background: var(--press);
+}
+
 .later-pick .button {
   grid-column: 1 / -1;
   justify-content: center;

@@ -61,6 +61,11 @@ export function Composer({
     onSend(text, ids);
   };
 
+  const take = () => {
+    onChange("");
+    area.current?.focus();
+  };
+
   return (
     <form
       className={`composer nod-composer ${canSend ? "typed" : ""} ${dragging ? "dragging" : ""}`}
@@ -103,7 +108,7 @@ export function Composer({
           <ModelPill brain={brain} />
         </div>
         <div className="composer-actions">
-          {sectionKey === "diablo" ? <SendLater text={value} ready={canSend && !files.files.length} onScheduled={() => onChange("")} /> : null}
+          {sectionKey === "diablo" ? <SendLater text={value} ready={canSend && !files.files.length} onTake={take} onBack={onChange} /> : null}
           <SendButton running={running} canSend={canSend} onStop={onStop} />
         </div>
       </div>

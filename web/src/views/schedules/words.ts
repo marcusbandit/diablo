@@ -33,6 +33,7 @@ export const WORDS = {
   later: {
     open: "Send later",
     hour: "In an hour",
+    today: "This morning",
     evening: "This evening",
     morning: "Tomorrow morning",
     monday: "Monday morning",
