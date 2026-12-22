@@ -970,6 +970,22 @@ Pictures and videos he makes (docs/pictures.md, hub/parts/pictures). What was ma
   `{"on": false}`. 409 when there is no key for it.
 - `POST /v1/pictures/make` with `{arguments, conv, turn, persona}` makes a picture and answers `{text}`, for hub/mcp_server.py.
 
+## Online
+
+Artifacts he put online (docs/publish.md, hub/parts/publish). No answer holds the token.
+
+- `GET /v1/publish` answers `{on, host, home, pages}`. `host` is `{id, name, token_page}`, `home` what every address of his ends in. A page is `{artifact,
+  title, kind, version, newest, deleted, address, state, first, changed}`: `version` is online, `newest` is here, and `state` is `online` or `unsure`.
+- `POST /v1/publish/connect` with `{token}` tries it at the host, keeps it and answers with the same. `POST /v1/publish/disconnect` with `{leave}` forgets
+  it, and is a 409 while pages are online unless `leave` is true. Both only from a device he approved.
+- `GET /v1/publish/pages/{artifact}?version=` answers what would go online: `{artifact, title, kind, version, online, address, question, fields, body, page, mark}`.
+  `page` is the file word for word, `online` the version it replaces or 0. 409 with the reason when it may not go.
+- `POST /v1/publish/pages/{artifact}` with `{version, mark}` puts exactly that online, only from a device he approved. 409 when it changed since. 504 when the host did not say
+  how it went.
+- `DELETE /v1/publish/pages/{artifact}` takes it down. `POST /v1/publish/down` with `{artifact}` does the same for hub/mcp_server.py and answers `{text}`.
+
+An approval card that puts something online has `page`, `{artifact, version}`, beside `fields` and `body`: open it with the third of these.
+
 ## Calendars
 
 His own calendars (docs/calendar.md, hub/parts/calendar). Every change answers with the whole list and publishes
@@ -1677,6 +1693,7 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
 - `chats`: a chat app came on, broke or got its owner. Fetch `GET /v1/chatapps`.
 - `connections`: a connection, its state or a gate changed. Fetch `GET /v1/connections`.
 - `pictures`: a picture or video was asked for, is there or failed, or the settings of it changed. Fetch `GET /v1/pictures`.
+- `publish`: something went online or was taken down, or the host changed. Fetch `GET /v1/publish`.
 - `browser`: his own browser is being set up, is ready, or was switched. Fetch `GET /v1/browser`.
 - `screen`: something for the desktop's presence to show. `{"kind": "screen", "card", "size"}` from
   `POST /v1/screen`, `{"kind": "screen", "open"}` from `POST /v1/screen/open`, or `{"kind":

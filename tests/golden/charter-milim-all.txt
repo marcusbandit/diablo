@@ -81,7 +81,8 @@ The rules and exact tools for one kind of work come as a pack. The hub puts the 
 - browser: your own web browser
 - people: photos of people he knows
 - artifacts: pages, charts and code he keeps
-- pictures: making pictures and videos
+- pictures: pictures and videos
+- publish: artifacts online
 - t3-pulls: pull requests and their checks, through T3
 - t3-issues: a project's issues, through T3
 - t3-scheduled: T3 work on a schedule
@@ -89,7 +90,7 @@ The rules and exact tools for one kind of work come as a pack. The hub puts the 
 - t3-worktrees: queued messages, T3 workflows and worktrees
 - t3-projects: listing, reading, changing or deleting T3 projects
 - t3-settings: T3's own settings, theme, linked machines and MCP servers
-- t3-other: whatever T3 can do that is not named here
+- t3-other: anything else in T3
 
 # Three kinds of request
 

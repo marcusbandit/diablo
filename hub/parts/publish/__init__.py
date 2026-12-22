@@ -24,8 +24,8 @@ PART = Part(
     packs=(
         Pack(
             name="publish",
-            what="putting an artifact online",
-            when="he wants to share a page, document, drawing or chart with others by an address, or asks what is online",
+            what="artifacts online",
+            when="he wants something online for others, or asks what is online",
             tools=("publish_put", "publish_down", "publish_list"),
             text=".charter:pack",
             order=117,

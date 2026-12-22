@@ -147,12 +147,12 @@ class SettingUp(Case):
         self.assertIn("publish_put", [each.name for each in toolcall.offered("session")])
 
     def test_what_is_wrong_with_a_token_is_said(self):
-        for change, words in (({"accounts": []}, "may not change Workers"), ({"accounts": [{"id": ACCOUNT}, {"id": "f" * 32}]}, "more than one account"),
-                              ({"home": ""}, "no workers.dev address")):
+        for change, words in (({"accounts": []}, "cannot change Workers"), ({"accounts": [{"id": ACCOUNT}, {"id": "f" * 32}]}, "more than one account"),
+                              ({"home": ""}, "needs a workers.dev address")):
             with self.subTest(words), mock.patch.multiple(self.host, **change):
                 self.assertIn(words, self.call("POST", "/v1/publish/connect", 409, json={"token": TOKEN})["detail"])
         self.host.next = {"/workers/scripts": Cloudflare.bad(403, 10000, "no")}
-        self.assertIn("may not change Workers", self.call("POST", "/v1/publish/connect", 409, json={"token": TOKEN})["detail"])
+        self.assertIn("cannot change Workers", self.call("POST", "/v1/publish/connect", 409, json={"token": TOKEN})["detail"])
         self.host.next = {"/accounts": httpx.ConnectError("away")}
         self.assertIn("did not answer", self.call("POST", "/v1/publish/connect", 502, json={"token": TOKEN})["detail"])
 
@@ -203,7 +203,7 @@ class Putting(Case):
         made = self.page()
         seen = self.call("GET", f"/v1/publish/pages/{made}")
         artifacts.update(made, 1, title="Other")
-        self.assertIn("changed in the meantime", self.call("POST", f"/v1/publish/pages/{made}", 409, json={"version": 1, "mark": seen["mark"]})["detail"])
+        self.assertIn("This changed", self.call("POST", f"/v1/publish/pages/{made}", 409, json={"version": 1, "mark": seen["mark"]})["detail"])
         self.assertEqual(self.host.scripts, {})
         [page] = self.put(made)["pages"]
         self.assertEqual((page["title"], page["version"], page["newest"], page["state"]), ("Other", 1, 1, "online"))
@@ -215,8 +215,8 @@ class Putting(Case):
         [listed] = self.call("GET", "/v1/publish")["pages"]
         self.assertEqual((listed["version"], listed["newest"]), (1, 2))
         seen = self.call("GET", f"/v1/publish/pages/{made}")
-        self.assertIn({"label": "Version", "value": "2, instead of 1"}, seen["fields"])
-        self.assertIn("Replace the page", seen["question"])
+        self.assertIn({"label": "Version", "value": "2, replacing 1"}, seen["fields"])
+        self.assertIn("Replace the online page", seen["question"])
         [after] = self.put(made)["pages"]
         self.assertEqual((after["address"], after["version"], after["first"]), (before["address"], 2, before["first"]))
         [script] = self.host.scripts.values()
@@ -264,7 +264,7 @@ class Putting(Case):
     def test_what_cannot_go(self):
         gone = self.page()
         artifacts.change(gone, deleted=True)
-        for made, words in ((self.page("a,b\n1,2", "table"), "Only web pages"), (gone, "deleted"), ("0" * 12, "no such artifact")):
+        for made, words in ((self.page("a,b\n1,2", "table"), "Only web pages"), (gone, "Deleted"), ("0" * 12, "Artifact not found")):
             self.assertIn(words, self.tool("publish_put", artifact=made))
         with mock.patch.object(duty, "is_standby", return_value=True):
             with self.assertRaises(hosts.Problem) as raised:
@@ -289,7 +289,7 @@ class What(Case):
         settings.set_setting("provider.openrouter.api_key", "sk-secret-key-1")
         for text, words in ((TOKEN, "key or password"), ("sk-secret-key-1", "key or password"), ("sk-secret&#45;key-1", "key or password"),
                             ("data:text/plain;base64," + base64.b64encode(b"sk-secret-key-1").decode(), "key or password"),
-                            ("http://hub.example.com:8755/v1", "address of the hub"), (TAILNET, "address of the hub")):
+                            ("http://hub.example.com:8755/v1", "hub address"), (TAILNET, "hub address")):
             with self.subTest(text):
                 self.assertIn(words, self.tool("publish_put", artifact=self.page(f"<p>{text}</p>")))
         page = self.call("GET", f"/v1/publish/pages/{self.page()}")["page"]
@@ -303,7 +303,7 @@ class What(Case):
         self.found = ["Sam Sample", "Not On The Page", "sam@example.com"]
         seen = self.call("GET", f"/v1/publish/pages/{made}")
         for words in ("Phone number: +45 12 34 56 78", "Email address: sam@example.com", "Email address: kim@example.com", "Street address: Example Street 12", "Exact location: 55.12345, 12.54321",
-                      f"Address in a home network: {AT_HOME}", f"Name of a user folder: {FOLDER}", "ID, card or account number: 4111 1111 1111 1111", "Your name: alex example", "Personal: Sam Sample", "Photo that may hold"):
+                      f"Home network address: {AT_HOME}", f"User folder name: {FOLDER}", "ID, card or account number: 4111 1111 1111 1111", "Your name: alex example", "Personal: Sam Sample", "Photo that may include"):
             self.assertIn(words, seen["body"])
         self.assertNotIn("Not On The Page", seen["body"])
         self.assertIn("Phone number", next(field["value"] for field in seen["fields"] if field["label"] == "Looks personal"))
@@ -319,9 +319,9 @@ class What(Case):
         self.found = RuntimeError("signed out")
         made = self.page()
         seen = self.call("GET", f"/v1/publish/pages/{made}")
-        self.assertIn({"label": "Looks personal", "value": "Diablo could not read it through for personal details"}, seen["fields"])
+        self.assertIn({"label": "Looks personal", "value": "Diablo could not check this for personal details"}, seen["fields"])
         self.found = []
-        self.assertIn("could not read", json.dumps(self.call("GET", f"/v1/publish/pages/{made}")))
+        self.assertIn("could not check", json.dumps(self.call("GET", f"/v1/publish/pages/{made}")))
         with db.write() as conn:
             conn.execute("UPDATE publish_looks SET at = at - 7200")
         self.assertIn("No personal details", json.dumps(self.call("GET", f"/v1/publish/pages/{made}")))
@@ -330,8 +330,8 @@ class What(Case):
         for content, words in (("<script>parent.postMessage({ask: 1}, '*')</script><p>x</p>", "Asking Diablo"), ("<p>x</p><img src='https://example.com/a.png'>", "Loading things from the web"),
                                ("<p>x</p><script>navigator.geolocation.watchPosition(f)</script>", "Using the camera")):
             seen = self.call("GET", f"/v1/publish/pages/{self.page(content)}")
-            self.assertIn(words, next(field["value"] for field in seen["fields"] if field["label"] == "Will not work there"))
-        self.assertNotIn("Will not work", json.dumps(self.call("GET", f"/v1/publish/pages/{self.page()}")["fields"]))
+            self.assertIn(words, next(field["value"] for field in seen["fields"] if field["label"] == "Won't work online"))
+        self.assertNotIn("Won't work", json.dumps(self.call("GET", f"/v1/publish/pages/{self.page()}")["fields"]))
 
     def test_a_document_a_drawing_and_a_chart_stand_by_themselves(self):
         document = pages.whole("markdown", "Plan", "# The plan\n\n[down](#the-end)\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<script>alert(1)</script>\n\n[bad](javascript:alert(1))\n\n## The end")
@@ -347,7 +347,7 @@ class What(Case):
             self.assertIn("Costs &amp; more", drawn)
             self.assertNotIn("<b>June", drawn)
         self.assertEqual(chart.drawn("{}"), "")
-        self.assertIn("cannot be drawn", tool.words_of(hosts.Problem("chart")))
+        self.assertIn("Could not draw", tool.words_of(hosts.Problem("chart")))
 
     def test_a_long_page_fits_on_the_card(self):
         made = self.page("<p>" + " ".join(f"word{i}" for i in range(5000)) + " " + " ".join(f"person{i}@example.com" for i in range(60)) + "</p>", title="A very long title " * 6)
