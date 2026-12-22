@@ -5,7 +5,7 @@ import subprocess
 import unittest
 from unittest import mock
 
-from hub import mcp_server, route
+from hub import mcp_server, route, tools
 from voice import apps, commands, window
 
 
@@ -164,18 +164,18 @@ class TestRouteAndHub(unittest.TestCase):
             seen["argv"] = argv
             return subprocess.CompletedProcess(argv, 0, stdout="staged com.t3tools.T3Code\n", stderr="")
 
-        with mock.patch("subprocess.run", side_effect=ssh), mock.patch.object(mcp_server.lockguard, "host", return_value="desk"):
+        with mock.patch("subprocess.run", side_effect=ssh), mock.patch.object(mcp_server.settings, "lock_host", return_value="desk"):
             self.assertEqual(mcp_server.window_verb("stage", {"target": "T3 Code"}), "staged com.t3tools.T3Code")
         self.assertEqual(seen["argv"][0], "ssh")
         self.assertEqual(seen["argv"][-2], "desk")
         self.assertIn("-m voice.window stage 'T3 Code'", seen["argv"][-1])
-        with mock.patch("subprocess.run", side_effect=ssh), mock.patch.object(mcp_server.lockguard, "host", return_value="desk"), \
+        with mock.patch("subprocess.run", side_effect=ssh), mock.patch.object(mcp_server.settings, "lock_host", return_value="desk"), \
                 mock.patch.dict("os.environ", {"DIABLO_DESKTOP_REPO": "~/code/diablo"}):
             mcp_server.window_verb("stage", {})
         self.assertTrue(seen["argv"][-1].startswith("cd code/diablo && "))
         self.assertTrue(seen["argv"][-1].endswith("-m voice.window stage ''"))
         self.assertEqual(mcp_server.window_verb("focus", {}), "say which window to focus")
-        names = {t["name"] for t in mcp_server.EXTRA}
+        names = set(tools.names("session"))
         self.assertTrue({"focus_window", "stage_window"} <= names)
 
 

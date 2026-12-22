@@ -1,4 +1,5 @@
 from ...part import Part
+from .tools import TOOLS
 
 
 def trained():
@@ -12,6 +13,7 @@ PART = Part(
     title="Workouts",
     order=280,
     modules=("workout",),
+    tools=TOOLS,
     packs=("health",),
     used=trained,
     keys=("workout",),

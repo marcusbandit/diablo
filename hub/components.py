@@ -21,7 +21,7 @@ import time
 from functools import lru_cache
 from pathlib import Path
 
-from . import db, fleet, localenv, parts
+from . import coretools, db, fleet, localenv, parts, tools
 from .part import Part, check
 
 OFF = ("0", "off", "false", "no")
@@ -54,14 +54,8 @@ def _brain():
     return bool(shutil.which(backend) or shutil.which(backend, path=str(Path.home() / ".local" / "bin")))
 
 
-CORE_TOOLS = (
-    "save_fact", "recall_facts", "forget_fact", "confirm_fact", "ask_user", "cancel_question", "update_task", "list_tasks",
-    "now", "notify", "emit_object", "workspace_todo", "thread_history", "restart_self", "pair_device", "list_devices",
-    "revoke_device", "guests", "streamer_mode", "load_pack", "talk_to_milim", "talk_to_diablo", "save_skill",
-    "forget_skill", "list_skills", "run_shell", "frontend_read", "frontend_edit", "set_speech_rate", "set_voice",
-)
 CORE = Part("brain", "Brain and memory", (check("brain", _brain, "Claude Code logged in on this box, or brain.backend api with llm_api_key"),),
-            modules=("today", "usage"), tools=CORE_TOOLS, core=True, doc="docs/setup.md")
+            modules=("today", "usage"), tools=coretools.TOOLS, core=True, doc="docs/setup.md")
 COMPONENTS = (CORE, *parts.PARTS)
 BY_ID = {c.id: c for c in COMPONENTS}
 
@@ -151,7 +145,7 @@ def _state(comp, seen=()):
     switched_on = enabled(comp)
     return {"id": comp.id, "title": comp.title, "core": comp.core, "enabled": switched_on, "configured": configured,
             "on": comp.core or (switched_on and configured), "needs": needs, "modules": list(comp.modules),
-            "tools": list(comp.tools), "packs": list(comp.packs), "loops": [loop.name for loop in comp.loops], "doc": comp.doc}
+            "tools": [tool.name for tool in comp.tools], "packs": list(comp.packs), "loops": [loop.name for loop in comp.loops], "doc": comp.doc}
 
 
 def states(fresh=False):
@@ -230,10 +224,9 @@ def _owners(kind, name):
 
 
 def tool_on(name, is_on=None):
-    """False only for a tool that belongs to components that are all off, itself or through its module."""
-    short = str(name or "").rsplit("__", 1)[-1]
-    owners = _owners("tools", short) or _owners("modules", _module_of(short))
-    return not owners or any((is_on or on)(comp.id) for comp in owners)
+    """False only for a tool that belongs to a component that is off."""
+    owner = tools.part_of(name)
+    return not owner or (is_on or on)(owner)
 
 
 def module_on(module_id, is_on=None):
@@ -248,23 +241,14 @@ def pack_on(name, is_on=None):
 
 def why_off(tool):
     """One line for a tool that is off: which component, and what it lacks."""
-    short = str(tool or "").rsplit("__", 1)[-1]
-    owners = _owners("tools", short) or _owners("modules", _module_of(short))
-    if not owners or any(on(comp.id) for comp in owners):
+    short, owner = tools.short(tool), tools.part_of(tool)
+    if not owner or on(owner):
         return ""
-    found = states()[owners[0].id]
+    found = states()[owner]
     if not found["enabled"]:
         return f"{short} is off: {found['title']} is switched off on this hub (setting components.{found['id']})."
     missing = "; ".join(need["needs"] for need in found["needs"] if not need["met"])
     return f"{short} is off: {found['title']} is not set up on this hub. It needs {missing}."
-
-
-@lru_cache(maxsize=1024)
-def _module_of(tool):
-    from . import modules
-
-    module = modules.owner(tool)
-    return module.ID if module is not None else ""
 
 
 def listing(fresh=True):

@@ -8,7 +8,6 @@ from .common import ActFailed, Cache, unavailable
 ID = "lights"
 TITLE = "Lights"
 TOOLS = []
-WRITES = ()
 FAILED = ("no hue bridge", "the bridge did not answer", "unknown", "action must", "brightness must")
 _cache = Cache(5)
 _scenes_cache = Cache(60)

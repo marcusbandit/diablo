@@ -29,7 +29,7 @@ import re
 import threading
 import time
 
-from . import furigana, localenv, personas, romaji, settings
+from . import furigana, localenv, owner, personas, romaji, settings
 from .lang import ja
 
 MAX = 5
@@ -274,3 +274,18 @@ def tool(arguments, get=settings.get, put=settings.set_setting, now=None):
         elif step:
             current = store(int(current) + (1 if step == "up" else -1), put, now)
     return describe(current)
+
+
+TOOLS = owner.fill_all([
+    {
+        "name": "japanese_level",
+        "description": "{owner}'s Japanese level, 0 to 5, shared by Diablo and Milim: how much Japanese goes into what you say, never which words, which are only ever his green ones. 0 is a single word, 5 is short replies in simple Japanese. With no arguments it tells the level. When he asks for more or less Japanese, step up or down one level; when he names a level, set it. It also rises slowly by itself and each time he uses Japanese.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "step": {"type": "string", "enum": ["up", "down"]},
+                "level": {"type": "integer", "minimum": 0, "maximum": 5},
+            },
+        },
+    },
+])

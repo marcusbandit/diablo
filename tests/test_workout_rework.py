@@ -14,7 +14,7 @@ import catalog
 import figure
 import musclemap
 import schedule
-from hub import modules
+from hub import modules, toolcall
 from hub.modules import exercises, workout
 from test_modules import ModuleCase
 
@@ -341,7 +341,7 @@ class TestIsometricFigures(unittest.TestCase):
 
 class TestHubWorkoutRework(ModuleCase):
     def test_log_custom_exercise_with_weight_and_tendon_pain_and_config(self):
-        said = modules.call("workout_log", {
+        said = toolcall.run("workout_log", {
             "kind": "sets",
             "exercise": "incline dumbbell flyes",
             "reps": [12, 12, 10],
@@ -352,14 +352,14 @@ class TestHubWorkoutRework(ModuleCase):
         self.assertIn("16 kg", said)
         self.assertIn("added to your exercise library", said)
 
-        hurt_said = modules.call("workout_log", {"kind": "hurt", "where": "left finger pulley"})
+        hurt_said = toolcall.run("workout_log", {"kind": "hurt", "where": "left finger pulley"})
         self.assertIn("finger pulleys", hurt_said)
         self.assertIn("(tendon)", hurt_said)
 
-        rest_said = modules.call("workout_log", {"kind": "rest"})
+        rest_said = toolcall.run("workout_log", {"kind": "rest"})
         self.assertIn("rest day", rest_said)
 
-        cfg_said = modules.call("workout_config", {
+        cfg_said = toolcall.run("workout_config", {
             "split": {"tue": "climbing", "fri": "climbing"},
             "goals": ["planche", "front_lever", "core", "climbing"],
             "gear": ["chair", "table"],

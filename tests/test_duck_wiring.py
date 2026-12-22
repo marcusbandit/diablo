@@ -11,7 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import charter, lockguard, mcp_server, server
+from hub import charter, lockguard, mcp_server, server, tools
 from tests.test_hub_api import HEADERS, ApiCase
 from voice import duck, ears_api
 
@@ -34,8 +34,8 @@ class TestHubRoute(ApiCase):
 
 class TestTool(unittest.TestCase):
     def test_listed_allowed_while_locked_and_in_the_charter(self):
-        self.assertIn("keep_sound_up", [t["name"] for t in mcp_server.EXTRA])
-        self.assertIn("keep_sound_up", lockguard.SAFE_HOUSE)
+        self.assertIn("keep_sound_up", tools.names("session"))
+        self.assertTrue(lockguard.allowed("keep_sound_up"))
         self.assertIn("keep_sound_up", charter.whole())
 
     def test_it_posts_keep_up(self):

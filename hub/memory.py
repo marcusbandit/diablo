@@ -12,7 +12,7 @@ The stage itself is worked out in db.stage from the fact's marks.
 
 import datetime
 
-from . import db, events, personas
+from . import db, events, owner, personas
 
 ORDER = ("mentioned", "learned", "confirmed", "let_go")
 LIMIT = 500
@@ -175,7 +175,60 @@ def export(q=None, now=None):
     return {"markdown": "\n".join(lines) + "\n", "filename": f"diablo-memory-{date}.md", "count": count}
 
 
-TOOLS = ("save_fact", "recall_facts", "forget_fact", "confirm_fact")
+TOOLS = owner.fill_all([
+    {
+        "name": "save_fact",
+        "description": "Save a lasting fact about {owner}, his setup, or his preferences. Facts about him are shared by Diablo and Milim; a fact about you alone goes in your own memory with shared false.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "text": {"type": "string", "description": "The fact to remember."},
+                "tags": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Short topic tags.",
+                },
+                "shared": {
+                    "type": "boolean",
+                    "description": "false for a fact about you alone: your own promises, your running jokes, how he wants your voice in particular. Left out, the fact is shared, as every fact about him should be.",
+                },
+            },
+            "required": ["text", "tags"],
+        },
+    },
+    {
+        "name": "recall_facts",
+        "description": "Look up saved facts by keyword. Each comes back as [id] text, then how sure you are of it.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Keyword to search for."}
+            },
+            "required": ["query"],
+        },
+    },
+    {
+        "name": "forget_fact",
+        "description": "Let go of a saved fact when {owner} says it is wrong or no longer true, or asks you to forget it. Find its id with recall_facts first. It stays on his Memory page under Let go, where he can bring it back.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "id": {"type": "integer", "description": "The fact's id from recall_facts."},
+                "reason": {"type": "string", "enum": ["stale", "contradicted"], "description": "stale: it was true and no longer is. contradicted: it was never true."},
+            },
+            "required": ["id", "reason"],
+        },
+    },
+    {
+        "name": "confirm_fact",
+        "description": "Mark a saved fact as confirmed when {owner} says it is right, or bring one he let go back. Find its id with recall_facts first.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"id": {"type": "integer", "description": "The fact's id from recall_facts."}},
+            "required": ["id"],
+        },
+    },
+])
 
 
 def apply(action, fact_id=None, text=None, tags=(), source=None, reason=None):
@@ -240,3 +293,7 @@ def tool(name, arguments, source=None, write=None, persona=None):
     if fact is None:
         return f"no fact {fact_id}"
     return f"{'let go' if name == 'forget_fact' else 'confirmed'}: {fact['text']}"
+
+
+def call(name, arguments, ctx):
+    return tool(name, arguments, source=ctx.message, write=ctx.write_fact, persona=ctx.persona)

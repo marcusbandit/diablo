@@ -1284,7 +1284,7 @@ def call(name, arguments, conv, turn=None, persona=None):
     return f"unknown tool {name}"
 
 
-ASK_TOOL = owner.fill_all({
+TOOLS = owner.fill_all([{
     "name": "ask_user",
     "description": (
         "Ask {owner} one question with two to four choices and wait for his pick, the way a form does, instead of "
@@ -1295,7 +1295,7 @@ ASK_TOOL = owner.fill_all({
         "longer matters with cancel_question. After calling it, end your turn with at most one short line. "
         "For a command as root give only question and command: no card shows, you end your reply with the question and his next line answers it."
     ),
-    "parameters": {
+    "inputSchema": {
         "type": "object",
         "properties": {
             "question": {"type": "string", "description": "one sentence ending in a question mark; with command, what it changes and where"},
@@ -1347,9 +1347,14 @@ ASK_TOOL = owner.fill_all({
         },
         "required": ["question"],
     },
-})
-CANCEL_TOOL = {
+}, {
     "name": "cancel_question",
     "description": "Withdraw a question of yours, or a due reminder's card he has dealt with, once it no longer matters, like when he answered or did it in other words. list_tasks gives the ids. Leave id out for your newest question.",
-    "parameters": {"type": "object", "properties": {"id": {"type": "string"}}},
-}
+    "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}}},
+}])
+
+
+def ask_tool(name, arguments, ctx):
+    if ctx.ask is not None:
+        return ctx.ask(name, arguments, ctx.conv)
+    return call(name, arguments, ctx.conv, turn=ctx.turn, persona=ctx.persona)
