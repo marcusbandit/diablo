@@ -14,7 +14,7 @@ PART = Part(
     packs=(
         Pack(
             name="screen",
-            what="showing, drawing or pointing on his desktop, where your orb sits, working its windows, keeping other sound up while you talk",
+            what="showing, drawing or pointing on his desktop, where your orb sits, working its windows, keeping other sound up",
             when="the line wants something shown, drawn or pointed at on his computer screen, a window or a drawing there moved or changed, or a video or music not turned down while he talks",
             tools=(
                 "show_on_screen", "point_on_screen", "draw_diagram", "show_timeline", "on_screen", "open_settings",

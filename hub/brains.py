@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import busy as busy_turns
-from . import agent, autowatch, character, claudeauth, claudeusage, coach, context, cues, db, duereminders, events, footprint, hue, japanese, jev, lockguard, models, modules, onscreen, packs, parts, personas, questions, replycheck, rolling, route, sentences, settings, standby, streamer, t3link, threads, upcoming, usage, voicebook, llm
+from . import agent, artifacts, autowatch, character, claudeauth, claudeusage, coach, context, cues, db, duereminders, events, footprint, hue, japanese, jev, llm, lockguard, models, modules, onscreen, packs, parts, personas, questions, replycheck, rolling, route, sentences, settings, standby, streamer, t3link, threads, upcoming, usage, voicebook
 from . import boot, diagram, followup, intro, learn, showcase, skillbook, tools
 
 logger = logging.getLogger(__name__)
@@ -1269,7 +1269,7 @@ async def run_deep(conv, text, images, decision, guard, persona=None, needed=())
     try:
         asked = questions.claim(conv, time.time() + 60, asking)
         reply = questions.put(reply, asked)
-        asked = asked + modules.people.claim(conv, started, asking)
+        asked = asked + modules.people.claim(conv, started, asking) + artifacts.claim(conv, time.time() + 60, asking)
         await delivery.deliver(reply, "report", origin=DEEP_ORIGIN, **({"objects": asked} if asked else {}),
                                meta={"did": did, "pushed": False, "deep": True, "persona": personas.of(persona)})
     except Exception:
@@ -2600,6 +2600,10 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         turn.objects = list(turn.objects) + modules.people.claim(conv, started, asking)
     except Exception:
         logger.exception("could not claim the photos the turn showed")
+    try:
+        turn.objects = list(turn.objects) + artifacts.claim(conv, started, asking)
+    except Exception:
+        logger.exception("could not claim the artifacts of the turn")
     if filed:
         turn.threads = list(picked.attach)
         threads.touched(picked.attach)
