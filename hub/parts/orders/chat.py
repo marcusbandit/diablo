@@ -2,7 +2,7 @@
 
 import json
 
-from ... import happened, owner
+from ... import doors, happened, owner
 from ..reminders.scheduling import _ask, _origin
 from . import authority
 from .words import TOLD
@@ -64,6 +64,8 @@ def call(name, arguments, conv, origin="", persona="", request=None):
         return why or "\n".join(line(row, SHOWN) for row in data["orders"]) or "there are no standing orders"
     if action == "runs":
         return runs(number, request)
+    if action in ("add", "edit", "try") and doors.room(conv):
+        return f"not done: {doors.ELSEWHERE}."
     if action in ("add", "edit"):
         if action == "edit" and not number:
             return "not done: name the id"

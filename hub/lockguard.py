@@ -42,6 +42,7 @@ from pathlib import Path
 
 from . import tools
 from .doors import KINDS, SPOKEN_ON, clean_host, spoken
+from .part import READ
 
 STATE = Path(os.environ.get("DIABLO_LOCK_STATE") or Path.home() / ".local" / "state" / "diablo")
 LOG = STATE / "locked.log"
@@ -56,7 +57,12 @@ PROBE_SECONDS = 4
 CACHE_SECONDS = 3
 LOCKED_SECONDS = 20
 RUN = os.urandom(8).hex()
+RELAYED = "relayed"
+"""The kind of a turn another assistant set off and not he: it may look things up, and changes nothing."""
+RELAYED_REASON = ("refused: another assistant asked for this and not {called}, so {name} may not run on this turn. "
+                  "Answer with what you know, or say what you would do so that he can ask you himself.")
 
+ASKING = {"ask_user", "cancel_question"}
 SAFE_BUILTINS = {"WebSearch", "WebFetch", "ToolSearch", "TodoWrite", "Skill"}
 SAFE_T3 = {
     "t3_thread_list", "t3_thread_read", "t3_thread_search", "t3_project_list", "t3_project_read",
@@ -433,9 +439,19 @@ def allowed(name, arguments=None):
     return tools.marked("locked", short, arguments)
 
 
-def reason(name, screen="locked", where=""):
+def may(state, name, arguments=None):
+    """Whether a turn under these limits may run the tool. One that another assistant set off puts nothing in front of him and takes nothing away."""
+    if not allowed(name, arguments) or state.get("kind") == RELAYED and tools.plain(name) in ASKING:
+        return False
+    tool = tools.BY_NAME.get(tools.plain(name)) if state.get("kind") == RELAYED else None
+    return tool is None or not tool.asks and (tool.does(arguments or {}) if callable(tool.does) else tool.does) == READ
+
+
+def reason(name, screen="locked", where="", kind=""):
     from . import owner
 
+    if kind == RELAYED:
+        return RELAYED_REASON.format(called=owner.called(), name=name)
     shown = "locked" if screen != "unknown" else "of unknown state, so it counts as locked"
     return (f"refused: {where or host() or 'the desktop'}'s screen is {shown}, and turns from it may not use {name} until {owner.called()} unlocks it. "
             "Tell him in a line that he needs to unlock first, or to ask from his phone or Telegram.")
@@ -456,10 +472,10 @@ def log(name, state, where):
 def refusal(name, conv, where="hub", arguments=None):
     """The refusal text when this conversation's turn is locked and the tool is not allowed, else None."""
     state = armed(conv)
-    if not state.get("restricted") or allowed(name, arguments):
+    if not state.get("restricted") or may(state, name, arguments):
         return None
     log(name, state, where)
-    return reason(name, state.get("screen") or "locked", state.get("host") or "")
+    return reason(name, state.get("screen") or "locked", state.get("host") or "", state.get("kind") or "")
 
 
 def hook_command(conv, root=None, python=None):
@@ -485,9 +501,9 @@ def hook(conv, stdin=sys.stdin, stderr=sys.stderr):
             event = {}
         name = str(event.get("tool_name") or "")
         arguments = event.get("tool_input")
-        if name and allowed(name, arguments):
+        if name and may(state, name, arguments):
             return 0
-        text = refusal(name or "this tool", conv, "claude hook", arguments) or reason(name or "this tool")
+        text = refusal(name or "this tool", conv, "claude hook", arguments) or reason(name or "this tool", kind=state.get("kind") or "")
     except Exception as error:
         text = f"refused: the lock guard failed ({error}), so nothing runs from a possibly locked desktop"
     print(text, file=stderr, flush=True)

@@ -6,7 +6,7 @@ import struct
 import threading
 import time
 
-from ... import deliver, money, outside, questions
+from ... import deliver, doors, money, outside, questions
 from . import keyring, servers, store
 from .words import CARD
 
@@ -34,9 +34,10 @@ def simple(text, limit):
     return 0 < len(text) <= limit and store.plain(text, limit) == text
 
 
-def card(connection, tool, arguments, secret="", why=""):
+def card(connection, tool, arguments, secret="", why="", room=False):
     """The question about one call, with all of what will be sent. secret: what secret-looking thing it holds, which no Always
-    covers. why: where the turn's text came from. Raises ValueError when that does not fit on a card."""
+    covers. why: where the turn's text came from. In a room with several assistants it offers no Always either, since that holds
+    for all of them. Raises ValueError when that does not fit on a card."""
     notes = [{"label": label, "value": value} for label, value in ((outside.HOLDS, secret[:1].upper() + secret[1:]), (outside.WHY, why)) if value]
     fields = [{"label": CARD["service"], "value": connection["name"]}, {"label": CARD["tool"], "value": tool["title"]}]
     texts = {name: value if isinstance(value, str) else json.dumps(value, ensure_ascii=False) for name, value in arguments.items()}
@@ -49,7 +50,7 @@ def card(connection, tool, arguments, secret="", why=""):
     return {
         "header": connection["name"],
         "question": CARD["question"].format(tool=tool["title"], name=connection["name"]),
-        "options": [{"label": CARD["once"]}, *([] if secret else [{"label": CARD["always"]}]), {"label": CARD["no"]}],
+        "options": [{"label": CARD["once"]}, *([] if secret or room else [{"label": CARD["always"]}]), {"label": CARD["no"]}],
         "allow_text": True,
         "approval": {"fields": fields + notes, "body": body, "approve": YES + 1},
         "money": money.named(tool.get("tool"), tool["title"], *money.keys(arguments)) or bool(money.SUM.search(body or " ".join(texts.values()))),
@@ -58,14 +59,16 @@ def card(connection, tool, arguments, secret="", why=""):
 
 def always(question):
     """Whether his answer is the Always of a card that has one."""
-    return len(question.get("options") or []) > NO and (question.get("answer") or {}).get("choices") == [ALWAYS]
+    return len(question.get("options") or []) > NO and (question.get("answer") or {}).get("choices") == [ALWAYS] and not doors.room(question.get("conv"))
 
 
-def said_yes(connection, tool, digest_now):
-    """The question he said yes to exactly this call on, when no run has had it yet, or None. It is used up by asking."""
+def said_yes(connection, tool, digest_now, turn):
+    """The question he said yes to exactly this call on, when no run has had it yet and it counts for this turn, or None. It is used up by asking."""
     for question_id in store.calls(connection["id"], tool["tool"], digest_now):
         question = questions.get(question_id) or {}
         answer = question.get("answer") or {}
+        if not questions.counts_for(question, turn.conv, turn.persona):
+            continue
         if question.get("state") == "answered" and (answer.get("choices") == [YES] or always(question)) and time.time() - float(answer.get("at") or 0) <= GOOD_S:
             return question_id if store.use_call(question_id) else None
     return None
@@ -78,7 +81,7 @@ def ask(connection, tool, arguments, digest_now, turn, secret=""):
         return ("Not run: another question of this turn already waits on him, and he gets one at a time. End your turn, and call this again after his answer.")
     sources = outside.marks(turn.guard)
     try:
-        asked = questions.ask(turn.conv, card(connection, tool, arguments, secret, outside.because(sources) if sources else ""), turn=turn.key or None, origin=turn.origin, persona=turn.persona, paired=True)
+        asked = questions.ask(turn.conv, card(connection, tool, arguments, secret, outside.because(sources) if sources else "", doors.room(turn.conv)), turn=turn.key or None, origin=turn.origin, persona=turn.persona, paired=True)
     except ValueError as error:
         return (f"Not run, and he cannot be asked about it: {error}. Send less at once, or tell him he can set this tool to Always allow "
                 "under Connections.")
