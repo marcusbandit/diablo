@@ -8,7 +8,7 @@ original up again and hands the brain its full text, so the excerpt is only ever
 import datetime
 import time
 
-from . import context, db, owner, personas
+from . import context, db, mailcode, owner, personas
 
 EXCERPT_CHARS = 160
 FULL_CHARS = 4000
@@ -122,7 +122,7 @@ def note(message, persona, now=None):
     """The note a reply's turn carries: the original found by id, with who said it, when, from where
     and its whole text, so "this" in his words has something to point at."""
     meta = message.get("meta") or {}
-    text = words(message).strip()
+    text = words(dict(message, text=mailcode.hidden(message))).strip()
     if len(text) > FULL_CHARS:
         text = text[:FULL_CHARS] + "..."
     where = message.get("source") or "unknown"

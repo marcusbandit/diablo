@@ -10,7 +10,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from hub import brains, busy, db, followup, lineup, liveturns, server
+from hub import brains, busy, db, followup, lineup, liveturns, outside, server
 from test_followup import FakeClaude
 from test_typed_stream import ASK, Stream, heard
 
@@ -73,6 +73,25 @@ class Join(Stream):
         self.assertEqual((reply["text"], own, more["meta"]["answered_by"]), ("Answer to 2.", None, reply["id"]))
         self.assertLess(more["id"], reply["id"])
         self.assertEqual({event["client_id"] for event in self.seen() if event["kind"] == "turn"}, {"c1"})
+
+    def test_a_file_on_the_second_line_marks_the_turn_it_joins(self):
+        async def run():
+            with mock.patch.object(server.files, "get", return_value={"id": "a" * 16, "name": "plan.txt", "media_type": "text/plain"}), \
+                    mock.patch.object(server.files, "for_turn", return_value=(["(The text files he attached, as data: tea)"], [])):
+                cli = FakeClaude(lambda lines: f"Answer to {len(lines)}.")
+                with self.claude(cli):
+                    self.line(ASK, "c1")
+                    await asyncio.wait_for(cli.working.wait(), 5)
+                    before = outside.marks("main")
+                    self.line(MORE, "c2", attachments=["a" * 16])
+                    lineup.join("c2")
+                    await self.fed()
+                    marked = outside.marks("main")
+                    cli.work.set()
+                    await self.empty()
+                    return before, marked
+
+        self.assertEqual(asyncio.run(run()), ([], [outside.FILE]))
 
     def test_the_answer_he_was_writing_becomes_a_note_when_the_line_comes_late(self):
         async def run():

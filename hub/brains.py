@@ -1192,7 +1192,7 @@ def side_key():
 
 
 async def run_side(conv, text, images, on_step, decision=None, on_say=None, origin="", message_id=None, persona=None,
-                   guard=None, key=None, under=None, recap=None, on_text=None, order="", untrusted=""):
+                   guard=None, key=None, under=None, recap=None, on_text=None, order="", untrusted=()):
     """A request answered at once beside the busy turn: one that has nothing to do with it, or one for the
     other persona. A fork of the persona's own session answers it and is closed after the one turn. It has
     a turn file and a guard of its own, so neither its origin nor its lock ever replaces the busy turn's. Without a guard it takes over the limits of
@@ -1211,7 +1211,7 @@ async def run_side(conv, text, images, on_step, decision=None, on_say=None, orig
     base = (busy.session_id if busy is not None and busy.used else "") or settings.get(session_key("claude", own)) or ""
     own_guard = lockguard.guard_key(conv, key)
     lockguard.note_turn(lockguard.turn_path(conv, key), origin, message_id, order, key if asks is None else asks, personas.of(persona))
-    outside.begin(own_guard, untrusted, after=under or conv)
+    outside.begin(own_guard, *untrusted, after=under or conv)
     model, effort_level = (decision.model, decision.effort) if decision else (model_for("claude"), effort())
     lingering = []
 
@@ -1309,17 +1309,18 @@ def running_session(conv, persona, key=None):
     return _sessions.get(personas.brain_key(conv, persona))
 
 
-async def join_turn(earlier, guard, content, line):
+async def join_turn(earlier, guard, content, line, brought=()):
     """Hands a line to the turn still working on the one before it, or to the turn that one joined itself.
     True when that turn's answer covers it, with the line it answers in line.into, "stopped" when he
     stopped it, None when it was over, was already being said, runs under other lock limits or failed,
-    and the line then has a turn of its own."""
+    and the line then has a turn of its own. brought: what the line holds from outside, which that turn then has read."""
     while not earlier.over.is_set():
         working = earlier.working()
         session = working.session() if working.session is not None else None
         if session is not None:
             if not followup.same_limits(working.guard, guard):
                 return None
+            outside.mark(lockguard.guard_key(session.conv, session.turn_key), *brought)
             fed = await session.feed(content, line)
             if fed is not None:
                 logger.info("%s: %r goes into the turn on %r", line.conv, line.said[:80], working.said[:80])
@@ -2069,6 +2070,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     news = await asyncio.to_thread(turnnotes.news, conv, machine, guard)
     if news.text:
         notes = list(notes or []) + [news.text]
+    brought = [each for each in (untrusted, *news.sources, *await asyncio.to_thread(outside.told_him, conv)) if each]
     if picked is not None:
         pre["picked"] = started + picked.ms / 1000 if picked.ms else time.time()
     if picked is not None and picked.attach:
@@ -2093,7 +2095,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         mine_too = line if joins is None else typed
         mine_too.threads = list(picked.attach) if filed else []
         try:
-            joined = await join_turn(earlier, guard, build_content(prefix(shown_origin or origin, told) + "\n" + text, images), mine_too)
+            joined = await join_turn(earlier, guard, build_content(prefix(shown_origin or origin, told) + "\n" + text, images), mine_too, **({"brought": brought} if brought else {}))
         except BaseException:
             news.heard(False)
             if handover:
@@ -2148,7 +2150,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             else:
                 lockguard.arm(conv, guard)
                 lockguard.note_turn(lockguard.turn_path(conv), origin, message_id, order, persona=persona)
-                outside.begin(conv, untrusted)
+                outside.begin(conv, *brought)
                 asking = questions.turns[conv] = uuid.uuid4().hex
             session, seeded, in_full, given = None, False, [], []
             heard_before = followup.heard_note(persona, skip=[reply["id"] for _, reply in unsaid or ()]) if line is not None else None
@@ -2205,7 +2207,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                 turn = Turn(backend=chosen, error="stopped")
             elif beside:
                 turn = await run_side(conv, message, images, on_step, decision, origin=origin, message_id=message_id,
-                                      guard=guard, key=asking, order=order, untrusted=untrusted, **({"on_say": on_say} if on_say else {}),
+                                      guard=guard, key=asking, order=order, untrusted=brought, **({"on_say": on_say} if on_say else {}),
                                       **({"on_text": on_text} if on_text is not None else {}), **mine)
             elif chosen == "claude":
                 if session is not None:

@@ -113,6 +113,13 @@ class TestOneConversation(Case):
         card.assert_not_called()
         taken.assert_not_called()
 
+    def test_a_file_of_his_comes_with_his_order_and_a_mark(self):
+        for kind, brought in (("text/plain", outside.FILE), ("image/png", None)):
+            with mock.patch.object(brains, "ask", turn("Read.")) as ask:
+                asyncio.run(chatapps.answer(self.chat, chatapps.Said(), "Read this", meta={"attachments": [{"id": "1", "name": "a", "media_type": kind}]}))
+            self.assertEqual(ask.call_args.kwargs.get("untrusted"), brought)
+            self.assertNotIn("order", ask.call_args.kwargs)
+
     def test_a_message_of_the_hub_goes_where_he_wrote_or_everywhere_he_asked_for(self):
         self.assertTrue(chatapps.wanted("pigeon", "replies", "chat app pigeon voice note"))
         self.assertFalse(chatapps.wanted("pigeon", "replies", "telegram"))

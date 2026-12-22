@@ -277,9 +277,9 @@ async def push(text, mail=None):
 
     try:
         if mail is not None:
-            return bool(await deliver.deliver(mailwords.mail_text(mail), "mail", objects=[mail], telegram_text=text,
+            return bool(await deliver.deliver(mailwords.mail_text(mail), "mail", objects=[mail], telegram_text=text, meta=mailwords.THEIRS,
                                               markup="html"))
-        return bool(await deliver.deliver(text, "mail", markup="html"))
+        return bool(await deliver.deliver(text, "mail", markup="html", meta=mailwords.THEIRS))
     except Exception:
         log.exception("mail news: push failed")
         return False
