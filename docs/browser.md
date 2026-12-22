@@ -134,15 +134,17 @@ the hub is told the site and the first two letters of the name, or the last four
 ### The key to them
 
 `vault.json` is sealed with AES-256-GCM (`box/sealed.py`). The hub makes the key the first time it is needed, one for each machine, and keeps it in its keyring,
-where no backup and no standby has it. It goes along with every request that types a value or answers with something of a page, because every page is searched for
+where no backup and no standby has it. It belongs to the browser's own key on that machine, so another name or address of the machine changes nothing. It goes along with every request that types a value or answers with something of a page, because every page is searched for
 the saved values before Diablo gets it. That is more often than only while a value is typed. The requests that need neither, such as closing or signing a site
 out, go without. The service drops the key when the request ends and never writes it down, and a request without it reads nothing that was saved.
 
 A key that is lost cannot be made again, for example when the hub's disk is gone. The file is not touched then, so it opens again if the old key comes back. Otherwise he
-starts over and saves his logins again. A file an older version wrote unencrypted, also one that was put aside, is sealed at the first request with the key and replaced.
+starts over and saves his logins again. A file an older version wrote unencrypted, also one that is damaged or was put aside, is sealed at the first request with the key and replaced.
+An older version that comes back refuses the sealed file, lets no page through and does not write over it.
 
-Chrome would write down on its own what is typed into a page, to open it again later. Those two folders of its profile are in memory only
-(`box/outfit.sh`), and it keeps no history of addresses.
+Chrome would write down on its own what is typed into a page, to open it again later, and its cache keeps pages that may repeat it, and its
+list of icons the full address of each page. Those are in memory only (`box/outfit.sh`, `forget_typed` in `box/window.py`), the cache with 48 MB at most, and it
+keeps no history of addresses.
 
 What this keeps out is a program of the same user on that machine that reads the folder or a copy of it. It does not keep out everything:
 

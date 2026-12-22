@@ -144,6 +144,7 @@ UNCOVER = """(all, name) => {
   delete window.__hid;
 }"""
 LOOKS = 3
+MISSING = object()
 
 
 class Refused(Exception):
@@ -299,6 +300,20 @@ def from_csv(text):
     return out
 
 
+def text_of(path):
+    return path.read_text(encoding="utf-8", errors="surrogateescape")
+
+
+def plain(path):
+    """What a file holds as it stands, None when that is not JSON, or MISSING."""
+    try:
+        return json.loads(text_of(path))
+    except FileNotFoundError:
+        return MISSING
+    except ValueError:
+        return None
+
+
 class Vault:
     def __init__(self, home):
         self.path = Path(home) / "vault.json"
@@ -306,21 +321,24 @@ class Vault:
         self.turn = threading.RLock()
 
     def held(self):
-        """What he saved. Raises Refused: vault_key when the key is missing or is another one, vault when the file cannot be read."""
+        """What he saved. Raises Refused: vault_key when the key is missing or is another one, vault when the file cannot be read. A plain file is
+        sealed on the way. When that fails, on a full disk for one, he still has what is in it, and the next request tries again."""
         with self.turn:
             try:
-                found = json.loads(self.path.read_text())
+                found = plain(self.path)
                 if sealed.is_sealed(found):
                     found = sealed.unseal(found)
-                elif isinstance(found, dict):
-                    self.seal_all()
-            except FileNotFoundError:
-                found = {}
+                elif found is not MISSING:
+                    sealed.key()
+                    with contextlib.suppress(OSError):
+                        self.seal_all()
             except sealed.NoKey:
                 raise Refused("vault_key") from None
-            except (OSError, ValueError, sealed.Damaged):
+            except (OSError, sealed.Damaged):
                 raise Refused("vault") from None
-        if not isinstance(found, dict):
+        if found is MISSING:
+            found = {}
+        if not isinstance(found, dict) or "unread" in found:
             raise Refused("vault")
         return {"logins": list(found.get("logins") or []), "cards": list(found.get("cards") or [])}
 
@@ -332,17 +350,12 @@ class Vault:
             raise Refused("vault_key") from None
 
     def seal_all(self):
-        """Seals what an older version wrote down as it was: the file itself and those put aside. Raises sealed.NoKey."""
+        """Seals what an older version wrote down as it was: the file itself, also when it is damaged, and those put aside. Raises sealed.NoKey."""
         with self.turn:
-            for path in sorted(self.path.parent.glob("vault*.json")):
-                text = path.read_text(errors="replace")
-                try:
-                    found = json.loads(text)
-                except ValueError:
-                    found = None
-                if sealed.is_sealed(found) or path == self.path and not isinstance(found, dict):
-                    continue
-                write(path, sealed.seal(found if path == self.path else {"unread": text}))
+            for path in sorted(self.path.parent.glob("vault*.json"), key=lambda path: path != self.path):
+                found = plain(path)
+                if not sealed.is_sealed(found):
+                    write(path, sealed.seal(found if path == self.path and isinstance(found, dict) else {"unread": text_of(path)}))
             self.path.with_name(f"{self.path.name}.new").unlink(missing_ok=True)
 
     def told(self):
@@ -405,7 +418,8 @@ class Vault:
             held["cards"].append({"id": secrets.token_hex(6), "number": number, "month": month, "year": year, "holder": str(holder or "").strip()[:100]})
 
     def start_over(self):
-        """Puts a file that cannot be read aside, so that he can save his logins again. Without a key nothing could be saved, so it stays."""
+        """Puts a file that cannot be read aside, so that he can save his logins again. Without a key nothing could be saved, so it stays, and so
+        does one that could not be sealed."""
         with self.turn:
             try:
                 sealed.key()
@@ -414,9 +428,12 @@ class Vault:
             try:
                 self.held()
             except Refused:
-                beside = (self.path.with_name(f"vault-unread{at or ''}.json") for at in itertools.count())
-                self.path.replace(next(each for each in beside if not each.exists()))
-                self.seal_all()
+                try:
+                    self.seal_all()
+                    beside = (self.path.with_name(f"vault-unread{at or ''}.json") for at in itertools.count())
+                    self.path.replace(next(each for each in beside if not each.exists()))
+                except OSError:
+                    raise Refused("vault") from None
 
     def drop(self, entry):
         with self.changing() as held:

@@ -1,5 +1,7 @@
 """The hub's side of the browser: where it runs, and one request to it at a time (box/service.py answers)."""
 
+import hashlib
+
 import httpx
 
 from ... import fleet, settings
@@ -42,12 +44,14 @@ def paired():
     return bool(address() and keyring.get(KEYS, address()))
 
 
-def vault_key(name):
-    """The key to what he saved on this machine. It is kept here and nowhere else, one for each machine. Raises Problem."""
+def vault_key(key):
+    """The key to what he saved, for the machine whose browser has this `key`. It is kept here and nowhere else. The browser's own key stands
+    in the same folder as what he saved, so the two belong together whatever the machine is called and wherever it is. Raises Problem."""
+    name = f"browser vault {hashlib.sha256(key.encode()).hexdigest()[:16]}"
     try:
-        return keyring.made(f"browser vault {name or 'hub'}", name or "hub")
+        return keyring.made(name, name)
     except (OSError, ValueError):
-        raise Problem("vault_key") from None
+        raise Problem("keys") from None
 
 
 def ready():
@@ -72,13 +76,13 @@ def minutes():
 
 
 def ask(path, body=None, wait=ANSWER_S, transport=None, at=None):
-    """One answer of the browser: what it says, or a picture as bytes. `at` is the address, the key and the machine of one that is not in use
-    yet. Those that are not SHUT also carry the key to what he saved, which every page is searched for. Raises Problem."""
+    """One answer of the browser: what it says, or a picture as bytes. `at` is the address and the key of one that is not in use yet.
+    Those that are not SHUT also carry the key to what he saved, which every page is searched for. Raises Problem."""
     where = address()
-    where, key, name = at or (where, keyring.get(KEYS, where) if where else "", box())
+    where, key = at or (where, keyring.get(KEYS, where) if where else "")
     if not key:
         raise Problem("off")
-    headers = {HEADER: key, **({} if path in SHUT else {VAULT: vault_key(name)})}
+    headers = {HEADER: key, **({} if path in SHUT else {VAULT: vault_key(key)})}
     try:
         with httpx.Client(timeout=httpx.Timeout(wait, connect=CONNECT_S), transport=transport, trust_env=False) as client:
             answer = client.get(f"{where}{path}", headers=headers) if body is None else client.post(f"{where}{path}", headers=headers, json=body)

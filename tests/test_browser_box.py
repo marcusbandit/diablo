@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import contextvars
 import ipaddress
 import json
 import os
@@ -811,8 +812,8 @@ class WhatHeSaved(unittest.TestCase):
             (self.home / "vault.json").write_text(broken)
             self.refused("vault", self.vault.veil, {"text": "a page"})
             self.refused("vault", self.vault.keep_login, "bank.example.org", "alex", PASSWORD)
-            self.assertEqual((self.home / "vault.json").read_text(), broken)
-            self.assertTrue(self.vault.told()["broken"])
+            self.assertEqual(sealed.unseal(json.loads((self.home / "vault.json").read_text())), {"unread": broken})
+            self.assertEqual(self.vault.told(), {"logins": [], "cards": [], "broken": True, "lost": False})
             self.vault.start_over()
             self.assertEqual(self.vault.told(), {"logins": [], "cards": []})
         self.assertEqual({sealed.unseal(json.loads(each.read_text()))["unread"] for each in self.home.glob("vault-unread*.json")}, {"[]", "{", "7"})
@@ -860,10 +861,34 @@ class WhatHeSaved(unittest.TestCase):
     def test_a_sealed_file_that_was_changed_is_damaged_and_not_a_lost_key(self):
         self.fill()
         whole = json.loads((self.home / "vault.json").read_text())
-        for sealed_text in (whole["sealed"][:-8] + "AAAAAAA=", whole["sealed"][:8], "", None, "not base64!"):
-            (self.home / "vault.json").write_text(json.dumps({**whole, "sealed": sealed_text}))
+        for sealed_text in (whole[2][:-8] + "AAAAAAA=", whole[2][:8], "", None, "not base64!"):
+            (self.home / "vault.json").write_text(json.dumps([*whole[:2], sealed_text]))
             self.assertEqual(self.vault.told(), {"logins": [], "cards": [], "broken": True, "lost": False})
             self.refused("vault", self.vault.values)
+
+    def test_the_version_before_does_not_take_a_sealed_file_for_an_empty_one(self):
+        self.fill()
+        self.assertNotIsInstance(json.loads((self.home / "vault.json").read_text()), dict)
+
+    def test_a_damaged_plain_file_does_not_stay_plain(self):
+        (self.home / "vault.json").write_bytes(b'{"logins": [{"password": "' + PASSWORD.encode() + b'"\xff')
+        self.assertEqual(self.vault.told()["broken"], True)
+        self.assertEqual(on_the_disk(self.home, PASSWORD), [])
+        self.assertIn(PASSWORD, sealed.unseal(json.loads((self.home / "vault.json").read_text()))["unread"])
+
+    def test_a_disk_that_is_full_takes_nothing_from_him(self):
+        plain = json.dumps({"logins": [{"id": "a1", "site": "bank.example.org", "name": "alex", "password": PASSWORD}], "cards": []})
+        (self.home / "vault.json").write_text(plain)
+        with mock.patch.object(vault, "write", side_effect=OSError(28, "full")):
+            self.assertEqual(self.vault.login("bank.example.org")["password"], PASSWORD)
+            self.vault.start_over()
+            self.assertEqual((self.home / "vault.json").read_text(), plain)
+            (self.home / "vault.json").write_text("{")
+            self.refused("vault", self.vault.start_over)
+            self.assertEqual({each.name: each.read_text() for each in self.home.iterdir()}, {"vault.json": "{"})
+        (self.home / "vault.json").write_text(plain)
+        self.assertEqual(len(self.vault.told()["logins"]), 1)
+        self.assertEqual(on_the_disk(self.home, PASSWORD), [])
 
     def test_a_plain_file_is_taken_over_once_and_no_plain_copy_stays(self):
         plain = {"logins": [{"id": "a1", "site": "bank.example.org", "name": "alex", "password": PASSWORD, "seed": SEED, "at": 1.0}], "cards": [{"id": "c1", "number": CARD, "month": 8, "year": 2039, "holder": ""}]}
@@ -903,7 +928,6 @@ class WhatHeSaved(unittest.TestCase):
         self.assertEqual((beside["broken"], len(inside["logins"]), outlasts["broken"]), (True, 1, True))
 
     def test_two_that_save_at_once_both_do(self):
-        import contextvars
         import threading
 
         each = [threading.Thread(target=contextvars.copy_context().run, args=(self.vault.keep_login, f"shop{n}.example.org", "alex", PASSWORD)) for n in range(12)]
@@ -972,12 +996,30 @@ class SigningIn(unittest.IsolatedAsyncioTestCase):
         tab = await self.window.tab("shop")
         await tab.page.fill("[name=mail]", CARD)
         await tab.page.evaluate("history.pushState({pw: 'Tulip-Fern 77&'}, '', '/news?pw=Tulip-Fern')")
-        await asyncio.sleep(4)
+        await self.window.open("shop", "http://bank.example.org/ask")
+        await tab.page.fill("[name=number]", CARD)
+        await tab.page.press("[name=number]", "Enter")
+        await tab.page.wait_for_url("**/asked?number=*")
+        await asyncio.sleep(12)
         await self.window.open("shop", "http://bank.example.org/silent")
         await self.window.keep()
         await self.window.stop()
         self.assertEqual(on_the_disk(self.home, PASSWORD, "Tulip-Fern", CARD, HUB_KEY), [])
-        self.assertEqual([each for name in ("Sessions", "Sessions_Encrypted") for each in (Path(self.home) / "profile/Default" / name).iterdir()], [])
+        self.assertEqual([each for name in window.IN_MEMORY for each in (Path(self.home) / "profile/Default" / name).iterdir()], [])
+
+    async def test_a_question_of_the_site_is_answered_with_something_saved_and_a_key_for_each_request(self):
+        import httpx
+
+        desk = service.Desk(self.window, "key")
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=desk.app), base_url="http://browser.example", headers={"X-Browser-Key": "key", "X-Browser-Vault": HUB_KEY}, timeout=60) as client:
+            await asyncio.create_task(client.post("/open", json={"who": "main", "address": "http://garden.example.com/account"}), context=contextvars.Context())
+            digest = ""
+            for dialog in ("", "Delete all 3 plants?"):
+                text = (await client.post("/read", json={"who": "main"})).json()["text"]
+                line = next(each for each in text.splitlines() if "Delete plants" in each)
+                found = (await client.post("/act", json={"who": "main", "steps": [{"do": "click", "on": line[line.index("[") + 1:line.index("]")]}], "yes": digest})).json()
+                self.assertEqual(found["asks"]["card"]["dialog"], dialog)
+                digest = found["asks"]["digest"]
 
     async def test_the_key_comes_with_each_request_and_only_that_one_may_read_or_sign_in(self):
         import httpx

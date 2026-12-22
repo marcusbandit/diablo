@@ -1,7 +1,8 @@
 #!/bin/sh
 # Starts the browser with nothing of the box in reach: no network but the proxy's socket, and of the disk the
 # system's programs, read only, and its own profile. Playwright runs this in the browser's place (window.py).
-# What Chrome writes down to open its pages again holds what was typed into them, so that stays in memory, and it keeps no history.
+# What Chrome writes down to open its pages again holds what was typed into them, and its cache the pages that repeat it, so both stay in
+# memory, and it keeps no history.
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 exec 8<<END 9<<END
@@ -18,7 +19,8 @@ exec bwrap --unshare-all --die-with-parent --new-session --cap-drop ALL \
   --proc /proc --dev /dev --tmpfs /dev/shm --tmpfs /tmp --tmpfs /home --dir /home/browser \
   --ro-bind-data 8 /etc/opt/chrome/policies/managed/diablo.json --ro-bind-data 9 /etc/chromium/policies/managed/diablo.json \
   --bind "$DIABLO_BROWSER_PROFILE" "$DIABLO_BROWSER_PROFILE" \
-  --tmpfs "$DIABLO_BROWSER_PROFILE/Default/Sessions" --tmpfs "$DIABLO_BROWSER_PROFILE/Default/Sessions_Encrypted" --bind "$DIABLO_BROWSER_RUN" /run/way-out \
+  --tmpfs "$DIABLO_BROWSER_PROFILE/Default/Sessions" --tmpfs "$DIABLO_BROWSER_PROFILE/Default/Sessions_Encrypted" --tmpfs "$DIABLO_BROWSER_PROFILE/Default/Cache" \
+  --bind "$DIABLO_BROWSER_RUN" /run/way-out \
   --ro-bind "$here/inside.py" /run/inside.py \
   --clearenv --setenv HOME /home/browser --setenv PATH /usr/bin:/bin --setenv LANG "${LANG:-C.UTF-8}" \
   /usr/bin/python3 -I /run/inside.py /run/way-out/proxy.sock "$DIABLO_BROWSER_PORT" "$DIABLO_BROWSER_PROGRAM" "$@"

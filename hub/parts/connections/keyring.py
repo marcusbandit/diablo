@@ -45,6 +45,18 @@ def _load():
     return data if isinstance(data, dict) else {}
 
 
+def _kept():
+    """The same before something is written: an unreadable file is not taken for an empty one, since that would lose every other key. Raises
+    OSError or ValueError."""
+    try:
+        data = json.loads(path().read_text())
+    except FileNotFoundError:
+        return {}
+    if not isinstance(data, dict):
+        raise ValueError("the file with the keys holds something else")
+    return data
+
+
 def _save(data):
     target = path()
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -55,24 +67,24 @@ def _save(data):
         handle.flush()
         os.fsync(handle.fileno())
     tmp.replace(target)
+    folder = os.open(target.parent, os.O_RDONLY)
+    try:
+        os.fsync(folder)
+    finally:
+        os.close(folder)
 
 
 def put(connection_id, address, secret, about=None):
     """Keeps a key, or the tokens of a sign in with what is known about them."""
     with _lock:
-        _save({**_load(), connection_id: {"address": address, "secret": secret, **({"about": about} if about else {})}})
+        _save({**_kept(), connection_id: {"address": address, "secret": secret, **({"about": about} if about else {})}})
 
 
 def made(connection_id, address):
     """A key the hub makes up itself, the same one from then on. Raises OSError or ValueError when the file is there and cannot be read,
     since a new one in its place would lock him out of all that the old one closed."""
     with _lock:
-        try:
-            data = json.loads(path().read_text())
-        except FileNotFoundError:
-            data = {}
-        if not isinstance(data, dict):
-            raise ValueError("the file with the keys holds something else")
+        data = _kept()
         kept = data.get(connection_id)
         if isinstance(kept, dict) and kept.get("address") == address and kept.get("secret"):
             return kept["secret"]
@@ -83,7 +95,7 @@ def made(connection_id, address):
 
 def drop(connection_id):
     with _lock:
-        data = _load()
+        data = _kept()
         if data.pop(connection_id, None) is not None:
             _save(data)
 
@@ -102,7 +114,7 @@ def get(connection_id, address):
 def note(connection_id, grant, secret=None, **facts):
     """Adds to what is known about this one sign in, and keeps its renewed tokens. Whether it still is the one that counts."""
     with _lock:
-        data = _load()
+        data = _kept()
         kept = data.get(connection_id)
         if not isinstance(kept, dict) or not grant or (kept.get("about") or {}).get("grant") != grant:
             return False

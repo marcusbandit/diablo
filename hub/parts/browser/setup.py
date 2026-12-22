@@ -94,7 +94,7 @@ def install(name):
     step("install")
     found = run(name)
     step("try")
-    link.ask("/start", {}, wait=START_S, at=(found["address"], found["key"], name))
+    link.ask("/start", {}, wait=START_S, at=(found["address"], found["key"]))
     settings.set_setting("browser.box", name)
     keyring.put(link.KEYS, found["address"], found["key"])
     settings.set_setting("browser.address", found["address"])
