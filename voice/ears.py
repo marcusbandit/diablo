@@ -435,6 +435,7 @@ class Mic:
     # The callback only puts the sound away. Cleaning a piece takes up to 40 ms on a busy box, and done in the callback
     # that lost bits of the mic all day (2026-12-22). This many pieces may wait, 4 s, before one is thrown away.
     WAITING = 200
+    CATCH_UP_S = 0.3
     echo = None
     _since = float("-inf")
 
@@ -444,6 +445,7 @@ class Mic:
         self.queue = queue.Queue(maxsize=400)
         self._came = queue.SimpleQueue()
         self._gap = False
+        self._hearing = threading.Lock()
         self.level = 0.0
         self.overflows = 0
         self._parts = []
@@ -500,15 +502,25 @@ class Mic:
                     log.exception("echo cancelling failed, hearing the raw mic")
                     self.echo = None
             for piece, cleaned, came in done:
-                if came > self._since:
-                    self._hear(piece, cleaned, came)
+                with self._hearing:
+                    if came <= self._since:
+                        continue
+                    try:
+                        self._hear(piece, cleaned, came)
+                    except Exception:
+                        log.exception("a piece of the mic was lost")
+                        self._parts = []
 
     def _hear(self, piece, cleaned, stamp):
         """One piece of the mic, in order, into the block it belongs to. stamp is when it arrived."""
         if hasattr(self, "_pieces"):
             self._pieces.append(cleaned)
         if self.denoiser is not None:
-            piece = self.denoiser.feed(piece)
+            try:
+                piece = self.denoiser.feed(piece)
+            except Exception:
+                log.exception("the noise filter failed, hearing the raw mic")
+                self.denoiser = None
             if len(piece) == 0:
                 return
         # Loudest 20 ms since the meter last read it, so no syllable slips between polls.
@@ -552,25 +564,29 @@ class Mic:
         return level
 
     def backlog(self):
-        return self.queue.qsize()
+        return self.queue.qsize() + self._came.qsize() * self.STEP // wake.CHUNK
 
     def waiting(self):
-        """The (stamp, block) pairs not read yet, left where they are."""
+        """The (stamp, block) pairs not read yet, left where they are, once what came so far is cleaned."""
+        until = time.monotonic() + self.CATCH_UP_S
+        while not self._came.empty() and time.monotonic() < until:
+            time.sleep(0.005)
         with self.queue.mutex:
             return list(self.queue.queue)
 
     def drain(self):
         # The part block goes too, and what waits to be cleaned, so nothing from before the drain leaks in. That is still
         # counted by the canceller, or it would lose its place.
-        self._since = time.monotonic()
-        self._parts = []
-        if self.echo is not None:
-            self.echo.drop()
-        while True:
-            try:
-                self.queue.get_nowait()
-            except queue.Empty:
-                return
+        with self._hearing:
+            self._since = time.monotonic()
+            self._parts = []
+            if self.echo is not None:
+                self.echo.drop()
+            while True:
+                try:
+                    self.queue.get_nowait()
+                except queue.Empty:
+                    return
 
 
 class Ambient:

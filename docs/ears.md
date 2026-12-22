@@ -812,7 +812,7 @@ to the default sink's monitor, the exact audio going out, through `parec`.
   0.2 dB in the room. A mic piece whose reference is not here yet waits for it, about 100 ms at most: the tap comes in
   bursts, and one piece in ten was early. None of this runs in the sound card's callback: that only puts the piece
   away, the card keeps 0.1 s for it when it is late (`Mic.BUFFER_S`), and a thread of the mic's own cleans what came
-  (`Mic._clean`). A slow moment is then a delay and never a hole. Done in the callback, a busy box dropped bits of the
+  (`Mic._clean`). A slow moment is then a delay and not a hole. Done in the callback, a busy box dropped bits of the
   mic all the time without a word: the line up moved 745 times in six days, in some replies every 8 s, and the words
   of a request went through the same mic. Until the first line up,
   about 4 s into the first reply after a start, nothing is cleaned and the gate above stays

@@ -950,7 +950,7 @@ class TestMicBlocks(unittest.TestCase):
 
     def test_four_20ms_pieces_make_one_80ms_block_and_the_level_is_the_newest(self):
         mic = ears.Mic.__new__(ears.Mic)
-        mic.queue, mic._came, mic._gap = queue.Queue(), queue.SimpleQueue(), False
+        mic.queue, mic._came, mic._gap, mic._hearing = queue.Queue(), queue.SimpleQueue(), False, threading.Lock()
         mic.level = 0.0
         mic._parts = []
         mic.denoiser = None
@@ -979,7 +979,7 @@ class TestMicBlocks(unittest.TestCase):
 
         mic = ears.Mic.__new__(ears.Mic)
         mic.queue, mic.level, mic._parts, mic.denoiser, mic.echo = queue.Queue(), 0.0, [], None, Waits()
-        mic._came, mic._gap = queue.SimpleQueue(), False
+        mic._came, mic._gap, mic._hearing = queue.SimpleQueue(), False, threading.Lock()
         times = [100.0 + i / 50 for i in range(6)]
         lags = [0.01, 0.01, 0.01, 0.01, 0.01, 0.15]
         for now, lag in zip(times, lags):
@@ -1019,6 +1019,57 @@ class TestMicBlocks(unittest.TestCase):
         self.assertLess(took, 0.5)
         np.testing.assert_allclose(np.concatenate(blocks)[::ears.Mic.STEP], [0.1 * (n + 1) for n in range(8)], rtol=1e-5)
 
+    def test_a_drain_while_a_piece_is_cleaned_leaves_nothing_of_before(self):
+        inside, go = threading.Event(), threading.Event()
+
+        class Held:
+            def feed(self, piece):
+                if piece[0] > 0.4:
+                    inside.set()
+                    go.wait(5)
+                return piece
+
+        mic = self.bare(denoiser=Held())
+        with mic:
+            mic._callback(self.piece(0.5), ears.Mic.STEP, None, None)
+            self.assertTrue(inside.wait(5))
+            drain = threading.Thread(target=mic.drain)
+            drain.start()
+            drain.join(0.1)
+            go.set()
+            drain.join(5)
+            for _ in range(4):
+                mic._callback(self.piece(0.2), ears.Mic.STEP, None, None)
+            np.testing.assert_allclose(mic.read(timeout=5)[1], 0.2, rtol=1e-5)
+
+    def test_an_error_in_one_piece_does_not_make_him_deaf(self):
+        mic = self.bare(denoiser=mock.Mock(feed=mock.Mock(side_effect=ValueError)))
+        with mic, mock.patch.object(ears.log, "exception") as told:
+            with mock.patch.object(mic, "_hear", side_effect=ValueError):
+                mic._callback(self.piece(), ears.Mic.STEP, None, None)
+                mic.waiting()
+                until = time.monotonic() + 5
+                while not told.called and time.monotonic() < until:
+                    time.sleep(0.002)
+            for _ in range(4):
+                mic._callback(self.piece(), ears.Mic.STEP, None, None)
+            self.assertEqual(len(mic.read(timeout=5)[1]), wake.CHUNK)
+        self.assertEqual(told.call_count, 2)
+        self.assertIsNone(mic.denoiser)
+
+    def test_what_waits_to_be_cleaned_is_backlog_too(self):
+        go = threading.Event()
+        mic = self.bare(denoiser=mock.Mock(feed=lambda piece: go.wait(5) and piece))
+        for _ in range(12):
+            mic._callback(self.piece(), ears.Mic.STEP, None, None)
+        self.assertEqual(mic.backlog(), 3)
+        with mic:
+            go.set()
+            until = time.monotonic() + 5
+            while len(mic.waiting()) < 3 and time.monotonic() < until:
+                time.sleep(0.002)
+            self.assertEqual(mic.backlog(), 3)
+
     def test_a_piece_with_no_room_left_is_a_gap_the_canceller_is_told_of(self):
         told = []
 
@@ -1046,7 +1097,7 @@ class TestMicBlocks(unittest.TestCase):
 class TestMicDrain(unittest.TestCase):
     def test_drain_drops_the_part_block_and_take_level_resets(self):
         mic = ears.Mic.__new__(ears.Mic)
-        mic.queue, mic._came, mic._gap = queue.Queue(), queue.SimpleQueue(), False
+        mic.queue, mic._came, mic._gap, mic._hearing = queue.Queue(), queue.SimpleQueue(), False, threading.Lock()
         mic.level = 0.0
         mic._parts = []
         mic.denoiser = None
@@ -1070,7 +1121,7 @@ class TestMicDrain(unittest.TestCase):
                 pass
 
         mic = ears.Mic.__new__(ears.Mic)
-        mic.queue, mic._came, mic._gap = queue.Queue(), queue.SimpleQueue(), False
+        mic.queue, mic._came, mic._gap, mic._hearing = queue.Queue(), queue.SimpleQueue(), False, threading.Lock()
         mic.level, mic._parts, mic.denoiser, mic.echo = 0.0, [], None, Counts()
         old, new = (np.full((ears.Mic.STEP, 1), level, dtype=np.float32) for level in (0.5, 0.2))
         for at, piece in [(10.0 + n / 50, old) for n in range(6)] + [(None, None)] + [(11.0 + n / 50, new) for n in range(4)]:
