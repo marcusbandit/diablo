@@ -8,7 +8,9 @@ what is there already.
 
 import asyncio
 import datetime as dt
+import json
 import logging
+import math
 import time
 
 from ... import closing, components, deliver, happened, loops, owner, parts
@@ -25,6 +27,7 @@ DAY_MINUTES = 24 * 60
 ROUND_S = 15
 AT_ONCE = 50
 TOLD_AFTER = 3
+TOLD_AGAIN_S = 86400
 SLOWEST = 4
 CALLED = "mcp__connections__"
 
@@ -60,13 +63,17 @@ def asked(given, schema):
     if given and not isinstance(given, dict):
         raise Problem(400, "look.arguments is an object")
     given = {name: value for name, value in (given or {}).items() if value not in (None, "")}
+    try:
+        json.dumps(given, allow_nan=False)
+    except ValueError:
+        raise Problem(400, "look.arguments holds a number that is none") from None
     known = schema.get("properties")
     if known is None:
         return given
     for name in given:
         if name not in known:
             raise Problem(400, f"that tool takes no {name}; it takes {', '.join(known) or 'nothing'}")
-    missing = [name for name in schema.get("required") or [] if name not in given]
+    missing = [name for name in schema["required"] if name not in given]
     if missing:
         raise Problem(400, f"that tool also needs {', '.join(missing)}")
     return {name: typed(name, value, known[name]) for name, value in given.items()}
@@ -80,13 +87,18 @@ def typed(name, value, shape):
         if kind == "integer":
             return int(value)
         if kind == "number":
-            return float(value)
+            number = float(value)
+            if not math.isfinite(number):
+                raise ValueError(value)
+            return number
+        if kind in ("array", "object") and value.lstrip()[:1] in ("[", "{"):
+            return finding.load(value)
     except ValueError:
-        raise Problem(400, f"{name} is a number") from None
+        raise Problem(400, f"{name} is no {kind}") from None
     if kind == "boolean":
         return value.strip().lower() in ("true", "yes", "on", "1")
     if kind == "array":
-        return [each.strip() for each in value.split(",") if each.strip()]
+        return [typed(name, each.strip(), shape.get("items")) for each in value.split(",") if each.strip()]
     return value
 
 
@@ -123,87 +135,114 @@ def public(order):
 def choices():
     """What a form can offer: the tools and what each takes."""
     return {"least": LEAST, "tools": [
-        {"tool": called, "title": f"{tool['name']}, {tool['title']}", "required": tool["schema"].get("required") or [],
+        {"tool": called, "title": f"{tool['name']}, {tool['title']}", "required": tool["schema"]["required"],
          "inputs": [name for name in tool["schema"].get("properties") or {}]} for called, tool in tools().items()]}
 
 
-def due(state, print_now, now):
-    return state["print"] != print_now or now >= state["next"]
+def mark_of(order, since):
+    """What its looks learned is about: the same tool of the same connection, asked the same."""
+    return finding.print_of([order["look"][name] for name in ("tool", "arguments", "key")] + [since])
 
 
-async def tick(now=None):
-    now = time.time() if now is None else now
+async def tick():
     for order in await asyncio.to_thread(store.waiting_on, KIND):
-        state = await asyncio.to_thread(store.look_of, order["id"])
-        if due(state, finding.print_of(order["look"]), now):
-            try:
-                await look(order, state, now)
-            except Exception:
-                logger.exception("the look for standing order %s failed", order["id"])
+        try:
+            await look(order["id"])
+        except Exception:
+            logger.exception("the look for standing order %s failed", order["id"])
 
 
-async def look(order, state, now):
-    wanted, mark, day = order["look"], finding.print_of(order["look"]), today()
-    count = state["count"] if state["day"] == day else 0
-    if state["print"] != mark:
-        state = {**state, "ready": 0, "fails": 0, "error": "", "told": 0}
-        store.keep_look(order["id"], print=mark, ready=0, fails=0, error="", told=0)
-    if count >= most(wanted):
-        store.keep_look(order["id"], next=taking.midnight() + 86400)
+def standing(number, look=None):
+    """The order while it stands, and still looks there."""
+    order = store.get(number)
+    return order if order and order["status"] == store.ACTIVE and order["kind"] == KIND and look in (None, order["look"]) else None
+
+
+async def look(number):
+    """One look, when it is due. Never sooner after the last than LEAST, whatever he changed in between."""
+    now, day = time.time(), today()
+    order, state = standing(number), store.look_of(number)
+    if order is None or now < max(state["next"], state["at"] + LEAST * 60):
         return
-    store.keep_look(order["id"], day=day, count=count + 1, at=now, next=now + wanted["every"] * 60)
+    wanted, count = order["look"], state["count"] if state["day"] == day else 0
+    if count >= most(wanted):
+        store.keep_look(number, next=taking.midnight() + 86400)
+        return
+    store.keep_look(number, day=day, count=count + 1, at=now, next=now + wanted["every"] * 60)
     looking = parts.other("connections", "looking")
     try:
-        result = await asyncio.to_thread(looking.read, wanted["tool"], wanted["arguments"])
-        found = await asyncio.to_thread(finding.found, result, wanted["key"])
-    except looking.Unread as error:
-        failed(order, state, str(error), now)
+        known = (await asyncio.to_thread(looking.tools)).get(wanted["tool"])
+        mark = mark_of(order, known["since"]) if known else state["print"]
+        if state["print"] != mark:
+            await asyncio.to_thread(store.unknow, number)
+            state = {**state, "print": mark, "ready": 0, "fails": 0, "error": "", "shape": ""}
+            store.keep_look(number, **{name: state[name] for name in ("print", "ready", "fails", "error", "shape")})
+        found = await asyncio.to_thread(looking.read, wanted["tool"], wanted["arguments"], lambda result: finding.found(result, wanted["key"]))
+        news = await asyncio.to_thread(news_of, order, found, state, known["name"] if known else wanted["tool"], now)
+    except (looking.Unread, finding.Unreadable) as error:
+        failed(number, wanted, state, str(error), now)
         return
-    order = store.get(order["id"])
-    if order is None or order["status"] != store.ACTIVE or order["look"] != wanted:
+    except Exception as error:
+        logger.warning("standing order %s cannot read what %s answered: %s", number, wanted["tool"], type(error).__name__)
+        failed(number, wanted, state, LOOK["odd"], now)
         return
-    compared(order, found, state["ready"], now)
-    store.keep_look(order["id"], ready=1, fails=0, error="", told=0)
+    order = standing(number, wanted)
+    if order is None:
+        return
+    if news["newest"]:
+        store.change(number, newest=news["newest"])
+    for key, mark, event in news["events"]:
+        taking.take(order, event)
+        store.know(number, {key: mark}, now)
+    await asyncio.to_thread(store.know, number, news["known"], now)
+    store.keep_look(number, ready=news["ready"], shape=news["shape"], fails=0, error="")
     if state["error"] or not state["ready"]:
         schedules.changed()
 
 
-def failed(order, state, why, now):
-    """Looks less often while it fails, and says once in his room that it cannot see."""
+def failed(number, wanted, state, why, now):
+    """Looks less often while it fails, and says in his room that it cannot see, at most once a day."""
+    order = standing(number, wanted)
+    if order is None:
+        return
     fails = state["fails"] + 1
-    tell = fails >= TOLD_AFTER and not state["told"]
-    store.keep_look(order["id"], fails=fails, error=why, told=int(state["told"] or tell), next=now + order["look"]["every"] * 60 * min(fails, SLOWEST))
+    tell = fails >= TOLD_AFTER and now - state["told"] >= TOLD_AGAIN_S
+    store.keep_look(number, fails=fails, error=why, told=now if tell else state["told"], next=now + wanted["every"] * 60 * min(fails, SLOWEST))
     if tell:
-        deliver.store(SAID["blind"].format(tool=tool_words(order["look"]), title=order["title"], why=why), taking.KIND,
-                      meta={"schedule": {"id": -order["id"], "title": order["title"]}})
+        deliver.store(SAID["blind"].format(tool=tool_words(wanted), title=order["title"], why=why), taking.KIND,
+                      meta={"schedule": {"id": -number, "title": order["title"]}})
     if why != state["error"]:
         schedules.changed()
 
 
-def compared(order, found, ready, now):
-    """Starts the order on what is new, or changed when it wants that. Each is known only once it was taken in, so a restart
-    in between tells it again, and its key keeps that from starting it twice. What is over AT_ONCE waits for the next look."""
-    had = store.things(order["id"])
-    if not ready:
-        store.know(order["id"], {key: each["print"] for key, each in found.items()}, now)
-        first = next((event for event in (event_of(order, key, each, now) for key, each in found.items()) if taking.fits(order, event)), None)
-        if first:
-            store.change(order["id"], newest=first)
-        return
-    fresh = [key for key, each in found.items() if key not in had or order["look"]["changed"] and had[key] != each["print"]]
-    for key in fresh[:AT_ONCE]:
-        taking.take(order, event_of(order, key, found[key], now, changed=key in had))
-        store.know(order["id"], {key: found[key]["print"]}, now)
-    store.know(order["id"], {key: found[key]["print"] for key in found if key not in fresh}, now)
+def news_of(order, found, state, name, now):
+    """What a look brought: {events, known, newest, ready, shape}. The first one only learns, and so does the first that lists
+    things after words, or words twice in a row: an error can be plain words too. Words where things were are no news.
+    Each event is known only once it was taken in, so a restart in between tells it again, and its key keeps that from starting
+    it twice. What is over AT_ONCE waits for the next look."""
+    shape = "" if not found else "words" if finding.in_words(found) else "things"
+    out = {"events": [], "known": {}, "newest": None, "ready": int(bool(state["ready"])), "shape": shape or state["shape"]}
+    if shape == "words" and state["shape"] == "things":
+        return {**out, "shape": "things"}
+    if shape == "words" and not state["shape"] and not state["ready"]:
+        return out
+    trigger, asked = happened.trigger(KIND), mark_of(order, "")[:8]
+    if not state["ready"] or shape == "things" and state["shape"] == "words":
+        events = (event_of(order, key, each, now, name, trigger, asked) for key, each in found.items())
+        return {**out, "ready": 1, "known": {key: each["print"] for key, each in found.items()}, "newest": next((event for event in events if taking.fits(order, event)), None)}
+    had = store.things(order["id"], list(found))
+    fresh = [key for key, each in found.items() if key not in had or order["look"]["changed"] and had[key]["print"] != each["print"]]
+    return {**out, "known": {key: found[key]["print"] for key in found if key not in set(fresh)}, "events": [
+        (key, found[key]["print"], event_of(order, key, found[key], now, name, trigger, asked, had.get(key))) for key in fresh[:AT_ONCE]]}
 
 
-def event_of(order, key, each, now, changed=False):
-    tool, trigger = order["look"]["tool"], happened.trigger(KIND)
-    known = tools().get(tool)
-    about = f"{tool}:{key}"
-    return {"kind": KIND, "key": f"{about}:{each['print']}" if changed else about, "title": f"{known['name'] if known else tool}: {finding.title(each['thing'])}",
+def event_of(order, key, each, now, name, trigger, asked, before=None):
+    """One thing as something that happened. A change is told apart by what it was before, so going back and forth counts each time."""
+    about, wanted = f"{order['look']['tool']}:{asked}:{key}", order["filters"].get("text")
+    return {"kind": KIND, "key": f"{about}:{each['print']}:{before['at']}" if before else about, "title": f"{name}: {finding.title(each['thing'])}",
             "text": finding.text(each["thing"]), "fields": {}, "about": about, "proven": False, "at": now, "own": trigger.own, "who": trigger.who,
-            "trigger": trigger.title, "look": {name: order["look"][name] for name in ("tool", "arguments", "key")}}
+            "trigger": trigger.title, "look": {part: order["look"][part] for part in ("tool", "arguments", "key")},
+            "holds": wanted if wanted and taking.meets(finding.words(each["thing"]), wanted, False) else ""}
 
 
 async def run():

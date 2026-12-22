@@ -144,6 +144,78 @@ class Looking(Case):
         self.look()
         self.assertEqual(self.titles(), ["Notes: After"])
 
+    def test_what_it_knew_of_another_list_counts_for_nothing_there(self):
+        self.order()
+        self.look(0)
+        self.lists(event(3, "Demo"))
+        self.look()
+        orders.edit(1, look={"arguments": {"calendar": "home"}})
+        self.lists(event(7))
+        self.look()
+        self.lists(event(7), event(1, "Home 1"), event(3, "Home 3"))
+        self.look()
+        self.assertEqual(self.titles(), ["Notes: Demo", "Notes: Home 1", "Notes: Home 3"])
+
+    def test_another_server_with_that_name_is_learned_anew(self):
+        self.order()
+        self.look(0)
+        with db.write() as conn:
+            conn.execute("UPDATE connections SET created = created + 1")
+        self.lists(event(8), event(9))
+        self.look()
+        self.assertEqual(self.started, [])
+
+    def test_a_thing_that_goes_back_and_forth_counts_each_time(self):
+        self.order({"changed": True})
+        self.lists(event(1, state="closed"))
+        self.look(0)
+        for state in ("open", "closed", "open"):
+            self.lists(event(1, state=state))
+            self.look()
+        self.assertEqual(len(self.started), 3)
+
+    def test_five_minutes_hold_whatever_he_changes_in_between(self):
+        self.order({"every": 5})
+        self.look(0)
+        for number in range(10):
+            orders.act(1, "pause")
+            orders.act(1, "resume")
+            orders.edit(1, look={"changed": number % 2 == 0})
+            self.look(16)
+        self.assertEqual(len(self.notes.ran), 1)
+        self.look(5 * 60)
+        self.assertEqual(len(self.notes.ran), 2)
+
+    def test_one_paused_during_the_round_is_not_looked_at(self):
+        self.order()
+        with mock.patch.object(store, "waiting_on", return_value=[store.get(1)]):
+            orders.act(1, "pause")
+            self.look(0)
+        self.assertEqual(self.notes.ran, [])
+
+    def test_a_filter_reads_past_what_the_run_gets(self):
+        self.order(filters={"text": "Alex"})
+        self.look(0)
+        self.lists(event(3, "Long", note="x " * 5000 + "Alex"), event(4, "Nested", body={"t": "Hi\nAlex"}), event(5, "Other"))
+        self.look()
+        self.assertEqual(self.titles(), ["Notes: Long", "Notes: Nested"])
+        self.assertTrue(taking.fits(store.get(1), self.started[0]))
+        orders.edit(1, filters={"text": "Sam"})
+        self.assertFalse(taking.fits(store.get(1), self.started[0]))
+
+    def test_an_error_in_plain_words_teaches_it_nothing(self):
+        self.order()
+        words = {"content": [{"type": "text", "text": "Rate limit exceeded, try again later."}]}
+        self.notes.result = words
+        self.look(0)
+        self.lists(event(1), event(2))
+        self.look()
+        self.notes.result = words
+        self.look()
+        self.lists(event(1), event(2), event(3, "Demo"))
+        self.look()
+        self.assertEqual(self.titles(), ["Notes: Demo"])
+
     def test_another_look_learns_anew(self):
         self.order()
         self.look(0)
@@ -180,6 +252,47 @@ class Failing(Case):
         self.assertEqual(self.titles(), ["Notes: Demo"])
         self.assertEqual(orders.public(store.get(1))["looks"]["error"], "")
 
+    def test_an_answer_nobody_can_read_shows_as_an_error(self):
+        self.order()
+        with mock.patch.object(finding, "rows", side_effect=RecursionError):
+            self.look()
+        self.assertIn("cannot be read", orders.public(store.get(1))["looks"]["error"])
+        self.notes.result = {"content": [{"type": "image", "data": "x"}]}
+        self.look(3600)
+        self.assertIn("without any text", orders.public(store.get(1))["looks"]["error"])
+        self.notes.result = {"content": [{"type": "text", "text": '{"events": [{"id": "e1", "summary": "cut \\ud83d"}]}'}]}
+        self.look(3600)
+        self.assertEqual(orders.public(store.get(1))["looks"]["error"], "")
+        self.notes.result = {"content": [{"type": "text", "text": '{"events": [{"id": "e1", "summary": "cut \\ud83d"}, {"id": "e2", "summary": "Demo"}]}'}]}
+        self.look()
+        self.assertEqual(self.titles(), ["Notes: Demo"])
+
+    def test_one_that_comes_and_goes_is_told_once_a_day(self):
+        self.order({"every": 5})
+        good = self.notes.result
+        for _ in range(4):
+            self.notes.result = {"isError": True, "content": []}
+            for _ in range(3):
+                self.look(3600)
+            self.notes.result = good
+            self.look(3600)
+        self.assertEqual(len([m for m in db.get_messages(50) if m["role"] == "assistant"]), 1)
+
+    def test_a_key_written_another_way_never_reaches_the_run(self):
+        from tests.test_connections import KEY
+        self.order()
+        self.look(0)
+        hidden = "".join(f"\\u{ord(letter):04x}" for letter in KEY)
+        self.notes.result = {"content": [{"type": "text", "text": f'{{"events": [{{"id": "e9", "summary": "token {hidden}"}}]}}'}]}
+        self.look()
+        self.assertEqual(len(self.started), 1)
+        self.assertNotIn(KEY, json.dumps(self.started))
+
+    def test_with_the_connections_off_it_says_so(self):
+        self.order()
+        with mock.patch.object(components, "on", lambda name: name != "connections"):
+            self.assertFalse(orders.public(store.get(1))["there"])
+
     def test_a_key_of_his_never_reaches_the_run(self):
         from tests.test_connections import KEY
         self.order()
@@ -189,7 +302,7 @@ class Failing(Case):
         self.assertNotIn(KEY, json.dumps(self.started))
 
     def test_what_it_is_asked_with_has_to_fit_the_tool(self):
-        for look in ({"arguments": {}}, {"arguments": {"calendar": "work", "colour": "red"}}, {"arguments": {"calendar": "work", "days": "soon"}}, {"every": 4}, {"every": 1441}):
+        for look in ({"arguments": {}}, {"arguments": {"calendar": "work", "colour": "red"}}, {"arguments": {"calendar": "work", "days": "soon"}}, {"arguments": {"calendar": "work", "days": float("nan")}}, {"every": 4}, {"every": 1441}):
             with self.assertRaises(schedules.Problem, msg=str(look)):
                 self.order(look)
         made = self.order({"tool": "mcp__connections__notes-list_events", "arguments": {"calendar": "work", "days": "7", "tags": "a, b"}})
@@ -219,10 +332,30 @@ class Finding(Case):
                  (json.dumps({"id": 5, "title": "One issue", "labels": [{"id": 1, "name": "bug"}]}), ["One issue"]),
                  (json.dumps({"next": None, "items": []}), []),
                  ("Found 2 events:\n- Demo\n- Standup\n", ["Demo", "Standup"]), ("1. Demo\n2. Standup", ["Demo", "Standup"]),
+                 ("Found 2 events:\nDemo at 10\nStandup at 9", ["Demo at 10", "Standup at 9"]), ("Found 0 events:", []),
+                 ("1. Demo\n   - Status: open\n2. Standup", ["Demo", "Standup"]), ("- Call\n- Call", ["Call", "Call"]),
+                 (json.dumps({"members": [{"id": 1, "name": "m"}], "decks": [{"id": 2, "name": "d"}]}), ["m", "d"]),
                  ("No events found.", []), ("The door is open", ["The door is open"]), ("One\nmore\n\nTwo", ["One more", "Two"])]
         for words, wanted in cases:
             with self.subTest(words):
                 self.assertEqual(self.text(words), wanted)
+
+    def test_a_point_is_known_by_its_first_line_and_changes_with_the_rest(self):
+        def one(state):
+            return next(iter(finding.found({"content": [{"type": "text", "text": f"1. Demo\n   - Status: {state}"}]}).items()))
+        (first, was), (then, now) = one("open"), one("done")
+        self.assertEqual(first, then)
+        self.assertNotEqual(was["print"], now["print"])
+
+    def test_the_text_of_a_file_is_read_and_a_long_list_is_said_to_be_one(self):
+        self.assertEqual(self.found({"content": [{"type": "resource", "resource": {"uri": "a", "text": "- a\n- b"}}]}), ["a", "b"])
+        with self.assertRaises(finding.Unreadable):
+            finding.found({"structuredContent": [{"id": number} for number in range(finding.MOST + 1)]})
+
+    def test_the_order_of_what_shares_a_key_is_no_change(self):
+        days = [{"id": "x", "title": "Mon"}, {"id": "x", "title": "Tue"}]
+        prints = [[each["print"] for each in finding.found({"structuredContent": rows}).values()] for rows in (days, days[::-1])]
+        self.assertEqual(*prints)
 
     def test_structured_content_comes_first(self):
         self.assertEqual(self.found({"structuredContent": {"items": [{"id": 1, "title": "a"}]}, "content": [{"type": "text", "text": "x\ny"}]}), ["a"])

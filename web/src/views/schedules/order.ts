@@ -6,8 +6,8 @@ export const MAIL = "mail";
 export const POLL = "connection.poll";
 export const EVERY = [5, 15, 30, 60, 180, 720, 1440];
 
-/** Which tool it looks at, with what. The inputs are texts, and the hub makes of them what the tool takes. */
-export type LookDraft = { tool: string; inputs: Record<string, string>; every: string; key: string; changed: boolean };
+/** Which tool it looks at, with what. The inputs are texts, and the hub makes of them what the tool takes. One he left alone goes back as it was. */
+export type LookDraft = { tool: string; inputs: Record<string, string>; every: string; key: string; changed: boolean; was?: OrderLook };
 const LOOK: LookDraft = { tool: "", inputs: {}, every: "15", key: "", changed: false };
 
 /** What the form holds. The people it may write to and the projects it may start work in are texts, null while that is not allowed. */
@@ -45,8 +45,9 @@ const asText = (value: unknown) => (typeof value === "string" ? value : Array.is
 
 function lookDraft(look: Order["look"]): LookDraft {
   if (!look.tool) return LOOK;
-  const { tool, every, key, changed } = look as OrderLook;
-  return { tool, every: String(every), key, changed, inputs: Object.fromEntries(Object.entries(look.arguments ?? {}).map(([name, value]) => [name, asText(value)])) };
+  const was = look as OrderLook;
+  const { tool, every, key, changed } = was;
+  return { was, tool, every: String(every), key, changed, inputs: Object.fromEntries(Object.entries(look.arguments ?? {}).map(([name, value]) => [name, asText(value)])) };
 }
 
 export function orderDraft(row: Order): OrderDraft {
@@ -87,8 +88,11 @@ export function orderReady(d: OrderDraft, trigger?: OrderTrigger, tools: OrderTo
 
 function lookOf(look: LookDraft): OrderLook {
   const inputs = Object.entries(look.inputs).map(([name, value]) => [name, value.trim()] as const).filter(([, value]) => value);
-  return { tool: look.tool, arguments: Object.fromEntries(inputs), every: Number(look.every), key: look.key.trim(), changed: look.changed };
+  const had = look.was?.tool === look.tool ? look.was.arguments ?? {} : {};
+  return { tool: look.tool, arguments: Object.fromEntries(inputs.map(([name, value]) => [name, name in had && asText(had[name]) === value ? had[name] : value])), every: Number(look.every), key: look.key.trim(), changed: look.changed };
 }
+
+const sameLook = (look: LookDraft) => look.was !== undefined && JSON.stringify(lookOf(look)) === JSON.stringify(lookOf(lookDraft(look.was)));
 
 export function orderOf(d: OrderDraft, trigger?: OrderTrigger): NewOrder {
   const known = new Set(trigger?.fields.map((field) => field.name));
@@ -96,6 +100,6 @@ export function orderOf(d: OrderDraft, trigger?: OrderTrigger): NewOrder {
     title: d.title.trim(), text: d.text.trim(), kind: d.kind, only_if: d.only_if.trim(), cap: Number(d.cap), may: mayOf(d, trigger),
     filters: Object.fromEntries(Object.entries(d.filters).map(([name, value]) => [name, value.trim()] as const).filter(([name, value]) => value && known.has(name))),
     model: d.model, effort: d.effort, lands: d.lands, notify: d.notify,
-    ...(d.kind === POLL ? { look: lookOf(d.look) } : {}),
+    ...(d.kind === POLL && !sameLook(d.look) ? { look: lookOf(d.look) } : {}),
   };
 }

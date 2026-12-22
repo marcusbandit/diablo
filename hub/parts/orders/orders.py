@@ -105,6 +105,8 @@ def edit(number, **given):
     new = draft(given, old)
     stands = old["newest"] and taking.fits(new, old["newest"])
     changed = store.change(number, **new, **({} if stands else {"newest": None}))
+    if old["look"] != changed["look"]:
+        store.keep_look(number, next=0)
     if any(old[name] != changed[name] for name in WHAT_A_CARD_SAYS):
         let_go("order_id = ? AND what = 'step' AND state IN ('held', 'asked')", number)
     schedules.changed()
@@ -157,7 +159,7 @@ def public(order, last=None):
     trigger = happened.trigger(order["kind"])
     return {**{name: order[name] for name in ("id", "title", "text", "kind", "filters", "only_if", "look", "may", "cap", "status", "created")},
             **schedules.options_of(order["options"]), "name": order["title"], "when": when_words(order), "may_words": authority.words(order["may"]),
-            "there": trigger is not None, "newest": (order["newest"] or {}).get("title", ""), "today": taking.today(order),
+            "there": trigger is not None and (order["kind"] != polling.KIND or components.on("connections")), "newest": (order["newest"] or {}).get("title", ""), "today": taking.today(order),
             "looks": polling.public(order), "last": schedules.public_run(last) if last else None}
 
 

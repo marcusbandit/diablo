@@ -59,7 +59,8 @@ CREATE TABLE IF NOT EXISTS order_looks (
     count INTEGER NOT NULL DEFAULT 0,
     fails INTEGER NOT NULL DEFAULT 0,
     error TEXT NOT NULL DEFAULT '',
-    told INTEGER NOT NULL DEFAULT 0
+    told REAL NOT NULL DEFAULT 0,
+    shape TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS order_things (
     order_id INTEGER NOT NULL,
@@ -74,7 +75,8 @@ ACTIVE, PAUSED = "active", "paused"
 JSON_COLUMNS = {"filters": {}, "look": {}, "may": [], "options": {}, "newest": None}
 CHANGES = ("title", "text", "kind", "filters", "only_if", "look", "may", "cap", "options", "status", "newest")
 KEEP_S = 90 * 86400
-LOOK = {"print": "", "ready": 0, "next": 0.0, "at": 0.0, "day": "", "count": 0, "fails": 0, "error": "", "told": 0}
+AWAY_S = 30 * 86400
+LOOK = {"print": "", "ready": 0, "next": 0.0, "at": 0.0, "day": "", "count": 0, "fails": 0, "error": "", "told": 0.0, "shape": ""}
 
 
 def _order(row):
@@ -217,10 +219,21 @@ def keep_look(number, **fields):
         conn.execute(f"UPDATE order_looks SET {', '.join(f'{name} = ?' for name in named)} WHERE order_id = ?", (*(fields[name] for name in named), number))
 
 
-def things(number):
-    """What an order knows is there already: {key: print}."""
+def things(number, keys):
+    """What an order knows of these: {key: {print, at}}."""
+    out = {}
     with db.read() as conn:
-        return {row["thing"]: row["print"] for row in conn.execute("SELECT thing, print FROM order_things WHERE order_id = ?", (number,))}
+        for start in range(0, len(keys), 500):
+            part = keys[start:start + 500]
+            out.update({row["thing"]: {"print": row["print"], "at": row["at"]} for row in conn.execute(
+                f"SELECT thing, print, at FROM order_things WHERE order_id = ? AND thing IN ({', '.join('?' for _ in part)})", (number, *part))})
+    return out
+
+
+def unknow(number):
+    """Forgets what an order knew, since it looks somewhere else now."""
+    with db.write() as conn:
+        conn.execute("DELETE FROM order_things WHERE order_id = ?", (number,))
 
 
 def know(number, prints, now):
@@ -233,6 +246,6 @@ def know(number, prints, now):
 
 def prune(now):
     with db.write() as conn:
-        for table in ("order_seen", "order_made", "order_things"):
-            conn.execute(f"DELETE FROM {table} WHERE at < ?", (now - KEEP_S,))
+        for table, kept in (("order_seen", KEEP_S), ("order_made", KEEP_S), ("order_things", AWAY_S)):
+            conn.execute(f"DELETE FROM {table} WHERE at < ?", (now - kept,))
         conn.execute("DELETE FROM order_later WHERE at < ? AND state != 'held'", (now - KEEP_S,))

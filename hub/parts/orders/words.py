@@ -19,6 +19,9 @@ SAID = {
 LOOK = {
     "new": "{tool}, something new, every {count} minutes",
     "changed": "{tool}, something new or changed, every {count} minutes",
+    "no_text": "It gave an answer without any text",
+    "too_long": "It lists more than {count} things",
+    "odd": "Its answer cannot be read",
 }
 MAY = {
     "grocery_add": "Add to the shopping list",

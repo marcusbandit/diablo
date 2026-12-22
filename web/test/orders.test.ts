@@ -48,6 +48,10 @@ describe("a standing order", () => {
     expect(orderReady(whole, poll, tools)).toBe(true);
     expect(orderOf(whole, poll).look).toEqual({ tool: "board-list", arguments: { column: "Doing" }, every: 30, key: "", changed: false });
     expect(orderOf(draft, mail).look).toBeUndefined();
+    const kept = { tool: "board-list", arguments: { limit: 5, filter: { state: "open" }, ids: [1, 2] }, every: 30, key: "", changed: false };
+    const row = orderDraft({ title: "Cards", text: "Tell me", kind: "connection.poll", filters: {}, only_if: "", look: kept, may: [], cap: 5, model: "", effort: "", lands: "room", notify: false } as unknown as Order);
+    expect(orderOf({ ...row, title: "New" }, poll).look).toBeUndefined();
+    expect(orderOf({ ...row, look: { ...row.look, inputs: { ...row.look.inputs, limit: "6" } } }, poll).look?.arguments).toEqual({ limit: "6", filter: { state: "open" }, ids: [1, 2] });
   });
   test("comes back from the form the way it went in", () => {
     const may = [{ do: "add_task", to: "" }, { do: "send_mail", to: "sender" }, { do: "send_mail", to: "alex@example.com" }];
