@@ -10,7 +10,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import (accent_lesson, bedtime, bot, checkins, creatinefill, db, duereminders, fleetview, needs, parts, practice, proactive, reminderfit,
+from hub import (accent_lesson, bedtime, bot, checkins, creatinefill, db, deskbox, duereminders, fleetview, needs, parts, practice, proactive, reminderfit,
                  selftest, waiting, wakeup, watch)
 from hub.modules import deficit, food, goals, health, healthdata, machines, meals, mealsync, workout
 from hub.modules.common import Wrong
@@ -66,6 +66,10 @@ class ApartTests(unittest.TestCase):
         self.assertEqual(checkins.read_request("deskbox", "t1"), (None, "gone"))
         self.assertFalse(checkins.respond("deskbox", "t1", "r1", {}))
         self.assertEqual(waiting.items(now), needs.items(now))
+        checkins.save({"creatine": {"day": checkins.creatine_day(now)}})
+        checkins.creatine_answer(1, now)
+        creatine = checkins.load()["creatine"]
+        self.assertEqual((creatine.get("reminded"), creatine["remind_at"] > now), (None, True))
         self.assertFalse(waiting.busy(now))
         self.assertIsNone(proactive.view()["mail"])
         self.assertTrue(proactive.change(bedtime={"enabled": True}, mail=True))
@@ -73,7 +77,7 @@ class ApartTests(unittest.TestCase):
     def test_reminders_alone(self):
         self.without("desktop", "phone")
         self.assertFalse(duereminders.creatine("Take creatine"))
-        self.assertTrue(duereminders.config()["active_min"])
+        self.assertEqual({key: duereminders.config()[key] for key in ("active_min", "night")}, {key: deskbox.MANNERS[key] for key in ("active_min", "night")})
         self.assertIsNone(asyncio.run(duereminders.ping_again(None)))
         self.assertIsNone(reminderfit.window_kind("reader", "A book"))
         self.assertEqual(reminderfit.phone_scene(time.time())["app"], "")
