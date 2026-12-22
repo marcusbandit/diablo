@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from ... import events, owner
 from ..connections import addresses
 from ..connections.wire import Problem
-from . import caldav, feed, google, outlook, secret, signing, store
+from . import caldav, feed, google, news, outlook, secret, signing, store
 from .words import NAMES
 
 logger = logging.getLogger(__name__)
@@ -36,6 +36,13 @@ def changed_now():
     events.publish({"kind": "calendars"})
 
 
+def _take(source, account, calendar):
+    """Reads one calendar into the copy, and what is new in it into the news."""
+    began = time.time()
+    found, whole = source.events(account, calendar, *window())
+    news.seen(calendar, store.replace(calendar["id"], found, whole, began), AHEAD_DAYS)
+
+
 def look(account_id):
     """Reads an account whole: its calendars, then what is in each he shows. What could not be read keeps its last copy.
     The code of what stood in the way, or nothing."""
@@ -53,7 +60,7 @@ def look(account_id):
             for calendar in store.calendars(account_id):
                 if calendar["shown"]:
                     try:
-                        store.replace(calendar["id"], *source.events(account, calendar, *window()))
+                        _take(source, account, calendar)
                     except Problem as failed:
                         if failed.code in ("key", "signed_out"):
                             raise
@@ -69,19 +76,22 @@ def look(account_id):
 
 def refresh(calendar_id):
     """Reads one calendar again right after something in it was changed. When that fails the next round does it: the change is made, so nothing
-    here may say otherwise."""
+    here may say otherwise. Returns whether it was read."""
     calendar = next((each for each in store.calendars() if each["id"] == calendar_id), None)
     account = store.account(calendar["account"]) if calendar else None
     if account is None:
-        return
+        return False
     with _lock:
         turn = _looking.setdefault(account["id"], threading.Lock())
+    read = False
     try:
         with turn:
-            store.replace(calendar_id, *KINDS[account["kind"]].events(account, calendar, *window()))
+            _take(KINDS[account["kind"]], account, calendar)
+        read = True
     except Exception as error:
         logger.info("a calendar could not be read after a change: %s", getattr(error, "code", type(error).__name__))
     changed_now()
+    return read
 
 
 def add(kind, address, *, name="", user="", password=""):

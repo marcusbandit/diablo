@@ -129,6 +129,8 @@ export type Pending = Block & {
   message?: number | null;
   conv?: string | null;
   approval?: Approval | null;
+  /** The page of the app he answers it on. */
+  page?: string;
 };
 
 export type PairCode = { code: string; expires_at: number; ttl: number; url: string; link: string };

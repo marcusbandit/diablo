@@ -2,6 +2,7 @@ import queue
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 import numpy as np
@@ -949,6 +950,29 @@ class TestMicBlocks(unittest.TestCase):
         self.assertEqual(len(first), wake.CHUNK)
         self.assertAlmostEqual(float(first[0]), 0.1, places=5)
         self.assertAlmostEqual(float(first[-1]), 0.4, places=5)
+
+
+    def test_a_piece_that_waited_keeps_the_time_it_came(self):
+        class Waits:
+            held = []
+
+            def feed(self, piece, at, active=True, came=None):
+                self.held.append((piece, True, came))
+                if len(self.held) < 6:
+                    return []
+                done, self.held = self.held, []
+                return done
+
+        mic = ears.Mic.__new__(ears.Mic)
+        mic.queue, mic.level, mic._parts, mic.denoiser, mic.echo = queue.Queue(), 0.0, [], None, Waits()
+        times = [100.0 + i / 50 for i in range(6)]
+        lags = [0.01, 0.01, 0.01, 0.01, 0.01, 0.15]
+        for now, lag in zip(times, lags):
+            with mock.patch.object(ears.time, "monotonic", return_value=now):
+                mic._callback(np.zeros((ears.Mic.STEP, 1), dtype=np.float32), ears.Mic.STEP,
+                              mock.Mock(currentTime=5.0, inputBufferAdcTime=5.0 - lag), None)
+        stamp, _ = mic.queue.get_nowait()
+        self.assertAlmostEqual(stamp, times[3], places=6)
 
 
 class TestMicDrain(unittest.TestCase):

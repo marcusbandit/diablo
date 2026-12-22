@@ -61,7 +61,7 @@ class TestWhatAToolDoes(unittest.TestCase):
             self.assertTrue(callable(each.does) or each.does in DOES, f"{each.name} does not say what it does (does= in its tools.py, docs/components.md)")
 
     def test_only_these_ask_by_themselves(self):
-        self.assertEqual({each.name for each in tools.LISTED if each.asks}, {"browser_act", "order_add", "schedule_work", "purchase_quote", "connection_propose", "mail_send", "purchase_confirm", "calendar_create", "calendar_move", "calendar_cancel", "calendar_answer"})
+        self.assertEqual({each.name for each in tools.LISTED if each.asks}, {"browser_act", "browser_hand_over", "order_add", "schedule_work", "purchase_quote", "connection_propose", "mail_send", "purchase_confirm", "calendar_create", "calendar_move", "calendar_cancel", "calendar_answer"})
 
     def test_one_that_has_not_said_counts_as_a_change(self):
         self.assertEqual(gate.does(tool(does=""), {}), ACT)

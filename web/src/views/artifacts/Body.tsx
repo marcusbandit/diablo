@@ -1,6 +1,7 @@
 import type { Artifact } from "@diablo/hub";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import { ARTIFACT_WORDS as W } from "../../lib/artifactWords";
+import { useFileUrl } from "../../lib/fileUrl";
 import { keepFocus, PAGE_SANDBOX, pageDoc, readFrame, readsAhead, STILL_SANDBOX, stillDoc, type FrameNews } from "../../lib/sandbox";
 import { fill } from "../../lib/words";
 import { CodeBlock, Markdown } from "../../ui/Markdown";
@@ -125,6 +126,12 @@ function Document({ content }: { content: string }) {
   );
 }
 
+function Seen({ file, video, title }: { file: string; video: boolean; title: string }) {
+  const { url, failed } = useFileUrl(file);
+  if (!url) return <div className="artnote" role="status">{failed ? W.file_failed : W.loading}</div>;
+  return <div className="artseen">{video ? <video src={url} controls playsInline aria-label={title} /> : <img src={url} alt={title} />}</div>;
+}
+
 export const LANGS: Record<string, string> = { html: "html", markdown: "markdown", svg: "svg", chart: "json", table: "csv" };
 
 /** Whether there is something to see besides the source. */
@@ -132,6 +139,7 @@ export const drawable = (kind: string) => kind in LANGS;
 
 export function Body({ found, source, onNews }: { found: Artifact; source: boolean; onNews: (news: FrameNews) => void }) {
   const { kind, content, title } = found;
+  if (kind === "image" || kind === "video") return found.file ? <Seen file={found.file} video={kind === "video"} title={title} /> : <div className="artnote">{W.file_failed}</div>;
   if (source || kind === "code") return <div className="artcode"><CodeBlock code={content} lang={LANGS[kind] ?? found.lang} /></div>;
   if (kind === "html" || kind === "svg") return <Frame key={found.shown} content={content} title={title} still={kind === "svg"} onNews={onNews} />;
   if (kind === "markdown") return <Document content={content} />;

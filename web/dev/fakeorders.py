@@ -20,7 +20,8 @@ def ready():
 
 
 def seed():
-    from hub.parts.orders import finding, orders, polling, store, taking
+    from hub.parts.orders import finding, hooks, orders, polling, store, taking
+    from hub import db
     from hub.parts.reminders import schedules
 
     now = time.time()
@@ -34,6 +35,13 @@ def seed():
     board = orders.create(title="Cards for me", text="Say what the card asks of me and by when.", kind="connection.poll", filters={"text": "Alex"},
                           look={"tool": "notes-find_note", "arguments": {"words": "to do"}, "every": 30}, source="diablo")["id"]
     store.keep_look(board, day=polling.today(), count=11, at=now, next=now + 1800, ready=1, print=finding.print_of(store.get(board)["look"]))
+
+    oven = hooks.create("Oven")["id"]
+    hooks.sign(oven, "an-invented-key")
+    for hook, state, title, ago in ((hooks.create("Doorbell")["id"], "taken", "Doorbell: Somebody is at the door", 900), (oven, "unused", "Oven: Preheated to 200", 9000), (oven, "signature", "", 4000)):
+        with db.write() as conn:
+            conn.execute("INSERT INTO order_calls (hook, at, state, title) VALUES (?, ?, ?, ?)", (hook, now - ago, state, title))
+    orders.create(title="Who is there", text="Tell me who is at the door.", kind="web.hook", filters={"hook": "Doorbell"}, source="diablo")
 
     def ran(number, title, because, ago, state="done", kind="mail", **more):
         due = now - ago

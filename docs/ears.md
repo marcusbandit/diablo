@@ -802,10 +802,16 @@ to the default sink's monitor, the exact audio going out, through `parec`.
   ctypes), on the raw mic before the noise filter, against the speaker tap, the sink's monitor.
   The stamps put the tap 780 ms off the mic on the desk box, so the two are lined up by measuring:
   a worker thread finds the tap's sound in the mic (GCC-PHAT over 1.5 s, 200 to 3500 Hz, within
-  1.5 s of where the stamps say), takes it once it has found the same place twice, and checks
-  it again every 6 s of playing. Both are PipeWire streams on one clock, so counting samples
-  keeps them lined up; a mic overflow or a reopened tap starts over. Until the first line up,
-  about 3 s into the first reply after a start, nothing is cleaned and the gate above stays
+  1.5 s of where the stamps say), takes it once it has found the same place twice, half a second apart, and
+  checks it again when a sound starts, every 6 s of playing, and at once when the stamps say mic samples went
+  missing, which a crowded box does without a word. It looks only while the speakers are over
+  -46 dB: under that 5 of 44 looks at the desk were seconds off, over it none of 39. Both are PipeWire streams
+  on one clock, so counting samples keeps them lined up; a mic overflow or a reopened tap starts over. The
+  canceller is given the tap 20 ms ahead of the echo it measured (`LEAD_S`), since it cannot take out a sound
+  that reaches it before its reference. Until 2026-12-22 it was given 50 ms behind, which took out nothing:
+  0.2 dB in the room. A mic piece whose reference is not here yet waits for it, 100 ms at most: the tap comes in
+  bursts, and one piece in ten was early. Until the first line up,
+  about 4 s into the first reply after a start, nothing is cleaned and the gate above stays
   shut, as it does whenever libspeexdsp is missing (`ears_echo` 0 in config.toml turns the
   canceller off). The mic marks each 80 ms block it cleaned whole; `speak_until_named` feeds
   those to the detector inside a span (`ownsound.Mute(cleaned=True)`). A name heard that way

@@ -77,6 +77,90 @@
   font-size: var(--fs-small);
 }
 
+.artshown {
+  display: grid;
+  gap: 8px;
+  width: fit-content;
+  max-width: min(440px, 100%);
+  margin: 0;
+}
+
+.artshown > button,
+.artshown figcaption button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.artshown img,
+.artshown video {
+  display: block;
+  max-width: 100%;
+  max-height: 460px;
+  border-radius: var(--nod-radius-lg);
+}
+
+.artshown figcaption {
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+}
+
+.artshown figcaption button {
+  min-width: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.artshown figcaption span {
+  color: var(--faint);
+}
+
+.artwait {
+  display: grid;
+  place-items: center;
+  width: min(440px, 80vw);
+  max-width: 100%;
+  height: 240px;
+  border-radius: var(--nod-radius-lg);
+  background: var(--surface);
+  color: var(--faint);
+}
+
+.artseen {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-height: 0;
+  padding: 16px;
+}
+
+.artseen img,
+.artseen video {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: var(--nod-radius-md);
+}
+
+.artthumb {
+  display: block;
+  overflow: hidden;
+  aspect-ratio: 16 / 10;
+  border-radius: var(--nod-radius-md);
+  background: var(--bg);
+}
+
+.artthumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 /* Beside the chat */
 
 .beside {

@@ -98,16 +98,20 @@ class Speakers:
                 self._open()
 
     def _read(self, proc):
-        size = wake.CHUNK * 4
+        size, parts = wake.CHUNK, []
         while self.running and proc.poll() is None:
             raw = proc.stdout.read(size)
             if len(raw) < size:
                 break
-            block = np.frombuffer(raw, dtype="<f4")
+            part = np.frombuffer(raw, dtype="<f4")
             if proc is self.proc:
-                # The reference his own voice is taken out of the mic against (voice/echo.py).
-                echo.REFERENCE.feed(block, time.monotonic())
-            self.feed(block)
+                # The reference his own voice is taken out of the mic against (voice/echo.py), 20 ms at a time: it has
+                # to be here before the mic brings its echo.
+                echo.REFERENCE.feed(part, time.monotonic())
+            parts.append(part)
+            if len(parts) == 4:
+                self.feed(np.concatenate(parts))
+                parts = []
 
     def feed(self, block):
         now = time.monotonic()

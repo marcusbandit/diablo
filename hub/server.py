@@ -39,7 +39,7 @@ from . import settings as app_settings
 from . import context as history_context
 from .config import get_config
 from .origin import LINE_ORIGIN, with_origin
-from .web import desk_caller, for_desk, gate, require_api_token, require_token
+from .web import desk_caller, for_desk, gate, messages_for_desk, require_api_token, require_token
 
 logger = logging.getLogger(__name__)
 
@@ -767,7 +767,7 @@ def post_message(body: MessageIn, _: None = Depends(require_token)):
 
 @app.get("/v1/messages")
 def list_messages(limit: int = 50, source: Optional[str] = None, caller: dict = Depends(require_token)):
-    return for_desk(caller, {"messages": db.get_messages(limit, source or None)})
+    return for_desk(caller, {"messages": messages_for_desk(caller, db.get_messages(limit, source or None))})
 
 
 @app.post("/v1/chat")
@@ -1687,12 +1687,12 @@ async def put_sections(body: SectionsIn, _: None = Depends(require_token)):
 
 
 @app.get("/v1/sections/{section_id}/messages")
-def section_messages(section_id: str, after: int = 0, limit: int = 100, before: int = 0, _: None = Depends(require_token)):
+def section_messages(section_id: str, after: int = 0, limit: int = 100, before: int = 0, caller: dict = Depends(require_token)):
     if sections.find(section_id) is None:
         raise HTTPException(status_code=404, detail="no such section")
     limit = max(1, min(limit, 500))
     rows = db.section_messages(section_id, after, limit, MAIN_SOURCES, before=before if after <= 0 else 0)
-    return {"messages": [message_out(m) for m in rows]}
+    return {"messages": messages_for_desk(caller, [message_out(m) for m in rows])}
 
 
 class ReadIn(BaseModel):
@@ -1743,23 +1743,23 @@ def list_threads(state: str = "open", limit: int = 200, _: None = Depends(requir
 
 
 @app.get("/v1/threads/{thread_id}/messages")
-def thread_messages(thread_id: str, before: int = 0, limit: int = 40, _: None = Depends(require_token)):
+def thread_messages(thread_id: str, before: int = 0, limit: int = 40, caller: dict = Depends(require_token)):
     if db.get_thread(thread_id) is None:
         raise HTTPException(status_code=404, detail="no such thread")
     limit = max(1, min(limit, 200))
     rows = db.thread_messages(thread_id, before, limit + 1)
     more = len(rows) > limit
     rows = rows[1:] if more else rows
-    return {"messages": [message_out(m) for m in rows], "more": more}
+    return {"messages": messages_for_desk(caller, [message_out(m) for m in rows]), "more": more}
 
 
 @app.get("/v1/search")
-def search(q: str = "", limit: int = 200, thread: str = "", _: None = Depends(require_token)):
+def search(q: str = "", limit: int = 200, thread: str = "", caller: dict = Depends(require_token)):
     words = q.split()[:12]
     if not words:
         return {"messages": [], "now": time.time()}
     rows = db.find_messages(words, max(1, min(limit, 500)), MAIN_SOURCES, thread=thread or None)
-    return {"messages": [message_out(m) for m in rows], "now": time.time()}
+    return {"messages": messages_for_desk(caller, [message_out(m) for m in rows]), "now": time.time()}
 
 
 HISTORY_PAGE = 60
@@ -2145,8 +2145,8 @@ def change_todo(todo_id: int, body: TodoIn, _: None = Depends(require_token)):
 
 
 @app.get("/v1/chats/{chat_id}/entries")
-def chat_entries(chat_id: str, limit: int = 100, _: None = Depends(require_token)):
-    return {"messages": db.chat_messages(chat_id, limit)}
+def chat_entries(chat_id: str, limit: int = 100, caller: dict = Depends(require_token)):
+    return {"messages": messages_for_desk(caller, db.chat_messages(chat_id, limit))}
 
 
 @app.post("/v1/facts")

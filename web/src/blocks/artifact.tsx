@@ -1,4 +1,5 @@
 import { ARTIFACT_WORDS as W } from "../lib/artifactWords";
+import { useFileUrl } from "../lib/fileUrl";
 import { str } from "../lib/format";
 import { openArtifact, useOpenArtifact } from "../lib/openArtifact";
 import { routeHash } from "../lib/route";
@@ -6,7 +7,7 @@ import { Icon } from "../ui/Icon";
 import { Build } from "./cards";
 import { arr, type BlockProps } from "./core";
 
-export const KIND_ICONS: Record<string, string> = { html: "web", markdown: "page", svg: "picture", chart: "insights", table: "table", code: "code" };
+export const KIND_ICONS: Record<string, string> = { html: "web", markdown: "page", svg: "picture", chart: "insights", table: "table", code: "code", image: "picture", video: "video" };
 
 /** An artifact in a reply (hub/parts/artifacts/artifacts.py). A tap opens it beside the chat, as the version that reply made.
  * A block with no artifact behind it is a finished build. */
@@ -15,6 +16,7 @@ export function ArtifactBlock({ block }: BlockProps) {
   const id = str(block.artifact);
   if (!id) return <Build block={block} />;
   const n = typeof block.n === "number" ? block.n : null;
+  if (str(block.type) === "video" && block.file) return <Shown block={block} />;
   const facts = [...arr<unknown>(block.facts).map(str), str(block.version)].filter(Boolean);
   return (
     <a
@@ -36,6 +38,34 @@ export function ArtifactBlock({ block }: BlockProps) {
       </span>
       <Icon name="chevron" size={16} />
     </a>
+  );
+}
+
+/** A picture or a video he made, in the reply. A tap on it opens it beside the chat with its versions. */
+export function Shown({ block }: BlockProps) {
+  const { url, failed } = useFileUrl(str(block.file) || null);
+  const title = str(block.title);
+  const open = () => openArtifact(str(block.artifact), typeof block.n === "number" ? block.n : null);
+  return (
+    <figure className="artshown">
+      {!url ? (
+        <div className="artwait" role="status">
+          {failed ? W.file_failed : W.loading}
+        </div>
+      ) : str(block.type) === "video" ? (
+        <video src={url} controls playsInline preload="metadata" aria-label={title} />
+      ) : (
+        <button type="button" aria-label={`${W.open} ${title}`} onClick={open}>
+          <img src={url} alt={title} />
+        </button>
+      )}
+      <figcaption>
+        <button type="button" onClick={open}>
+          {title}
+        </button>
+        <span>{str(block.version)}</span>
+      </figcaption>
+    </figure>
   );
 }
 

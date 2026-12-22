@@ -25,6 +25,15 @@ LOOK = {
     "error": "It answered with an error",
     "other": "Its answer is not a list like the ones before",
 }
+HOOK = {
+    "test": "A test from Diablo",
+    "why": {
+        "signature": "the signature did not match",
+        "busy": "too many calls at once",
+        "large": "the request was too large",
+        "unused": "no standing order uses it",
+    },
+}
 MAY = {
     "grocery_add": "Add to the shopping list",
     "grocery_mark": "Tick items off the shopping list",

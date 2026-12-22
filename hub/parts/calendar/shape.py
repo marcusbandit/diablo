@@ -28,10 +28,11 @@ def days(start, end):
     return start, max(start, end - dt.timedelta(days=1))
 
 
-def event(*, key, title, start, end, uid="", place="", note="", people=(), host=None, his=True, series="", maybe=False, free=False, link="", ref="", answer=None):
+def event(*, key, title, start, end, uid="", place="", note="", people=(), host=None, his=True, series="", maybe=False, free=False, link="", ref="", answer=None, maker=None):
     """One time something happens. start and end are moments, or dates when it takes whole days, the end not in it. his says
     whether he may move it: nobody else called it. series names the event it repeats, ref is what its calendar
-    calls it, and free says it leaves him free. answer is his own to an invitation, when it does not stand with the people."""
+    calls it, and free says it leaves him free. answer is his own to an invitation, when it does not stand with the people. maker
+    is who created it, where the calendar says so."""
     day, last = days(start, end)
     timed = isinstance(start, dt.datetime)
     others = [each for each in people if not each["me"]]
@@ -39,5 +40,5 @@ def event(*, key, title, start, end, uid="", place="", note="", people=(), host=
     return {"key": str(key)[:1000], "uid": str(uid)[:1000], "title": line(title, TITLE_CHARS) or "busy", "start": start.timestamp() if timed else None, "end": end.timestamp() if timed else None,
             "day": day.isoformat(), "last": last.isoformat(), "place": line(place, PLACE_CHARS), "note": UNSEEN.sub("", str(note or ""))[:NOTE_CHARS].strip(),
             "people": list(people)[:PEOPLE_MOST], "others": len(others) + (0 if his or host is None or any(each["mail"].lower() == host["mail"].lower() for each in others) else 1),
-            "host": host, "his": bool(his), "series": series, "maybe": bool(maybe), "free": bool(free), "answer": "" if his else answer, "ref": str(ref),
+            "host": host, "maker": maker, "his": bool(his), "series": series, "maybe": bool(maybe), "free": bool(free), "answer": "" if his else answer, "ref": str(ref),
             "link": link if str(link).startswith("https://") else ""}
