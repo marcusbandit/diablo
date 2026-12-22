@@ -48,7 +48,7 @@ import shlex
 import time
 from contextvars import ContextVar
 
-from . import db, events, fleet, localenv, money, owner, parts, personas, settings, standing, tools
+from . import db, events, fleet, localenv, money, owner, parts, personas, plainyes, settings, standing, tools
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +71,7 @@ COMMAND_FIELDS = {"command", "commands", "command line", "run", "kommando"}
 BODY_CHARS = 600
 BODY_LINES = 12
 EXACT_CHARS = 3000
+EXACT_WITH_FIELDS = 3450
 MAIN = "main"
 ALIKE = 0.7
 ASKED_ALIKE = 0.6
@@ -167,6 +168,8 @@ def clean(arguments, kinds=standing.ASKED, exact=False):
         raise ValueError(f"give two to four options with distinct labels, not {len(options)}")
     recommended = recommended_index(arguments.get("recommended"), options)
     header = _flat(arguments.get("header"), HEADER_CHARS) or "Question"
+    if exact and (question != str(arguments.get("question")) or header != str(arguments.get("header") or "Question")):
+        raise ValueError("the card would not show its whole question")
     multi = _truthy(arguments.get("multi_select") or arguments.get("multi"))
     out = {
         "header": header,
@@ -343,6 +346,8 @@ def shown_whole(raw, fields, body):
     """Raises ValueError when a card that has to show everything as it is would leave out or change any of it."""
     if len(body) > EXACT_CHARS:
         raise ValueError(f"it is {len(body)} characters and he can be shown at most {EXACT_CHARS}")
+    if len(body) + sum(len(field["label"]) + len(field["value"]) for field in fields) > EXACT_WITH_FIELDS:
+        raise ValueError(f"with all of its fields it is over the {EXACT_WITH_FIELDS} characters he can be shown")
     if fields != [{"label": entry["label"], "value": entry["value"]} for entry in raw.get("fields") or []]:
         raise ValueError("the card would not show all of it")
 
@@ -601,6 +606,8 @@ def public(question):
         out["paired"] = True
     if money.spends(question):
         out["money"] = True
+    if question.get("paired") or question.get("gate"):
+        out["exact"] = True
     quiet = quiet_options(question)
     if quiet:
         out["quiet"] = quiet
@@ -626,7 +633,7 @@ turns = {}
 
 
 def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin="", kinds=standing.ASKED, persona=None,
-        about=None, paired=False):
+        about=None, paired=False, gate=""):
     """Store a new pending question in conv; the pending ones there are superseded, except those the other
     persona asked. Raises ValueError.
 
@@ -637,12 +644,13 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
     came from, as its turn file says, so a listener can tell a question asked at his desk. kinds are the
     standing approval kinds its approval block may name. about, {"task", "title"}, names the task card this
     question stands for (hub/parts/desktop/waiting.py). paired makes it one the hub's own token cannot answer (barred()),
-    and one that shows everything as it is.
+    and one that shows everything as it is. gate names the tool whose call this is about (hub/gate.py): it shows everything
+    too, and its yes covers that call and nothing else.
 
     An approval with no action that a standing rule covers is not asked: it comes back answered by the
     rule (answered_by_rule()), and nothing pending is touched."""
     now = time.time() if now is None else now
-    body = clean(arguments, kinds, exact=paired)
+    body = clean(arguments, kinds)
     conv = str(conv or "main")
     turn = turn if turn is not None else turns.get(conv)
     approval = body.get("approval") or {}
@@ -650,6 +658,8 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
         rule = standing.match(approval["kind"], approval["target"], approval.get("detail") or "")
         if rule is not None:
             return record(conv, body, rule, now=now, turn=turn, origin=origin)
+    if paired or gate:
+        body = clean(arguments, kinds, exact=True)
     persona = personas.valid(persona)
     for old in pending(conv, now):
         if not (persona and old.get("persona") and old["persona"] != persona):
@@ -665,6 +675,8 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
         question["about"] = about
     if paired:
         question["paired"] = True
+    if gate:
+        question["gate"] = gate
     if ttl_s:
         question["fixed"] = True
     moot = question.pop("moot_s", None)
@@ -950,6 +962,8 @@ def given(question, choices=None, text="", always=False):
             raise Problem(400, "choices are option numbers from 0")
         if said and said != [approval["approve"]]:
             raise Problem(400, "always goes with the option that says yes")
+        if question.get("gate") and str(text or "").strip():
+            raise Problem(400, "always goes with no words beside it")
         choices = [approval["approve"]]
     picked = []
     for value in choices or []:
@@ -968,6 +982,18 @@ def given(question, choices=None, text="", always=False):
         raise Problem(400, "this question takes one option")
     if not picked and not text:
         raise Problem(400, "pick an option or write an answer")
+    return only_a_yes(question, picked, text) if question.get("gate") and text else (picked, text)
+
+
+def only_a_yes(question, picked, text):
+    """The answer to a card of hub/gate.py without its words when they say no more than its yes: "yes please" beside or
+    instead of the pick. Any other word stays, and then the call does not run."""
+    options, yes = question["options"], (question.get("approval") or {}).get("approve")
+    if picked and picked != [yes]:
+        return picked, text
+    asked = " ".join([question["question"], options[yes]["label"]])
+    if parse_reply(question, text) == [yes] or plainyes.read(text, asked=asked).said == "yes":
+        return [yes], ""
     return picked, text
 
 
@@ -1132,8 +1158,13 @@ def _answer_line(question):
         return f"[answer to question {question['id']}: yes, he said: {text}] Run that command now, once and unchanged, without asking again."
     if answer.get("always"):
         scope = scope_label(question.get("approval")) or "this"
+        again = f" Call {question['gate']} again now with exactly the same arguments, once." if question.get("gate") else ""
         return (f"[answer to question {question['id']}: {labels}, always] He said yes for good: from now on the hub "
-                f"approves this itself without asking him ({scope}).")
+                f"approves this itself without asking him ({scope}).{again}")
+    if question.get("gate") and labels and not text:
+        yes = answer.get("choices") == [(question.get("approval") or {}).get("approve")]
+        told = f"Call {question['gate']} again now with exactly the same arguments, once." if yes else f"Do not call {question['gate']} for this."
+        return f"[answer to question {question['id']}: {labels}] {told}"
     if labels and text:
         return f"[answer to question {question['id']}: {labels}] He added: {text}"
     if labels:

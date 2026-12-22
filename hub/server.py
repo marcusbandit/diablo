@@ -27,7 +27,7 @@ from . import backup, cues, fleet, transcripts
 from . import notices
 from . import owner
 from . import parts, pins
-from . import streamer
+from . import streamer, toolcall
 from . import visuals
 from . import heard as heard_place
 from . import followup
@@ -1338,6 +1338,34 @@ def ask_question(body: QuestionIn, caller: dict = Depends(require_token)):
         return {"question": questions.public(questions.ask(conv, arguments, origin=origin, ttl_s=ttl_s, turn=turn, persona=persona))}
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
+
+
+class GateIn(BaseModel):
+    tool: str
+    arguments: dict = {}
+    conv: str = "main"
+    guard: str = "main"
+    turn: str = ""
+    persona: str = ""
+    message: Optional[int] = None
+    workspace: str = ""
+
+
+@app.post("/v1/gate/run")
+def run_gated(body: GateIn, caller: dict = Depends(require_token)):
+    """A session's call of a tool that needs his yes (hub/gate.py): asks him, or runs it here once he said yes."""
+    if not caller.get("master"):
+        raise HTTPException(status_code=403, detail="only the hub token may run a tool")
+    refused = toolcall.held(body.tool, body.guard, body.arguments, "gate")
+    if refused:
+        return {"text": refused, "failed": False}
+    ctx = toolcall.Call(brain="session", conv=body.conv, guard=body.guard, persona=body.persona or None, turn=body.turn or None,
+                        message=body.message, workspace=body.workspace, spoken=bool(lockguard.armed(body.guard).get("spoken")))
+    try:
+        return {"text": str(toolcall.run(body.tool, body.arguments, ctx)), "failed": False}
+    except Exception as error:
+        logger.exception("tool %s failed", body.tool)
+        return {"text": str(error), "failed": True}
 
 
 @app.get("/v1/needs")

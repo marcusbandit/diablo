@@ -44,6 +44,13 @@ class OwnSound:
                 if span[0] == token and span[2] is None:
                     span[2] = max(at, span[1])
 
+    def extend(self, token, seconds):
+        """That sound ends this much later than expected: it was held for a while (voice/playback.py)."""
+        with self._lock:
+            for span in self._spans:
+                if span[0] == token and span[2] is None:
+                    span[3] += max(0.0, seconds)
+
     def mark(self, start, end):
         """A sound of known length: a chime."""
         with self._lock:
