@@ -95,6 +95,8 @@ class Case(unittest.IsolatedAsyncioTestCase):
         if isinstance(self.seen, Exception):
             raise self.seen
         found = self.seen.pop(0) if isinstance(self.seen, list) else self.seen
+        if isinstance(found, BaseException):
+            raise found
         return f"Here: {json.dumps(found)}"
 
     def call(self, method, path, status=200, token="his", **body):
@@ -275,6 +277,16 @@ class Money(Case):
         self.assertEqual(store.spent(), 0.05)
         self.assertEqual(db.usage_totals(0)["openrouter"]["calls"], 1)
 
+    def test_one_cut_off_after_it_was_paid_counts_once_at_its_cost(self):
+        self.seen = [dict(CLEAR), KeyboardInterrupt()]
+        with self.assertRaises(KeyboardInterrupt):
+            making.make_picture({"prompt": "Warmer", "title": "Me", "from": [self.photo()]})
+        with mock.patch.object(making, "BORN", time.time() + 5):
+            making.interrupted()
+        self.assertEqual((self.jobs(), store.spent()), ([("image", "lost", 0.04)], 0.04))
+        row = db.usage_totals(0)["openrouter"]
+        self.assertEqual((row["calls"], row["cost"]), (1, 0.04))
+
     def test_one_that_broke_off_is_in_usage(self):
         self.provider.next = [ValueError("a bug")]
         with self.assertRaises(ValueError):
@@ -311,9 +323,11 @@ class People(Case):
     def test_the_file_behind_one_is_no_way_around_its_mark(self):
         self.seen = [dict(CLEAR, people=True), dict(CLEAR)]
         file = artifacts.get(self.fox(**{"from": [self.photo()], "prompt": "Turn it into a drawing"}))["file"]
+        again = files.save(media.data(file), "saved.png", "image/png")["id"]
         self.seen, asked = dict(CLEAR), len(self.provider.asked)
-        self.assertIn("name the artifact itself", self.tool("video_make", prompt="They dance", title="Dance", picture=file))
-        self.assertIn("name the artifact itself", self.tool("picture_make", prompt="They dance", title="Dance", **{"from": [file]}))
+        for name in (file, again):
+            self.assertIn("name the artifact itself", self.tool("video_make", prompt="They dance", title="Dance", picture=name))
+            self.assertIn("name the artifact itself", self.tool("picture_make", prompt="They dance", title="Dance", **{"from": [name]}))
         self.assertEqual(len(self.provider.asked), asked)
 
     def test_what_came_back_wrong_is_never_shown(self):
@@ -344,9 +358,10 @@ class People(Case):
             self.assertNotIn(block["file"], json.dumps(self.call("GET", f"/v1/artifacts/{made}")))
             self.assertNotIn(block["file"], json.dumps(self.call("GET", "/v1/artifacts")))
         deliver.store("There it is", "report", [block, {"kind": "table", "title": "Kept"}])
+        db.add_message("api", "assistant", "There", {"chat": "c1", "objects": [block, {"kind": "table", "title": "Kept"}]})
         from hub import streamer
         with mock.patch.object(streamer, "on", lambda now=None: True), mock.patch.object(streamer, "details", lambda: []):
-            for path in ("/v1/messages", f"/v1/sections/{sections.MAIN_ID}/messages", "/v1/search?q=There"):
+            for path in ("/v1/messages", f"/v1/sections/{sections.MAIN_ID}/messages", "/v1/search?q=There", "/v1/chats/c1/entries"):
                 for token, seen in (("hub-token", False), ("phone", True)):
                     with self.subTest(path=path, token=token):
                         said = json.dumps(self.call("GET", path, token=token))

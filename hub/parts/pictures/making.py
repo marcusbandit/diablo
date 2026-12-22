@@ -89,11 +89,14 @@ def fit(data):
 
 
 def sent(name):
-    """A photo he sent, or None. The file behind an artifact is no such photo: under its own id nobody would know what it was
-    made from. Raises Problem."""
-    if media().held(name):
-        raise Problem("that is the file of an artifact; name the artifact itself")
-    return files.get(name)
+    """A photo he sent, or None. The file behind an artifact is no such photo, also when he saved it and sent it back: nobody
+    would know what it was made from. Raises Problem."""
+    record = files.get(name)
+    if record is not None:
+        with open(record["path"], "rb") as handle:
+            if media().known(handle.read()):
+                raise Problem("that is the picture of an artifact; find it with artifact_find and name the artifact itself")
+    return record
 
 
 def opened(name, version=None):
@@ -227,6 +230,7 @@ def make_picture(arguments, conv="main", turn=None, persona=None):
         paid(model, None, ok=False)
         raise
     cost = expected if cost is None else cost
+    store.note(job, cost=cost)
     paid(model, cost)
     try:
         for photo in photos:
@@ -360,9 +364,9 @@ def interrupted():
     """Pictures the hub was making when it stopped: nobody will bring them any more."""
     for job in store.running(PICTURE):
         if job["created"] < BORN:
-            store.end(job["id"], store.LOST, problem="the hub restarted while it was being made")
+            store.end(job["id"], store.LOST, job["cost"], problem="the hub restarted while it was being made")
             model = catalog.BY_ID.get(job["model"])
-            if model is not None:
+            if model is not None and job["cost"] is None:
                 paid(model, None, ok=False)
 
 

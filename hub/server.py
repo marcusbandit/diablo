@@ -2101,8 +2101,8 @@ def change_todo(todo_id: int, body: TodoIn, _: None = Depends(require_token)):
 
 
 @app.get("/v1/chats/{chat_id}/entries")
-def chat_entries(chat_id: str, limit: int = 100, _: None = Depends(require_token)):
-    return {"messages": db.chat_messages(chat_id, limit)}
+def chat_entries(chat_id: str, limit: int = 100, caller: dict = Depends(require_token)):
+    return {"messages": messages_for_desk(caller, db.chat_messages(chat_id, limit))}
 
 
 @app.post("/v1/facts")

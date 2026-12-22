@@ -87,7 +87,7 @@ def keep(kind, data, now=None):
     if len(data) > MOST[kind]:
         raise MediaProblem(f"the {kind} is {len(data):,} bytes and the limit is {MOST[kind]:,}")
     width, height = images.image_size(data) or (0, 0)
-    row = {"id": hashlib.sha256(data).hexdigest()[:24], "type": found, "width": width, "height": height, "size": len(data),
+    row = {"id": _name(data), "type": found, "width": width, "height": height, "size": len(data),
            "data": base64.b64encode(data).decode(), "created": time.time() if now is None else now}
     put(row)
     poster = still(data) if kind == "video" else b""
@@ -106,6 +106,15 @@ def held(media_id):
     with db.read() as conn:
         row = conn.execute("SELECT type FROM artifact_media WHERE id = ?", (str(media_id or ""),)).fetchone()
     return row["type"] if row else None
+
+
+def known(data):
+    """Whether these bytes are kept already."""
+    return bool(held(_name(data)))
+
+
+def _name(data):
+    return hashlib.sha256(data).hexdigest()[:24]
 
 
 def row(media_id):
@@ -183,4 +192,4 @@ def sound(row):
     except ValueError:
         return False
     numbers = all(isinstance(row.get(key), (int, float)) and not isinstance(row.get(key), bool) for key in ("width", "height", "size", "created"))
-    return numbers and media_type(data) == row["type"] and hashlib.sha256(data).hexdigest()[:24] == row.get("id") and len(data) == row["size"]
+    return numbers and media_type(data) == row["type"] and _name(data) == row.get("id") and len(data) == row["size"]
