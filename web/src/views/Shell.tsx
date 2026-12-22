@@ -122,7 +122,8 @@ export function Shell() {
     loadBrain();
   }, [link, loadSections, loadBrain]);
 
-  const screen = route.view === "part" ? screens.find((s) => s.id === route.id) : undefined;
+  const page = route.view === "part" ? route.id : SCREENS[route.view] && route.view;
+  const screen = screens.find((s) => s.id === page);
   const lost = route.view === "part" && !SCREENS[route.id];
   const openId = route.view === "section" ? route.id : lost ? MAIN : null;
 
@@ -188,7 +189,7 @@ export function Shell() {
   else if (route.view === "approvals") main = <Approvals onCount={setPendingCount} onOpenSection={goSection} />;
   else if (route.view === "tasks") main = <Tasks onActiveCount={setActiveTasks} />;
   else if (route.view === "memory") main = <Memory />;
-  else if (route.view === "part" && !lost) main = SCREENS[route.id].draw();
+  else if (page && !lost) main = SCREENS[page].draw(route);
   else if (route.view === "usage") main = <Usage />;
   else if (route.view === "devices") main = <Devices />;
   else if (route.view === "character") main = <Character />;
@@ -370,7 +371,7 @@ export function Shell() {
         </div>
       </nav>
       <main className="main">
-        <BesideChat place={routeHash(route)} section={openId ?? MAIN}>{main}</BesideChat>
+        <BesideChat place={routeHash(route)} section={openId ?? MAIN} chat={openId !== null}>{main}</BesideChat>
       </main>
       <NotifyHost rooms={rooms} room={openId} title={pageTitle} open={(id, at) => go({ view: "section", id, at })} />
       <PaletteHost context={palette} />

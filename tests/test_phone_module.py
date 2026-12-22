@@ -15,8 +15,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from hub import db, devices, duty, events, lockguard, mcp_server, modules, server, settings, toolcall, tools
-from hub.parts.fleetview import fleetview
-from hub.parts.phone import phone
+from hub.parts.phone import phone, status
 from hub.parts.phone import routes as phone_routes
 
 TOKEN = "test-token"
@@ -140,11 +139,11 @@ class TestTrip(PhoneCase):
     def test_phone_status_carries_a_fresh_trip(self):
         settings.set_setting("phone.report", json.dumps({"device": "Example phone", "battery": {"level": 80}}))
         settings.set_setting("phone.received", str(time.time()))
-        self.assertNotIn("Google Maps", fleetview.phone_status())
+        self.assertNotIn("Google Maps", status.phone_status())
         phone.record_trip(trip(updated=time.time() - 5), now=time.time())
-        self.assertIn("On a Google Maps trip to Example Street 12", fleetview.phone_status())
+        self.assertIn("On a Google Maps trip to Example Street 12", status.phone_status())
         phone.record_trip(trip(updated=time.time() - 1200), now=time.time() - 1200)
-        self.assertNotIn("Google Maps", fleetview.phone_status())
+        self.assertNotIn("Google Maps", status.phone_status())
 
     def test_tools_are_wired(self):
         self.assertEqual(tools.part_of("phone_trip"), "phone")

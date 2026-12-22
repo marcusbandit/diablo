@@ -1,5 +1,8 @@
+import { KIND_ICONS } from "../../blocks/artifact";
+import { ARTIFACT_WORDS } from "../../lib/artifactWords";
 import { excerpt } from "../../lib/find";
 import { errorText } from "../../lib/hub";
+import { openArtifact } from "../../lib/openArtifact";
 import { WORDS } from "../../lib/words";
 import type { PaletteSource } from "./registry";
 import { openPanel } from "./store";
@@ -28,6 +31,16 @@ const pages: PaletteSource = {
     { id: "character", title: "Character", icon: "sparkles", words: "persona manner", run: () => go({ view: "character" }) },
     { id: "settings", title: "Settings", icon: "settings", words: "model reasoning voice keys", run: () => go({ view: "settings" }) },
   ],
+};
+
+const artifacts: PaletteSource = {
+  id: "artifacts",
+  title: ARTIFACT_WORDS.title,
+  typedOnly: true,
+  entries: async ({ hub, screens }) =>
+    screens.some((s) => s.id === "artifacts")
+      ? (await hub.artifacts()).artifacts.map((a) => ({ id: a.id, title: a.title, icon: KIND_ICONS[a.kind] ?? "page", words: a.kind, note: a.label, run: () => openArtifact(a.id) }))
+      : [],
 };
 
 const actions: PaletteSource = {
@@ -84,4 +97,4 @@ const pinned: PaletteSource = {
 };
 
 /** Every group of the palette, in the order it shows them. Add a source here to add a group. */
-export const SOURCES: PaletteSource[] = [rooms, pages, actions, pinned];
+export const SOURCES: PaletteSource[] = [rooms, pages, artifacts, actions, pinned];

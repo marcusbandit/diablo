@@ -1,4 +1,4 @@
-from ...part import Pack, Part
+from ...part import Pack, Part, Screen
 from .tools import TOOLS
 
 PART = Part(
@@ -17,6 +17,7 @@ PART = Part(
             order=115,
         ),
     ),
+    screens=(Screen("artifacts", "Artifacts", icon="artifacts", words="pages documents charts made", place=45),),
     routes=".routes:router",
     writable=(("*", "/v1/artifacts/"),),
     doc="docs/artifacts.md",

@@ -6,7 +6,7 @@ from unittest import mock
 from fastapi.testclient import TestClient
 
 from hub import devices, duty, modules, server, settings, toolcall
-from hub.parts.meals import deficit, goals, meals
+from hub.parts.meals import deficit, entries, goals, mealdays, meals
 from hub.parts.food import food
 from hub.parts.health import health
 from hub.parts.health import store as healthstore
@@ -29,11 +29,11 @@ class GoalCase(HistoryCase):
 
     def aims(self, now=None):
         now = now or at(20)
-        return goals.every(meals.recent_days(now), now)
+        return goals.every(mealdays.recent_days(now), now)
 
     def pace(self, now=None):
         now = now or at(20)
-        return deficit.pace(meals.recent_days(now), now)
+        return deficit.pace(mealdays.recent_days(now), now)
 
 
 class TargetTest(GoalCase):
@@ -65,7 +65,7 @@ class TargetTest(GoalCase):
                           "sugar_g": "ceiling", "salt_g": "ceiling"})
         self.assertEqual([(aims[k]["low"], aims[k]["high"]) for k in ("protein_g", "carbs_g", "fat_g", "fibre_g", "sugar_g", "salt_g")],
                          [(120, None), (230, 310), (55, 90), (35, None), (None, 90), (None, 5)])
-        self.assertEqual(set(aims), {"kcal", *(k for k in meals.KEYS if k not in meals.NO_TARGET)})
+        self.assertEqual(set(aims), {"kcal", *(k for k in entries.KEYS if k not in meals.NO_TARGET)})
         self.assertTrue(all(aim["why"] and aim["source"]["url"] for aim in aims.values()))
 
     def test_protein_needs_no_weight_and_follows_one_when_he_enters_it(self):

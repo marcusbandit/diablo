@@ -3,7 +3,7 @@
 import asyncio
 
 from ... import answering, approval, brains, parts, personas, questions
-from . import interview, proactive, waiting
+from . import interview, ownwords, proactive, waiting
 
 
 async def interviewed(line):
@@ -41,7 +41,7 @@ async def _offered(line):
             any(questions.stamp(q) > questions.stamp(found) for q in answering.open_in(brains.MAIN) if questions.theirs(q, line.to)) or \
             answering.newer_card(found, line.to):
         return None
-    out = await line.settle(found, proactive.reply_for(found, line.text))
+    out = await line.settle(found, ownwords.reply_for(found, line.text))
     if out is None:
         return None
     persona = personas.spoke(parts.ask("persona asking", found) or personas.DIABLO)

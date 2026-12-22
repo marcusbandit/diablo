@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import character, charter, db, devices, lockguard, mcp_server, server, tools
+from hub import character, charter, db, devices, guards, lockguard, mcp_server, server, tools
 
 VOICE = devices.KINDS["voice"]
 TYPED = "telegram"
@@ -243,7 +243,7 @@ class TestHook(Case):
         self.assertEqual(character.hook("main", stdin=io.StringIO(event), stderr=err), 2)
 
     def test_the_session_settings_carry_both_hooks(self):
-        hooks = json.loads(lockguard.hook_settings("main"))["hooks"]["PreToolUse"]
+        hooks = json.loads(guards.hook_settings("main"))["hooks"]["PreToolUse"]
         self.assertEqual(hooks[0]["matcher"], "*")
         self.assertIn("Write", hooks[1]["matcher"].split("|"))
         self.assertIn("mcp__diablo__save_fact", hooks[1]["matcher"].split("|"))

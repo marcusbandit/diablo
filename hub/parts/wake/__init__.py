@@ -18,5 +18,8 @@ PART = Part(
         component("t3"),
     ),
     tools=TOOLS,
+    hooks={
+        "api prompt": ".charter:api",
+    },
     quick=".quick:QUICK",
 )

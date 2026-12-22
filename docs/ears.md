@@ -547,7 +547,7 @@ part of the reply and does not count towards the 1700. List items are said one b
 
 When a spoken line goes to Claude, and not to a plain command, a direct answer or a desktop act, the
 first thing he hears is the intro line: one short prepared sentence for the kind of line it is and what it
-is about, such as "Certainly, I will see to the reminder." (hub/intro.py, the lines in hub/intro_lines.json). Jev says both in
+is about, such as "Certainly, I will see to the reminder." (hub/intro.py, the lines in hub/intro_lines.json and in the folder of the part a subject belongs to). Jev says both in
 the call he already gets for the line, so it costs no call of its own; only a line that answers a question asked aloud is asked about alone. It is chosen beside everything else the turn does, the main brain
 included, and comes down the stream as `{"say": ..., "intro": true}`, so the ears say it like any first
 line. The stream's `{"brain": "claude", "intro_s": ...}` tells the ears it is on its way, and a turn
@@ -563,7 +563,7 @@ something up and his pick between things offered get a line; when he answers or 
 aloud or asks plain general knowledge, nothing is said, no beat plays in its place, and the main brain's reply is the first thing he
 hears (`intro_state` `silent`). When Jev is not sure of the subject the line names none; when he is not sure of the kind, slow or
 off, there is no line and the beat plays. Lines rotate, so the same one does not come twice in a row, and now and then
-the opening word is a Japanese one he has learned (hub/japanese.py `opened`). Until 2026-12-16 a small model wrote the line from his words: 1.7 s in the
+the opening word is a Japanese one he has learned (hub/parts/practice/japanese.py `opened`). Until 2026-12-16 a small model wrote the line from his words: 1.7 s in the
 middle, and a quarter came too late (#790). `python -m evals.intro` on the hub scores the choice on invented lines.
 
 No intro is written for a line said while another answer is on its way: the ears would not say it in a

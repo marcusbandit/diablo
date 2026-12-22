@@ -1,0 +1,38 @@
+{
+  "diablo": {
+    "order": {
+      "food": [
+        "Certainly, I shall tend to that meal.",
+        "Of course, seeing to your food details.",
+        "I will handle your meal request.",
+        "Allow me to handle your meals."
+      ]
+    },
+    "lookup": {
+      "food": [
+        "Certainly, checking your meal records.",
+        "Let me look up those food details.",
+        "I shall check on your meals.",
+        "As you wish, checking your food notes."
+      ]
+    }
+  },
+  "milim": {
+    "order": {
+      "food": [
+        "Sure, taking care of that meal.",
+        "Got it, handling your food details.",
+        "Okay, working on your meal request.",
+        "Let me handle the food side."
+      ]
+    },
+    "lookup": {
+      "food": [
+        "Checking your food notes right now.",
+        "Okay, looking up your meal details.",
+        "On it, checking on your meals.",
+        "Let me check your food info."
+      ]
+    }
+  }
+}

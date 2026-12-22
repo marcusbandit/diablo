@@ -7,7 +7,7 @@ said it, and the app has no notifier of its own, so nothing pinged the phone eit
 The reminder service hands every due reminder to POST /v1/notify with kind reminder and a client id
 `remind-task-<reminder>-<due>-<claimed>`, with `-now` after it when he asked for it at once. arrive() takes that before the line is stored:
 
-    ledger    one entry per client id in STATE, so a retry or a hub restart never makes a second one
+    ledger    one entry per client id (hub/parts/reminders/ledger.py), so a retry or a hub restart never makes a second one
     card      a question in its own conv with Done, In 10 minutes and Dismiss, attached to the stored line, so
               the apps show the same choice; a newer occurrence of a reminder replaces the card before it
     phone     push() sends the phone a notify command (the bedtime nudge's road), at the desk or away
@@ -53,26 +53,23 @@ said, shown, pinged or listed again. One about an event or something with a dead
 in the past tense, asked once at the desk ("How was the meeting with Alex?"); any other goes in silence. A chore
 that names no moment stays open as before, a repeating one only for the day it came.
 
-A snooze sets a real reminder through the remind CLI (modules/reminders.py), and every outcome, spoken,
+A snooze sets a real reminder through the remind CLI (hub/parts/reminders/reminders.py), and every outcome, spoken,
 shown, pushed and the answer, stays in the ledger, which list_reminders with include_past reads.
 """
 
 import asyncio
 import datetime as dt
-import json
 import logging
-import os
 import re
 import threading
 import time
-from pathlib import Path
-from ... import deskbox, needs, owner, parts, personas, settings, snooze
-from . import moments, reminderfit
-from ... import origin as origins
+
+from ... import deskbox, needs, origin as origins, owner, parts, personas, settings, snooze
+from . import moments, reminderfit, reminders
+from .ledger import PASSED, entry, load, local_time, prune, update
 
 logger = logging.getLogger(__name__)
 
-STATE = Path(os.environ.get("DIABLO_DUE_REMINDERS_STATE") or Path.home() / ".local" / "state" / "diablo" / "due-reminders.json")
 CONV = "reminders"
 KIND = "reminder"
 CLIENT_RE = re.compile(r"^remind-task-(\d+)-(\d+)-(\d+)(?:-now)?$")
@@ -94,12 +91,9 @@ EARS_FRESH_S = 60
 EARS_AWAY = ("off", "untrained")
 NIGHT_ACTIVE_S = 120
 HOUR_RE = re.compile(r"^The hour you named has arrived\.\s*")
-PASSED = "passed"
 PASSED_WHY = "its moment had passed"
 FOLLOW_KEEP_S = 12 * 3600
 NEXT_RE = re.compile(r"\s+I shall remind you again [^.]*\.\s*$")
-KEEP_S = 14 * 24 * 3600
-KEEP_MOST = 300
 SNOOZE_DEFAULT_MIN = 10
 PUSH_TEXT = 400
 
@@ -133,8 +127,6 @@ PUSH_AGAIN_S = 30
 PUSH_AGAIN_MOST_S = 300
 NOT_HOME_S = 300
 
-_lock = threading.RLock()
-
 
 def on(value):
     return settings.is_on(value)
@@ -157,49 +149,7 @@ def parse_client(client_id):
     return int(found.group(1)), int(found.group(2))
 
 
-def load(path=None):
-    try:
-        found = json.loads(Path(path or STATE).read_text())
-    except (OSError, ValueError):
-        return {"entries": {}}
-    if not isinstance(found, dict) or not isinstance(found.get("entries"), dict):
-        return {"entries": {}}
-    return found
-
-
-def save(state, path=None):
-    path = Path(path or STATE)
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(state))
-        tmp.replace(path)
-    except OSError:
-        logger.exception("could not keep the due reminders")
-
-
-def update(change, path=None):
-    with _lock:
-        state = load(path)
-        out = change(state)
-        save(state, path)
-        return out
-
-
-def prune(state, now):
-    entries = state["entries"]
-    keep = sorted(entries.items(), key=lambda kv: float(kv[1].get("at") or 0))
-    keep = [(k, v) for k, v in keep if now - float(v.get("at") or 0) <= KEEP_S or v.get("state") == "waiting"]
-    state["entries"] = dict(keep[-KEEP_MOST:])
-
-
-def entry(client_id, path=None):
-    return load(path)["entries"].get(str(client_id))
-
-
 def own_rows():
-    from . import reminders
-
     try:
         reply = reminders.run(["list", "--all"])
     except Exception:
@@ -1004,8 +954,6 @@ def awaiting_reply(now=None, path=None, text=""):
 
 def set_again(text, minutes, home_only=False):
     """A new reminder through the remind CLI. (id or None, the CLI's line)."""
-    from . import reminders
-
     said = reminders.call("add_reminder", {"text": text, "due": f"+{int(minutes)}m", **({"home_only": True} if home_only else {})})
     if said.startswith("not set"):
         return None, said
@@ -1064,66 +1012,6 @@ def settle_creatine(text, now, due):
             checkins.creatine_tick("reminder", now, due=due)
         except Exception:
             logger.exception("could not log the creatine reminder's done")
-
-
-def local_time(at):
-    return dt.datetime.fromtimestamp(float(at), ZONE).strftime("%H:%M")
-
-
-def outcome(found):
-    """One entry in words for list_reminders: what was said, shown, pushed and answered."""
-    parts = []
-    if found.get("spoken_at"):
-        parts.append(f"spoken at the desk {local_time(found['spoken_at'])}")
-    elif found.get("state") == "waiting":
-        parts.append("waiting to be said" + (f": {found['why']}" if found.get("why") else ""))
-    else:
-        parts.append("not spoken" + (f": {found['why']}" if found.get("why") else ""))
-    if found.get("shown_at"):
-        parts.append(f"shown on the desktop {local_time(found['shown_at'])}")
-    pushed = found.get("pushed") or {}
-    if pushed:
-        words = {"shown": "pushed to the phone", "queued": "phone out of reach, still pinging it", "failed": "phone ping failed",
-                 "sending": "phone ping sending", "unsure": "phone ping cut off by a restart"}
-        parts.append(words.get(pushed.get("state"), "phone ping " + str(pushed.get("state")))
-                     + (f" ({pushed['detail']})" if pushed.get("detail") and pushed.get("state") != "shown" else ""))
-    else:
-        parts.append("not pushed to the phone")
-    if found.get("answer"):
-        answered = found["answer"]
-        if answered == "snoozed":
-            answered = f"snoozed {found.get('snoozed_min')} min" + (f" to #{found['snoozed_to']}" if found.get("snoozed_to") else "")
-        elif answered == "up":
-            answered = "cleared, he was already up"
-        elif answered == PASSED:
-            follow = found.get("follow") or {}
-            answered = "closed, its moment had passed" + (f", asked after it {local_time(follow['asked_at'])}" if follow.get("asked_at") else "")
-        parts.append(answered)
-    return ", ".join(parts)
-
-
-def outcomes(path=None):
-    """The newest entry's outcome per reminder id."""
-    out = {}
-    for found in sorted(load(path)["entries"].values(), key=lambda f: float(f.get("at") or 0)):
-        if found.get("reminder") is not None:
-            out[int(found["reminder"])] = outcome(found)
-    return out
-
-
-def annotate(message, path=None):
-    """The remind CLI's list with each reminder's last outcome added after its status."""
-    found = outcomes(path)
-    if not found:
-        return message
-    lines = []
-    for line in str(message or "").splitlines():
-        head = re.match(r"^#(\d+) ", line)
-        if head and int(head.group(1)) in found and ": " in line:
-            status, text = line.split(": ", 1)
-            line = f"{status} ({found[int(head.group(1))]}): {text}"
-        lines.append(line)
-    return "\n".join(lines)
 
 
 def status():

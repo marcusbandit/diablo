@@ -49,10 +49,12 @@ function Palette({ context }: { context: PaletteContext }) {
   latest.current = context;
   const { hub, go, rooms, screens, sections } = context;
   const term = query.trim();
+  const typed = term !== "";
 
   useEffect(() => {
     let gone = false;
     for (const source of SOURCES) {
+      if (source.typedOnly && !typed) continue;
       Promise.resolve()
         .then(() => source.entries(latest.current))
         .then(
@@ -63,7 +65,7 @@ function Palette({ context }: { context: PaletteContext }) {
     return () => {
       gone = true;
     };
-  }, [rooms, screens]);
+  }, [rooms, screens, typed]);
 
   useEffect(() => {
     setHits([]);

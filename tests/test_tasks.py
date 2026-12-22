@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 
 from hub import agent, brains, charter, db, devices, events, lockguard, mcp_server, server, tasks, tools
-from hub.parts.t3 import t3settle, t3threads, watch
+from hub.parts.t3 import t3settle, t3threads, threadstate, watch
 from hub.parts.t3 import cards, store as t3store
 
 TOKEN = "test-token"
@@ -177,7 +177,7 @@ class TestThreadState(unittest.TestCase):
                             ({}, {"status": "completed"}), ({}, {"status": "failed"})]:
             with self.subTest(thread=thread):
                 state, _ = cards.thread_state(thread, run)
-                self.assertEqual(names[state], t3threads.state_of(thread, run))
+                self.assertEqual(names[state], threadstate.state_of(thread, run))
 
 
 class TestStep(unittest.TestCase):

@@ -1,4 +1,4 @@
-from ...part import Loop, Module, Panel, Part, component
+from ...part import Loop, Module, Panel, Part, Topic, component
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -20,4 +20,5 @@ PART = Part(
     tables=".store:TABLES",
     routes=".routes:router",
     keys=("health",),
+    topics=(Topic("health", "training, sleep, steps or his body", 160),),
 )

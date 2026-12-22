@@ -1,4 +1,4 @@
-from ...part import Module, Part, component
+from ...part import Card, Module, Part, component
 from .tools import TOOLS
 
 PART = Part(
@@ -13,4 +13,5 @@ PART = Part(
     hooks={"news": ".turns:news", "mail came": ".parcels:on_mail", "mail looked": ".parcels:tick"},
     offers={"panel": ".panel"},
     doc="docs/parcels.md",
+    cards=(Card("parcel", private=True),),
 )

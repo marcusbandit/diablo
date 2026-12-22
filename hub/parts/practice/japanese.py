@@ -13,7 +13,7 @@ it with the japanese_level tool, which also moves it a level up or down. A plain
 through the settings API is a level set now: the next turn stamps it and the slow rise starts again.
 
 His own Japanese is Japanese script, a romaji phrase of two words or more, or one romaji word from
-the everyday words in SAID_ALONE. A lone romaji noun inside English, like a machine named in a
+the everyday words in romaji.SAID_ALONE. A lone romaji noun inside English, like a machine named in a
 Japanese word, a lamp scene or a name with -sama, is not him speaking Japanese.
 
 Not every reply carries Japanese. A turn gets a [japanese] note in its bracket by chance, with the
@@ -29,8 +29,9 @@ import re
 import threading
 import time
 
-from . import furigana, localenv, owner, personas, romaji, settings
-from .lang import ja
+from ... import furigana, localenv, owner, personas, romaji, settings
+from ...lang import ja
+from ...lang.ja import LEVELS
 
 MAX = 5
 TIME_CAP = 2
@@ -40,23 +41,6 @@ CHANCES = (0.25, 0.3, 0.35, 0.4, 0.5, 0.6)
 INTRO_CHANCES = (0.2, 0.25, 0.3, 0.3, 0.35, 0.4)
 PLACES = ("at the start", "in the middle", "at the end")
 
-LEVELS = (
-    "One word in the whole reply, never a phrase or a sentence, and the English around it carries the meaning.",
-    "One word or tiny set phrase in the reply, and the English around it carries the meaning.",
-    "One word or short phrase of two or three words in the reply, and the English around it carries the meaning.",
-    "One short, simple sentence in polite form, with its English after it.",
-    "A sentence or two of simple Japanese where the moment makes the meaning clear, and English for the rest.",
-    "Whole short replies in simple Japanese when he talks Japanese with you, and English for anything hard or important.",
-)
-# What an ordinary reply sounds like at each level, for the level picker in the practice settings. Invented lines.
-SAMPLES = (
-    "The rain stops around noon, so take your 傘 just in case.",
-    "おはよう. The rain stops around noon, so the walk can wait.",
-    "The rain stops around noon. 傘を持って, just in case.",
-    "雨は昼に止みます。The rain stops around noon.",
-    "雨は昼に止みます。傘を持って行ってください。After that it stays dry all afternoon.",
-    "雨は昼に止みますよ。午後はずっと晴れです。散歩はその後にしましょう。",
-)
 GREEN_SHOWN = 40
 JOINED = 2
 
@@ -77,16 +61,6 @@ _MEANS = re.compile(r"\bwhat(?:'s| is| does| do| did)?\b(.*\bmean(?:s\b|\b|ing o
 USED_SHOWN = 4
 _OFF = ("0", "off", "false", "no")
 _lock = threading.Lock()
-
-SAID_ALONE = frozenset({
-    "はい", "いいえ", "うん", "ありがとう", "どうも", "おはよう", "こんにちわ", "こんにちは", "こんばんわ",
-    "こんばんは", "おやすみ", "さようなら", "またね", "じゃあね", "すごい", "だいじょうぶ", "いいね", "よし",
-    "もちろん", "すぐに", "りょうかい", "おつかれ", "おつかれさま", "がんばって", "がんばる", "ちょっと", "まって",
-    "わかった", "わかりました", "ごめん", "ごめんなさい", "すみません", "おねがい", "おねがいします", "かわいい",
-    "たのしい", "おいしい", "ただいま", "おかえり", "いただきます", "ごちそうさま", "はじめまして", "げんき",
-    "なるほど", "ほんと", "ほんとう", "やった", "いくぞ", "よろしく", "かしこまりました", "そうですね",
-})
-
 
 def mixing(get=settings.get):
     return str(get("japanese.mix") or "on").strip().lower() not in _OFF
@@ -155,7 +129,7 @@ def _not_japanese():
 
 def words_in(text):
     """The Japanese he used in his line: Japanese script as written, and romaji as kana when it is a
-    phrase or one of the everyday words in SAID_ALONE."""
+    phrase or one of the everyday words in romaji.SAID_ALONE."""
     text = str(text or "")
     found = _SCRIPT.findall(text)
     latin = _HONORIFIC.sub(" , ", _SCRIPT.sub(" , ", text))
@@ -163,7 +137,7 @@ def words_in(text):
     latin = re.sub(r"[A-Za-z']+", lambda match: " , " if match.group(0).lower() in skip else match.group(0), latin)
     for run in _KANA_RUN.findall(romaji.for_speech(latin)):
         words = run.split()
-        if len(words) > 1 or words[0] in SAID_ALONE:
+        if len(words) > 1 or words[0] in romaji.SAID_ALONE:
             found.append(" ".join(words))
     return found
 
