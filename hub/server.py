@@ -26,7 +26,7 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, changes, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, textplace, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wakeup, watch, wordtap
+from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, textplace, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wakeup, watch, wordtap
 from . import backup, confirmwords, cues, fleet, transcripts
 from . import owner
 from . import parts
@@ -836,7 +836,7 @@ def standby_changes(after: int, mark: int, caller: dict = Depends(require_token)
     if closing.closing():
         return JSONResponse({"detail": "restarting"}, status_code=503,
                             headers={"Retry-After": "60", standby.RESTARTING_HEADER: "1"})
-    found = changes.delta(after, mark)
+    found = db.changes_since(after, mark)
     if found is None:
         return JSONResponse({"detail": "take a whole copy"}, status_code=409)
     return Response(json.dumps(found), media_type="application/json")
@@ -4049,7 +4049,6 @@ parts.check()
 @app.on_event("startup")
 async def on_startup():
     db.init(DB_PATH)
-    changes.start()
     if not standby.is_standby():
         await asyncio.to_thread(app_settings.retire_models)
         await asyncio.to_thread(split_personas)
