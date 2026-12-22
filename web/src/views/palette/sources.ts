@@ -1,0 +1,65 @@
+import { errorText } from "../../lib/hub";
+import { WORDS } from "../../lib/words";
+import type { PaletteSource } from "./registry";
+import { openPanel } from "./store";
+
+const W = WORDS.palette;
+
+const rooms: PaletteSource = {
+  id: "rooms",
+  title: W.group_rooms,
+  entries: ({ rooms, go }) =>
+    rooms.map((s) => ({ id: s.id, title: s.name, icon: s.icon, words: s.brief, run: () => go({ view: "section", id: s.id }) })),
+};
+
+const pages: PaletteSource = {
+  id: "pages",
+  title: W.group_pages,
+  entries: ({ go, parts }) => [
+    { id: "search", title: WORDS.search.title, icon: "search", words: "find history messages", run: () => go({ view: "search", q: "" }) },
+    { id: "approvals", title: "Approvals", icon: "shield", words: "questions asks", run: () => go({ view: "approvals" }) },
+    { id: "tasks", title: "Tasks", icon: "tasks", words: "threads work", run: () => go({ view: "tasks" }) },
+    { id: "memory", title: "Memory", icon: "memory", words: "facts", run: () => go({ view: "memory" }) },
+    ...(parts.includes("practice")
+      ? [{ id: "japanese", title: "Japanese", icon: "japanese", words: "practice", run: () => go({ view: "japanese" }) }]
+      : []),
+    { id: "usage", title: "Usage", icon: "usage", words: "cost spend limits", run: () => go({ view: "usage" }) },
+    { id: "devices", title: "Devices", icon: "devices", words: "pair phone browser", run: () => go({ view: "devices" }) },
+    { id: "character", title: "Character", icon: "sparkles", words: "persona manner", run: () => go({ view: "character" }) },
+  ],
+};
+
+const actions: PaletteSource = {
+  id: "actions",
+  title: W.group_actions,
+  entries: ({ hub, go, route, theme, toggleTheme, toggleSidebar, toast }) => [
+    ...(route.view === "section"
+      ? [
+          {
+            id: "stop",
+            title: W.act_stop,
+            icon: "stop",
+            words: "cancel halt",
+            run: () =>
+              void hub.stopTurn(route.id).then(
+                (stopped) => !stopped && toast("Nothing was running here"),
+                (e) => toast(errorText(e), "fail"),
+              ),
+          },
+        ]
+      : []),
+    {
+      id: "theme",
+      title: theme === "dark" ? W.act_theme_light : W.act_theme_dark,
+      icon: theme === "dark" ? "sun" : "moon",
+      words: "theme colours",
+      run: toggleTheme,
+    },
+    { id: "sidebar", title: W.act_sidebar, icon: "sidebar", words: "menu", run: toggleSidebar },
+    { id: "shortcuts", title: W.act_shortcuts, icon: "keyboard", words: "keys hotkeys help", keys: "Ctrl /", run: () => openPanel("shortcuts") },
+    { id: "intro", title: W.act_intro, icon: "flame", words: "help welcome onboarding", run: () => go({ view: "intro" }) },
+  ],
+};
+
+/** Every group of the palette, in the order it shows them. Add a source here to add a group. */
+export const SOURCES: PaletteSource[] = [rooms, pages, actions];
