@@ -840,12 +840,53 @@ A client attaches files to a message by uploading each one first, then naming th
 Files live in `files/` next to the database (`DIABLO_HUB_FILES` moves them) and go after 90 days.
 The standby hub does not mirror them and refuses uploads while it serves.
 
-## Scheduled tasks
+## Scheduled work
 
-`POST /v1/scheduled {"text", "client_id"}` is for the reminder service on the main hub: it runs `text` as
-a brain turn in the main conversation in the background and delivers the result to the app (see
-Messages he sends on his own). Each `client_id` runs once; a repeat answers
-`{"ok": true, "queued": false}`.
+Messages he writes ahead and tasks Diablo runs on a cadence. The reminder service (reminders/README.md) keeps every
+schedule and its times; the hub (hub/parts/reminders/schedules.py) changes them through its `remind` program and keeps what became
+of each run.
+
+`GET /v1/schedules` answers `{"schedules", "runs", "timezone", "writable", "error", "now"}`. Paused ones come last.
+A schedule is
+
+    {id, kind, title, text, name, status, recurrence, repeats, next, time, model, effort, lands, notify, home_only, source, last}
+
+`kind` is `message` (his own line, sent to Diablo at that time), `task` (work Diablo does then) or `remind`.
+`status` is `active`, `paused` or `broken`. `recurrence` is `none`, `hourly`, `daily`, `weekdays`, `weekly`, `manual`,
+`every 3h` (m, h or d, at least 15 minutes) or `cron 0 9 * * 1-5`; `repeats` is the same in words. `next` is ISO 8601
+in UTC, null when nothing is to come. `time` is the first time, as wall time in `timezone`. `last` is its latest run.
+`writable` is false on a standby and when the service could not be read; `error` then says why.
+
+A run is `{id, schedule, kind, title, state, error, due, started, finished, attempt, next_try, late, manual, missed, lands,
+message, reply}`, times in Unix seconds, `reply` cut to one line and `message` the id of the answer in his room.
+
+| state | what it means |
+|---|---|
+| `running` | on now |
+| `waiting` | the run before it on the same schedule is still going |
+| `retry` | the model could not be reached; tried again after 5, 15 and 30 minutes, at `next_try` |
+| `needs_input` | it asked something he has not answered |
+| `done`, `failed` | over |
+| `did_not_run` | it came too late, a later run took its place, the run before it was still going, or it was paused or deleted |
+
+- `POST /v1/schedules {"kind", "text", "due", "repeat"?, "name"?, "model"?, "effort"?, "lands"?, "notify"?}` adds one.
+  `due` is a local wall time (`2026-12-24T09:00`), a clock time (`09:00`) or `+20m`; a cron or manual one needs none.
+  `lands` is `room`, the default, or `history`, which keeps the answer on the run alone. `notify` rings the phone when a
+  run ends. `model` is a Claude Code model and `effort` its level; left out, they follow the hub.
+- `PATCH /v1/schedules/{id}` changes any of those but the kind. An empty `model`, `effort` or `name` clears it. A clock
+  time alone keeps the day a weekly one runs on.
+- `POST /v1/schedules/{id}/pause`, `/resume` and `/run` (one run at once, the series goes on as before), and
+  `DELETE /v1/schedules/{id}`. All of these answer `{"schedule"}`; 400 and 404 say why in `detail`, 503 means the
+  service could not be reached.
+- `GET /v1/schedules/runs?schedule=&before=&limit=` pages through the history, newest first, `before` a `due`.
+  `GET /v1/schedules/runs/{id}` answers one run with its whole `reply`, `text`, `steps` and `model`. Runs are kept 90 days.
+
+The event `{"kind": "schedules"}` says that a schedule or a run changed.
+
+`POST /v1/scheduled {"text", "client_id", "schedule"?}` is where the reminder service hands over an occurrence. Each
+`client_id` runs once; a repeat answers `{"ok": true, "queued": false}`. A run in the room shows his words there and
+answers under them; one that asks him something always does. A run cut off by a restart is taken up once by the hub
+that began it, within a day. A turn that did any work is never tried again.
 
 ## Messages he sends on his own
 
