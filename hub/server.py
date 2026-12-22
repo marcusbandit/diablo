@@ -22,7 +22,7 @@ from . import answering as answering_mod
 from . import replies
 from . import pairask
 from . import talk
-from . import agent, answerwindow, approval, brains, busy, character, claudeauth, closing, components, cutoffs, db, deskcan, devices, duty, events, feelings, files, flights, furigana, grams, hearing, hisline, intro, jev, llm, load, lockguard, loops, memory, modules, needs, personas, questions, readmarks, releases, revision, sections, selfrestart, sentences, standing, stt, sumup, tasks, threads, tts, usage, voicetimes
+from . import agent, answerwindow, approval, brains, busy, character, claudeauth, closing, components, cutoffs, db, deskcan, devices, duty, events, feelings, files, flights, furigana, grams, hearing, hisline, intro, jev, llm, load, lockguard, loops, memory, modules, needs, permissions, personas, questions, readmarks, releases, revision, sections, selfrestart, sentences, standing, stt, sumup, tasks, threads, tts, usage, voicetimes
 from . import backup, cues, fleet, transcripts
 from . import notices
 from . import owner
@@ -1471,6 +1471,31 @@ def revoke_rule(rule_id: int, _: dict = Depends(require_token)):
         raise HTTPException(status_code=404, detail="no such rule")
     publish({"kind": "approval_rules"})
     return {"rule": standing.public(rule)}
+
+
+class PermissionIn(BaseModel):
+    gate: str
+
+
+@app.get("/v1/permissions")
+def list_permissions(_: dict = Depends(require_token)):
+    """What each tool that does something may do: allow, ask or never (hub/permissions.py)."""
+    return {"parts": permissions.listed()}
+
+
+@app.put("/v1/permissions/{tool}")
+def write_permission(tool: str, body: PermissionIn, caller: dict = Depends(require_token)):
+    """Only he makes a tool stricter or looser, on a device of his."""
+    if caller.get("master"):
+        raise HTTPException(status_code=403, detail="only a device he approved changes what a tool may do")
+    try:
+        permissions.choose(tool, body.gate)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="no such tool")
+    except permissions.Problem as problem:
+        raise HTTPException(status_code=400, detail=str(problem))
+    publish({"kind": "permissions"})
+    return {"parts": permissions.listed()}
 
 
 EXCERPT_IN_NOTE = 300

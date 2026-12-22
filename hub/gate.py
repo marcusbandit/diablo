@@ -22,7 +22,7 @@ import struct
 import time
 from dataclasses import dataclass
 
-from . import db, lockguard, mailcode, outside, questions, reading, rules, sensitive, standing
+from . import db, lockguard, mailcode, outside, permissions, questions, reading, rules, sensitive, standing
 from .part import ACT, DOES, MONEY, PUBLISH, READ, SIGN_IN, SPEAK, Tool
 
 logger = logging.getLogger(__name__)
@@ -72,7 +72,8 @@ def does(tool, arguments):
 def asks(tool, arguments):
     """Whether this call waits for his yes here. A tool that asks him by itself does not, and one that cannot say what it does, does."""
     try:
-        return not tool.asks and does(tool, arguments) in ASKED
+        kind = does(tool, arguments)
+        return not tool.asks and (kind in ASKED or kind != READ and permissions.asks(tool))
     except Exception:
         return True
 
@@ -185,7 +186,8 @@ def clear(tool, arguments, ctx):
         if not waits(tool, arguments, ctx.guard):
             return Verdict(True)
         kind, sources = does(tool, arguments), outside.marks(ctx.guard)
-        if kind == ACT and tool.locked_for(arguments):
+        strict = kind == ACT and permissions.asks(tool)
+        if kind == ACT and not strict and tool.locked_for(arguments):
             return Verdict(True)
         shown = card(tool, arguments, kind)
         mark = digest(tool, arguments, shown)
@@ -195,7 +197,7 @@ def clear(tool, arguments, ctx):
     yes = said_yes(mark)
     if yes:
         return Verdict(True, yes=yes)
-    if kind == ACT:
+    if kind == ACT and not strict:
         if outside.covers(ctx.guard, f"{tool.label} ({tool.name}): {json.dumps(arguments, ensure_ascii=False)}", sources):
             rules.log("outside", "his words", tool.name, "", "gate", ctx.guard)
             return Verdict(True)

@@ -82,7 +82,7 @@ export function Approvals({
           <Icon name="retry" size={14} /> Refresh
         </button>
       </header>
-      <ApprovalTabs always={false} />
+      <ApprovalTabs on="waiting" />
 
       {items === null ? (
         <div className="empty-card">Loading pending asks</div>

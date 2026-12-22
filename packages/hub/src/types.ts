@@ -206,6 +206,11 @@ export type MemoryDetail = MemoryFact & {
   replaces: { id: number; text: string }[];
 };
 
+/** What a tool may do without him (hub/permissions.py). */
+export type Permission = "allow" | "ask" | "never";
+export type PermissionTool = { name: string; title: string; gate: Permission; ways: Permission[] };
+export type PermissionPart = { id: string; title: string; tools: PermissionTool[] };
+
 /** A yes he gave once that holds for one kind of action on one target (hub/standing.py). */
 export type StandingRule = {
   id: number;

@@ -1,0 +1,78 @@
+"""What he lets each tool do: Allow, Ask or Never, on top of what the tool itself says it does (hub/gate.py).
+
+A tool that changes something of his is allowed until he says otherwise, and one that speaks for him, pays, publishes or signs in
+asks. He can make any of them stricter. The second kind never becomes Allow as a whole: for one address or site there is
+Always on a card. Reading never asks, so tools that only read are not listed. The gate and `held` in hub/toolcall.py hold it for
+every brain. Tools of a connection have their own in hub/parts/connections.
+"""
+
+import json
+
+from . import components, settings, tools
+from .part import ACT, READ
+
+ALLOW, ASK, NEVER = "allow", "ask", "never"
+KEY = "gate.tools"
+REFUSED = "refused: he set {tool} to Never in Permissions, so it does not run. Tell him that in a line when he asked for it; do not reach the same end another way."
+
+
+class Problem(ValueError):
+    """A choice that a tool does not have."""
+
+
+def kept():
+    try:
+        found = json.loads(settings.get(KEY) or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
+def usual(tool):
+    return ALLOW if tool.does == ACT or callable(tool.does) else ASK
+
+
+def ways(tool):
+    return [ALLOW, ASK, NEVER] if usual(tool) == ALLOW else [ASK, NEVER]
+
+
+def of(tool):
+    """What he chose for this tool, or what it has by itself."""
+    chosen = kept().get(tool.name)
+    return chosen if chosen in ways(tool) else usual(tool)
+
+
+def asks(tool):
+    """Whether he wants to be asked about a tool that is allowed by itself."""
+    return usual(tool) == ALLOW and of(tool) == ASK
+
+
+def refusal(name):
+    tool = tools.get(name)
+    return REFUSED.format(tool=tool.name) if tool is not None and of(tool) == NEVER else None
+
+
+def listed():
+    """The tools that do something, by the part they belong to."""
+    groups = {}
+    for tool in tools.LISTED:
+        if tool.does == READ:
+            continue
+        owner = tools.OWNERS.get(tool.name) or "brain"
+        if not components.on(owner):
+            continue
+        group = groups.setdefault(owner, {"id": owner, "title": components.BY_ID[owner].title if owner in components.BY_ID else "Diablo", "tools": []})
+        group["tools"].append({"name": tool.name, "title": tool.name.replace("_", " ").capitalize(), "gate": of(tool), "ways": ways(tool)})
+    return list(groups.values())
+
+
+def choose(name, gate):
+    tool = tools.BY_NAME.get(name)
+    if tool is None or tool.does == READ:
+        raise KeyError(name)
+    if gate not in ways(tool):
+        raise Problem(f"{name} can be {' or '.join(ways(tool))}")
+    chosen = {each: value for each, value in kept().items() if each != name}
+    if gate != usual(tool):
+        chosen[name] = gate
+    settings.set_setting(KEY, json.dumps(chosen, sort_keys=True))

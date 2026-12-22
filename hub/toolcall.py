@@ -3,7 +3,7 @@
 import inspect
 from dataclasses import dataclass, field
 
-from . import character, components, events, gate, lockguard, outside, reading, streamer, tools
+from . import character, components, events, gate, lockguard, outside, permissions, reading, streamer, tools
 
 
 @dataclass
@@ -42,8 +42,8 @@ def off(name):
 
 
 def held(name, guard, arguments, where):
-    """Why this turn may not run the tool at all: it is off, his desk is locked, guests are over or he streams."""
-    return (off(name) or lockguard.refusal(name, guard, where, arguments) or character.refusal(name, guard, arguments, where)
+    """Why this turn may not run the tool at all: it is off, he set it to Never, his desk is locked, guests are over or he streams."""
+    return (off(name) or permissions.refusal(name) or lockguard.refusal(name, guard, where, arguments) or character.refusal(name, guard, arguments, where)
             or streamer.refusal(name, guard, arguments, where))
 
 
