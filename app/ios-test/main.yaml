@@ -14,10 +14,19 @@ appId: com.marcusrosado.diablo.next
 - extendedWaitUntil:
     visible: "Pair with your hub"
     timeout: 60000
-- waitForAnimationToEnd
+- tapOn: "ABCD-EFGH"
+- inputText: ${LINK}
+- extendedWaitUntil:
+    visible: ".*code=....-.... ?"
+    timeout: 60000
 - takeScreenshot: 02-pair
-- runFlow: { file: page.yaml, env: { PAGE: "${LINK}", SEES: "Pair with http.*", SHOT: "03-asks" } }
-- tapOn: { text: "Pair", retryTapIfNoChange: true }
+- tapOn: { text: "Pair", enabled: true, retryTapIfNoChange: true }
+- extendedWaitUntil:
+    visible: "Paired and ready, sir"
+    timeout: 60000
+- waitForAnimationToEnd
+- takeScreenshot: 03-paired
+- tapOn: { text: "Get started", retryTapIfNoChange: true }
 - extendedWaitUntil:
     visible: ".*need you"
     timeout: 60000

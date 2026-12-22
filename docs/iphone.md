@@ -21,7 +21,7 @@ Android belong to the old app. A new screen that needs an Android module goes on
 ## In CI
 
 `.github/workflows/iphone.yml` builds the app for the simulator, starts it there, pairs it with
-`web/dev/fakehub.py` by a link like the one in the QR code, opens each main screen, waits for its title and takes a picture (`app/ios-test/`). The pictures are the
+`web/dev/fakehub.py`, opens each main screen, waits for its title and takes a picture (`app/ios-test/`). The pictures are the
 run's artifact `iphone-screens`. It runs on a pull request that touches the iPhone's own files and on main
 for any change to `app/`. The native build takes a while, so the built app is cached under a
 fingerprint of everything native, and a change to the screens only swaps the JavaScript in it.

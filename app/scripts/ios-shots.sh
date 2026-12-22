@@ -18,13 +18,7 @@ print(found[-1]["udid"] if found else "")' "$want")
 [ -n "$id" ] || { echo "ios-shots.sh: no simulator called $want" >&2; exit 1; }
 xcrun simctl boot "$id" 2>/dev/null || true
 xcrun simctl bootstatus "$id" -b >/dev/null
-# A new simulator spends its first minutes setting itself up, and a tap takes half a minute meanwhile.
-for _ in $(seq 48); do
-  load=$(sysctl -n vm.loadavg | awk '{print int($2)}')
-  [ "$load" -lt "$(( $(sysctl -n hw.ncpu) * 2 ))" ] && break
-  sleep 5
-done
-echo "$(date +%T) the simulator is up, load $load"
+echo "$(date +%T) the simulator is up"
 xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batteryLevel 100 || true
 xcrun simctl install "$id" ios-build/Diablo.app
 

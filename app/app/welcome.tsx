@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
-import { BackHandler, Image, Platform, Pressable, Text, TextInput, View } from "react-native";
+import { BackHandler, Image, Keyboard, Platform, Pressable, Text, TextInput, View } from "react-native";
 import Animated, { FadeIn, FadeOut, SlideInLeft, SlideInRight, useSharedValue, withRepeat, withSequence, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -71,6 +71,12 @@ function TodayPreview() {
 function Pair() {
   const [code, setCode] = useState("");
   const s = useEngine((x) => ({ link: x.link, pairing: x.pairing }));
+  const pair = () => {
+    if (!code.trim()) return;
+    // An iPhone keeps its keyboard up, over the button that comes next, and has no back to close it.
+    if (Platform.OS === "ios") Keyboard.dismiss();
+    void engine.pairFrom(code.trim());
+  };
   return (
     <View style={{ width: "100%", maxWidth: 360, gap: space(3) }}>
       <Image source={face("expectant")} style={{ width: 72, height: 72, tintColor: color.hisLine, alignSelf: "center", marginBottom: space(4) }} accessibilityIgnoresInvertColors />
@@ -92,11 +98,11 @@ function Pair() {
         autoCapitalize={/[:/]/.test(code) ? "none" : "characters"}
         autoCorrect={false}
         lineBreakModeIOS="head"
-        onSubmitEditing={() => code.trim() && void engine.pairFrom(code.trim())}
+        onSubmitEditing={pair}
         style={{ height: 56, borderRadius: radius.field, backgroundColor: color.raised, borderWidth: 1, borderColor: color.line, paddingHorizontal: space(4), color: color.text, fontFamily: font.body, fontSize: 20, letterSpacing: 2, textAlign: "center" }}
       />
       <Pressable
-        onPress={() => code.trim() && void engine.pairFrom(code.trim())}
+        onPress={pair}
         disabled={!code.trim() || s.pairing.working}
         accessibilityRole="button"
         style={({ pressed }) => ({ height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center", backgroundColor: code.trim() ? color.text : color.press, opacity: pressed ? 0.8 : 1 })}
