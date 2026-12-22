@@ -26,6 +26,7 @@ const PATHS: Record<string, string> = {
   phone: "M7 2h10v20H7zM11 18h2",
   desktop: "M3 4h18v12H3zM8 20h8M12 16v4",
   laptop: "M5 5h14v10H5zM2 19h20",
+  other: "M5 5h14v14H5zM9.5 9.5h5v5h-5z",
   server: "M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01",
   menu: "M3 6h18M3 12h18M3 18h18",
   close: "M6 6l12 12M18 6L6 18",
