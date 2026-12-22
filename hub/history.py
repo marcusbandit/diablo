@@ -95,6 +95,16 @@ def tool_of(call):
     return row["tool"] if row else None
 
 
+def name_results(calls):
+    """Gives the tool of these calls, {call: tool}, to a result of theirs kept without one, and to its search row."""
+    with db.write() as conn:
+        for call, tool in calls.items():
+            row = conn.execute("SELECT id FROM steps WHERE call = ? AND kind = 'result' AND coalesce(tool, '') = ''", (_whole(str(call)),)).fetchone()
+            if row is not None and tool:
+                conn.execute("UPDATE steps SET tool = ? WHERE id = ?", (_whole(tool), row["id"]))
+                conn.execute(f"UPDATE steps_fts SET body = (SELECT {SEARCHED['steps_fts'][2]('r')} FROM steps r WHERE r.id = ?) WHERE rowid = ?", (row["id"], row["id"]))
+
+
 def words(query):
     found = re.findall(r"\w+", fold(query))
     content = [w for w in found if w not in STOP and len(w) > 1]
