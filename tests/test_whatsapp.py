@@ -184,6 +184,16 @@ class TestSpareNumber(Case):
         self.assertIsInstance(self.ended, bridge.Problem)
         self.assertIsNotNone(line.configured())
 
+    def test_it_starts_again_with_the_device_it_has(self):
+        async def then():
+            pass
+
+        for _ in range(2):
+            keeping._states.clear()
+            self.on_the_line(then)
+            self.assertIsInstance(self.ended, asyncio.CancelledError)
+        self.assertEqual(len([1 for call in self.bridge.calls if call[:2] == ("POST", "/devices")]), 1)
+
     def test_the_bridge_listens_here_alone_and_knows_its_secrets_from_the_environment(self):
         async def then():
             pass

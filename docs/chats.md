@@ -56,6 +56,35 @@ The bot does not ask for the message content intent. Discord gives it the text o
 no other. Its commands are Discord's own `/stop`, `/new`, `/status` and `/help`, whose answer only he sees. A line that breaks goes
 on where it stopped, so nothing said in between is lost. The token is in the keyring of the connections, as those of Slack are.
 
+## WhatsApp
+
+The hub becomes one of the linked devices of a number of his, like WhatsApp on a computer. He picks which number:
+
+| | A spare number | His own number |
+| --- | --- | --- |
+| He writes to | that number, from his own | his chat with himself |
+| Who is answered | the account that sent the pairing code | only he, and only in that chat |
+| If WhatsApp blocks it | he loses the spare one | he loses his own |
+
+A linked device or WhatsApp's own way for programs (the Cloud API):
+
+| | Linked device, what the hub does | Cloud API |
+| --- | --- | --- |
+| Needs | a phone that scans a code | a Meta business account, a number that is in no WhatsApp app, an address open to the internet |
+| Costs | nothing | each reply after a free amount a month, since October 2026 |
+| Risk | it is against WhatsApp's terms, which can block the number | Meta's terms leave no room for an assistant that talks about everything |
+
+The first needs no open port and no new account, so it is the one there is. The page says the risk before he starts and calls the spare
+number the safe one.
+
+The program is [GOWA](https://github.com/aldinokemal/go-whatsapp-web-multidevice). It is fetched when he sets WhatsApp up, only with the
+checksum in `hub/parts/whatsapp/bridge.py`, and runs only while the app is on. It listens on this machine alone, behind a password made
+anew each time, and what it tells the hub is signed. It keeps the keys of the linked device under `bridges/whatsapp` beside the
+database, readable by the hub's user alone, and no chats. Idle and not linked it took 39 MB on a PC. It does not start with less than
+360 MB free, and it is the first to go when the memory runs out, never the hub.
+
+WhatsApp signs a linked device out when the phone was away for about two weeks. The page says so, and he links it again.
+
 ## Adding one
 
 A part under `hub/parts/<id>/` that needs `component("chats")` and has the hook `"chat app": ".app:shown"`:
@@ -63,4 +92,6 @@ A part under `hub/parts/<id>/` that needs `component("chats")` and has the hook 
 - `app.py` gives an `App` of hub/chatapps.py: what he can do there, what it costs, the steps, and how it is tried and left.
 - A `Talk` (hub/parts/chats/talk.py) says how a text, a card, a picture and a voice note go out.
 - What comes in becomes a `Line` for `talk.heard`, and a tap goes to `chatapps.tap` once `talk.his` said yes.
+- An app that is linked with his phone puts the code to scan in its state (`keeping.say(..., scan=)`) and says what to press in `App.scan`.
+- A program it needs is a `program.Program` (hub/parts/chats/program.py) with the checksum of each build.
 - `keeping.keep` holds the line open, waits longer after each failure, and stops at once when the app refuses the key.

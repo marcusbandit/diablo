@@ -65,7 +65,7 @@ class Bridge:
                     if not self.events.empty():
                         raise Problem(0, "it stopped")
                     await asyncio.sleep(0.2)
-        if not any(isinstance(each, dict) and each.get("id") == DEVICE for each in known or []):
+        if not any(isinstance(each, dict) and each.get("id") == DEVICE for each in (known or {}).get("data") or []):
             await self.call("POST", "/devices", json={"device_id": DEVICE})
 
     async def status(self):

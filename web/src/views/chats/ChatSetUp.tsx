@@ -4,6 +4,7 @@ import { errorText, useHub } from "../../lib/hub";
 import { useToast } from "../../lib/toast";
 import { Icon } from "../../ui/Icon";
 import { Modal } from "../../ui/Modal";
+import { ScanCode } from "./ScanCode";
 import { WORDS, filled } from "./words";
 
 const W = WORDS.wizard;
@@ -52,8 +53,8 @@ export function ChatSetUp({ app, pairing, onChange, onClose }: { app: ChatApp; p
   }, [hub, app.id]);
   /** The line opens a moment after the keys are kept, and only then a code can be used. */
   useEffect(() => {
-    if (at === last && app.state === "on" && !code && !problem) void mint();
-  }, [at, last, app.state, code, problem, mint]);
+    if (at === last && app.state === "on" && app.pairs && !code && !problem) void mint();
+  }, [at, last, app.state, app.pairs, code, problem, mint]);
   useEffect(() => {
     if (at === last && app.owned && app.since !== before) setPaired(true);
   }, [at, last, app.owned, app.since, before]);
@@ -104,7 +105,9 @@ export function ChatSetUp({ app, pairing, onChange, onClose }: { app: ChatApp; p
     }
   };
 
-  const title = paired ? filled(W.done, { name }) : at === last ? filled(W.code, { name }) : filled(W.title, { name });
+  /** An app he links with his phone shows a code to scan before it is on, and only then the one that says whose account is his. */
+  const scanning = at === last && app.scan && app.state !== "on" ? app.scan : null;
+  const title = paired ? filled(W.done, { name }) : scanning ? filled(W.scan, { name }) : at === last ? filled(W.code, { name }) : filled(W.title, { name });
   const trouble = problem || (at === last && app.state === "problem" ? app.problem : "");
   return (
     <Modal label={title} className="plan-modal" onClose={() => (busy ? undefined : onClose())}>
@@ -170,7 +173,27 @@ export function ChatSetUp({ app, pairing, onChange, onClose }: { app: ChatApp; p
                 <Icon name="copy" size={14} /> {W.copy}
               </button>
             ) : null}
-            {step.fields.map((field) => (
+            {step.fields.map((field) =>
+              field.choices ? (
+                <div key={field.key} className="chat-choice" role="radiogroup" aria-label={step.do[0]}>
+                  {field.choices.map((each) => (
+                    <label key={each.value}>
+                      <input
+                        type="radio"
+                        name={field.key}
+                        value={each.value}
+                        checked={values[field.key] === each.value}
+                        disabled={busy}
+                        onChange={() => {
+                          setValues((before) => ({ ...before, [field.key]: each.value }));
+                          setProblem("");
+                        }}
+                      />
+                      {each.label}
+                    </label>
+                  ))}
+                </div>
+              ) : (
               <label key={field.key} className="plan-field wide">
                 <span>{field.label}</span>
                 <input
@@ -187,7 +210,24 @@ export function ChatSetUp({ app, pairing, onChange, onClose }: { app: ChatApp; p
                   }}
                 />
               </label>
-            ))}
+              ),
+            )}
+          </div>
+        ) : scanning ? (
+          <div className="plan-body chat-scan">
+            {trouble ? null : <ScanCode code={scanning.code} />}
+            {trouble || !scanning.code ? null : (
+              <ol>
+                {scanning.do.map((each) => (
+                  <li key={each}>{each}</li>
+                ))}
+              </ol>
+            )}
+            {trouble ? null : (
+              <span className="chat-wait" role="status">
+                <span className="chat-pulse" aria-hidden /> {scanning.code ? W.scan_waiting : W.fetching}
+              </span>
+            )}
           </div>
         ) : (
           <div className="plan-body chat-pair">
@@ -215,6 +255,12 @@ export function ChatSetUp({ app, pairing, onChange, onClose }: { app: ChatApp; p
             <button type="button" className="button primary" onClick={onClose}>
               {W.finish}
             </button>
+          ) : scanning ? (
+            trouble ? (
+              <button type="button" className="button primary" onClick={() => go(0)}>
+                {WORDS.again}
+              </button>
+            ) : null
           ) : at === last ? (
             <>
               <button type="button" className="button" disabled={app.state !== "on"} onClick={() => void mint()}>

@@ -31,6 +31,7 @@ class Bridge:
         self.data = None
         self.process = None
         self.starts = 0
+        self.added = False
         self.good_s = 20
 
     def __call__(self, request):
@@ -40,6 +41,8 @@ class Bridge:
             return httpx.Response(200, content=PNG)
         fields, files = read(request)
         self.calls.append((request.method, path, fields))
+        if path == "/send/chat-presence":
+            return answer({})
         if path.startswith("/send/"):
             self.sent.append({"kind": path.removeprefix("/send/"), "files": files, **fields})
             return answer({"message_id": f"OUT{len(self.sent)}"})
@@ -51,9 +54,13 @@ class Bridge:
             place.parent.mkdir(parents=True, exist_ok=True)
             place.write_bytes(self.media[name])
             return answer({"file_path": f"statics/media/{name}.bin"})
+        if (request.method, path) == ("POST", "/devices"):
+            if self.added:
+                return httpx.Response(409, json={"code": "ALREADY_EXISTS"})
+            self.added = True
         if path.endswith("/logout"):
             self.linked = False
-        return answer({"/devices": [], "/devices/hub/login": {"qr_link": "http://127.0.0.1/statics/code.png", "qr_duration": self.good_s},
+        return answer({"/devices": {"data": [{"id": "hub", "state": "disconnected"}] if self.added else []}, "/devices/hub/login": {"qr_link": "http://127.0.0.1/statics/code.png", "qr_duration": self.good_s},
                        "/devices/hub/status": {"is_connected": self.linked, "is_logged_in": self.linked, "jid": ME.replace("@", ":7@") if self.linked else ""}}.get(path))
 
     @contextlib.asynccontextmanager
