@@ -38,6 +38,14 @@ either: its hooks, its plain orders and its replies to a line stay out, all but 
 is stored right or watch what still runs (`KEPT` in hub/parts). A card he was shown before stays open and says why its part
 cannot carry it out. A standby answers for a part it lacks itself, since the main hub may have it. Listeners to `question` follow on the next start, as loops do.
 
+A tool of a part that is on can still be off by itself, when his desktop cannot do what it needs. The ears
+say what the desk's platform has got with every report (`can`, docs/platform.md), and the hub keeps the last
+word (hub/deskcan.py), so nothing changes while the desk sleeps. Only a plain "no" takes a tool away: a desk
+that never said, as an older one, and a capability it did not mention both count as there. The answer to a call
+says what is missing: "focus_window is off: His desk is set up, but this needs mouse and keyboard input on the
+desktop, which it has not got." A pack goes when the desk can run none of the tools it names. `GET /v1/components`
+gives these per component as `lacks`, `{tool: [what it lacks]}`, and `python -m hub.components` prints them.
+
 | Component | What it is | Needs | Brings |
 |---|---|---|---|
 | brain | Brain and memory, the core | Claude Code logged in on this box, or `brain.backend` api with `llm_api_key` | panels today, usage |
@@ -271,6 +279,8 @@ reference, `".file:name"` in the same folder:
 - `refreshes` names the panel that shows what it changes, `busy` says what the hub is doing
   meanwhile, and `brain` is `session` or `api` for a tool only one of the two has. The rest stands
   in hub/part.py.
+- `desk` names what the tool needs his desktop to do, `desk=("windows", "input")`, in the capabilities of
+  docs/platform.md. A part that is nothing without one puts `desk("overlay")` among its `needs` instead.
 - `shell` says the tool runs its `command` as a shell line, `here` or on the `host` it is given, so the
   guards read it (docs/rules.md). `guests` holds it back from a spoken turn while guests are over.
 
