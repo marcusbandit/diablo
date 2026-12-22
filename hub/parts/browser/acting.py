@@ -21,7 +21,6 @@ ROUNDS = 4
 WAIT_S = 100
 LINE_CHARS = 180
 KEEP_S = 3600
-UNSURE = ("crashed", "slow", "stopped")
 _began = {}
 
 TOOLS = owner.fill_all([
@@ -130,7 +129,7 @@ def with_yes(send, turn):
                 store.give_back(taken)
             problem.done = done
             raise
-        if taken and not found.get("done") and (found.get("asks") or found.get("stuck") not in (None, *UNSURE)):
+        if taken and not found.get("done") and (found.get("asks") or found.get("stuck") not in (None, *link.UNSURE)):
             store.give_back(taken)
         done += int(found.get("done") or 0)
         asks = found.get("asks")
@@ -162,10 +161,12 @@ def act(steps, turn):
     try:
         found, done, asked = with_yes(lambda at, yes: link.ask("/act", {"who": turn.conv, "steps": steps[at:], "yes": yes, "sites": link.sites()}, wait=WAIT_S), turn)
     except Problem as problem:
-        if problem.code in UNSURE:
+        if problem.code in link.UNSURE:
             return f"{problem} What came of the steps is not known, so read the page before you do anything again."
         return f"{problem.done or 'Nothing'} {'of the steps were' if problem.done else 'was'} done. {problem}"
     about = f"All {done} steps are done." if done == len(steps) else f"{done} of {len(steps)} steps are done, and step {done + 1} is not."
+    if done < len(steps) and found.get("stuck") in link.UNSURE:
+        about = f"{done} of {len(steps)} steps are done, and whether step {done + 1} was is not known, so look before you do it again."
     if asked:
         about = f"{about} {asked}"
     elif found.get("stuck"):

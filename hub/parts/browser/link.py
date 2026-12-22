@@ -9,6 +9,7 @@ from .words import said
 KEYS = "browser"
 HEADER = "X-Browser-Key"
 CONNECT_S, ANSWER_S = 6, 75
+UNSURE = ("crashed", "slow", "stopped")
 
 
 class Problem(Exception):

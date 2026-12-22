@@ -387,10 +387,18 @@ class WhatHeDoes(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.window.act("main", [{"do": "click", "on": "e9999"}]))["stuck"], "no_such")
 
     async def test_a_page_that_dies_after_a_step_does_not_hide_that_it_was_taken(self):
-        self.enterContext(mock.patch.object(window, "READ_S", 3))
-        await self.open("http://garden.example.com/freezes")
-        found = await self.act({"do": "click", "on": "Show more"})
+        await self.open()
+        with mock.patch.object(self.window, "read", side_effect=window.Trouble("crashed")):
+            found = await self.act({"do": "click", "on": "Help"})
         self.assertEqual((found["done"], found["stuck"], found["text"]), (1, "crashed", ""))
+
+    async def test_a_page_that_freezes_on_a_step_is_given_up(self):
+        self.enterContext(mock.patch.object(window, "READ_S", 3))
+        self.enterContext(mock.patch.object(window, "ACT_S", 5))
+        await self.open("http://garden.example.com/freezes")
+        self.assertIn((await self.act({"do": "click", "on": "Show more"}))["stuck"], ("slow", "crashed"))
+        await self.open()
+        self.assertIn("Your plan", self.text)
 
 
 @unittest.skipUnless(READY, "needs Chrome, bwrap and playwright")

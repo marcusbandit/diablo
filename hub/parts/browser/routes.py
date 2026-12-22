@@ -3,7 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, StrictBool
 
-from ... import settings
+from ... import devices, settings
 from ...web import for_desk, require_token
 from ..connections.gateway import Turn
 from . import acting, link, opening, setup, store
@@ -46,7 +46,7 @@ def refuse(code):
 
 def his(caller):
     """Only a device he paired may set it up. The hub's token, which his brain can reach, may not."""
-    if caller.get("master"):
+    if not devices.his(caller):
         refuse("device")
 
 

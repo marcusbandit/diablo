@@ -86,5 +86,5 @@ may use it. Closing it or switching it off on the Browser page ends whatever it 
 
 ## Who may do what
 
-Only a device the owner paired may set it up or switch it on. The hub's own token, which a session can reach, may switch it
+Only a device that counts as the owner's (`devices.his`) may set it up or switch it on. One that still waits for his approval may not. The hub's own token, which a session can reach, may switch it
 off and close it. It can also not change any setting under `browser.` (Part.his in hub/part.py). Switching it off closes what is open at once.
