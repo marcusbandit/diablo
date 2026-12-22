@@ -28,6 +28,7 @@ PROBLEMS = {
     "missing": "This hub does not have that chat app.",
     "off": "Set it up first.",
     "fields": "Fill in every field.",
+    "signs": "{label} has a character that does not belong in it. Copy it again.",
     "starts": "{label} should start with {starts}.",
     "broke": "The connection to {name} dropped. Trying again.",
 }
