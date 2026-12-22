@@ -437,12 +437,14 @@ class Vault:
         return sorted(covered)
 
     async def picture(self, page, take):
-        """A picture with every place covered that shows a value. `take` makes it, given what to cover. The elements are marked, so that they
-        stay covered when the page moves them, and are looked for again afterwards. Raises Refused for a page that keeps making new ones or has
+        """A picture with every place covered that shows a value. `take` makes it, given what to cover and the style that hides the same places,
+        since text may stick out of the box of its element. The elements are marked, so that they stay covered when the page moves them, and
+        are looked for again afterwards. Raises Refused for a page that keeps making new ones or has
         one where no script can look, and Error for a frame that cannot be asked, since then there is no picture."""
         if not self.values():
-            return await take([])
+            return await take([], "")
         name = f"data-{secrets.token_hex(8)}"
+        hidden = ", ".join(f"[{name}]{below}{part}" for below in ("", " *") for part in ("", "::before", "::after", "::marker")) + " { visibility: hidden !important; transition: none !important }"
         for _ in range(LOOKS):
             if await self.behind(page):
                 break
@@ -450,7 +452,7 @@ class Vault:
             for frame in frames:
                 await frame.evaluate(COVER, [await self.places_on(frame), name])
             try:
-                taken = await take([frame.locator(f"[{name}]") for frame in frames])
+                taken = await take([frame.locator(f"[{name}]") for frame in frames], hidden)
                 now = [frame for frame in page.frames if not frame.is_detached()]
                 if set(now) <= set(frames) and not any([await frame.evaluate(BARE, [await self.places_on(frame), name]) for frame in now]) and not await self.behind(page):
                     return taken
@@ -539,7 +541,7 @@ class Typist:
         """While it is on, no page is opened with a saved value on its way there but one that `fits` lets through, whatever the form or its
         button say and wherever the site sends it on. The driver shows only the first address of a request, so a page is also watched by
         the browser's own means, which name every address after a redirect. Raises Refused at the end when one was stopped."""
-        context, stopped, watched = self.tab.page.context, [], {}
+        context, stopped, watched, before = self.tab.page.context, [], {}, []
 
         def takes_it(address, headers, body):
             return not fits(address) and self.vault.on_it("\n".join((address, *headers.values(), body)))
@@ -570,12 +572,10 @@ class Typist:
 
         async def frames():
             """Watches the frames that run in a process of their own, which the watch on the page does not see. Anew each time, since a frame may
-            have moved to another process."""
+            have moved to another process, and the old watch stays on until the end, so that there is no moment without one."""
             for frame in self.tab.page.frames[1:]:
-                old = watched.pop(frame, None)
-                with contextlib.suppress(Error):
-                    if old:
-                        await old.detach()
+                if frame in watched:
+                    before.append(watched.pop(frame))
                 with contextlib.suppress(Error):
                     await watch(frame)
 
@@ -601,7 +601,7 @@ class Typist:
             yield
         finally:
             self.watch_frames = None
-            for tool in watched.values():
+            for tool in [*before, *watched.values()]:
                 with contextlib.suppress(Error):
                     await tool.detach()
             with contextlib.suppress(Error):

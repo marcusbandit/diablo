@@ -987,9 +987,24 @@ class SigningIn(unittest.IsolatedAsyncioTestCase):
         await self.window.open("main", "http://garden.example.com/")
         self.assertEqual(await self.covered(tab, "each => each.tagName"), [])
 
+    async def test_text_that_sticks_out_of_its_box_is_not_in_the_picture(self):
+        await self.window.open("main", "http://bank.example.org/spills")
+        tab = await self.window.tab("main")
+        self.assertEqual(await self.dark(tab, await self.window.look(tab)), 0)
+        self.window.vault.keep_login("bank.example.org", "alex", "Another 12")
+        self.assertGreater(await self.dark(tab, await self.window.look(tab)), 500)
+
+    async def dark(self, tab, picture):
+        """How many dark dots a picture has, which on a white page is its text."""
+        import base64
+
+        return await tab.page.evaluate("""async picture => { const image = new Image(); image.src = 'data:image/jpeg;base64,' + picture; await image.decode();
+          const canvas = document.createElement('canvas'); canvas.width = image.width; canvas.height = image.height; const pen = canvas.getContext('2d'); pen.drawImage(image, 0, 0);
+          const dots = pen.getImageData(0, 0, image.width, image.height).data; let dark = 0; for (let at = 0; at < dots.length; at += 4) dark += dots[at] < 120; return dark; }""", base64.b64encode(picture).decode())
+
     async def covered(self, tab, what):
         """What the places say of themselves that a picture of the page covers."""
-        async def take(covers):
+        async def take(covers, style):
             return [each for cover in covers for each in await cover.evaluate_all(f"all => all.map({what})")]
 
         return await self.window.vault.picture(tab.page, take)
@@ -1002,7 +1017,7 @@ class SigningIn(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await tab.page.evaluate("[...document.querySelectorAll('p')].flatMap(each => each.getAttributeNames())"), ["id", "id"])
         await self.window.open("main", "http://bank.example.org/again")
 
-        async def slow(covers):
+        async def slow(covers, style):
             await tab.page.wait_for_timeout(100)
             return [await cover.evaluate_all("all => all.map(each => each.tagName)") for cover in covers]
 

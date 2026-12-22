@@ -64,6 +64,9 @@ PAGES = {
     "bank.example.org/again": ("Moves", """<h1>Moves</h1><div></div><script>setInterval(() => { document.querySelector('div').innerHTML = '<p>Tulip-Fern 77&amp;</p>'; }, 20)</script>"""),
     "bank.example.org/ways": ("Ways", """<style>#drawn::after { content: attr(data-v) }</style><h1>Ways</h1><p id=plain>Tulip-Fern 77&amp;</p><p id=coded>?pw=Tulip-Fern%2077%26</p><p id=drawn data-v="Tulip-Fern 77&amp;">It is </p>
 <img id=gone src=/no-such alt="Tulip-Fern 77&amp;" width=200 height=40><ul><li id=one>Tulip-Fern</li><li id=two>77&amp;</li></ul>"""),
+    "bank.example.org/spills": ("Spills", """<style>#before::before { content: "Tulip-Fern 77&"; position: absolute } p { height: 30px }</style><p id=narrow style="width:40px;white-space:nowrap">Tulip-Fern 77&amp;</p>
+<p id=flat style="height:0">Tulip-Fern 77&amp;</p><p></p><p><span id=none style="display:contents">Tulip-Fern 77&amp;</span></p><p id=before></p>
+<p id=parts style="height:0;visibility:hidden"><b style="visibility:visible">Tulip-Fern</b> <b style="visibility:visible">77&amp;</b></p>"""),
     "bank.example.org/closed": ("Closed", """<h1>Closed</h1><div id=host></div><script>const root = host.attachShadow({mode: 'closed'}); setTimeout(() => { root.innerHTML = '<p>Tulip-Fern 77&amp;</p>'; }, 50)</script>"""),
     "bank.example.org/long": ("Long", """<h1>Long</h1><a href="/again?from=""" + "m" * 250 + """&amp;pw=Tulip-Fern+77%26">Again</a><form method=post action=/note><p>""" + "m" * 487 + """ Tulip-Fern 77&amp;</p><button>Send</button></form>"""),
     "bank.example.org/choose": ("Bank", """<h1>Your password</h1><form method=post action=/choose><label>Password <input type=password name=pw></label><label>Repeat password <input type=password name=again></label><button>Save</button></form>"""),
