@@ -4,7 +4,7 @@ should hear of a change at once."""
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, StrictBool
 
 from ... import artifacts, streamer
@@ -66,8 +66,9 @@ def _tried(work, *args, **kwargs):
 
 
 @router.get("/v1/artifacts")
-def listing(q: str = "", deleted: bool = False, caller: dict = Depends(require_token)):
-    return for_desk(caller, {"artifacts": artifacts.listing(q[:200], deleted)})
+def listing(q: str = "", deleted: bool = False, kind: str = "", limit: int = Query(500, ge=1, le=5000), caller: dict = Depends(require_token)):
+    found = artifacts.listing(q[:200], deleted, limit + 1, kind)
+    return for_desk(caller, {"artifacts": found[:limit], "more": len(found) > limit})
 
 
 @router.post("/v1/artifacts/tool")
