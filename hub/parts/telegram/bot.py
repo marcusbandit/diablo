@@ -212,9 +212,10 @@ async def answer_card(question, choice):
 
 
 async def card_said(message, text):
-    """Whether this message was a short yes or no to such a card, and is answered."""
+    """Whether this message was a short yes or no to such a card, and is answered. A reply to a message from before the card never is."""
     card, choice = await asyncio.to_thread(answerjudge.card_said, text)
-    if card is None:
+    replied, sent = message.reply_to_message, ((card or {}).get("telegram") or {}).get("message")
+    if card is None or replied is not None and (sent is None or replied.message_id < sent):
         return False
     try:
         told = await answer_card(card, choice)
