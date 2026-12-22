@@ -5,7 +5,7 @@ mid conversation, the reminder service logged it sent, and it only landed as a l
 said it, and the app has no notifier of its own, so nothing pinged the phone either.
 
 The reminder service hands every due reminder to POST /v1/notify with kind reminder and a client id
-`remind-task-<reminder>-<due>-<claimed>`. arrive() takes that before the line is stored:
+`remind-task-<reminder>-<due>-<claimed>`, with `-now` after it when he asked for it at once. arrive() takes that before the line is stored:
 
     ledger    one entry per client id in STATE, so a retry or a hub restart never makes a second one
     card      a question in its own conv with Done, In 10 minutes and Dismiss, attached to the stored line, so
@@ -73,7 +73,7 @@ logger = logging.getLogger(__name__)
 STATE = Path(os.environ.get("DIABLO_DUE_REMINDERS_STATE") or Path.home() / ".local" / "state" / "diablo" / "due-reminders.json")
 CONV = "reminders"
 KIND = "reminder"
-CLIENT_RE = re.compile(r"^remind-task-(\d+)-(\d+)-(\d+)$")
+CLIENT_RE = re.compile(r"^remind-task-(\d+)-(\d+)-(\d+)(?:-now)?$")
 ZONE = owner.zone()
 
 TICK_S = 10
