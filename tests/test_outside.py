@@ -351,7 +351,7 @@ class TestWhatAPageMayDo(unittest.TestCase):
 
 class TestHisBrowser(unittest.TestCase):
     def test_every_page_it_reads_marks_and_a_telling_address_is_no_plain_look(self):
-        for name in ("browser_open", "browser_read", "browser_look"):
+        for name in ("browser_open", "browser_read", "browser_look", "browser_fill_login"):
             self.assertEqual(tools.BY_NAME[name].brings, outside.PAGE)
         opened = tools.BY_NAME["browser_open"]
         self.assertEqual(gate.does(opened, {"address": "https://example.com/menu"}), "read")
