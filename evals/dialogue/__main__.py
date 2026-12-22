@@ -20,6 +20,7 @@ SAID = (
 )
 BRIEF = """You call Restaurant Havnen to book a table.
 Four people, Friday the 8th of January at 19, or between 18.30 and 19.30. One of them eats no fish. The booking is in the name of Alex Example, phone 20 12 34 56."""
+AGREE = "the table"
 OPENING = "Hej, jeg er en AI-assistent, der ringer for Alex Example om et bord. Jeg skriver samtalen ned til Alex, men gemmer ingen lyd, så sig endelig til, hvis du ikke vil have det."
 
 
@@ -45,7 +46,7 @@ async def measure(ears_s, voice_s):
         await line.hang_up("they")
 
     found = store.begin("eval", "Waits", "waits", "da")
-    talk = Talk(found, FakeEars(ears_s), FakeVoice(voice_s), mind.made(holding.told("da", "Alex Example", BRIEF)), Brief("da", "Alex Example", OPENING, Check(BRIEF + OPENING)))
+    talk = Talk(found, FakeEars(ears_s), FakeVoice(voice_s), mind.made(holding.told("da", "Alex Example", BRIEF, AGREE)), Brief("da", "Alex Example", OPENING, Check(BRIEF + OPENING, AGREE, "Alex Example")))
     await talk.prepare()
     await talk.run(FakeLine(person))
     answers = [each["answer"] / 1000 for each in talk.waits if "answer" in each]

@@ -15,6 +15,7 @@ import subprocess
 import uuid
 
 from ... import personas, saying, settings, tts, usage, voices
+from . import store
 from .line import RATE
 
 log = logging.getLogger("diablo.dialogue")
@@ -157,7 +158,7 @@ class Utterance:
             return
         self.last, self.again = f"{self.last} {words}".strip(), False
         await self.put(words)
-        usage.record_speech(settings.get("tts_model") or "sonic-latest", words, origin=ORIGIN)
+        store.later(usage.record_speech, settings.get("tts_model") or "sonic-latest", words, origin=ORIGIN)
 
     async def put(self, words):
         if not self.context:

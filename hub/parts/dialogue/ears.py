@@ -30,7 +30,8 @@ class Deaf(Exception):
 
 
 class Ears:
-    """Takes their sound and reads it. `clip` is what they said in this go and `text` its newest reading."""
+    """Takes their sound and reads it. `clip` is what they said in this go, `text` its newest reading, and `length` how much sound it was so far. `go` counts
+    the goes, so a reading that comes back too late is known for one."""
 
     def __init__(self, language="", read=None):
         self.language = language
@@ -38,8 +39,12 @@ class Ears:
         self.clip = bytearray()
         self.lead = bytearray()
         self.done, self.text = "", ""
-        self.failed = 0
+        self.failed = self.read_away = self.go = 0
         self.heard_s = 0.0
+
+    @property
+    def length(self):
+        return self.read_away + len(self.clip)
 
     def warm(self):
         """Has the Whisper of his own box load its model, which takes some seconds, before the line is open."""
@@ -71,7 +76,7 @@ class Ears:
 
     async def look(self):
         """All they said in this go, as it reads now. Raises Deaf when it could not be read three times in a row."""
-        pcm = bytes(self.clip)
+        pcm, go = bytes(self.clip), self.go
         if seconds(pcm) < SHORTEST_S:
             return self.whole(self.text)
         try:
@@ -84,10 +89,13 @@ class Ears:
                 raise
             return self.whole(self.text)
         self.heard_s += seconds(pcm)
+        if go != self.go:
+            return ""
         self.text = " ".join(text.split())
         if seconds(pcm) > LONGEST_S:
             self.done, self.text = self.whole(self.text), ""
             del self.clip[:len(pcm)]
+            self.read_away += len(pcm)
         return self.whole(self.text)
 
     def whole(self, text):
@@ -97,6 +105,8 @@ class Ears:
         """They are done: the next sound begins a new go."""
         self.clip.clear()
         self.done = self.text = ""
+        self.read_away = 0
+        self.go += 1
 
 
 def ready():

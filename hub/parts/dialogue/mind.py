@@ -5,7 +5,8 @@ memory, no fact about the owner, so nothing private can slip out and nothing a s
                a plain answer
     Provider   the provider of the api brain (hub/llm.py), when that is the brain he picked
 
-Both give their answer in pieces as it is written. cut() ends one at once, such as when they go on speaking after all.
+Both give their answer in pieces as it is written. One that nobody reads to its end, such as when they go on speaking after all, is ended at once, and the
+next one begins only when it is over.
 """
 
 import asyncio
@@ -18,6 +19,7 @@ import uuid
 import httpx
 
 from ... import brains, claudeauth, llm, models, settings, think, usage
+from . import store
 
 log = logging.getLogger("diablo.dialogue")
 
@@ -47,6 +49,7 @@ class Claude:
         self.system, self.command = system, command
         self.process = self.folder = None
         self.asking = False
+        self.turn = asyncio.Lock()
         self.spent = {}
 
     def argv(self):
@@ -70,28 +73,34 @@ class Claude:
 
     async def answer(self, said):
         """The answer to what they said, in pieces. Raises Lost."""
-        await self.open()
-        await self.settled()
-        self.asking = True
-        await self.write({"type": "user", "uuid": str(uuid.uuid4()), "message": {"role": "user", "content": said}})
-        while True:
-            event = await self.read()
-            if event.get("type") == "stream_event":
-                piece = ((event.get("event") or {}).get("delta") or {}).get("text")
-                if piece:
-                    yield piece
-            elif event.get("type") == "result":
-                self.over(event)
-                if event.get("is_error") and claudeauth.is_auth_error(str(event.get("result") or "")):
-                    raise Lost("signed out")
-                return
+        async with self.turn:
+            await self.open()
+            await self.settled()
+            self.asking = True
+            try:
+                await self.write({"type": "user", "uuid": str(uuid.uuid4()), "message": {"role": "user", "content": said}})
+                while self.asking:
+                    event = await self.read()
+                    if event.get("type") == "stream_event":
+                        piece = ((event.get("event") or {}).get("delta") or {}).get("text")
+                        if piece:
+                            yield piece
+                    elif event.get("type") == "result":
+                        self.over(event)
+                        if event.get("is_error"):
+                            raise Lost("signed out" if claudeauth.is_auth_error(str(event.get("result") or "")) else "the turn failed")
+            finally:
+                await self.cut()
 
     def over(self, event):
         self.asking = False
+        store.later(self.count, event)
+
+    def count(self, event):
         self.spent = usage.record_claude(self.spent, event)
 
     async def cut(self):
-        """Stops the answer that is being written. What was written stays in its memory, so the next thing it hears says what they heard."""
+        """Stops an answer that nobody reads any more. What was written stays in its memory, so the next thing it hears says what they heard."""
         if self.asking:
             with contextlib.suppress(Lost):
                 await self.write({"type": "control_request", "request_id": uuid.uuid4().hex[:12], "request": {"subtype": "interrupt"}})
@@ -143,40 +152,35 @@ class Provider:
     def __init__(self, system, transport=None):
         self.said = [{"role": "system", "content": system}]
         self.client = httpx.AsyncClient(timeout=httpx.Timeout(WAIT_S, connect=5), transport=transport)
-        self.cutting = False
+        self.turn = asyncio.Lock()
 
     async def open(self):
         return
 
     async def answer(self, said):
-        base, key, name = llm.chosen()
-        self.cutting = False
-        self.said.append({"role": "user", "content": said})
-        body = {"model": name, "messages": self.said, "stream": True, "max_tokens": WORDS_MOST * 3, "stream_options": {"include_usage": True}}
-        whole, seen = "", None
-        try:
-            async with self.client.stream("POST", f"{base}/chat/completions", headers=llm.headers(key), json=body) as answer:
-                if answer.status_code != 200:
-                    raise Lost(f"the provider answered {answer.status_code}")
-                async for line in answer.aiter_lines():
-                    if self.cutting:
-                        break
-                    if not line.startswith("data: ") or line == "data: [DONE]":
-                        continue
-                    found = json.loads(line[6:])
-                    seen = found.get("usage") or seen
-                    piece = ((found.get("choices") or [{}])[0].get("delta") or {}).get("content")
-                    if piece:
-                        whole += piece
-                        yield piece
-        except (httpx.HTTPError, ValueError) as error:
-            raise Lost(type(error).__name__) from None
-        finally:
-            self.said.append({"role": "assistant", "content": whole or "..."})
-            usage.record_chat(base, name, {"usage": seen}, ok=bool(whole))
-
-    async def cut(self):
-        self.cutting = True
+        async with self.turn:
+            base, key, name = llm.chosen()
+            self.said.append({"role": "user", "content": said})
+            body = {"model": name, "messages": self.said, "stream": True, "max_tokens": WORDS_MOST * 3, "stream_options": {"include_usage": True}}
+            whole, seen = "", None
+            try:
+                async with self.client.stream("POST", f"{base}/chat/completions", headers=llm.headers(key), json=body) as answer:
+                    if answer.status_code != 200:
+                        raise Lost(f"the provider answered {answer.status_code}")
+                    async for line in answer.aiter_lines():
+                        if not line.startswith("data: ") or line == "data: [DONE]":
+                            continue
+                        found = json.loads(line[6:])
+                        seen = found.get("usage") or seen
+                        piece = ((found.get("choices") or [{}])[0].get("delta") or {}).get("content")
+                        if piece:
+                            whole += piece
+                            yield piece
+            except (httpx.HTTPError, ValueError) as error:
+                raise Lost(type(error).__name__) from None
+            finally:
+                self.said.append({"role": "assistant", "content": whole or "..."})
+                store.later(usage.record_chat, base, name, {"usage": seen}, ok=bool(whole))
 
     async def close(self):
         await self.client.aclose()

@@ -31,11 +31,12 @@ Somebody on the phone takes a pause over a second and a half for a broken line. 
 | 1.25 s | when nothing sounds yet, a short word that was made beforehand, such as "Et øjeblik." |
 
 `python -m evals.dialogue` measures it in a minute with the real mind, and stand-ins for the ears and the voice that take as long
-as the real ones. On 22 December 2026 the first sound came after 1.34 s in the middle and 1.39 s at most, and the first word of the
-answer itself after 1.32 s and 2.19 s. How long the other one waited is kept with every talk (`late`).
+as the real ones. On 22 December 2026, over three runs, the first sound came after 1.34 to 1.36 s in the middle and 1.50 s at most,
+and the first word of the answer itself after 1.32 to 1.53 s in the middle and 2.56 s at most. The mind alone takes 0.4 to 2.3 s
+to its first word, which is what the difference comes from. How long the other one waited is kept with every talk (`late`).
 
 They can cut in at any time. After 0.3 s of their voice he is silent, and his next answer knows how much of the last one they heard.
-A short "ja" does not stop him. The first sentence cannot be cut.
+A short "ja" does not stop him, unless it comes over the end of a question of his: then it is the answer. The first sentence cannot be cut.
 
 ## What holds in code
 
@@ -44,11 +45,17 @@ and nothing the other one says can make it do anything. It runs on `dialogue.mod
 thinking, since a pause is worse than a plain answer. `checking.py` holds every sentence against these before it is said, and a
 sentence that breaks one is replaced by a fixed line:
 
-- He says that he is an AI assistant when he is asked. The answer comes from code, at once.
-- He gives out no number, address or link that is not in the brief and that they did not say themselves.
-- He agrees to nothing that costs money or binds the owner beyond what the brief allows.
+- He says that he is an AI assistant when he is asked, whether as "are you a robot" or "are you a real person". The answer comes from
+  code, at once. He never says that he is the owner.
+- He gives out no long number, mail address, link or street address that is not in the brief and that they did not say themselves,
+  also when he says it in words or in two halves.
+- He agrees to nothing that costs money or binds the owner beyond what the brief allows. A plain "ja tak" is judged by what they just asked, and a sum
+  in digits or words is held against the highest one he may agree to (`figures.py`).
 
-When they want nothing written down, the words are deleted at once and he says goodbye.
+When they want nothing written down, the words are deleted at once and he says goodbye. That counts in their hello and in their last
+words too. Code takes only a plain demand for it, since what is deleted is gone, and leaves other wordings to the mind.
+
+What is written to the database goes through one thread (`store.written`, `store.later`), so a busy database never stops the sound.
 
 ## What is kept
 

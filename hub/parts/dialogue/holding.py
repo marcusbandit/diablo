@@ -21,7 +21,7 @@ def told(language, owner, brief, agree="", more=""):
 async def hold(dialogue, language, owner, brief, opening, agree="", more="", **how):
     """A talk with everything started that takes seconds to start. `how` goes on to Brief. Close it with Talk.close() when no line came."""
     talk = Talk(dialogue, ears.Ears(language), voice.made(language), mind.made(told(language, owner, brief, agree, more)),
-                Brief(language, owner, opening, Check(f"{brief}\n{opening}", agree), **how))
+                Brief(language, owner, opening, Check(f"{brief}\n{opening}", agree, owner), **how))
     try:
         await talk.prepare()
     except BaseException:
