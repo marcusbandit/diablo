@@ -1,10 +1,12 @@
 DELETE /v1/approvals/rules/{rule_id} revoke_rule require_token
 DELETE /v1/calendars/{account_id} remove require_token
+DELETE /v1/chatapps/{app_id} leave require_token
 DELETE /v1/connections/{connection_id} remove require_token
 DELETE /v1/devices/{device_id} revoke_device require_token
 DELETE /v1/group/lines clear his require_token
 DELETE /v1/group/members/{member} remove his require_token
 DELETE /v1/keys/{service} remove_key require_token
+DELETE /v1/orders/{number} delete_order require_token
 DELETE /v1/phone/recipes/{name} phone_recipe_remove require_token
 DELETE /v1/pins/{message_id} drop_pin require_token
 DELETE /v1/queue/{client_id} take_back require_token
@@ -36,6 +38,7 @@ GET /v1/camera/frame camera_frame require_token
 GET /v1/camera/stream camera_stream require_token
 GET /v1/camera/vision camera_vision require_token
 GET /v1/character read_character require_token
+GET /v1/chatapps list_chats require_token
 GET /v1/chats/{chat_id}/entries chat_entries require_token
 GET /v1/claude/auth claude_auth require_token
 GET /v1/coach coach_view require_token
@@ -76,6 +79,8 @@ GET /v1/messages list_messages require_token
 GET /v1/modules list_modules require_token
 GET /v1/needs list_needs require_token
 GET /v1/offline offline_snapshot require_token
+GET /v1/orders list_orders require_token
+GET /v1/orders/{number}/runs order_runs require_token
 GET /v1/pair/ask/{ask_id} pair_ask_status open
 GET /v1/pair/status pair_status require_token
 GET /v1/people/chat-images people_chat_images require_token
@@ -132,6 +137,7 @@ PATCH /v1/artifacts/{artifact_id} change require_token
 PATCH /v1/calendars/{account_id}/{calendar_id} change require_token
 PATCH /v1/connections/{connection_id} change require_token
 PATCH /v1/facts/{fact_id} edit_fact require_token
+PATCH /v1/orders/{number} change_order require_token
 PATCH /v1/schedules/{number} change_schedule require_token
 PATCH /v1/skills/{name} switch require_token
 PATCH /v1/threads/{thread_id} patch_thread require_token
@@ -148,10 +154,14 @@ POST /v1/browser/stop stop require_token
 POST /v1/calendars add require_token
 POST /v1/calendars/sign-in sign_in require_token
 POST /v1/calendars/signed-in signed_in_by_hand require_token
+POST /v1/calendars/wishes wish require_token
 POST /v1/calendars/{account_id}/check check require_token
 POST /v1/camera/power camera_power require_token
 POST /v1/chat chat require_token
 POST /v1/chat/completions chat_completions require_api_token
+POST /v1/chatapps/{app_id} set_up require_token
+POST /v1/chatapps/{app_id}/check check require_token
+POST /v1/chatapps/{app_id}/code new_code require_token
 POST /v1/chats/{chat_id}/settle settle_chat require_token
 POST /v1/claude/login claude_login require_token
 POST /v1/claude/login/code claude_login_code require_token
@@ -196,6 +206,10 @@ POST /v1/meals meals_log require_token
 POST /v1/meals/photo meals_photo require_token
 POST /v1/messages post_message require_token
 POST /v1/notify notify require_token
+POST /v1/orders add_order require_token
+POST /v1/orders/mcp mcp open
+POST /v1/orders/propose propose_order require_token
+POST /v1/orders/{number}/{verb} act_on_order require_token
 POST /v1/pair pair open
 POST /v1/pair/ask pair_ask open
 POST /v1/pair/code pair_code require_token

@@ -1,9 +1,11 @@
 import type { CameraStatus } from "./camera";
 import type { SaidHistory, SaidStanding } from "./practice";
+import type { NewOrder, Order, OrderList } from "./orders";
 import type { ComingTimes, NewSchedule, Schedule, ScheduleChange, ScheduleList, ScheduleRun, WholeRun } from "./schedules";
 import { sseParser } from "./sse";
 import type { Artifact, ArtifactAbout, ArtifactHead, ArtifactListed } from "./artifacts";
 import type { BrainChoices, BrainPart, BrainPatch, FallbackCase, Fallbacks, KeyRow, ModelInfo, SettingRow, SettingsInfo } from "./settings";
+import type { ChatApp, ChatCode, ChatStep } from "./chats";
 import type { OwnBrowser } from "./browser";
 import type { Connection, ConnectionChange, ConnectionTool, Gate, NewConnection, SignInStart } from "./connections";
 import type { GroupRoom } from "./group";
@@ -168,6 +170,26 @@ export class Hub {
 
   async scheduleRun(id: string): Promise<WholeRun> {
     return (await this.request<{ run: WholeRun }>("GET", `/v1/schedules/runs/${encodeURIComponent(id)}`)).run;
+  }
+
+  orders(): Promise<OrderList> {
+    return this.request("GET", "/v1/orders");
+  }
+
+  addOrder(made: NewOrder): Promise<{ order: Order }> {
+    return this.request("POST", "/v1/orders", made);
+  }
+
+  changeOrder(id: number, change: Partial<NewOrder>): Promise<{ order: Order }> {
+    return this.request("PATCH", `/v1/orders/${id}`, change);
+  }
+
+  actOnOrder(id: number, act: "pause" | "resume" | "try" | "delete"): Promise<{ order: Order }> {
+    return act === "delete" ? this.request("DELETE", `/v1/orders/${id}`) : this.request("POST", `/v1/orders/${id}/${act}`);
+  }
+
+  async orderRuns(id: number, limit = 10): Promise<ScheduleRun[]> {
+    return (await this.request<{ runs: ScheduleRun[] }>("GET", `/v1/orders/${id}/runs?limit=${limit}`)).runs;
   }
 
   /** Makes a waiting device his. Only a device that already is may say so. */
@@ -420,6 +442,28 @@ export class Hub {
 
   async removeKey(id: string): Promise<KeyRow[]> {
     return (await this.request<{ keys: KeyRow[] }>("DELETE", `/v1/keys/${encodeURIComponent(id)}`)).keys;
+  }
+
+  async chatApps(): Promise<ChatApp[]> {
+    return (await this.request<{ apps: ChatApp[] }>("GET", "/v1/chatapps")).apps;
+  }
+
+  async setUpChatApp(id: string, values: Record<string, string>): Promise<ChatApp[]> {
+    return (await this.request<{ apps: ChatApp[] }>("POST", `/v1/chatapps/${encodeURIComponent(id)}`, { values }, { timeoutMs: 45_000 })).apps;
+  }
+
+  /** Tries what he typed so far. The steps as they are from here on. */
+  async checkChatApp(id: string, values: Record<string, string>): Promise<ChatStep[]> {
+    return (await this.request<{ steps: ChatStep[] }>("POST", `/v1/chatapps/${encodeURIComponent(id)}/check`, { values }, { timeoutMs: 45_000 })).steps;
+  }
+
+  /** A code he sends the bot, so it knows his account. */
+  chatCode(id: string): Promise<ChatCode> {
+    return this.request("POST", `/v1/chatapps/${encodeURIComponent(id)}/code`);
+  }
+
+  async leaveChatApp(id: string): Promise<ChatApp[]> {
+    return (await this.request<{ apps: ChatApp[] }>("DELETE", `/v1/chatapps/${encodeURIComponent(id)}`)).apps;
   }
 
   connections(): Promise<Connection[]> {
