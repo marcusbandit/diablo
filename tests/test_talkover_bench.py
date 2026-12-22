@@ -1,0 +1,104 @@
+"""The bench for talking over him (evals/talkover) on made-up tones: no model, no voice and no microphone."""
+
+import unittest
+from unittest import mock
+
+import numpy as np
+
+from evals.talkover import replay, room, run
+from voice.modules.talkover import talkover
+
+RATE = room.RATE
+HIM, THEM = 1500.0, 3000.0
+
+
+def tone(hz, seconds, level=0.1):
+    return (level * np.sin(2 * np.pi * hz * np.arange(int(seconds * RATE)) / RATE)).astype(np.float32)
+
+
+def strength(clip, hz):
+    t = np.arange(len(clip)) / RATE
+    return 2.0 * abs(np.mean(clip * np.exp(-2j * np.pi * hz * t)))
+
+
+class ToneVAD:
+    def reset(self):
+        pass
+
+    def prob(self, chunk):
+        return 1.0 if max(strength(chunk, HIM), strength(chunk, THEM)) > 0.02 else 0.0
+
+
+class Canceller:
+    """Takes the echo out: the bench's own mic is behind the speakers by the lead alone."""
+
+    def process(self, mic, far):
+        return mic
+
+    def close(self):
+        pass
+
+
+def voice(clip):
+    return 0.6 if strength(clip, HIM) > strength(clip, THEM) else 0.05
+
+
+def reply(seconds=8.0, lines=3):
+    return [{"audio": tone(200.0, seconds), "words": [["word", n, n + 0.8] for n in range(int(seconds))]} for _ in range(lines)]
+
+
+class TestRoom(unittest.TestCase):
+    def test_a_signal_goes_through_the_room_as_one_convolution(self):
+        rng = np.random.default_rng(1)
+        ir, sound = room.response(3), rng.standard_normal(room.STEP * 40).astype(np.float32)
+        through = room.Convolver(ir)
+        steps = np.concatenate([through.step(sound[at:at + room.STEP]) for at in range(0, len(sound), room.STEP)])
+        np.testing.assert_allclose(steps, np.convolve(sound, ir)[:len(steps)], atol=1e-4)
+
+    def test_talk_is_put_at_a_level(self):
+        self.assertAlmostEqual(room.talk_db(room.at_level(tone(440.0, 2.0), -31.0)), -31.0, places=2)
+
+
+class TestScenes(unittest.TestCase):
+    def setUp(self):
+        for patch in (mock.patch.object(room, "noise_filter", room.Bypass), mock.patch.object(room.echo, "Speex", Canceller)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.rng = np.random.default_rng(0)
+        self.tools = (ToneVAD(), voice, lambda clip: "turn the lamp off", lambda answer: 0.3)
+
+    def test_a_cut_in_is_caught_and_timed_from_the_first_word(self):
+        clip = np.concatenate([np.zeros(RATE // 2, dtype=np.float32), tone(HIM, 3.0)])
+        found = run.cut_in(self.rng, reply(), clip, 0.5, *self.tools)
+        self.assertTrue(found["caught"])
+        self.assertFalse(found["early"])
+        self.assertLess(found["quiet_s"], 0.4)
+        self.assertLess(found["stop_s"], 1.4)
+        self.assertGreater(strength(found["lead"], HIM), 0.02)
+
+    def test_somebody_else_is_a_dip_and_no_stop(self):
+        near = np.zeros(20 * RATE, dtype=np.float32)
+        near[6 * RATE:9 * RATE] = tone(THEM, 3.0)
+        found = run.others(self.rng, reply(lines=4), near, *self.tools)
+        self.assertEqual((found["hushes"], found["cuts"]), (1, 0))
+        self.assertGreater(found["held"], 0.1)
+        self.assertEqual(dict(found["why"]), {"somebody else": 1})
+
+    def test_every_reply_is_listened_to_by_a_watch_of_its_own(self):
+        made = []
+
+        def make(*args, **kwargs):
+            made.append(talkover.Watch(*args, **kwargs))
+            return made[-1]
+
+        replay.play(reply(4.0, lines=9), np.zeros(38 * RATE, dtype=np.float32), *self.tools[:3], room.response(0) * 0.01, self.tools[3], make=make, reply_s=10.0)
+        self.assertEqual(len(made), 3)
+
+    def test_the_first_words_kept(self):
+        self.assertEqual(run.first_kept("Can you turn it down?", "you turn it down"), (2, 3))
+        self.assertEqual(run.first_kept("Stop.", "stop"), (1, 1))
+        self.assertEqual(run.first_kept("", "stop"), (0, 0))
+
+
+if __name__ == "__main__":
+    unittest.main()

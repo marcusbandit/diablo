@@ -1502,7 +1502,9 @@ def say_burst(mic, speaker, jobs, parts, cfg, detector, tap):
         if closing and not cut:
             # A reply of its own, so a cut in it is never taken for a cut in an answer.
             MORE["on"] = False
-            cut = bool(say_answer(mic, speaker, REST_IN_CHAT, cfg, detector, tap, timeline.Timeline()))
+            last = timeline.Timeline()
+            last.note(persona=speaking_as(tl))
+            cut = bool(say_answer(mic, speaker, REST_IN_CHAT, cfg, detector, tap, last))
     finally:
         MORE["on"] = False
         with _state_lock:

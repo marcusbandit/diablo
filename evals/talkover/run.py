@@ -1,0 +1,73 @@
+"""The scenes and what comes of them.
+
+A cut-in is the owner starting to talk at some moment of a reply; it is caught when the reply stops within LATE_S.
+Everything else is a stretch of replies with something else in the room, in which any stop is a false one. Every
+scene draws its own room, how loud the speakers are in the mic and how much they distort, and where in the reply it begins.
+"""
+
+import collections
+import difflib
+import re
+
+import numpy as np
+
+from voice.modules.talkover import talkover
+
+from . import replay, room
+
+RATE = room.RATE
+LATE_S = 4.0
+ECHO_DB = (-52.0, -34.0)
+BEND = (1.0, 3.0)
+
+
+def heard_words(text):
+    return re.findall(r"[^\W_]+(?:'[^\W_]+)*", str(text or "").lower().replace("’", "'"))
+
+
+def first_kept(reference, found, most=3):
+    """How many of the first words of the reference stand in what was found, of how many."""
+    said, got = heard_words(reference), heard_words(found)
+    blocks = difflib.SequenceMatcher(a=said, b=got, autojunk=False).get_matching_blocks()
+    first = min(most, len(said))
+    return sum(1 for a, _, size in blocks for at in range(a, a + size) if at < first), first
+
+
+def speakers_in(rng, reply, response=None):
+    """A room for this scene, scaled so the reply comes back into the mic at some level in ECHO_DB."""
+    ir = room.response(int(rng.integers(1 << 31)), rt60=rng.uniform(0.2, 0.5), direct=rng.uniform(0.3, 0.8)) if response is None else response
+    if response is not None:
+        return ir
+    return ir * 10.0 ** ((rng.uniform(*ECHO_DB) - room.talk_db(reply)) / 20.0)
+
+
+def cut_in(rng, replies, clip, onset_s, vad, voice, read, delay, response=None, bed=None, media=None, seconds=7.0, wary=False):
+    """One cut-in: the clip, whose first word starts onset_s in, begins somewhere in the reply."""
+    at = rng.uniform(4.0, 6.0)
+    near = np.zeros(int((at + seconds) * RATE), dtype=np.float32) if bed is None else bed[:int((at + seconds) * RATE)].copy()
+    start = int((at - onset_s) * RATE)
+    piece = clip[:len(near) - start]
+    near[start:start + len(piece)] += piece
+    played = replay.play(replies, near, vad, voice, read, speakers_in(rng, replies[0]["audio"], response), delay, stop_at_cut=True, media=media,
+                         seed=int(rng.integers(1 << 31)), wary=wary, bend=rng.uniform(*BEND))
+    hush = next((t for t, what, _ in played.events if what == talkover.HUSH and t >= at), None)
+    stop = next((t for t, what, _ in played.events if what == talkover.CUT and t >= at), None)
+    row = {"caught": stop is not None and stop - at <= LATE_S, "early": any(t < at for t, _, _ in played.events),
+           "quiet_s": None if hush is None else hush - at, "stop_s": None if stop is None else stop - at,
+           "events": [(round(t - at, 2), what, why) for t, what, why in played.events]}
+    if row["caught"]:
+        stamp, lead, last = played.leads[-1]
+        row.update(score=last.score, lead=lead, said=near[int(max(0.0, at - 0.3) * RATE):int(stamp * RATE)], text=last.text)
+    return row
+
+
+def others(rng, replies, near, vad, voice, read, delay, response=None, media=None):
+    """A stretch with something else in the room: how often he went quiet for it, and how often he stopped."""
+    first = replies[0]["audio"]
+    played = replay.play(replies, near, vad, voice, read, speakers_in(rng, first, response), delay, media=media,
+                         seed=int(rng.integers(1 << 31)), bend=rng.uniform(*BEND))
+    count = collections.Counter(what for _, what, _ in played.events)
+    return {"seconds": played.seconds, "talked": played.talked, "hushes": count[talkover.HUSH], "cuts": count[talkover.CUT], "looks": played.looks,
+            "why": collections.Counter(why for _, what, why in played.events if what == talkover.GO_ON),
+            "said": [(round(t, 1), last.score, last.text) for t, _, last in played.leads],
+            "held": sum(b - a for (a, what, _), (b, _, _) in zip(played.events, played.events[1:]) if what == talkover.HUSH)}

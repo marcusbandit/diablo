@@ -278,14 +278,15 @@ class TestEarsSayEveryAnswer(unittest.TestCase):
     """Five turns, each slower than INLINE_WAIT_S, through the real answer_or_background and
     say_ready: every answer said as a reply of its own, after the last one is in."""
 
-    def burst(self, replies, cut_on=None):
-        clock = Clock()
+    def burst(self, replies, cut_on=None, persona=None):
+        clock, self.voices = Clock(), []
         group = burst.Burst(clock=clock)
         gates = {name: threading.Event() for name in replies}
         told, saved = [], []
 
         def speak(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
             told.append((words, tl.info.get("who"), ears.MORE["on"]))
+            self.voices.append(tl.info.get("persona"))
             return tl.info.get("who") == cut_on
 
         with mock.patch.object(ears, "PENDING", group), mock.patch.object(ears, "INLINE_WAIT_S", 0.05), \
@@ -300,7 +301,7 @@ class TestEarsSayEveryAnswer(unittest.TestCase):
                     gates[name].wait(2)
                     return replies[name]
                 tl = timeline.Timeline()
-                tl.note(who=name, client_id=f"ears-{name}")
+                tl.note(who=name, client_id=f"ears-{name}", **({"persona": persona} if persona else {}))
                 self.assertIsNone(ears.answer_or_background(work, tl, f"order {name}"))
                 jobs.append(group.jobs[-1])
                 clock.now += 1
@@ -329,7 +330,9 @@ class TestEarsSayEveryAnswer(unittest.TestCase):
         self.assertEqual(hub.report_place.call_args.kwargs["state"], "none")
 
     def test_what_did_not_fit_is_said_to_be_in_the_chat(self):
-        told, _, hub = self.burst({"A": "The oven is off.", "B": " ".join(f"Step {n} went well." for n in range(80)) + " Shall I go on?", "C": "Done."})
+        long = " ".join(f"Step {n} went well." for n in range(80)) + " Shall I go on?"
+        told, _, hub = self.burst({"A": "The oven is off.", "B": long, "C": "Done."}, persona="milim")
+        self.assertEqual(self.voices, ["milim"] * 3)
         self.assertEqual([who for _, who, _ in told], ["C", "B", None])
         self.assertEqual(told[1][0][-1], "Shall I go on?")
         self.assertEqual(told[-1], (ears.REST_IN_CHAT, None, False))
