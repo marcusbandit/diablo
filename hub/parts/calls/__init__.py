@@ -32,7 +32,7 @@ PART = Part(
     packs=(
         Pack(
             name="calls",
-            what="calling somebody on the phone",
+            what="phoning people",
             when="he asks for somebody to be called, or for something that takes a phone call, or asks about a call you made",
             tools=("call_make", "call_follow"),
             text=".charter:pack",

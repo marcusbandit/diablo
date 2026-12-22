@@ -37,9 +37,7 @@ CODE_CHARS = 20000
 VISUAL_BYTES = 64 * 1024
 POLICY = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; "
           "font-src data:; form-action 'none'")
-THEME = {"bg": "#0f1114", "raised": "#181b1f", "sunken": "#08090b", "ink": "#f1ebe4", "muted": "#a3abb5", "faint": "#6b7480",
-         "line": "#262b31", "accent": "#a98fe0", "ok": "#63c7a4", "warn": "#e9b44c", "fail": "#f4708f",
-         "font-sans": "system-ui, sans-serif", "font-mono": "ui-monospace, monospace"}
+THEME = {**hubvisuals.THEME, "font-sans": "system-ui, sans-serif", "font-mono": "ui-monospace, monospace"}
 HEAD = (f'<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="{POLICY}">'
         + "<style>:root{" + "".join(f"--{name}:{value};" for name, value in THEME.items()) + "color-scheme:dark}"
         + "html,body{background:var(--bg);color:var(--ink);font-family:var(--font-sans)}</style>")

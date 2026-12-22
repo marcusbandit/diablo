@@ -20,13 +20,16 @@ says so. Meetings that come can be called off on the Meetings page. One at a tim
 ## What he does there
 
 - He is called "Diablo, AI assistant for ...". On joining he writes in the chat what he is, for whom, that he takes notes, that no
-  sound is kept, and how to say no. Who comes later is told again, at most once a minute.
+  sound is kept, and how to say no. Who comes later is told again, at most once a minute. What the chat does not take within
+  20 seconds he says out loud.
 - He speaks only when somebody says his name, out loud or in the chat, and then to that. He knows what was said in the meeting and what
   the card says he may tell, and can agree to nothing.
 - When somebody says or writes that they want nothing written down, the words are deleted and he leaves. He says so in the chat, and
-  out loud only when they spoke to him.
+  out loud only when they spoke to him. The plain ways to say it are known at once (`checking.py`). A line that may mean it in other
+  words is looked at by Claude beside the talk (`objecting.py`): one that speaks of notes, recording or the assistant, and for three
+  minutes after the notice any refusal. When Claude does not answer, such a refusal counts as a no.
 - He leaves when told, when the meeting ends, a minute and a half after everybody else is gone, after a quarter of an hour when nobody
-  came, and at the longest time (`meetings.most_hours`, 3).
+  came, at the longest time (`meetings.most_hours`, 3), and when he switches meetings off.
 - What was said is a stranger's words for the brain (hub/outside.py), in `meeting_follow` and in the result.
 
 The owner follows it live in the web app and on his phone, has him say a line, and can have him leave.
@@ -34,7 +37,8 @@ The owner follows it live in the web app and on his phone, has him say a line, a
 ## Afterwards
 
 `notes.py` reads the words once and writes an artifact: when and who, decisions, who does what, what is open, and the notes by
-subject. The words themselves go after 90 days (`dialogue.keep_days`), as those of a call. A hub that restarts in the middle leaves the meeting
+subject. That runs beside the loop, so the next meeting does not wait for it. When he did not hear a meeting to its end, he says so. The words themselves go
+after 90 days (`dialogue.keep_days`), as those of a call, and the names of who was there go with them. A hub that restarts in the middle leaves the meeting
 and makes the notes from what it has. The hub holds its own restart back while he sits in one.
 
 ## What the rules say
@@ -63,13 +67,18 @@ leaves. systemd holds port 8764 and starts the service on the first request (`di
 after the last meeting. One meeting at a time. When the hub's line is gone for 20 seconds he leaves by himself.
 
 `box/parcel.py` names the files to send: those in the folder and three of the browser's (`outfit.sh`, `inside.py`,
-`outside.py`). `install.sh` is the browser's in its shape, with a folder, a key and an environment of its own.
+`outside.py`). It is brought up to date on its own, but never while he sits in a meeting or one begins within a quarter of an
+hour. `install.sh` is the browser's in its shape, with a folder, a key and an environment of its own.
 
 ## Where the page may go
 
 A link is opened only when one of the services in `box/rooms.py` takes it, by its exact host and path. Of what follows the
 path only the passcode is kept, never a token that stands for a person. The page itself can not leave the hosts of its
 service: every address it wants to go to is looked at first. When it wants to go to a sign-in, he stops and says so.
+
+Everything else on the page, such as frames, scripts, pictures and sockets, goes through one door (`box/reach.py`) that connects only to
+the hosts and networks the service itself names for firewalls. A host that is missing there stands in the log as
+"refused a host that is not one of the service", and the fix is one word in its table.
 
 He never gets around a waiting room, a sign-in or a captcha. He waits in a waiting room for up to 30 minutes and ends at
 the other two. The browser does not hide that it is driven by a program, and he joins under the name the hub gives.
@@ -152,4 +161,4 @@ machine.
 No page of Meet, Zoom or Teams that starts or joins a meeting was ever opened to build this. So these are open: whether
 each service lets this browser in, whether its sound comes through over TCP in the browser (Zoom says so of its programs,
 not of its web page), whether every name in `SIGNS` is right, whether the structure of their chat and their list of people
-reads as expected, whether their page shows who speaks, and what their own scripts add to memory and CPU.
+reads as expected, whether their page shows who speaks, whether a page needs a host that is missing in `box/reach.py`, and what their own scripts add to memory and CPU.

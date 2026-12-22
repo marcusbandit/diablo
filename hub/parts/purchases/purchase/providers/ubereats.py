@@ -11,7 +11,7 @@ the taste profile (hub/parts/taste/taste.py), plus whatever the brain passes in 
 import uuid
 from pathlib import Path
 
-from ..... import parts
+from ..... import components, parts
 from ....food import food
 from ..base import Cart, Line, Offer, Placed, Provider, ProviderError, Status
 
@@ -157,6 +157,9 @@ class UberEats(Provider):
     NAME = "ubereats"
     TITLE = "Uber Eats"
     WHAT = "food delivered from restaurants near him"
+
+    def ready(self):
+        return "" if components.on("food") else "food orders are not set up"
 
     def post(self, endpoint, body, lat, lon):
         try:

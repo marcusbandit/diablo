@@ -35,6 +35,8 @@ WHY_NOT = {
     "crashed": "The meeting page broke down.",
     "early": "The meeting was over before anybody else was there.",
 }
+BROKE = "I lost it at {time}, so I did not hear the rest."
+LONGEST = "I left at {time}, since I had been there as long as I may."
 CUT = "The hub restarted in the middle of it."
 STOPPED = "You called it off before I was in."
 UNKEPT = "Somebody did not want it written down, so I deleted my notes and left."
@@ -45,6 +47,7 @@ KEPT = "The notes are here."
 PROBLEMS = {
     "device": "You can only do that on an approved device.",
     "busy": "It is already being set up.",
+    "sitting": "Diablo sits in a meeting right now. Set it up again when it is over.",
     "box_away": "{box} does not answer. It is probably off.",
     "unknown_box": "{box} is not one of your computers any more. Pick another one on the Browser page.",
     "no_systemd": "{box} does not run systemd for your user, which this needs.",

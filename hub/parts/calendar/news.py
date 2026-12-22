@@ -5,6 +5,7 @@ Diablo changed himself is left out."""
 
 import collections
 import datetime as dt
+import re
 import threading
 import time
 
@@ -14,6 +15,8 @@ MINE_S = 30 * 60
 WAITING_MOST = 200
 NEW, MOVED, CANCELLED, OTHER = "new", "moved", "cancelled", "other"
 WHEN, WHAT = ("start", "end", "day", "last"), ("title", "place", "note")
+
+WAY = re.compile(r"\s*https://\S+\s*")
 
 _lock = threading.Lock()
 _mine = {}
@@ -51,7 +54,13 @@ def done(known):
 
 
 def _differs(old, new, fields):
-    return any(old.get(name) != new.get(name) for name in fields)
+    return any(old.get(name) != new.get(name) and not (name == "note" and _way_added(old.get(name), new.get(name))) for name in fields)
+
+
+def _way_added(old, new):
+    """Whether a note only got the link to its online meeting at its end, which the hub itself writes there (shape.with_way)."""
+    old, new = str(old or ""), str(new or "")
+    return new.startswith(old) and bool(WAY.fullmatch(new[len(old):]))
 
 
 def _his(had, now, marked):

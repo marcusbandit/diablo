@@ -337,6 +337,22 @@ def test_in_a_meeting_everybody_gets_their_own_words(pause, late, slow):
     assert who_said(held) == [("Bo", "Jeg foreslår 40000 kroner til foråret og det nye skilt."), ("Karen", "Det er fint med mig. Jeg sender tallene på fredag.")]
 
 
+@pytest.mark.parametrize("pause", [0.1, 0.3, 0.5])
+def test_in_a_meeting_a_short_sentence_stays_with_the_one_who_said_it_when_the_next_name_comes_first(pause):
+    async def people(line):
+        line.name = "Bo"
+        await line.say("Jeg sender tallene fredag.")
+        await asyncio.sleep(pause)
+        line.name = "Karen"
+        await asyncio.sleep(0.1)
+        await line.say("Det er fint med mig.")
+        await asyncio.sleep(3)
+        await line.hang_up("they")
+
+    held = talk(people, "Tak.", named=("Diablo",), opening="", greeted=False)
+    assert who_said(held) == [("Bo", "Jeg sender tallene fredag."), ("Karen", "Det er fint med mig.")]
+
+
 def test_in_a_meeting_he_answers_also_when_another_one_speaks_right_after_the_question():
     async def people(line):
         line.name = "Bo"

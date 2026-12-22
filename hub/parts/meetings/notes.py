@@ -1,6 +1,7 @@
 """What came of a meeting, as a document of his."""
 
 import datetime as dt
+import re
 
 from ... import owner, parts
 from ..dialogue import summing
@@ -31,6 +32,7 @@ SCHEMA = {
     },
     "required": ["result", "decisions", "todo", "open", "topics"],
 }
+SIGNS, BEGINS = re.compile(r"([\\`*_\[\]<>|~])"), re.compile(r"^(\d*)([#+.)=-])")
 TASK = "Write the notes of this online meeting. Say who said something where that is known and matters, and leave out small talk."
 
 
@@ -42,11 +44,12 @@ async def read(row):
 
 
 def plain(text):
-    return " ".join(str(text or "").split())
+    """A piece of the notes as words alone. It comes from what strangers said and what they call themselves, so no sign in it may make a link or a heading."""
+    return BEGINS.sub(r"\1\\\2", SIGNS.sub(r"\\\1", " ".join(str(text or "").split())))
 
 
 def bullets(lines):
-    return "\n".join(f"- {line}" for line in map(plain, lines) if line)
+    return "\n".join(f"- {line}" for line in lines if line)
 
 
 def task(each):
@@ -59,9 +62,9 @@ def written(row, found, ended):
     zone = owner.zone()
     began, over = (dt.datetime.fromtimestamp(each, zone) for each in (row["joined"] or row["at"], ended))
     head = f"{began:%A %-d %B %Y, %H:%M} to {over:%H:%M}, {SERVICES[row['service']]}"
-    parts_ = [("", "\n\n".join(each for each in (head, ", ".join(map(plain, row["people"]))) if each)), ("Decisions", bullets(found["decisions"])),
-              ("Who does what", bullets(task(each) for each in found["todo"] if plain(each.get("what")))), ("Open", bullets(found["open"])),
-              ("Notes", "\n\n".join(f"### {plain(each['title'])}\n\n{bullets(each['points'])}" for each in found["topics"] if bullets(each["points"])))]
+    parts_ = [("", "\n\n".join(each for each in (head, ", ".join(map(plain, row["people"]))) if each)), ("Decisions", bullets(map(plain, found["decisions"]))),
+              ("Who does what", bullets(task(each) for each in found["todo"] if plain(each.get("what")))), ("Open", bullets(map(plain, found["open"]))),
+              ("Notes", "\n\n".join(f"### {plain(each['title'])}\n\n{points}" for each in found["topics"] if (points := bullets(map(plain, each["points"])))))]
     return "\n\n".join(f"## {title}\n\n{words}" if title else words for title, words in parts_ if words)
 
 

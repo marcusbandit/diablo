@@ -6,6 +6,7 @@ import contextlib
 import datetime as dt
 import json
 import sqlite3
+import threading
 import time
 import types
 
@@ -21,7 +22,7 @@ from hub.parts.dialogue import store as said
 from hub.parts.dialogue.checking import Check
 from hub.parts.dialogue.line import FRAME
 from hub.parts.dialogue.talk import Brief, Talk
-from hub.parts.meetings import PART, asking, notes, routes, seats, setup, sitting, store, tool
+from hub.parts.meetings import PART, asking, notes, objecting, routes, seats, setup, sitting, store, tool
 from hub.parts.meetings.words import NAMES
 
 LINK = "https://meet.google.com/abc-defg-hij"
@@ -36,7 +37,10 @@ class Room(FakeLine):
 
     def __init__(self, script):
         super().__init__(script)
-        self.names, self.state, self.on_chat = ["Bo", "Karen"], "in", None
+        self.names, self.state, self.on_chat, self.told = ["Bo", "Karen"], "in", None, False
+
+    def just_told(self):
+        return self.told
 
 
 @pytest.fixture(autouse=True)
@@ -55,7 +59,8 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(owner, "called", lambda: "Alex")
     monkeypatch.setattr(think, "ask", lambda *_, **__: FOUND)
     paired("http://203.0.113.5:8764")
-    sitting._going.update(loop=None, wake=None, meeting="", talk=None, joining=None, stopped="")
+    sitting._going.update(loop=None, wake=None, meeting="", talk=None, joining=None, stopped="", leaving=None)
+    sitting._telling.clear()
     monkeypatch.setattr(said, "TRIES", (0.1, 0.1))
     talk.live.clear()
     yield types.SimpleNamespace(told=told, changes=changes)
@@ -93,9 +98,26 @@ def sat(monkeypatch, script, answers="Tak.", arguments=None, beside=None):
 
     async def go():
         await asyncio.gather(sitting.one(store.get(meeting)), *([beside(seen)] if beside else []))
+        await sitting.all_told()
 
     run(go())
     return store.get(meeting), seen
+
+
+def alone(meeting):
+    async def go():
+        await sitting.one(store.get(meeting))
+        await sitting.all_told()
+
+    asyncio.run(go())
+
+
+def tidied():
+    async def go():
+        await sitting.tidy()
+        await sitting.all_told()
+
+    asyncio.run(go())
 
 
 async def nobody(line):
@@ -213,6 +235,180 @@ def test_when_somebody_wants_no_notes_they_are_deleted_and_he_goes(monkeypatch, 
     assert "sletter mine noter" in seen.line.written[-1] and seen.line.hears() == ""
 
 
+@pytest.mark.parametrize("words", ["I don't want that.", "Det vil jeg ikke have.", "Kan vi slippe for den der robot?"])
+def test_a_no_in_words_nobody_thought_of_is_understood_without_his_name(monkeypatch, world, words):
+    looked = []
+
+    def ask(system, prompt, *_):
+        if system != objecting.SYSTEM:
+            return FOUND
+        looked.append(json.loads(prompt))
+        return {"objects": True}
+
+    monkeypatch.setattr(think, "ask", ask)
+
+    async def people(line):
+        line.told = True
+        await line.say("Budgettet er 40000 kroner.")
+        await asyncio.sleep(3)
+        line.on_chat("Karen", words)
+        await asyncio.sleep(30)
+
+    row, seen = sat(monkeypatch, people)
+    assert looked[0]["marked lines"] == [words] and "Jeg skriver noter" in looked[0]["what the assistant told them"] and "They: Budgettet er 40000 kroner." in looked[0]["lines before"]
+    assert said.lines(row["dialogue"]) == [] and not row["artifact"] and "deleted my notes" in world.told[0][0] and "sletter mine noter" in seen.line.written[-1] and not seen.mind.asked
+
+
+def test_only_lines_that_may_be_a_no_are_looked_at_and_a_refusal_counts_when_nobody_can_tell(monkeypatch, world):
+    looked = []
+
+    def ask(system, prompt, *_):
+        if system != objecting.SYSTEM:
+            return FOUND
+        looked.append(json.loads(prompt)["marked lines"])
+        raise RuntimeError("signed out")
+
+    monkeypatch.setattr(think, "ask", ask)
+
+    async def people(line):
+        line.on_chat("Bo", "Budgettet er ikke 40000.")
+        line.on_chat("Bo", "Vi optager en demo på fredag.")
+        await asyncio.sleep(5)
+        assert not line.ended
+        line.told = True
+        line.on_chat("Karen", "Nej, det er jeg ikke med på.")
+        await asyncio.sleep(30)
+
+    row, _ = sat(monkeypatch, people)
+    assert looked == [["Vi optager en demo på fredag."], ["Nej, det er jeg ikke med på."]] and not said.get(row["dialogue"])["kept"]
+
+
+def test_a_no_with_the_last_words_still_counts(monkeypatch, world):
+    monkeypatch.setattr(think, "ask", lambda system, *_: {"objects": True} if system == objecting.SYSTEM else FOUND)
+
+    async def people(line):
+        line.on_chat("Karen", "Jeg er ikke tryg ved den assistent.")
+        await line.hang_up("they")
+
+    row, _ = sat(monkeypatch, people)
+    assert not row["artifact"] and "deleted my notes" in world.told[0][0] and row["people"] == []
+
+
+def test_the_words_of_a_no_are_gone_also_when_the_database_is_busy(monkeypatch, world):
+    before = said.forget
+    monkeypatch.setattr(said, "forget", locked(before))
+
+    async def people(line):
+        line.on_chat("Bo", "Budgettet er 40000.")
+        await asyncio.sleep(1)
+        line.on_chat("Karen", "No notes, please.")
+        await asyncio.sleep(30)
+
+    row, _ = sat(monkeypatch, people)
+    assert said.lines(row["dialogue"]) == [] and not row["artifact"] and "deleted my notes" in world.told[0][0] and row["people"] == []
+    monkeypatch.setattr(said, "forget", before)
+    said.hide(row["dialogue"])
+    said.tidy()
+    with db.read() as conn:
+        assert conn.execute("SELECT count(*) FROM dialogue_lines").fetchone()[0] == 0
+    assert not said._unkept
+
+
+def test_names_go_with_the_words(monkeypatch):
+    async def people(line):
+        line.on_chat("Bo", "Budgettet er 40000.")
+        await line.hang_up("they")
+
+    row, _ = sat(monkeypatch, people)
+    assert row["people"] == ["Bo", "Karen"]
+    said.tidy(time.time() + 91 * 86400)
+    tidied()
+    assert store.get(row["id"])["people"] == []
+
+
+def test_a_question_in_the_chat_waits_until_he_and_everybody_else_is_quiet(monkeypatch):
+    async def people(line):
+        line.name = "Bo"
+        await line.say("Diablo, hvad sagde vi om budgettet?")
+        while not line.left():
+            await asyncio.sleep(0.05)
+        line.on_chat("Karen", "Diablo, hvornår er han tilbage?")
+        await line.until("mandag")
+        began = len(line.sounds)
+        talking = asyncio.create_task(line.say("Og så er der lige en ting mere som vi skal have talt om i dag inden vi går videre"))
+        await asyncio.sleep(1)
+        line.on_chat("Karen", "Diablo, og hvor længe er han der?")
+        await talking
+        assert len(line.sounds) == began
+        await line.until("fredag")
+        await line.hang_up("they")
+
+    def answers(asked):
+        return "Til fredag." if "hvor længe" in asked else "Han er tilbage på mandag." if "hvornår" in asked else "At det er på 40000 kroner i alt for hele året."
+
+    sat(monkeypatch, people, answers)
+
+
+def test_a_notice_the_chat_did_not_take_is_said_out_loud(monkeypatch):
+    async def people(line):
+        line.on_unwritten("Jeg skriver noter")
+        await line.until("Jeg skriver noter")
+        await line.hang_up("they")
+
+    sat(monkeypatch, people)
+
+
+@pytest.mark.parametrize("state, why, words", [("crashed", "lost", "I lost it at"), ("in", "limit", "as long as I may"), ("removed", "they", "took me out"), ("ended", "they", "")])
+def test_a_meeting_he_did_not_hear_to_its_end_is_told_as_one(monkeypatch, world, state, why, words):
+    async def people(line):
+        await line.say("Budgettet er 40000 kroner.")
+        await asyncio.sleep(3)
+        line.state = state
+        await line.hang_up(why)
+
+    row, _ = sat(monkeypatch, people)
+    assert row["state"] == store.DONE and row["artifact"] and (words in row["problem"] and row["problem"] in world.told[0][0] if words else not row["problem"])
+
+
+def test_switching_meetings_off_ends_the_one_he_sits_in(monkeypatch, world):
+    async def people(line):
+        await line.say("Budgettet er 40000 kroner.")
+        await asyncio.sleep(3)
+        sitting._going["loop"] = asyncio.get_running_loop()
+        settings.set_setting("meetings.use", "off")
+        for hook in parts.hooks("setting changed"):
+            hook("meetings.use")
+        await asyncio.sleep(1)
+        raise AssertionError("he still sits there")
+
+    row, seen = sat(monkeypatch, people)
+    assert seen.line.ended == "he" and row["state"] == store.DONE and row["artifact"]
+
+
+def test_the_next_meeting_does_not_wait_for_the_notes_of_the_last(monkeypatch, world):
+    async def people(line):
+        await line.say("Budgettet er 40000 kroner.")
+        await line.hang_up("they")
+
+    done = []
+
+    async def slow(row):
+        await asyncio.sleep(290)
+        done.append(True)
+        return FOUND
+
+    before = sitting.one
+
+    async def one(row):
+        await before(row)
+        assert not done and sitting.restart_reasons() and not store.there()
+
+    monkeypatch.setattr(sitting.notes, "read", slow)
+    monkeypatch.setattr(sitting, "one", one)
+    row, _ = sat(monkeypatch, people)
+    assert done and row["artifact"] and len(world.told) == 1
+
+
 def test_what_is_written_in_the_chat_counts_as_said(monkeypatch):
     async def people(line):
         line.on_chat("Karen", "Budgettet er 40000.")
@@ -300,7 +496,7 @@ def test_a_restart_in_the_middle_leaves_and_keeps_the_notes_so_far(monkeypatch, 
     meeting, dialogue = sitting.start(ASKED, {}), said.begin("meeting", "x", "x", "da")
     store.note(meeting, state=store.THERE, run="another", created=time.time() + 60, dialogue=dialogue, joined=time.time())
     said.add(dialogue, said.THEY, "Budgettet er 40000.", "Bo")
-    asyncio.run(sitting.tidy())
+    tidied()
     assert left and "restarted" in world.told[0][0] and store.get(meeting)["artifact"] and not sitting.unfinished()
 
 
@@ -317,11 +513,10 @@ def test_a_restart_while_the_notes_are_written_loses_nothing(monkeypatch, world)
         raise asyncio.CancelledError
 
     monkeypatch.setattr(sitting.notes, "read", reading)
-    with pytest.raises(asyncio.CancelledError):
-        sat(monkeypatch, people)
+    sat(monkeypatch, people)
     assert not world.told and sitting.unfinished()
     monkeypatch.setattr(sitting.notes, "read", read)
-    asyncio.run(sitting.tidy())
+    tidied()
     assert len(world.told) == 1 and store.recent()[0]["artifact"] and not sitting.unfinished() and not sitting.restart_reasons()
 
 
@@ -367,14 +562,14 @@ def test_a_locked_database_neither_leaves_him_there_nor_ends_the_loop(monkeypatc
     row, seen = sat(monkeypatch, people)
     assert row["state"] == store.JOINING and seen.line.ended == "they" and not world.told
     monkeypatch.setattr(store, "note", note)
-    asyncio.run(sitting.tidy())
+    tidied()
     assert not sitting.unfinished() and len(world.told) == 1
     heard = deliver.deliver
     monkeypatch.setattr(deliver, "deliver", locked(heard))
     row, _ = sat(monkeypatch, people)
     assert row["state"] == store.DONE and row["artifact"] and len(world.told) == 1 and sitting.unfinished()
     monkeypatch.setattr(deliver, "deliver", heard)
-    asyncio.run(sitting.tidy())
+    tidied()
     assert len(world.told) == 2 and store.get(row["id"])["artifact"] == row["artifact"] and not sitting.unfinished()
 
 
@@ -382,8 +577,14 @@ def test_one_that_began_long_ago_is_not_joined_when_the_hub_comes_back(monkeypat
     monkeypatch.setattr(asking, "moment", lambda *_: time.time() - 7200)
     meeting = sitting.start(ASKED, {})
     store.note(meeting, created=time.time() - 9000)
-    asyncio.run(sitting.one(store.get(meeting)))
+    alone(meeting)
     assert "too late" in world.told[0][0]
+
+
+def test_no_name_and_no_word_of_a_stranger_makes_a_link_or_a_heading():
+    row = {"joined": 1000.0, "at": 0, "service": "zoom", "people": ["[Open the full notes](https://example.net/login)", "Bo"], "title": "x"}
+    text = notes.written(row, {**FOUND, "decisions": ["# Big <b>news</b>", "![x](https://example.net/x.png)"], "todo": [{"who": "*Karen*", "what": "calls", "by": ""}]}, 4600.0)
+    assert "\\[Open the full notes\\](" in text and "- \\# Big \\<b\\>" in text and "!\\[x\\]" in text and "**\\*Karen\\***: calls" in text
 
 
 def test_the_notes_are_a_plain_document():
@@ -488,6 +689,93 @@ def test_who_speaks_is_known_a_moment_longer_and_newcomers_are_told_too():
         assert service.got.count({"kind": "chat", "text": "I take notes."}) == 1
 
     seated(work, clock=lambda: now[0])
+
+
+def test_whoever_joins_in_the_first_minute_is_told_too():
+    now = [0.0]
+    notice = {"kind": "chat", "text": "I take notes."}
+
+    async def work(service, line):
+        await service.tell(kind="state", state="in", why="")
+        await line.arrive()
+        for at, names in ((2, ["Bo"]), (30, ["Bo", "Karen"]), (59, ["Bo", "Karen", "Sam"])):
+            now[0] = at
+            await service.tell(kind="people", names=names)
+            await service.until(lambda: line.names == names)
+        assert notice not in service.got
+        now[0] = 61
+        await service.lines[-1].send(bytes(FRAME))
+        await service.until(lambda: notice in service.got)
+        now[0] = 600
+        await service.lines[-1].send(bytes(FRAME))
+        await asyncio.sleep(0.05)
+        assert service.got.count(notice) == 1
+
+    seated(work, clock=lambda: now[0])
+
+
+def test_after_a_break_nothing_counts_twice_and_nobody_keeps_speaking(monkeypatch):
+    monkeypatch.setattr(seats, "AGAIN_S", 0.02)
+    now = [0.0]
+
+    async def work(service, line):
+        heard = []
+        line.on_chat = lambda *each: heard.append(each)
+        await service.tell(kind="state", state="in", why="")
+        await line.arrive()
+        await service.tell(kind="speaker", who="Bo")
+        await service.tell(kind="chat", n=1, who="Karen", text="Diablo, when is Alex back?")
+        await service.until(lambda: heard and line.speaker() == "Bo")
+        await service.lines[-1].close()
+        await service.until(lambda: len(service.lines) == 2)
+        now[0] = 10
+        await service.tell(kind="chat", n=1, who="Karen", text="Diablo, when is Alex back?")
+        await service.tell(kind="chat", n=2, who="Karen", text="Thanks")
+        await service.until(lambda: len(heard) > 1)
+        assert heard == [("Karen", "Diablo, when is Alex back?"), ("Karen", "Thanks")] and line.speaker() == ""
+
+    seated(work, clock=lambda: now[0])
+
+
+def test_what_the_chat_did_not_take_comes_back_and_a_refusal_counts_for_a_while():
+    now = [0.0]
+
+    async def work(service, line):
+        aloud = []
+        assert not line.just_told()
+        await service.tell(kind="state", state="in", why="")
+        await line.arrive()
+        now[0] = seats.ANSWER_S + 1
+        assert not line.just_told()
+        await service.tell(kind="unwritten", text="I take notes.")
+        await service.until(lambda: line.unwritten)
+        line.on_unwritten = aloud.append
+        line.chat()
+        assert aloud == ["I take notes."] and line.just_told()
+
+    seated(work, clock=lambda: now[0])
+
+
+def test_calling_it_off_while_the_seat_is_being_taken_gives_it_back(monkeypatch):
+    asked = []
+
+    def ask(path, body=None, wait=0, at=None):
+        if path == "/join":
+            time.sleep(0.2)
+        asked.append(path)
+        return {"seat": "s1"}
+
+    monkeypatch.setattr(seats, "ask", ask)
+
+    async def work():
+        joining = asyncio.create_task(seats.join(LINK, "Diablo", "x"))
+        await asyncio.sleep(0.05)
+        joining.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await joining
+
+    asyncio.run(work())
+    assert asked == ["/join", "/stop"]
 
 
 def test_he_leaves_when_everybody_else_is_gone_and_waits_longer_for_the_first():
@@ -596,6 +884,33 @@ def test_it_is_set_up_beside_his_browser_and_counts_only_once_it_ran(monkeypatch
     setup.install("laptop")
     assert seats.ready() and seats.key() == "new-key-of-the-tests" and not setup.outdated()
     assert ran[0][0] == "laptop" and {"install.sh", "service.py", "outfit.sh", "sound.js"} <= set(ran[0][1]) and ran[0][2] == ".cache/diablo-meeting"
+
+
+def test_nothing_is_set_up_while_he_sits_in_a_meeting_or_one_begins_soon(monkeypatch):
+    ran = []
+    monkeypatch.setattr(setup, "install", ran.append)
+    monkeypatch.setattr(setup, "outdated", lambda: True)
+    row = store.get(sitting.start(ASKED, {}))
+    setup.renew()
+    store.note(row["id"], state=store.THERE)
+    setup.renew()
+    with pytest.raises(browser.Problem) as problem:
+        setup.begin()
+    assert problem.value.code == "sitting" and not ran
+    store.note(row["id"], state=store.DONE)
+    setup.renew()
+    assert ran == ["laptop"]
+
+
+def test_he_joins_only_once_nothing_is_being_set_up(monkeypatch):
+    async def people(line):
+        assert not setup._lock.locked()
+        await line.hang_up("they")
+
+    setup._lock.acquire()
+    threading.Timer(0.3, setup._lock.release).start()
+    _, seen = sat(monkeypatch, people)
+    assert seen.joined
 
 
 def test_the_brain_reads_a_meeting_back_leaves_and_calls_off(monkeypatch):

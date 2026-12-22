@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 from playwright.async_api import Error, TimeoutError as Slow, async_playwright
 
-from . import acts, live, page as reading, vault
+from . import acts, live, page as reading, shop, till, vault
 from .kept import write
 from .outside import Refused, WayOut
 
@@ -30,7 +30,7 @@ PAGES, POPUPS = 3, 2
 SIZE = {"width": 1280, "height": 900}
 OPEN_S, SETTLE_S, QUIET_S = 25, 5, 1.5
 SNAPSHOT_S, READ_S = 12, 25
-ACT_S = 60
+ACT_S, BUY_S = 60, 110
 TOUCH_S = 30
 SITES, HOSTS = 400, 60
 WAIT_S = 3600
@@ -88,6 +88,7 @@ class Tab:
         self.status = 0
         self.answer = None
         self.wheel = None
+        self.shop, self.before, self.links, self.pressed, self.due = "", set(), set(), False, None
         self.watch(page)
 
     def watch(self, page):
@@ -343,7 +344,7 @@ class Window:
         async with tab.lock:
             try:
                 self.free(tab)
-                tab.waits = 0.0
+                tab.waits, tab.shop = 0.0, ""
                 await self.go(tab, address)
                 await self.settle(tab)
                 await self.stay(tab, sites)
@@ -358,6 +359,8 @@ class Window:
             with contextlib.suppress(Error):
                 await tab.page.goto("about:blank")
             raise Trouble("site", host)
+        if host and not vault.is_till(host):
+            tab.shop = host.removeprefix("www.")
 
     async def act(self, who, steps, sites=None, yes=""):
         """Takes steps on the page that is open, and stops at the first that waits for a yes or does not work. `yes` counts
@@ -496,6 +499,34 @@ class Window:
                 out = {**out, "signed": False, "why": trouble.code, "detail": trouble.detail}
             return await self.after(tab, "why", **out)
 
+    async def buy(self, who, how, digest=""):
+        """Reads what the page would sell (`how` is "read"), pays for exactly that ("pay"), or looks how it went ("after")."""
+        tab = await self.tab(who)
+        async with tab.lock:
+            self.free(tab)
+            tab.waits = time.monotonic() + WAIT_S
+            shopper = shop.Shopper(tab, vault.Typist(self.vault, tab, self.settle, self.plain), self.settle)
+            try:
+                if how == "pay":
+                    tab.pressed = False
+                    try:
+                        async with self.within(tab, BUY_S):
+                            return await shopper.pay(digest)
+                    except Trouble:
+                        if tab.pressed:
+                            return shopper.his("stuck")
+                        raise
+                    finally:
+                        await self.keep()
+                async with self.within(tab, READ_S):
+                    return await (shopper.look_after() if how == "after" else shopper.read())
+            except (till.Unclear, vault.Refused) as unclear:
+                raise Trouble(str(unclear)) from None
+            except Slow:
+                raise Trouble("slow") from None
+            except Error:
+                raise Trouble("stopped" if tab.page.is_closed() else "crashed") from None
+
     async def hold(self, who):
         """Keeps a page open while the owner is asked to take over. What stands in the way on it."""
         tab = await self.tab(who)
@@ -542,6 +573,9 @@ class Window:
         async with self.within(tab, READ_S):
             await wheel.end()
             tab.waits = time.monotonic() + WAIT_S
+            host = urlsplit(tab.page.url).hostname
+            if host and not vault.is_till(host):
+                tab.shop = host.removeprefix("www.")
         await self.keep()
 
     async def done(self, who, hold=None):

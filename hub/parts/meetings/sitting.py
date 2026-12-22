@@ -5,18 +5,19 @@ Nothing that goes wrong with one meeting ends the loop. What could not be writte
 told again for TELL_S, until he has it."""
 
 import asyncio
+import datetime as dt
 import json
 import logging
 import time
 
-from ... import deliver, events, loops, settings
+from ... import deliver, events, loops, owner, settings
 from ..browser.link import Problem as Gone
 from ..dialogue import holding
 from ..dialogue import store as said
-from . import asking, notes, seats, store
+from . import asking, notes, objecting, seats, setup, store
 from .asking import Asked
 from .tools import THEIRS
-from .words import CUT, KEPT, MORE, NAMES, SILENT, STOPPED, UNKEPT, UNREAD, WHY_NOT
+from .words import BROKE, CUT, KEPT, LONGEST, MORE, NAMES, SILENT, STOPPED, UNKEPT, UNREAD, WHY_NOT
 from .words import said as worded
 
 log = logging.getLogger("diablo.meetings")
@@ -28,7 +29,8 @@ LIVE_S = 6
 HOURS_MOST = 8
 TELL_S = 24 * 3600
 TELLING_S = 600
-_going = {"loop": None, "wake": None, "meeting": "", "talk": None, "joining": None, "stopped": ""}
+_going = {"loop": None, "wake": None, "meeting": "", "talk": None, "joining": None, "stopped": "", "leaving": None}
+_telling = {}
 
 
 def most_hours():
@@ -92,8 +94,9 @@ async def tidy():
         if not mine:
             await seats.let_go()
         await over(row, store.DONE if row["state"] == store.THERE else store.FAILED, WHY_NOT["crashed"] if mine else CUT)
+    await asyncio.to_thread(store.without_people)
     for row in await asyncio.to_thread(store.untold, time.time() - TELL_S):
-        await told(row, row["state"], row["problem"], row["ended"])
+        tell_beside(row, row["state"], row["problem"], row["ended"])
 
 
 async def one(row):
@@ -122,12 +125,13 @@ async def hold(row):
     asked = Asked(**{key: value for key, value in row["asked"].items() if key != "where"})
     if not seats.ready():
         return store.FAILED, WHY_NOT["off"], ""
+    await asyncio.to_thread(setup.settled)
     if time.time() - asked.at > LATE_S and row["created"] < asked.at:
         return store.FAILED, WHY_NOT["late"], ""
     row["dialogue"] = await said.surely(said.begin, "meeting", asked.title, asked.title, asked.language)
     await said.surely(store.note, row["id"], dialogue=row["dialogue"])
     try:
-        talk = await holding.hold(row["dialogue"], asked.language, asking.name(), asked.brief, "", more=MORE, named=NAMES, most_s=most_hours() * 3600, greeted=False, place="meeting", live_s=LIVE_S)
+        talk = await holding.hold(row["dialogue"], asked.language, asking.name(), asked.brief, "", more=MORE, named=NAMES, most_s=most_hours() * 3600, greeted=False, place="meeting", live_s=LIVE_S, notice=asked.notice, doubts=objecting)
     except Exception as error:
         log.warning("he could not get ready for a meeting: %s", type(error).__name__)
         return store.FAILED, WHY_NOT["head"], ""
@@ -142,19 +146,27 @@ async def hold(row):
         if _going["stopped"] == row["id"]:
             await line.hang_up("he")
             return store.FAILED, STOPPED, ""
-        row["joined"], line.on_chat = time.time(), talk.typed
-        noting = asyncio.create_task(there(row))
+        row["joined"], line.on_chat, line.on_unwritten = time.time(), talk.typed, talk.aloud.append
+        noting = asyncio.create_task(let_in(row))
         why = await talk.run(line)
         row["people"] = line.names
         await noting
-        return store.DONE, WHY_NOT["removed"] if line.state == "removed" else "", why
+        return store.DONE, cut_short(line, why), why
     finally:
         if line is not None and not isinstance(line, str) and not line.ended:
             await line.hang_up("lost")
         await talk.close()
 
 
-async def there(row):
+def cut_short(line, why):
+    """Why he did not hear all of it, when he did not."""
+    if line.state == "removed":
+        return WHY_NOT["removed"]
+    words = LONGEST if why == "limit" else BROKE if why == "lost" or line.state == "crashed" else ""
+    return words.format(time=f"{dt.datetime.now(owner.zone()):%H:%M}")
+
+
+async def let_in(row):
     """Notes that he is in, beside the talk, which waits for nothing."""
     try:
         await said.surely(store.note, row["id"], state=store.THERE, joined=row["joined"])
@@ -184,13 +196,27 @@ async def joined(row, asked):
 
 
 async def over(row, state, problem, why=""):
-    """Closes a meeting and gives him the notes. Only the closing may fail, and then the next round does it."""
+    """Closes a meeting and has him given the notes. Only the closing may fail, and then the next round does it."""
     now = time.time()
     if row["dialogue"]:
         await said.surely(said.note, row["dialogue"], state=said.OVER, ended=now, why=why or "cut")
+        if not (await asyncio.to_thread(said.get, row["dialogue"]) or {}).get("kept", True):
+            row["people"] = []
     await said.surely(store.note, row["id"], state=state, problem=problem, ended=now, people=json.dumps(row["people"], ensure_ascii=False))
     changed()
-    await told(row, state, problem, now)
+    tell_beside(row, state, problem, now)
+
+
+def tell_beside(row, state, problem, now):
+    """Writes the notes and tells him beside the loop, since that takes minutes and the next meeting may begin."""
+    if row["id"] not in _telling:
+        _telling[row["id"]] = task = asyncio.create_task(told(row, state, problem, now))
+        task.add_done_callback(lambda _: _telling.pop(row["id"], None))
+
+
+async def all_told():
+    """Waits until he was told of every meeting that is over."""
+    await asyncio.gather(*_telling.values(), return_exceptions=True)
 
 
 async def told(row, state, problem, now):
@@ -237,7 +263,7 @@ def turn_back():
 
 
 def setting(key):
-    """He switched meetings, or a part they cannot do without, off: one he is still joining is left. Any thread may ask."""
+    """He switched meetings, or a part they cannot do without, off: he leaves the one he sits in or is joining. Any thread may ask."""
     if key in ("meetings.use", "components.meetings", "components.dialogue", "components.browser") and not seats.ready():
         turned_off()
 
@@ -245,7 +271,7 @@ def setting(key):
 def turned_off():
     loop = _going["loop"]
     if loop is not None and not loop.is_closed():
-        loop.call_soon_threadsafe(turn_back)
+        loop.call_soon_threadsafe(lambda: _going.update(leaving=loop.create_task(stop())))
 
 
 async def stop():

@@ -1,4 +1,4 @@
-"""Looks after what was said with others: closes what a restart cut off, and takes old words away once a day."""
+"""Looks after what was said with others: closes what a restart cut off, and takes old words away."""
 
 import asyncio
 import time
@@ -6,7 +6,7 @@ import time
 from ... import loops
 from . import store, talk
 
-DAY_S = 86400
+EVERY_S = 3600
 
 
 def close_cut(now=None):
@@ -21,7 +21,7 @@ async def run():
     await asyncio.to_thread(close_cut)
     while True:
         await asyncio.to_thread(store.tidy)
-        if not await loops.rest(DAY_S):
+        if not await loops.rest(EVERY_S):
             return
 
 

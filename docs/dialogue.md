@@ -55,7 +55,8 @@ sentence that breaks one is replaced by a fixed line:
   every way to say yes.
 
 When they want nothing written down, the words are deleted at once and he says goodbye. That counts in their hello and in their last
-words too. Code takes only a plain demand for it, since what is deleted is gone, and leaves other wordings to the mind.
+words too. Code takes only a plain demand for it, since what is deleted is gone, and leaves other wordings to the mind. From that moment nobody reads the words, also when the database is too busy
+to delete them. That is tried again until it is done.
 
 What is written to the database goes through one thread (`store.written`, `store.later`), so a busy database never stops the sound.
 
@@ -73,5 +74,7 @@ changed, never what was said.
 `hold(..., named=NAMES, place="meeting")` has him listen to several people and answer only when one of them says a name of his. Then what
 is said to nobody in particular is kept and not answered, no short word fills a gap, and `live_s` says how often a long speech is
 read before its end. Whoever takes over begins a go of their own, also without a pause, and what came before is read beside it and
-kept under the first one's name. The line may say up to 2.5 s late who speaks. `talk.typed(who, text)` takes a line of the chat like a spoken one. What nobody asked him for, such as that the
+kept under the first one's name. The line may say up to 2.5 s late who speaks. `talk.typed(who, text)` takes a line of the chat like a spoken one, and a question in it is answered
+once he and everybody else is quiet. `talk.aloud` holds what he says as soon as it is quiet. `doubts` looks at lines that may ask for nothing to be written
+down in other words, since nobody has to say his name for that. What nobody asked him for, such as that the
 time is up, he writes in the chat instead of saying it into the meeting.

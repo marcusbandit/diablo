@@ -73,6 +73,14 @@ class TestChanges(News):
         self.mine.remove(event)
         self.assertEqual(self.read(), [("changed", "cancelled", "Planning, short")])
 
+    def test_the_link_to_its_online_meeting_in_the_note_is_none(self):
+        event = self.add(description="Bring the plan", **SAMS)
+        self.read()
+        event["hangoutLink"] = "https://meet.google.com/abc-defg-hij"
+        self.assertEqual(self.read(), [])
+        event["description"] = "Bring nothing"
+        self.assertEqual(self.read(), [("changed", "other", "Planning")])
+
     def test_a_repeat_is_one_piece_of_news(self):
         for at, day in enumerate(("2026-12-21", "2026-12-28", "2027-01-04")):
             self.add(key=f"r_{at}", title="Lecture", day=day, recurringEventId="r")

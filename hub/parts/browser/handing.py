@@ -66,6 +66,12 @@ def waits():
     return None
 
 
+def states(conv):
+    """How the cards stand that handed him the page of this conversation and are not dealt with yet: "left" for one he said not now to."""
+    found = [questions.get(hand["question"]) or {} for hand in store.hands(conv)]
+    return {"left" if (each.get("answer") or {}).get("choices") == [NOT_NOW] else each.get("state") or "gone" for each in found}
+
+
 def back(conv):
     """He answered the card without giving the page back, so it is Diablo's again. Only his answer does that: a card that ran out or
     made room for another question says nothing about whether he is still typing there."""

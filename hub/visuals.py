@@ -20,6 +20,9 @@ _PATH = re.compile(rf"(?<![\w/:.~-])((?:~|/)[^\s()<>\"'`]*?[^\s()<>\"'`/]\.(?:{_
 IMAGES_MOST = 6
 VISUALS_MOST = 8
 CAPTION_CHARS = 200
+# The colours of the desktop's cards (presence/Style.qml), for a page drawn in one (voice/visuals.py, hub/parts/artifacts/page.py).
+THEME = {"bg": "#0f1114", "raised": "#181b1f", "sunken": "#08090b", "ink": "#f1ebe4", "muted": "#a3abb5", "faint": "#6b7480",
+         "line": "#262b31", "accent": "#a98fe0", "ok": "#63c7a4", "warn": "#e9b44c", "fail": "#f4708f"}
 
 
 def _source(src):

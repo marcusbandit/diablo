@@ -90,6 +90,21 @@ def in_state(*states):
         return [shaped(row) for row in conn.execute(f"SELECT * FROM online_meetings WHERE state IN ({', '.join('?' * len(states))}) ORDER BY at", states)]
 
 
+def there():
+    """Whether he sits in one or is on his way in."""
+    return bool(in_state(JOINING, THERE))
+
+
+def begins_within(seconds):
+    return any(row["at"] < time.time() + seconds for row in in_state(COMING))
+
+
+def without_people():
+    """Takes the names away from the ones whose words are gone. True when there were any."""
+    with db.write() as conn:
+        return conn.execute("UPDATE online_meetings SET people = '[]' WHERE people != '[]' AND dialogue IN (SELECT id FROM dialogues WHERE kept = 0)").rowcount > 0
+
+
 def untold(since):
     """The ones that ended after `since`, and nobody has told him yet what came of them."""
     with db.read() as conn:

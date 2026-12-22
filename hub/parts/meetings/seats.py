@@ -18,7 +18,7 @@ log = logging.getLogger("diablo.meetings")
 KEYS, HEADER = "meetings", "X-Meeting-Key"
 JOIN_S, OPEN_S, BACK_S, AGAIN_S, GONE_S = 20, 5, 15, 1, 25
 ALONE_S, EARLY_S = 90, 900
-NOTICE_S = 60
+NOTICE_S, ANSWER_S = 60, 180
 SPOKE_S = 4
 PIECES = 1500
 FINAL = {"refused": "they", "sign_in": "they", "captcha": "they", "removed": "they", "ended": "they", "crashed": "lost"}
@@ -48,7 +48,14 @@ def ask(path, body=None, wait=JOIN_S, at=None):
 
 async def join(link, name, notice, on_state=None):
     """Takes a seat and gives its line once somebody let him in, which can take half an hour. Raises Problem when nobody did."""
-    found = await asyncio.to_thread(ask, "/join", {"link": link, "name": name, "say": notice})
+    asking = asyncio.create_task(asyncio.to_thread(ask, "/join", {"link": link, "name": name, "say": notice}))
+    try:
+        found = await asyncio.shield(asking)
+    except asyncio.CancelledError:
+        with contextlib.suppress(Problem):
+            await asking
+            await let_go()
+        raise
     line = SeatLine(found["seat"], notice, on_state)
     try:
         await line.arrive()
@@ -67,13 +74,14 @@ async def let_go():
 
 
 class SeatLine(Line):
-    """A seat in a meeting. `on_chat` hears who wrote what, and `names` holds everybody who was there."""
+    """A seat in a meeting. `on_chat` hears who wrote what, `on_unwritten` what the chat did not take, and `names` holds everybody who was there."""
 
     def __init__(self, seat, notice="", on_state=None, clock=time.monotonic):
         super().__init__()
         self.seat, self.notice, self.on_state, self.clock = seat, notice, on_state, clock
-        self.on_chat = None
-        self.waiting = []
+        self.on_chat = self.on_unwritten = None
+        self.waiting, self.unwritten, self.read = [], [], 0
+        self.counted = self.newcomers = False
         self.state, self.why = "opening", ""
         self.names, self.told_at = [], 0.0
         self.now, self.spoke, self.spoke_at = "", "", 0.0
@@ -131,6 +139,7 @@ class SeatLine(Line):
                 with contextlib.suppress(ValueError, AttributeError, TypeError):
                     self.take(json.loads(got))
         finally:
+            self.now = ""
             saying.cancel()
             await asyncio.gather(saying, return_exceptions=True)
 
@@ -150,8 +159,14 @@ class SeatLine(Line):
             if self.now:
                 self.spoke, self.spoke_at = self.now, self.clock()
         elif kind == "chat" and told.get("text"):
-            line = str(told.get("who") or ""), str(told["text"])
-            self.waiting.append(line)
+            number = int(told.get("n") or self.read + 1)
+            if number > self.read:
+                self.read = number
+                self.waiting.append((str(told.get("who") or ""), str(told["text"])))
+                self.chat()
+        elif kind == "unwritten" and told.get("text"):
+            self.told_at = self.clock()
+            self.unwritten.append(str(told["text"]))
             self.chat()
         elif kind == "left":
             self.until = max(self.until, self.clock() + float(told.get("ms") or 0) / 1000)
@@ -168,23 +183,31 @@ class SeatLine(Line):
             self.end(FINAL[state])
 
     def look(self):
-        """Leaves when everybody else is gone, or when nobody ever came."""
+        """Tells the ones who came later what the first ones were told, since most chats only show what is written from then on. Leaves when everybody else is
+        gone, or when nobody ever came."""
+        if self.newcomers and self.inside.is_set() and not self.ended and self.clock() - self.told_at > NOTICE_S:
+            self.newcomers, self.told_at = False, self.clock()
+            self.out.put_nowait({"kind": "chat", "text": self.notice})
         if self.empty_since is not None and self.clock() - self.empty_since > (ALONE_S if self.names else EARLY_S):
             self.empty_since = None
             asyncio.ensure_future(self.hang_up("alone"))
 
     def people(self, names):
-        """Tells the ones who came later what the first ones were told, since most chats only show what is written from then on."""
         new = [each for each in names if each not in self.names]
         self.names += new
-        if new and self.inside.is_set() and self.notice and self.clock() - self.told_at > NOTICE_S:
-            self.told_at = self.clock()
-            self.out.put_nowait({"kind": "chat", "text": self.notice})
+        self.newcomers = self.newcomers or bool(new and self.counted and self.notice)
+        self.counted = True
+        self.look()
+
+    def just_told(self):
+        return self.inside.is_set() and self.clock() - self.told_at < ANSWER_S
 
     def chat(self):
         """Hands on what was written, also what came before anybody listened."""
         while self.on_chat and self.waiting:
             self.on_chat(*self.waiting.pop(0))
+        while self.on_unwritten and self.unwritten:
+            self.on_unwritten(self.unwritten.pop(0))
 
     def end(self, why):
         self.ended = self.ended or why
