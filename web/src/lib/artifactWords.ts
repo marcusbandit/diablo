@@ -39,4 +39,13 @@ export const ARTIFACT_WORDS = {
   other: "Other",
   no_chart: "This chart cannot be drawn",
   unknown: "This app cannot show this kind yet",
+  ask: "Ask Diablo to change this",
+  send: "Send",
+  fix: "Fix this",
+  fix_request: "Fix the error on this page",
+  changing: "Updating",
+  about: "About",
+  selected: "Selected",
+  drop_selected: "Clear selection",
+  send_failed: "Could not reach Diablo",
 };

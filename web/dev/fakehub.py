@@ -173,7 +173,7 @@ async def fake_turn(conv, text, on_step, typed, **kwargs):
                 await on_step(step)
         await asyncio.sleep(0.4 * args.pace)
         if "crash" not in text.lower() and "goes wrong" not in text.lower():
-            made = fakeartifacts.answer(text)
+            made = fakeartifacts.answer(text, kwargs.get("notes") if kwargs.get("needs") else None)
             reply = made[0] if made else "\n\n".join(answer(each) for each in [text] + [line.said for line in added.get(typed, ())])
             for word in re.findall(r"\S+\s*", reply) if writer else []:
                 writer.add(word)

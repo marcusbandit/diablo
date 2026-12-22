@@ -9,8 +9,8 @@ import { Chart } from "./Chart";
 import { csvRows, headingNames, numberColumns, readChart, sortRows } from "./content";
 
 const ROWS = 300;
-/** A page can call out without end. Only its first error counts, and past this many links nobody is reading. */
-const HEARD: Record<FrameNews["kind"], number> = { error: 1, link: 50, escape: 50 };
+/** A page can call out without end. Only its first error counts, and past this many nobody is reading. */
+const HEARD: Record<FrameNews["kind"], number> = { error: 1, link: 50, mark: 1000, escape: 50 };
 const DRAWING = "<style>html,body{height:100%}body{display:flex}svg{display:block;margin:auto;max-width:100%;max-height:100%}</style>";
 
 function useThemeName(): string {
