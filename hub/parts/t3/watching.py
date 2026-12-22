@@ -1,9 +1,8 @@
 """The watch_t3_thread tool: a thread gets a task card, and he hears of it when it is done or stuck."""
 
-import os
 import re
 
-from ... import db, fleet, mcp_server, owner, tasks
+from ... import db, fleet, mcp_server, owner, session, tasks
 from . import t3link
 from . import cards, store
 
@@ -44,7 +43,7 @@ def watch(arguments):
     thread_id = str(arguments.get("thread_id") or "").strip()
     if not env or not thread_id:
         return "environment and thread_id are both needed"
-    conv = os.environ.get("DIABLO_CONVERSATION") or "main"
+    conv = session.told("DIABLO_CONVERSATION") or "main"
     title = str(arguments.get("title") or "").strip()
     thread_id = real_thread_id(env, thread_id)
     store.add_watch(thread_id, env, title, conv)

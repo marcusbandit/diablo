@@ -2,11 +2,10 @@
 process of its own and the hub holds the history, the card and the event that redraws his apps."""
 
 import json
-import os
 
 import httpx
 
-from ... import devices, doors, lockguard, owner
+from ... import devices, doors, lockguard, owner, session
 from ...config import get_config
 
 _OPTIONS = {
@@ -106,8 +105,8 @@ def _listed(arguments, request):
 
 def _origin():
     """Where the turn came from, off the turn file of its session (hub/brains.py)."""
-    path = os.environ.get("DIABLO_TURN_FILE")
-    return lockguard.turn_origin(path) if path else str(lockguard.armed(os.environ.get("DIABLO_CONVERSATION") or "main").get("origin") or "")
+    path = session.told("DIABLO_TURN_FILE")
+    return lockguard.turn_origin(path) if path else str(lockguard.armed(session.told("DIABLO_CONVERSATION") or "main").get("origin") or "")
 
 
 def tool(name, arguments, ctx):

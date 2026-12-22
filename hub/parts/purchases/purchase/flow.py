@@ -28,7 +28,7 @@ import secrets
 import time
 from pathlib import Path
 
-from .... import localenv, lockguard
+from .... import localenv, lockguard, session
 from . import providers
 from .base import FINISHED, Cart, Line, Offer, ProviderError
 
@@ -318,7 +318,7 @@ def confirm(quote_id, ask=None, look=None, save_task=None, conv=None, now=None):
     """Places the order for an approved quote. look(question id) reads the stored question."""
     now = time.time() if now is None else now
     quote_id = str(quote_id or "").strip()
-    conv = conv or os.environ.get("DIABLO_CONVERSATION") or "main"
+    conv = conv or session.told("DIABLO_CONVERSATION") or "main"
     if lockguard.armed(conv).get("restricted"):
         audit("refused", quote=quote_id, reason="locked desk")
         return lockguard.reason("purchase_confirm")
