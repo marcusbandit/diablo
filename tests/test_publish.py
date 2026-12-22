@@ -383,7 +383,7 @@ class What(Case):
 
     def test_a_long_line_does_not_hold_up_the_hub(self):
         for text in ("A-" * 60_000, "c-1.2-3.4-5.6.7-8.9" * 8_000, "<img " * 30_000, "<img src=" + " " * 100_000, "postMessage(" * 12_000, "1" * 100_000, "+45 " * 30_000, "data:;a" * 20_000,
-                     "Ab " * 40_000, "lat: 55.12345 " * 10_000, "\\x2" * 40_000, "<meta " * 30_000, "href =" * 20_000):
+                     "Ab " * 40_000, "lat: 55.12345 " * 10_000, "\\x2" * 40_000, "<meta " * 30_000, "href =" * 20_000, " ".join(f"{i:08d}"[:2] + " 34 56 " + f"{i % 90 + 10} x" for i in range(20_000))):
             with self.subTest(text[:12]):
                 began = time.process_time()
                 page = pages.shown("html", "X", text)
