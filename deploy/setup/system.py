@@ -64,6 +64,15 @@ class System:
     def which(self, name):
         return shutil.which(name)
 
+    def lan_ip(self):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+                probe.connect(("192.0.2.1", 9))
+                address = probe.getsockname()[0]
+        except OSError:
+            return ""
+        return "" if address.startswith("127.") else address
+
     def run(self, argv, *, input=None, timeout=900, env=None, cwd=None, interactive=False):
         argv = [str(part) for part in argv]
         environ = {**os.environ, **env} if env else None
@@ -217,6 +226,9 @@ class DryRun(System):
 
     def which(self, name):
         return f"/usr/bin/{name}"
+
+    def lan_ip(self):
+        return ""
 
     def run(self, argv, *, input=None, timeout=900, env=None, cwd=None, interactive=False):
         self.say("would run: " + " ".join(str(part) for part in argv))

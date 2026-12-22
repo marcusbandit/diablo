@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import secrets
 import shlex
@@ -33,6 +34,13 @@ class Outcome:
     note: str = ""
 
 
+ANYWHERE = "0.0.0.0"
+
+
+def reachable(bind):
+    return "127.0.0.1" if bind in (ANYWHERE, "::", "") else bind
+
+
 def finished(problems, note=""):
     if problems:
         return Outcome(PARTIAL, "; ".join(problems))
@@ -45,7 +53,7 @@ def welcome(ctx):
     if name:
         env.set("DIABLO_OWNER_NAME", name)
     zone = ctx.ask_key("DIABLO_TIMEZONE", discovered=ctx.sys.timezone(), label=t("welcome.timezone"))
-    language = ctx.ask_key("DIABLO_LOCALE", discovered=ctx.sys.language(), label=t("welcome.language"))
+    language = ctx.ask_key("DIABLO_LOCALE", discovered=ctx.sys.language() or "en-US", label=t("welcome.language"))
     ask_roles(ctx, force=not ctx.roles_asked)
     ctx.save_env()
     problems = install_command(ctx)
@@ -84,11 +92,13 @@ def install_command(ctx):
             ctx.ui.warn(t("welcome.taken", path=target))
     if not problems:
         ctx.ui.ok(t("welcome.command"))
+        if str(paths.bin) not in os.environ.get("PATH", "").split(os.pathsep):
+            ctx.ui.note(t("welcome.path", path=paths.bin))
     return problems
 
 
 def discover(system):
-    found = {"ip": "", "tailnet": "", "subnet": ""}
+    found = {"ip": "", "tailnet": "", "subnet": "", "lan": system.lan_ip()}
     if system.which("tailscale"):
         ran = system.run(["tailscale", "ip", "-4"], timeout=10)
         found["ip"] = ran.out.split()[0] if ran.ok and ran.out.split() else ""
@@ -131,9 +141,9 @@ def network(ctx):
     me = fleet_box(boxes, alias) if alias else None
     if me is not None:
         me["roles"] = [role for role in me["roles"] if role not in ROLES] + sorted(ctx.roles, key=ROLES.index)
-    near = found["ip"] or alias
+    near = found["ip"] or found["lan"] or alias
     if ctx.plays("hub", "standby"):
-        ctx.ask_key("DIABLO_HUB_BIND", discovered=found["ip"], label=t("network.bind"))
+        ctx.ask_key("DIABLO_HUB_BIND", discovered=found["ip"] or ANYWHERE, label=t("network.bind"))
     if ctx.plays("desktop") and alias:
         env.set("DIABLO_DESKTOP_HOST", alias)
     for role in ROLES:
@@ -218,15 +228,19 @@ def copy_hub_code(ctx):
     if rev.ok and rev.out.strip() and (dest / "hub").is_dir():
         (dest / "hub" / "REVISION").write_text(rev.out.strip() + "\n")
     dist = paths.repo / "web" / "dist"
+    built = None
     if not (dist / "index.html").is_file() and system.which("bun"):
         ctx.ui.note(t("hub.building_web"))
-        system.run([paths.repo / "deploy" / "build-web.sh", "diablo setup"], cwd=paths.repo, timeout=RUN_LONG)
+        built = system.run([paths.repo / "deploy" / "build-web.sh", "diablo setup"], cwd=paths.repo, timeout=RUN_LONG)
     if (dist / "index.html").is_file():
         system.copytree(dist, dest / "web")
         ctx.ui.ok(t("hub.web_copied"))
     else:
-        problems.append(t("hub.no_web"))
-        ctx.ui.warn(t("hub.no_web"))
+        if built is not None:
+            for line in (built.err or built.out).strip().splitlines()[-5:]:
+                ctx.ui.line("  " + line)
+        problems.append(t("hub.no_web" if built is not None else "hub.no_bun"))
+        ctx.ui.warn(problems[-1])
     if not problems:
         ctx.ui.ok(t("hub.code_copied", path=dest))
     return problems
@@ -299,7 +313,7 @@ def hub(ctx):
     if not ctx.sys.which("uv") and not ctx.sys.which("python3"):
         return Outcome(FAILED, t("hub.no_python"))
     if not env.get("DIABLO_HUB_BIND"):
-        ctx.ask_key("DIABLO_HUB_BIND", label=t("network.bind"))
+        ctx.ask_key("DIABLO_HUB_BIND", discovered=discover(ctx.sys)["ip"] or ANYWHERE, label=t("network.bind"))
     if not env.get("DIABLO_HUB_BIND"):
         return Outcome(FAILED, t("hub.no_bind"))
     ctx.save_env()
@@ -311,8 +325,13 @@ def hub(ctx):
     if made.ok and check.ok:
         ui.ok(t("hub.venv_ok"))
     else:
-        problems.append(t("hub.venv_failed", error=(made.err or check.err).strip()[-200:]))
+        error = (made.err or made.out) if not made.ok else (check.err or check.out)
+        problems.append(t("hub.venv_failed", error=" ".join(error.split())[-300:]))
         ui.fail(problems[-1])
+        if not ctx.sys.which("uv"):
+            ui.note(t("hub.uv_hint"))
+        problems.append(t("hub.not_started"))
+        return Outcome(FAILED, "; ".join(problems))
     config, token = hub_token(ctx, standby)
     if config is None:
         return Outcome(FAILED, t("hub.config_broken"))
@@ -322,7 +341,7 @@ def hub(ctx):
     ctx.write_client(token)
     unit = install_hub_unit(ctx, standby)
     problems += unit
-    url = f"http://{env.get('DIABLO_HUB_BIND')}:{HUB_PORT}"
+    url = f"http://{reachable(env.get('DIABLO_HUB_BIND'))}:{HUB_PORT}"
     reply = wait_health(ctx, url, "/v1/standby/status" if standby else "/v1/health") if not unit else None
     if reply:
         data = reply.data if isinstance(reply.data, dict) else {}
@@ -751,9 +770,12 @@ def phone(ctx):
     if not code:
         ui.warn(t("talk.no_code"))
         return Outcome(PARTIAL, t("talk.no_code"))
-    ui.para(t("phone.scan", code=code.get("code", "")))
-    if not show_qr(ctx, str(code.get("link", ""))):
-        ui.line("  " + str(code.get("link", "")))
+    if ctx.sys.which("qrencode"):
+        ui.para(t("phone.scan", code=code.get("code", "")))
+        if not show_qr(ctx, str(code.get("link", ""))):
+            ui.line("  " + str(code.get("link", "")))
+    else:
+        ui.para(t("phone.code_only", code=code.get("code", "")))
     ui.pause("phone.scanned", t("phone.scanned"))
     raw = re.sub(r"[^A-Za-z0-9]", "", str(code.get("code", "")))
     reply = ctx.api("GET", f"/v1/pair/status?code={raw}")

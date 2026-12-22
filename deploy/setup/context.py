@@ -207,7 +207,8 @@ class Context:
     def hub_url(self):
         url = self.env.get("DIABLO_HUB_URL")
         if not url and self.plays("hub") and self.env.get("DIABLO_HUB_BIND"):
-            url = f"http://{self.env.get('DIABLO_HUB_BIND')}:{HUB_PORT}"
+            bind = self.env.get("DIABLO_HUB_BIND")
+            url = f"http://{'127.0.0.1' if bind in ('0.0.0.0', '::') else bind}:{HUB_PORT}"
         return url.rstrip("/")
 
     def local_token(self):

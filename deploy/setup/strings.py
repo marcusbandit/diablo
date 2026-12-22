@@ -62,18 +62,22 @@ TEXT = {
     "welcome.roles": "What role does this machine play? Pick one or more, separated by commas:",
     "welcome.hub_and_standby": "A machine cannot be both the hub and its standby, so keeping it as the hub.",
     "welcome.command": "Installed the `diablo` command and shell completions.",
+    "welcome.path": (
+        "The `diablo` command was installed in {path}, which this terminal does not search yet; open "
+        "a new terminal to use `diablo`, or run `deploy/diablo` from this folder until then."
+    ),
     "welcome.taken": "{path} already exists and is not a symlink, left untouched",
     "welcome.hello": "At your service, {name}.",
     "welcome.missing": "time zone or language not set",
 
     "network.title": "Your machines",
     "network.payoff": (
-        "This step connects your machines so they can find each other. Once configured, Diablo can "
-        "wake your desktop, route tasks to the right machine, and let your phone reach the hub over "
-        "Tailscale."
+        "This step sets the address the hub listens on and names your other machines, if you have "
+        "any. It works on a home network alone. Tailscale is optional and lets your phone reach the "
+        "hub away from home."
     ),
     "network.tailscale": "Tailscale is connected: {ip} on {tailnet}.",
-    "network.no_tailscale": "Tailscale is not running here. Diablo works best with it, and you can set it up later.",
+    "network.no_tailscale": "Tailscale was not found. The hub will listen on this machine's home network; add Tailscale later to reach him away from home.",
     "network.lan": "Home network: {subnet}.",
     "network.alias": "SSH name other machines use to reach this one",
     "network.bind": "Address for the hub to listen on",
@@ -100,10 +104,19 @@ TEXT = {
     "hub.code_copied": "Copied hub files to {path}.",
     "hub.building_web": "Building the web app. This takes a minute.",
     "hub.web_copied": "Web app installed.",
-    "hub.no_web": "web app not built yet; it needs bun and a committed checkout",
+    "hub.no_bun": (
+        "web app not built because bun is not installed; make sure unzip is installed, run "
+        "`curl -fsSL https://bun.sh/install | bash`, then run `diablo setup hub` again"
+    ),
+    "hub.no_web": "web app build failed; the output above says why",
     "hub.venv": "Installing Python packages for the hub.",
     "hub.venv_ok": "Hub packages installed.",
     "hub.venv_failed": "failed to install hub packages: {error}",
+    "hub.uv_hint": (
+        "Installing uv usually fixes this: run `curl -LsSf https://astral.sh/uv/install.sh | sh`, "
+        "then run `diablo setup hub` again."
+    ),
+    "hub.not_started": "hub service was not started because its Python packages are missing",
     "hub.config_broken": "hub config.toml could not be parsed",
     "hub.token_new": "Created a new hub token and saved it to {path}.",
     "hub.token_kept": "Kept the existing hub token.",
@@ -112,7 +125,7 @@ TEXT = {
     "hub.linger": "Keep the standby service running after you log out?",
     "hub.healthy": "Hub is running at {url} as {role}.",
     "hub.unhealthy": "hub did not respond at {url}",
-    "hub.journal": "Check logs with: journalctl -u diablo-hub -n 50",
+    "hub.journal": "Check logs with `sudo journalctl -u diablo-hub -n 50`.",
     "hub.journal_standby": "Check logs with: journalctl --user -u diablo-standby -n 50",
 
     "brain.title": "The brain",
@@ -147,8 +160,8 @@ TEXT = {
     "talk.title": "Web and Telegram",
     "talk.payoff": (
         "Pair a browser to use the web app, and optionally connect a Telegram bot. The web app "
-        "keeps your full history, shows active tasks live, and works from any device on your "
-        "tailnet."
+        "keeps your full history, shows active tasks live, and works from any device that can "
+        "reach the hub."
     ),
     "talk.hub_down": "hub is not responding yet",
     "talk.web_ok": "Web app is available at {url}.",
@@ -251,6 +264,7 @@ TEXT = {
     "phone.build": "Build and install the app from app/ (see docs/app-map.md).",
     "phone.installed": "Press Enter once the app is installed on your phone.",
     "phone.scan": "Open the app, tap Pair, and scan this QR code, or enter {code}.",
+    "phone.code_only": "Open the app, tap Pair, and enter the code {code}.",
     "phone.scanned": "Press Enter once the app confirms it is paired.",
     "phone.paired": "Paired with {name}.",
     "phone.not_paired": "phone is not paired yet",
@@ -316,8 +330,9 @@ TEXT = {
 
     "t3.title": "T3 Code",
     "t3.payoff": (
-        "Connect T3 Code so Diablo can launch coding threads on your machines, track their "
-        "progress, and notify you when one needs input."
+        "T3 Code is a separate app for running coding agents. Connect it so Diablo can launch coding "
+        "threads on your machines, track their progress, and notify you when one needs input. This "
+        "step is optional, so skip it if you do not use T3 Code."
     ),
     "t3.no_fleet": "no machines configured yet; run `diablo setup network` first",
     "t3.here": "T3 Code is installed on this machine.",
