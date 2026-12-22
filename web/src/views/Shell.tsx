@@ -22,6 +22,7 @@ import { useReadMarks } from "./notify/reading";
 import { useNotifications } from "./notify/store";
 import { PaletteButton, PaletteHost } from "./palette/Palette";
 import { Schedules } from "./schedules/Schedules";
+import { Skills } from "./skills/Skills";
 import { Search } from "./search/Search";
 import { SectionView } from "./Section";
 import { SpeakingSwitch } from "./Speaking";
@@ -163,6 +164,8 @@ export function Shell() {
         ? "Tasks"
         : route.view === "schedules"
           ? "Schedules"
+        : route.view === "skills"
+          ? "Skills"
         : route.view === "memory"
           ? "Memory"
           : route.view === "japanese"
@@ -190,6 +193,7 @@ export function Shell() {
   else if (route.view === "approvals") main = <Approvals onCount={setPendingCount} onOpenSection={goSection} />;
   else if (route.view === "tasks") main = <Tasks onActiveCount={setActiveTasks} />;
   else if (route.view === "schedules") main = <Schedules />;
+  else if (route.view === "skills") main = <Skills />;
   else if (route.view === "memory") main = <Memory />;
   else if (route.view === "artifacts") main = <Artifacts route={route} />;
   else if (route.view === "japanese") main = <Japanese />;
@@ -304,6 +308,12 @@ export function Shell() {
             >
               <Icon name="memory" size={16} />
               <span className="nav-label">Memory</span>
+            </a>
+          </li>
+          <li>
+            <a href={routeHash({ view: "skills" })} className={`nav-link ${route.view === "skills" ? "on" : ""}`} title="Skills">
+              <Icon name="skills" size={16} />
+              <span className="nav-label">Skills</span>
             </a>
           </li>
           {parts.includes("artifacts") ? (

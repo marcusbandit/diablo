@@ -61,6 +61,7 @@ import fakeschedules  # noqa: E402
 fakeschedules.begin(data, f"http://{args.host}:{args.port}", TOKEN)
 
 import fakeartifacts  # noqa: E402
+import fakeskills  # noqa: E402
 from hub import agent, brainlist, brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, settingsinfo, standing, tasks, threads, usage  # noqa: E402
 from hub.parts.t3 import t3threads, watch  # noqa: E402
 from hub.parts.practice import store as practicestore  # noqa: E402
@@ -579,6 +580,7 @@ async def seeded():
     if not args.core and not db.section_messages("diablo", 0, 1, server.MAIN_SOURCES):
         await asyncio.to_thread(seed)
         await asyncio.to_thread(fakeschedules.seed)
+        await asyncio.to_thread(fakeskills.seed)
     print(f"fake hub on http://{args.host}:{args.port}/app/?token={TOKEN}", flush=True)
     print(f"data in {data}", flush=True)
 

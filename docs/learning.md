@@ -14,15 +14,22 @@ MCP tools on the diablo server:
 
 - `save_skill(name, description, steps)` writes or updates one. The owner can say "remember how to
   do this" and he saves the steps that worked.
-- `forget_skill(name)` deletes a learned skill.
+- `forget_skill(name)` takes a learned skill away. It waits in `.claude/skills-forgotten`, where the
+  last one of each name is kept, until he brings it back.
 - `list_skills(name?)` lists the shipped and learned skills, or shows one learned skill in full.
+
+The Skills page of the web app (hub/parts/skills, docs/api.md) shows them all. There he switches any
+skill off or on, writes a new one, edits a learned one, forgets it and brings it back. One that is off
+stands in `.claude/skills-off`, where Claude Code does not look; saving it or a new start of the hub
+leaves it there.
 
 Every write goes through the same checks: the slug comes from the name (lowercase ASCII, digits
 and hyphens, at most 48 characters), the file is at most 8 KB, nothing that looks like a secret
 (API keys, tokens, passwords, private keys, card numbers by Luhn, personal id numbers;
 hub/sensitive.py), and nothing that tries to override the charter or switch off a safety rule
 (a short deny list: "ignore your previous instructions", turning off the lock guard or approvals,
-`--no-verify`, the `lock.enabled` setting, never telling the owner). The skills that ship in
+`--no-verify`, the `lock.enabled` setting, never telling the owner), and nothing that Claude Code would
+run as it loads the skill (`` !`command` `` and a ```` ```! ```` block). The skills that ship in
 hub/skills, and any folder without the marker, can neither be saved over nor forgotten.
 
 The start-up copy (`brains.install_skills`) only replaces the folders the repo ships and removes
