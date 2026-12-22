@@ -134,7 +134,7 @@ class TestFallbacks(Case):
     def test_a_machine_that_cannot_say_when_it_started_keeps_no_report(self):
         with mock.patch.object(lockguard, "boot", return_value=""):
             self.hear("unlocked")
-            self.until(lambda: lockguard.reported("deskbox") is None)
+            self.assertIsNone(lockguard.reported("deskbox"))
 
     def test_a_hub_on_the_desk_itself_looks_for_itself(self):
         self.hear("locked")
@@ -216,7 +216,7 @@ class TestEndpoint(Hub):
     def test_garbage_never_costs_the_ears_their_report(self):
         for lock in (5, [], {"a": 1}, True, None):
             self.assertEqual(self.post(state="speaking", lock=lock, stamp={"x": []}).status_code, 200)
-            self.until(lambda: lockguard.reported("deskbox") is None)
+            self.assertIsNone(lockguard.reported("deskbox"))
         self.assertEqual(selfrestart.ears_view()["state"], "speaking")
 
     def test_only_the_hub_token_may_say_so(self):
