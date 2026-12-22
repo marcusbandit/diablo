@@ -40,7 +40,7 @@ class Pigeon(talk.Talk):
 
 def app(**more):
     return chatapps.App(**{"id": "pigeon", "name": "Pigeon", "steps": (chatapps.Step(do=("Press it.",), fields=(chatapps.Field("token", "Token", "pg-"),)),),
-                           "connect": mock.AsyncMock(), "leave": mock.AsyncMock(), "chat": Pigeon, "mode": lambda: "replies", **more})
+                           "connect": mock.AsyncMock(return_value=None), "leave": mock.AsyncMock(return_value="Take it off your phone."), "chat": Pigeon, "mode": lambda: "replies", **more})
 
 
 class Case(unittest.TestCase):
@@ -281,7 +281,8 @@ class TestRoutes(Case):
         self.assertRegex(self.http.post("/v1/chatapps/pigeon/code").json()["code"], f"^[{pairing.LETTERS}]{{8}}$")
         store.bind("pigeon", "him", "Alex Example", "c1")
         self.assertEqual(self.http.get("/v1/chatapps").json()["apps"][0]["owner"], "Alex Example")
-        self.assertFalse(self.http.delete("/v1/chatapps/pigeon").json()["apps"][0]["owned"])
+        gone = self.http.delete("/v1/chatapps/pigeon").json()
+        self.assertEqual((gone["apps"][0]["owned"], gone["left"]), (False, "Take it off your phone."))
         self.app.leave.assert_awaited_once()
         self.assertEqual(pairing._codes, {})
         keeping._states.clear()
@@ -328,6 +329,21 @@ class TestKeeping(unittest.TestCase):
             self.assertEqual((seen, keeping.state("pigeon").is_), (["one", "two"], "on"))
 
         self.keeps(session, lambda: held["token"], then)
+
+    def test_a_line_that_knows_when_it_works_again_waits_until_then(self):
+        tries = []
+
+        async def session(token):
+            tries.append(token)
+            raise keeping.Later("Blocked for now.", 0.2)
+
+        async def then():
+            await asyncio.sleep(0.12)
+            self.assertEqual((len(tries), keeping.state("pigeon").problem), (1, "Blocked for now."))
+            await asyncio.sleep(0.2)
+            self.assertEqual(len(tries), 2)
+
+        self.keeps(session, lambda: "one", then)
 
     def test_a_broken_line_is_tried_again_and_a_refused_one_is_not(self):
         tries = []
