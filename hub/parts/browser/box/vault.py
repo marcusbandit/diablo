@@ -15,6 +15,7 @@ import hashlib
 import hmac
 import html
 import io
+import itertools
 import json
 import re
 import secrets
@@ -81,22 +82,36 @@ LISTS = re.compile(r"\b(newsletters?|subscribe|nyhedsbrev\w*|tilmeld\w*|sign ?up
 SECRET_WORDS = r"(passwords?|user ?names?|e-?mail( address)?|credentials|login|log ?in|adgangskode\w*|kodeord\w*|brugernavn\w*|passwort|kennwort|benutzername|passord\w*|lösenord\w*|användarnamn\w*|wachtwoord|mot de passe|code|kode\w*)"
 WRONG_WORDS = r"(incorrect|wrong|invalid|not (correct|right|valid|recogni[sz]ed)|(do|does|did)(n['\u2019]?t| not) match|passer ikke|stemmer ikke|stämmer inte|(er|är|var) (forkert\w*|ugyldig\w*|feil|fel\w*)|forkert\w*|ugyldig\w*|feil|fel|felaktig\w*|falsch\w*|ungültig\w*|stimmt nicht|onjuist|incorrecte?|failed|fejlede)"
 WRONG = re.compile(rf"\b{WRONG_WORDS}\b(\W+\w+){{0,3}}?\W+{SECRET_WORDS}\b|\b{SECRET_WORDS}\b(\W+\w+){{0,5}}?\W+{WRONG_WORDS}\b|\b(could(n['\u2019]?t| not) (log|sign) you in|couldn['\u2019]?t find your account|too many (failed )?(attempts|tries)|for mange forsøg|account (is |has been )?locked|kontoen er (spærret|låst))\b", re.I)
+AGAIN = re.compile(r"\b(try again|prøv igen|prøv på nytt|försök igen|versuchen sie es (erneut|noch einmal)|erneut versuchen|réessayez|(could|can) ?(not|n['\u2019]?t) (log|sign) (you )?in|(kunne|kan) ikke logge|kunde inte logga|konnten sie nicht anmelden|something went wrong|noget gik galt)\b", re.I)
 OUT = re.compile(r"\b(log ?out|sign ?out|log ?off|log ud|logga ut|logg ut|abmelden|déconnexion|you are (now )?(signed|logged) in|du er (nu )?logget ind)\b", re.I)
 INSIDE = re.compile(r"\b((my|your) (account|profile|orders)|min (konto|profil|side)|mine ordrer)\b|^\s*(welcome|velkommen|hi|hello|hej)\b(?! to\b)", re.I | re.M)
 APART = re.compile(r"[\s+|\-]+")
 WRITTEN = re.compile(r"(?:%[0-9a-f]{2})+|&(?:#\d{1,7}|#x[0-9a-f]{1,6}|[a-z]{2,8});|\\u[0-9a-f]{4}|\\[\"\\/]|[\s+|\-]+", re.I)
 TWICE = re.compile(r"(?:%(?:25)*[0-9a-f]{2})+|&(?:amp;)*(?:#\d{1,7}|#x[0-9a-f]{1,6}|[a-z]{2,8});|\\+u[0-9a-f]{4}|\\+[\"\\/]|[\s+|\-]+", re.I)
 SHOWN = r"""all => {
-  const texts = [], extras = [];
+  window.__shown = all;
+  const texts = [], extras = [], where = new Map(all.map((each, at) => [each, at]));
+  const walk = root => {
+    for (const node of root.childNodes) {
+      if (node.nodeType === 3 && node.data.trim()) texts.push([where.get(root.host || root) ?? 0, node.data]);
+      if (node.nodeType !== 1 || ['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE'].includes(node.tagName)) continue;
+      if (node.shadowRoot) walk(node.shadowRoot);
+      walk(node);
+    }
+  };
+  walk(document);
   all.forEach((each, at) => {
     if (['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE'].includes(each.tagName)) return;
-    for (const node of each.childNodes) if (node.nodeType === 3 && node.data.trim()) texts.push([at, node.data]);
     const drawn = ['::before', '::after', '::marker'].map(part => getComputedStyle(each, part).content).filter(what => what && !['none', 'normal'].includes(what));
     const said = [each.value, each.placeholder, each.getAttribute('alt'), each.tagName === 'SELECT' ? [...each.selectedOptions].map(one => one.text).join(' ') : '', ...drawn, ...(drawn.length ? [...each.attributes].map(one => one.value) : [])].filter(what => typeof what === 'string' && what.trim());
     if (said.length) extras.push([at, said.join('\n')]);
   });
   return {texts, extras};
 }"""
+COVER = "([ats, name]) => { for (const at of ats) window.__shown[at].setAttribute(name, ''); }"
+BARE = "([ats, name]) => ats.filter(at => !window.__shown[at].hasAttribute(name)).length"
+UNCOVER = "(all, name) => all.forEach(each => each.removeAttribute(name))"
+LOOKS = 3
 
 
 class Refused(Exception):
@@ -255,7 +270,7 @@ def from_csv(text):
 class Vault:
     def __init__(self, home):
         self.path = Path(home) / "vault.json"
-        self.shown, self.tried = {}, {}
+        self.shown = {}
         self.turn = threading.RLock()
 
     def held(self):
@@ -338,7 +353,8 @@ class Vault:
             try:
                 self.held()
             except Refused:
-                self.path.replace(self.path.with_name("vault-unread.json"))
+                beside = (self.path.with_name(f"vault-unread{at or ''}.json") for at in itertools.count())
+                self.path.replace(next(each for each in beside if not each.exists()))
 
     def drop(self, entry):
         with self.changing() as held:
@@ -359,14 +375,17 @@ class Vault:
             raise Refused("no_login")
         if len(found) > 1:
             raise Refused("two_logins")
-        times, last = self.tried.get(found[0]["id"], (0, 0.0))
-        if found[0].get("refused") or times >= TRIES and time.monotonic() - last < TRIED_S:
+        times, last = found[0].get("tries") or (0, 0.0)
+        if found[0].get("refused") or times >= TRIES and abs(time.time() - last) < TRIED_S:
             raise Refused("not_taken")
         return found[0]
 
     def sent(self, login, worked):
         """Counts how often a login went in with nobody knowing whether it worked, since a site may lock him out after a few."""
-        self.tried[login["id"]] = (0 if worked else self.tried.get(login["id"], (0, 0.0))[0] + 1, time.monotonic())
+        with self.changing() as held:
+            for each in held["logins"]:
+                if each["id"] == login["id"]:
+                    each["tries"] = [0 if worked else (each.get("tries") or [0])[0] + 1, time.time()]
 
     def card(self):
         cards = self.held()["cards"]
@@ -410,28 +429,41 @@ class Vault:
 
         return one(found) if forms else found
 
-    async def covers(self, page):
-        """What of a page a picture may not show: every place that has a value of the vault on it. Raises Error for a frame that cannot be
-        asked, since then there is no picture."""
-        out = []
+    async def places_on(self, frame):
+        """The elements of a frame that show a value, by their place in what the page was asked last."""
+        found = await frame.locator("*").evaluate_all(SHOWN)
+        covered = {at for at, said in found["extras"] if self.on_it(said)}
+        text, spans = "", []
+        for at, said in found["texts"]:
+            spans.append((len(text), len(text) + len(said), at))
+            text += f"{said}\n"
+        for start, end in places(text, self.on_it(text)):
+            covered |= {at for begin, stop, at in spans if begin < end and stop > start}
+        return sorted(covered)
+
+    async def picture(self, page, take):
+        """A picture with every place covered that shows a value. `take` makes it, given what to cover. The elements are marked, so that they
+        stay covered when the page moves them, and are looked for again afterwards. A page that keeps changing them is covered whole. Raises
+        Error for a frame that cannot be asked, since then there is no picture."""
         if not self.values():
-            return out
-        if await self.behind(page):
-            return [page.locator("html")]
-        for frame in page.frames:
-            if frame.is_detached():
-                continue
-            every = frame.locator("*")
-            found = await every.evaluate_all(SHOWN)
-            covered = {at for at, said in found["extras"] if self.on_it(said)}
-            text, spans = "", []
-            for at, said in found["texts"]:
-                spans.append((len(text), len(text) + len(said), at))
-                text += f"{said}\n"
-            for start, end in places(text, self.on_it(text)):
-                covered |= {at for begin, stop, at in spans if begin < end and stop > start}
-            out += [every.nth(at) for at in sorted(covered)]
-        return out
+            return await take([])
+        name = f"data-{secrets.token_hex(8)}"
+        for _ in range(LOOKS):
+            if await self.behind(page):
+                break
+            frames = [frame for frame in page.frames if not frame.is_detached()]
+            for frame in frames:
+                await frame.evaluate(COVER, [await self.places_on(frame), name])
+            try:
+                taken = await take([frame.locator(f"[{name}]") for frame in frames])
+                now = [frame for frame in page.frames if not frame.is_detached()]
+                if set(now) <= set(frames) and not any([await frame.evaluate(BARE, [await self.places_on(frame), name]) for frame in now]) and not await self.behind(page):
+                    return taken
+            finally:
+                for frame in frames:
+                    with contextlib.suppress(Error):
+                        await frame.locator(f"[{name}]").evaluate_all(UNCOVER, name)
+        return await take([page.locator("html")])
 
     async def behind(self, page):
         """Whether a part of the page that no script can look into, a closed shadow root, shows a value."""
@@ -510,20 +542,58 @@ class Typist:
     @contextlib.asynccontextmanager
     async def only(self, fits):
         """While it is on, no page is opened with a saved value on its way there but one that `fits` lets through, whatever the form or its
-        button say. Raises Refused at the end when one was stopped."""
-        context, stopped = self.tab.page.context, []
+        button say and wherever the site sends it on. The driver shows only the first address of a request, so a page is also watched by
+        the browser's own means, which name every address after a redirect. Raises Refused at the end when one was stopped."""
+        context, stopped, watched = self.tab.page.context, [], {}
+
+        def takes_it(address, headers, body):
+            return not fits(address) and self.vault.on_it("\n".join((address, *headers.values(), body)))
+
+        async def watch(page):
+            if page in watched:
+                return
+            tool = watched[page] = await context.new_cdp_session(page)
+            busy = set()
+
+            async def passes(paused):
+                request = paused["request"]
+                unread = request.get("hasPostData") and not request.get("postData") and not fits(request["url"])
+                carries = unread or takes_it(request["url"], request["headers"], request.get("postData") or "")
+                if carries:
+                    stopped.append(request["url"])
+                with contextlib.suppress(Error):
+                    await tool.send(*(("Fetch.failRequest", {"requestId": paused["requestId"], "errorReason": "BlockedByClient"}) if carries else ("Fetch.continueRequest", {"requestId": paused["requestId"]})))
+
+            def came(paused):
+                task = asyncio.ensure_future(passes(paused))
+                busy.add(task)
+                task.add_done_callback(busy.discard)
+
+            tool.on("Fetch.requestPaused", came)
+            await tool.send("Fetch.enable", {"patterns": [{"urlPattern": "*", "resourceType": "Document", "requestStage": "Request"}]})
 
         async def look(route):
             request = route.request
-            if request.is_navigation_request() and not fits(request.url) and self.vault.on_it(f"{request.url}\n{(request.post_data_buffer or b'').decode(errors='replace')}"):
-                stopped.append(request.url)
-                return await route.abort("blockedbyclient")
+            if request.is_navigation_request():
+                carries = self.vault.on_it(f"{request.url}\n{(request.post_data_buffer or b'').decode(errors='replace')}")
+                try:
+                    await watch(request.frame.page)
+                    away = takes_it(request.url, request.headers, (request.post_data_buffer or b"").decode(errors="replace"))
+                except Error:
+                    away = bool(carries)
+                if away:
+                    stopped.append(request.url)
+                    return await route.abort("blockedbyclient")
             await route.fallback()
 
         await context.route("**/*", look)
         try:
+            await watch(self.tab.page)
             yield
         finally:
+            for tool in watched.values():
+                with contextlib.suppress(Error):
+                    await tool.detach()
             with contextlib.suppress(Error):
                 await context.unroute("**/*", look)
         if stopped:
@@ -546,13 +616,15 @@ class Typist:
         if not same(host, str(site or "").strip().lower().removeprefix("www.")):
             raise Refused("other_site")
         login, done = self.vault.login(host), set()
+        why = "unsure"
         try:
             async with self.only(lambda address: self.on(address, login["site"])):
                 why = await self.signing(login, done)
         except Refused as refused:
             why = str(refused)
-        if "password" in done:
-            self.vault.sent(login, not why)
+        finally:
+            if "password" in done:
+                self.vault.sent(login, not why)
         if why == "not_taken" and "code" not in done:
             self.vault.refused(login)
         return {"signed": not why, "typed": bool(done), "why": why, "name": hint(login["name"]), "site": login["site"]}
@@ -628,6 +700,8 @@ class Typist:
             text = (await self.tab.page.inner_text("body", timeout=3000))[:20000]
             if WRONG.search(text):
                 return "unsure" if OUT.search(text) else "not_taken"
+            if AGAIN.search(text) and not OUT.search(text):
+                return "unsure"
             if OUT.search(text) or INSIDE.search(text):
                 return ""
         return "unsure"

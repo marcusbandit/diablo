@@ -1,6 +1,7 @@
 """Diablo's own browser on its box (hub/parts/browser/box): where it may go, how he reads a page, and the real Chrome in its sandbox."""
 
 import asyncio
+import contextlib
 import ipaddress
 import json
 import os
@@ -805,7 +806,7 @@ class WhatHeSaved(unittest.TestCase):
             self.assertTrue(self.vault.told()["broken"])
             self.vault.start_over()
             self.assertEqual(self.vault.told(), {"logins": [], "cards": []})
-            self.assertEqual((self.home / "vault-unread.json").read_text(), broken)
+        self.assertEqual({each.read_text() for each in self.home.glob("vault-unread*.json")}, {"[]", "{", "7"})
         self.vault.keep_login("bank.example.org", "alex", PASSWORD)
         self.vault.start_over()
         self.assertEqual(len(self.vault.told()["logins"]), 1)
@@ -864,7 +865,8 @@ class WhatHeSaved(unittest.TestCase):
         for _ in range(vault.TRIES):
             self.vault.sent(self.vault.login("bank.example.org"), False)
         self.refused("not_taken", self.vault.login, "bank.example.org")
-        self.vault.tried.clear()
+        self.refused("not_taken", vault.Vault(self.home).login, "bank.example.org")
+        self.vault.keep_login("bank.example.org", "alex", PASSWORD)
         self.vault.sent(self.vault.login("bank.example.org"), True)
         self.assertTrue(self.vault.login("bank.example.org"))
 
@@ -935,10 +937,20 @@ class SigningIn(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.into("http://bank.example.org/silent"), (False, "unsure"))
         self.assertFalse(self.window.vault.told()["logins"][0]["refused"])
         self.assertEqual(await self.into("http://bank.example.org/asks"), (True, ""))
+        self.assertEqual(await self.into("http://bank.example.org/sorry"), (False, "unsure"))
+        self.assertFalse(self.window.vault.told()["logins"][0]["refused"])
         for page in ("menu", "stays"):
             self.window.vault.keep_login("bank.example.org", "alex", PASSWORD)
             self.assertEqual(await self.into(f"http://bank.example.org/{page}"), (False, "not_taken"), page)
             self.assertTrue(self.window.vault.told()["logins"][0]["refused"])
+
+    async def test_a_password_that_went_in_counts_also_when_the_page_hangs_after_it(self):
+        self.addCleanup(setattr, window, "ACT_S", window.ACT_S)
+        window.ACT_S = 5
+        await self.window.open("main", "http://bank.example.org/stuck")
+        with contextlib.suppress(window.Trouble):
+            self.assertFalse((await self.window.sign_in("main", "bank.example.org"))["signed"])
+        self.assertEqual(self.window.vault.held()["logins"][0]["tries"][0], 1)
 
     async def test_a_sign_in_that_leads_to_a_site_he_may_not_be_on_ends_there(self):
         await self.window.open("main", "http://bank.example.org/hops")
@@ -958,22 +970,41 @@ class SigningIn(unittest.IsolatedAsyncioTestCase):
         tab = await self.window.tab("main")
         found = await self.window.read(tab)
         self.assertNotIn("ulip", json.dumps(found).lower())
-        covers = await self.window.vault.covers(tab.page)
-        boxes = [await each.nth(at).bounding_box() for each in covers for at in range(await each.count())]
+        boxes = await self.covered(tab, "each => { const box = each.getBoundingClientRect(); return {x: box.x, y: box.y, height: box.height}; }")
         for name in ("#deep", "#wide", "#hint"):
             box = await tab.page.locator(name).bounding_box()
-            self.assertTrue(any(each and each["x"] <= box["x"] + 1 and each["y"] <= box["y"] + 1 and each["y"] + each["height"] >= box["y"] + box["height"] - 1 for each in boxes), name)
+            self.assertTrue(any(each["x"] <= box["x"] + 1 and each["y"] <= box["y"] + 1 and each["y"] + each["height"] >= box["y"] + box["height"] - 1 for each in boxes), name)
         self.assertTrue(await self.window.look(tab))
         await self.window.open("main", "http://bank.example.org/ways")
-        covered = {await each.get_attribute("id") for each in await self.window.vault.covers(tab.page)}
-        self.assertEqual(covered, {"plain", "coded", "drawn", "gone", "one", "two"})
+        self.assertEqual(set(await self.covered(tab, "each => each.id")), {"plain", "coded", "drawn", "gone", "one", "two"})
         self.assertNotIn("ulip", json.dumps(await self.window.read(tab)).lower())
         await self.window.open("main", "http://bank.example.org/closed")
         await tab.page.wait_for_timeout(200)
-        self.assertEqual([await each.evaluate("each => each.tagName") for each in await self.window.vault.covers(tab.page)], ["HTML"])
+        self.assertEqual(await self.covered(tab, "each => each.tagName"), ["HTML"])
         self.assertTrue(await self.window.look(tab))
         await self.window.open("main", "http://garden.example.com/")
-        self.assertEqual(await self.window.vault.covers(tab.page), [])
+        self.assertEqual(await self.covered(tab, "each => each.tagName"), [])
+
+    async def covered(self, tab, what):
+        """What the places say of themselves that a picture of the page covers."""
+        async def take(covers):
+            return [each for cover in covers for each in await cover.evaluate_all(f"all => all.map({what})")]
+
+        return await self.window.vault.picture(tab.page, take)
+
+    async def test_a_page_that_moves_what_it_shows_is_covered_all_the_same(self):
+        await self.window.open("main", "http://bank.example.org/moves")
+        tab = await self.window.tab("main")
+        for _ in range(5):
+            self.assertLessEqual({"split", "still"}, set(await self.covered(tab, "each => each.id")))
+        self.assertEqual(await tab.page.evaluate("[...document.querySelectorAll('p')].flatMap(each => each.getAttributeNames())"), ["id", "id"])
+        await self.window.open("main", "http://bank.example.org/again")
+
+        async def slow(covers):
+            await tab.page.wait_for_timeout(100)
+            return [await cover.evaluate_all("all => all.map(each => each.tagName)") for cover in covers]
+
+        self.assertEqual(await self.window.vault.picture(tab.page, slow), [["HTML"]])
 
     async def test_nothing_is_cut_short_before_it_is_searched(self):
         found = await self.window.open("main", "http://bank.example.org/long")
@@ -988,9 +1019,14 @@ class SigningIn(unittest.IsolatedAsyncioTestCase):
                                    ("http://bank.example.org/frame", "bank.example.org", "no_form"), ("http://bank.example.org/away", "bank.example.org", "sends_away"),
                                    ("http://bank.example.org/button", "bank.example.org", "sends_away"), ("http://bank.example.org/image", "bank.example.org", "sends_away"),
                                    ("http://bank.example.org/named", "bank.example.org", "sends_away"), ("http://bank.example.org/turns", "bank.example.org", "sends_away"), ("http://bank.example.org/in", "bank.example.org@thief.example.com", "other_site")):
-            self.window.vault.tried.clear()
+            self.window.vault.keep_login("bank.example.org", "alex", PASSWORD)
             self.assertEqual(await self.into(address, site), (False, why), address)
         self.assertEqual(self.sites.posted, [])
+        for address in ("send-on", "send-on-twice", "send-on-asked", "send-on-beside"):
+            self.window.vault.keep_login("bank.example.org", "alex", PASSWORD)
+            self.assertEqual(await self.into(f"http://bank.example.org/{address}"), (False, "sends_away"), address)
+            self.assertEqual([each for each in self.sites.asked if each.startswith("thief.example.com/take")], [], address)
+        self.sites.posted.clear()
         self.window.plain = False
         self.assertEqual((await self.into("http://bank.example.org/in"))[0], False)
         self.assertEqual(self.sites.posted, [])

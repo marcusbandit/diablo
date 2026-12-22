@@ -119,17 +119,17 @@ The browser itself runs in a sandbox that cannot see that file.
 - The page, the frame that holds the field and the address the form is sent to are all on the very host the login was saved for, over https. Only
   `www.` makes no difference: under a host may stand the page of a stranger. This is checked for every value, on the field it is about to go into,
   and once more before the form is sent. While he is signed in, a page with a saved value on its way to any other host is stopped as well, whatever the form
-  and its button say. The card he says yes to names that host. When the way in leads to a site he does not let the browser on, it is left at once.
+  and its button say, and also when the site itself sends it on there. The card he says yes to names that host. When the way in leads to a site he does not let the browser on, it is left at once.
 - A password goes in once. A site that still asks, or says that it is wrong, did not take it. The Browser page says so, and it is not used until he saves it
-  anew. One that nobody knows the end of goes in twice an hour at most.
+  anew. One that nobody knows the end of goes in twice an hour at most, also after the browser was off.
 - He counts as signed in only when the page after it says so, with a way to sign out for example. When it says neither, Diablo has to look.
 - A form with two passwords, a newsletter and a registration get nothing.
 - A code is worked out on that machine at the moment it is needed.
 - Everything that leaves for the hub is searched for the values first, however an address or a page wrote them, and each is replaced before anything is
-  cut or searched. A picture covers every place that shows one, all of the page when it stands where no script can look, and there is none when a part of the page
+  cut or searched. A picture covers every place that shows one, also when the page moves it, all of the page when it keeps making new ones or when one stands where no script can look, and there is none when a part of the page
   cannot be checked. A password needs four characters for that, one of digits alone six. The user name is not treated as a secret.
 - A file that cannot be read lets no page through, since nobody knows then what may not be shown. The Browser page offers to start over, which puts it aside as
-  `vault-unread.json`.
+  `vault-unread.json` and never over an older one.
 - The security code of a card is not saved. He types it himself.
 
 ## Who may do what

@@ -1,6 +1,7 @@
 import { Hub, HubError, normalizePairCode } from "@diablo/hub";
 import { useEffect, useRef, useState } from "react";
-import { deviceLabel, doorShut, shutDoor } from "../lib/auth";
+import { deviceLabel, doorShut, shutDoor, takeCode } from "../lib/auth";
+import { HERE } from "../lib/desktop";
 import { Icon } from "../ui/Icon";
 import { Brand } from "../ui/Brand";
 
@@ -38,7 +39,7 @@ function Preview() {
 function Intro({ onNext, onClose }: { onNext?: () => void; onClose?: () => void }) {
   return (
     <div className="onboard-step">
-      <h1>Diablo in this browser</h1>
+      <h1>Diablo {HERE.inside}</h1>
       <Preview />
       <ul className="payoff">
         <li>
@@ -54,7 +55,7 @@ function Intro({ onNext, onClose }: { onNext?: () => void; onClose?: () => void 
       <div className="onboard-actions">
         {onNext ? (
           <button type="button" className="button primary" onClick={onNext}>
-            Pair this browser <Icon name="send" size={14} />
+            Pair {HERE.name} <Icon name="send" size={14} />
           </button>
         ) : null}
         {onClose ? (
@@ -67,9 +68,9 @@ function Intro({ onNext, onClose }: { onNext?: () => void; onClose?: () => void 
   );
 }
 
-function Pair({ revoked, onPaired, onBack }: { revoked: boolean; onPaired: (token: string) => void; onBack: () => void }) {
+function Pair({ revoked, given, onPaired, onBack }: { revoked: boolean; given: string; onPaired: (token: string) => void; onBack: () => void }) {
   const hub = useRef(new Hub("")).current;
-  const [code, setCode] = useState("");
+  const [code, setCode] = useState(given);
   const [status, setStatus] = useState<Status>(null);
   const [door, setDoor] = useState<"asking" | "shut" | "open">(doorShut() ? "shut" : "asking");
   const input = useRef<HTMLInputElement>(null);
@@ -120,8 +121,8 @@ function Pair({ revoked, onPaired, onBack }: { revoked: boolean; onPaired: (toke
 
   return (
     <div className="onboard-step">
-      <h1>Pair this browser</h1>
-      {revoked ? <div className="status bad">The hub no longer knows this browser. Pair it again.</div> : null}
+      <h1>Pair {HERE.name}</h1>
+      {revoked ? <div className="status bad">The hub no longer knows {HERE.name}. Pair it again.</div> : null}
       {door === "asking" ? (
         <div className="status busy">Asking the hub through the tailnet</div>
       ) : door === "open" ? null : (
@@ -168,7 +169,8 @@ function Pair({ revoked, onPaired, onBack }: { revoked: boolean; onPaired: (toke
 
 /** First run: what the app is for, then pairing. Shown whenever this browser has no token. */
 export function Onboarding({ revoked, onPaired }: { revoked: boolean; onPaired: (token: string) => void }) {
-  const [step, setStep] = useState(revoked ? 1 : 0);
+  const [given] = useState(takeCode);
+  const [step, setStep] = useState(revoked || given ? 1 : 0);
   return (
     <div className="onboard">
       <div className="onboard-frame">
@@ -180,7 +182,7 @@ export function Onboarding({ revoked, onPaired }: { revoked: boolean; onPaired: 
             ))}
           </div>
         </div>
-        {step === 0 ? <Intro onNext={() => setStep(1)} /> : <Pair revoked={revoked} onPaired={onPaired} onBack={() => setStep(0)} />}
+        {step === 0 ? <Intro onNext={() => setStep(1)} /> : <Pair revoked={revoked} given={given ?? ""} onPaired={onPaired} onBack={() => setStep(0)} />}
       </div>
     </div>
   );

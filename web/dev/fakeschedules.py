@@ -16,8 +16,12 @@ HOUR, DAY = 3600, 86400
 
 
 def begin(data, url, token):
-    program = data / "remind"
-    program.write_text(f'#!/bin/sh\nPYTHONPATH="{REPO / "reminders"}" exec "{sys.executable}" -m diablo_reminders "$@"\n')
+    if os.name == "nt":
+        program = data / "remind.cmd"
+        program.write_text(f'@echo off\nset "PYTHONPATH={REPO / "reminders"}"\n"{sys.executable}" -m diablo_reminders %*\n')
+    else:
+        program = data / "remind"
+        program.write_text(f'#!/bin/sh\nPYTHONPATH="{REPO / "reminders"}" exec "{sys.executable}" -m diablo_reminders "$@"\n')
     program.chmod(0o755)
     os.environ.update({"DIABLO_REMIND_BIN": str(program), "REMIND_DB": str(data / "reminders.db"), "REMIND_HUB_URL": url,
                        "REMIND_HUB_TOKEN": token, "DIABLO_TIMEZONE": "Europe/Copenhagen"})
