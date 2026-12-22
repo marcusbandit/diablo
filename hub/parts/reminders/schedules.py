@@ -578,7 +578,8 @@ def public_run(row, whole=False):
            "missed": row["missed"], "lands": row["options"].get("lands") or "room", "message": row["reply_id"]}
     reply = str(row["reply"] or "")
     if whole:
-        return {**out, "text": row["text"], "reply": reply, "steps": row["steps"], "model": row["model"] or ""}
+        return {**out, "text": row["text"], "reply": reply, "model": row["model"] or "",
+                "steps": [{"step": step, "tool": events.plain_step(step)} for step in row["steps"]]}
     return {**out, "reply": " ".join(reply.split())[:200]}
 
 
