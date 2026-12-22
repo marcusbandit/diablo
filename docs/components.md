@@ -136,7 +136,8 @@ reference, `".file:name"` in the same folder:
 - `routes` is a FastAPI `APIRouter` with full paths such as `/v1/kettle`. The hub's token is asked
   for on every one. A route that answers without it goes in a second router, `open_routes`. A
   handler that wants to know who called takes `Depends(require_token)` from hub/web.py.
-- `setup` are the paths that answer before the part is set up, such as the first report that sets it up.
+- `setup` are the paths that answer before the part is set up, such as the first report that sets it up. `kept` are those that
+  answer also while it is switched off, because they hand over what is stored.
   They are off with the rest once he switches the part off.
 - `writable` are the writes a standby takes over while the main hub is down, as `(method, path)` (`("*", "/v1/kettle/")` for everything below it), and
   `always_open` the paths it answers at any time (hub/duty.py). A read needs neither.
@@ -157,6 +158,9 @@ reference, `".file:name"` in the same folder:
     (hub/turnnotes.py). `news`, `()`: what he has not heard yet, as the line and a function that is told whether that
     turn answered him.
   - `tour`, `(conv, text)`: a note that turns the line into a tour of what the hub can do.
+  - `written beside`, `(given, withdrawn)`: what a line written beside something he has open is about: the `link` its
+    message keeps, the `note` for the brain, `closed` in its place on a desk that is shut, the `persona` whose it is, and the
+    `packs` it needs. A ValueError with a `status` says why it cannot be.
   - `shown in turn`, `(conv, since, turn)`: the cards the tools of a turn showed him, each handed out once.
   - `session servers`, `()`: MCP servers a claude session gets beside the hub's own, and `keep warm`, `()`: what to look
     up again while nothing runs.

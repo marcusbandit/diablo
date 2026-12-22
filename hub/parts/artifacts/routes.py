@@ -1,4 +1,4 @@
-"""The routes of the artifacts (hub/artifacts.py, docs/api.md). The app reads and changes them here, and the
+"""The routes of the artifacts (hub/parts/artifacts/artifacts.py, docs/api.md). The app reads and changes them here, and the
 brain's tools come in through /v1/artifacts/tool, because they run in a process of their own and the apps
 should hear of a change at once."""
 
@@ -7,7 +7,8 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, StrictBool
 
-from ... import artifacts, streamer
+from ... import streamer
+from . import artifacts
 from ...web import for_desk, require_token
 from . import tool as tools
 

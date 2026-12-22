@@ -47,6 +47,8 @@ class TestOff(unittest.TestCase):
         for part in ROUTED:
             self.switch(part.id)
             for method, path in routes(part):
+                if path in part.kept:
+                    continue
                 with self.subTest(part=part.id, route=f"{method} {path}"):
                     reply = self.client.request(method, path)
                     self.assertEqual(reply.status_code, 404)
@@ -71,7 +73,7 @@ class TestOff(unittest.TestCase):
 
     def test_the_paths_that_set_a_part_up_are_its_own(self):
         for part in parts.PARTS:
-            self.assertLessEqual(set(part.setup), {route.path for ref in (part.routes, part.open_routes) if ref for route in part.load(ref).routes}, part.id)
+            self.assertLessEqual({*part.setup, *part.kept}, {route.path for ref in (part.routes, part.open_routes) if ref for route in part.load(ref).routes}, part.id)
 
     def test_a_standby_answers_from_its_copy(self):
         self.switch("meals")
@@ -108,6 +110,10 @@ class TestOff(unittest.TestCase):
             self.client.put("/v1/wake/diablo.onnx", content=b"model")
         self.assertTrue(put.called)
 
+    def test_the_standby_hands_over_what_it_kept_of_a_part_that_is_off(self):
+        self.switch("artifacts")
+        self.assertEqual(self.client.post("/v1/artifacts/take", json={"artifact": {}}).status_code, 400)
+
     def test_a_card_waits_for_the_part_that_carries_it_out(self):
         card = deliver.choice("act-1", "Mail", "Send it?", ("Send", "No"), {"kind": "mail", "id": 7})
         self.switch("mail")
@@ -118,7 +124,7 @@ class TestOff(unittest.TestCase):
     def test_what_it_watched_is_still_watched(self):
         self.switch("t3")
         t3 = components.BY_ID["t3"]
-        for name in ("watch", "watches", "card held"):
+        for name in ("watch", "watches", "card held", "let go"):
             self.assertIn(t3.load(t3.hooks[name]), parts.hooks(name), name)
 
     def test_a_standby_stands_in_for_what_only_the_main_hub_has(self):
@@ -127,6 +133,9 @@ class TestOff(unittest.TestCase):
             self.assertTrue(components.running("phone"))
             self.switch("phone")
             self.assertFalse(components.running("phone"))
+            self.assertTrue(components.running("parcels"))
+            self.switch("mail")
+            self.assertFalse(components.running("parcels"))
 
     def test_settings_that_cannot_be_read_turn_nothing_on_or_off(self):
         self.switch("meals")
@@ -134,6 +143,10 @@ class TestOff(unittest.TestCase):
         before = components.states()
         with mock.patch.object(db, "get_setting", side_effect=sqlite3.OperationalError("database is locked")):
             self.assertIs(components.states(fresh=True), before)
+        real = db.get_setting
+        for lost in ("telegram_bot_token", "fish.api_key"):
+            with mock.patch.object(db, "get_setting", side_effect=lambda key: real(key) if key != lost else 1 / 0):
+                self.assertIs(components.states(fresh=True), before, lost)
         self.assertEqual((components.on("phone"), components.on("meals")), (True, False))
 
     def test_what_it_stored_stays_right(self):

@@ -1,4 +1,4 @@
-"""The brain's artifact tools, on top of the store (hub/artifacts.py)."""
+"""The brain's artifact tools, on top of the store (hub/parts/artifacts/artifacts.py)."""
 
 import logging
 import os
@@ -6,7 +6,7 @@ import os
 import httpx
 
 from ... import devices, events, personas
-from ...artifacts import KINDS, ArtifactProblem, change, create, get, label, listing, restore, show, update
+from .artifacts import KINDS, ArtifactProblem, change, create, get, label, listing, restore, show, update
 from ...config import get_config
 
 logger = logging.getLogger(__name__)
