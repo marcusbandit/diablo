@@ -139,6 +139,10 @@ class TestWatch(unittest.TestCase):
             with self.subTest(score=score, said=said, lately=lately):
                 self.assertEqual(self.whats([(1.0, 0), (0.6, HIM), (3.0, 0)], said=said, voice=lambda clip: score, lately=lately), whats)
 
+    def test_a_stop_after_much_talk_needs_as_much_of_a_voice_as_that_talk(self):
+        self.assertEqual(self.whats([(1.0, 0), (1.8, HIM), (3.0, 0)], said="No.", voice=lambda clip: 0.31 if len(clip) > 1.3 * talkover.RATE else 0.2),
+                         [talkover.HUSH, talkover.GO_ON])
+
     def test_a_stop_heard_is_kept_whatever_the_rest_of_the_block_holds(self):
         for takes in np.arange(0.2, 1.0, 0.016):
             with self.subTest(takes=round(float(takes), 3)):

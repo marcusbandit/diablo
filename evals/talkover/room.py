@@ -4,10 +4,13 @@ ears run them."""
 
 import collections
 import ctypes
+import logging
 
 import numpy as np
 
 from voice import echo
+
+log = logging.getLogger("diablo.talkover.bench")
 
 RATE = 16000
 STEP = 320
@@ -100,6 +103,7 @@ def noise_filter():
     try:
         return NoiseFilter()
     except ImportError:
+        log.warning("pyrnnoise is missing: the mic goes without its noise filter, which the ears never do")
         return Bypass()
 
 
