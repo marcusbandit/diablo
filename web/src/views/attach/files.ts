@@ -3,27 +3,26 @@ import { fill, WORDS } from "../../lib/words";
 
 const W = WORDS.attachments;
 
-/** What the hub takes (hub/files.py). */
 export const FILE_BYTES = 20 * 1024 * 1024;
 export const PER_MESSAGE = 8;
+const SEEN = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/svg+xml"];
 
 export type Attached = {
   key: string;
   name: string;
   file: File;
   state: "uploading" | "failed" | "ready";
-  /** What the hub called it, once it has it. */
   sent?: UploadedFile;
   error?: string;
 };
 
-/** Which of the picked files fit in a message that holds `have` already, and what to say about the rest. */
-export function fitting<F extends Pick<File, "name" | "size">>(picked: F[], have: number): { files: F[]; problems: string[] } {
+export function fitting<F extends Pick<File, "name" | "size" | "type">>(picked: F[], have: number): { files: F[]; problems: string[] } {
   const files: F[] = [];
   const problems: string[] = [];
   let full = false;
   for (const f of picked) {
     if (!f.size) problems.push(fill(W.empty, { name: f.name }));
+    else if (isImage(f.type) && !SEEN.includes(f.type)) problems.push(fill(W.wrong_kind, { name: f.name }));
     else if (f.size > FILE_BYTES) problems.push(fill(W.too_big, { name: f.name }));
     else if (have + files.length >= PER_MESSAGE) full = true;
     else files.push(f);
@@ -32,10 +31,12 @@ export function fitting<F extends Pick<File, "name" | "size">>(picked: F[], have
   return { files, problems };
 }
 
-/** The files a paste brings. Copied text or cells often carry a picture of themselves; the words win. */
+const PLACE = /^(https?:|file:|blob:|data:)\S+$|^(\/|[a-z]:\\).+$/i;
+
 export function pasted(data: Pick<DataTransfer, "files" | "getData">): File[] {
   const files = Array.from(data.files);
-  return files.length && !data.getData("text/plain").trim() ? files : [];
+  const lines = data.getData("text/plain").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  return lines.every((l) => PLACE.test(l) || files.some((f) => f.name === l)) ? files : [];
 }
 
 const isImage = (type?: string) => !!type?.startsWith("image/");

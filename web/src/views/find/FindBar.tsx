@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { errorText, useHub } from "../../lib/hub";
 import { useToast } from "../../lib/toast";
 import { fill, WORDS } from "../../lib/words";
@@ -19,7 +19,21 @@ export function FindBar({ room, onFound }: { room: string; onFound: (found: Foun
   const [more, setMore] = useState(false);
   const [at, setAt] = useState(0);
   const ticket = useRef(0);
+  const bar = useRef<HTMLDivElement>(null);
+  const before = useRef<Element | null>(null);
   const term = query.trim();
+
+  // The palette gives the focus back when it closes, so it is taken after that, and given back in turn.
+  useEffect(() => {
+    before.current = document.activeElement;
+    bar.current?.querySelector("input")?.focus();
+  }, []);
+  useLayoutEffect(() => {
+    const el = bar.current;
+    return () => {
+      if (el?.contains(document.activeElement) && before.current instanceof HTMLElement) before.current.focus();
+    };
+  }, []);
 
   useEffect(() => () => onFound({ query: "", at: null }), [onFound]);
 
@@ -70,7 +84,14 @@ export function FindBar({ room, onFound }: { room: string; onFound: (found: Foun
 
   const some = !!ids?.length;
   return (
-    <div className="findbar" role="search">
+    <div
+      className="findbar"
+      role="search"
+      ref={bar}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && !e.nativeEvent.isComposing) openPanel(null);
+      }}
+    >
       <Icon name="search" size={15} />
       <input
         type="text"
@@ -79,12 +100,10 @@ export function FindBar({ room, onFound }: { room: string; onFound: (found: Foun
         aria-label={W.placeholder}
         spellCheck={false}
         autoComplete="off"
-        autoFocus
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
-          if (e.key === "Escape") openPanel(null);
-          else if (e.key === "Enter" || e.key === "ArrowUp" || e.key === "ArrowDown") {
+          if (e.key === "Enter" || e.key === "ArrowUp" || e.key === "ArrowDown") {
             e.preventDefault();
             step(e.key === "ArrowDown" || (e.key === "Enter" && e.shiftKey) ? -1 : 1);
           }

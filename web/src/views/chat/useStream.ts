@@ -17,6 +17,8 @@ export function useStream(changed: unknown[], onTop: () => void, live = true, on
   const lastTop = useRef(0);
   const lastHeight = useRef(0);
   const [away, setAway] = useState(false);
+  const atEnd = useRef(live);
+  atEnd.current = live;
 
   useLayoutEffect(() => {
     const el = stream.current;
@@ -35,9 +37,10 @@ export function useStream(changed: unknown[], onTop: () => void, live = true, on
     const body = inner.current;
     if (!el || !body || typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(() => {
-      if (stick.current && !anchor.current) el.scrollTop = el.scrollHeight;
+      if (stick.current && atEnd.current && !anchor.current) el.scrollTop = el.scrollHeight;
     });
     watch.observe(body);
+    watch.observe(el);
     return () => watch.disconnect();
   }, []);
 

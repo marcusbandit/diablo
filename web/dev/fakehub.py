@@ -51,7 +51,7 @@ if args.core:
 os.environ.setdefault("DIABLO_WEB", str(REPO / "web" / "dist"))
 sys.path.insert(0, str(REPO))
 
-from hub import brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, standing, t3threads, tasks, threads, usage, watch  # noqa: E402
+from hub import agent, brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, standing, t3threads, tasks, threads, usage, watch  # noqa: E402
 
 
 
@@ -63,7 +63,7 @@ async def nothing(*_a, **_k):
 brains.ensure_skills = lambda: None
 brains.reap_idle = nothing
 if not args.core:
-    components.shown = lambda cid: cid in components.BY_ID
+    components.shown = lambda cid: cid in components.BY_ID and components.enabled(components.BY_ID[cid])
 usage.warm = lambda: None
 threads.migrate = nothing
 threads.executable = lambda: None
@@ -406,6 +406,22 @@ def seed():
              "note": "Second hand, with a tea corner", "hours": "Open until 19:00"},
             {"name": "Imaginary Night Market", "lat": 50.0795, "lon": 14.4295, "kind_label": "Market",
              "note": "Street food stalls, busiest after eight", "distance_m": 3460, "walk_min": 52}]}]})
+    add("diablo", "user", "And my flight, the new build and the exchange rate?", now - 1740)
+    add("diablo", "assistant", "The way home moved an hour, the rest is as planned.", now - 1735, {"objects": [
+        agent.clean_object({"kind": "flight", "title": "Sometown and back", "airline": "Example Air", "booking": "EXMPL1",
+                            "passengers": ["Alex Example"], "status": "on_time", "legs": [
+                                {"flight": "EX 1234", "date": "2030-05-03", "from": {"code": "AAA", "city": "Exampleburg", "terminal": "2", "gate": "B7"},
+                                 "to": {"code": "BBB", "city": "Sometown"}, "depart": "09:10", "depart_tz": "Europe/Copenhagen", "arrive": "13:05", "arrive_tz": "America/Los_Angeles",
+                                 "duration": "2h 55m", "seat": "14C", "status": "on_time"},
+                                {"flight": "EX 1235", "date": "2030-05-10", "arrive_date": "2030-05-11", "from": {"code": "BBB", "city": "Sometown"},
+                                 "to": {"code": "AAA", "city": "Exampleburg", "terminal": "2"}, "depart": "22:40", "was_depart": "21:40",
+                                 "arrive": "00:35", "was_arrive": "23:35", "duration": "2h 55m", "status": "changed"}],
+                            "notices": [{"title": "The flight home leaves an hour later", "tone": "warn", "deadline": "2030-04-20", "options": [
+                                {"label": "Rebook free", "say": "Rebook my flight home for free"},
+                                {"label": "See the booking", "url": "https://example.com/booking"}]}]}),
+        {"kind": "artifact", "title": "Sample app", "version": "1.4.0", "facts": ["Signed, 24 MB", "Built in 6 min"]},
+        {"kind": "converter", "title": "", "a": "US dollars", "b": "Danish kroner", "rate": "6.91"},
+    ]})
     question = questions.ask("main", {
         "header": "Which train", "question": "Morning or afternoon train on Saturday?",
         "options": [{"label": "Morning", "description": "09:12, back by 18:00"}, {"label": "Afternoon", "description": "13:40, back late"}],

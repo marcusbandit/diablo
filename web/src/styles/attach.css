@@ -1,11 +1,11 @@
-/* Files: the ones waiting in the composer, the ones sent, and the picture viewer. */
-
 .tray {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   margin: 0;
   padding: 0;
+  max-height: 30vh;
+  overflow-y: auto;
   list-style: none;
 }
 
@@ -175,6 +175,7 @@
 
 .viewer-in {
   flex: 1;
+  outline: none;
 }
 
 .viewer header {

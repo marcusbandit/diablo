@@ -13,7 +13,6 @@ const W = WORDS.attachments;
 
 export const filesIn = (meta: Message["meta"]): UploadedFile[] => (Array.isArray(meta?.attachments) ? (meta.attachments as UploadedFile[]) : []);
 
-/** The files that went with one of his messages: pictures to look at, the rest to download. */
 export function SentFiles({ files }: { files: UploadedFile[] }) {
   const [open, setOpen] = useState<string | null>(null);
   const [broken, setBroken] = useState<string[]>([]);
@@ -73,7 +72,6 @@ function FileCard({ file }: { file: UploadedFile }) {
   );
 }
 
-/** Downloads a file. False when the hub no longer keeps it. */
 export function useSave() {
   const { hub } = useHub();
   const toast = useToast();

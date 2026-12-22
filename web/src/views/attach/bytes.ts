@@ -6,7 +6,6 @@ import { useHub } from "../../lib/hub";
 type Held = { users: number; blob: Promise<Blob>; url?: string };
 
 const held = new Map<string, Held>();
-// What he just sent from here, so a picture need not come back from the hub to be shown.
 const local = new Map<string, Blob>();
 const LOCAL = 24;
 
@@ -38,7 +37,6 @@ function release(id: string, it: Held): void {
 
 export type Picture = { url: string | null; state: "loading" | "shown" | "gone" | "failed" };
 
-/** One stored picture as an address the page can show. The hub wants its token on every request, so a plain link will not do. */
 export function usePicture(id: string, wanted = true): Picture {
   const { hub } = useHub();
   const [picture, setPicture] = useState<Picture>({ url: null, state: "loading" });
@@ -63,5 +61,4 @@ export function usePicture(id: string, wanted = true): Picture {
   return picture;
 }
 
-/** The hub keeps files for 90 days. */
 export const isGone = (e: unknown) => e instanceof HubError && e.status === 404;

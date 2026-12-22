@@ -11,6 +11,7 @@ import time
 from fastapi import APIRouter, Depends, HTTPException
 
 from . import db, events, personas, sections
+from .web import require_token
 
 KEY = "chat.pins"
 
@@ -67,23 +68,22 @@ def listed(section=""):
     return sorted(out, key=lambda p: p["pinned"], reverse=True)
 
 
-def router(guard):
-    """The routes, each behind `guard` (server.require_token)."""
-    routes = APIRouter(dependencies=[Depends(guard)])
+routes = APIRouter(dependencies=[Depends(require_token)])
 
-    @routes.get("/v1/pins")
-    def list_pins(section: str = ""):
-        return {"pins": listed(section)}
 
-    @routes.put("/v1/pins/{message_id}")
-    def put_pin(message_id: int):
-        if not pin(message_id, True):
-            raise HTTPException(status_code=404, detail="no such message")
-        return {"id": message_id, "pinned": True}
+@routes.get("/v1/pins")
+def list_pins(section: str = ""):
+    return {"pins": listed(section)}
 
-    @routes.delete("/v1/pins/{message_id}")
-    def drop_pin(message_id: int):
-        pin(message_id, False)
-        return {"id": message_id, "pinned": False}
 
-    return routes
+@routes.put("/v1/pins/{message_id}")
+def put_pin(message_id: int):
+    if not pin(message_id, True):
+        raise HTTPException(status_code=404, detail="no such message")
+    return {"id": message_id, "pinned": True}
+
+
+@routes.delete("/v1/pins/{message_id}")
+def drop_pin(message_id: int):
+    pin(message_id, False)
+    return {"id": message_id, "pinned": False}

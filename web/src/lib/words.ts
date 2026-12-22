@@ -105,6 +105,8 @@ export const WORDS = {
     retry: "Retry upload",
     too_big: "{name} is over 20 MB",
     too_many: "You can attach up to 8 files per message",
+    wrong_kind: "{name} is not a PNG, JPEG, WebP or GIF",
+    failed: "{name} did not upload",
     empty: "{name} is empty",
     open: "Open {name}",
     download: "Download",

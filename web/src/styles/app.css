@@ -789,16 +789,6 @@ button:disabled {
 .composer:focus-within {
   border-color: var(--accent-ink);
 }
-.composer textarea {
-  flex: 1;
-  min-width: 0;
-  resize: none;
-  border: none;
-  background: none;
-  padding: 13px 16px;
-  line-height: 1.45;
-  max-height: 40vh;
-}
 .composer textarea:focus {
   outline: none;
 }
