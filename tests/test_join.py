@@ -27,7 +27,7 @@ class Join(Stream):
         lineup._looking["soon"] = False
         for patch in (mock.patch.object(lineup, "run_line", server.run_queued), mock.patch.object(lineup, "stop_turn", server.stop_in),
                       mock.patch.object(busy, "ended", [lineup.look_soon]), mock.patch.object(liveturns, "ended", [lineup.look_soon]),
-                      mock.patch.object(lineup.standby, "is_standby", return_value=False)):
+                      mock.patch.object(lineup, "elsewhere", return_value=False)):
             patch.start()
             self.addCleanup(patch.stop)
 
