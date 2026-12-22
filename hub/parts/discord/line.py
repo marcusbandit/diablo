@@ -6,11 +6,12 @@ import base64
 import json
 import logging
 import random
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ... import chatapps, settings
-from ..chats import keeping, talk
+from ... import chatapps
+from ..chats import keeping, keys, talk
 from . import wire
 from .words import COMMANDS, PROBLEMS
 
@@ -23,6 +24,8 @@ LOST = {4007, 4009}
 GO_ON = 4000
 ROW, ROWS = 5, 5
 SECONDS = 48000
+AGAIN_S = (1, 5)
+MARKUP = re.compile(r"(https?://[^\s<]+)|([\\*_~`|>#<\[\]()\-])")
 now = {"token": "", "me": ""}
 
 
@@ -57,6 +60,9 @@ class Discord(talk.Talk):
         under, self.under = self.under, None
         return {"message_reference": {"message_id": under, "fail_if_not_exists": False}} if under else {}
 
+    def literal(self, text):
+        return MARKUP.sub(lambda found: found[1] or "\\" + found[2], text)
+
     async def post(self, text):
         return await wire.post(now["token"], self.chat, {"content": text, "flags": wire.NO_PREVIEWS, **self._reply()})
 
@@ -70,7 +76,7 @@ class Discord(talk.Talk):
         await wire.change(now["token"], self.chat, message, {"content": self._card(question)[-1], "components": rows(question)})
 
     def _card(self, question):
-        return list(talk.pieces(talk.card_text(question, buttons=True), self.limit))
+        return list(talk.pieces(talk.card_text(question, True, self.literal), self.limit))
 
     async def picture(self, path, name, media_type, caption):
         await self.file(path, name, media_type, caption)
@@ -122,7 +128,10 @@ def own(place):
 
 
 def configured():
-    return settings.get("discord.bot_token") or None
+    token = keys.of("discord", wire.ADDRESS).get("bot_token")
+    if not token:
+        now.update(token="", me="")
+    return token or None
 
 
 async def run():
@@ -158,8 +167,6 @@ async def session(token):
         if code in DEAD:
             raise chatapps.Refused(PROBLEMS["revoked"])
         raise
-    finally:
-        now.update(token="", me="")
 
 
 def forget(token):
@@ -188,6 +195,7 @@ async def listen(socket, token, known):
             elif kind == 9:
                 if not frame.get("d"):
                     forget(token)
+                await asyncio.sleep(random.uniform(*AGAIN_S))
                 return
     finally:
         await keeping.ended(beating)

@@ -28,8 +28,8 @@ class Case(unittest.TestCase):
         self.slack = fake.Slack()
         self.ask = mock.AsyncMock(return_value=brains.Turn(text="Done, sir.", backend="claude"))
         for each in (mock.patch.object(wire, "transport", httpx.MockTransport(self.slack)), mock.patch.object(files, "root", return_value=Path(tmp.name) / "files"),
-                     mock.patch.object(brains, "ask", self.ask), mock.patch.dict(talk._seen, clear=True), mock.patch.dict(keeping._states, clear=True),
-                     mock.patch.dict(os.environ, {"DIABLO_HTTPS_URL": "https://hub.example.com"})):
+                     mock.patch.object(brains, "ask", self.ask), mock.patch.dict(talk._seen, clear=True), mock.patch.dict(keeping._states, clear=True), mock.patch.dict(line.now),
+                     mock.patch.dict(os.environ, {"DIABLO_HTTPS_URL": "https://hub.example.com", "DIABLO_CONNECTION_KEYS": str(Path(tmp.name) / "keys.json")})):
             each.start()
             self.addCleanup(each.stop)
         store.bind("slack", fake.HIM, "Alex Example", fake.DM)
@@ -65,7 +65,28 @@ class TestLine(Case):
         self.assertEqual(self.ask.call_args.args[1], "lamps & <b> <on>")
         self.assertEqual([(each["channel"], each["markdown_text"], each.get("thread_ts")) for each in self.posts()], [(fake.DM, "Done, sir.", None)])
         self.assertEqual(self.slack.acks, ["e1", "e2"])
+        self.assertIsNone(line.configured())
         self.assertEqual(line.now["token"], "")
+
+    def test_an_answer_that_ends_while_the_line_is_gone_still_arrives(self):
+        ends = asyncio.Event()
+
+        async def slow(*_, **__):
+            await ends.wait()
+            return brains.Turn(text="Done, sir.", backend="claude")
+
+        self.ask.side_effect = slow
+
+        async def then():
+            await self.slack.says("events_api", fake.message("lamps on"))
+            await self.slack.until(lambda: self.ask.await_count)
+            await self.slack.socket.send('{"type": "disconnect", "reason": "refresh_requested"}')
+            await asyncio.sleep(0.05)
+            ends.set()
+            await self.slack.until(self.posts)
+
+        self.on_the_line(then)
+        self.assertEqual(self.posts()[0]["markdown_text"], "Done, sir.")
 
     def test_a_stranger_a_bot_and_an_edit_get_silence(self):
         async def then():
@@ -92,6 +113,16 @@ class TestLine(Case):
         self.assertEqual(self.ask.call_args.args[1], "what is on?")
         self.assertIn("other people read along", self.ask.call_args.kwargs["origin"])
         self.assertEqual((self.posts()[0]["channel"], self.posts()[0]["thread_ts"]), (fake.CHANNEL, "1700000200.000001"))
+
+    def test_a_card_shows_its_text_as_it_is(self):
+        body = "Hi *Alex*, see [the plan](https://example.com/x)\n<!channel> ~now~"
+        q = questions.ask("main", {"header": "Send it?", "question": "Send this?", "options": ["Send it", "No"],
+                                   "approval": {"fields": [{"label": "To", "value": "_alex_@example.com"}], "body": body, "approve": 1}})
+        drawn = line.blocks(q)
+        self.assertEqual([block["type"] for block in drawn], ["rich_text", "actions"])
+        texts = [(each["type"], piece["text"]) for each in drawn[0]["elements"] for piece in each["elements"]]
+        self.assertIn(("rich_text_quote", body), texts)
+        self.assertIn(("rich_text_section", "To: _alex_@example.com\n"), texts)
 
     def test_a_tap_answers_and_changes_the_card(self):
         q = questions.ask("main", PICK)
@@ -127,6 +158,16 @@ class TestLine(Case):
         with mock.patch.object(brains, "stop", mock.AsyncMock(return_value=True)):
             self.on_the_line(then)
         self.assertEqual((self.posts()[0]["channel"], self.posts()[0]["markdown_text"]), (fake.DM, "Stopped."))
+
+    def test_a_command_beside_a_colleague_is_answered_in_his_own_chat(self):
+        async def then():
+            await self.slack.says("slash_commands", {"command": "/diablo", "text": "status", "user_id": fake.HIM, "channel_id": "D0COLLEAGUE"})
+            await self.slack.says("events_api", fake.mention("/status"))
+            await self.slack.until(lambda: len(self.posts()) == 2)
+
+        self.on_the_line(then)
+        self.assertEqual({each["channel"] for each in self.posts()}, {fake.DM})
+        self.assertEqual([each.get("thread_ts") for each in self.posts()], [None, None])
 
     def test_the_code_binds_the_account_that_sent_it(self):
         store.forget("slack")
@@ -211,7 +252,7 @@ class TestSetUp(Case):
         self.slack.app = "A0EXAMPLE"
         self.connect()
         self.assertEqual(line.configured(), (fake.APP_TOKEN, fake.BOT_TOKEN))
-        self.assertTrue(settings.secret("slack.app_token") and settings.secret("slack.bot_token"))
+        self.assertNotIn(fake.BOT_TOKEN, str(settings.get_all()))
         asyncio.run(app.leave())
         self.assertIsNone(line.configured())
 

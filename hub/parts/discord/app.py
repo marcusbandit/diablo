@@ -2,6 +2,7 @@
 its line to Discord from here, so nothing of this hub is open to the outside."""
 
 from ... import chatapps, settings
+from ..chats import keys
 from .words import CAN, COMMANDS, COSTS, PROBLEMS, STEPS
 
 PORTAL = "https://discord.com/developers/applications"
@@ -49,11 +50,11 @@ async def connect(values):
         await wire.offer(token, known["app"], COMMANDS)
     except (wire.Problem, wire.Away):
         raise chatapps.Refused(PROBLEMS["away"])
-    settings.set_setting("discord.bot_token", token)
+    keys.put("discord", wire.ADDRESS, {"bot_token": token})
 
 
 async def leave():
-    settings.set_setting("discord.bot_token", "")
+    keys.drop("discord")
 
 
 def chat(place):

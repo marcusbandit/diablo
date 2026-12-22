@@ -5,9 +5,9 @@ PART = Part(
     title="Discord",
     order=14,
     needs=(component("chats"),),
-    settings={"discord.bot_token": "", "delivery.discord": "replies"},
+    settings={"delivery.discord": "replies"},
     loops=(Loop("discord line", ".line:run"),),
     hooks={"chat app": ".app:shown"},
-    keys=("discord", "delivery.discord"),
+    keys=("delivery.discord",),
     doc="docs/chats.md",
 )

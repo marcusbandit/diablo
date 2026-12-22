@@ -57,7 +57,7 @@ async def keep(app, name, configured, session):
                 if not await loops.rest(until=woken):
                     return
                 continue
-            if state(app).is_ != "problem":
+            if state(app).is_ not in ("problem", "on"):
                 say(app, "starting")
             began = asyncio.get_running_loop().time()
             line = asyncio.create_task(session(given), name=f"{app} line")
@@ -78,6 +78,8 @@ async def keep(app, name, configured, session):
                 failed = 0 if asyncio.get_running_loop().time() - began > GOOD_S else failed
                 wait = WAITS_S[min(failed, len(WAITS_S) - 1)]
                 failed += 1
+                if error is None and wait == WAITS_S[0]:
+                    wait = 0
                 if error is not None:
                     logger.warning("the line to %s broke: %s", app, type(error).__name__)
                     if failed > 1:

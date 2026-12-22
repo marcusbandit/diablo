@@ -5,6 +5,7 @@ import json
 from urllib.parse import quote
 
 from ... import chatapps, settings
+from ..chats import keys
 from .words import CAN, COSTS, STEPS
 
 SCOPES = ("app_mentions:read", "chat:write", "commands", "files:read", "files:write", "im:history", "im:write", "users:read")
@@ -46,13 +47,11 @@ async def connect(values):
     from . import wire
 
     await wire.look(values["app_token"], values["bot_token"])
-    for key in ("app_token", "bot_token"):
-        settings.set_setting(f"slack.{key}", values[key])
+    keys.put("slack", wire.ADDRESS, values)
 
 
 async def leave():
-    for key in ("slack.app_token", "slack.bot_token"):
-        settings.set_setting(key, "")
+    keys.drop("slack")
 
 
 def chat(place):

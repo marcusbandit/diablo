@@ -59,7 +59,7 @@ def public(app):
     owned = app.owned() if app.owned else owner is not None
     return {"id": app.id, "name": app.name, "can": list(app.can), "costs": list(app.costs), "steps": drawn(listed(app)),
             "state": state.is_, "problem": state.problem, "bot": state.name, "link": state.link, "owned": owned,
-            "owner": (owner or {}).get("name", ""), "delivery": app.mode(), "can_leave": app.leave is not None}
+            "owner": (owner or {}).get("name", ""), "since": (owner or {}).get("since", 0), "code_until": pairing.until(app.id), "delivery": app.mode(), "can_leave": app.leave is not None}
 
 
 def everything(caller):
@@ -82,6 +82,7 @@ async def set_up(app_id: str, body: SetUp, caller: dict = Depends(require_token)
         await app.connect(values)
     except chatapps.Refused as problem:
         refuse(400, str(problem))
+    keeping.say(app.id, "starting")
     keeping.wake(app.id)
     keeping.changed()
     return everything(caller)
@@ -106,6 +107,7 @@ def new_code(app_id: str, caller: dict = Depends(require_token)):
     if app.connect is None or keeping.state(app.id).is_ != "on":
         refuse(409, PROBLEMS["off"])
     code = pairing.mint(app.id)
+    keeping.changed()
     return {"code": code.code, "until": code.until}
 
 
