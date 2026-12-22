@@ -2,7 +2,8 @@
 
 The hub never touches this computer for these: a voice line goes up with the open windows
 and media players (desktop_state), Jev picks a plain command in the call it makes anyway,
-and the reply carries it back as "act" for run() to do with hyprctl, playerctl and wpctl.
+and the reply carries it back as "act" for run() to do. What a line means is decided here; the
+doing goes through the seams of voice/platform (docs/platform.md).
 """
 
 import collections
@@ -10,11 +11,10 @@ import json
 import logging
 import os
 import re
-import subprocess
 import time
 from pathlib import Path
 
-from . import apps, desktop, playback, snapshot, window
+from . import apps, desktop, platform, snapshot, window  # noqa: F401
 
 log = logging.getLogger("diablo.commands")
 
@@ -79,7 +79,7 @@ ANIMATE_DONE = re.compile(
     r"|(?:done|stop|end)\s+(?:recording|dictation|the\s+take))\W*$",
     re.I,
 )
-# Keys and pointer actions for the acts route.KEY_SAID names: a combo for desktop.press_key,
+# Keys and pointer actions for the acts route.KEY_SAID names: a combo for press,
 # or ("scroll", clicks) or ("click", button, times). Window moves press his own Hyprland
 # binds, so they follow whatever layout is on.
 KEYS = {
@@ -150,97 +150,23 @@ def dictation_end(text):
     return True, text[:found.start()].strip()
 
 
-# Terminals paste with ctrl+shift+v: gvoice's own list, one regex per line.
-TERMINALS = Path.home() / ".config" / "gvoice" / "terminal-classes"
-TERMINAL_DEFAULT = r"kitty|alacritty|foot|wezterm|ghostty|konsole|terminal"
-
-
-def _terminal(window_class):
-    patterns = [TERMINAL_DEFAULT]
-    try:
-        patterns += [line.strip() for line in TERMINALS.read_text().splitlines()
-                     if line.strip() and not line.lstrip().startswith("#")]
-    except OSError:
-        pass
-    for pattern in patterns:
-        try:
-            if re.search(pattern, window_class or "", re.I):
-                return True
-        except re.error:
-            continue
-    return False
-
-
-def _clipboard():
-    """(mime, bytes) on the clipboard now, or None."""
-    try:
-        env = window.session_env()
-        types = subprocess.run(["wl-paste", "--list-types"], capture_output=True, text=True, timeout=2,
-                               env=env).stdout.split()
-        if not types:
-            return None
-        data = subprocess.run(["wl-paste", "--no-newline", "--type", types[0]], capture_output=True, timeout=3,
-                              env=env).stdout
-        return types[0], data
-    except (OSError, subprocess.SubprocessError):
-        return None
+def _look(part):
+    return platform.standing().windows.look(part, timeout=4)
 
 
 def type_text(text):
-    """(ok, why): puts text into the focused window as one paste, then gives the clipboard back.
+    """(ok, why): puts text into the focused window as one paste, then gives the clipboard back."""
+    return platform.act("input", "paste", text)
 
-    Typed key by key with wtype, a dictation lost the last letter and the full stop of every
-    sentence in T3 (2026-11-11). A paste is one keystroke and carries every character, as
-    gvoice does it. Terminals get ctrl+shift+v."""
-    text = str(text or "")
-    if not text:
-        return True, ""
-    ok, out = _run(["hyprctl", "-j", "activewindow"])
-    try:
-        window_class = str((json.loads(out) or {}).get("class") or "") if ok and out else ""
-    except ValueError:
-        window_class = ""
-    shift = _terminal(window_class)
-    held = _clipboard()
-    env = window.session_env()
-    try:
-        subprocess.run(["wl-copy", "--", text], check=True, timeout=5, env=env)
-    except (OSError, subprocess.SubprocessError) as error:
-        log.warning("wl-copy failed: %s", str(error)[:200])
-        return False, "the clipboard could not be reached"
-    chords = ([["wtype", "-M", "ctrl", "-M", "shift", "-k", "v", "-m", "shift", "-m", "ctrl"],
-               ["ydotool", "key", "29:1", "42:1", "47:1", "47:0", "42:0", "29:0"]] if shift else
-              [["wtype", "-M", "ctrl", "-k", "v", "-m", "ctrl"], ["ydotool", "key", "29:1", "47:1", "47:0", "29:0"]])
-    pasted, why = False, ""
-    for chord in chords:
-        ok, why = _run(chord)
-        if ok:
-            pasted = True
-            break
-    if not pasted:
-        # The words stay on the clipboard, so a paste by hand still gets them.
-        log.warning("the paste keys failed: %s", why[:200])
-        return False, "the paste keys did not go through, so the words are on the clipboard"
-    # The app reads the clipboard after the keystroke lands; give it that moment first.
-    time.sleep(0.35)
-    try:
-        if held is None:
-            subprocess.run(["wl-copy", "--clear"], timeout=3, env=env)
-        else:
-            subprocess.run(["wl-copy", "--type", held[0]], input=held[1], timeout=5, env=env)
-    except (OSError, subprocess.SubprocessError):
-        pass
-    return True, ""
+
+def press(combo):
+    """(ok, why): presses one combo like ctrl+shift+t."""
+    return platform.act("input", "key", combo)
 
 
 def _closed_info(address):
     """What a window is, read before it closes, so it can be started again."""
-    ok, out = _run(["hyprctl", "-j", "clients"])
-    try:
-        clients = json.loads(out) if ok and out else []
-    except ValueError:
-        clients = []
-    for c in clients:
+    for c in _look("windows") or []:
         if c.get("address") == address:
             cmd = []
             try:
@@ -254,8 +180,6 @@ def _closed_info(address):
 
 def reopen(last=None):
     """(ok, words): starts an app closed by voice again using real user launcher input."""
-    from . import hands
-
     if last is None:
         entry = next((e for e in reversed(HISTORY) if e.get("closed") and not e.get("undone")), None)
         if entry is None:
@@ -266,12 +190,9 @@ def reopen(last=None):
         if not name:
             continue
         short = str(name).split(".")[-1]
-        entry = apps.find_app(short)
+        entry = platform.standing().launch.find_app(short)
         launch_name = entry["name"] if entry is not None else short
-        try:
-            ok, why = hands.open_app_via_launcher(launch_name)
-        except hands.HandsError as error:
-            ok, why = False, str(error)
+        ok, _ = platform.act("launch", "start", launch_name)
         if ok:
             return True, f"reopened {launch_name}"
     return False, f"I don't know how to start {last.get('class') or 'that'} again"
@@ -290,7 +211,7 @@ PRESS = re.compile(r"^\W*(?:diablo\W+)?(?:press|hit|push|do)\s+(.+?)\W*$", re.I)
 
 
 def pressed_combo(text):
-    """"Press control 1", "hit ctrl shift t": the combo for desktop.press_key, or None."""
+    """"Press control 1", "hit ctrl shift t": the combo for press(), or None."""
     found = PRESS.match(str(text or ""))
     if not found:
         return None
@@ -322,26 +243,21 @@ def tab_name(text):
 
 def browser_tab(name):
     """(ok, words): finds a tab by name with the address bar's % tab search and opens it."""
-    ok, out = _run(["hyprctl", "-j", "clients"])
-    try:
-        clients = json.loads(out) if ok and out else []
-    except ValueError:
-        clients = []
-    browser = next((c for c in clients if BROWSERS.search(str(c.get("class") or ""))), None)
+    browser = next((c for c in _look("windows") or [] if BROWSERS.search(str(c.get("class") or ""))), None)
     if browser is None:
         return False, "no browser is open"
     before = _active()
     ok, why = _focus(browser["address"])
     if not ok:
         return False, f"could not bring the browser forward: {why}"
-    for step in (lambda: desktop.press_key("ctrl+l"), lambda: desktop.type_text(f"% {name}")):
-        out = step()
-        if out != "ok":
-            return False, out
+    for step in (lambda: press("ctrl+l"), lambda: platform.act("input", "type", f"% {name}")):
+        ok, why = step()
+        if not ok:
+            return False, why
     time.sleep(0.45)
-    out = desktop.press_key("enter")
-    if out != "ok":
-        return False, out
+    ok, why = press("enter")
+    if not ok:
+        return False, why
     remember("browser_tab", f"went to the {name} tab", before)
     return True, f"went to the {name} tab"
 
@@ -366,15 +282,6 @@ def loop_intent(text, active=False):
     if LOOP_START.search(text):
         return "start"
     return None
-
-
-def _run(cmd, timeout=4.0):
-    try:
-        done = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=window.session_env())
-    except (OSError, subprocess.SubprocessError) as error:
-        return False, str(error)[:160]
-    out = (done.stdout or "") + (done.stderr or "")
-    return done.returncode == 0, out.strip()
 
 
 def desktop_state(desk=None):
@@ -410,7 +317,7 @@ def player_status(desk=None):
 
 
 def _focus(address):
-    return window.bring(address)
+    return platform.act("windows", "bring", address)
 
 
 # The last HISTORY_MAX things Diablo did on the desktop, newest last, each with what undoes
@@ -460,13 +367,8 @@ _load_history()
 
 
 def _active():
-    ok, out = _run(["hyprctl", "-j", "activewindow"])
-    try:
-        active = json.loads(out) if ok and out else {}
-    except ValueError:
-        active = {}
-    return {"address": (active or {}).get("address") or "",
-            "workspace": ((active or {}).get("workspace") or {}).get("id")}
+    active = _look("active") or {}
+    return {"address": active.get("address") or "", "workspace": (active.get("workspace") or {}).get("id")}
 
 
 def remember(action, did, before=None, **extra):
@@ -569,9 +471,9 @@ def set_volume(level):
     steps = abs(diff) // 5
     key = "volumeup" if diff > 0 else "volumedown"
     for _ in range(steps):
-        said = desktop.press_key(key)
-        if said != "ok":
-            return False, f"the sound control failed: {said[:120]}"
+        ok, why = press(key)
+        if not ok:
+            return False, f"the sound control failed: {why[:120]}"
     remember("volume_set", f"set the sound to {level} percent", before,
              act={"action": "volume_set", "level": level})
     return True, f"set the sound to {level} percent"
@@ -582,23 +484,23 @@ def undo_last():
     focused app's own ctrl+z runs instead."""
     entry = next((e for e in reversed(HISTORY) if not e.get("undone")), None)
     if entry is None or time.time() - float(entry.get("at") or 0) > UNDO_FRESH_S:
-        out = desktop.press_key("ctrl+z")
-        return (True, "undid it in the app") if out == "ok" else (False, out)
+        ok, why = press("ctrl+z")
+        return (True, "undid it in the app") if ok else (False, why)
     entry["undone"] = True
     _save_history()
     action, before = entry.get("action"), entry.get("before") or {}
     if entry.get("closed"):
         return reopen(entry["closed"])
     if action == "stage_window" and ADDRESS.match(str(before.get("stage") or "")):
-        ok, why = window.stage(before["stage"])
+        ok, why = platform.act("windows", "stage", before["stage"])
         if ok and ADDRESS.match(str(before.get("address") or "")):
-            ok, why = window.focus(before["address"])
+            ok, why = platform.act("windows", "focus", before["address"])
         return (True, "put the stage back") if ok else (False, f"could not put the stage back: {why}")
     if action == "move_to_workspace" and before.get("workspace") and ADDRESS.match(str(before.get("address") or "")):
         ok, why = _focus(before["address"])
         if not ok:
             return False, why
-        ok, out = apps.move_to_workspace({"number": int(before["workspace"])}, None)
+        ok, out = platform.act("windows", "workspace", int(before["workspace"]), carry=True)
         return (True, f"put it back on workspace {before['workspace']}") if ok else (False, out)
     if action in MOVES and ADDRESS.match(str(before.get("address") or "")):
         ok, why = _focus(before["address"])
@@ -607,8 +509,8 @@ def undo_last():
         ok, why = _run_act({"action": FLIP[action]})
         return (True, f"undid: {entry.get('did') or action}") if ok else (False, why)
     if action in EDITS:
-        out = desktop.press_key("ctrl+z")
-        return (True, f"undid: {entry.get('did') or action}") if out == "ok" else (False, out)
+        ok, why = press("ctrl+z")
+        return (True, f"undid: {entry.get('did') or action}") if ok else (False, why)
     return False, f"I can't undo {entry.get('did') or action}"
 
 
@@ -626,7 +528,7 @@ def run(act):
         return set_volume(act.get("level") or 50)
     before = _active()
     if action == "stage_window" and ADDRESS.match(str(act.get("window") or "")):
-        before["stage"] = window.holder(act["window"])
+        before["stage"] = platform.standing().windows.holder(act["window"])
     closed = _closed_info(str(act.get("window") or "")) if action == "close_window" else None
     sound = _volume() if action in ("volume_up", "volume_down") else None
     ok, why = _run_act(act)
@@ -645,24 +547,15 @@ def run(act):
 
 VERIFY_WAIT_S = 1.5
 VERIFY_STEP_S = 0.1
-VOLUME = re.compile(r"Volume:\s*([0-9.]+)(\s*\[MUTED\])?")
 
 
 def _volume():
-    """(level, muted) of the default output, or None when wpctl gives nothing to read."""
-    ok, out = _run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], timeout=2.0)
-    found = VOLUME.search(out) if ok else None
-    return (float(found.group(1)), bool(found.group(2))) if found else None
+    """(level, muted) of the default output, or None when it cannot be read."""
+    return platform.standing().mixer.volume()
 
 
 def _statuses():
-    ok, out = _run(["playerctl", "-a", "-f", "{{playerInstance}}\t{{status}}", "status"], timeout=2.0)
-    rows = {}
-    for line in out.splitlines() if ok else []:
-        name, _, state = line.strip().partition("\t")
-        if name and state:
-            rows[name] = state.strip().lower()
-    return rows
+    return platform.standing().media.statuses()
 
 
 def _held():
@@ -686,12 +579,7 @@ def _until(check, wait=None):
 
 
 def _client(address):
-    ok, out = _run(["hyprctl", "-j", "clients"])
-    try:
-        clients = json.loads(out) if ok and out else []
-    except ValueError:
-        return None
-    return next((c for c in clients if isinstance(c, dict) and c.get("address") == address), None)
+    return next((c for c in _look("windows") or [] if isinstance(c, dict) and c.get("address") == address), None)
 
 
 def verify(act, before=None, sound=None):
@@ -709,11 +597,7 @@ def verify(act, before=None, sound=None):
         number = int(act.get("workspace") or 0)
 
         def on_it():
-            ok, out = _run(["hyprctl", "-j", "activeworkspace"])
-            try:
-                return ok and (json.loads(out) or {}).get("id") == number
-            except ValueError:
-                return False
+            return (_look("workspace") or {}).get("id") == number
         return (True, "") if _until(on_it) else (False, f"I am not on workspace {number}")
     if action == "move_to_workspace":
         number = int(act.get("workspace") or 0)
@@ -761,30 +645,35 @@ def verify(act, before=None, sound=None):
     return True, ""
 
 
+PAGE_ACTS = ("fullscreen", "seek_back", "seek_forward", "seek_back_10", "seek_forward_10", "frame_back", "frame_forward",
+             "play", "pause")
+
+
 def _run_act(act):
     action = str((act or {}).get("action") or "")
+    if action in PAGE_ACTS and not {"windows", "input"} <= platform.standing().capabilities():
+        return False, f"{action.replace('_', ' ')} is not supported on this platform"
     if action in ("close_window", "focus_window", "stage_window"):
         address = str(act.get("window") or "")
         if not ADDRESS.match(address):
             return False, "I did not get a window to act on"
         name = act.get("name") or "the window"
         if action != "close_window":
-            ok, why = (window.focus if action == "focus_window" else window.stage)(address)
+            ok, why = platform.act("windows", "focus" if action == "focus_window" else "stage", address)
             return (True, "") if ok else (False, f"I could not {action.split('_')[0]} {name}: {why}")
         ok, why = _focus(address)
         if not ok:
             return False, f"I could not find {name}: {why}"
-        out = desktop.press_key("super+q")
-        return (True, "") if out == "ok" else (False, f"closing {name} failed: {out}")
+        ok, why = platform.act("windows", "close")
+        return (True, "") if ok else (False, f"closing {name} failed: {why}")
     if action == "open_thread":
         link = str(act.get("link") or "")
         if not link.startswith("t3code://threads/"):
             return False, "I did not get a thread to open"
-        ok, why = apps._launch(["xdg-open", link])
+        ok, why = platform.act("launch", "open", link)
         return (True, f"opened {act.get('name') or 'the thread'}") if ok else (False, why)
     if action in ("workspace", "move_to_workspace"):
-        call = apps.switch_workspace if action == "workspace" else apps.move_to_workspace
-        ok, out = call({"number": act.get("workspace")}, None)
+        ok, out = platform.act("windows", "workspace", act.get("workspace"), carry=action == "move_to_workspace")
         return (True, "") if ok else (False, out)
     if action == "fullscreen":
         from . import hands
@@ -813,7 +702,7 @@ def _run_act(act):
             if player:
                 active_cls = str((_active() or {}).get("class") or "").lower()
                 if not active_cls:
-                    active_win, _ = window.find("it")
+                    active_win, _ = platform.standing().windows.find("it")
                     active_cls = str((active_win or {}).get("class") or "").lower()
                 p_low = player.split(".")[0].lower()
                 use_focused = p_low in active_cls or (p_low in ("firefox", "chromium", "chrome") and hands.is_browser({"class": active_cls}))
@@ -825,9 +714,9 @@ def _run_act(act):
                 if res is not None:
                     return res
             elif player:
-                target_win, _ = window.find(player.split(".")[0])
+                target_win, _ = platform.standing().windows.find(player.split(".")[0])
                 if target_win is not None:
-                    window.bring(target_win["address"])
+                    _focus(target_win["address"])
         rows = _statuses()
         if not rows:
             return False, "nothing is playing anywhere"
@@ -836,27 +725,25 @@ def _run_act(act):
             playing = any(v == "playing" for v in chosen.values())
             if (action == "play" and playing) or (action == "pause" and not playing):
                 return True, ""
-            out = desktop.press_key("playpause")
+            ok, why = press("playpause")
         else:
-            out = desktop.press_key("nextsong" if action == "next" else "previoussong")
-        return (True, "") if out == "ok" else (False, f"the media key failed: {out[:120]}")
+            ok, why = press("nextsong" if action == "next" else "previoussong")
+        return (True, "") if ok else (False, f"the media key failed: {why[:120]}")
     if action in KEYS:
         key = KEYS[action]
         if isinstance(key, tuple) and key[0] == "scroll":
-            out = desktop.mouse_scroll(key[1])
-        elif isinstance(key, tuple):
-            out = desktop.mouse_click(key[1], key[2])
-        else:
-            out = desktop.press_key(key)
-        return (True, "") if out == "ok" else (False, out)
+            return platform.act("input", "scroll", key[1])
+        if isinstance(key, tuple):
+            return platform.act("input", "click", key[1], key[2])
+        return press(key)
     if action in ("volume_up", "volume_down", "mute", "unmute"):
         if action in ("mute", "unmute"):
             cur = _volume()
             want_muted = action == "mute"
             if cur is not None and cur[1] == want_muted:
                 return True, ""
-            out = desktop.press_key("mute")
+            ok, why = press("mute")
         else:
-            out = desktop.press_key("volumeup" if action == "volume_up" else "volumedown")
-        return (True, "") if out == "ok" else (False, f"the sound key failed: {out[:120]}")
+            ok, why = press("volumeup" if action == "volume_up" else "volumedown")
+        return (True, "") if ok else (False, f"the sound key failed: {why[:120]}")
     return False, f"I don't know how to {action or 'do that'} here"
