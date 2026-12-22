@@ -71,6 +71,8 @@ export type Device = {
   created?: number;
   last_seen?: number | null;
   current?: boolean;
+  /** Paired with the hub's own token and not approved by him yet. */
+  waits?: boolean;
 };
 
 export type TaskState = "queued" | "working" | "waiting" | "done" | "failed";

@@ -222,6 +222,34 @@ def add_said(card_id, said, linger=8.0, voice=None):
     return _change(card_id, change)
 
 
+HELD_S = 3600.0
+
+
+def hold_said(card_id, at):
+    """His voice went quiet at `at` in the middle of the card's reply and may go on: no word is marked, and the
+    lines after that wait."""
+    def change(card):
+        card["until"] = round(at, 3)
+        for line in card.get("said") or []:
+            if float(line.get("at") or 0) > at:
+                line["at"] = round(float(line["at"]) + HELD_S, 3)
+        _hold_until(card, at + VISUAL_TTL_S)
+    return _change(card_id, change)
+
+
+def move_said(card_id, first, starts, linger=8.0):
+    """His voice goes on: the lines from `first` on start at these times now."""
+    def change(card):
+        card.pop("until", None)
+        said = card.get("said") or []
+        for line, at in zip(said[first:], starts):
+            line["at"] = at
+        if said:
+            words = said[-1].get("words") or [[0, 0]]
+            _hold_until(card, float(said[-1]["at"]) + float(words[-1][1]) + linger)
+    return _change(card_id, change)
+
+
 def end_said(card_id, spoke=True, linger=8.0, now=None):
     """He is done with the card's reply, heard to the end or cut: lines a cut kept him from
     starting go, and the card stops following his voice at `now`. One that never got a line
