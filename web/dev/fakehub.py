@@ -65,6 +65,7 @@ fakeschedules.begin(data, f"http://{args.host}:{args.port}", TOKEN)
 import fakeartifacts  # noqa: E402
 import fakechats  # noqa: E402
 import fakebrowser  # noqa: E402
+import fakecalendars  # noqa: E402
 import fakeconnections  # noqa: E402
 import fakeskills  # noqa: E402
 from hub import agent, brainlist, brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, settingsinfo, standing, tasks, threads, usage  # noqa: E402
@@ -585,16 +586,18 @@ async def seeded():
     fakeconnections.ready()
     fakechats.start()
     fakebrowser.ready()
+    fakecalendars.ready()
     fakeskills.ready()
     if not args.core:
         fakeorders.ready()
     if not args.core and not db.section_messages("diablo", 0, 1, server.MAIN_SOURCES):
         await asyncio.to_thread(seed)
         await asyncio.to_thread(fakeschedules.seed)
-        await asyncio.to_thread(fakeorders.seed)
         await asyncio.to_thread(fakeskills.seed)
         await asyncio.to_thread(fakeconnections.seed)
+        await asyncio.to_thread(fakeorders.seed)
         await asyncio.to_thread(fakebrowser.seed)
+        await asyncio.to_thread(fakecalendars.seed)
     print(f"fake hub on http://{args.host}:{args.port}/app/?token={TOKEN}", flush=True)
     print(f"data in {data}", flush=True)
 

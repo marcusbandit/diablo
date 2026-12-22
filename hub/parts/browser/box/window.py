@@ -17,7 +17,7 @@ from urllib.parse import urlsplit
 
 from playwright.async_api import Error, TimeoutError as Slow, async_playwright
 
-from . import page as reading
+from . import acts, page as reading
 from .outside import Refused, WayOut
 
 log = logging.getLogger("diablo.browser")
@@ -25,10 +25,12 @@ log = logging.getLogger("diablo.browser")
 HERE = Path(__file__).resolve().parent
 PROGRAMS = ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser")
 PORT = 3128
-PAGES = 3
+PAGES, POPUPS = 3, 2
 SIZE = {"width": 1280, "height": 900}
 OPEN_S, SETTLE_S, QUIET_S = 25, 5, 1.5
 SNAPSHOT_S, READ_S = 12, 25
+ACT_S = 60
+WAIT_S = 3600
 PICTURE_QUALITY = 70
 WHOLE_PIXELS = 6000
 ADDRESS_CHARS = 2000
@@ -82,21 +84,69 @@ def write(path, held):
 
 
 class Tab:
-    """The page of one conversation. `opening` until it was opened once, so that no other conversation takes its place before."""
+    """The page of one conversation. A page that opens another hands its place to it until that one closes. `opening` until it was opened
+    once, so that no other conversation takes its place before."""
 
-    def __init__(self, page):
+    def __init__(self, page, context):
         self.page = page
+        self.guard, self.acted, self.listening = acts.Guard(self, context), False, set()
         self.opening = True
+        self.under = []
         self.used = time.monotonic()
+        self.waits = 0.0
         self.lock = asyncio.Lock()
         self.status = 0
+        self.answer = None
+        self.watch(page)
+
+    def watch(self, page):
+        page.set_default_timeout(OPEN_S * 1000)
+        page.on("popup", self.opened)
+        page.on("dialog", self.asked)
+        page.on("close", self.closed)
+
+    def opened(self, page):
+        """Takes a page this one opened in its place. One too many is left to the window, which closes it."""
+        if len(self.under) >= POPUPS:
+            return
+        self.under.append(self.page)
+        self.page, self.status = page, 0
+        self.watch(page)
+        work = asyncio.ensure_future(self.guard.listen(page))
+        self.listening.add(work)
+        work.add_done_callback(self.listening.discard)
+
+    def closed(self, page):
+        self.under = [each for each in self.under if each is not page]
+        if page is self.page and self.under:
+            self.page = self.under.pop()
+
+    async def asked(self, dialog):
+        """A question of the site itself. Nobody saw it unless a step says so (acts.py), so the answer is no."""
+        with contextlib.suppress(Error):
+            if self.answer:
+                await self.answer(dialog)
+            elif dialog.type == "beforeunload":
+                await dialog.accept()
+            else:
+                await dialog.dismiss()
+
+    @contextlib.contextmanager
+    def answering(self, answer):
+        self.answer = answer
+        try:
+            yield
+        finally:
+            self.answer = None
 
     @property
     def pages(self):
-        return [self.page]
+        return [self.page, *self.under]
 
     async def end(self):
-        for page in self.pages:
+        pages, self.under = self.pages, []
+        await self.guard.off()
+        for page in pages:
             with contextlib.suppress(Error, TimeoutError):
                 await asyncio.wait_for(page.close(), SETTLE_S)
 
@@ -135,7 +185,7 @@ class Window:
             self.playwright = await async_playwright().start()
             try:
                 context = await self.playwright.chromium.launch_persistent_context(
-                    str(profile), executable_path=str(HERE / "outfit.sh"), headless=True, chromium_sandbox=True, viewport=SIZE, args=FLAGS,
+                    str(profile), executable_path=str(HERE / "outfit.sh"), headless=True, chromium_sandbox=True, viewport=SIZE, args=FLAGS, service_workers="block",
                     proxy={"server": f"http://127.0.0.1:{PORT}", "bypass": "<-loopback>"}, accept_downloads=False, ignore_https_errors=self.trust_any,
                     env={**os.environ, "DIABLO_BROWSER_PROFILE": str(profile), "DIABLO_BROWSER_RUN": str(run), "DIABLO_BROWSER_PORT": str(PORT),
                          "DIABLO_BROWSER_PROGRAM": found}, timeout=30000)
@@ -145,6 +195,7 @@ class Window:
                 raise Trouble("no_start") from None
             context.on("close", lambda *_: self._gone())
             context.on("page", self.came)
+            await context.add_init_script("delete globalThis.SharedWorker")
             with contextlib.suppress(OSError, ValueError, Error):
                 await context.add_cookies(json.loads((self.home / "cookies.json").read_text()))
             self.context = context
@@ -208,7 +259,8 @@ class Window:
         """A page for a conversation, in the place of the one that was used the longest ago. A browser that died without a word is started again."""
         for last in (False, True):
             await self.start()
-            idle = sorted((each for each in self.tabs.items() if not each[1].lock.locked() and not each[1].opening), key=lambda each: each[1].used)
+            now = time.monotonic()
+            idle = sorted((each for each in self.tabs.items() if not each[1].lock.locked() and not each[1].opening), key=lambda each: (each[1].waits > now, each[1].used))
             over = len(self.tabs) - PAGES + 1
             if over > len(idle):
                 raise Trouble("full")
@@ -216,8 +268,9 @@ class Window:
                 self.tabs.pop(name, None)
                 await each.end()
             try:
-                held = self.tabs[who] = Tab(await self.context.new_page())
-                held.page.set_default_timeout(OPEN_S * 1000)
+                page = await self.context.new_page()
+                held = self.tabs[who] = Tab(page, self.context)
+                await held.guard.listen(page)
                 return held
             except (Error, AttributeError):
                 self._gone()
@@ -235,7 +288,12 @@ class Window:
             await tab.end()
             raise Trouble("crashed") from None
 
-    async def allowed(self, address):
+    def waiting(self):
+        """Whether a page is kept open for a yes that may still come."""
+        now = time.monotonic()
+        return any(tab.waits > now for tab in self.tabs.values())
+
+    async def allowed(self, address, sites=None):
         """An address he may open, whole. Raises Trouble."""
         address = str(address or "").strip()
         if address and "://" not in address:
@@ -247,6 +305,8 @@ class Window:
             raise Trouble("address") from None
         if found.scheme not in ("http", "https") or not found.hostname or found.username or found.password or len(address) > ADDRESS_CHARS or not address.isprintable():
             raise Trouble("address")
+        if not may_visit(found.hostname, sites):
+            raise Trouble("site", found.hostname)
         try:
             known = await self.way_out.address(found.hostname, port)
         except Refused:
@@ -255,21 +315,70 @@ class Window:
             raise Trouble("nowhere", found.hostname)
         return address
 
-    async def open(self, who, address):
-        address = await self.allowed(address)
+    async def open(self, who, address, sites=None, yes=""):
+        """Opens an address and reads it. One that would do something by being opened alone waits for his yes."""
+        address = await self.allowed(address, sites)
+        if acts.commits(address) and yes != acts.sum_of(address):
+            return {"asks": {"digest": acts.sum_of(address), "card": acts.opens(address)}, "done": 0}
         tab = await self.tab(who, new=True)
         async with tab.lock:
             try:
+                tab.waits = 0.0
                 await self.go(tab, address)
                 await self.settle(tab)
+                await self.stay(tab, sites)
                 return await self.read(tab)
             finally:
                 tab.opening = False
+
+    async def stay(self, tab, sites):
+        """Leaves a site he may not be on, wherever the way there came from."""
+        host = urlsplit(tab.page.url).hostname
+        if host and not may_visit(host, sites):
+            with contextlib.suppress(Error):
+                await tab.page.goto("about:blank")
+            raise Trouble("site", host)
+
+    async def act(self, who, steps, sites=None, yes=""):
+        """Takes steps on the page that is open, and stops at the first that waits for a yes or does not work. `yes` counts
+        for the first of them. What came of it, and the page as it is then."""
+        tab = await self.tab(who)
+        async with tab.lock:
+            tab.waits, tab.acted, done, out = 0.0, False, 0, {}
+
+            async def follow(tab, address):
+                await self.go(tab, await self.allowed(address, sites))
+
+            hands = acts.Hands(tab, follow, self.settle)
+            try:
+                async with asyncio.timeout(ACT_S):
+                    for at, step in enumerate(steps[:acts.STEPS]):
+                        await hands.take(step if isinstance(step, dict) else {}, yes if at == 0 else "")
+                        done += 1
+                        await self.stay(tab, sites)
+            except acts.Asks as asks:
+                tab.waits = time.monotonic() + WAIT_S
+                out = {"asks": {"digest": asks.digest, "card": asks.card}}
+            except acts.Stuck as stuck:
+                out = {"stuck": str(stuck)}
+            except Trouble as trouble:
+                out = {"stuck": trouble.code, "detail": trouble.detail}
+            except TimeoutError:
+                out = {"stuck": "slow"}
+            except Error:
+                out = {"stuck": "crashed" if tab.page.is_closed() else "covered"}
+            try:
+                page = await self.read(tab)
+            except Trouble as trouble:
+                page = {"address": tab.page.url, "title": "", "text": "", "part": 1, "parts": 1}
+                out = {"stuck": trouble.code, "detail": trouble.detail, **out}
+            return {**page, "done": done, "pressed": tab.acted, **out}
 
     async def go(self, tab, address):
         """Takes a page to an address. From an error page Chrome starts the way there a second time, when https did not answer,
         and Playwright gives up on the first: then the second is waited for."""
         page = tab.page
+        await tab.guard.off()
         try:
             answer = await page.goto(address, wait_until="commit", timeout=OPEN_S * 1000)
             tab.status = answer.status if answer else 0
@@ -341,6 +450,15 @@ class Window:
         if held:
             await held.end()
             await self.keep()
+
+
+def may_visit(host, sites):
+    """Whether the owner lets the browser on this site: `only` names the few he wants it on, `never` the ones he does not."""
+    def among(listed):
+        return any(host == each or host.endswith(f".{each}") for each in listed or [])
+
+    sites = sites if isinstance(sites, dict) else {}
+    return not among(sites.get("never")) and (not sites.get("only") or among(sites["only"]))
 
 
 def why(error):

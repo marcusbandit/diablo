@@ -29,6 +29,7 @@ GET /v1/brain/models/{interface} brain_models require_token
 GET /v1/browser browser require_token
 GET /v1/busy busy_now require_token
 GET /v1/calendars listing require_token
+GET /v1/calendars/agenda coming require_token
 GET /v1/calendars/doors doors require_token
 GET /v1/calendars/signed-in signed_in_here open
 GET /v1/camera camera_status require_token
@@ -146,6 +147,8 @@ POST /v1/artifacts/take take require_token
 POST /v1/artifacts/tool tool require_token
 POST /v1/artifacts/{artifact_id}/restore restore require_token
 POST /v1/brain/reset reset_brain require_token
+POST /v1/browser/act act require_token
+POST /v1/browser/open open_page require_token
 POST /v1/browser/setup set_up require_token
 POST /v1/browser/stop stop require_token
 POST /v1/calendars add require_token
