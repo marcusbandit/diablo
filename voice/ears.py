@@ -49,6 +49,7 @@ from .config import load_config
 from .platform import standing
 
 clap, livedesk, nearmiss = modules.Later("modules.live.clap"), modules.Later("modules.live.livedesk"), modules.Later("modules.nearmiss.nearmiss")
+talkover = modules.Later("modules.talkover.talkover")
 
 # Either name as Whisper spells it: Diablo's spellings, and Milim's (Melim, Mellim, Milym...).
 SAID_NAME = re.compile(f"(?:{DIABLO_SAID.pattern})|(?:{personas.SAID[personas.MILIM].pattern})", re.I)
@@ -2509,7 +2510,7 @@ def went_on(cfg, dictation=None):
     clip = GOING.clip()
     if clip is None:
         return None
-    if (dictation is not None and dictation.busy()) or (REPORT is not None and getattr(REPORT, "guests", None)) or duck.DUCK.calls():
+    if among_people(dictation):
         GOING.close()
         return None
     his = ownvoice.surely_his(clip, GOING.mine)
@@ -2874,7 +2875,7 @@ def again(result, cfg):
 
 
 def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lead=None, tl=None, window=None,
-         in_loop=False, went=None):
+         in_loop=False, went=None, said=None):
     """One turn. True when Marcus cut the reply off with the name, so another turn follows,
     LOOP when he asked for the voice loop, LIVE_SESSION for a live session. in_loop: the turn is a break inside speech control,
     so it takes speech control's caps and mode words, ending it or sending him away returns
@@ -2885,20 +2886,26 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
     in one breath is kept whole. The chime only says he is listening; nobody has to wait
     for it. tl, a Timeline, collects where the time went. went, from went_on(), is what he said straight on
     after the line before: it is for the same persona, plays no chime to open, runs no quick path unless a name
-    opens it, and anything doubtful in it is dropped without a sound."""
+    opens it, and anything doubtful in it is dropped without a sound. said, from take_over(), is what he said over
+    the reply before: it opens the line, with no chime, and a bare "stop" only stops."""
     tl = tl or timeline.Timeline("follow-up")
     GOING.close()
+    OVER["after"] = None
     tl.mark("name")
     continues = None
     if went is not None:
         continues = went["tl"].info.get("client_id")
         address(speaking_as(went["tl"]))
         tl.note(went_on=True)
+    if said is not None:
+        if said["tl"] is not None:
+            address(speaking_as(said["tl"]))
+        tl.note(over_reply=said["why"])
     # A background answer spoken since may have left the speaker in the other voice.
     tl.note(persona=address(ADDRESSED["persona"]))
     PENDING.floor.turn(tl)
     CALLED["persona"] = None if window else ADDRESSED["persona"]
-    answer_to = answer_window(window)
+    answer_to = answer_window(window or said is not None and heard_asking(ADDRESSED["persona"]))
     if answer_to is not None:
         tl.note(answering=answer_to["question"][:200])
     set_state("listening", holding=False)
@@ -2908,6 +2915,8 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
     already, reached, talking = TAIL.lead(barge_floor(cfg), echo.level_db) if window else (None, None, False)
     if went is not None:
         lead, talking = went["audio"], True
+    elif said is not None:
+        lead, talking = said["audio"], True
     elif talking and duck.DUCK.calls():
         # On a call, talk that began over the end of a reply is to the people on it.
         log.info("talking on a call, no follow-up")
@@ -2931,7 +2940,7 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
     seen = surroundings.Snapshot()
     # Measured before the name, so the listen chime never counts as music; a follow-up turn
     # has no name to measure at and gets none.
-    slack = sound_slack(tap, since=woke_at - 2.0, until=woke_at) if woke_at is not None else 0.0
+    slack = sound_slack(tap, since=woke_at - 2.0, until=woke_at) if woke_at is not None else BARGE_SLACK if said is not None else 0.0
     # Sound is held only while he listens, from just after the chime to the done chime, by
     # his gvoice rules (pause, dim, mute), and given back at once: a request like "pause
     # the music" runs after this, so a late give back can never undo it. The reply takes
@@ -2942,6 +2951,8 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
             after = woke_at + 0.001
         elif went is not None:
             after = went["until"] + 0.001
+        elif said is not None:
+            after = said["until"] + 0.001
         elif talking:
             lead, after = already, reached + 0.001
         else:
@@ -2950,7 +2961,7 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
         own = own_voice(cfg, tap, slack, **({"mine": went["mine"]} if went is not None else {}))
         live = live_words(cfg, tl, slack=slack)
         bridge = None
-        if not window and went is None and not in_loop and modules.on("live") and not locked():
+        if not window and went is None and said is None and not in_loop and modules.on("live") and not locked():
             bridge = livedesk.LazyDesk(lambda: livedesk.Desk(lambda clip: talk_ok(clip, settings.get(), sound_slack(tap))))
             live.desk = bridge
         heard = record(mic, cfg, after, vad, start_audio=lead,
@@ -2958,7 +2969,7 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
                        early=lambda words: None if (answer_to is not None or went is not None) and not opens_request(words) or goes_on(words) else
                        early_read(cfg, words, lambda: seen.desktop or commands.desktop_state(), loop=in_loop, named=not window and went is None),
                        judge=own, live=live,
-                       **({"no_speech_s": window} if window else {}))
+                       **({"no_speech_s": window} if window else {"no_speech_s": WAIT_S} if said is not None else {}))
         audio, spoke = heard
     if not spoke:
         if bridge is not None and tl.live is not None:
@@ -2970,7 +2981,7 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
             return False
         log.info("woke, heard nothing")
         tl.note(outcome="heard nothing")
-        if went is None:
+        if went is None and said is None:
             chime.play("never")
         return False
     checked = time.monotonic()
@@ -2985,9 +2996,11 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
         log.info("request refused, voice %.3f against his talk", voice or 0.0)
         tl.note(outcome=f"refused, voice {voice or 0.0:.2f}")
         tl.drop_live(noise=True)
-        if not window and went is None:
+        if not window and went is None and said is None:
             chime.play("never")
         return False
+    if said is not None and heard.text is not None and talkover.only_stop(heard.text):
+        return only_stopped(tl, heard.text, heard.until)
     if heard.early is None:
         # An early act gets only its own ok sound, not the heard chime as well.
         chime.play("done")
@@ -3009,9 +3022,11 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
         log.info("woke, transcript empty or noise: %r", text)
         tl.note(outcome="noise")
         tl.drop_live(noise=True)
-        if not window and went is None:
+        if not window and went is None and said is None:
             chime.play("never")
         return False
+    if said is not None and talkover.only_stop(text):
+        return only_stopped(tl, text, heard.until)
     log.info("heard: %s", text)
     heard_line(text)
     into_field(tl, text)
@@ -3126,6 +3141,18 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
     if cut:
         keep_rest(tl, [words], said=text)
     return cut
+
+
+def only_stopped(tl, text, until):
+    """He only stopped him: nothing is answered. After a "wait" or a "no" the ears stay open without a sound for what
+    he says next."""
+    tl.note(text=text, outcome="stopped")
+    tl.drop_live(noise=True)
+    set_state("asleep")
+    if not talkover.waits(text) or until is None:
+        return False
+    OVER["said"] = {"audio": None, "until": until, "tl": tl, "why": "wait", "at": time.monotonic()}
+    return True
 
 
 def say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
@@ -3276,7 +3303,8 @@ def _say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
                                    on_ready=lambda: tl.mark(marks[0]))
             tl.mark(marks[1])
             return False
-        return speak_until_named(mic, speaker, words, cfg, detector, tap, tl, marks, on_heard=heard, on_done=done)
+        return speak_until_named(mic, speaker, words, cfg, detector, tap, tl, marks, on_heard=heard, on_done=done,
+                                 **over_reply(cfg, speaker))
     finally:
         with _state_lock:
             if LIVE is not None and _last_state != "speaking":
@@ -3333,18 +3361,20 @@ def told(lines, tl, first, shows, gen=None):
         yield line
 
 
-def loop_turn(mic, settings, speaker, vad, detector=None, tap=None, dictation=None):
-    """One line inside the voice loop, no name needed. None when nothing was said or the
+def loop_turn(mic, settings, speaker, vad, detector=None, tap=None, dictation=None, said=None):
+    """One line inside the voice loop, no name needed. said, from take_over(), opens it. None when nothing was said or the
     line was not for him, STOP when he ended the loop, CUT when he cut its answer off with
     the name, True when a line was handled."""
+    OVER["after"] = None
     cfg = dict(settings.get())
     cfg["ears.turn_max_s"] = cfg.get("ears.loop_turn_max_s") or cfg.get("ears.turn_max_s") or LOOP_TURN_MAX_S
     set_state("listening", holding=False, loop=True)
     new_reply()
     tl = timeline.Timeline("loop")
     try:
-        heard = record(mic, cfg, time.monotonic(), vad, probe=lambda clip: transcribe(clip, cfg),
-                       no_speech_s=LOOP_LISTEN_S, tl=tl,
+        heard = record(mic, cfg, time.monotonic() if said is None else said["until"] + 0.001, vad,
+                       probe=lambda clip: transcribe(clip, cfg), start_audio=said["audio"] if said is not None else None,
+                       no_speech_s=LOOP_LISTEN_S if said is None else WAIT_S, tl=tl,
                        early=lambda words: early_read(cfg, words, commands.desktop_state, loop=True),
                        interrupt=PENDING.has_speech, judge=own_voice(cfg, tap),
                        live=live_words(cfg, tl, shows=lambda words: loop_to_claude(cfg, words)
@@ -3359,7 +3389,7 @@ def loop_turn(mic, settings, speaker, vad, detector=None, tap=None, dictation=No
     # A loop line has no name: its clock starts when he started talking.
     tl.rebase("speech_start")
     try:
-        return _loop_line(mic, settings, speaker, vad, detector, tap, dictation, cfg, heard, tl)
+        return _loop_line(mic, settings, speaker, vad, detector, tap, dictation, cfg, heard, tl, over=said is not None)
     finally:
         tl.drop_live()
         if not tl.info.get("background"):
@@ -3367,7 +3397,7 @@ def loop_turn(mic, settings, speaker, vad, detector=None, tap=None, dictation=No
             tl.save()
 
 
-def _loop_line(mic, settings, speaker, vad, detector, tap, dictation, cfg, heard, tl):
+def _loop_line(mic, settings, speaker, vad, detector, tap, dictation, cfg, heard, tl, over=False):
     audio = heard[0]
     if dictation is not None and dictation.busy():
         # He was dictating into another app, not talking to Diablo.
@@ -3408,6 +3438,8 @@ def _loop_line(mic, settings, speaker, vad, detector, tap, dictation, cfg, heard
         tl.drop_live(noise=True)
         return None
     log.info("loop heard: %s", text)
+    if over and talkover.only_stop(text):
+        return CUT if only_stopped(tl, text, heard.until) else True
     into_field(tl, text)
     if bare_name(text):
         return name_break(mic, settings, speaker, vad, detector, tap, heard, tl)
@@ -3585,11 +3617,14 @@ def voice_loop(mic, settings, speaker, vad, detector=None, tap=None, dictation=N
                 set_state("listening", loop=True)
                 last = time.monotonic()
             if cut:
-                mic.drain()
+                drained(mic)
+        said = take_over() if cut else None
         if cut:
             last = time.monotonic()
         try:
-            if cut:
+            if said is not None:
+                result = loop_turn(mic, settings, speaker, vad, detector, tap, dictation, said=said)
+            elif cut:
                 result = name_in_loop(mic, settings, speaker, vad, detector, tap)
             else:
                 result = loop_turn(mic, settings, speaker, vad, detector, tap, dictation)
@@ -3601,7 +3636,7 @@ def voice_loop(mic, settings, speaker, vad, detector=None, tap=None, dictation=N
         cut = result == CUT
         if result:
             last = time.monotonic()
-            mic.drain()
+            drained(mic)
             if detector is not None:
                 detector.reset()
     log.info("speech control off")
@@ -3951,9 +3986,126 @@ def cut_report(cfg, tl, speaker):
             hubclient.report_cut(cfg, client_id, list(tl.info.get("heard_lines") or []), cut_in)
 
 
+def among_people(dictation=None):
+    """Whether his talk is likely to be for somebody else: a window he dictates into, a call, or guests."""
+    return bool((dictation is not None and dictation.busy()) or guests_over() or duck.DUCK.calls())
+
+
+OVER = {"said": None, "dictation": None, "after": None, "until": 0.0}
+OVER_FRESH_S = 6.0
+AFTER_REPLY_S = 4.0
+WAIT_S = 8.0
+
+
+def take_over():
+    """What he said over the reply that was just stopped, for turn(said=...), once, or None."""
+    said, OVER["said"] = OVER["said"], None
+    return said if said is not None and time.monotonic() - said["at"] < OVER_FRESH_S else None
+
+
+def heard_asking(who):
+    """Holds the question open that he heard to its end before he talked over the rest, so his words can be the
+    answer. One he never heard asks him nothing."""
+    heard = sentences.key(" ".join(captions.words_heard()))
+    asked = [part for _, line in REPLY_LINES if getattr(line, "who", None) in (None, who)
+             for part in sentences_of(str(line)) if asks(part) and sentences.key(part) in heard]
+    if asked:
+        hold_question(" ".join(asked), who)
+    return bool(asked)
+
+
+def keep_listening(over):
+    """The reply was said to its end: he can still answer it without the name for AFTER_REPLY_S."""
+    if over is None:
+        return
+    over.after()
+    OVER.update(after=over, until=time.monotonic() + AFTER_REPLY_S)
+
+
+def drained(mic):
+    """Lets go of what the mic holds, except while he may be answering the reply that just ended or said something over
+    one."""
+    if OVER["said"] is None and OVER["after"] is None:
+        mic.drain()
+
+
+def after_reply(stamp, block, cfg):
+    """One mic block after a reply. What he said to it once it is surely him, for turn(said=...), else None."""
+    over = OVER["after"]
+    if over is None:
+        return None
+    late = stamp - OVER["until"]
+    if late > 0 and not over.open(late):
+        OVER["after"] = None
+        return None
+    if not talked_over(over, stamp, block, not ownsound.gated(cfg, stamp), SPEAKER["speaker"], aloud=False):
+        return None
+    OVER["after"] = None
+    log.info("he answers the reply without the name: %s", over.last.text[:80])
+    return {"audio": over.taken(), "until": stamp, "tl": None, "why": over.why, "at": time.monotonic()}
+
+
+def watch_over(cfg, speaker):
+    """What listens for him talking over this reply without the name, or None while that is off."""
+    if not modules.on("talkover") or not talkover.wanted(cfg) or not barge_on(cfg):
+        return None
+
+    def read(clip):
+        text = transcribe(clip, cfg)
+        return "" if stt.is_noise(text) else text
+
+    try:
+        return talkover.watch(cfg, read, line=lambda: getattr(speaker, "line", ""),
+                              away=lambda: among_people(OVER["dictation"]))
+    except Exception:
+        log.exception("nothing listens for him talking over this reply")
+        return None
+
+
+def over_reply(cfg, speaker):
+    over = watch_over(cfg, speaker)
+    return {} if over is None else {"over": over}
+
+
+def talked_over(over, stamp, block, usable, speaker, aloud=True):
+    """One mic block for the watch on a reply. True when he has the floor now, and the reply is to stop."""
+    if not usable or OVER["dictation"] is not None and OVER["dictation"].busy():
+        over.skip()
+        return False
+    due = over.feed(stamp, block)
+    if not aloud:
+        return due == talkover.CUT
+    if due == talkover.HUSH:
+        speaker.hush()
+        log.info("quiet, somebody talks over the reply")
+    elif due == talkover.GO_ON:
+        speaker.go_on()
+        log.info("going on with the reply, %s", over.why)
+    return due == talkover.CUT
+
+
+def stop_reply(speaker, done, cancel, cfg, tl):
+    """Stops the reply for good and tells the hub what he heard of it."""
+    cancel.set()
+    speaker.cut_clips()
+    # Repeat the stop until playback is gone: one stop can land between the clip
+    # starting and the speaker marking itself as speaking.
+    until = time.monotonic() + 3.0
+    while not done.is_set() and time.monotonic() < until:
+        speaker.stop_now()
+        done.wait(0.05)
+    if not done.is_set():
+        log.warning("reply still fetching after the cut; it will not play")
+    try:
+        cut_report(cfg, tl, speaker)
+    except Exception:
+        log.exception("could not report the cut")
+
+
 def speak_until_named(mic, speaker, words, cfg, detector, tap, tl=None, marks=("tts_ready", "spoken"),
-                      on_heard=None, on_done=None):
-    """Speaks the reply while still listening for the name. True when Marcus said it."""
+                      on_heard=None, on_done=None, over=None):
+    """Speaks the reply while still listening for the name. True when Marcus said it, or talked over the reply
+    without it when over, from watch_over(), listens for that. What he said then waits in OVER for the next turn."""
     import threading
 
     done, cancel = threading.Event(), getattr(tl, "cancel", None) or threading.Event()
@@ -3996,6 +4148,7 @@ def speak_until_named(mic, speaker, words, cfg, detector, tap, tl=None, marks=("
     threading.Thread(target=talk, daemon=True).start()
     history = []
     mute = ownsound.Mute()
+    OVER.update(said=None, after=None)
     barge = barge_on(cfg) and hasattr(mic, "cleaned")
     while not done.is_set():
         try:
@@ -4004,11 +4157,19 @@ def speak_until_named(mic, speaker, words, cfg, detector, tap, tl=None, marks=("
             continue
         cleaned = barge and mic.cleaned(stamp)
         tail.append((stamp, block, cleaned))
-        over = mute.over
+        if over is not None and talked_over(over, stamp, block, cleaned or not ownsound.gated(cfg, stamp), speaker):
+            log.info("he talks over the reply, %s: %s", over.why, over.last.text[:80])
+            if tl is not None:
+                tl.mark(marks[1])
+                tl.note(cut_off=True, talked_over=over.why)
+            OVER["said"] = {"audio": over.taken(), "until": stamp, "tl": tl, "why": over.why, "at": time.monotonic()}
+            stop_reply(speaker, done, cancel, cfg, tl)
+            return True
+        was_over = mute.over
         if mute.skip(cfg, stamp, detector, cleaned=cleaned):
             history = []
             continue
-        if mute.over != over:
+        if mute.over != was_over:
             history = []
         history = (history + [block])[-20:]
         if not detector.feed(wake.to_int16(block)):
@@ -4044,23 +4205,11 @@ def speak_until_named(mic, speaker, words, cfg, detector, tap, tl=None, marks=("
             tl.note(cut_off=True, cut_over=mute.over or None,
                     cut_by=called if called and called != speaking_as(tl) else None)
         address(detector.word)
-        cancel.set()
-        speaker.cut_clips()
-        # Repeat the stop until playback is gone: one stop can land between the clip
-        # starting and the speaker marking itself as speaking.
-        until = time.monotonic() + 3.0
-        while not done.is_set() and time.monotonic() < until:
-            speaker.stop_now()
-            done.wait(0.05)
-        if not done.is_set():
-            log.warning("reply still fetching after the cut; it will not play")
-        try:
-            cut_report(cfg, tl, speaker)
-        except Exception:
-            log.exception("could not report the cut")
+        stop_reply(speaker, done, cancel, cfg, tl)
         return True
     heard_lines(tl, speaker)
     TAIL.keep(tail, ownsound.GATE.ended() or time.monotonic())
+    keep_listening(over)
     return False
 
 
@@ -4548,6 +4697,7 @@ def carry_on(result, mic, settings, speaker, vad, detector, tap, dictation=None)
             result = practice.run(PracticeDesk(mic, settings, speaker, vad, detector, tap))
             continue
         go, window = again(result, settings.get())
+        said = take_over() if result is True else None
         if not go and later:
             continue
         if not go:
@@ -4561,9 +4711,10 @@ def carry_on(result, mic, settings, speaker, vad, detector, tap, dictation=None)
             mic.drain()
             result = live_loop(mic, settings, speaker, vad, detector, tap, dictation)
             continue
-        if not window:
+        if not window and said is None:
             mic.drain()
-        result = timed_turn(timeline.Timeline("follow-up"), mic, settings, speaker, vad, detector, tap, window=window)
+        result = timed_turn(timeline.Timeline("talked over" if said is not None else "follow-up"), mic, settings, speaker, vad, detector,
+                            tap, window=window, **({"said": said} if said is not None else {}))
 
 
 class PracticeDesk:
@@ -4764,6 +4915,7 @@ PRACTICE_WAIT_S = 9.0
 
 
 def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dictation=None):
+    OVER["dictation"] = dictation
     history, highs, training, untrained_at = [], [], False, 0.0
     mute, muted = ownsound.Mute(), False
     autolearn_at = time.monotonic() + AUTOLEARN_CHECK_S
@@ -4865,12 +5017,28 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
             except Exception:
                 log.exception("what he went on to say failed")
             if not GOING.active:
-                mic.drain()
+                drained(mic)
             detector.reset()
             history.clear()
             highs.clear()
             continue
-        if not GOING.holds(mic.backlog()) and (
+        said = after_reply(stamp, block, settings.get())
+        if said is not None:
+            near.drop()
+            try:
+                set_state("listening", holding=False)
+                result = timed_turn(timeline.Timeline("after a reply"), mic, settings, speaker, vad, detector, tap, said=said)
+                carry_on(result, mic, settings, speaker, vad, detector, tap, dictation)
+            except Exception:
+                log.exception("what he answered a reply failed")
+            if not GOING.active:
+                drained(mic)
+            detector.reset()
+            history.clear()
+            highs.clear()
+            continue
+        answering = OVER["after"] is not None and OVER["after"].his()
+        if not answering and not GOING.holds(mic.backlog()) and (
                 PENDING.has_speech() or READING["job"] is not None or practice.waiting(busy=bool(PENDING.size()))):
             GOING.close()
             near.flush()
@@ -4883,7 +5051,7 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
                 carry_on(cut, mic, settings, speaker, vad, detector, tap, dictation)
             except Exception:
                 log.exception("speaking a finished answer failed")
-            mic.drain()
+            drained(mic)
             detector.reset()
             history.clear()
             highs.clear()
@@ -4983,7 +5151,7 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
         except Exception:
             log.exception("turn failed")
         if not GOING.active:
-            mic.drain()
+            drained(mic)
         detector.reset()
         history.clear()
         highs.clear()
