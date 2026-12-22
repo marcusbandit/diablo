@@ -112,7 +112,7 @@ def sample_args(method):
     values = {"rate": 16000, "path": "/tmp/x.wav", "output_id": 1, "index": 1, "values": [1.0], "target": "editor",
               "address": "0x1", "x": 1, "y": 2, "clicks": 1, "combo": "ctrl+l", "text": "hi", "region": (0, 0, 10, 10),
               "window": {}, "monitors": [], "part": "active", "action": "play", "title": "t", "query": "files", "name": "files", "number": 3,
-              "player": "spotify"}
+              "player": "spotify", "image": b"P6", "on": True}
     params = inspect.signature(method).parameters.values()
     return [values[p.name] for p in params if p.default is inspect.Parameter.empty]
 
@@ -122,9 +122,12 @@ READS_EMPTY = {
     ("windows", "windows"): None, ("windows", "active"): {}, ("windows", "monitors"): [], ("windows", "cursor"): None,
     ("windows", "look"): None, ("windows", "holder"): "", ("media", "statuses"): {},
     ("capture", "screenshot"): None, ("ocr", "ocr"): None, ("accessibility", "available"): False,
+    ("accessibility", "listing"): None,
     ("clipboard", "read"): None, ("media", "players"): {}, ("media", "playing"): [], ("media", "status"): "", ("lock", "locked"): None,
     ("idle", "idle_s"): None, ("launch", "apps"): [], ("launch", "find_app"): None,
 }
+
+SAYS_WHY = {("windows", "find"), ("capture", "grab"), ("capture", "monitor"), ("ocr", "read")}
 
 
 @pytest.mark.parametrize("adapter", [null.NullPlatform(), macos.MacOS(), windows.Windows()], ids=lambda a: a.name)
@@ -136,9 +139,9 @@ def test_null_supports_nothing_and_reads_empty(adapter, shell):
         seen.add((seam, name))
         if (seam, name) in READS_EMPTY:
             assert method(*sample_args(method)) == READS_EMPTY[(seam, name)], (seam, name)
-        elif (seam, name) == ("windows", "find"):
-            window, why = method("editor")
-            assert window is None and why
+        elif (seam, name) in SAYS_WHY:
+            found, why = method(*sample_args(method))
+            assert found is None and why
         else:
             with pytest.raises(plat.Unsupported) as raised:
                 method(*sample_args(method))

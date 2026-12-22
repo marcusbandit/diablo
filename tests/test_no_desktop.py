@@ -6,11 +6,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from tests.deskrig import Rig
 from tests.test_desk_acts import ACTS
-from voice import act, chime, commands, duck, quiet, snapshot, speakers, tts
+from voice import act, chime, commands, duck, hands, live, quiet, reflex, snapshot, speakers, surroundings, tour, tts
 from voice import platform as plat
 from voice.platform import null
 
@@ -94,3 +95,21 @@ def test_the_sound_of_a_box_without_a_mixer(bare, monkeypatch, tmp_path):
         act.record("/takes/one.wav")
     assert quiet.sound(snapshot.take().platform.mixer.nodes()) is None
     assert bare.log == []
+
+
+def test_a_look_at_a_box_nobody_can_see(bare, monkeypatch, tmp_path):
+    screens = [{"name": "DP-1", "focused": True, "x": 0, "y": 0, "width": 800, "height": 600, "scale": 1.0}]
+    window = {"address": "0xa1", "class": "editor", "title": "notes.md", "at": [0, 0], "size": [400, 300], "workspace": {"id": 1}, "monitor": 0}
+    assert surroundings.screenshot() is None and surroundings.screenshot(screens) is None
+    monkeypatch.setattr(hands, "resolve", lambda target: (window, screens))
+    assert tour.heading_target() is None
+    with pytest.raises((reflex.HandBack, hands.HandsError)):
+        reflex.grab((0, 0, 10, 10))
+    with pytest.raises((reflex.HandBack, hands.HandsError)):
+        reflex.Tesseract().read(np.zeros((4, 4, 3), np.uint8))
+    with pytest.raises(reflex.HandBack):
+        reflex.Reflex("front").tree()
+    listing = live.Listing(tmp_path / "listing")
+    listing.on()
+    listing.off()
+    assert not listing.path.exists() and bare.log == []

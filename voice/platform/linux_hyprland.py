@@ -13,6 +13,7 @@ from . import base, null
 MEDIA_KEYS = {"play": "playpause", "pause": "playpause", "toggle": "playpause", "next": "nextsong",
               "previous": "previoussong", "stop": "stopcd"}
 LOOKS = {"active": "activewindow", "windows": "clients", "monitors": "monitors", "workspace": "activeworkspace"}
+LISTING = ("org.a11y.Bus", "/org/a11y/bus", "org.a11y.Status", "IsEnabled")
 VOLUME = re.compile(r"Volume:\s*([0-9.]+)(\s*\[MUTED\])?")
 
 
@@ -208,6 +209,25 @@ class Capture(null.NullCapture):
             return None
         return done.stdout if done.returncode == 0 and done.stdout else None
 
+    def grab(self, region):
+        from .. import hands
+
+        try:
+            done = hands.capture(region)
+        except hands.HandsError as error:
+            return None, str(error)
+        return (done.stdout if done.returncode == 0 and done.stdout else None), ""
+
+    def monitor(self, name, scale=1.0, quality=80):
+        """grim's -s is relative to the output's logical size, which is pixels over its scale."""
+        from .. import clean
+
+        try:
+            done = clean.grim(["-o", str(name), "-s", f"{scale:.4f}", "-t", "jpeg", "-q", str(quality), "-"], timeout=5.0)
+        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
+            return None, str(error)
+        return (done.stdout if done.returncode == 0 and done.stdout else None), ""
+
 
 class Ocr(null.NullOcr):
     def ocr(self, region):
@@ -217,6 +237,15 @@ class Ocr(null.NullOcr):
             return hands.ocr(region)
         except hands.HandsError:
             return None
+
+    def read(self, image):
+        from .. import hands
+
+        try:
+            done = hands.tesseract(image)
+        except hands.HandsError as error:
+            return None, str(error)
+        return (hands.parse_tsv(done.stdout.decode(errors="replace")) if done.returncode == 0 else None), ""
 
 
 class Accessibility(null.NullAccessibility):
@@ -229,6 +258,24 @@ class Accessibility(null.NullAccessibility):
         from .. import hands
 
         return hands.Tree(window, monitors)
+
+    def listing(self):
+        from .. import hands
+
+        try:
+            done = hands._run(["busctl", "--user", "get-property", *LISTING], timeout=3)
+        except hands.HandsError:
+            return None
+        return done.stdout.split()[-1:] == ["true"] if done.returncode == 0 else None
+
+    def ask(self, on):
+        from .. import hands
+
+        try:
+            done = hands._run(["busctl", "--user", "set-property", *LISTING, "b", "true" if on else "false"], timeout=3)
+        except hands.HandsError as error:
+            return False, str(error)
+        return (True, "") if done.returncode == 0 else (False, "busctl failed")
 
 
 class Clipboard(null.NullClipboard):

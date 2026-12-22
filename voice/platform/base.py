@@ -123,10 +123,21 @@ class Capture(Protocol):
     def screenshot(self, region: tuple | None = None) -> bytes | None:
         """A ppm of the region (x, y, w, h), or of every screen, without Diablo's own cards."""
 
+    def grab(self, region: tuple) -> tuple:
+        """(ppm, why): the same for one region with the reason there is none, "" when the capture ran and gave
+        no picture."""
+
+    def monitor(self, name: str, scale: float = 1.0, quality: int = 80) -> tuple:
+        """(jpeg, why): one screen by its name, scaled, for a turn he waits on."""
+
 
 class Ocr(Protocol):
     def ocr(self, region: tuple) -> tuple | None:
         """(words, size): every word in the region with its box, and the image size."""
+
+    def read(self, image: bytes) -> tuple:
+        """(words, why): every word of a ppm with its box, or None and the reason, "" when the reader ran and
+        failed."""
 
 
 class Accessibility(Protocol):
@@ -134,6 +145,12 @@ class Accessibility(Protocol):
 
     def read(self, window: dict, monitors: list):
         """One walk of the window's accessibility tree: its controls, texts and a hint."""
+
+    def listing(self) -> bool | None:
+        """Whether the apps are asked to list their controls, None when unknown."""
+
+    def ask(self, on: bool) -> tuple:
+        """Asks the apps to list their controls, or no longer to. Browsers only do it while somebody reads along."""
 
 
 class Clipboard(Protocol):

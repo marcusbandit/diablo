@@ -97,10 +97,19 @@ class NullCapture:
     def screenshot(self, region=None):
         return None
 
+    def grab(self, region):
+        return None, "this platform cannot capture the screen"
+
+    def monitor(self, name, scale=1.0, quality=80):
+        return None, "this platform cannot capture the screen"
+
 
 class NullOcr:
     def ocr(self, region):
         return None
+
+    def read(self, image):
+        return None, "this platform cannot read a picture"
 
 
 class NullAccessibility:
@@ -109,6 +118,12 @@ class NullAccessibility:
 
     def read(self, window, monitors):
         raise Unsupported(base.ACCESSIBILITY, "the accessibility tree")
+
+    def listing(self):
+        return None
+
+    def ask(self, on):
+        raise Unsupported(base.ACCESSIBILITY, "asking apps to list their controls")
 
 
 class NullClipboard:

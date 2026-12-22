@@ -82,6 +82,21 @@ desktop system, and what rides on it, such as the clock of the mouth, is Diablo'
 adapter. `voice/clips.py` tells from the process list that somebody else plays a clip. That is a look at
 programs, not at the sound, and it stays there.
 
+## Seeing
+
+- The picture of a turn (`voice/surroundings.py`) is `capture.monitor()`. The pixels a click plan reads
+  (`voice/reflex.py`) are `capture.grab()`. Both leave Diablo's own cards out (`voice/clean.py`).
+- `accessibility.read()` gives `voice/reflex.py` a window's controls, and so the live mode built on it.
+  `accessibility.ask()` has the browsers list theirs for as long as a live session lasts.
+- `ocr.read()` finds the words in a picture already taken, `ocr.ocr()` those of a region of the screen.
+
+A capture or a reading that could not be done gives None and the reason, for the caller to say.
+
+`voice/hands.py` is what the Linux `accessibility` and `ocr` are made of: the walk through AT-SPI, the
+capture and tesseract. It is also a program, `diablo-hands`, that reads and presses in one plan and whose
+errors are its contract (docs/hands.md), so inside it the calls stay direct. `voice/reading.py` reads
+pixels with models of its own and needs nothing from the desk.
+
 ## Seams
 
 Each row names the capability an adapter reports for it and the files that reach the system for it
@@ -94,9 +109,9 @@ themselves. A file that only asks the seam is not listed.
 | Mixer and ducking | `mixer` | `pw-dump` for the streams, `pw-cli set-param` for the soft volume, `pactl` for sink inputs, `wpctl` for the default volume | voice/duck.py, voice/quiet.py, voice/platform/linux_hyprland.py, presence/call.py, pushup/pushup, room/room/signals.py, deploy/setup/steps.py |
 | Windows and workspaces | `windows` | `hyprctl -j` clients, activewindow, monitors, cursorpos, locked; Quickshell.Hyprland in the orb | voice/window.py, voice/desktop.py, voice/apps.py, voice/hands.py, voice/quiet.py, voice/clean.py, voice/tour.py, voice/liveaudit.py, presence/shell.qml, presence/TextPanel.qml, pushup/pushup, pushup/pushup_ui.py, room/room/signals.py |
 | Input | `input` | `ydotool` for the mouse and keys, `wtype` for keys and paste chords | voice/desktop.py, voice/hands.py, voice/handwatch.py (reads his own mouse and keys), presence/shell.qml, deploy/desktop.sh, deploy/stagehand.sh |
-| Screen capture | `capture` | `grim`, cleaned of Diablo's own cards (voice/clean.py, deploy/grim) | voice/clean.py, voice/hands.py, voice/surroundings.py |
-| OCR | `ocr` | `tesseract` on a grim capture | voice/hands.py, voice/reading.py, voice/reflex.py |
-| Accessibility tree | `accessibility` | AT-SPI through `gi.repository.Atspi` | voice/hands.py, voice/live.py, voice/reflex.py, voice/rolling.py |
+| Screen capture | `capture` | `grim`, cleaned of Diablo's own cards (voice/clean.py, deploy/grim) | voice/clean.py, voice/hands.py, voice/platform/linux_hyprland.py, deploy/grim, pushup/scripts/live.sh |
+| OCR | `ocr` | `tesseract` on a grim capture | voice/hands.py |
+| Accessibility tree | `accessibility` | AT-SPI through `gi.repository.Atspi`; `busctl` on org.a11y.Status to have browsers list their controls | voice/hands.py, voice/platform/linux_hyprland.py |
 | Clipboard | `clipboard` | `wl-copy`, `wl-paste` | voice/desktop.py, voice/apps.py, voice/platform/linux_hyprland.py, deploy/desktop.sh, presence/CardActions.qml |
 | Media players | `media` | `playerctl` over MPRIS | voice/quiet.py, voice/speakers.py, voice/liveaudit.py, voice/platform/linux_hyprland.py, room/room/signals.py, pushup/pushup |
 | Lock | `lock` | `hyprctl locked`, `loginctl` LockedHint, `hyprlock` to lock | voice/clean.py, voice/hands.py, voice/apps.py, room/room/signals.py, pushup/pushup, hub/lockguard.py over ssh |
