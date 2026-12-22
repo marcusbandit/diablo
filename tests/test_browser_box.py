@@ -1204,11 +1204,20 @@ class SigningIn(unittest.IsolatedAsyncioTestCase):
         await self.window.open("main", "http://bank.example.org/again")
 
         async def slow(covers, style):
-            await tab.page.wait_for_timeout(100)
+            await tab.page.evaluate("() => new Promise(done => new MutationObserver((all, eye) => { eye.disconnect(); done(); }).observe(document.querySelector('div'), {childList: true}))")
             return [await cover.evaluate_all("all => all.map(each => each.tagName)") for cover in covers]
 
         with self.assertRaises(vault.Refused):
             await self.window.vault.picture(tab.page, slow)
+
+    async def test_what_a_page_makes_while_it_is_searched_is_not_taken_for_the_whole_page(self):
+        await self.window.open("main", "http://bank.example.org/again")
+        page = (await self.window.tab("main")).page
+        await page.wait_for_function("() => document.querySelector('p')")
+        await (await page.context.new_cdp_session(page)).send("Emulation.setCPUThrottlingRate", {"rate": 8})
+        for _ in range(60):
+            places = await self.window.vault.places_on(page.main_frame)
+            self.assertEqual(await page.evaluate("ats => ats.map(at => window.__shown[at].tagName)", places), ["P"])
 
     async def test_nothing_is_cut_short_before_it_is_searched(self):
         found = await self.window.open("main", "http://bank.example.org/long")

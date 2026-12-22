@@ -90,8 +90,10 @@ INSIDE = re.compile(r"\b((my|your) (account|profile|orders)|min (konto|profil|si
 APART = re.compile(r"[\s+|\-]+")
 WRITTEN = re.compile(r"(?:%[0-9a-f]{2})+|&(?:#\d{1,7}|#x[0-9a-f]{1,6}|[a-z]{2,8});|\\u[0-9a-f]{4}|\\[\"\\/]|[\s+|\-]+", re.I)
 TWICE = re.compile(r"(?:%(?:25)*[0-9a-f]{2})+|&(?:amp;)*(?:#\d{1,7}|#x[0-9a-f]{1,6}|[a-z]{2,8});|\\+u[0-9a-f]{4}|\\+[\"\\/]|[\s+|\-]+", re.I)
-SHOWN = r"""all => {
-  window.__shown = all;
+SHOWN = r"""() => {
+  const all = window.__shown = [];
+  const gather = root => { for (const each of root.querySelectorAll('*')) { all.push(each); if (each.shadowRoot) gather(each.shadowRoot); } };
+  gather(document);
   const texts = [], mixed = [], extras = [], where = new Map(all.map((each, at) => [each, at]));
   const drawn = (each, part) => { const held = getComputedStyle(each, part).content; if (/^".*"$/s.test(held)) mixed.push([where.get(each) ?? 0, held.slice(1, -1)]); };
   const walk = root => {
@@ -522,8 +524,9 @@ class Vault:
 
     async def places_on(self, frame):
         """The elements of a frame that show a value, by their place in what the page was asked last. The text is searched both without what the
-        style draws before and after an element and with it."""
-        found = await frame.locator("*").evaluate_all(SHOWN)
+        style draws before and after an element and with it. The elements are listed in the same run that searches them, since one the page makes
+        in between would have no place."""
+        found = await frame.evaluate(SHOWN)
         covered = {at for at, said in found["extras"] if self.on_it(said)}
         for texts in found["texts"]:
             text, spans = "", []
