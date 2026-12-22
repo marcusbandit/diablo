@@ -105,12 +105,12 @@ class Player:
 
 
 def play(replies, near, vad, voice, read, ir, delay, seconds=None, media=None, make=talkover.Watch, seed=0, wary=False, floor_db=-67.0,
-         stop_at_cut=False, reply_s=REPLY_S, bend=0.0):
+         stop_at_cut=False, reply_s=REPLY_S, bend=0.0, gaps=()):
     """Replays it. near is the room's own sound, media what else the speakers play. A reply is as many lines as fill
     reply_s. Each gets a watch of its own as in the ears, off its guard as after a quiet minute, or on it with wary, and
-    listens on for AFTER_S once it is over. Returns the events, each (seconds, what, why) with ANSWER for a line taken
-    after a reply, the watch's lead at each cut, and the seconds it listened: while he spoke, of those off its guard, and
-    after."""
+    listens on for AFTER_S once it is over. gaps are the mic pieces that go missing, each (seconds, pieces). Returns the
+    events, each (seconds, what, why) with ANSWER for a line taken after a reply, the watch's lead at each cut, and the
+    seconds it listened: while he spoke, of those off its guard, and after."""
     clock = Clock()
     player, path = Player(clock, replies), MicPath(ir, floor_db=floor_db, seed=seed, bend=bend)
     path.learn(replies[0]["audio"])
@@ -119,6 +119,7 @@ def play(replies, near, vad, voice, read, ir, delay, seconds=None, media=None, m
     device = np.zeros(int(DEVICE_S * RATE), dtype=np.float32)
     watch, since, watches, over = None, 0.0, 0, None
     steps = int((seconds or len(near) / RATE) * RATE) // STEP
+    gaps = {int(second * RATE) // STEP: pieces for second, pieces in gaps}
     for n in range(steps):
         at = n * STEP
         clock.now = at / RATE
@@ -131,6 +132,8 @@ def play(replies, near, vad, voice, read, ir, delay, seconds=None, media=None, m
             out = out + np.pad(piece, (0, STEP - len(piece)))
         device = np.concatenate([device, out])
         far, device = device[:STEP], device[STEP:]
+        if n in gaps:
+            path.lose(gaps[n])
         piece = near[at:at + STEP]
         got = path.step(far, np.pad(piece, (0, STEP - len(piece))), active=gated)
         if got is None:

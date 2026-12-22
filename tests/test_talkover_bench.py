@@ -64,6 +64,18 @@ class TestRoom(unittest.TestCase):
         self.assertAlmostEqual(room.talk_db(room.at_level(tone(440.0, 2.0), -31.0)), -31.0, places=2)
 
 
+    def test_a_mic_that_loses_sound_is_lined_up_again(self):
+        with mock.patch.object(room, "noise_filter", room.Bypass), mock.patch.object(room.echo, "Speex", Canceller):
+            path = room.MicPath(room.response(3))
+            sound = np.concatenate([line["audio"] for line in reply(seconds=8.0, lines=2)])
+            path.learn(sound)
+            before, quiet = path.echo.offset, np.zeros(room.STEP, dtype=np.float32)
+            path.lose(3)
+            blocks = [path.step(sound[at:at + room.STEP], quiet) for at in range(0, 3 * RATE, room.STEP)]
+        self.assertEqual(blocks[:3], [None] * 3)
+        self.assertAlmostEqual(path.echo.offset - before, 3 * room.STEP, delta=room.echo.MOVE)
+
+
 class TestScenes(unittest.TestCase):
     def setUp(self):
         for patch in (mock.patch.object(room, "noise_filter", room.Bypass), mock.patch.object(room.echo, "Speex", Canceller)):

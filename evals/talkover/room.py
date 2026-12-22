@@ -116,6 +116,7 @@ class MicPath:
         self.filter = noise_filter()
         self.late = np.zeros(int(LATE_S * RATE), dtype=np.float32)
         self.now, self.block, self.pieces = 0.0, [], collections.deque(maxlen=BLOCK // STEP + 1)
+        self.losing = 0
 
     def learn(self, audio, most_s=15.0):
         """An earlier reply in a quiet room, until the canceller is lined up and a second more: at the desk it keeps both
@@ -127,6 +128,10 @@ class MicPath:
             left -= STEP if self.echo.offset is not None else 0
         self.block = []
 
+    def lose(self, pieces):
+        """The next pieces of the mic never arrive, as on a crowded box."""
+        self.losing = pieces
+
     def step(self, far, near, active=True):
         """One 20 ms step, active while he is heard. A block of 80 ms and whether all of it was cleaned, or None."""
         self.now += STEP / RATE
@@ -134,6 +139,9 @@ class MicPath:
         heard = self.room.step(np.tanh(self.bend * far) / self.bend if self.bend else far) + near + self.floor * self.rng.standard_normal(STEP).astype(np.float32)
         self.late = np.concatenate([self.late, np.clip(heard, -1.0, 1.0)])
         mic, self.late = self.late[:STEP], self.late[STEP:]
+        if self.losing:
+            self.losing -= 1
+            return None
         done = self.echo.feed(mic, self.now, active=active)
         if self.echo._wake.is_set():
             self.echo._wake.clear()
