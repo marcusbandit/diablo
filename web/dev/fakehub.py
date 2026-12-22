@@ -60,9 +60,9 @@ import fakeschedules  # noqa: E402
 
 fakeschedules.begin(data, f"http://{args.host}:{args.port}", TOKEN)
 
+import fakeartifacts  # noqa: E402
 from hub import agent, brainlist, brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, settingsinfo, standing, t3threads, tasks, threads, usage, watch  # noqa: E402
 from hub.parts.practice import store as practicestore  # noqa: E402
-
 
 
 async def nothing(*_a, **_k):
@@ -173,7 +173,8 @@ async def fake_turn(conv, text, on_step, typed, **kwargs):
                 await on_step(step)
         await asyncio.sleep(0.4 * args.pace)
         if "crash" not in text.lower() and "goes wrong" not in text.lower():
-            reply = "\n\n".join(answer(each) for each in [text] + [line.said for line in added.get(typed, ())])
+            made = fakeartifacts.answer(text)
+            reply = made[0] if made else "\n\n".join(answer(each) for each in [text] + [line.said for line in added.get(typed, ())])
             for word in re.findall(r"\S+\s*", reply) if writer else []:
                 writer.add(word)
                 await asyncio.sleep((0.3 if slow else 0.05) * args.pace)
@@ -188,7 +189,7 @@ async def fake_turn(conv, text, on_step, typed, **kwargs):
     if text.startswith("[answer to question"):
         return brains.Turn(text=reply, backend="fake", steps=[])
     return brains.Turn(text=reply, backend="fake", steps=steps,
-                       objects=[{"kind": "readout", "title": "Right now", "cells": [{"v": "21.5 C", "k": "Room"}, {"v": "40%", "k": "Desk lamp"}]}])
+                       objects=made[1] if made else [{"kind": "readout", "title": "Right now", "cells": [{"v": "21.5 C", "k": "Room"}, {"v": "40%", "k": "Desk lamp"}]}])
 
 
 def answer(text):
@@ -506,6 +507,9 @@ def seed():
         {"kind": "artifact", "title": "Sample app", "version": "1.4.0", "facts": ["Signed, 24 MB", "Built in 6 min"]},
         {"kind": "converter", "title": "", "a": "US dollars", "b": "Danish kroner", "rate": "6.91"},
     ]})
+    made = fakeartifacts.seed(now)
+    add("diablo", "user", "Make the tea timer start by itself, and put the day in a chart", now - 1720)
+    add("diablo", "assistant", "Both are done.", now - 1715, {"objects": [made["timer"], made["costs"]]})
     question = questions.ask("main", {
         "header": "Which train", "question": "Morning or afternoon train on Saturday?",
         "options": [{"label": "Morning", "description": "09:12, back by 18:00"}, {"label": "Afternoon", "description": "13:40, back late"}],
