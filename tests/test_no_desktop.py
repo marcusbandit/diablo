@@ -10,7 +10,7 @@ import pytest
 
 from tests.deskrig import Rig
 from tests.test_desk_acts import ACTS
-from voice import commands, snapshot
+from voice import act, chime, commands, duck, quiet, snapshot, speakers, tts
 from voice import platform as plat
 from voice.platform import null
 
@@ -64,4 +64,33 @@ def test_the_other_ways_in_say_so_too(bare):
         ok, why = call()
         assert ok is False and why
     assert commands.desktop_state() == {"windows": [], "players": [], "status": {}}
+    assert bare.log == []
+
+
+def test_the_sound_of_a_box_without_a_mixer(bare, monkeypatch, tmp_path):
+    monkeypatch.setattr(speakers, "HELD_FILE", tmp_path / "held.json")
+    monkeypatch.setattr(speakers, "PAUSE_DROP_FILE", tmp_path / "dropped.json")
+    monkeypatch.setattr(chime, "path", lambda name: tmp_path / f"{name}.wav")
+    ducker = duck.Ducker(config_file=tmp_path / "duck.json", state_file=tmp_path / "ducked.json")
+    ducker.started = True
+    ducker.recover()
+    ducker.active = True
+    ducker._tick()
+    ducker.dim([{"stream": 7, "from": [65536], "to": [30000]}])
+    assert ducker.held == {} and ducker.calls() == set() and ducker.claim() == set()
+    ducker.stop()
+    assert speakers.gvoice_media() is None
+    with speakers.Hold(mode="pause", gap=0, holder=speakers.SoundHold(gap=0)) as hold:
+        assert hold.paused == []
+    speakers.Hold.recover()
+    monkeypatch.setattr(speakers.Speakers, "_watch", lambda self: None)
+    tap = speakers.Speakers(detect=False)
+    assert (tap.sink, tap.proc) == ("", None)
+    tap.close()
+    assert chime.play("ok", wait=True) is None
+    speaker = tts.Speaker({}, None, output=None)
+    assert speaker._play_spawned(b"RIFF", False, 1.5) == ("done", 0.0, 1.5)
+    with pytest.raises(SystemExit):
+        act.record("/takes/one.wav")
+    assert quiet.sound(snapshot.take().platform.mixer.nodes()) is None
     assert bare.log == []

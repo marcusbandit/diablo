@@ -8,11 +8,14 @@ class NullAudio:
     def default_output(self):
         return ""
 
-    def monitor(self, rate):
+    def monitor(self, rate, output=""):
         raise Unsupported(base.AUDIO, "the speaker monitor")
 
     def play_file(self, path):
         raise Unsupported(base.AUDIO, "playing a file")
+
+    def record(self, path):
+        raise Unsupported(base.AUDIO, "recording")
 
 
 class NullMixer:
@@ -22,7 +25,13 @@ class NullMixer:
     def streams(self):
         return None
 
+    def nodes(self):
+        return None
+
     def set_soft(self, index, values):
+        raise Unsupported(base.MIXER, "stream volume")
+
+    def set_volume(self, index, values):
         raise Unsupported(base.MIXER, "stream volume")
 
 
@@ -119,6 +128,15 @@ class NullMedia:
 
     def statuses(self):
         return {}
+
+    def playing(self):
+        return []
+
+    def status(self, player):
+        return ""
+
+    def tell(self, player, action):
+        raise Unsupported(base.MEDIA, "media control")
 
     def control(self, action, player=""):
         raise Unsupported(base.MEDIA, "media control")

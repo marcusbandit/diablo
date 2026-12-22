@@ -61,6 +61,27 @@ The acts on a video or a page (fullscreen, seeking, and play and pause in the fo
 `voice/hands.py`, which reads the page and presses keys in one plan. They run only on a platform that
 has both `windows` and `input`.
 
+## Sound
+
+`voice/duck.py` and `voice/speakers.py` decide who goes quiet and when; they reach the sound through
+`mixer`, `media` and `audio`:
+
+- The duck turns streams down with `mixer.streams()` and `mixer.set_soft()`. `duck.PipeWire` is what the
+  Linux mixer is made of. `mixer.set_volume()` is there for volumes an old run left down.
+- The hold pauses with `media.playing()` and `media.tell()`, and asks `media.status()` whether a player
+  came back. `media.control()` is for what he orders: a pause through it is one the hold never undoes.
+- The speaker tap listens with `audio.monitor()` on `audio.default_output()`.
+- Chimes, kept clips and the fallback for replies start with `audio.play_file()`.
+- The goals hear what plays, and who holds a microphone, with `mixer.nodes()`.
+
+On a platform without a mixer nothing is turned down, and gvoice's own rules (its media.py, which
+starts programs itself) are left unloaded. A chime there makes no sound and stops nobody.
+
+Replies and the microphone go through PortAudio (`voice/playback.py`, `voice/ears.py`). That runs on every
+desktop system, and what rides on it, such as the clock of the mouth, is Diablo's own, so it has no
+adapter. `voice/clips.py` tells from the process list that somebody else plays a clip. That is a look at
+programs, not at the sound, and it stays there.
+
 ## Seams
 
 Each row names the capability an adapter reports for it and the files that reach the system for it
@@ -68,9 +89,9 @@ themselves. A file that only asks the seam is not listed.
 
 | Seam | Capability | Today | Files |
 |---|---|---|---|
-| Audio in | `audio` | the microphone through PortAudio (sounddevice); the speaker monitor with `parec` on `pactl get-default-sink`; recordings to a file with `pw-record` | voice/speakers.py, voice/quiet.py, voice/act.py, pushup/pushup |
-| Audio out | `audio` | replies through PortAudio (voice/playback.py); chimes, clips and fallbacks with `pw-play` and `pw-cat` | voice/playback.py, voice/tts.py, voice/chime.py, voice/clips.py, voice/duck.py, voice/ears_api.py, voice/speakers.py, presence/shell.qml, pushup/pushup_ui.py |
-| Mixer and ducking | `mixer` | `pw-dump` for the streams, `pw-cli set-param` for the soft volume, `pactl` for sink inputs, `wpctl` for the default volume | voice/duck.py, voice/quiet.py, voice/speakers.py, voice/platform/linux_hyprland.py, presence/call.py, pushup/pushup, room/room/signals.py |
+| Audio in | `audio` | the microphone through PortAudio (sounddevice); the speaker monitor with `parec` on `pactl get-default-sink`; recordings to a file with `pw-record` | voice/ears.py, voice/platform/linux_hyprland.py, deploy/setup/system.py |
+| Audio out | `audio` | replies through PortAudio (voice/playback.py); chimes, kept clips and fallbacks with `pw-play` (its command line is in voice/chime.py) | voice/playback.py, voice/platform/linux_hyprland.py, presence/shell.qml, pushup/pushup, pushup/pushup_ui.py, deploy/setup/fishvoice.py |
+| Mixer and ducking | `mixer` | `pw-dump` for the streams, `pw-cli set-param` for the soft volume, `pactl` for sink inputs, `wpctl` for the default volume | voice/duck.py, voice/quiet.py, voice/platform/linux_hyprland.py, presence/call.py, pushup/pushup, room/room/signals.py, deploy/setup/steps.py |
 | Windows and workspaces | `windows` | `hyprctl -j` clients, activewindow, monitors, cursorpos, locked; Quickshell.Hyprland in the orb | voice/window.py, voice/desktop.py, voice/apps.py, voice/hands.py, voice/quiet.py, voice/clean.py, voice/tour.py, voice/liveaudit.py, presence/shell.qml, presence/TextPanel.qml, pushup/pushup, pushup/pushup_ui.py, room/room/signals.py |
 | Input | `input` | `ydotool` for the mouse and keys, `wtype` for keys and paste chords | voice/desktop.py, voice/hands.py, voice/handwatch.py (reads his own mouse and keys), presence/shell.qml, deploy/desktop.sh, deploy/stagehand.sh |
 | Screen capture | `capture` | `grim`, cleaned of Diablo's own cards (voice/clean.py, deploy/grim) | voice/clean.py, voice/hands.py, voice/surroundings.py |

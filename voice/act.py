@@ -44,8 +44,12 @@ def say(message):
 
 def record(path):
     """Records the default mic to `path` until Enter."""
-    proc = subprocess.Popen(["pw-record", "--rate", "48000", "--channels", "1", str(path)],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    from .platform import Unsupported, standing
+
+    try:
+        proc = standing().audio.record(path)
+    except Unsupported as error:
+        raise SystemExit(f"diablo-act: {error}") from None
     try:
         input("diablo-act: recording, press Enter to stop ")
     except (EOFError, KeyboardInterrupt):

@@ -14,7 +14,7 @@ from pathlib import Path
 
 import httpx
 
-from . import captions, chime, clips, hubclient, interrupt, jevfast, kokoro, mouth, ownsound, playback, spoken, tls
+from . import captions, clips, hubclient, interrupt, jevfast, kokoro, mouth, ownsound, platform, playback, spoken, tls
 from . import state as vstate
 from hub import cues, feelings, fishaudio, personas, pronunciation, saying, slots, speechjoin, voices
 
@@ -145,9 +145,7 @@ def refused_for_credits(error):
 
 
 def _spawn_player(path):
-    return subprocess.Popen(
-        [*chime.PLAYER, path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-    )
+    return platform.standing().audio.play_file(path)
 
 
 class Speaker:
@@ -736,7 +734,11 @@ class Speaker:
             path = handle.name
         sound = ownsound.GATE.open(expected=duration)
         try:
-            proc = self._spawn(path)
+            try:
+                proc = self._spawn(path)
+            except platform.Unsupported as error:
+                log.warning("the line was not played: %s", error)
+                return "done", 0.0, duration
             started = self._clock()
             mouth.playing(track, duration, self._latency())
             self._caption(track, time.time() + self._latency())

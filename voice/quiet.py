@@ -232,7 +232,7 @@ def probe():
     desk = look()
     key, full = window(desk)
     title, visible = in_view(desk)
-    nodes = streams()
+    nodes = desk.platform.mixer.nodes()
     playing = sound(nodes)
     status = desk.players
     if playing is not None and status:

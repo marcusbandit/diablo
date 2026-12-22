@@ -42,10 +42,10 @@ class Audio(null.NullAudio):
         ok, out = _run(["pactl", "get-default-sink"])
         return out.strip() if ok else ""
 
-    def monitor(self, rate):
-        """The tap of voice/speakers.py. parec, since pw-record does not resolve a ".monitor" name
-        and quietly records the microphone instead."""
-        sink = self.default_output()
+    def monitor(self, rate, output=""):
+        """The tap of voice/speakers.py. parec, not pw-record: pw-record --target does not resolve a ".monitor"
+        name and quietly records the default source instead, which is the microphone."""
+        sink = output or self.default_output()
         if not sink:
             raise OSError("no default output to listen to")
         return subprocess.Popen(
@@ -59,10 +59,14 @@ class Audio(null.NullAudio):
 
         return subprocess.Popen([*chime.PLAYER, str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
+    def record(self, path):
+        return subprocess.Popen(["pw-record", "--rate", "48000", "--channels", "1", str(path)],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
 
 class Mixer(null.NullMixer):
     def __init__(self):
-        self._pipewire = None
+        self._pipewire, self._listed = None, False
 
     def _pw(self):
         if self._pipewire is None:
@@ -77,11 +81,22 @@ class Mixer(null.NullMixer):
         return (float(found.group(1)), bool(found.group(2))) if found else None
 
     def streams(self):
+        self._listed = True
         return self._pw().streams()
 
+    def nodes(self):
+        from .. import quiet
+
+        return quiet.streams()
+
+    def set_volume(self, index, values):
+        self._pw().set_volume(index, values)
+        return True, ""
+
     def set_soft(self, index, values):
+        """A stream is known by the last look at them, so only a first call without one looks itself."""
         pipewire = self._pw()
-        if index not in pipewire.ids and pipewire.streams() is None:
+        if not self._listed and self.streams() is None:
             return False, "pw-dump failed"
         if index not in pipewire.ids:
             return False, f"no stream {index}"
@@ -250,6 +265,24 @@ class Media(null.NullMedia):
             if name and state:
                 rows[name] = state.strip().lower()
         return rows
+
+    def playing(self):
+        from .. import speakers
+
+        rows = [line.strip().rpartition(" ") for line in
+                speakers._playerctl("-a", "-f", "{{playerName}} {{status}}", "status").splitlines()]
+        return [player for player, _, status in rows if player and status == "Playing"]
+
+    def status(self, player):
+        from .. import speakers
+
+        return speakers._playerctl("-p", player, "status").strip()
+
+    def tell(self, player, action):
+        from .. import speakers
+
+        speakers._playerctl("-p", player, action)
+        return True, ""
 
     def control(self, action, player=""):
         """A named player is told itself; without one the media key goes where the desktop sends it.
