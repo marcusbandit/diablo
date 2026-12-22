@@ -4,7 +4,7 @@ import { errorText, useHub } from "../../lib/hub";
 import { useToast } from "../../lib/toast";
 import { Icon } from "../../ui/Icon";
 import { Modal } from "../../ui/Modal";
-import { named, parted } from "./lists";
+import { landed, named, parted } from "./lists";
 import { WORDS } from "./words";
 
 const F = WORDS.form;
@@ -61,14 +61,18 @@ export function ConnectionForm({ connection, name: start, signing = false, onClo
     setProblem("");
   };
 
-  const signs = auth === "oauth" && !program && !(connection?.auth === "oauth" && connection.url === url.trim() && !connection.signed_out);
+  const signs = auth === "oauth" && !program && (signing || !(connection?.auth === "oauth" && connection.url === url.trim() && !connection.signed_out));
 
   /** Shows the page to sign in on, or ends with the address he brought back. */
-  const signIn = async () => {
+  const signIn = async (anew = false) => {
     setBusy(true);
     setProblem("");
+    if (anew) {
+      setDoor(null);
+      setEnded("");
+    }
     try {
-      if (door) {
+      if (door && !anew) {
         await onSave(() => hub.endSignIn(ended));
         if (here.current) onSigned(name.trim());
         return;
@@ -76,7 +80,13 @@ export function ConnectionForm({ connection, name: start, signing = false, onClo
       const started = await hub.startSignIn({ ...(connection ? { id: connection.id } : {}), name: name.trim(), url: url.trim(), page: window.location.origin });
       if (here.current) setDoor(started);
     } catch (e) {
-      if (here.current) setProblem(errorText(e));
+      if (here.current) {
+        setProblem(errorText(e));
+        if (landed(ended)) {
+          setDoor(null);
+          setEnded("");
+        }
+      }
     }
     if (here.current) setBusy(false);
   };
@@ -200,6 +210,11 @@ export function ConnectionForm({ connection, name: start, signing = false, onClo
           <button type="button" className="button" disabled={busy} onClick={onClose}>
             {F.cancel}
           </button>
+          {door ? (
+            <button type="button" className="button" disabled={busy} onClick={() => void signIn(true)}>
+              {F.anew}
+            </button>
+          ) : null}
           {door && !door.paste ? null : (
             <button type="submit" className="button primary" disabled={!ready || busy}>
               {busy ? F.checking : door ? F.done : signs ? F.go_on : connection ? F.save : F.connect}

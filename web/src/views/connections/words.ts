@@ -51,6 +51,7 @@ export const WORDS = {
     sign_again: "Sign in to {name}",
     ended_on: "Address of the page you end on",
     done: "Done",
+    anew: "Start again",
     save: "Save",
     checking: "Checking",
     cancel: "Cancel",
