@@ -153,9 +153,10 @@ reference, `".file:name"` in the same folder:
   `always_open` the paths it answers at any time (hub/duty.py). A read needs neither.
 - `loops` are coroutine functions without arguments, started with the hub while the part is on. They
   run on the main hub; `where="standby"` or `where="both"` says otherwise. What one needs from the
-  hub it imports from the core, such as hub/deliver.py to reach the owner. It starts when the part comes on, and
-  is cancelled where it stands once he switches the part off (hub/loops.py), so whatever it opened it closes on the
-  way out. A need that goes away by itself stops nothing. `always=True` starts one
+  hub it imports from the core, such as hub/deliver.py to reach the owner. It starts when the part comes on. Between two
+  looks it waits with `if not await loops.rest(seconds): return`, where he may have switched the part off: a loop
+  finishes what it is at, closes what it opened and returns, and is never cut in the middle (hub/loops.py). A need
+  that goes away by itself stops nothing. `always=True` starts one
   with the part switched off too, as the standby's mirror does.
 - `hooks` name the functions that answer a moment in the core or in another part. A part that wants
   to be asked says so here, and whoever has the moment calls `parts.hooks("<moment>")`, or
