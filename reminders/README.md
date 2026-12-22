@@ -58,6 +58,25 @@ Tasks keep every guarantee below. The delivery id is the request's `client_id`, 
 each `client_id` once, so a retry after a lost answer never runs a task twice. A hub that is down is
 an ordinary failed send and is retried with the same backoff.
 
+## Messages
+
+A reminder can also be a message of his own, sent to Diablo at that time: `remind add --message`. It goes
+the same road as a task, `POST /v1/scheduled`, with his words as they are.
+
+## Changing one that is set
+
+- `remind edit <id>` with `--text`, `--due`, `--repeat`. A bare clock time (`--due 08:00`) keeps the day it
+  repeats on. A single one that is done can be given a new time and is on again.
+- `remind pause <id>` and `remind resume <id>`. Nothing comes due while it is paused, an occurrence that had come due and
+  never went out is let go, and resuming carries on from the next time ahead. A paused one is not in
+  `remind list`; `--paused` adds them.
+- `remind now <id>` makes one more occurrence, due now, through the same claim and delivery as any other. The
+  series keeps its own next time, and a single one is done with it. It refuses while one is on its way. The
+  scheduler notices the change within a second.
+
+`remind --json overview` is what the hub reads: every schedule that can still run with its `options` (a small
+JSON object the store only carries), and what came due in the last 30 days with what became of it.
+
 ## Only when he is home
 
 `remind add --home-only`, or `remind home <id> on` and `off` for one that is already set, marks a reminder that
@@ -66,27 +85,34 @@ delivered. While he is out it answers `held` with when to ask again, and the del
 keeps it, and cancelling the reminder ends it. It is dropped at 21:00 on the day it came due, or at midnight
 when it was due at 21:00 or later, also when the hub could not be reached until then. Telegram never gets one,
 because nothing there knows where he is. A repeating reminder moves to its next time when it comes due, as
-always, so a held one never shifts the series. Tasks cannot have it.
+always, so a held one never shifts the series. Tasks and messages cannot have it.
 
 ## Times, recurrence and DST
 
-All times are wall clock times in Europe/Copenhagen. A reminder keeps its wall
+All times are wall clock times in the owner's zone: `DIABLO_TIMEZONE` from the box's local.env, else the box's own.
+A reminder set while another zone was written there keeps the moment it comes next, and
+its clock time in the new zone from then on. A reminder keeps its wall
 time, and the UTC instant is worked out per occurrence, so a daily reminder at
 13:00 stays at 13:00 across both DST switches.
 
-- Recurrence: `none`, `daily`, `weekly` (on the weekday of the first time) and
-  `weekdays` (Monday to Friday; a weekend start moves to Monday).
+- Recurrence: `none`, `hourly`, `daily`, `weekly` (on the weekday of the first time),
+  `weekdays` (Monday to Friday; a weekend start moves to Monday), `every 3h` (any number of `m`, `h` or `d`),
+  `cron 0 9 * * 1-5` (five fields, names such as `mon` allowed) and `manual`, which only `remind now` runs.
+  Nothing repeats more often than every 15 minutes.
+- An interval of an hour or less counts real time, so it also runs in the hour that comes twice in autumn. A longer
+  one, and cron, keeps its clock times.
 - A time in the spring gap, such as 02:30 on the last Sunday of March, fires an
   hour on, at 03:30.
 - A time in the autumn overlap, such as 02:30 on the last Sunday of October,
   fires once, at the first 02:30, summer time.
 - Due strings: `2026-11-08T13:00`, `2026-11-08 13:00`, ISO with an offset or
   `Z`, a clock time `13:00` (the next time it comes round), or relative `+20m`,
-  `+1h30m`, `+2d`. Without an offset it is Copenhagen time.
+  `+1h30m`, `+2d`. Without an offset it is in the owner's zone.
+  `now` only goes with `manual` and `cron`, which bring their own times.
 
 What Marcus hears or reads about the next turn is plain words, all from `schedule.coming`: "later today" or
 "tonight", "tomorrow", "on Thursday" within the week, "next Monday" a week on, and a short date such as
-"on 4 January" further off. Days are Copenhagen calendar days. A delivered reminder that repeats closes with
+"on 4 January" further off. Days are the owner's calendar days. A delivered reminder that repeats closes with
 them and no clock time, and `--json` rows carry them as `next_words`. The exact date and time stay in `next`,
 `next_local`, `remind list` and the confirmation of `remind add`. The hub words the closing line again when it
 says or pings a reminder on a later day than it came due.
@@ -112,12 +138,17 @@ several times while the Pi was down is sent once, for the most recent missed
 time, and says how many more it missed; the series then carries on from the
 next future time.
 
+A task or message that repeats is caught up on in the same way when only the hub was away: a new occurrence
+takes the place of the ones still waiting, so he gets one run and it says how many times passed. It runs up to a week late.
+A single message goes out late too, up to a week. A single task more than two hours late is not run: he hears that it
+was missed.
+
 When a send fails (the hub answers badly or too late, or the Telegram fallback
 is down or refusing), the delivery goes
 back to pending and is retried with backoff: 30 s, doubling, at most 30 min
 apart, longer if Telegram asks for it with `retry_after`. A message that only
 gets through after more than two minutes says it is late. After 24 hours of
-failures it is marked `failed` and stays visible in `remind list --all`.
+failures (a week for a task or message) it is marked `failed` and stays visible in `remind list --all`.
 Cancelling a reminder also stops a delivery that is waiting for a retry.
 
 A hub that got the request but answered badly or timed out is retried through
@@ -143,6 +174,10 @@ remind add 08:30 "Stand up" --repeat weekdays
 remind add +20m "Check the oven"
 remind list            # active ones
 remind list --all      # with done, cancelled and how their last delivery went
+remind add now "Sort the notes" --task --repeat "cron 0 9 * * 1-5"
+remind edit 3 --due 08:00
+remind pause 3         # and resume 3
+remind now 3           # one run at once
 remind home 3 on       # only when he is home, off to undo
 remind cancel 3
 remind run             # the scheduler loop, what the unit runs
