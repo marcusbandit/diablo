@@ -1,6 +1,7 @@
 import { memo, useState, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { copyText } from "../lib/copy";
 import { Icon } from "./Icon";
 
 export function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
@@ -11,13 +12,11 @@ export function CopyButton({ text, label = "Copy" }: { text: string; label?: str
       className="ghost small"
       title={done ? "Copied" : "Copy to the clipboard"}
       onClick={() => {
-        navigator.clipboard?.writeText(text).then(
-          () => {
-            setDone(true);
-            setTimeout(() => setDone(false), 1400);
-          },
-          () => {},
-        );
+        copyText(text).then((copied) => {
+          if (!copied) return;
+          setDone(true);
+          setTimeout(() => setDone(false), 1400);
+        });
       }}
     >
       <Icon name={done ? "done" : "copy"} size={14} />
