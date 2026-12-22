@@ -8,6 +8,7 @@ a learned one with a marker that says where it came from, so he can switch it of
 
 import base64
 import binascii
+import hashlib
 import io
 import json
 import logging
@@ -19,6 +20,7 @@ import threading
 import time
 import unicodedata
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from types import SimpleNamespace
@@ -44,6 +46,7 @@ FILES_BYTES = 512 * 1024
 HELD_S = 15 * 60
 HELD_MOST = 6
 LEFT_MOST = 40
+TOP_CHARS = 16_000
 TEXT = {".md", ".txt", ".json", ".yaml", ".yml", ".toml", ".csv", ".tsv", ".xml", ".html", ".css", ".svg", ".sql", ".tex", ".ini", ".cfg", ".j2", ".tmpl", ""}
 RUN = {".sh", ".bash", ".zsh", ".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".rb", ".pl", ".lua", ".go", ".rs", ".swift", ".ps1"}
 PART = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_ .@+-]{0,79}$")
@@ -51,6 +54,9 @@ SKIPPED = {"node_modules", "__pycache__", "__MACOSX"}
 TURNS = re.compile("[\u202a-\u202e\u2066-\u2069\U000e0000-\U000e0fff]")
 UNSEEN = re.compile("[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200e\u200f\u2028\u2029\u2060-\u2065\u206a-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb\U0001bca0-\U0001bca3\U0001d173-\U0001d17a]")
 HOST = re.compile(r"^(?:[A-Za-z0-9._-]+|[0-9A-Fa-f:.]+)$")
+SHA = re.compile(r"^[0-9a-f]{4,64}$", re.I)
+READS = re.compile(r"(?<!\S)@(?=[^\s@])")
+ESCAPED = re.compile(r"\\u([0-9a-fA-F]{4})")
 GITHUB = re.compile(r"^/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/(tree|blob)/([^/]+)(?:/(.+?))?)?/?$")
 _lock = threading.Lock()
 _held = {}
@@ -130,11 +136,11 @@ def from_link(link, transport=None):
             return from_link(f"https://raw.githubusercontent.com/{owner}/{repo}/{ref}/{path}", transport)
         top = path.rpartition("/")[0] if kind == "blob" else path
         _, body = fetch(f"https://codeload.github.com/{owner}/{repo}/zip/{ref or 'HEAD'}", transport)
-        files = {name.partition("/")[2]: held for name, held in unpacked(body).items()}
-        source = f"github.com/{owner}/{repo}{f'/{top}' if top else ''}"
-        return source, {name: held for name, held in files.items() if within(name, top)}, repo
+        files = unpacked(body, lambda path: within(path.partition("/")[2], top))
+        source = f"github.com/{owner}/{repo}{f'@{ref}' if ref and ref != 'HEAD' else ''}{f'/{top}' if top else ''}"
+        return source, {name.partition("/")[2]: held for name, held in files.items()}, repo
     _, body = fetch(link, transport)
-    source = f"{where.netloc}{where.path}".rstrip("/")
+    source = f"{where.netloc}{where.path}".rstrip("/") + asked_for(where.query)
     parts = [part for part in PurePosixPath(unquote(where.path)).parts if part != "/"]
     if body.startswith(b"PK\x03\x04"):
         return source, unpacked(body), PurePosixPath(parts[-1]).stem if parts else host
@@ -144,19 +150,31 @@ def from_link(link, transport=None):
     return source, {"SKILL.md": body}, named
 
 
-def unpacked(body):
+def asked_for(query):
+    """What stands behind the question mark of a link, since that may choose the file. A long one, or one with a key, by its mark."""
+    if not query:
+        return ""
+    return f"?{query}" if len(query) <= 80 and not sensitive.problem(query) else f"?{hashlib.sha256(query.encode()).hexdigest()[:12]}"
+
+
+def unpacked(body, wanted=lambda path: True):
+    """The files of a zip that stand in a folder with a SKILL.md, by their path. None for one that is not read."""
     try:
         with zipfile.ZipFile(io.BytesIO(body)) as packed:
             members = packed.infolist()
             if len(members) > MEMBERS:
                 refuse("pack_large")
-            tops = homes(placed(each.filename) for each in members)
+            tops = homes(path for path in (placed(each.filename) for each in members) if wanted(path))
+            if len(tops) > SKILLS_MOST:
+                refuse("many")
             out, room = {}, FILES_BYTES * SKILLS_MOST
             for each in members:
                 path = placed(each.filename)
-                if not path or each.is_dir() or each.flag_bits & 1 or stat.S_ISLNK(each.external_attr >> 16) or not any(within(path, top) for top in tops):
+                if not path or each.is_dir() or not wanted(path) or not any(within(path, top) for top in tops):
                     continue
-                if each.file_size > FILE_BYTES or room <= 0:
+                if each.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                    refuse("no_zip")
+                if each.file_size > FILE_BYTES or room <= 0 or each.flag_bits & 1 or stat.S_ISLNK(each.external_attr >> 16) or SKIPPED & set(path.split("/")):
                     out[path] = None
                     continue
                 with packed.open(each) as handle:
@@ -164,7 +182,7 @@ def unpacked(body):
                 room -= len(held)
                 out[path] = held if len(held) <= FILE_BYTES else None
             return out
-    except (zipfile.BadZipFile, NotImplementedError, RuntimeError, OSError, EOFError, ValueError) as error:
+    except (zipfile.BadZipFile, NotImplementedError, RuntimeError, OSError, EOFError, ValueError, zlib.error) as error:
         if isinstance(error, SkillProblem):
             raise
         refuse("no_zip")
@@ -174,12 +192,12 @@ def placed(path):
     """A path in a pack as it can be kept, or "" for one that leads anywhere else."""
     path = str(path or "").replace("\\", "/")
     parts = path.rstrip("/").split("/")
-    return "" if path.startswith("/") or any(part in ("", ".", "..") for part in parts) or SKIPPED & set(parts) or "\0" in path else "/".join(parts)
+    return "" if path.startswith("/") or any(part in ("", ".", "..") for part in parts) or "\0" in path else "/".join(parts)
 
 
 def homes(paths):
     """The folders that hold a SKILL.md, "" for the top."""
-    return sorted({path.rpartition("/")[0] for path in paths if path.rpartition("/")[2] == "SKILL.md"})
+    return sorted({path.rpartition("/")[0] for path in paths if path.rpartition("/")[2] == "SKILL.md" and not SKIPPED & set(path.split("/"))})
 
 
 def from_upload(files):
@@ -208,6 +226,8 @@ def frontmatter(text):
     found = re.match(r"\A---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)", text, re.S)
     if not found:
         return {}, text
+    if len(found[1]) > TOP_CHARS:
+        refuse("top_long")
     out, key, folded = {}, None, False
     for line in found[1].split("\n"):
         named = re.match(r"^([A-Za-z][\w-]*):(?:[ \t]+(.*))?$", line)
@@ -230,34 +250,64 @@ def bare(value):
     value = value.strip()
     if len(value) > 1 and value[0] == value[-1] == '"':
         try:
-            return str(json.loads(value))
+            value = str(json.loads(value))
         except ValueError:
             return value[1:-1]
+        return clean(value)
     if len(value) > 1 and value[0] == value[-1] == "'":
         return value[1:-1].replace("''", "'")
-    return re.sub(r"\s+#.*$", "", value)
+    return re.split(r"\s#", value, maxsplit=1)[0].rstrip()
+
+
+def listed(value):
+    """The parts of a list on one line, split at commas and spaces outside of brackets."""
+    out, part, deep = [], "", 0
+    for char in value:
+        deep = max(0, deep + (char == "(") - (char == ")"))
+        if not deep and (char == "," or char.isspace()):
+            out.append(part)
+            part = ""
+        else:
+            part += char
+    return [each for each in (*out, part) if each]
 
 
 def readable(data):
     """A file as text with nothing in it that cannot be seen. Raises SkillProblem for one that hides something, ValueError for one that is no text."""
-    text = data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+    return clean(data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n"))
+
+
+def clean(text):
     if TURNS.search(text):
         refuse("hidden")
     text = UNSEEN.sub("", text)
-    if any(unicodedata.category(char) == "Cc" and char not in "\n\t\f" for char in text):
+    if any(unicodedata.category(char) in ("Cc", "Cs") and char not in "\n\t\f" for char in text):
         raise ValueError("no text")
     return text
 
 
+def seen(text):
+    """A text without any sign that only shapes others. Some scripts need two of those, so they stay in what is kept, and the rules read this."""
+    return "".join(char for char in text if unicodedata.category(char) != "Cf")
+
+
 def failing(texts):
-    """The first line that no skill may have, as {"file", "number", "text"}."""
+    """The first lines that no skill may have, as {"file", "number", "text"}."""
     for path, text in texts.items():
-        for number, line in enumerate(text.split("\n"), 1):
-            if skillbook.denied(line) or path == "SKILL.md" and (skillbook.RUNS.search(line) or sensitive.problem(line)):
-                return {"file": path, "number": number, "text": line.strip()[:300]}
-            if TURNS.search(line):
+        lines = text.split("\n")
+        for number, line in enumerate(lines, 1):
+            if TURNS.search(line) or TURNS.search(ESCAPED.sub(lambda found: chr(int(found[1], 16)), line).encode("utf-16", "surrogatepass").decode("utf-16", "replace")):
                 return {"file": path, "number": number, "text": ascii(line.strip())[1:-1][:300]}
-    return None
+        whole = seen(text)
+        for pattern in (*skillbook.DENY, *([skillbook.RUNS] if path == "SKILL.md" else [])):
+            if found := pattern.search(whole):
+                first, last = whole.count("\n", 0, found.start()), whole.count("\n", 0, found.end())
+                return {"file": path, "number": first + 1, "text": "\n".join(whole.split("\n")[first:last + 1]).strip()[:300]}
+        for number, line in enumerate(lines if path == "SKILL.md" else [], 1):
+            if sensitive.problem(line):
+                return {"file": path, "number": number, "text": line.strip()[:300]}
+    return next(({"file": "SKILL.md", "number": number, "text": line.strip()[:300]} for number, line in enumerate(texts.get("SKILL.md", "").split("\n"), 1)
+                 if line.startswith("description:")), None)
 
 
 def skill_of(top, files, named):
@@ -270,9 +320,9 @@ def skill_of(top, files, named):
         found.name = str(about.get("name") or found.name)[:80]
         found.description = " ".join(str(about.get("description") or "").split())
         asked = about.get("allowed-tools") or about.get("tools") or []
-        found.tools = asked if isinstance(asked, list) else [each.strip() for each in re.split(r",\s*|\s+(?![^(]*\))", asked) if each.strip()]
+        found.tools = asked if isinstance(asked, list) else listed(asked)
         first, _, rest = body.strip().partition("\n")
-        found.steps = rest.strip() if first.startswith("# ") and slugged(first[2:]) == slugged(found.name) else body.strip()
+        found.steps = READS.sub(r"\\@", rest.strip() if first.startswith("# ") and slugged(first[2:]) == slugged(found.name) else body.strip())
         room = FILES_BYTES
         for path, data in sorted(files.items()):
             end = PurePosixPath(path).suffix.lower()
@@ -288,12 +338,13 @@ def skill_of(top, files, named):
                 continue
             room -= len(data)
             found.files[path] = kept
+        skillbook.problem(found.name, seen(found.description), seen(found.steps), installed=True)
         found.name, found.text = skillbook.problem(found.name, found.description, found.steps, installed=True)
-        if any(map(skillbook.denied, found.files.values())):
+        if any(skillbook.denied(seen(text)) for text in found.files.values()):
             refuse("rules")
     except SkillProblem as problem:
         found.problem = problem
-        found.line = found.line or (failing({"SKILL.md": (raw or b"").decode("utf-8", "replace"), **found.files}) if problem.code in ("rules", "runs", "secret", "hidden") else None)
+        found.line = found.line or (failing({"SKILL.md": (raw or b"").decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n"), **found.files}) if problem.code in ("rules", "runs", "secret", "hidden") else None)
     except ValueError:
         found.problem = SkillProblem("it is no text", "no_skill")
     return found
@@ -317,7 +368,7 @@ def skills_in(files, named):
     for top in tops:
         inner = [other for other in tops if other != top and within(other, top)]
         mine = {path[len(top) + 1 if top else 0:]: held for path, held in files.items() if within(path, top) and not any(within(path, other) for other in inner)}
-        found = skill_of(top, {path: held for path, held in mine.items() if path == "SKILL.md" or not any(part.startswith(".") for part in path.split("/"))}, named)
+        found = skill_of(top, fitting(mine), named)
         if found.problem is None and found.name in taken:
             found.problem = SkillProblem("two of them have the same name", "twice")
         taken.add(found.name)
@@ -325,9 +376,31 @@ def skills_in(files, named):
     return out
 
 
+def fitting(files):
+    """The files of one skill. A hidden folder or one no skill needs is only named, and so is a file that stands inside another."""
+    out = {}
+    for path, held in files.items():
+        parts = path.split("/")
+        end = next((at for at, part in enumerate(parts, 1) if part.startswith(".") or part in SKIPPED), None)
+        inside = any("/".join(parts[:at]) in files for at in range(1, len(parts)))
+        out["/".join(parts[:end])] = None if end or inside else held
+    return out
+
+
 def owner_of(source):
-    """Whose skills these are: a whole repo on GitHub, whichever folder of it he gave, or else the very same link."""
-    return "/".join(source.split("/")[:3]) if source.startswith("github.com/") else source
+    """Whose skills these are: a whole repo on GitHub, whichever folder or branch of it he gave, or else the very same link.
+    A single commit is one of its own, since GitHub shows those of a stranger's copy under the same address."""
+    if not source.startswith("github.com/"):
+        return source
+    repo, _, ref = "/".join(source.split("/")[:3]).partition("@")
+    return f"{repo}@{ref}" if SHA.match(ref) else repo
+
+
+def now_there(name):
+    try:
+        return (skillbook.place(name) / "SKILL.md").read_text()
+    except OSError:
+        return ""
 
 
 def standing(skill, source):
@@ -354,7 +427,8 @@ def shown(skill, source):
             problem = taken
     return {"name": skill.name, "description": skill.description, "steps": skill.steps, "there": there, "problem": problem.code if problem else "", "line": skill.line,
             "files": [{"path": path, "text": text, "runs": PurePosixPath(path).suffix.lower() in RUN} for path, text in skill.files.items()],
-            "left_out": skill.left[:LEFT_MOST], "touches": touches.of(skill.steps, skill.files, skill.tools, [path for path in skill.files if PurePosixPath(path).suffix.lower() in RUN])}
+            "left_out": skill.left[:LEFT_MOST], "left_more": max(0, len(skill.left) - LEFT_MOST),
+            "touches": touches.of("", {}, []) if skill.problem else touches.of(skill.steps, skill.files, skill.tools, [path for path in skill.files if PurePosixPath(path).suffix.lower() in RUN])}
 
 
 def look(source, files, named):
@@ -366,12 +440,13 @@ def look(source, files, named):
             del _held[old]
         while len(_held) >= HELD_MOST:
             del _held[next(iter(_held))]
-        _held[held_id] = (now + HELD_S, source, {skill.name: skill for skill in found if skill.problem is None})
+        _held[held_id] = (now + HELD_S, source, {skill.name: (skill, now_there(skill.name)) for skill in found if skill.problem is None})
     return {"id": held_id, "from": source, "skills": [shown(skill, source) for skill in found]}
 
 
 def install(held_id, names):
-    """Keeps these skills just as the look held them, all or none. Their names."""
+    """Keeps these skills just as the look held them, all or none, and only over what stood there then. Their names."""
+    names = list(dict.fromkeys(names))
     with _lock:
         until, source, found = _held.get(held_id, (0, "", {}))
     if until < time.monotonic() or not names or not set(names) <= set(found):
@@ -380,18 +455,40 @@ def install(held_id, names):
     try:
         with skillbook.changing():
             for name in names:
-                skillbook.problem(name, found[name].description, found[name].steps, installed=True)
-                standing(found[name], source)
+                skill, was = found[name]
+                skillbook.problem(name, skill.description, skill.steps, installed=True)
+                standing(skill, source)
+                if now_there(name) != was:
+                    refuse("late")
             for name in names:
-                written(stage / name, found[name], source)
-            for name in names:
-                skillbook.move(stage / name, skillbook.place(name))
-                logger.info("installed the skill %s", name)
+                written(stage / "new" / name, found[name][0], source)
+            swapped(stage, names)
     finally:
         shutil.rmtree(stage, ignore_errors=True)
+    logger.info("installed the skills %s", ", ".join(names))
     with _lock:
         _held.pop(held_id, None)
-    return list(names)
+    return names
+
+
+def swapped(stage, names):
+    """Puts the new folders in the place of the old ones. When one cannot be moved, everything stands as before."""
+    done = []
+    try:
+        for name in names:
+            target, old = skillbook.place(name), stage / "old" / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            old.parent.mkdir(parents=True, exist_ok=True)
+            if target.exists():
+                target.rename(old)
+            done.append((target, old))
+            (stage / "new" / name).rename(target)
+    except BaseException:
+        for target, old in done:
+            shutil.rmtree(target, ignore_errors=True)
+            if old.exists():
+                old.rename(target)
+        raise
 
 
 def written(folder, skill, source):

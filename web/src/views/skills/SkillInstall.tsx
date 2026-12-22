@@ -45,6 +45,7 @@ export function SkillInstall({ onClose, onSave }: { onClose: () => void; onSave:
       if (typeof got === "string") setProblem(got);
       else {
         setLook(got);
+        if (!got.id) setProblem(P.on_stream);
         const [only] = got.skills;
         setNames(got.skills.length === 1 && only && !only.problem && only.there !== "edited" ? [only.name] : []);
       }
@@ -161,7 +162,7 @@ export function SkillInstall({ onClose, onSave }: { onClose: () => void; onSave:
               {P.cancel}
             </button>
           )}
-          <button type="submit" className="button primary" disabled={busy || !(look ? names.length : link.trim())}>
+          <button type="submit" className="button primary" disabled={busy || !(look ? look.id && names.length : link.trim())}>
             {look ? (busy ? P.installing : names.length > 1 ? numbered(P.install_more, names.length) : P.install) : busy ? P.looking : P.look}
           </button>
         </footer>
@@ -173,10 +174,10 @@ export function SkillInstall({ onClose, onSave }: { onClose: () => void; onSave:
 function Found({ skill, alone, on, busy, onPick }: { skill: FoundSkill; alone: boolean; on: boolean; busy: boolean; onPick: () => void }) {
   const touches = (
     [
-      [P.programs, skill.touches.programs],
-      [P.sites, skill.touches.sites],
-      [P.paths, skill.touches.files],
-      [P.tools, skill.touches.tools],
+      [P.programs, skill.touches.programs, skill.touches.more.programs],
+      [P.sites, skill.touches.sites, skill.touches.more.sites],
+      [P.paths, skill.touches.files, skill.touches.more.files],
+      [P.tools, skill.touches.tools, skill.touches.more.tools],
     ] as const
   ).filter(([, all]) => all.length);
   return (
@@ -203,13 +204,14 @@ function Found({ skill, alone, on, busy, onPick }: { skill: FoundSkill; alone: b
         {skill.description ? <p>{skill.description}</p> : null}
         {skill.problem ? null : touches.length ? (
           <dl className="skill-touches">
-            {touches.map(([words, all]) => (
+            {touches.map(([words, all, more]) => (
               <div key={words}>
                 <dt>{words}</dt>
                 <dd>
                   {all.map((each) => (
                     <code key={each}>{each}</code>
                   ))}
+                  {more ? <span>{numbered(P.more, more)}</span> : null}
                 </dd>
               </div>
             ))}
@@ -240,6 +242,7 @@ function Found({ skill, alone, on, busy, onPick }: { skill: FoundSkill; alone: b
                 {skill.left_out.map((path) => (
                   <code key={path}>{path}</code>
                 ))}
+                {skill.left_more ? <span>{numbered(P.more, skill.left_more)}</span> : null}
               </dd>
             </div>
           </dl>

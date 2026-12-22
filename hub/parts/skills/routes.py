@@ -134,13 +134,15 @@ def looked(body):
 
 @router.post("/v1/skills/look")
 async def look(request: Request, caller: dict = Depends(require_token)):
-    """Takes skills in from a link or a folder and shows what they are. Nothing is kept."""
+    """Takes skills in from a link or a folder and shows what they are. Nothing is kept. A desk on stream that would see other
+    words than the skill has gets no id, so he installs nothing he was not shown."""
     his(caller)
     body = await small_json(request, packs.UPLOAD_BYTES, "a skill")
     found = await run_in_threadpool(tried, looked, body)
     for skill in found["skills"]:
         skill["problem"] = REFUSED.get(skill["problem"], skill["problem"])
-    return for_desk(caller, found)
+    shown = for_desk(caller, found)
+    return shown if shown is found else {**shown, "id": ""}
 
 
 @router.post("/v1/skills/install")

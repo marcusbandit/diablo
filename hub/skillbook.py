@@ -170,7 +170,7 @@ def problem(name, description, steps, installed=False):
         raise SkillProblem("a skill needs its steps", "steps")
     text = render(name, description, body)
     if len(text.encode()) > most:
-        raise SkillProblem(f"the skill is larger than {most // 1024} KB; keep it to the steps that matter", "large")
+        raise SkillProblem(f"the skill is larger than {most // 1024} KB; keep it to the steps that matter", "large_pack" if installed else "large")
     found = sensitive.problem(text)
     if found:
         raise SkillProblem(f"it looks like it holds {found}; keep secrets out of skills and read them where they live", "secret")

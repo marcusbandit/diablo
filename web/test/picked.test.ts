@@ -4,10 +4,12 @@ import { base64, picked } from "../src/views/skills/picked";
 const file = (path: string, size: number) => ({ name: path.split("/").pop() ?? "", size, webkitRelativePath: path.includes("/") ? path : "", arrayBuffer: async () => new Uint8Array([104, 105]).buffer });
 
 describe("the files he picks for a skill", () => {
-  test("a folder goes with its paths, a large file by name, and what no skill needs stays", async () => {
-    expect(await picked([file("tea/SKILL.md", 2), file("tea/photo.png", 900_000), file("tea/node_modules/a.js", 2), file("tea/.git/HEAD", 2)])).toEqual([
+  test("a folder goes with its paths, a large file by name, and a folder no skill needs by name", async () => {
+    expect(await picked([file("tea/SKILL.md", 2), file("tea/photo.png", 900_000), file("tea/node_modules/a.js", 2), file("tea/node_modules/b/node_modules/c.js", 2), file("tea/.git/HEAD", 2)])).toEqual([
       { path: "tea/SKILL.md", data: "aGk=" },
       { path: "tea/photo.png", data: null },
+      { path: "tea/node_modules", data: null },
+      { path: "tea/.git", data: null },
     ]);
   });
 

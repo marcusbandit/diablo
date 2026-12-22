@@ -25,7 +25,8 @@ export type FoundSkill = {
   line: { file: string; number: number; text: string } | null;
   files: { path: string; text: string; runs: boolean }[];
   left_out: string[];
-  touches: { programs: string[]; sites: string[]; files: string[]; tools: string[] };
+  left_more: number;
+  touches: { programs: string[]; sites: string[]; files: string[]; tools: string[]; more: { programs?: number; sites?: number; files?: number; tools?: number } };
 };
 
 export type SkillLook = { id: string; from: string; skills: FoundSkill[] };

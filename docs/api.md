@@ -916,7 +916,8 @@ publishes `{"kind": "skills"}`. A desk on stream does not see a skill whose name
   under another name when he now ships with a skill of that one.
 - `POST /v1/skills/look` with `{"link"}` or `{"files": [{"path", "data"}]}`, the data in base64 or null for a file too large to
   send, takes skills in and keeps nothing: `{"id", "from", "skills": [{name, description, steps, there, problem, line, files:
-  [{path, text, runs}], left_out, touches: {programs, sites, files, tools}}]}`. `there` is `update` or `edited` when it takes
+  [{path, text, runs}], left_out, left_more, touches: {programs, sites, files, tools, more}}]}`. `left_more` and `more` count what did not fit in the lists.
+  A desk on stream that would see other words than the skill has gets an empty `id`. `there` is `update` or `edited` when it takes
   the place of one from the same source. One with a `problem` cannot be installed; `line` is `{file, number, text}` of where it stands.
 - `POST /v1/skills/install` with `{"id", "names"}` keeps these skills just as the look held them, 409 when that is over 15
   minutes ago. Paired devices only, both.

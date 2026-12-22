@@ -62,6 +62,8 @@ export const WORDS = {
     text: "Read all of it",
     runs: "Runs",
     left_out: "Left out",
+    more: "and {number} more",
+    on_stream: "Streamer mode hides part of this. Install it after the stream.",
     back: "Back",
     install: "Install",
     install_more: "Install {number} skills",
