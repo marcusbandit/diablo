@@ -379,10 +379,14 @@ and answering again are new turns that say what they replace:
   withdrawn, and each of those gets `meta.superseded_by` set to the new message's id. 404 when the
   id is not his message in that section.
 - `"regenerates": <id>` answers the question behind that reply again. No new user message is
-  stored; the question is the newest user message in the section before the reply, read on the
-  hub, and `user_id` in the answer is its id. The new reply carries `meta.regenerates`, the old one
+  stored; the question is the line the reply was sent for (`meta.question`, or his line with the
+  same client id), else the newest user message in the section before the reply, read on the hub,
+  and `user_id` in the answer is its id. The new reply carries `meta.regenerates`, the old one
   `meta.superseded_by`, and the brain is told its earlier answer was discarded. A failed turn
   leaves both as they were. 404 when the id is not a reply in that section.
+
+A reply that never came is stored too: `meta.stopped` when he stopped it, `meta.failed` when the
+turn went wrong. The web app shows either with Retry, which is `regenerates`.
 
 A reply points at one earlier line, the way a chat app quotes one (hub/replies.py, #329):
 

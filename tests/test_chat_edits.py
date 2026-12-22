@@ -132,6 +132,24 @@ class TestAnswerAgain(EditCase):
         self.assertIsNotNone(db.get_message(first["user_id"]))
         self.assertNotIn("superseded_by", db.get_message(first["id"])["meta"])
 
+    def test_it_asks_the_line_the_reply_was_for_when_a_newer_one_came_in_between(self):
+        first = self.turn("What is on today?", "Two meetings.", "c1")
+        later = db.add_message("web", "user", "And tomorrow?", {"section": "diablo", "client_id": "c2"})
+        late = db.add_message("web", "assistant", "Two meetings, sir.", {"section": "diablo", "client_id": "c1"})
+        self.assertLess(first["user_id"], later)
+        response, ask = self.chat("q", "A gym day.", client_id="g1", regenerates=late)
+        self.assertEqual(ask.call_args.args[1], "What is on today?")
+        again, ask = self.chat("q", "Nothing else.", client_id="g2", regenerates=response.json()["id"])
+        self.assertEqual(again.status_code, 200)
+        self.assertEqual(ask.call_args.args[1], "What is on today?")
+
+    def test_a_reply_that_never_came_says_so(self):
+        failed = db.get_message(self.chat("q", "", client_id="c1", error="rate limited")[0].json()["id"])
+        stopped = db.get_message(self.chat("q", "", client_id="c2", error="stopped")[0].json()["id"])
+        self.assertTrue(failed["meta"]["failed"])
+        self.assertTrue(stopped["meta"]["stopped"])
+        self.assertNotIn("failed", stopped["meta"])
+
     def test_only_a_reply_can_be_answered_again(self):
         first = self.turn("q", "a", "c1")
         for bad in (first["user_id"], 4242):

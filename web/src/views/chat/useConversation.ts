@@ -2,9 +2,10 @@ import type { Block, HubEvent, Message, Pending as PendingAsk } from "@diablo/hu
 import { useCallback, useEffect, useRef, useState } from "react";
 import { asksIn } from "../../lib/asks";
 import { errorText, useHub, useHubEvents } from "../../lib/hub";
-import { clientIdOf, hearWords, mergeMessages, newClientId, patchQuestion, type Spoken } from "../../lib/messages";
+import { clientIdOf, hearWords, mergeMessages, newClientId, patchQuestion, shown, type Spoken } from "../../lib/messages";
+import { readOutbox, writeOutbox, type Outgoing } from "../../lib/outbox";
 import { useToast } from "../../lib/toast";
-import type { Pending } from "./PendingRow";
+import { unread } from "../../lib/versions";
 
 const PAGE = 60;
 const OLDER = 40;
@@ -18,7 +19,9 @@ export function useConversation(id: string) {
   const [loaded, setLoaded] = useState(false);
   const [more, setMore] = useState(false);
   const [older, setOlder] = useState(false);
-  const [pending, setPending] = useState<Pending[]>([]);
+  const [pending, setPending] = useState<Outgoing[]>(() => readOutbox(id));
+  const [again, setAgain] = useState<number | null>(null);
+  const [old, setOld] = useState<Message[]>([]);
   const [spoken, setSpoken] = useState<Spoken[]>([]);
   const [asks, setAsks] = useState<PendingAsk[]>([]);
   const current = useRef(id);
@@ -28,7 +31,8 @@ export function useConversation(id: string) {
 
   useEffect(() => {
     setMessages([]);
-    setPending([]);
+    setOld([]);
+    setAgain(null);
     setSpoken([]);
     setAsks([]);
     setLoaded(false);
@@ -39,6 +43,8 @@ export function useConversation(id: string) {
         setMessages(page);
         setMore(page.length >= PAGE);
         setLoaded(true);
+        const stored = new Set(page.map(clientIdOf));
+        setPending((p) => p.filter((x) => !stored.has(x.clientId)));
       },
       (e) => {
         setLoaded(true);
@@ -46,6 +52,23 @@ export function useConversation(id: string) {
       },
     );
   }, [hub, id, toast]);
+
+  useEffect(() => writeOutbox(id, pending), [id, pending]);
+
+  // Earlier versions of what is on screen, when they are older than the page that was read. They
+  // stay apart from the messages, which must have no gap for paging back to work.
+  const asked = useRef(new Set<number>());
+  useEffect(() => {
+    const byId = new Map([...old, ...messages].map((m) => [m.id, m]));
+    for (const first of unread(shown(messages), byId)) {
+      if (asked.current.has(first)) continue;
+      asked.current.add(first);
+      hub.messages(id, { after: first - 1, limit: OLDER }).then(
+        (rows) => current.current === id && setOld((have) => mergeMessages(have, rows)),
+        () => asked.current.delete(first),
+      );
+    }
+  }, [hub, id, messages, old]);
 
   const loadAsks = useCallback(() => {
     hub.questions().then((list) => current.current === id && setAsks(asksIn(list, id)), () => {});
@@ -59,7 +82,6 @@ export function useConversation(id: string) {
       if (current.current !== id || !fresh.length) return;
       setMessages((have) => mergeMessages(have, fresh));
       const sent = new Set(fresh.map(clientIdOf).filter(Boolean));
-      setPending((p) => p.filter((x) => !sent.has(x.clientId)));
       setSpoken((s) => s.filter((x) => !sent.has(x.clientId)));
     } catch {
       // the event stream brings it on the next change
@@ -118,20 +140,54 @@ export function useConversation(id: string) {
     [hub, id, messages, more, older, toast],
   );
 
+  /** Rows whose superseded mark may have changed since they were read. */
+  const reread = useCallback(
+    async (from: number) => {
+      const rows = await hub.messages(id, { after: from - 1, limit: 200 });
+      if (current.current === id) setMessages((have) => mergeMessages(have, rows));
+    },
+    [hub, id],
+  );
+
   const send = useCallback(
-    async (text: string, clientId = newClientId(), attachments?: string[]) => {
-      const body = text.trim();
-      if (!body) return;
-      setPending((p) => [...p.filter((x) => x.clientId !== clientId), { clientId, text: body, ts: Date.now() / 1000, state: "sending", attachments }]);
+    async (line: Pick<Outgoing, "text"> & Partial<Outgoing>) => {
+      const text = line.text.trim();
+      if (!text) return;
+      const { clientId = newClientId(), attachments, edits, replyTo } = line;
+      const out: Outgoing = { clientId, text, ts: Date.now() / 1000, state: "sending", attachments, edits, replyTo };
+      setPending((p) => [...p.filter((x) => x.clientId !== clientId), out]);
       try {
-        await hub.chat(id, body, clientId, SOURCE, attachments?.length ? { attachments } : {});
-        await refresh();
+        await hub.chat(id, text, clientId, SOURCE, {
+          ...(attachments?.length ? { attachments } : {}),
+          ...(edits != null ? { edits } : {}),
+          ...(replyTo != null ? { reply_to: replyTo } : {}),
+        });
+        await (edits != null ? reread(edits) : refresh()).catch(() => {});
         setPending((p) => p.filter((x) => x.clientId !== clientId));
       } catch (e) {
-        setPending((p) => p.map((x) => (x.clientId === clientId ? { ...x, state: "failed", error: errorText(e) } : x)));
+        // The hub takes a line it could not answer out of the history, so it stays here with Retry.
+        setMessages((have) => have.filter((m) => clientIdOf(m) !== clientId));
+        setPending((p) => [...p.filter((x) => x.clientId !== clientId), { ...out, state: "failed", error: errorText(e) }]);
       }
     },
-    [hub, id, refresh],
+    [hub, id, refresh, reread],
+  );
+
+  /** Asks the same thing again. The reply it replaces stays, as an earlier version. */
+  const retry = useCallback(
+    async (reply: Message) => {
+      setAgain(reply.id);
+      try {
+        await hub.chat(id, "again", newClientId(), SOURCE, { regenerates: reply.id });
+        await reread(reply.id).catch(() => {});
+      } catch (e) {
+        // His own Stop is no failure: the earlier reply just stays.
+        if (!errorText(e).endsWith(": stopped")) toast(errorText(e), "fail");
+      } finally {
+        setAgain(null);
+      }
+    },
+    [hub, id, reread, toast],
   );
 
   const drop = useCallback((clientId: string) => setPending((all) => all.filter((x) => x.clientId !== clientId)), []);
@@ -139,6 +195,8 @@ export function useConversation(id: string) {
   const sent = new Set(messages.map(clientIdOf).filter(Boolean));
   return {
     messages,
+    old,
+    again,
     loaded,
     more,
     older,
@@ -150,6 +208,7 @@ export function useConversation(id: string) {
     loadOlder,
     refresh,
     send,
+    retry,
     drop,
   };
 }

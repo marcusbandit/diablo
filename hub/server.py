@@ -1382,6 +1382,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         meta["act"] = turn.act
     if turn.error == "stopped":
         meta["stopped"] = True
+    elif turn.error and not turn.text.strip():
+        meta["failed"] = True
     if turn.steps:
         meta["steps"] = [{"step": step, "tool": events.plain_step(step)} for step in turn.steps[:STEPS_KEPT]]
     if turn.threads:
@@ -2169,8 +2171,15 @@ def joined_lines(reply, section_id):
 
 
 def asked_before(reply, section_id):
-    """The question a reply answered: his newest message in the section before it, or the one before the
-    lines that joined it."""
+    """The question a reply answered: the line it was sent for, else his newest message in the section
+    before it, or the one before the lines that joined it."""
+    meta = reply["meta"] or {}
+    sent_for = db.get_message(meta["question"]) if isinstance(meta.get("question"), int) else None
+    if sent_for is None and meta.get("client_id") is not None:
+        # A line he sent while this one was worked on is newer, and is not the question.
+        sent_for = db.by_client_id(meta["client_id"], section_id)[0]
+    if sent_for is not None and sent_for["role"] == "user" and in_section(sent_for, section_id):
+        return sent_for
     joined = {m["id"] for m in joined_lines(reply, section_id)}
     rows = db.section_messages(section_id, 0, 50, MAIN_SOURCES, before=reply["id"])
     return next((m for m in reversed(rows) if m["role"] == "user" and m["id"] not in joined), None)
