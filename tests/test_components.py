@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 import asyncio
 
-from hub import agent, charter, components, db, devices, fleet, lockguard, mailbox, mcp_server, modules, packs, server, settings, skillbook, watch
+from hub import agent, charter, components, db, devices, fleet, lockguard, mailbox, mcp_server, modules, packs, sections, server, settings, skillbook, watch
 
 REAL_COMPONENTS = True
 FLEET = "hubbox hub t3; sparebox standby t3; deskbox desktop t3 wake=00:11:22:33:44:55; lapbox laptop t3; nasbox"
@@ -366,6 +366,28 @@ class TestRooms(Case):
             self.assertEqual(said.call_args_list, [mock.call({"kind": "sections"})] * 2)
             self.client.put("/v1/settings/speech_rate", json={"value": "1.1"})
             self.assertEqual(said.call_count, 2)
+
+    def test_a_standby_shows_the_rooms_of_the_main_hub(self):
+        db.add_grocery("Oats", "oats", "app")
+        self.assertIn("groceries", self.rooms())
+        db.set_setting("components.groceries", "off")
+        with mock.patch("hub.standby.is_standby", return_value=True):
+            components.forget()
+            listed = {row["id"]: row["on"] for row in sections.listed(sections.all_sections())}
+        self.assertTrue(listed["groceries"])
+        self.assertFalse(listed["mail"])
+        self.assertNotIn("groceries", self.rooms())
+
+    def test_the_main_room_shows_whatever_its_panels_need(self):
+        rows = [{"id": name, "name": name, "icon": "folder", "accent": "#112233", "brief": "", "position": 0, "hidden": False,
+                 "deleted": False, "updated": 1.0, "panels": ["lights"]} for name in ("diablo", "garden")]
+        self.client.put("/v1/sections", json={"sections": rows})
+        self.assertEqual(self.rooms(), ["diablo", "garden", "usage"])
+
+    def test_the_list_works_out_each_state_once(self):
+        with mock.patch.object(components, "states", wraps=components.states) as read:
+            components.listing()
+        self.assertEqual(read.call_count, 1)
 
     def test_a_room_he_made_himself_always_shows(self):
         rows = [{"id": "garden", "name": "Garden", "icon": "folder", "accent": "#112233", "brief": "", "position": 20,

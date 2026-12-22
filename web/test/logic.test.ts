@@ -7,7 +7,7 @@ import { deviceLabel, takeTokenFromQuery } from "../src/lib/auth";
 import { answerable, askOptions, asksIn, questionHeader, questionText, taskAnswerText, taskAskKey, togglePick } from "../src/lib/asks";
 import { ago, countdown, resetsIn } from "../src/lib/format";
 import { blocksOf, hearWords, mergeMessages, newClientId, panelTouched, patchQuestion, shown, stepsOf } from "../src/lib/messages";
-import { roomsShown, wakesRoom } from "../src/lib/rooms";
+import { roomsKept, roomsShown, wakesRoom } from "../src/lib/rooms";
 import { parseRoute, routeHash } from "../src/lib/route";
 import { tokensCss, type TokenFile } from "../src/lib/tokens";
 import { beats, fit, howSaid, inOrder, runs, steps } from "../src/lib/tone";
@@ -30,6 +30,10 @@ describe("rooms", () => {
 
   test("a room whose parts are off is left out, and one from an older hub stays", () => {
     expect(roomsShown(all).map((s) => s.id)).toEqual(["diablo", "home"]);
+  });
+
+  test("a room that is off can still be opened by its link", () => {
+    expect(roomsKept(all).map((s) => s.id)).toEqual(["diablo", "home", "mail"]);
   });
 
   test("only news from a room that is off asks for the rooms again", () => {

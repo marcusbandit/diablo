@@ -139,8 +139,11 @@ def all_sections():
 
 
 def listed(rows):
-    """The sections as a client reads them: each with `on`, false while everything behind it is off."""
-    return [dict(section, on=components.room_shown(section)) for section in rows]
+    """The sections as a client reads them: each with `on`, false for a seeded room while everything
+    behind it is off. The main room and the ones he made are always on."""
+    ids = components.showing()
+    seeded = {seed["id"] for seed in SEEDS} - {MAIN_ID}
+    return [dict(section, on=section["id"] not in seeded or components.room_shown(section, ids)) for section in rows]
 
 
 def visible():

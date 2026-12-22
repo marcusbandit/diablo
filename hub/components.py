@@ -26,6 +26,7 @@ from . import fleet, localenv
 
 OFF = ("0", "off", "false", "no")
 ON = ("1", "on", "true", "yes")
+SHOWN_KEY = "rooms.shown"
 TTL_S = 30.0
 
 
@@ -399,14 +400,26 @@ def shown(cid):
 
 
 def showing():
-    return [comp.id for comp in COMPONENTS if shown(comp.id)]
+    """The ids with a place in the app. The main hub keeps the list in its database, and a standby
+    answers from the copy it mirrors, since a box without himalaya still holds his mail."""
+    from . import settings, standby
+
+    kept = str(_settings_get(SHOWN_KEY) or "")
+    if standby.is_standby():
+        if kept:
+            return kept.split(",")
+        return [comp.id for comp in COMPONENTS if shown(comp.id)]
+    found = [comp.id for comp in COMPONENTS if shown(comp.id)]
+    if ",".join(found) != kept:
+        settings.set_setting(SHOWN_KEY, ",".join(found))
+    return found
 
 
-def room_shown(section):
-    """A room shows while one of the components behind it does. One with none behind it always shows."""
+def room_shown(section, ids):
+    """A room shows while one of the components behind it is in ids. One with none behind it always shows."""
     owners = {comp.id for panel in section.get("panels") or () for comp in _owners("modules", panel)}
     owners.update(comp.id for comp in _owners("rooms", section["id"]))
-    return not owners or any(shown(cid) for cid in owners)
+    return not owners or any(cid in ids for cid in owners)
 
 
 def active():
@@ -457,7 +470,8 @@ def _module_of(tool):
 
 
 def listing(fresh=True):
-    return [states(fresh)[comp.id] for comp in COMPONENTS]
+    found = states(fresh)
+    return [found[comp.id] for comp in COMPONENTS]
 
 
 def report(rows=None):

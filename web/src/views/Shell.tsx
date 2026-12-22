@@ -2,7 +2,7 @@ import type { BrainInfo, HubEvent, Section } from "@diablo/hub";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { answerable } from "../lib/asks";
 import { errorText, useHub, useHubEvents, type Link } from "../lib/hub";
-import { roomsShown, wakesRoom } from "../lib/rooms";
+import { roomsKept, roomsShown, wakesRoom } from "../lib/rooms";
 import { parseRoute, routeHash, type Route } from "../lib/route";
 import { applyTheme, readSidebarCollapsed, readTheme, writeSidebarCollapsed, type Theme } from "../lib/theme";
 import { useToast } from "../lib/toast";
@@ -44,7 +44,8 @@ export function Shell() {
   const toast = useToast();
   const [route, go] = useRoute();
   const [all, setAll] = useState<Section[] | null>(null);
-  const sections = useMemo(() => (all ? roomsShown(all) : null), [all]);
+  const sections = useMemo(() => (all ? roomsKept(all) : null), [all]);
+  const rooms = useMemo(() => roomsShown(all ?? []), [all]);
   const [parts, setParts] = useState<string[]>([]);
   const [turns, setTurns] = useState<Turns>({});
   const [unread, setUnread] = useState<Record<string, boolean>>({});
@@ -56,12 +57,12 @@ export function Shell() {
   const [pendingCount, setPendingCount] = useState(0);
   const [activeTasks, setActiveTasks] = useState(0);
 
-  const loadSections = useCallback(() => {
+  const loadSections = useCallback((quiet = false) => {
     hub.sections().then(
       setAll,
       (e) => {
         setAll((s) => s ?? []);
-        toast(errorText(e), "fail");
+        if (!quiet) toast(errorText(e), "fail");
       },
     );
     hub.shownComponents().then(setParts, () => {});
@@ -83,19 +84,21 @@ export function Shell() {
   }, [hub, loadSections, loadCounts]);
 
   useEffect(() => {
-    const back = () => document.visibilityState === "visible" && loadSections();
+    const back = () => document.visibilityState === "visible" && loadSections(true);
     document.addEventListener("visibilitychange", back);
     return () => document.removeEventListener("visibilitychange", back);
   }, [loadSections]);
 
   useEffect(() => {
-    if (link === "live") loadSections();
+    if (link === "live") loadSections(true);
   }, [link, loadSections]);
 
   const openId = route.view === "section" ? route.id : null;
 
   useHubEvents((e: HubEvent) => {
-    if (e.kind === "sections" || (e.kind === "panel" && wakesRoom(all ?? [], e.modules))) loadSections();
+    if (e.kind === "sections") loadSections();
+    if (e.kind === "panel" && wakesRoom(all ?? [], e.modules)) loadSections(true);
+    if (e.kind === "coach" && !parts.includes("practice")) loadSections(true);
     if (e.kind === "turn") setTurns((t) => applyTurnEvent(t, e, Date.now() / 1000));
     if (e.kind === "question" || e.kind === "task") loadCounts();
     if (e.kind === "message" && typeof e.section === "string" && e.section !== openId) {
@@ -278,7 +281,7 @@ export function Shell() {
 
         <div className="sidegroup">Rooms</div>
         <ul className="sections">
-          {(sections ?? []).map((s) => {
+          {rooms.map((s) => {
             const turn = turns[s.id];
             const on = openId === s.id;
             return (
