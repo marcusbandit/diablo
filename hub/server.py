@@ -1308,8 +1308,9 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         notes = list(notes or []) + file_notes
         images = images + file_images
     his_line = question is None and edited is None and spoken_turn(source, body.persona)
-    typed = followup.Line(conv, text, persona, user_id, origin) if source != "voice" and not his_line else None
-    live = liveturns.Live(section["id"], source, body.client_id, user_id, persona, line=typed)
+    # What his Stop marks. The desk's own spoken lines stop through the ears.
+    watched = followup.Line(conv, text, persona, user_id, origin) if source != "voice" else None
+    live = liveturns.Live(section["id"], source, body.client_id, user_id, persona, line=watched)
 
     async def on_step(label):
         live.step(label)
@@ -1331,13 +1332,13 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
                                 **({"shown_origin": shown} if shown != origin else {}),
                                 **({"thread_hint": hint} if hint else {}),
                                 **({"intro_gate": gate} if gate is not None else {}),
-                                **({"his_line": True} if his_line else {}),
+                                **({"his_line": watched or True} if his_line else {}),
                                 **({"continues": before_it["id"]} if before_it else {}),
                                 **({"unsaid": unsaid, "on_cover": on_cover} if unsaid is not None else {}),
                                 **({"answers": answering or aloud} if answering is not None or aloud is not None else {}),
                                 **({"on_say": early} if early else {}),
                                 **({"on_text": live.writer} if live.writer is not None else {}),
-                                **({"typed": typed} if typed is not None else {}),
+                                **({"typed": watched} if watched is not None and not his_line else {}),
                                 **({"on_brain": beat} if beat else {}),
                                 **({"desktop": await with_threads(said, body.desktop)} if body.desktop and source == "voice" else {}))
     except Exception:

@@ -179,7 +179,7 @@ class Live:
         self.n = 0
         self.over = False
         self.writer = None if source == "voice" else Writer(self)
-        # The followup.Line of a typed turn.
+        # The followup.Line of a turn that writes its reply.
         self.line = line
         running[self.id] = self
         if opened.get() is not None:

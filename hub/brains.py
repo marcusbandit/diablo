@@ -2036,8 +2036,10 @@ async def ask(conv, text, origin="telegram", images=None, on_step=None, **kwargs
 
     gate = kwargs.get("intro_gate")
     line = None
-    if kwargs.pop("his_line", False):
-        line = kwargs["line"] = followup.begin(conv, text, kwargs.get("persona"), kwargs.get("message_id"), place=origin)
+    his = kwargs.pop("his_line", None)
+    if his:
+        line = kwargs["line"] = followup.begin(conv, text, kwargs.get("persona"), kwargs.get("message_id"), place=origin,
+                                               line=his if isinstance(his, followup.Line) else None)
     typed = kwargs.get("typed")
     try:
         turn = await _ask(conv, text, origin, images, stepped, **kwargs)
@@ -2465,7 +2467,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                 answered.session = lambda: (None if beside else session) or running_session(conv, persona, asking if beside else None)
             if notes:
                 text = "\n".join([note for note in notes if note != rules] + [text])
-            if typed is not None and typed.stopped:
+            if answered is not None and answered.stopped:
                 # He stopped it before there was a brain to stop.
                 turn = Turn(backend=chosen, error="stopped")
             elif beside:
