@@ -1295,20 +1295,25 @@ ON_SCREEN_TOOL = owner.fill_all({
         "so they stop covering what he clicks while he works with his hands. anchor is one of top-left, top, top-right, left, "
         "right, bottom-left, bottom, bottom-right; with no mode it docks you there. Without mode or anchor it says where you "
         "are now. It is the same switch as Follow the cursor and Dock position in your Settings, and he can drag you to any "
-        "other spot himself. When he says take that down or remove it, hide it; when you are done with something you put up, "
+        "other spot himself. text: where your status and written replies go. mode beside, the default, grows the cards out of "
+        "your orb; mode panel gives them one fixed panel at the top of the screen he uses, at corner top-left, top or "
+        "top-right, and what you point at then stays marked until he closes it or you hide or clear it. Without mode or "
+        "corner it says which it is. It is the same switch as Keep replies at the top in your Settings. When he says take that down or remove it, hide it; when you are done with something you put up, "
         "hide it."
     ),
     "inputSchema": {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["list", "history", "get", "show", "hide", "clear", "edit", "indicator", "place"]},
+            "action": {"type": "string", "enum": ["list", "history", "get", "show", "hide", "clear", "edit", "indicator", "place", "text"]},
             "id": {"type": "integer", "description": "the item's number, for get, show, hide and edit"},
             "seconds": {"type": "number", "description": "show and edit: how long it stays up, 1 to 600"},
             "source": {"type": "object", "description": "edit: the whole new input of the tool that made it"},
             "on": {"type": "boolean", "description": "indicator: labels on or off"},
-            "mode": {"type": "string", "enum": ["follow", "dock"], "description": "place: follow his cursor, or dock in one spot"},
+            "mode": {"type": "string", "enum": ["follow", "dock", "beside", "panel"],
+                     "description": "place: follow his cursor, or dock in one spot. text: beside your orb, or in the panel"},
             "anchor": {"type": "string", "enum": ["top-left", "top", "top-right", "left", "right", "bottom-left", "bottom", "bottom-right"],
                        "description": "place: where to dock"},
+            "corner": {"type": "string", "enum": ["top-left", "top", "top-right"], "description": "text: where the panel sits"},
         },
         "required": ["action"],
     },
@@ -1360,6 +1365,13 @@ def place_line(dock):
     return f"your orb is docked at {anchor}" if anchor else "your orb is docked where he dragged it"
 
 
+def text_line(text):
+    """Where his text goes, in the words the tool answers with."""
+    if text.get("mode") != "panel":
+        return "your text is beside your orb"
+    return f"your text is in the panel at {text.get('corner') or 'top'}"
+
+
 def on_screen(arguments, screen=None):
     action = str(arguments.get("action") or "list")
     if action in ("list", "history"):
@@ -1370,6 +1382,8 @@ def on_screen(arguments, screen=None):
         labels = "labels on" if reply.get("indicator") else "labels off"
         if reply.get("dock"):
             labels += "; " + place_line(reply["dock"])
+        if (reply.get("text") or {}).get("mode") == "panel":
+            labels += "; " + text_line(reply["text"])
         if not rows:
             return f"nothing of yours is on his screen ({labels})" if action == "list" else "nothing drawn yet"
         return f"{labels}\n" + "\n".join(item_line(row) for row in rows)
@@ -1388,6 +1402,14 @@ def on_screen(arguments, screen=None):
             failed, reply = screen_call("/v1/screen/items", method="GET")
             reply = reply.get("dock") or {}
         return failed or place_line(reply)
+    if action == "text":
+        body = {key: arguments[key] for key in ("mode", "corner") if arguments.get(key)}
+        if body:
+            failed, reply = screen_call("/v1/screen/text", body)
+        else:
+            failed, reply = screen_call("/v1/screen/items", method="GET")
+            reply = reply.get("text") or {}
+        return failed or text_line(reply)
     if action == "indicator":
         failed, reply = screen_call("/v1/screen/indicator", {"on": bool(arguments.get("on"))})
         return failed or ("labels on: everything you drew shows its kind and number" if reply.get("indicator") else "labels off")
@@ -1414,7 +1436,7 @@ def on_screen(arguments, screen=None):
         body["seconds"] = float(arguments.get("seconds") or 0)
         failed, reply = screen_call(f"/v1/screen/items/{item_id}", body)
         return f"not changed: {failed}" if failed else "changed and drawn again: " + item_line(reply)
-    return "action is list, history, get, show, hide, clear, edit or indicator"
+    return "action is list, history, get, show, hide, clear, edit, indicator, place or text"
 
 
 def restart(arguments):

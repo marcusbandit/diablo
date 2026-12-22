@@ -16,6 +16,7 @@ PanelWindow {
     property var intro: null
     property var answer: null
     property real taken: 0
+    property string side: "top"
     property bool still: false
     signal toggleMute()
 
@@ -29,6 +30,13 @@ PanelWindow {
     readonly property real gap: 10
     readonly property real drop: 18 + field.taken
     readonly property var box: pill.opacity > 0.01 && field.visible ? { x: pill.x, y: pill.y, w: pill.width, h: pill.height } : null
+
+    readonly property real reach: Math.max(field.drop + field.tall, introCard.opacity > 0.01 ? introCard.y + introCard.height : 0,
+        answerCard.opacity > 0.01 ? answerCard.y + answerCard.height : 0)
+
+    function across(w: real): real {
+        return field.side === "top-left" ? 16 : field.side === "top-right" ? field.width - w - 16 : Math.round((field.width - w) / 2);
+    }
 
     function toneColor(tone: string): color {
         if (tone === "work")
@@ -91,7 +99,7 @@ PanelWindow {
         readonly property real chipSpace: chip.shown ? chip.width + 10 : 0
         readonly property real countSpace: count.shown ? count.width + 8 : 0
 
-        x: Math.round((field.width - width) / 2)
+        x: field.across(width)
         y: field.shown ? field.drop : -height - 12
         width: Math.min(field.width - 32, 48 + Math.ceil(measure.advanceWidth) + pill.countSpace + pill.chipSpace + pill.micSpace + 18)
         height: field.tall
@@ -450,7 +458,7 @@ PanelWindow {
         readonly property bool shown: field.shown && !!field.intro
         property var step: null
 
-        x: Math.round((field.width - width) / 2)
+        x: field.across(width)
         y: pill.y + pill.height + field.gap + (introCard.shown ? 0 : -8)
         width: 440
         height: introCol.implicitHeight + 32
@@ -597,7 +605,7 @@ PanelWindow {
         readonly property bool shown: field.shown && !!field.answer
         property string body: ""
 
-        x: Math.round((field.width - width) / 2)
+        x: field.across(width)
         y: (introCard.shown ? introCard.y + introCard.height : pill.y + pill.height) + field.gap + (answerCard.shown ? 0 : -8)
         width: Math.min(520, Math.max(300, Math.ceil(bodyWidth.advanceWidth) + 40))
         height: answerCol.implicitHeight + 30

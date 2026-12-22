@@ -35,7 +35,7 @@ Item {
     signal dismiss(string id)
     signal openWhole(var whole)
 
-    readonly property real most: roll.screenHeight * 0.65
+    property real most: roll.screenHeight * 0.65
     property int count: 10
     property int quietMs: 15000
     property var linger: Rolling.LINGER_MS

@@ -26,6 +26,8 @@ Rectangle {
     property bool followCursor: true
     property var dockPlace: ({ x: 0, y: 1 })
     property bool labelled: false
+    property bool textPanel: false
+    property string textCorner: "top"
     property bool expressive: false        // replies with their expression cues (cues.js)
     property string earsUrl: "http://127.0.0.1:8758"
     property string facesDir: ""
@@ -66,6 +68,8 @@ Rectangle {
     signal followChanged(bool on)
     signal dockPicked(real x, real y)
     signal labelToggled(bool on)
+    signal textPanelToggled(bool on)
+    signal textCornerPicked(string corner)
     signal expressiveToggled(bool on)
     property int mouthDelayMs: 0
     signal tuneMouthRequested
@@ -727,6 +731,8 @@ Rectangle {
         followCursor: panel.followCursor
         dockPlace: panel.dockPlace
         labelled: panel.labelled
+        textPanel: panel.textPanel
+        textCorner: panel.textCorner
         mouthDelayMs: panel.mouthDelayMs
         hubLoad: panel.hubLoad
         page: panel.view === "settings" ? panel.page : ""
@@ -734,6 +740,8 @@ Rectangle {
         onFollowChanged: on => panel.followChanged(on)
         onDockPicked: (x, y) => panel.dockPicked(x, y)
         onLabelToggled: on => panel.labelToggled(on)
+        onTextPanelToggled: on => panel.textPanelToggled(on)
+        onTextCornerPicked: corner => panel.textCornerPicked(corner)
         onTuneMouthRequested: panel.tuneMouthRequested()
     }
 }

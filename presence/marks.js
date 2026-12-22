@@ -297,17 +297,25 @@ function advance(show, play, now, pointer, resolved, opts) {
     if (!p.doneAt)
         p.doneAt = now;
     if (p.index >= count - 1) {
-        if (now - p.doneAt >= linger)
-            p.over = true;
+        if (now - p.doneAt >= linger) {
+            if (opts.stay)
+                p.spent = true;
+            else
+                p.over = true;
+        }
         return p;
     }
     const next = ready(p.index + 1);
     if (next)
-        return Object.assign(p, { index: p.index + 1, since: now, entered: false, doneAt: 0 });
+        return Object.assign(p, { index: p.index + 1, since: now, entered: false, doneAt: 0, spent: false });
     if (beatAt(show, p.index + 1) && beatAt(show, p.index + 1).lazy)
         p.need = p.index + 1;
-    if (now - p.doneAt >= stall)
-        p.over = true;
+    if (now - p.doneAt >= stall) {
+        if (opts.stay)
+            p.spent = true;
+        else
+            p.over = true;
+    }
     return p;
 }
 
@@ -383,6 +391,43 @@ function edgePath(start, end, via, head) {
 
 function keepsEarlier(beat) {
     return !!(beat && beat.keep);
+}
+
+function lasting(beat, marks) {
+    return beat && beat.wait === "click" ? [] : marks.filter(m => m.kind !== "spotlight");
+}
+
+function labelBox(mark, screen) {
+    const chars = String(mark.text || "").length;
+    const w = Math.min(chars * 9, mark.caption ? 380 : Infinity) + 22;
+    const h = (mark.caption ? Math.ceil(chars * 9 / 380) : 1) * 20 + 12;
+    const at = labelSpot(mark.box, { w: w, h: h }, screen, mark.side || (mark.caption ? "below" : "right"));
+    return { x: at.x, y: at.y, w: w, h: h };
+}
+
+function marksOn(marks, screen, screens) {
+    return (marks || []).filter(m => {
+        const at = screenOf(centre(m.box), screens);
+        return !!at && at.x === screen.x && at.y === screen.y;
+    });
+}
+
+function closeSpot(marks, size, screen) {
+    const on = (marks || []).filter(m => !!m.box);
+    if (!on.length)
+        return null;
+    const taken = on.map(m => m.kind === "label" ? labelBox(m, screen) : clearOf(m.box));
+    const spots = [];
+    for (const m of on.slice().reverse()) {
+        const c = clearOf(m.box);
+        for (const gap of [0, size])
+            for (const y of [c.y - size - gap, c.y + c.h + gap])
+                for (const x of [c.x + c.w + gap, c.x - size - gap])
+                    spots.push({ x: x, y: y, w: size, h: size });
+    }
+    const fits = s => s.x >= 8 && s.y >= 8 && s.x + size <= screen.w - 8 && s.y + size <= screen.h - 8;
+    const free = spots.find(s => fits(s) && !taken.some(b => intersects(s, b)));
+    return free || { x: clampTo(spots[0].x, 8, screen.w - size - 8), y: clampTo(spots[0].y, 8, screen.h - size - 8), w: size, h: size };
 }
 
 function clampTo(v, lo, hi) {

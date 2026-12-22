@@ -25,7 +25,7 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wakeup, watch, wordtap
+from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, textplace, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wakeup, watch, wordtap
 from . import backup, confirmwords, cues, fleet, transcripts
 from . import owner
 from . import streamer
@@ -390,6 +390,11 @@ class DockIn(BaseModel):
     anchor: str | None = None
     x: float | None = None
     y: float | None = None
+
+
+class TextPlaceIn(BaseModel):
+    mode: str | None = None
+    corner: str | None = None
 
 
 class EarsDuckIn(BaseModel):
@@ -3525,7 +3530,8 @@ def screen_items(history: bool = False, limit: int = 20, full: bool = False, cal
     the `onscreen` event carries it. `indicator` is whether the desktop labels them."""
     if full:
         return for_desk(caller, onscreen.listing())
-    return for_desk(caller, {"indicator": onscreen.indicator(), "dock": onscreen.dock(), "items": onscreen.items(history, max(1, min(limit, 100)))})
+    return for_desk(caller, {"indicator": onscreen.indicator(), "dock": onscreen.dock(), "text": textplace.get(),
+                             "items": onscreen.items(history, max(1, min(limit, 100)))})
 
 
 @app.get("/v1/screen/items/{item_id}")
@@ -3598,6 +3604,16 @@ def screen_dock(body: DockIn, _: dict = Depends(require_token)):
     anchor or at x and y across the room the desktop has. The desktop keeps which monitor."""
     try:
         return onscreen.set_dock(body.mode, body.anchor, body.x, body.y)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error))
+
+
+@app.post("/v1/screen/text")
+def screen_text(body: TextPlaceIn, _: dict = Depends(require_token)):
+    """Puts his status and replies beside the orb (mode beside) or in one fixed panel at the top of the
+    screen (mode panel), in the corner top-left, top or top-right. A corner alone turns the panel on."""
+    try:
+        return onscreen.set_text(body.mode, body.corner)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
 

@@ -156,5 +156,6 @@ with his own hand pausing it, mid-sentence action, interruption by voice, and fa
 
 - **Retry once when nothing changed.** A click with no visible effect gets one fresh look and one
   more try, the way Skydive recovers from a wrong first choice.
-- **The on-screen look.** Panel position, colour, and hiding his words during control are in the
-  separate design pass of #824.
+- **The on-screen look.** Its split of the text, status and replies in one fixed place and notes only beside what
+  they are about, is an optional mode: docs/presence.md, The text panel. Colour, and hiding his words during
+  control, are in the separate design pass of #824.

@@ -26,7 +26,7 @@ Scope {
     property bool loadedOnce: false
     readonly property bool running: !!pointing.show && !pointing.play.over
     readonly property var current: pointing.running && pointing.play.index >= 0 ? pointing.beatFor(pointing.play.index) : null
-    readonly property bool wantsCursor: pointing.running && !!pointing.current && pointing.current.wait === "click"
+    readonly property bool wantsCursor: pointing.running && !pointing.spent && !!pointing.current && pointing.current.wait === "click"
     readonly property bool drawing: beatModel.count > 0
     readonly property string repo: `${Quickshell.shellDir}/..`
     // A question's option cards (hub/choices.py) take the pointer: a click answers with that option,
@@ -45,6 +45,62 @@ Scope {
 
     property bool passing: false
 
+    property bool staying: false
+    readonly property bool lasting: pointing.staying && pointing.item?.kind === "pointing"
+    readonly property bool spent: pointing.lasting && pointing.play.spent === true
+    readonly property int closeSize: 30
+    property var kept: []
+    property int owed: 0
+    property bool paying: false
+    onLastingChanged: pointing.relast()
+    onStayingChanged: pointing.settleOwed()
+    onHubUrlChanged: pointing.settleOwed()
+
+    function relast() {
+        for (let i = 0; i < beatModel.count; i++)
+            beatModel.setProperty(i, "stays", pointing.lasting && beatModel.get(i).lasts);
+        pointing.measure();
+        if (pointing.running)
+            pointing.tick();
+    }
+
+    function closeAt(area: var): var {
+        return pointing.kept.length ? Mk.closeSpot(Mk.toLocal(Mk.marksOn(pointing.kept, area, pointing.screens()), area), pointing.closeSize, area) : null;
+    }
+
+    function dismiss() {
+        pointing.finish();
+        pointing.owed = pointing.item?.id ?? 0;
+        pointing.settleOwed();
+    }
+
+    function finish() {
+        pointing.play = { show: pointing.show?.show ?? "", index: -1, over: true, need: -1 };
+        pointing.retire();
+    }
+
+    function settleOwed() {
+        if (pointing.owed <= 0 || pointing.paying || !pointing.staying || pointing.hubUrl === "")
+            return;
+        const id = pointing.owed;
+        const xhr = new XMLHttpRequest();
+        pointing.paying = true;
+        xhr.onreadystatechange = () => {
+            if (xhr.readyState !== XMLHttpRequest.DONE)
+                return;
+            pointing.paying = false;
+            const settled = (xhr.status >= 200 && xhr.status < 300) || xhr.status === 404;
+            if (settled && pointing.owed === id)
+                pointing.owed = 0;
+            else if (settled)
+                pointing.settleOwed();
+        };
+        xhr.open("POST", `${pointing.hubUrl.replace(/\/$/, "")}/v1/screen/items/${id}`);
+        xhr.setRequestHeader("X-Diablo-Token", pointing.hubToken);
+        xhr.setRequestHeader("Content-Type", "application/json");
+        xhr.send(JSON.stringify({ action: "hide" }));
+    }
+
     // Where its marks are drawn, in Hyprland's global coordinates.
     function areas(): var {
         const out = [];
@@ -54,6 +110,11 @@ Scope {
                 if (box)
                     out.push([box.x, box.y, box.w, box.h]);
             }
+        }
+        for (const area of pointing.lowered ? [] : pointing.screens()) {
+            const at = pointing.closeAt(area);
+            if (at)
+                out.push([area.x + at.x, area.y + at.y, at.w, at.h]);
         }
         return out;
     }
@@ -127,8 +188,11 @@ Scope {
         }
         pointing.show = body;
         if (body.cleared || (first && Date.now() / 1000 - last > 30)) {
-            pointing.play = { show: body.show ?? "", index: -1, over: true, need: -1 };
-            pointing.retire();
+            pointing.finish();
+            if (!body.cleared && body.item?.kind === "pointing") {
+                pointing.owed = body.item.id ?? 0;
+                pointing.settleOwed();
+            }
             return;
         }
         pointing.tick();
@@ -137,10 +201,20 @@ Scope {
     function tick() {
         const before = pointing.play;
         const next = Mk.advance(pointing.show, before, Date.now(), { x: pointing.cursor.x, y: pointing.cursor.y }, pointing.resolved,
-            { cps: pointing.show?.cps ?? 15, lingerMs: pointing.show?.linger ? pointing.show.linger * 1000 : undefined });
+            { cps: pointing.show?.cps ?? 15, lingerMs: pointing.show?.linger ? pointing.show.linger * 1000 : undefined, stay: pointing.lasting });
         pointing.play = next;
+        if (next.spent && !before.spent) {
+            pointing.retire("", next.show);
+            if (!pointing.kept.length) {
+                pointing.dismiss();
+                return;
+            }
+        }
         if (next.over) {
-            pointing.retire();
+            if (pointing.lasting)
+                pointing.dismiss();
+            else
+                pointing.retire();
             return;
         }
         if (next.index !== before.index || next.show !== before.show)
@@ -154,22 +228,31 @@ Scope {
         if (!beat)
             return;
         const keep = Mk.keepsEarlier(beat);
-        pointing.retire(keep ? showId : "");
+        pointing.retire(keep ? showId : "", showId);
         const orb = pointing.locateOrb();
         const cursor = pointing.cursor.x >= 0 ? { x: pointing.cursor.x, y: pointing.cursor.y } : null;
         const marks = Mk.stage(Mk.withCaption(beat), pointing.screens(), orb, cursor);
-        beatModel.append({ key: `${showId}:${n}`, show: showId, json: JSON.stringify(marks), live: true, keep: keep });
+        const lasts = Mk.lasting(beat, marks);
+        const parts = pointing.lasting && lasts.length && lasts.length < marks.length ? [marks.filter(m => !lasts.includes(m)), lasts] : [marks];
+        for (const part of parts) {
+            const whole = part.length > 0 && part.every(m => lasts.includes(m));
+            beatModel.append({ key: `${showId}:${n}`, show: showId, json: JSON.stringify(part), live: true, keep: keep,
+                lasts: whole, stays: pointing.lasting && whole });
+        }
         pointing.measure();
     }
 
     function measure() {
-        let all = [];
+        let all = [], kept = [];
         for (let i = 0; i < beatModel.count; i++) {
             const row = beatModel.get(i);
+            if (row.live && row.stays)
+                kept = kept.concat(JSON.parse(row.json));
             if (row.live && row.show === (pointing.show?.show ?? ""))
                 all = all.concat(JSON.parse(row.json));
         }
         pointing.drawn = Mk.bounds(all);
+        pointing.kept = kept;
         const cards = pointing.question ? all.filter(m => m.kind === "choice" && m.num > 0) : [];
         // Only a changed set of cards rebuilds the hit boxes, and that drops the hover with them.
         if (JSON.stringify(cards) !== JSON.stringify(pointing.choiceCards)) {
@@ -182,10 +265,11 @@ Scope {
         }
     }
 
-    function retire(except) {
+    function retire(except, lasting) {
         let gone = false;
         for (let i = 0; i < beatModel.count; i++) {
-            if (except && beatModel.get(i).show === except)
+            const row = beatModel.get(i);
+            if ((except && row.show === except) || (lasting && row.stays && row.show === lasting))
                 continue;
             beatModel.setProperty(i, "live", false);
             gone = true;
@@ -235,7 +319,7 @@ Scope {
     Timer {
         interval: 100
         repeat: true
-        running: pointing.running
+        running: pointing.running && !pointing.spent
         onTriggered: pointing.tick()
     }
 
@@ -318,8 +402,12 @@ Scope {
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
             WlrLayershell.namespace: "diablo-marks"
-            // Only the option cards on this monitor take the pointer; everywhere else it passes through.
+            readonly property var closeSpot: pointing.closeAt(overlay.area)
+            // Only the option cards and the close button on this monitor take the pointer; everywhere else it passes through.
             mask: Region {
+                Region {
+                    item: !pointing.passing && overlay.closeSpot ? closer : null
+                }
                 Region {
                     item: !pointing.passing && hits.model && hits.count > 0 ? hits.itemAt(0) : null
                 }
@@ -363,6 +451,60 @@ Scope {
                     shown: live
                     stagger: keep ? 300 : 140
                     marks: Mk.toLocal(JSON.parse(json), overlay.area)
+                }
+            }
+
+            Rectangle {
+                id: closer
+
+                property var spot: ({ x: 0, y: 0 })
+
+                x: closer.spot.x
+                y: closer.spot.y
+                width: pointing.closeSize
+                height: pointing.closeSize
+                radius: pointing.closeSize / 2
+                color: closeMouse.containsMouse ? pointing.style.ember : pointing.style.overlay
+                border.width: 1.5
+                border.color: pointing.style.ember
+                opacity: overlay.closeSpot ? 1 : 0
+
+                Connections {
+                    target: overlay
+
+                    function onCloseSpotChanged() {
+                        if (overlay.closeSpot)
+                            closer.spot = overlay.closeSpot;
+                    }
+                }
+
+                Behavior on opacity { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
+                Behavior on color { ColorAnimation { duration: 120 } }
+
+                Repeater {
+                    model: [45, -45]
+
+                    Rectangle {
+                        required property var modelData
+
+                        anchors.centerIn: parent
+                        width: 14
+                        height: 2
+                        radius: 1
+                        rotation: modelData
+                        color: closeMouse.containsMouse ? pointing.style.emberText : pointing.style.ink
+                        antialiasing: true
+                    }
+                }
+
+                MouseArea {
+                    id: closeMouse
+
+                    anchors.fill: parent
+                    enabled: !!overlay.closeSpot
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: pointing.dismiss()
                 }
             }
 

@@ -175,6 +175,45 @@ writes it into onscreen.json, and `Prefs.hubDock` takes it in only when its stam
 this presence took in or sent. A change in Settings or a drag is sent to the hub the same way, so the
 assistants can read where he is, and a hub that is out of reach never undoes what he chose here.
 
+## The text panel: one home for his words
+
+By default his status and cards grow out of the orb. Keep replies at the top, under On screen in Settings, gives
+them one fixed home instead: a small panel at the top centre of the monitor in use, a bar with his name and what
+he does (`Listening`, `Speaking`, the pill's words or the live line) and the cards beneath it. The orb stays where
+it is, with its Needs you count, and a card that comes on its own no longer brings it up. Reply placement, below
+the switch, or a drag of the bar puts the panel at the top left, the middle or the top right; let go anywhere it
+glides to the nearest of the three. Both apply at once, and a change shows the bar for four seconds, also with
+nothing to say. With the switch off nothing here is drawn and every card is laid out as before.
+
+The feature is three files. `textpanel.js` is the arithmetic, run in node by `tests/presence/textpanel.test.mjs`.
+`TextPlace.qml` holds the choice, `{mode: beside | panel, corner: top-left | top | top-right, at, unsent}`, in its own
+state file and in step with the hub; `unsent` marks one the hub has not taken yet, also across a restart. `TextPanel.qml` is the window. `shell.qml` gives it the conversation by moving
+the one `Roll` into `textPanel.home` (`housed`), so captions, questions, calls, pictures and pages in cards work
+the same in both places; there it is as wide as the bar, holds three cards and at most half the height.
+
+- **Bars and panels.** The window respects what other layers reserve (`ExclusionMode.Normal`), so the compositor
+  itself keeps it off a bar, on any side and at any scale. Hyprland's `reserved` only says how far that moved it,
+  for `drawn()` and a card's page. At the top centre it also moves down for banditshell's island, like the field.
+- **Several monitors.** It is on Hyprland's focused monitor, or the cursor's without one, and stays put while the
+  pointer is on it or it is dragged.
+- **Fullscreen.** It goes to another monitor that has no fullscreen window. With none free it is not drawn, and
+  comes back with whatever is still up. A maximized window is not a fullscreen one. The Top layer alone does not
+  do this: Hyprland draws a layer that maps after the window went fullscreen on top of it.
+- **The pointer.** Only the bar and the cards take it.
+- **The central card** floating takes the cards beside it as always, and the panel is back when it closes.
+- **Voice control.** The field stands in for the bar, in the same corner and below a bar the desktop has, and the
+  cards that wait for an answer hang under it instead of at the cursor.
+
+With the panel on, what he points at stays (`Pointing.qml`, `staying`): rings, arrows, labels, notes and captions of
+every step remain beside the thing they are about until the round close button by the marks (`marks.js closeSpot`),
+the `on_screen` tool's hide or clear, or the next thing he shows. A spotlight dims the whole screen, so it still
+fades, and so does a walkthrough step that a click finishes. Diagrams, timelines and choices keep their own times.
+The close button also tells the hub, so its list of what is up stays right. After a restart of the presence the
+marks are gone and the hub is told that too.
+
+He switches it in words through the `on_screen` tool's `text` action, which POSTs `/v1/screen/text`
+(`hub/textplace.py`, docs/api.md). The hub's stamp decides which change is newer, the same way as for the dock.
+
 ## The field, while he works the computer by voice
 
 Told to do things on the computer, Diablo and Milim get out of the way. The orb, the words, the replies
@@ -310,7 +349,7 @@ Three pages:
   - **Unprompted**: the proactive offers and how long the desk stays quiet before one, mail and the
     check-ins, read and written on the hub at `/v1/proactive` (docs/proactive.md).
   - **On screen**: whether he follows the cursor or sits docked, and where (`presence-settings.json` too), whether
-    drawings and cards are labelled, and the mouth's timing with Tune the mouth.
+    his replies stay in the text panel, and in which place (`text-place.json`), whether drawings and cards are labelled, and the mouth's timing with Tune the mouth.
   - **Hub status**: the hub's own line, its last contact, its load and recent outages.
 
 The spoken quick actions (`voice/panel.py`, no model turn): "open up", "expand" open it;
@@ -342,6 +381,7 @@ conversation or turn it down again (docs/ears.md, "Other sound goes quiet while 
 |---|---|---|
 | `~/.local/state/diablo/ears.json` | the ears (`set_state`) | `state` plus the modes that outlast it: `loop`, `dictation`, `thinking` |
 | `~/.local/state/diablo/presence.json` | `voice/presence.py` | `{"cards": [{id, kind, title, big, lines, at, ttl}], "away": {persona: time}}`, the newest three cards and every due reminder, and when each persona's replies were last sent away; a reply adds `persona` (diablo or milim) and is titled with that name, a spoken one `voiced`, `said`, `spoken` and `until` (voice/captions.py), and one whose turn shows something `turn` and `visuals` (Pictures and objects in the bubbles) |
+| `~/.local/state/diablo/text-place.json` | `TextPlace.qml` | `{mode, corner, at, unsent}`, where his text goes (The text panel, above) |
 | `~/.local/state/diablo/mouth.json` | `voice/mouth.py` | `{start, duration, cues: [[seconds, shape]]}` for the clip playing now, `start` on the wall clock; a rest before a pause has a third value, when the voice is gone |
 | `~/.local/state/diablo/onscreen.json` | `presence/busy.py` | `{indicator, items, at}`: what he has up, from the hub's on-screen store, and whether to label it |
 | `~/.local/state/diablo/hub-load.json` | `presence/busy.py` | `{snapshot, checked_at, ok_at, down_since, restarting, outages, line, cause, at}`: the hub's last `GET /v1/load`, when it last answered, the restart it announced, the last ten outages and the line that explains the current one. Settings shows it under Hub status, and the ears speak `voice/hubaway.py`'s line from it when the hub can't be reached |
