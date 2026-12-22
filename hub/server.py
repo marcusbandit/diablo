@@ -22,7 +22,7 @@ from . import answering as answering_mod
 from . import replies
 from . import pairask
 from . import talk
-from . import agent, answerwindow, approval, artifacts, brains, busy, character, claudeauth, closing, components, cutoffs, db, devices, duty, events, feelings, files, flights, furigana, grams, hearing, hisline, intro, jev, llm, load, lockguard, memory, modules, needs, personas, questions, readmarks, releases, revision, route, sections, selfrestart, sentences, standing, stt, sumup, tasks, threads, tts, usage, voicetimes
+from . import agent, answerwindow, approval, brains, busy, character, claudeauth, closing, components, cutoffs, db, devices, duty, events, feelings, files, flights, furigana, grams, hearing, hisline, intro, jev, llm, load, lockguard, memory, modules, needs, personas, questions, readmarks, releases, revision, route, sections, selfrestart, sentences, standing, stt, sumup, tasks, threads, tts, usage, voicetimes
 from . import backup, cues, fleet, transcripts
 from . import notices
 from . import owner
@@ -125,7 +125,7 @@ class ChatIn(BaseModel):
     # the link in meta.reply_to and hands the brain the original in full (hub/replies.py).
     reply_to: Optional[int] = None
     # The artifact this line was written beside: {"id", "version", "selection", "error", "line"}, all but the id optional.
-    # The hub keeps it in meta.about and tells the brain what it is (hub/artifacts.py, about).
+    # The hub keeps it in meta.about and tells the brain what it is ("written beside" in docs/components.md).
     artifact: Optional[dict] = None
     # From the ears: what they caught of a line of his that a crash cut off and nobody answered. This line is his own
     # message and is answered on its own by the brain, with that one beside it (hub/followup.py, caught_note): no quick
@@ -966,19 +966,21 @@ def folded_out(his, section, reply_id):
 
 def written_beside(body, question, edited, again, section):
     """The artifact a line is about, or None. An edit and an answer again keep the one of the first time, and what
-    the answers they take the place of made of it is not built on."""
+    the answers they take the place of made of it is not built on. The link stays with the line while the part is off."""
     first = question if question is not None else (edited if body.artifact is None else None)
     if first is not None:
         kept = (first["meta"] or {}).get("about")
+        if kept and not parts.hooks("written beside"):
+            return {"link": kept, "note": "", "closed": "", "persona": "", "packs": ()}
         try:
-            return artifacts.about(kept, () if not kept else [again] if again is not None else
+            return parts.ask("written beside", kept, () if not kept else [again] if again is not None else
                                    db.section_messages(section["id"], first["id"], 500, MAIN_SOURCES))
-        except artifacts.ArtifactProblem:
+        except ValueError:
             return None
     try:
-        return artifacts.about(body.artifact)
-    except artifacts.ArtifactProblem as problem:
-        raise HTTPException(status_code=problem.status, detail=str(problem))
+        return parts.ask("written beside", body.artifact, ())
+    except ValueError as problem:
+        raise HTTPException(status_code=getattr(problem, "status", 400), detail=str(problem))
 
 
 def desk_is_shut(origin):
@@ -1098,7 +1100,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         notes = list(notes or []) + [replies.note(replied, persona)]
     if beside is not None:
         shut = await asyncio.to_thread(desk_is_shut, origin)
-        notes = list(notes or []) + [beside["closed" if shut else "note"]]
+        notes = [*(notes or []), *filter(None, [beside["closed" if shut else "note"]])] or None
     if attached:
         file_notes, file_images = files.for_turn(attached, text)
         notes = list(notes or []) + file_notes
@@ -1132,7 +1134,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
                                 **({"his_line": watched or True} if his_line else {}),
                                 **({"continues": before_it["id"]} if before_it else {}),
                                 **({"unsaid": unsaid, "on_cover": on_cover} if unsaid is not None else {}),
-                                **({"needs": ("artifacts",)} if beside is not None else {}),
+                                **({"needs": beside["packs"]} if beside is not None else {}),
                                 **({"answers": answering or aloud} if answering is not None or aloud is not None else {}),
                                 **({"on_say": early} if early else {}),
                                 **({"on_text": live.writer} if live.writer is not None else {}),

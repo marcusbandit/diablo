@@ -34,10 +34,11 @@ def require_api_token(
 
 def gate(part):
     """What stands before every route of a part: while the part is off each answers the same 404, which says why and names
-    the part in X-Diablo-Off. The paths of its `setup` still answer until it is set up. A standby answers from its copy of
+    the part in X-Diablo-Off. The paths of its `setup` still answer until it is set up, and those of `kept` always. A standby answers from its copy of
     the main hub, whatever it has itself."""
     def refuse(request: Request):
-        if components.on(part.id) or duty.is_standby() or request.scope["route"].path in part.setup and components.enabled(part):
+        path = request.scope["route"].path
+        if components.on(part.id) or duty.is_standby() or path in part.kept or path in part.setup and components.enabled(part):
             return
         raise HTTPException(status_code=404, detail=components.off_reason(part.id), headers={"X-Diablo-Off": part.id})
 

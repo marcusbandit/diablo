@@ -6,7 +6,9 @@ PART = Part(
     title="Artifacts",
     order=315,
     tools=TOOLS,
-    hooks={"shown in turn": "...artifacts:claim"},
+    hooks={"shown in turn": ".artifacts:claim", "written beside": ".artifacts:about"},
+    offers={"artifacts": ".artifacts"},
+    tables=".store:TABLES",
     packs=(
         Pack(
             name="artifacts",
@@ -20,5 +22,6 @@ PART = Part(
     screens=(Screen("artifacts", "Artifacts", icon="artifacts", words="pages documents charts made", place=45),),
     routes=".routes:router",
     writable=(("*", "/v1/artifacts/"),),
+    kept=("/v1/artifacts/take",),
     doc="docs/artifacts.md",
 )
