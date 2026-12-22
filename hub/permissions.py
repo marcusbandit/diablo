@@ -1,4 +1,4 @@
-"""What he lets each tool do: Allow, Ask or Never, on top of what the tool itself says it does (hub/gate.py).
+"""What he lets each tool do: always allow, ask or never, on top of what the tool itself says it does (hub/gate.py).
 
 A tool that changes something of his is allowed until he says otherwise, and one that speaks for him, pays, publishes or signs in
 asks. He can make any of them stricter. The second kind never becomes Allow as a whole: for one address or site there is
@@ -13,7 +13,7 @@ from .part import ACT, READ
 
 ALLOW, ASK, NEVER = "allow", "ask", "never"
 KEY = "gate.tools"
-REFUSED = "refused: he set {tool} to Never in Permissions, so it does not run. Tell him that in a line when he asked for it; do not reach the same end another way."
+REFUSED = "refused: he set {tool} to Blocked in Permissions, so it does not run. Tell him that in a line when he asked for it; do not reach the same end another way."
 
 
 class Problem(ValueError):

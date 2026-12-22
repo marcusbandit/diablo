@@ -46,7 +46,7 @@ class TestPermissions(Case):
 
     def test_never_runs_nothing_and_puts_up_no_card(self):
         self.put("kettle_send", "never")
-        self.assertIn("Never", self.run_tool("kettle_send", {"to": "Alex", "text": "hi"}))
+        self.assertIn("Blocked", self.run_tool("kettle_send", {"to": "Alex", "text": "hi"}))
         self.assertEqual((DONE, self.card()), ([], None))
         self.put("kettle_send", "ask")
         self.assertEqual(settings.get(permissions.KEY), "{}")
