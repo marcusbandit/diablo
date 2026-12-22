@@ -140,10 +140,11 @@ def on(value):
 
 
 def config():
+    manners = deskbox.manners()
     return {
         "speak": on(settings.get("reminders.speak") or settings.DEFAULTS.get("reminders.speak", "on")),
-        "active_min": deskbox.manners()["active_min"],
-        "night": str(settings.get("proactive.night") or ""),
+        "active_min": manners["active_min"],
+        "night": manners["night"],
     }
 
 
