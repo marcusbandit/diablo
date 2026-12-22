@@ -63,6 +63,7 @@ class TestReplyTurn(ReplyCase):
         first = self.turn("hi", "First words.", "c1")
         with db._lock:
             db._conn.execute("UPDATE messages SET text = ? WHERE id = ?", ("Words changed after the link was made.", first["id"]))
+            db._conn.commit()
         _, ask = self.chat("What about this?", client_id="c2", reply_to=first["id"])
         self.assertIn("Words changed after the link was made.", ask.call_args.kwargs["notes"][-1])
 
