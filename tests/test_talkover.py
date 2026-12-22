@@ -133,7 +133,9 @@ class TestWatch(unittest.TestCase):
 
     def test_a_stop_needs_a_little_less_of_a_voice_than_other_words(self):
         for score, said, lately, whats in ((0.31, "Stop.", None, [talkover.HUSH, talkover.CUT]), (0.31, "Lamp.", None, [talkover.HUSH, talkover.GO_ON]),
-                                           (0.27, "Stop.", None, [talkover.HUSH, talkover.GO_ON]), (0.31, "Stop.", {"others": 5.0}, [])):
+                                           (0.27, "Stop.", None, [talkover.HUSH, talkover.GO_ON]), (0.31, "Stop.", {"others": 5.0}, []),
+                                           (0.31, "Yeah.", None, [talkover.HUSH, talkover.GO_ON]),
+                                           (0.31, "No, the second train is slower than that.", None, [talkover.HUSH, talkover.GO_ON])):
             with self.subTest(score=score, said=said, lately=lately):
                 self.assertEqual(self.whats([(1.0, 0), (0.6, HIM), (3.0, 0)], said=said, voice=lambda clip: score, lately=lately), whats)
 

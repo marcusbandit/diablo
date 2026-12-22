@@ -1,16 +1,18 @@
 """How talking over him without his name does: how often it is caught, how soon, what of the first words is lost, and how
-often he stops for something else (docs/ears.md, Talking over him).
+often he stops, or takes a line just after a reply, for something else (docs/ears.md, Talking over him).
 
     nice .venv-voice/bin/python -m evals.talkover [--minutes 20] [--sounds FOLDER] [--kept] [--seed 0] [--out results.json]
 
 Everybody is a computer voice (voices.py) and the reply plays through the ears' own output, an invented room, the echo
-canceller and the noise filter, into the same watch the ears use. --sounds takes a folder with a folder of recordings per kind of
-sound (coughing, typing, music, ...), which are played in the room and through the speakers in turn. --kept lets the owner's
-kept dictations do the talking, against the owner's own print; it runs on the box that keeps them, and only numbers come out.
-It needs deploy/talkover-install.sh, libspeexdsp and the speech to text the ears use. --minutes is how long the other sounds
-play in all; about a third of it is computing time on one idle core."""
+canceller and the noise filter, into the same watch the ears use. Every reply is met off its guard, as after a quiet minute,
+which is when a wrong stop is likeliest. --sounds takes a folder with a folder of recordings per kind of sound (coughing, typing,
+music, ...), which are played in the room and through the speakers in turn. --kept lets the owner's kept dictations do the
+talking, those the print is never made from, against the owner's own print; no bare stops are among them. It runs on the box
+that keeps them, and only numbers come out. It needs deploy/talkover-install.sh, libspeexdsp and the speech to text the ears
+use. --minutes is how long the other sounds play in all; about a third of it is computing time on one idle core."""
 
 import argparse
+import collections
 import json
 import sys
 from pathlib import Path
@@ -24,15 +26,19 @@ STRETCH_S = 60.0
 READ_S, PASSED_S = 0.45, 0.08
 
 
-def stretch(rng, clips, level, gap, seconds=STRETCH_S):
-    """The clips one after the other in a room of their own, with pauses, at some level each."""
+def walls(rng):
+    """Another room, for what is said or done in it away from the mic."""
     from scipy.signal import fftconvolve
 
-    out, at = np.zeros(int(seconds * RATE), dtype=np.float32), rng.uniform(3.0, 5.0)
-    walls = room.response(int(rng.integers(1 << 30)), rt60=rng.uniform(0.2, 0.5), direct=rng.uniform(0.4, 0.9))
+    ir = room.response(int(rng.integers(1 << 30)), rt60=rng.uniform(0.2, 0.5), direct=rng.uniform(0.4, 0.9))
+    return lambda clip: fftconvolve(clip, ir)[:len(clip)].astype(np.float32)
+
+
+def stretch(rng, clips, level, gap, seconds=STRETCH_S):
+    """The clips one after the other in a room of their own, with pauses, at some level each."""
+    out, at, through = np.zeros(int(seconds * RATE), dtype=np.float32), rng.uniform(3.0, 5.0), walls(rng)
     while at < seconds - 1.0:
-        clip = clips(rng)
-        clip = room.at_level(fftconvolve(clip, walls)[:len(clip)], rng.uniform(*level))
+        clip = room.at_level(through(clips(rng)), rng.uniform(*level))
         start = int(at * RATE)
         piece = clip[:len(out) - start]
         out[start:start + len(piece)] += piece
@@ -49,7 +55,7 @@ def bursts(rng):
 
 def clicks(rng):
     out = np.zeros(int(0.9 * RATE), dtype=np.float32)
-    for at in np.cumsum(rng.uniform(0.08, 0.25, 5)):
+    for at in np.cumsum(rng.uniform(0.08, 0.17, 5)):
         t = np.arange(int(0.012 * RATE)) / RATE
         piece = rng.standard_normal(len(t)) * np.exp(-t / 0.002)
         out[int(at * RATE):][:len(piece)] += piece[:len(out) - int(at * RATE)]
@@ -98,23 +104,23 @@ def onset(vad, audio):
 
 
 def his_clips(rng, count):
-    """(the clips of the owner that talk over him, the bare stops, the sounds of listening), from the kept dictations."""
+    """Clips of the owner to talk over him with, of the kept dictations those no print is made from."""
     from voice import dictation, wake
     from voice.modules.talkover import words
 
     index = dictation.load_index()["clips"]
-    names = sorted(name for name, entry in index.items() if dictation.usable(entry) and not dictation.held(name) and 3.0 <= entry.get("seconds", 0) <= 30.0)
+    names = sorted(name for name, entry in index.items() if dictation.usable(entry) and dictation.held(name) and 3.0 <= entry.get("seconds", 0) <= 30.0)
     names = [names[at] for at in rng.permutation(len(names))[:count * 4]]
     plain = lambda name: words.kind(str(index[name].get("text") or ""))
-    return [wake.read_wav(dictation.CLIPS / name)[:8 * RATE] for name in names if plain(name) != words.BACK][:count], [], []
+    return [wake.read_wav(dictation.CLIPS / name)[:8 * RATE] for name in names if plain(name) != words.BACK][:count]
 
 
 def row(name, rows):
     caught = [each for each in rows if each["caught"]]
     first = [each["first"] for each in caught if each.get("first")]
-    middle = lambda key: round(float(np.median([each[key] for each in rows if each[key] is not None] or [np.nan])), 2)
+    middle = lambda key: next((round(float(np.median(each)), 2) for each in [[row[key] for row in rows if row[key] is not None]] if each), None)
     return {"kind": name, "of": len(rows), "stopped": len(caught), "quiet_s": middle("quiet_s"), "stop_s": middle("stop_s"),
-            "first_words_kept": f"{sum(kept for kept, _ in first)}/{sum(of for _, of in first)}"}
+            "first_words_kept": f"{sum(kept for kept, _ in first)}/{sum(of for _, of in first)}", "stopped_before_a_word": sum(each["stopped_early"] for each in rows)}
 
 
 def main(argv=None):
@@ -127,7 +133,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     from voice import ears, stt
     from voice.config import load_config
-    from voice.modules.talkover import talkover, voice
+    from voice.modules.talkover import voice
     from voice.vad import SileroVAD
 
     cfg, rng = load_config(), np.random.default_rng(args.seed)
@@ -136,7 +142,7 @@ def main(argv=None):
         sys.exit("the voice model is missing: run deploy/talkover-install.sh")
     if args.kept:
         mine = voice.his()
-        talks, stops, backs = his_clips(rng, 40)
+        talks, stops, backs = his_clips(rng, 40), [], []
     else:
         mine = voice.mean([voice.embed(voices.say(line, voices.OWNER)["audio"]) for line in voices.LEARNED])
         talks, stops, backs = ([voices.say(line, voices.OWNER)["audio"] for line in lines] for lines in (voices.SAYS, voices.STOPS, voices.BACKS))
@@ -151,17 +157,19 @@ def main(argv=None):
         text = ears.transcribe(clip, cfg)
         return "" if stt.is_noise(text) else text
 
-    tools = (vad, score, read, lambda answer: PASSED_S if answer.voice == talkover.OTHER else READ_S)
-    results = []
-    for name, clips, wary in (("he talks over him", talks, False), ("the same after somebody else", talks, True), ("a bare stop", stops, False),
-                              ("mm and yeah", backs, False)):
+    tools = (vad, score, read, lambda read: READ_S if read else PASSED_S)
+    results, wrong = [], 0
+    talk_over = lambda wary: lambda *args: run.cut_in(*args, wary=wary)
+    for name, clips, scene in (("he talks over him", talks, talk_over(False)), ("the same on his guard", talks, talk_over(True)), ("just after a reply", talks, run.answer),
+                               ("a bare stop", stops, talk_over(False)), ("mm and yeah", backs, talk_over(False))):
         rows = []
         for clip in clips:
-            clip = room.at_level(clip, rng.uniform(-36.0, -22.0))
+            clip = room.at_level(clip if args.kept else walls(rng)(clip), rng.uniform(-36.0, -22.0))
             begin = onset(listen, clip)
             if begin is None:
                 continue
-            found = run.cut_in(rng, voices.replies(rng, (voices.HIM, voices.HER)[len(rows) % 2]), clip, begin, *tools, wary=wary)
+            found = scene(rng, voices.replies(rng, (voices.HIM, voices.HER)[len(rows) % 2]), clip, begin, *tools)
+            wrong += found["stopped"] if clips is backs else found["stopped_early"]
             if found["caught"]:
                 found["first"] = run.first_kept(read(found.pop("said")), read(found.pop("lead")))
             rows.append(found)
@@ -175,14 +183,15 @@ def main(argv=None):
         sound = np.zeros(int(STRETCH_S * RATE), dtype=np.float32) if clips is None else stretch(rng, clips, level, gap)
         found = run.others(rng, voices.replies(rng, (voices.HIM, voices.HER)[at % 2], STRETCH_S + 10), np.zeros_like(sound) if speakers else sound, *tools,
                            media=sound if speakers else None)
-        for each in (total.setdefault(name, {"hours": 0.0, "stops": 0, "dips": 0}), total.setdefault("in all", {"hours": 0.0, "stops": 0, "dips": 0})):
-            each["hours"] += found["seconds"] / 3600.0
-            each["stops"] += found["cuts"]
-            each["dips"] += found["hushes"]
-    for name, each in total.items():
-        results.append({"kind": name, "hours": round(each["hours"], 2), "stops": each["stops"], "stops_per_hour": round(each["stops"] / each["hours"], 2),
-                        "dips_per_hour": round(each["dips"] / each["hours"], 1)})
+        for each in (total.setdefault(name, collections.Counter()), total.setdefault("in all", collections.Counter())):
+            each.update({key: found[key] for key in ("seconds", "off_guard", "after", "cuts", "answers", "hushes")})
+    for name, each in sorted(total.items(), key=lambda item: item[0] == "in all"):
+        hours = each["seconds"] / 3600.0
+        results.append({"kind": name, "hours": round(hours, 2), "hours_off_guard": round(each["off_guard"] / 3600.0, 2), "stops": each["cuts"],
+                        "lines_taken_after": each["answers"], "dips_per_hour": round(each["hushes"] / hours, 1) if hours else None})
         print(json.dumps(results[-1]), flush=True)
+    results.append({"kind": "wrong stops in all", "stops": wrong + total["in all"]["cuts"] + total["in all"]["answers"]})
+    print(json.dumps(results[-1]), flush=True)
     if args.out:
         Path(args.out).write_text(json.dumps(results, indent=1))
 

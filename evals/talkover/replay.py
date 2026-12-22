@@ -13,6 +13,9 @@ from .room import BLOCK, RATE, STEP, MicPath
 DEVICE_S = 0.03
 BETWEEN_S = 0.25
 REPLY_S = 15.0
+AFTER_S = 4.0
+TAIL_S = 0.35
+ANSWER = "answer"
 
 
 class Clock:
@@ -36,16 +39,20 @@ class NoGate:
 
 class Looks:
     """The looks of a watch, each due after as long as it took on the desk box: the work is done at once, and the
-    answer handed over late."""
+    answer handed over late. delay(read) is how long, by whether the words were read or only the voice was heard."""
 
-    def __init__(self, delay):
-        self.delay, self.answer, self.due = delay, None, 0.0
-        self.count = 0
+    def __init__(self, delay, read):
+        self.delay, self._read, self.answer, self.due = delay, read, None, 0.0
+        self.count = self.reads = 0
+
+    def read(self, clip):
+        self.reads += 1
+        return self._read(clip)
 
     def start(self, look, stamp):
-        self.count += 1
+        self.count, before = self.count + 1, self.reads
         self.answer = look()
-        self.due = stamp + self.delay(self.answer)
+        self.due = stamp + self.delay(self.reads > before)
 
     def take(self, stamp):
         if self.answer is None or stamp < self.due:
@@ -100,39 +107,58 @@ class Player:
 def play(replies, near, vad, voice, read, ir, delay, seconds=None, media=None, make=talkover.Watch, seed=0, wary=False, floor_db=-67.0,
          stop_at_cut=False, warm_s=3.0, reply_s=REPLY_S, bend=0.0):
     """Replays it. near is the room's own sound, media what else the speakers play. A reply is as many lines as fill
-    reply_s, and each gets a watch of its own, as in the ears. Returns the events, each (seconds, what, why), the
-    watch's lead at each cut, and the seconds he was talking."""
+    reply_s. Each gets a watch of its own as in the ears, off its guard as after a quiet minute, or on it with wary, and
+    listens on for AFTER_S once it is over. Returns the events, each (seconds, what, why) with ANSWER for a line taken
+    after a reply, the watch's lead at each cut, and the seconds it listened: while he spoke, of those off its guard, and
+    after."""
     clock = Clock()
     player, path = Player(clock, replies), MicPath(ir, floor_db=floor_db, seed=seed, bend=bend)
-    looks = Looks(delay)
-    events, leads, talked = [], [], 0.0
+    looks = Looks(delay, read)
+    events, leads, heard, spoke = [], [], {"over": 0.0, "off_guard": 0.0, "after": 0.0}, -1.0
     device = np.zeros(int(DEVICE_S * RATE), dtype=np.float32)
-    watch, since, watches, lately = None, 0.0, 0, {"others": 0.0} if wary else {}
+    watch, since, watches, over = None, 0.0, 0, None
     steps = int((seconds or len(near) / RATE) * RATE) // STEP
     for n in range(steps):
         at = n * STEP
         clock.now = at / RATE
         out = player.step()
         talking = player.talking
-        talked += STEP / RATE if talking else 0.0
+        spoke = clock.now if talking else spoke
+        gated = spoke >= 0.0 and clock.now - spoke <= TAIL_S
         if media is not None and at < len(media):
             piece = media[at:at + STEP]
             out = out + np.pad(piece, (0, STEP - len(piece)))
         device = np.concatenate([device, out])
         far, device = device[:STEP], device[STEP:]
         piece = near[at:at + STEP]
-        block = path.step(far, np.pad(piece, (0, STEP - len(piece))))
-        if block is None:
+        got = path.step(far, np.pad(piece, (0, STEP - len(piece))), active=gated)
+        if got is None:
             continue
+        block, cleaned = got
         stamp = (at + STEP) / RATE
-        if not talking and watch is not None and watch.hushed_at is None and stamp - since >= reply_s:
-            watch = None
+        if over is None and not talking and watch is not None and watch.hushed_at is None and stamp - since >= reply_s:
+            watch.after()
+            over = stamp + AFTER_S
+            player.next_at = over + talkover.OPEN_S + BETWEEN_S
+        if over is not None and stamp > over and (watch is None or talking or not watch.open(stamp - over)):
+            watch = over = None
         if talking and watch is None and stamp >= warm_s:
             looks.take(float("inf"))
-            watch, since, watches = make(vad, voice, read, line=player.line, looks=looks, lately=lately), stamp, watches + 1
+            watch, since, watches = make(vad, voice, looks.read, line=player.line, looks=looks, lately={"others": stamp} if wary else {}), stamp, watches + 1
         if watch is None:
             continue
-        due = watch.feed(stamp, block)
+        usable = cleaned or not gated
+        for part, counts in (("over", usable and over is None), ("off_guard", usable and over is None and not watch.wary), ("after", usable and over is not None)):
+            heard[part] += BLOCK / RATE if counts else 0.0
+        due = watch.feed(stamp, block) if usable else watch.skip(stamp, block)
+        if over is not None:
+            if due == talkover.CUT:
+                events.append((round(stamp, 3), ANSWER, watch.why))
+                leads.append((stamp, watch.taken(), watch.last))
+                watch = None
+                if stop_at_cut:
+                    break
+            continue
         if due is None:
             continue
         events.append((round(stamp, 3), due, watch.why if due != talkover.HUSH else ""))
@@ -146,7 +172,7 @@ def play(replies, near, vad, voice, read, ir, delay, seconds=None, media=None, m
             watch = None
             if stop_at_cut:
                 break
-        if player.over and not talking:
+        if player.over and not talking and over is None:
             break
     path.close()
-    return SimpleNamespace(events=events, leads=leads, talked=talked, looks=looks.count, seconds=clock.now, replies=watches)
+    return SimpleNamespace(events=events, leads=leads, looks=looks.count, replies=watches, **heard)

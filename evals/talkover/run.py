@@ -1,7 +1,8 @@
 """The scenes and what comes of them.
 
-A cut-in is the owner starting to talk at some moment of a reply; it is caught when the reply stops within LATE_S.
-Everything else is a stretch of replies with something else in the room, in which any stop is a false one. Every
+A cut-in is the owner starting to talk at some moment of a reply; it is caught when the reply stops within LATE_S. An
+answer is the same just after one ended. Everything else is a stretch of replies with something else in the room, in
+which any stop, and any answer taken after one, is a false one, as is a stop before the owner has said a word. Every
 scene draws its own room, how loud the speakers are in the mic and how much they distort, and where in the reply it begins.
 """
 
@@ -19,6 +20,8 @@ RATE = room.RATE
 LATE_S = 4.0
 ECHO_DB = (-52.0, -34.0)
 BEND = (1.0, 3.0)
+START_S = 0.3
+BEFORE_S = 0.5
 
 
 def heard_words(text):
@@ -43,16 +46,35 @@ def speakers_in(rng, reply, response=None):
 
 def cut_in(rng, replies, clip, onset_s, vad, voice, read, delay, response=None, bed=None, media=None, seconds=7.0, wary=False):
     """One cut-in: the clip, whose first word starts onset_s in, begins somewhere in the reply."""
-    at = rng.uniform(4.0, 6.0)
+    return _he_talks(rng, replies, clip, onset_s, rng.uniform(4.0, 6.0), vad, voice, read, delay, response, bed, media, seconds, wary=wary)
+
+
+def answer(rng, replies, clip, onset_s, vad, voice, read, delay, response=None, bed=None, media=None, seconds=7.0):
+    """The same up to 3 s after the end of a reply of its first line or two."""
+    lines, long = [], 0
+    for each in replies:
+        lines.append(each["audio"])
+        long += len(each["audio"])
+        if long >= 5 * RATE:
+            break
+    said = {"audio": np.concatenate(lines), "words": []}
+    at = START_S + long / RATE + rng.uniform(0.0, 3.0)
+    return _he_talks(rng, [said], clip, onset_s, at, vad, voice, read, delay, response, bed, media, seconds, reply_s=1.0)
+
+
+def _he_talks(rng, replies, clip, onset_s, at, vad, voice, read, delay, response, bed, media, seconds, **how):
     near = np.zeros(int((at + seconds) * RATE), dtype=np.float32) if bed is None else bed[:int((at + seconds) * RATE)].copy()
-    start = int((at - onset_s) * RATE)
+    clip = clip[max(0, int((onset_s - BEFORE_S) * RATE)):]
+    start = int((at - min(onset_s, BEFORE_S)) * RATE)
     piece = clip[:len(near) - start]
     near[start:start + len(piece)] += piece
     played = replay.play(replies, near, vad, voice, read, speakers_in(rng, replies[0]["audio"], response), delay, stop_at_cut=True, media=media,
-                         seed=int(rng.integers(1 << 31)), wary=wary, bend=rng.uniform(*BEND))
+                         seed=int(rng.integers(1 << 31)), bend=rng.uniform(*BEND), **how)
+    stops = (talkover.CUT, replay.ANSWER)
     hush = next((t for t, what, _ in played.events if what == talkover.HUSH and t >= at), None)
-    stop = next((t for t, what, _ in played.events if what == talkover.CUT and t >= at), None)
+    stop = next((t for t, what, _ in played.events if what in stops and t >= at), None)
     row = {"caught": stop is not None and stop - at <= LATE_S, "early": any(t < at for t, _, _ in played.events),
+           "stopped_early": any(t < at for t, what, _ in played.events if what in stops), "stopped": bool(played.leads),
            "quiet_s": None if hush is None else hush - at, "stop_s": None if stop is None else stop - at,
            "events": [(round(t - at, 2), what, why) for t, what, why in played.events]}
     if row["caught"]:
@@ -67,7 +89,8 @@ def others(rng, replies, near, vad, voice, read, delay, response=None, media=Non
     played = replay.play(replies, near, vad, voice, read, speakers_in(rng, first, response), delay, media=media,
                          seed=int(rng.integers(1 << 31)), bend=rng.uniform(*BEND))
     count = collections.Counter(what for _, what, _ in played.events)
-    return {"seconds": played.seconds, "talked": played.talked, "hushes": count[talkover.HUSH], "cuts": count[talkover.CUT], "looks": played.looks,
+    return {"seconds": played.over, "off_guard": played.off_guard, "after": played.after, "hushes": count[talkover.HUSH], "cuts": count[talkover.CUT],
+            "answers": count[replay.ANSWER], "looks": played.looks,
             "why": collections.Counter(why for _, what, why in played.events if what == talkover.GO_ON),
             "said": [(round(t, 1), last.score, last.text) for t, _, last in played.leads],
             "held": sum(b - a for (a, what, _), (b, _, _) in zip(played.events, played.events[1:]) if what == talkover.HUSH)}

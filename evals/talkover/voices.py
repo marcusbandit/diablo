@@ -52,7 +52,9 @@ def say(text, voice):
     pcm, words = kokoro.Client().say(text, voice)[:2]
     audio = resample_poly(np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0, 2, 3).astype(np.float32)
     CACHE.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(kept, audio=audio, words=json.dumps(words or []))
+    fresh = kept.with_suffix(f".{os.getpid()}.npz")
+    np.savez_compressed(fresh, audio=audio, words=json.dumps(words or []))
+    os.replace(fresh, kept)
     return {"audio": audio, "words": words or []}
 
 

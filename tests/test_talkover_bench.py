@@ -30,10 +30,13 @@ class ToneVAD:
 
 
 class Canceller:
-    """Takes the echo out: the bench's own mic is behind the speakers by the lead alone."""
+    """Leaves the echo in: it is far under everybody else in here."""
 
     def process(self, mic, far):
         return mic
+
+    def reset(self):
+        pass
 
     def close(self):
         pass
@@ -44,7 +47,9 @@ def voice(clip):
 
 
 def reply(seconds=8.0, lines=3):
-    return [{"audio": tone(200.0, seconds), "words": [["word", n, n + 0.8] for n in range(int(seconds))]} for _ in range(lines)]
+    rng = np.random.default_rng(5)
+    return [{"audio": (0.1 * rng.standard_normal(int(seconds * RATE))).astype(np.float32), "words": [["word", n, n + 0.8] for n in range(int(seconds))]}
+            for _ in range(lines)]
 
 
 class TestRoom(unittest.TestCase):
@@ -65,7 +70,7 @@ class TestScenes(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
         self.rng = np.random.default_rng(0)
-        self.tools = (ToneVAD(), voice, lambda clip: "turn the lamp off", lambda answer: 0.3)
+        self.tools = (ToneVAD(), voice, lambda clip: "turn the lamp off", lambda read: 0.3 if read else 0.08)
 
     def test_a_cut_in_is_caught_and_timed_from_the_first_word(self):
         clip = np.concatenate([np.zeros(RATE // 2, dtype=np.float32), tone(HIM, 3.0)])
@@ -75,6 +80,26 @@ class TestScenes(unittest.TestCase):
         self.assertLess(found["quiet_s"], 0.4)
         self.assertLess(found["stop_s"], 1.4)
         self.assertGreater(strength(found["lead"], HIM), 0.02)
+        self.assertFalse(found["stopped_early"])
+
+    def test_a_first_word_far_into_the_clip_is_no_harder(self):
+        clip = np.concatenate([np.zeros(8 * RATE, dtype=np.float32), tone(HIM, 3.0)])
+        self.assertTrue(run.cut_in(self.rng, reply(), clip, 8.0, *self.tools)["caught"])
+
+    def test_an_answer_just_after_a_reply_is_caught_too(self):
+        clip = np.concatenate([np.zeros(RATE // 2, dtype=np.float32), tone(HIM, 3.0)])
+        found = run.answer(self.rng, reply(), clip, 0.5, *self.tools)
+        self.assertTrue(found["caught"])
+        self.assertEqual(found["events"][-1][1], replay.ANSWER)
+
+    def test_his_voice_where_nobody_should_be_heard_is_counted(self):
+        near = np.zeros(40 * RATE, dtype=np.float32)
+        near[6 * RATE:8 * RATE] = tone(HIM, 2.0)
+        self.assertEqual(run.others(self.rng, reply(lines=5), near, *self.tools)["cuts"], 1)
+        near = np.zeros(40 * RATE, dtype=np.float32)
+        near[int(19.8 * RATE):int(22.8 * RATE)] = tone(HIM, 3.0)
+        found = run.others(self.rng, reply(18.0, lines=2), near, *self.tools)
+        self.assertEqual((found["cuts"], found["answers"]), (0, 1))
 
     def test_somebody_else_is_a_dip_and_no_stop(self):
         near = np.zeros(20 * RATE, dtype=np.float32)
@@ -83,6 +108,7 @@ class TestScenes(unittest.TestCase):
         self.assertEqual((found["hushes"], found["cuts"]), (1, 0))
         self.assertGreater(found["held"], 0.1)
         self.assertEqual(dict(found["why"]), {"somebody else": 1})
+        self.assertLess(found["off_guard"], found["seconds"])
 
     def test_every_reply_is_listened_to_by_a_watch_of_its_own(self):
         made = []
@@ -91,8 +117,11 @@ class TestScenes(unittest.TestCase):
             made.append(talkover.Watch(*args, **kwargs))
             return made[-1]
 
-        replay.play(reply(4.0, lines=9), np.zeros(38 * RATE, dtype=np.float32), *self.tools[:3], room.response(0) * 0.01, self.tools[3], make=make, reply_s=10.0)
+        played = replay.play(reply(4.0, lines=9), np.zeros(46 * RATE, dtype=np.float32), *self.tools[:3], room.response(0) * 0.05, self.tools[3], make=make, reply_s=10.0)
         self.assertEqual(len(made), 3)
+        self.assertGreater(played.over, 20.0)
+        self.assertGreater(played.after, 2 * replay.AFTER_S - 0.5)
+        self.assertEqual(played.over, played.off_guard)
 
     def test_the_first_words_kept(self):
         self.assertEqual(run.first_kept("Can you turn it down?", "you turn it down"), (2, 3))

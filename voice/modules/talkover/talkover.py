@@ -263,7 +263,7 @@ class Watch:
             self.lately["others"] = answer.upto
             return self._go_on("somebody else")
         said = words.kind(answer.text, self.near)
-        near_enough = said == words.STOP and not self.wary and answer.score is not None and answer.score >= STOP_BAR
+        near_enough = said == words.STOP and words.only_stop(answer.text) and not self.wary and answer.score is not None and answer.score >= STOP_BAR
         if not near_enough and (answer.voice != HIS or said not in (words.STOP, words.WORDS)):
             return None
         if said == words.WORDS and self.heard_s < SPOKEN_S:

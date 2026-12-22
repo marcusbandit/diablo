@@ -1,6 +1,8 @@
 """The desk in numbers: his voice from the speakers through a room to the mic, whatever else is in the room, and
-the mic's own path, the echo canceller and the noise filter, block by block as the ears run them."""
+the mic's own path, the echo canceller lined up as voice/echo.py does it and the noise filter, block by block as the
+ears run them."""
 
+import collections
 import ctypes
 
 import numpy as np
@@ -10,6 +12,7 @@ from voice import echo
 RATE = 16000
 STEP = 320
 BLOCK = 1280
+LATE_S = 0.07
 
 
 def db(audio):
@@ -101,29 +104,37 @@ def noise_filter():
 
 
 class MicPath:
-    """What the ears hear: the speakers through the room, plus the room's own sound, cleaned as voice/ears.py Mic does.
-    bend is how much the speakers distort (2 puts it about 30 dB under a loud line), which no canceller takes out."""
+    """What the ears hear: the speakers through the room, LATE_S after the tap has them, plus the room's own sound,
+    cleaned as voice/ears.py Mic does. bend is how much the speakers distort (2 puts it about 30 dB under a loud line),
+    which no canceller takes out."""
 
-    def __init__(self, ir, floor_db=-67.0, seed=0, canceller=None, bend=0.0):
+    def __init__(self, ir, floor_db=-67.0, seed=0, bend=0.0):
         self.room, self.rng, self.bend = Convolver(ir), np.random.default_rng(seed), bend
         self.floor = 10.0 ** (floor_db / 20.0)
-        self.canceller = echo.Speex() if canceller is None else canceller
+        self.reference = echo.Reference()
+        self.echo = echo.Echo(reference=self.reference, canceller=echo.Speex(), worker=False)
         self.filter = noise_filter()
-        self.lead = int(echo.LEAD_S * RATE)
-        self.late = np.zeros(self.lead, dtype=np.float32)
-        self.block = []
+        self.late = np.zeros(int(LATE_S * RATE), dtype=np.float32)
+        self.now, self.block, self.pieces = 0.0, [], collections.deque(maxlen=BLOCK // STEP + 1)
 
-    def step(self, far, near):
-        """One 20 ms step. The mic runs LEAD_S behind the reference, as the ears line them up. A block of 80 ms, or None."""
+    def step(self, far, near, active=True):
+        """One 20 ms step, active while he is heard. A block of 80 ms and whether all of it was cleaned, or None."""
+        self.now += STEP / RATE
+        self.reference.feed(far, self.now)
         heard = self.room.step(np.tanh(self.bend * far) / self.bend if self.bend else far) + near + self.floor * self.rng.standard_normal(STEP).astype(np.float32)
         self.late = np.concatenate([self.late, np.clip(heard, -1.0, 1.0)])
         mic, self.late = self.late[:STEP], self.late[STEP:]
-        self.block.append(self.filter.step(self.canceller.process(mic, far)))
+        clean = self.echo.clean(mic, self.now, active=active)
+        if self.echo._wake.is_set():
+            self.echo._wake.clear()
+            self.echo.align()
+        self.pieces.append(clean is not None)
+        self.block.append(self.filter.step(mic if clean is None else clean))
         if len(self.block) < BLOCK // STEP:
             return None
         block, self.block = np.concatenate(self.block), []
-        return block
+        return block, len(self.pieces) == self.pieces.maxlen and all(self.pieces)
 
     def close(self):
         self.filter.close()
-        self.canceller.close()
+        self.echo.canceller.close()
