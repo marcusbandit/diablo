@@ -14,4 +14,5 @@ PART = Part(
     panels=(Panel("home", "lights", order=20),),
     doc="docs/setup.md",
     routes=".routes:router",
+    keys=("hue_bridge_ip", "hue_app_key"),
 )

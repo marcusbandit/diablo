@@ -37,4 +37,5 @@ PART = Part(
     settings=SETTINGS,
     tables=".store:TABLES",
     routes=".routes:router",
+    keys=("meals",),
 )
