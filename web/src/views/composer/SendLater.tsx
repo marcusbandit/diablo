@@ -73,18 +73,29 @@ function Times({ onPick }: { onPick: (due: string, zone: string) => void }) {
 }
 
 /** Beside Send: the message he wrote goes out at a time he picks. */
-export function SendLater({ text, ready, onTake, onBack }: { text: string; ready: boolean; onTake: () => void; onBack: (text: string) => void }) {
+export function SendLater({ text, ready, editing, onTake, onBack }: { text: string; ready: boolean; editing: boolean; onTake: () => void; onBack: (text: string) => void }) {
   const { hub } = useHub();
   const toast = useToast();
-  const box = useRef<string | null>(text);
-  useEffect(() => {
-    box.current = text;
-    return () => {
-      box.current = null;
-    };
-  }, [text]);
+  const [back, setBack] = useState("");
+  const left = useRef(false);
+  const waiting = useRef("");
+  waiting.current = back;
 
-  // The box is his again at once, as with Send. What the hub refuses comes back in front of what he wrote since.
+  // What the hub refused goes in front of what he wrote since, and never into a message he is editing.
+  useEffect(() => {
+    if (!back || editing) return;
+    setBack("");
+    onBack(putBack(back, text));
+  }, [back, editing, text, onBack]);
+
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+      if (waiting.current) writeDraft("diablo", putBack(waiting.current, readDraft("diablo")));
+    };
+  }, []);
+
   const schedule = async (due: string, zone: string, close: () => void) => {
     const taken = text.trim();
     if (!taken) return;
@@ -95,8 +106,8 @@ export function SendLater({ text, ready, onTake, onBack }: { text: string; ready
       toast(goesOut(made.next ?? "", zone));
     } catch (e) {
       toast(errorText(e), "fail");
-      if (box.current === null) writeDraft("diablo", putBack(taken, readDraft("diablo")));
-      else onBack(putBack(taken, box.current));
+      if (left.current) writeDraft("diablo", putBack(taken, readDraft("diablo")));
+      else setBack((earlier) => (earlier ? putBack(earlier, taken) : taken));
     }
   };
 

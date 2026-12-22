@@ -118,7 +118,7 @@ export function Composer({
           <ModelPill brain={brain} />
         </div>
         <div className="composer-actions">
-          {sectionKey === "diablo" ? <SendLater text={value} ready={canSend && !files.files.length} onTake={take} onBack={onChange} /> : null}
+          {sectionKey === "diablo" ? <SendLater text={value} ready={canSend && !files.files.length && !target} editing={target?.kind === "edit"} onTake={take} onBack={onChange} /> : null}
           <SendButton running={running} canSend={canSend} onStop={onStop} />
         </div>
       </div>
