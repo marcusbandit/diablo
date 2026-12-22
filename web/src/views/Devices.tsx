@@ -82,9 +82,9 @@ function DeviceRow({ device, now, onApprove, onRevoke }: RowProps) {
       </div>
       {asking ? (
         <span className="confirm">
-          <span>Lock {device.name} out?</span>
+          <span>Block {device.name}?</span>
           <button type="button" className="button danger small" onClick={() => onRevoke(device).finally(() => setAsking(false))}>
-            Revoke
+            Block
           </button>
           <button type="button" className="button small" onClick={() => setAsking(false)}>
             Keep
@@ -97,8 +97,8 @@ function DeviceRow({ device, now, onApprove, onRevoke }: RowProps) {
               Approve
             </button>
           ) : null}
-          <button type="button" className="button small" onClick={() => setAsking(true)} title={`Lock ${device.name} out of the hub`}>
-            Revoke
+          <button type="button" className="button small" onClick={() => setAsking(true)} title={`Block ${device.name}`}>
+            Block
           </button>
         </span>
       )}
@@ -156,7 +156,7 @@ export function Devices() {
         signOut();
         return;
       }
-      toast(`${d.name} is locked out`);
+      toast(`${d.name} is blocked`);
       load();
     } catch (e) {
       toast(errorText(e), "fail");
@@ -219,7 +219,7 @@ export function Devices() {
         <h2>{HERE.title}</h2>
         {leaving ? (
           <span className="confirm">
-            <span>Forget the key and lock {HERE.name} out?</span>
+            <span>Forget the key and block {HERE.name}?</span>
             <button type="button" className="button danger small" onClick={unpair}>
               Unpair
             </button>

@@ -253,13 +253,13 @@ def devices_text():
         lines.append(f"{row['id']}. {row['name']}, last seen {seen}{WAITS if row['waits'] else ''}")
     if any(row["waits"] for row in rows):
         lines.append("/devices approve <number> makes a waiting one yours.")
-    lines.append("/devices revoke <number> locks one out.")
+    lines.append("/devices revoke <number> blocks one.")
     return "\n".join(lines)
 
 
 def revoked_text(ids):
     head, rest = ids[0], ids[1:]
-    text = f"Device {head} is locked out."
+    text = f"Device {head} is blocked."
     if rest:
         text += " So are the devices it paired: " + ", ".join(str(i) for i in rest) + "."
     return text
