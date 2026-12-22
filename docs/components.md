@@ -152,6 +152,23 @@ reference, `".file:name"` in the same folder:
   - `meal asks`, `()`, and `creatine answers`, `(days)`: when he was asked about food, and what he said.
   - `card question`, `(show)`: the open question a card on his desktop belongs to.
   - `words said`, `()`: how he says each word he practised.
+  - `pack questions`, `(on, live)`, and `pack picks`, `(on, answer, sure, names)`: what the part has Jev ask about a line, and the packs that follow from it.
+  - `question`, `(question)`: a question was asked, answered or taken back (hub/questions.py).
+  - `action <kind>`, `(question)`: carries out his answer to a question of that kind (hub/deliver.py). It raises
+    `questions.Refused` when it cannot.
+  - `persona asking`, `(question)`: who asked, when the question itself does not say.
+  - `mail fields`, `(fields, address, name)`: the fields and the account of a card that asks his yes to a mail.
+  - `copy out`, `async (text, markup, buttons, objects)`: sends a copy of a message for him somewhere else.
+  - `screen event`, `(event)`: reads each event before it goes out and gives it back, with what is on his desktop now.
+  - `at desk`, `(now)`, and `phone report`, `(wait)`: whether he is at his desk, and where his phone is.
+  - `desktop name`, `()`: the machine he calls his computer.
+  - `new thread line`, `(text)`: what a line that asks for a new work thread says, or None.
+  - `title in T3`, `(action)`, `machine up`, `(machine)`, and `card held`, `(task, now)`: what the core asks about work in T3.
+  - `restart reasons`, `()`: what a restart of the hub would cut off now.
+  - `reminders ahead`, `()`: the reminders to come.
+  - `notes`, `(words, count)`: his notes that hold these words.
+  - `out of credits`, `()`: a paid voice or model said its money is gone.
+  - `handoff`, `(handoff)`: a line for the brain about work it hands on.
 - `needs` may name another part with `component("<id>")`. A part imports the core and the parts it
   needs, nothing else, and the core imports no part.
 
