@@ -24,6 +24,7 @@ from playwright.sync_api import sync_playwright
 WEB = Path(__file__).resolve().parent.parent
 TOKEN = "invented-token-0123456789"
 SETTLE_MS = 1500
+EARLY_MS = 5000
 ADDRESS = "#/search/invented-words"  # what the app's own address may hold
 
 
@@ -427,7 +428,7 @@ def main(browser_name):
 
         them.seen.clear()
         before = them.connections
-        page = run(made["docs"]["links"], settle=2500)
+        page = run(made["docs"]["links"], settle=EARLY_MS)
         got = next((data["got"] for mine, data in page.evaluate("said") if mine and "got" in data), {})
         check("the page of links ran", got.get("done") is True, got)
         check("it holds no frame", got.get("frames") == 0, got)
@@ -610,8 +611,8 @@ def main(browser_name):
         page.close()
         them.seen.clear()
         before = them.connections
-        page = run(pages["links"], host="/open/")
-        for _ in range(50):
+        page = run(pages["links"], host="/open/", settle=0)
+        for _ in range(EARLY_MS // 200):
             if them.connections > before:
                 break
             page.wait_for_timeout(200)
