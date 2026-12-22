@@ -402,9 +402,8 @@ def _open(db_path):
     from . import history
 
     history.install(conn)
-    from . import changes
-
-    changes.trim(conn)
+    for run in openers:
+        run(conn)
     return conn
 
 
@@ -578,6 +577,7 @@ def replay(messages, facts):
 
 
 listeners = []
+openers = []  # called with the connection each time the database is opened
 
 
 def _stored_meta(meta):

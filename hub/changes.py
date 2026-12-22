@@ -142,6 +142,9 @@ def trim(conn):
         conn.commit()
 
 
+db.openers.append(trim)
+
+
 def _last(conn):
     row = conn.execute("SELECT seq, mark FROM changes ORDER BY seq DESC LIMIT 1").fetchone() if _logged(conn) else None
     return (row["seq"], row["mark"]) if row else None
