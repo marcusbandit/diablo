@@ -1,4 +1,4 @@
-"""The chat apps of the fake hub. Each is the fake of its tests (tests/fakeslack.py, tests/fakediscord.py, tests/fakewhatsapp.py), in this process, set up
+"""The chat apps of the fake hub. Each is the fake of its tests (tests/fakeslack.py, tests/fakediscord.py, tests/fakewhatsapp.py, tests/fakesignal.py), in this process, set up
 with the tokens at the top of that file. The code of the page is sent to the bot by itself a few seconds after it is made."""
 
 import asyncio
@@ -17,10 +17,12 @@ sys.path.append(str(Path(__file__).resolve().parents[2] / "tests"))
 
 import fakediscord  # noqa: E402
 import fakeslack  # noqa: E402
+import fakesignal  # noqa: E402
 import fakewhatsapp  # noqa: E402
 
 SENDS_S = 6
 _kept = set()
+_whatsapp, _signal = fakewhatsapp.Bridge(), fakesignal.Bridge()
 
 
 async def pairs(app, kept, open_, send):
@@ -84,36 +86,60 @@ def picture(across=33, scale=8):
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
 
 
-async def whatsapp():
-    from hub import tts
-    from hub.parts.chats import keeping, program
-    from hub.parts.whatsapp import bridge, line
-
-    fake = fakewhatsapp.Bridge()
-    fakewhatsapp.PNG = picture()
-    bridge.transport = httpx.MockTransport(fake)
-    program.running, program.room, tts._ffmpeg = fake.running, lambda: 2000, lambda: "/bin/true"
+def programs(**each):
+    """Gives each program its fake: nothing is fetched, and nothing is started."""
+    from hub.parts.chats import program
 
     async def ready(which):
         await asyncio.sleep(1)
         return program.folder(which) / "program"
 
-    program.ready = ready
+    def running(path, *args, **more):
+        return each[path.parent.name].running(path, *args, **more)
 
-    async def scans():
-        while True:
-            await asyncio.sleep(0.5)
-            if keeping.state("whatsapp").scan:
-                await asyncio.sleep(SENDS_S)
-                with contextlib.suppress(Exception):
-                    await fake.scans()
+    program.ready, program.running, program.room = ready, running, lambda: 2000
 
-    _kept.add(asyncio.create_task(scans()))
+
+async def scans(app, scan):
+    """His phone, which scans a code a few seconds after it is there."""
+    from hub.parts.chats import keeping
+
+    while True:
+        await asyncio.sleep(0.5)
+        if keeping.state(app).scan:
+            await asyncio.sleep(SENDS_S)
+            with contextlib.suppress(Exception):
+                await scan()
+
+
+async def whatsapp():
+    from hub import tts
+    from hub.parts.whatsapp import bridge, line
+
+    fake = _whatsapp
+    fakewhatsapp.PNG = picture()
+    bridge.transport = httpx.MockTransport(fake)
+    tts._ffmpeg = lambda: "/bin/true"
+    _kept.add(asyncio.create_task(scans("whatsapp", fake.scans)))
     await pairs("whatsapp", asyncio.create_task(line.run()), lambda: line.now["me"],
                 lambda code, n: fake.tells("message", fakewhatsapp.message(code, id=f"IN{n}")))
 
 
+async def signal():
+    from hub.parts.signal import line
+
+    async def scan():
+        _signal.scans()
+
+    async def send(code, n):
+        _signal.tells(fakesignal.message(code, at=1700000001000 + n))
+
+    _kept.add(asyncio.create_task(scans("signal", scan)))
+    await pairs("signal", asyncio.create_task(line.run()), lambda: line.now["me"], send)
+
+
 def start():
-    for each in (slack, discord, whatsapp):
+    programs(whatsapp=_whatsapp, signal=_signal)
+    for each in (slack, discord, whatsapp, signal):
         task = asyncio.create_task(each())
         _kept.add(task)
