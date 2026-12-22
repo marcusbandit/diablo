@@ -1,4 +1,4 @@
-from ...part import Loop, Module, Panel, Part, Row, program
+from ...part import Loop, Module, Panel, Part, Reply, Row, program
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -14,6 +14,8 @@ PART = Part(
     charter=".charter:CHARTER",
     loops=(Loop("due reminders", "...duereminders:run"), Loop("schedules", ".schedules:run")),
     hooks={
+        "turn note": ".turns:note",
+        "reminders open": "...duereminders:open_note",
         "notice": "...duereminders:notice",
         "card question": "...duereminders:card_question",
         "question": "...duereminders:on_question",
@@ -34,4 +36,5 @@ PART = Part(
         Row("upcoming.enabled", "speaks", "Mentions what is coming up"),
     ),
     keys=("reminders",),
+    replies=(Reply(".said:reminded", 30), Reply(".said:carded", 55)),
 )

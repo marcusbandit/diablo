@@ -6,7 +6,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import brains, duty, events, lockguard, mailack, mailbox, parcels, settings
+from hub import duty, events, lockguard, mailack, mailbox, parcels, settings, turnnotes
 from hub.modules import mail as mail_module
 from hub.modules import parcels as parcel_module
 from tests.test_mailbox import MailCase, passing
@@ -286,12 +286,12 @@ class TestVoiceAndDesk(ParcelCase):
         standby = mock.patch.object(duty, "is_standby", return_value=False)
         standby.start()
         self.addCleanup(standby.stop)
-        text, ids = brains.mail_note("main", False, lockguard.Guard())
-        self.assertIn("parcels that moved", text)
-        self.assertTrue(all(str(i).startswith("p") for i in ids))
-        brains.mail_heard(ids, True)
+        news = turnnotes.news("main", False, lockguard.Guard())
+        self.assertIn("parcels that moved", news.text)
+        self.assertEqual(len(news.found), 1)
+        news.heard(True)
         self.assertEqual(parcels.note_for_turn(self.now + 3600), ("", []))
-        self.assertEqual(brains.mail_note("main", False, lockguard.Guard(restricted=True)), ("", []))
+        self.assertEqual(turnnotes.news("main", False, lockguard.Guard(restricted=True)).text, "")
 
     def test_one_card_per_parcel_with_its_timeline(self):
         parcels.record("gls", "029400000002", "Other Shop", now=self.now)

@@ -66,6 +66,12 @@ def writable():
     return {route for part in PARTS for route in part.writable}
 
 
+def replies():
+    """The functions that may answer a line of his at once (hub/hisline.py), in the order they try."""
+    listed = [(reply.order, part.load(reply.run)) for part in PARTS for reply in part.replies]
+    return [run for _, run in sorted(listed, key=lambda one: one[0])]
+
+
 def always_open():
     """The paths a standby answers itself, also while the main hub is up."""
     return {path for part in PARTS for path in part.always_open}

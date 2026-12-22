@@ -146,6 +146,15 @@ reference, `".file:name"` in the same folder:
   - `calendar card`, `(variant)`: the calendar as a card for his desktop. It raises a ValueError with the reason when there is none.
   - `health records`, `(kinds, since, until)`: what a watch or phone recorded, for when he got up.
   - `last heard`, `()`: when he last spoke in the part's own conversation, or None.
+  - `turn note`, `(asked)`: a line for the brain on how things stand, as a `Note` with its place among the others
+    (hub/turnnotes.py). `news`, `()`: what he has not heard yet, as the line and a function that is told whether that
+    turn answered him.
+  - `tour`, `(conv, text)`: a note that turns the line into a tour of what the hub can do.
+  - `shown in turn`, `(conv, since, turn)`: the cards the tools of a turn showed him, each handed out once.
+  - `session servers`, `()`: MCP servers a claude session gets beside the hub's own, and `keep warm`, `()`: what to look
+    up again while nothing runs.
+  - `session watcher`, `(conv)`: makes an object whose `note(event)` gets every event of one session.
+  - `reminders open`, `()`: the reminders that came due and wait on him, for the brain.
   - `packs needed`, `(text, machine, state)`: the names of the packs a line needs for sure.
   - `rows replaced`, `()`: a standby got rows from the main hub, so what a part keeps in memory of them is old.
   - `phone command`, `async (spec)`: gives his phone a command and says how it went (hub/deliver.py).
@@ -189,6 +198,21 @@ reference, `".file:name"` in the same folder:
   - `tool guards`, `()`: a PreToolUse entry the part puts in front of a claude session's tools (hub/lockguard.py).
   - `instead of Gmail`, `()`: which tools reach his mail, for a call to the Gmail connector, which is always refused.
   - `clip judged`, `(job, contour, found)`: how he said a word (hub/accent.py).
+  - `clip expected`, `(named, early)`: the question a recording from a client answers, as an object with `asks(readings)`, what
+    speech to text listens for, and `answer(text, readings)`, what the client gets beside the words; and `clip heard`,
+    `(text, readings, wav)`: a recording was written down.
+  - `words to say`, `(text)`: the words of a reply on their way to a voice, given back as they are to be said, and
+    `recording in`, `(text)`: the words before, a recording to play, and the words after.
+  - `reply voice`, `(persona, turn, done)`: the voice a reply is said in; `done` when all of it was said.
+  - `line kept`, `(out)`, and `unheard line`, `(entry)`: whether a line of his went into the part's own session, and whether one
+    that nothing came of was kept there.
+  - `after reply`, `async (out, source, section, aloud)`: gets the reply of every chat turn and gives it back, with what it adds.
+  - `beside the line`, `(text, desktop)`: what the brain should know beside a line said at the desk, such as things to pick from.
+  - `about to speak`, `()`: he is about to say something.
+  - `setting changed`, `(key)`: a setting was written.
+- `replies` are the lines of his the part answers at once, before the brain has the turn, as `Reply(".said:boil", 90)`. The
+  function gets a `Line` (hub/hisline.py) and answers with `line.reply(...)`, or with None when the line is not for it. It
+  asks itself whether the line is `plain`, `alone` or an answer to something else. A lower order tries first.
 - `quick` names a `Quick` (hub/quick.py): the plain orders the part carries out at once, with no brain in
   it. It holds what Jev may pick for them, `picks`, which says whether a line is one, and `run`, which does
   it and answers with a `Done`, or with None when the brain should have the line.

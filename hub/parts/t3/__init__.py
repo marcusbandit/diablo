@@ -1,4 +1,4 @@
-from ...part import Loop, Part, Room, Row, any_of, setting, t3
+from ...part import Loop, Part, Reply, Room, Row, any_of, setting, t3
 from .packs import PACKS
 from .settings import SETTINGS
 from .tools import TOOLS
@@ -14,6 +14,9 @@ PART = Part(
     charter=".charter:CHARTER",
     packs=PACKS,
     hooks={
+        "session servers": "...t3link:mcp_servers",
+        "keep warm": "...t3link:refresh_tools",
+        "session watcher": "...autowatch:Watcher",
         "pack questions": ".packs:ask",
         "pack picks": ".packs:pick",
         "packs needed": ".packs:needed",
@@ -28,6 +31,8 @@ PART = Part(
         "tool guards": "...fullsend:hook_entry",
         "let go": "...t3settle:let_go",
         "new thread line": "...newthread:command",
+        "beside the line": ".said:beside",
+        "about to speak": "...t3threads:voice_threads",
     },
     offers={"t3link": "...t3link", "t3settle": "...t3settle"},
     tables=".store:TABLES",
@@ -45,4 +50,5 @@ PART = Part(
         Row("checkins.t3", "speaks", "Tells you when T3 Code needs you"),
     ),
     keys=("t3",),
+    replies=(Reply(".said:settled", 50), Reply(".said:opened", 70)),
 )

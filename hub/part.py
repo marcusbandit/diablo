@@ -228,6 +228,15 @@ class Row:
 
 
 @dataclass(frozen=True)
+class Reply:
+    """A line of his the part can answer at once, with no brain turn (hub/hisline.py). `run` is an async function
+    that takes the Line and gives the reply, or None when the line is not for it. A lower order tries first."""
+
+    run: str
+    order: int = 100
+
+
+@dataclass(frozen=True)
 class Part:
     id: str
     title: str
@@ -255,13 +264,14 @@ class Part:
     charter: str = ""
     uses: tuple = ()
     quick: str = ""
+    replies: tuple = ()
     # Its rows on the settings page, and how the keys of its settings start.
     page: tuple = ()
     keys: tuple = ()
 
     @property
     def references(self):
-        return tuple(ref for ref in (self.tables, self.upgrade, self.routes, self.open_routes, self.charter, self.quick, *(loop.run for loop in self.loops), *(module.file for module in self.modules), *(ref for name in self.hooks for ref in self.answers(name)), *self.offers.values(),
+        return tuple(ref for ref in (self.tables, self.upgrade, self.routes, self.open_routes, self.charter, self.quick, *(loop.run for loop in self.loops), *(reply.run for reply in self.replies), *(module.file for module in self.modules), *(ref for name in self.hooks for ref in self.answers(name)), *self.offers.values(),
                                  *(ref for pack in self.packs if isinstance(pack, Pack) for ref in (pack.text, pack.render))) if ref)
 
     def answers(self, name):

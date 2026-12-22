@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import httpx
 from fastapi.testclient import TestClient
 
-from hub import agent, artifacts, brains, db, devices, duty, events, files, lockguard, mcp_server, packs, questions, server, standby, streamer, tools, web
+from hub import agent, artifacts, brains, db, devices, duty, events, files, lockguard, mcp_server, packs, parts, questions, server, standby, streamer, tools, web
 from hub.parts.artifacts import tool
 
 TOKEN = "test-token"
@@ -308,9 +308,9 @@ class TestReplies(Case):
         self.assertIn("deleted", self.call("artifact_show", id=made["id"]))
 
     def test_both_reply_paths_claim_them(self):
-        source = Path(brains.__file__).read_text()
-        self.assertEqual(source.count("artifacts.claim(conv,"), 2)
-        self.assertIn("artifacts.claim(conv, started)", Path(server.__file__).read_text())
+        self.assertIn(artifacts.claim, parts.hooks("shown in turn"))
+        self.assertEqual(Path(brains.__file__).read_text().count("+ shown_in_turn(conv,"), 2)
+        self.assertIn("brains.shown_in_turn(conv, started, None)", Path(server.__file__).read_text())
 
     def test_the_main_turn_keeps_its_own_beside_a_turn_that_ends_first(self):
         with mock.patch.dict(questions.turns, {"main": "main-turn"}):

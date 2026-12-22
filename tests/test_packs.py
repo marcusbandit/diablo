@@ -11,7 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import brains, charter, coach, db, jev, lockguard, mcp_server, packs, personas, rolling, t3link, tools
+from hub import brains, charter, coach, db, japanese, jev, lockguard, mcp_server, packs, personas, t3link, tools
 from hub.modules import workout
 from hub.parts.t3 import packs as t3_packs
 
@@ -169,7 +169,7 @@ class TestInTheTurn(RollingCase):
 
     def setUp(self):
         super().setUp()
-        for target, name, value in ((brains.coach, "coaching", False), (workout, "training", False)):
+        for target, name, value in ((coach, "coaching", False), (workout, "training", False)):
             patch = mock.patch.object(target, name, return_value=value)
             setattr(self, name, patch.start())
             self.addCleanup(patch.stop)
@@ -243,8 +243,8 @@ class TestInTheTurn(RollingCase):
         self.assertIn("(Pack japanese", self.said("what time is it", yes()))
 
     def test_a_japanese_note_brings_it_too(self):
-        with mock.patch.object(brains, "japanese_note", return_value="[japanese, level 2 of 10: a little]"), \
-                mock.patch.object(brains.japanese, "his_turn", return_value=True):
+        with mock.patch.object(japanese, "note", return_value="[japanese, level 2 of 10: a little]"), \
+                mock.patch.object(brains, "his_turn", return_value=True):
             self.assertIn("(Pack japanese", self.said("good evening", yes()))
 
     def test_an_open_workout_brings_training_whatever_jev_says(self):

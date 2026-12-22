@@ -21,6 +21,12 @@ async def t3_threads():
     return {"threads": rows, "now": time.time()}
 
 
+@router.get("/v1/voice/threads")
+async def voice_threads():
+    """The unsettled T3 threads the ears may open by voice, for their own warm copy."""
+    return {"threads": await asyncio.to_thread(t3threads.voice_threads, True)}
+
+
 @router.post("/v1/t3/refresh")
 async def t3_refresh():
     report = await asyncio.to_thread(t3link.refresh, True)
