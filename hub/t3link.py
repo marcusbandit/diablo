@@ -327,6 +327,9 @@ def call_tool(env, name, arguments=None, timeout=60):
     entry = load().get(env) or {}
     if not entry.get("token"):
         raise RuntimeError(f"no t3 link to {env}")
+    from . import fullsend
+
+    arguments = fullsend.arguments(name, arguments) or arguments
     with httpx.Client(timeout=timeout) as client:
         headers = _open(client, entry)
         response = client.post(entry["url"], headers=headers, json={
