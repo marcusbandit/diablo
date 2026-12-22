@@ -156,7 +156,7 @@ class OrderCase(Case):
         item = self.asked(THIS, answers.SAY)
         session, state = practice._open()
         state["asked_at"] -= practice.OPEN_S * 2
-        practice.db.coach_save(session, state["persona"], state)
+        practice.store.coach_save(session, state["persona"], state)
         self.ask([OWN], **{"X-Practice": item["id"]})
         self.assertEqual({language for _, language, _ in self.asks}, {"ja", "en"})
 
