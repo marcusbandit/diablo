@@ -665,9 +665,9 @@ BOOT_WORDS = 10
 
 
 def _boot_nouns():
-    from . import boot
+    from . import parts
 
-    name = boot.host()
+    name = parts.ask("desktop name")
     return BOOT_NOUNS + ("|" + re.escape(name) if name else "")
 
 
@@ -738,9 +738,9 @@ def desktop_action(answer, text, desktop):
     """
     if not answer or not desktop:
         return None
-    from . import newthread
+    from . import parts
 
-    if newthread.command(text) is not None:
+    if any(said(text) is not None for said in parts.hooks("new thread line")):
         return None
     action = answer.get("desktop")
     known = (DESKTOP_WINDOW + DESKTOP_WORKSPACE + DESKTOP_MEDIA + DESKTOP_SOUND + tuple(KEY_SAID)

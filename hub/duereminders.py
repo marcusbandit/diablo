@@ -67,6 +67,7 @@ import threading
 import time
 from pathlib import Path
 from . import moments, owner, proactive, reminderfit, settings
+from . import origin as origins
 
 logger = logging.getLogger(__name__)
 
@@ -173,7 +174,7 @@ _lock = threading.RLock()
 
 
 def on(value):
-    return proactive.on(value)
+    return settings.is_on(value)
 
 
 def config():
@@ -411,6 +412,10 @@ def replace_earlier(made, path=None):
 
 
 def on_question(question, path=None):
+    from . import duty
+
+    if duty.is_standby():
+        return
     action = question.get("action") or {}
     if action.get("kind") != KIND or question.get("state") not in ("cancelled", "expired"):
         return
@@ -971,7 +976,7 @@ class Loop:
             return
         since = min(float(f["at"]) for f in found_open) + AWAKE_S
         lines = [float(m["ts"]) for m in db.messages_since(since)
-                 if m.get("ts") and m["ts"] <= now and m.get("role") == "user" and proactive.is_turn(m)
+                 if m.get("ts") and m["ts"] <= now and m.get("role") == "user" and origins.is_turn(m)
                  and not still_in_bed(m.get("text"))]
         for found in found_open:
             if any(at >= float(found["at"]) + AWAKE_S for at in lines):

@@ -45,7 +45,7 @@ log = logging.getLogger(__name__)
 HIMALAYA = os.environ.get("DIABLO_HIMALAYA", "/usr/local/bin/himalaya")
 STATE = Path.home() / ".local" / "state" / "diablo"
 ZONE = owner.zone()
-ACCOUNT_NAMES = [part.partition("=")[0].strip() for part in localenv.get("DIABLO_MAIL_ACCOUNTS").split(",") if part.strip()]
+ACCOUNT_NAMES = localenv.mail_accounts()
 
 DEFAULTS = {
     "mail.enabled": "1",

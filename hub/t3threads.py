@@ -12,8 +12,8 @@ import re
 import time
 from urllib.parse import quote, unquote
 
-from . import events, t3link, tasks
-from .parts.t3 import store
+from . import events, t3link
+from .parts.t3 import cards, store
 from .watch import parse_time
 
 logger = logging.getLogger(__name__)
@@ -118,7 +118,7 @@ async def one(watch):
             raise ValueError(f"not a thread: {str(data)[:120]}")
         if watch.get("state") in OPEN:
             try:
-                await asyncio.to_thread(tasks.observe, watch, data)
+                await asyncio.to_thread(cards.observe, watch, data)
             except Exception:
                 logger.exception("task card for %s failed", watch["thread_id"])
         return summarize(watch, data)

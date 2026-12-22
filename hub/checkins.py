@@ -70,6 +70,7 @@ import threading
 import time
 from pathlib import Path
 from . import localenv, owner, personas, proactive, settings
+from . import origin as origins
 
 logger = logging.getLogger(__name__)
 
@@ -160,10 +161,10 @@ def config():
 
     return {
         waiting.OWN: waiting.enabled(),
-        "meal": proactive.on(settings.get("checkins.meal")),
-        "github": proactive.on(settings.get("checkins.github")),
-        "t3": proactive.on(settings.get("checkins.t3")),
-        "creatine": proactive.on(settings.get("checkins.creatine")),
+        "meal": settings.is_on(settings.get("checkins.meal")),
+        "github": settings.is_on(settings.get("checkins.github")),
+        "t3": settings.is_on(settings.get("checkins.t3")),
+        "creatine": settings.is_on(settings.get("checkins.creatine")),
         "creatine_buffer_min": _number("checkins.creatine_buffer_min"),
         "creatine_remind_min": _number("checkins.creatine_remind_min", 1.0),
         "meal_usual": str(settings.get("checkins.meal_usual") or ""),
@@ -554,7 +555,7 @@ def creatine_evidence(now, messages=None, meals_today=None):
         messages = db.messages_since(start, limit=CREATINE_SCAN)
     asked = {}
     for message in messages:
-        if message.get("ts") is not None and message["ts"] > now or not proactive.is_turn(message):
+        if message.get("ts") is not None and message["ts"] > now or not origins.is_turn(message):
             continue
         who = personas.of((message.get("meta") or {}).get("persona"))
         text = message.get("text")
@@ -1175,7 +1176,7 @@ class Loop:
             record["looked_at"] = now
             signs = [touched, self.desk.moved_at, self.eyes.moved_at]
             signs += [m["ts"] for m in db.messages_since(record["at"])
-                      if m.get("role") == "user" and proactive.is_turn(m)]
+                      if m.get("role") == "user" and origins.is_turn(m)]
             if up:
                 if record.get("ears_at") and now - record["ears_at"] >= rest_s:
                     signs.append(now)
@@ -1559,6 +1560,16 @@ def last_touch():
     """When the pointer or the focused window at his desk was last seen to move, by the offers' loop or this
     one, whichever of them looks; 0 for never."""
     return max(proactive.watched()[1], _loop.desk.moved_at, _loop.eyes.moved_at)
+
+
+def at_desk(now):
+    """Whether something he did at his desk shows he is there."""
+    from . import lockguard, waiting
+
+    if lockguard.screen() != "unlocked":
+        return False
+    seen = max([last_touch(), *waiting.desk_lines(now)])
+    return 0 <= now - seen <= proactive.config()["active_min"] * 60
 
 
 def status():

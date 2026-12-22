@@ -1894,5 +1894,5 @@ the phone's `ui/Icons.kt`. A client shows a neutral mark for a name it does not 
 ## Adding a feature
 
 A feature is a module in `hub/modules/` (see the docstring in `hub/modules/__init__.py`). It
-brings brain tools, a panel and actions. Add it to `ORDER`, list its id in a section's `panels`,
-and every client shows it with no client release, as long as it sticks to the kinds above.
+brings brain tools, a panel and actions. Its part declares it as a
+`Module` (docs/components.md) and lists its id in a section's `panels`, and every client shows it with no client release, as long as it sticks to the kinds above.

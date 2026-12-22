@@ -11,7 +11,7 @@ import uuid
 
 import httpx
 
-from . import character, db, deliver, devices, fleet, lockguard, memory, modules, onscreen, owner, personas, questions, settings, streamer, t3link, talk, tasks, toolcall, tts
+from . import character, db, deliver, devices, fleet, lockguard, memory, onscreen, owner, parts, personas, questions, settings, streamer, t3link, talk, tasks, toolcall, tts
 from .config import get_config
 
 logger = logging.getLogger("diablo.mcp")
@@ -521,9 +521,11 @@ def show_on_screen(arguments):
 
 def calendar_show(arguments):
     try:
-        card = modules.calendar.screen(arguments.get("variant"))
-    except modules.calendar.PlanError as error:
+        card = parts.ask("calendar card", arguments.get("variant"))
+    except ValueError as error:
         return f"not shown: {error}"
+    if card is None:
+        return "not shown: this hub keeps no calendar"
     failed, reply = screen_call("/v1/screen", {**card, "item": {"source": dict(card)}})
     if failed:
         return failed if failed.startswith("could not") else f"not shown: {failed}"

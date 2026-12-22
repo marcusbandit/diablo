@@ -5,7 +5,7 @@ import logging
 import time
 
 from . import brains, checkins, components, fleet, owner, settings, t3link, t3settle, tasks
-from .parts.t3 import store
+from .parts.t3 import cards, store
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +47,7 @@ def judge(watch, data):
         return None, None
     finished = parse_time(latest.get("completedAt"))
     began = parse_time(latest.get("startedAt") or latest.get("requestedAt"))
-    if began and began < watch["created"] - tasks.REWATCH_GRACE_S and time.time() - watch["created"] < tasks.REWATCH_S:
+    if began and began < watch["created"] - cards.REWATCH_GRACE_S and time.time() - watch["created"] < cards.REWATCH_S:
         return None, None
     if finished and finished >= watch["created"] - GRACE_SECONDS:
         return "done", f"its run ended with status {status or 'unknown'}"
@@ -65,7 +65,7 @@ def wakes(kind, state):
 
 def broke_off(task):
     """Whether the card says the run failed or was stopped."""
-    return (task or {}).get("state") == "failed" or (task or {}).get("step") == tasks.STOPPED_STEP
+    return (task or {}).get("state") == "failed" or (task or {}).get("step") == cards.STOPPED_STEP
 
 
 ASKS = owner.fill_all({
@@ -125,7 +125,7 @@ def read_thread(watch):
             after = following
     except Exception as error:
         logger.info("watch %s steps not readable: %s", watch["thread_id"], error)
-    return data, tasks.latest_step(items)
+    return data, cards.latest_step(items)
 
 
 async def check_once(deliver):
@@ -188,7 +188,7 @@ async def _check_watches(deliver):
             continue
         await asyncio.to_thread(t3settle.read_again, watch)
         try:
-            task = await asyncio.to_thread(tasks.observe, watch, data, step)
+            task = await asyncio.to_thread(cards.observe, watch, data, step)
         except Exception:
             logger.exception("task card for %s failed", watch["thread_id"])
             task = None

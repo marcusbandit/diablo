@@ -33,7 +33,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import brain, claudeauth, context, db, events, history as kept, models, owner, personas, settings, duty, watchlist
+from . import claudeauth, context, db, events, history as kept, models, owner, parts, personas, settings, duty, watchlist
 
 logger = logging.getLogger(__name__)
 
@@ -613,7 +613,7 @@ def recall(text, limit=4, persona=None):
                 lines.append(f"- fact: {clip(fact['text'], 160)}")
     for key in keys[:1]:
         try:
-            found = brain.search(key, limit=2)
+            found = parts.ask("notes", key, 2)
         except Exception:
             found = ""
         for line in str(found or "").splitlines()[:2]:

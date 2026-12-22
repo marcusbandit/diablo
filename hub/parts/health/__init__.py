@@ -1,4 +1,4 @@
-from ...part import Loop, Panel, Part, component
+from ...part import Loop, Module, Panel, Part, component
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -9,7 +9,7 @@ PART = Part(
     needs=(
         component("phone"),
     ),
-    modules=("health",),
+    modules=(Module("health", "...modules.health", order=80),),
     tools=TOOLS,
     loops=(Loop("Health Connect meals", "...modules.mealsync:run"),),
     panels=(Panel("meals", "health", order=10),),

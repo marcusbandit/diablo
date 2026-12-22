@@ -15,6 +15,7 @@ from telegram.request import HTTPXRequest
 from . import agent, brains, cues, db, devices, events, files, personas, places, questions, settings, stt, t3link, tts, watchlist, llm
 from . import answering as answerjudge
 from . import origin as origins
+from . import parts as hub_parts
 
 logging.basicConfig(level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -204,7 +205,7 @@ async def send_pictures(message, objects):
 
 
 async def answer_card(question, choice):
-    """His yes or no to a card the hub acts on itself (questions.TAKERS). The line to show him."""
+    """His yes or no to a card the hub acts on itself (the "own card" hook). The line to show him."""
     from . import deliver
 
     return (await deliver.answer_action(question, [choice], source="telegram"))["reply"]
@@ -380,7 +381,7 @@ async def send_question(chat_id, question, bot=None):
 
 
 async def push_card_of(question):
-    """Send one question here that sits in a conversation of its own (questions.TAKERS)."""
+    """Send one question here that sits in a conversation of its own (the "own card" hook)."""
     chat_id = settings.get("telegram_chat_id") or owner()
     return bool(_app is not None and chat_id and await send_question(chat_id, question))
 
@@ -423,6 +424,19 @@ async def refresh_card(question):
             logger.warning("could not edit question %s: %s", question.get("id"), error)
 
 
+async def copy(text, markup, buttons, objects):
+    """A copy of a message of the hub's, with its cards and questions. Whether it went out."""
+    if markup == "html" or buttons:
+        sent = await push_card(text, buttons)
+    else:
+        sent = await push(text)
+    for card in command_cards(objects) + place_cards(objects) if sent else ():
+        await push_card(card)
+    if sent and not buttons and any(isinstance(o, dict) and o.get("kind") == "question" for o in objects or []):
+        await push_questions()
+    return sent
+
+
 def on_question(question):
     """questions listener: a question that closed anywhere gets its Telegram card edited."""
     if _loop is None or question.get("state") == "pending" or not question.get("telegram"):
@@ -449,7 +463,7 @@ async def _on_question_tap(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if question is not None:
             await refresh_card(question)
         return
-    if (question.get("action") or {}).get("kind") in questions.TAKERS and isinstance(tap[1], int):
+    if isinstance(tap[1], int) and hub_parts.ask("own card", question):
         try:
             told = await answer_card(question, tap[1])
         except questions.Problem as problem:
@@ -817,8 +831,6 @@ async def start_bot(cfg, token):
     app = Application.builder().token(token).get_updates_request(poll).concurrent_updates(True).build()
     _app = app
     _loop = asyncio.get_running_loop()
-    if on_question not in questions.listeners:
-        questions.listeners.append(on_question)
     app.add_handler(CommandHandler("start", _on_start))
     app.add_handler(CommandHandler("help", _on_help))
     app.add_handler(CommandHandler("status", _on_status))

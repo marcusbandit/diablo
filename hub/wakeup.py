@@ -64,7 +64,7 @@ import re
 import threading
 import time
 from pathlib import Path
-from . import bedtime, owner, parts, proactive, settings
+from . import bedtime, owner, parts, settings
 
 logger = logging.getLogger(__name__)
 
@@ -118,7 +118,7 @@ def _clock(text, fallback=None):
 
 def config():
     return {
-        "enabled": proactive.on(settings.get("wake.routine")),
+        "enabled": settings.is_on(settings.get("wake.routine")),
         "time": str(settings.get("wake.time") or ""),
         "min_sleep_h": _number("wake.min_sleep_h"),
         "latest": str(settings.get("wake.latest") or settings.DEFAULTS["wake.latest"]),
@@ -127,8 +127,8 @@ def config():
         "look_min": _number("wake.look_min", 1.0),
         "still_min": _number("wake.still_min", 5.0),
         "night_from": str(settings.get("wake.night_from") or settings.DEFAULTS["wake.night_from"]),
-        "lights_off": proactive.on(settings.get("wake.lights_off")),
-        "hold": proactive.on(settings.get("wake.hold_reminders")),
+        "lights_off": settings.is_on(settings.get("wake.lights_off")),
+        "hold": settings.is_on(settings.get("wake.hold_reminders")),
         "playlist": str(settings.get("wake.playlist") or "").strip(),
     }
 

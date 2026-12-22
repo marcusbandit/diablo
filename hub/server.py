@@ -24,7 +24,7 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import accent, agent, answers, answerwindow, artifacts, autoship, brains, busy, cardwords, character, checkins, choices, claudeauth, closing, coach, components, cutoffs, db, devices, duty, events, feelings, files, flights, furigana, grams, hearing, interview, intro, jev, llm, load, lockguard, memory, modules, newthread, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, stt, sumup, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting
+from . import accent, agent, answers, answerwindow, artifacts, autoship, brains, busy, cardwords, character, claudeauth, closing, coach, components, cutoffs, db, devices, duty, events, feelings, files, flights, furigana, grams, hearing, interview, intro, jev, llm, load, lockguard, memory, modules, newthread, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, stt, sumup, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting
 from . import backup, cues, fleet, transcripts
 from . import notices
 from . import owner
@@ -1390,12 +1390,12 @@ async def proactive_turn(text, body, source, caller=None, to=None):
         out = await delivery.answer_action(found, [choice], "", source, body.client_id, origin=LINE_ORIGIN.get())
     except questions.Problem:
         return None
-    persona = personas.spoke(checkins.persona_of(found))
+    persona = personas.spoke(parts.ask("persona asking", found) or personas.DIABLO)
     return dict(out, backend="proactive", threads=[], persona=persona)
 
 
 async def card_turn(text, body, source, section, caller=None, to=None):
-    """A short yes or no to a card the hub acts on itself (questions.TAKERS), the way a tap on it is. None for any other line."""
+    """A short yes or no to a card the hub acts on itself (the "own card" hook), the way a tap on it is. None for any other line."""
     found, choice = await asyncio.to_thread(answering_mod.card_said, text, to, room=section["id"])
     if found is None or not await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
         return None
@@ -2015,7 +2015,7 @@ def list_modules(_: None = Depends(require_token)):
     return {"modules": [
         {"id": m.ID, "title": m.TITLE, "tools": [t["name"] for t in getattr(m, "TOOLS", ())], "acts": hasattr(m, "act"),
          "on": modules.module_on(m)}
-        for m in modules.ORDER
+        for m in modules.listed()
     ]}
 
 
@@ -2874,6 +2874,7 @@ def split_personas():
 app.include_router(pins.routes)
 parts.mount(app, [Depends(require_token)])
 parts.check()
+modules.listed()
 
 
 _loops = set()
@@ -2908,17 +2909,12 @@ async def on_startup():
     logger.info("components on: %s", ", ".join(components.active()))
     if not os.environ.get("DIABLO_FLEET") and fleet.hosts():
         logger.warning("DIABLO_FLEET is not set: the fleet is only what the older keys name (docs/components.md)")
-    if waiting.on_question not in questions.listeners:
-        questions.listeners.append(waiting.on_question)
+    questions.listeners += [hook for hook in parts.hooks("question") if hook not in questions.listeners]
     mirror = duty.is_standby()
     keep = [run() for run in parts.loops(mirror, components.on)]
     if mirror:
         logger.warning("standby hub for %s: no Telegram bot, no T3 watchers", duty.primary_url())
     else:
-        if choices.on_question not in questions.listeners:
-            questions.listeners.append(choices.on_question)
-        if duereminders.on_question not in questions.listeners:
-            questions.listeners.append(duereminders.on_question)
         threads.busy = lambda: brains.any_busy() or selfrestart.ears_view()["state"] in EARS_BUSY or bool(selfrestart.ears_elsewhere(busy=EARS_BUSY))
         keep += [threads.migrate(), threads.link_all(), transcripts.run(), grams.run(db._reading), backup.run(), tasks.run(), selfrestart.announce(delivery.event), sweep_questions()]
     for loop in keep:

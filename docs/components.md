@@ -143,6 +143,7 @@ reference, `".file:name"` in the same folder:
   - `notice`, `async (Notice)`: before a message for the owner goes out (hub/notices.py). It may change
     the notice, add to it, or answer itself, and then nothing is sent.
   - `calendar`, `(first, last)`: the calendar entries between two ISO dates, for what comes up (hub/upcoming.py).
+  - `calendar card`, `(variant)`: the calendar as a card for his desktop. It raises a ValueError with the reason when there is none.
   - `health records`, `(kinds, since, until)`: what a watch or phone recorded, for when he got up.
   - `last heard`, `()`: when he last spoke in the part's own conversation, or None.
   - `packs needed`, `(text, machine, state)`: the names of the packs a line needs for sure.
@@ -154,6 +155,26 @@ reference, `".file:name"` in the same folder:
   - `meal asks`, `()`, and `creatine answers`, `(days)`: when he was asked about food, and what he said.
   - `card question`, `(show)`: the open question a card on his desktop belongs to.
   - `words said`, `()`: how he says each word he practised.
+  - `pack questions`, `(on, live)`, and `pack picks`, `(on, answer, sure, names)`: what the part has Jev ask about a line, and the packs that follow from it.
+  - `question`, `(question)`: a question was asked, answered or taken back (hub/questions.py).
+  - `action <kind>`, `(question)`: carries out his answer to a question of that kind (hub/deliver.py). It raises
+    `questions.Refused` when it cannot.
+  - `persona asking`, `(question)`: who asked, when the question itself does not say.
+  - `mail fields`, `(fields, address, name)`: the fields and the account of a card that asks his yes to a mail.
+  - `copy out`, `async (text, markup, buttons, objects)`: sends a copy of a message for him somewhere else.
+  - `card out`, `async (question)`: sends one question that waits in a conversation of its own there.
+  - `own card`, `(question)`: whether the part carries out this card's answer itself, so a short yes or no in the
+    chat counts as a tap on it (hub/answering.py). It comes with an `action <kind>`.
+  - `screen event`, `(event)`: reads each event before it goes out and gives it back, with what is on his desktop now.
+  - `at desk`, `(now)`, and `phone report`, `(wait)`: whether he is at his desk, and where his phone is.
+  - `desktop name`, `()`: the machine he calls his computer.
+  - `new thread line`, `(text)`: what a line that asks for a new work thread says, or None.
+  - `title in T3`, `(action)`, `machine up`, `(machine)`, and `card held`, `(task, now)`: what the core asks about work in T3.
+  - `restart reasons`, `()`: what a restart of the hub would cut off now.
+  - `reminders ahead`, `()`: the reminders to come.
+  - `notes`, `(words, count)`: his notes that hold these words.
+  - `out of credits`, `()`: a paid voice or model said its money is gone.
+  - `handoff`, `(handoff)`: a line for the brain about work it hands on.
 - `uses` is its work that runs on a model of its own, one `Uses` each with the two settings that hold
   the model and the level. The settings page offers a pick for every one (hub/brainlist.py).
 - `page` is its rows on the settings page, one `Row` each, and `keys` how the names of its settings
@@ -193,7 +214,9 @@ What the brain reads about it stands in the folder's `charter.py`:
 - `rooms` are its sections of the app, `Room(id=..., name=..., icon=..., accent=..., brief=...)`, and
   `panels=(Panel("home", "kettle"),)` puts a panel in a room of the core or of another part.
 
-Panels are still written in hub/modules and named in `modules`; #915 moves them into the folder too.
+A panel in the app is a file with `ID`, `TITLE` and `panel(section)` (hub/modules/__init__.py lists what else it may have), declared as
+`modules=(Module("kettle", ".panel", order=300),)`. `order` is its place in the list of panels. With `today=60` its `summary()` also gives the
+Today row a tile, at that place. Most panels are still written in hub/modules; #915 moves them into the folder too.
 Add the part's keys to deploy/local.env.example, so `diablo setup values`
 offers them, and a row to the table above.
 

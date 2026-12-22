@@ -34,7 +34,7 @@ import re
 import time
 from dataclasses import dataclass, field
 
-from . import answerwindow, db, jev, owner, personas, plainyes, questions, sections, settings, waiting
+from . import answerwindow, db, jev, owner, parts, personas, plainyes, questions, sections, settings, waiting
 
 logger = logging.getLogger(__name__)
 
@@ -313,12 +313,12 @@ def still_open_note(question, verdict):
             "Leave the question and its cards up, do not cancel_question it or hide them.]")
 
 
-# Cards whose yes the hub carries out itself (questions.TAKERS). Each sits in a conversation of its own, so several can
+# Cards whose yes the hub carries out itself (the "own card" hook). Each sits in a conversation of its own, so several can
 # wait and no later question takes the place of one.
 
 def cards(now=None):
     """The cards that wait for him, newest first."""
-    return [each for each in questions.pending(now=now) if (each.get("action") or {}).get("kind") in questions.TAKERS]
+    return [each for each in questions.pending(now=now) if parts.ask("own card", each)]
 
 
 def newer_card(than, to=None):

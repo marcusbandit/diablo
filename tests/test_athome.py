@@ -58,7 +58,7 @@ class LookCase(Set):
     def look(self, report, desk=False):
         athome._last.clear()
         with mock.patch.object(fleetview, "ask_phone", return_value=(report, NOW)) as self.asked, \
-                mock.patch.object(athome, "at_desk", return_value=desk) as self.desk:
+                mock.patch.object(checkins, "at_desk", return_value=desk) as self.desk:
             return athome.look(NOW)
 
     def test_the_phone_decides_and_the_desk_only_when_it_cannot(self):
@@ -81,7 +81,7 @@ class LookCase(Set):
 
     def test_a_desk_that_cannot_be_read_is_not_home(self):
         with mock.patch.object(fleetview, "ask_phone", return_value=(None, 0.0)), \
-                mock.patch.object(athome, "at_desk", side_effect=RuntimeError("no ssh")), self.assertLogs("hub.athome", "ERROR"):
+                mock.patch.object(checkins, "at_desk", side_effect=RuntimeError("no ssh")), self.assertLogs("hub.athome", "ERROR"):
             self.assertEqual(athome.look(NOW)["state"], "unknown")
 
 
@@ -91,7 +91,7 @@ class DeskCase(Set):
                 mock.patch("hub.waiting.desk_lines", return_value=list(lines)), \
                 mock.patch.object(proactive, "config", return_value={"active_min": 5}), \
                 mock.patch.object(checkins, "last_touch", return_value=touched):
-            return athome.at_desk(NOW)
+            return checkins.at_desk(NOW)
 
     def test_recent_signs_of_him_count_and_old_ones_do_not(self):
         self.assertTrue(self.at_desk(lines=[NOW - 900, NOW - 60]))

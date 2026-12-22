@@ -1,4 +1,4 @@
-from ...part import Loop, Panel, Part, Row, program
+from ...part import Loop, Module, Panel, Part, Row, program
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -9,11 +9,19 @@ PART = Part(
     needs=(
         program("remind", "DIABLO_REMIND_BIN", "~/.local/bin/remind"),
     ),
-    modules=("reminders",),
+    modules=(Module("reminders", "...modules.reminders", order=120, today=40),),
     tools=TOOLS,
     charter=".charter:CHARTER",
     loops=(Loop("due reminders", "...duereminders:run"), Loop("schedules", ".schedules:run")),
-    hooks={"notice": "...duereminders:notice", "card question": "...duereminders:card_question"},
+    hooks={
+        "notice": "...duereminders:notice",
+        "card question": "...duereminders:card_question",
+        "question": "...duereminders:on_question",
+        "action reminder": "...duereminders:answer",
+        "action schedule": ".cards:take",
+        "own card": ".cards:own",
+        "reminders ahead": "...modules.reminders:_upcoming",
+    },
     panels=(Panel("home", "reminders", order=40),),
     settings=SETTINGS,
     tables=".tables:TABLES",

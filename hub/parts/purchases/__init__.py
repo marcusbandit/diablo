@@ -1,4 +1,4 @@
-from ...part import Loop, Part, Uses, component
+from ...part import Loop, Module, Part, Uses, component
 from .tools import TOOLS
 
 PART = Part(
@@ -8,7 +8,7 @@ PART = Part(
     needs=(
         component("food"),
     ),
-    modules=("purchase",),
+    modules=(Module("purchase", "...modules.purchase", order=50),),
     tools=TOOLS,
     charter=".charter:CHARTER",
     loops=(Loop("order tracking", "...modules.purchase:run"),),

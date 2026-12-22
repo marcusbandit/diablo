@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from hub import (answering, brains, checkins, choices, db, devices, duereminders, duty, events, interview, personas, proactive, questions,
                  server, settings, t3settle, tasks, waiting)
-from hub.parts.t3 import store as t3store
+from hub.parts.t3 import cards, store as t3store
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -153,7 +153,7 @@ class AskingCase(Base):
             self.assertEqual(self.run_for(3600), [])
 
     def test_an_approval_is_named_but_never_given_by_voice(self):
-        self.thread(state="asking", ask=tasks.APPROVAL_ASK)
+        self.thread(state="asking", ask=cards.APPROVAL_ASK)
         with mock.patch("hub.t3link.call_tool", return_value={"requestIds": []}):
             self.assertEqual(self.run_for(120), [waiting.LINES["t3_approval"].format(title="Timer app")])
             question = questions.get(self.drawn[-1])

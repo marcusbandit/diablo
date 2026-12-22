@@ -8,9 +8,10 @@ from typing import Annotated, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from ... import deliver as delivery, modules, questions
-from ...web import require_token
+from ...modules import reminders
 from . import cards, schedules
+from ... import deliver as delivery, questions
+from ...web import require_token
 
 router = APIRouter()
 
@@ -60,7 +61,7 @@ async def _told(call, *args, **kwargs):
 
 @router.get("/v1/reminders")
 def list_reminders():
-    rows = modules.reminders.upcoming()
+    rows = reminders.upcoming()
     if rows is None:
         raise HTTPException(status_code=503, detail="the reminder service did not answer")
     keep = ("id", "text", "kind", "repeats", "next_local", "next_due_utc")

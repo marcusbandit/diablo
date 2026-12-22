@@ -1,4 +1,4 @@
-from ...part import Pack, Part, any_of, program, role, setting
+from ...part import Module, Pack, Part, any_of, program, role, setting
 from .tools import TOOLS
 
 PART = Part(
@@ -9,7 +9,7 @@ PART = Part(
         any_of(setting("people.host"), role("desktop"), label="a desktop in DIABLO_FLEET"),
         program("ssh"),
     ),
-    modules=("people",),
+    modules=(Module("people", "...modules.people", order=100),),
     tools=TOOLS,
     packs=(
         Pack(
