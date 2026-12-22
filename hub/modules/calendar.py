@@ -13,7 +13,8 @@ import datetime
 import re
 import time
 
-from .. import calendarpage, db, owner, studyplan
+from .. import calendarpage, owner, studyplan
+from ..parts.study import store
 from ..studyplan import PlanError, flat
 from .common import ActFailed
 
@@ -197,7 +198,7 @@ def put_entry(raw):
     """Adds a dated entry, or changes the one whose id is given. Returns (entry, was it new)."""
     old, now = None, time.time()
     if raw.get("id") is not None:
-        old = db.calendar_entry(_id(raw["id"]))
+        old = store.calendar_entry(_id(raw["id"]))
         if old is None:
             raise PlanError(f"no calendar entry {raw['id']}")
     entry = dict(old) if old else {"kind": "event", "title": "", "day": "", "until": "", "at": "", "ref": "", "note": "",
@@ -237,7 +238,7 @@ def put_entry(raw):
     if entry["until"] == entry["day"]:
         entry["until"] = ""
     entry["updated"] = now
-    entry["id"] = db.put_calendar_entry(entry, old["id"] if old else None)
+    entry["id"] = store.put_calendar_entry(entry, old["id"] if old else None)
     return entry, old is None
 
 
@@ -309,7 +310,7 @@ def plan_text(name=None):
         lines += ["Still to place:", *map(course_text, owed)]
     if optional:
         lines += ["Optional, not owed:", *map(course_text, optional)]
-    soon = db.calendar_entries(today().isoformat())[:SOON]
+    soon = store.calendar_entries(today().isoformat())[:SOON]
     if soon:
         lines += ["Coming up:", *(f"- {entry_text(e)}" for e in soon)]
     if others:
@@ -391,13 +392,13 @@ def call(name, arguments):
         if name == "calendar_list":
             first = _day(arguments["from"], "from") if arguments.get("from") else today().isoformat()
             last = _day(arguments["to"], "to") if arguments.get("to") else None
-            rows = db.calendar_entries(first, last, arguments.get("kind"))
+            rows = store.calendar_entries(first, last, arguments.get("kind"))
             return "\n".join(f"- {entry_text(e)}" for e in rows) or "Nothing in the calendar there."
         if name == "calendar_remove":
-            entry = db.calendar_entry(_id(arguments.get("id")))
+            entry = store.calendar_entry(_id(arguments.get("id")))
             if entry is None:
                 raise PlanError(f"no calendar entry {arguments.get('id')}")
-            db.remove_calendar_entry(entry["id"])
+            store.remove_calendar_entry(entry["id"])
             return f"Removed: {entry_text(entry)}."
     except PlanError as error:
         return f"not done: {error}"
@@ -431,7 +432,7 @@ def shown_plan(row):
 def block():
     return {"kind": "calendar", "title": TITLE, "today": today().isoformat(), "kinds": KINDS,
             "entries": [{name: e[name] for name in ("id", "kind", "title", "day", "until", "at", "ref", "note", "unconfirmed")}
-                        for e in db.calendar_entries()],
+                        for e in store.calendar_entries()],
             "study": {"plans": [shown_plan(row) for row in studyplan.every()]}}
 
 
@@ -449,7 +450,7 @@ def panel(section):
     """The calendar block for app/, then plain lists of the real plan for a client that cannot draw it."""
     whole = block()
     blocks = [whole]
-    soon = db.calendar_entries(whole["today"])[:SOON]
+    soon = store.calendar_entries(whole["today"])[:SOON]
     if soon:
         blocks.append({"kind": "list", "title": "Coming up", "icon": "calendar", "items": [
             {"title": e["title"], "detail": KINDS.get(e["kind"], e["kind"]), "trailing": f"{e['day']} {e['at']}".strip()} for e in soon]})

@@ -48,7 +48,7 @@ get there, or ROUNDS of anything without an answer, he is told it and the next o
 What he says is never lost (2026-12-14): his line stays on the screens with what it was understood as and whether it was right
 ("last" in public()), and one that nothing came of is kept among the lines too (overheard()). A line that could not be made
 out gets the same question again, word for word. Only what he said himself counts as right: a word the tutor had to give
-him, or correct the sound of, does not. The small words in a sentence are explained until he has them (hub/grammar.py).
+him, or correct the sound of, does not. The small words in a sentence are explained until he has them (hub/parts/practice/grammar.py).
 
 How he says the Japanese is taught beside all this (hub/accent.py, hub/accent_lesson.py). The clip of an answer is looked at
 in the background, and what came of it waits for the next gap between two questions (_onwards()): one thing that was off, how
@@ -78,8 +78,9 @@ import threading
 import time
 import uuid
 
-from . import accent, accent_lesson, answers, coach, confirmwords, cues, db, events, furigana, grammar, green, hearing, jev, lang as languages, models, owner, personas, pitch, practice_lines as lines, practice_settings, practice_words, romaji, route, sentences, settings, teaching, threads, tutor
+from . import accent, accent_lesson, answers, coach, confirmwords, cues, db, events, furigana, green, hearing, jev, lang as languages, models, owner, personas, pitch, practice_lines as lines, practice_settings, practice_words, romaji, route, sentences, settings, teaching, threads, tutor
 from .lang import ja
+from .parts.practice import grammar, store
 
 logger = logging.getLogger("diablo.hub.practice")
 
@@ -222,13 +223,13 @@ def ready():
     else:
         _model("judge", JUDGE).prepare()
     fill_soon()
-    pitch.learn(_lines_to_say, db.japanese_mark(ja.PROFILE.code))
+    pitch.learn(_lines_to_say, store.japanese_mark(ja.PROFILE.code))
 
 
 def _lines_to_say():
     """Every (line, reading) practice may show, for its pitch accent."""
     lines_ = [(item["line"], item["reading"]) for item in (*coach.bank(), *practice_words.PROMPTS)]
-    return lines_ + [(word["word"], word["reading"] or word["word"]) for word in db.japanese_words(ja.PROFILE.code)]
+    return lines_ + [(word["word"], word["reading"] or word["word"]) for word in store.japanese_words(ja.PROFILE.code)]
 
 
 def starts(text):
@@ -823,11 +824,11 @@ def _stale(state):
 
 def answered(client_id):
     """What practice already answered to this line, for one that is sent again."""
-    return db.coach_answered(str(client_id)) if client_id is not None else None
+    return store.coach_answered(str(client_id)) if client_id is not None else None
 
 
 def _open():
-    row = db.coach_session()
+    row = store.coach_session()
     return (row["id"], {**json.loads(json.dumps(LEARNING)), **row["state"]}) if row else (None, None)
 
 
@@ -835,11 +836,11 @@ def voiced(text, now=None):
     """text for a voice, calm where it is what practice said: a phone or a watch sends a reply back as
     its plain words, alone or after the reply of the main conversation."""
     now = _now(now)
-    past = db.coach_sessions(1)
+    past = store.coach_sessions(1)
     if not past or now - (past[0]["ended"] or now) > OPEN_S:
         return text
     heard = sentences.key(text)
-    for row in reversed(db.coach_lines(past[0]["id"], RECENT_LINES)):
+    for row in reversed(store.coach_lines(past[0]["id"], RECENT_LINES)):
         said = row["text"] if row["role"] == "assistant" else ""
         if not said or not heard:
             continue
@@ -865,14 +866,14 @@ def modelled(text):
 
 def _keep(session, state, said, verdict, now, text=None, source="", client_id=None, result=None, heard=""):
     if text:
-        db.coach_add_line(session, "user", text, {"source": source, "verdict": verdict, "item": state["item"]["id"], **({"heard": heard} if heard else {})}, now, client_id)
+        store.coach_add_line(session, "user", text, {"source": source, "verdict": verdict, "item": state["item"]["id"], **({"heard": heard} if heard else {})}, now, client_id)
     reply = " ".join(part for part in said if part)
     if reply or client_id is not None:
-        db.coach_add_line(session, "assistant", reply, {"result": result or {}, "persona": state["persona"]}, now, client_id)
+        store.coach_add_line(session, "assistant", reply, {"result": result or {}, "persona": state["persona"]}, now, client_id)
     if state["status"] == "ended":
         _closed(session, state, now, source or "fleet")
         return
-    db.coach_save(session, state["persona"], state)
+    store.coach_save(session, state["persona"], state)
     events.publish({"kind": KIND, "state": state["status"]})
 
 
@@ -882,7 +883,7 @@ def overheard(text, client_id=None, now=None, verdict="unheard"):
     session, state = _open()
     if state is None or not str(text or "").strip():
         return False
-    db.coach_add_line(session, "user", str(text).strip(), {"source": "voice", "verdict": verdict, "item": state["item"]["id"]}, _now(now), client_id)
+    store.coach_add_line(session, "user", str(text).strip(), {"source": "voice", "verdict": verdict, "item": state["item"]["id"]}, _now(now), client_id)
     events.publish({"kind": KIND, "state": state["status"]})
     return True
 
@@ -896,7 +897,7 @@ def start(persona=None, now=None, rng=random, greet=True, session_type=None):
         if state is not None:
             return resume(persona, now, rng)
         persona = personas.valid(persona) or personas.DIABLO
-        past = db.coach_sessions(1)
+        past = store.coach_sessions(1)
         before = past[0]["state"] if past else {}
         left = {word for word, one in before.get("words", {}).items() if not one["stuck"]}
         # Decide session type (uses its own rng call only when there are enough solid words)
@@ -907,7 +908,7 @@ def start(persona=None, now=None, rng=random, greet=True, session_type=None):
         elif kinds and session_type is None and set(kinds) <= {answers.SAY, answers.REPLY}:
             session_type = coach.SPEAKING
         if session_type not in coach.SESSION_TYPES:
-            recent = db.coach_sessions(coach.RECENT_SESSIONS)
+            recent = store.coach_sessions(coach.RECENT_SESSIONS)
             session_type = coach.session_type(held, recent, rng, now)
         state = {"left": bool(left & set(before.get("pool", []))), "told": {word: at for word, at in before.get("told", {}).items() if now - at < SPACED_S}, "pool": sorted(before.get("pool", []), key=lambda word: word not in left),
                  "words": {}, "persona": persona, "status": ASKING, "item": None, "asked_at": now, "silences": 0, "count": 0, "since_new": 0,
@@ -915,7 +916,7 @@ def start(persona=None, now=None, rng=random, greet=True, session_type=None):
                  "session_type": session_type, "size": practice_settings.length() or None, "kinds": kinds, "results": [], "colours": {}}
         first = choose(state, now, rng, held)
         _ask(state, first, _question(first, state, rng), now, rng)
-        session = db.coach_open(persona, state, now)
+        session = store.coach_open(persona, state, now)
         if not coach.coaching():
             settings.set_setting("japanese.coach", "on")
         # Announce the session type after the greeting
@@ -992,7 +993,7 @@ def stop(now=None, rng=random, say=True, source="fleet", client_id=None):
         state["status"] = "ended"
         result = _result(state, said, answers.STOP)
         if said:
-            db.coach_add_line(session, "assistant", said[0], {"persona": state["persona"], "result": result}, now, client_id)
+            store.coach_add_line(session, "assistant", said[0], {"persona": state["persona"], "result": result}, now, client_id)
         _closed(session, state, now, source)
     return result
 
@@ -1002,7 +1003,7 @@ def _closed(session, state, now, source="fleet"):
     forgotten, the switch goes off, and the main conversation gets one line."""
     seconds = max(0, round(min(now, state["asked_at"] + 60) - state["started"]))
     state.update(status="ended", ended=now, seconds=seconds, moved=_moved(state))
-    db.coach_save(session, state["persona"], state, ended=now)
+    store.coach_save(session, state["persona"], state, ended=now)
     accent.drop_takes(session)
     if coach.coaching():
         settings.set_setting("japanese.coach", "off")
@@ -1143,7 +1144,7 @@ def aside():
         session, state = _open()
         if state is not None and not state.get("aside"):
             state["aside"] = True
-            db.coach_save(session, state["persona"], state)
+            store.coach_save(session, state["persona"], state)
 
 
 def _first_letters(item):
@@ -1315,7 +1316,7 @@ async def _tutored(session, state, readings):
 def _talk_before(session):
     """The last lines of the session as [(who, text)], his as the tutor understood them."""
     return [("You", row["text"]) if row["role"] == "assistant" else ("He", (row["meta"] or {}).get("heard") or row["text"])
-            for row in db.coach_lines(session, TALK_LINES) if row["text"]]
+            for row in store.coach_lines(session, TALK_LINES) if row["text"]]
 
 
 def _his_words(state, held):
@@ -1410,7 +1411,7 @@ def _ready_ahead(session, plan, found):
             state["plan"].update(right=found["say"], explained=found["explained"])
         if tutor.opens(found["ask"], state["plan"]["item"]):
             state["plan"]["question"] = found["ask"]
-        db.coach_save(session, state["persona"], state)
+        store.coach_save(session, state["persona"], state)
         return True
 
 
@@ -1935,7 +1936,7 @@ def _stopped(text, source, client_id, now, rng):
             return earlier
         session, _ = _open()
         if session is not None:
-            db.coach_add_line(session, "user", text, {"source": source, "verdict": answers.STOP}, now, client_id)
+            store.coach_add_line(session, "user", text, {"source": source, "verdict": answers.STOP}, now, client_id)
         return stop(now, rng, source=source, client_id=client_id) or _stale(None)
 
 
@@ -2015,7 +2016,7 @@ def view():
     session, state = _open()
     language = _language()
     if state is None:
-        past = db.coach_sessions(1)
+        past = store.coach_sessions(1)
         return {"on": coach.coaching(), "session": None, "last": _past(past[0]) if past else None, "language": language}
     item = state["item"]
     hidden = item["kind"] == answers.SAY
@@ -2029,7 +2030,7 @@ def view():
         "session_type": state.get("session_type", coach.LEARNING), "size": state.get("size"), "results": list(state.get("results", [])), "tone": tone,
         "lines": [{"id": row["id"], "ts": row["ts"], "role": row["role"], "text": text,
                    "verdict": (row["meta"] or {}).get("verdict", ""), "understood": _last(row["text"], (row["meta"] or {}).get("heard", ""), "")["understood"], "client_id": row["client_id"],
-                   "persona": "" if row["role"] == "user" else (row["meta"] or {}).get("persona", "")} for row, text in _told(db.coach_lines(session, 60), item)],
+                   "persona": "" if row["role"] == "user" else (row["meta"] or {}).get("persona", "")} for row, text in _told(store.coach_lines(session, 60), item)],
     }}
 
 
@@ -2118,7 +2119,7 @@ def _weighed(job, contour, found, wrong, before, tone, now, rng):
             came = accent_lesson.compared(job["problem"], found)
             if not came:
                 return
-            first = next((one["detail"] for one in db.japanese_said(job["word"], detail=True, lang=ja.PROFILE.code) if one["id"] == job["again"]), {})
+            first = next((one["detail"] for one in store.japanese_said(job["word"], detail=True, lang=ja.PROFILE.code) if one["id"] == job["again"]), {})
             state["tone_say"] = accent_lesson.line(came, state["phrases"], rng, line=job["reading"])
             state["tone_result"] = _with_take({**tone, "result": came, "before": first.get("phrases")}, job, session)
         elif wanted and not state.get("tone_next"):
@@ -2133,14 +2134,14 @@ def _weighed(job, contour, found, wrong, before, tone, now, rng):
         elif right:
             state["well"] = state.get("well", 0) + 1
             if state["well"] % accent_lesson.PRAISE_EVERY:
-                db.coach_save(session, state["persona"], state)
+                store.coach_save(session, state["persona"], state)
                 return
             state["tone_say"] = accent_lesson.line("right", state["phrases"], rng, line=job["reading"])
             state["tone_result"] = _with_take({**tone, "result": "right"}, job, session)
         else:
             return
         accent.keep_only(_takes_shown(state))
-        db.coach_save(session, state["persona"], state)
+        store.coach_save(session, state["persona"], state)
 
 
 def _with_take(tone, job, session):
@@ -2245,7 +2246,7 @@ async def fill(ask=None, now=None):
               f"{', '.join(sorted(have)[:300])}.")
     raw = await asyncio.wait_for((ask or _model("writer", WRITER).ask)(prompt), 90)
     items = written(raw, have)
-    await asyncio.to_thread(db.coach_bank_add, items, _now(now))
+    await asyncio.to_thread(store.coach_bank_add, items, _now(now))
     return len(items)
 
 

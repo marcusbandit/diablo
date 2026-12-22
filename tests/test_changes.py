@@ -16,6 +16,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from hub import artifacts, changes, db, devices, history, server, standby
+from hub.parts.health import store as healthstore
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -123,8 +124,8 @@ class TestDelta(TwoHubs):
             lambda: db.update_thread(f"t{n % 5}", title=f"Named {n}"),
             lambda: history.add_steps([{"ts": n + .1, "call": f"k{n % 40}", "kind": "call", "tool": "Bash", "text": f"ls {n}"}], f"/f{n % 3}", n),
             lambda: history.add_talk({"from": "diablo", "to": "milim", "at": n + .25, "said": "tea?", "reply": "yes"}),
-            lambda: db.put_health_records([{"id": f"h{n % 30}", "kind": "steps", "start": n * 1.1, "end": n * 1.1 + 5, "data": {"count": n}}],
-                                          [f"h{(n + 7) % 30}"]),
+            lambda: healthstore.put_health_records([{"id": f"h{n % 30}", "kind": "steps", "start": n * 1.1, "end": n * 1.1 + 5, "data": {"count": n}}],
+                                                   [f"h{(n + 7) % 30}"]),
             lambda: db.add_usage(n / 3, "groq", "m", "tokens", 1.5, 1, 2, None, "jev", True),
             lambda: db.create_device(f"phone {n}", f"hash{n}"),
         ))()
@@ -142,6 +143,17 @@ class TestDelta(TwoHubs):
             self.assertEqual(everything(self.spare), everything(self.main))
         self.on(self.spare)
         self.assertTrue(history.search("reworded")["messages"])
+
+    def test_a_sum_kept_in_memory_does_not_outlive_the_rows_it_came_from(self):
+        walk = {"id": "walk", "kind": "steps", "start": 10.0, "end": 20.0, "data": {"count": 5}}
+        healthstore.put_health_records([walk], received=30.0)
+        self.copy()
+        healthstore.put_health_records([dict(walk, data={"count": 9})], received=30.0)
+        found = self.asked()
+        self.on(self.spare)
+        self.assertEqual(healthstore.health_totals("steps", "count", 0, 100)[0]["total"], 5)
+        db.take_changes(found)
+        self.assertEqual(healthstore.health_totals("steps", "count", 0, 100)[0]["total"], 9)
 
     def test_the_mirror_keeps_and_searches_on_its_own_after_a_delta(self):
         self.copy()

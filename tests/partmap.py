@@ -37,14 +37,6 @@ FILES = {
 }
 TABLES = {
     "t3": "t3_watches",
-    "desktop": "screen_items",
-    "health": "activity health_records meal_in meal_out",
-    "practice": "japanese_words japanese_tries japanese_grammar japanese_said japanese_cards coach_sessions coach_lines "
-                "coach_bank coach_aids",
-    "meals": "meals creatine_doses",
-    "groceries": "groceries",
-    "taste": "tastes",
-    "study": "study_plans calendar_entries",
 }
 SETTINGS = {
     "telegram": "telegram_bot_token telegram_chat_id",

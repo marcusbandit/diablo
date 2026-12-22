@@ -10,6 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import charter, checkins, db, mailbox, modules, personas, proactive, questions, settings, toolcall, tools
 from hub.modules import meals
+from hub.parts.health import store as healthstore
+from hub.parts.meals import store as mealstore
 
 from tests.test_checkins import CFG, ClockBase, said_at
 
@@ -65,7 +67,7 @@ class KindCase(StoreBase):
         self.estimated("drink", 140, "Iced latte")
         meal = meals.log("an iced latte", now=at(8, 10))
         self.assertEqual(meal["kind"], "drink")
-        self.assertEqual({k: db.meal(meal["id"])["detail"][k] for k in ("kind", "kind_by")}, {"kind": "drink", "kind_by": "model"})
+        self.assertEqual({k: mealstore.meal(meal["id"])["detail"][k] for k in ("kind", "kind_by")}, {"kind": "drink", "kind_by": "model"})
         self.assertEqual(meals.logged_text(meal, at(8, 10)),
                          "Logged Iced latte as a drink, about 140 kcal. Today 140 kcal so far.")
 
@@ -141,7 +143,7 @@ class KindCase(StoreBase):
 
 class SortCase(StoreBase):
     def old(self, hour, text, kcal):
-        return db.add_meal(at(8, hour), text, kcal, {"what": text}, "app")
+        return mealstore.add_meal(at(8, hour), text, kcal, {"what": text}, "app")
 
     def test_old_entries_read_right_before_and_after_the_sorting(self):
         ids = [self.old(9, "Iced latte", 140), self.old(13, "Waffles and cocoa", 640), self.old(19, "Ramen", 800)]
@@ -152,8 +154,8 @@ class SortCase(StoreBase):
         self.assertEqual(meals.sort_waiting(), 3)
         self.assertIn(f"{ids[0]}: Iced latte, 140 kcal", self.thought.call_args.args[1])
         self.assertEqual(kinds(), ["meal", "snack", "drink"])
-        self.assertEqual(db.meal(ids[1])["detail"], {"what": "Waffles and cocoa", "kind": "snack", "kind_by": "model"})
-        self.assertEqual(db.meal(ids[1])["kcal"], 640)
+        self.assertEqual(mealstore.meal(ids[1])["detail"], {"what": "Waffles and cocoa", "kind": "snack", "kind_by": "model"})
+        self.assertEqual(mealstore.meal(ids[1])["kcal"], 640)
         self.thought.reset_mock()
         self.assertEqual(meals.sort_waiting(), 0)
         self.thought.assert_not_called()
@@ -168,32 +170,32 @@ class SortCase(StoreBase):
         self.thought.side_effect = think
         meals.sort_waiting()
         self.assertEqual(kinds(), ["meal", "drink"])
-        self.assertEqual(db.meal(first)["detail"]["kind_by"], "him")
+        self.assertEqual(mealstore.meal(first)["detail"]["kind_by"], "him")
 
     def test_an_entry_changed_during_the_sorting_is_judged_again(self):
         latte = self.old(9, "Iced latte", 140)
 
         def think(*args, **kwargs):
             detail = {"what": "Pasta and a latte", "kind": "meal", "kind_by": "rule"}
-            db.update_meal(latte, 840, detail, text="pasta and a latte")
+            mealstore.update_meal(latte, 840, detail, text="pasta and a latte")
             return {"entries": [{"id": latte, "kind": "drink"}]}
 
         self.thought.side_effect = think
         meals.sort_waiting()
         self.assertEqual(kinds(), ["meal"])
-        self.assertEqual([row["id"] for row in db.meals_to_sort(10)], [latte])
+        self.assertEqual([row["id"] for row in mealstore.meals_to_sort(10)], [latte])
 
     def test_a_failed_sorting_leaves_them_for_the_next_one(self):
         self.old(9, "Iced latte", 140)
         with self.assertRaises(RuntimeError):
             meals.sort_waiting()
-        self.assertEqual(len(db.meals_to_sort(10)), 1)
+        self.assertEqual(len(mealstore.meals_to_sort(10)), 1)
         self.assertEqual(kinds(), ["drink"])
 
     def test_a_failed_estimate_is_judged_by_its_words_and_sorted_later(self):
         meal = meals.log("an iced latte", now=at(8, 9))
         self.assertEqual((meal["kcal"], meal["kind"]), (None, "drink"))
-        self.assertEqual([row["id"] for row in db.meals_to_sort(10)], [meal["id"]])
+        self.assertEqual([row["id"] for row in mealstore.meals_to_sort(10)], [meal["id"]])
 
 
 SCHEDULE = dict(CFG, meal_long_h=96)
@@ -201,7 +203,7 @@ SCHEDULE = dict(CFG, meal_long_h=96)
 
 class RhythmCase(StoreBase):
     def eat(self, day, hour, minute=0, kcal=800, kind="meal"):
-        db.add_meal(at(day, hour, minute), "Ramen", kcal, {"what": "Ramen", "kind": kind, "kind_by": "model"}, "app")
+        mealstore.add_meal(at(day, hour, minute), "Ramen", kcal, {"what": "Ramen", "kind": kind, "kind_by": "model"}, "app")
 
     def test_the_default_holds_until_the_log_tells(self):
         self.eat(1, 21)
@@ -240,14 +242,14 @@ class RhythmCase(StoreBase):
 
     def test_a_coffee_well_after_a_yes_keeps_the_yes(self):
         record = {"ate_at": at(8, 20)}
-        db.add_meal(at(8, 20, 20), "Espresso", 5, {"kind": "drink", "kind_by": "model"}, "diablo", created=at(8, 20, 20))
+        mealstore.add_meal(at(8, 20, 20), "Espresso", 5, {"kind": "drink", "kind_by": "model"}, "diablo", created=at(8, 20, 20))
         self.assertEqual(checkins.meal_last(record, at(8, 21)), at(8, 20))
 
     def test_a_yes_that_turned_out_a_latte_is_no_meal(self):
         self.eat(7, 19)
         record = {"ate_at": at(8, 20)}
         self.assertEqual(checkins.meal_last(record, at(8, 21)), at(8, 20))
-        db.add_meal(at(8, 19, 50), "Latte", 140, {"kind": "drink", "kind_by": "model"}, "diablo", created=at(8, 20, 1))
+        mealstore.add_meal(at(8, 19, 50), "Latte", 140, {"kind": "drink", "kind_by": "model"}, "diablo", created=at(8, 20, 1))
         self.assertEqual(checkins.meal_last(record, at(8, 21)), at(7, 19))
 
 
@@ -260,7 +262,7 @@ class RhythmLoopCase(ClockBase):
             self.log(at(day, 19), "Ramen", 800, "meal")
 
     def log(self, ts, what, kcal, kind):
-        db.add_meal(ts, what, kcal, {"what": what, "kind": kind, "kind_by": "model"}, "app", created=ts)
+        mealstore.add_meal(ts, what, kcal, {"what": what, "kind": kind, "kind_by": "model"}, "app", created=ts)
 
     def day(self, begin, end, loop=None):
         return self.ticks([begin + i * MINUTE for i in range(int((end - begin) / MINUTE))], loop=loop)
@@ -353,7 +355,7 @@ class RhythmLoopCase(ClockBase):
 
 
 def slept(begin, end, key="s1"):
-    db.put_health_records([{"id": key, "kind": "sleep", "start": begin, "end": end, "off": 3600, "origin": "com.example.sleep",
+    healthstore.put_health_records([{"id": key, "kind": "sleep", "start": begin, "end": end, "off": 3600, "origin": "com.example.sleep",
                             "data": {}}], received=end)
 
 
@@ -366,7 +368,7 @@ class DayCase(StoreBase):
         settings.set_setting("checkins.meal_usual", "20:40")
 
     def eat(self, *when, kcal=800, kind="meal"):
-        db.add_meal(at(*when), "Pasta", kcal, {"what": "Pasta", "kind": kind, "kind_by": "model"}, "app", created=at(*when))
+        mealstore.add_meal(at(*when), "Pasta", kcal, {"what": "Pasta", "kind": kind, "kind_by": "model"}, "app", created=at(*when))
 
     def asks(self, now):
         cfg = checkins.config()
@@ -477,7 +479,7 @@ class DayCase(StoreBase):
         self.eat(7, 20)
         slept(at(8, 1), at(8, 9, 30))
         self.state["meal"] = {"ate_at": at(8, 14), "yeses": [at(8, 14)]}
-        db.add_meal(at(8, 12), "Pasta", 800, {"kind": "meal", "kind_by": "model"}, "app", created=at(8, 14, 10))
+        mealstore.add_meal(at(8, 12), "Pasta", 800, {"kind": "meal", "kind_by": "model"}, "app", created=at(8, 14, 10))
         self.assertEqual(checkins.meal_today(self.state, CFG, at(8, 15))["ate"], [at(8, 12)])
         self.assertEqual(self.asks(at(8, 15)), at(8, 18))
         self.state["meal"] = {"ate_at": at(8, 19), "yeses": [at(8, 14), at(8, 19)]}
@@ -551,15 +553,15 @@ class CreatineTickCase(StoreBase):
         return (checkins.load().get("creatine") or {}).get("taken")
 
     def test_logging_it_ticks_the_day_from_four(self):
-        db.add_meal(cph(8, 3, 30), "berry shake with creatine", 140, {}, "app")
+        mealstore.add_meal(cph(8, 3, 30), "berry shake with creatine", 140, {}, "app")
         self.assertIsNone(checkins.creatine_done(cph(8, 12)))
-        db.add_meal(cph(8, 4, 30), "berry shake with creatine", 140, {}, "app")
+        mealstore.add_meal(cph(8, 4, 30), "berry shake with creatine", 140, {}, "app")
         self.assertEqual(checkins.creatine_done(cph(8, 12)), "meal")
         self.assertEqual(self.tick(), "meal")
         self.assertIsNone(checkins.creatine_done(cph(9, 12)))
 
     def test_a_wrong_entry_taken_off_opens_the_day_again(self):
-        wrong = db.add_meal(cph(8, 10), "berry shake with creatine", 140, {}, "app")
+        wrong = mealstore.add_meal(cph(8, 10), "berry shake with creatine", 140, {}, "app")
         self.assertEqual(checkins.creatine_done(cph(8, 12)), "meal")
         meals.remove(wrong)
         self.assertIsNone(checkins.creatine_done(cph(8, 13)))
@@ -569,7 +571,7 @@ class CreatineTickCase(StoreBase):
         self.assertIsNone(checkins.creatine_due(record, CFG, cph(8, 13, 5)))
 
     def test_meal_status_reads_the_tick_without_writing_it(self):
-        db.add_meal(cph(8, 10), "berry shake with creatine", 140, {}, "app")
+        mealstore.add_meal(cph(8, 10), "berry shake with creatine", 140, {}, "app")
         self.assertEqual(checkins.creatine_done(cph(8, 12), keep=False), "meal")
         self.assertIsNone(self.tick())
 
@@ -586,7 +588,7 @@ class CreatineTickCase(StoreBase):
 
     def test_meal_status_tells_both_voices(self):
         self.assertIn("Creatine: not taken yet today.", meals.status_text(at(8, 12)))
-        db.add_meal(at(8, 10), "creatine", 0, {}, "diablo")
+        mealstore.add_meal(at(8, 10), "creatine", 0, {}, "diablo")
         self.assertIn("Creatine: taken today.", meals.status_text(at(8, 12)))
         for persona in (personas.DIABLO, personas.MILIM):
             said = charter.whole(persona)
@@ -640,7 +642,7 @@ class CreatineSilenceCase(ClockBase):
         out, loop = self.boot(at(8, 12))
         self.assertEqual(out.count("creatine"), 1)
         card = proactive.pending_offer()
-        db.add_meal(at(8, 12, 9), "berry shake with creatine", 140, {}, "app")
+        mealstore.add_meal(at(8, 12, 9), "berry shake with creatine", 140, {}, "app")
         self.boot(at(8, 12, 10), loop)
         self.assertEqual(questions.get(card["id"])["state"], "cancelled")
         answers = [json.loads(line)["answer"] for line in checkins.CREATINE_LOG.read_text().splitlines()]

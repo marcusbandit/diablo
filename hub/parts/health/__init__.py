@@ -15,5 +15,7 @@ PART = Part(
     panels=(Panel("meals", "health", order=10),),
     settings=SETTINGS,
     doc="docs/health.md",
+    hooks={"health records": ".store:health_records", "rows replaced": ".store:forget"},
+    tables=".store:TABLES",
     keys=("health",),
 )

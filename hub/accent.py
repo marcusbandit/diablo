@@ -22,7 +22,8 @@ from urllib.parse import quote, urlparse
 
 import httpx
 
-from . import db, localenv, pitch, settings
+from . import localenv, pitch, settings
+from .parts.practice import store
 from .lang import ja
 
 logger = logging.getLogger("diablo.hub.accent")
@@ -302,7 +303,7 @@ def sound(key):
 def note(job, right, problem, detail, now=None):
     """Keeps how he said a word. Returns its id."""
     problem = problem or {}
-    return db.japanese_said_add({
+    return store.japanese_said_add({
         "word": job["word"], "line": job["line"], "reading": job["reading"], "at": time.time() if now is None else now, "session": job.get("session"),
         "right": int(right), "problem": problem.get("kind", ""), "mora": problem.get("mora"), "sure": problem.get("sure"),
         "again": job.get("again"), "detail": detail}, ja.PROFILE.code)
@@ -312,7 +313,7 @@ def standing(rows=None):
     """How he says each word, {word: {right, off, last, problem, at, streak}}: last is right or off, problem what was
     off the last time it was, streak how often in a row it has been what it is now."""
     out = {}
-    for row in db.japanese_said(lang=ja.PROFILE.code) if rows is None else rows:
+    for row in store.japanese_said(lang=ja.PROFILE.code) if rows is None else rows:
         one = out.setdefault(row["word"], {"right": 0, "off": 0, "last": "", "problem": "", "at": 0.0, "streak": 0})
         verdict = RIGHT if row["right"] else OFF
         one[verdict] += 1
@@ -333,7 +334,7 @@ def returning(now, held=None):
 
 def history(word):
     """How he has said a word over time, newest last, for a screen: {word, standing, said: [{at, right, problem, again, ...the drawing}]}."""
-    rows = db.japanese_said(word, detail=True, limit=40, lang=ja.PROFILE.code)
+    rows = store.japanese_said(word, detail=True, limit=40, lang=ja.PROFILE.code)
     return {"word": word, "standing": standing(rows).get(word), "said": [
         {"id": row["id"], "at": row["at"], "line": row["line"], "right": bool(row["right"]), "problem": row["problem"], "again": row["again"],
          **row["detail"]} for row in rows]}

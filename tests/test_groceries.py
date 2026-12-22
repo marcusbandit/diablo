@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from hub import db, devices, lockguard, modules, sections, server, standby, toolcall, tools
 from hub.modules import groceries
+from hub.parts.groceries import store as grocerystore
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -24,7 +25,7 @@ class GroceryCase(unittest.TestCase):
         db.init(str(Path(self.tmp.name) / "diablo.db"))
 
     def names(self, states):
-        return [row["name"] for row in db.groceries(states)]
+        return [row["name"] for row in grocerystore.groceries(states)]
 
     def test_add_cleans_and_skips_duplicates(self):
         added, already = groceries.add(["  oat   milk ", "Oat milk.", "rye bread"])
@@ -57,9 +58,9 @@ class GroceryCase(unittest.TestCase):
 
     def test_mark_by_id(self):
         groceries.add(["pears"])
-        row = db.groceries(("need",))[0]
+        row = grocerystore.groceries(("need",))[0]
         groceries.mark(str(row["id"]), "bought")
-        self.assertEqual(db.grocery(row["id"])["state"], "got")
+        self.assertEqual(grocerystore.grocery(row["id"])["state"], "got")
 
     def test_adding_a_ticked_item_puts_it_back_on_the_list(self):
         groceries.add(["tea"])
@@ -113,7 +114,7 @@ class GroceryCase(unittest.TestCase):
 
     def test_a_stale_id_never_falls_back_to_a_name(self):
         groceries.add(["milk", "10 eggs"])
-        milk = db.groceries(("need",))[0]["id"]
+        milk = grocerystore.groceries(("need",))[0]["id"]
         groceries.mark(str(milk), "bought")
         groceries.mark(None, "clear")
         groceries.mark(str(milk), "used")

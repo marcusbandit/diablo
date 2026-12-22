@@ -30,7 +30,7 @@ import time
 
 import httpx
 
-from . import answers, furigana, grammar, personas, romaji, settings, threads, usage
+from . import answers, furigana, personas, romaji, settings, threads, usage
 
 logger = logging.getLogger("diablo.hub.tutor")
 

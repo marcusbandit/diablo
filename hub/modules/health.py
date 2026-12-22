@@ -14,8 +14,9 @@ import re
 import time
 from zoneinfo import ZoneInfo
 
-from .. import db, owner
+from .. import owner
 from . import deficit, healthdata, meals
+from ..parts.health import store
 
 ID = "health"
 TITLE = "Health"
@@ -175,14 +176,14 @@ def record(report, device=None, now=None):
     kept = clean(report)
     if device:
         kept["device"] = _text(device, 60)
-    db.put_activity(kept["day"], kept, received=now)
+    store.put_activity(kept["day"], kept, received=now)
     if "kinds" in kept:
         healthdata.remember_kinds(kept["kinds"], now)
     return kept
 
 
 def latest():
-    row = db.activity()
+    row = store.activity()
     if row is None:
         return None
     return dict(row["report"], received=row["received"])
@@ -206,7 +207,7 @@ def burn(since, end, report=None, now=None):
     now = time.time() if now is None else now
     length = end - since
     found = []
-    for row in db.health_totals("total_calories", "kcal", since, min(end, now)):
+    for row in store.health_totals("total_calories", "kcal", since, min(end, now)):
         kcal, seconds = row["total"] or 0, row["seconds"] or 0
         if kcal > 0 and seconds > 0:
             found.append((seconds, kcal, row["until"]))
@@ -229,7 +230,7 @@ def with_burn(report, now=None):
 
 def burn_on(day, now=None):
     """burn() for one meal day, a date."""
-    row = db.activity(day.isoformat())
+    row = store.activity(day.isoformat())
     return burn(meals.start_of(day), meals.start_of(day + dt.timedelta(days=1)), (row or {}).get("report"), now)
 
 
@@ -294,7 +295,7 @@ def eaten_rows(report=None, now=None):
     if report is None:
         return meals.today_meals(now)
     until = min(now, report.get("day_end", report["since"] + 86400))
-    return [meals.shape(r) for r in db.meals(since=report["since"], until=until)]
+    return [meals.shape(r) for r in meals.store.meals(since=report["since"], until=until)]
 
 
 def net(report, rows, now):

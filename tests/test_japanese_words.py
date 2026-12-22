@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 
 from hub import coach, db, devices, furigana, pitch, server, standby, wordtap
+from hub.parts.practice import store as practicestore
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -156,7 +157,7 @@ class Base(unittest.TestCase):
 
 class MeaningCase(Base):
     def test_his_own_word_comes_first(self):
-        db.japanese_try("天気", "てんき", "the weather today", True, coach.HEARD, coach.HEARD, 1, 0.0, 1.0)
+        practicestore.japanese_try("天気", "てんき", "the weather today", True, coach.HEARD, coach.HEARD, 1, 0.0, 1.0)
         self.assertEqual(wordtap.meaning("天気", "天気"), "the weather today")
 
     def test_the_shipped_words_without_repeats(self):
@@ -277,12 +278,12 @@ class WordEndpointCase(Base):
         work.assert_called_once_with([["あ" * wordtap.LONGEST, "い" * wordtap.LONGEST]])
 
     def test_it_writes_nothing(self):
-        db.japanese_try("天気", "てんき", "weather", True, coach.HEARD, coach.HEARD, 1, 0.0, 1.0)
-        before = db.japanese_history()
+        practicestore.japanese_try("天気", "てんき", "weather", True, coach.HEARD, coach.HEARD, 1, 0.0, 1.0)
+        before = practicestore.japanese_history()
         with mock.patch.object(pitch, "of", return_value=None), mock.patch.object(pitch, "work", return_value=0), \
                 mock.patch.object(coach, "mark") as marked, mock.patch.object(db, "set_setting") as setting:
             self.client.post("/v1/japanese/word", json={"surface": "天気", "reading": "てんき", "lemma": "天気"}, headers=HEADERS)
-        self.assertEqual(db.japanese_history(), before)
+        self.assertEqual(practicestore.japanese_history(), before)
         marked.assert_not_called()
         setting.assert_not_called()
 

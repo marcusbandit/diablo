@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from hub import brains, checkins, db, devices, events, localenv, personas, proactive, questions, server, settings, standby
 from hub.modules import meals
+from hub.parts.meals import store as mealstore
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -334,7 +335,7 @@ class ClockBase(LoopBase):
 
 class MealLoopCase(ClockBase):
     def test_milim_asks_aloud_once_then_waits(self):
-        db.add_meal(EVENING - 6 * 3600, "toast", 300, {}, "app")
+        mealstore.add_meal(EVENING - 6 * 3600, "toast", 300, {}, "app")
         out, loop = self.ticks([EVENING + i * 60 for i in range(5)])
         self.assertEqual(out.count("meal"), 1)
         self.assertEqual(out.index("meal"), 1)
@@ -348,16 +349,16 @@ class MealLoopCase(ClockBase):
         self.assertEqual((stored["text"], stored["meta"]["persona"]), (line, personas.MILIM))
 
     def test_no_ask_when_he_ate_or_is_away(self):
-        db.add_meal(EVENING - 3600, "lunch", 600, {}, "app")
+        mealstore.add_meal(EVENING - 3600, "lunch", 600, {}, "app")
         out, _ = self.ticks([EVENING + i * 60 for i in range(3)])
         self.assertEqual(out, [None, None, None])
-        db.add_meal(EVENING - 9 * 3600, "old", 600, {}, "app")
+        mealstore.add_meal(EVENING - 9 * 3600, "old", 600, {}, "app")
         with self.subTest("locked"):
             out, _ = self.ticks([EVENING + 6 * 3600 + i * 60 for i in range(3)], screen="locked")
             self.assertEqual(self.said, [])
 
     def test_a_no_ends_the_card_and_a_yes_asks_what_he_had(self):
-        db.add_meal(EVENING - 6 * 3600, "toast", 300, {}, "app")
+        mealstore.add_meal(EVENING - 6 * 3600, "toast", 300, {}, "app")
         self.ticks([EVENING, EVENING + 60])
         card = proactive.pending_offer()
         answered = questions.choose(card, [1], "", "voice")
@@ -368,7 +369,7 @@ class MealLoopCase(ClockBase):
 
 class MealTalkLoopCase(ClockBase):
     def test_no_meal_nudge_right_after_a_food_conversation(self):
-        db.add_meal(EVENING - 13 * 3600, "toast", 300, {}, "app")
+        mealstore.add_meal(EVENING - 13 * 3600, "toast", 300, {}, "app")
         said_at(EVENING - 120, "user", "Milim, when did I last eat?", {"persona": "milim"})
         said_at(EVENING - 10, "assistant", "It has been 13 hours, go eat your porridge!",
                 {"persona": "milim", "steps": [{"step": "meal_status", "tool": "meal_status"}]})
@@ -378,14 +379,14 @@ class MealTalkLoopCase(ClockBase):
         self.assertIn("meals came up in the conversation lately", loop.last["held"]["meal"])
 
     def test_no_meal_nudge_within_minutes_of_any_turn(self):
-        db.add_meal(EVENING - 6 * 3600, "toast", 300, {}, "app")
+        mealstore.add_meal(EVENING - 6 * 3600, "toast", 300, {}, "app")
         said_at(EVENING - 30, "user", "Turn the desk lamp on", {"persona": "diablo"}, source="api")
         out, loop = self.ticks([EVENING, EVENING + 60, EVENING + 120])
         self.assertEqual(out, [None, None, None])
         self.assertTrue(any(why.startswith("he spoke with us") for why in loop.last["held"]["meal"]))
 
     def test_the_meal_nudge_still_comes_after_a_long_quiet_gap(self):
-        db.add_meal(EVENING - 13 * 3600, "toast", 300, {}, "app")
+        mealstore.add_meal(EVENING - 13 * 3600, "toast", 300, {}, "app")
         said_at(EVENING - 2 * 3600, "user", "When did I last eat?", {"persona": "milim"})
         said_at(EVENING - 2 * 3600 + 5, "assistant", "Hours ago, go eat.",
                 {"persona": "milim", "steps": [{"step": "meal_status", "tool": "meal_status"}]})
@@ -455,7 +456,7 @@ class MoreT3Case(LoopBase):
 
 class MealYesCase(ClockBase):
     def test_a_bare_yes_counts_as_a_meal(self):
-        db.add_meal(EVENING - 6 * 3600, "toast", 300, {}, "app")
+        mealstore.add_meal(EVENING - 6 * 3600, "toast", 300, {}, "app")
         self.ticks([EVENING, EVENING + 60])
         card = proactive.pending_offer()
         checkins.answer(questions.choose(card, [0], "", "voice"), now=EVENING + 90, path=self.state)
@@ -502,7 +503,7 @@ class GitHubLoopCase(LoopBase):
 class DayRollCase(LoopBase):
     def asked(self, *times):
         roll = dt.datetime(2026, 12, 8, meals.DAY_ROLL_H).timestamp()
-        db.add_meal(roll - 6 * 3600, "toast", 300, {}, "app")
+        mealstore.add_meal(roll - 6 * 3600, "toast", 300, {}, "app")
         self.ticks([roll + at for at in times])
         return checkins.meal_asked_at(self.state) - roll
 
@@ -526,7 +527,7 @@ class ServerCase(LoopBase):
         self.client = TestClient(server.app)
 
     def test_a_spoken_not_yet_is_answered_in_milims_voice(self):
-        db.add_meal(T0 - 6 * 3600, "toast", 300, {}, "app")
+        mealstore.add_meal(T0 - 6 * 3600, "toast", 300, {}, "app")
         self.ticks([T0, T0 + 60])
         ask = mock.AsyncMock()
         with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"):
@@ -535,7 +536,7 @@ class ServerCase(LoopBase):
         self.assertEqual((body["reply"], body["persona"]), (checkins.LINES["meal_no"], personas.MILIM))
 
     def test_what_he_ate_goes_to_the_brain(self):
-        db.add_meal(T0 - 6 * 3600, "toast", 300, {}, "app")
+        mealstore.add_meal(T0 - 6 * 3600, "toast", 300, {}, "app")
         self.ticks([T0, T0 + 60])
         ask = mock.AsyncMock(return_value=brains.Turn(text="Logged.", backend="claude"))
         with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"):
@@ -564,7 +565,7 @@ class ServerCase(LoopBase):
         self.assertEqual(settings.get("checkins.t3"), "off")
 
     def test_the_meal_card_sees_the_spoken_ask(self):
-        db.add_meal(T0 - 6 * 3600, "toast", 300, {}, "app")
+        mealstore.add_meal(T0 - 6 * 3600, "toast", 300, {}, "app")
         self.ticks([T0, T0 + 60])
         self.assertEqual(self.client.get("/v1/meals", headers=HEADERS).json()["asked_at"], T0 + 60)
 

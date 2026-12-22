@@ -12,7 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from evals.tutor import __main__ as evaluate
 from evals.tutor.lines import LINES
-from hub import answers, coach, db, green, japanesefirst, practice, practice_aids, server, settings, teaching, tutor
+from hub import answers, coach, green, japanesefirst, practice, practice_aids, server, settings, teaching, tutor
+from hub.parts.practice import store as practicestore
 from tests.test_practice import HEADERS, NOW, Base, ServerCase
 
 THREE = {"line": "三つ", "reading": "みっつ", "meaning": "three", "level": 0, "accept": ["three", "three things"],
@@ -43,7 +44,7 @@ class Case(Base):
         session, state = practice._open()
         item = practice._item(source, kind, source["words"][0]["word"], colour=coach.colour_of(source["words"][0]["word"]))
         practice._ask(state, item, practice._question(item, state, self.rng), NOW, self.rng)
-        db.coach_save(session, state["persona"], state)
+        practicestore.coach_save(session, state["persona"], state)
         return item
 
     def he_says(self, *heard, at=NOW + 5, **more):
@@ -57,7 +58,7 @@ class Case(Base):
         return self.model.await_args.args[1]
 
     def tries(self, word):
-        return [(one["how"], bool(one["right"])) for one in db.japanese_history()["tries"] if one["word"] == word]
+        return [(one["how"], bool(one["right"])) for one in practicestore.japanese_history()["tries"] if one["word"] == word]
 
 
 class SentenceCase(Case):
@@ -106,7 +107,7 @@ class SentenceCase(Case):
         self.asks("大きい")
         session, state = practice._open()
         state["question"] = "A 猫 the size of a sofa walks by. Tell me it is big."
-        db.coach_save(session, state["persona"], state)
+        practicestore.coach_save(session, state["persona"], state)
         self.he_says("猫は大きいです", answer="right", used=["猫", "大きい"])
         self.assertEqual(len(self.tries("猫")), 1)
 
@@ -309,7 +310,7 @@ class TalkCase(Case):
         session, state = practice._open()
         state["plan"]["item"] = practice._item(practice.practice_words.BY_LINE["水"], answers.SAY, "水")
         state["plan"]["question"] = "READY"
-        db.coach_save(session, state["persona"], state)
+        practicestore.coach_save(session, state["persona"], state)
         out = self.he_says("犬は大きいです", answer="right", ask="水 is water. How do you say water?")
         self.assertEqual(out["say"][-1], "READY")
 

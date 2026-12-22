@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 
 from hub import answers, coach, db, devices, events, green, pitch, practice, practice_aids, practice_lines, practice_scenes, practice_words, proactive, server, settings, standby, teaching, tutor
+from hub.parts.practice import store as practicestore
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -47,7 +48,7 @@ class Base(unittest.TestCase):
         source = practice_words.BY_LINE.get(line) or next(item for item in practice_words.PROMPTS if item["line"] == line)
         item = practice._item(source, kind, (source["words"] or [{"word": ""}])[0]["word"])
         practice._ask(state, item, practice._question(item, state, self.rng), NOW, self.rng)
-        db.coach_save(session, state["persona"], state)
+        practicestore.coach_save(session, state["persona"], state)
         return item
 
     def take(self, text, ask=None, at=NOW + 5, **more):
@@ -177,7 +178,7 @@ class SessionCase(Base):
             self.assertIn(line, practice_scenes.SCENES)
 
     def test_a_word_with_no_scene_is_asked_in_its_sentence(self):
-        db.coach_aids_add({"肉": {"sentence": "肉を食べます", "meaning": "I eat meat", "tip": "肉 sounds like a neat coo."}}, NOW)
+        practicestore.coach_aids_add({"肉": {"sentence": "肉を食べます", "meaning": "I eat meat", "tip": "肉 sounds like a neat coo."}}, NOW)
         source = practice._of_card({"word": "肉", "reading": "にく", "meaning": "meat"})
         self.open("天気")
         for kind, wanted in ((answers.SAY, "I eat meat"), (answers.MEAN, "肉を食べます")):
@@ -426,11 +427,11 @@ class GuessCase(Base):
         session, state = practice._open()
         item = practice._coloured(state["item"], colour)
         practice._ask(state, item, practice._question(item, state, self.rng), NOW, self.rng)
-        db.coach_save(session, state["persona"], state)
+        practicestore.coach_save(session, state["persona"], state)
         return item
 
     def tries(self, word):
-        return [(one["how"], bool(one["right"])) for one in db.japanese_history()["tries"] if one["word"] == word]
+        return [(one["how"], bool(one["right"])) for one in practicestore.japanese_history()["tries"] if one["word"] == word]
 
     def test_a_new_word_is_asked_about_and_never_told(self):
         for turn in range(12):
@@ -529,7 +530,7 @@ class GuessCase(Base):
         practice.start("diablo", NOW, self.rng)
         session, state = practice._open()
         practice._ask(state, practice._item(source, answers.MEAN, "肉", colour=green.RED), "?", NOW, self.rng)
-        db.coach_save(session, state["persona"], state)
+        practicestore.coach_save(session, state["persona"], state)
         self.assertEqual(self.take("I don't eat meat.")["verdict"], answers.RIGHT)
         self.assertEqual(self.tries("肉"), [("heard", True)])
 
@@ -621,7 +622,7 @@ class GuessCase(Base):
         session, state = practice._open()
         source = practice_words.BY_LINE["天気"]
         state["plan"]["item"] = practice._item(source, answers.MEAN, "天気", colour=green.YELLOW)
-        db.coach_save(session, state["persona"], state)
+        practicestore.coach_save(session, state["persona"], state)
         out = self.take("the train", said("answer"))
         self.assertEqual(out["coach"]["colour"], green.RED)
 

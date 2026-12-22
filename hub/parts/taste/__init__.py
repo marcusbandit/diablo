@@ -19,4 +19,5 @@ PART = Part(
         ),
     ),
     used=("tastes",),
+    tables=".store:TABLES",
 )

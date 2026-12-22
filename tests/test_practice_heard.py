@@ -14,6 +14,7 @@ import httpx
 import numpy as np
 
 from hub import answers, coach, cues, db, japanesefirst, practice, practice_lines, pronunciation, server, stt as hub_stt
+from hub.parts.practice import store as practicestore
 from tests.test_practice import HEADERS, ServerCase, said
 from voice import ears, livewords, livewords_server, stt
 
@@ -32,7 +33,7 @@ class Case(ServerCase):
         session, state = practice._open()
         item = practice._item(source, kind, source["words"][0]["word"])
         practice._ask(state, item, practice._question(item, state, self.rng), server.time.time(), self.rng)
-        db.coach_save(session, state["persona"], state)
+        practicestore.coach_save(session, state["persona"], state)
         return item
 
     def judged(self, kind, right=False):
@@ -361,7 +362,7 @@ class CalmCase(Case):
         self.assert_calm(heard[0], reply)
         self.assertEqual(cues.expressive(heard[1]), f"It is four o'clock. [calm] {reply}")
         self.assertEqual(cues.expressive(heard[2]), "It is four o'clock.")
-        self.assertNotIn("[calm]", " ".join(line["text"] for line in db.coach_lines(db.coach_session()["id"])))
+        self.assertNotIn("[calm]", " ".join(line["text"] for line in practicestore.coach_lines(practicestore.coach_session()["id"])))
 
 
 if __name__ == "__main__":

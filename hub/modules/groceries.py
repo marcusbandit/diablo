@@ -10,7 +10,8 @@ out the ones he throws out more than he uses.
 import re
 import time
 
-from .. import db, owner
+from .. import owner
+from ..parts.groceries import store
 from .common import ActFailed
 
 ID = "groceries"
@@ -115,7 +116,7 @@ def add(names, source="diablo", now=None):
         raise GroceryError("nothing to add: give at least one item name")
     added, already = [], []
     for name, key in wanted:
-        outcome, shown = db.add_grocery(name, key, source, now)
+        outcome, shown = store.add_grocery(name, key, source, now)
         (already if outcome == "already" else added).append(shown)
     return added, already
 
@@ -128,11 +129,11 @@ def _ref(item):
 def find(item, states):
     item_id, key = _ref(item)
     if item_id is not None:
-        row = db.grocery(item_id)
+        row = store.grocery(item_id)
         return row if row and row["state"] in states else None
     if not key:
         return None
-    rows = sorted(db.groceries(states), key=lambda r: -r["id"])
+    rows = sorted(store.groceries(states), key=lambda r: -r["id"])
     words = key.split()
     for match in (lambda k: k == key, lambda k: all(w in k.split() for w in words)):
         for row in rows:
@@ -147,9 +148,9 @@ FROM = {"bought": ("need",), "unbought": ("got",), "remove": OPEN, "used": AT_HO
 def mark(item, action, now=None):
     now = time.time() if now is None else now
     if action == "clear":
-        rows = db.groceries(("got",))
+        rows = store.groceries(("got",))
         for row in rows:
-            db.set_grocery(row["id"], state="home")
+            store.set_grocery(row["id"], state="home")
         return [row["name"] for row in rows]
     if action not in FROM:
         raise GroceryError(f"no action {action!r}; use one of {', '.join([*ACTIONS, 'clear'])}")
@@ -158,20 +159,20 @@ def mark(item, action, now=None):
         where = "on the list" if action in ("bought", "unbought", "remove") else "at home"
         raise GroceryError(f"no {clean(item) or 'such item'} {where}")
     if action == "bought":
-        db.set_grocery(row["id"], state="got", bought=now)
+        store.set_grocery(row["id"], state="got", bought=now)
     elif action == "unbought":
-        db.set_grocery(row["id"], state="need", bought=None)
+        store.set_grocery(row["id"], state="need", bought=None)
     elif action == "remove":
-        db.set_grocery(row["id"], state="dropped", bought=None, ended=now)
+        store.set_grocery(row["id"], state="dropped", bought=None, ended=now)
     else:
-        db.set_grocery(row["id"], state=action, ended=now)
+        store.set_grocery(row["id"], state=action, ended=now)
     return [row["name"]]
 
 
 def history(now=None):
     now = time.time() if now is None else now
     counts = {}
-    for row in db.groceries(since=now - OFTEN_DAYS * 86400):
+    for row in store.groceries(since=now - OFTEN_DAYS * 86400):
         if row["bought"] is None:
             continue
         entry = counts.setdefault(row["key"], {"key": row["key"], "name": row["name"], "bought": 0, "used": 0, "tossed": 0, "last": 0.0})
@@ -197,7 +198,7 @@ def often(now=None, listed=()):
 
 def state(now=None):
     now = time.time() if now is None else now
-    rows = db.groceries((*OPEN, "home"))
+    rows = store.groceries((*OPEN, "home"))
     need = [r for r in rows if r["state"] == "need"]
     got = sorted((r for r in rows if r["state"] == "got"), key=lambda r: -(r["bought"] or 0))
     home = sorted((r for r in rows if r["state"] == "home" and (r["bought"] or r["added"]) >= now - HOME_DAYS * 86400),
@@ -312,7 +313,7 @@ def panel(section):
 
 
 def summary():
-    count = len(db.groceries(("need",)))
+    count = len(store.groceries(("need",)))
     if not count:
         return None
     return {"label": S["tile"], "value": str(count), "icon": "cart"}

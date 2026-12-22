@@ -11,7 +11,8 @@ import asyncio
 import json
 import re
 
-from . import answers, coach, db, practice_aids, practice_scenes
+from . import answers, coach, practice_aids, practice_scenes
+from .parts.practice import store
 
 ASK = 12
 SENTENCE_CHARS = 24
@@ -37,7 +38,7 @@ _asked = set()
 
 def of(word):
     """{sentence, meaning, tip} of a word, or None while there is none."""
-    return practice_aids.AIDS.get(word) or db.coach_aids().get(word)
+    return practice_aids.AIDS.get(word) or store.coach_aids().get(word)
 
 
 def sentences(word, meaning="", line="", without=""):
@@ -60,7 +61,7 @@ def scene(item):
 
 def missing(words):
     """The words among these that have neither, and that Opus has not answered about since the hub started."""
-    written = db.coach_aids()
+    written = store.coach_aids()
     return [word for word in dict.fromkeys(words) if word not in practice_aids.AIDS and word not in written and word not in _asked]
 
 
@@ -107,5 +108,5 @@ async def fill(ask, held, first, now):
         _asked.difference_update(word for word, *_ in rows)
         raise
     aids = written(raw, {word for word, *_ in rows})
-    await asyncio.to_thread(db.coach_aids_add, aids, now)
+    await asyncio.to_thread(store.coach_aids_add, aids, now)
     return len(aids)

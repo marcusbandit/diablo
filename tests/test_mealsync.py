@@ -14,6 +14,8 @@ from fastapi.testclient import TestClient
 
 from hub import db, devices, events, mailbox, server, standby
 from hub.modules import healthdata, meals, mealsync
+from hub.parts.health import store as healthstore
+from hub.parts.meals import store as mealstore
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -84,13 +86,13 @@ class SyncCase(unittest.TestCase):
         detail = dict({"what": what, "items": [], "estimated": kcal is not None, "kind": kind, "kind_by": "model"}, **detail)
         if nutrients:
             detail["nutrients"] = nutrients
-        return db.add_meal(ts, what, kcal, detail, "app", created=ts)
+        return mealstore.add_meal(ts, what, kcal, detail, "app", created=ts)
 
     def arrive(self, *records, deleted=(), now=None):
         return healthdata.ingest({"records": list(records), "deleted": list(deleted)}, now=at(20) if now is None else now)
 
     def log(self):
-        return [meals.shape(r) for r in db.meals()]
+        return [meals.shape(r) for r in mealstore.meals()]
 
 
 class OutCase(SyncCase):
@@ -119,8 +121,8 @@ class OutCase(SyncCase):
         meal = self.eat("Toast", at(9), 200)
         self.phone.sync(at(10))
         first = self.phone.food[meal]["v"]
-        row = db.meal(meal)
-        db.update_meal(meal, 320, dict(row["detail"], what="Toast with egg"))
+        row = mealstore.meal(meal)
+        mealstore.update_meal(meal, 320, dict(row["detail"], what="Toast with egg"))
         self.phone.sync(at(11))
         self.assertEqual((self.phone.food[meal]["name"], self.phone.food[meal]["kcal"]), ("Toast with egg", 320))
         self.assertGreater(self.phone.food[meal]["v"], first)
@@ -133,7 +135,7 @@ class OutCase(SyncCase):
         self.phone.sync(at(9))
         short = self.eat("Wrong entry", at(12), 100)
         later = self.eat("Rice bowl", at(13), 600)
-        db.update_meal(kept, 400, db.meal(kept)["detail"])
+        mealstore.update_meal(kept, 400, mealstore.meal(kept)["detail"])
         meals.remove(short)
         self.phone.sync(at(14), drop_answer=True)
         self.assertEqual(self.phone.food[kept]["kcal"], 350)
@@ -166,7 +168,7 @@ class OutCase(SyncCase):
     def test_versions_go_up_even_when_the_clock_goes_back(self):
         meal = self.eat("Toast", at(9), 200)
         self.phone.sync(at(20))
-        db.update_meal(meal, 250, db.meal(meal)["detail"])
+        mealstore.update_meal(meal, 250, mealstore.meal(meal)["detail"])
         self.phone.sync(at(10))
         self.assertEqual(self.phone.food[meal]["kcal"], 250)
 
@@ -177,7 +179,7 @@ class OutCase(SyncCase):
         self.eat("Water", at(12), 0, kind="drink")
         self.phone.sync(at(13))
         self.assertEqual(self.phone.water, {meal: 0.5})
-        db.update_meal(meal, 0, dict(db.meal(meal)["detail"], what="Water"), text="Water")
+        mealstore.update_meal(meal, 0, dict(mealstore.meal(meal)["detail"], what="Water"), text="Water")
         self.phone.sync(at(14))
         self.assertEqual(self.phone.water, {})
         self.assertIn(meal, self.phone.food)
@@ -214,7 +216,7 @@ class InCase(SyncCase):
         self.arrive(food("a", at(12), "Soup", 300, "lunch"), food("b", at(18), "Stew", 600, "dinner"))
         ids = {m["what"]: m["id"] for m in self.log()}
         self.arrive(food("a", at(12, 20), "Soup with bread", 420, "lunch"))
-        meal = meals.shape(db.meal(ids["Soup"]))
+        meal = meals.shape(mealstore.meal(ids["Soup"]))
         self.assertEqual((meal["what"], meal["kcal"], meal["ts"]), ("Soup with bread", 420, at(12, 20)))
         self.arrive(deleted=["b"])
         self.assertEqual([m["id"] for m in self.log()], [ids["Soup"]])
@@ -225,7 +227,7 @@ class InCase(SyncCase):
         self.arrive(food("a", at(12), "Soup", 300, "lunch"))
         self.arrive(food("a", at(12), "Soup with bread", 420, "lunch"), deleted=["a"])
         self.assertEqual([(m["what"], m["kcal"]) for m in self.log()], [("Soup with bread", 420)])
-        self.assertEqual([r["id"] for r in db.health_records(["nutrition"])], ["a"])
+        self.assertEqual([r["id"] for r in healthstore.health_records(["nutrition"])], ["a"])
 
     def test_a_new_title_keeps_the_other_apps_numbers(self):
         self.arrive(food("a", at(12), "Tomato pasta", 640, "lunch", protein_g=21.4))
@@ -251,7 +253,7 @@ class InCase(SyncCase):
             looked.wait(5)
             self.arrive(deleted=["a"])
             running.join(5)
-        self.assertIsNone(db.meal(meal))
+        self.assertIsNone(mealstore.meal(meal))
         self.assertEqual(self.log(), [])
 
     def test_the_same_history_twice_gives_one_meal_each(self):
@@ -291,16 +293,16 @@ class InCase(SyncCase):
         meal = self.log()[0]["id"]
         meals.edit(meal, [{"name": "Soup", "grams": 400, "base": {"name": "Soup", "grams": 200, "kcal": 150}}], now=at(13))
         self.arrive(food("a", at(12), "Soup", 999, "lunch"))
-        self.assertEqual(meals.shape(db.meal(meal))["kcal"], 300)
+        self.assertEqual(meals.shape(mealstore.meal(meal))["kcal"], 300)
         self.arrive(deleted=["a"])
-        self.assertIsNotNone(db.meal(meal))
+        self.assertIsNotNone(mealstore.meal(meal))
 
     def test_his_kind_stands_when_the_entry_changes(self):
         self.arrive(food("a", at(12), "Soup", 300, "lunch"))
         meal = self.log()[0]["id"]
         meals.set_kind("snack", meal)
         self.arrive(food("a", at(12), "Soup", 350, "lunch"))
-        row = meals.shape(db.meal(meal))
+        row = meals.shape(mealstore.meal(meal))
         self.assertEqual((row["kind"], row["kcal"]), ("snack", 350))
 
     def test_a_date_without_a_time_counts_for_its_day(self):
@@ -406,7 +408,7 @@ class KeepCase(SyncCase):
         self.phone.sync(at(13))
         mealsync.changes({"after": self.phone.cursor, "held": 1}, now=at(13))
         self.eat("Rice", at(18), 500)
-        db.refresh_meal_out(mealsync.describe, at(19))
+        mealstore.refresh_meal_out(mealsync.describe, at(19))
         state = mealsync.status()
         self.assertEqual({k: state[k] for k in ("logged", "written", "waiting", "held", "read", "maybe_twice")},
                          {"logged": 2, "written": 1, "waiting": 1, "held": 1, "read": 1, "maybe_twice": 0})
