@@ -49,7 +49,7 @@ RUN = {".sh", ".bash", ".zsh", ".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".js
 PART = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_ .@+-]{0,79}$")
 SKIPPED = {"node_modules", "__pycache__", "__MACOSX"}
 TURNS = re.compile("[\u202a-\u202e\u2066-\u2069\U000e0000-\U000e0fff]")
-UNSEEN = re.compile("[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180e\u200b\u200e\u200f\u2028\u2029\u2060-\u2065\u206a-\u206f\u3164\ufeff\uffa0]")
+UNSEEN = re.compile("[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200e\u200f\u2028\u2029\u2060-\u2065\u206a-\u206f\u2800\u3164\ufe00-\ufe0f\ufeff\uffa0\ufff0-\ufffb\U0001bca0-\U0001bca3\U0001d173-\U0001d17a]")
 GITHUB = re.compile(r"^/([\w.-]+)/([\w.-]+?)(?:\.git)?(?:/(tree|blob)/([^/]+)(?:/(.+?))?)?/?$")
 _lock = threading.Lock()
 _held = {}
@@ -116,7 +116,10 @@ def within(path, top):
 def from_link(link, transport=None):
     """(where it came from, the files by their path) of a page on GitHub, a zip or one SKILL.md."""
     link = str(link or "").strip()
-    where = urlsplit(link if "://" in link else f"https://{link}")
+    try:
+        where = urlsplit(link if "://" in link else f"https://{link}")
+    except ValueError:
+        refuse("link")
     link = where._replace(fragment="").geturl()
     host, found = (where.hostname or "").removeprefix("www."), GITHUB.match(unquote(where.path))
     if host == "github.com" and found:

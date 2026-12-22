@@ -85,7 +85,8 @@ class Case(unittest.TestCase):
             self.addCleanup(patch.stop)
         packs._held.clear()
         brains.install_skills()
-        self.client = TestClient(server.app, headers={"X-Diablo-Token": devices.create("Alex's laptop")["token"]})
+        token = TestClient(server.app).post("/v1/pair", json={"code": devices.mint()["code"], "name": "Alex laptop"}).json()["token"]
+        self.client = TestClient(server.app, headers={"X-Diablo-Token": token})
 
     def web(self, pages):
         site = Web(pages)
@@ -125,7 +126,7 @@ class TestLooking(Case):
         press = found["skills"][1]
         self.assertEqual(press["files"], [{"path": "scripts/dry.py", "text": "print('dry')\n", "runs": True}])
         self.assertEqual(press["left_out"], ["photo.png"])
-        self.assertEqual(press["touches"], {"programs": ["curl", "sudo", "rsync"], "sites": ["flowers.example.com"],
+        self.assertEqual(press["touches"], {"programs": ["sudo", "rsync", "curl"], "sites": ["flowers.example.com"],
                                             "files": ["~/Garden/notes.md", "~/Garden", "/mnt/copy"], "tools": ["Bash(curl:*)", "mcp__garden__list"]})
         self.assertEqual(self.installed(), ["alpha"])
         self.assertEqual(self.said, [])

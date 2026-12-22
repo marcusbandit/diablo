@@ -50,7 +50,7 @@ def programs(text, known=False):
 
 
 def of(steps, files, tools):
-    """{"programs", "sites", "files", "tools"}, each without doubles and in the order they come."""
+    """{"programs", "sites", "files", "tools"}, each without doubles."""
     run = []
     for _, name, held in FENCE.findall(steps):
         run += programs(held, known=name.lower() not in SHELL)
@@ -60,6 +60,6 @@ def of(steps, files, tools):
         if path.endswith((".sh", ".bash", ".zsh")):
             run += programs(text)
     whole = "\n".join([steps, *files.values()])
-    found = {"programs": run, "sites": [site.lower() for site in SITE.findall(whole)], "files": FILES.findall(whole),
+    found = {"programs": run, "sites": [site.lower() for site in SITE.findall(whole)], "files": [path.rstrip(".") for path in FILES.findall(whole)],
              "tools": [*(tool[:80] for tool in tools), *TOOL.findall(whole)]}
     return {kind: list(dict.fromkeys(each))[:MOST] for kind, each in found.items()}
