@@ -191,7 +191,7 @@ class TestReplyLine(unittest.TestCase):
                          "screen of the watch on Test Watch and read aloud there, so keep it short.)")
         self.assertEqual(origin.reply_line({"client": "telegram", "input": "voice note"}),
                          "(Came in a voice note through Telegram. Your answer goes back to the Telegram chat.)")
-        self.assertIn("the Telegram chat", origin.reply_line(origin.telegram(voice=True)))
+        self.assertIn("the Telegram chat", origin.reply_line(origin.chat_app("telegram", "Telegram", voice=True)))
         self.assertIsNone(origin.reply_line(None))
 
 

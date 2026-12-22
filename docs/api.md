@@ -1119,9 +1119,13 @@ Telegram only answers Telegram: a message he writes there gets its reply there, 
 `notify` or `send_voice` during that turn. Nothing else goes to Telegram. The setting
 `delivery.telegram` (`replies`, the default, or `all`) brings the old behaviour back without a
 deploy: with `all` every message above also goes to Telegram, mail approvals with their buttons.
+Every other chat app follows the same rule with its own `delivery.<app>` (hub/chatapps.py).
+
+A question that spends money carries `money: true` and is never answered from a chat app: there it
+is a line with a link to the app, and a tap, a typed yes and a voice note all leave it open.
 
 `POST /v1/notify {"text", "kind", "origin", "client_id"}` with any token delivers one such message
-and answers `{"ok": true, "id", "telegram", "repeat"}`. `kind` defaults to `report`; `origin`
+and answers `{"ok": true, "id", "telegram", "repeat"}`, with `app` when another chat app got it too. `kind` defaults to `report`; `origin`
 names the turn it belongs to (a Telegram origin also sends it there); a `client_id` already
 delivered is not stored again and answers `repeat: true`. `passed: true` on a due reminder says its moment is over: it is only noted, answered with `skipped`, and `text` is
 the question it leaves. `home_only: true` on a due reminder asks first

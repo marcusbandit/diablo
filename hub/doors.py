@@ -21,6 +21,21 @@ SPOKEN_ON = "spoken aloud on {host}, transcribed by Whisper, the reply is spoken
 CLIENT_SOURCES = {"launcher": "desktop", "assist": "phone", "watch": "phone"}
 
 
+CHAT_APP = re.compile(r"(?:(telegram)|chat app ([a-z]+))\b", re.I)
+
+
+def chat_origin(app, voice=False, shared=False):
+    """A line from a chat app, as its origin reads: telegram, or chat app and its id. Telegram was there before the others."""
+    name = "telegram" if app == "telegram" else f"chat app {app}"
+    return name + (" voice note" if voice else "") + (", where other people read along" if shared else "")
+
+
+def chat_app(origin):
+    """The id of the chat app a line came from, or nothing for any other door."""
+    found = CHAT_APP.match(str(origin or "").strip())
+    return (found.group(1) or found.group(2)).lower() if found else ""
+
+
 def clean_host(host):
     """A box name as the tailnet knows it: lower case, short name, nothing but name characters."""
     return re.sub(r"[^\w-]", "", str(host or "").strip().lower().split(".")[0])[:40]

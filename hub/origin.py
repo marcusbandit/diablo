@@ -72,9 +72,18 @@ def window_of(client, window):
     return window if client == "launcher" and window in WINDOWS else ""
 
 
+def label_of(rec):
+    """What the client of a record is called: the name a chat app came with, else the one its id has here."""
+    return rec.get("app") or client_label(rec["client"])
+
+
+def from_chat_app(rec):
+    return bool(rec.get("app")) or rec.get("client") == "telegram"
+
+
 def shown_client(rec):
     """The client as the title, the bracket and the reply line name it: a detached launcher says so."""
-    label = client_label(rec["client"])
+    label = label_of(rec)
     return f"Detached {label.lower()}" if rec.get("window") == "detached" else label
 
 
@@ -174,8 +183,8 @@ def title(rec):
     device = rec.get("device") or ""
     if rec["client"] == "ears":
         return f"Spoken at {device}" if device else "Spoken"
-    if rec["client"] == "telegram":
-        return "Telegram voice note" if rec.get("input") == "voice note" else "Telegram"
+    if from_chat_app(rec):
+        return f"{client} voice note" if rec.get("input") == "voice note" else client
     head = f"Spoken to the {client.lower()}" if rec.get("input") == "voice" else client
     return f"{head} on {device}" if device else head
 
@@ -231,14 +240,17 @@ def record(caller, source, *, client="", host="", input_mode="", kind="", spoken
 def finish(rec):
     """Adds the words a client shows: the sheet's title and its device, client, window and input rows."""
     rec["title"] = title(rec)
-    rows = [("Device", rec.get("device") or ""), ("Client", client_label(rec["client"])),
+    rows = [("Device", rec.get("device") or ""), ("Client", label_of(rec)),
             ("Window", WINDOWS.get(rec.get("window"), "")), ("Input", INPUTS.get(rec.get("input"), ""))]
     rec["rows"] = [{"label": label, "value": value} for label, value in rows if value]
     return rec
 
 
-def telegram(voice=False, images=0):
-    rec = {"client": "telegram", "device": "", "kind": "phone", "input": "voice note" if voice else "typed"}
+def chat_app(app, name, voice=False, images=0, shared=False):
+    """The origin of a line he wrote in a chat app (hub/chatapps.py). shared says that other people read there too."""
+    rec = {"client": app, "app": name, "device": "", "kind": "phone", "input": "voice note" if voice else "typed"}
+    if shared:
+        rec["shared"] = True
     things = []
     if images:
         things.append(item("screenshot", "Picture", f"{images} included" if images > 1 else "Included"))
@@ -264,11 +276,19 @@ def with_screen(rec, screen):
     return out
 
 
+def posted(meta):
+    """What a client stores beside a message, without the mark of a chat app: only the hub knows who wrote there."""
+    came = (meta or {}).get("origin")
+    if not isinstance(came, dict) or "app" not in came:
+        return meta
+    return {**meta, "origin": {key: value for key, value in came.items() if key != "app"}}
+
+
 def bracket(trusted, rec):
     """The origin as the turn bracket names it: the trusted one from devices.origin_for, with the window
     and computer the client claimed added to a typed line. Only the brain reads it. The lock guard and
     every other rule keep the trusted one, so a claim can never loosen them."""
-    if not isinstance(rec, dict) or rec.get("client") in (None, "ears", "telegram"):
+    if not isinstance(rec, dict) or rec.get("client") in (None, "ears") or from_chat_app(rec):
         return trusted
     device = rec.get("device") or ""
     named = trusted if not device or " on " in trusted else f"{trusted} on {device}"
@@ -283,6 +303,7 @@ def reply_line(rec):
     """One line for the turn bracket: where the line came from and where his answer goes."""
     if not isinstance(rec, dict) or not rec.get("client"):
         return None
+    app = label_of(rec) if from_chat_app(rec) else ""
     client = shown_client(rec).lower()
     device = rec.get("device") or ""
     on = f" on {device}" if device else ""
@@ -293,13 +314,16 @@ def reply_line(rec):
         back = f"is spoken aloud by the phone assistant{on} and shown in the app"
     elif rec["client"] == "watch":
         back = f"is shown on the small round screen of the watch{on} and read aloud there, so keep it short"
-    elif rec["client"] == "telegram":
-        back = "goes back to the Telegram chat"
+    elif rec.get("shared"):
+        back = (f"goes back to a channel on {app} that other people read too. Put nothing private of his in it: say there that you "
+                "will tell him in your own chat, and use notify for the rest")
+    elif app:
+        back = f"goes back to the {app} chat"
     elif rec.get("aloud"):
         back = f"shows in the {client}{on} as text and is also read aloud to him there. {READ_ALOUD}"
     else:
         back = f"goes back to the {client}{on}, as text"
-    via = "Telegram" if rec["client"] == "telegram" else f"the {client}{on}"
+    via = app or f"the {client}{on}"
     return f"(Came in {how} through {via}. Your answer {back}.)"
 
 

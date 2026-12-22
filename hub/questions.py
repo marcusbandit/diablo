@@ -48,7 +48,7 @@ import shlex
 import time
 from contextvars import ContextVar
 
-from . import db, events, fleet, localenv, owner, parts, personas, plainyes, settings, standing, tools
+from . import db, events, fleet, localenv, money, owner, parts, personas, plainyes, settings, standing, tools
 
 logger = logging.getLogger(__name__)
 
@@ -98,6 +98,20 @@ def barred(question):
     return bool(question.get("paired")) and by_machine.get()
 
 
+in_chat_app = ContextVar("in_chat_app", default=False)
+"""Set while an answer from a chat app is recorded (hub/chatapps.py): none of those may say yes to spending money."""
+
+
+def unspendable(question):
+    """Whether this answer comes from a chat app to a question that spends money."""
+    return in_chat_app.get() and money.spends(question)
+
+
+def there():
+    """What an answer from a chat app of his carries, so it counts as his (hub/approval.py)."""
+    return {"chat_app": True} if in_chat_app.get() else {}
+
+
 def _conn():
     return db._conn
 
@@ -128,7 +142,7 @@ def clean(arguments, kinds=standing.ASKED, exact=False):
     """The question as stored, from ask_user's arguments; exact as in clean_approval. Raises ValueError with a reason Diablo can act on."""
     arguments = arguments if isinstance(arguments, dict) else {}
     if str(arguments.get("command") or "").strip():
-        return clean_command(arguments)
+        return {**clean_command(arguments), **({"money": True} if _truthy(arguments.get("money")) else {})}
     question = _flat(arguments.get("question"), QUESTION_CHARS)
     if not question:
         raise ValueError("the question is missing")
@@ -170,6 +184,9 @@ def clean(arguments, kinds=standing.ASKED, exact=False):
     approval = clean_approval(arguments.get("approval"), options, multi, kinds, " ".join(str(arguments.get("question")).split()), exact)
     if approval:
         out["approval"] = approval
+        out["harmless"] = False
+    if _truthy(arguments.get("money")) or money.spends(out):
+        out["money"] = True
         out["harmless"] = False
     moot = moot_s(arguments.get("moot_after_min"))
     if moot:
@@ -588,6 +605,8 @@ def public(question):
         out["plain"] = True
     if question.get("paired"):
         out["paired"] = True
+    if money.spends(question):
+        out["money"] = True
     if question.get("paired") or question.get("gate"):
         out["exact"] = True
     quiet = quiet_options(question)
@@ -989,6 +1008,8 @@ def choose(question, choices=None, text="", source="", now=None, always=False):
         raise Problem(404, "no such question")
     if barred(question):
         raise Problem(403, WORDS["paired"])
+    if unspendable(question):
+        raise Problem(403, WORDS["money"])
     if question["state"] == "pending" and is_stale(question, now):
         question = _change(question, "expired", now)
     if question["state"] != "pending":
@@ -997,7 +1018,7 @@ def choose(question, choices=None, text="", source="", now=None, always=False):
     approval = question.get("approval") or {}
     picked, text = given(question, choices, text, always)
     answer = {"choices": picked, "labels": [options[i]["label"] for i in picked], "text": text,
-              "source": str(source or ""), "at": now}
+              "source": str(source or ""), "at": now, **there()}
     if always:
         answer["always"] = True
     fresh = get(question["id"], now) or question
@@ -1016,10 +1037,13 @@ def choose(question, choices=None, text="", source="", now=None, always=False):
 
 def heard(question, text, source="", now=None):
     """His next line after a plain question settles it: a clear yes or no answers it, any other line closes
-    it with the reason, so no later yes can land on it. The question as it stands then, or None once it was settled meanwhile."""
+    it with the reason, so no later yes can land on it. The question as it stands then, or None once it was settled meanwhile
+    or when a yes from there may not count."""
     now = time.time() if now is None else now
     found = hears(question, text)
-    answer = {"choices": [], "labels": [], "text": _flat(text, TEXT_CHARS), "source": str(source or ""), "at": now, "yes": found.said == "yes"}
+    answer = {"choices": [], "labels": [], "text": _flat(text, TEXT_CHARS), "source": str(source or ""), "at": now, "yes": found.said == "yes", **there()}
+    if found.said == "yes" and unspendable(question):
+        return None
     if found.said:
         return _change(question, "answered", now, expect="pending", answer=answer, **({"why": found.why} if found.why else {}))
     return _change(question, "cancelled", now, expect="pending", why=found.why)
@@ -1234,6 +1258,7 @@ WORDS = {
     "always_said": "{labels}, always",
     "whole": "The whole command",
     "paired": "Answer this one in Telegram or on a device you approved.",
+    "money": "This one spends money. Answer it in your own app.",
 }
 ALWAYS_WORDS = {"always", "altid"}
 ALWAYS_WITH = set("""approve approved approves allow allowed do that this from now on for good ja go ahead""".split())
@@ -1404,10 +1429,11 @@ TOOLS = owner.fill_all([{
                 },
             },
             "recommended": {"type": "integer", "description": "the number of the option you would pick, from 1"},
-            "multi_select": {"type": "boolean", "description": "true when he may pick more than one"},
-            "allow_text": {"type": "boolean", "description": "false when only the options make sense; by default he may also answer in his own words"},
+            "multi_select": {"type": "boolean", "description": "he may pick more than one"},
+            "allow_text": {"type": "boolean", "description": "false when only the options make sense, else he may use his own words"},
             "harmless": {"type": "boolean", "description": f"true only when every option is safe to take from a locked {fleet.by_role('desktop') or 'desktop'}, like which colour or which song; never for anything that spends, sends, deletes, ships or runs work"},
-            "moot_after_min": {"type": "integer", "description": "only when the answer stops mattering by itself, like what time to wake him: minutes until then. The question leaves him then"},
+            "money": {"type": "boolean", "description": "his yes spends money"},
+            "moot_after_min": {"type": "integer", "description": "only when the answer stops mattering by itself, like what time to wake him: minutes until then"},
             "approval": {
                 "type": "object",
                 "description": (
