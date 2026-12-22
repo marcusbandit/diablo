@@ -8,7 +8,7 @@ signed in on the hub, or any OpenAI compatible API.
 ## What you need
 
 - A Linux machine with systemd and sudo that can stay on. It becomes the hub.
-- `git`, `curl` and `unzip`.
+- `python3` 3.11 or newer, `git`, `curl` and `unzip`.
 - [uv](https://docs.astral.sh/uv/), which installs Python 3.12 and the hub's packages:
   `curl -LsSf https://astral.sh/uv/install.sh | sh`
 - [bun](https://bun.sh), which builds the web app: `curl -fsSL https://bun.sh/install | bash`
@@ -30,14 +30,16 @@ deploy/diablo setup
 
 The setup asks one step at a time. For a first answer:
 
-1. Role: press Enter to keep `hub`, then give your name. Enter takes the time zone and language
-   it shows.
-2. Your machines: Enter keeps the defaults: the hub listens on this machine's home network address.
+1. Role: type `hub`. Then give your name; Enter takes the time zone and language it shows.
+2. Your machines: Enter keeps the defaults. Without Tailscale the hub listens on this machine's
+   home network address; with Tailscale connected, on its Tailscale address.
 3. The hub: it copies the hub to `~/diablo-hub`, installs its packages, asks for sudo once to
-   install the `diablo-hub` service, and checks that it answers. This takes a few minutes.
+   install the `diablo-hub` service, and checks that it answers. This takes a few minutes. It then
+   asks for the GitHub repo the hub updates itself from: Enter keeps this repo, so your hub
+   installs each change merged to its main branch; clear it to update by hand.
 4. The brain: pick Claude Code or an API key. It sends a first message and prints his reply.
 5. Web and Telegram: it prints a pairing link. Open it in a browser on the same network and press
-   Pair this browser instead. Answer no to the speech to text key and Telegram for now.
+   Pair this browser instead. With Tailscale, the browser has to be on your tailnet. Answer no to the speech to text key and Telegram for now.
 6. Answer no to the rest. Each one can be set up later with `diablo setup <step>`.
 
 `diablo setup status` shows where each step stands. If the hub does not answer,
