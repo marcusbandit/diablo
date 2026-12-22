@@ -467,22 +467,21 @@ class Mic:
             if self.echo is not None:
                 self.echo.lost()
         piece = data[:, 0].copy()
-        now, lag = time.monotonic(), 0.0
+        now = time.monotonic()
         done = [(piece, False, now)]
         if self.echo is not None:
             try:
                 lag = when.currentTime - when.inputBufferAdcTime
             except AttributeError:
                 lag = 0.0
-            lag = lag if 0.0 <= lag < 1.0 else 0.0
+            captured = now - (lag if 0.0 <= lag < 1.0 else 0.0)
             try:
-                done = self.echo.feed(piece, now - lag, active=ownsound.GATE.busy(now))
+                done = self.echo.feed(piece, captured, active=ownsound.GATE.busy(now), came=now)
             except Exception:
                 log.exception("echo cancelling failed, hearing the raw mic")
                 self.echo = None
-                done, lag = [(piece, False, now)], 0.0
-        for piece, cleaned, at in done:
-            self._hear(piece, cleaned, at + lag)
+        for piece, cleaned, came in done:
+            self._hear(piece, cleaned, came)
 
     def _hear(self, piece, cleaned, stamp):
         """One piece of the mic, in order, into the block it belongs to. stamp is when it arrived."""
@@ -537,8 +536,11 @@ class Mic:
             return list(self.queue.queue)
 
     def drain(self):
-        # The part block in the callback goes too, so nothing from before the drain leaks in.
+        # The part block in the callback goes too, and what waits for the canceller, so nothing from before the drain
+        # leaks in.
         self._parts = []
+        if self.echo is not None:
+            self.echo.drop()
         while True:
             try:
                 self.queue.get_nowait()
