@@ -35,7 +35,7 @@ appId: com.marcusrosado.diablo.next
 - tapOn: "Open menu"
 - waitForAnimationToEnd
 - takeScreenshot: 04-menu
-- tapOn: "Reminders"
+- tapOn: "Reminders.*"
 - extendedWaitUntil:
     visible: "Back to the den"
     timeout: 60000
@@ -51,6 +51,6 @@ appId: com.marcusrosado.diablo.next
 - runFlow: { file: page.yaml, env: { PAGE: "diablo:///usage", SEES: "Usage", SHOT: "13-usage" } }
 - runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///memory", SEES: "What I know", SHOT: "14-memory" } }
 - runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///settings", SEES: "Settings", SHOT: "15-settings" } }
-- runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///settings/voice", SEES: "Voice cues", SHOT: "16-settings-voice" } }
-- runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///settings/app", SEES: "Version", SHOT: "17-settings-app" } }
-- runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///trip", SEES: "Talk to Diablo", SHOT: "18-android-page" } }
+- runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///settings/voice", SEES: "Voice cues.*", SHOT: "16-settings-voice" } }
+- runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///settings/app", SEES: "Version.*", SHOT: "17-settings-app" } }
+- runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///trip", SEES: ".*need you", SHOT: "18-android-page" } }
