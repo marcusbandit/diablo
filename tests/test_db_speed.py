@@ -1,4 +1,7 @@
+import asyncio
 import datetime
+import inspect
+import json
 import random
 import sqlite3
 import sys
@@ -12,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from evals.speed import seed
-from hub import db, questions, usagedays
+from hub import db, questions, server, threads, usagedays
 
 
 class Speed(unittest.TestCase):
@@ -103,6 +106,146 @@ class TestMessageIndexes(Speed):
         db.supersede([first], first + 1)
         self.assertEqual(db.history_counts()[0], {})
         self.assertEqual(db._conn.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+
+
+class TestThreadLinks(Speed):
+    def slow(self):
+        """What the links must equal: every message's own list of threads."""
+        held = {}
+        for row in db._conn.execute("SELECT id, meta FROM messages"):
+            try:
+                ids = (json.loads(row["meta"]) or {}).get("threads") or []
+            except (TypeError, ValueError):
+                ids = []
+            for thread in ids:
+                held.setdefault(thread, set()).add(row["id"])
+        return held
+
+    def links(self):
+        held = {}
+        for row in db._conn.execute("SELECT thread, message FROM message_threads"):
+            held.setdefault(row["thread"], set()).add(row["message"])
+        return held
+
+    def as_before(self):
+        """The database a hub from before the links left behind."""
+        for name in ("messages_linked", "messages_relinked", "messages_unlinked"):
+            db._conn.execute(f"DROP TRIGGER {name}")
+        db._conn.execute("DROP TABLE message_threads")
+        db._conn.execute("DROP TABLE message_threads_from")
+        db._conn.commit()
+
+    def test_the_links_follow_every_write(self):
+        rng = random.Random(5)
+        kept = []
+        for n in range(200):
+            ids = rng.sample(("t1", "t2", "t3"), rng.randint(0, 3))
+            some = rng.choice(kept) if kept else 0
+            rng.choice((lambda: kept.append(db.add_message("voice", "user", str(n), {"threads": ids} if ids else None)),
+                        lambda: db.set_message_threads({some: ids}),
+                        lambda: db.change_message_meta(some, lambda _: {"threads": ids}),
+                        lambda: db.delete_message(some)))()
+            self.assertEqual(self.links(), self.slow())
+        self.assertFalse(db.link_messages())
+
+    def test_an_older_database_answers_the_same_before_during_and_after_the_filling(self):
+        seed.fill(db._conn, 1200)
+        self.as_before()
+        db._conn.execute("INSERT INTO messages (ts, source, role, text, meta) VALUES (1, 'voice', 'user', 'broken', '{no')")
+        db._conn.commit()
+        for _ in range(2):
+            db.init(self.path)
+
+        busy = max(self.slow().items(), key=lambda each: len(each[1]))[0]
+
+        def answers():
+            return (db.thread_counts(), [m["id"] for m in db.thread_messages(busy)],
+                    [m["id"] for m in db.find_messages(["lamp"], main_sources=("voice",), thread=busy)])
+        want = answers()
+        steps = 1
+        while db.link_messages(100):
+            steps += 1
+            self.assertEqual(answers(), want)
+            if steps == 3:
+                taken = db.thread_messages(busy)[-1]["id"]
+                db.set_message_threads({taken: ["t-moved"]})
+                db.add_message("voice", "user", "new lamp", {"threads": [busy]})
+                want = answers()
+        self.assertGreater(steps, 10)
+        self.assertEqual(answers(), want)
+        self.assertEqual(self.links(), self.slow())
+        self.assertIn("message_threads", self.plan(lambda: db.thread_messages(busy)))
+        self.assertNotIn("SCAN messages", self.plan(lambda: db.thread_messages(busy)))
+
+    def test_odd_lists_of_threads_link_what_the_scan_finds(self):
+        odd = ('{"threads": ["t1", "t1", "t2"]}', '{"threads": "[\\"t1\\"]"}', '{"threads": ["t1"]}', '{"threads": null}',
+               '{"threads": [null, 3, "t1"]}', '{"threads": "t2"}', "{no", None, "[]")
+        ids = [db.add_message("voice", "user", str(n), None) for n in range(2)]
+        for one in odd:
+            for other in odd:
+                for meta in (one, other):
+                    db._conn.execute("UPDATE messages SET meta = ? WHERE id = ?", (meta, ids[0]))
+                    db._conn.commit()
+                    scanned = {row[0] for row in db._conn.execute(
+                        f"SELECT each.value FROM messages, {db._threads('messages')} each WHERE messages.id = ? AND each.value IS NOT NULL",
+                        (ids[0],))}
+                    self.assertEqual(set(self.links()), scanned, (one, other))
+            before = self.links()
+            fresh = db._conn.execute("INSERT INTO messages (ts, source, role, text, meta) VALUES (1, 'voice', 'user', 'x', ?)", (one,)).lastrowid
+            db._conn.commit()
+            db.delete_message(fresh)
+            self.assertEqual(self.links(), before)
+
+    def test_a_lost_part_is_made_and_filled_again(self):
+        ids = [db.add_message("voice", "user", str(n), {"threads": ["t1"]}) for n in range(4)]
+        for lost in ("TABLE message_threads", "TABLE message_threads_from", "TRIGGER messages_linked"):
+            db._conn.execute(f"DROP {lost}")
+            db._conn.commit()
+            db._conn.close()
+            db.init(self.path)
+            self.assertEqual([m["id"] for m in db.thread_messages("t1")], ids)
+            while db.link_messages(3):
+                pass
+            self.assertEqual(self.links(), {"t1": set(ids)})
+
+    def test_opening_a_finished_database_writes_nothing(self):
+        db.init(self.path)
+        other = sqlite3.connect(self.path, isolation_level=None)
+        self.addCleanup(other.close)
+        other.execute("BEGIN IMMEDIATE")
+        begun = time.monotonic()
+        db.init(self.path)
+        self.assertLess(time.monotonic() - begun, 5)
+        other.execute("ROLLBACK")
+
+    def test_a_step_that_fails_leaves_nothing_behind(self):
+        seed.fill(db._conn, 300)
+        self.as_before()
+        db.init(self.path)
+        marker = "SELECT message FROM message_threads_from"
+        before = db._conn.execute(marker).fetchone()[0]
+        for write in ("UPDATE ON message_threads_from", "INSERT ON message_threads"):
+            db._conn.execute(f"CREATE TEMP TRIGGER stop BEFORE {write} BEGIN SELECT RAISE(ABORT, 'full'); END")
+            with self.assertRaises(sqlite3.Error):
+                db.link_messages()
+            self.assertFalse(db._conn.in_transaction)
+            self.assertEqual((self.links(), db._conn.execute(marker).fetchone()[0]), ({}, before))
+            db._conn.execute("DROP TRIGGER stop")
+
+    def test_the_hub_fills_them_to_the_end(self):
+        seed.fill(db._conn, 1200)
+        self.as_before()
+        db.init(self.path)
+        with unittest.mock.patch.object(threads, "LINK_PAUSE_S", 0):
+            asyncio.run(threads.link_all())
+        self.assertFalse(db.link_messages())
+        self.assertEqual(self.links(), self.slow())
+        self.assertIn("threads.link_all()", inspect.getsource(server.on_startup))
+
+    def test_a_page_of_a_thread_goes_back_in_time(self):
+        ids = [db.add_message("voice", "user", str(n), {"threads": ["t1"]}) for n in range(9)]
+        self.assertEqual([m["id"] for m in db.thread_messages("t1", limit=4)], ids[-4:])
+        self.assertEqual([m["id"] for m in db.thread_messages("t1", before=ids[5], limit=4)], ids[1:5])
 
 
 class TestReadConnections(Speed):

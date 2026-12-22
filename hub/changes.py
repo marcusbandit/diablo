@@ -5,9 +5,11 @@ table `changes` for each row added, changed or taken out: a number that only goe
 row's primary key as JSON, and a random mark. The values stay where they are; a hub without a
 standby never gets any of it.
 
-    primary     delta(after, mark)  the rows behind every line after `after`, as they are now, with
+    primary     delta(path, after, mark)
+                                    the rows behind every line after `after`, as they are now, with
                                     how many rows each table holds, all read in one transaction
-    standby     apply(delta)        writes them in one transaction and counts its own tables after it
+    standby     apply(conn, delta, ...)
+                                    writes them in one transaction and counts its own tables after it
 
 A copy of the database carries the log with it, so the last line a standby holds says how far it is.
 When the primary does not hold that line with that mark, the two went apart: a write on the standby,
@@ -17,7 +19,8 @@ counts do not agree, there is no delta and the standby takes a whole copy.
 devices.last_seen is not logged: it changes every minute for each device that polls. The search
 tables are not logged either, the standby fills its own from the rows it gets.
 
-Nothing here knows the hub: hub/db.py hands in its connection, under its lock.
+Nothing here knows the hub. hub/db.py hands in its connection under its lock, and delta() reads the file through
+one of its own, so a long read holds up nothing.
 """
 
 import json
@@ -191,15 +194,16 @@ def _where(key):
     return " AND ".join(f"{_name(column)} IS ?" for column in key)
 
 
-def apply(conn, found, searched):
+def apply(conn, found, searched, also):
     """Writes a delta into this mirror, all of it or nothing. Raises Apart when it does not fit. searched
-    names the search tables to fill beside it (history.SEARCHED)."""
+    names the search tables to fill beside it (history.SEARCHED), and also(conn, found) sets right what else
+    a trigger would have."""
     conn.commit()
     conn.setconfig(sqlite3.SQLITE_DBCONFIG_ENABLE_TRIGGER, False)
     try:
         conn.execute("BEGIN IMMEDIATE")
         try:
-            _write(conn, found, searched)
+            _write(conn, found, searched, also)
             conn.commit()
         except sqlite3.Error as error:
             conn.rollback()
@@ -211,7 +215,7 @@ def apply(conn, found, searched):
         conn.setconfig(sqlite3.SQLITE_DBCONFIG_ENABLE_TRIGGER, True)
 
 
-def _write(conn, found, searched):
+def _write(conn, found, searched, also):
     if last(conn) != (found["after"], found["mark"]):
         raise Apart("this database was written to since the last pull")
     here = _tables(conn)
@@ -233,6 +237,7 @@ def _write(conn, found, searched):
             at = part["columns"].index(key)
             conn.executemany(f"INSERT INTO {name} (rowid, body) SELECT r.{key}, {body('r')} FROM {table} r WHERE r.{key} = ?",
                              [(row[at],) for row in part["rows"]])
+    also(conn, found)
     conn.executemany("INSERT INTO changes (seq, tbl, key, mark) VALUES (?, ?, ?, ?)", found["lines"])
     for name, seq in found["sequence"].items():
         if conn.execute("UPDATE sqlite_sequence SET seq = ? WHERE name = ?", (seq, name)).rowcount == 0:

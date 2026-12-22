@@ -14,4 +14,5 @@ PART = Part(
     rooms=("japanese",),
     used=("coach_sessions", "japanese_tries", "japanese_said"),
     doc="docs/learning.md",
+    keys=("japanese", "practice"),
 )

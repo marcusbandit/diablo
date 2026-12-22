@@ -12,4 +12,5 @@ PART = Part(
     tools=TOOLS,
     loops=(Loop("Health Connect meals"),),
     doc="docs/health.md",
+    keys=("health",),
 )

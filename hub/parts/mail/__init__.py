@@ -1,4 +1,4 @@
-from ...part import Loop, Part, Uses, check, program
+from ...part import Loop, Part, Row, Uses, check, program
 from .tools import TOOLS
 
 
@@ -27,4 +27,9 @@ PART = Part(
     ),
     switch="DIABLO_MAIL",
     doc="docs/mail.md",
+    page=(
+        Row("mail.announce", "speaks", "Tells you about important mail"),
+        Row("mail.announce_spoken", "speaks", "Reads important mail aloud"),
+    ),
+    keys=("mail",),
 )
