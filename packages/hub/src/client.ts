@@ -7,6 +7,7 @@ import type {
   Device,
   Fact,
   Health,
+  HistoryPage,
   HubEvent,
   Message,
   PairCode,
@@ -155,6 +156,13 @@ export class Hub {
     q.set("limit", String(page.limit ?? 200));
     const out = await this.request<{ messages: Message[] }>("GET", `/v1/sections/${encodeURIComponent(section)}/messages?${q}`);
     return out.messages ?? [];
+  }
+
+  /** Everything said on every channel, one page oldest first; `before` pages back from an id. */
+  history(ask: { q?: string; before?: number; limit?: number; channel?: string; persona?: string } = {}): Promise<HistoryPage> {
+    const q = new URLSearchParams();
+    for (const [name, value] of Object.entries(ask)) if (value) q.set(name, String(value));
+    return this.request("GET", `/v1/history?${q}`, undefined, { timeoutMs: 20_000 });
   }
 
   async panel(section: string): Promise<Block[]> {

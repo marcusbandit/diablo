@@ -21,9 +21,16 @@ A reminder whose moment has passed by the time it can go out (moments.py: a
 meeting that is over, a wake-up from this morning) never goes out with its own
 words. It is dropped, or goes to the hub alone, which keeps the one question it
 leaves ("How was the meeting with Alex?") and asks it at the desk.
+
+A task or message that repeats is caught up on after the box or the hub was off:
+one run for the latest time that passed, up to a week late (store._replace_waiting
+lets the ones before it go). A single task more than two hours late is not run
+blind; Marcus hears it was missed and can still run it. A single message goes out
+late, since it is his own line.
 """
 
 import fcntl
+import json
 import logging
 import os
 import signal
@@ -41,6 +48,8 @@ BACKOFF_MAX = 1800
 GIVE_UP_AFTER = 24 * 3600
 MAX_SLEEP = 15
 TASK_STALE_AFTER = 2 * 3600
+CATCH_UP_WITHIN = 7 * 24 * 3600
+LOOK_S = 1.0
 HOME_RETRY_MAX = 300
 LAST_LOOK_S = 60
 
@@ -60,7 +69,7 @@ def before_limit(delay, until, now):
 
 def out_of_time(row, now):
     """(whether its moment has passed, the question it leaves or "") for a delivery."""
-    if (row.get("kind") or "remind") == "task":
+    if (row.get("kind") or "remind") != "remind":
         return False, ""
     due, text = row["due_at"], str(row["text"])
     if not moments.over(text, due, now.timestamp(), schedule.TZ):
@@ -69,11 +78,35 @@ def out_of_time(row, now):
     return True, left[0] if left else ""
 
 
+def too_late(row, now):
+    """Whether a task or message has waited too long to still be run."""
+    late, kind = now.timestamp() - row["due_at"], row.get("kind") or "remind"
+    if kind == "remind":
+        return False
+    single_task = kind == "task" and (row.get("recurrence") or "none") == "none"
+    return late > (TASK_STALE_AFTER if single_task else CATCH_UP_WITHIN)
+
+
+def about(row, now):
+    """What the hub is told of the schedule behind a run, beside its words."""
+    try:
+        options = json.loads(row.get("options") or "{}")
+    except ValueError:
+        options = {}
+    return {"id": row["reminder_id"], "kind": row["kind"], "text": row["text"], "recurrence": row["recurrence"], "due_at": row["due_at"],
+            "missed": int(row.get("missed") or 0), "manual": bool(row.get("manual")), "late": voice.is_late(row["due_at"], now),
+            "source": row.get("source") or "", "options": options}
+
+
 def deliver_ready(store, sender, now):
     """Try every delivery whose attempt is due. Returns how many were sent. The ones that are only for when he
-    is home go last, since the hub waits for his phone before it answers."""
+    is home go last, since the hub waits for his phone before it answers. Each is read again just before it goes,
+    so a change made while the one before it was sent still counts."""
     sent = 0
-    for row in sorted(store.ready(now), key=lambda row: bool(row["home_only"])):
+    for each in sorted(store.ready(now), key=lambda row: bool(row["home_only"])):
+        row = store.pending(each["id"])
+        if row is None:
+            continue
         home_only = bool(row["home_only"])
         until = schedule.held_until(schedule.parse_wall(row["due_local"])) if home_only else None
         if home_only and now >= until:
@@ -85,19 +118,27 @@ def deliver_ready(store, sender, now):
             store.mark_dropped(row["id"])
             log.info("reminder %s dropped: its moment had passed", row["reminder_id"])
             continue
+        stale = too_late(row, now)
+        if stale and row["recurrence"] != "none":
+            store.mark_dropped(row["id"], "it was more than a week late")
+            log.info("reminder %s dropped: more than a week late", row["reminder_id"])
+            continue
         if not store.begin_attempt(row["id"], now):
             continue
         attempts = row["attempts"] + 1
         try:
             kind = row.get("kind") or "remind"
             meta = {"reminder": row["reminder_id"], "delivery": row["id"], "kind": kind,
-                    "client_id": f"task-{row['reminder_id']}-{int(row['due_at'])}-{int(row['claimed_at'])}",
+                    "client_id": store_mod.run_id(row),
                     **({"home_only": True} if home_only else {}), **({"passed": True} if gone else {})}
-            if kind == "task" and now.timestamp() - row["due_at"] > TASK_STALE_AFTER:
+            if stale:
                 message = voice.stale_task(row, now)
                 meta["kind"] = "remind"
+            elif kind == "remind":
+                message = question or voice.render(row, now)
             else:
-                message = question or (voice.task(row, now) if kind == "task" else voice.render(row, now))
+                message = voice.task(row, now) if kind == "task" else str(row["text"])
+                meta["schedule"] = about(row, now)
             late = voice.is_late(row["due_at"], now)
             message_id = sender.send(message, meta)
         except Held as held:
@@ -106,7 +147,7 @@ def deliver_ready(store, sender, now):
                 log.info("reminder %s held: %s", row["reminder_id"], held)
             continue
         except Exception as error:
-            if now.timestamp() - row["claimed_at"] >= GIVE_UP_AFTER:
+            if now.timestamp() - row["claimed_at"] >= (GIVE_UP_AFTER if row["kind"] == "remind" else CATCH_UP_WITHIN):
                 store.mark_failed(row["id"], error)
                 log.error("reminder %s delivery %s failed for good: %s", row["reminder_id"], row["id"], error)
             else:
@@ -116,7 +157,7 @@ def deliver_ready(store, sender, now):
                 store.mark_retry(row["id"], error, now.timestamp() + delay)
                 log.warning("reminder %s send failed (attempt %s), retry in %ss: %s", row["reminder_id"], attempts, int(delay), error)
             continue
-        store.mark_sent(row["id"], now, message, late, message_id)
+        store.mark_sent(row["id"], now, message, late, message_id, stale=stale)
         sent += 1
         log.info("reminder %s sent%s", row["reminder_id"], " late" if late else "")
     return sent
@@ -158,6 +199,16 @@ class Lock:
             self.handle = None
 
 
+def sleep(store, stop, delay):
+    """Waits that long, or until the store was changed by someone else: a run now starts within a second."""
+    seen, until = store.version(), time.monotonic() + delay
+    while not stop.is_set():
+        left = until - time.monotonic()
+        if left <= 0 or store.version() != seen:
+            return
+        stop.wait(min(LOOK_S, left))
+
+
 def run(db_path=None, sender=None):
     from .telegram import make_sender
 
@@ -172,6 +223,9 @@ def run(db_path=None, sender=None):
     for signum in (signal.SIGTERM, signal.SIGINT):
         signal.signal(signum, lambda *_: stop.set())
     try:
+        moved = store.rezone()
+        if moved:
+            log.info("%s reminder(s) now keep their time in %s", moved, schedule.TZ_NAME)
         reset = store.recover()
         if reset:
             log.warning("%s delivery attempt(s) were cut off by a crash; retrying them", reset)
@@ -183,7 +237,7 @@ def run(db_path=None, sender=None):
                 log.exception("tick failed; trying again shortly")
             wake = store.next_wakeup()
             delay = MAX_SLEEP if wake is None else min(MAX_SLEEP, max(1.0, wake - time.time()))
-            stop.wait(delay)
+            sleep(store, stop, delay)
     finally:
         lock.release()
         store.close()
