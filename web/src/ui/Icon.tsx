@@ -64,6 +64,16 @@ const PATHS: Record<string, string> = {
   sparkles: "M12 3l1.8 4.8L19 9.5l-5.2 1.7L12 16l-1.8-4.8L5 9.5l5.2-1.7L12 3z",
   keyboard: "M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M8 14h8",
   panel: "M4 5h16v14H4zM15 5v14",
+  code: "M8 7l-5 5 5 5M16 7l5 5-5 5",
+  eye: "M2 12c2.5-4.5 6-7 10-7s7.5 2.5 10 7c-2.5 4.5-6 7-10 7s-7.5-2.5-10-7zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+  pin: "M9 4h6l-1 6 4 4H6l4-4zM12 14v6",
+  pencil: "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3",
+  web: "M3 5h18v14H3zM3 9h18M6 7h.01M9 7h.01",
+  page: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
+  picture: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01",
+  table: "M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14",
+  artifacts: "M4 4h7v7H4zM13 13h7v7h-7zM13 7.5a3.5 3.5 0 1 0 7 0 3.5 3.5 0 0 0-7 0zM7.5 13l3.5 7H4z",
 };
 
 export function Icon({ name, size = 16, title }: { name?: string; size?: number; title?: string }) {

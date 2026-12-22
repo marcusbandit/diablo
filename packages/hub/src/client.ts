@@ -1,5 +1,6 @@
 import type { ComingTimes, NewSchedule, Schedule, ScheduleChange, ScheduleList, ScheduleRun, WholeRun } from "./schedules";
 import { sseParser } from "./sse";
+import type { Artifact, ArtifactHead, ArtifactListed } from "./artifacts";
 import type { BrainChoices, BrainPart, BrainPatch, FallbackCase, Fallbacks, KeyRow, ModelInfo, SettingRow, SettingsInfo } from "./settings";
 import type {
   Block,
@@ -263,6 +264,26 @@ export class Hub {
       objects: out.objects ?? [],
       threads: out.threads ?? [],
     };
+  }
+
+  /** What Diablo made that is kept (docs/artifacts.md): pinned first, then the newest change. */
+  async artifacts(ask: { q?: string; deleted?: boolean } = {}): Promise<ArtifactListed[]> {
+    const q = new URLSearchParams({ q: ask.q ?? "", deleted: String(ask.deleted ?? false) });
+    return (await this.request<{ artifacts?: ArtifactListed[] }>("GET", `/v1/artifacts?${q}`)).artifacts ?? [];
+  }
+
+  /** One artifact with the content of its newest version, or of the one asked for. */
+  artifact(id: string, version?: number): Promise<Artifact> {
+    return this.request("GET", `/v1/artifacts/${encodeURIComponent(id)}${version ? `?version=${version}` : ""}`);
+  }
+
+  changeArtifact(id: string, change: { title?: string; pinned?: boolean; deleted?: boolean }): Promise<ArtifactHead> {
+    return this.request("PATCH", `/v1/artifacts/${encodeURIComponent(id)}`, change);
+  }
+
+  /** Makes an old version the newest again, as a new version. 409 when `base` is not the newest any more. */
+  restoreArtifact(id: string, version: number, base: number): Promise<ArtifactHead> {
+    return this.request("POST", `/v1/artifacts/${encodeURIComponent(id)}/restore`, { version, base_version: base });
   }
 
   async facts(q = "", limit = 200): Promise<Fact[]> {
