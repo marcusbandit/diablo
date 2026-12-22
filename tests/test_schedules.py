@@ -683,6 +683,17 @@ class TestFromChat(Service):
             self.assertEqual((len(self.listed()), schedulecards.waiting()), (count, []))
         self.assertEqual(self.asked, [])
 
+    def test_a_yes_that_waited_in_line_sets_nothing(self):
+        early = time.time()
+        time.sleep(0.01)
+        self.tool("schedule_work", kind="task", text="Sort the notes", due="08:00", repeat="daily")
+        for client_id, written in (("before", early), ("after", time.time())):
+            line = {"text": "yes", "source": "web", "client_id": client_id}
+            asyncio.run(server.run_queued(line, {"master": True}, written=written))
+        self.assertEqual((self.listed(), len(schedulecards.waiting()), len(self.asked)), ([], 1, 2))
+        self.tap(0)
+        self.assertEqual(len(self.listed()), 1)
+
     def test_a_yes_that_can_mean_something_else_leaves_the_card(self):
         self.tool("schedule_work", kind="task", text="Sort the notes", due="08:00")
         self.assertEqual(answering.card_said("yes and put the light on")[0], None)
