@@ -109,6 +109,13 @@ def save(data, name, claimed="", device=""):
     return record
 
 
+def _of_a_part(file_id):
+    """A file one of the parts keeps, such as a picture he made (the "stored file" hook)."""
+    from . import parts
+
+    return next((found for look in parts.hooks("stored file") if (found := look(file_id))), None)
+
+
 def get(file_id):
     """The stored record with its path, or None."""
     if not ID.match(str(file_id or "")):
@@ -117,7 +124,7 @@ def get(file_id):
     try:
         record = json.loads((folder / RECORD).read_text())
     except (OSError, ValueError):
-        return None
+        return _of_a_part(str(file_id))
     path = folder / record.get("name", "")
     if not path.is_file():
         return None

@@ -1,4 +1,4 @@
-"""The tables of the artifacts. The triggers refuse to delete one or to change a version."""
+"""The tables of the artifacts. The triggers refuse to delete one or a file of one, or to change a version."""
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS artifacts (
@@ -28,6 +28,15 @@ CREATE TABLE IF NOT EXISTS artifact_versions (
     created REAL NOT NULL,
     PRIMARY KEY (artifact, version)
 );
+CREATE TABLE IF NOT EXISTS artifact_media (
+    id TEXT PRIMARY KEY,
+    type TEXT NOT NULL,
+    width INTEGER NOT NULL,
+    height INTEGER NOT NULL,
+    size INTEGER NOT NULL,
+    data TEXT NOT NULL,
+    created REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS artifact_touched (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     artifact TEXT NOT NULL,
@@ -41,4 +50,8 @@ CREATE TRIGGER IF NOT EXISTS artifact_versions_kept BEFORE DELETE ON artifact_ve
 BEGIN SELECT RAISE(ABORT, 'every version of an artifact is kept'); END;
 CREATE TRIGGER IF NOT EXISTS artifact_versions_fixed BEFORE UPDATE ON artifact_versions
 BEGIN SELECT RAISE(ABORT, 'a version of an artifact never changes'); END;
+CREATE TRIGGER IF NOT EXISTS artifact_media_kept BEFORE DELETE ON artifact_media
+BEGIN SELECT RAISE(ABORT, 'a picture of an artifact is kept'); END;
+CREATE TRIGGER IF NOT EXISTS artifact_media_fixed BEFORE UPDATE ON artifact_media
+BEGIN SELECT RAISE(ABORT, 'a picture of an artifact never changes'); END;
 """
