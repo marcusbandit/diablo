@@ -464,9 +464,7 @@ def serve(args):
 
     fakes = (fake("today", "Today", today_panel), fake("workout", "Workout", workout_panel, workout_act),
              fake("lights", "Lights", lights_panel, lights_act))
-    modules.ORDER = fakes
-    modules.BY_ID.clear()
-    modules.BY_ID.update({m.ID: m for m in fakes})
+    modules.listed = lambda: list(fakes)
 
     # Fake brain: replaces brains._ask, so brains.ask still runs its busy bookkeeping and run_chat
     # publishes thinking, doing and done exactly as with the real one.

@@ -86,7 +86,6 @@ SAID_ALONE = frozenset({
     "たのしい", "おいしい", "ただいま", "おかえり", "いただきます", "ごちそうさま", "はじめまして", "げんき",
     "なるほど", "ほんと", "ほんとう", "やった", "いくぞ", "よろしく", "かしこまりました", "そうですね",
 })
-NOT_HIS = ("approved mail task", "scheduled task")
 
 
 def mixing(get=settings.get):
@@ -181,11 +180,6 @@ def asks(text):
     found = _MEANS.search(text)
     words = re.findall("[A-Za-z]+", found.group(1)) if found else []
     return bool(found) and (has_japanese(found.group(1)) or any(word.lower() not in romaji.english() and romaji.is_japanese(word) for word in words))
-
-
-def his_turn(origin):
-    """Whether he wrote or said the line himself, not a mail or a scheduled task run for him."""
-    return str(origin or "").strip().lower() not in NOT_HIS
 
 
 def describe(value):

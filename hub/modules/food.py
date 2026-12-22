@@ -34,8 +34,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from .. import localenv, owner, settings
-from . import pizza, taste
+from .. import localenv, owner, parts, settings
+from . import pizza
 
 log_ = logging.getLogger(__name__)
 
@@ -503,34 +503,33 @@ def gather(query, lat, lon, stores):
 
 def budget(now=None):
     """(line, kcal left): what he ate, what he burns by the end of the day, and what is left."""
-    from . import goals, health, meals
-
+    goals, health, meals = parts.other("meals", "goals"), parts.other("health", "health"), parts.other("meals", "meals")
     now = time.time() if now is None else now
-    report = health.current(now)
-    eaten, _count = health.eaten(report, now)
+    report = health and health.current(now)
+    eaten = health.eaten(report, now)[0] if health else sum(m["kcal"] or 0 for m in meals.today_meals(now)) if meals else 0
     deficit = _int(settings.get("food.deficit_kcal"), DEFAULT_DEFICIT)
     target = _int(settings.get("food.target_kcal"), None)
-    recent = meals.recent_days(now)
-    aim = goals.every(recent, now)[goals.KCAL]
-    parts = [f"eaten {eaten} kcal today"]
+    recent = meals.recent_days(now) if meals else []
+    aim = goals.every(recent, now)[goals.KCAL] if goals else {"by": None}
+    said = [f"eaten {eaten} kcal today"]
     if target:
-        parts.append(f"his set target is {target} kcal")
-    elif aim["by"] == goals.HIM:
+        said.append(f"his set target is {target} kcal")
+    elif goals and aim["by"] == goals.HIM:
         target = aim["high"]
-        parts.append(f"his target is {goals.bounds(aim)}")
-    elif aim["by"] in (goals.MEASURED, goals.LOW_BURN):
+        said.append(f"his target is {goals.bounds(aim)}")
+    elif goals and aim["by"] in (goals.MEASURED, goals.LOW_BURN):
         target = max(goals.KCAL_FLOOR, goals.to(goals.burn_average(recent) - deficit, 50))
-        parts.append(f"his target is {goals.bounds(aim)}, so {target} for a {deficit} kcal deficit on an average day")
+        said.append(f"his target is {goals.bounds(aim)}, so {target} for a {deficit} kcal deficit on an average day")
     elif report and report.get("total_kcal"):
         burned = report["total_kcal"]
         projected = project(report)
         target = projected - deficit
-        parts.append(f"burned {burned} so far, about {projected} by the end of the day, so {target} for a {deficit} kcal deficit")
+        said.append(f"burned {burned} so far, about {projected} by the end of the day, so {target} for a {deficit} kcal deficit")
     else:
         target = DEFAULT_TARGET - deficit
-        parts.append(f"no burn data from his phone today, so a plain {target} kcal day")
+        said.append(f"no burn data from his phone today, so a plain {target} kcal day")
     left = target - eaten
-    return "Calories: " + ", ".join(parts) + f". About {max(left, 0)} kcal left.", left
+    return "Calories: " + ", ".join(said) + f". About {max(left, 0)} kcal left.", left
 
 
 def project(report):
@@ -572,6 +571,9 @@ def uber_one(now=None):
 def against_taste(items, rules, query="", left_out=None):
     """The items that name none of his food dislikes. A dislike he wants to come to like stays, flagged;
     every dish left out is appended to left_out."""
+    taste = parts.other("taste", "taste")
+    if taste is None:
+        return list(items)
     kept = []
     for item in items:
         rule = taste.avoided(f"{item['title']} {item['desc']}", rules, query or "", item.get("section") or "")
@@ -645,10 +647,11 @@ def options(query=None, choice=None, stores=DEFAULT_STORES, now=None):
     asked = f' for "{query}"' if query else ""
     rates = fees()
     member = uber_one(now)
-    rules = taste.food_rules()
+    taste = parts.other("taste", "taste")
+    rules = taste.food_rules() if taste else []
     left_out = []
     listed = dishes(found, query, rates, member, rules, left_out)
-    dislikes = taste.food_line(rules, query)
+    dislikes = taste.food_line(rules, query) if taste else ""
     if dislikes:
         lines.append(dislikes + (f" Left out {len(left_out)} dishes." if left_out else ""))
     if not listed:

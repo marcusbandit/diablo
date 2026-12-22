@@ -9,6 +9,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 
 from hub import brains, db, devices, followup, server
+from hub.parts.desktop import said as desksaid
+from hub.parts.reminders import said as remindersaid
+from hub.parts.t3 import said as t3said
 from voice import state
 
 TOKEN = "test-token"
@@ -45,11 +48,13 @@ class TestCaughtBeside(unittest.TestCase):
         self.assertIn("tell him from this", note)
 
     def test_no_quick_path_takes_it_so_the_caught_words_reach_the_brain(self):
-        quick = mock.AsyncMock(return_value={"reply": "Thread started.", "backend": "quick"})
-        with mock.patch.object(server, "new_thread_turn", quick), mock.patch.object(server, "reminder_turn", quick), \
-                mock.patch.object(server, "finish_turn", quick), mock.patch.object(server, "put_off_turn", quick):
+        quick = mock.Mock(return_value=None)
+        with mock.patch.object(t3said.newthread, "plan", quick), mock.patch.object(remindersaid.duereminders, "awaiting_reply", quick), \
+                mock.patch.object(t3said.t3settle, "answered", quick), mock.patch.object(desksaid.waiting, "put_off", quick):
             _, ask = self.chat("Start a new thread in the diablo repo", client_id="c3", caught=CAUGHT)
-        quick.assert_not_called()
+            quick.assert_not_called()
+            self.chat("Start a new thread in the diablo repo", client_id="c4")
+        self.assertEqual(quick.call_count, 3)
         self.assertTrue(any(CAUGHT in n for n in ask.call_args.kwargs["notes"]))
 
     def test_without_a_crash_there_is_no_such_note(self):

@@ -56,7 +56,7 @@ after something that waited on him the next line may follow ASK_GAP_S later, onc
 The lines go through the ears like the music offer (voice/quiet.py say or tell), in the persona's own
 voice: meals as Milim, the rest as Diablo. The cards are questions in proactive.CONV with an action of
 kind proactive and a checkin field, so the chat path answers a short spoken reply with no brain turn
-(hub/server.py proactive_turn) and hub/deliver.py runs a tap.
+(hub/parts/desktop/said.py offered) and hub/deliver.py runs a tap.
 """
 
 import asyncio
@@ -69,7 +69,8 @@ import re
 import threading
 import time
 from pathlib import Path
-from . import localenv, owner, personas, proactive, settings
+from . import clock, deskbox, localenv, owner, parts, personas, proactive, settings, snooze
+from . import origin as origins
 
 logger = logging.getLogger(__name__)
 
@@ -160,10 +161,10 @@ def config():
 
     return {
         waiting.OWN: waiting.enabled(),
-        "meal": proactive.on(settings.get("checkins.meal")),
-        "github": proactive.on(settings.get("checkins.github")),
-        "t3": proactive.on(settings.get("checkins.t3")),
-        "creatine": proactive.on(settings.get("checkins.creatine")),
+        "meal": settings.is_on(settings.get("checkins.meal")),
+        "github": settings.is_on(settings.get("checkins.github")),
+        "t3": settings.is_on(settings.get("checkins.t3")),
+        "creatine": settings.is_on(settings.get("checkins.creatine")),
         "creatine_buffer_min": _number("checkins.creatine_buffer_min"),
         "creatine_remind_min": _number("checkins.creatine_remind_min", 1.0),
         "meal_usual": str(settings.get("checkins.meal_usual") or ""),
@@ -241,7 +242,7 @@ def blockers(kind, ctx, cfg, now, moment=None):
             out.append("a window is fullscreen")
         if not working:
             out.append("he has not touched the desk lately")
-    if proactive.at_night(cfg["night"], moment or dt.datetime.fromtimestamp(now)):
+    if deskbox.at_night(cfg["night"], moment or dt.datetime.fromtimestamp(now)):
         if not urgent or idle is None or idle > NIGHT_ACTIVE_S:
             out.append("it is night")
     if not urgent:
@@ -250,28 +251,25 @@ def blockers(kind, ctx, cfg, now, moment=None):
 
 
 def meal_day(now):
-    from .modules import meals
 
-    return dt.datetime.fromtimestamp(meals.day_start(now)).date().isoformat()
+    return dt.datetime.fromtimestamp(clock.day_start(now)).date().isoformat()
 
 
 def clock_minutes(*specs):
     """The first "HH:MM" that can be read, in minutes after the meal day's start."""
-    from .modules import meals
 
     for spec in specs:
         try:
-            clock = dt.datetime.strptime(str(spec).strip(), "%H:%M")
+            read = dt.datetime.strptime(str(spec).strip(), "%H:%M")
         except ValueError:
             continue
-        return (clock.hour * 60 + clock.minute - meals.DAY_ROLL_H * 60) % 1440
+        return (read.hour * 60 + read.minute - clock.DAY_ROLL_H * 60) % 1440
 
 
 def usual_minutes(cfg, now):
     """When he usually eats, in minutes after the meal day's start: from the log, else checkins.meal_usual."""
-    from .modules import meals
-
-    found = meals.usual(now)
+    meals = parts.other("meals", "meals")
+    found = meals.usual(now) if meals else None
     if found is not None:
         return found
     return clock_minutes(cfg.get("meal_usual"), settings.DEFAULTS["checkins.meal_usual"])
@@ -281,7 +279,7 @@ def out_of_night(slot, start, cfg, back=None):
     """A moment of the meal day that starts at start, moved out of the night: one in the morning to the
     night's end, one in the evening to half an hour before the night begins, or to back when that is
     earlier."""
-    if not proactive.at_night(cfg["night"], slot):
+    if not deskbox.at_night(cfg["night"], slot):
         return slot
     begin, end = (dt.datetime.strptime(part.strip(), "%H:%M").time() for part in cfg["night"].split("-", 1))
     night = dt.datetime.combine(start.date(), begin)
@@ -328,10 +326,9 @@ def meal_slots(last_meal, cfg, start, usual, woke=None, ate=()):
 def meal_from(last_meal, cfg, now, woke=None, ate=()):
     """The moment from which an ask about food makes sense: the first of meal_slots today, or on the next day
     that has one. woke is when he got up today and ate when he had today's real meals (meal_today)."""
-    from .modules import meals
 
     usual = usual_minutes(cfg, now)
-    start = dt.datetime.fromtimestamp(meals.day_start(now))
+    start = dt.datetime.fromtimestamp(clock.day_start(now))
     while True:
         slots = meal_slots(last_meal, cfg, start, usual, woke, ate)
         if slots:
@@ -343,10 +340,7 @@ def meal_from(last_meal, cfg, now, woke=None, ate=()):
 def slept_until(now, rest_s):
     """When the longest sleep that ended today ended, by the records from his phone, or None. Sleeps a
     short while apart are one night."""
-    from . import parts
-    from .modules import meals
-
-    start = meals.day_start(now)
+    start = clock.day_start(now)
     nights = []
     found = [row for hook in parts.hooks("health records") for row in hook(["sleep"], since=start - 86400, until=now)]
     for row in sorted(found, key=lambda r: r["start"]):
@@ -362,7 +356,6 @@ def note_active(record, at, rest_s):
     """The activity record after a sign of him at a moment. The first one of the day after a long rest is when he
     got up. One in the day's first hours may still be the evening before, so a longer rest after it takes its
     place; later in the day a long time out of the house does not."""
-    from .modules import meals
 
     record = dict(record or {})
     before = float(record.get("at") or 0)
@@ -371,7 +364,7 @@ def note_active(record, at, rest_s):
     record["at"] = at
     rest, day = at - before, meal_day(at)
     if before and rest >= rest_s:
-        early = float(record.get("up_at") or 0) < meals.day_start(at) + EARLY_S
+        early = float(record.get("up_at") or 0) < clock.day_start(at) + EARLY_S
         if record.get("day") != day or early and rest > float(record.get("rest") or 0):
             record.update(day=day, up_at=at, rest=rest)
     return record
@@ -392,12 +385,12 @@ def meal_today(state, cfg, now):
     """Today so far, for meal_from: woke, when he got up, and ate, when he sat down to each real meal since.
     Entries close together are one meal, and a bare yes to Milim counts unless the log says what it was
     (covered). Without a time he got up, a meal in the day's first hours was the evening's."""
-    from .modules import meals
-
+    meals = parts.other("meals", "meals")
     woke = woke_at(state.get("active"), cfg, now)
-    start = meals.day_start(now)
+    start = clock.day_start(now)
     since = max(start, woke - UP_UNSEEN_S) if woke else start
-    real = [m for m in meals.store.meals(since=start, until=now) if meals.shape(m)["kind"] == meals.MEAL]
+    logged = meals.store.meals(since=start, until=now) if meals else []
+    real = [m for m in logged if meals.shape(m)["kind"] == meals.MEAL]
     yeses = [at for at in (state.get("meal") or {}).get("yeses") or () if start <= at <= now]
     times = [m["ts"] for m in real]
     times += [at for before, at in zip([start, *yeses], yeses) if not told_after(at) and not covered(at, before, real)]
@@ -419,16 +412,14 @@ def covered(at, before, rows):
 
 def meal_last(record, now):
     """When he last had a real meal: the newest one logged, or a bare yes to Milim when that is later."""
-    from .modules import meals
-
-    latest = meals.last(now)
+    meals = parts.other("meals", "meals")
+    latest = meals and meals.last(now)
     return max(filter(None, (latest and latest["ts"], said_yes(record))), default=None)
 
 
 def said_yes(record):
     """When he last told Milim he had eaten, or None once what he logged right after was no real meal."""
-    from .modules import meals
-
+    meals = parts.other("meals", "meals")
     at = float((record or {}).get("ate_at") or 0)
     if not at:
         return None
@@ -438,8 +429,9 @@ def said_yes(record):
 
 def told_after(at):
     """What he logged right after a yes at that moment, his answer to what he had."""
-    from .modules import meals
-
+    meals = parts.other("meals", "meals")
+    if meals is None:
+        return []
     return [meals.shape(row) for row in meals.store.meals(since=at - meals.MAX_AGO_MIN * 60, until=at + YES_LOGGED_S)
             if at <= float(row["created"] or 0) <= at + YES_LOGGED_S and not meals.imported(row)]
 
@@ -465,25 +457,22 @@ def meal_due(last_meal, record, cfg, now, woke=None, ate=()):
 def asks_spent(record, cfg, now, woke=None, ate=()):
     """Whether the day's asks are used up. A second meal gets one more than the cap, so the first cannot use
     them all up."""
-    from .modules import meals
 
-    second = len(ate) == 1 and two_meals(cfg, dt.datetime.fromtimestamp(meals.day_start(now)), woke, ate)
+    second = len(ate) == 1 and two_meals(cfg, dt.datetime.fromtimestamp(clock.day_start(now)), woke, ate)
     return (record or {}).get("day") == meal_day(now) and int(record.get("count") or 0) >= cfg["meal_daily_cap"] + second
 
 
 def creatine_day(now):
     """The day a moment belongs to for the creatine tick: his local date, with the day starting when the
     meal log's does, so 01:30 still counts for the day before."""
-    from .modules.meals import DAY_ROLL_H
-
-    return (dt.datetime.fromtimestamp(now, ZONE) - dt.timedelta(hours=DAY_ROLL_H)).date().isoformat()
+    
+    return (dt.datetime.fromtimestamp(now, ZONE) - dt.timedelta(hours=clock.DAY_ROLL_H)).date().isoformat()
 
 
 def creatine_day_start(now):
-    from .modules.meals import DAY_ROLL_H
-
+    
     day = dt.date.fromisoformat(creatine_day(now))
-    return dt.datetime.combine(day, dt.time(DAY_ROLL_H), ZONE).timestamp()
+    return dt.datetime.combine(day, dt.time(clock.DAY_ROLL_H), ZONE).timestamp()
 
 
 def creatine_named(text):
@@ -543,18 +532,18 @@ def creatine_evidence(now, messages=None, meals_today=None):
     question the same persona asked. Lines no person wrote (a scheduled task, a T3 event, a check-in
     card) do not count."""
     from . import db
-    from .modules import meals
 
+    meals = parts.other("meals", "meals")
     start = creatine_day_start(now)
     if meals_today is None:
-        meals_today = [meals.shape(row) for row in meals.store.meals(since=start, until=now)]
+        meals_today = [meals.shape(row) for row in meals.store.meals(since=start, until=now)] if meals else []
     if any(meal_has_creatine(meal) for meal in meals_today):
         return "meal"
     if messages is None:
         messages = db.messages_since(start, limit=CREATINE_SCAN)
     asked = {}
     for message in messages:
-        if message.get("ts") is not None and message["ts"] > now or not proactive.is_turn(message):
+        if message.get("ts") is not None and message["ts"] > now or not origins.is_turn(message):
             continue
         who = personas.of((message.get("meta") or {}).get("persona"))
         text = message.get("text")
@@ -810,9 +799,7 @@ def github_events(me, get, now, own=()):
 
 
 def watch_time(value):
-    from .watch import parse_time
-
-    return parse_time(value)
+    return clock.parse(value)
 
 
 def github_get(path, params=None):
@@ -826,8 +813,7 @@ def github_get(path, params=None):
 
 
 def plain(text):
-    low = proactive.WAKE_RE.sub("", " ".join(str(text or "").replace("’", "'").lower().split()), count=1)
-    return WORD_RE.findall(personas.strip_name(low).lower())
+    return personas.words(text)
 
 
 def pick_choice(text, labels, recommended=None):
@@ -954,10 +940,9 @@ _snoozes = {}
 def creatine_snooze(question, text):
     """A no that names when to ask again ("not yet, remind me in ten minutes"): 1, with the minutes kept
     for creatine_answer. None for anything else, a line that opens with a yes among them."""
-    from . import duereminders
 
-    picked, minutes = duereminders.reply_choice(text)
-    if picked != duereminders.SNOOZE or minutes is None or CREATINE_YES_OPEN.intersection(plain(text)[:1]):
+    picked, minutes = snooze.reply_choice(text)
+    if picked != snooze.SNOOZE or minutes is None or CREATINE_YES_OPEN.intersection(plain(text)[:1]):
         return None
     _snoozes[(question or {}).get("id")] = minutes
     return 1
@@ -1012,16 +997,20 @@ def meal_said_at(path=None):
     return said_yes(load(path).get("meal"))
 
 
+def meal_asks():
+    """What the desktop's meal card needs to wait its turn: when she asked, when he said he ate, when to ask again."""
+    return {"asked_at": meal_asked_at(), "ate_at": meal_said_at(), "ask_from": meal_ask_from()}
+
+
 def meal_ask_from(now=None, path=None):
     """The moment from which the desktop's meal card may ask, the same one Milim waits for: on a later day once
     today's asks are used up."""
-    from .modules import meals
 
     now = time.time() if now is None else now
     state, cfg = load(path), config()
     last, today = meal_last(state.get("meal"), now), meal_today(state, cfg, now)
     if asks_spent(state.get("meal"), cfg, now, **today):
-        return meal_from(last, cfg, meals.start_of(meals.day_of(now) + dt.timedelta(days=1)))
+        return meal_from(last, cfg, clock.start_of(clock.day_of(now) + dt.timedelta(days=1)))
     return meal_from(last, cfg, now, **today)
 
 
@@ -1045,7 +1034,7 @@ def still_waiting(thread_id):
 
 
 def say(line, persona, ask):
-    return proactive.desk_call(["say" if ask else "tell", line], persona=persona)
+    return deskbox.call(["say" if ask else "tell", line], persona=persona)
 
 
 def offer(kind, line, question, action, now):
@@ -1080,7 +1069,7 @@ class Loop:
         self.path = path
         self.get = get or github_get
         self.rng = rng or random.Random()
-        self.desk = proactive.Desk()
+        self.desk = deskbox.Desk()
         self.probed_at = 0.0
         self.snapshot = {}
         self.me = None
@@ -1088,7 +1077,7 @@ class Loop:
         self.failed = {}
         self.creatine_looked = 0.0
         self.active_looked = 0.0
-        self.eyes = proactive.Desk()
+        self.eyes = deskbox.Desk()
 
     def poll_github(self, cfg, now):
         """Reads GitHub when a look is due, outside the state lock, and queues what is new."""
@@ -1123,8 +1112,8 @@ class Loop:
     def candidates(self, state, cfg, now):
         """The check-ins that could be said now, most pressing first: (kind, item)."""
         from . import questions
-        from .modules import meals
 
+        meals = parts.other("meals", "meals")
         state["github"]["queue"] = [i for i in state["github"]["queue"] if now - i["at"] <= GITHUB_TTL_S and not own_ci(i)]
         meal = state["meal"]
         if meal.get("question"):
@@ -1142,7 +1131,7 @@ class Loop:
             last = meal_last(meal, now)
             reason = meal_due(last, meal, cfg, now, **meal_today(state, cfg, now))
             if reason is None:
-                small = [m for m in meals.small_since(meals.last(now), now) if last is None or m["ts"] > last]
+                small = [m for m in (meals.small_since(meals.last(now), now) if meals else ()) if last is None or m["ts"] > last]
                 out.append(("meal", {"last": last, "light": [m["what"] for m in reversed(small)]}))
             else:
                 self.last["meal"] = reason
@@ -1157,7 +1146,7 @@ class Loop:
         self.active_looked = now
         looked, touched = proactive.watched()
         if not 0 <= now - looked <= 3 * PROBE_S and now != self.eyes.looked_at:
-            self.eyes.observe(proactive.desk_call(["probe"]), now, gap_s=3 * PROBE_S)
+            self.eyes.observe(deskbox.call(["probe"]), now, gap_s=3 * PROBE_S)
         rest_s = cfg["meal_rest_h"] * 3600
         ears = selfrestart.ears_view()
         up = ears["age"] is not None and ears["age"] <= EARS_FRESH_S
@@ -1170,7 +1159,7 @@ class Loop:
             record["looked_at"] = now
             signs = [touched, self.desk.moved_at, self.eyes.moved_at]
             signs += [m["ts"] for m in db.messages_since(record["at"])
-                      if m.get("role") == "user" and proactive.is_turn(m)]
+                      if m.get("role") == "user" and origins.is_turn(m)]
             if up:
                 if record.get("ears_at") and now - record["ears_at"] >= rest_s:
                     signs.append(now)
@@ -1227,7 +1216,7 @@ class Loop:
         cfg = cfg or config()
         ctx["talk"] = proactive.talk(now, max(cfg["after_turn_min"], cfg["meal_talk_min"]) * 60, tuple(TALK_TOPIC.values()))
         if need_probe or now - self.probed_at >= PROBE_S:
-            self.snapshot = self.desk.observe(proactive.desk_call(["probe"]), now, gap_s=3 * PROBE_S)
+            self.snapshot = self.desk.observe(deskbox.call(["probe"]), now, gap_s=3 * PROBE_S)
             self.probed_at = now
         ctx["desk"] = self.snapshot
         return ctx, []
@@ -1384,8 +1373,11 @@ class Loop:
 
 def read_request(env, thread_id):
     """The first pending question request of a thread: (request id, questions), or (None, reason)."""
-    from . import t3link, tasks
+    from . import tasks
 
+    t3link = parts.other("t3", "t3link")
+    if t3link is None:
+        return None, "gone"
     listed = t3link.call_tool(env, "t3_pending_request", {"action": "list", "threadId": thread_id}, 15)
     ids = [str(i) for i in (listed or {}).get("requestIds") or []] if isinstance(listed, dict) else []
     if not ids:
@@ -1442,8 +1434,9 @@ def pick_block(action, index, now=None):
 
 
 def respond(env, thread_id, request_id, answers):
-    from . import t3link
-
+    t3link = parts.other("t3", "t3link")
+    if t3link is None:
+        return False
     try:
         t3link.call_tool(env, "t3_pending_request", {"action": "respond", "threadId": thread_id, "requestId": request_id,
                                                       "answers": answers}, 30)
@@ -1501,14 +1494,14 @@ def creatine_answer(picked, now, path=None, minutes=None, again=None):
     through the remind CLI (hub/duereminders.py says it at the desk and pings the phone), checkins.
     creatine_remind_min minutes on or the minutes he named; only when that fails does the check-in ask
     again itself."""
-    from . import duereminders
-
+    duereminders = parts.other("reminders", "duereminders")
+    set_again = again or duereminders and duereminders.set_again
     cfg = config()
     minutes = minutes or cfg["creatine_remind_min"]
     reminded = bool((load(path).get("creatine") or {}).get("reminded"))
     made, said = None, ""
     if picked == 1 and not reminded:
-        made, said = (again or duereminders.set_again)(LINES["creatine_reminder"], minutes)
+        made, said = set_again(LINES["creatine_reminder"], minutes) if set_again else (None, "not set: this hub has no reminders")
         if made is None and said.startswith("not set"):
             logger.warning("creatine: the reminder was not set (%s); asking again myself", said)
     out = {}
@@ -1554,6 +1547,16 @@ def last_touch():
     """When the pointer or the focused window at his desk was last seen to move, by the offers' loop or this
     one, whichever of them looks; 0 for never."""
     return max(proactive.watched()[1], _loop.desk.moved_at, _loop.eyes.moved_at)
+
+
+def at_desk(now):
+    """Whether something he did at his desk shows he is there."""
+    from . import lockguard, waiting
+
+    if lockguard.screen() != "unlocked":
+        return False
+    seen = max([last_touch(), *waiting.desk_lines(now)])
+    return 0 <= now - seen <= proactive.config()["active_min"] * 60
 
 
 def status():

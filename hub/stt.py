@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 
-from . import answers, coach, hearing, japanesefirst, settings, usage
+from . import answers, hearing, japanesefirst, parts, settings, usage
 
 log = logging.getLogger("diablo.stt")
 
@@ -263,7 +263,7 @@ def _biased(b, data, filename):
     """One plain reading, with Whisper told the listed names. Not in coach mode, where a prompt in
     Latin letters would pull his Japanese away from its own script. A reading with nothing in it
     but the prompt's words is taken again without it, and that one stands."""
-    told = "" if b.get("kind") == "elevenlabs" or coach.coaching() else hearing.prompt()
+    told = "" if b.get("kind") == "elevenlabs" or parts.ask("coaching") else hearing.prompt()
     if not told:
         return _post(b, data, filename)
     heard = _post(b, data, filename, prompt=told)

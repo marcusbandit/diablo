@@ -14,7 +14,7 @@ letting the fact go turns it off. With no goal saved the loop does not even look
 ## What the hub looks at
 
 `proactive.run`, started with the hub (not on the standby), looks every `proactive.poll_s` seconds
-(60). It runs `python3 -m voice.quiet probe` in the desktop checkout over ssh (`hub/desktop.py`),
+(60). It runs `python3 -m voice.quiet probe` in the desktop checkout over ssh (`hub/deskbox.py`),
 which answers with the pointer, the focused window (its address and class, never the title, which
 many apps change on their own), whether it is really fullscreen (maximized is not), the apps playing
 sound (PipeWire output streams that are running and not his own voice, plus any playerctl player that

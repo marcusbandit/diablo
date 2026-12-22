@@ -1,4 +1,4 @@
-from ...part import Panel, Part, program
+from ...part import Module, Panel, Part, program
 from .settings import SETTINGS
 
 PART = Part(
@@ -8,7 +8,7 @@ PART = Part(
     needs=(
         program("tailscale"),
     ),
-    modules=("network",),
+    modules=(Module("network", "...modules.network", order=160),),
     panels=(Panel("home", "network", order=10),),
     settings=SETTINGS,
 )

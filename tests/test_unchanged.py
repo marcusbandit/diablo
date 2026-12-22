@@ -1,5 +1,5 @@
 """What the hub offers, held to the files in tests/golden: the charter of both personas, the tools,
-the routes and the tables (#915). Moving code between files changes none of them.
+what Jev is asked, the routes and the tables (#915). Moving code between files changes none of them.
 
 A change that is meant to change one writes the files again:
 
@@ -13,6 +13,7 @@ import socket
 import sqlite3
 import sys
 from pathlib import Path
+from unittest import mock
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -20,7 +21,7 @@ if __name__ == "__main__":
 
 from starlette.routing import Match, Route
 
-from hub import agent, character, charter, components, db, mcp_server, persona, personas, server
+from hub import agent, character, charter, components, db, jev, mcp_server, persona, personas, route, server
 
 GOLDEN = Path(__file__).resolve().parent / "golden"
 AGAIN = "run `python tests/test_unchanged.py` when the change is meant, and read its diff"
@@ -59,31 +60,44 @@ def tools():
     return {"tools.json": text.replace(socket.gethostname(), "thisbox")}
 
 
+def router():
+    """What Jev is asked about every line, and how a line is routed as `route show` prints it."""
+    asked = {}
+    with mock.patch.object(jev, "_key", return_value="key"), \
+            mock.patch.object(jev, "ask", side_effect=lambda state, questions, *a, **k: asked.update(questions)):
+        jev.decide("lights off", labels=("e1", "e2"))
+    return {"jev.json": json.dumps(asked, indent=1, ensure_ascii=False), "route.txt": route.describe()}
+
+
 def answers(route, other, method):
     """Whether a route takes a request made to another route's path."""
     path = other.path.replace(":path", "").replace("{", "").replace("}", "")
     return route.matches({"type": "http", "path": path, "method": method, "headers": []})[0] == Match.FULL
 
 
-def flat(routes):
-    """Every route in the order they are tried, the ones of included routers too."""
+def flat(routes, guards=()):
+    """Every route in the order they are tried, the ones of included routers too, each with the
+    guards its router is behind."""
     for route in routes:
         if hasattr(route, "original_router"):
-            yield from flat(route.original_router.routes)
+            yield from flat(route.original_router.routes, (*guards, *(need.dependency for need in route.include_context.dependencies)))
         elif isinstance(route, Route):
-            yield route
+            yield route, guards
 
 
-def guard(route):
-    """What a request must pass before the handler: the names of the route's dependencies."""
-    return " ".join(sorted(need.call.__name__ for need in route.dependant.dependencies)) if hasattr(route, "dependant") else ""
+def guard(route, guards):
+    """What a request must pass before the handler: the names of the dependencies of the route and its router."""
+    own = [need.call for need in route.dependant.dependencies] if hasattr(route, "dependant") else []
+    return " ".join(sorted({call.__name__ for call in (*guards, *own)}))
 
 
 def routes():
     """Every route with its handler and its guard, then each pair where one route also answers the
     other's path: there the order decides, so it must stay."""
-    found = list(flat(server.app.routes))
-    lines = sorted(f"{method} {route.path} {route.name} {guard(route) or 'open'}" for route in found for method in route.methods - {"HEAD"})
+    listed = list(flat(server.app.routes))
+    lines = sorted(f"{method} {route.path} {route.name} {guard(route, guards) or 'open'}" for route, guards in listed
+                   for method in route.methods - {"HEAD"})
+    found = [route for route, _ in listed]
     before = []
     for at, first in enumerate(found):
         for later in found[at + 1:]:
@@ -107,7 +121,7 @@ def tables(path):
 
 
 def snapshots(path):
-    return {**charters(), **tools(), **routes(), **tables(path)}
+    return {**charters(), **tools(), **router(), **routes(), **tables(path)}
 
 
 def held(found):
@@ -131,6 +145,10 @@ def test_a_session_starts_with_the_same_charter(tmp_path, monkeypatch):
 def test_the_tools_are_the_same(tmp_path):
     db.init(str(tmp_path / "hub.db"))
     held(tools())
+
+
+def test_jev_is_asked_the_same():
+    held(router())
 
 
 def test_the_routes_are_the_same():

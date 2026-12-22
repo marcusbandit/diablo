@@ -763,7 +763,7 @@ def test_shortcuts_data_and_jev_keyboard_vs_mouse_choice_with_fallback():
 def test_fullscreen_routing_for_ordinary_spoken_orders():
     desktop_state = {"windows": [{"address": "0x1", "class": "zen", "title": "Video - YouTube", "focused": True}], "players": ["firefox"]}
     ans = {"desktop": "fullscreen", "desktop_confidence": 0.95}
-    with mock.patch.object(route, "_threshold", return_value=0.6):
+    with mock.patch.object(route, "threshold", return_value=0.6):
         assert route.desktop_action(ans, "Fullscreen.", desktop_state)["target"] == "auto"
         assert route.desktop_action(ans, "Fullscreen video.", desktop_state)["target"] == "video"
         assert route.desktop_action(ans, "Fullscreen, the video.", desktop_state)["target"] == "video"

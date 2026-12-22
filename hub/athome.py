@@ -21,7 +21,7 @@ import math
 import threading
 import time
 
-from . import fleetview, localenv
+from . import clock, localenv, parts
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +75,7 @@ def judge(report, now):
         return UNKNOWN, f"{KEY} is not set on the hub"
     location = report.get("location") if isinstance(report, dict) else None
     location = location if isinstance(location, dict) else {}
-    found, taken = point(location.get("lat"), location.get("lon")), fleetview._epoch(location.get("ts"))
+    found, taken = point(location.get("lat"), location.get("lon")), clock.epoch(location.get("ts"))
     if found is None or taken is None:
         return UNKNOWN, "his phone sent no location"
     if not -AHEAD_S <= now - taken <= FRESH_S:
@@ -90,27 +90,17 @@ def judge(report, now):
     return HOME, "his phone is at home"
 
 
-def at_desk(now):
-    """Whether something he did at his desk shows he is there."""
-    from . import checkins, lockguard, proactive, waiting
-
-    if lockguard.screen() != "unlocked":
-        return False
-    seen = max([checkins.last_touch(), *waiting.desk_lines(now)])
-    return 0 <= now - seen <= proactive.config()["active_min"] * 60
-
-
 def look(now=None):
     """{state, why} for right now, asking the phone first. Blocks for up to WAIT_S."""
     with _lock:
         if _last and 0 <= time.time() - _last["at"] <= KEEP_S:
             return dict(_last)
-        report = fleetview.ask_phone(WAIT_S)[0] if home() else None
+        report = (parts.ask("phone report", WAIT_S) or (None,))[0] if home() else None
         now = time.time() if now is None else now
         state, why = judge(report, now)
         if state == UNKNOWN:
             try:
-                if at_desk(now):
+                if any(there(now) for there in parts.hooks("at desk")):
                     state, why = HOME, f"{why}, but he is at his desk"
             except Exception:
                 logger.exception("could not tell whether he is at his desk")

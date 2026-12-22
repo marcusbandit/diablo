@@ -1,4 +1,4 @@
-from ...part import NUMBER, TIMES, Loop, Pack, Part, Row, role
+from ...part import NUMBER, TIMES, Loop, Pack, Part, Reply, Row, role
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -26,10 +26,30 @@ PART = Part(
         ),
         "voice",
     ),
+    hooks={
+        "meal asks": "...checkins:meal_asks",
+        "creatine answers": "...checkins:creatine_log",
+        "question": "...choices:on_question",
+        "asked aloud": "...waiting:asked_aloud",
+        "still to ask": "...waiting:keeps",
+        "thread let go": "...waiting:let_go",
+        "only an offer": "...proactive:is_mine",
+        "action proactive": "...proactive:answer",
+        "persona asking": "...checkins:persona_of",
+        "screen event": "...onscreen:observe",
+        "turn note": ".turns:note",
+        "tour": "...showcase:note",
+        "drawing draw_diagram": "...diagram:page",
+        "at desk": "...checkins:at_desk",
+        "speaking up": "...proactive:config",
+        "asking him": "...proactive:waiting_on_him",
+    },
+    offers={"checkins": "...checkins", "onscreen": "...onscreen"},
     loops=(Loop("proactive offers", "...proactive:run"), Loop("interviews", "...interview:run"), Loop("spoken check-ins", "...checkins:run")),
     settings=SETTINGS,
     doc="docs/presence.md",
     tables=".store:TABLES",
+    routes=".routes:router",
     page=(
         Row("voice.intro", "voice", "Opening line before a long answer"),
         Row("ears.barge", "voice", "Interrupt him by talking"),
@@ -42,4 +62,5 @@ PART = Part(
         Row("checkins.github", "speaks", "Tells you about GitHub"),
     ),
     keys=("lock", "asks", "origin", "proactive"),
+    replies=(Reply(".said:interviewed", 20), Reply(".said:put_off", 40), Reply(".said:offered", 60)),
 )

@@ -15,7 +15,7 @@ import datetime as dt
 import logging
 import subprocess
 
-from . import checkins, creatine, mailbox
+from . import clock, parts, think
 from .modules import meals
 
 log = logging.getLogger(__name__)
@@ -40,8 +40,9 @@ FOOD_SCHEMA = {
 
 def ticked_days():
     """The days the tick log ends on yes: the newest yes, no or withdrawn answer of a day decides."""
+    checkins = parts.other("desktop", "checkins")
     last = {}
-    for entry in sorted(checkins.creatine_log(days=100000), key=lambda e: e.get("at") or 0):
+    for entry in sorted(checkins.creatine_log(days=100000) if checkins else (), key=lambda e: e.get("at") or 0):
         if entry.get("answer") in ("yes", "no", "withdrawn") and isinstance(entry.get("day"), str):
             last[entry["day"]] = entry["answer"]
     return {day for day, answer in last.items() if answer == "yes"}
@@ -49,11 +50,12 @@ def ticked_days():
 
 def logged_days():
     """The days of meals that name creatine."""
+    checkins = parts.other("desktop", "checkins")
     found = set()
-    for row in meals.store.meals():
+    for row in meals.store.meals() if checkins else ():
         meal = meals.shape(row)
         if checkins.meal_has_creatine(meal):
-            found.add(meals.day_of(meal["ts"]).isoformat())
+            found.add(clock.day_of(meal["ts"]).isoformat())
     return found
 
 
@@ -102,7 +104,7 @@ def has_creatine(meal):
 def read(batch):
     """The model's creatine_g list for each entry of a batch, by id; an entry whose list does not match its foods is left out."""
     try:
-        out = mailbox.think(FOOD_SYSTEM, "\n".join(entry_line(m) for m in batch), FOOD_SCHEMA, meals.MODEL, meals.EFFORT,
+        out = think.ask(FOOD_SYSTEM, "\n".join(entry_line(m) for m in batch), FOOD_SCHEMA, meals.MODEL, meals.EFFORT,
                             timeout=meals.ESTIMATE_TIMEOUT)
     except (RuntimeError, OSError, ValueError, subprocess.SubprocessError):
         log.exception("the creatine of %s entries could not be read", len(batch))

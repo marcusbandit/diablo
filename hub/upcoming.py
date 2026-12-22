@@ -35,7 +35,7 @@ import time
 import urllib.request
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import localenv, owner, parts, proactive, settings
+from . import localenv, owner, parts, settings
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +61,7 @@ def _number(key, default):
 
 
 def enabled():
-    return proactive.on(settings.get("upcoming.enabled") or "on")
+    return settings.is_on(settings.get("upcoming.enabled") or "on")
 
 
 def horizon_s():
@@ -352,9 +352,7 @@ def _read_feed():
 
 
 def _read_rows():
-    from .modules import reminders
-
-    return reminders._upcoming()
+    return next((read() for read in parts.hooks("reminders ahead")), None)
 
 
 _feed = Behind(FEED_S, lambda: _read_feed(), "the calendar feed", wait_first=False)

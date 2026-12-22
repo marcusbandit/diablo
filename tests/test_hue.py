@@ -336,8 +336,8 @@ class TestLampNames(unittest.TestCase):
         self.assertEqual(hue._targets(*hue._parse("left,up,right"))["the up"], "up")
 
     def test_jev_hears_every_word_a_lamp_answers_to(self):
-        from hub import jev
+        from hub.parts.hue import quick
 
         self.assertEqual(hue.TARGETS["overhead"], "up")
-        self.assertEqual(jev.TARGET_CRITERIA["ceiling light"], "the ceiling light, the overhead")
-        self.assertEqual(jev.TARGET_CRITERIA["desk lamp"], "the desk lamp")
+        self.assertEqual(quick.TARGETS["ceiling light"], "the ceiling light, the overhead")
+        self.assertEqual(quick.TARGETS["desk lamp"], "the desk lamp")

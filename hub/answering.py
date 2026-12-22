@@ -34,7 +34,7 @@ import re
 import time
 from dataclasses import dataclass, field
 
-from . import answerwindow, db, jev, owner, personas, plainyes, questions, sections, settings, waiting
+from . import answerwindow, db, jev, needs, owner, parts, personas, plainyes, questions, sections, settings
 
 logger = logging.getLogger(__name__)
 
@@ -130,7 +130,7 @@ def by_rule(question, text, spoken=False):
     words = questions._words(text)
     if not words:
         return Verdict("other")
-    if question.get("allow_text") and waiting.is_let_go(text):
+    if question.get("allow_text") and needs.is_let_go(text):
         return Verdict("own")
     normal = " ".join(words)
     if len(words) <= DEFER_WORDS and DEFER_RE.search(normal) and not names_an_option(question, words):
@@ -254,7 +254,7 @@ async def match(conv, text, judged=True, spoken=False, about="", to=None, skip=N
     found = [q for q in found if not q.get("plain") and questions.theirs(q, window)]
     if called and found:
         found.sort(key=lambda q: questions.whose(q) != called)
-        if waiting.is_let_go(text) and questions.whose(found[0]) != called:
+        if needs.is_let_go(text) and questions.whose(found[0]) != called:
             found = []
     if not found:
         return plain, verdict
@@ -313,12 +313,12 @@ def still_open_note(question, verdict):
             "Leave the question and its cards up, do not cancel_question it or hide them.]")
 
 
-# Cards whose yes the hub carries out itself (questions.TAKERS). Each sits in a conversation of its own, so several can
+# Cards whose yes the hub carries out itself (the "own card" hook). Each sits in a conversation of its own, so several can
 # wait and no later question takes the place of one.
 
 def cards(now=None):
     """The cards that wait for him, newest first."""
-    return [each for each in questions.pending(now=now) if (each.get("action") or {}).get("kind") in questions.TAKERS]
+    return [each for each in questions.pending(now=now) if parts.ask("own card", each)]
 
 
 def newer_card(than, to=None):

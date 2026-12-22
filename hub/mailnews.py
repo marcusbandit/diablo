@@ -40,7 +40,7 @@ import re
 import threading
 import time
 
-from . import mailack, owner, settings
+from . import deskbox, mailack, owner, settings
 
 log = logging.getLogger(__name__)
 
@@ -50,9 +50,6 @@ MAX_AGE_S = 2 * 3600
 GATHER_S = 15
 GATHER_MAX_S = 60
 WAIT_MAX_S = 900
-EARS_FRESH_S = 60
-EARS_FREE = ("asleep",)
-EARS_AWAY = ("off", "untrained")
 TICK_S = 5
 FACTS_TTL_S = 60
 NAMES_SAID = 3
@@ -365,46 +362,6 @@ def line_for(items, rng=random):
     return rng.choice(LINES["many"]).format(count=count, names=joined(names[:NAMES_SAID]))
 
 
-def desk(now=None):
-    """free, busy or away: whether he can be spoken to at his desk right now."""
-    from . import brains, character, lockguard, proactive, selfrestart
-
-    now = time.time() if now is None else now
-    if character.guests():
-        return "away", "guests are over"
-    from . import streamer
-
-    if streamer.on():
-        return "away", "streamer mode is on"
-    ears = selfrestart.ears_view()
-    state = ears["state"]
-    if ears["age"] is None or ears["age"] > EARS_FRESH_S or not state or state in EARS_AWAY:
-        return "away", f"the ears are {state or 'not reporting'}"
-    screen = lockguard.screen()
-    if screen != "unlocked":
-        return "away", f"the screen is {screen or 'unknown'}"
-    if state not in EARS_FREE:
-        return "busy", f"the ears are {state}"
-    if brains.any_busy():
-        return "busy", "a turn is running"
-    if proactive.waiting_on_him():
-        return "busy", "a question waits on him"
-    after = proactive.config()["after_turn_min"]
-    held = proactive.talk_blockers(proactive.talk(now, after * 60), after)
-    if held:
-        return "busy", held[0]
-    probe = proactive.desk_call(["probe"])
-    if "call" not in probe:
-        return "busy", f"the desk could not be read: {probe.get('why') or 'no answer'}"
-    if probe.get("call"):
-        return "busy", f"he is in a call ({probe['call']})"
-    if probe.get("dictating"):
-        return "busy", "he is dictating"
-    if probe.get("fullscreen"):
-        return "busy", "a window is fullscreen"
-    return "free", ""
-
-
 def still_news(item):
     try:
         return not mailack.known(item["row"])
@@ -413,9 +370,7 @@ def still_news(item):
 
 
 def say(line):
-    from . import proactive
-
-    return proactive.desk_call(["tell", line], persona="diablo")
+    return deskbox.call(["tell", line], persona="diablo")
 
 
 def tick(now=None, rng=random):
@@ -433,7 +388,7 @@ def tick(now=None, rng=random):
         return None
     if now - items[-1]["at"] < GATHER_S and now - items[0]["at"] < GATHER_MAX_S:
         return None
-    where, why = desk(now)
+    where, why = deskbox.moment(now)
     if where == "away":
         drop(items)
         log.info("mail news: %d mail not said, %s", len(items), why)

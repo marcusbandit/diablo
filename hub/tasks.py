@@ -11,7 +11,7 @@ import secrets
 import threading
 import time
 
-from . import db, events, fleet, localenv, owner, questions, watchlist
+from . import db, events, fleet, owner, parts, questions, watchlist
 
 logger = logging.getLogger(__name__)
 
@@ -28,12 +28,6 @@ MOST = 50
 STEP_CHARS = 120
 RESULT_CHARS = 200
 TITLE_CHARS = 120
-SELF_SLUG = localenv.own_repo().lower()
-SELF_REPO = f"github.com/{SELF_SLUG}" if SELF_SLUG else ""
-QUEUED = {"queued", "pending", "requested"}
-REWATCH_S = 300
-REWATCH_GRACE_S = 120
-UNREADABLE_RETRY_S = 600
 TIDY_EVERY_S = 45
 PRUNE_EVERY_S = 3600
 UNTRACKED_S = 6 * 3600
@@ -50,8 +44,6 @@ LABEL_CHARS = 48
 DESCRIPTION_CHARS = 140
 OPTIONS_MAX = 4
 RECOMMENDED = re.compile(r"\s*\(recommended\)\s*$", re.IGNORECASE)
-APPROVAL_ASK = {"kind": "approval", "question": "It asks you to approve a step in T3"}
-REQUEST_ASK = {"kind": "question", "question": "It asks you something in T3"}
 
 _write = threading.Lock()
 _pruned = [0.0]
@@ -242,9 +234,9 @@ def _save(task_id, fields, now=None):
     shown = public(task)
     events.publish({"kind": "task", "change": "updated" if before else "created", "task": shown})
     if "waiting" in (task["state"], (before or {}).get("state")):
-        from . import waiting
+        from . import needs
 
-        waiting.announce()
+        needs.announce()
     return shown
 
 
@@ -308,17 +300,17 @@ def taken(task, now):
 
 def spoken_listing(state=None, now=None):
     """The task cards as the list_tasks tool answers them: one line each, waiting ones first."""
-    from . import waiting
+    from . import needs
 
     now = time.time() if now is None else now
     if state and state not in STATES:
         return f"state is one of {', '.join(STATES)}"
     shown = listing([state] if state else None, now=now)
-    needs = waiting.needs(now)
-    his = {need["id"] for need in needs} | {card for need in needs for card in need.get("cards", ())}
+    open_ones = needs.listed(now)
+    his = {need["id"] for need in open_ones} | {card for need in open_ones for card in need.get("cards", ())}
     asks = [] if state and state != "waiting" else [
         f"waiting: {need['title'] or 'Question'}: {line(need['text'], QUESTION_CHARS)} [{need['id']}]"
-        for need in needs if need["kind"] == "question"]
+        for need in open_ones if need["kind"] == "question"]
     if not shown and not asks:
         return f"no {state} tasks" if state else "no tasks"
     rows = []
@@ -335,7 +327,7 @@ def spoken_listing(state=None, now=None):
         if task["machine"]:
             parts.append(f"on {task['machine']}")
         rows.append(f"{', '.join(parts)} [{task['id']}]")
-    head = f"{len(needs)} waiting on {owner.called()}" if needs else f"nothing waiting on {owner.called()}"
+    head = f"{len(open_ones)} waiting on {owner.called()}" if open_ones else f"nothing waiting on {owner.called()}"
     return "\n".join([head, *asks, *rows])
 
 
@@ -363,14 +355,12 @@ def sweep(now=None):
     a T3 thread's card whose watch is closed (one that asks him what to do with the thread stays until
     he answers, hub/t3settle.py), a card made with update_task that has had no update
     for UNTRACKED_S, a card that has waited on the owner with no question on it for bare_wait_s, and
-    an update_task card whose question has gone unanswered for ASKED_KEPT_S. One hub/waiting.py has still to
-    ask him stays until then.
+    an update_task card whose question has gone unanswered for ASKED_KEPT_S. One a part has still to
+    ask him aloud stays until then.
     Each card is read again under the write lock, so one rewritten meanwhile (a new watch, a fresh
     update) stays. A running card's finish time is its last update, so an old card does not show
     as just finished; a waiting card that expires finishes now, so list_tasks reports it.
     Returns the finished cards; the waiting ones that expired carry expired=True."""
-    from . import t3settle, waiting
-
     now = time.time() if now is None else now
     bare = bare_wait_s()
     finished = []
@@ -384,9 +374,9 @@ def sweep(now=None):
             watched = from_t3 and watchlist.state(task["id"]) in watchlist.OPEN
             if task["state"] == "waiting":
                 waited = taken({"started_at": last}, now)
-                if from_t3 and not watched and t3settle.holds(task["id"]):
+                if any(held(task, now) for held in parts.hooks("card held")):
                     continue
-                if not from_t3 and waiting.keeps(task, now):
+                if not from_t3 and any(keeps(task, now) for keeps in parts.hooks("still to ask")):
                     continue
                 if from_t3 and not watched:
                     fields, expired = {"step": UNWATCHED_STEP, "result": "It waited on you when its watch closed"}, False
@@ -409,209 +399,6 @@ def sweep(now=None):
                 continue
             finished.append(_save(task["id"], {"state": "done", "step": step, "finished_at": min(last, now)}, now))
     return finished
-
-
-def thread_state(thread, run):
-    """A T3 thread's state as a task state, read the same way as /v1/t3/threads, and the step
-    to show when the state says it all."""
-    from .t3threads import state_of
-
-    shown = state_of(thread, run)
-    status = str((run or {}).get("status") or thread.get("status") or "")
-    if shown == "working":
-        return ("queued" if not thread.get("activeRunId") and status in QUEUED else "working"), None
-    if shown == "stopped":
-        return "done", STOPPED_STEP
-    if shown == "finished":
-        return "done", None
-    if shown in ("waiting", "failed"):
-        return shown, None
-    return "working", None
-
-
-STOPPED_STEP = "Stopped"
-
-
-PATH = re.compile(r"(?:~|\.{0,2})?/[^\s\"']+")
-
-
-def short_paths(text):
-    return PATH.sub(lambda m: m.group(0).rstrip("/").rsplit("/", 1)[-1] or m.group(0), str(text or ""))
-
-
-def latest_step(items):
-    """The newest thing a thread did, in one line: its last words to the user, else its last tool."""
-    for item in reversed([i for i in items or [] if isinstance(i, dict)]):
-        kind = item.get("type")
-        text = str(item.get("text") or "").strip()
-        if kind == "assistant_message" and text:
-            first = re.split(r"(?<=[.!?])\s|\n", text, maxsplit=1)[0]
-            return line(short_paths(first), STEP_CHARS)
-        if kind == "dynamic_tool" and item.get("title"):
-            return line(short_paths(item["title"]), STEP_CHARS)
-        if kind == "command_execution" and text.startswith("$"):
-            words = text[1:].split()
-            if words:
-                verb = "Running" if item.get("status") == "in_progress" else "Ran"
-                return line(f"{verb} {short_paths(words[0])}", STEP_CHARS)
-    return None
-
-
-def kind_of_project(project):
-    """self_improvement for the repo of Diablo's own code (localenv.own_repo), partner for anything else."""
-    if not SELF_SLUG:
-        return "partner"
-    project = project or {}
-    repo = str(((project.get("repositoryIdentity") or {}).get("canonicalKey")) or "").lower()
-    root = str(project.get("workspaceRoot") or "").rstrip("/")
-    if repo == SELF_REPO or repo.endswith(f"/{SELF_SLUG}"):
-        return "self_improvement"
-    if not repo and root.rsplit("/", 1)[-1] == "diablo":
-        return "self_improvement"
-    return "partner"
-
-
-_kinds = {}
-_unreadable = {}
-
-
-def resolve_kind(env, project_id, timeout=10):
-    """The kind of work in a T3 project, read once per project. None when it cannot be read,
-    and then not asked again for UNREADABLE_RETRY_S."""
-    if not project_id:
-        return None
-    key = (env, project_id)
-    if key in _kinds:
-        return _kinds[key]
-    if time.time() - _unreadable.get(key, 0.0) < UNREADABLE_RETRY_S:
-        return None
-    from . import t3link
-    try:
-        project = t3link.call_tool(env, "t3_project_read", {"projectId": project_id}, timeout)
-    except Exception as error:
-        logger.info("project %s on %s not readable: %s", project_id, env, error)
-        project = None
-    if not isinstance(project, dict) or not (project.get("id") or project.get("workspaceRoot")):
-        _unreadable[key] = time.time()
-        return None
-    _kinds[key] = kind_of_project(project)
-    return _kinds[key]
-
-
-def kind_at_watch(env, thread_id, timeout=10):
-    """The kind for a thread being watched, from its project; ("partner", "guess") when unknown."""
-    from . import t3link
-    try:
-        data = t3link.call_tool(env, "t3_thread_read", {"threadId": thread_id, "limit": 1, "maxCharsPerItem": 1, "runLimit": 1}, timeout)
-        project_id = ((data or {}).get("thread") or {}).get("projectId") if isinstance(data, dict) else None
-    except Exception as error:
-        logger.info("thread %s on %s not readable at watch time: %s", thread_id, env, error)
-        project_id = None
-    kind = resolve_kind(env, project_id, timeout)
-    return (kind, "project") if kind else ("partner", "guess")
-
-
-def ask_of_request(request_id, body):
-    """The first question of a T3 pending request read with t3_pending_request, as a card ask."""
-    if isinstance(body, dict) and isinstance(body.get("request"), dict):
-        body = body["request"]
-    if not isinstance(body, dict):
-        return None
-    questions = body.get("questions")
-    questions = [q for q in questions if isinstance(q, dict)] if isinstance(questions, list) else [body]
-    if not questions:
-        return None
-    return clean_ask(dict(questions[0], id=request_id, kind="question", more=len(questions) - 1))
-
-
-_asks = {}
-
-
-def read_ask(env, thread, timeout=15):
-    """What a thread waiting on the owner asks him. The pending requests are listed on every call and
-    a request is read once. A request that is not a question (an approval) or that cannot be read
-    still gets a question, so a waiting card never shows a bare line."""
-    from . import t3link
-
-    thread_id = thread.get("threadId") or thread.get("id") or ""
-    known = _asks.get(thread_id)
-    try:
-        listed = t3link.call_tool(env, "t3_pending_request", {"action": "list", "threadId": thread_id}, timeout)
-        ids = [str(i) for i in (listed or {}).get("requestIds") or []] if isinstance(listed, dict) else []
-        if known and known[0] == tuple(ids):
-            return known[1]
-        if ids:
-            body = t3link.call_tool(env, "t3_pending_request", {"action": "read", "threadId": thread_id, "requestId": ids[0]}, timeout)
-            ask = ask_of_request(ids[0], body) or clean_ask(dict(REQUEST_ASK, id=ids[0]))
-            ask["more"] += len(ids) - 1
-        else:
-            ask = clean_ask(APPROVAL_ASK)
-    except Exception as error:
-        logger.info("pending requests of %s on %s not readable: %s", thread_id, env, error)
-        return (known[1] if known else None) or clean_ask(REQUEST_ASK)
-    if len(_asks) > 200:
-        _asks.clear()
-    _asks[thread_id] = (tuple(ids), ask)
-    return ask
-
-
-def observe(watch, data, step=None, ask=None):
-    """Bring a watched thread's task card up to date from a t3_thread_read answer, with what it
-    asks when it waits on the owner (read here when not given). Returns the task."""
-    from .t3threads import newest_pr, open_link
-    from .watch import parse_time
-
-    known = db.get_task(watch["thread_id"])
-    if known and watchlist.state(watch["thread_id"]) == "held":
-        return public(known)
-    thread = (data or {}).get("thread") or {}
-    runs = (data or {}).get("recentRuns") or []
-    run = runs[0] if runs and isinstance(runs[0], dict) else {}
-    state, fixed = thread_state(thread, run)
-    ended = parse_time(run.get("completedAt"))
-    began = parse_time(run.get("startedAt") or run.get("requestedAt"))
-    created = float(watch.get("created") or 0)
-    stale = bool(state in FINISHED and known and known.get("state") in ACTIVE and began and created
-                 and began < created - REWATCH_GRACE_S and time.time() - created < REWATCH_S)
-    if stale:
-        state, fixed = known["state"], None
-    fields = {
-        "title": watch.get("title") or thread.get("title") or (known or {}).get("title"),
-        "machine": watch.get("env") or "",
-        "state": state,
-        "source": f"t3:{watch['thread_id']}",
-    }
-    pending = int(thread.get("pendingRequestCount") or 0)
-    if state == "waiting":
-        fields["step"] = f"Waits on {pending} request{'s' if pending != 1 else ''} from you" if pending else "Waits on you"
-        if ask or pending:
-            fields["ask"] = ask or read_ask(watch.get("env"), dict(thread, threadId=watch["thread_id"]))
-    elif fixed:
-        fields["step"] = fixed
-    elif step:
-        fields["step"] = step
-    elif not known:
-        fields["step"] = line(thread.get("title") or "", STEP_CHARS)
-    elif known.get("state") == "waiting" or known.get("step") == STOPPED_STEP:
-        fields["step"] = "Carrying on" if state in ACTIVE else ""
-    if began and not stale:
-        fields["started_at"] = began
-    if state in FINISHED:
-        finished = ended or parse_time(thread.get("updatedAt"))
-        if finished:
-            fields["finished_at"] = finished
-    pr = newest_pr(thread)
-    links = {"thread": open_link(thread)} if thread.get("link") else {}
-    if pr and pr.get("url"):
-        links.update({"pr": pr["url"], "pr_number": pr.get("number"), "pr_state": str(pr.get("state") or "")})
-    fields["links"] = links
-    if not known or known.get("kind_source") == "guess":
-        kind = resolve_kind(watch.get("env"), thread.get("projectId"))
-        if kind:
-            fields.update(kind=kind, kind_source="project")
-        elif not known:
-            fields.update(kind="partner", kind_source="guess")
-    return save(watch["thread_id"], fields)
 
 
 TOOLS = owner.fill_all([

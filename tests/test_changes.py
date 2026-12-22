@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import httpx
 from fastapi.testclient import TestClient
 
-from hub import artifacts, changes, db, devices, history, server, standby
+from hub import artifacts, changes, db, devices, duty, history, server, standby
 from hub.parts.health import store as healthstore
 
 TOKEN = "test-token"
@@ -378,11 +378,11 @@ class TestPull(TwoHubs):
     def setUp(self):
         super().setUp()
         self.config = {"hub_token": TOKEN}
-        for module in (server, standby, devices):
+        for module in (server, standby, duty, devices):
             patch = mock.patch.object(module, "get_config", side_effect=lambda: self.config)
             patch.start()
             self.addCleanup(patch.stop)
-        standby._state = {"state": "mirror"}
+        duty.now = standby._state = {"state": "mirror"}
         self.client = TestClient(server.app)
         self.asked_for = []
         self.missing = ()

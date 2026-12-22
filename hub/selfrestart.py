@@ -5,7 +5,7 @@ import os
 import signal
 import time
 
-from . import brains, closing, devices, events, owner, settings, t3link, watchlist
+from . import brains, closing, devices, events, owner, parts, settings, watchlist
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +24,6 @@ ANNOUNCE_DELAY_S = 15.0
 ANNOUNCE_MAX_AGE_S = 600
 BACK_S = 15
 ASKED_LONG_S = 36 * 3600
-OPEN_APPROVALS = ("pending", "held", "running")
 
 _ears = {"state": None, "detail": "", "at": 0.0}
 _elsewhere = {}
@@ -98,7 +97,7 @@ def desktop_down():
 
     desktop = fleet.by_role("desktop")
     try:
-        return bool(desktop) and desktop in t3link.environments() and not t3link.is_up(desktop)
+        return bool(desktop) and any(up(desktop) is False for up in parts.hooks("machine up"))
     except Exception:
         return False
 
@@ -131,21 +130,6 @@ def turn_reasons(conv):
             reasons.append(f"a reply is pending: {where}")
     return reasons
 
-
-def approval_reasons():
-    try:
-        from . import mailbox
-
-        marks = ",".join("?" for _ in OPEN_APPROVALS)
-        rows = mailbox.query(f"SELECT id, status FROM approvals WHERE status IN ({marks})", OPEN_APPROVALS)
-    except Exception as error:
-        if "no such table" in str(error):
-            return []
-        logger.exception("could not read the approvals")
-        return ["the approvals could not be read, so I cannot tell whether one waits for him"]
-    if not rows:
-        return []
-    return [f"{len(rows)} approval{'s' if len(rows) != 1 else ''} (request {', '.join('#' + str(r['id']) for r in rows[:5])}) not settled yet"]
 
 
 def watched():
@@ -183,7 +167,7 @@ def assess(conv=None, now=None):
     reasons += rate_reasons(now)
     reasons += turn_reasons(conv)
     reasons += ears_reasons()
-    reasons += approval_reasons()
+    reasons += [reason for hook in parts.hooks("restart reasons") for reason in hook()]
     threads = watched()
     reasons += thread_reasons(threads)
     return {"safe": not reasons, "reasons": reasons, "threads": threads}

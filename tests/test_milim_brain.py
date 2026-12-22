@@ -14,7 +14,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import agent, brains, charter, context, db, devices, memory, personas, questions, rolling, route, server, standby, threads
+from hub import agent, brains, charter, context, db, devices, duty, memory, personas, questions, rolling, route, server, standby, threads
+from hub.parts.desktop import said as desksaid
+from hub.parts.t3 import said as t3said
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -28,7 +30,7 @@ class Base(unittest.TestCase):
         db.init(str(self.folder / "diablo.db"))
         context._events.clear()
         context._answered.clear()
-        standby._state = {"state": "mirror"}
+        duty.now = standby._state = {"state": "mirror"}
         patch = mock.patch.object(context, "STATE", self.folder / "context.json")
         patch.start()
         self.addCleanup(patch.stop)
@@ -373,7 +375,7 @@ class TestHistoryApi(Base):
         self.config = {"hub_token": TOKEN}
         for patch in (mock.patch.object(server, "get_config", side_effect=lambda: self.config),
                       mock.patch.object(devices, "get_config", side_effect=lambda: self.config),
-                      mock.patch.object(standby, "get_config", side_effect=lambda: self.config)):
+                      mock.patch.object(duty, "get_config", side_effect=lambda: self.config)):
             patch.start()
             self.addCleanup(patch.stop)
         self.client = TestClient(server.app)
@@ -405,8 +407,8 @@ class TestHistoryApi(Base):
             return brains.Turn(text="Off!", backend="claude")
 
         with mock.patch.object(brains, "ask", fake_ask), \
-             mock.patch.object(server, "proactive_turn", mock.AsyncMock(return_value=None)), \
-             mock.patch.object(server, "new_thread_turn", mock.AsyncMock(return_value=None)):
+             mock.patch.object(desksaid, "offered", mock.AsyncMock(return_value=None)), \
+             mock.patch.object(t3said, "opened", mock.AsyncMock(return_value=None)):
             reply = self.client.post("/v1/chat", json={"text": "Milim, lights off"}, headers=HEADERS)
         self.assertEqual(reply.status_code, 200, reply.text)
         self.assertEqual(reply.json()["persona"], personas.MILIM)
@@ -424,8 +426,8 @@ class TestHistoryApi(Base):
             return brains.Turn(text="Done.", backend="claude")
 
         with mock.patch.object(brains, "ask", fake_ask), \
-             mock.patch.object(server, "proactive_turn", mock.AsyncMock(return_value=None)), \
-             mock.patch.object(server, "new_thread_turn", mock.AsyncMock(return_value=None)):
+             mock.patch.object(desksaid, "offered", mock.AsyncMock(return_value=None)), \
+             mock.patch.object(t3said, "opened", mock.AsyncMock(return_value=None)):
             reply = self.client.post("/v1/chat", json=body, headers=HEADERS)
         self.assertEqual(reply.status_code, 200, reply.text)
         self.assertEqual(asked["persona"], reply.json()["persona"])

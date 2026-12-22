@@ -132,3 +132,10 @@ ROWS = (
 )
 
 AIDS = {word: {"sentence": sentence, "meaning": meaning, "tip": tip} for word, sentence, meaning, tip in ROWS}
+
+
+def words():
+    """Every word practice knows, as {reading, accept}."""
+    from . import practice_words
+
+    return [*({"reading": word, "accept": ()} for word in AIDS), *practice_words.BANK]

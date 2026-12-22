@@ -17,7 +17,8 @@ export type ArtifactHead = {
   updated: number;
 };
 
-export type ArtifactListed = ArtifactHead & { size: number; snippet: string };
+/** `written` is when its newest version came. */
+export type ArtifactListed = ArtifactHead & { size: number; snippet: string; written: number };
 
 export type ArtifactVersion = { version: number; note: string; by: string; restored: number | null; created: number; size: number };
 

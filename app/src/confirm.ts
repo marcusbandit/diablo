@@ -1,4 +1,4 @@
-/** The words he says aloud to send an answer, which are never part of the answer (hub/confirmwords.py reads the same list). */
+/** The words he says aloud to send an answer, which are never part of the answer (hub/parts/practice/confirmwords.py reads the same list). */
 
 export type Confirmed = { words: string; said: boolean };
 

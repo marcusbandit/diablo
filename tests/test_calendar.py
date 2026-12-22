@@ -10,7 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import charter, db, devices, events, lockguard, mcp_server, modules, packs, sections, server, standby, studyplan, toolcall, tools
+from hub import charter, db, devices, duty, events, lockguard, mcp_server, modules, packs, sections, server, studyplan, toolcall, tools
+from hub.parts.desktop import screentools
 from hub.modules import calendar
 from hub.parts.study import store as studystore
 
@@ -348,7 +349,7 @@ class PanelTest(CalendarCase):
     def setUp(self):
         super().setUp()
         patches = [mock.patch.object(target, "get_config", return_value={"hub_token": TOKEN}) for target in (server, devices)]
-        for patch in (*patches, mock.patch.object(standby, "get_config", return_value={})):
+        for patch in (*patches, mock.patch.object(duty, "get_config", return_value={})):
             patch.start()
             self.addCleanup(patch.stop)
         self.client = TestClient(server.app)
@@ -409,14 +410,14 @@ class ScreenTest(CalendarCase):
         self.assertNotIn("http", card["html"])
 
     def test_the_tool_opens_it_and_says_why_not(self):
-        with mock.patch.object(mcp_server, "screen_call", return_value=(None, {"item": 7})) as post:
-            self.assertIn("calendar is empty", mcp_server.calendar_show({}))
+        with mock.patch.object(screentools, "screen_call", return_value=(None, {"item": 7})) as post:
+            self.assertIn("calendar is empty", screentools.calendar_show({}))
             post.assert_not_called()
             self.fill()
             self.call("study_variant", action="start", name="Extra year")
-            self.assertIn("#7", mcp_server.calendar_show({"variant": "extra year"}))
+            self.assertIn("#7", screentools.calendar_show({"variant": "extra year"}))
             self.assertIn("What-if: Extra year", post.call_args[0][1]["html"])
-            self.assertIn("no what-if", mcp_server.calendar_show({"variant": "typo"}))
+            self.assertIn("no what-if", screentools.calendar_show({"variant": "typo"}))
 
 
 if __name__ == "__main__":

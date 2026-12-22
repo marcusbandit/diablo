@@ -31,7 +31,7 @@ class Cards(unittest.TestCase):
         choices._current.update(show="", question="", conv="")
         self.sent = []
         for patch in (mock.patch.object(events, "_deliver", side_effect=self.sent.append),
-                      mock.patch("hub.mcp_server.desktop_screen", return_value=SCREEN),
+                      mock.patch("hub.parts.desktop.monitor.desktop_screen", return_value=SCREEN),
                       mock.patch.object(choices, "from_desk", return_value=True),
                       mock.patch.object(questions, "listeners", [self.listen])):
             patch.start()

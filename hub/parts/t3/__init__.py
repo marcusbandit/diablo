@@ -1,4 +1,4 @@
-from ...part import Loop, Part, Room, Row, any_of, setting, t3
+from ...part import Loop, Part, Reply, Room, Row, any_of, setting, t3
 from .packs import PACKS
 from .settings import SETTINGS
 from .tools import TOOLS
@@ -13,9 +13,28 @@ PART = Part(
     tools=TOOLS,
     charter=".charter:CHARTER",
     packs=PACKS,
-    hooks={"pack questions": ".packs:ask", "pack picks": ".packs:pick", "packs needed": ".packs:needed",
-           "handoff": ".charter:handoff_note",
-           "watches": ".store:watches_in", "watch": ".store:get_watch", "start thread": ".launching:start"},
+    hooks={
+        "session servers": "...t3link:mcp_servers",
+        "keep warm": "...t3link:refresh_tools",
+        "session watcher": "...autowatch:Watcher",
+        "pack questions": ".packs:ask",
+        "pack picks": ".packs:pick",
+        "packs needed": ".packs:needed",
+        "handoff": ".charter:handoff_note",
+        "watches": ".store:watches_in",
+        "watch": ".store:get_watch",
+        "start thread": ".launching:start",
+        "action new_thread": ".asked:new_thread",
+        "machine up": ".asked:up",
+        "title in T3": ".asked:title",
+        "card held": ".cards:held",
+        "tool guards": "...fullsend:hook_entry",
+        "let go": "...t3settle:let_go",
+        "new thread line": "...newthread:command",
+        "beside the line": ".said:beside",
+        "about to speak": "...t3threads:voice_threads",
+    },
+    offers={"t3link": "...t3link", "t3settle": "...t3settle"},
     tables=".store:TABLES",
     loops=(Loop("T3 links", "...watch:keep_links"), Loop("T3 watches", "...watch:run"), Loop("T3 threads", "...t3threads:run")),
     rooms=(
@@ -26,8 +45,10 @@ PART = Part(
     ),
     settings=SETTINGS,
     doc="docs/components.md",
+    routes=".routes:router",
     page=(
         Row("checkins.t3", "speaks", "Tells you when T3 Code needs you"),
     ),
     keys=("t3",),
+    replies=(Reply(".said:settled", 50), Reply(".said:opened", 70)),
 )

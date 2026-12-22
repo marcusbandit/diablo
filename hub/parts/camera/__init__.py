@@ -10,4 +10,5 @@ PART = Part(
     ),
     tools=TOOLS,
     doc="docs/camera.md",
+    routes=".routes:router",
 )

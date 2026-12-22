@@ -32,7 +32,8 @@ from pathlib import Path
 
 import httpx
 
-from . import brains, localenv, releases, selfrestart, settings, standby
+from . import brains, localenv, releases, selfrestart, settings, duty
+from .revision import revision
 
 logger = logging.getLogger(__name__)
 
@@ -93,14 +94,6 @@ def interval():
         return max(30.0, float(settings.get(INTERVAL_KEY) or DEFAULT_INTERVAL_S))
     except ValueError:
         return float(DEFAULT_INTERVAL_S)
-
-
-def revision(root=None):
-    """The commit this hub runs, as ship-hub.sh or a previous autoship wrote it."""
-    try:
-        return ((root or ROOT) / "hub" / "REVISION").read_text().strip()
-    except OSError:
-        return ""
 
 
 def same(a, b):
@@ -398,7 +391,7 @@ async def step(deliver=None):
         return "off"
     top = await asyncio.to_thread(head)
     sha = top["sha"]
-    running = revision()
+    running = revision(ROOT)
     if sha == settings.get(SEEN_KEY) or same(running, sha):
         settings.set_setting(SEEN_KEY, sha)
         return "current"
@@ -442,7 +435,7 @@ async def restart_into(sha, reason):
 
 
 def primary_revision():
-    url = standby.primary_url()
+    url = duty.primary_url()
     if not url:
         return ""
     r = httpx.get(f"{url.rstrip('/')}/v1/health", timeout=5)
@@ -454,13 +447,13 @@ async def standby_step():
     """One look at the primary from the standby: follow its revision while the standby is idle."""
     if not configured():
         return "unconfigured"
-    if not enabled() or standby.serving():
+    if not enabled() or duty.serving():
         return "idle"
     try:
         target = await asyncio.to_thread(primary_revision)
     except (httpx.HTTPError, ValueError):
         return "unreachable"
-    if not target or same(revision(), target) or _standby_failed["sha"] == target:
+    if not target or same(revision(ROOT), target) or _standby_failed["sha"] == target:
         return "current"
     try:
         sha = (await asyncio.to_thread(resolve, target))["sha"]
@@ -471,7 +464,7 @@ async def standby_step():
             _standby_failed["sha"] = target
         return "failed"
     # The primary may have gone down during the download or the install: never drop the phone mid-service.
-    while standby.serving():
+    while duty.serving():
         await asyncio.sleep(SAFE_WAIT_S)
     record("restarting", sha, "following the primary")
     if selfrestart.under_systemd():
@@ -485,7 +478,7 @@ async def run():
     await asyncio.sleep(FIRST_DELAY_S)
     while True:
         try:
-            outcome = await (standby_step() if standby.is_standby() else step(deliver.event))
+            outcome = await (standby_step() if duty.is_standby() else step(deliver.event))
             if outcome == "restarting":
                 return
         except (httpx.HTTPError, ValueError, KeyError) as error:

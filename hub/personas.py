@@ -82,6 +82,8 @@ SERIOUS = re.compile(
 
 # How long a reply's persona counts as the one speaking, for a voice asked for without one.
 CURRENT_S = 600
+WAKE_RE = re.compile(r"^(?:(?:hey|hi|ok|okay)\s+)?(?:diablo|dia)\b[\s,.!:]*")
+WORD_RE = re.compile(r"[a-z0-9æøå']+")
 # A line with nothing to route it by ("and tomorrow?") stays with whoever answered this recently.
 FOLLOW_S = 180
 
@@ -126,6 +128,12 @@ def strip_name(text):
         if found:
             return text[found.end():]
     return text
+
+
+def words(text):
+    """The words of a line, low, without a "hey Diablo" or a name that opens it."""
+    low = WAKE_RE.sub("", " ".join(str(text or "").replace("’", "'").lower().split()), count=1)
+    return WORD_RE.findall(strip_name(low).lower())
 
 
 def kind(text):

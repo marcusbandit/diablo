@@ -6,6 +6,7 @@ PART = Part(
     title="Artifacts",
     order=315,
     tools=TOOLS,
+    hooks={"shown in turn": "...artifacts:claim"},
     packs=(
         Pack(
             name="artifacts",
@@ -17,5 +18,6 @@ PART = Part(
         ),
     ),
     routes=".routes:router",
+    writable=(("*", "/v1/artifacts/"),),
     doc="docs/artifacts.md",
 )
