@@ -97,6 +97,7 @@ export function Shell() {
 
   useHubEvents((e: HubEvent) => {
     if (e.kind === "sections") loadSections();
+    if (e.kind === "brain") hub.brain().then(setBrain, () => {});
     if (e.kind === "panel" && wakesRoom(all ?? [], e.modules)) loadSections(true);
     if (e.kind === "coach" && !parts.includes("practice")) loadSections(true);
     if (e.kind === "turn") setTurns((t) => applyTurnEvent(t, e, Date.now() / 1000));

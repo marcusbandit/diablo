@@ -11,6 +11,7 @@ import { tokensCss, type TokenFile } from "./lib/tokens";
 import "./styles/app.css";
 import "./styles/nod-shell.css";
 import "./styles/places.css";
+import "./styles/settings.css";
 
 const style = document.createElement("style");
 style.dataset.tokens = "design/tokens.json";

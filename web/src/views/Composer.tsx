@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { errorText, useHub } from "../lib/hub";
 import { useToast } from "../lib/toast";
 import { Icon } from "../ui/Icon";
+import { ModelMenu } from "./settings/ModelMenu";
 
 export function Composer({
   value,
@@ -231,10 +232,7 @@ export function Composer({
             {recording ? <span className="rec-time">{recSeconds}s</span> : null}
           </button>
           {brain?.model ? (
-            <span className="brain-pill" title={brain.describe || `${brain.backend}: ${brain.model}`}>
-              <Icon name="sparkles" size={12} />
-              <span>{brain.router ? "Auto" : brain.model}</span>
-            </span>
+            <ModelMenu brain={brain} />
           ) : null}
         </div>
 
