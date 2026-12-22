@@ -11,8 +11,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import clock, db, devices, duty, files, lockguard, mailbox, modules, server, think, toolcall, tools
-from hub.modules import meals
+from hub import clock, db, devices, duty, files, lockguard, modules, server, think, toolcall, tools
+from hub.parts.mail import mailbox
+from hub.parts.meals import entries, meals
 from hub.parts.meals import store as mealstore
 
 TOKEN = "test-token"
@@ -214,7 +215,7 @@ class MealCase(unittest.TestCase):
         self.assertEqual(room["today"]["with_nutrients"], 1)
         self.assertEqual(room["today"]["without_nutrients"], 1)
         self.assertEqual(room["meals"][0]["nutrients"]["protein_g"], 20)
-        self.assertEqual([k["key"] for k in room["keys"]], list(meals.KEYS))
+        self.assertEqual([k["key"] for k in room["keys"]], list(entries.KEYS))
         self.assertEqual(room["meals"][0]["day"], clock.day_start(room["meals"][0]["ts"]))
 
     def test_nutrients_are_kept_per_meal_and_summed_per_day(self):

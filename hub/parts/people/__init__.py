@@ -9,9 +9,9 @@ PART = Part(
         any_of(setting("people.host"), role("desktop"), label="a desktop in DIABLO_FLEET"),
         program("ssh"),
     ),
-    modules=(Module("people", "...modules.people", order=100),),
+    modules=(Module("people", ".people", order=100),),
     tools=TOOLS,
-    hooks={"shown in turn": "...modules.people:claim"},
+    hooks={"shown in turn": ".people:claim"},
     packs=(
         Pack(
             name="people",

@@ -13,9 +13,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from anyio.from_thread import start_blocking_portal
 from fastapi.testclient import TestClient
 
-from hub import brains, db, deskbox, devices, duereminders, duty, events, onscreen, proactive, questions, server, settings, snooze
+from hub import brains, db, deskbox, devices, duty, events, questions, server, settings, snooze
+from hub.parts.desktop import onscreen, proactive
+from hub.parts.reminders import duereminders, ledger
 from hub.parts.desktop import screentools
-from hub.modules import phone, reminders
+from hub.parts.phone import phone
+from hub.parts.reminders import reminders
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -35,7 +38,7 @@ class Base(unittest.TestCase):
         self.published = []
         self.row = {"text": "Stretch your legs.", "kind": "remind"}
         self.keys = []
-        for patch in (mock.patch.object(duereminders, "STATE", self.state),
+        for patch in (mock.patch.object(ledger, "STATE", self.state),
                       mock.patch.object(events, "publish", side_effect=self.published.append),
                       mock.patch.object(duereminders, "own_row", side_effect=lambda found: self.row),
                       mock.patch.object(duereminders, "own_rows", side_effect=lambda: {31: self.row})):
@@ -375,7 +378,7 @@ class PushCase(Base):
         self.assertEqual(self.entry()["pushed"]["state"], "shown")
 
     def test_a_phone_out_of_reach_is_pinged_again_until_it_takes_one(self):
-        from hub.modules import phone
+        from hub.parts.phone import phone
 
         self.arrive()
         sent = []
@@ -493,7 +496,7 @@ class SettledCase(Base):
         self.ticks([MORNING + duereminders.AWAKE_S + 40], loop)
         self.assertEqual(self.woke()["answer"], "up")
         self.assertEqual(questions.get(made["question"])["state"], "cancelled")
-        self.assertIn("cleared, he was already up", duereminders.outcome(self.woke()))
+        self.assertIn("cleared, he was already up", ledger.outcome(self.woke()))
 
     def test_a_wake_up_is_never_read_to_him_at_the_desk(self):
         self.stored("Time to get up.", MORNING)
@@ -596,7 +599,7 @@ class PassedCase(Base):
         self.assertEqual(questions.get(made["question"])["state"], "cancelled")
         self.assertTrue(self.cards("drop"))
         self.assertEqual(duereminders.bring_back(HALF_PAST_TWELVE + 31 * MINUTE), [])
-        self.assertIn("its moment had passed", duereminders.outcome(self.entry(client)))
+        self.assertIn("its moment had passed", ledger.outcome(self.entry(client)))
 
     def test_without_a_tick_between_it_is_still_never_said(self):
         client = self.stored()
@@ -866,7 +869,7 @@ class ServerCase(Base):
         ask = mock.AsyncMock(return_value=brains.Turn(text="Brain.", backend="claude"))
         with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"), \
                 mock.patch.object(server.lockguard, "for_turn", return_value=mock.Mock(restricted=False)), \
-                mock.patch("hub.duereminders.time.time", return_value=at):
+                mock.patch("hub.parts.reminders.duereminders.time.time", return_value=at):
             body = self.client.post("/v1/chat", headers=HEADERS, json={"text": text, "source": "voice"}).json()
         return body, ask
 
@@ -919,11 +922,11 @@ class ServerCase(Base):
         self.row = {"text": "Time to take your creatine.", "kind": "remind"}
         self.arrive()
         self.ears = "conversation"
-        with mock.patch("hub.checkins.creatine_done", return_value=None):
+        with mock.patch("hub.parts.desktop.checkins.creatine_done", return_value=None):
             _, loop = self.ticks([NOON + 10])
         self.assertTrue(self.cards())
         self.ears = "asleep"
-        with mock.patch("hub.checkins.creatine_done", return_value="said"):
+        with mock.patch("hub.parts.desktop.checkins.creatine_done", return_value="said"):
             self.ticks([NOON + 20, NOON + 30], loop=loop)
         found = self.entry()
         self.assertEqual((self.said, found["state"], found["answer"]), ([], "settled", "done"))
@@ -933,10 +936,10 @@ class ServerCase(Base):
     def test_a_creatine_card_already_said_goes_once_he_took_it(self):
         self.row = {"text": "Time to take your creatine.", "kind": "remind"}
         self.arrive()
-        with mock.patch("hub.checkins.creatine_done", return_value=None):
+        with mock.patch("hub.parts.desktop.checkins.creatine_done", return_value=None):
             _, loop = self.ticks([NOON + i * 10 for i in range(6)])
         self.assertEqual(len(self.said), 1)
-        with mock.patch("hub.checkins.creatine_done", return_value="meal"):
+        with mock.patch("hub.parts.desktop.checkins.creatine_done", return_value="meal"):
             self.ticks([NOON + 50 + duereminders.CREATINE_LOOK_S], loop=loop)
         self.assertEqual((self.entry()["state"], self.entry()["answer"]), ("spoken", "done"))
         self.assertTrue(self.cards("drop"))
@@ -947,13 +950,13 @@ class ServerCase(Base):
                 self.row = {"text": text, "kind": "remind"}
                 client = f"remind-task-{len(text)}-{int(NOON)}-{int(NOON)}"
                 self.arrive(client)
-                with mock.patch("hub.checkins.creatine_done", return_value="said"):
+                with mock.patch("hub.parts.desktop.checkins.creatine_done", return_value="said"):
                     out, _ = self.ticks([NOON + i * 10 for i in range(6)])
                 self.assertEqual([x for x in out if x], [client])
 
     def test_only_a_reminder_to_take_creatine_settles_the_day(self):
         for text, counts in (("Time to take your creatine.", True), ("Order more creatine", False), ("Creatine", True)):
-            with self.subTest(text=text), mock.patch("hub.checkins.creatine_tick") as done:
+            with self.subTest(text=text), mock.patch("hub.parts.desktop.checkins.creatine_tick") as done:
                 duereminders.settle_creatine(text, NOON, NOON)
                 self.assertEqual(done.called, counts)
 

@@ -1,6 +1,6 @@
 """What the desktop adds to a turn."""
 
-from ... import onscreen
+from . import onscreen
 from ...turnnotes import Note
 
 

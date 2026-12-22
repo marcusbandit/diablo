@@ -13,7 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 
 from hub import brains, charter, cues, db, devices, fishaudio, personas, pronunciation, sentences, server
-from hub import settings, standby, tts, usage, voiced
+from hub import settings, tts, usage, voiced
+from hub.parts.standby import standby
 from tests.test_fish_tts import FakeClient, FakeStream, fish_events, pcm
 from tests.test_speech_stream import read_events
 

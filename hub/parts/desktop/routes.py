@@ -6,7 +6,8 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, ValidationError
 
-from ... import agent, choices, db, interview, onscreen, parts, proactive, sections, textplace
+from ... import agent, db, parts, sections
+from . import choices, interview, onscreen, ownwords, textplace
 from ...events import publish
 from ...web import for_desk, require_token
 
@@ -166,14 +167,14 @@ class ProactiveIn(BaseModel):
 @router.get("/v1/proactive")
 def proactive_view():
     """The proactive offers' settings and why the last look at the desk did not offer."""
-    return proactive.view()
+    return ownwords.view()
 
 
 @router.post("/v1/proactive")
 def proactive_change(body: ProactiveIn):
     """Turns the proactive offers on or off, sets how long the desk stays quiet before one, or turns the new
     mail announcements, all of them or only the spoken ones, on or off."""
-    return proactive.change(body.enabled, body.quiet_min, body.mail, body.mail_spoken, body.checkins, body.bedtime, body.asks)
+    return ownwords.change(body.enabled, body.quiet_min, body.mail, body.mail_spoken, body.checkins, body.bedtime, body.asks)
 
 
 @router.post("/v1/screen")
@@ -211,12 +212,12 @@ async def screen_open(body: ScreenOpenIn, caller: dict = Depends(require_token))
 
 @router.post("/v1/screen/marks")
 async def screen_marks(body: MarksIn, caller: dict = Depends(require_token)):
-    """One beat of marks over the owner's real screen (hub/pointing.py), or clear to take them all
+    """One beat of marks over the owner's real screen (hub/parts/desktop/pointing.py), or clear to take them all
     down. It goes out as a `screen` event with `marks`, which presence/busy.py writes into
     marks.json for the overlay."""
     if not caller.get("master"):
         raise HTTPException(status_code=403, detail="only the hub token may mark the screen")
-    from ... import pointing
+    from . import pointing
 
     marks = pointing.clean_payload(body.model_dump())
     if isinstance(marks, str):
@@ -232,7 +233,7 @@ async def screen_marks(body: MarksIn, caller: dict = Depends(require_token)):
 
 @router.get("/v1/screen/items")
 def screen_items(history: bool = False, limit: int = 20, full: bool = False, caller: dict = Depends(require_token)):
-    """What Diablo has up on the desktop now, newest first (hub/onscreen.py); with history, the
+    """What Diablo has up on the desktop now, newest first (hub/parts/desktop/onscreen.py); with history, the
     newest `limit` things he drew whether up or not; with full, what is up with every payload, as
     the `onscreen` event carries it. `indicator` is whether the desktop labels them."""
     if full:
@@ -254,7 +255,7 @@ def screen_item(item_id: int, caller: dict = Depends(require_token)):
 def screen_item_change(item_id: int, body: ScreenItemIn, caller: dict = Depends(require_token)):
     """show draws it again, hide takes it down and keeps it, edit swaps its drawing (beats, cleaned
     like /v1/screen/marks) or its card (cleaned like /v1/screen) and draws it again."""
-    from ... import pointing
+    from . import pointing
 
     if not caller.get("master"):
         raise HTTPException(status_code=403, detail="only the hub token may change what is on screen")

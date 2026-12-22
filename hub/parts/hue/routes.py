@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter
 
-from ... import hue
+from . import hue
 from ...events import publish
 
 router = APIRouter()
@@ -25,5 +25,5 @@ def lights_control(body: dict):
 
 
 def db_lamps():
-    from ... import hue
+    from . import hue
     return hue.lamp_states()

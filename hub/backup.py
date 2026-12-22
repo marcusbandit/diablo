@@ -11,7 +11,7 @@ A target is `host:folder`, the folder relative to the home there. DIABLO_BACKUP_
 them, split by spaces or commas, or says off; without it the standby hub's box gets
 diablo-backups/hub. A target that cannot be reached is tried again every CHECK_S until it has today's
 copy. The state, per target, is in ~/.local/state/diablo/backup.json; the self-test reports a target
-whose newest copy is older than STALE_S (hub/selftest.py).
+whose newest copy is older than STALE_S (hub/parts/selftest/selftest.py).
 
     python -m hub.backup          a copy now, to every target
     python -m hub.backup status   the state

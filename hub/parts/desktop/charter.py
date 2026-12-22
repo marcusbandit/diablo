@@ -17,3 +17,10 @@ show_on_screen works from any channel: a small card for a quick fact or figure, 
 point_on_screen points at things on his real screen. A flow, process, architecture, hierarchy or how X works with parts is drawn live with draw_diagram while you talk, never written as an HTML page; 3D pages are only for things that really need turning in space. A visual that builds up piece by piece (cards, steps, a bar chart, labels and arrows) is one show_timeline.
 Everything you put up gets a number and is kept; a turn carries a line like [on his screen from you now: #12 diagram "..."] while anything is up. To list, hide, bring back or change something, use on_screen, and hide what you are done with.
 open_settings opens the central card: open_settings with page voice when he wants to train your voice or ears or teach you his voice, open_settings with page history for everything he has said, open_settings with page tasks for his tasks, and no page for your settings. While he talks with you at his desk other sound is turned down; keep_sound_up leaves it up when he wants to hear it."""
+
+
+def api():
+    """What the prompt of the API brain says of it (hub/agent.py)."""
+    return (Passage("worker", "Only substantial programming work, meaning writing or changing real code across files, may go "
+                    "to a worker with start_task, and only when doing it yourself would take many rounds. Never "
+                    "route a one-step action through a worker. "),)

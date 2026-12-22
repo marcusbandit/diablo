@@ -288,7 +288,7 @@ light change, tries once more on a lamp that did not take (off, wrong brightness
 the lamp's gamut tolerance, wrong temperature, unreachable) and then says which lamp failed.
 "Boot my PC" (English or Danish, or Jev's `boot_pc` on a short line naming the machine) runs on
 the hub with no model: nothing is sent when the desktop already answers a tailnet ping, else the
-hub sends wake-on-LAN (`hub/boot.py`, `DIABLO_DESKTOP_HOST` and `DIABLO_WOL_MAC` in local.env) and
+hub sends wake-on-LAN (`hub/parts/wake/boot.py`, `DIABLO_DESKTOP_HOST` and `DIABLO_WOL_MAC` in local.env) and
 pings for `boot.timeout_s` (120 s), then says in the app whether it came up. Measured on 24 lines against the live Jev: about 0.25 to 0.3 s a
 decision, with no wrong action. Unsure lines ("show me T3 Code", "close it") went to Claude.
 
@@ -388,7 +388,7 @@ YouTube tab" brings the browser forward and uses its `%` tab search, so any open
 
 "Go to the working Diablo thread", "go to thread Diablo purpose": when the line names a thread or
 a chat, or T3 Code has the focus, the hub hands Jev the unsettled top-level threads on every T3
-host (`hub/t3threads.py` `voice_threads`, the newest twelve, running ones first) and the ears
+host (`hub/parts/t3/t3threads.py` `voice_threads`, the newest twelve, running ones first) and the ears
 open the one Jev picks with its `t3code://threads/...` link. The list is kept warm: the hub
 refetches it in the background when the ears wake, and a stale one is used while the fresh one
 loads, so the pick never waits on T3.
@@ -547,7 +547,7 @@ part of the reply and does not count towards the 1700. List items are said one b
 
 When a spoken line goes to Claude, and not to a plain command, a direct answer or a desktop act, the
 first thing he hears is the intro line: one short prepared sentence for the kind of line it is and what it
-is about, such as "Certainly, I will see to the reminder." (hub/intro.py, the lines in hub/intro_lines.json). Jev says both in
+is about, such as "Certainly, I will see to the reminder." (hub/intro.py, the lines in hub/intro_lines.json and in the folder of the part a subject belongs to). Jev says both in
 the call he already gets for the line, so it costs no call of its own; only a line that answers a question asked aloud is asked about alone. It is chosen beside everything else the turn does, the main brain
 included, and comes down the stream as `{"say": ..., "intro": true}`, so the ears say it like any first
 line. The stream's `{"brain": "claude", "intro_s": ...}` tells the ears it is on its way, and a turn
@@ -563,7 +563,7 @@ something up and his pick between things offered get a line; when he answers or 
 aloud or asks plain general knowledge, nothing is said, no beat plays in its place, and the main brain's reply is the first thing he
 hears (`intro_state` `silent`). When Jev is not sure of the subject the line names none; when he is not sure of the kind, slow or
 off, there is no line and the beat plays. Lines rotate, so the same one does not come twice in a row, and now and then
-the opening word is a Japanese one he has learned (hub/japanese.py `opened`). Until 2026-12-16 a small model wrote the line from his words: 1.7 s in the
+the opening word is a Japanese one he has learned (hub/parts/practice/japanese.py `opened`). Until 2026-12-16 a small model wrote the line from his words: 1.7 s in the
 middle, and a quarter came too late (#790). `python -m evals.intro` on the hub scores the choice on invented lines.
 
 No intro is written for a line said while another answer is on its way: the ears would not say it in a
@@ -906,7 +906,7 @@ down like any other app.
 ## Offers from the hub
 
 `POST /v1/ears/say {"text", "ask", "persona"}` on 127.0.0.1:8758 takes a line the hub says on its own, an
-offer from hub/proactive.py or a check-in from hub/checkins.py (docs/proactive.md), which `voice/quiet.py
+offer from hub/parts/desktop/proactive.py or a check-in from hub/parts/desktop/checkins.py (docs/proactive.md), which `voice/quiet.py
 say` or `tell` sends over ssh; `DIABLO_SAY_AS` in their environment becomes `persona`, the voice it is
 said in (meals as Milim, the rest as Diablo). The ears queue it like a
 finished answer, so the main loop says it at once and the question window opens after it. They refuse

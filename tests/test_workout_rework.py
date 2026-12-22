@@ -15,7 +15,7 @@ import figure
 import musclemap
 import schedule
 from hub import modules, toolcall
-from hub.modules import exercises, workout
+from hub.parts.workout import exercises, workout
 from test_modules import ModuleCase
 
 

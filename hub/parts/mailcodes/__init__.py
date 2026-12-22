@@ -7,7 +7,7 @@ PART = Part(
     needs=(
         component("mail"),
     ),
-    loops=(Loop("mail codes", "...mailcodes:run"),),
-    offers={"mailcodes": "...mailcodes"},
+    loops=(Loop("mail codes", ".mailcodes:run"),),
+    offers={"mailcodes": ".mailcodes"},
     doc="docs/mail.md",
 )

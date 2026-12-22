@@ -1,0 +1,38 @@
+{
+  "diablo": {
+    "order": {
+      "health": [
+        "Very good, tending to your health details.",
+        "As you wish, handling that health request.",
+        "Allow me to see to your routine.",
+        "I shall attend to your health matters."
+      ]
+    },
+    "lookup": {
+      "health": [
+        "Of course, checking your health records.",
+        "Let me look over your health data.",
+        "I shall check on your wellness details.",
+        "Very good, consulting your health logs."
+      ]
+    }
+  },
+  "milim": {
+    "order": {
+      "health": [
+        "On it, handling your health details.",
+        "Sure, taking care of that health request.",
+        "Okay, working on your health routine.",
+        "Got it, handling that wellness request."
+      ]
+    },
+    "lookup": {
+      "health": [
+        "Checking your health data right now.",
+        "Sure, looking over your health notes.",
+        "Got it, checking your wellness records.",
+        "Let me pull up your health info."
+      ]
+    }
+  }
+}

@@ -1,4 +1,4 @@
-"""How well a model teaches (hub/tutor.py), on invented lines, with real calls.
+"""How well a model teaches (hub/parts/practice/tutor.py), on invented lines, with real calls.
 
     python -m evals.tutor [--repeat N] [--model "<provider>|<model>|<effort>"] [--quiet]
 
@@ -14,7 +14,8 @@ import statistics
 import time
 from unittest import mock
 
-from hub import answers, db, personas, practice_words, teaching, tutor
+from hub import answers, db, personas
+from hub.parts.practice import practice_words, teaching, tutor
 from hub.mcp_server import DB_PATH
 
 from .lines import LINES

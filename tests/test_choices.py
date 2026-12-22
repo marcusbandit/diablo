@@ -5,7 +5,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import choices, pointing
+from hub.parts.desktop import choicecards, choices, pointing
 
 SCREEN = {"x": 0, "y": 0, "w": 1920, "h": 1080}
 QUESTION = {
@@ -85,7 +85,7 @@ class TestListener(unittest.TestCase):
 
     def ask(self, question, desk=True):
         with mock.patch.object(choices, "from_desk", return_value=desk):
-            choices.on_question(question, start=lambda job: job(), publish=self.sent.append)
+            choicecards.on_question(question, start=lambda job: job(), publish=self.sent.append)
 
     def test_a_question_from_the_desk_is_drawn_once(self):
         self.ask(QUESTION)
@@ -142,7 +142,7 @@ class TestRaces(unittest.TestCase):
         self.addCleanup(desk.stop)
 
     def ask(self, question):
-        choices.on_question(question, start=self.jobs.append, publish=self.sent.append)
+        choicecards.on_question(question, start=self.jobs.append, publish=self.sent.append)
 
     def run_jobs(self):
         with mock.patch("hub.parts.desktop.monitor.desktop_screen", return_value=SCREEN):

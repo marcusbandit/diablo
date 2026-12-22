@@ -13,7 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import httpx
 
-from hub import db, fishaudio, personas, settings, spendwatch, usage, voices
+from hub import db, fishaudio, personas, settings, usage, voices
+from hub.parts.spendwatch import spendwatch
 from hub import tts as hub_tts
 from voice import phrases
 from voice import tts

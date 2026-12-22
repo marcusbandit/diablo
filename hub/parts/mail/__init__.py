@@ -1,12 +1,12 @@
-from ...part import Loop, Module, Pack, Part, Room, Row, Uses, check, program
+from ...part import Card, Grant, Loop, Module, Pack, Part, Room, Row, Step, Topic, Uses, check, program
 from .settings import SETTINGS
 from .tools import TOOLS
 
 
 def accounts():
-    from ... import mailbox
+    from . import mailstore
 
-    return bool(mailbox.accounts())
+    return bool(mailstore.accounts())
 
 
 PART = Part(
@@ -17,7 +17,7 @@ PART = Part(
         program("himalaya", "DIABLO_HIMALAYA", "/usr/local/bin/himalaya"),
         check("mail accounts", accounts, "DIABLO_MAIL_ACCOUNTS or the mail.accounts setting"),
     ),
-    modules=(Module("mail", "...modules.mail", order=130, today=50),),
+    modules=(Module("mail", ".mail", order=130, today=50),),
     tools=TOOLS,
     charter=".charter:CHARTER",
     packs=(
@@ -35,7 +35,7 @@ PART = Part(
             order=20,
         ),
     ),
-    loops=(Loop("mailbox", "...mailbox:run"), Loop("mail news", "...mailnews:run")),
+    loops=(Loop("mailbox", ".mailbox:run"), Loop("mail news", ".mailnews:run")),
     uses=(
         Uses("mail.people", "Mail from people", "mail.model.priority", "mail.effort.priority"),
         Uses("mail.machines", "Automated mail", "mail.model.default", "mail.effort.default"),
@@ -55,10 +55,10 @@ PART = Part(
         "news": ".turns:news",
         "action mail": ".asked:decide",
         "restart reasons": ".asked:restart_reasons",
-        "instead of Gmail": "...mailtools:instead_of_gmail",
-        "mail fields": "...mailtools:card_fields",
+        "instead of Gmail": ".mailtools:instead_of_gmail",
+        "mail fields": ".mailtools:card_fields",
     },
-    offers={"mailbox": "...mailbox", "mailnews": "...mailnews"},
+    offers={"mailbox": ".mailbox", "mailnews": ".mailnews"},
     settings=SETTINGS,
     doc="docs/mail.md",
     page=(
@@ -66,4 +66,11 @@ PART = Part(
         Row("mail.announce_spoken", "speaks", "Reads important mail aloud"),
     ),
     keys=("mail",),
+    topics=(Topic("mail", "mail or a message to or from someone", 110),),
+    cards=(Card("mail", private=True),),
+    steps=(Step("*mail*", "mail", "checking mail"),),
+    grants=(
+        Grant("mail.task", "{detail} for {name}"),
+        Grant("mail.reply", "Reply to {name} past the limit", ("limit",)),
+    ),
 )

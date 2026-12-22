@@ -9,7 +9,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import brains, db, mcp_server, settings, t3link, watch
+from hub import brains, db, mcp_server, settings
+from hub.parts.t3 import t3link, watch
 from hub.parts.t3 import store as t3store
 
 

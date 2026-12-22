@@ -15,8 +15,8 @@ They bind the hub's own sessions. T3 threads run elsewhere and own their pull re
 
 ## Where each one sits
 
-`lockguard.hook_settings()` is the list of PreToolUse hooks every claude session starts with: the lock
-guard first, then guests (hub/character.py), the Gmail connector (hub/lockguard.py) and hub/rules.py. A new
+`guards.hook_settings()` is the list of PreToolUse hooks every claude session starts with: the lock
+guard first, then guests (hub/character.py), the Gmail connector (hub/guards.py) and hub/rules.py. A new
 hook is one more entry there.
 hub/agent.py asks the same `rules.refusal()` before each tool of the API brains.
 

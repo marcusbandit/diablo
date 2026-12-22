@@ -11,7 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import db, devices, duty, server, settings, wakeup
+from hub import db, devices, duty, server, settings
+from hub.parts.phone import wakeup
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}

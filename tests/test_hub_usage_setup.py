@@ -13,7 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import db, devices, lockguard, server, settings, spendwatch, tools, usage, usagesetup
+from hub import db, devices, lockguard, server, settings, tools, usage, usagesetup
+from hub.parts.spendwatch import spendwatch
 from hub.modules import usage as usage_module
 
 TOKEN = "test-token"

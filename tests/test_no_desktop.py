@@ -12,7 +12,7 @@ import pytest
 
 from tests.deskrig import Rig
 from tests.test_desk_acts import ACTS
-from voice import act, apps, chime, commands, duck, ears, hands, live, quiet, reflex, snapshot, speakers, surroundings, tour, tts
+from voice import act, apps, chime, commands, duck, ears, hands, live, ownsound, quiet, reflex, snapshot, speakers, surroundings, tour, tts
 from voice import platform as plat
 from voice.platform import null
 
@@ -89,7 +89,9 @@ def test_the_sound_of_a_box_without_a_mixer(bare, monkeypatch, tmp_path):
     tap = speakers.Speakers(detect=False)
     assert (tap.sink, tap.proc) == ("", None)
     tap.close()
+    monkeypatch.setattr(ownsound, "GATE", ownsound.OwnSound())
     assert chime.play("ok", wait=True) is None
+    assert not ownsound.GATE.busy()
     speaker = tts.Speaker({}, None, output=None)
     assert speaker._play_spawned(b"RIFF", False, 1.5) == ("done", 0.0, 1.5)
     with pytest.raises(SystemExit):

@@ -9,7 +9,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import claudeauth, db, hooknames, mailbox, models, practice, route, settings, threads
+from hub import claudeauth, db, models, route, settings, threads
+from hub.parts.phone import hooknames
+from hub.parts.practice import practice
+from hub.parts.mail import mailstore
 
 ROOT = Path(__file__).resolve().parent.parent
 CODE = ("*.py", "*.sh", "*.ts", "*.tsx", "*.js", "*.rs", "*.toml", "*.yml", "*.service", "*.qml")
@@ -53,7 +56,7 @@ class TestNoHaiku(unittest.TestCase):
             self.assertNotRegex((ROOT / name).read_text(), r"claude-haiku|haiku-\d")
 
     def test_every_default_is_another_model(self):
-        defaults = [*route.TIER_DEFAULTS.values(), route.SPOKEN_DEFAULT, route.SPOKEN_QUICK_DEFAULT, *mailbox.DEFAULTS.values(),
+        defaults = [*route.TIER_DEFAULTS.values(), route.SPOKEN_DEFAULT, route.SPOKEN_QUICK_DEFAULT, *mailstore.DEFAULTS.values(),
                     *settings.DEFAULTS.values(), practice.MODEL, hooknames.MODEL, models.OPUS, threads.model()]
         self.assertFalse([value for value in defaults if models.RETIRED in str(value).lower()])
 

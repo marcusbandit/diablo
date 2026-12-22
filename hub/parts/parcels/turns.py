@@ -1,6 +1,6 @@
 """What the parcels add to a turn."""
 
-from ... import parcels
+from . import parcels
 
 
 def news():

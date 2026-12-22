@@ -11,7 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import httpx
 
-from hub import db, spendwatch, tts, usage
+from hub import db, tts, usage
+from hub.parts.spendwatch import spendwatch
 
 DAY = 86400
 

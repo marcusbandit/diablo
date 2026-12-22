@@ -34,7 +34,7 @@ from . import cues, personas, slots, speechjoin
 log = logging.getLogger("diablo.fish")
 
 BASE = "https://api.fish.audio"
-MODEL = "s3-pro"
+MODEL = personas.FISH_MODEL
 VOICE = personas.FISH_DEFAULTS[personas.DIABLO]
 MILIM_VOICE = personas.FISH_DEFAULTS[personas.MILIM]
 PRICE_PER_BYTE = 15.0 / 1_000_000

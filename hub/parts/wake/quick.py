@@ -5,7 +5,8 @@ import logging
 import re
 import time
 
-from ... import boot, context, route
+from ... import context, route
+from . import boot
 from ...quick import Done, Quick
 
 logger = logging.getLogger(__name__)

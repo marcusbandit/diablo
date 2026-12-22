@@ -10,7 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, db, devices, hisline, interview, lockguard, origin, questions, server
+from hub import brains, db, devices, hisline, lockguard, origin, questions, server
+from hub.parts.desktop import interview
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}

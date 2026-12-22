@@ -1,6 +1,6 @@
 import logging
 
-from ... import coach
+from . import coach
 
 logger = logging.getLogger(__name__)
 
