@@ -1790,7 +1790,8 @@ async def proactive_turn(text, body, source, caller=None, to=None):
     persona he said the line to: a yes to one of them never takes the other one's offer."""
     found = proactive.pending_offer()
     if found is None or not questions.theirs(found, to) or \
-            any(questions.stamp(q) > questions.stamp(found) for q in answering_mod.open_in(brains.MAIN) if questions.theirs(q, to)):
+            any(questions.stamp(q) > questions.stamp(found) for q in answering_mod.open_in(brains.MAIN) if questions.theirs(q, to)) or \
+            schedulecards.newer(found, to):
         return None
     choice = proactive.reply_for(found, text)
     if choice is None:
