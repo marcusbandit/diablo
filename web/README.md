@@ -54,6 +54,8 @@ change.
 | --- | --- |
 | `src/lib/` | token bootstrap, the hub context and event stream, routes, message merging |
 | `src/views/` | onboarding, the shell and sidebar, a section's chat, Devices |
+| `src/views/palette/` | Ctrl+K and the shortcut list; `sources.ts` holds its groups, one line adds another |
+| `src/views/search/` | search over everything said |
 | `src/blocks/` | one renderer per block kind; `index.tsx` is the registry, an unknown kind is skipped |
 | `src/ui/` | Markdown, icons, the wordmark |
 | `dev/fakehub.py` | the hub for trying the app |
