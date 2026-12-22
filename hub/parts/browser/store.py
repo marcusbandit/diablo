@@ -14,8 +14,18 @@ CREATE TABLE IF NOT EXISTS browser_pages (
     title TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS browser_pages_at ON browser_pages (at);
+CREATE TABLE IF NOT EXISTS browser_yes (
+    question TEXT PRIMARY KEY,
+    conv TEXT NOT NULL,
+    digest TEXT NOT NULL,
+    site TEXT NOT NULL,
+    what TEXT NOT NULL,
+    created REAL NOT NULL,
+    used REAL
+);
 """
 KEPT = 200
+GOOD_S = 3600
 
 
 def opened(conv, address, title, now=None):
@@ -28,3 +38,36 @@ def opened(conv, address, title, now=None):
 def pages(limit=20):
     with db.read() as conn:
         return [dict(row) for row in conn.execute("SELECT id, at, site, title FROM browser_pages ORDER BY id DESC LIMIT ?", (limit,))]
+
+
+def add_yes(question_id, conv, digest, site, what):
+    """Keeps what a card stands for: one step on one page, by its sum."""
+    now = time.time()
+    with db.write() as conn:
+        conn.execute("INSERT INTO browser_yes (question, conv, digest, site, what, created) VALUES (?, ?, ?, ?, ?, ?)", (question_id, conv, digest, site, what[:200], now))
+        conn.execute("DELETE FROM browser_yes WHERE created < ?", (now - 90 * 86400,))
+
+
+def asked(conv, digest):
+    """The cards about exactly this step in this conversation that no run has used, the newest first."""
+    with db.read() as conn:
+        return [row["question"] for row in conn.execute(
+            "SELECT question FROM browser_yes WHERE conv = ? AND digest = ? AND used IS NULL ORDER BY created DESC LIMIT 5", (conv, digest))]
+
+
+def use(question_id):
+    """Takes a yes for one step. Only the first to ask gets it."""
+    with db.write() as conn:
+        return conn.execute("UPDATE browser_yes SET used = ? WHERE question = ? AND used IS NULL", (time.time(), question_id)).rowcount == 1
+
+
+def give_back(question_id):
+    """The yes counts again: the step never reached the page."""
+    with db.write() as conn:
+        conn.execute("UPDATE browser_yes SET used = NULL WHERE question = ?", (question_id,))
+
+
+def done(limit=20):
+    """The steps he said yes to that were taken."""
+    with db.read() as conn:
+        return [dict(row) for row in conn.execute("SELECT question AS id, used AS at, site, what FROM browser_yes WHERE used IS NOT NULL ORDER BY used DESC LIMIT ?", (limit,))]

@@ -7,14 +7,14 @@ import uuid
 from ... import components, happened, questions
 from ..reminders import schedules
 from ..reminders.schedules import Problem
-from . import authority, store, taking
+from . import authority, polling, store, taking
 from .words import READ, WHY
 
 CAP, CAP_MOST = 10, 100
 TITLE_CHARS, TEXT_CHARS, IF_CHARS, FILTER_CHARS = 80, 2000, 300, 200
 OPTIONS = ("model", "effort", "lands", "notify")
-WHAT_RUNS = ("text", "kind", "filters", "only_if", "may", "cap")
-WHAT_A_CARD_SAYS = ("text", "kind", "filters", "only_if")
+WHAT_RUNS = ("text", "kind", "filters", "only_if", "look", "may", "cap")
+WHAT_A_CARD_SAYS = ("text", "kind", "filters", "only_if", "look")
 
 
 def one_line(value, limit, what):
@@ -47,9 +47,10 @@ def draft(given, old=None):
     except authority.Unfit as error:
         raise Problem(400, str(error)) from None
     options = schedules.options_of({**((old or {}).get("options") or {}), **schedules._checked({name: given.get(name) for name in OPTIONS})})
+    look = polling.clean(given.get("look"), (old or {}).get("look")) if trigger.kind == polling.KIND else {}
     title = one_line(whole.get("title"), TITLE_CHARS, "the name") or schedules.title_of({}, text)
     return {"title": title, "text": schedules._plain(text), "kind": trigger.kind, "filters": filters(whole.get("filters"), trigger),
-            "only_if": one_line(whole.get("only_if"), IF_CHARS, "the condition"), "may": may, "cap": cap,
+            "only_if": one_line(whole.get("only_if"), IF_CHARS, "the condition"), "look": look, "may": may, "cap": cap,
             "options": {name: options[name] for name in OPTIONS}}
 
 
@@ -76,11 +77,12 @@ def when_words(order):
         return order["kind"]
     fields = {field.name: field for field in trigger.fields}
     said = []
+    start = polling.words(order["look"]) if order["kind"] == polling.KIND else trigger.title
     for name, value in order["filters"].items():
         choices = dict(fields[name].options) if name in fields else {}
         shown = ", ".join(str(choices.get(each.strip(), each.strip())) for each in value.split(","))
         said.append(f"{fields[name].label.lower() if name in fields else name} {shown}")
-    return ", ".join([trigger.title, *said])
+    return ", ".join([start, *said])
 
 
 def the(number):
@@ -103,6 +105,8 @@ def edit(number, **given):
     new = draft(given, old)
     stands = old["newest"] and taking.fits(new, old["newest"])
     changed = store.change(number, **new, **({} if stands else {"newest": None}))
+    if old["look"] != changed["look"]:
+        store.keep_look(number, next=0)
     if any(old[name] != changed[name] for name in WHAT_A_CARD_SAYS):
         let_go("order_id = ? AND what = 'step' AND state IN ('held', 'asked')", number)
     schedules.changed()
@@ -119,6 +123,8 @@ def act(number, verb):
     here()
     order = the(number)
     if verb == "resume":
+        if order["status"] != store.ACTIVE:
+            store.keep_look(number, ready=0, next=0, shape="")
         order = store.change(number, status=store.ACTIVE)
     else:
         order = store.change(number, status=store.PAUSED)
@@ -151,18 +157,19 @@ def try_it(number):
 
 def public(order, last=None):
     trigger = happened.trigger(order["kind"])
-    return {**{name: order[name] for name in ("id", "title", "text", "kind", "filters", "only_if", "may", "cap", "status", "created")},
+    return {**{name: order[name] for name in ("id", "title", "text", "kind", "filters", "only_if", "look", "may", "cap", "status", "created")},
             **schedules.options_of(order["options"]), "name": order["title"], "when": when_words(order), "may_words": authority.words(order["may"]),
-            "there": trigger is not None, "newest": (order["newest"] or {}).get("title", ""), "today": taking.today(order),
-            "last": schedules.public_run(last) if last else None}
+            "there": trigger is not None and (order["kind"] != polling.KIND or components.on("connections")), "newest": (order["newest"] or {}).get("title", ""), "today": taking.today(order),
+            "looks": polling.public(order), "last": schedules.public_run(last) if last else None}
 
 
 def listing():
     last = {}
     for run in schedules._runs("kind = ?", (taking.KIND,), "ORDER BY due, rowid"):
         last[-run["schedule"]] = run
-    return {"orders": [public(order, last.get(order["id"])) for order in store.every()], "triggers": triggers(), "may": authority.offered(), "reads": [{"do": name, "title": title} for name, title in READ.items()],
-            "writable": components.main_hub()}
+    return {"orders": [public(order, last.get(order["id"])) for order in store.every()], "triggers": triggers(), "may": authority.offered(),
+            "reads": [{"do": name, "title": title} for name, title in READ.items()],
+            "looks": polling.choices(), "writable": components.main_hub()}
 
 
 def triggers():

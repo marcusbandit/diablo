@@ -54,6 +54,7 @@ gives these per component as `lacks`, `{tool: [what it lacks]}`, and `python -m 
 | slack | Slack | chats | his line to Slack, set up from the Chat apps page (docs/chats.md) |
 | discord | Discord | chats | his line to Discord as a bot, set up from the Chat apps page (docs/chats.md) |
 | whatsapp | WhatsApp | chats | his line to WhatsApp as a linked device, through a program that is fetched when he sets it up (docs/chats.md) |
+| signal | Signal | chats | his line to Signal as a linked device, through a program that is fetched when he sets it up (docs/chats.md) |
 | fleet | Machines over ssh | another machine in `DIABLO_FLEET`; ssh | tools fleet_run, fleet_fetch, fleet_put; pack fleet |
 | fleetview | Fleet viewer | `DIABLO_FLEET_URL` | panel machines; tools fleet_where, fleet_power; pack fleet |
 | desktop | His desk | a desktop in `DIABLO_FLEET` | the screen and desk tools (show_on_screen, point_on_screen, draw_diagram, show_timeline, on_screen, open_settings, calendar_show, keep_sound_up, focus_window, stage_window, desk_call, play_at_desk, review_wake_clips, the hands tools, start_task); packs screen, voice; the lock guard; proactive offers, interviews and spoken check-ins |
@@ -89,6 +90,7 @@ gives these per component as `lacks`, `{tool: [what it lacks]}`, and `python -m 
 | connections | Connections | nothing | MCP servers he adds himself, each tool behind a gate, and the tool connection_propose (docs/connections.md) |
 | orders | Standing orders | the reminders part | work he starts by himself when something happens: the tools order_add and order_change (docs/orders.md) |
 | browser | His own browser | connections; set up once on the Browser page: a machine in `DIABLO_FLEET` with Chrome or Chromium and bubblewrap | tools browser_*, pack browser, the Browser page (docs/browser.md) |
+| pictures | Pictures and videos | artifacts; switched on on the Pictures page, with an OpenRouter or Gemini key | tools picture_make and video_make, pack pictures, the Pictures page, three rows in Settings, the loop that brings videos home (docs/pictures.md) |
 | calendar | Calendars | connections; a calendar account he connected, or `DIABLO_CALENDAR_ICS` | a copy of his own calendars for what comes up, and the `calendar_agenda`, `calendar_find`, `calendar_create`, `calendar_move`, `calendar_cancel` and `calendar_answer` tools (docs/calendar.md) |
 | study | Study plan and calendar | nothing | panel calendar and its tools; pack study |
 | attachments | Files in the web app | nothing | the paperclip, pasting and dropping files in the web app's composer |
@@ -164,8 +166,9 @@ reference, `".file:name"` in the same folder:
   hub it imports from the core, such as hub/deliver.py to reach the owner. It starts when the part comes on. Between two
   looks it waits with `if not await loops.rest(seconds): return`, where he may have switched the part off: a loop
   finishes what it is at, closes what it opened and returns, and is never cut in the middle (hub/loops.py). A need
-  that goes away by itself stops nothing. `always=True` starts one
-  with the part switched off too, as the standby's mirror does.
+  that goes away by itself stops nothing. `unfinished` names a function that says something he paid for is still under
+  way, and until that is done the loop runs with the part off too. `always=True` starts one with the part switched off
+  too, as the standby's mirror does.
 - `hooks` name the functions that answer a moment in the core or in another part. A part that wants
   to be asked says so here, and whoever has the moment calls `parts.hooks("<moment>")`, or
   `parts.ask("<moment>")` when one answer is enough:
@@ -186,6 +189,8 @@ reference, `".file:name"` in the same folder:
     message keeps, the `note` for the brain, `closed` in its place on a desk that is shut, the `persona` whose it is, and the
     `packs` it needs. A ValueError with a `status` says why it cannot be.
   - `shown in turn`, `(conv, since, turn)`: the cards the tools of a turn showed him, each handed out once.
+  - `stored file`, `(file_id)`: a file the part keeps itself, as hub/files.py has its own, or None. A part that is off
+    answers too, so an old reply still shows its picture.
   - `session servers`, `(session)`: MCP servers a claude session gets beside the hub's own, and `keep warm`, `()`: what to look
     up again while nothing runs.
   - `api tools`, `()`, and `api tool`, `(name, arguments, ctx)`: tools the api brain gets beside the hub's own, and what one
