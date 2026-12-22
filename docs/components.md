@@ -141,6 +141,7 @@ reference, `".file:name"` in the same folder:
   - `health records`, `(kinds, since, until)`: what a watch or phone recorded, for when he got up.
   - `last heard`, `()`: when he last spoke in the part's own conversation, or None.
   - `packs needed`, `(text, machine, state)`: the names of the packs a line needs for sure.
+  - `rows replaced`, `()`: a standby got rows from the main hub, so what a part keeps in memory of them is old.
   - `reminder`, `async (Notice)`: before a reminder that comes due goes out (hub/duereminders.py).
 - `needs` may name another part with `component("<id>")`. A part imports the core and the parts it
   needs, nothing else, and the core imports no part.

@@ -198,6 +198,9 @@ def _open(db_path):
     from . import history
 
     history.install(conn)
+    from . import changes
+
+    changes.trim(conn)
     return conn
 
 

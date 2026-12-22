@@ -83,6 +83,11 @@ def _fresh_totals(conn):
         _totals_seen = seen
 
 
+def forget():
+    """Drops every kept sum: a mirror got rows from the main hub past the functions here."""
+    _totals.clear()
+
+
 def _forget_totals(kind, start, end):
     """Drops the kept sums a record of this kind from start to end counts in."""
     for key in [k for k in _totals if k[0] == kind and k[2] < end and k[3] > start]:

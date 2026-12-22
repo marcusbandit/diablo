@@ -1,3 +1,4 @@
+import datetime as dt
 import importlib.machinery
 import importlib.util
 import json
@@ -38,7 +39,7 @@ class TestOldRowNames(unittest.TestCase):
         self.m.LOG.write_text("".join(json.dumps(e) + "\n" for e in entries))
 
     def test_an_old_body_rows_set_reads_and_counts_as_inverted_rows(self):
-        now = time.time()
+        now = dt.datetime(2026, 3, 4, 15, 0).timestamp()
         self.write_log({"ts": now - 600, "exercise": "body rows", "reps": 8, "did": 8, "result": "done"})
         [entry] = self.m.read_local()
         self.assertEqual(entry["exercise"], "inverted rows")
