@@ -965,6 +965,8 @@ standby. No answer holds a password or a secret address.
 
 - `GET /v1/calendars` answers `{"accounts": [{id, kind, name, user, problem, signed_out, checked, fixed, calendars: [{id, name,
   color, shown, writes}]}]}`. `problem` says in words why it could not be read last time; `fixed` is the one set in local.env.
+- `GET /v1/calendars/agenda?days=` answers `{today, entries: [{kind, title, day, until, at, end, source, color, note, unconfirmed}]}` from today on, up to
+  62 days, seven when left out. His exams and deadlines are in it with an empty `source`, and a thing in two of them is there once.
 - `POST /v1/calendars` with `{kind: "caldav", address, user, password, name?}` or `{kind: "ics", address, name?}` reads it and keeps
   it once it answered. Paired devices only.
 - `DELETE /v1/calendars/{id}` lets it go with its copy and its key. Paired devices only.
@@ -1010,14 +1012,14 @@ No answer holds a key.
 
 The apps he can write to Diablo in (docs/chats.md). No answer holds a key.
 
-- `GET /v1/chatapps` answers `{"apps": [{id, name, can, costs, steps, state, problem, bot, link, owned, owner, since, code_until, delivery, can_leave}]}`.
+- `GET /v1/chatapps` answers `{"apps": [{id, name, can, costs, steps, state, problem, bot, link, owned, owner, since, code_until, pairs, scan, delivery, can_leave}]}`.
   `state` is `off`, `starting`, `on` or `problem`, with the reason in `problem`. `owned` says whether it is known which account
   there is his, `since` from when, and `code_until` when the code that waits for him ends, or 0. `steps` are `{do, link, copy, fields: [{key, label}]}`.
 - `POST /v1/chatapps/{id} {"values": {key: typed}}` tries what he typed and keeps it only when the app takes it; a 400 says why not.
 - `POST /v1/chatapps/{id}/check {"values": {key: typed}}` tries what he typed so far and keeps nothing. It answers `{"steps"}`, as they are
   from there on, or a 400 with why not.
 - `POST /v1/chatapps/{id}/code` answers `{"code", "until"}`, good for ten minutes and one use, while the line is open.
-- `DELETE /v1/chatapps/{id}` forgets the keys and whose account it was.
+- `DELETE /v1/chatapps/{id}` forgets the keys and whose account it was. Its answer and that of the set up also have `left`, what he still has to do in the app himself.
 
 The writes want a device he paired: the hub's own token gets a 403.
 

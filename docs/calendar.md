@@ -102,6 +102,16 @@ that sign in ends, and on the standby, which can write to none of them, it is th
 account the connector has. When it is another one of his he keeps it with "Uses Google Calendar through Claude too" in Settings
 (`calendar.connector`). A session that runs already keeps what it began with.
 
+### Where he sees them
+
+- **Calendars** in the web app (`web/src/views/parts/calendars.tsx`, `web/src/views/calendars`). It is there before anything is
+  connected and walks him through it: the ways there are, then each step with the page to open, and a check at once.
+  After that it shows the days ahead in one, and each account with its calendars, their colours and a switch for each.
+- **Today** has the next thing with a time today or tomorrow (`panel.py`).
+- **The Calendar room** of the study part shows the next seven days of his own calendars among his exams and
+  deadlines. Those rows carry a `source`, are not his to change there and count for no term.
+- **`upcoming.dated`** is what all of them read, so they never differ.
+
 The routes are in docs/api.md, "Calendars".
 
 ## Dated entries

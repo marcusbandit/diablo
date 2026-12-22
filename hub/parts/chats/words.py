@@ -7,6 +7,7 @@ WORDS = {
     "nothing": "Nothing is running.",
     "fresh": "A fresh page, then.",
     "look": "What do you make of this?",
+    "forwarded": "Forwarded:",
     "too_big": "That file is too large. I can take up to 20 MB.",
     "whole": "Full answer: {link}",
     "artifact": "{title}: {link}",
