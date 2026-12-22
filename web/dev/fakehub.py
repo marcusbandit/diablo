@@ -15,6 +15,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -89,8 +90,14 @@ async def fake_ask(conv, text, origin="web", images=None, on_step=None, **kwargs
     stop = asyncio.Event()
     running[conv] = stop
     slow = "slow" in text.lower()
+    writer = kwargs.get("on_text")
     steps = ["hue_light: desk lamp", "WebSearch: weather Sometown"] if "lamp" in text.lower() else ["brain_search: notes about the trip", "now"]
     try:
+        if writer and "look" in text.lower():
+            for word in "Let me look at the notes first.".split():
+                writer.add(word + " ")
+                await asyncio.sleep(0.08 * args.pace)
+            writer.aside()
         for step in steps:
             try:
                 await asyncio.wait_for(stop.wait(), timeout=(6 if slow else 0.7) * args.pace)
@@ -100,6 +107,13 @@ async def fake_ask(conv, text, origin="web", images=None, on_step=None, **kwargs
             if on_step:
                 await on_step(step)
         await asyncio.sleep(0.4 * args.pace)
+        if "crash" not in text.lower() and "goes wrong" not in text.lower():
+            reply = answer(text)
+            for word in re.findall(r"\S+\s*", reply) if writer else []:
+                writer.add(word)
+                await asyncio.sleep((0.3 if slow else 0.05) * args.pace)
+                if stop.is_set():
+                    return brains.Turn(text="", error="stopped", backend="fake", steps=steps)
     finally:
         running.pop(conv, None)
     if "crash" in text.lower():
@@ -107,16 +121,21 @@ async def fake_ask(conv, text, origin="web", images=None, on_step=None, **kwargs
     if "goes wrong" in text.lower():
         return brains.Turn(text="", error="rate limited", backend="fake", steps=steps)
     if text.startswith("[answer to question"):
-        reply = "Good, then I book the **morning** train and tell Alex Example."
         return brains.Turn(text=reply, backend="fake", steps=[])
-    reply = (
+    return brains.Turn(text=reply, backend="fake", steps=steps,
+                       objects=[{"kind": "readout", "title": "Right now", "cells": [{"v": "21.5 C", "k": "Room"}, {"v": "40%", "k": "Desk lamp"}]}])
+
+
+def answer(text):
+    if text.startswith("[answer to question"):
+        return "Good, then I book the **morning** train and tell Alex Example."
+    long = "\n\n".join(f"Paragraph {n} of the long answer goes on for a while about the example tower and the garden behind it." for n in range(1, 13))
+    return (
         f"You said: *{text.strip()[:120]}*\n\n"
         "Here is what I found:\n\n"
         "| Item | State |\n| --- | --- |\n| Desk lamp | on, 40% |\n| Window | closed |\n\n"
-        "- [x] read the notes\n- [ ] book the table\n"
+        "- [x] read the notes\n- [ ] book the table\n" + (f"\n{long}\n" if "long" in text.lower() else "")
     )
-    return brains.Turn(text=reply, backend="fake", steps=steps,
-                       objects=[{"kind": "readout", "title": "Right now", "cells": [{"v": "21.5 C", "k": "Room"}, {"v": "40%", "k": "Desk lamp"}]}])
 
 
 async def fake_stop(conv, persona=None):

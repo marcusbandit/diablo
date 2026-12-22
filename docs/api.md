@@ -494,6 +494,12 @@ knows where his answer lands.
 `persona` (`diablo` or `milim`) only what that one is doing there, the way
 `/stop` does in Telegram, and answers `{"stopped": true}`, or `false` when nothing was running. The
 waiting `POST /v1/chat` then returns with whatever the brain had. 404 for an unknown section.
+A typed reply he stopped keeps the words it had, with `stopped` in its meta.
+`GET /v1/turns` answers `{"turns": [{turn, section, source, client_id, message, persona, since, state, n,
+steps: [{step, tool}], notes: [{after, text}], text}], "now"}`, the chat turns running now, oldest first.
+`message` is the id of his line, `text` what a typed reply says so far and `notes` what he wrote on the
+way to more work, each `after` that many steps. A stored reply has the same `notes` in its meta.
+`GET /v1/events?text=1` also sends typed replies word by word (`turn_text` below).
 `GET /v1/events?ping=<seconds>` sets how often the stream sends a keepalive comment (5 to 600,
 default 15); a client that wants to notice a silent hub quickly asks for a short one.
 
@@ -1408,6 +1414,13 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
 - `task`: a task card was created or changed. `{"kind": "task", "change", "task"}`, where `change`
   is `created`, `updated` or `seen` and `task` is the whole card as in `GET /v1/tasks`, so a client
   can patch its list without a fetch. Fetch the list again after a reconnect.
+- `turn_text`: words of a typed reply, only on a stream opened with `?text=1`. `{"kind": "turn_text",
+  "section", "turn", "n", "at", "add"}`: keep the first `at` characters (UTF-16 units, as JavaScript
+  counts) of that turn's text and put `add` after them. With `note` and `after` too, the text so far was
+  said on the way to more work: move it between the steps. `turn` events carry the same `turn`, plus
+  `client_id` and `persona`, and `n` counts both kinds from 1. When a number is missing, or after a
+  reconnect, read `GET /v1/turns` and go on from its `n`. The stored message replaces the text. Nothing
+  is sent while streamer mode is on, and a spoken turn has none (hub/liveturns.py).
 - `busy`: every turn the hub runs right now, whatever started it (chat, the ears, Telegram, a T3
   or wake watcher, a scheduled task). `{"kind": "busy", "turns": [{id, conv, origin, persona, since,
   words, step}], "at"}`, oldest first, sent when a turn starts, at each tool step and when it ends.
