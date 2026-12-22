@@ -1,3 +1,4 @@
+import subprocess
 import sys
 import threading
 import time
@@ -186,7 +187,7 @@ class TestSources(unittest.TestCase):
         self.assertTrue(self.gate.busy())
 
     def test_a_chime_holds_the_mic_for_its_length_and_the_player_start(self):
-        with mock.patch.object(chime.subprocess, "Popen"), mock.patch.object(chime, "path", return_value="x.wav"):
+        with mock.patch.object(subprocess, "Popen"), mock.patch.object(chime, "path", return_value="x.wav"):
             before = time.monotonic()
             chime.play("listen")
         (_, start, end, _), = ownsound.GATE._spans
