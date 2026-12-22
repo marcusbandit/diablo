@@ -4,6 +4,7 @@ import type { ComingTimes, NewSchedule, Schedule, ScheduleChange, ScheduleList, 
 import { sseParser } from "./sse";
 import type { Artifact, ArtifactAbout, ArtifactHead, ArtifactListed } from "./artifacts";
 import type { BrainChoices, BrainPart, BrainPatch, FallbackCase, Fallbacks, KeyRow, ModelInfo, SettingRow, SettingsInfo } from "./settings";
+import type { SkillList, SkillText, WholeSkill } from "./skills";
 import type {
   Block,
   BrainInfo,
@@ -411,6 +412,36 @@ export class Hub {
 
   async removeKey(id: string): Promise<KeyRow[]> {
     return (await this.request<{ keys: KeyRow[] }>("DELETE", `/v1/keys/${encodeURIComponent(id)}`)).keys;
+  }
+
+  skills(): Promise<SkillList> {
+    return this.request("GET", "/v1/skills");
+  }
+
+  skill(name: string): Promise<WholeSkill> {
+    return this.request("GET", `/v1/skills/${encodeURIComponent(name)}`);
+  }
+
+  addSkill(name: string, text: SkillText): Promise<SkillList> {
+    return this.request("POST", "/v1/skills", { name, ...text });
+  }
+
+  /** 409 when it was changed since `stamp`. */
+  editSkill(name: string, text: SkillText, stamp: string): Promise<SkillList> {
+    return this.request("PUT", `/v1/skills/${encodeURIComponent(name)}`, { ...text, stamp });
+  }
+
+  switchSkill(name: string, on: boolean): Promise<SkillList> {
+    return this.request("PATCH", `/v1/skills/${encodeURIComponent(name)}`, { on });
+  }
+
+  /** Forgetting keeps it, so restoreSkill brings it back. */
+  forgetSkill(name: string): Promise<SkillList> {
+    return this.request("DELETE", `/v1/skills/${encodeURIComponent(name)}`);
+  }
+
+  restoreSkill(name: string): Promise<SkillList> {
+    return this.request("POST", `/v1/skills/${encodeURIComponent(name)}/restore`);
   }
 
   async cancelQuestion(id: string): Promise<void> {
