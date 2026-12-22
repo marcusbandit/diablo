@@ -68,7 +68,7 @@ PAGES = {
     "bank.example.org/moves": ("Moves", """<h1>Moves</h1><p id=split>Tulip-<b>Fern</b> 77&amp;</p><p id=still>Tulip-Fern 77&amp;</p><script>setInterval(() => document.querySelector('h1').before(document.createElement('span')), 20)</script>"""),
     "bank.example.org/again": ("Moves", """<h1>Moves</h1><div></div><script>setInterval(() => { document.querySelector('div').innerHTML = '<p>Tulip-Fern 77&amp;</p>'; }, 20)</script>"""),
     "bank.example.org/ways": ("Ways", """<style>#drawn::after { content: attr(data-v) }</style><h1>Ways</h1><p id=plain>Tulip-Fern 77&amp;</p><p id=coded>?pw=Tulip-Fern%2077%26</p><p id=drawn data-v="Tulip-Fern 77&amp;">It is </p>
-<img id=gone src=/no-such alt="Tulip-Fern 77&amp;" width=200 height=40><ul><li id=one>Tulip-Fern</li><li id=two>77&amp;</li></ul>"""),
+<img id=gone src=/no-such alt="Tulip-Fern 77&amp;" width=200 height=40><ul><li id=one>Tulip-Fern</li><li id=two>77&amp;</li></ul><p>It is <a id=linked href=#>Tulip-Fern 77&amp;</a></p>"""),
     "bank.example.org/spills": ("Spills", SPILLS),
     "bank.example.org/strict": ("Strict", SPILLS),
     "bank.example.org/loud": ("Loud", """<style>p::before { content: "Tulip-Fern 77&"; visibility: visible !important }</style><p style="transition-duration:2s">It is </p>"""),

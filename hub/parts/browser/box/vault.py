@@ -94,7 +94,7 @@ SHOWN = r"""all => {
   const drawn = (each, part) => { const held = getComputedStyle(each, part).content; if (/^".*"$/s.test(held)) mixed.push([where.get(each) ?? 0, held.slice(1, -1)]); };
   const walk = root => {
     for (const node of root.childNodes) {
-      if (node.nodeType === 3 && node.data.trim()) for (const held of [texts, mixed]) held.push([where.get(root.host || root) ?? 0, node.data]);
+      if (node.nodeType === 3 && node.data.trim()) for (const held of [texts, mixed]) held.push([where.get(root instanceof ShadowRoot ? root.host : root) ?? 0, node.data]);
       if (node.nodeType !== 1 || ['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE'].includes(node.tagName)) continue;
       drawn(node, '::before');
       if (node.shadowRoot) walk(node.shadowRoot);
