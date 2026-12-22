@@ -40,7 +40,7 @@ TOOLS = owner.fill_all([
             "bowl\" is purchase_search. His taste profile's food dislikes are left out by itself; avoid takes anything "
             "else he does not want this time. Offers over his per order cap are "
             "left out. Pick the one that best fits what he asked, his taste and his tight budget, then purchase_quote it. "
-            "It buys nothing."
+            "It buys nothing. With provider web there is no search: it tells how to buy from any other shop."
         ),
         "inputSchema": {
             "type": "object",
@@ -61,16 +61,17 @@ TOOLS = owner.fill_all([
             "Build a real cart for one offer from purchase_search and read the shop's own total, then the hub asks "
             "{owner} with an approval card showing the shop, merchant, items and total. You never ask about a "
             "purchase yourself and never call ask_user for it. options names choices on the item, like a crust or a "
-            "size; required ones he did not name get the cheapest. End your turn after it with one short line."
+            "size; required ones he did not name get the cheapest. With provider web it takes no offer: it quotes what is in the "
+            "cart on the page open in your browser, which has to be the last one before paying. End your turn after it with one short line."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "offer_id": {"type": "string", "description": "the offer id from purchase_search"},
+                "provider": {"type": "string", "enum": ["web"], "description": "web, for the page open in your browser"},
                 "options": {"type": "array", "items": {"type": "string"}, "description": "choices on the item, by their names"},
                 "quantity": {"type": "integer", "description": f"how many, 1 to {QUANTITY_MAX}, default 1"},
             },
-            "required": ["offer_id"],
         },
     },
     {
@@ -111,7 +112,7 @@ def _look_here(question_id):
     return questions.get(question_id)
 
 
-def call(name, arguments, ask=None, look=None, save_task=None, conv=None):
+def call(name, arguments, ask=None, look=None, save_task=None, conv=None, guard=None, hand=None):
     """ask, look and save_task reach the hub's questions and task cards; conv is the turn's conversation,
     which the approval card is asked in and whose lock state counts."""
     arguments = arguments or {}
@@ -128,9 +129,9 @@ def call(name, arguments, ask=None, look=None, save_task=None, conv=None):
                 quantity = 1
             options = arguments.get("options") or []
             options = [str(o) for o in (options if isinstance(options, list) else [options]) if str(o).strip()]
-            return flow.quote(arguments.get("offer_id"), {"options": options, "quantity": quantity}, ask=ask)
+            return flow.quote(arguments.get("offer_id"), {"options": options, "quantity": quantity, "conv": conv}, ask=ask, provider_name=arguments.get("provider"))
         if name == "purchase_confirm":
-            return flow.confirm(arguments.get("quote_id"), ask=ask, look=look or _look_here, save_task=save_task, conv=conv)
+            return flow.confirm(arguments.get("quote_id"), ask=ask, look=look or _look_here, save_task=save_task, conv=conv, guard=guard, hand=hand)
         if name == "purchase_status":
             return flow.status(arguments.get("id"), save_task=save_task)
     except ProviderError as error:
@@ -154,5 +155,32 @@ async def run(every=flow.TRACK_EVERY_S):
             return
 
 
+def on_open_page(name, arguments):
+    """Whether a call is about buying on the page that is open in his browser."""
+    if name == "purchase_quote":
+        found = providers.get(arguments.get("provider"))
+    elif name == "purchase_confirm":
+        found = flow.provider_for(arguments.get("quote_id"))
+    else:
+        return False
+    return bool(found and found.OPEN_PAGE)
+
+
+def buy_on_page(name, arguments, turn):
+    """A purchase on the open page, in the hub itself: only there may he be asked on a card that needs a paired device."""
+    from .... import questions
+
+    def ask(card, ttl_s):
+        return questions.ask(turn.conv, card, ttl_s=ttl_s, turn=turn.key or None, origin=turn.origin, persona=turn.persona, paired=True)
+
+    return call(name, arguments, ask=ask, conv=turn.conv, guard=turn.guard, hand=lambda provider, cart, why: provider.hand_over(cart, turn, why))
+
+
 def call_tool(name, arguments, ctx):
+    if on_open_page(name, arguments):
+        from ...browser import calls
+
+        if ctx.brain == "session":
+            return calls.through_hub("/v1/purchases/page", {"tool": name, "arguments": arguments}, ctx, 200)
+        return buy_on_page(name, arguments, calls.turn_of(ctx))
     return call(name, arguments, ask=ctx.ask_card, save_task=ctx.save_task, conv=ctx.conv)

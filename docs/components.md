@@ -65,7 +65,7 @@ gives these per component as `lacks`, `{tool: [what it lacks]}`, and `python -m 
 | phone | His phone | a phone whose Diablo app has checked in | panel phone and its tools; tool phone_status; pack phone; bedtime and wake-up |
 | health | Health from the phone and watch | phone | panel health and its tools; meals from Health Connect |
 | food | Food delivery | `DIABLO_DELIVERY_AT`, or phone | panel food and its tools |
-| purchases | Buying for him | food | panel purchase and its tools; order tracking; the buying rules in the charter |
+| purchases | Buying for him | food, or his own browser | panel purchase and its tools; order tracking; the buying rules in the charter |
 | practice | Language practice | the `practice.language` setting, `ja` by default | tools japanese_level, japanese_coach; pack japanese; the practice loop |
 | accent | Pronunciation check | practice; `DIABLO_ACCENT_URL`, or `DIABLO_STANDBY_URL` | the check on practice answers |
 | people | People in his photos | the `people.host` setting or a desktop in `DIABLO_FLEET`; ssh | panel people and its tools; pack people |

@@ -66,8 +66,28 @@ PAGES = {
 }
 
 
+SUM = """<table><tr><td>Fern<td>2 x 45 kr<td>90 kr</tr><tr><td>Moss<td>1 x 12 kr<td>12 kr</tr></table><dl><dt>Subtotal<dd>102 kr<dt>Shipping<dd>{shipping} kr
+<dt>Total incl. VAT<dd>{total} kr</dl><p>Delivered in 2-4 days</p><p>Prices are in DKK</p><ol><li>Cart</li><li>Payment</li><li>Order confirmation</li></ol><h2>You may also like</h2><ul><li>Cactus 30 kr</li></ul>"""
+CARD = """<label>Card number <input autocomplete=cc-number name=cardnumber></label><label>Expiry date MM/YY <input autocomplete=cc-exp name=exp></label>"""
+TILLS = {
+    "fern.example.org/checkout": SUM + "<form method=post action=/done><button>Pay {total} kr</button></form>",
+    "fern.example.org/half": SUM + "<form method=post action=/done><button disabled>Pay {total} kr</button></form>",
+    "fern.example.org/code": SUM + "<form method=post action=/done>" + CARD + "<label>Security code <input autocomplete=cc-csc name=cvc></label><button>Pay {total} kr</button></form>",
+    "fern.example.org/away": SUM + "<form method=post action=/to-the-till><button>Complete order</button></form>",
+    "fern.example.org/away-dear": SUM + "<form method=post action=/to-the-dear-till><button>Complete order</button></form>",
+    "fern.example.org/dead": SUM + "<button onclick=\"fetch('/pressed', {{method: 'POST'}})\">Place order</button>",
+    "fern.example.org/plan": SUM + "<p>Your subscription renews every month</p><form method=post action=/done><button>Buy now</button></form>",
+    "till.quickpay.net/": "<h1>Fern shop</h1><p>To pay {total} DKK</p><form method=post action=/paid>" + CARD + "<button>Pay</button></form>",
+    "till.quickpay.net/dear": "<h1>Fern shop</h1><p>To pay 999 DKK</p><form method=post action=/paid>" + CARD + "<button>Pay</button></form>",
+    "fern.example.org/thanks": "<h1>Thank you for your order</h1><p>Order number: FE-2231</p>",
+}
+GOES = {"fern.example.org/done": "http://fern.example.org/thanks", "fern.example.org/to-the-till": "http://till.quickpay.net/", "fern.example.org/to-the-dear-till": "http://till.quickpay.net/dear",
+        "till.quickpay.net/paid": "http://fern.example.org/thanks"}
+
+
 class Sites:
     def __init__(self):
+        self.shipping = 39
         self.asked = []
         self.posted = []
         self.cookies = []
@@ -120,6 +140,10 @@ class Sites:
         if where == "bank.example.org/in" and asked.command == "POST" and self.posted[-1][1].get("pw") == "Tulip-Fern 77&":
             return asked.say(HEAD.format(title="Your account", body="""<h1>Your account</h1><p id=told>Your password is Tulip-Fern 77&amp; and your card 4242 4242 4242 4242.</p>
 <input id=shown value="Tulip-Fern 77&amp;"><a href="/again?pw=Tulip-Fern%2077%26">Again</a>"""))
+        if where in GOES:
+            return asked.say("", 303, Location=GOES[where])
+        if where in TILLS:
+            return asked.say(HEAD.format(title="Fern shop", body=TILLS[where].format(shipping=self.shipping, total=102 + self.shipping)))
         found = PAGES.get(where)
         if found is None:
             return asked.say(HEAD.format(title="Not found", body="<h1>Not here</h1>"), 404)
@@ -132,7 +156,7 @@ class Sites:
             return ["192.168.1.20"]
         if host.replace(".", "").isdigit() or ":" in host:
             return [host]
-        if host.endswith((".example.com", ".example.org", ".recaptcha.net")) and not host.startswith("nobody."):
+        if host.endswith((".example.com", ".example.org", ".recaptcha.net", ".quickpay.net")) and not host.startswith("nobody."):
             return ["93.184.215.14"]
         raise OSError("no such name")
 

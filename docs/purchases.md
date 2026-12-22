@@ -2,7 +2,7 @@
 
 Diablo and Milim can buy things for the owner, and only ever with his yes on the exact order. The
 code is `hub/parts/purchases/purchase/`: one flow every shop shares (`flow.py`), the interface a shop
-implements (`base.py`), and the shops themselves (`providers/`). Uber Eats is the first one.
+implements (`base.py`), and the shops themselves (`providers/`): Uber Eats, and any shop on the web through his own browser.
 
 ## The flow
 
@@ -28,12 +28,15 @@ implements (`base.py`), and the shops themselves (`providers/`). Uber Eats is th
 ## Money, caps and records
 
 - Money is whole minor units (øre) in ints, so an approved total compares exactly.
+- Another currency is turned into kroner for the caps with the ECB's daily rates and 3% on top (`rates.py`). The card shows the shop's own amount with that beside
+  it. A currency without a rate is not bought in.
 - `DIABLO_PURCHASE_ORDER_CAP_KR` (default 300) and `DIABLO_PURCHASE_DAY_CAP_KR` (default 500) in
   `~/.config/diablo/local.env` on the hub. They are never in the repo.
 - Every step, done or refused, is one JSON line in `audit.jsonl` beside the state in
   `~/.local/state/diablo/purchases` (`DIABLO_PURCHASE_STATE`): asked, quote_failed, over_cap,
   refused, expired, price_changed, placing, placed, failed, status.
-- No card data exists anywhere in the hub. A shop pays with the payment method its account holds.
+- No card data exists anywhere in the hub. Uber Eats pays with the payment method its account holds, and the web shop with a card kept on
+  the browser's own machine (docs/browser.md).
 - These checks guard against mistakes, not against a brain set on faking a yes: the brain holds the
   hub token and a shell on the hub, and taps from the desk come in with that same token, so the hub
   cannot tell a real tap from a forged one by the caller alone.
@@ -53,6 +56,25 @@ The reads (search, menus, item choices, past and active orders) were checked aga
 site. Building a cart from the hub's plain HTTP client was answered with 401 while this was written,
 so the cart, checkout and place calls are written against the shapes in his order history and have
 not run end to end (#410).
+
+## Any shop on the web
+
+`providers/web.py` buys on the page that is open in Diablo's browser (docs/browser.md). There is no search over all shops: he finds the thing with a web
+search, fills the cart with `browser_act` and goes on to the last page before paying. `purchase_quote` with provider `web` takes it from there, and
+from there on it is code on the browser's machine that reads and presses.
+
+- **Reading** (`hub/parts/browser/box/till.py`). The total, the currency, the things in the cart, the delivery and a line about a subscription come off the page.
+  Nothing is guessed: no total, two totals, a pay button that names another amount, two pay buttons, a currency that cannot be told or a page without
+  https is an answer that says so, and he buys there himself.
+- **The card** shows the shop, the items, the total and where it is paid when that is a payment service. It stands for a sum over all of that.
+- **Paying** (`box/shop.py`). The page is read again right before the press, and another total, item or shop asks again. His saved card is filled in, except its
+  security code. The press happens once. After it the page is watched for the shop's own thanks, and only that counts as paid.
+- **His turn.** The security code, the bank's approval, a captcha, or anything that is not understood after the press hands the page to him with a card.
+  When he says Done, the page is read once more. An order that nobody can tell the end of is marked unclear and never tried again.
+
+The number of the order is kept when the shop names one. There is no tracking after that.
+
+`POST /v1/purchases/page` is how a session, whose tools run beside the hub, quotes and confirms on that page.
 
 ## Adding a shop
 

@@ -28,9 +28,9 @@ import secrets
 import time
 from pathlib import Path
 
-from .... import localenv, lockguard
+from .... import localenv, lockguard, questions
 from . import providers
-from .base import FINISHED, Cart, Line, Offer, ProviderError
+from .base import FINISHED, Cart, HisTurn, Line, Offer, ProviderError
 
 log = logging.getLogger(__name__)
 
@@ -42,6 +42,7 @@ TRACK_MAX_S = 4 * 3600
 ORDER_CAP_KR = 300
 DAY_CAP_KR = 500
 SHOWN_OFFERS = 8
+SAID_CHARS = 200
 YES = "Yes, buy it"
 NO = "No"
 OPEN_QUOTES = ("asked",)
@@ -118,6 +119,19 @@ def kr(minor):
     return f"{whole} kr" if not part else f"{whole}.{part:02d} kr"
 
 
+def money(minor, currency="DKK"):
+    if currency == "DKK":
+        return kr(minor)
+    whole, part = divmod(int(minor), 100)
+    return f"{whole}.{part:02d} {currency}"
+
+
+def worth(cart):
+    """What a cart, as it is or as it was kept, takes of his caps in øre."""
+    held = cart if isinstance(cart, dict) else dataclasses.asdict(cart)
+    return int(held.get("worth") or held.get("total") or 0)
+
+
 def _cap(key, default):
     try:
         return max(0, int(float(localenv.get(key) or default) * 100))
@@ -134,10 +148,10 @@ def spent_today(data, now=None):
     """What his orders today cost, counting a quote that is being paid for right now."""
     now = time.time() if now is None else now
     today = dt.date.fromtimestamp(now)
-    placed = sum(int(order.get("total") or 0) for order in data["orders"].values()
+    placed = sum(worth(order) for order in data["orders"].values()
                  if dt.date.fromtimestamp(order.get("placed_at") or 0) == today and order.get("state") != "cancelled")
-    paying = sum(int((held.get("cart") or {}).get("total") or 0) for held in data["quotes"].values()
-                 if held.get("state") in ("placing", "unknown") and dt.date.fromtimestamp(held.get("placing_at") or 0) == today)
+    paying = sum(worth(held.get("cart") or {}) for held in data["quotes"].values()
+                 if held.get("state") in ("placing", "his", "unknown") and dt.date.fromtimestamp(held.get("placing_at") or 0) == today)
     return placed + paying
 
 
@@ -160,6 +174,13 @@ def provider_of(name):
     return found
 
 
+def provider_for(quote_id):
+    """The provider a quote is of, or None."""
+    with store() as data:
+        held = data["quotes"].get(str(quote_id or "").strip()) or {}
+    return providers.get(held.get("provider"))
+
+
 def _cart(raw):
     raw = dict(raw)
     raw["lines"] = [Line(**line) if isinstance(line, dict) else line for line in raw.get("lines") or []]
@@ -176,7 +197,8 @@ def items_text(cart):
 
 def total_text(cart):
     fees = cart.total - cart.subtotal
-    return f"{kr(cart.total)} ({kr(cart.subtotal)} items, {kr(fees)} fees)" if fees else kr(cart.total)
+    text = f"{money(cart.total, cart.currency)} ({money(cart.subtotal, cart.currency)} items, {money(fees, cart.currency)} fees)" if fees else money(cart.total, cart.currency)
+    return f"{text}, about {kr(worth(cart))}" if cart.currency != "DKK" else text
 
 
 def search(provider_name, query, constraints=None, now=None):
@@ -213,21 +235,25 @@ def search(provider_name, query, constraints=None, now=None):
 
 
 def _ask_card(quote_id, provider, cart):
-    total = kr(cart.total)
-    fields = [{"label": "Shop", "value": provider.TITLE}, {"label": "Merchant", "value": cart.merchant},
-              {"label": "Items", "value": items_text(cart)}, {"label": "Total", "value": total_text(cart)}]
+    total, items = money(cart.total, cart.currency), items_text(cart)
+    shop = [{"label": "Shop", "value": cart.merchant}] if provider.OPEN_PAGE else [{"label": "Shop", "value": provider.TITLE}, {"label": "Merchant", "value": cart.merchant}]
+    long = provider.OPEN_PAGE and len(items) > questions.FIELD_VALUE_CHARS
+    fields = [*shop, {"label": "Items", "value": f"{len(cart.lines)}, listed below" if long else items or "Not listed on the page"}, {"label": "Total", "value": total_text(cart)}]
     if cart.eta:
         fields.append({"label": "Delivery", "value": cart.eta})
+    if cart.note:
+        fields.append({"label": "Note", "value": cart.note})
     fields.append({"label": "Quote", "value": quote_id})
+    what = f"Buy {items} from {cart.merchant} for {total}?"
     return {
         "header": "Buy it?",
-        "question": f"Buy {items_text(cart)} from {cart.merchant} for {total}?",
-        "options": [{"label": YES, "description": f"Orders it now and pays {total} with his saved {provider.TITLE} payment"},
+        "question": what if items and len(what) <= SAID_CHARS else f"Buy this from {cart.merchant} for {total}?",
+        "options": [{"label": YES, "description": f"Pays {total} now" if provider.OPEN_PAGE else f"Orders it now and pays {total} with his saved {provider.TITLE} payment"},
                     {"label": NO, "description": "Nothing is ordered"}],
         "allow_text": False,
         "harmless": False,
         "money": True,
-        "approval": {"approve": 1, "fields": fields},
+        "approval": {"approve": 1, "fields": fields, **({"body": items.replace("; ", "\n")} if long else {})},
     }
 
 
@@ -245,28 +271,34 @@ def _new_quote(provider, cart, ask, offer_id=None, replaces=None, now=None):
         data["quotes"][quote_id] = {
             "id": quote_id, "provider": provider.NAME, "offer": offer_id, "created": now, "expires": now + QUOTE_TTL_S,
             "state": "asked", "question": question["id"], "cart": dataclasses.asdict(cart),
-            "total_text": card["approval"]["fields"][3]["value"], "replaces": replaces,
+            "total_text": total_text(cart), "replaces": replaces,
         }
     audit("asked", quote=quote_id, question=question["id"], provider=provider.NAME, merchant=cart.merchant,
           items=items_text(cart), total=cart.total, replaces=replaces)
     return quote_id, question["id"]
 
 
-def quote(offer_id, choices=None, ask=None, now=None):
+def quote(offer_id, choices=None, ask=None, now=None, provider_name=None):
+    """Quotes an offer of a search, or with the name of a provider that buys on the open page, what is in the cart there."""
     now = time.time() if now is None else now
-    with store() as data:
-        held = data["offers"].get(str(offer_id or "").strip())
-    if not held:
-        return "No such offer, or it is over an hour old. Search again with purchase_search."
-    provider = provider_of(held["provider"])
-    offer = Offer(**held["offer"])
+    if provider_name and provider_of(provider_name).OPEN_PAGE:
+        provider, offer = provider_of(provider_name), Offer(title="", merchant="", price=0, estimate=0)
+        offer_id = None
+    else:
+        with store() as data:
+            held = data["offers"].get(str(offer_id or "").strip())
+        if not held:
+            return "No such offer, or it is over an hour old. Search again with purchase_search."
+        provider, offer = provider_of(held["provider"]), Offer(**held["offer"])
+    if provider.ready():
+        return f"Not quoted: {provider.ready()}."
     try:
         cart = provider.build_cart(offer, dict(choices or {}))
     except ProviderError as error:
         audit("quote_failed", offer=offer_id, provider=provider.NAME, merchant=offer.merchant, reason=str(error))
         return f"Not quoted: {error}. Nothing was ordered."
     with store() as data:
-        refused = over_cap(data, cart.total, now) if cart.currency == "DKK" else f"the cart is in {cart.currency}, and his caps are in DKK"
+        refused = over_cap(data, worth(cart), now) if cart.currency == "DKK" or cart.worth else f"the cart is in {cart.currency}, and his caps are in DKK"
     if refused:
         provider.discard(cart)
         audit("over_cap", offer=offer_id, provider=provider.NAME, merchant=cart.merchant, total=cart.total, reason=refused)
@@ -275,7 +307,7 @@ def quote(offer_id, choices=None, ask=None, now=None):
         quote_id, question_id = _new_quote(provider, cart, ask, offer_id, now=now)
     except ProviderError as error:
         return f"Not quoted: {error}."
-    return (f"Quote {quote_id}: {items_text(cart)} from {cart.merchant}, {total_text(cart)}"
+    return (f"Quote {quote_id}: {items_text(cart) or 'a cart whose items the page does not name'} from {cart.merchant}, {total_text(cart)}"
             + (f", {cart.eta}" if cart.eta else "") + f". The hub asked him as question {question_id} with the "
             "card showing exactly this. End your turn with at most one short line. Only when his answer comes back "
             f"as [answer to question {question_id}: {YES}] call purchase_confirm with quote_id {quote_id}. It "
@@ -314,12 +346,13 @@ def _set(quote_id, expect, **fields):
         return dict(held)
 
 
-def confirm(quote_id, ask=None, look=None, save_task=None, conv=None, now=None):
-    """Places the order for an approved quote. look(question id) reads the stored question."""
+def confirm(quote_id, ask=None, look=None, save_task=None, conv=None, now=None, guard=None, hand=None):
+    """Places the order for an approved quote. look(question id) reads the stored question, and hand(provider, cart, why) asks him to
+    do the rest himself where a shop wants that."""
     now = time.time() if now is None else now
     quote_id = str(quote_id or "").strip()
     conv = conv or os.environ.get("DIABLO_CONVERSATION") or "main"
-    if lockguard.armed(conv).get("restricted"):
+    if lockguard.armed(guard or conv).get("restricted"):
         audit("refused", quote=quote_id, reason="locked desk")
         return lockguard.reason("purchase_confirm")
     with store() as data:
@@ -328,7 +361,9 @@ def confirm(quote_id, ask=None, look=None, save_task=None, conv=None, now=None):
     if not held:
         return "No such quote. Make one with purchase_quote; it asks him."
     if order:
-        return f"Already ordered: {order['provider_title']} order for {kr(order['total'])}, tracked on its card."
+        return f"Already ordered: {order['provider_title']} order for {money(order['total'], order.get('currency') or 'DKK')}, on its card."
+    if held["state"] == "his":
+        return _finish(quote_id, held, save_task, now)
     if held["state"] not in OPEN_QUOTES:
         return f"Not ordered: quote {quote_id} is {held['state']}. Quote again if he still wants it."
     provider = provider_of(held["provider"])
@@ -343,7 +378,7 @@ def confirm(quote_id, ask=None, look=None, save_task=None, conv=None, now=None):
         audit("refused", quote=quote_id, provider=provider.NAME, total=cart.total, reason=problem)
         return f"Not ordered: {problem}. Only his yes on the card for quote {quote_id} buys it."
     with store() as data:
-        refused = over_cap(data, cart.total, now)
+        refused = over_cap(data, worth(cart), now)
     if refused:
         _set(quote_id, OPEN_QUOTES, state="over_cap")
         provider.discard(cart)
@@ -354,22 +389,26 @@ def confirm(quote_id, ask=None, look=None, save_task=None, conv=None, now=None):
     except ProviderError as error:
         audit("refresh_failed", quote=quote_id, provider=provider.NAME, total=cart.total, reason=str(error))
         return f"Not ordered: {error}. Nothing was charged."
-    if fresh.total != cart.total or items_text(fresh) != items_text(cart):
+    if (fresh.total, fresh.currency, fresh.merchant, fresh.note) != (cart.total, cart.currency, cart.merchant, cart.note) or items_text(fresh) != items_text(cart):
         if _set(quote_id, OPEN_QUOTES, state="changed") is None:
             return f"Not ordered: quote {quote_id} changed meanwhile."
         audit("price_changed", quote=quote_id, provider=provider.NAME, approved=cart.total, now_total=fresh.total)
+        with store() as data:
+            refused = over_cap(data, worth(fresh), now)
+        if refused:
+            return f"Not ordered: the checkout now says {total_text(fresh)}, and {refused}."
         try:
             new_id, question_id = _new_quote(provider, fresh, ask, held.get("offer"), replaces=quote_id, now=now)
         except ProviderError as error:
-            return f"Not ordered: the total moved from {kr(cart.total)} to {kr(fresh.total)}, and {error}."
-        return (f"Not ordered: the checkout now says {total_text(fresh)} instead of the {kr(cart.total)} he approved. "
+            return f"Not ordered: the total moved from {total_text(cart)} to {total_text(fresh)}, and {error}."
+        return (f"Not ordered: the checkout now says {total_text(fresh)} where he approved {total_text(cart)}, or its items moved. "
                 f"The hub asked him again as question {question_id} for quote {new_id}. End your turn with one short "
                 "line saying the price changed.")
     with store() as data:
         current = data["quotes"].get(quote_id)
         if current is None or current.get("state") not in OPEN_QUOTES:
             return f"Not ordered: quote {quote_id} is already being placed."
-        refused = over_cap(data, fresh.total, now)
+        refused = over_cap(data, worth(fresh), now)
         current.update(state="over_cap" if refused else "placing", placing_at=now)
     if refused:
         provider.discard(cart)
@@ -383,16 +422,44 @@ def confirm(quote_id, ask=None, look=None, save_task=None, conv=None, now=None):
         audit("failed", quote=quote_id, provider=provider.NAME, total=cart.total, reason=str(error))
         return (f"Not ordered: {error}. Tell him plainly; if it is unclear whether it went through, he checks the "
                 f"{provider.TITLE} app before asking again.")
+    except HisTurn as turn:
+        _set(quote_id, ("placing",), state="his", reason=str(turn), pressed=turn.pressed)
+        audit("his_turn", quote=quote_id, provider=provider.NAME, total=cart.total, reason=str(turn), pressed=turn.pressed)
+        return (f"Not finished: the shop wants something only he can give. {hand(provider, cart, str(turn)) if hand else 'Tell him to finish it on the page.'} "
+                f"After his Done call purchase_confirm with quote_id {quote_id} again, which only looks how it went and pays nothing.")
     except Exception as error:
         log.exception("placing quote %s", quote_id)
         _set(quote_id, ("placing",), state="unknown", reason=repr(error)[:200])
         audit("unknown", quote=quote_id, provider=provider.NAME, total=cart.total, reason=repr(error)[:200])
         return (f"Not sure it was ordered: {provider.TITLE} answered in a way the hub could not read. Tell him in one "
                 f"line to check the {provider.TITLE} app, and do not try again on your own.")
+    return _ordered(quote_id, provider, cart, placed, save_task, now)
+
+
+def _finish(quote_id, held, save_task, now):
+    """How the order ended that he had to finish himself."""
+    provider, cart = provider_of(held["provider"]), _cart(held["cart"])
+    try:
+        placed = provider.finish(cart)
+    except ProviderError as error:
+        return f"Not known yet: {error}."
+    except Exception as error:
+        log.info("quote %s after he had it: %s", quote_id, error)
+        _set(quote_id, ("his",), state="unknown", reason=repr(error)[:200])
+        audit("unknown", quote=quote_id, provider=provider.NAME, total=cart.total, reason=repr(error)[:200])
+        return "Not sure it was ordered: the page does not say so. Ask him in one line whether it went through, and do not try again on your own."
+    if placed is None:
+        _set(quote_id, ("his",), state="not_paid")
+        audit("not_paid", quote=quote_id, provider=provider.NAME, total=cart.total)
+        return "Not ordered: the button that pays is still there, so he did not pay. Quote again if he still wants it."
+    return _ordered(quote_id, provider, cart, placed, save_task, now)
+
+
+def _ordered(quote_id, provider, cart, placed, save_task, now):
     task_id = f"purchase-{quote_id}"
     order = {"id": placed.order_id, "quote": quote_id, "provider": provider.NAME, "provider_title": provider.TITLE,
-             "merchant": cart.merchant, "items": items_text(cart), "total": cart.total, "placed_at": now,
-             "state": "placed", "known": placed.known, "eta": placed.eta or cart.eta, "task": task_id, "checked": now}
+             "merchant": cart.merchant, "items": items_text(cart) or "Unnamed items", "total": cart.total, "currency": cart.currency, "worth": worth(cart), "placed_at": now,
+             "state": "placed", "known": placed.known and provider.TRACKS, "tracked": provider.TRACKS, "eta": placed.eta or cart.eta, "task": task_id, "checked": now}
     with store() as data:
         data["quotes"][quote_id].update(state="placed", order=placed.order_id)
         data["orders"][f"{provider.NAME}:{placed.order_id or quote_id}"] = order
@@ -400,6 +467,9 @@ def confirm(quote_id, ask=None, look=None, save_task=None, conv=None, now=None):
           items=items_text(cart), total=cart.total, known=placed.known)
     card(order, save_task)
     when = f", {order['eta']}" if order["eta"] else ""
+    if not provider.TRACKS:
+        number = f", order {placed.order_id}" if placed.order_id else ", and the shop named no order number"
+        return f"Ordered at {cart.merchant} for {money(cart.total, cart.currency)}{number}. Say it in one line. The shop mails him the rest, and nothing follows the delivery."
     if not placed.known:
         return (f"Ordered at {cart.merchant} for {kr(cart.total)}, but {provider.TITLE} did not name the order, so its "
                 f"card cannot follow it. Tell him in one line to watch the {provider.TITLE} app.")
@@ -411,13 +481,13 @@ def card(order, save_task=None):
         from .... import tasks
         save_task = tasks.save
     state = order.get("state") or "placed"
-    task_state = "done" if state == "delivered" else "failed" if state == "cancelled" else "working"
+    task_state = "done" if state == "delivered" or not order.get("tracked", True) else "failed" if state == "cancelled" else "working"
     step = order.get("step") or STEPS.get(state, "Ordered")
     if order.get("eta") and task_state == "working":
         step = f"{step}, {order['eta']}"
     fields = {"title": f"{order['provider_title']}: {order['merchant']}", "kind": "partner", "state": task_state,
               "step": step, "source": f"purchase:{order['provider']}",
-              "result": f"{order['items']}, {kr(order['total'])}"}
+              "result": f"{order['items']}, {money(order['total'], order.get('currency') or 'DKK')}"}
     try:
         return save_task(order["task"], fields)
     except Exception:
@@ -480,7 +550,7 @@ def status(order_id=None, save_task=None, now=None):
         if not orders:
             held = next((q for q in quotes if q["id"] == wanted), None)
             if held:
-                return f"Quote {wanted}: {held['state']}, {kr(_cart(held['cart']).total)} at {_cart(held['cart']).merchant}."
+                return f"Quote {wanted}: {held['state']}, {total_text(_cart(held['cart']))} at {_cart(held['cart']).merchant}."
             return f"No order or quote {wanted}."
         if orders[0].get("state") not in FINISHED and orders[0].get("known", True):
             track(now, save_task, force=True)
@@ -497,7 +567,7 @@ def status(order_id=None, save_task=None, now=None):
         step = order.get("step") or STEPS.get(order["state"], order["state"])
         eta = f", {order['eta']}" if order.get("eta") and order["state"] not in FINISHED else ""
         lines.append(f"{when}: {order['items']} from {order['merchant']} on {order['provider_title']}, "
-                     f"{kr(order['total'])}: {step}{eta}")
+                     f"{money(order['total'], order.get('currency') or 'DKK')}: {step}{eta}")
     order_cap, day_cap = caps()
     with store() as data:
         spent = spent_today(data, now)

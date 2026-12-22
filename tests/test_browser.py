@@ -50,6 +50,8 @@ class Case(unittest.TestCase):
             self.assertEqual(request.headers["x-browser-key"], KEY)
             self.asked.append((request.url.path, json.loads(request.content or b"null")))
             found = self.answers.get(request.url.path, {})
+            if callable(found):
+                found = found(self.asked[-1][1])
             if isinstance(found, Exception):
                 raise found
             return found if isinstance(found, httpx.Response) else httpx.Response(200, json=found)
@@ -120,7 +122,7 @@ class SettingItUp(Case):
         self.assertNotIn(KEY, json.dumps(settings.get_all()))
 
     def test_what_goes_wrong_is_said_in_plain_words(self):
-        for code, stdout, words in ((255, b"", "sparebox, and that computer does not answer. It is probably off."), (0, b'{"problem": "no_program"}', "sparebox needs Chrome or Chromium"), (1, b"boom", "failed")):
+        for code, stdout, words in ((255, b"", "sparebox, and that computer is not responding. It is probably off."), (0, b'{"problem": "no_program"}', "sparebox needs Chrome or Chromium"), (1, b"boom", "failed")):
             with mock.patch.object(setup.run, "__defaults__", (lambda *a, **k: SimpleNamespace(returncode=code, stdout=stdout, stderr=b""),)):
                 self.call("POST", "/v1/browser/setup")
                 self.finish()
@@ -231,7 +233,7 @@ class ReadingWithIt(Case):
     def test_a_box_that_is_off_is_said_plainly(self):
         for path, name in (("/open", "browser_open"), ("/read", "browser_read"), ("/look", "browser_look")):
             self.answers[path] = httpx.ConnectTimeout("off")
-            self.assertIn("The browser runs on sparebox, and that computer does not answer. It is probably off.", self.tool(name, address="https://garden.example.com"))
+            self.assertIn("The browser runs on sparebox, and that computer is not responding. It is probably off.", self.tool(name, address="https://garden.example.com"))
         self.answers["/open"] = httpx.Response(409, json={"problem": "private"})
         self.assertIn("only opens public pages", self.tool("browser_open", address="http://192.168.1.1"))
 

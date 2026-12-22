@@ -970,6 +970,8 @@ Diablo's own browser (docs/browser.md, hub/parts/browser). Every change answers 
   digits, and `code` whether codes are worked out too.
 - `POST /v1/browser/vault` with one of `{login: {site, name?, password, seed?}}`, `{card: {number, month, year, holder?}}` and `{csv}` saves it on the browser's
   machine and answers the same list, for a file with `kept` and `found`. `DELETE /v1/browser/vault/{id}` removes one. Paired devices only.
+- `POST /v1/purchases/page` with `{tool, arguments, conv, guard, turn, persona}` runs purchase_quote and purchase_confirm of a session for the web shop
+  (docs/purchases.md) and answers `{text}`.
 
 ## Calendars
 

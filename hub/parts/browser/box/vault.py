@@ -86,6 +86,11 @@ def belongs(host, saved):
     return bool(saved) and (host == saved or host.endswith(f".{saved}"))
 
 
+def is_till(host):
+    """Whether a host is a payment service, which shops send their customers to."""
+    return any(belongs(host, till) for till in TILLS)
+
+
 def code_of(seed, now=None):
     """The six digits an authenticator shows for a seed now (RFC 6238)."""
     counter = int((time.time() if now is None else now) // 30)
@@ -359,13 +364,21 @@ class Typist:
     def ended(login, done, why):
         return {"signed": bool("password" in done and not why), "typed": bool(done), "why": why, "name": hint(login["name"]), "site": login["site"]}
 
+    def takes_card(self, shop):
+        """The pages a card may be typed on for this shop: its own, and those of a payment service."""
+        def fits(address):
+            host = urlsplit(address).hostname
+            return (secure(address) or self.plain) and (belongs(host, shop) or is_till(host))
+
+        return fits
+
+    async def sees_card(self, shop):
+        return any(field["kind"] == "number" for _, field in await self.fields(self.takes_card(shop)))
+
     async def pay_with_card(self, shop):
         """Fills in a card on a page of this shop, or of a payment service in it. Never its security code: he types that.
         Whether there was a place for a card, and whether it wants the code."""
-        def fits(address):
-            host = urlsplit(address).hostname
-            return (secure(address) or self.plain) and (belongs(host, shop) or any(belongs(host, till) for till in TILLS))
-
+        fits = self.takes_card(shop)
         if not fits(self.tab.page.url):
             raise Refused("moved")
         found = await self.fields(fits)
