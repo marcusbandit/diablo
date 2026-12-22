@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -312,6 +313,17 @@ class TestTheEars(Hub):
         self.begin()
         self.until(lambda: self.sent)
         self.assertEqual(self.sent[0], ("thinking", None))
+
+    def test_a_look_that_hangs_never_holds_the_state_back(self):
+        self.lock = "locked"
+        report, hung = self.begin(), threading.Event()
+        self.addCleanup(hung.set)
+        self.until(lambda: self.sent)
+        with mock.patch.object(self.ears.HubReport, "LATE_S", 0.02), mock.patch.object(self.ears, "still_locked", hung.wait), \
+                mock.patch.object(self.ears, "screen_lock", hung.wait), mock.patch.object(self.ears, "_last_state", "listening"):
+            report.poke()
+            self.until(lambda: ("listening", None) in self.sent)
+            self.assertIsNone(lockguard.reported("deskbox"))
 
     def test_off_says_nothing_of_the_lock(self):
         self.lock = "locked"
