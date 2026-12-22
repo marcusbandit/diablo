@@ -17,7 +17,16 @@ function text(value, most) {
     return most && out.length > most ? out.slice(0, most - 1).trimEnd() + "…" : out;
 }
 
+const ARTIFACT = /^[0-9a-f]{12}$/;
+
+// An artifact he keeps, not a finished build: the central card draws the thing itself (webcard.py).
+function kept(visual) {
+    return visual?.kind === "artifact" && ARTIFACT.test(visual.artifact ?? "");
+}
+
 function label(visual) {
+    if (kept(visual) && text(visual.facts?.[0]))
+        return text(visual.facts[0], 24);
     return KINDS[visual?.kind] ?? text(visual?.kind);
 }
 
@@ -144,6 +153,8 @@ function whole(visual, id) {
     case "git":
         return Object.assign(card, { lines: (v.commits || []).map(c => [text(c?.text), text(c?.rtime), text(c?.rstate)].filter(Boolean).join("  ·  ")) });
     case "artifact":
+        if (kept(v))
+            return Object.assign(card, { page: `artifact:${v.artifact}` });
         return Object.assign(card, { big: text(v.version, 24), lines: (v.facts || []).map(f => text(f)) });
     case "converter":
         return Object.assign(card, { big: text(v.rate, 24), lines: [summary(v)].filter(Boolean) });

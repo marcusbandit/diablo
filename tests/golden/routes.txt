@@ -32,6 +32,7 @@ GET /v1/app/release app_release require_token
 GET /v1/approvals/rules list_rules require_token
 GET /v1/artifacts listing require_token
 GET /v1/artifacts/{artifact_id} one require_token
+GET /v1/artifacts/{artifact_id}/page page require_token
 GET /v1/brain read_brain require_token
 GET /v1/brain/choices brain_choices require_token
 GET /v1/brain/models/{interface} brain_models require_token
@@ -268,6 +269,7 @@ POST /v1/publish/connect connect require_token
 POST /v1/publish/disconnect disconnect require_token
 POST /v1/publish/down down require_token
 POST /v1/publish/pages/{artifact} put require_token
+POST /v1/purchases/page buy require_token
 POST /v1/questions ask_question require_token
 POST /v1/questions/cancel cancel_question require_token
 POST /v1/questions/{question_id}/answer answer_question require_token

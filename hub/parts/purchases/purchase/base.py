@@ -10,6 +10,9 @@ minor units (øre for DKK) in ints, never floats, so a total compares exactly.
     place_order(cart)           -> Placed    pays with the payment method saved on his account there
     order_status(order_id)      -> Status    where the order is now
     discard(cart)                            drops a cart that will not be bought, best effort
+    finish(cart)                -> Placed    how an order ended that he had to pay for himself, or None when he did not pay
+
+A provider with OPEN_PAGE set buys what is in the cart on the page that is open in Diablo's browser, so its quote needs no offer.
 
 A provider never sees, keeps or sends card data: it pays with what the account at the shop already
 holds. It raises ProviderError with a line the owner can hear when the shop says no.
@@ -23,6 +26,19 @@ FINISHED = ("delivered", "cancelled")
 
 class ProviderError(RuntimeError):
     pass
+
+
+class Bought(ProviderError):
+    """The shop says the order went through already, so buying it again would be a second one."""
+
+
+class HisTurn(Exception):
+    """The shop wants something only he can give, so the order waits for him. `pressed` says whether the button that pays was used, and
+    `cart` is what it costs now when that is not what he said yes to."""
+
+    def __init__(self, why, pressed=True, cart=None):
+        super().__init__(why)
+        self.pressed, self.cart = pressed, cart
 
 
 @dataclass
@@ -55,6 +71,10 @@ class Cart:
     currency: str = "DKK"
     eta: str = ""
     ref: dict = field(default_factory=dict)
+    note: str = ""
+    worth: int = 0
+    to: str = ""
+    adds: bool = True
 
 
 @dataclass
@@ -75,6 +95,12 @@ class Provider:
     NAME = ""
     TITLE = ""
     WHAT = ""
+    OPEN_PAGE = False
+    TRACKS = True
+
+    def ready(self):
+        """Why he cannot buy there now, or nothing."""
+        return ""
 
     def search(self, query, constraints):
         raise NotImplementedError
@@ -93,3 +119,10 @@ class Provider:
 
     def discard(self, cart):
         return None
+
+    def finish(self, cart):
+        raise NotImplementedError
+
+    def hand_over(self, cart, turn, why=""):
+        """Asks him to do the rest himself. What the brain hears."""
+        raise NotImplementedError

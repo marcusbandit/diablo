@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, StrictBool
 
 from ... import streamer
-from . import artifacts, media
+from . import artifacts, media, page as pages
 from ...web import for_desk, require_token
 from . import tool as tools
 
@@ -104,6 +104,15 @@ def take(body: TakeIn, _: dict = Depends(require_token)):
 @router.get("/v1/artifacts/{artifact_id}")
 def one(artifact_id: str, version: Optional[int] = None, caller: dict = Depends(require_token)):
     return scrubbed(caller, _tried(artifacts.get, artifact_id, version))
+
+
+@router.get("/v1/artifacts/{artifact_id}/page")
+def page(artifact_id: str, version: Optional[int] = None, caller: dict = Depends(require_token)):
+    """An artifact as a page ready to draw in the desktop's central card (page.shown). `page` is empty when there is nothing to show."""
+    found = scrubbed(caller, _tried(artifacts.get, artifact_id, version))
+    if found["deleted"]:
+        raise HTTPException(status_code=404, detail="that artifact is deleted")
+    return {**{name: found[name] for name in ("id", "title", "kind", "version", "shown")}, "page": pages.shown(found["kind"], found["title"], found["content"])}
 
 
 @router.patch("/v1/artifacts/{artifact_id}")

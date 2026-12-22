@@ -13,7 +13,7 @@ Only a device the owner approved may connect a host or put something online from
 
 ## What goes out
 
-`pages.py` makes one HTML file out of the artifact. A web page and a drawing go as they are, a document and a chart are drawn by the hub, so nothing
+`pages.py` makes one HTML file out of the artifact, with the look and the policy the desktop uses too (`hub/parts/artifacts/page.py`). A web page and a drawing go as they are, a document and a chart are drawn by the hub, so nothing
 on the page needs a script of the app. The file has the app's colours and nothing of the hub: no token, no address, no name of a file or an id.
 
 It is sent with the policy the page has inside the web app (`web/src/lib/sandbox.ts`): it loads nothing, sends nothing and asks for nothing. It also asks search engines to stay away.
