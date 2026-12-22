@@ -334,6 +334,16 @@ reference, `".file:name"` in the same folder:
   it says something else by then, such as another total, he is asked again.
 - A tool that did nothing at all raises `gate.NotDone("why")`, and his yes stays good for another try. One that may
   have done it answers in text.
+- `brings` says where the text it answers with was written when that is outside, such as `"a mail you received"` or
+  `"a web page"`, as it stands after "This came from" on his card. It may be a function of the arguments. **Every tool that shows
+  the brain something a stranger can write has it**: a page, a mail, a chat, an invitation, a shop, a transcript. From then on
+  the turn is marked (hub/outside.py): a call that changes something runs only when his own words ask for it, and else puts
+  up a card that says where the text came from. A tool with `locked=True`, such as the lights, and everything that is `READ` stay free. The
+  mark ends with his next own line.
+- `unasked=True` is for what the brain does by itself, such as keeping a fact: in a marked turn, a call his words do not ask
+  for is left undone with no card.
+- A turn the hub starts itself says what it stands on: `brains.ask(..., order="what he asked for, in his words",
+  untrusted="a mail you received")` when text of somebody else is in its prompt.
 - `asks=True` is for a tool that puts up a card of its own and checks the yes itself, as mail_send does. Do not add one.
 - `refreshes` names the panel that shows what it changes, `busy` says what the hub is doing
   meanwhile, and `brain` is `session` or `api` for a tool only one of the two has. The rest stands

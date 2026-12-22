@@ -286,6 +286,23 @@ def code(subject, body):
     return found.code if found else ""
 
 
+# A link in a mail that lets whoever holds it in: a new password, or a sign in with no password at all.
+LETS_IN_RE = re.compile(r"(?<![\w-])(?:reset|forgot(?:ten)?|recover\w*|change|choose|create|set|nulstil\w*|gendan\w*|glemt|skift|vælg|opret)(?:\s+[\w'’]+){0,4}?\s+(?:password|passcode|adgangskode\w*|kodeord\w*)(?![\w-])"
+                        r"|(?<![\w-])(?:password|adgangskode|kodeord)\s*-?\s*(?:reset|recovery|nulstilling)(?![\w-])"
+                        r"|(?<![\w-])(?:magic|sign[- ]?in|log[- ]?in|login|one[- ]?time)[- ]?(?:link|url)(?![\w-])|(?<![\w-])(?:click|tap|klik|tryk)\b[^.\n]{0,40}\b(?:to|for at) (?:sign|log)(?:ge)?[- ]?(?:in|ind|på)(?![\w-])", re.I)
+LINK_RE = re.compile(r"https?://|<a\s", re.I)
+
+
+def lets_in(subject, body=None):
+    """Whether this mail holds a login code or a link that signs somebody in or sets a new password. With no body, by
+    its subject alone."""
+    if find(subject, body or ""):
+        return True
+    if body is None:
+        return bool(LETS_IN_RE.search(str(subject or "")))
+    return bool(LINK_RE.search(str(body)) and LETS_IN_RE.search(f"{subject or ''}\n{body}"))
+
+
 def booking_pin(subject, body):
     """A booking or door PIN in this mail, or an empty string."""
     for item in candidates(subject, body):

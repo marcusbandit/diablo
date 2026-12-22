@@ -12,7 +12,7 @@ def personal(arguments):
 
 
 TOOLS = (
-    Tool(name="save_fact", does=ACT, run=".memory:call", label="memory", private=False, locked=False, loaded=2, busy="remembering",
+    Tool(name="save_fact", does=ACT, unasked=True, run=".memory:call", label="memory", private=False, locked=False, loaded=2, busy="remembering",
          guests=WORDS, order=10),
     Tool(name="recall_facts", does=READ, run=".memory:call", label="memory", private=True, locked=True, loaded=1, busy="remembering", order=20),
     Tool(name="forget_fact", does=ACT, run=".memory:call", label="memory", private=False, locked=False, loaded=3, order=30),
@@ -55,7 +55,7 @@ TOOLS = (
          persona="diablo", order=1170),
     Tool(name="talk_to_diablo", does=ACT, run=".mcp_server:talk_to", label="talk to diablo", private=False, locked=True, loaded=0, brain="session",
          persona="milim", order=1180),
-    Tool(name="save_skill", does=ACT, run=".skillbook:call", label="his skills", private=False, locked=False, loaded=0, brain="session", order=1190),
+    Tool(name="save_skill", does=ACT, unasked=True, run=".skillbook:call", label="his skills", private=False, locked=False, loaded=0, brain="session", order=1190),
     Tool(name="forget_skill", does=ACT, run=".skillbook:call", label="his skills", private=False, locked=False, loaded=0, brain="session",
          order=1200),
     Tool(name="list_skills", does=READ, run=".skillbook:call", label="his skills", private=False, locked=False, loaded=0, brain="session", order=1210),

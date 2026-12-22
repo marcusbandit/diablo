@@ -35,7 +35,7 @@ from email.utils import formatdate, make_msgid, parseaddr
 from typing import NamedTuple
 
 from ... import events, loops, mailcode, models, owner, parts, settings, standing, think
-from . import mailack, mailnews, mailstore
+from . import mailack, mailnews, mailstore, tools
 from .mailstore import accounts, addresses, agent_name, mail_row, number, query, setting, write
 from .mailwords import SPAM, ZONE, automated, due_words, mail_object, mail_text, own_github, ping_text, plain, pull_request_mail, verified
 
@@ -1453,7 +1453,7 @@ async def run_task(approval_id, resumed=False):
     write("UPDATE approvals SET status = 'running' WHERE id = ?", (row["id"],))
     panel_changed()
     try:
-        turn = await brains.ask(conv, prompt, origin="approved mail task", on_step=on_step)
+        turn = await brains.ask(conv, prompt, origin="approved mail task", on_step=on_step, order=row["task"], untrusted=tools.MAIL)
     except Exception as error:
         log.exception("mail task %s failed", row["id"])
         await finish(row, "failed", str(error)[:300])

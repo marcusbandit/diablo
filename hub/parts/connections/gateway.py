@@ -17,7 +17,7 @@ from dataclasses import dataclass
 
 from fastapi import APIRouter, HTTPException, Request, Response
 
-from ... import components, db, devices, duty, lockguard, streamer
+from ... import components, db, devices, duty, gate, lockguard, outside, streamer
 from . import asking, catalog, keyring, servers, store, wire
 from .words import PROBLEMS
 
@@ -131,12 +131,13 @@ def use(name, arguments, turn):
     if keyring.leaks(arguments):
         return "refused: the arguments hold a key of the hub, and a key goes to no service"
     yes = None
-    if tool["gate"] == store.ASK:
+    if tool["gate"] == store.ASK or gate.carries(arguments):
         now = asking.digest(tool, arguments)
         yes = asking.said_yes(connection, tool, now)
         if not yes:
             return asking.ask(connection, tool, arguments, now, turn)
     spoken = turn.spoken
+    outside.mark(turn.guard, connection["name"])
     try:
         result = servers.run(connection, tool["tool"], arguments, SPOKEN_S if spoken else CALL_S, lambda: may(name, tool))
     except wire.Problem as problem:

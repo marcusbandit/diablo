@@ -29,7 +29,7 @@ TOOLS = (
          desk=("windows", "input"), order=960),
     Tool(name="desktop_front", does=READ, run=".desktools:hands", label="desktop front", private=False, locked=False, loaded=0, brain="session",
          desk=("windows",), order=1070),
-    Tool(name="read_window", does=READ, run=".desktools:hands", label="read window", private=False, locked=False, loaded=0, brain="session",
+    Tool(name="read_window", does=READ, brings="a window on your desk", run=".desktools:hands", label="read window", private=False, locked=False, loaded=0, brain="session",
          desk=("windows",), order=1080),
     Tool(name="find_on_screen", does=READ, run=".desktools:hands", label="find on screen", private=False, locked=False, loaded=0, brain="session",
          desk=("capture", "ocr"), order=1090),

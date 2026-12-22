@@ -729,6 +729,9 @@ to date, so a client that fetches the message later sees the current state.
 - `POST /v1/gate/run {"tool", "arguments", "conv", "guard", "turn", "persona", "message", "workspace"}` with the hub token runs a
   session's call of a tool that needs his yes (hub/gate.py, docs/components.md `does`): `{"text", "failed"}`. Without a yes to
   exactly this call it runs nothing, puts up the card and says so in `text`; with one it runs once.
+- `POST /v1/gate/check {"tool", "arguments", "conv", "guard", "turn"?, "persona"?}` with the hub token says whether a call may run in
+  its session: `{"run", "said"}`. A turn that read text from outside asks it before every change (hub/outside.py), and so does a
+  connector that writes to somebody. When it may not, a card is up, or the call is left, and `said` is what the brain hears.
 - `POST /v1/questions` with the hub token is how the MCP server's `ask_user` reaches the hub. An
   optional `ttl_s` (60 to 3600) gives the question its own expiry; a purchase's approval card uses it
   so the question runs out with its quote (docs/purchases.md).

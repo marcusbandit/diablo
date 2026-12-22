@@ -1329,13 +1329,14 @@ def ask_question(body: QuestionIn, caller: dict = Depends(require_token)):
     origin = str(arguments.pop("origin", None) or "")[:160]
     turn = str(arguments.pop("turn", None) or "")[:40] or None
     persona = str(arguments.pop("persona", None) or "")
+    guard = str(arguments.pop("guard", None) or conv)
     try:
         ttl_s = arguments.pop("ttl_s", None)
         ttl_s = min(max(float(ttl_s), 60.0), questions.TTL_S) if ttl_s else None
     except (TypeError, ValueError):
         ttl_s = None
     try:
-        return {"question": questions.public(questions.ask(conv, arguments, origin=origin, ttl_s=ttl_s, turn=turn, persona=persona))}
+        return {"question": questions.public(questions.ask(conv, arguments, origin=origin, ttl_s=ttl_s, turn=turn, persona=persona, **toolcall.gate.noted(arguments, guard)))}
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
 
@@ -1366,6 +1367,20 @@ def run_gated(body: GateIn, caller: dict = Depends(require_token)):
     except Exception as error:
         logger.exception("tool %s failed", body.tool)
         return {"text": str(error), "failed": True}
+
+
+@app.post("/v1/gate/check")
+def check_gated(body: GateIn, caller: dict = Depends(require_token)):
+    """Whether a call may run in its session, for a turn that read text from outside (hub/outside.py) and for a connector that
+    writes to somebody: {"run", "said"}. A yes it had is used up."""
+    if not caller.get("master"):
+        raise HTTPException(status_code=403, detail="only the hub token may ask this")
+    told = toolcall.outside.turn(body.guard)
+    ctx = toolcall.Call(brain="session", conv=body.conv, guard=body.guard, persona=body.persona or told.get("persona") or None,
+                        turn=body.turn or told.get("turn") or None)
+    own = toolcall.tools.BY_NAME.get(body.tool)
+    verdict = toolcall.gate.clear(own, body.arguments, ctx) if own else toolcall.gate.check(body.tool, body.arguments, ctx)
+    return {"run": verdict.run, "said": verdict.said}
 
 
 @app.get("/v1/needs")
