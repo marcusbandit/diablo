@@ -4,8 +4,7 @@ import logging
 import time
 
 from ... import brains, clock, components, fleet, owner, parts, settings, tasks
-from . import t3link, t3settle
-from . import cards, store
+from . import cards, store, t3link, t3settle, threadstate
 
 logger = logging.getLogger(__name__)
 
@@ -25,9 +24,7 @@ def judge(watch, data):
         return None, None
     if pending:
         return "asking", f"it waits on {pending} pending request{'s' if pending != 1 else ''} (an approval or a question)"
-    from .t3threads import waits_on_itself
-
-    busy = bool(thread.get("activeRunId")) or str(thread.get("status") or "") in ACTIVE or waits_on_itself(thread)
+    busy = bool(thread.get("activeRunId")) or str(thread.get("status") or "") in ACTIVE or threadstate.waits_on_itself(thread)
     if watch["state"] == "asking" and busy:
         return "open", None
     if busy or not runs:
@@ -38,7 +35,7 @@ def judge(watch, data):
         return None, None
     finished = clock.parse(latest.get("completedAt"))
     began = clock.parse(latest.get("startedAt") or latest.get("requestedAt"))
-    if began and began < watch["created"] - cards.REWATCH_GRACE_S and time.time() - watch["created"] < cards.REWATCH_S:
+    if began and began < watch["created"] - threadstate.REWATCH_GRACE_S and time.time() - watch["created"] < threadstate.REWATCH_S:
         return None, None
     if finished and finished >= watch["created"] - GRACE_SECONDS:
         return "done", f"its run ended with status {status or 'unknown'}"
