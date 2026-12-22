@@ -162,6 +162,9 @@ reference, `".file:name"` in the same folder:
   - `persona asking`, `(question)`: who asked, when the question itself does not say.
   - `mail fields`, `(fields, address, name)`: the fields and the account of a card that asks his yes to a mail.
   - `copy out`, `async (text, markup, buttons, objects)`: sends a copy of a message for him somewhere else.
+  - `card out`, `async (question)`: sends one question that waits in a conversation of its own there.
+  - `own card`, `(question)`: whether the part carries out this card's answer itself, so a short yes or no in the
+    chat counts as a tap on it (hub/answering.py). It comes with an `action <kind>`.
   - `screen event`, `(event)`: reads each event before it goes out and gives it back, with what is on his desktop now.
   - `at desk`, `(now)`, and `phone report`, `(wait)`: whether he is at his desk, and where his phone is.
   - `desktop name`, `()`: the machine he calls his computer.
