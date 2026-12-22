@@ -16,7 +16,7 @@ import contextlib
 import logging
 from dataclasses import dataclass
 
-from . import agent, answering, brains, cues, db, deliver, devices, doors, events, files, money, origin, parts, personas, questions, sections, stt, tts
+from . import agent, answering, brains, cues, db, deliver, devices, doors, events, files, money, origin, parts, personas, questions, sections, streamer, stt, tts
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +35,71 @@ VOICE_BRIEF = (
 
 
 @dataclass(frozen=True)
+class Field:
+    """Something he types while an app is set up. `key` is its setting behind the app's own id, `starts` how a right one begins."""
+
+    key: str
+    label: str
+    starts: str = ""
+
+
+@dataclass(frozen=True)
+class Step:
+    """One thing he does to set an app up: what to press, in the words of the other side, a page to open, a text to copy and
+    what he types in here."""
+
+    do: tuple
+    link: str = ""
+    copy: str = ""
+    fields: tuple = ()
+
+
+@dataclass(frozen=True, kw_only=True)
+class App:
+    """A chat app as the page of them shows it (hub/parts/chats). A part gives its own from the "chat app" hook.
+
+    can      what he can do there, a few words each
+    costs    what it costs him, and what could go wrong
+    steps    how it is set up, or a function that gives them
+    check    async (values): tries what he typed so far, before the last step. The steps as they are now, or None when they stay.
+             Raises Refused
+    connect  async (values): tries what he typed and keeps it. Raises Refused with why it cannot be used
+    leave    async (): forgets all of it
+    state    (): how it stands, as State
+    chat     (): his own chat there, for what the hub sends by itself, or None while there is none
+    mode     (): what the part's own setting delivery.<app> says
+    owned    whether whose chat it is was settled some other way than with a pairing code: a function that says so"""
+
+    id: str
+    name: str
+    can: tuple = ()
+    costs: tuple = ()
+    steps: object = ()
+    check: object = None
+    connect: object = None
+    leave: object = None
+    state: object = None
+    chat: object = None
+    mode: object = None
+    owned: object = None
+
+
+@dataclass(frozen=True)
+class State:
+    """`is_` is off, starting, on or problem. `problem` is why, in words for him, `name` what the bot is called there and
+    `link` where he can write to it."""
+
+    is_: str = "off"
+    problem: str = ""
+    name: str = ""
+    link: str = ""
+
+
+class Refused(Exception):
+    """What he typed cannot be used, with the words he is shown."""
+
+
+@dataclass(frozen=True)
 class Said:
     """What the app knows of a message of his: its id, the one it replies to, and that one's text."""
 
@@ -49,6 +114,16 @@ class Chat:
 
     app = ""
     name = ""
+    shared = False
+    """Whether other people read this chat too. Nothing of a question goes there, and no private detail."""
+    brief = ""
+    """What the brain is told of how a reply looks there, with each line of his."""
+    reply = None
+    """The id of the reply it is given to say, for a link to the whole of it."""
+
+    def alone(self):
+        """The chat only he reads: this one, or for a shared one his own with the bot, or None."""
+        return self
 
     async def say(self, text):
         """The reply, in as many messages as it takes. False when it is known not to have gone out."""
@@ -92,7 +167,7 @@ class Quiet:
 
 
 def came_from(chat, voice=False, images=0):
-    return origin.chat_app(chat.app, chat.name, voice=voice, images=images)
+    return origin.chat_app(chat.app, chat.name, voice=voice, images=images, shared=chat.shared)
 
 
 def wanted(app, mode, came=""):
@@ -217,7 +292,7 @@ async def ask_brain(came, text, persona, said_id, answered, left_open, first=(),
 
 async def answer(chat, said, text, images=None, meta=None, answered=None, left_open=None, notes=()):
     """Answers a line of his there. answered is the question it answers when that is known, left_open the note on one it leaves open."""
-    if answered is None and left_open is None and not images:
+    if answered is None and left_open is None and not images and not chat.shared:
         if await card_said(chat, said, text):
             return None
         answered, left_open = await take_answer(chat, said, text)
@@ -226,11 +301,12 @@ async def answer(chat, said, text, images=None, meta=None, answered=None, left_o
     persona = personas.spoke(questions.answer_persona(answered, text))
     came = came_from(chat, voice=bool((meta or {}).get("voice")), images=len(images or []))
     said_id = db.add_message(chat.app, "user", text, dict(meta or {}, persona=persona, origin=came, section=sections.MAIN_ID))
+    notes = [*notes, *([chat.brief] if chat.brief else [])]
     progress = chat.progress()
     progress.start()
     try:
         turn = await ask_brain(came, text, persona, said_id, answered, left_open, notes=notes,
-                               origin=doors.chat_origin(chat.app), images=images, on_step=progress.step)
+                               origin=doors.chat_origin(chat.app, shared=chat.shared), images=images, on_step=progress.step)
     finally:
         await progress.finish()
     if turn.error == "stopped":
@@ -240,11 +316,16 @@ async def answer(chat, said, text, images=None, meta=None, answered=None, left_o
         reply = agent.FALLBACK if not turn.error else f"That failed, sir: {turn.error[:600]}"
     if turn.note:
         reply += f"\n\n({turn.note})"
-    db.add_message(chat.app, "assistant", reply, kept(turn, persona))
+    chat.reply = db.add_message(chat.app, "assistant", reply, kept(turn, persona))
+    if chat.shared:
+        reply = await asyncio.to_thread(streamer.scrub, reply)
     await chat.say(reply)
-    await chat.extras(turn.objects)
-    for question in asked_in(turn):
-        await show(chat, question)
+    alone = chat.alone()
+    if alone is not None:
+        if not chat.shared:
+            await alone.extras(turn.objects)
+        for question in asked_in(turn):
+            await show(alone, question)
     return turn
 
 
@@ -282,12 +363,12 @@ async def voice(chat, said, read, name="voice.ogg"):
         sent = []
         audio = await asyncio.to_thread(tts.speak, cues.join([reply] + [questions.spoken_text(q) for q in asked]), True,
                                         language, "voice note", persona, sent)
-        reply_id = db.add_message(chat.app, "assistant", reply, dict(meta, voice_reply=True))
-        db.add_voiced(reply_id, [dict(row, where=chat.app) for row in sent])
+        chat.reply = db.add_message(chat.app, "assistant", reply, dict(meta, voice_reply=True))
+        db.add_voiced(chat.reply, [dict(row, where=chat.app) for row in sent])
         await chat.speak(audio)
     except Exception:
         logger.exception("tts failed, falling back to text")
-        db.add_message(chat.app, "assistant", reply, meta)
+        chat.reply = chat.reply or db.add_message(chat.app, "assistant", reply, meta)
         await chat.say(reply)
     await chat.extras(turn.objects, spoken=True)
     for question in asked:

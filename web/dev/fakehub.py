@@ -62,6 +62,7 @@ import fakeschedules  # noqa: E402
 fakeschedules.begin(data, f"http://{args.host}:{args.port}", TOKEN)
 
 import fakeartifacts  # noqa: E402
+import fakechats  # noqa: E402
 import fakeconnections  # noqa: E402
 import fakeskills  # noqa: E402
 from hub import agent, brainlist, brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, settingsinfo, standing, tasks, threads, usage  # noqa: E402
@@ -580,6 +581,7 @@ def seed():
 @server.app.on_event("startup")
 async def seeded():
     fakeconnections.ready()
+    fakechats.start()
     fakeskills.ready()
     if not args.core and not db.section_messages("diablo", 0, 1, server.MAIN_SOURCES):
         await asyncio.to_thread(seed)

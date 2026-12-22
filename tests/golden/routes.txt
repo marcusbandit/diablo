@@ -1,4 +1,5 @@
 DELETE /v1/approvals/rules/{rule_id} revoke_rule require_token
+DELETE /v1/chatapps/{app_id} leave require_token
 DELETE /v1/connections/{connection_id} remove require_token
 DELETE /v1/devices/{device_id} revoke_device require_token
 DELETE /v1/keys/{service} remove_key require_token
@@ -29,6 +30,7 @@ GET /v1/camera/frame camera_frame require_token
 GET /v1/camera/stream camera_stream require_token
 GET /v1/camera/vision camera_vision require_token
 GET /v1/character read_character require_token
+GET /v1/chatapps list_chats require_token
 GET /v1/chats/{chat_id}/entries chat_entries require_token
 GET /v1/claude/auth claude_auth require_token
 GET /v1/coach coach_view require_token
@@ -137,6 +139,9 @@ POST /v1/brain/reset reset_brain require_token
 POST /v1/camera/power camera_power require_token
 POST /v1/chat chat require_token
 POST /v1/chat/completions chat_completions require_api_token
+POST /v1/chatapps/{app_id} set_up require_token
+POST /v1/chatapps/{app_id}/check check require_token
+POST /v1/chatapps/{app_id}/code new_code require_token
 POST /v1/chats/{chat_id}/settle settle_chat require_token
 POST /v1/claude/login claude_login require_token
 POST /v1/claude/login/code claude_login_code require_token
