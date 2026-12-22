@@ -6,8 +6,8 @@
     find-text TEXT [--window W] [--all]     where visible text is: AT-SPI first, then OCR
     act [--window W] --steps JSON           a whole plan in one call
 
-W is front (the default), a Hyprland address (0x...) or part of a class or title. Every box is
-in global logical screen pixels, the same space hyprctl reports cursor positions in. A failure
+W is front (the default), a window address (0x...) or part of a class or title. Every box is
+in global logical screen pixels, the same space the compositor reports cursor positions in. A failure
 prints {"error": ...} and exits 1; a click on something risky prints {"needs_confirm": ...} and
 exits 3. AT-SPI comes from python-gobject, so the launcher runs this under the system Python;
 without it the AT-SPI parts report a hint and OCR still works. docs/hands.md has the contract.
