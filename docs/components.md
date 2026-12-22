@@ -119,9 +119,14 @@ reference, `".file:name"` in the same folder:
 - `settings` are its keys with their defaults, read with `settings.get`.
 - `tables` is its `CREATE TABLE IF NOT EXISTS` SQL. They are made on every hub, also while the part
   is off, so nothing it stored is lost.
-- `routes` is a FastAPI `APIRouter` with full paths such as `/v1/kettle`.
-- `loops` are coroutine functions without arguments, started with the hub while the part is on,
-  never on the standby.
+- `upgrade` names a function that gets the open database before that SQL runs, for a table that has
+  changed since it was made: `db.add_columns(conn, "kettle_boils", {"cups": "INTEGER"})`.
+- `routes` is a FastAPI `APIRouter` with full paths such as `/v1/kettle`. The hub's token is asked
+  for on every one. A route that answers without it goes in a second router, `open_routes`. A
+  handler that wants to know who called takes `Depends(require_token)` from hub/web.py.
+- `loops` are coroutine functions without arguments, started with the hub while the part is on. They
+  run on the main hub; `where="standby"` or `where="both"` says otherwise. What one needs from the
+  hub it imports from the core, such as hub/deliver.py to reach the owner.
 - `needs` may name another part with `component("<id>")`. A part imports the core and the parts it
   needs, nothing else, and the core imports no part.
 

@@ -13,18 +13,20 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import partmap
-from hub import components, modules, parts
+from hub import components, db, modules, parts
+from hub.part import Loop, Part
 
 HUB = ROOT / "hub"
 LEFT = {
     "core imports a part": 142,
     "a part imports one it does not need": 67,
-    "modules in an import cycle": 125,
+    "modules in an import cycle": 111,
     "files outside their part": 89,
     "tool names in the core": 328,
     "setting keys in the core": 43,
@@ -37,44 +39,65 @@ DUMMY = {
     "__init__.py": '''
 from ...part import Loop, Part
 
-PART = Part(id="kettle", title="Kettle", settings={"kettle.cups": "2"}, tables=".store:TABLES", routes=".routes:router",
-            loops=(Loop("kettle watch", ".watch:run"),))
+PART = Part(id="kettle", title="Kettle", settings={"kettle.cups": "2"}, tables=".store:TABLES", upgrade=".store:upgrade",
+            routes=".routes:router", open_routes=".routes:opened",
+            loops=(Loop("kettle watch", ".watch:run"), Loop("kettle mirror", ".watch:mirror", where="standby")))
 ''',
-    "store.py": 'TABLES = "CREATE TABLE IF NOT EXISTS kettle_boils (id INTEGER PRIMARY KEY, at REAL);"\n',
+    "store.py": '''
+from ...db import add_columns
+
+TABLES = """
+CREATE TABLE IF NOT EXISTS kettle_boils (id INTEGER PRIMARY KEY, at REAL, cups INTEGER);
+CREATE INDEX IF NOT EXISTS kettle_by_cups ON kettle_boils (cups);
+"""
+
+
+def upgrade(conn):
+    add_columns(conn, "kettle_boils", {"cups": "INTEGER"})
+''',
     "routes.py": '''
 from fastapi import APIRouter
 
 router = APIRouter()
+opened = APIRouter()
 
 
 @router.get("/v1/kettle")
 def kettle():
     return {"cups": 2}
+
+
+@opened.get("/v1/kettle/steam")
+def steam():
+    return {"steam": True}
 ''',
     "watch.py": '''
-import asyncio
-
-started = asyncio.Event()
-
-
 async def run():
-    started.set()
+    return "watching"
+
+
+async def mirror():
+    return "mirroring"
 ''',
 }
 ASK = '''
-import asyncio, json, os, sys
+import asyncio, json, os, sqlite3, sys
 from fastapi.testclient import TestClient
-from hub import components, db, server, settings
+from hub import components, db, devices, parts, server, settings
 
 os.environ["DIABLO_MAIL"] = "0"
-components.states()
+older = sqlite3.connect(sys.argv[1])
+older.execute("CREATE TABLE kettle_boils (id INTEGER PRIMARY KEY, at REAL)")
+older.execute("INSERT INTO kettle_boils (at) VALUES (1.0)")
+older.commit()
 db.init(sys.argv[1])
+client = TestClient(server.app)
 found = {"on": components.on("kettle"), "cups": settings.get("kettle.cups"), "table": db.has_rows("kettle_boils"),
-         "route": TestClient(server.app).get("/v1/kettle").json()}
-part = components.BY_ID["kettle"]
-asyncio.run(part.load(part.loops[0].run)())
-from hub.parts.kettle import watch
-found["loop"] = watch.started.is_set()
+         "closed": client.get("/v1/kettle").status_code, "open": client.get("/v1/kettle/steam").json()}
+server.app.dependency_overrides[server.require_token] = lambda: {}
+found["route"] = client.get("/v1/kettle").json()
+found["main"] = [asyncio.run(run()) for run in parts.loops(False, components.on)]
+found["standby"] = [asyncio.run(run()) for run in parts.loops(True, components.on)]
 print(json.dumps(found))
 '''
 
@@ -199,7 +222,7 @@ def left():
         "a part imports one it does not need": sum(
             1 for first, second in ties
             if owner(first) and owner(second) and owner(first) != owner(second) and owner(second) not in allowed(owner(first))),
-        "modules in an import cycle": sum(len(knot) for knot in knots(found, ties)),
+        "modules in an import cycle": 111sum(len(knot) for knot in knots(found, ties)),
         "files outside their part": sum(1 for name in found if owner(name) and not name.startswith("parts.")),
         "tool names in the core": held(word(tool) for tool in feature_tools()),
         "setting keys in the core": held(word(key) for key in prefixes),
@@ -221,9 +244,23 @@ class TestParts(unittest.TestCase):
 
     def test_every_reference_leads_somewhere(self):
         for part in parts.PARTS:
-            for ref in (part.tables, part.routes, *(loop.run for loop in part.loops)):
-                if ref:
-                    self.assertIsNotNone(part.load(ref), f"{part.id}: {ref}")
+            for ref in part.references:
+                self.assertIsNotNone(part.load(ref), f"{part.id}: {ref}")
+
+    def test_a_setting_has_one_owner(self):
+        for core, listed in (({"kettle.cups": "1"}, ("kettle",)), ({}, ("kettle", "teapot"))):
+            made = tuple(Part(name, name, settings={"kettle.cups": "2"}) for name in listed)
+            with mock.patch.object(parts, "PARTS", made), self.assertRaises(ValueError):
+                parts.settings(core)
+
+    def test_a_part_that_cannot_load_never_ships(self):
+        broken = Part("autoship", "Broken", loops=(Loop("gone", ".gone:run"),))
+        with mock.patch.object(parts, "PARTS", (broken,)), self.assertRaises(ModuleNotFoundError):
+            parts.check()
+
+    def test_a_table_has_one_owner(self):
+        made = re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", db._SCHEMA + parts.tables())
+        self.assertEqual(len(made), len(set(made)))
 
     def test_a_new_folder_is_all_it_takes(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -236,7 +273,8 @@ class TestParts(unittest.TestCase):
                                   capture_output=True, text=True, timeout=120)
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
         self.assertEqual(json.loads(done.stdout.strip().splitlines()[-1]),
-                         {"on": True, "cups": "2", "table": False, "route": {"cups": 2}, "loop": True})
+                         {"on": True, "cups": "2", "table": True, "closed": 403, "open": {"steam": True}, "route": {"cups": 2},
+                          "main": ["watching"], "standby": ["mirroring"]})
 
 
 class TestWhatIsLeft(unittest.TestCase):

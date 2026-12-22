@@ -62,11 +62,13 @@ def check(name, fn, label):
 
 @dataclass(frozen=True)
 class Loop:
-    """Work the part does in the background: run names a coroutine function without arguments,
-    started with the hub while the part is on. The standby never starts one."""
+    """Work the part does in the background: run names a coroutine function, started with the hub
+    while the part is on. It takes no arguments; what it needs of the hub it imports from the core,
+    such as hub.deliver to reach him. `where` is the hub it runs on: main, standby or both."""
 
     name: str
     run: str = ""
+    where: str = "main"
 
 
 @dataclass(frozen=True)
@@ -86,7 +88,13 @@ class Part:
     order: int = 1000
     settings: dict = field(default_factory=dict)
     tables: str = ""
+    upgrade: str = ""
     routes: str = ""
+    open_routes: str = ""
+
+    @property
+    def references(self):
+        return tuple(ref for ref in (self.tables, self.upgrade, self.routes, self.open_routes, *(loop.run for loop in self.loops)) if ref)
 
     @property
     def folder(self):

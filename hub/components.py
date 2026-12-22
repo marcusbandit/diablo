@@ -33,10 +33,7 @@ TTL_S = 30.0
 def _settings_get(key):
     from . import settings
 
-    try:
-        return settings.get(key)
-    except Exception:
-        return ""
+    return settings.peek(key)
 
 
 def _brain():

@@ -4,7 +4,7 @@ from ...part import Part, check
 def key():
     from ... import fishaudio, settings
 
-    return bool(fishaudio.key(settings.get))
+    return bool(fishaudio.key(settings.peek))
 
 
 PART = Part(

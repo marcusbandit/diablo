@@ -209,8 +209,8 @@ DEFAULTS = {
     "food.uber_one_until": "",
     "food.uber_one_min_kr": "100",
     "food.delivery_guess_kr": "39",
-    **parts.settings(),
 }
+DEFAULTS.update(parts.settings(DEFAULTS))
 
 
 BRAIN_BACKENDS = ("claude", "api")
@@ -226,6 +226,14 @@ def get(key):
     if value is None or value == "":
         return DEFAULTS.get(key, "")
     return models.setting(key, value)
+
+
+def peek(key):
+    """get(), or nothing while no database is open."""
+    try:
+        return get(key)
+    except Exception:
+        return ""
 
 
 def get_all():

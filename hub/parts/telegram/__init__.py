@@ -5,7 +5,7 @@ def token():
     from ...config import get_config
     from ... import settings
 
-    found = str(settings.get("telegram_bot_token") or get_config().get("telegram_bot_token") or "").strip()
+    found = str(settings.peek("telegram_bot_token") or get_config().get("telegram_bot_token") or "").strip()
     return found not in ("", "CHANGE_ME", "...")
 
 
