@@ -30,7 +30,7 @@ from . import accent, agent, answers, answerwindow, autoship, brains, busy, came
 from . import backup, confirmwords, cues, fleet, transcripts
 from . import artifacts, notices
 from . import owner
-from . import parts
+from . import parts, pins
 from . import streamer
 from . import visuals
 from . import heard as heard_place
@@ -1423,7 +1423,10 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     heard_place.stored(body.client_id, reply_id)
     if again is not None:
         db.supersede([again["id"]], reply_id)
-    db.supersede([each["id"] for each in withdrawn], user_id)
+        pins.replaced([again["id"]], again=reply_id)
+    gone = [each["id"] for each in withdrawn]
+    db.supersede(gone, user_id)
+    pins.replaced(gone)
     if left_alone:
         db.set_answered_by([each["id"] for each in left_alone], reply_id)
     live.end("failed" if turn.error and not turn.text.strip() else "done", id=reply_id)
@@ -4023,6 +4026,7 @@ def split_personas():
         logger.exception("could not split the history between Diablo and Milim")
 
 
+app.include_router(pins.routes)
 parts.mount(app, [Depends(require_token)])
 parts.check()
 

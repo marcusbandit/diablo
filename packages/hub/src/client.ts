@@ -15,6 +15,7 @@ import type {
   MemoryDetail,
   MemoryFact,
   MemoryPage,
+  Pin,
   MemoryReason,
   Message,
   PairCode,
@@ -200,6 +201,15 @@ export class Hub {
     q.set("limit", String(page.limit ?? 200));
     const out = await this.request<{ messages: Message[] }>("GET", `/v1/sections/${encodeURIComponent(section)}/messages?${q}`);
     return out.messages ?? [];
+  }
+
+  /** The messages he pinned, the newest pin first, in one room or in all. */
+  async pins(section = ""): Promise<Pin[]> {
+    return (await this.request<{ pins?: Pin[] }>("GET", `/v1/pins?section=${encodeURIComponent(section)}`)).pins ?? [];
+  }
+
+  async pin(id: number, on: boolean): Promise<void> {
+    await this.request(on ? "PUT" : "DELETE", `/v1/pins/${id}`);
   }
 
   /** The newest message he has read in each section, on any device. A section nobody has read is left out. */
