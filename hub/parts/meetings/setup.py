@@ -10,7 +10,7 @@ from ..browser import link as browser
 from ..browser import setup as browser_setup
 from ..browser.link import Problem
 from ..connections import keyring
-from . import seats
+from . import seats, store
 from .box import parcel
 
 log = logging.getLogger("diablo.meetings")
@@ -43,9 +43,7 @@ def step(name="", problem=""):
 
 def begin():
     """Starts setting it up in the background, beside the browser. Raises Problem when that is under way already, or while he sits in a meeting, which it would end."""
-    from . import sitting
-
-    if sitting.there():
+    if store.there():
         raise Problem("sitting")
     if not _lock.acquire(blocking=False):
         raise Problem("busy")
@@ -85,9 +83,7 @@ def outdated():
 
 def renew():
     """Sends the service again when the hub has a newer one, unless he sits in a meeting or one begins soon. A box that is off gets it once it is back."""
-    from . import sitting
-
-    if not outdated() or sitting.there() or sitting.begins_within(SOON_S) or not _lock.acquire(blocking=False):
+    if not outdated() or store.there() or store.begins_within(SOON_S) or not _lock.acquire(blocking=False):
         return
     try:
         install(seats.box())

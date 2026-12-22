@@ -63,15 +63,6 @@ def unfinished():
     return bool(store.in_state(store.JOINING, store.THERE) or store.untold(time.time() - TELL_S))
 
 
-def there():
-    """Whether he sits in one or is on his way in."""
-    return bool(store.in_state(store.JOINING, store.THERE))
-
-
-def begins_within(seconds):
-    return any(row["at"] < time.time() + seconds for row in store.in_state(store.COMING))
-
-
 def restart_reasons():
     return ["he is writing the notes of a meeting"] if store.untold(time.time() - TELLING_S) else []
 

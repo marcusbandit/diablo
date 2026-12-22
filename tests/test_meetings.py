@@ -401,7 +401,7 @@ def test_the_next_meeting_does_not_wait_for_the_notes_of_the_last(monkeypatch, w
 
     async def one(row):
         await before(row)
-        assert not done and sitting.restart_reasons() and not sitting.there()
+        assert not done and sitting.restart_reasons() and not store.there()
 
     monkeypatch.setattr(sitting.notes, "read", slow)
     monkeypatch.setattr(sitting, "one", one)
