@@ -96,7 +96,7 @@ def as_shown(row):
 def told(question):
     """What the brain hears of a card that went up."""
     return (f"A card for this is up in his room (question {question['id']}). Nothing is set yet: the hub sets it when he taps yes or "
-            "answers yes, and no new turn comes from that. End with one short line that it waits for his yes; do not repeat the card.")
+            "answers yes, and no new turn comes from that. End with one short line that it waits for his yes, asking nothing; do not repeat the card.")
 
 
 def answer(question):
