@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field, StrictBool, ValidationError
 from starlette.background import BackgroundTask
 
 from . import deliver as delivery
+from . import brainroutes
 from . import offline
 from . import answering as answering_mod
 from . import replies
@@ -59,6 +60,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(brainroutes.router)
 
 
 @app.middleware("http")
@@ -2852,7 +2854,7 @@ async def chat_completions(request: Request, caller: dict = Depends(require_api_
         raise HTTPException(status_code=400, detail="messages must be a non-empty list")
     requested = str(body.get("rank") or "").strip() or str(body.get("model") or "").strip()
     try:
-        brain = llm.resolve_brain(requested)
+        brain = llm.resolve_brain(requested) if requested or brains.backend() != "api" else llm.chosen()
     except llm.LLMError as error:
         raise HTTPException(status_code=400, detail=str(error))
     if body.get("stream"):
@@ -3307,37 +3309,6 @@ def read_profile(_: None = Depends(require_token)):
     if profile is None:
         raise HTTPException(status_code=404, detail="no profile")
     return profile
-
-
-class BrainIn(BaseModel):
-    backend: Optional[str] = None
-    model: Optional[str] = None
-    effort: Optional[str] = None
-
-
-@app.get("/v1/brain")
-def read_brain(_: None = Depends(require_token)):
-    return {
-        "backend": brains.backend(),
-        "model": brains.model_for(brains.backend()),
-        "effort": brains.effort(),
-        "router": brains.backend() == "claude" and brains.route.enabled(),
-        "describe": brains.describe(),
-    }
-
-
-@app.put("/v1/brain")
-async def write_brain(body: BrainIn, _: None = Depends(require_token)):
-    if body.backend:
-        if body.backend not in brains.BACKENDS:
-            raise HTTPException(status_code=400, detail=f"backend must be one of {', '.join(brains.BACKENDS)}")
-        app_settings.set_setting("brain.backend", body.backend)
-    if body.model:
-        key = "brain.claude.model" if brains.backend() == "claude" else "llm_model"
-        app_settings.set_setting(key, body.model)
-    if body.effort:
-        app_settings.set_setting("brain.claude.effort", body.effort)
-    return read_brain(None)
 
 
 class StopIn(BaseModel):
