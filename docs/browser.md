@@ -47,6 +47,7 @@ keys of the hub first and refused when it holds one.
 | `browser_open` | opens an address and answers with the page |
 | `browser_read` | another part of the page, or the lines around a word |
 | `browser_act` | clicks, types, picks, presses a key, scrolls or goes back, up to 12 steps, and answers with the page after them |
+| `browser_hand_over` | gives the page to the owner, to sign in, to show a site that he is a person, or for something only he can do |
 | `browser_look` | a picture of it, for when the look is the question |
 
 A page is read as text with its named controls, from the browser's accessibility tree (`box/page.py`), in parts of about
@@ -86,7 +87,26 @@ A new tab takes the place of the one it came from until it closes. Service worke
 `browser.only` names the only sites it may be on, `browser.never` the ones it may not, and `browser.minutes` how long one turn
 may use it. Closing it or switching it off on the Browser page ends whatever it is doing.
 
+## Taking over
+
+A page with a password field or a captcha on it says so in the answer (`wall`, `box/live.py`). Diablo then hands it over: a card in
+the conversation with a button that opens the page, in the web app and on the phone. He never tries to get past a captcha.
+
+The page comes as a stream of JPEGs, sent on when something on it changed, at the size of the screen that shows it. Taps, scrolling and typing go back
+the same way, in the order he did them. The stream also says when the address, the field he writes in or a question of the site
+changed, and he answers such a question, "Leave this page?" say, himself. While he has the page Diablo gets nothing of it: reading,
+a picture and every step answer that it is in his hands. Done on the card or on the page gives it back, and so do ninety seconds
+without his screen and ten minutes without a touch. A card that ran out or made room for another question does not. One screen
+holds a page at a time, the one that asked last. Once it is back, Diablo leaves it when `browser.never` has the site. The Browser page can also open any address for him to sign in ahead of time.
+
+What he types passes through the hub on its way and is not kept, logged or answered. A field that was a password field while he had the
+page stays unreadable, also when the site shows what is in it. A site counts as signed in to when a password he typed was sent
+and the page after it has no field for one. The Browser page lists those sites with the time, and forgetting one clears its cookies and all it
+stored under any of its hosts. Where everybody can have a page under one name, as at github.io, each of them is a site
+(`publicsuffixlist`).
+
 ## Who may do what
 
-Only a device that counts as the owner's (`devices.his`) may set it up or switch it on. One that still waits for his approval may not. The hub's own token, which a session can reach, may switch it
-off and close it. It can also not change any setting under `browser.` (Part.his in hub/part.py). Switching it off closes what is open at once.
+Only a device that counts as the owner's (`devices.his`) may set it up, switch it on, or see and touch a page in his hands. One that still
+waits for his approval may not. The hub's own token, which a session can reach, may switch it off and close it, and sign a site out. It can neither
+see that page nor type on it, and it can not change any setting under `browser.` (Part.his in hub/part.py). Switching it off closes what is open at once.

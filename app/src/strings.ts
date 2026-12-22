@@ -612,6 +612,23 @@ export const S = {
     answer: "Answer",
   },
 
+  /** A page of Diablo's browser in his hands. */
+  webPage: {
+    open: "Open the page",
+    opening: "Opening the page, sir.",
+    page: "Web page",
+    lost: "The page is gone, sir.",
+    leave: "Give the page back",
+    back: "Back",
+    reload: "Reload",
+    done: "Done",
+    yes: "OK",
+    no: "Cancel",
+    write: "Text for this field",
+    put: "Type",
+    enter: "Enter",
+  },
+
   /** The room camera, live. */
   camera: {
     title: "Camera",

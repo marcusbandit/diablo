@@ -10,7 +10,7 @@ import time
 from ... import owner, questions
 from ..connections import keyring
 from ..connections.store import plain
-from . import link, reading, store
+from . import handing, link, reading, store
 from .calls import through_hub, turn_of
 from .link import Problem
 from .words import CARD, said
@@ -163,6 +163,7 @@ def open_address(address, turn):
 
 def act(steps, turn):
     """Takes the steps. What the brain hears."""
+    handing.back(turn.conv)
     if used_up(turn):
         return f"Nothing was done. {said('time', detail=link.minutes())}"
     if not isinstance(steps, list) or not steps or not all(isinstance(step, dict) for step in steps):

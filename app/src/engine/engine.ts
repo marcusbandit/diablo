@@ -9,7 +9,7 @@ import { hubList, hubUrl, readPairing } from "./pair";
 import { newClientId, Store, type Device, type Outgoing } from "./store";
 import { S } from "../strings";
 import { arrived, elsewhere, hidden, left, reach, said, seenTo, startAt, type Arrival, type Mark } from "./unread";
-import type { AppRelease, ApprovalRule, Attached, CameraStatus, ChatReply, ClaudeAuth, Block, BusyTurn, Fact, FactDetail, HubEvent, LiveWords, MemoryExport, MemoryFact, MemoryPage, Message, Need, Leaving, Question, Reason, Reminder, ReplyLink, Resolved, Section, Task, Trip } from "./wire";
+import type { WebTouch, WebView, AppRelease, ApprovalRule, Attached, CameraStatus, ChatReply, ClaudeAuth, Block, BusyTurn, Fact, FactDetail, HubEvent, LiveWords, MemoryExport, MemoryFact, MemoryPage, Message, Need, Leaving, Question, Reason, Reminder, ReplyLink, Resolved, Section, Task, Trip } from "./wire";
 import { AHEAD, empty, isPicture, memoryShelf, picturesOf, shelfName, trim, type Source, type Vault } from "./vault";
 
 /** Where the hub watch is kept on disk. */
@@ -1160,6 +1160,25 @@ export class Engine {
   /** Where the camera's live stream is read, with the token header, or null unpaired. */
   cameraStream(): { uri: string; headers: Record<string, string> } | null {
     return this.hub && this.token ? this.hub.cameraStream() : null;
+  }
+
+  /** Takes a page of Diablo's browser into his hands. Throws what the hub said when it could not. */
+  async webTake(conv: string, width: number, height: number): Promise<WebView> {
+    if (!this.hub) throw new Error(S.webPage.lost);
+    return this.hub.webTake(conv, width, height);
+  }
+
+  async webTouch(conv: string, hold: string, touch: WebTouch): Promise<WebView> {
+    if (!this.hub) throw new Error(S.webPage.lost);
+    return this.hub.webTouch(conv, hold, touch);
+  }
+
+  async webDone(conv: string, hold: string): Promise<void> {
+    await this.hub?.webDone(conv, hold);
+  }
+
+  webStream(conv: string, hold: string): { uri: string; headers: Record<string, string> } | null {
+    return this.hub && this.token ? this.hub.webStream(conv, hold) : null;
   }
 
   /** Where a stored file lives, with the token header, or null unpaired. */

@@ -6,7 +6,7 @@ import { sseParser } from "./sse";
 import type { Artifact, ArtifactAbout, ArtifactHead, ArtifactListed } from "./artifacts";
 import type { BrainChoices, BrainPart, BrainPatch, FallbackCase, Fallbacks, KeyRow, ModelInfo, SettingRow, SettingsInfo } from "./settings";
 import type { ChatApp, ChatApps, ChatCode, ChatStep } from "./chats";
-import type { OwnBrowser } from "./browser";
+import type { BrowserLogin, BrowserTouch, BrowserView, OwnBrowser } from "./browser";
 import type { Pictures, PicturesChange } from "./pictures";
 import type { Agenda, CalendarAccount, Door, NewCalendarAccount } from "./calendars";
 import type { Connection, ConnectionChange, ConnectionTool, Gate, NewConnection, SignInStart } from "./connections";
@@ -578,6 +578,32 @@ export class Hub {
 
   stopBrowser(): Promise<OwnBrowser> {
     return this.request("POST", "/v1/browser/stop", undefined, { timeoutMs: 40_000 });
+  }
+
+  /** Takes the page of a conversation into his hands, at the size it is shown at. `address` opens one first. */
+  takeBrowser(about: { conv: string; width: number; height: number; address?: string }): Promise<BrowserView> {
+    return this.request("POST", "/v1/browser/live/take", about, { timeoutMs: 60_000 });
+  }
+
+  touchBrowser(conv: string, hold: string, touch: BrowserTouch): Promise<BrowserView> {
+    return this.request("POST", "/v1/browser/live/touch", { conv, hold, ...touch }, { timeoutMs: 45_000 });
+  }
+
+  async leaveBrowser(conv: string, hold: string): Promise<void> {
+    await this.request("POST", "/v1/browser/live/done", { conv, hold }, { timeoutMs: 45_000 });
+  }
+
+  /** The page as a multipart stream of JPEGs, with a BrowserView in JSON whenever that changed, read with a fetch whose body streams (parts.ts). */
+  browserStream(conv: string, hold: string): { uri: string; headers: Record<string, string> } {
+    return { uri: `${this.base}/v1/browser/live?conv=${encodeURIComponent(conv)}&hold=${encodeURIComponent(hold)}`, headers: this.headers(true) };
+  }
+
+  async browserLogins(): Promise<BrowserLogin[]> {
+    return (await this.request<{ logins: BrowserLogin[] }>("GET", "/v1/browser/logins", undefined, { timeoutMs: 25_000 })).logins;
+  }
+
+  async forgetBrowserLogin(site: string): Promise<BrowserLogin[]> {
+    return (await this.request<{ logins: BrowserLogin[] }>("DELETE", `/v1/browser/logins/${encodeURIComponent(site)}`, undefined, { timeoutMs: 60_000 })).logins;
   }
 
   skills(): Promise<SkillList> {
