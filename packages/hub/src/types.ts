@@ -181,6 +181,21 @@ export type LiveTurn = {
   text: string;
 };
 
+/** A typed line that waits its turn on the hub (GET /v1/queue). `held` waits until he sends it himself. */
+export type QueuedLine = {
+  client_id: string;
+  section: string;
+  text: string;
+  state: "waiting" | "running" | "failed" | "held";
+  error: string;
+  created: number;
+  persona: string;
+  source: string;
+  attachments?: string[];
+  edits?: number;
+  reply_to?: number;
+};
+
 export type UploadedFile = {
   id: string;
   name: string;

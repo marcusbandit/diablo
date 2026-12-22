@@ -148,10 +148,12 @@ def _open(client_id):
     return line
 
 
-def change(client_id, text=None, held=None, before=False):
+def change(client_id, text=None, held=None, attachments=None, before=False):
     """New words, a hold while he edits it, or another place: before the line named, or last for None."""
     line = _open(client_id)
     state, position, body = line["state"], line["position"], line["body"]
+    if attachments is not None:
+        body = {**body, "attachments": [str(file_id) for file_id in attachments]}
     if text is not None:
         if not str(text).strip() and not body.get("attachments"):
             raise Problem(400, "empty text")

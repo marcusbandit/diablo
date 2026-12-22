@@ -158,3 +158,89 @@
   color: var(--nod-ink);
   overflow-wrap: anywhere;
 }
+
+.lineup {
+  width: min(808px, calc(100% - 64px));
+  max-height: 32vh;
+  margin: 0 auto -14px;
+  padding: 6px 6px 18px;
+  overflow-y: auto;
+  background: color-mix(in srgb, var(--nod-surface) 55%, transparent);
+  border: 1px solid var(--line);
+  border-radius: 20px 20px 0 0;
+}
+.lineup.dragging {
+  overflow: hidden;
+  user-select: none;
+}
+.lineup ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lineup li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 0 2px;
+  border-radius: 14px;
+  font-size: 14px;
+}
+.lineup.dragging li {
+  transition: transform 140ms ease;
+}
+.lineup.dragging li.drag {
+  position: relative;
+  z-index: 1;
+  background: var(--nod-surface);
+  transition: none;
+}
+.lineup li.editing {
+  opacity: 0.5;
+}
+.lineuptext {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lineup .held {
+  flex: none;
+  font-size: 13px;
+  color: var(--nod-muted);
+}
+.lineup .button {
+  flex: none;
+}
+.grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 26px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--nod-muted);
+  cursor: grab;
+  touch-action: none;
+}
+.grip:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.lineup.dragging .grip {
+  cursor: grabbing;
+}
+.lineup + .composer {
+  position: relative;
+  margin-top: 0;
+}
+@media (max-width: 760px) {
+  .lineup {
+    width: calc(100% - 44px);
+  }
+}

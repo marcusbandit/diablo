@@ -28,6 +28,7 @@ class LineIn(BaseModel):
 
 class LineChange(BaseModel):
     text: Optional[str] = None
+    attachments: Optional[list[str]] = None
     # True while he changes it, so it does not start under his hands.
     held: Optional[bool] = None
     # The client id of the line it goes before, null for the last place. Left out, it stays where it is.
@@ -68,7 +69,7 @@ def router(require_token, for_desk):
     @routes.put("/queue/{client_id}")
     async def change(client_id: str, body: LineChange, caller: dict = Depends(require_token)):
         place = {"before": body.before} if "before" in body.model_fields_set else {}
-        return for_desk(caller, {"line": tried(lineup.change, client_id, body.text, body.held, **place)})
+        return for_desk(caller, {"line": tried(lineup.change, client_id, body.text, body.held, body.attachments, **place)})
 
     @routes.delete("/queue/{client_id}")
     async def take_back(client_id: str, _: dict = Depends(require_token)):

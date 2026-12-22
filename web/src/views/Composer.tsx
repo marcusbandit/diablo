@@ -24,7 +24,7 @@ export function Composer({
 }: {
   value: string;
   onChange: (v: string) => void;
-  onSend: (text: string, attachments?: string[]) => void;
+  onSend: (text: string, attachments?: string[], now?: boolean) => void;
   running: boolean;
   onStop: () => void;
   placeholder: string;
@@ -58,12 +58,12 @@ export function Composer({
 
   const canSend = (value.trim().length > 0 || files.files.length > 0) && !files.uploading && !note.transcribing;
 
-  const submit = () => {
+  const submit = (now = false) => {
     if (!canSend) return;
     const ids = files.files.length ? files.files.map((f) => f.id) : undefined;
     const text = value.trim() || "What do you make of this?";
     files.clear();
-    onSend(text, ids);
+    onSend(text, ids, now);
   };
 
   return (
@@ -96,7 +96,7 @@ export function Composer({
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
-            submit();
+            submit(e.ctrlKey || e.metaKey);
           } else if (e.key === "Escape" && target) {
             e.preventDefault();
             onClearTarget();

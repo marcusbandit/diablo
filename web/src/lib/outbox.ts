@@ -15,15 +15,17 @@ export type Outgoing = {
   attachments?: string[];
   edits?: number;
   replyTo?: number;
+  /** Sent with Ctrl+Enter: before every other line, and what runs is stopped. */
+  now?: boolean;
 };
 
-/** The lines still open once the hub's rows are known: an answered one is done, one the hub does not
+/** The lines still open once the hub's rows are known: one that is answered or in its queue is done, one the hub does not
  * have and that is not on its way (`flying`) was not sent. */
-export function stillOpen(lines: Outgoing[], rows: Message[], flying: Set<string>): Outgoing[] {
+export function stillOpen(lines: Outgoing[], rows: Message[], flying: Set<string>, queued = new Set<string>()): Outgoing[] {
   const answered = new Set(rows.filter((m) => m.role === "assistant" || m.meta?.answered_by != null).map(clientIdOf));
   const stored = new Set(rows.map(clientIdOf));
   return lines
-    .filter((line) => !answered.has(line.clientId))
+    .filter((line) => !answered.has(line.clientId) && !queued.has(line.clientId))
     .map((line) => (line.state === "sending" && !stored.has(line.clientId) && !flying.has(line.clientId) ? { ...line, state: "failed" } : line));
 }
 
