@@ -26,6 +26,8 @@ ACTION_TTL_S = 7 * 24 * 3600
 SPAN_RE = re.compile(r"<a\s+href=\"([^\"]*)\"\s*>(.*?)</a>|</?b>", re.IGNORECASE | re.DOTALL)
 TAG_RE = re.compile(r"<[^>]+>")
 MARKDOWN_RE = re.compile(r"([\\`*\[\]<>])")
+# How a part gives his phone a command, such as a notification of its own; the main hub sets it when it starts.
+phone = None
 
 
 def mode():
