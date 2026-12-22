@@ -132,8 +132,8 @@ TOOLS = owner.fill_all([
         "name": "calendar_add",
         "description": (
             "Put a dated item in {owner}'s Diablo calendar, or change one by its id from calendar_list: an exam, a deadline or an "
-            "event of his own plans. course ties an exam to a course in his study plan. This calendar lives on the hub and never "
-            "touches his Google Calendar; a reminder at a time still goes to add_reminder."
+            "event only you two keep. course ties an exam to a course in his study plan. This calendar lives on the hub and never "
+            "touches his own calendars such as Google or Outlook; a reminder at a time still goes to add_reminder."
         ),
         "inputSchema": {
             "type": "object",

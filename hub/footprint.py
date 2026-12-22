@@ -16,7 +16,8 @@ brain home.
     T3 tools           every one of every server, the ones T3 adds later too: he wants its whole
                        reach, so nothing here may deny one
     connectors         all but CONNECTORS_LEFT_OUT. Gmail is one: his mail goes through Himalaya
-                       (hub/parts/mail/mailtools.py); hub/guards.py refuses the connector by hook if it shows up
+                       (hub/parts/mail/mailtools.py); hub/guards.py refuses the connector by hook if it shows up.
+                       A part that does the work of one itself has it left out too (hub/connectors.py)
     skill list         names and descriptions within SKILL_LIST_CHARS; over that the CLI keeps
                        every name and drops descriptions, so it cannot grow with each learned one
     shell output       clipped to BASH_CHARS; the CLI keeps the rest in a file and says where.
@@ -33,12 +34,12 @@ import json
 import os
 from pathlib import Path
 
-from . import charter, claudeauth, claudecli, db, guards, lockguard, personas, skillbook, transcripts
+from . import charter, claudeauth, claudecli, connectors, db, guards, lockguard, personas, skillbook, transcripts
 from .mcp_server import DB_PATH
 
 BUILTINS = ("Bash", "Read", "Write", "Edit", "Skill", "ToolSearch", "WebSearch", "WebFetch", "TaskStop")
 RULE_FILES = ("**/CLAUDE.md", "**/CLAUDE.local.md", "**/.claude/rules/**")
-CONNECTORS_LEFT_OUT = ("claude.ai Claude Docs", "claude.ai Google Slides", "claude.ai Gmail")
+CONNECTORS_LEFT_OUT = connectors.NEVER
 SKILL_LIST_CHARS = 3500
 BASH_CHARS = 12000
 FOREGROUND_S = 30
@@ -62,7 +63,7 @@ def session_settings(guard):
         hooks[event] = hooks.get(event, []) + entries
     settings.update({
         "claudeMdExcludes": list(RULE_FILES),
-        "deniedMcpServers": [{"serverName": name} for name in CONNECTORS_LEFT_OUT],
+        "deniedMcpServers": [{"serverName": name} for name in connectors.left_out()],
         "attribution": {"commit": "", "pr": ""},
         # Claude Code deletes transcripts older than this at startup; the hub keeps every one (#864).
         "cleanupPeriodDays": transcripts.KEEP_DAYS,

@@ -60,6 +60,8 @@ READ = {
     "meal_status": "Read your meals",
     "taste_list": "Read what you like",
     "calendar_list": "Read your calendar",
+    "calendar_agenda": "Read your calendar",
+    "calendar_find": "Read your calendar",
     "mail_recent": "Read your mail",
     "mail_search": "Read your mail",
     "mail_read": "Read your mail",

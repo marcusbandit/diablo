@@ -49,6 +49,8 @@ his. Registering one needs a directory, which a private Microsoft account withou
   account does hand them back.
 - He is asked to see and change events and to see the list of calendars, nothing else of his account.
 
+### The copy
+
 - **The copy** (`store.py`). `syncing.py` reads every account again after five minutes, an `ics` one after
   fifteen, and replaces the window of each calendar in one step: a month back and 400 days ahead. So a
   question never waits for the network, a calendar is never half there, and with the network down the last
@@ -63,9 +65,41 @@ his. Registering one needs a directory, which a private Microsoft account withou
   one is Diablo's own exam. The one he may change stands for the others. What he declined is left out.
 - **Keys** stand in the file of his connections (`hub/parts/connections/keyring.py`) under
   `calendar-<account>`, never in the database, an answer, a log or a prompt. A password goes only to the
-  server he named and to hosts beside it, such as iCloud's `p01-caldav`.
+  server he named; iCloud alone may pass it on to another host of its own, such as `p01-caldav`.
 - What a calendar says is what others wrote. Square brackets in a title become round ones on the
   `[upcoming]` line, so a title cannot pose as a note of the hub.
+
+### What Diablo does in them
+
+`calendar_agenda` and `calendar_find` read the copy, his exams and deadlines with it. `calendar_create`, `calendar_move`,
+`calendar_cancel` and `calendar_answer` go to the hub (`POST /v1/calendars/wishes`), which alone has the keys.
+
+- An event only he is in changes on his plain words. One with somebody else in it waits on a card, since they get
+  a mail: who gets it, what it was and what it will be (`doing.py`). A short yes in the chat counts as a tap on it.
+- The event is read again at its service before it is judged or touched. So somebody who joined since the last read
+  counts, and what is written counts only for the event as it was read then: Google, CalDAV and Outlook get its tag
+  (`If-Match`), and a CalDAV server without a firm tag is asked once more. Outlook takes no tag with an answer. For a repeat the tag is that of the
+  whole of it, so at Google and Outlook a guest added to one occurrence in the seconds before the write is not seen. After his yes the wish is worked out once more,
+  and when it no longer says what the card said, nothing is done and he is told. A service that cannot be reached
+  leaves the card up.
+- An event somebody else called cannot be moved, and taking it out declines it.
+- One of a repeat is changed alone unless he says all of them. All of them can get another time of day, title, place or note, or
+  go; for another day of the week he makes a new one. Before all of them are touched everybody in any of them is looked up, so
+  a guest in one occurrence puts the whole of it on a card. How far they move is counted from the time the repeat
+  itself has that day, in the zone it is kept in (`windowszones.py` knows Windows' names); an unknown zone is refused.
+  An occurrence that was moved before is named on the card: on CalDAV it gets the new time of day too, and Google and
+  Outlook do as they see fit. A new title, place, note or guest goes into every occurrence.
+- A note that is longer than what the hub holds of it is not replaced.
+- When no answer comes to a write nobody knows if it was carried out. The copy is read again, and unless that shows it, he is told
+  to look first instead of that it failed.
+- On a CalDAV server only the lines meant are written, and everything else in the file stays as it was
+  (`icswrite.py`). The server sends the mails, as iCloud and Fastmail do.
+
+Once a Google account is signed in here and can be written to, his sessions go without the claude.ai Google Calendar
+connector (`leaving.py`, hub/connectors.py): it is not loaded, not named in a pack and refused if it shows up. Until then, when
+that sign in ends, and on the standby, which can write to none of them, it is there as before. The hub cannot see whose
+account the connector has. When it is another one of his he keeps it with "Uses Google Calendar through Claude too" in Settings
+(`calendar.connector`). A session that runs already keeps what it began with.
 
 The routes are in docs/api.md, "Calendars".
 

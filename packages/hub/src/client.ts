@@ -5,6 +5,7 @@ import type { ComingTimes, NewSchedule, Schedule, ScheduleChange, ScheduleList, 
 import { sseParser } from "./sse";
 import type { Artifact, ArtifactAbout, ArtifactHead, ArtifactListed } from "./artifacts";
 import type { BrainChoices, BrainPart, BrainPatch, FallbackCase, Fallbacks, KeyRow, ModelInfo, SettingRow, SettingsInfo } from "./settings";
+import type { ChatApp, ChatCode, ChatStep } from "./chats";
 import type { OwnBrowser } from "./browser";
 import type { Connection, ConnectionChange, ConnectionTool, Gate, NewConnection, SignInStart } from "./connections";
 import type { PickedFile, SkillList, SkillLook, SkillText, WholeSkill } from "./skills";
@@ -467,6 +468,28 @@ export class Hub {
 
   async removeKey(id: string): Promise<KeyRow[]> {
     return (await this.request<{ keys: KeyRow[] }>("DELETE", `/v1/keys/${encodeURIComponent(id)}`)).keys;
+  }
+
+  async chatApps(): Promise<ChatApp[]> {
+    return (await this.request<{ apps: ChatApp[] }>("GET", "/v1/chatapps")).apps;
+  }
+
+  async setUpChatApp(id: string, values: Record<string, string>): Promise<ChatApp[]> {
+    return (await this.request<{ apps: ChatApp[] }>("POST", `/v1/chatapps/${encodeURIComponent(id)}`, { values }, { timeoutMs: 45_000 })).apps;
+  }
+
+  /** Tries what he typed so far. The steps as they are from here on. */
+  async checkChatApp(id: string, values: Record<string, string>): Promise<ChatStep[]> {
+    return (await this.request<{ steps: ChatStep[] }>("POST", `/v1/chatapps/${encodeURIComponent(id)}/check`, { values }, { timeoutMs: 45_000 })).steps;
+  }
+
+  /** A code he sends the bot, so it knows his account. */
+  chatCode(id: string): Promise<ChatCode> {
+    return this.request("POST", `/v1/chatapps/${encodeURIComponent(id)}/code`);
+  }
+
+  async leaveChatApp(id: string): Promise<ChatApp[]> {
+    return (await this.request<{ apps: ChatApp[] }>("DELETE", `/v1/chatapps/${encodeURIComponent(id)}`)).apps;
   }
 
   connections(): Promise<Connection[]> {
