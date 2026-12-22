@@ -129,6 +129,12 @@ def discover(system):
     return found
 
 
+def https_origin(value):
+    """The address as the hub takes it (hub/devices.py): https and the host, without a page behind it."""
+    host = re.split(r"[/?#]", re.sub(r"^\w+://", "", value.strip()))[0]
+    return f"https://{host}"
+
+
 def door_url(system):
     """The https address of the tailnet door on this box (deploy/door-up.sh), or "" when there is none."""
     ran = system.run(["tailscale", f"--socket={Path.home()}/.local/state/diablo-door/tailscaled.sock", "status", "--json"], timeout=5)
@@ -171,7 +177,9 @@ def network(ctx):
             if role == "hub":
                 ctx.ask_key("DIABLO_HUB_URL", discovered=f"http://{near}:{HUB_PORT}" if near else "",
                             label=t("network.hub_url"))
-                ctx.ask_key("DIABLO_HTTPS_URL", discovered=door_url(system), label=t("network.https_url"))
+                https = ctx.ask_key("DIABLO_HTTPS_URL", discovered=door_url(system), label=t("network.https_url"))
+                if https:
+                    env.set("DIABLO_HTTPS_URL", https_origin(https))
             elif role == "standby":
                 ctx.ask_key("DIABLO_STANDBY_URL", discovered=f"http://{near}:{HUB_PORT}" if near else "",
                             label=t("network.standby_url"))

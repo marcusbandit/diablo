@@ -702,6 +702,19 @@ def test_the_https_address_of_a_door_on_the_hub_is_found(tmp_path, no_real_world
         assert (EnvFile(home / ".config/diablo/local.env").get("DIABLO_HTTPS_URL") or "") == found
 
 
+def test_the_https_address_is_kept_the_way_the_hub_takes_it(tmp_path, no_real_world):
+    from hub import devices
+
+    for at, given in enumerate(("diablo.example.ts.net", "https://diablo.example.ts.net/app/", "https://diablo.example.ts.net")):
+        home = tmp_path / str(at)
+        answers = {"welcome.roles": "hub", "welcome.name": "Alex", "network.alias": "boxa", "env.DIABLO_HTTPS_URL": given}
+        run_wizard(home, ["welcome", "network"], answers, FakeSystem())
+        kept = EnvFile(home / ".config/diablo/local.env").get("DIABLO_HTTPS_URL")
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setenv("DIABLO_HTTPS_URL", kept)
+            assert devices.https_url() == kept == "https://diablo.example.ts.net"
+
+
 def test_a_hub_listening_everywhere_is_checked_on_this_machine(tmp_path, no_real_world):
     home = tmp_path / "home"
     env = home / ".config/diablo/local.env"
