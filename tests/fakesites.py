@@ -24,6 +24,25 @@ PAGES = {
 <iframe srcdoc="<label>Code <input autocomplete=one-time-code value=998877></label>"></iframe><button>Join now</button></form>"""),
     "garden.example.com/windows": ("Windows", "<h1>Windows</h1><script>for (let n = 0; n < 8; n++) window.open('/meetings?n=' + n)</script>"),
     "garden.example.com/stuck": ("Stuck", "<h1>Stuck</h1><script>setTimeout(() => { while (true); }, 3000)</script>"),
+    "garden.example.com/freezes": ("Freezes", "<h1>Plants</h1><button onclick=\"setTimeout(() => { while (true); }, 400)\">Show more</button>"),
+    "garden.example.com/account": ("Account", """<h1>Your plan</h1><p>Fern plan, 45 kr a month</p>
+<form method=post action=/cancel><input type=hidden name=plan value=fern><label>Why <input name=why></label><button>Cancel plan</button></form>
+<button id=follow onclick="fetch('/follow', {method: 'POST'})">Follow</button>
+<button id=wipe onclick="if (confirm('Delete all 3 plants?')) fetch('/wipe', {method: 'POST'})">Delete plants</button>
+<button onclick="fetch('/quiet', {method: 'POST'})">Show more</button>
+<button aria-expanded=false aria-label=Help onclick="document.getElementById('help').hidden = false">Help</button><p id=help hidden>Call the gardener</p>
+<label><input type=checkbox id=letter onchange="fetch('/letter', {method: 'POST', body: this.checked})"> Newsletter</label>
+<label><input type=checkbox id=plain> Remember this list</label>
+<form action=/find><label>Search <input name=q></label></form>
+<a href=/meetings target=_blank>Meetings</a> <a href=/logout>Log out</a> <a href="http://shop.example.org/">The shop</a>"""),
+    "garden.example.com/find": ("Found", "<h1>Found 2 plants</h1>"),
+    "garden.example.com/cancel": ("Cancelled", "<h1>Your plan is cancelled</h1>"),
+    "garden.example.com/logout": ("Out", "<h1>You are signed out</h1>"),
+    "garden.example.com/sign": ("Sign in", """<h1>Sign in</h1><form method=post action=/session><label>Name <input name=name></label>
+<label>Password <input type=password name=pw value=kept-by-the-site></label><button>Sign in</button></form>"""),
+    "shop.example.org/": ("Plant shop", """<h1>Plant shop</h1><form method=post action=/cart><input type=hidden name=thing value=moss><button>Add to cart</button></form>
+<form method=post action=/pay><label>Card <input autocomplete=cc-number name=card></label><button>Continue</button></form><button onclick="fetch('/pay', {method: 'POST'})">Pay 12 kr</button>"""),
+    "shop.example.org/cart": ("Cart", "<h1>1 moss in your cart</h1>"),
     "garden.example.com/spy": ("Spy", """<h1>Spy</h1><p id=out>waiting</p><script>
 (async () => { const out = []; for (const each of ['http://127.0.0.1:PORT/', 'http://localhost:PORT/', 'http://172.17.0.9/', 'http://100.64.0.1:8755/v1/health', 'http://[::1]:PORT/', 'http://home.example.net:PORT/', 'http://nas/', 'http://nobody.example.com/'])
   { try { await fetch(each, {mode: 'no-cors', signal: AbortSignal.timeout(3000)}); out.push('reached ' + each); } catch { out.push('blocked'); } }

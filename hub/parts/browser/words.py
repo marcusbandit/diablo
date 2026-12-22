@@ -27,9 +27,40 @@ PROBLEMS = {
     "full": "The browser has as many pages open as it can. Try again in a moment.",
     "crashed": "The page stopped working. Open it again.",
     "stopped": "The browser stopped. Open the page again.",
+    "site": "He does not let the browser on {detail}.",
+    "no_such": "That mark is not on the page any more. Read it again.",
+    "no_step": "There is no such step.",
+    "no_field": "Nothing can be written or picked there.",
+    "no_choice": "It has no such choice.",
+    "no_key": "That key cannot be pressed.",
+    "secret": "That field is for a password, a code or a card, and you never write those.",
+    "long": "That is too long to write.",
+    "covered": "It could not be used: something lies over it, or it does not react.",
+    "pays": "That button pays, and you do not press those.",
+    "saves": "That choice would be saved at the site at once, so it was put back.",
+    "time": "The browser has had its {detail} minutes for this turn. Tell him how far you got.",
     "nothing_open": "No page is open. Open one first.",
 }
 
 
+CARD = {
+    "site": "Site",
+    "not_secure": "{site}, not encrypted",
+    "part": "Part of the page from",
+    "to": "Sends it to",
+    "button": "Button",
+    "address": "Address",
+    "press": "Press {button} on {site}?",
+    "open": "Open this address on {site}?",
+    "sign_in": "Sign in on {site}?",
+    "answer": "Say yes to what {site} asks?",
+    "yes": "Go ahead",
+    "no": "Do not",
+    "sends": "It sends:",
+    "around": "It says there:",
+    "dialog": "The site asks:",
+}
+
+
 def said(code, box="", detail=""):
-    return PROBLEMS.get(code, PROBLEMS["failed"]).format(box=box or "this computer")
+    return PROBLEMS.get(code, PROBLEMS["failed"]).format(box=box or "this computer", detail=detail)

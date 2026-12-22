@@ -4,6 +4,7 @@ import asyncio
 import ipaddress
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -245,7 +246,7 @@ class TheRealBrowser(unittest.IsolatedAsyncioTestCase):
         self.assertLessEqual({each.code for each in found if isinstance(each, window.Trouble)}, {"full"})
         self.assertLessEqual(await self.pages(with_the_first), with_the_first)
         await self.window.open("one", "http://garden.example.com/windows")
-        self.assertLessEqual(await self.pages(with_the_first), with_the_first)
+        self.assertLessEqual(await self.pages(with_the_first + window.POPUPS), with_the_first + window.POPUPS)
 
     async def test_a_page_that_hangs_is_given_up_and_the_next_one_opens(self):
         self.enterContext(mock.patch.object(window, "READ_S", 4))
@@ -261,6 +262,135 @@ class TheRealBrowser(unittest.IsolatedAsyncioTestCase):
         subprocess.run(["pkill", "-KILL", "-P", str(os.getpid()), "-f", "run-driver"], check=True)
         await asyncio.sleep(0.5)
         self.assertEqual((await self.window.open("two", "http://garden.example.com/"))["title"], "Garden club")
+
+
+@unittest.skipUnless(READY, "needs Chrome, bwrap and playwright")
+class WhatHeDoes(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.home = self.enterContext(tempfile.TemporaryDirectory(prefix="dbr-"))
+        self.sites = self.enterContext(fakesites.served())
+        self.window = window.Window(self.home, outside.WayOut(look_up=self.sites.look_up, connect=self.sites.connect, own=list))
+        self.addAsyncCleanup(self.ended)
+        self.text = ""
+
+    async def ended(self):
+        await self.window.stop()
+
+    async def open(self, address="http://garden.example.com/account"):
+        self.text = (await self.window.open("main", address))["text"]
+
+    def mark(self, name):
+        found = re.search(rf'\[((?:f\d+)?e\d+)\] \w+ "{re.escape(name)}"', self.text)
+        self.assertTrue(found, f"{name} is not in {self.text}")
+        return found[1]
+
+    async def act(self, *steps, yes="", **sites):
+        found = await self.window.act("main", [{**step, **({"on": self.mark(step["on"])} if "on" in step else {})} for step in steps], sites, yes)
+        self.text = found["text"]
+        return found
+
+    def sent(self):
+        return [where for where, _ in self.sites.posted]
+
+    async def test_looking_around_needs_no_yes(self):
+        await self.open()
+        found = await self.act({"do": "click", "on": "Help"}, {"do": "click", "on": "Remember this list"}, {"do": "scroll", "text": "bottom"})
+        self.assertEqual((found["done"], found.get("asks"), found.get("stuck")), (3, None, None))
+        self.assertIn("Call the gardener", self.text)
+        self.assertIn('"Remember this list" (checked)', self.text)
+        found = await self.act({"do": "type", "on": "Search", "text": "fern", "enter": True})
+        self.assertEqual((found["title"], found["address"]), ("Found", "http://garden.example.com/find?q=fern"))
+        found = await self.act({"do": "back"})
+        self.assertEqual(found["title"], "Account")
+        found = await self.act({"do": "click", "on": "Meetings"})
+        self.assertEqual(found["title"], "Meetings")
+        self.assertEqual(self.sent(), [])
+
+    async def test_a_form_is_sent_only_with_a_yes_to_exactly_that(self):
+        await self.open()
+        found = await self.act({"do": "type", "on": "Why", "text": "Too dry"}, {"do": "click", "on": "Cancel plan"})
+        self.assertEqual((found["done"], self.sent()), (1, []))
+        card = found["asks"]["card"]
+        self.assertEqual((card["site"], card["button"], card["fields"], card["signs_in"]), ("garden.example.com", "Cancel plan", [{"name": "Why", "value": "Too dry"}], False))
+        self.assertIn("Fern plan", self.text)
+        self.assertTrue(self.window.waiting())
+        yes = found["asks"]["digest"]
+        found = await self.act({"do": "type", "on": "Why", "text": "Too expensive"}, {"do": "click", "on": "Cancel plan"})
+        self.assertNotEqual(found["asks"]["digest"], yes)
+        found = await self.act({"do": "click", "on": "Cancel plan"}, yes=yes)
+        self.assertEqual((found["done"], found["asks"]["card"]["fields"][0]["value"], self.sent()), (0, "Too expensive", []))
+        found = await self.act({"do": "click", "on": "Cancel plan"}, yes=found["asks"]["digest"])
+        self.assertEqual((found["done"], found["title"]), (1, "Cancelled"))
+        self.assertEqual(self.sites.posted, [("garden.example.com/cancel", {"plan": "fern", "why": "Too expensive"})])
+
+    async def test_a_button_that_sends_by_script_waits_too(self):
+        await self.open()
+        found = await self.act({"do": "click", "on": "Follow"})
+        self.assertEqual((found["done"], found["asks"]["card"]["button"], self.sent()), (0, "Follow", []))
+        await self.act({"do": "click", "on": "Follow"}, yes=found["asks"]["digest"])
+        self.assertEqual(self.sent(), ["garden.example.com/follow"])
+
+    async def test_what_looks_harmless_and_sends_is_stopped_and_put_back(self):
+        await self.open()
+        for name in ("Show more", "Newsletter"):
+            found = await self.act({"do": "click", "on": name})
+            self.assertEqual((found["done"], found["asks"]["card"]["button"], self.sent()), (0, name, []))
+        self.assertNotIn('"Newsletter" (checked)', self.text)
+        await self.act({"do": "click", "on": "Newsletter"}, yes=found["asks"]["digest"])
+        self.assertEqual(self.sent(), ["garden.example.com/letter"])
+        self.assertIn('"Newsletter" (checked)', self.text)
+
+    async def test_a_question_of_the_site_is_answered_only_when_he_saw_it(self):
+        await self.open()
+        found = await self.act({"do": "click", "on": "Delete plants"})
+        self.assertEqual(found["asks"]["card"]["dialog"], "")
+        found = await self.act({"do": "click", "on": "Delete plants"}, yes=found["asks"]["digest"])
+        self.assertEqual((found["done"], found["asks"]["card"]["dialog"], self.sent()), (0, "Delete all 3 plants?", []))
+        found = await self.act({"do": "click", "on": "Delete plants"}, yes=found["asks"]["digest"])
+        self.assertEqual((found["done"], self.sent()), (1, ["garden.example.com/wipe"]))
+
+    async def test_an_address_that_signs_out_waits_for_a_yes_however_he_gets_there(self):
+        await self.open()
+        found = await self.act({"do": "click", "on": "Log out"})
+        self.assertEqual((found["done"], found["asks"]["card"]["address"]), (0, "http://garden.example.com/logout"))
+        found = await self.window.open("main", "http://garden.example.com/logout")
+        self.assertEqual(found["done"], 0)
+        self.assertNotIn("garden.example.com/logout", self.sites.asked)
+        found = await self.window.open("main", "http://garden.example.com/logout", yes=found["asks"]["digest"])
+        self.assertEqual(found["title"], "Out")
+
+    async def test_he_writes_no_password_and_signing_in_asks_without_showing_it(self):
+        await self.open("http://garden.example.com/sign")
+        self.assertEqual((await self.act({"do": "type", "on": "Password", "text": "guess"}))["stuck"], "secret")
+        found = await self.act({"do": "click", "on": "Sign in"})
+        self.assertTrue(found["asks"]["card"]["signs_in"])
+        self.assertNotIn("kept-by-the-site", json.dumps(found))
+        self.assertEqual(self.sent(), [])
+
+    async def test_a_cart_fills_and_nothing_is_paid(self):
+        await self.open()
+        found = await self.act({"do": "click", "on": "The shop"})
+        self.assertEqual(found["title"], "Plant shop")
+        for name in ("Pay 12 kr", "Continue"):
+            self.assertEqual((await self.act({"do": "click", "on": name}))["stuck"], "pays")
+        self.assertEqual((await self.act({"do": "type", "on": "Card", "text": "4242"}))["stuck"], "secret")
+        found = await self.act({"do": "click", "on": "Add to cart"})
+        self.assertEqual((found["title"], self.sites.posted), ("Cart", [("shop.example.org/cart", {"thing": "moss"})]))
+
+    async def test_he_stays_on_the_sites_he_may_be_on(self):
+        await self.open()
+        found = await self.act({"do": "click", "on": "The shop"}, never=["example.org"])
+        self.assertEqual((found["done"], found["stuck"], found["title"]), (0, "site", "Account"))
+        with self.assertRaises(window.Trouble) as caught:
+            await self.window.open("main", "http://shop.example.org/", {"only": ["garden.example.com"]})
+        self.assertEqual(caught.exception.code, "site")
+        self.assertEqual((await self.window.act("main", [{"do": "click", "on": "e9999"}]))["stuck"], "no_such")
+
+    async def test_a_page_that_dies_after_a_step_does_not_hide_that_it_was_taken(self):
+        self.enterContext(mock.patch.object(window, "READ_S", 3))
+        await self.open("http://garden.example.com/freezes")
+        found = await self.act({"do": "click", "on": "Show more"})
+        self.assertEqual((found["done"], found["stuck"], found["text"]), (1, "crashed", ""))
 
 
 @unittest.skipUnless(READY, "needs Chrome, bwrap and playwright")

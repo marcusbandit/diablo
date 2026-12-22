@@ -94,6 +94,28 @@ function Setup({ own, busy, onSetUp, onLeave }: { own: OwnBrowser; busy: boolean
   );
 }
 
+function Lines({ title, rows }: { title: string; rows: { id: number | string; at: number; site: string; title: string }[] }) {
+  const now = Date.now() / 1000;
+  return (
+    <section className="web-recent">
+      <h2>{title}</h2>
+      {rows.length ? (
+        <ul>
+          {rows.map((row) => (
+            <li key={row.id}>
+              <span className="web-title">{row.title || row.site}</span>
+              <span className="web-site">{row.site}</span>
+              <time dateTime={new Date(row.at * 1000).toISOString()}>{ago(row.at, now)}</time>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="empty-card">{W.none}</div>
+      )}
+    </section>
+  );
+}
+
 /** The browser he drives himself: setting it up, switching it off, and what he opened. */
 export function Browser() {
   const { hub, link } = useHub();
@@ -142,7 +164,6 @@ export function Browser() {
       setBusy(false);
     }
   };
-  const now = Date.now() / 1000;
   const setting = own && (own.state !== "ready" || again);
 
   return (
@@ -202,22 +223,8 @@ export function Browser() {
               </p>
             ) : null}
           </article>
-          <section className="web-recent">
-            <h2>{W.recent}</h2>
-            {own.pages.length ? (
-              <ul>
-                {own.pages.map((page) => (
-                  <li key={page.id}>
-                    <span className="web-title">{page.title || page.site}</span>
-                    <span className="web-site">{page.site}</span>
-                    <time dateTime={new Date(page.at * 1000).toISOString()}>{ago(page.at, now)}</time>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <div className="empty-card">{W.none}</div>
-            )}
-          </section>
+          {own.done.length ? <Lines title={W.did} rows={own.done.map(({ what, ...deed }) => ({ ...deed, title: what }))} /> : null}
+          <Lines title={W.recent} rows={own.pages} />
         </>
       )}
     </div>
