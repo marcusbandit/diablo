@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 from hub import brains, db, deskbox, devices, duty, events, questions, server, settings, snooze
 from hub.parts.desktop import onscreen, proactive
-from hub.parts.reminders import duereminders
+from hub.parts.reminders import duereminders, ledger
 from hub.parts.desktop import screentools
 from hub.parts.phone import phone
 from hub.parts.reminders import reminders
@@ -38,7 +38,7 @@ class Base(unittest.TestCase):
         self.published = []
         self.row = {"text": "Stretch your legs.", "kind": "remind"}
         self.keys = []
-        for patch in (mock.patch.object(duereminders, "STATE", self.state),
+        for patch in (mock.patch.object(ledger, "STATE", self.state),
                       mock.patch.object(events, "publish", side_effect=self.published.append),
                       mock.patch.object(duereminders, "own_row", side_effect=lambda found: self.row),
                       mock.patch.object(duereminders, "own_rows", side_effect=lambda: {31: self.row})):
@@ -496,7 +496,7 @@ class SettledCase(Base):
         self.ticks([MORNING + duereminders.AWAKE_S + 40], loop)
         self.assertEqual(self.woke()["answer"], "up")
         self.assertEqual(questions.get(made["question"])["state"], "cancelled")
-        self.assertIn("cleared, he was already up", duereminders.outcome(self.woke()))
+        self.assertIn("cleared, he was already up", ledger.outcome(self.woke()))
 
     def test_a_wake_up_is_never_read_to_him_at_the_desk(self):
         self.stored("Time to get up.", MORNING)
@@ -599,7 +599,7 @@ class PassedCase(Base):
         self.assertEqual(questions.get(made["question"])["state"], "cancelled")
         self.assertTrue(self.cards("drop"))
         self.assertEqual(duereminders.bring_back(HALF_PAST_TWELVE + 31 * MINUTE), [])
-        self.assertIn("its moment had passed", duereminders.outcome(self.entry(client)))
+        self.assertIn("its moment had passed", ledger.outcome(self.entry(client)))
 
     def test_without_a_tick_between_it_is_still_never_said(self):
         client = self.stored()

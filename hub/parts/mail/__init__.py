@@ -1,12 +1,12 @@
-from ...part import Loop, Module, Pack, Part, Room, Row, Uses, check, program
+from ...part import Card, Grant, Loop, Module, Pack, Part, Room, Row, Step, Topic, Uses, check, program
 from .settings import SETTINGS
 from .tools import TOOLS
 
 
 def accounts():
-    from . import mailbox
+    from . import mailstore
 
-    return bool(mailbox.accounts())
+    return bool(mailstore.accounts())
 
 
 PART = Part(
@@ -66,4 +66,11 @@ PART = Part(
         Row("mail.announce_spoken", "speaks", "Reads important mail aloud"),
     ),
     keys=("mail",),
+    topics=(Topic("mail", "mail or a message to or from someone", 110),),
+    cards=(Card("mail", private=True),),
+    steps=(Step("*mail*", "mail", "checking mail"),),
+    grants=(
+        Grant("mail.task", "{detail} for {name}"),
+        Grant("mail.reply", "Reply to {name} past the limit", ("limit",)),
+    ),
 )

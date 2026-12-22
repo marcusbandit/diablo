@@ -29,7 +29,7 @@ store as announced, by its row and Message-ID only, so the next turn does not na
 later mail with the same subject is still news; its "Still unread" reminder stays.
 
 Settings: mail.announce turns all of it off, mail.announce_spoken only the spoken half. Both show
-under On his own in the central card's Settings (hub/parts/desktop/proactive.py view and change).
+under On his own in the central card's Settings (hub/parts/desktop/ownwords.py view and change).
 """
 
 import asyncio
@@ -41,7 +41,7 @@ import threading
 import time
 
 from ... import deskbox, owner, settings
-from . import mailack
+from . import mailack, mailstore, mailwords
 
 log = logging.getLogger(__name__)
 
@@ -156,21 +156,17 @@ def sent_at(headers):
 
 
 def job_digest(row, headers):
-    from . import mailbox
-
-    if not mailbox.automated(headers or {}, row["sender"]):
+    if not mailwords.automated(headers or {}, row["sender"]):
         return False
     return bool(JOB_SENDER_RE.match(row["sender"].partition("@")[0]) or JOB_RE.search(row.get("subject") or ""))
 
 
 def github_noise(row, headers):
     """GitHub about his own activity, a pull request, or a CI run: he never wants it mentioned."""
-    from . import mailbox
-
     sender, subject = row["sender"], row.get("subject") or ""
     if not sender.endswith("@github.com"):
         return False
-    if mailbox.own_github(headers or {}, sender) or mailbox.pull_request_mail(sender, subject, row.get("message_id")):
+    if mailwords.own_github(headers or {}, sender) or mailwords.pull_request_mail(sender, subject, row.get("message_id")):
         return True
     reason = str((headers or {}).get("x-github-reason") or "").lower()
     return reason == "ci_activity" or bool(CI_RE.search(subject))
@@ -225,19 +221,17 @@ def has_code(text):
 
 def quiet_reason(row, headers, box="inbox", acts_here=False, now=None):
     """Why this mail is not announced, or None when it is."""
-    from . import mailbox
-
     now = time.time() if now is None else now
     cfg = config()
     if not cfg["enabled"]:
         return "announcements are off"
     if acts_here:
         return "agent mail the hub answers itself"
-    if row["sender"] in {address.lower() for address in mailbox.accounts().values()}:
+    if row["sender"] in {address.lower() for address in mailstore.accounts().values()}:
         return "his own mail"
     if row.get("category") in NOISE:
         return f"{row.get('category')}"
-    if box == mailbox.SPAM and not row.get("important"):
+    if box == mailwords.SPAM and not row.get("important"):
         return "unimportant mail in Spam"
     if github_noise(row, headers):
         return "GitHub about his own work"
@@ -255,8 +249,6 @@ def quiet_reason(row, headers, box="inbox", acts_here=False, now=None):
 
 def unimportant(row, headers):
     """Why a mail that is not noise still does not matter enough to tell, or None when it does."""
-    from . import mailbox
-
     summary = str(row.get("summary") or "")
     text = f"{row.get('subject') or ''}\n{summary}"
     if row.get("category") == "codes" or has_code(summary):
@@ -268,7 +260,7 @@ def unimportant(row, headers):
         return None
     if row.get("trust") == "agent":
         return "agent logistics"
-    machine = mailbox.automated(headers or {}, row["sender"])
+    machine = mailwords.automated(headers or {}, row["sender"])
     if row.get("category") not in MATTERS and machine and not alert:
         return f"not important ({row.get('category') or 'unsorted'})"
     if machine and NOTICE_RE.search(text):
@@ -277,9 +269,7 @@ def unimportant(row, headers):
 
 
 def push_text(row, account_email, link):
-    from . import mailbox
-
-    return mailbox.ping_text(row, account_email, link)
+    return mailwords.ping_text(row, account_email, link)
 
 
 async def push(text, mail=None):
@@ -287,9 +277,7 @@ async def push(text, mail=None):
 
     try:
         if mail is not None:
-            from . import mailbox
-
-            return bool(await deliver.deliver(mailbox.mail_text(mail), "mail", objects=[mail], telegram_text=text,
+            return bool(await deliver.deliver(mailwords.mail_text(mail), "mail", objects=[mail], telegram_text=text,
                                               markup="html"))
         return bool(await deliver.deliver(text, "mail", markup="html"))
     except Exception:
@@ -300,11 +288,9 @@ async def push(text, mail=None):
 async def arrived(row, headers, body, box="inbox", acts_here=False, link="", account_email="", now=None, coded=None):
     """A mail was just sorted: push it and queue it to be said, unless it is noise or hub/parts/mailcodes/mailcodes.py already told
     its code (coded). Never raises."""
-    from . import mailbox
-
     try:
         now = time.time() if now is None else now
-        row = dict(mailbox.mail_row(row["id"]) or row)
+        row = dict(mailstore.mail_row(row["id"]) or row)
         if coded:
             log.info("mail news: #%s stays quiet: its code was told", row["id"])
             return False
@@ -313,9 +299,9 @@ async def arrived(row, headers, body, box="inbox", acts_here=False, link="", acc
             log.info("mail news: #%s stays quiet: %s", row["id"], reason)
             return False
         if not row.get("pinged"):
-            await push(push_text(row, account_email, link), mailbox.mail_object(row, account_email, link))
+            await push(push_text(row, account_email, link), mailwords.mail_object(row, account_email, link))
         if config()["spoken"]:
-            summary = mailbox.plain(row.get("summary"), 160)
+            summary = mailwords.plain(row.get("summary"), 160)
             spoken_code = has_code(summary)
             with _lock:
                 _queue.append({"id": row["id"], "who": who(row), "summary": summary, "code": spoken_code,

@@ -10,62 +10,21 @@ import asyncio
 import logging
 import re
 import time
-from urllib.parse import quote, unquote
 
 from ... import clock, events
-from . import t3link
-from . import cards, store
+from . import cards, store, t3link
+from .threadstate import newest_pr, open_link, state_of
+
 logger = logging.getLogger(__name__)
 
 WINDOW_S = 12 * 3600
 FRESH_S = 15
 MOST = 12
-WORKING = {"running", "queued", "pending", "starting", "requested", "preparing"}
-STOPPED = {"interrupted", "cancelled", "rolled_back"}
 OPEN = ("open", "asking")
-LINK = re.compile(r"^(?:t3-thread://v2/|https://app\.t3\.codes/threads/)([^/]+)/(.+)$")
 
 _rows = {}
 _read_at = 0.0
 _lock = None
-
-
-def open_link(thread):
-    """The t3code:// link that opens the thread in the T3 Code app, or empty."""
-    found = LINK.match(str(thread.get("link") or "").strip().strip("<>"))
-    if not found:
-        return ""
-    return f"t3code://threads/{quote(unquote(found.group(1)), safe='')}/{quote(unquote(found.group(2)), safe='')}"
-
-
-def waits_on_itself(thread):
-    """T3 says waiting while a thread waits on a background job it awaits or on a child thread:
-    that is still work, not a question for the owner."""
-    if str(thread.get("status") or "") != "waiting":
-        return False
-    jobs = [j for j in thread.get("pendingBackgroundTasks") or [] if isinstance(j, dict) and j.get("awaited") is not False]
-    return bool(jobs or thread.get("blockedOnThreadWait"))
-
-
-def state_of(thread, run):
-    """waiting only while the thread holds a request for the owner."""
-    if int(thread.get("pendingRequestCount") or 0):
-        return "waiting"
-    status = str((run or {}).get("status") or thread.get("status") or "")
-    if thread.get("activeRunId") or status in WORKING or waits_on_itself(thread):
-        return "working"
-    if status == "failed":
-        return "failed"
-    if status in STOPPED:
-        return "stopped"
-    return "finished"
-
-
-def newest_pr(thread):
-    """The thread's newest pull request with a url, or None."""
-    prs = [p for p in thread.get("pullRequests") or [] if isinstance(p, dict) and p.get("url")]
-    linked = thread.get("linkedPullRequest")
-    return prs[-1] if prs else linked if isinstance(linked, dict) and linked.get("url") else None
 
 
 def summarize(watch, data):

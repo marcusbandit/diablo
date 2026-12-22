@@ -1,0 +1,38 @@
+{
+  "diablo": {
+    "order": {
+      "mail": [
+        "Certainly, I will attend to your correspondence.",
+        "Of course, seeing to your messages.",
+        "Allow me to handle your mail.",
+        "I shall tend to your inbox."
+      ]
+    },
+    "lookup": {
+      "mail": [
+        "Certainly, I shall check your inbox.",
+        "Let me look through your messages.",
+        "Of course, checking your correspondence for you.",
+        "Checking your mail for you at once."
+      ]
+    }
+  },
+  "milim": {
+    "order": {
+      "mail": [
+        "Sure, handling your mail for you.",
+        "Okay, taking care of your messages.",
+        "On it, working on your inbox.",
+        "Let me handle that message for you."
+      ]
+    },
+    "lookup": {
+      "mail": [
+        "Checking your inbox for you now.",
+        "Okay, looking through your mail.",
+        "On it, checking your messages right now.",
+        "Let me see what came in."
+      ]
+    }
+  }
+}

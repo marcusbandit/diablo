@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 
 from hub import agent, answering, brains, closing, db, deliver, devices, duty, lockguard, questions, route, server
 from hub.parts.telegram import bot
-from hub.parts.desktop import proactive
+from hub.parts.desktop import deskcards
 from hub.parts.reminders import reminders
 from hub.parts.reminders import cards as schedulecards
 from hub.parts.reminders import schedules, scheduling
@@ -791,14 +791,14 @@ class TestFromChat(Service):
         self.assertEqual(len(self.listed()), 2)
 
     def test_a_yes_goes_to_what_he_was_asked_last(self):
-        offer = questions.ask(proactive.CONV, {"header": "Music", "question": "Shall I play some?", "options": ["Yes", "No"]},
-                              action={"kind": proactive.KIND, "act": "none"}, now=time.time() - 5)
+        offer = questions.ask(deskcards.CONV, {"header": "Music", "question": "Shall I play some?", "options": ["Yes", "No"]},
+                              action={"kind": deskcards.KIND, "act": "none"}, now=time.time() - 5)
         self.tool("schedule_work", kind="task", text="Sort the notes", due="08:00")
         self.assertTrue(answering.newer_card(offer))
         self.assertEqual(answering.card_said("yes")[1], 0)
         questions.cancel(question_id=offer["id"])
-        questions.ask(proactive.CONV, {"header": "Music", "question": "Shall I play some?", "options": ["Yes", "No"]},
-                      action={"kind": proactive.KIND, "act": "none"}, now=time.time() + 1)
+        questions.ask(deskcards.CONV, {"header": "Music", "question": "Shall I play some?", "options": ["Yes", "No"]},
+                      action={"kind": deskcards.KIND, "act": "none"}, now=time.time() + 1)
         self.assertEqual(answering.card_said("yes"), (None, None))
 
     def test_only_the_very_same_takes_the_place_of_its_card(self):

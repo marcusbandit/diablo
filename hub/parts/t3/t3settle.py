@@ -39,9 +39,8 @@ import threading
 import time
 from pathlib import Path
 
-from ... import db, owner, parts, settings, tasks
-from . import pulls, t3link
-from . import cards, store
+from ... import db, owner, parts, settings, tasks, watchlist
+from . import pulls, store, t3link, threadstate
 
 logger = logging.getLogger(__name__)
 
@@ -229,8 +228,6 @@ def not_found(error):
 def blocker(data):
     """(why, outcome) when the thread cannot be settled whatever its pull requests say, or None. WAIT means
     read it again later, KEEP means leave it to the owner for good, ASK means its run broke off."""
-    from .t3threads import waits_on_itself
-
     thread = (data or {}).get("thread") or {}
     if not thread:
         return "unreadable", WAIT
@@ -246,7 +243,7 @@ def blocker(data):
         return f"waits on {owner.called()}", WAIT
     run = latest_run(data)
     status = str(run.get("status") or thread.get("status") or "")
-    if (thread.get("activeRunId") or waits_on_itself(thread) or str(thread.get("status") or "") in BUSY
+    if (thread.get("activeRunId") or threadstate.waits_on_itself(thread) or str(thread.get("status") or "") in BUSY
             or status in BUSY):
         return "still working", WAIT
     if status != "completed":
@@ -640,7 +637,7 @@ def followed_up(watch):
 def not_begun(watch, data):
     """Whether the newest run is still the one from before the hub's message, with the next about to start."""
     after = record_of(watch).get("after")
-    return bool(after) and latest_run(data).get("runId") == after and time.time() - watch["created"] < cards.REWATCH_S
+    return bool(after) and latest_run(data).get("runId") == after and time.time() - watch["created"] < threadstate.REWATCH_S
 
 
 def at_rest(data):
@@ -707,6 +704,12 @@ def holds(thread_id):
     """Whether the thread's card rightly waits on the owner with a question of the hub's."""
     watch = store.get_watch(thread_id)
     return bool(watch and watch["state"] == "held" and enabled())
+
+
+def held(card, now):
+    """Whether the card of a thread nobody watches any more rightly waits on him with a question of the hub's."""
+    return str(card.get("source") or "").startswith("t3:") and watchlist.state(card["id"]) not in watchlist.OPEN \
+        and holds(card["id"])
 
 
 def let_go(thread_id, now=None):

@@ -29,7 +29,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import deskmode, desktop, hands, handwatch, liveaudit, liveback, liveclauses, livelog, liveplan, livequeue, liverules, reading, reflex, rolling
+from . import deskmode, desktop, hands, handwatch, liveaudit, liveback, liveclauses, livelog, liveplan, livequeue, liverules, platform, reading, reflex, rolling
 from . import state as vstate
 from hub import models
 
@@ -1844,10 +1844,10 @@ class Eye:
         tree = self.fresh()
         with desktop.record_input() as events:
             if action == "open_url":
-                ok, why = hands.open_url_in_browser(clause["url"], new_tab=clause.get("new_tab", True))
+                ok, why = platform.act("launch", "browse", clause["url"], new_tab=clause.get("new_tab", True))
                 detail = f"opened {clause['url']}" if ok else why
             elif action == "open_app":
-                ok, why = hands.open_app_via_launcher(clause["target"])
+                ok, why = platform.act("launch", "start", clause["target"])
                 detail = f"opened {clause['target']}" if ok else why
             elif action == "search":
                 ok, why = hands.search_in_browser(clause["query"], tree=tree)
@@ -1863,9 +1863,7 @@ class Eye:
                 ok, why = hands.fullscreen_target(target=clause.get("target") or "auto", tree=tree)
                 detail = why or "fullscreen"
             elif action == "workspace":
-                from . import apps
-
-                ok, why = apps.switch_workspace({"number": clause["workspace"]}, None)
+                ok, why = platform.act("windows", "workspace", clause["workspace"])
                 detail = f"workspace {clause['workspace']}" if ok else why
             elif action == "key_cmd":
                 from . import commands
@@ -2510,22 +2508,20 @@ class Listing:
     """Asks the apps to list their controls for as long as a session lasts. Firefox and its kin only do it while
     org.a11y.Status says somebody reads along, and then at once; the rest of the day they are spared the work."""
 
-    SAYS = ("org.a11y.Bus", "/org/a11y/bus", "org.a11y.Status", "IsEnabled")
+    def __init__(self, path=None):
+        self.path = Path(path) if path else STATE_DIR / "live-listing"
 
-    def __init__(self, path=None, run=hands._run):
-        self.path, self.run = Path(path) if path else STATE_DIR / "live-listing", run
-
-    def _is(self):
-        done = self.run(["busctl", "--user", "get-property", *self.SAYS], timeout=3)
-        return done.stdout.split()[-1:] == ["true"] if done.returncode == 0 else None
-
-    def _set(self, on):
-        return self.run(["busctl", "--user", "set-property", *self.SAYS, "b", "true" if on else "false"], timeout=3).returncode == 0
+    @staticmethod
+    def _set(on):
+        ok, why = platform.act("accessibility", "ask", on)
+        if not ok:
+            log_error(f"listing: {why[:120]}")
+        return ok
 
     def on(self):
         try:
             # A session that broke off has left its mark, and then "true" was its doing.
-            if self._is() is False:
+            if platform.standing().accessibility.listing() is False:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
                 self.path.touch()
                 self._set(True)

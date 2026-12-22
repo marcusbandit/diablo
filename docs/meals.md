@@ -106,7 +106,7 @@ candy is a snack, a bowl of ramen is a meal. All three count in the day's calori
 real meal counts as having eaten, so `meals.last()`, meal_status, the panel, the desktop card and the spoken
 check-in measure from the last one and name later snacks and drinks apart.
 
-- `rule`: the words alone (`meals.judge`), for an entry the model has not judged: one from before kinds, one
+- `rule`: the words alone (`entries.judge`), for an entry the model has not judged: one from before kinds, one
   whose estimate failed, or foods confirmed in the app. It holds from the first moment.
 - `model`: the estimate, or `meals.sorter`, which runs on the main hub every minute and has the model judge
   whatever only has a rule's kind. That is also how the entries from before kinds were filled in.

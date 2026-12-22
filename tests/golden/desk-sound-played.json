@@ -1,0 +1,272 @@
+{
+ "a chime, all well": {
+  "gave": [
+   "pw-play",
+   "-P",
+   "{ application.name = \"Diablo\" }",
+   "/chimes/ok.wav"
+  ],
+  "ran": [
+   "start pw-play -P '{ application.name = \"Diablo\" }' /chimes/ok.wav"
+  ]
+ },
+ "a chime waited on, all well": {
+  "gave": [
+   "pw-play",
+   "-P",
+   "{ application.name = \"Diablo\" }",
+   "/chimes/ok.wav"
+  ],
+  "ran": [
+   "start pw-play -P '{ application.name = \"Diablo\" }' /chimes/ok.wav",
+   "  waited for timeout=None"
+  ]
+ },
+ "a line, all well": {
+  "gave": [
+   "pw-play",
+   "-P",
+   "{ application.name = \"Diablo\" }",
+   "/lines/one.wav"
+  ],
+  "ran": [
+   "start pw-play -P '{ application.name = \"Diablo\" }' /lines/one.wav"
+  ]
+ },
+ "a kept clip, all well": {
+  "gave": null,
+  "ran": [
+   "start pw-play -P '{ application.name = \"Diablo\" }' /clips/heard.wav"
+  ]
+ },
+ "a recording, all well": {
+  "gave": null,
+  "ran": [
+   "start pw-record --rate 48000 --channels 1 /takes/one.wav",
+   "  terminated",
+   "  waited for timeout=None"
+  ]
+ },
+ "a chime, no PipeWire tools": {
+  "gave": "FileNotFoundError: [Errno 2] No such file or directory: 'pw-play'",
+  "ran": [
+   "start pw-play -P '{ application.name = \"Diablo\" }' /chimes/ok.wav"
+  ]
+ },
+ "a chime waited on, no PipeWire tools": {
+  "gave": "FileNotFoundError: [Errno 2] No such file or directory: 'pw-play'",
+  "ran": [
+   "start pw-play -P '{ application.name = \"Diablo\" }' /chimes/ok.wav"
+  ]
+ },
+ "a line, no PipeWire tools": {
+  "gave": "FileNotFoundError: [Errno 2] No such file or directory: 'pw-play'",
+  "ran": [
+   "start pw-play -P '{ application.name = \"Diablo\" }' /lines/one.wav"
+  ]
+ },
+ "a kept clip, no PipeWire tools": {
+  "gave": "RuntimeError: pw-play failed: [Errno 2] No such file or directory: 'pw-play'",
+  "ran": [
+   "start pw-play -P '{ application.name = \"Diablo\" }' /clips/heard.wav"
+  ]
+ },
+ "a recording, no PipeWire tools": {
+  "gave": "FileNotFoundError: [Errno 2] No such file or directory: 'pw-record'",
+  "ran": [
+   "start pw-record --rate 48000 --channels 1 /takes/one.wav"
+  ]
+ },
+ "a chime, nothing answers": {
+  "gave": [
+   "pw-play",
+   "-P",
+   "{ application.name = \"Diablo\" }",
+   "/chimes/ok.wav"
+  ],
+  "ran": [
+   "start pw-play -P '{ application.name = \"Diablo\" }' /chimes/ok.wav"
+  ]
+ },
+ "a chime waited on, nothing answers": {
+  "gave": [
+   "pw-play",
+   "-P",
+   "{ application.name = \"Diablo\" }",
+   "/chimes/ok.wav"
+  ],
+  "ran": [
+   "start pw-play -P '{ application.name = \"Diablo\" }' /chimes/ok.wav",
+   "  waited for timeout=None"
+  ]
+ },
+ "a line, nothing answers": {
+  "gave": [
+   "pw-play",
+   "-P",
+   "{ application.name = \"Diablo\" }",
+   "/lines/one.wav"
+  ],
+  "ran": [
+   "start pw-play -P '{ application.name = \"Diablo\" }' /lines/one.wav"
+  ]
+ },
+ "a kept clip, nothing answers": {
+  "gave": null,
+  "ran": [
+   "start pw-play -P '{ application.name = \"Diablo\" }' /clips/heard.wav"
+  ]
+ },
+ "a recording, nothing answers": {
+  "gave": null,
+  "ran": [
+   "start pw-record --rate 48000 --channels 1 /takes/one.wav",
+   "  terminated",
+   "  waited for timeout=None"
+  ]
+ },
+ "a chime, everything hangs": {
+  "gave": [
+   "pw-play",
+   "-P",
+   "{ application.name = \"Diablo\" }",
+   "/chimes/ok.wav"
+  ],
+  "ran": [
+   "start pw-play -P '{ application.name = \"Diablo\" }' /chimes/ok.wav"
+  ]
+ },
+ "a chime waited on, everything hangs": {
+  "gave": [
+   "pw-play",
+   "-P",
+   "{ application.name = \"Diablo\" }",
+   "/chimes/ok.wav"
+  ],
+  "ran": [
+   "start pw-play -P '{ application.name = \"Diablo\" }' /chimes/ok.wav",
+   "  waited for timeout=None"
+  ]
+ },
+ "a line, everything hangs": {
+  "gave": [
+   "pw-play",
+   "-P",
+   "{ application.name = \"Diablo\" }",
+   "/lines/one.wav"
+  ],
+  "ran": [
+   "start pw-play -P '{ application.name = \"Diablo\" }' /lines/one.wav"
+  ]
+ },
+ "a kept clip, everything hangs": {
+  "gave": null,
+  "ran": [
+   "start pw-play -P '{ application.name = \"Diablo\" }' /clips/heard.wav"
+  ]
+ },
+ "a recording, everything hangs": {
+  "gave": null,
+  "ran": [
+   "start pw-record --rate 48000 --channels 1 /takes/one.wav",
+   "  terminated",
+   "  waited for timeout=None"
+  ]
+ },
+ "a chime, volumes cannot be set": {
+  "gave": [
+   "pw-play",
+   "-P",
+   "{ application.name = \"Diablo\" }",
+   "/chimes/ok.wav"
+  ],
+  "ran": [
+   "start pw-play -P '{ application.name = \"Diablo\" }' /chimes/ok.wav"
+  ]
+ },
+ "a chime waited on, volumes cannot be set": {
+  "gave": [
+   "pw-play",
+   "-P",
+   "{ application.name = \"Diablo\" }",
+   "/chimes/ok.wav"
+  ],
+  "ran": [
+   "start pw-play -P '{ application.name = \"Diablo\" }' /chimes/ok.wav",
+   "  waited for timeout=None"
+  ]
+ },
+ "a line, volumes cannot be set": {
+  "gave": [
+   "pw-play",
+   "-P",
+   "{ application.name = \"Diablo\" }",
+   "/lines/one.wav"
+  ],
+  "ran": [
+   "start pw-play -P '{ application.name = \"Diablo\" }' /lines/one.wav"
+  ]
+ },
+ "a kept clip, volumes cannot be set": {
+  "gave": null,
+  "ran": [
+   "start pw-play -P '{ application.name = \"Diablo\" }' /clips/heard.wav"
+  ]
+ },
+ "a recording, volumes cannot be set": {
+  "gave": null,
+  "ran": [
+   "start pw-record --rate 48000 --channels 1 /takes/one.wav",
+   "  terminated",
+   "  waited for timeout=None"
+  ]
+ },
+ "a chime, no players": {
+  "gave": [
+   "pw-play",
+   "-P",
+   "{ application.name = \"Diablo\" }",
+   "/chimes/ok.wav"
+  ],
+  "ran": [
+   "start pw-play -P '{ application.name = \"Diablo\" }' /chimes/ok.wav"
+  ]
+ },
+ "a chime waited on, no players": {
+  "gave": [
+   "pw-play",
+   "-P",
+   "{ application.name = \"Diablo\" }",
+   "/chimes/ok.wav"
+  ],
+  "ran": [
+   "start pw-play -P '{ application.name = \"Diablo\" }' /chimes/ok.wav",
+   "  waited for timeout=None"
+  ]
+ },
+ "a line, no players": {
+  "gave": [
+   "pw-play",
+   "-P",
+   "{ application.name = \"Diablo\" }",
+   "/lines/one.wav"
+  ],
+  "ran": [
+   "start pw-play -P '{ application.name = \"Diablo\" }' /lines/one.wav"
+  ]
+ },
+ "a kept clip, no players": {
+  "gave": null,
+  "ran": [
+   "start pw-play -P '{ application.name = \"Diablo\" }' /clips/heard.wav"
+  ]
+ },
+ "a recording, no players": {
+  "gave": null,
+  "ran": [
+   "start pw-record --rate 48000 --channels 1 /takes/one.wav",
+   "  terminated",
+   "  waited for timeout=None"
+  ]
+ }
+}

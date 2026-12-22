@@ -1,4 +1,5 @@
 import json
+import subprocess
 import tempfile
 import time
 import unittest
@@ -51,7 +52,7 @@ class TestPlay(ClipCase):
     def test_plays_a_kept_wake_and_guards_the_mic(self):
         clip = ears_api.keep_clip(np.zeros(wake.RATE, dtype=np.float32))
         control = self.controller()
-        with mock.patch.object(ears_api.subprocess, "Popen") as popen:
+        with mock.patch.object(subprocess, "Popen") as popen:
             popen.return_value.wait.return_value = 0
             code, body = control.play({"kind": "wake", "id": clip})
         self.assertEqual(code, 200)
@@ -70,7 +71,7 @@ class TestPlay(ClipCase):
         audio = np.zeros(wake.RATE * 10, dtype=np.float32)
         with mock.patch.object(wake, "meta", return_value=meta), \
                 mock.patch.object(wake, "read_wav", return_value=audio), \
-                mock.patch.object(ears_api.subprocess, "Popen"):
+                mock.patch.object(subprocess, "Popen"):
             self.assertEqual(control.play({"kind": "talk", "clip": "../secret.wav", "end_s": 4.0})[0], 404)
             code, body = control.play({"kind": "talk", "clip": "a.wav", "end_s": 4.0})
         self.assertEqual(code, 200)

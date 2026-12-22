@@ -6,6 +6,7 @@ import subprocess
 
 REMIND = os.environ.get("DIABLO_REMIND_BIN", os.path.expanduser("~/.local/bin/remind"))
 from ... import owner
+from . import ledger
 from ...modules.common import ActFailed, Cache, unavailable
 
 ID = "reminders"
@@ -152,9 +153,7 @@ def call(name, arguments):
         if athome.home() is None:
             message += f"\nBut the hub does not know where home is, so it will mostly stay silent: {athome.KEY} is not set in its local.env."
     if name == "list_reminders" and (arguments or {}).get("include_past"):
-        from . import duereminders
-
-        message = duereminders.annotate(message)
+        message = ledger.annotate(message)
     return message
 
 
