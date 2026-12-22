@@ -88,12 +88,13 @@ class Problem(Exception):
         self.detail = detail
 
 
+# Whether the request this runs in came from anyone but him on a device of his (devices.his).
 by_machine = ContextVar("by_machine", default=False)
 
 
 def barred(question):
-    """Whether whoever is asking now may not answer this one: it takes a device he paired or his Telegram, and the
-    hub's own token, which his brain can reach, is neither."""
+    """Whether whoever is asking now may not answer this one: it takes a device that counts as his or his Telegram, and
+    the hub's own token, which his brain can reach, is neither. Nor is a device he has not approved yet."""
     return bool(question.get("paired")) and by_machine.get()
 
 
@@ -627,7 +628,7 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
     question stands for (hub/parts/desktop/waiting.py). paired makes it one the hub's own token cannot answer (barred()),
     and one that shows everything as it is. gate names the tool whose call this is about (hub/gate.py): it shows everything
     too, and its yes covers that call and nothing else. notes are fields the hub itself puts under the approval, and once
-    takes Always off it, for what holds a key or a code (gate.noted).
+    takes Always off it, for what holds a key or a code (outside.noted).
 
     An approval with no action that a standing rule covers is not asked: it comes back answered by the
     rule (answered_by_rule()), and nothing pending is touched."""
@@ -1240,7 +1241,7 @@ WORDS = {
     "always_for": "Always {scope}",
     "always_said": "{labels}, always",
     "whole": "The whole command",
-    "paired": "Answer this one on your phone, in the web app or in Telegram.",
+    "paired": "Answer this one in Telegram or on a device you approved.",
 }
 ALWAYS_WORDS = {"always", "altid"}
 ALWAYS_WITH = set("""approve approved approves allow allowed do that this from now on for good ja go ahead""".split())
@@ -1366,7 +1367,7 @@ def tool_text(question):
 def call(name, arguments, conv, turn=None, persona=None, guard=""):
     """ask_user and cancel_question, for the api brain and for the MCP server when the hub is away."""
     if name == "ask_user":
-        from .gate import noted
+        from .outside import noted
 
         try:
             return tool_text(ask(conv, arguments, turn=turn, persona=persona, **noted(arguments, guard or conv)))

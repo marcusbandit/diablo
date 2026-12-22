@@ -6,17 +6,17 @@ import tempfile
 import time
 
 import httpx
-from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, InputFile, Update
+from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, InputFile, MessageOrigin, Update
 from telegram.constants import ChatAction, ParseMode
 from telegram.error import BadRequest, NetworkError, TimedOut
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 from telegram.request import HTTPXRequest
 
-from ... import agent, brains, cues, db, devices, events, files, parts as hubparts, personas, places, questions, settings, stt, tts, watchlist, llm
+from ... import agent, brains, cues, db, deviceask, devices, events, files, outside, parts as hubparts, personas, places, questions, settings, stt, tts, watchlist, llm
 from ... import answering as answerjudge
 from ... import origin as origins
 from ... import parts as hub_parts
-from . import copies
+from . import claim, copies
 
 logging.basicConfig(level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -76,8 +76,7 @@ def allowed(update):
     chat_id = str(chat.id if chat else update.effective_message.chat_id)
     known = owner()
     if not known:
-        settings.set_setting("telegram_owner", chat_id)
-        return True
+        return claim.made(chat_id, getattr(update, "effective_user", None))
     if chat_id != known:
         logger.warning("ignored telegram message from chat %s", chat_id)
         return False
@@ -257,7 +256,10 @@ def steps_meta(turn):
 async def answer(update, context, text, images=None, meta=None, answering=None, left_open=None, notes=None):
     message = update.effective_message
     settings.set_setting("telegram_chat_id", str(message.chat_id))
-    if answering is None and left_open is None and not images:
+    passed_on = isinstance(getattr(message, "forward_origin", None), MessageOrigin)
+    if passed_on:
+        meta = dict(meta or {}, forwarded=True)
+    if answering is None and left_open is None and not images and not passed_on:
         if await card_said(message, text):
             return None
         answering, left_open = await take_answer(message, text)
@@ -273,7 +275,7 @@ async def answer(update, context, text, images=None, meta=None, answering=None, 
     try:
         turn = await brains.ask(brains.MAIN, said, origin="telegram", images=images, on_step=progress.step,
                                 notes=[origins.reply_line(came)] + ([left_open] if left_open else []) + questions.run_note(answering) + list(notes or []), persona=persona,
-                                message_id=said_id, **hint)
+                                message_id=said_id, **({"order": "", "untrusted": outside.FORWARDED} if passed_on else {}), **hint)
     except BaseException:
         if answering is not None:
             questions.reopen(answering)
@@ -612,7 +614,7 @@ async def _on_t3(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 async def _on_pair(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not allowed(update):
         return
-    await update.effective_message.reply_text(devices.pair_text(devices.mint()))
+    await update.effective_message.reply_text(devices.pair_text(devices.mint(his=True)))
 
 
 async def _on_devices(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -622,6 +624,10 @@ async def _on_devices(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     if len(args) == 2 and args[0] == "revoke" and args[1].isdigit():
         done = devices.revoke(int(args[1]))
         await update.effective_message.reply_text(devices.revoked_text(done) if done else f"No device {args[1]}.")
+        return
+    if len(args) == 2 and args[0] == "approve" and args[1].isdigit():
+        done = await asyncio.to_thread(deviceask.approve, int(args[1]))
+        await update.effective_message.reply_text(f"Device {args[1]} is yours now." if done else f"No device {args[1]} is waiting.")
         return
     await update.effective_message.reply_text(devices.devices_text())
 

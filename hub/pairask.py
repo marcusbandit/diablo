@@ -110,7 +110,7 @@ def decide(key, decision, now=None):
             return "Left the watch unpaired."
         request["state"] = "minting"
     try:
-        minted = devices.mint()
+        minted = devices.mint(his=not questions.by_machine.get())
     except Exception:
         with _lock:
             request["state"] = "waiting"

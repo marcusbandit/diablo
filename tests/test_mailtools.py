@@ -370,7 +370,7 @@ class TestTextFromOutside(Case):
     def ask(self, text, **more):
         card = {"question": "Send this to Sam?", "options": [{"label": "Send"}, {"label": "Don't"}],
                 "approval": {"kind": "send_mail", "target": "sam@example.net", "fields": [{"label": "Subject", "value": "Hello"}], "body": text, "approve": "Send"}}
-        return questions.ask("main", card, **gate.noted(card, "main"))
+        return questions.ask("main", card, **outside.noted(card, "main"))
 
     def test_the_card_for_a_mail_says_where_it_came_from(self):
         self.assertTrue(self.ask("Friday works.")["approval"]["always"])
@@ -384,7 +384,7 @@ class TestTextFromOutside(Case):
             asked = self.ask(text)
             self.assertEqual(asked["state"], "pending", text)
             self.assertFalse(asked["approval"]["always"])
-            self.assertIn("Holds", [field["label"] for field in asked["approval"]["fields"]])
+            self.assertIn("Contains", [field["label"] for field in asked["approval"]["fields"]])
 
 
 class TestTheConnector(unittest.TestCase):

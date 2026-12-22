@@ -15,7 +15,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import backup, db, footprint, history, historytables, settings, talk, threads, transcripts
+from hub import backup, db, footprint, history, historytables, lockguard, outside, settings, talk, threads, transcripts
 from hub.parts.selftest import selftest
 
 DAY = 86400
@@ -79,6 +79,16 @@ class TestSearch(Case):
         found = history.search("brass kettle")
         self.assertEqual(len(found["steps"]), 1)
         self.assertEqual([m["text"] for m in found["messages"]], ["which kettle did we look at?"])
+
+    def test_a_page_found_again_marks_the_turn_and_his_own_lines_do_not(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(lockguard, "STATE", Path(folder)):
+            self.said("the brass kettle leaks")
+            ctx = mock.Mock(persona=None, guard="main")
+            self.assertIn("leaks", threads.history_tool({"query": "brass kettle"}, ctx))
+            self.assertEqual(outside.marks("main"), [])
+            history.add_steps([{"ts": time.time(), "session": "s1", "persona": "diablo", "call": "c1", "kind": "result", "tool": "WebFetch", "text": "brass kettle, 40 EUR"}])
+            self.assertIn("40 EUR", threads.history_tool({"query": "brass kettle"}, ctx))
+            self.assertEqual(outside.marks("main"), ["an earlier chat"])
 
     def test_what_a_reply_did_is_searchable(self):
         self.said("Done.", role="assistant", meta={"section": "diablo", "did": "used open_url: shop.example.com/brass-kettle"})

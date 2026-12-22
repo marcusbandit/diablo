@@ -83,6 +83,7 @@ gives these per component as `lacks`, `{tool: [what it lacks]}`, and `python -m 
 | artifacts | Artifacts | nothing | tools artifact_*, pack artifacts (docs/artifacts.md) |
 | skills | Skills | nothing | the Skills page: see, switch, write and edit what he knows how to do (docs/learning.md) |
 | connections | Connections | nothing | MCP servers he adds himself, each tool behind a gate, and the tool connection_propose (docs/connections.md) |
+| calendar | Calendars | connections; a calendar account he connected, or `DIABLO_CALENDAR_ICS` | a copy of his own calendars for what comes up (docs/calendar.md) |
 | study | Study plan and calendar | nothing | panel calendar and its tools; pack study |
 | attachments | Files in the web app | nothing | the paperclip, pasting and dropping files in the web app's composer |
 
@@ -164,7 +165,10 @@ reference, `".file:name"` in the same folder:
   `parts.ask("<moment>")` when one answer is enough:
   - `notice`, `async (Notice)`: before a message for the owner goes out (hub/notices.py). It may change
     the notice, add to it, or answer itself, and then nothing is sent.
-  - `calendar`, `(first, last)`: the calendar entries between two ISO dates, for what comes up (hub/upcoming.py).
+  - `calendar`, `(first, last)`: the calendar entries between two ISO dates, for what comes up (hub/upcoming.py). An entry
+    with `source` names the calendar it is from, and `starts` is its moment when it has one.
+  - `calendars read`, `()`: how far his own calendars were read: `google`, `whole` and the names in `late`. The part
+    answers it when it is off too, so a calendar nobody reads any more is not a free day.
   - `calendar card`, `(variant)`: the calendar as a card for his desktop. It raises a ValueError with the reason when there is none.
   - `health records`, `(kinds, since, until)`: what a watch or phone recorded, for when he got up.
   - `last heard`, `()`: when he last spoke in the part's own conversation, or None.
@@ -339,7 +343,7 @@ reference, `".file:name"` in the same folder:
   the brain something a stranger can write has it**: a page, a mail, a chat, an invitation, a shop, a transcript. From then on
   the turn is marked (hub/outside.py): a call that changes something runs only when his own words ask for it, and else puts
   up a card that says where the text came from. A tool with `locked=True`, such as the lights, and everything that is `READ` stay free. The
-  mark ends with his next own line.
+  mark lasts an hour from the last thing read, over his next lines too: what those ask for is his own words.
 - `unasked=True` is for what the brain does by itself, such as keeping a fact: in a marked turn, a call his words do not ask
   for is left undone with no card.
 - A turn the hub starts itself says what it stands on: `brains.ask(..., order="what he asked for, in his words",

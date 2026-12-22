@@ -20,9 +20,9 @@ from . import brainroutes, session, toolroutes
 from . import offline
 from . import answering as answering_mod
 from . import replies
-from . import pairask
+from . import deviceask, pairask
 from . import talk
-from . import agent, answerwindow, approval, brains, busy, character, claudeauth, closing, components, cutoffs, db, deskcan, devices, duty, events, feelings, files, flights, furigana, grams, hearing, hisline, intro, jev, llm, load, lockguard, loops, memory, modules, needs, personas, questions, readmarks, releases, revision, sections, selfrestart, sentences, standing, stt, sumup, tasks, threads, tts, usage, voicetimes
+from . import agent, answerwindow, approval, brains, busy, character, claudeauth, closing, components, cutoffs, db, deskcan, devices, duty, events, feelings, files, flights, furigana, grams, hearing, hisline, intro, jev, llm, load, lockguard, loops, memory, modules, needs, outside, personas, questions, readmarks, releases, revision, sections, selfrestart, sentences, standing, stt, sumup, tasks, threads, tts, usage, voicetimes
 from . import backup, cues, fleet, transcripts
 from . import notices
 from . import owner
@@ -64,7 +64,9 @@ app.add_exception_handler(settingsroutes.RequestValidationError, settingsroutes.
 
 @app.middleware("http")
 async def standby_gate(request: Request, call_next):
-    questions.by_machine.set(devices.master_ok(request.headers.get("x-diablo-token") or request.headers.get("authorization", "").partition(" ")[2].strip()))
+    if request.method not in ("GET", "HEAD"):
+        given = request.headers.get("x-diablo-token") or request.headers.get("authorization", "").partition(" ")[2].strip()
+        questions.by_machine.set(not devices.his(devices.authorized(given)))
     if not duty.allowed(request.method, request.url.path):
         return JSONResponse({"detail": f"standby hub, {duty.state()}"}, status_code=503)
     if not duty.is_standby() or request.method in ("GET", "HEAD"):
@@ -657,7 +659,7 @@ async def app_apk(tag: str, _: dict = Depends(require_token)):
 
 @app.post("/v1/pair/code")
 def pair_code(caller: dict = Depends(require_token)):
-    return devices.mint(devices.public_url(), (caller.get("device") or {}).get("id"))
+    return devices.mint(devices.public_url(), (caller.get("device") or {}).get("id"), devices.his(caller))
 
 
 @app.get("/v1/pair/status")
@@ -665,17 +667,32 @@ def pair_status(code: str, _: dict = Depends(require_token)):
     return devices.status(code)
 
 
+async def newly_paired(paired, request):
+    """The answer to a device that just paired. One he did not pair himself is put to him first."""
+    token, device_id, name = paired
+    publish({"kind": "devices"})
+    try:
+        own = {"127.0.0.1", "::1", (request.scope.get("server") or ("",))[0]}
+        came = deviceask.came_from(request.client.host if request.client else "", own, "x-forwarded-for" in request.headers)
+        asked = await asyncio.to_thread(deviceask.ask, device_id, came)
+        if asked is not None:
+            await deviceask.show(asked)
+    except Exception:
+        logger.exception("could not ask him about the new device %s", device_id)
+    return {"token": token, "device": {"id": device_id, "name": name, "waits": await asyncio.to_thread(deviceask.waiting, device_id) is not None},
+            "hub": devices.hub_name(), "hubs": devices.hubs()}
+
+
 @app.post("/v1/pair")
-def pair(body: PairIn, request: Request):
+async def pair(body: PairIn, request: Request, x_diablo_token: Optional[str] = Header(default=None)):
+    """A device with a code. His own device that pairs again shows the token it has, and stays his."""
     client = request.client.host if request.client else ""
     if devices.locked(client):
         raise HTTPException(status_code=429, detail="too many wrong codes; ask Diablo for a new one in ten minutes")
-    paired = devices.redeem(body.code, body.name, client)
+    paired = await asyncio.to_thread(devices.redeem, body.code, body.name, client, devices.authorized(x_diablo_token))
     if paired is None:
         raise HTTPException(status_code=403, detail="that code is wrong, used or expired")
-    token, device_id, name = paired
-    publish({"kind": "devices"})
-    return {"token": token, "device": {"id": device_id, "name": name}, "hub": devices.hub_name(), "hubs": devices.hubs()}
+    return await newly_paired(paired, request)
 
 
 @app.post("/v1/pair/ask")
@@ -698,17 +715,15 @@ def pair_ask_status(ask_id: str):
 
 
 @app.post("/v1/pair/tailnet")
-def pair_tailnet(body: DoorIn, request: Request, tailscale_user_login: Optional[str] = Header(default=None)):
+async def pair_tailnet(body: DoorIn, request: Request, tailscale_user_login: Optional[str] = Header(default=None)):
     """Pairs a browser with no code when it came through Diablo's tailnet name as an owner."""
     client = request.client.host if request.client else ""
     if not devices.door_open(client, tailscale_user_login):
         raise HTTPException(status_code=403, detail="not through the tailnet door")
-    admitted = devices.admit(body.name)
+    admitted = await asyncio.to_thread(devices.admit, body.name)
     if admitted is None:
         raise HTTPException(status_code=429, detail="too many new browsers this hour; try again later")
-    token, device_id, name = admitted
-    publish({"kind": "devices"})
-    return {"token": token, "device": {"id": device_id, "name": name}, "hub": devices.hub_name(), "hubs": devices.hubs()}
+    return await newly_paired(admitted, request)
 
 
 @app.get("/", include_in_schema=False)
@@ -719,20 +734,30 @@ def root():
 @app.get("/v1/whoami")
 def whoami(caller: dict = Depends(require_token)):
     device = caller.get("device")
-    return {"master": caller["master"], "device": {"id": device["id"], "name": device["name"]} if device else None, "hub": devices.hub_name(), "hubs": devices.hubs(), "https": devices.https_url()}
+    return {"master": caller["master"], "device": {"id": device["id"], "name": device["name"], "waits": device["waits"] is not None} if device else None, "hub": devices.hub_name(), "hubs": devices.hubs(), "https": devices.https_url()}
 
 
 @app.get("/v1/devices")
 def list_devices(caller: dict = Depends(require_token)):
     me = (caller.get("device") or {}).get("id")
-    return {"devices": [{**d, "current": d["id"] == me} for d in db.list_devices()]}
+    return {"devices": [{**d, "waits": d["waits"] is not None, "current": d["id"] == me} for d in db.list_devices()]}
+
+
+@app.post("/v1/devices/{device_id}/approve")
+def approve_device(device_id: int, caller: dict = Depends(require_token)):
+    """A device paired with the hub's own token counts as his from now on. Only he may say so, on one that already does."""
+    if not devices.his(caller):
+        raise HTTPException(status_code=403, detail="approve it on a device that is already yours, or in Telegram")
+    if not deviceask.approve(device_id):
+        raise HTTPException(status_code=404, detail="no such device is waiting")
+    return {"ok": True}
 
 
 @app.delete("/v1/devices/{device_id}")
 def revoke_device(device_id: int, _: dict = Depends(require_token)):
     if not devices.revoke(device_id):
         raise HTTPException(status_code=404, detail="no such device")
-    publish({"kind": "devices"})
+    deviceask.settle(device_id)
     return {"ok": True}
 
 
@@ -1000,7 +1025,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
                     written=None):
     """The turn itself, once run_chat knows the request is good and holds its client id."""
     answering = None
-    questions.by_machine.set(bool((caller or {}).get("master")))
+    questions.by_machine.set(not devices.his(caller))
     conv = sections.conv_for(section["id"])
     aloud = answerwindow.parse(body.answering, text) if question is None and edited is None and picking is None else None
     quiet = aloud is not None and aloud.quiet
@@ -1110,6 +1135,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         notes = [*(notes or []), *filter(None, [beside["closed" if shut else "note"]])] or None
     if attached:
         file_notes, file_images = files.for_turn(attached, text)
+        written = any(record["media_type"] not in files.IMAGE_TYPES for record in attached)
         notes = list(notes or []) + file_notes
         images = images + file_images
     his_line = question is None and edited is None and spoken_turn(source, body.persona)
@@ -1135,6 +1161,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     try:
         turn = await brains.ask(conv, said, origin=origin, notes=notes, persona=persona,
                                 images=images or None, on_step=on_step, message_id=user_id, arrived=arrived,
+                                **({"untrusted": outside.FILE} if attached and written else {}),
                                 **({"shown_origin": shown} if shown != origin else {}),
                                 **({"thread_hint": hint} if hint else {}),
                                 **({"intro_gate": gate} if gate is not None else {}),
@@ -1337,7 +1364,7 @@ def ask_question(body: QuestionIn, caller: dict = Depends(require_token)):
     except (TypeError, ValueError):
         ttl_s = None
     try:
-        return {"question": questions.public(questions.ask(conv, arguments, origin=origin, ttl_s=ttl_s, turn=turn, persona=persona, **toolcall.gate.noted(arguments, guard)))}
+        return {"question": questions.public(questions.ask(conv, arguments, origin=origin, ttl_s=ttl_s, turn=turn, persona=persona, **outside.noted(arguments, guard)))}
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
 
@@ -1351,6 +1378,7 @@ class GateIn(BaseModel):
     persona: str = ""
     message: Optional[int] = None
     workspace: str = ""
+    cwd: str = ""
 
 
 @app.post("/v1/gate/run")
@@ -1375,7 +1403,7 @@ def check_gated(body: GateIn, x_diablo_token: Optional[str] = Header(default=Non
     """Whether a call may run in its session, for a turn that read text from outside (hub/outside.py) and for a connector that
     writes to somebody: {"run", "said"}. A yes it had is used up."""
     who = session.whose(x_diablo_session)
-    if who is None and not devices.master_ok(x_diablo_token):
+    if who is None and not (devices.authorized(x_diablo_token) or {}).get("master"):
         raise HTTPException(status_code=403, detail="only a session of his brain may ask this")
     if who is not None:
         body = body.model_copy(update={"conv": who.conv, "guard": who.guard, "turn": who.turn, "persona": who.persona})
@@ -1383,7 +1411,7 @@ def check_gated(body: GateIn, x_diablo_token: Optional[str] = Header(default=Non
     ctx = toolcall.Call(brain="session", conv=body.conv, guard=body.guard, persona=body.persona or told.get("persona") or None,
                         turn=body.turn or told.get("turn") or None)
     own = toolcall.tools.BY_NAME.get(body.tool)
-    verdict = toolcall.gate.clear(own, body.arguments, ctx) if own else toolcall.gate.check(body.tool, body.arguments, ctx)
+    verdict = toolcall.gate.clear(own, body.arguments, ctx) if own else toolcall.gate.check(body.tool, body.arguments, ctx, body.cwd)
     return {"run": verdict.run, "said": verdict.said}
 
 
@@ -2215,6 +2243,8 @@ def write_setting(key: str, body: SettingIn, caller: dict = Depends(require_toke
     master = bool(caller.get("master"))
     if not master and app_settings.machine_only(key):
         raise HTTPException(status_code=403, detail="only the machine token changes this address")
+    if app_settings.held(key) and not devices.his(caller):
+        raise HTTPException(status_code=403, detail="this says who he is, so it changes only on a device he approved")
     before = components.showing()
     dropped = []
     if master:
@@ -2248,8 +2278,8 @@ def read_character(_: None = Depends(require_token)):
 
 @app.put("/v1/character")
 def write_character(body: CharacterIn, caller: dict = Depends(require_token)):
-    if caller.get("master"):
-        raise HTTPException(status_code=403, detail="only a paired device changes his character, never the machine token")
+    if not devices.his(caller):
+        raise HTTPException(status_code=403, detail="only a device he approved changes his character, never the machine token")
     return {"text": character.save(body.text), "default": character.DEFAULT, "refused": character.refused()}
 
 

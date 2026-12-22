@@ -7,7 +7,7 @@ import uuid
 
 import httpx
 
-from . import db, deliver, devices, gate, lockguard, memory, owner, personas, questions, session, talk, tasks, toolcall
+from . import db, deliver, devices, gate, lockguard, memory, outside, owner, personas, questions, session, talk, tasks, toolcall
 from .config import get_config
 
 logger = logging.getLogger("diablo.mcp")
@@ -253,7 +253,7 @@ def hub_question(card, conv, ttl_s=None, post=None):
     except (httpx.ConnectError, httpx.ConnectTimeout) as error:
         logger.info("hub not reachable for a question: %s", error)
         try:
-            return questions.ask(conv, card, ttl_s=ttl_s, origin=turn_origin(), **gate.noted(card, guard_conv()))
+            return questions.ask(conv, card, ttl_s=ttl_s, origin=turn_origin(), **outside.noted(card, guard_conv()))
         except ValueError:
             return None
     except httpx.HTTPError as error:

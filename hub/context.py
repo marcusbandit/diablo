@@ -22,7 +22,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import db, personas, settings
+from . import db, mailcode, personas, settings
 
 STATE = Path.home() / ".local" / "state" / "diablo" / "context.json"
 KEEP = 20
@@ -268,7 +268,7 @@ def turns(now=None, skip=None, limit=None, rows=None, horizon=None):
             turn = {"ts": message["ts"], "source": message["source"], "section": meta.get("section"), "said": None,
                     "threads": [], "ids": []}
             found.append(turn)
-        turn.update(reply=message["text"], did=str(meta.get("did") or ""), backend=str(meta.get("backend") or ""),
+        turn.update(reply=mailcode.hidden(message), did=str(meta.get("did") or ""), backend=str(meta.get("backend") or ""),
                     persona=personas.valid(meta.get("persona")) or turn.get("persona") or personas.DIABLO)
         if isinstance(meta.get("cut_off"), dict):
             turn["cut"] = meta["cut_off"]

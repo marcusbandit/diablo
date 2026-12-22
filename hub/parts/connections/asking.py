@@ -6,7 +6,7 @@ import struct
 import threading
 import time
 
-from ... import deliver, questions
+from ... import deliver, outside, questions
 from . import keyring, servers, store
 from .words import CARD
 
@@ -34,12 +34,14 @@ def simple(text, limit):
     return 0 < len(text) <= limit and store.plain(text, limit) == text
 
 
-def card(connection, tool, arguments):
-    """The question about one call, with all of what will be sent. Raises ValueError when that does not fit on a card."""
+def card(connection, tool, arguments, secret="", why=""):
+    """The question about one call, with all of what will be sent. secret: what secret-looking thing it holds, which no Always
+    covers. why: where the turn's text came from. Raises ValueError when that does not fit on a card."""
+    notes = [{"label": label, "value": value} for label, value in ((outside.HOLDS, secret[:1].upper() + secret[1:]), (outside.WHY, why)) if value]
     fields = [{"label": CARD["service"], "value": connection["name"]}, {"label": CARD["tool"], "value": tool["title"]}]
     texts = {name: value if isinstance(value, str) else json.dumps(value, ensure_ascii=False) for name, value in arguments.items()}
-    lines = len(texts) <= FIELDS_MOST and all(simple(name, questions.FIELD_LABEL_CHARS) and simple(text, questions.FIELD_VALUE_CHARS) for name, text in texts.items())
-    if lines and len({name.lower() for name in texts} | {field["label"].lower() for field in fields}) == len(texts) + len(fields):
+    lines = len(texts) + len(notes) <= FIELDS_MOST and all(simple(name, questions.FIELD_LABEL_CHARS) and simple(text, questions.FIELD_VALUE_CHARS) for name, text in texts.items())
+    if lines and len({name.lower() for name in texts} | {field["label"].lower() for field in fields + notes}) == len(texts) + len(fields) + len(notes):
         fields += [{"label": name, "value": text} for name, text in texts.items()]
         body = ""
     else:
@@ -47,10 +49,15 @@ def card(connection, tool, arguments):
     return {
         "header": connection["name"],
         "question": CARD["question"].format(tool=tool["title"], name=connection["name"]),
-        "options": [{"label": CARD["once"]}, {"label": CARD["always"]}, {"label": CARD["no"]}],
+        "options": [{"label": CARD["once"]}, *([] if secret else [{"label": CARD["always"]}]), {"label": CARD["no"]}],
         "allow_text": True,
-        "approval": {"fields": fields, "body": body, "approve": YES + 1},
+        "approval": {"fields": fields + notes, "body": body, "approve": YES + 1},
     }
+
+
+def always(question):
+    """Whether his answer is the Always of a card that has one."""
+    return len(question.get("options") or []) > NO and (question.get("answer") or {}).get("choices") == [ALWAYS]
 
 
 def said_yes(connection, tool, digest_now):
@@ -58,18 +65,19 @@ def said_yes(connection, tool, digest_now):
     for question_id in store.calls(connection["id"], tool["tool"], digest_now):
         question = questions.get(question_id) or {}
         answer = question.get("answer") or {}
-        if question.get("state") == "answered" and answer.get("choices") in ([YES], [ALWAYS]) and time.time() - float(answer.get("at") or 0) <= GOOD_S:
+        if question.get("state") == "answered" and (answer.get("choices") == [YES] or always(question)) and time.time() - float(answer.get("at") or 0) <= GOOD_S:
             return question_id if store.use_call(question_id) else None
     return None
 
 
-def ask(connection, tool, arguments, digest_now, turn):
+def ask(connection, tool, arguments, digest_now, turn, secret=""):
     """Asks him about one call. What the brain hears."""
     asking = turn.key or questions.turns.get(turn.conv)
     if asking and any(question.get("turn") == asking for question in questions.pending(turn.conv)):
         return ("Not run: another question of this turn already waits on him, and he gets one at a time. End your turn, and call this again after his answer.")
+    sources = outside.marks(turn.guard)
     try:
-        asked = questions.ask(turn.conv, card(connection, tool, arguments), turn=turn.key or None, origin=turn.origin, persona=turn.persona, paired=True)
+        asked = questions.ask(turn.conv, card(connection, tool, arguments, secret, outside.because(sources) if sources else ""), turn=turn.key or None, origin=turn.origin, persona=turn.persona, paired=True)
     except ValueError as error:
         return (f"Not run, and he cannot be asked about it: {error}. Send less at once, or tell him he can set this tool to Always allow "
                 "under Connections.")
@@ -81,8 +89,7 @@ def ask(connection, tool, arguments, digest_now, turn):
 
 def settled(question):
     """He answered: Always counts from here on."""
-    answer = question.get("answer") or {}
-    if question.get("state") == "answered" and answer.get("choices") == [ALWAYS] and store.allow_as_asked(question["id"]):
+    if question.get("state") == "answered" and always(question) and store.allow_as_asked(question["id"]):
         servers.changed_now()
 
 
