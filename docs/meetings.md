@@ -1,8 +1,55 @@
-# A seat in an online meeting
+# Online meetings
 
-Diablo can sit in a Google Meet, Zoom or Teams meeting as a guest: he hears everybody, can speak, and reads and writes the
-chat. The seat is a service on the machine of his browser (docs/browser.md), in `hub/parts/meetings/box`. What the hub and
-the service say to each other stands at the top of `box/service.py`.
+`hub/parts/meetings` has Diablo sit in a Google Meet, Zoom or Teams meeting for him, as a guest. He writes down what is said, answers
+when his name is said, and brings a document with the notes, the decisions and who does what. The conversation is the one of
+docs/dialogue.md, and the seat itself is a service beside his browser (docs/browser.md), described in the second half here.
+
+## How he comes to be in one
+
+`meeting_join` speaks to other people, so it asks with a card: which meeting, when, the name they see, the language, what he writes in
+the chat and what he may tell. The link comes from him or from an event in his calendar. Google, Outlook and calendar files keep the way
+into an online meeting in a field of its own, which the calendar part puts at the end of the note, so `calendar_find` shows it.
+
+With a time he joins by himself when it begins. One that began more than half an hour ago while the hub was off is left alone, and he
+says so. Meetings that come can be called off on the Meetings page. One at a time.
+
+## What he does there
+
+- He is called "Diablo, AI assistant for ...". On joining he writes in the chat what he is, for whom, that he takes notes, that no
+  sound is kept, and how to say no. Who comes later is told again, at most once a minute.
+- He speaks only when somebody says his name, out loud or in the chat, and then to that. He knows what was said in the meeting and what
+  the card says he may tell, and can agree to nothing.
+- When somebody says or writes that they want nothing written down, the words are deleted and he leaves. He says so in the chat, and
+  out loud only when they spoke to him.
+- He leaves when told, when the meeting ends, a minute and a half after everybody else is gone, after a quarter of an hour when nobody
+  came, and at the longest time (`meetings.most_hours`, 3).
+- What was said is a stranger's words for the brain (hub/outside.py), in `meeting_follow` and in the result.
+
+The owner follows it live in the web app and on his phone, has him say a line, and can have him leave.
+
+## Afterwards
+
+`notes.py` reads the words once and writes an artifact: when and who, decisions, who does what, what is open, and the notes by
+subject. The words themselves go after 90 days (`dialogue.keep_days`), as those of a call. A hub that restarts in the middle leaves the meeting
+and makes the notes from what it has. The hub holds its own restart back while he sits in one.
+
+## What the rules say
+
+The same as for a call (the sources stand in the pull request of the calls part). A recording in secret is what the Danish
+penal code forbids, and nobody here is left not knowing. A meeting at work is not a private errand, so the rules on personal data
+count: they are told on joining, can say no, and the words go after a while. Whoever holds the meeting may have rules of their own
+about assistants, and he only comes in when somebody lets him.
+
+## Trying it
+
+`python web/dev/fakehub.py` has a meeting with two people in it. Say "sit in the meeting" or "sit in the meeting tomorrow".
+`python -m evals.meeting` runs a whole one on this machine: computer voices, a real Chrome in a meeting page of its own, a real Whisper
+and the real mind.
+
+# The seat
+
+The seat is a service on the machine of his browser, in `hub/parts/meetings/box`. `setup.py` puts it there and keeps it the same as the
+hub's copy, and `seats.py` is the hub's end of the line. What the two say to each other stands at the top of `box/service.py`.
 
 ## What it is
 

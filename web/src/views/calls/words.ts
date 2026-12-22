@@ -39,8 +39,6 @@ export const WORDS = {
   limit: "Monthly limit",
   longest: "Longest call",
   minutes: "{n} min",
-  less: "Lower",
-  more: "Raise",
   abroad: "Numbers abroad",
   abroad_number: "Number with country code",
   abroad_price: "Price a minute",

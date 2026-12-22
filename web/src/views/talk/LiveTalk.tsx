@@ -17,7 +17,7 @@ export function Lasted({ since }: { since: number }) {
   return <time className="talk-lasted">{countdown(Math.max(0, now - since))}</time>;
 }
 
-export const called = (talk: Talk): string => fill(talk.began ? (W.with[talk.kind] ?? "{name}") : W.rings, { name: talk.title });
+export const called = (talk: Talk): string => fill((talk.began ? W.with : W.rings)[talk.kind] ?? "{name}", { name: talk.title });
 
 /** A conversation while it goes on: the words, a line for Diablo to say, and the end of it. */
 export function LiveTalk({ talk }: { talk: Talk }) {

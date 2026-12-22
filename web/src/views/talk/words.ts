@@ -1,9 +1,9 @@
 /** The words of a conversation he has with somebody else, a call or a meeting. */
 export const WORDS = {
   with: { call: "On the phone with {name}", meeting: "In {name}" } as Record<string, string>,
-  rings: "Calling {name}",
+  rings: { call: "Calling {name}", meeting: "Joining {name}" } as Record<string, string>,
   you: "Your words",
-  they: "They",
+  they: "Someone",
   he: "Diablo",
   say: "Say this",
   say_field: "A line for Diablo to say",
@@ -13,4 +13,6 @@ export const WORDS = {
   forgotten: "The words are deleted",
   no_words: "No words kept",
   loading: "Loading",
+  less: "Lower",
+  more: "Raise",
 };

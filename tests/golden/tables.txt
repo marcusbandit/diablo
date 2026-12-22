@@ -23,6 +23,8 @@ CREATE INDEX messages_client ON messages ((CASE WHEN json_valid(meta) THEN json_
 CREATE INDEX messages_counted ON messages (source, (CASE WHEN meta IS NOT NULL AND json_valid(meta) AND lower(trim(COALESCE(json_extract(meta, '$.persona'), ''))) = 'milim' THEN 'milim' ELSE 'diablo' END), COALESCE((CASE WHEN json_valid(meta) THEN json_extract(meta, '$.section') END), '')) WHERE (meta IS NULL OR NOT json_valid(meta) OR json_extract(meta, '$.superseded_by') IS NULL)
 CREATE INDEX messages_gone_id ON messages_gone (id)
 CREATE INDEX messages_ts ON messages (ts)
+CREATE INDEX online_meetings_created ON online_meetings (created)
+CREATE INDEX online_meetings_state ON online_meetings (state)
 CREATE INDEX order_seen_at ON order_seen (order_id, at)
 CREATE INDEX phone_calls_created ON phone_calls (created)
 CREATE INDEX phone_calls_state ON phone_calls (state)
@@ -54,6 +56,7 @@ index sqlite_autoindex_health_records_1
 index sqlite_autoindex_japanese_cards_1
 index sqlite_autoindex_japanese_words_1
 index sqlite_autoindex_meal_in_1
+index sqlite_autoindex_online_meetings_1
 index sqlite_autoindex_order_hooks_1
 index sqlite_autoindex_order_seen_1
 index sqlite_autoindex_order_things_1
@@ -135,6 +138,7 @@ table messages_fts_data
 table messages_fts_docsize
 table messages_fts_idx
 CREATE TABLE messages_gone ( gone_id INTEGER PRIMARY KEY AUTOINCREMENT, id INTEGER, ts REAL, source TEXT, role TEXT, text TEXT, meta TEXT, expressive TEXT, voiced TEXT, gone_at REAL )
+CREATE TABLE online_meetings ( id TEXT PRIMARY KEY, state TEXT NOT NULL, link TEXT NOT NULL, service TEXT NOT NULL, title TEXT NOT NULL, asked TEXT NOT NULL, at REAL NOT NULL, dialogue TEXT NOT NULL DEFAULT '', artifact TEXT NOT NULL DEFAULT '', people TEXT NOT NULL DEFAULT '[]', problem TEXT NOT NULL DEFAULT '', result TEXT NOT NULL DEFAULT '', created REAL NOT NULL, joined REAL, ended REAL )
 CREATE TABLE order_calls ( id INTEGER PRIMARY KEY AUTOINCREMENT, hook INTEGER NOT NULL, at REAL NOT NULL, state TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', mark TEXT NOT NULL DEFAULT '' )
 CREATE TABLE order_hooks ( id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, mark TEXT NOT NULL UNIQUE, created REAL NOT NULL )
 CREATE TABLE order_later ( id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, run TEXT NOT NULL, what TEXT NOT NULL, data TEXT NOT NULL, at REAL NOT NULL, state TEXT NOT NULL DEFAULT 'held', question TEXT NOT NULL DEFAULT '' )

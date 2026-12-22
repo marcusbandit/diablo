@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from hub.parts.browser.box import outside
+from hub.parts.meetings import seats
 from hub.parts.meetings.box import parcel, rooms, sound
 
 try:
@@ -347,6 +348,36 @@ class ARealMeeting(Served):
 
     def nothing_is_left(self):
         self.assertEqual(list(self.home.glob("guest-*")), [])
+
+    async def test_the_line_of_the_hub_sits_in_it_too(self):
+        await self.with_others()
+        await self.others.come("Robin Example")
+        address = f"http://127.0.0.1:{self.port}"
+        for where in (mock.patch.object(seats, "address", lambda: address), mock.patch.object(seats, "key", lambda: KEY)):
+            self.enterContext(where)
+        line = await seats.join("https://meet.example.com/room/open", "Diablo, an assistant", "I take notes for Alex")
+        said, heard = fakemeeting.voice("Diablo, when is Alex back"), bytearray()
+
+        async def listen():
+            async for piece in line.heard():
+                heard.extend(piece)
+
+        listening = asyncio.create_task(listen())
+        while not line.names or self.meeting.wrote != ["I take notes for Alex"]:
+            await asyncio.sleep(0.05)
+        at, start = len(heard), await self.others.say("Robin Example", said)
+        await asyncio.sleep(max(0, start + len(said) / 16000 + 1 - time.time()))
+        self.assertEqual(line.speaker(), "Robin Example")
+        self.assertGreater(fakemeeting.alike(said, bytes(heard[at:]))[0], 0.9)
+        at = len(self.meeting.pcm)
+        line.play(said)
+        await asyncio.sleep(line.left() + 0.6)
+        self.assertGreater(fakemeeting.alike(said, bytes(self.meeting.pcm[at:]))[0], 0.9)
+        await line.write("I am leaving now")
+        await line.hang_up("limit")
+        await listening
+        self.assertEqual((line.ended, self.meeting.wrote[-1], self.meeting.left), ("limit", "I am leaving now", True))
+        self.nothing_is_left()
 
     async def test_he_sits_in_a_meeting_hears_and_is_heard(self):
         await self.with_others()
