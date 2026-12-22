@@ -38,7 +38,7 @@ class Case(unittest.TestCase):
         db.init(str(folder / "hub.db"))
         components.forget()
         self.addCleanup(components.forget)
-        self.enterContext(mock.patch.object(devices, "authorized", lambda token: {"master": True, "name": "hub"} if token == "hub-token" else {"id": 1, "name": "laptop"} if token == "his" else None))
+        self.enterContext(mock.patch.object(devices, "authorized", lambda token: {"master": True, "name": "hub"} if token == "hub-token" else {"master": False, "device": {"id": 1, "name": "laptop", "waits": None}} if token == "his" else None))
         self.client = TestClient(server.app)
         self.asked = []
         self.answers = {}

@@ -5,7 +5,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, StrictBool
 
-from ... import brainlist, components, events, settings, settingsinfo
+from ... import brainlist, components, devices, events, settings, settingsinfo
 from ...web import for_desk, require_token
 from . import catalog, making, store, tool
 
@@ -51,8 +51,8 @@ def pictures(caller: dict = Depends(require_token)):
 @router.put("/v1/pictures")
 def change(body: ChangeIn, caller: dict = Depends(require_token)):
     """Turns it on or off and sets the models and the daily limit. Anybody who may call the hub may turn it off; the rest is
-    his, on a device he paired, since it is his money."""
-    if caller.get("master") and body.model_dump(exclude_none=True) != {"on": False}:
+    his, on a device he approved, since it is his money."""
+    if not devices.his(caller) and body.model_dump(exclude_none=True) != {"on": False}:
         raise HTTPException(status_code=403, detail="Do this on a paired device.")
     wanted = {"pictures.model": body.model, "pictures.video_model": body.video_model,
               "pictures.day_cap": None if body.day_cap is None else f"{body.day_cap:g}"}

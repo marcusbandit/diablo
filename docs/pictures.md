@@ -7,7 +7,7 @@ artifact of the kind `image` or `video` (docs/artifacts.md), so a change to it i
 
 The Pictures page of the web app shows the models with their price, the daily limit and one button. Without a key it
 asks for the OpenRouter one first. Until the button is pressed no tool for it is offered to the brain. Only a device the
-owner paired may switch it on or change a model or the limit; the hub's own token may only switch it off.
+owner approved may switch it on or change a model or the limit; the hub's own token may only switch it off.
 
 | Setting | Default |
 |---|---|

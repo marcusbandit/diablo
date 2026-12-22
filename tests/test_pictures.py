@@ -66,6 +66,11 @@ class Provider:
 DONE = {"status": "completed", "unsigned_urls": ["https://openrouter.ai/api/v1/videos/job1/content?index=0"], "usage": {"cost": 0.36}}
 
 
+# The hub's own token, a device of his, and one that somebody paired with that token and he has not approved.
+CALLERS = {"hub-token": {"master": True}, "his": {"master": False, "device": {"id": 1, "name": "laptop", "waits": None}},
+           "waiting": {"master": False, "device": {"id": 2, "name": "a browser", "waits": 1.0}}}
+
+
 class Case(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -73,7 +78,7 @@ class Case(unittest.IsolatedAsyncioTestCase):
         db.init(str(folder / "hub.db"))
         components.forget()
         self.addCleanup(components.forget)
-        self.enterContext(mock.patch.object(devices, "authorized", lambda token: {"master": True, "name": "hub"} if token == "hub-token" else {"id": 1, "name": "laptop"} if token == "his" else None))
+        self.enterContext(mock.patch.object(devices, "authorized", CALLERS.get))
         self.provider = Provider()
         self.enterContext(mock.patch.object(providers, "client", lambda timeout: httpx.Client(transport=httpx.MockTransport(self.provider))))
         self.looks = []
@@ -127,9 +132,11 @@ class TurningItOn(Case):
 
     def test_only_a_device_of_his_turns_it_on_or_raises_the_limit(self):
         for body in ({"on": True}, {"day_cap": 50}, {"on": False, "day_cap": 50}, {"model": "openrouter:google/gemini-3-pro-image"}):
-            self.call("PUT", "/v1/pictures", 403, token="hub-token", **body)
+            for token in ("hub-token", "waiting"):
+                self.call("PUT", "/v1/pictures", 403, token=token, **body)
         for path, body in (("/v1/settings/pictures.day_cap", {"value": "50"}), ("/v1/settings-info/pictures.day_cap", {"value": "50"})):
-            self.assertEqual(self.client.put(path, headers={"X-Diablo-Token": "hub-token"}, json=body).status_code, 403, path)
+            for token in ("hub-token", "waiting"):
+                self.assertEqual(self.client.put(path, headers={"X-Diablo-Token": token}, json=body).status_code, 403, path)
         self.assertFalse(self.call("PUT", "/v1/pictures", token="hub-token", on=False)["on"])
 
     def test_without_a_key_it_stays_off(self):

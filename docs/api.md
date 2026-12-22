@@ -963,7 +963,7 @@ Pictures and videos he makes (docs/pictures.md, hub/parts/pictures). What was ma
   price, ready}` with its price in dollars for one picture or one second of video. `spent` is today's money, `checked` the
   day the prices were read. `recent` are the last twelve jobs, `{id, kind, state, model, title, expected, cost, problem,
   artifact, version, created}`: `state` is `running`, `done`, `failed` or `lost`, and `cost` is null while nobody knows it.
-- `PUT /v1/pictures` with any of `{on, model, video_model, day_cap}` answers with the same. Paired devices only, except
+- `PUT /v1/pictures` with any of `{on, model, video_model, day_cap}` answers with the same. Only devices he approved, except
   `{"on": false}`. 409 when there is no key for it.
 - `POST /v1/pictures/make` with `{arguments, conv, turn, persona}` makes a picture and answers `{text}`, for hub/mcp_server.py.
 

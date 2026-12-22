@@ -5,7 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from . import keys, parts, settingsinfo
+from . import devices, keys, parts, settingsinfo
 from .brainroutes import _told
 from .web import require_token
 
@@ -34,8 +34,8 @@ def read_settings(all: bool = False):
 
 @router.put("/v1/settings-info/{key}")
 def write_setting(key: str, body: ValueIn, caller: dict = Depends(require_token)):
-    if caller.get("master") and parts.his_only(key, body.value):
-        raise HTTPException(status_code=403, detail="only a paired device changes this setting")
+    if parts.his_only(key, body.value) and not devices.his(caller):
+        raise HTTPException(status_code=403, detail="only a device he approved changes this setting")
     return _told(settingsinfo.save, key, body.value)
 
 
