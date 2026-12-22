@@ -6,21 +6,20 @@ turn he writes or says, to Diablo and to Milim alike, carries an [upcoming] line
 bedtime nudge (hub/parts/phone/bedtime.py) and a bedtime reminder (hub/parts/reminders/reminderfit.py) end on the first thing of
 the morning (sleep_words()).
 
-Three sources, each read cheaply and never allowed to break a turn. A source that could not be read is
+Two sources, each read cheaply and never allowed to break a turn. A source that could not be read is
 named on the line, so it never reads as a free morning:
 
     reminders   the remind CLI's active reminders, read at the first use, again in the background every
                 ROWS_S, and before the next turn once a reminder tool wrote (forget()). One-off
                 ones always; a repeating one (bedtime, wake, the daily routine) only when it is the very
                 next thing. A task is his own work for Diablo, never listed.
-    calendar    his Diablo calendar (hub/parts/study): a timed entry at its time, one with no time on
-                its day as all day.
-    google      his Google Calendar through its private iCal address, DIABLO_CALENDAR_ICS in local.env,
-                fetched in the background at the first use and every FEED_S after. Daily and weekly
-                repeats are expanded with their exceptions and moved occurrences; any other rule, or a
-                feed over FEED_MOST, makes the line say not every Google event is listed. Cancelled
-                events are left out. Without the address the line says Google is not read, so the brain
-                knows to look with its connector when it matters.
+    calendar    what the parts that keep a calendar hold (the hook "calendar"): his exams, deadlines and
+                events (hub/parts/study), and the copy of his own calendars (hub/parts/calendar), so no
+                turn waits for the network. A timed entry stands at its time, one with no time on its
+                day as all day. The same thing in two of them is there once.
+    how far     the hook "calendars read" says whether a Google calendar is among them, whether all of it
+                could be read and what was not reached for a while. Without Google the line says so, and
+                the brain knows to look with its connector when it matters.
 
 The window is upcoming.horizon_h hours (24). The first plan for sleep is the first timed thing within
 upcoming.sleep_h hours (12) that is not a repeating reminder. upcoming.enabled off drops the line and the
@@ -32,25 +31,20 @@ import logging
 import re
 import threading
 import time
-import urllib.request
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from . import localenv, owner, parts, settings
+from . import owner, parts, settings
 
 logger = logging.getLogger(__name__)
 
 ZONE = owner.zone()
-FEED_KEY = "DIABLO_CALENDAR_ICS"
-FEED_S = 900
 ROWS_S = 120
-FEED_TIMEOUT_S = 5
-FEED_MOST = 4 * 1024 * 1024
 MOST = 6
 TITLE_MOST = 80
+SOURCE_MOST = 40
+PLAIN = str.maketrans("[]", "()")
 KINDS = {"exam": "exam", "deadline": "deadline", "event": "event"}
 SLEEP_RE = re.compile(r"\b(?:lights?[\s-]*(?:out|off)|bedtime|(?:go|get|head|off)\s+to\s+bed|sleep\w*|asleep)\b", re.I)
 SENTENCE_RE = re.compile(r"^(.+?[.!?])(?:\s|$)")
-
 
 
 def _number(key, default):
@@ -84,6 +78,11 @@ def item(at, title, source, once=True, day=None, repeats=None):
             "source": source, "once": once, "repeats": (not once) if repeats is None else repeats}
 
 
+def bare(title):
+    """A title as it is compared, so "exam: Algebra" and "Algebra exam" are one."""
+    return " ".join(sorted(set(re.findall(r"\w+", str(title).lower())) - set(KINDS))) or str(title).lower()
+
+
 def from_reminders(rows):
     out = []
     for row in rows or []:
@@ -106,204 +105,36 @@ def from_calendar(entries):
             continue
         kind = KINDS.get(entry.get("kind"), "event")
         title = f"{kind}: {entry.get('title')}" if kind != "event" else entry.get("title")
+        source = "calendar"
+        if entry.get("source"):
+            source, title = (clip(str(text).translate(PLAIN), limit) for text, limit in ((entry["source"], SOURCE_MOST), (title, TITLE_MOST)))
+        repeats = bool(entry.get("repeats"))
+        if entry.get("starts") is not None:
+            out.append(item(dt.datetime.fromtimestamp(entry["starts"], ZONE), title, source, repeats=repeats))
+            continue
         clock = re.fullmatch(r"(\d{2}):(\d{2})", str(entry.get("at") or ""))
         if clock:
             at = dt.datetime(day.year, day.month, day.day, int(clock[1]), int(clock[2]), tzinfo=ZONE)
-            out.append(item(at, title, "calendar"))
+            out.append(item(at, title, source, repeats=repeats))
             continue
         try:
             last = dt.date.fromisoformat(str(entry.get("until") or "")) if entry.get("until") else day
         except ValueError:
             last = day
-        out.append(dict(item(None, title, "calendar", day=day), last=last))
+        out.append(dict(item(None, title, source, day=day, repeats=repeats), last=last))
     return out
-
-
-def unfold(text):
-    lines = []
-    for raw in str(text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n"):
-        if raw[:1] in (" ", "\t") and lines:
-            lines[-1] += raw[1:]
-        else:
-            lines.append(raw)
-    return lines
-
-
-def unescape(value):
-    return re.sub(r"\\([\\;,nN])", lambda m: "\n" if m[1] in "nN" else m[1], value)
-
-
-def ics_time(params, value):
-    """(aware datetime, None) for a timed value, (None, date) for an all-day one, (None, None) when unread."""
-    value = value.strip()
-    try:
-        if params.get("VALUE") == "DATE" or re.fullmatch(r"\d{8}", value):
-            return None, dt.datetime.strptime(value[:8], "%Y%m%d").date()
-        moment = dt.datetime.strptime(value.rstrip("Z")[:15], "%Y%m%dT%H%M%S")
-    except ValueError:
-        return None, None
-    if value.endswith("Z"):
-        return moment.replace(tzinfo=dt.timezone.utc), None
-    try:
-        zone = ZoneInfo(params["TZID"]) if params.get("TZID") else ZONE
-    except (ZoneInfoNotFoundError, ValueError):
-        zone = ZONE
-    return moment.replace(tzinfo=zone), None
-
-
-def moment_key(at, day):
-    return at.timestamp() if at is not None else day
-
-
-def parse_ics(text):
-    """The events of an iCalendar feed as dicts: start (at, day), end day, title, rule, the exceptions,
-    the occurrence a moved one replaces (moved), uid and whether it is cancelled."""
-    out, event = [], None
-    for line in unfold(text):
-        if line == "BEGIN:VEVENT":
-            event = {"title": "busy", "rule": "", "except": set(), "uid": "", "moved": None, "cancelled": False}
-            continue
-        if line == "END:VEVENT":
-            if event is not None and event.get("start", (None, None)) != (None, None):
-                out.append(event)
-            event = None
-            continue
-        if event is None or ":" not in line:
-            continue
-        head, value = line.split(":", 1)
-        name, *rest = head.split(";")
-        params = {k.upper(): v.strip('"') for k, v in (part.split("=", 1) for part in rest if "=" in part)}
-        name = name.upper()
-        if name == "DTSTART":
-            event["start"] = ics_time(params, value)
-        elif name == "DTEND":
-            event["end"] = ics_time(params, value)[1]
-        elif name == "SUMMARY":
-            event["title"] = unescape(value) or "busy"
-        elif name == "RRULE":
-            event["rule"] = value.strip()
-        elif name == "EXDATE":
-            for each in value.split(","):
-                event["except"].add(moment_key(*ics_time(params, each)))
-        elif name == "RECURRENCE-ID":
-            event["moved"] = moment_key(*ics_time(params, value))
-        elif name == "UID":
-            event["uid"] = value.strip()
-        elif name == "STATUS":
-            event["cancelled"] = value.strip().upper() == "CANCELLED"
-    return out
-
-
-WEEKDAYS = ("MO", "TU", "WE", "TH", "FR", "SA", "SU")
-STEPS_MOST = 20000
-
-
-def occurrences(event, last_day):
-    """The start dates of a daily or weekly repeat up to last_day, from its first. None for any other rule."""
-    rule = dict(part.split("=", 1) for part in event["rule"].upper().split(";") if "=" in part)
-    if rule.get("FREQ") not in ("DAILY", "WEEKLY") or set(rule) - {"FREQ", "INTERVAL", "UNTIL", "COUNT", "BYDAY", "WKST"}:
-        return None
-    at, first = event["start"]
-    first = first or at.date()
-    try:
-        every = max(1, int(rule.get("INTERVAL") or 1))
-        count = int(rule["COUNT"]) if rule.get("COUNT") else None
-        days = sorted({WEEKDAYS.index(d[-2:]) for d in rule["BYDAY"].split(",")}) if rule.get("BYDAY") else [first.weekday()]
-    except ValueError:
-        return None
-    until = None
-    if rule.get("UNTIL"):
-        until_at, until_day = ics_time({}, rule["UNTIL"])
-        until = until_day or until_at.astimezone(at.tzinfo if at is not None else ZONE).date()
-    out, made, step = [], 0, 0
-    while step < STEPS_MOST:
-        if rule["FREQ"] == "DAILY":
-            batch = [first + dt.timedelta(days=step * every)]
-        else:
-            week = first - dt.timedelta(days=first.weekday()) + dt.timedelta(weeks=step * every)
-            batch = [week + dt.timedelta(days=d) for d in days]
-        step += 1
-        for day in batch:
-            if day < first:
-                continue
-            if day > last_day or (until is not None and day > until) or (count is not None and made >= count):
-                return out
-            made += 1
-            out.append(day)
-    return out
-
-
-def expand(events, now, horizon):
-    """(items, whether every event could be read) for the window from now. A repeating event gives each of
-    its occurrences, less its exceptions and the ones moved by another event of the same uid."""
-    first_day = dt.datetime.fromtimestamp(now, ZONE).date() - dt.timedelta(days=1)
-    last_day = dt.datetime.fromtimestamp(now + horizon, ZONE).date() + dt.timedelta(days=1)
-    moved = {}
-    for event in events:
-        if event["moved"] is not None and event["uid"]:
-            moved.setdefault(event["uid"], set()).add(event["moved"])
-    out, whole = [], True
-    for event in events:
-        if event["cancelled"] and event["moved"] is None:
-            continue
-        at, day = event["start"]
-        span = max(0, ((event.get("end") or day) - day).days - 1) if day is not None else 0
-        if not event["rule"] or event["moved"] is not None:
-            starts = [] if event["cancelled"] else [(at, day)]
-        else:
-            dates = occurrences(event, last_day)
-            if dates is None:
-                whole = False
-                continue
-            skip = event["except"] | moved.get(event["uid"], set())
-            starts = []
-            for each in dates:
-                if each < first_day - dt.timedelta(days=span):
-                    continue
-                when = (dt.datetime.combine(each, at.timetz().replace(tzinfo=None)).replace(tzinfo=at.tzinfo), None) \
-                    if at is not None else (None, each)
-                if moment_key(*when) not in skip:
-                    starts.append(when)
-        for when_at, when_day in starts:
-            found = item(when_at, event["title"], "google", day=when_day, repeats=bool(event["rule"]))
-            if when_day is not None:
-                found["last"] = when_day + dt.timedelta(days=span)
-            out.append(found)
-    return out, whole
-
-
-def from_ics(text, now=None, horizon=None):
-    """The events of an iCalendar feed in the window from now, as items."""
-    now = time.time() if now is None else now
-    return expand(parse_ics(text), now, horizon_s() if horizon is None else horizon)[0]
-
-
-def feed_url():
-    return localenv.get(FEED_KEY).strip()
-
-
-def fetch(url):
-    """The feed's events, or None when it is bigger than FEED_MOST: a cut feed could miss what is next."""
-    request = urllib.request.Request(url, headers={"User-Agent": "diablo-hub"})
-    with urllib.request.urlopen(request, timeout=FEED_TIMEOUT_S) as answer:
-        body = answer.read(FEED_MOST + 1)
-    if len(body) > FEED_MOST:
-        logger.warning("upcoming: the calendar feed is over %d bytes, so it is not used", FEED_MOST)
-        return None
-    return parse_ics(body.decode("utf-8", "replace"))
 
 
 class Behind:
     """A value read again in the background once it is older than seconds, so a turn never waits on a slow
-    source it has read before. With wait_first, the first read and the one after forget() happen in the
-    caller's thread; without, the caller gets None until the background read lands. make() returns None when
-    it failed: the last good value stays, and a failed first read is tried again after seconds."""
+    source it has read before. The first read and the one after forget() happen in the caller's thread.
+    make() returns None when it failed: the last good value stays, and a failed first read is tried again
+    after seconds."""
 
-    def __init__(self, seconds, make, name, wait_first=True):
+    def __init__(self, seconds, make, name):
         self.seconds = seconds
         self.make = make
         self.name = name
-        self.wait_first = wait_first
         self.lock = threading.Lock()
         self.value = None
         self.at = None
@@ -328,7 +159,7 @@ class Behind:
         with self.lock:
             have = self.value is not None
             stale = self.at is None or time.monotonic() - self.at > self.seconds
-            here = stale and not have and self.wait_first
+            here = stale and not have
             behind = stale and not here and not self.busy
             if behind:
                 self.busy = True
@@ -345,38 +176,16 @@ class Behind:
             self.value, self.at, self.busy, self.round = None, None, False, self.round + 1
 
 
-def _read_feed():
-    url = feed_url()
-    events = fetch(url) if url else None
-    return (url, events) if events is not None else None
-
-
 def _read_rows():
     return next((read() for read in parts.hooks("reminders ahead")), None)
 
 
-_feed = Behind(FEED_S, lambda: _read_feed(), "the calendar feed", wait_first=False)
 _rows = Behind(ROWS_S, lambda: _read_rows(), "the reminders")
 
 
 def forget():
     """A reminder was added, changed or cancelled: the next turn reads them again before it goes on."""
     _rows.forget()
-
-
-def from_google(now=None):
-    """(the feed's items in the window, whether all of them could be read), or None when there is no feed
-    or it was never read."""
-    url = feed_url()
-    if not url:
-        return None
-    found = _feed.get()
-    if found is not None and found[0] != url:
-        _feed.forget()
-        found = _feed.get()
-    if found is None or found[0] != url:
-        return None
-    return expand(found[1], time.time() if now is None else now, horizon_s())
 
 
 def _reminder_rows():
@@ -390,13 +199,19 @@ def _calendar_rows(first, last):
     return [entry for hook in parts.hooks("calendar") for entry in hook(first.isoformat(), last.isoformat())]
 
 
-UNREAD = {"reminders": "His reminders could not be read.", "calendar": "His Diablo calendar could not be read.",
-          "google": "His Google Calendar is not read here.", "google_part": "Not every Google event is listed."}
+def _read_state():
+    """How far the parts that read his own calendars got: {google, whole, late} of each."""
+    return [hook() for hook in parts.hooks("calendars read")]
 
 
-def gather(now=None, rows=None, entries=None, google=False):
-    """(items, what could not be read, as UNREAD keys). rows and entries stand in for the reminders and the
-    calendar; google=False reads the feed, else it is the feed's (items, whole) or None for none."""
+UNREAD = {"reminders": "His reminders could not be read.", "calendar": "His calendar could not be read.",
+          "google": "His Google Calendar is not read here.", "part": "Not every event of his calendars is listed.",
+          "late": "His calendars were last read over an hour ago."}
+
+
+def gather(now=None, rows=None, entries=None, read=None):
+    """(items, what could not be read, as UNREAD keys). rows, entries and read stand in for the reminders, the
+    calendars and how far those were read."""
     now = time.time() if now is None else now
     today = dt.datetime.fromtimestamp(now, ZONE).date()
     last = dt.datetime.fromtimestamp(now + horizon_s(), ZONE).date()
@@ -411,20 +226,12 @@ def gather(now=None, rows=None, entries=None, google=False):
         unread.append("reminders")
     try:
         found += from_calendar(_calendar_rows(today, last) if entries is None else entries)
+        read = _read_state() if read is None else read
+        unread += [key for key, is_so in (("google", not any(each["google"] for each in read)), ("part", not all(each["whole"] for each in read)),
+                                          ("late", any(each["late"] for each in read))) if is_so]
     except Exception:
         logger.exception("upcoming: the calendar could not be read")
         unread.append("calendar")
-    try:
-        events = from_google(now) if google is False else google
-    except Exception:
-        logger.exception("upcoming: the calendar feed failed")
-        events = None
-    if events is None:
-        unread.append("google")
-    else:
-        found += events[0]
-        if not events[1]:
-            unread.append("google_part")
     return found, unread
 
 
@@ -439,7 +246,7 @@ def choose(found, now):
     whole = [f for f in found if f["at"] is None and f["day"] <= last and f.get("last", f["day"]) >= today]
     seen, out = set(), []
     for f in timed + sorted(whole, key=lambda f: f["day"]):
-        key = (f["at"] or f["day"], f["title"].lower())
+        key = (f["at"] or f["day"], bare(f["title"]))
         if key not in seen:
             seen.add(key)
             out.append(f)
@@ -499,14 +306,13 @@ def note(now=None, **sources):
 
 def first_plan(now=None, **sources):
     """(the first timed thing within upcoming.sleep_h hours that is no repeating reminder, or None; whether
-    that is known). Not known when the reminders or the calendar could not be read, or a Google feed that
-    is set up could not be read whole. A Google Calendar that is not set up was never known to the hub."""
+    that is known). Not known when the reminders or a calendar he connected could not be read whole. A Google
+    Calendar that is not connected was never known to the hub."""
     now = time.time() if now is None else now
     found, unread = gather(now, **sources)
     end = now + min(sleep_s(), horizon_s())
     plan = next((f for f in choose(found, now) if f["at"] is not None and f["once"] and f["at"].timestamp() <= end), None)
-    google_unknown = "google_part" in unread or ("google" in unread and feed_url())
-    return plan, plan is not None or not ({"reminders", "calendar"} & set(unread) or google_unknown)
+    return plan, plan is not None or not {"reminders", "calendar", "part"} & set(unread)
 
 
 def span_words(seconds):

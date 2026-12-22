@@ -1,14 +1,46 @@
 # Diablo's calendar
 
-Plans over time that the hub keeps itself (`hub/parts/study/calendar.py`). It never reads or writes
-Google Calendar. Two things are in it so far: dated entries, and a study plan.
+Two parts keep it. `hub/parts/calendar` holds a copy of the owner's own calendars, whichever service they
+are at. `hub/parts/study` keeps what only Diablo knows: dated entries such as exams and deadlines, and a
+study plan. Whoever asks what is coming up gets both as one.
+
+## His own calendars
+
+The part is on once an account is connected, and everything else works without it.
+
+| Kind | What he gives | Reads | Writes |
+|---|---|---|---|
+| `caldav` | an address, a name and an app password: iCloud, Fastmail, Nextcloud, mailbox.org | yes | yes |
+| `ics` | a secret iCal address | yes | no |
+
+`DIABLO_CALENDAR_ICS` in the hub's local.env is one more `ics` account, with the id `feed`, there while the
+address is. Google takes no app password over CalDAV, so its way in without a sign in is the secret address.
+
+- **The copy** (`store.py`). `syncing.py` reads every account again after five minutes, an `ics` one after
+  fifteen, and replaces the window of each calendar in one step: a month back and 400 days ahead. So a
+  question never waits for the network, a calendar is never half there, and with the network down the last
+  copy answers. A calendar not reached for an hour is named as such on the `[upcoming]` line.
+- **Repeats** (`repeats.py`, `ics.py`). Every occurrence in the window is a row of its own, with its
+  exceptions, extra dates and moved occurrences. A rule stands on the clock of its zone, so nine in the
+  morning stays nine over both changes of the hour. A zone only the file knows, such as Outlook's
+  "W. Europe Standard Time", is read from the file. A rule nobody here reads (`BYWEEKNO`, by the hour)
+  keeps its first day, and the line says not every event is listed.
+- **Twice the same** (`agenda.py`). Events with the same start and the same iCal id or title are one, also when
+  one is Diablo's own exam. The one he may change stands for the others. What he declined is left out.
+- **Keys** stand in the file of his connections (`hub/parts/connections/keyring.py`) under
+  `calendar-<account>`, never in the database, an answer, a log or a prompt. A password goes only to the
+  server he named and to hosts beside it, such as iCloud's `p01-caldav`.
+- What a calendar says is what others wrote. Square brackets in a title become round ones on the
+  `[upcoming]` line, so a title cannot pose as a note of the hub.
+
+The routes are in docs/api.md, "Calendars".
 
 ## Dated entries
 
 One row each in `calendar_entries`: `kind` (`exam`, `deadline`, `event`), `title`, `day`, `until` for
 something over several days, `at` for a time, `ref` (the course an exam belongs to), `note` and
 `unconfirmed`. The tools are `calendar_add` (an `id` changes one), `calendar_list` and
-`calendar_remove`.
+`calendar_remove`. They are kept by `hub/parts/study/calendar.py` and never go to his own calendars.
 
 Entries in the next day also ride on the `[upcoming]` line of every turn of his (hub/upcoming.py, docs/proactive.md "The morning's plan").
 

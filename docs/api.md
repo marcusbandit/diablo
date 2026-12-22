@@ -924,6 +924,20 @@ publishes `{"kind": "skills"}`. A desk on stream does not see a skill whose name
 
 A text that hub/skillbook.py refuses is a 400 with the reason in plain words.
 
+## Calendars
+
+His own calendars (docs/calendar.md, hub/parts/calendar). Every change answers with the whole list and publishes
+`{"kind": "calendars"}`. A refusal is a 400 with the reason in plain words, 403 when only a paired device may do it and 409 on a
+standby. No answer holds a password or a secret address.
+
+- `GET /v1/calendars` answers `{"accounts": [{id, kind, name, user, problem, signed_out, checked, fixed, calendars: [{id, name,
+  color, shown, writes}]}]}`. `problem` says in words why it could not be read last time; `fixed` is the one set in local.env.
+- `POST /v1/calendars` with `{kind: "caldav", address, user, password, name?}` or `{kind: "ics", address, name?}` reads it and keeps
+  it once it answered. Paired devices only.
+- `DELETE /v1/calendars/{id}` lets it go with its copy and its key. Paired devices only.
+- `POST /v1/calendars/{id}/check` reads it now.
+- `PATCH /v1/calendars/{id}/{calendar}` with any of `{shown, color}`, `color` as `#rrggbb`.
+
 ## Connections
 
 MCP servers the owner added (docs/connections.md, hub/parts/connections). Every change answers with the whole list and publishes

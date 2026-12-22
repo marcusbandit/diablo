@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from hub import brains, db, personas, settings, upcoming
 
 ZONE = ZoneInfo("Europe/Berlin")
-FEED = "https://calendar.example.com/private.ics"
+READ = [{"google": True, "whole": True, "late": []}]
 
 
 def ts(day, hour, minute=0):
@@ -29,13 +29,6 @@ def reminder(text, day, hour, minute=0, recurrence="none", kind="remind", status
     return {"text": text, "next_due_utc": utc(day, hour, minute), "recurrence": recurrence, "kind": kind, "status": status}
 
 
-def ics(*events):
-    lines = ["BEGIN:VCALENDAR"]
-    for event in events:
-        lines += ["BEGIN:VEVENT", *event, "END:VEVENT"]
-    return "\r\n".join(lines + ["END:VCALENDAR"])
-
-
 NIGHT = ts(19, 2, 30)
 ROWS = [
     reminder("Lights out. Finish the chapter.", 20, 2, 0, recurrence="daily"),
@@ -44,17 +37,12 @@ ROWS = [
     reminder("Check the build and tell him", 19, 7, 0, kind="task"),
     reminder("Water the plants", 21, 9, 0),
 ]
-ICS = ics(
-    ["DTSTART;TZID=Europe/Berlin:20261219T130000", "SUMMARY:Dentist\\, Example Street 12"],
-    ["DTSTART:20261219T150000Z", "SUMMARY:Coffee with Alex Exa", " mple"],
-    ["UID:lecture", "DTSTART;TZID=Europe/Berlin:20261205T100000", "RRULE:FREQ=WEEKLY;BYDAY=SA", "SUMMARY:Lecture"],
-    ["DTSTART;TZID=Europe/Berlin:20261219T110000", "STATUS:CANCELLED", "SUMMARY:Cancelled lunch"],
-    ["DTSTART;VALUE=DATE:20261217", "DTEND;VALUE=DATE:20261224", "SUMMARY:Holiday"],
-)
+def theirs(title, start=None, day="2026-12-19", until="", source="Home", repeats=False):
+    return {"kind": "event", "title": title, "day": day, "until": until, "at": "", "starts": start, "source": source, "repeats": repeats, "unconfirmed": False}
 
 
-def google(text=ICS, now=NIGHT):
-    return upcoming.expand(upcoming.parse_ics(text), now, 24 * 3600)
+OWN = [theirs("Dentist, Example Street 12", ts(19, 13)), theirs("Coffee with Alex Example", ts(19, 16)), theirs("Lecture", ts(19, 10), repeats=True),
+       theirs("Holiday", day="2026-12-17", until="2026-12-23")]
 
 
 class Base(unittest.TestCase):
@@ -62,9 +50,8 @@ class Base(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         db.init(str(Path(self.tmp.name) / "diablo.db"))
-        for cached in (upcoming._feed, upcoming._rows):
-            cached.forget()
-            self.addCleanup(cached.forget)
+        upcoming._rows.forget()
+        self.addCleanup(upcoming._rows.forget)
 
 
 class SourcesCase(Base):
@@ -87,100 +74,18 @@ class SourcesCase(Base):
         self.assertEqual(found[1]["last"], dt.date(2026, 12, 20))
         self.assertEqual(len(found), 2)
 
-    def test_the_feed_gives_one_offs_repeats_and_whole_days(self):
-        found, whole = google()
-        self.assertTrue(whole)
-        titles = [f["title"] for f in found]
-        self.assertIn("Dentist, Example Street 12", titles)
-        self.assertIn("Coffee with Alex Example", titles)
-        self.assertNotIn("Cancelled lunch", titles)
-        lecture = [f for f in found if f["title"] == "Lecture"]
-        self.assertEqual([f["at"] for f in lecture], [dt.datetime(2026, 12, 19, 10, 0, tzinfo=ZONE)])
-        self.assertTrue(lecture[0]["once"] and lecture[0]["repeats"])
-        coffee = next(f for f in found if f["title"].startswith("Coffee"))
-        self.assertEqual(coffee["at"].astimezone(ZONE).hour, 16)
-        holiday = next(f for f in found if f["title"] == "Holiday")
-        self.assertEqual((holiday["day"], holiday["last"]), (dt.date(2026, 12, 17), dt.date(2026, 12, 23)))
-
-    def test_repeats_honour_exceptions_moves_intervals_and_ends(self):
-        text = ics(
-            ["UID:standup", "DTSTART;TZID=Europe/Berlin:20261201T090000", "RRULE:FREQ=DAILY",
-             "EXDATE;TZID=Europe/Berlin:20261219T090000", "SUMMARY:Standup"],
-            ["UID:gym", "DTSTART;TZID=Europe/Berlin:20261201T070000", "RRULE:FREQ=DAILY", "SUMMARY:Gym"],
-            ["UID:gym", "RECURRENCE-ID;TZID=Europe/Berlin:20261219T070000",
-             "DTSTART;TZID=Europe/Berlin:20261219T120000", "SUMMARY:Gym"],
-            ["UID:club", "DTSTART;TZID=Europe/Berlin:20261205T180000", "RRULE:FREQ=WEEKLY;INTERVAL=2", "SUMMARY:Club"],
-            ["UID:old", "DTSTART;TZID=Europe/Berlin:20261201T080000", "RRULE:FREQ=DAILY;UNTIL=20261210T000000Z",
-             "SUMMARY:Old course"],
-            ["UID:few", "DTSTART;TZID=Europe/Berlin:20261216T080000", "RRULE:FREQ=DAILY;COUNT=3", "SUMMARY:Short course"],
-        )
-        found, whole = google(text)
-        self.assertTrue(whole)
-        window = [f for f in upcoming.choose(found, NIGHT)]
-        names = [(f["title"], f["at"].astimezone(ZONE).strftime("%d %H:%M")) for f in window]
-        self.assertNotIn(("Standup", "19 09:00"), names)
-        later = [(f["title"], f["at"].astimezone(ZONE).strftime("%d %H:%M")) for f in upcoming.choose(found, ts(19, 12, 0))]
-        self.assertIn(("Standup", "20 09:00"), later)
-        self.assertNotIn(("Gym", "19 07:00"), names)
-        self.assertIn(("Gym", "19 12:00"), names)
-        self.assertIn(("Club", "19 18:00"), names)
-        self.assertNotIn("Old course", [n for n, _ in names])
-        self.assertNotIn("Short course", [n for n, _ in names])
-
-    def test_a_rule_it_cannot_expand_says_so(self):
-        found, whole = google(ics(["DTSTART;TZID=Europe/Berlin:20261119T080000", "RRULE:FREQ=MONTHLY", "SUMMARY:Rent"]))
-        self.assertFalse(whole)
-        self.assertEqual(found, [])
-
-    def test_the_feed_is_read_behind_the_turn_and_kept(self):
-        gate = threading.Event()
-
-        def held(url):
-            gate.wait(5)
-            return upcoming.parse_ics(ICS)
-
-        with mock.patch.dict("os.environ", {upcoming.FEED_KEY: FEED}), \
-                mock.patch.object(upcoming, "fetch", side_effect=held) as fetch:
-            first = upcoming.from_google(NIGHT)
-            gate.set()
-            for _ in range(200):
-                if upcoming._feed.value is not None:
-                    break
-                time.sleep(0.01)
-            self.assertEqual(len(upcoming.from_google(NIGHT)[0]), 4)
-            self.assertEqual(len(upcoming.from_google(NIGHT)[0]), 4)
-        self.assertIsNone(first)
-        self.assertEqual(fetch.call_count, 1)
+    def test_his_own_calendars_give_one_offs_repeats_and_whole_days(self):
+        found = upcoming.from_calendar(OWN)
+        self.assertEqual([f["title"] for f in found], [each["title"] for each in OWN])
+        self.assertEqual(found[2]["at"], dt.datetime(2026, 12, 19, 10, 0, tzinfo=ZONE))
+        self.assertTrue(found[2]["once"] and found[2]["repeats"])
+        self.assertEqual((found[3]["at"], found[3]["day"], found[3]["last"]), (None, dt.date(2026, 12, 17), dt.date(2026, 12, 23)))
 
     def test_the_first_read_comes_right_after_boot(self):
         with mock.patch.object(upcoming.time, "monotonic", return_value=5.0), \
                 mock.patch.object(upcoming, "_read_rows", return_value=ROWS[:1]) as read:
             self.assertEqual(upcoming._reminder_rows(), ROWS[:1])
         self.assertEqual(read.call_count, 1)
-
-    def test_no_feed_is_no_google(self):
-        with mock.patch.dict("os.environ", {upcoming.FEED_KEY: ""}):
-            self.assertIsNone(upcoming.from_google())
-
-    def test_a_feed_too_big_is_not_used(self):
-        class Answer:
-            def __init__(self, body):
-                self.body = body
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *exc):
-                return False
-
-            def read(self, most):
-                return self.body[:most]
-
-        with mock.patch.object(upcoming, "FEED_MOST", 10), \
-                mock.patch("urllib.request.urlopen", return_value=Answer(ICS.encode())):
-            self.assertIsNone(upcoming.fetch(FEED))
-        with mock.patch("urllib.request.urlopen", return_value=Answer(ICS.encode())):
-            self.assertEqual(len(upcoming.fetch(FEED)), 5)
 
     def test_reminders_are_read_once_until_one_is_written(self):
         with mock.patch.object(upcoming, "_read_rows", return_value=ROWS[:1]) as read:
@@ -247,8 +152,8 @@ class SourcesCase(Base):
 
 
 class LineCase(Base):
-    def note(self, now=NIGHT, rows=ROWS, entries=(), google=None):
-        return upcoming.note(now, rows=rows, entries=list(entries), google=google)
+    def note(self, now=NIGHT, rows=ROWS, entries=(), read=()):
+        return upcoming.note(now, rows=rows, entries=list(entries), read=list(read))
 
     def test_the_morning_call_is_on_the_line_at_night(self):
         line = self.note()
@@ -269,13 +174,12 @@ class LineCase(Base):
         self.assertNotIn("Water the plants", line)
 
     def test_the_calendar_and_google_join_in_time_order(self):
-        line = self.note(entries=[{"kind": "exam", "title": "Algorithms", "day": "2026-12-19", "at": "14:00", "until": ""}],
-                         google=google())
+        line = self.note(entries=[{"kind": "exam", "title": "Algorithms", "day": "2026-12-19", "at": "14:00", "until": ""}, *OWN],
+                         read=READ)
         order = [line.index(word) for word in ("Call the bank", "Lecture", "Dentist", "exam: Algorithms", "Coffee", "Holiday")]
         self.assertEqual(order, sorted(order))
-        self.assertIn("today 10:00, in 7 h 30 min: Lecture (google, repeating)", line)
-        self.assertIn("today all day until 2026-12-23: Holiday (google)", line)
-        self.assertNotIn("Cancelled", line)
+        self.assertIn("today 10:00, in 7 h 30 min: Lecture (Home, repeating)", line)
+        self.assertIn("today all day until 2026-12-23: Holiday (Home)", line)
         self.assertNotIn("not read", line)
 
     def test_tomorrow_is_named(self):
@@ -283,16 +187,16 @@ class LineCase(Base):
         self.assertIn("tomorrow 08:15, in 10 h 15 min: Call the bank", line)
 
     def test_nothing_planned_says_so(self):
-        self.assertEqual(self.note(rows=[], google=([], True)), "[upcoming in the next 24 h, local time: nothing planned.]")
+        self.assertEqual(self.note(rows=[], read=READ), "[upcoming in the next 24 h, local time: nothing planned.]")
 
     def test_an_unread_source_is_never_a_free_morning(self):
         with mock.patch.object(upcoming, "_reminder_rows", return_value=None):
-            line = upcoming.note(NIGHT, entries=[], google=([], True))
+            line = upcoming.note(NIGHT, entries=[], read=READ)
         self.assertEqual(line, "[upcoming in the next 24 h, local time: nothing found. His reminders could not be read.]")
         with mock.patch.object(upcoming, "_calendar_rows", side_effect=RuntimeError("db gone")):
-            line = upcoming.note(NIGHT, rows=[], google=([], True))
-        self.assertIn("His Diablo calendar could not be read.", line)
-        self.assertIn("Not every Google event is listed.", self.note(google=([], False)))
+            line = upcoming.note(NIGHT, rows=[], read=READ)
+        self.assertIn("His calendar could not be read.", line)
+        self.assertIn("Not every event of his calendars is listed.", self.note(read=[{"google": True, "whole": False, "late": []}]))
 
     def test_the_line_stays_short(self):
         many = [reminder(f"Thing number {n} " + "x" * 200, 19, 3 + n) for n in range(10)]
@@ -307,13 +211,13 @@ class LineCase(Base):
 
     def test_a_broken_source_never_breaks_the_turn(self):
         with mock.patch.object(upcoming, "_reminder_rows", side_effect=RuntimeError("store down")):
-            line = upcoming.note(NIGHT, entries=[], google=([], True))
+            line = upcoming.note(NIGHT, entries=[], read=READ)
         self.assertIn("nothing found", line)
 
 
 class SleepCase(Base):
-    def words(self, now=NIGHT, rows=ROWS, google=([], True)):
-        return upcoming.sleep_words(now, rows=rows, entries=[], google=google)
+    def words(self, now=NIGHT, rows=ROWS, entries=(), read=READ):
+        return upcoming.sleep_words(now, rows=rows, entries=list(entries), read=read)
 
     def test_the_morning_call_and_the_sleep_it_leaves(self):
         self.assertEqual(self.words(), "You have under 6 hours of sleep left before 08:15 this morning: Call the bank about the card.")
@@ -325,9 +229,8 @@ class SleepCase(Base):
         rows = [reminder("Exam", 19, 13, 0)]
         self.assertEqual(self.words(now=ts(19, 2, 0), rows=rows), "You have about 11 hours of sleep left before 13:00 today: Exam.")
 
-    def test_a_repeating_google_event_is_a_plan(self):
-        found, whole = google()
-        self.assertEqual(self.words(rows=[], google=(found, whole)),
+    def test_a_repeating_event_is_a_plan(self):
+        self.assertEqual(self.words(rows=[], entries=OWN),
                          "You have about 7 and a half hours of sleep left before 10:00 this morning: Lecture.")
 
     def test_a_routine_reminder_is_never_the_plan(self):
@@ -337,13 +240,12 @@ class SleepCase(Base):
         self.assertEqual(self.words(now=ts(18, 20, 0)), "")
 
     def test_unknown_is_not_free(self):
-        self.assertIsNone(self.words(rows=[], google=([], False)))
+        self.assertIsNone(self.words(rows=[], read=[{"google": True, "whole": False, "late": []}]))
         with mock.patch.object(upcoming, "_reminder_rows", return_value=None):
-            self.assertIsNone(upcoming.sleep_words(NIGHT, entries=[], google=([], True)))
-        with mock.patch.dict("os.environ", {upcoming.FEED_KEY: FEED}):
-            self.assertIsNone(self.words(rows=[], google=None))
-        with mock.patch.dict("os.environ", {upcoming.FEED_KEY: ""}):
-            self.assertEqual(self.words(rows=[], google=None), "")
+            self.assertIsNone(upcoming.sleep_words(NIGHT, entries=[], read=READ))
+        with mock.patch.object(upcoming, "_calendar_rows", side_effect=RuntimeError("db gone")):
+            self.assertIsNone(upcoming.sleep_words(NIGHT, rows=[], read=READ))
+        self.assertEqual(self.words(rows=[], read=[]), "")
 
     def test_spans(self):
         self.assertEqual(upcoming.span_words(30 * 60), "under an hour")
@@ -374,7 +276,6 @@ class BracketCase(Base):
 
         with mock.patch.object(brains, "run_api", new=run_api), \
                 mock.patch.object(upcoming, "_reminder_rows", return_value=rows), \
-                mock.patch.object(upcoming, "from_google", return_value=None), \
                 mock.patch("hub.lockguard.screen", return_value="unlocked"):
             asyncio.run(brains.ask(brains.MAIN, "can I stay up a bit longer", origin="telegram"))
             asyncio.run(brains.ask(brains.MAIN, "can I stay up a bit longer", origin="telegram", persona=personas.MILIM))
