@@ -197,6 +197,7 @@ export function Shell() {
         sections={sections}
         go={goSection}
         brain={brain}
+        canAttach={!parts.length || parts.includes("attachments")}
         onOpenApprovals={() => go({ view: "approvals" })}
       />
     );

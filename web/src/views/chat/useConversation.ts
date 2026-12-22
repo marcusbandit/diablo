@@ -247,8 +247,8 @@ export function useConversation(id: string, at?: number) {
     async (line: Pick<Outgoing, "text"> & Partial<Outgoing>) => {
       const text = line.text.trim();
       if (!text) return;
-      const { clientId = newClientId(), attachments, edits, replyTo } = line;
-      const out: Outgoing = { clientId, text, ts: Date.now() / 1000, state: "sending", attachments, edits, replyTo };
+      const { clientId = newClientId(), attachments, files, edits, replyTo } = line;
+      const out: Outgoing = { clientId, text, ts: Date.now() / 1000, state: "sending", attachments, files, edits, replyTo };
       const others = (p: Outgoing[]) => p.filter((x) => x.clientId !== clientId);
       setPending((p) => [...others(p), out]);
       flying.current.add(clientId);

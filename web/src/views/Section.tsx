@@ -5,12 +5,15 @@ import { BlockContext, Blocks, type BlockCtx } from "../blocks";
 import { stopReading } from "../lib/aloud";
 import { loadDraft, saveDraft, type Target } from "../lib/draft";
 import { errorText, useHub } from "../lib/hub";
-import { filesOf, mergeMessages, newClientId } from "../lib/messages";
+import { mergeMessages, newClientId } from "../lib/messages";
 import type { Outgoing } from "../lib/outbox";
 import { useToast } from "../lib/toast";
 import { arrange, standing, type Picks } from "../lib/versions";
 import { Icon } from "../ui/Icon";
 import type { OnMessage } from "./chat/Actions";
+import { Intake } from "./attach/Intake";
+import { filesIn } from "./attach/Sent";
+import { useAttachments } from "./attach/useAttachments";
 import { AskBanner } from "./chat/AskBanner";
 import { PendingRow } from "./chat/PendingRow";
 import { Rows } from "./chat/Rows";
@@ -35,6 +38,7 @@ export function SectionView({
   sections,
   go,
   brain,
+  canAttach,
   onOpenApprovals,
 }: {
   section: Section;
@@ -44,6 +48,7 @@ export function SectionView({
   sections: Section[];
   go: (sectionId: string) => void;
   brain?: BrainInfo | null;
+  canAttach: boolean;
   onOpenApprovals?: () => void;
 }) {
   const { hub } = useHub();
@@ -59,6 +64,9 @@ export function SectionView({
   const [target, setTarget] = useState<Target | null>(saved.target);
   const [picks, setPicks] = useState<Picks>({});
   const kept = useRef(saved.aside);
+  const edited = target?.kind === "edit" ? target.message : null;
+  const files = useAttachments(edited ? `${id}/${edited.id}` : id, edited ? filesIn(edited.meta).length : 0);
+  const clearFiles = files.clear;
   const scroll = useStream([messages, chat.pending, chat.spoken, turn, loaded, again], () => loadOlder(hold), !chat.newer, chat.loadNewer);
   const { stream, inner, onScroll, follow, hold, away } = scroll;
   const { latest: toLatest, find } = useJump(route, chat, scroll);
@@ -91,9 +99,12 @@ export function SectionView({
 
   /** Leaves the edit or the quote. What he had written before the edit comes back. */
   const clearTarget = useCallback(() => {
-    if (target?.kind === "edit") write(kept.current);
+    if (target?.kind === "edit") {
+      clearFiles();
+      write(kept.current);
+    }
     setTarget(null);
-  }, [target, write]);
+  }, [target, write, clearFiles]);
 
   const latest = useRef({ draft, target });
   latest.current = { draft, target };
@@ -180,6 +191,7 @@ export function SectionView({
         <SectionHead section={section} turn={turn} hasPanel={hasPanel} showPanel={showPanel} onPanel={() => setShowPanel((s) => !s)} />
         <div className="sectionbody">
           <div className="chatcol">
+            {canAttach ? <Intake onFiles={files.add} /> : null}
             <AskBanner asks={asks} onReview={onOpenApprovals} />
             <div className="streambox">
               {finding ? <FindBar room={id} onFound={find} /> : null}
@@ -212,14 +224,14 @@ export function SectionView({
             <Composer
               value={draft}
               onChange={setDraft}
-              onSend={(text, attachments) => {
-                const edited = target?.kind === "edit" ? target.message : null;
-                const files = [...(edited ? filesOf(edited) : []), ...(attachments ?? [])];
+              onSend={(text, added) => {
+                const all = [...(edited ? filesIn(edited.meta) : []), ...added];
                 setDraft(edited ? kept.current : "");
                 setTarget(null);
                 send({
                   text,
-                  attachments: files.length ? files : undefined,
+                  attachments: all.length ? all.map((f) => f.id) : undefined,
+                  files: all,
                   edits: edited?.id,
                   replyTo: target?.kind === "reply" ? target.message.id : undefined,
                 });
@@ -230,6 +242,8 @@ export function SectionView({
               focusKey={focusKey}
               sectionKey={id}
               brain={brain}
+              files={files}
+              canAttach={canAttach}
               target={target}
               onClearTarget={clearTarget}
             />

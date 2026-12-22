@@ -24,12 +24,6 @@ export function stepsOf(message: Message): Step[] {
     .map((s) => ({ step: String((s as Step).step ?? ""), tool: String((s as Step).tool ?? "") }));
 }
 
-/** The ids of the files he sent with a line. */
-export function filesOf(message: Message): string[] {
-  const files = message.meta?.attachments;
-  return Array.isArray(files) ? files.map((f) => f?.id).filter((id): id is string => typeof id === "string") : [];
-}
-
 export function clientIdOf(message: Message): string | null {
   const id = message.meta?.client_id;
   return id == null ? null : String(id);
