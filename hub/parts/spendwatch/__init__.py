@@ -1,4 +1,4 @@
-from ...part import Loop, Part
+from ...part import Loop, Part, Row
 
 PART = Part(
     id="spendwatch",
@@ -7,4 +7,8 @@ PART = Part(
     loops=(Loop("spend watch"),),
     switch="DIABLO_SPENDWATCH",
     doc="docs/api.md",
+    page=(
+        Row("usage.watch", "speaks", "Warns before a service runs out"),
+    ),
+    keys=("usage",),
 )

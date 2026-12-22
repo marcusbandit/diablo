@@ -10,6 +10,7 @@ import type {
   Health,
   HistoryPage,
   HubEvent,
+  LiveTurn,
   MemoryDetail,
   MemoryFact,
   MemoryPage,
@@ -330,8 +331,11 @@ export class Hub {
     await this.request("POST", "/v1/questions/cancel", { id });
   }
 
-  async uploadFile(file: Blob, name: string): Promise<UploadedFile> {
+  async uploadFile(file: Blob, name: string, stop?: AbortSignal): Promise<UploadedFile> {
     const controller = new AbortController();
+    const end = () => controller.abort();
+    if (stop?.aborted) end();
+    stop?.addEventListener("abort", end);
     const timer = setTimeout(() => controller.abort(), 60_000);
     try {
       const response = await this.fetchFn(`${this.base}/v1/files?name=${encodeURIComponent(name)}`, {
@@ -355,7 +359,15 @@ export class Hub {
       return JSON.parse(text) as UploadedFile;
     } finally {
       clearTimeout(timer);
+      stop?.removeEventListener("abort", end);
     }
+  }
+
+  async fileBytes(id: string): Promise<Blob> {
+    const { uri, headers } = this.file(id);
+    const response = await this.fetchFn(uri, { headers });
+    if (!response.ok) throw new HubError(response.status, `the hub answered ${response.status}`);
+    return response.blob();
   }
 
   async transcribeAudio(blob: Blob, filename = "clip.webm"): Promise<{ text: string; language?: string; backend?: string }> {
@@ -411,6 +423,11 @@ export class Hub {
     await this.request("PUT", `/v1/settings/${encodeURIComponent(key)}`, { value });
   }
 
+  /** The chat turns running now, with what each typed reply says so far. */
+  async turns(): Promise<LiveTurn[]> {
+    return (await this.request<{ turns: LiveTurn[] }>("GET", "/v1/turns")).turns;
+  }
+
   async stopTurn(section: string): Promise<boolean> {
     const out = await this.request<{ stopped: boolean }>("POST", "/v1/turns/stop", { section });
     return out.stopped;
@@ -460,11 +477,13 @@ export class Hub {
     return { uri: `${this.base}/v1/camera/stream`, headers: this.headers(true) };
   }
 
-  /** The event stream as a URL with the token in it, for the browser's EventSource. */
-  eventsUrl(ping?: number): string {
+  /** The event stream as a URL with the token in it, for the browser's EventSource. `text` asks for
+   * typed replies word by word too (turn_text). */
+  eventsUrl(ping?: number, text = false): string {
     const q = new URLSearchParams();
     if (this.token) q.set("token", this.token);
     if (ping) q.set("ping", String(ping));
+    if (text) q.set("text", "1");
     return `${this.base}/v1/events?${q}`;
   }
 

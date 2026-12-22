@@ -11,4 +11,5 @@ PART = Part(
     modules=("machines",),
     tools=TOOLS,
     packs=("fleet",),
+    keys=("fleet",),
 )
