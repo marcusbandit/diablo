@@ -689,7 +689,8 @@ to date, so a client that fetches the message later sees the current state.
   and thread with the line `[answer to question <id>: <label>]`, then answers like `POST /v1/chat`.
   404 for an unknown id, 409 when it is already answered, cancelled or superseded, 410 when it
   expired, 400 for an option that does not exist, two picks on a single choice, or text where
-  only options count, 423 when it comes from a locked desktop and the question is not harmless.
+  only options count, 423 when it comes from a locked desktop and the question is not harmless. 403 when it
+  comes with the hub's token and the question takes a device he paired, as the cards of connections do.
   A failed turn puts the question back to pending.
 - A block's `quiet` lists the option indices that only mark it done, put it off or clear it (Done, In 10
   minutes and Dismiss on a reminder, Let it go on a held thread's card, No on an offer). A tap on those alone,
@@ -921,15 +922,16 @@ No answer holds a key.
 - `GET /v1/connections` answers `{"connections": [{id, name, kind, url | command, auth, header, enabled, state, question,
   problem, checked, has_key, tools}]}`. `kind` is `http` or `stdio`; `auth` is `none`, `bearer` or `header`. `state` is `on`, `off`,
   `problem` (with the words in `problem`), `new` (not looked at yet), `waiting` (a card asks for his yes) or `unanswered` (that
-  card is gone). `question` is the card that waits: its first choice connects, its second removes. A tool is `{tool, title, description, gate, changed}` with `gate` `allow`, `ask` or `blocked`.
+  card is gone). `question` is the card that waits: its first choice connects, its second removes. A tool is `{tool, title, description, gate, changed, print}` with `gate` `allow`, `ask` or `blocked`.
 - `POST /v1/connections` with `{name, url, auth, header?, secret?}` looks at the server and keeps it with its tools at
   `ask`. With `{name, command: [program, argument]}` it waits for his yes. Paired devices only.
 - `PATCH /v1/connections/{id}` with any of `{name, enabled, url, auth, header, secret}`. A new address needs the key again.
   Paired devices only, except `{"enabled": false}`.
 - `DELETE /v1/connections/{id}` removes it with its key. Paired devices only.
-- `POST /v1/connections/{id}/check` looks at it now.
+- `POST /v1/connections/{id}/check` looks at it now, or 409 when it is off.
 - `POST /v1/connections/{id}/ask` asks for his yes again when the card is gone. Paired devices only.
-- `PUT /v1/connections/{id}/tools` with `{tools, gate}` sets the gate of these tools. The hub's token may only block.
+- `PUT /v1/connections/{id}/tools` with `{tools, gate, seen?}` sets the gate of these tools. `allow` needs `seen`, the `print` of
+  each tool as the list gave it, and is a 409 when a tool changed since. The hub's token may only block.
 - `POST /v1/connections/proposals` with `{name, url | command, why, conv, turn}` is what the brain uses to suggest one.
 
 ## Interfaces and models

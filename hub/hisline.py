@@ -13,7 +13,10 @@ from .origin import LINE_ORIGIN, with_origin
 
 
 async def may_answer(question, origin):
-    """Whether an answer from this origin counts: a locked desktop only answers harmless questions."""
+    """Whether an answer from this origin counts: a locked desktop only answers harmless questions, and the hub's own
+    token none that take a device he paired."""
+    if questions.barred(question):
+        return False
     if question.get("harmless"):
         return True
     guard = await asyncio.to_thread(lockguard.for_turn, origin)

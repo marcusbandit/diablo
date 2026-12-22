@@ -2,6 +2,7 @@
 
 PROBLEMS = {
     "address": "That is not an address a connection can use.",
+    "address_key": "That address holds a key. Take it out and add it as a key.",
     "open_line": "That address is not encrypted. Use one that starts with https.",
     "name": "Give it a name with at least two letters.",
     "header": "That is not the name of a header.",
@@ -9,6 +10,7 @@ PROBLEMS = {
     "secret": "Type the key it needs.",
     "secret_shape": "A key is one line with no spaces around it.",
     "command": "Type the program to run.",
+    "command_long": "That command is too long to show you whole. Put it in a script and run that.",
     "missing": "That connection is gone.",
     "device": "Only you can do that, from a paired device.",
     "key": "The server did not accept the key.",
@@ -24,14 +26,14 @@ PROBLEMS = {
     "stopped": "The program stopped by itself.",
     "no_program": "That program is not on this computer.",
     "unasked": "It waits for your yes.",
+    "off": "That connection is off.",
+    "other_tool": "That tool changed just now. Look at it again.",
     "resting": "The server does not answer right now.",
 }
 
 CARD = {
     "service": "Service",
     "tool": "Does",
-    "size": "Length",
-    "characters": "{count} characters",
     "question": "Use {tool} from {name}?",
     "once": "Allow once",
     "always": "Always allow",

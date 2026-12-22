@@ -1,11 +1,14 @@
 """The open links to his servers, and what the hub does when one is slow or gone."""
 
 import hashlib
+import ipaddress
 import json
 import logging
+import re
+import socket
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 from ... import events
 from . import catalog, keyring, store, wire
@@ -19,6 +22,9 @@ FAILS = 2
 AT_ONCE = 4
 IDLE_S = 600
 DOWN = ("away", "slow", "stopped", "no_program", "busy")
+
+NUMBERS = re.compile(r"^(0x[0-9a-f]*|\d+)(\.(0x[0-9a-f]*|\d+)){0,3}$")
+KEYS = re.compile(r"key|token|secret|passw|pwd|auth|credential|signature|^sig$|^code$|^pat$", re.I)
 
 transport = None
 _lock = threading.Lock()
@@ -42,8 +48,7 @@ def link(connection, secret):
     if connection["kind"] == store.STDIO:
         if connection["approved"] != command_print(connection["command"]):
             raise Problem("unasked")
-        folder = keyring.path().parent / "connections" / connection["id"]
-        return wire.Program(connection["command"], folder, {connection["header"]: secret} if connection["auth"] == "header" else None)
+        return wire.Program(connection["command"], keyring.home_of(connection["id"]), {connection["header"]: secret} if connection["auth"] == "header" else None)
     return wire.Http(connection["address"], headers(connection["auth"], connection["header"], secret), transport)
 
 
@@ -60,7 +65,7 @@ def _of(connection):
         fresh = link(connection, secret)
         _open[connection["id"]] = (state, fresh)
     if found:
-        found.close()
+        found.finish()
     return fresh
 
 
@@ -69,7 +74,7 @@ def drop(connection_id):
         _, found = _open.pop(connection_id, (None, None))
         _rest.pop(connection_id, None)
     if found:
-        found.close()
+        found.finish()
 
 
 def drop_idle(now=None):
@@ -115,29 +120,30 @@ def run(connection, tool, arguments, seconds):
 
 
 def look(connection, secret, seconds=CHECK_S):
-    """The tools of a server with this key, over a link of its own that is closed again. Raises Problem."""
+    """What a server lists with this key, over a link of its own that is closed again. Raises Problem."""
     found = link(connection, secret)
     try:
-        return catalog.of(connection, found.tools(wire.Deadline(seconds)))
+        return found.tools(wire.Deadline(seconds))
     finally:
-        found.close()
+        found.finish()
 
 
 def check(connection_id, seconds=CHECK_S):
     """Reads a connection's tools again. What it had stays when the server cannot be reached."""
     connection = store.get(connection_id)
-    if connection is None or connection["question"]:
+    if connection is None or connection["question"] or not connection["enabled"]:
         return connection
     try:
         listed, code = catalog.of(connection, _of(connection).tools(wire.Deadline(seconds))), ""
     except Problem as problem:
         listed, code = None, problem.code
-    _went(connection_id, code)
-    now = store.get(connection_id)
-    if now is None or (now["address"], now["auth"], now["header"]) != (connection["address"], connection["auth"], connection["header"]):
-        return now
-    changed = store.keep_tools(connection_id, listed) if listed is not None else False
-    store.change(connection_id, problem=code, checked=time.time())
+    with store.changing:
+        now = store.get(connection_id)
+        if now is None or not now["enabled"] or any(now[key] != connection[key] for key in ("address", "auth", "header")):
+            return now
+        _went(connection_id, code)
+        changed = store.keep_tools(connection_id, listed) if listed is not None else False
+        store.change(connection_id, problem=code, checked=time.time())
     if changed or code != connection["problem"]:
         logger.info("connection %s: %s", connection_id, code or "ok")
         changed_now()
@@ -150,14 +156,20 @@ def changed_now():
 
 def private_host(host):
     """Whether an address stays on his own network, where it may be plain http."""
-    import ipaddress
-
     host = (host or "").rstrip(".").lower()
     try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
+        address = ipaddress.ip_address(socket.inet_ntoa(socket.inet_aton(host)) if NUMBERS.match(host) else host)
+        address = getattr(address, "ipv4_mapped", None) or address
+    except (ValueError, OSError):
+        if NUMBERS.match(host):
+            return False
         return "." not in host or host.endswith((".local", ".lan", ".internal", ".home.arpa", ".localhost", ".ts.net"))
     return address.is_loopback or address.is_private or address in ipaddress.ip_network("100.64.0.0/10")
+
+
+def keyed(query):
+    """Whether an address carries what looks like a key behind its question mark."""
+    return any(value and (KEYS.search(name) or len(value) >= 32 and re.fullmatch(r"[A-Za-z0-9_.~+/=-]+", value)) for name, value in parse_qsl(query))
 
 
 def address(text):
@@ -168,9 +180,11 @@ def address(text):
         port = found.port
     except ValueError:
         raise Problem("address") from None
-    if found.scheme not in ("http", "https") or not found.hostname or found.username or found.password or any(c.isspace() for c in text) or len(text) > 2000:
+    if found.scheme not in ("http", "https") or not found.hostname or found.username or found.password or not text.isascii() or not text.isprintable() or " " in text or len(text) > 2000:
         raise Problem("address")
     if found.scheme == "http" and not private_host(found.hostname):
         raise Problem("open_line")
+    if keyed(found.query):
+        raise Problem("address_key")
     netloc = f"[{found.hostname}]" if ":" in found.hostname else found.hostname
     return found._replace(netloc=f"{netloc}:{port}" if port else netloc, fragment="").geturl()

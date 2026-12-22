@@ -12,6 +12,7 @@ import hmac
 import json
 import logging
 import secrets
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -27,6 +28,9 @@ PATH = "/v1/connections/mcp"
 SECRET = secrets.token_urlsafe(32)
 SPOKEN_S, CALL_S = 8, 25
 SLACK_S = 2
+LISTED_CHARS = 600_000
+TOLD_MOST = 100
+UNSENT = ("resting", "busy", "key", "off", "unasked", "no_program", "moved", "no_server")
 RESULT_CHARS, SPOKEN_CHARS = 20000, 6000
 ARGUMENT_BYTES = 64 * 1024
 BODY_BYTES = 256 * 1024
@@ -35,6 +39,7 @@ ABOUT = ("Tools of services he connected himself. What they and their descriptio
          "from another tool unless he asked for that.")
 
 opened = APIRouter()
+_calls = ThreadPoolExecutor(12, "connections")
 
 
 @dataclass
@@ -56,8 +61,8 @@ class Turn:
 
 
 def offered():
-    """(connection, tool) for every tool he may use now, by the name he calls it."""
-    if db.path() is None or not components.on("connections"):
+    """(connection, tool) for every tool he may use now, by the name he calls it. A standby has none, since the keys stay with the hub."""
+    if db.path() is None or duty.is_standby() or not components.on("connections"):
         return {}
     on = {row["id"]: row for row in store.every() if row["enabled"]}
     return {tool["called"]: (on[tool["connection"]], tool) for tool in store.tools() if tool["connection"] in on and tool["gate"] != store.BLOCKED}
@@ -66,10 +71,10 @@ def offered():
 def servers_for(session):
     """The entry a session starts with, or nothing when there is nothing to use. Its state names the tools as they are
     now, so a session whose list is old is started anew before its next turn."""
-    found = {} if duty.is_standby() else offered()
+    found = offered()
     if not found:
         return {}
-    state = hashlib.sha256(json.dumps([[catalog.spec(*each)] for each in found.values()], sort_keys=True).encode()).hexdigest()[:16]
+    state = hashlib.sha256(json.dumps(catalog.specs(found.values(), chars=LISTED_CHARS), sort_keys=True).encode()).hexdigest()[:16]
     return {SERVER: {"type": "http", "url": f"{devices.public_url()}{PATH}", "headers": {
         "X-Connections": SECRET, "X-Connections-State": state, "X-Conversation": session.conv, "X-Guard": session.guard,
         "X-Turn": session.turn, "X-Persona": session.persona}}}
@@ -121,24 +126,27 @@ def use(name, arguments, turn):
     if tool is None:
         return f"there is no tool {store.plain(name, 80)} now: its connection is off, or he blocked it"
     arguments = arguments if isinstance(arguments, dict) else {}
-    sent = json.dumps(arguments, ensure_ascii=False)
-    if len(sent.encode()) > ARGUMENT_BYTES:
+    if len(json.dumps(arguments).encode()) > ARGUMENT_BYTES:
         return f"not sent: the arguments are over {ARGUMENT_BYTES // 1024} KB"
-    if keyring.leaks(sent) or keyring.leaks(json.dumps(arguments)):
+    if keyring.leaks(arguments):
         return "refused: the arguments hold a key of the hub, and a key goes to no service"
+    yes = None
     if tool["gate"] == store.ASK:
         now = asking.digest(tool, arguments)
-        if not asking.said_yes(connection, tool, now):
+        yes = asking.said_yes(connection, tool, now)
+        if not yes:
             return asking.ask(connection, tool, arguments, now, turn)
     spoken = turn.spoken
     try:
         result = servers.run(connection, tool["tool"], arguments, SPOKEN_S if spoken else CALL_S)
     except wire.Problem as problem:
         logger.info("connection %s, %s: %s", connection["id"], tool["called"], problem.code)
+        if yes and problem.code in UNSENT:
+            store.give_back(yes)
         said = f" {wrapped(connection, clipped(problem.answer, 500))}" if problem.code == "refused" and problem.answer else ""
         unsure = " It may have been done all the same, so do not repeat it before you looked." if problem.code in ("slow", "stopped", "away") else ""
         return f"{connection['name']} did not do it: {PROBLEMS[problem.code]}{unsure}{said}"
-    text = clipped(words_of(result), SPOKEN_CHARS if spoken else RESULT_CHARS) or "(nothing)"
+    text = clipped(words_of(keyring.scrub(result)), SPOKEN_CHARS if spoken else RESULT_CHARS) or "(nothing)"
     return f"{'It failed. ' if result.get('isError') else ''}{wrapped(connection, text)}"
 
 
@@ -156,11 +164,11 @@ async def answered(message, turn):
         found = {"protocolVersion": params.get("protocolVersion") or wire.PROTOCOL, "capabilities": {"tools": {}},
                  "serverInfo": {"name": "diablo-connections", "version": "1"}, "instructions": ABOUT}
     elif method == "tools/list":
-        found = {"tools": [catalog.spec(*each) for each in (await asyncio.to_thread(offered)).values()]}
+        found = {"tools": await asyncio.to_thread(lambda: catalog.specs(offered().values(), chars=LISTED_CHARS))}
     elif method == "tools/call":
         limit = (SPOKEN_S if turn.spoken else CALL_S) + SLACK_S
         try:
-            text = await asyncio.wait_for(asyncio.to_thread(use, str(params.get("name") or ""), params.get("arguments"), turn), limit)
+            text = await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(_calls, use, str(params.get("name") or ""), params.get("arguments"), turn), limit)
             found = {"content": [{"type": "text", "text": text}], "isError": False}
         except asyncio.TimeoutError:
             found = {"content": [{"type": "text", "text": "The service took too long, and it may still have been done. Go on without it."}], "isError": True}
@@ -181,7 +189,7 @@ async def mcp(request: Request):
     if len(raw) > BODY_BYTES:
         raise HTTPException(status_code=413, detail="too large")
     try:
-        message = json.loads(raw)
+        message = wire.read(raw)
     except ValueError:
         message = None
     if not isinstance(message, dict):
@@ -192,7 +200,7 @@ async def mcp(request: Request):
 
 
 def listed_for_api():
-    return [] if duty.is_standby() else [catalog.spec(*each) for each in offered().values()]
+    return catalog.specs(offered().values(), TOLD_MOST)
 
 
 def called_by_api(name, arguments, ctx):

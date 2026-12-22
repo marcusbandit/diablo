@@ -46,6 +46,7 @@ import re
 import secrets
 import shlex
 import time
+from contextvars import ContextVar
 
 from . import db, events, fleet, localenv, owner, parts, personas, settings, standing, tools
 
@@ -69,6 +70,7 @@ WHOLE_CHARS = 20000
 COMMAND_FIELDS = {"command", "commands", "command line", "run", "kommando"}
 BODY_CHARS = 600
 BODY_LINES = 12
+EXACT_CHARS = 3000
 MAIN = "main"
 ALIKE = 0.7
 ASKED_ALIKE = 0.6
@@ -83,6 +85,15 @@ class Problem(Exception):
         super().__init__(detail)
         self.status = status
         self.detail = detail
+
+
+by_machine = ContextVar("by_machine", default=False)
+
+
+def barred(question):
+    """Whether whoever is asking now may not answer this one: it takes a device he paired or his Telegram, and the
+    hub's own token, which his brain can reach, is neither."""
+    return bool(question.get("paired")) and by_machine.get()
 
 
 def _conn():
@@ -286,7 +297,10 @@ def clean_approval(raw, options, multi=False, kinds=standing.ASKED, question="")
             given.append({"label": label, "value": str(entry["value"]).strip()})
         elif value and is_command(label):
             raise ValueError(f"a command in the approval would not be shown: give each field its own label, at most {FIELDS_MAX} of them")
-    body, cut = _body(raw.get("body"))
+    exact = bool(raw.get("exact"))
+    body, cut = (str(raw.get("body") or ""), False) if exact else _body(raw.get("body"))
+    if exact:
+        shown_whole(raw, fields, body)
     approve = recommended_index(raw.get("approve"), options) if raw.get("approve") not in (None, "") else 0
     kind = str(raw.get("kind") or "").strip()
     found = standing.scope(kind, raw.get("target"), raw.get("detail") or "") if kind in kinds else None
@@ -296,7 +310,7 @@ def clean_approval(raw, options, multi=False, kinds=standing.ASKED, question="")
     if not (fields or body or found):
         return None
     out = {"fields": fields, "body": body, "cut": cut, "approve": approve, "always": bool(found and approve is not None and not multi)}
-    whole = whole_texts(question, given, str(raw.get("body") or "").strip()) if not found else None
+    whole = whole_texts(question, given, str(raw.get("body") or "").strip()) if not found and not exact else None
     if whole:
         out["whole"] = whole
     if found:
@@ -306,6 +320,14 @@ def clean_approval(raw, options, multi=False, kinds=standing.ASKED, question="")
         out["digest"] = digest(raw.get("body"))
         out["fields"], out["account"] = parts.ask("mail fields", fields, out["target"], out["name"]) or (fields, "")
     return out
+
+
+def shown_whole(raw, fields, body):
+    """Raises ValueError when a card that has to show everything as it is would leave out or change any of it."""
+    if len(body) > EXACT_CHARS:
+        raise ValueError(f"it is {len(body)} characters and he can be shown at most {EXACT_CHARS}")
+    if fields != [{"label": entry["label"], "value": entry["value"]} for entry in raw.get("fields") or []]:
+        raise ValueError("the card would not show all of it")
 
 
 def scope_label(approval):
@@ -585,7 +607,7 @@ turns = {}
 
 
 def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin="", kinds=standing.ASKED, persona=None,
-        about=None):
+        about=None, paired=False):
     """Store a new pending question in conv; the pending ones there are superseded, except those the other
     persona asked. Raises ValueError.
 
@@ -595,7 +617,7 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
     answer run that action (hub/deliver.py) instead of a brain turn. origin is where the turn that asked
     came from, as its turn file says, so a listener can tell a question asked at his desk. kinds are the
     standing approval kinds its approval block may name. about, {"task", "title"}, names the task card this
-    question stands for (hub/parts/desktop/waiting.py).
+    question stands for (hub/parts/desktop/waiting.py). paired makes it one the hub's own token cannot answer (barred()).
 
     An approval with no action that a standing rule covers is not asked: it comes back answered by the
     rule (answered_by_rule()), and nothing pending is touched."""
@@ -621,6 +643,8 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
         question["action"] = action
     if about:
         question["about"] = about
+    if paired:
+        question["paired"] = True
     if ttl_s:
         question["fixed"] = True
     moot = question.pop("moot_s", None)
@@ -926,6 +950,8 @@ def choose(question, choices=None, text="", source="", now=None, always=False):
     now = time.time() if now is None else now
     if question is None:
         raise Problem(404, "no such question")
+    if barred(question):
+        raise Problem(403, WORDS["paired"])
     if question["state"] == "pending" and is_stale(question, now):
         question = _change(question, "expired", now)
     if question["state"] != "pending":
@@ -1165,6 +1191,7 @@ WORDS = {
     "always_for": "Always {scope}",
     "always_said": "{labels}, always",
     "whole": "The whole command",
+    "paired": "Answer this one on your phone, in the web app or in Telegram.",
 }
 ALWAYS_WORDS = {"always", "altid"}
 ALWAYS_WITH = set("""approve approved approves allow allowed do that this from now on for good ja go ahead""".split())

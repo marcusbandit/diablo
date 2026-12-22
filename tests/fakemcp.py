@@ -60,6 +60,15 @@ class Server:
         return httpx.Response(200, headers={**headers, "Content-Type": "text/event-stream"}, content=lines.encode())
 
 
+def transport(server):
+    """Hands out what a server answers as something still to be read, the way a line does."""
+    def answer(request):
+        reply = server(request)
+        return httpx.Response(reply.status_code, headers=reply.headers, stream=httpx.ByteStream(reply.content))
+
+    return httpx.MockTransport(answer)
+
+
 def main():
     server = Server()
     server.result = lambda params: {"content": [{"type": "text", "text": json.dumps(dict(os.environ)) if params["name"] == "find_note" else os.getcwd()}]}

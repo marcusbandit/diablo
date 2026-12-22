@@ -2,16 +2,16 @@
 
 import hashlib
 import json
+import struct
 import threading
 import time
 
 from ... import deliver, questions
-from . import servers, store
+from . import keyring, servers, store
 from .words import CARD
 
 GOOD_S = 3600
 KEEP_S = 7 * 24 * 3600
-VALUE_CHARS = 200
 FIELDS_MOST = 4
 YES, ALWAYS, NO = 0, 1, 2
 _lock = threading.Lock()
@@ -24,36 +24,43 @@ def digest(tool, arguments):
 
 
 def written(value):
-    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+    """A value as JSON, with every sign that could not be seen or would turn the text around written out."""
+    return store.UNSEEN.sub(lambda found: found[0] if found[0] in "\n " else "".join(f"\\u{unit:04x}" for unit in struct.unpack(">" + "H" * (len(found[0].encode("utf-16-be")) // 2), found[0].encode("utf-16-be"))),
+                            json.dumps(value, indent=1, ensure_ascii=False))
+
+
+def simple(text, limit):
+    """Whether a text can be a line on a card as it is."""
+    return 0 < len(text) <= limit and store.plain(text, limit) == text
 
 
 def card(connection, tool, arguments):
-    """The question about one call, with what will really be sent."""
+    """The question about one call, with all of what will be sent. Raises ValueError when that does not fit on a card."""
     fields = [{"label": CARD["service"], "value": connection["name"]}, {"label": CARD["tool"], "value": tool["title"]}]
-    short = {name: value for name, value in arguments.items() if 0 < len(written(value)) <= VALUE_CHARS and "\n" not in written(value) and 0 < len(name) <= questions.FIELD_LABEL_CHARS}
-    whole = len(short) == len(arguments) and len(arguments) <= FIELDS_MOST and len({name.lower() for name in arguments} | {f["label"].lower() for f in fields}) == len(arguments) + 2
-    if whole:
-        fields += [{"label": name, "value": written(value)} for name, value in arguments.items()]
-    body = "" if whole else json.dumps(arguments, indent=1, ensure_ascii=False)
-    if len(body) > questions.BODY_CHARS or body.count("\n") >= questions.BODY_LINES:
-        fields.append({"label": CARD["size"], "value": CARD["characters"].format(count=len(body))})
+    texts = {name: value if isinstance(value, str) else json.dumps(value, ensure_ascii=False) for name, value in arguments.items()}
+    lines = len(texts) <= FIELDS_MOST and all(simple(name, questions.FIELD_LABEL_CHARS) and simple(text, questions.FIELD_VALUE_CHARS) for name, text in texts.items())
+    if lines and len({name.lower() for name in texts} | {field["label"].lower() for field in fields}) == len(texts) + len(fields):
+        fields += [{"label": name, "value": text} for name, text in texts.items()]
+        body = ""
+    else:
+        body = written(arguments)
     return {
         "header": connection["name"],
         "question": CARD["question"].format(tool=tool["title"], name=connection["name"]),
         "options": [{"label": CARD["once"]}, {"label": CARD["always"]}, {"label": CARD["no"]}],
         "allow_text": True,
-        "approval": {"fields": fields, "body": body, "approve": YES + 1},
+        "approval": {"fields": fields, "body": body, "exact": True, "approve": YES + 1},
     }
 
 
 def said_yes(connection, tool, digest_now):
-    """Whether he said yes to exactly this call and no run has had it yet. It is used up by asking."""
+    """The question he said yes to exactly this call on, when no run has had it yet, or None. It is used up by asking."""
     for question_id in store.calls(connection["id"], tool["tool"], digest_now):
         question = questions.get(question_id) or {}
         answer = question.get("answer") or {}
         if question.get("state") == "answered" and answer.get("choices") in ([YES], [ALWAYS]) and time.time() - float(answer.get("at") or 0) <= GOOD_S:
-            return store.use_call(question_id)
-    return False
+            return question_id if store.use_call(question_id) else None
+    return None
 
 
 def ask(connection, tool, arguments, digest_now, turn):
@@ -62,12 +69,14 @@ def ask(connection, tool, arguments, digest_now, turn):
     if asking and any(question.get("turn") == asking for question in questions.pending(turn.conv)):
         return ("Not run: another question of this turn already waits on him, and he gets one at a time. End your turn, and call this again after his answer.")
     try:
-        asked = questions.ask(turn.conv, card(connection, tool, arguments), turn=turn.key or None, origin=turn.origin, persona=turn.persona)
+        asked = questions.ask(turn.conv, card(connection, tool, arguments), turn=turn.key or None, origin=turn.origin, persona=turn.persona, paired=True)
     except ValueError as error:
-        return f"Not run, and he cannot be asked about it: {error}"
+        return (f"Not run, and he cannot be asked about it: {error}. Send less at once, or tell him he can set this tool to Always allow "
+                "under Connections.")
     store.add_call(asked["id"], connection["id"], tool["tool"], digest_now)
     return (f"Not run yet: {questions.tool_text(asked)} When he says yes, call this tool again with exactly the same arguments, once. "
-            "With any other arguments he is asked again. When he says no, do not call it.")
+            "With any other arguments he is asked again. When he says no, do not call it. He answers this card on his phone, in the web app or in "
+            "Telegram; a yes said at the desk does not count.")
 
 
 def settled(question):
@@ -82,14 +91,23 @@ def terms(connection):
     return servers.command_print([connection["kind"], connection["address"], connection["auth"], connection["header"]])
 
 
+def shown_whole(connection):
+    """What a connection reaches or runs, with nothing left out: a command as its words, or as JSON when those would not tell it apart."""
+    if connection["kind"] != store.STDIO:
+        return connection["address"]
+    command = connection["command"]
+    if all(part and " " not in part and store.plain(part, len(part)) == part for part in command):
+        return " ".join(command)
+    return written(command)
+
+
 def propose(connection, why="", turn=None):
-    """Puts a connection in front of him that is not used until he says yes. A turn that proposed it carries the card."""
+    """Puts a connection in front of him that is not used until he says yes. A turn that proposed it carries the card.
+    Raises ValueError when it does not fit on one."""
     program = connection["kind"] == store.STDIO
-    shown_as = " ".join(connection["command"]) if program else connection["address"]
-    if program and any(" " in part or not part for part in connection["command"]):
-        shown_as = json.dumps(connection["command"], ensure_ascii=False)
+    shown_as = shown_whole(connection)
     fields = [{"label": CARD["name"], "value": connection["name"]}]
-    if len(shown_as) <= VALUE_CHARS:
+    if simple(shown_as, questions.FIELD_VALUE_CHARS):
         fields.append({"label": CARD["program"] if program else CARD["address"], "value": shown_as})
         body = why
     else:
@@ -99,7 +117,7 @@ def propose(connection, why="", turn=None):
         [CARD["add_yes"], CARD["add_no"]],
         {"kind": "connection", "connection": connection["id"], "print": terms(connection),
          "decisions": ["add", "leave"]},
-        approval={"fields": fields, "body": body, "approve": 1})
+        approval={"fields": fields, "body": body, "exact": True, "approve": 1}, paired=True)
     store.change(connection["id"], question=block["id"])
     if turn is not None:
         with _lock:
@@ -118,12 +136,18 @@ def shown(conv, since, turn=None):
 
 def decided(question):
     """Carries out his answer about a connection. What he is told."""
+    with store.changing:
+        return _decided(question)
+
+
+def _decided(question):
     action = question["action"]
     connection = store.get(action.get("connection"))
     if connection is None or connection["question"] != question["id"]:
         raise questions.Refused(CARD["gone"])
     if questions.decision(question) != "add":
         servers.drop(connection["id"])
+        keyring.drop(connection["id"])
         store.remove(connection["id"])
         servers.changed_now()
         return CARD["left"]

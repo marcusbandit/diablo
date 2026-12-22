@@ -27,11 +27,17 @@ export function Connections() {
       if (mine === asked.current) setError(errorText(e));
     }
   }, [hub]);
-  /** One change. Its answer is the list, unless a later look at it is already under way. */
+  /** One change. Its answer is the list, unless a later look at it is already under way. One that fails looks again. */
   const change = useCallback(
     async (work: () => Promise<Connection[]>) => {
       const mine = ++asked.current;
-      const found = await work();
+      let found: Connection[];
+      try {
+        found = await work();
+      } catch (e) {
+        void reload();
+        throw e;
+      }
       if (mine === asked.current) setList(found);
       else void reload();
       return found;

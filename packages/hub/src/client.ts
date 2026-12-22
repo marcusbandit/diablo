@@ -2,7 +2,7 @@ import type { ComingTimes, NewSchedule, Schedule, ScheduleChange, ScheduleList, 
 import { sseParser } from "./sse";
 import type { Artifact, ArtifactAbout, ArtifactHead, ArtifactListed } from "./artifacts";
 import type { BrainChoices, BrainPart, BrainPatch, FallbackCase, Fallbacks, KeyRow, ModelInfo, SettingRow, SettingsInfo } from "./settings";
-import type { Connection, ConnectionChange, Gate, NewConnection } from "./connections";
+import type { Connection, ConnectionChange, ConnectionTool, Gate, NewConnection } from "./connections";
 import type { SkillList, SkillText, WholeSkill } from "./skills";
 import type {
   Block,
@@ -438,8 +438,10 @@ export class Hub {
     return this.connected("POST", `/${encodeURIComponent(id)}/ask`);
   }
 
-  gateTools(id: string, tools: string[], gate: Gate): Promise<Connection[]> {
-    return this.connected("PUT", `/${encodeURIComponent(id)}/tools`, { tools, gate });
+  /** Always allowing a tool counts only for the one in the list he saw. */
+  gateTools(id: string, tools: Pick<ConnectionTool, "tool" | "print">[], gate: Gate): Promise<Connection[]> {
+    const seen = Object.fromEntries(tools.map((tool) => [tool.tool, tool.print]));
+    return this.connected("PUT", `/${encodeURIComponent(id)}/tools`, { tools: tools.map((tool) => tool.tool), gate, seen });
   }
 
   skills(): Promise<SkillList> {

@@ -33,21 +33,22 @@ def answer(request):
 def ready():
     from hub.parts.connections import servers as links
 
-    links.transport = httpx.MockTransport(answer)
+    links.transport = fakemcp.transport(answer)
 
 
 def seed():
     from hub.parts.connections import asking, keyring, servers as links, store
 
-    store.add("notes", "Notes", store.HTTP, "https://notes.example.com/mcp", "bearer")
+    store.add("Notes", store.HTTP, "https://notes.example.com/mcp", "bearer")
     keyring.put("notes", "https://notes.example.com/mcp", "notes-key-123")
-    store.add("board", "Task board", store.HTTP, "https://board.example.com/mcp", "none")
-    store.add("weather", "Weather station", store.HTTP, "https://weather.example.com/mcp", "none")
-    for connection_id in ("notes", "board", "weather"):
+    store.add("Task board", store.HTTP, "https://board.example.com/mcp", "none")
+    store.add("Weather station", store.HTTP, "https://weather.example.com/mcp", "none")
+    for connection_id in ("notes", "task_board", "weather_station"):
         links.check(connection_id)
-    store.set_gate("notes", ["find_note"], store.ALLOW)
+    seen = {tool["tool"]: tool["print"] for tool in store.tools()}
+    store.set_gate("notes", ["find_note"], store.ALLOW, seen)
     store.set_gate("notes", ["delete_note"], store.BLOCKED)
-    store.set_gate("board", ["list_cards"], store.ALLOW)
+    store.set_gate("task_board", ["list_cards"], store.ALLOW, seen)
     servers["board.example.com"].tools[0]["description"] = "Every card with its column, its due date and who has it."
-    links.check("board")
-    asking.propose(store.add("files", "Photo folder", store.STDIO, '["photo-server", "--folder", "holiday pictures"]', "none", enabled=False))
+    links.check("task_board")
+    asking.propose(store.add("Photo folder", store.STDIO, '["photo-server", "--folder", "holiday pictures"]', "none", enabled=False))

@@ -61,6 +61,7 @@ export function ConnectionCard({ connection, onChange, onGone, onEdit }: { conne
   const [open, setOpen] = useState(false);
   const [sure, setSure] = useState(false);
   const bin = useRef<HTMLSpanElement>(null);
+  const card = useRef<HTMLElement>(null);
   const { id, name, state, tools } = connection;
   const asking = state === "waiting" || state === "unanswered";
 
@@ -75,18 +76,19 @@ export function ConnectionCard({ connection, onChange, onGone, onEdit }: { conne
       setBusy(false);
     }
   };
+  const stay = () => requestAnimationFrame(() => card.current?.querySelector<HTMLElement>(".plan-card-open:enabled, .plan-card-more button:enabled")?.focus());
   const answer = (choice: number) =>
     change(
       async () => {
         await hub.answerQuestion(connection.question, { choices: [choice] });
         return hub.connections();
       },
-      () => choice && onGone(),
+      () => (choice ? onGone() : stay()),
     );
-  const pick = (names: string[], gate: Gate) => void change(() => hub.gateTools(id, names, gate));
+  const pick = (picked: ConnectionTool[], gate: Gate) => void change(() => hub.gateTools(id, picked, gate));
 
   return (
-    <article className={`nod-card plan-card ${connection.enabled || asking ? "" : "paused"}`}>
+    <article ref={card} className={`nod-card plan-card ${connection.enabled || asking ? "" : "paused"}`}>
       <div className="plan-card-head skill-head">
         <button type="button" className="plan-card-open" aria-expanded={open || asking} disabled={asking} onClick={() => setOpen((o) => !o)}>
           <span className="plan-kind">
@@ -179,7 +181,7 @@ export function ConnectionCard({ connection, onChange, onGone, onEdit }: { conne
             </div>
           ) : state === "unanswered" ? (
             <div className="buttons">
-              <button type="button" className="button small" disabled={busy} onClick={() => void change(() => hub.askConnection(id))}>
+              <button type="button" className="button small" disabled={busy} onClick={() => void change(() => hub.askConnection(id), stay)}>
                 {W.ask_again}
               </button>
             </div>
@@ -195,18 +197,13 @@ export function ConnectionCard({ connection, onChange, onGone, onEdit }: { conne
                           label={named(W.gate_of, W.all_tools)}
                           gate={shared(tools)}
                           busy={busy}
-                          onPick={(gate) =>
-                            pick(
-                              tools.map((t) => t.tool),
-                              gate,
-                            )
-                          }
+                          onPick={(gate) => pick(tools, gate)}
                         />
                       </div>
                     </li>
                   ) : null}
                   {tools.map((tool) => (
-                    <ToolRow key={tool.tool} tool={tool} busy={busy} onPick={(gate) => pick([tool.tool], gate)} />
+                    <ToolRow key={tool.tool} tool={tool} busy={busy} onPick={(gate) => pick([tool], gate)} />
                   ))}
                 </ul>
               ) : state === "on" ? (

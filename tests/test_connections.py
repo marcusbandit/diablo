@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from hub import agent, claudecli, components, db, deliver, devices, lockguard, questions, server, settings, skillbook, streamer, tools
 from hub.parts.connections import asking, catalog, checking, gateway, keyring, servers, store, wire
 from hub.parts.connections.words import CARD, PROBLEMS
-from tests.fakemcp import TOOLS, Server
+from tests.fakemcp import TOOLS, Server, transport
 
 HUB = {"X-Diablo-Token": "test-token"}
 KEY = "notes-key-0123456789"
@@ -35,11 +35,11 @@ class Case(unittest.TestCase):
         db.init(str(self.folder / "diablo.db"))
         self.notes = Server(wants={"authorization": f"Bearer {KEY}"})
         self.said = []
-        for patch in (mock.patch.dict("os.environ", {"DIABLO_CONNECTION_KEYS": str(self.folder / "keys" / "connection-keys.json"),
+        for patch in (mock.patch.dict("os.environ", {"DIABLO_CONNECTION_KEYS": str(self.folder / "keys" / "connections.json"),
                                                      "DIABLO_HOME": str(self.folder / "home")}),
                       mock.patch.object(devices, "get_config", return_value={"hub_token": "test-token"}),
                       mock.patch.object(keyring, "get_config", return_value={"hub_token": "test-token"}),
-                      mock.patch.object(servers, "transport", httpx.MockTransport(lambda request: self.notes(request))),
+                      mock.patch.object(servers, "transport", transport(lambda request: self.notes(request))),
                       mock.patch.object(servers.events, "publish", self.said.append),
                       mock.patch.object(lockguard, "STATE", self.folder / "state"),
                       mock.patch.object(streamer, "on", return_value=False)):
@@ -62,7 +62,9 @@ class Case(unittest.TestCase):
         return self.ask("POST", **{"name": "Notes", "url": URL, "auth": "bearer", "secret": KEY, **more})["connections"][-1]
 
     def gate(self, gate, *names, cid="notes"):
-        return self.ask("PUT", f"/{cid}/tools", tools=list(names) or [tool["name"] for tool in self.notes.tools], gate=gate)
+        names = list(names) or [tool["name"] for tool in self.notes.tools]
+        seen = {tool["tool"]: tool["print"] for tool in store.tools(cid)}
+        return self.ask("PUT", f"/{cid}/tools", tools=names, gate=gate, seen={name: seen[name] for name in names if name in seen})
 
     def use(self, name="notes-add_note", conv="main", **arguments):
         return gateway.use(name, arguments, gateway.Turn(conv=conv, guard=conv))
@@ -84,7 +86,7 @@ class TestAdding(Case):
         self.assertEqual(self.add(auth="none", secret="")["has_key"], False)
         self.notes.wants = {"x-api-key": KEY}
         found = self.add(auth="header", header="X-Api-Key")
-        self.assertEqual((found["id"], found["header"], found["state"]), ("notes-2", "X-Api-Key", "on"))
+        self.assertEqual((found["id"], found["header"], found["state"]), ("notes_2", "X-Api-Key", "on"))
 
     def test_a_server_that_streams_its_answers_is_read_and_gets_nothing_it_asks_for(self):
         self.notes.stream = True
@@ -274,10 +276,9 @@ class TestGate(Case):
             self.assertIn("one at a time", self.use(text="eggs"))
         self.assertEqual(len(questions.pending("main")), 1)
 
-    def test_long_arguments_are_shown_with_their_length(self):
+    def test_arguments_that_do_not_fit_on_lines_are_shown_as_json(self):
         card = asking.card({"name": "Notes"}, {"title": "Add"}, {"text": "word " * 400})
-        self.assertEqual(card["approval"]["fields"][-1]["label"], CARD["size"])
-        self.assertIn("word word", card["approval"]["body"])
+        self.assertIn("word " * 400, card["approval"]["body"])
         shown = asking.card({"name": "Notes"}, {"title": "Add"}, {"service": "x", "b": {"c": 1}})
         self.assertIn('"service": "x"', shown["approval"]["body"])
 
@@ -485,7 +486,7 @@ class TestPrograms(Case):
         env = json.loads(found["content"][0]["text"])
         self.assertEqual(env["NOTES_KEY"], KEY)
         self.assertEqual(set(env) - {"PATH", "HOME", "LANG", "NOTES_KEY", "LC_CTYPE", "PWD", "SHLVL", "_"}, set())
-        self.assertEqual(env["HOME"], str(keyring.path().parent / "connections" / "notes"))
+        self.assertEqual(env["HOME"], str(self.folder / "diablo-programs" / "notes"))
 
     def test_a_no_takes_it_away_and_a_changed_command_never_runs(self):
         self.add(url="", command=self.COMMAND, auth="none", secret="")
@@ -505,11 +506,11 @@ class TestPrograms(Case):
         self.add(url="", command=self.COMMAND, auth="none", secret="")
         self.settle(0)
         self.until_checked()
-        first = servers._open["notes"][1].proc
+        first = servers._open["notes"][1].running.proc
         first.kill()
         first.wait()
         servers.run(store.get("notes"), "add_note", {}, 5)
-        second = servers._open["notes"][1].proc
+        second = servers._open["notes"][1].running.proc
         servers.drop_idle(time.monotonic() + servers.IDLE_S + 5)
         second.wait(5)
         self.assertNotIn("notes", servers._open)
