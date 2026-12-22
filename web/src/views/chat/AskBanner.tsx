@@ -1,5 +1,6 @@
 import type { Pending as PendingAsk } from "@diablo/hub";
 import { questionHeader, questionText } from "../../lib/asks";
+import { ApprovalDetail } from "../ApprovalDetail";
 
 /** The questions of this room that wait for his answer. */
 export function AskBanner({ asks, onReview }: { asks: PendingAsk[]; onReview?: () => void }) {
@@ -15,6 +16,7 @@ export function AskBanner({ asks, onReview }: { asks: PendingAsk[]; onReview?: (
           Review
         </button>
       ) : null}
+      <ApprovalDetail approval={asks[0].approval} />
     </div>
   );
 }

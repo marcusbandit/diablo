@@ -112,7 +112,7 @@ def sample_args(method):
     values = {"rate": 16000, "path": "/tmp/x.wav", "output_id": 1, "index": 1, "values": [1.0], "target": "editor",
               "address": "0x1", "x": 1, "y": 2, "clicks": 1, "combo": "ctrl+l", "text": "hi", "region": (0, 0, 10, 10),
               "window": {}, "monitors": [], "part": "active", "action": "play", "title": "t", "query": "files", "name": "files", "number": 3,
-              "player": "spotify", "image": b"P6", "on": True, "url": "https://example.com"}
+              "player": "spotify", "image": b"P6", "on": True, "url": "https://example.com", "sink": None}
     params = inspect.signature(method).parameters.values()
     return [values[p.name] for p in params if p.default is inspect.Parameter.empty]
 
@@ -160,7 +160,7 @@ def test_every_protocol_method_has_a_null_one():
     protocols = {"audio": base.Audio, "mixer": base.Mixer, "windows": base.Windows, "input": base.Input,
                  "capture": base.Capture, "ocr": base.Ocr, "accessibility": base.Accessibility,
                  "clipboard": base.Clipboard, "media": base.Media, "lock": base.Lock, "idle": base.Idle,
-                 "notify": base.Notify, "launch": base.Launch}
+                 "notify": base.Notify, "launch": base.Launch, "ipc": base.Ipc}
     assert set(protocols) == set(base.SEAMS)
     for seam, protocol in protocols.items():
         wanted = {n for n, _ in inspect.getmembers(protocol, inspect.isfunction) if not n.startswith("_")}
@@ -174,7 +174,7 @@ def test_linux_hyprland_reports_what_it_implements():
     adapter = linux_hyprland.LinuxHyprland()
     caps = adapter.capabilities()
     assert caps == {"audio", "mixer", "windows", "input", "capture", "ocr", "accessibility", "clipboard", "media",
-                    "lock", "notify", "launch"}
+                    "lock", "notify", "launch", "ipc"}
     assert caps <= set(base.SEAMS)
     for seam in base.SEAMS:
         part = type(getattr(adapter, seam))

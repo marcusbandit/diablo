@@ -21,7 +21,7 @@ The code is in `hub/parts/connections`.
 Only a device the owner paired may add a connection, change one, or loosen a gate. The hub's own token, which a session can
 reach, may switch one off, block a tool and propose. It cannot answer the cards either: a yes to a connection or to a call
 counts from a paired device or his Telegram, never from the desk's own card or voice, which use the hub's token
-(`questions.barred`).
+(`questions.barred`). A line his device queued stops being his when that token gives it other words.
 
 ## Gates
 
@@ -46,7 +46,7 @@ sets the tool to `allow`. A yes is given back when the call never left the hub.
   or of another connection. Titles and descriptions are put on one line, clipped, and left out when `skillbook.denied` refuses
   them. So are values in a schema that read as an order, and a schema with such a name in it is not shown at all. The
   instructions a server gives about itself are dropped.
-- Only JSON the hub can keep and pass on is read, never packed, and at most 4 MB of it.
+- Only JSON the hub can keep and pass on is read, never packed, and at most 4 MB of it for one call or one look at the tools.
 - The api brain gets at most 100 tools and about 120,000 characters of them, shared evenly by the connections. A tool past
   that goes without its parameters.
 - An answer is clipped and stands between two random marks, with a line that says it is data and never his yes.
@@ -89,7 +89,8 @@ server, registers itself there, and gives him the page to open. Nothing is kept 
   and the answer (`lines.py`).
 - After two failures in a row a server rests for a minute, and calls end at once.
 - A loop looks at every server each half hour, and every five minutes while one is down.
-- A program starts with its first call and ends after ten idle minutes. One that stops reading is ended, and one that is
+- A program starts with its first call and ends after ten idle minutes. One that stops reading, or says
+  nothing until a call runs out of time, is ended and starts again with the next call. One that is
   switched off never starts again for a call that was waiting.
 
 ## Limits

@@ -102,16 +102,18 @@ def watch_tasks():
 
 
 def send(text):
+    if str(REPO) not in sys.path:
+        sys.path.insert(0, str(REPO))
+    from voice import platform
+
     try:
-        fd = os.open(FAST_IN, os.O_WRONLY | os.O_NONBLOCK)
+        panel = platform.ipc().reach(FAST_IN)
     except OSError as error:
         reason = error.strerror or str(error)
         stamp(f"the panel is not listening ({reason}); try: systemctl --user start diablo-fast")
         return
-    try:
-        os.write(fd, (text + "\n").encode())
-    finally:
-        os.close(fd)
+    with panel:
+        panel.line(text)
     print(f"{DIM}you{RESET} {text}", flush=True)
 
 
