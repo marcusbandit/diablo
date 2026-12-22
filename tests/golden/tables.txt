@@ -13,6 +13,9 @@ CREATE INDEX japanese_words_due ON japanese_words (due)
 CREATE INDEX meal_out_v ON meal_out (v)
 CREATE INDEX meals_ts ON meals (ts)
 CREATE INDEX message_versions_id ON message_versions (id)
+CREATE INDEX messages_chat ON messages ((CASE WHEN json_valid(meta) THEN json_extract(meta, '$.chat') END)) WHERE (CASE WHEN json_valid(meta) THEN json_extract(meta, '$.chat') END) IS NOT NULL
+CREATE INDEX messages_client ON messages ((CASE WHEN json_valid(meta) THEN json_extract(meta, '$.client_id') END)) WHERE (CASE WHEN json_valid(meta) THEN json_extract(meta, '$.client_id') END) IS NOT NULL
+CREATE INDEX messages_counted ON messages (source, (CASE WHEN meta IS NOT NULL AND json_valid(meta) AND lower(trim(COALESCE(json_extract(meta, '$.persona'), ''))) = 'milim' THEN 'milim' ELSE 'diablo' END), COALESCE((CASE WHEN json_valid(meta) THEN json_extract(meta, '$.section') END), '')) WHERE (meta IS NULL OR NOT json_valid(meta) OR json_extract(meta, '$.superseded_by') IS NULL)
 CREATE INDEX messages_gone_id ON messages_gone (id)
 CREATE INDEX messages_ts ON messages (ts)
 CREATE INDEX questions_conv ON questions (conv, state)
