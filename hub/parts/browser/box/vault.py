@@ -91,26 +91,47 @@ TWICE = re.compile(r"(?:%(?:25)*[0-9a-f]{2})+|&(?:amp;)*(?:#\d{1,7}|#x[0-9a-f]{1
 SHOWN = r"""all => {
   window.__shown = all;
   const texts = [], extras = [], where = new Map(all.map((each, at) => [each, at]));
+  const drawn = (each, part) => { const held = getComputedStyle(each, part).content; if (/^".*"$/s.test(held)) texts.push([where.get(each) ?? 0, held.slice(1, -1)]); };
   const walk = root => {
     for (const node of root.childNodes) {
       if (node.nodeType === 3 && node.data.trim()) texts.push([where.get(root.host || root) ?? 0, node.data]);
       if (node.nodeType !== 1 || ['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE'].includes(node.tagName)) continue;
+      drawn(node, '::before');
       if (node.shadowRoot) walk(node.shadowRoot);
       walk(node);
+      drawn(node, '::after');
     }
   };
   walk(document);
   all.forEach((each, at) => {
     if (['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE'].includes(each.tagName)) return;
     const drawn = ['::before', '::after', '::marker'].map(part => getComputedStyle(each, part).content).filter(what => what && !['none', 'normal'].includes(what));
-    const said = [each.value, each.placeholder, each.getAttribute('alt'), each.tagName === 'SELECT' ? [...each.selectedOptions].map(one => one.text).join(' ') : '', ...drawn, ...(drawn.length ? [...each.attributes].map(one => one.value) : [])].filter(what => typeof what === 'string' && what.trim());
+    const said = [each.value, each.placeholder, each.getAttribute('alt'), each.tagName === 'SELECT' ? [...each.selectedOptions].map(one => `${one.label}\n${one.text}`).join(' ') : '', ...drawn, ...(drawn.length ? [...each.attributes].map(one => one.value) : [])].filter(what => typeof what === 'string' && what.trim());
     if (said.length) extras.push([at, said.join('\n')]);
   });
   return {texts, extras};
 }"""
-COVER = "([ats, name]) => { for (const at of ats) window.__shown[at].setAttribute(name, ''); }"
+COVER = """([ats, name]) => {
+  const hid = window.__hid ??= new Map();
+  const hide = each => {
+    if (each.style && !hid.has(each)) {
+      hid.set(each, [each.hasAttribute('style'), ...['visibility', 'transition'].map(what => [what, each.style.getPropertyValue(what), each.style.getPropertyPriority(what)])]);
+      each.style.setProperty('transition', 'none', 'important');
+      each.style.setProperty('visibility', 'hidden', 'important');
+    }
+    for (const below of [...(each.shadowRoot?.children ?? []), ...each.children]) hide(below);
+  };
+  for (const at of ats) { window.__shown[at].setAttribute(name, ''); hide(window.__shown[at]); }
+}"""
 BARE = "([ats, name]) => ats.filter(at => !window.__shown[at].hasAttribute(name)).length"
-UNCOVER = "(all, name) => all.forEach(each => each.removeAttribute(name))"
+UNCOVER = """(all, name) => {
+  all.forEach(each => each.removeAttribute(name));
+  for (const [each, [styled, ...old]] of window.__hid ?? []) {
+    for (const [what, value, weight] of old) value ? each.style.setProperty(what, value, weight) : each.style.removeProperty(what);
+    if (!styled && !each.style.length) each.removeAttribute('style');
+  }
+  delete window.__hid;
+}"""
 LOOKS = 3
 
 
@@ -437,10 +458,11 @@ class Vault:
         return sorted(covered)
 
     async def picture(self, page, take):
-        """A picture with every place covered that shows a value. `take` makes it, given what to cover and the style that hides the same places,
-        since text may stick out of the box of its element. The elements are marked, so that they stay covered when the page moves them, and
-        are looked for again afterwards. Raises Refused for a page that keeps making new ones or has
-        one where no script can look, and Error for a frame that cannot be asked, since then there is no picture."""
+        """A picture with every place covered that shows a value. `take` makes it, given what to cover and the style that hides the same places.
+        They are hidden because text may stick out of the box of its element, and on the elements themselves too, since a site may forbid
+        styles from elsewhere. The elements are marked, so that they stay covered when the page moves them, and are looked for again
+        afterwards. Raises Refused for a page that keeps making new ones or has one where no script can look, and Error for a frame that
+        cannot be asked, since then there is no picture."""
         if not self.values():
             return await take([], "")
         name = f"data-{secrets.token_hex(8)}"

@@ -988,11 +988,15 @@ class SigningIn(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await self.covered(tab, "each => each.tagName"), [])
 
     async def test_text_that_sticks_out_of_its_box_is_not_in_the_picture(self):
-        await self.window.open("main", "http://bank.example.org/spills")
-        tab = await self.window.tab("main")
-        self.assertEqual(await self.dark(tab, await self.window.look(tab)), 0)
-        self.window.vault.keep_login("bank.example.org", "alex", "Another 12")
-        self.assertGreater(await self.dark(tab, await self.window.look(tab)), 500)
+        for address in ("spills", "strict"):
+            self.window.vault.keep_login("bank.example.org", "alex", PASSWORD)
+            await self.window.open("main", f"http://bank.example.org/{address}")
+            tab = await self.window.tab("main")
+            before = await tab.page.content()
+            self.assertEqual(await self.dark(tab, await self.window.look(tab)), 0, address)
+            self.assertEqual(await tab.page.content(), before, address)
+            self.window.vault.keep_login("bank.example.org", "alex", "Another 12")
+            self.assertGreater(await self.dark(tab, await self.window.look(tab)), 500, address)
 
     async def dark(self, tab, picture):
         """How many dark dots a picture has, which on a white page is its text."""
