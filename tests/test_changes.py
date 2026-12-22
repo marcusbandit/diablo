@@ -79,6 +79,20 @@ class TwoHubs(unittest.TestCase):
 
 
 class TestDelta(TwoHubs):
+    def test_a_main_hub_from_before_the_links_leaves_none_that_miss_a_line(self):
+        db.add_message("voice", "user", "one", {"threads": ["t1"]})
+        self.copy()
+        db.add_message("voice", "user", "two", {"threads": ["t1"]})
+        found = self.asked()
+        del found["tables"]["message_threads"], found["counts"]["message_threads"], found["counts"]["message_threads_from"]
+        found["lines"] = [line for line in found["lines"] if line[1] != "message_threads"]
+        self.on(self.spare)
+        changes.apply(found)
+        self.assertEqual(db.thread_counts()["t1"]["count"], 2)
+        while db.link_messages():
+            pass
+        self.assertEqual(db.thread_counts()["t1"]["count"], 2)
+
     def scribble(self, rng, n):
         """One write of the kinds the hub does, through its own functions."""
         ids = [row["id"] for row in db._conn.execute("SELECT id FROM messages")] or [0]

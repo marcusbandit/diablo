@@ -244,6 +244,10 @@ def _write(conn, found):
             at = part["columns"].index(key)
             conn.executemany(f"INSERT INTO {name} (rowid, body) SELECT r.{key}, {body('r')} FROM {table} r WHERE r.{key} = ?",
                              [(row[at],) for row in part["rows"]])
+    if "message_threads" not in found["counts"]:
+        # A main hub from before the links sends none, and no trigger makes them here.
+        conn.execute("DELETE FROM message_threads")
+        conn.execute(db.NOT_LINKED)
     conn.executemany("INSERT INTO changes (seq, tbl, key, mark) VALUES (?, ?, ?, ?)", found["lines"])
     for name, seq in found["sequence"].items():
         if conn.execute("UPDATE sqlite_sequence SET seq = ? WHERE name = ?", (seq, name)).rowcount == 0:

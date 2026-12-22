@@ -2,8 +2,9 @@
 
 The index lives in memory, in the hub's own process: run() fills it after the start, a little at a time. It
 only narrows. The caller checks every message it names against the stored text, and also looks at the
-messages the index has not read yet and at those rewritten since, which message_versions tells. So the
-answers are the same with it, without it and while it fills, and near() is None whenever it cannot help.
+messages stored since the last look and at those rewritten since, which message_versions tells. So the
+answers are the same with it and without it. near() is None until it has read everything once, and whenever
+it cannot help.
 """
 
 import asyncio
@@ -18,33 +19,36 @@ STEP = 200
 PAUSE_S = 0.05
 REST_S = 60
 MOST = 500
+GRAMS = 64
 
 _lock = threading.Lock()
 _index = None
 _upto = 0
 _version = 0
+_whole = False
 _round = 0
 
 
 def forget():
     """Starts over, for another database or another file under the same name."""
-    global _index, _upto, _version, _round
+    global _index, _upto, _version, _whole, _round
     with _lock:
         if _index is not None:
             _index.close()
-        _index, _upto, _version = None, 0, 0
+        _index, _upto, _version, _whole = None, 0, 0, False
         _round += 1
 
 
 def near(words):
     """(ids, upto, version) for casefolded words: a JSON list of the messages up to id `upto` that may hold them
     all, as they stood at that row of message_versions. None when a scan does as well."""
-    grams = sorted({word[at:at + 3] for word in words for at in range(len(word) - 2)})
+    # The first runs of a very long word narrow it enough, and the text is checked for the whole word anyway.
+    grams = sorted({word[at:at + 3] for word in words for at in range(min(len(word) - 2, GRAMS))})[:GRAMS]
     if not grams or any("\0" in gram for gram in grams):
         return None
     asked = " AND ".join('"' + gram.replace('"', '""') + '"' for gram in grams)
     with _lock:
-        if _index is None:
+        if not _whole:
             return None
         ids = [row[0] for row in _index.execute("SELECT rowid FROM grams WHERE grams MATCH ? LIMIT ?", (asked, MOST + 1))]
         return None if len(ids) > MOST else (json.dumps(ids), _upto, _version)
@@ -53,7 +57,7 @@ def near(words):
 def step(reading):
     """Reads the next messages into the index, the ones rewritten since the last look first. False when it is
     up to date."""
-    global _index, _upto, _version
+    global _index, _upto, _version, _whole
     with _lock:
         turn, upto, version = _round, _upto, _version
     with reading() as conn:
@@ -77,6 +81,7 @@ def step(reading):
         _version = newest
         if more:
             _upto = more[-1][0]
+        _whole = _whole or len(more) < STEP
     return len(more) == STEP
 
 

@@ -8,7 +8,6 @@ import time
 
 from . import cues, grams, personas
 
-_lock = threading.Lock()
 _conn = None
 MESSAGE = "id, ts, source, role, text, meta, expressive, voiced"
 VOICED_KEPT = 120
@@ -381,8 +380,8 @@ CREATE TRIGGER IF NOT EXISTS messages_linked AFTER INSERT ON messages BEGIN
         SELECT value, new.id FROM {_threads('new')} WHERE value IS NOT NULL;
 END;
 CREATE TRIGGER IF NOT EXISTS messages_relinked AFTER UPDATE OF meta ON messages
-WHEN (CASE WHEN json_valid(old.meta) THEN json_extract(old.meta, '$.threads') END)
-    IS NOT (CASE WHEN json_valid(new.meta) THEN json_extract(new.meta, '$.threads') END) BEGIN
+WHEN (CASE WHEN json_valid(old.meta) THEN json_extract(old.meta, '$.threads', '$.threads') END)
+    IS NOT (CASE WHEN json_valid(new.meta) THEN json_extract(new.meta, '$.threads', '$.threads') END) BEGIN
     DELETE FROM message_threads WHERE message = old.id AND thread IN (SELECT value FROM {_threads('old')});
     INSERT OR IGNORE INTO message_threads (thread, message)
         SELECT value, new.id FROM {_threads('new')} WHERE value IS NOT NULL;
@@ -390,8 +389,8 @@ END;
 CREATE TRIGGER IF NOT EXISTS messages_unlinked AFTER DELETE ON messages BEGIN
     DELETE FROM message_threads WHERE message = old.id AND thread IN (SELECT value FROM {_threads('old')});
 END;
-INSERT OR IGNORE INTO message_threads_from (id, message) SELECT 1, COALESCE(MAX(id), 0) + 1 FROM messages;
 """
+NOT_LINKED = "INSERT OR REPLACE INTO message_threads_from (id, message) SELECT 1, COALESCE(MAX(id), 0) + 1 FROM messages"
 
 _path = None
 MAIN_SOURCES = ("telegram", "fleet", "phone")
@@ -417,11 +416,21 @@ CREATE INDEX IF NOT EXISTS messages_counted ON messages (source, {PERSONA_OF}, {
 """
 
 
+def _install_links(conn):
+    """Makes the links when any part of them is missing, and then has them all filled again: link_messages()."""
+    names = re.findall(r"CREATE (?:TABLE|TRIGGER) IF NOT EXISTS (\w+)", _LINKS)
+    held = conn.execute(f"SELECT COUNT(*) FROM sqlite_master WHERE name IN ({','.join('?' * len(names))})", names).fetchone()[0]
+    if held == len(names) and conn.execute("SELECT 1 FROM message_threads_from").fetchone():
+        return
+    conn.executescript(f"BEGIN IMMEDIATE; {_LINKS} DELETE FROM message_threads; {NOT_LINKED}; COMMIT;")
+
+
 def _open(db_path):
     conn = sqlite3.connect(db_path, check_same_thread=False, timeout=15)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA journal_size_limit=67108864")
     conn.executescript(_SCHEMA)
     _add_columns(conn, "messages", {"expressive": "TEXT", "voiced": "TEXT"})
     for table in PRACTICE_TABLES:
@@ -430,7 +439,7 @@ def _open(db_path):
     _keyed_by_lang(conn, "japanese_cards", ("lang", "word", "how"))
     conn.commit()
     conn.executescript(_MESSAGE_INDEXES)
-    conn.executescript(_LINKS)
+    _install_links(conn)
     from . import history
 
     history.install(conn)
@@ -473,10 +482,34 @@ def _add_columns(conn, table, columns):
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
 
 
+class _Writing:
+    """The lock around _conn. A call that fails inside it takes back what it wrote and has not committed, so
+    the next one never commits half of it or waits on a transaction nobody ends."""
+
+    def __init__(self):
+        self._held = threading.Lock()
+        self.acquire, self.release = self._held.acquire, self._held.release
+
+    def __enter__(self):
+        self.acquire()
+
+    def __exit__(self, kind, *_):
+        try:
+            if kind is not None and _conn is not None:
+                with contextlib.suppress(sqlite3.Error):
+                    _conn.rollback()
+        finally:
+            self.release()
+
+
+_lock = _Writing()
+
+
 class _Readers:
     """Read connections beside _conn, so a long read never holds _lock and no write waits for it. WAL shows
-    each of them every commit made before its read began. Never read inside another read: closed() waits
-    until every connection is back."""
+    each of them every commit made before its read began. Never read inside another read, and never read what
+    the same call then writes back: closed() waits until every connection is back, and a write in progress is
+    not waited for."""
 
     IDLE = 4
 
@@ -484,16 +517,24 @@ class _Readers:
         self._turn = threading.Condition()
         self._idle = []
         self._out = 0
+        self._closing = False
 
     @contextlib.contextmanager
     def __call__(self):
         with self._turn:
-            conn = self._idle.pop() if self._idle else None
+            self._turn.wait_for(lambda: not self._closing)
+            path = _path
+            conn = None
+            while self._idle and conn is None:
+                opened, conn = self._idle.pop()
+                if opened != path:
+                    conn.close()
+                    conn = None
             self._out += 1
         good = False
         try:
             if conn is None:
-                conn = sqlite3.connect(_path, check_same_thread=False, timeout=15)
+                conn = sqlite3.connect(path, check_same_thread=False, timeout=15)
                 conn.row_factory = sqlite3.Row
                 conn.create_function("hub_fold", 1, _fold, deterministic=True)
                 conn.execute("PRAGMA query_only = 1")
@@ -503,19 +544,25 @@ class _Readers:
             with self._turn:
                 self._out -= 1
                 if good and len(self._idle) < self.IDLE:
-                    self._idle.append(conn)
+                    self._idle.append((path, conn))
                 elif conn is not None:
                     conn.close()
                 self._turn.notify_all()
 
     @contextlib.contextmanager
     def closed(self):
-        """No read connection is open inside, for swapping the file under them."""
+        """No read connection is open inside, for swapping the file under them. New reads wait their turn."""
         with self._turn:
-            self._turn.wait_for(lambda: self._out == 0)
-            while self._idle:
-                self._idle.pop().close()
-            yield
+            self._turn.wait_for(lambda: not self._closing)
+            self._closing = True
+            try:
+                self._turn.wait_for(lambda: self._out == 0)
+                while self._idle:
+                    self._idle.pop()[1].close()
+                yield
+            finally:
+                self._closing = False
+                self._turn.notify_all()
 
 
 _reading = _Readers()
@@ -811,11 +858,20 @@ def answers_to(question_id):
     return [{"id": row["id"], "meta": json.loads(row["meta"]) if row["meta"] else {}} for row in rows]
 
 
-def set_message_meta(message_id, meta):
-    """Replaces one message's meta."""
+def change_message_meta(message_id, change):
+    """Gives a stored message the meta that change(meta) returns, None for no change. Nothing else writes the
+    message between the read and the write, in this process or another."""
     with _lock:
-        _conn.execute("UPDATE messages SET meta = ? WHERE id = ?", (_stored_meta(meta), message_id))
-        _conn.commit()
+        _conn.execute("BEGIN IMMEDIATE")
+        try:
+            row = _conn.execute("SELECT meta FROM messages WHERE id = ?", (message_id,)).fetchone()
+            meta = None if row is None else change(json.loads(row["meta"]) if row["meta"] else {})
+            if meta is not None:
+                _conn.execute("UPDATE messages SET meta = ? WHERE id = ?", (_stored_meta(meta), message_id))
+            _conn.commit()
+        except BaseException:
+            _conn.rollback()
+            raise
 
 
 def by_client_id(client_id, section):

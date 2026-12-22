@@ -1,11 +1,13 @@
 import asyncio
 import contextlib
+import inspect
 import json
 import random
 import sqlite3
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -13,7 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from evals.speed import seed
-from hub import db, grams
+from hub import db, grams, questions, server, threads
 
 
 class Speed(unittest.TestCase):
@@ -28,7 +30,7 @@ class Speed(unittest.TestCase):
         """How SQLite reads the tables for the statements work() runs."""
         asked = []
         work()
-        conns = [db._conn, *db._reading._idle]
+        conns = [db._conn, *(conn for _, conn in db._reading._idle)]
         for conn in conns:
             conn.set_trace_callback(asked.append)
         try:
@@ -62,7 +64,7 @@ class TestMessageIndexes(Speed):
     def test_a_number_json_does_not_know_keeps_the_line_findable(self):
         kept = db.add_message("voice", "user", "odd", {"client_id": "c1", "section": "diablo", "size": [float("nan"), float("inf"), 1.5]})
         self.assertEqual(db.by_client_id("c1", "diablo")[0]["meta"]["size"], [None, None, 1.5])
-        db.set_message_meta(kept, {"client_id": "c2", "section": "diablo", "size": float("-inf")})
+        db.change_message_meta(kept, lambda _: {"client_id": "c2", "section": "diablo", "size": float("-inf")})
         self.assertEqual(db.by_client_id("c2", "diablo")[0]["id"], kept)
 
     def test_a_meta_that_is_no_json_stops_nothing(self):
@@ -141,7 +143,7 @@ class TestThreadLinks(Speed):
             some = rng.choice(kept) if kept else 0
             rng.choice((lambda: kept.append(db.add_message("voice", "user", str(n), {"threads": ids} if ids else None)),
                         lambda: db.set_message_threads({some: ids}),
-                        lambda: db.set_message_meta(some, {"threads": ids}),
+                        lambda: db.change_message_meta(some, lambda _: {"threads": ids}),
                         lambda: db.delete_message(some)))()
             self.assertEqual(self.links(), self.slow())
         self.assertFalse(db.link_messages())
@@ -175,6 +177,67 @@ class TestThreadLinks(Speed):
         self.assertIn("message_threads", self.plan(lambda: db.thread_messages(busy)))
         self.assertNotIn("SCAN messages", self.plan(lambda: db.thread_messages(busy)))
 
+    def test_odd_lists_of_threads_link_what_the_scan_finds(self):
+        odd = ('{"threads": ["t1", "t1", "t2"]}', '{"threads": "[\\"t1\\"]"}', '{"threads": ["t1"]}', '{"threads": null}',
+               '{"threads": [null, 3, "t1"]}', '{"threads": "t2"}', "{no", None, "[]")
+        ids = [db.add_message("voice", "user", str(n), None) for n in range(2)]
+        for one in odd:
+            for other in odd:
+                for meta in (one, other):
+                    db._conn.execute("UPDATE messages SET meta = ? WHERE id = ?", (meta, ids[0]))
+                    db._conn.commit()
+                    scanned = {row[0] for row in db._conn.execute(
+                        f"SELECT each.value FROM messages, {db._threads('messages')} each WHERE messages.id = ? AND each.value IS NOT NULL",
+                        (ids[0],))}
+                    self.assertEqual(set(self.links()), scanned, (one, other))
+            before = self.links()
+            fresh = db._conn.execute("INSERT INTO messages (ts, source, role, text, meta) VALUES (1, 'voice', 'user', 'x', ?)", (one,)).lastrowid
+            db._conn.commit()
+            db.delete_message(fresh)
+            self.assertEqual(self.links(), before)
+
+    def test_a_lost_part_is_made_and_filled_again(self):
+        ids = [db.add_message("voice", "user", str(n), {"threads": ["t1"]}) for n in range(4)]
+        for lost in ("TABLE message_threads", "TABLE message_threads_from", "TRIGGER messages_linked"):
+            db._conn.execute(f"DROP {lost}")
+            db._conn.commit()
+            db._conn.close()
+            db.init(self.path)
+            self.assertEqual([m["id"] for m in db.thread_messages("t1")], ids)
+            while db.link_messages(3):
+                pass
+            self.assertEqual(self.links(), {"t1": set(ids)})
+
+    def test_opening_a_finished_database_writes_nothing(self):
+        db.init(self.path)
+        other = sqlite3.connect(self.path, isolation_level=None)
+        self.addCleanup(other.close)
+        other.execute("BEGIN IMMEDIATE")
+        begun = time.monotonic()
+        db.init(self.path)
+        self.assertLess(time.monotonic() - begun, 5)
+        other.execute("ROLLBACK")
+
+    def test_a_step_that_fails_leaves_nothing_behind(self):
+        seed.fill(db._conn, 300)
+        self.as_before()
+        db.init(self.path)
+        db._conn.execute("CREATE TEMP TRIGGER stop BEFORE UPDATE ON message_threads_from BEGIN SELECT RAISE(ABORT, 'full'); END")
+        with self.assertRaises(sqlite3.Error):
+            db.link_messages()
+        self.assertFalse(db._conn.in_transaction)
+        self.assertEqual(self.links(), {})
+
+    def test_the_hub_fills_them_to_the_end(self):
+        seed.fill(db._conn, 1200)
+        self.as_before()
+        db.init(self.path)
+        with unittest.mock.patch.object(threads, "LINK_PAUSE_S", 0):
+            asyncio.run(threads.link_all())
+        self.assertFalse(db.link_messages())
+        self.assertEqual(self.links(), self.slow())
+        self.assertIn("threads.link_all()", inspect.getsource(server.on_startup))
+
     def test_a_page_of_a_thread_goes_back_in_time(self):
         ids = [db.add_message("voice", "user", str(n), {"threads": ["t1"]}) for n in range(9)]
         self.assertEqual([m["id"] for m in db.thread_messages("t1", limit=4)], ids[-4:])
@@ -185,9 +248,11 @@ class TestReadConnections(Speed):
     def slow_read(self, started, release):
         """A read that stays open until release is set, the way a scan of a big table does."""
         with db._reading() as conn:
-            conn.execute("SELECT 1").fetchone()
+            rows = conn.execute("SELECT id FROM messages")
+            rows.fetchone()
             started.set()
             release.wait(10)
+            rows.close()
 
     def held(self):
         started, release = threading.Event(), threading.Event()
@@ -199,11 +264,12 @@ class TestReadConnections(Speed):
         return reader, release
 
     def test_a_long_read_blocks_neither_writes_nor_other_reads(self):
+        before = [db.add_message("voice", "user", line, None) for line in ("Hello.", "Good evening.")]
         reader, _ = self.held()
         kept = db.add_message("voice", "user", "The lamp, please.", {"section": "diablo"})
         db.set_setting("lamp", "on")
         self.assertEqual(db.get_setting("lamp"), "on")
-        self.assertEqual([m["id"] for m in db.history()], [kept])
+        self.assertEqual([m["id"] for m in db.history()], [kept, *reversed(before)])
         self.assertTrue(reader.is_alive())
 
     def test_a_write_is_read_back_at_once_from_every_thread(self):
@@ -236,6 +302,55 @@ class TestReadConnections(Speed):
         swap.join(10)
         self.assertFalse(swap.is_alive())
         self.assertEqual([m["text"] for m in db.history()], ["old"])
+
+    def test_the_file_is_swapped_while_reads_keep_coming(self):
+        for n in range(300):
+            db.add_message("voice", "user", f"line {n}", None)
+        copy = str(Path(self.tmp.name) / "copy.db")
+        db.snapshot_to(copy)
+        stop = threading.Event()
+
+        def reading():
+            while not stop.is_set():
+                db.history(words=("nothing",))
+        readers = [threading.Thread(target=reading) for _ in range(4)]
+        for reader in readers:
+            reader.start()
+        self.addCleanup(lambda: [reader.join() for reader in readers])
+        self.addCleanup(stop.set)
+        swap = threading.Thread(target=db.swap_in, args=(copy,), daemon=True)
+        swap.start()
+        swap.join(10)
+        self.assertFalse(swap.is_alive())
+        db.set_setting("lamp", "on")
+        self.assertEqual(db.get_setting("lamp"), "on")
+
+    def test_a_card_and_another_change_to_its_message_are_both_kept(self):
+        asked = {"kind": "question", "id": "q1", "text": "Which lamp?"}
+        said = db.add_message("voice", "assistant", "Which lamp?", {"section": "diablo", "objects": [asked]})
+        other = sqlite3.connect(self.path, isolation_level=None)
+        self.addCleanup(other.close)
+        other.execute("BEGIN IMMEDIATE")
+        other.execute("UPDATE messages SET meta = json_set(meta, '$.aloud', 'heard') WHERE id = ?", (said,))
+        with unittest.mock.patch.object(questions, "public", lambda question: {**asked, "state": question["state"]}):
+            card = threading.Thread(target=questions._patch_message, args=({"id": "q1", "message": said, "state": "answered"},))
+            card.start()
+            card.join(0.2)
+            other.execute("COMMIT")
+            card.join(10)
+        meta = db.get_message(said)["meta"]
+        self.assertEqual((meta["aloud"], meta["objects"][0]["state"]), ("heard", "answered"))
+
+    def test_a_path_put_back_by_hand_reads_its_own_file(self):
+        db.set_setting("who", "first")
+        self.assertEqual(db.get_setting("who"), "first")
+        before = db._conn, db._path
+        db.init(str(Path(self.tmp.name) / "other.db"))
+        db.set_setting("who", "other")
+        self.assertEqual(db.get_setting("who"), "other")
+        db._conn.close()
+        db._conn, db._path = before
+        self.assertEqual(db.get_setting("who"), "first")
 
     def test_a_read_connection_cannot_write_and_a_failed_one_is_let_go(self):
         with self.assertRaises(sqlite3.OperationalError):
@@ -298,6 +413,48 @@ class TestSearchLetters(Speed):
         db.delete_message(5)
         self.assertEqual([m["id"] for m in db.history(words=("zeppelin",))], [701])
         self.same()
+
+    def test_a_replay_that_fails_stores_nothing(self):
+        db.start_messages_at(900)
+        db.add_message("phone", "user", "after the gap", None)
+        self.fill()
+        line = {"id": 800, "ts": 5.0, "source": "phone", "role": "user", "text": "a zeppelin", "meta": None}
+        with self.assertRaises(KeyError):
+            db.replay([line, {"id": 801}], [])
+        db.set_setting("lamp", "on")
+        self.assertIsNone(db.get_message(800))
+        db.replay([line], [])
+        self.assertEqual([m["id"] for m in db.history(words=("zeppelin",))], [800])
+
+    def test_it_helps_only_once_it_has_read_everything(self):
+        with unittest.mock.patch.object(grams, "STEP", 300):
+            self.assertTrue(grams.step(db._reading))
+            self.assertIsNone(grams.near(["kitchen"]))
+            self.fill()
+            self.assertIsNotNone(grams.near(["kitchen"]))
+
+    def test_a_word_in_too_many_messages_is_left_to_the_scan_and_a_long_one_is_quick(self):
+        self.fill()
+        with unittest.mock.patch.object(grams, "MOST", 50):
+            self.assertIsNone(grams.near(["kitchen"]))
+            self.same()
+        begun = time.monotonic()
+        self.assertEqual(grams.near(["".join(chr(200 + n % 20000) for n in range(60000))])[0], "[]")
+        self.assertLess(time.monotonic() - begun, 1)
+        long = "".join(chr(97 + n * n % 26) + chr(97 + n % 25) for n in range(400))
+        db.add_message("phone", "user", f"x{long}y", None)
+        self.assertEqual([m["id"] for m in db.history(words=(long,))], [701])
+
+    def test_the_file_put_in_its_place_is_read_anew(self):
+        copy = self.path + ".copy"
+        db.snapshot_to(copy)
+        with contextlib.closing(sqlite3.connect(copy)) as other:
+            other.execute("DROP TRIGGER messages_text_kept")
+            other.execute("UPDATE messages SET text = 'a zeppelin' WHERE id = 7")
+            other.commit()
+        self.fill()
+        db.swap_in(copy)
+        self.assertEqual([m["id"] for m in db.history(words=("zeppelin",))], [7])
 
     def test_a_replayed_line_below_the_newest_is_found(self):
         db.start_messages_at(900)
