@@ -16,6 +16,11 @@ sleeping sink wakes during the fetch. It closes IDLE_S after the last clip, so t
 back to sleep; once primed it waits up to PRIMED_S for the first clip, since a reply can take
 that long to fetch. It plays as application.name "Diablo", the name the sound hold leaves alone,
 on pipewire-alsa and on the PulseAudio plugin alike (stream_env).
+
+hold() makes the voice go quiet within FADE_OUT_S and keeps its place; go_on() picks the clip up
+again from a sample at or before the one it stopped on (voice/modules/talkover/). A clip that went
+on is anchored anew: heard_at and heard_wall are moved so that sample `pos` is still heard at
+heard_at + pos / rate, and whoever follows the clip takes the new anchor.
 """
 
 import collections
@@ -34,6 +39,11 @@ RATE = 24000
 IDLE_S = 4.0
 PRIMED_S = 20.0
 LATENCY_S = 0.04
+FADE_OUT_S = 0.06
+FADE_IN_S = 0.03
+WORD_S = 1.0
+BACK_S = 0.4
+NEAR_S = 0.06
 APP = "Diablo"
 _env_lock = threading.Lock()
 
@@ -44,7 +54,8 @@ class Unavailable(Exception):
 
 class Clip:
     """One clip queued on the stream. heard_at and ended_at are monotonic seconds, heard_wall
-    the wall clock; each is set once the callback has placed that sample."""
+    the wall clock; each is set once the callback has placed that sample. held_at and held_wall are
+    when it went quiet in a hold, and None again once it goes on."""
 
     def __init__(self, samples, rate):
         self.samples = samples
@@ -54,6 +65,11 @@ class Clip:
         self.heard_at = None
         self.heard_wall = None
         self.ended_at = None
+        self.held_at = None
+        self.held_wall = None
+        self.hushed = None
+        self.back_to = None
+        self.starts = []
         self.started = threading.Event()
         self.finished = threading.Event()
         self.sound = None
@@ -61,6 +77,20 @@ class Clip:
     @property
     def seconds(self):
         return len(self.samples) / self.rate
+
+    def word_start(self):
+        """The sample to pick the clip up from after a hold: the start of the word it went quiet on, at the
+        quietest moment around it. A word that began over WORD_S before gives BACK_S instead."""
+        if not self.hushed:
+            return 0
+        at = self.hushed / self.rate
+        begun = [start for start in self.starts if start <= at]
+        start = begun[-1] if begun and at - begun[-1] <= WORD_S else at - BACK_S
+        step, reach = max(1, self.rate // 100), int(NEAR_S * self.rate)
+        middle = int(max(0.0, start) * self.rate)
+        places = range(max(0, middle - reach), min(self.hushed, middle + reach // 2) + 1, step)
+        return min(places, key=lambda p: float(np.mean(np.square(self.samples[p:p + step]))) if p < len(self.samples) else 1.0,
+                   default=middle)
 
 
 def stream_env(pid=None):
@@ -119,6 +149,34 @@ class Output:
         self._stream = None
         self._rate = None
         self._closer = None
+        self._held = False
+        self._gain = 1.0
+
+    @property
+    def held(self):
+        return self._held
+
+    def hold(self):
+        """Quiet from the next buffer on, the place kept. False when no stream is open to hold."""
+        if self._stream is None:
+            return False
+        self._held = True
+        return True
+
+    def playing(self):
+        """The clip at the head of the queue, or None."""
+        with self._lock:
+            return self._queue[0] if self._queue else None
+
+    def go_on(self, back_to=None):
+        """Goes on after a hold. back_to(clip) is the sample the clip is picked up from; without it
+        the one it went quiet on."""
+        if not self._held:
+            return
+        clip = self.playing()
+        if clip is not None and clip.hushed is not None and back_to is not None:
+            clip.back_to = max(0, min(int(back_to(clip)), clip.hushed))
+        self._held = False
 
     def prime(self, rate=RATE):
         """Opens the stream now, playing silence, so the device is awake when the clip comes. A
@@ -143,7 +201,8 @@ class Output:
         clip.cut = True
 
     def release(self):
-        """The reply is over: close once nothing has played for IDLE_S."""
+        """The reply is over: close once nothing has played for IDLE_S. Nothing is held any more."""
+        self._held = False
         with self._lock:
             self._schedule_close()
 
@@ -211,18 +270,38 @@ class Output:
         out.fill(0)
         rate = self._rate or RATE
         filled = 0
+        if not self._queue:
+            self._gain = 0.0 if self._held else 1.0
         while filled < frames and self._queue:
             clip = self._queue[0]
             at = lead + filled / rate
             if clip.cut:
                 self._queue.popleft()
-                self._finish(clip, now + at)
+                self._finish(clip, now + at if clip.held_at is None else clip.held_at)
                 continue
-            if clip.pos == 0:
+            if self._held:
+                if clip.hushed is None:
+                    clip.hushed = clip.pos
+                if clip.pos == 0:
+                    self._gain = 0.0
+                if self._gain <= 0.0:
+                    if clip.held_at is None:
+                        clip.held_at, clip.held_wall = now + at, wall + at
+                    break
+            elif clip.hushed is not None:
+                self._pick_up(clip, now + at, wall + at)
+            if clip.heard_at is None:
                 clip.heard_at, clip.heard_wall = now + at, wall + at
                 clip.started.set()
             n = min(frames - filled, len(clip.samples) - clip.pos)
-            out[filled:filled + n, 0] = clip.samples[clip.pos:clip.pos + n]
+            step = -1.0 / (FADE_OUT_S * rate) if self._held else 1.0 / (FADE_IN_S * rate)
+            if self._held:
+                n = min(n, max(1, int(np.ceil(self._gain / -step))))
+            piece = clip.samples[clip.pos:clip.pos + n]
+            if self._held or self._gain < 1.0:
+                ramp = np.clip(self._gain + step * np.arange(1, n + 1, dtype=np.float32), 0.0, 1.0)
+                piece, self._gain = piece * ramp, float(ramp[-1]) if n else self._gain
+            out[filled:filled + n, 0] = piece
             clip.pos += n
             filled += n
             if clip.pos >= len(clip.samples):
@@ -230,3 +309,15 @@ class Output:
                 clip.ended_at = now + lead + filled / rate
                 self._own.close(clip.sound, clip.ended_at)
                 clip.finished.set()
+
+    def _pick_up(self, clip, at, wall_at):
+        """The clip goes on: from back_to when it had gone quiet, straight on when the hold ended first."""
+        if clip.held_at is not None:
+            if clip.back_to is not None:
+                clip.pos = clip.back_to
+            if clip.heard_at is not None:
+                late = at - clip.pos / clip.rate - clip.heard_at
+                clip.heard_at += late
+                clip.heard_wall = wall_at - clip.pos / clip.rate
+                self._own.extend(clip.sound, late)
+        clip.held_at = clip.held_wall = clip.hushed = clip.back_to = None

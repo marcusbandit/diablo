@@ -31,6 +31,7 @@ _SHORT = {"mr.", "mrs.", "ms.", "dr.", "st.", "vs.", "etc.", "e.g.", "i.e.", "no
 _lock = threading.Lock()
 _bound = {"id": None, "lines": 0}
 _heard = {"lines": [], "over": None}
+_now = {"caption": None, "at": 0.0, "first": 0, "card": None, "from": 0, "held": None}
 
 
 def _norm(word):
@@ -219,18 +220,19 @@ def begin():
     """A reply starts: what was heard of the one before is forgotten."""
     with _lock:
         _heard.update(lines=[], over=None)
+        _now.update(caption=None, card=None, held=None)
 
 
 def over(now=None):
-    """The voice stopped, at the end of the reply or mid word."""
+    """The voice stopped, at the end of the reply or mid word. Held, it stopped when it went quiet."""
     with _lock:
-        _heard["over"] = time.time() if now is None else now
+        _heard["over"] = _now["held"] or (time.time() if now is None else now)
 
 
 def words_heard(now=None):
     """The lines heard since begin(), the last one only up to the word he stopped on."""
     with _lock:
-        until = _heard["over"] or (time.time() if now is None else now)
+        until = _heard["over"] or _now["held"] or (time.time() if now is None else now)
         found = [("" if line.get("parts") else " ").join(
                      word for word, (start, _) in zip(line.get("parts") or line["text"].split(), line["words"])
                      if line["at"] + start <= until).strip()
@@ -245,6 +247,7 @@ def heard(caption, at):
     if not caption or not caption.get("text"):
         return
     with _lock:
+        _now.update(caption=caption, at=at, first=len(_heard["lines"]), card=None, held=None)
         _heard["lines"] += said_lines(caption, at)
         card = _bound["id"]
         if card is not None and not presence.holds(card, caption["text"]):
@@ -261,8 +264,31 @@ def heard(caption, at):
         said = said_lines(caption, at)
         place_cues(said, _by_part(caption))
         if said:
+            _now.update(card=card, **{"from": _bound["lines"]})
             _bound["lines"] += len(said)
             presence.add_said(card, said, **({"voice": caption["voice"]} if caption.get("voice") else {}))
+
+
+def held(at):
+    """His voice went quiet at `at` (wall clock) with the place kept: the card stops on that word, and no line
+    after it comes up."""
+    with _lock:
+        _now["held"] = at
+        if _now["card"] is not None:
+            presence.hold_said(_now["card"], at)
+
+
+def went_on(at):
+    """His voice goes on after a hold, and the clip playing now counts from `at`, later than it did."""
+    with _lock:
+        caption = _now["caption"]
+        _now["held"] = None
+        if caption is None:
+            return
+        moved, first = said_lines(caption, at), _now["first"]
+        _heard["lines"][first:first + len(moved)] = moved
+        if _now["card"] is not None:
+            presence.move_said(_now["card"], _now["from"], [line["at"] for line in moved], linger=AFTER_S)
 
 
 def finish(now=None):
@@ -271,8 +297,10 @@ def finish(now=None):
     with _lock:
         card, count = _bound["id"], _bound["lines"]
         _bound.update(id=None, lines=0)
+        now = _now["held"] or (time.time() if now is None else now)
+        _now.update(caption=None, card=None, held=None)
     if card is not None:
-        presence.end_said(card, spoke=count > 0, linger=AFTER_S, now=time.time() if now is None else now)
+        presence.end_said(card, spoke=count > 0, linger=AFTER_S, now=now)
 
 
 def unheard(text=None):

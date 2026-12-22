@@ -380,6 +380,16 @@ class Speaker:
             return True
         return False
 
+    def hush(self):
+        """Goes quiet at once and keeps the place, so he can go on from the word he stopped on or be cut there.
+        False when nothing he plays can be held."""
+        return bool(self.speaking and self._output is not None and self._output.hold())
+
+    def go_on(self):
+        """Goes on after hush(), from the start of the word he went quiet on."""
+        if self._output is not None:
+            self._output.go_on(playback.Clip.word_start)
+
     def cut_clips(self):
         """His name was heard: clips handed to the ears stop, the one playing and every one
         queued, so his turn is not held up behind them. A reply of his is never cut here."""
@@ -676,6 +686,23 @@ class Speaker:
             except Exception:
                 log.exception("the reply card could not follow this line")
 
+    @staticmethod
+    def _quiet(at):
+        """The mouth rests and the card stops on the word he went quiet on."""
+        try:
+            mouth.stopped()
+            captions.held(at)
+        except Exception:
+            log.exception("the face could not go quiet with him")
+
+    @staticmethod
+    def _again(track, seconds, at):
+        try:
+            mouth.playing(track, seconds, at=at)
+            captions.went_on(at)
+        except Exception:
+            log.exception("the face could not go on with him")
+
     def _play(self, wav_bytes, interruptible, duration, track=None, on_heard=None):
         if self._output is not None:
             try:
@@ -693,12 +720,17 @@ class Speaker:
             clip = self._output.play(samples, rate)
         except Exception as error:
             raise playback.Unavailable(str(error)) from error
+        caption = track.get("caption") if isinstance(track, dict) else None
+        if caption:
+            clip.starts = [each[-2] for each in caption.get("parts") or caption.get("words") or []]
         asked = self._clock()
         while not clip.started.wait(0.02):
             if self._cut(interruptible):
                 self._output.cut(clip)
                 clip.finished.wait(1.0)
                 return "interrupted", 0.0, duration
+            if getattr(self._output, "held", False):
+                asked = self._clock()
             if self._clock() - asked > 2.0:
                 self._output.close()
                 raise playback.Unavailable("the voice stream never asked for audio")
@@ -712,8 +744,17 @@ class Speaker:
                 on_heard()
             except Exception:
                 log.exception("the start of speech hook failed")
+        quiet = False
         while not clip.finished.wait(0.02):
-            if self._clock() > clip.heard_at + clip.seconds + 2.0:
+            held_at = clip.held_wall
+            if held_at is not None:
+                if not quiet:
+                    quiet = True
+                    self._quiet(held_at)
+            elif quiet:
+                quiet = False
+                self._again(track, clip.seconds, clip.heard_wall)
+            if held_at is None and self._clock() > clip.heard_at + clip.seconds + 2.0:
                 self._output.close()
                 break
             if self._cut(interruptible):

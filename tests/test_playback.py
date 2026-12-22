@@ -11,7 +11,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from voice import playback, tts
+from voice import ownsound, playback, tts
 
 
 class Clock:
@@ -102,6 +102,103 @@ class TestOutputClock(unittest.TestCase):
         self.assertTrue(np.all(out == 0))
         self.assertTrue(clip.finished.is_set())
         self.assertAlmostEqual(clip.ended_at, 100.43)
+
+    def held(self, samples=5000, before=400):
+        clip = self.output.play(np.full(samples, 0.5), 1000)
+        pull(self.output, before)
+        self.clock.sleep(before / 1000)
+        self.assertTrue(self.output.hold())
+        return clip
+
+    def test_a_hold_fades_out_and_keeps_the_place(self):
+        clip = self.held()
+        out = pull(self.output, 400)
+        self.assertTrue(np.all(np.diff(out[:60]) < 0))
+        self.assertTrue(np.all(out[60:] == 0))
+        self.assertEqual((clip.hushed, clip.pos), (400, 460))
+        self.assertAlmostEqual(clip.held_at, 100.4 + 0.03 + 0.06)
+        self.clock.sleep(0.4)
+        self.assertTrue(np.all(pull(self.output, 400) == 0))
+        self.assertFalse(clip.finished.is_set())
+        self.assertAlmostEqual(clip.held_at, 100.4 + 0.03 + 0.06)
+
+    def test_it_goes_on_from_where_it_is_told_and_the_clock_moves_with_it(self):
+        clip = self.held()
+        pull(self.output, 400)
+        self.clock.sleep(0.4)
+        self.output.go_on(lambda c: 350)
+        out = pull(self.output, 400)
+        self.assertTrue(np.all(np.diff(out[:30]) > 0) and np.all(out[30:] == 0.5))
+        self.assertEqual(clip.pos, 750)
+        self.assertAlmostEqual(clip.heard_at + 0.350, 100.8 + 0.03)
+        self.assertAlmostEqual(clip.heard_wall + 0.350, 1100.8 + 0.03)
+        self.assertIsNone(clip.held_at)
+        for _ in range(11):
+            self.clock.sleep(0.4)
+            pull(self.output, 400)
+        self.assertAlmostEqual(clip.ended_at, clip.heard_at + clip.seconds)
+
+    def test_a_hold_that_ends_before_the_fade_is_over_skips_nothing(self):
+        clip = self.held()
+        pull(self.output, 20)
+        self.output.go_on(lambda c: 0)
+        out = pull(self.output, 100)
+        self.assertEqual(clip.pos, 520)
+        self.assertGreater(out[0], 0.3)
+        self.assertAlmostEqual(clip.heard_at, 100.03)
+
+    def test_a_clip_queued_while_held_waits_and_then_starts_whole(self):
+        self.output.prime(1000)
+        self.output.hold()
+        clip = self.output.play(np.full(500, 0.5), 1000)
+        self.assertTrue(np.all(pull(self.output, 400) == 0))
+        self.assertFalse(clip.started.is_set())
+        self.clock.sleep(0.4)
+        self.output.go_on(playback.Clip.word_start)
+        pull(self.output, 400)
+        self.assertEqual(clip.pos, 400)
+        self.assertAlmostEqual(clip.heard_at, 100.43)
+
+    def test_a_cut_while_held_ended_when_it_went_quiet(self):
+        clip = self.held()
+        pull(self.output, 400)
+        self.clock.sleep(1.0)
+        self.output.cut(clip)
+        pull(self.output, 400)
+        self.assertTrue(clip.finished.is_set())
+        self.assertAlmostEqual(clip.ended_at, 100.49)
+
+    def test_the_end_of_a_reply_ends_a_hold(self):
+        self.output.prime(1000)
+        self.output.hold()
+        self.output.release()
+        self.assertFalse(self.output.held)
+
+    def test_nothing_is_held_without_a_stream(self):
+        self.assertFalse(self.output.hold())
+
+    def test_the_gate_stays_shut_for_as_long_as_the_clip_was_held(self):
+        own = ownsound.OwnSound(clock=self.clock)
+        self.output._own = own
+        clip = self.held(samples=3000)
+        pull(self.output, 400)
+        self.clock.sleep(6.0)
+        self.output.go_on()
+        pull(self.output, 400)
+        self.clock.sleep(2.0)
+        self.assertTrue(own.busy())
+        self.assertFalse(clip.finished.is_set())
+
+    def test_the_word_he_stopped_on_is_said_again_from_its_start(self):
+        samples = np.full(3000, 0.5)
+        samples[980:990] = 0.0
+        clip = playback.Clip(samples, 1000)
+        clip.starts, clip.hushed = [0.1, 1.0, 1.8], 1400
+        self.assertEqual(clip.word_start(), 980)
+        clip.starts = [0.1]
+        self.assertAlmostEqual(clip.word_start(), 980, delta=80)
+        clip.hushed = 0
+        self.assertEqual(clip.word_start(), 0)
 
     def test_a_nonsense_latency_falls_back_to_the_configured_one(self):
         clip = self.output.play(np.full(100, 0.5), 1000)
@@ -257,6 +354,39 @@ class TestSpeakerFollowsThePlaybackClock(unittest.TestCase):
 
         self.output.cut = cut
         return clip
+
+    def test_a_hold_rests_the_face_and_going_on_anchors_it_anew(self):
+        clips = []
+
+        def play(samples, rate):
+            clip = playback.Clip(samples, rate)
+            clip.heard_at, clip.heard_wall = 100.0, 5100.0
+            clip.started.set()
+            clips.append(clip)
+            return clip
+
+        def drive():
+            import time
+            while not clips:
+                time.sleep(0.005)
+            clip = clips[0]
+            clip.held_wall = 5100.4
+            time.sleep(0.1)
+            clip.heard_wall, clip.held_wall = 5101.5, None
+            time.sleep(0.1)
+            clip.ended_at = 100.0
+            clip.finished.set()
+
+        self.output.play = play
+        driver = threading.Thread(target=drive)
+        driver.start()
+        with mock.patch.object(tts.captions, "held") as held, mock.patch.object(tts.captions, "went_on") as went_on:
+            self.speaker._speak([make_wav(1.0)], False)
+        driver.join()
+        self.assertEqual([(name, at) for name, _, at in self.events],
+                         [("playing", 5100.0), ("stopped", None), ("playing", 5101.5), ("stopped", None)])
+        held.assert_called_once_with(5100.4)
+        went_on.assert_called_once_with(5101.5)
 
     def test_a_broken_stream_falls_back_to_the_spawned_player(self):
         self.output.play = mock.Mock(side_effect=OSError("no device"))
