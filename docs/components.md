@@ -195,6 +195,21 @@ reference, `".file:name"` in the same folder:
   - `tool guards`, `()`: a PreToolUse entry the part puts in front of a claude session's tools (hub/lockguard.py).
   - `instead of Gmail`, `()`: which tools reach his mail, for a call to the Gmail connector, which is always refused.
   - `clip judged`, `(job, contour, found)`: how he said a word (hub/accent.py).
+  - `clip expected`, `(named, early)`: the question a recording from a client answers, as an object with `asks(readings)`, what
+    speech to text listens for, and `answer(text, readings)`, what the client gets beside the words; and `clip heard`,
+    `(text, readings, wav)`: a recording was written down.
+  - `words to say`, `(text)`: the words of a reply on their way to a voice, given back as they are to be said, and
+    `recording in`, `(text)`: the words before, a recording to play, and the words after.
+  - `reply voice`, `(persona, turn, done)`: the voice a reply is said in; `done` when all of it was said.
+  - `line kept`, `(out)`, and `unheard line`, `(entry)`: whether a line of his went into the part's own session, and whether one
+    that nothing came of was kept there.
+  - `after reply`, `async (out, source, section, aloud)`: gets the reply of every chat turn and gives it back, with what it adds.
+  - `beside the line`, `(text, desktop)`: what the brain should know beside a line said at the desk, such as things to pick from.
+  - `about to speak`, `()`: he is about to say something.
+  - `setting changed`, `(key)`: a setting was written.
+- `replies` are the lines of his the part answers at once, before the brain has the turn, as `Reply(".said:boil", 90)`. The
+  function gets a `Line` (hub/hisline.py) and answers with `line.reply(...)`, or with None when the line is not for it. It
+  asks itself whether the line is `plain`, `alone` or an answer to something else. A lower order tries first.
 - `quick` names a `Quick` (hub/quick.py): the plain orders the part carries out at once, with no brain in
   it. It holds what Jev may pick for them, `picks`, which says whether a line is one, and `run`, which does
   it and answers with a `Done`, or with None when the brain should have the line.

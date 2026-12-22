@@ -1,4 +1,4 @@
-from ...part import Module, Pack, Part, Room
+from ...part import Module, Pack, Part, Reply, Room
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -41,4 +41,5 @@ PART = Part(
     routes=".routes:router",
     writable=(("POST", "/v1/resolve"),),
     keys=("workout",),
+    replies=(Reply(".said:carded", 80),),
 )

@@ -26,7 +26,10 @@ PART = Part(
             order=90,
         ),
     ),
-    hooks={"turn note": ".turns:note"},
+    hooks={
+        "turn note": ".turns:note",
+        "reply voice": ".turns:voice",
+    },
     doc="docs/voice.md",
     page=(
         Row("voice.vibes", "voice", "Voice matches the mood"),

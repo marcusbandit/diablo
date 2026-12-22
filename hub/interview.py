@@ -42,7 +42,6 @@ MAX_CONTEXT_CHARS = 4000
 KEEP_DONE = 30
 DEFAULTS = {"answer_s": 600, "retry_s": 600, "later_s": 1800, "expires_s": 2 * 86400}
 OPEN = ("queued", "asking")
-HIS = ("voice", "phone", "web", "app", "desktop", "presence", "telegram")
 MAX_ANSWER_CHARS = 4000
 SHORT = 7
 

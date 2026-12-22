@@ -1,4 +1,4 @@
-from ...part import NUMBER, TIMES, Loop, Pack, Part, Row, role
+from ...part import NUMBER, TIMES, Loop, Pack, Part, Reply, Row, role
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -62,4 +62,5 @@ PART = Part(
         Row("checkins.github", "speaks", "Tells you about GitHub"),
     ),
     keys=("lock", "asks", "origin", "proactive"),
+    replies=(Reply(".said:interviewed", 20), Reply(".said:put_off", 40), Reply(".said:offered", 60)),
 )

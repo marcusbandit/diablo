@@ -1,6 +1,5 @@
 import asyncio
 import contextvars
-import functools
 import json
 import logging
 import os
@@ -15,16 +14,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import deliver as delivery, settingsroutes, snooze
+from . import deliver as delivery, settingsroutes
 from . import brainroutes
 from . import offline
 from . import answering as answering_mod
 from . import replies
 from . import pairask
-from . import voicebook
 from . import talk
-from . import duereminders
-from . import accent, agent, answers, answerwindow, autoship, brains, busy, cardwords, character, claudeauth, closing, coach, components, cutoffs, db, devices, duty, events, feelings, files, flights, furigana, grams, hearing, interview, intro, jev, llm, load, lockguard, memory, modules, needs, newthread, personas, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, stt, sumup, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting
+from . import agent, answerwindow, approval, brains, busy, character, claudeauth, closing, components, cutoffs, db, devices, duty, events, feelings, files, flights, furigana, grams, hearing, hisline, intro, jev, llm, load, lockguard, memory, modules, needs, personas, questions, readmarks, releases, revision, route, sections, selfrestart, sentences, standing, stt, sumup, tasks, threads, tts, usage, voicetimes
 from . import backup, cues, fleet, transcripts
 from . import notices
 from . import owner
@@ -462,7 +459,7 @@ app.include_router(turnroutes.router(require_token, lambda caller, value: for_de
 
 @app.get("/v1/health")
 def health():
-    return {"ok": True, "role": duty.role(), "stt": stt.active(), "revision": autoship.revision()}
+    return {"ok": True, "role": duty.role(), "stt": stt.active(), "revision": revision.revision()}
 
 
 @app.get("/v1/load")
@@ -521,24 +518,21 @@ async def stt_transcribe(request: Request, _: dict = Depends(require_token)):
     skip = tuple(part.strip() for part in (request.headers.get("x-stt-skip") or "").split(",") if part.strip())
     caller = re.sub(r"[^a-z]", "", (request.headers.get("x-stt-for") or "").lower())
     named, early = request.headers.get("x-practice") or "", request.headers.get("x-stt-early") == "1"
-    item = await asyncio.to_thread(practice.heard_for, named, strict=early)
-    if early and item is None:
+    clip = await asyncio.to_thread(parts.ask, "clip expected", named, early)
+    if early and clip is None:
         return {"text": "", "language": "en", "backend": "", "early": False}
     try:
         readings = []
-        asked = {"readings": readings, "enough": lambda text: bool(answers.settled(text, item)), **practice.asks_for(item)} if item else {}
-        text, language, backend = await asyncio.to_thread(stt.transcribe_from, data, name, skip, caller, own=early, **asked)
-        practice.remember(text, readings)
-        if await asyncio.to_thread(practice.listening):
-            accent.clip(text, data if data[:4] == b"RIFF" else None)
+        text, language, backend = await asyncio.to_thread(stt.transcribe_from, data, name, skip, caller, own=early, **(clip.asks(readings) if clip else {}))
+        for hook in parts.hooks("clip heard"):
+            await asyncio.to_thread(hook, text, readings, data if data[:4] == b"RIFF" else None)
     except stt.TranscriptionError as error:
         if early:
             return {"text": "", "language": "en", "backend": "", "early": False}
         raise HTTPException(status_code=503, detail=str(error))
     out = {"text": text, "language": language, "backend": backend}
-    if item and named:
-        practice.soon(item, text, readings)
-        out.update(settled=answers.settled(text, item) or "", quiet_ms=round(answers.quiet_s(text, item) * 1000))
+    if clip and named:
+        out.update(clip.answer(text, readings))
     return out
 
 
@@ -590,12 +584,13 @@ async def speech(body: SpeechIn, _: dict = Depends(require_token)):
     if acted and sentences.key(acted) == sentences.key(text):
         text = cues.over(text, acted)
     else:
-        text = await asyncio.to_thread(practice.voiced, text)
+        for hook in parts.hooks("words to say"):
+            text = await asyncio.to_thread(hook, text)
     sent = []
     persona = personas.valid(body.persona) or personas.current()
     felt = feelings.soon(lambda: feelings.track(text, persona=persona))
     try:
-        model = await asyncio.to_thread(practice.modelled, str(text))
+        model = await asyncio.to_thread(parts.ask, "recording in", str(text))
         said_by = (False, body.language or "en", "phone", body.persona, sent)
         audio = await asyncio.to_thread(tts.around, *model, *said_by) if model else await asyncio.to_thread(tts.speak, text, *said_by)
     except Exception:
@@ -778,11 +773,11 @@ async def chat_lines(body, caller):
         if voiced["persona"] is None:
             return
         try:
-            found = await asyncio.to_thread(voicebook.speaking, voiced["persona"], turn=voiced["turn"])
+            found = await asyncio.to_thread(parts.ask, "reply voice", voiced["persona"], voiced["turn"], False)
         except Exception:
             logger.exception("the voice for the reply could not be read")
             return
-        if found["id"] != voiced["id"]:
+        if found and found["id"] != voiced["id"]:
             voiced["id"] = found["id"]
             lines.put_nowait({"voice": found})
 
@@ -809,8 +804,10 @@ async def chat_lines(body, caller):
         line = {"persona": persona}
         try:
             voiced["turn"] = TURN_MESSAGE.get()
-            line["voice"] = voicebook.speaking(persona, turn=voiced["turn"])
-            voiced.update(persona=persona, id=line["voice"]["id"])
+            voice = parts.ask("reply voice", persona, voiced["turn"], False)
+            if voice:
+                line["voice"] = voice
+                voiced.update(persona=persona, id=voice["id"])
         except Exception:
             logger.exception("the voice for the reply could not be read")
         lines.put_nowait(line)
@@ -836,14 +833,6 @@ async def chat_lines(body, caller):
         yield json.dumps(line) + "\n"
         if "done" in line or "error" in line:
             return
-
-
-async def may_answer(question, origin):
-    """Whether an answer from this origin counts: a locked desktop only answers harmless questions."""
-    if question.get("harmless"):
-        return True
-    guard = await asyncio.to_thread(lockguard.for_turn, origin)
-    return not guard.restricted
 
 
 async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_work=None, on_persona=None, on_intro=None,
@@ -906,7 +895,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
         if earlier is not None:
             db.delete_message(earlier["id"])
         RUNNING.add(running)
-    practised = False
+    elsewhere = False
     livewords.final(body.client_id, text, body.persona if body.persona in personas.PERSONAS else None,
                     visuals=visuals.of_files(attached))
     try:
@@ -925,13 +914,15 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
         out = await chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, on_intro=on_intro, on_cover=on_cover, arrived=arrived,
                               text=text, attached=attached, section=section, source=source, edited=edited,
                               again=again, question=question, replied=replied)
-        practised = out.get("backend") == practice.KIND and out.get("verdict") != "ended"
-        return with_visuals(await practice_after(out, body, source, section))
+        elsewhere = bool(parts.ask("line kept", out))
+        for hook in parts.hooks("after reply"):
+            out = await hook(out, source, section, said_aloud(body, source))
+        return with_visuals(out)
     finally:
         if body.client_id is not None:
             RUNNING.discard((section["id"], str(body.client_id)))
         try:
-            keep_said(livewords.settle(body.client_id, practised))
+            keep_said(livewords.settle(body.client_id, elsewhere))
         except Exception:
             logger.exception("what he said could not be kept")
 
@@ -948,7 +939,7 @@ def keep_said(entry):
     open, else in the main conversation."""
     if entry is None:
         return
-    if entry["section"] == livewords.PRACTICE and practice.overheard(entry["text"], entry["id"]):
+    if parts.ask("unheard line", entry):
         return
     meta = {"section": sections.MAIN_ID, "persona": entry["persona"], "client_id": entry["id"]}
     outcome = str(entry.get("outcome") or "").strip()
@@ -978,41 +969,17 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     words = files.unmarked(attached, text)
     picked = personas.picked(words, body.agent)
     to = window or (personas.valid(body.persona) if source == "voice" else None) or picked
-    own = (window or picked) in (None, personas.DIABLO)
     came = await line_origin(body, caller, source, attached)
     LINE_ORIGIN.set(came if question is None else None)
-    plain_line = picking is None and question is None and edited is None and not attached and replied is None and conv == brains.MAIN \
-        and not body.continues and not body.caught
-    if plain_line or body.practice and picking is None and question is None and edited is None and replied is None:
-        practised = await practice_turn(text, body, source, aloud)
-        if practised is not None:
-            return practised
-    if plain_line:
-        interviewed = await interview.turn(text, source, section, body.client_id) \
-            if source in interview.HIS and own else None
-        if interviewed is not None:
-            return interviewed
-        reminded = await reminder_turn(text, body, source, caller) if own else None
-        if reminded is not None:
-            return reminded
-        later = await put_off_turn(text, body, source, section, to)
-        if later is not None:
-            return later
-        decided = await finish_turn(text, body, source, section, caller)
-        if decided is not None:
-            return decided
-        offered = await proactive_turn(text, body, source, caller, to)
-        if offered is not None:
-            return offered
-        if to is None or questions.theirs(proactive.pending_offer(), to):
-            proactive.withdraw()
-    if picking is None and question is None and edited is None and not attached and replied is None and not body.continues and not body.caught:
-        quick = await new_thread_turn(conv, text, body, caller, source, section, commands=not quiet, window=window or picked, to=to)
-        if quick is not None:
-            return quick
-        carded = None if quiet else await workout_card_turn(conv, text, body, source, section, picked)
-        if carded is not None:
-            return carded
+    if picking is None and question is None and edited is None and replied is None:
+        alone = not attached and not body.continues and not body.caught
+        host = voice_host(caller, body.host)
+        found = await hisline.answer(hisline.Line(
+            text=text, source=source, section=section, conv=conv, body=body, origin=devices.origin_for(caller, source, host), host=host,
+            asked=aloud, quiet=quiet, aloud=said_aloud(body, source), picked=picked, to=to, window=window,
+            alone=alone, plain=alone and conv == brains.MAIN))
+        if found is not None:
+            return found
     left_open = None
     if picking is not None:
         try:
@@ -1021,12 +988,12 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         except questions.Problem as problem:
             raise HTTPException(status_code=problem.status, detail=problem.detail)
     elif question is None and edited is None and not attached and not body.continues and not body.caught:
-        found, verdict = await answering_mod.match(conv, text, judged=source in interview.HIS,
+        found, verdict = await answering_mod.match(conv, text, judged=source in approval.HIS,
                                                    spoken=spoken_turn(source, body.persona), to=body.persona or (aloud.persona if aloud is not None else None) or picked,
                                                    about=(replied.get("text") if replied is not None else aloud.question if aloud is not None else "") or "",
                                                    unheard=await asyncio.to_thread(followup.unheard, body.unsaid, section["id"]) if body.unsaid else (),
                                                    window=window or picked, called=to)
-        if found is not None and verdict.answers and await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
+        if found is not None and verdict.answers and await hisline.may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
             answering = await asyncio.to_thread(answering_mod.record, found, verdict, text, source)
         if found is not None and answering is None:
             left_open = answering_mod.still_open_note(found, verdict)
@@ -1122,7 +1089,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
                                 **({"on_say": early} if early else {}),
                                 **({"on_text": live.writer} if live.writer is not None else {}),
                                 **({"on_brain": beat} if beat else {}),
-                                **({"desktop": await with_threads(said, body.desktop)} if body.desktop and source == "voice" else {}))
+                                **({"desktop": await desk_beside(said, body.desktop)} if body.desktop and source == "voice" else {}))
     except Exception:
         logger.exception("chat handler failed")
         if question is None:
@@ -1210,7 +1177,9 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         out["say"] = questions.spoken_text(asked[-1])
     if source == "voice":
         try:
-            out["voice"] = await asyncio.to_thread(voicebook.take, persona, turn=user_id)
+            voice = await asyncio.to_thread(parts.ask, "reply voice", persona, user_id, True)
+            if voice:
+                out["voice"] = voice
         except Exception:
             logger.exception("the voice for the reply could not be read")
     if answering is not None:
@@ -1244,230 +1213,6 @@ def intro_gate(on_intro, on_brain, source, persona_asked, answering, question, t
 
 def said_aloud(body, source):
     return spoken_turn(source, body.persona) or (source == "phone" and body.input == "voice")
-
-
-async def practice_turn(text, body, source, aloud=None):
-    """His line as part of Japanese practice (hub/practice.py): the first question when he asks for
-    practice, or what practice makes of his answer. None when the line is for the main brain."""
-    aloud_now = said_aloud(body, source)
-    if duty.is_standby():
-        return practice.reply_of(practice.gone()) if body.practice and answers.guesswork(text) else None
-    if not body.practice and (aloud is not None or not aloud_now):
-        return None
-    client_id = None if body.client_id is None else str(body.client_id)
-    earlier = await asyncio.to_thread(practice.answered, client_id)
-    if earlier:
-        return None if earlier.get("passed") else practice.reply_of(earlier)
-    persona = body.persona or (aloud.persona if aloud is not None else None)
-    found, begun = None, time.monotonic()
-    if await asyncio.to_thread(practice.waits, bool(body.practice), "voice" if aloud_now else source):
-        # A phone sends whoever answered last with every line; only the ears send it for a name he called.
-        named = bool(body.persona) and not body.practice and source != "phone"
-        found = await practice.take(text, source, client_id, named=named, item_id=body.practice, heard=body.heard or ())
-    if found is None and aloud_now and practice.starts(text):
-        found = await asyncio.to_thread(practice.start, persona or personas.named(text))
-        if source == "phone":
-            stt.warm()
-    elif found is not None:
-        practice.timed(body.spoken, begun, found)
-    if found is None:
-        await asyncio.to_thread(practice.aside)
-        return None
-    practice.ready()
-    return practice.reply_of(found)
-
-
-async def practice_after(out, body, source, section):
-    """The reply of a spoken turn the main brain took while practice is on, with the practice question to
-    go on with: in coach for the ears, at the end of the reply for a phone. A reply that asks him something
-    itself comes first: the ears keep the question (later), a phone gets it with the next reply."""
-    if "answered_by" in out or duty.is_standby() or out.get("backend") == practice.KIND or section["id"] != sections.MAIN_ID or not said_aloud(body, source):
-        return out
-    try:
-        later = str(out.get("reply") or "").rstrip().endswith("?")
-        busy = out.get("interview") or out.get("say") or later and source == "phone"
-        found = None if busy and coach.coaching() else await asyncio.to_thread(practice.follow, out.get("persona"), later=later)
-    except Exception:
-        logger.exception("practice could not go on")
-        return out
-    if found is None:
-        return out
-    practice.ready()
-    out = dict(out, coach=found["coach"], say_parts=found["say"], later=later)
-    if source == "phone":
-        out["reply"] = f"{out['reply']} {found['reply']}".strip()
-    return out
-
-
-async def proactive_turn(text, body, source, caller=None, to=None):
-    """A short yes or no to an offer Diablo made on his own (hub/proactive.py): answered here with no
-    brain turn, the way a tap on its card is. None when no offer is open, he was asked something else
-    since (the yes is for that), or the line is not one; the caller then withdraws the offer. to is the
-    persona he said the line to: a yes to one of them never takes the other one's offer."""
-    found = proactive.pending_offer()
-    if found is None or not questions.theirs(found, to) or \
-            any(questions.stamp(q) > questions.stamp(found) for q in answering_mod.open_in(brains.MAIN) if questions.theirs(q, to)):
-        return None
-    choice = proactive.reply_for(found, text)
-    if choice is None:
-        return None
-    if not await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
-        return None
-    try:
-        out = await delivery.answer_action(found, [choice], "", source, body.client_id, origin=LINE_ORIGIN.get())
-    except questions.Problem:
-        return None
-    persona = personas.spoke(parts.ask("persona asking", found) or personas.DIABLO)
-    return dict(out, backend="proactive", threads=[], persona=persona)
-
-
-async def reminder_turn(text, body, source, caller=None):
-    """ "Done", "snooze" or "in ten minutes" right after a due reminder was said at the desk
-    (hub/duereminders.py): answered here with no brain turn. None when no reminder waits on a reply or
-    the line is not one."""
-    found = await asyncio.to_thread(duereminders.awaiting_reply, None, None, text)
-    if found is None:
-        return None
-    choice, minutes = snooze.reply_choice(text)
-    if choice is None:
-        return None
-    if not await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
-        return None
-    words = f"in {minutes} minutes" if minutes else ""
-    try:
-        out = await delivery.answer_action(found, [choice], words, source, body.client_id, origin=LINE_ORIGIN.get())
-    except questions.Problem:
-        return None
-    persona = personas.spoke(personas.DIABLO)
-    return dict(out, backend="reminder", threads=[], persona=persona)
-
-
-async def put_off_turn(text, body, source, section, to=None):
-    """ "Later" or "ask me in an hour" to something the hub just asked at his desk (hub/waiting.py): noted
-    here with no brain turn, and asked again when he is back after that. None when nothing was, or the
-    line is no such thing."""
-    noted = await asyncio.to_thread(waiting.put_off, text, to=to)
-    if noted is None:
-        return None
-    line, persona = noted
-    where = {"kind": "turn", "section": section["id"], "source": source}
-    user_id = db.add_message(source, "user", text, with_origin({"section": section["id"], "client_id": body.client_id,
-                                                                "persona": persona}))
-    reply_id = db.add_message(source, "assistant", line, {"section": section["id"], "client_id": body.client_id, "objects": [],
-                                                          "backend": waiting.BACKEND, "persona": persona})
-    publish(dict(where, state="done", id=reply_id))
-    return {"reply": line, "backend": waiting.BACKEND, "id": reply_id, "section": section["id"], "user_id": user_id,
-            "objects": [], "threads": [], "persona": persona}
-
-
-async def new_thread_turn(conv, text, body, caller, source, section, commands=True, window=None, to=None):
-    """ "New thread [in X]", or an answer to the card that asked which project: carried out here with
-    no brain turn (hub/newthread.py). None when the line is neither, or the desk is locked. commands
-    false only takes an answer to the card: the line answers a question asked aloud. The card is from the
-    persona he said it to (to), so his answer finds it in their window."""
-    host = voice_host(caller, body.host)
-    plan = newthread.plan(text, body.desktop, body.context, host or devices.desk_host()) if commands else None
-    found, rows, choices = None, None, None
-    if plan is None:
-        asked = questions.live(conv)
-        found = asked[0] if asked and newthread.is_mine(asked[0]) and questions.theirs(asked[0], window) else None
-        if found is None or not newthread.might_answer(found, text):
-            return None
-        rows = await asyncio.to_thread(newthread.projects)
-        choices = newthread.reply_choices(found, text, rows)
-        if choices is None:
-            return None
-    guard = await asyncio.to_thread(lockguard.for_turn, devices.origin_for(caller, source, host))
-    if guard.restricted:
-        return None
-    if found is not None:
-        try:
-            found = questions.choose(found, choices, text, source)
-        except questions.Problem:
-            return None
-    where = {"kind": "turn", "section": section["id"], "source": source}
-    asker = questions.whose(found) if found is not None else personas.named(text)
-    persona = to or personas.valid(body.persona) or asker or personas.DIABLO
-    ask = functools.partial(questions.ask, persona=persona)
-    meta_in = {"section": section["id"], "client_id": body.client_id, "persona": persona}
-    if found is not None:
-        meta_in.update(questions.answer_meta(found))
-    user_id = db.add_message(source, "user", text, with_origin(meta_in))
-    publish(dict(where, state="doing", step="new T3 thread", tool="T3"))
-    try:
-        if rows is None:
-            rows = await asyncio.to_thread(newthread.projects)
-        if found is not None:
-            line, block = await asyncio.to_thread(newthread.answer, found, rows, conv, ask_fn=ask)
-        else:
-            line, block = await asyncio.to_thread(newthread.run, conv, plan, rows, ask_fn=ask)
-    except Exception:
-        logger.exception("new thread failed")
-        line, block = "I could not make the thread.", None
-    meta = {"section": section["id"], "client_id": body.client_id, "objects": [block] if block else [],
-            "backend": "t3", "persona": persona}
-    reply_id = db.add_message(source, "assistant", line, meta)
-    publish(dict(where, state="done", id=reply_id))
-    out = {"reply": line, "backend": "t3", "id": reply_id, "section": section["id"], "user_id": user_id,
-           "objects": meta["objects"], "threads": [], "persona": persona}
-    if block and source == "voice":
-        out["say"] = questions.spoken_text(block)
-        out["reply"] = line.removesuffix(newthread.ASKED).strip()
-    if found is not None:
-        out["answered"] = found["id"]
-    return out
-
-
-async def finish_turn(text, body, source, section, caller):
-    """A tap on the card of a T3 thread that waits on him (hub/t3settle.py): the hub carries the answer to
-    the thread with no brain turn. None when the line is no such tap, or a locked desk may not answer."""
-    if not text.lower().startswith("about "):
-        return None
-    found = await asyncio.to_thread(t3settle.answered, text)
-    if found is None or not await may_answer({}, devices.origin_for(caller, source, voice_host(caller, body.host))):
-        return None
-    watched, label = found
-    line = await asyncio.to_thread(t3settle.answer, watched["thread_id"], label)
-    where = {"kind": "turn", "section": section["id"], "source": source}
-    user_id = db.add_message(source, "user", text, with_origin({"section": section["id"], "client_id": body.client_id,
-                                                                "persona": personas.DIABLO}))
-    meta = {"section": section["id"], "client_id": body.client_id, "objects": [], "backend": "t3",
-            "persona": personas.DIABLO}
-    reply_id = db.add_message(source, "assistant", line, meta)
-    publish(dict(where, state="done", id=reply_id))
-    return {"reply": line, "backend": "t3", "id": reply_id, "section": section["id"], "user_id": user_id,
-            "objects": [], "threads": [], "persona": personas.DIABLO}
-
-
-async def workout_card_turn(conv, text, body, source, section, persona=None):
-    """ "Start the timer", "pause", "snooze this for five minutes" while the workout card is up on
-    the desk: sent to the card here with no brain turn (hub/cardwords.py). None when the line is not
-    one, no card is up, a question waits for its answer, or the desk's ears have gone quiet (the
-    desk is likely off, so the line goes to the brain without waiting on ssh). persona is the one he
-    picked in the app, whose line it then stays."""
-    persona = personas.of(persona)
-    if conv != brains.MAIN or cardwords.command(text) is None or questions.live(conv):
-        return None
-    age = selfrestart.ears_view().get("age")
-    if age is None or age > CARD_EARS_FRESH_S:
-        return None
-    from .modules import workout
-
-    line = await asyncio.to_thread(workout.card_turn, text)
-    if line is None:
-        return None
-    where = {"kind": "turn", "section": section["id"], "source": source}
-    user_id = db.add_message(source, "user", text, with_origin({"section": section["id"], "client_id": body.client_id,
-                                                                "persona": persona}))
-    meta = {"section": section["id"], "client_id": body.client_id, "objects": [], "backend": "workout",
-            "persona": persona}
-    reply_id = db.add_message(source, "assistant", line, meta)
-    publish(dict(where, state="done", id=reply_id))
-    return {"reply": line, "backend": "workout", "id": reply_id, "section": section["id"], "user_id": user_id,
-            "objects": [], "threads": [], "persona": persona}
-
-
-CARD_EARS_FRESH_S = 60
 
 
 class QuestionIn(BaseModel):
@@ -1553,7 +1298,7 @@ async def answer_question(question_id: str, body: AnswerIn, caller: dict = Depen
     if found.get("plain"):
         raise HTTPException(status_code=409, detail="he answers this one in his own words, in the chat")
     source = body.source.strip() or "fleet"
-    if (found["state"] == "pending" or parked) and not await may_answer(found, devices.origin_for(caller, source)):
+    if (found["state"] == "pending" or parked) and not await hisline.may_answer(found, devices.origin_for(caller, source)):
         raise HTTPException(status_code=423, detail=f"{fleet.by_role('desktop') or 'the desktop'} is locked: unlock it to answer this, or answer from your phone or Telegram")
     if body.always and not (found.get("approval") or {}).get("always"):
         raise HTTPException(status_code=400, detail="this question cannot be answered always")
@@ -2052,7 +1797,7 @@ async def chat_completions(request: Request, caller: dict = Depends(require_api_
     conv = brains.MAIN if chat_id in ("scratch", "main") else f"web-{chat_id}"
     said, hint, answered, left_open = text, None, None, None
     found, verdict = await answering_mod.match(conv, text, skip=user_id)
-    if found is not None and verdict.answers and await may_answer(found, devices.origin_for(caller, "web")):
+    if found is not None and verdict.answers and await hisline.may_answer(found, devices.origin_for(caller, "web")):
         answered = await asyncio.to_thread(answering_mod.record, found, verdict, text, "web")
         if answered is not None:
             said, hint = questions.answer_line(answered), answered.get("threads") or None
@@ -2327,8 +2072,8 @@ def write_setting(key: str, body: SettingIn, caller: dict = Depends(require_toke
     components.forget()
     if components.showing() != before:
         publish({"kind": "sections"})
-    if key == "japanese.coach":
-        practice.start() if coach.coaching() else practice.stop(say=False)
+    for hook in parts.hooks("setting changed"):
+        hook(key)
     return {"ok": True, "dropped": dropped} if dropped else {"ok": True}
 
 
@@ -2416,7 +2161,7 @@ def save_task(body: TaskIn, caller: dict = Depends(require_token)):
 
 @app.post("/v1/tasks/{task_id:path}/dismiss")
 async def task_dismiss(task_id: str, caller: dict = Depends(require_token)):
-    if not await may_answer({}, devices.origin_for(caller, "fleet")):
+    if not await hisline.may_answer({}, devices.origin_for(caller, "fleet")):
         raise HTTPException(status_code=423, detail="Unlock your computer to clear this.")
     try:
         await asyncio.to_thread(needs.let_go, task_id)
@@ -2495,18 +2240,12 @@ async def persona_talk(body: TalkIn, caller: dict = Depends(require_token)):
     return await talk.exchange(body.conv, body.persona, body.text, body.turn, under=body.guard or None)
 
 
-async def with_threads(text, desktop):
-    """The ears' desktop, plus the T3 threads to pick from when the line is about one."""
+async def desk_beside(text, desktop):
+    """The ears' desktop, plus what the parts put beside it for this line."""
     desktop = dict(desktop or {})
-    if t3threads.wants_threads(text, desktop):
-        desktop["threads"] = await asyncio.to_thread(t3threads.voice_threads, True)
+    for hook in parts.hooks("beside the line"):
+        desktop.update(await asyncio.to_thread(hook, text, desktop))
     return desktop
-
-
-@app.get("/v1/voice/threads")
-async def voice_threads(caller: dict = Depends(require_token)):
-    """The unsettled T3 threads the ears may open by voice, for their own warm copy."""
-    return {"threads": await asyncio.to_thread(t3threads.voice_threads, True)}
 
 
 class ControlIn(BaseModel):
@@ -2526,7 +2265,7 @@ async def voice_control(body: ControlIn, caller: dict = Depends(require_token)):
     if not text:
         raise HTTPException(status_code=400, detail="empty text")
     started = time.time()
-    desktop = await with_threads(text, body.desktop)
+    desktop = await desk_beside(text, body.desktop)
     answer = await asyncio.to_thread(jev.control, text, desktop)
     act = route.desktop_action(answer, text, desktop) if answer else None
     if act is not None and (await asyncio.to_thread(lockguard.for_turn, devices.origin_for(caller, "voice", voice_host(caller, body.host)))).restricted:
@@ -2660,8 +2399,8 @@ def ears_report(body: EarsReportIn, caller: dict = Depends(require_token)):
     if not caller.get("master"):
         raise HTTPException(status_code=403, detail="only the hub token may report the ears")
     if body.state in ("waking", "listening"):
-        # He is about to say something: have the thread list warm for "go to the ... thread".
-        t3threads.voice_threads()
+        for hook in parts.hooks("about to speak"):
+            hook()
     selfrestart.report_ears(body.state, body.detail, body.host)
     return {"ok": True, "guests": character.guests(), "streamer": streamer.on()}
 

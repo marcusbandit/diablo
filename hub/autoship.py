@@ -33,6 +33,7 @@ from pathlib import Path
 import httpx
 
 from . import brains, localenv, releases, selfrestart, settings, duty
+from .revision import revision
 
 logger = logging.getLogger(__name__)
 
@@ -93,14 +94,6 @@ def interval():
         return max(30.0, float(settings.get(INTERVAL_KEY) or DEFAULT_INTERVAL_S))
     except ValueError:
         return float(DEFAULT_INTERVAL_S)
-
-
-def revision(root=None):
-    """The commit this hub runs, as ship-hub.sh or a previous autoship wrote it."""
-    try:
-        return ((root or ROOT) / "hub" / "REVISION").read_text().strip()
-    except OSError:
-        return ""
 
 
 def same(a, b):
@@ -398,7 +391,7 @@ async def step(deliver=None):
         return "off"
     top = await asyncio.to_thread(head)
     sha = top["sha"]
-    running = revision()
+    running = revision(ROOT)
     if sha == settings.get(SEEN_KEY) or same(running, sha):
         settings.set_setting(SEEN_KEY, sha)
         return "current"
@@ -460,7 +453,7 @@ async def standby_step():
         target = await asyncio.to_thread(primary_revision)
     except (httpx.HTTPError, ValueError):
         return "unreachable"
-    if not target or same(revision(), target) or _standby_failed["sha"] == target:
+    if not target or same(revision(ROOT), target) or _standby_failed["sha"] == target:
         return "current"
     try:
         sha = (await asyncio.to_thread(resolve, target))["sha"]
