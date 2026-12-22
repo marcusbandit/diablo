@@ -1,6 +1,6 @@
 import type { Hub } from "@diablo/hub";
 import { HubError } from "@diablo/hub";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useHub } from "../../lib/hub";
 
 type Held = { users: number; blob: Promise<Blob>; url?: string };
@@ -35,11 +35,13 @@ function release(id: string, it: Held): void {
   if (it.url) URL.revokeObjectURL(it.url);
 }
 
-export type Picture = { url: string | null; state: "loading" | "shown" | "gone" | "failed" };
+export type Picture = { url: string | null; state: "loading" | "shown" | "gone" | "failed"; again: () => void };
 
 export function usePicture(id: string, wanted = true): Picture {
-  const { hub } = useHub();
-  const [picture, setPicture] = useState<Picture>({ url: null, state: "loading" });
+  const { hub, link } = useHub();
+  const [round, setRound] = useState(0);
+  const again = useCallback(() => setRound((r) => r + 1), []);
+  const [picture, setPicture] = useState<Omit<Picture, "again">>({ url: null, state: "loading" });
   useEffect(() => {
     if (!wanted) return;
     let left = false;
@@ -57,8 +59,11 @@ export function usePicture(id: string, wanted = true): Picture {
       release(id, it);
       setPicture({ url: null, state: "loading" });
     };
-  }, [hub, id, wanted]);
-  return picture;
+  }, [hub, id, wanted, round]);
+  useEffect(() => {
+    if (link === "live" && picture.state === "failed") again();
+  }, [link]);
+  return { ...picture, again };
 }
 
 export const isGone = (e: unknown) => e instanceof HubError && e.status === 404;
