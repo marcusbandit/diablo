@@ -16,8 +16,11 @@ appId: com.marcusrosado.diablo.next
     timeout: 5000
 - tapOn: "ABCD-EFGH"
 - inputText: ${LINK}
+- extendedWaitUntil:
+    visible: ".*code=....-...."
+    timeout: 30000
 - takeScreenshot: 02-pair
-- pressKey: Enter
+- tapOn: { text: "Pair", enabled: true }
 - extendedWaitUntil:
     visible: "Paired and ready, sir"
     timeout: 20000
