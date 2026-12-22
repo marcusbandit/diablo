@@ -61,6 +61,7 @@ DEFAULTS = {
     "brain.fallback.gemini": "openrouter|google/gemini-3.8-flash",
     "brain.api.provider": "",
     "brain.api.effort": "low",
+    "route.max_tier": "chat",
     "brain.scheduled": "",
     "provider.openrouter.base_url": "https://openrouter.ai/api/v1",
     "provider.openai.base_url": "https://api.openai.com/v1",

@@ -13,7 +13,7 @@ from . import brainlist, components, events, settings, voices
 SWITCH, CHOICE, NUMBER, TEXT, TIMES = "switch", "choice", "number", "text", "times"
 ON = ("1", "on", "true", "yes")
 OFF = ("0", "off", "false", "no")
-GROUPS = (("voice", "Voice"), ("speaks", "On his own"), ("himself", "Himself"))
+GROUPS = (("auto", "Auto"), ("voice", "Voice"), ("speaks", "On his own"), ("himself", "Himself"))
 TIME = r"([01]?\d|2[0-3]):[0-5]\d"
 TIMES_RE = re.compile(rf"^{TIME}-{TIME}$")
 # Which part (hub/components.py) a setting belongs to, by the start of its key. Empty is the core.
@@ -41,6 +41,8 @@ class Row:
 
 
 ROWS = (
+    Row("route.max_tier", "auto", "Hardest work Auto may take", CHOICE, tuple(
+        (tier, brainlist.BY_ID[f"tier.{tier}"].label) for tier in ("voice", "standard", "chat", "deep"))),
     Row("speaking_mode", "voice", "Speak and listen at the desk", part="desktop"),
     Row("tts.order", "voice", "Voice", CHOICE, (
         ("fish,cartesia,openai,kokoro,piper", "Fish Audio"), ("cartesia,fish,openai,kokoro,piper", "Cartesia"),
