@@ -11,7 +11,7 @@ import uuid
 
 import httpx
 
-from . import agent, character, components, db, deliver, devices, fleet, lockguard, memory, modules, onscreen, owner, packs, personas, questions, settings, skillbook, streamer, t3link, talk, tasks, tts, voicebook
+from . import agent, artifacts, character, components, db, deliver, devices, fleet, lockguard, memory, modules, onscreen, owner, packs, personas, questions, settings, skillbook, streamer, t3link, talk, tasks, tts, voicebook
 from .modules import purchase
 from .config import get_config
 
@@ -339,7 +339,7 @@ def tools():
                 "description": function.get("description", ""),
                 "inputSchema": function.get("parameters") or {"type": "object", "properties": {}},
             })
-    offered = [tool for tool in listed + EXTRA + [packs.tool_spec(), TALK[me()]] + skillbook.TOOLS
+    offered = [tool for tool in listed + EXTRA + [packs.tool_spec(), TALK[me()]] + skillbook.TOOLS + artifacts.TOOLS
                if components.tool_on(tool["name"]) and modules.module_enabled(tool["name"])]
     return [dict(tool, _meta=LOADED_META) if tool["name"] in ALWAYS_LOADED else tool for tool in offered]
 
@@ -582,6 +582,26 @@ def ask_through_hub(name, arguments, conv, post=None):
     if name == "ask_user":
         return questions.tool_text(found)
     return f"question {found['id']} withdrawn" if found else "no pending question to withdraw"
+
+
+def artifact_through_hub(name, arguments, conv, post=None):
+    """An artifact tool, run in the hub so the apps hear of the change at once; straight on the database only
+    when the hub cannot be reached at all, never after it may have saved the version."""
+    post = post or httpx.post
+    token = str(get_config().get("hub_token") or "")
+    body = {"name": name, "arguments": arguments, "conv": conv, **asker()}
+    try:
+        response = post(f"{devices.public_url()}/v1/artifacts/tool", headers={"X-Diablo-Token": token}, json=body, timeout=30)
+    except (httpx.ConnectError, httpx.ConnectTimeout) as error:
+        logger.info("hub not reachable for %s: %s", name, error)
+        return artifacts.call(name, arguments, conv, **asker())
+    except httpx.HTTPError as error:
+        logger.info("hub did not confirm %s: %s", name, error)
+        return (f"the hub did not confirm it ({type(error).__name__}); it may be saved already. "
+                "Look with artifact_find before you try again.")
+    if response.status_code != 200:
+        return f"not done: the hub answered {response.status_code}"
+    return str((response.json() or {}).get("text") or "")
 
 
 def hub_question(card, conv, ttl_s=None, post=None):
@@ -1553,6 +1573,8 @@ def call(name, arguments):
         return talk_to(name, arguments)
     if name in skillbook.TOOL_NAMES:
         return skillbook.call(name, arguments)
+    if name in artifacts.TOOL_NAMES:
+        return artifact_through_hub(name, arguments, conv)
     if name in ("ask_user", "cancel_question"):
         return ask_through_hub(name, arguments, os.environ.get("DIABLO_CONVERSATION") or "main")
     if name in purchase.TOOL_NAMES:

@@ -377,9 +377,10 @@ def _open(db_path):
     _keyed_by_lang(conn, "japanese_words", ("lang", "word"))
     _keyed_by_lang(conn, "japanese_cards", ("lang", "word", "how"))
     conn.commit()
-    from . import history
+    from . import artifacts, history
 
     history.install(conn)
+    artifacts.install(conn)
     return conn
 
 

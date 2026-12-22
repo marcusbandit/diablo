@@ -14,7 +14,7 @@ host polls Telegram: the primary. Telegram is down while the primary is down; th
 | State | When | `/v1/health` | Writes |
 |---|---|---|---|
 | mirror | the primary answers | 503 | none |
-| active | the primary missed 6 probes in a row, 10 s apart | 200 | `/v1/chat`, `PUT /v1/sections`, `/v1/facts`, `/v1/messages` |
+| active | the primary missed 6 probes in a row, 10 s apart | 200 | `/v1/chat`, `PUT /v1/sections`, `/v1/facts`, `/v1/messages`, `/v1/artifacts/…` |
 | draining | the primary passed 2 probes in a row while active | 503 | none |
 
 `GET /v1/standby/status` answers in every state, without a token, and says which state the
@@ -41,7 +41,7 @@ queue.
 ## Failback
 
 Draining waits for running turns, closes the brain sessions, and posts every message from the
-watermark up, every new fact and the section list to `POST /v1/standby/replay` on the primary. The
+watermark up, every new fact, the section list and every artifact it changed (docs/artifacts.md) to `POST /v1/standby/replay` on the primary. The
 primary keeps the ids and times, skips rows it already has, stores a clashing id under a new one,
 merges sections newest edit wins, raises the usual message events, and leaves each changed
 conversation a handover note saying what the standby said. Only then does the standby take a

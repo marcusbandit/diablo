@@ -26,7 +26,7 @@ WORDS = {
     "hue_light": "the lights", "lights": "the lights", "room_camera": "the camera", "notify": "messaging you", "save_fact": "remembering",
     "recall_facts": "remembering", "add_reminder": "setting a reminder", "list_reminders": "checking reminders",
     "cancel_reminder": "cancelling a reminder", "update_reminder": "changing a reminder", "watch_t3_thread": "watching T3", "update_task": "updating a task",
-    "emit_object": "making a card", "ask_user": "asking you", "send_voice": "speaking",
+    "emit_object": "making a card", "artifact_create": "making an artifact", "artifact_update": "changing an artifact", "ask_user": "asking you", "send_voice": "speaking",
     "brain_search": "searching the vault", "brain_read": "reading the vault", "brain_log": "writing the vault",
 }
 

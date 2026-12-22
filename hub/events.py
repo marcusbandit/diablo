@@ -69,6 +69,8 @@ PLAIN = {
     "WebSearch": "the web", "WebFetch": "the web", "Read": "files", "Write": "files", "Edit": "files",
     "Glob": "files", "Grep": "files", "Task": "a helper", "Agent": "a helper", "ToolSearch": "his tools",
     "run_shell": "the shell", "Bash": "the shell", "send_voice": "his voice", "now": "the clock",
+    "artifact_create": "an artifact", "artifact_update": "an artifact", "artifact_read": "an artifact", "artifact_find": "his artifacts",
+    "artifact_show": "an artifact", "artifact_change": "an artifact",
     "save_skill": "his skills", "forget_skill": "his skills", "list_skills": "his skills",
 }
 

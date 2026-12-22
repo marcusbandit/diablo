@@ -41,6 +41,7 @@ PRIVATE_TOOLS = {
     "parcels", "parcels_show", "brain_search", "brain_read", "thread_history", "recall_facts", "list_reminders",
     "meal_status", "purchase_status", "purchase_search", "purchase_quote", "taste_list", "workout_stats",
     "workout_exercises", "people_show", "people_list", "people_unnamed", "people_name",
+    "artifact_read", "artifact_find", "artifact_show",
 }
 BUILTIN_TOOLS = {"Bash", "Read", "Grep", "Glob"}
 PRIVATE_OBJECTS = {"places", "place", "map", "flight", "mail", "parcel"}

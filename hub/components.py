@@ -271,6 +271,9 @@ COMPONENTS = (
     Component("meals", "Meals", (), modules=("meals",), packs=("food",), loops=("meal sorter",), used=_rows("meals")),
     Component("groceries", "Shopping list", (), modules=("groceries",), packs=("food",), used=_rows("groceries")),
     Component("taste", "His taste", (), modules=("taste",), packs=("food",), used=_rows("tastes")),
+    Component("artifacts", "Artifacts", (),
+              tools=("artifact_create", "artifact_update", "artifact_read", "artifact_find", "artifact_show", "artifact_change"),
+              packs=("artifacts",), doc="docs/artifacts.md"),
     Component("study", "Study plan and calendar", (), modules=("calendar",), packs=("study",),
               used=_rows("calendar_entries", "study_plans")),
 )

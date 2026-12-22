@@ -39,13 +39,14 @@ INDEX = {
     "mail": "his mail, calendar, Drive, bookings and flights",
     "phone": "making his phone act, calls, alarms, navigation, the running trip, the camera in his room",
     "food": "what he eats and should eat, ordering food",
-    "health": "training, workouts, sleep, steps and other health numbers",
+    "health": "training, sleep, steps and other health numbers",
     "study": "his courses, ECTS and exams, the Diablo calendar",
-    "screen": "showing, drawing or pointing on his desktop, where your orb sits, working its windows, keeping other sound up while you talk",
+    "screen": "showing, drawing or pointing on his desktop, where your orb sits, working its windows, keeping other sound up",
     "japanese": "Japanese words, how much of it you use, his practice",
     "voice": "voices and how you sound, recordings of his wake words",
     "fleet": "his machines, shells, waking and shutting down, restarting yourself",
     "people": "photos of people he knows",
+    "artifacts": "pages, charts and code he keeps",
     "t3-pulls": "pull requests and their checks, through T3",
     "t3-issues": "issues in a project's tracker, through T3",
     "t3-scheduled": "T3 work that runs on a schedule",
@@ -67,6 +68,7 @@ WHEN = {
     "voice": "the line is about how the assistant sounds, its voice, or recordings of its name being said",
     "fleet": "the line is about his computers or servers: whether one is up, waking, shutting down, running a command, or restarting Diablo",
     "people": "the line asks to see a photo or picture of someone, asks who is in a picture, or names, renames or forgets a person in his photos",
+    "artifacts": "the line asks to make, change, find or open something he keeps: a web page, a small tool or game, a document, a drawing, a chart, a table or a script, or carries a note naming an artifact",
 }
 T3_WHEN = {
     "t3-pulls": "pull requests, merging, reviews or CI checks",
@@ -119,6 +121,7 @@ HOUSE = {
     "voice": ("catalogue_voice", "review_wake_clips", "play_at_desk"),
     "fleet": ("fleet_power", "restart_self", "wake_*", "focus_window", "stage_window"),
     "people": ("people_*",),
+    "artifacts": ("artifact_*",),
 }
 CONNECTED = {
     "mail": tuple(f"mcp__{CALENDAR}__{name}" for name in ("list_events", "create_event", "update_event"))

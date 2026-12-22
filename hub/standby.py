@@ -11,7 +11,7 @@ import uuid
 
 import httpx
 
-from . import db, fleet, settings, voiced
+from . import artifacts, db, fleet, settings, voiced
 from .config import get_config
 
 logger = logging.getLogger(__name__)
@@ -41,6 +41,7 @@ WRITABLE = {
     ("POST", "/v1/japanese/words"),
     ("POST", "/v1/japanese/word"),
 }
+WRITABLE_UNDER = ("/v1/artifacts/",)
 ALWAYS_OPEN = {"/v1/standby/status"}
 
 _state = {"state": "mirror"}
@@ -89,7 +90,7 @@ def allowed(method, path):
         return True
     if _state["state"] != "active":
         return False
-    return method in ("GET", "HEAD") or (method, path) in WRITABLE
+    return method in ("GET", "HEAD") or (method, path) in WRITABLE or path.startswith(WRITABLE_UNDER)
 
 
 def _state_file():
@@ -337,9 +338,13 @@ async def _drain(client):
         "messages": messages,
         "facts": facts,
         "sections": sections.all_sections(),
+        "artifacts": artifacts.written_since(_state.get("active_since") or 0),
     }
     response = await client.post(primary_url() + "/v1/standby/replay", headers=_headers(), json=body, timeout=60)
     response.raise_for_status()
+    if body["artifacts"] and "artifacts" not in response.json():
+        # The next line replaces this box's database, so an older hub that cannot take them in must update first.
+        raise ValueError(f"{main_hub()} runs a hub that does not know artifacts yet; keeping {len(body['artifacts'])} here")
     await pull(client, force=True)
     for key in ("first_message", "first_fact", "active_since"):
         _state.pop(key, None)

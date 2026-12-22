@@ -26,7 +26,7 @@ from . import voicebook
 from . import talk
 from . import duereminders
 from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, textplace, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wakeup, watch, wordtap
-from . import backup, confirmwords, cues, fleet, transcripts
+from . import artifact_routes, artifacts, backup, confirmwords, cues, fleet, transcripts
 from . import owner
 from . import streamer
 from . import visuals
@@ -451,6 +451,7 @@ class ReplayIn(BaseModel):
     messages: list[dict] = []
     facts: list[dict] = []
     sections: list[dict] = []
+    artifacts: list[dict] = []
 
 
 class UsageIn(BaseModel):
@@ -851,10 +852,11 @@ def standby_replay(body: ReplayIn, _: None = Depends(require_token)):
         raise HTTPException(status_code=400, detail=str(error))
     stored = db.replay(messages, facts)
     standby.leave_handover(stored, body.host.strip() or "the standby")
+    kept = artifacts.merge(body.artifacts)
     if merged is not None:
         publish({"kind": "sections"})
     logger.warning("replayed %d messages and %d facts from %s", len(stored), len(facts), body.host)
-    return {"messages": len(stored), "facts": len(facts)}
+    return {"messages": len(stored), "facts": len(facts), "artifacts": kept}
 
 
 @app.post("/v1/pair/code")
@@ -4153,6 +4155,9 @@ async def on_startup():
         logger.warning("no telegram bot, running api only")
         return
     asyncio.create_task(_run_bot(cfg, token))
+
+
+app.include_router(artifact_routes.router(require_token, for_desk))
 
 
 async def sweep_questions(every=30):
