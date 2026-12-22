@@ -1,0 +1,22 @@
+from ...part import Pack, Part
+from .tools import TOOLS
+
+PART = Part(
+    id="artifacts",
+    title="Artifacts",
+    order=315,
+    tools=TOOLS,
+    packs=(
+        Pack(
+            name="artifacts",
+            what="pages, charts and code he keeps",
+            when="the line asks to make, change, find or open something he keeps: a web page, a small tool or game, a document, a drawing, a chart, a table or a script, or carries a note naming an artifact",
+            tools=("artifact_*",),
+            text=".charter:ARTIFACTS",
+            order=115,
+        ),
+    ),
+    routes=".routes:router",
+    writable=(("*", "/v1/artifacts/"),),
+    doc="docs/artifacts.md",
+)
