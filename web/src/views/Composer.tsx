@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AttachButton } from "./composer/AttachButton";
 import { FilePills } from "./composer/FilePills";
 import { ModelPill } from "./composer/ModelPill";
+import { SendLater } from "./composer/SendLater";
 import { SendButton } from "./composer/SendButton";
 import { useFiles } from "./composer/useFiles";
 import { MicButton, useVoiceNote } from "./composer/VoiceNote";
@@ -102,6 +103,7 @@ export function Composer({
           <ModelPill brain={brain} />
         </div>
         <div className="composer-actions">
+          {sectionKey === "diablo" ? <SendLater text={value} ready={canSend && !files.files.length} onScheduled={() => onChange("")} /> : null}
           <SendButton running={running} canSend={canSend} onStop={onStop} />
         </div>
       </div>
