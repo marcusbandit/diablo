@@ -4,7 +4,7 @@ export const STATES = ["passed", "failed", "enrolled", "planned", "unplaced"] as
 export type CourseState = (typeof STATES)[number];
 
 /** A dated item. `kind` may be one this build has no name for; it is drawn all the same. */
-export type Entry = { id: number; kind: string; title: string; day: string; until: string; at: string; note: string; unconfirmed: boolean };
+export type Entry = { id: number; kind: string; title: string; day: string; until: string; at: string; note: string; unconfirmed: boolean; source: string };
 export type Course = {
   key: string;
   code: string;
@@ -33,7 +33,7 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 function entry(v: unknown): Entry | null {
   const x = obj(v);
   if (typeof x.id !== "number" || !str(x.title) || !DAY.test(str(x.day))) return null;
-  return { id: x.id, kind: str(x.kind), title: str(x.title), day: str(x.day), until: DAY.test(str(x.until)) ? str(x.until) : "", at: str(x.at), note: str(x.note), unconfirmed: x.unconfirmed === true };
+  return { id: x.id, kind: str(x.kind), title: str(x.title), day: str(x.day), until: DAY.test(str(x.until)) ? str(x.until) : "", at: str(x.at), note: str(x.note), unconfirmed: x.unconfirmed === true, source: str(x.source) };
 }
 
 function course(v: unknown): Course | null {
@@ -88,7 +88,7 @@ export const planOf = (c: Calendar, id: number): Plan | null => c.plans.find((p)
 /** What has not ended yet, soonest first. */
 export const coming = (c: Calendar): Entry[] => c.entries.filter((e) => (e.until || e.day) >= c.today);
 
-export const within = (c: Calendar, t: Term): Entry[] => c.entries.filter((e) => e.day >= t.first && e.day <= t.last);
+export const within = (c: Calendar, t: Term): Entry[] => c.entries.filter((e) => !e.source && e.day >= t.first && e.day <= t.last);
 
 export type Part = { state: "passed" | "enrolled" | "planned"; share: number };
 
