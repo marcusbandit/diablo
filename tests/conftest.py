@@ -76,6 +76,16 @@ def a_database_there(request):
 
 
 @pytest.fixture(autouse=True)
+def no_pitch_worker(request, monkeypatch):
+    """Practice works out pitch accents on a thread that outlives a test and writes beside the database that is open
+    when it ends, maybe while its folder is being removed. tests/test_pitch.py sets REAL_PITCH and runs it."""
+    from hub.parts.practice import pitch
+
+    if not getattr(request.module, "REAL_PITCH", False):
+        monkeypatch.setattr(pitch, "learn", lambda pairs, mark: None)
+
+
+@pytest.fixture(autouse=True)
 def screen_unlocked(monkeypatch):
     """The ears ask the real screen lock; a CI runner has none, which counts as locked. Tests
     about the lock patch ears.locked themselves."""

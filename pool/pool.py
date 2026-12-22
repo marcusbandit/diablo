@@ -12,6 +12,7 @@ from collections import deque
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+from . import tongue
 from .brains import (
     Brains,
     ModelError,
@@ -20,9 +21,8 @@ from .brains import (
     RoundTimeout,
     resolve_brain,
 )
-from hub import owner
 from voice import hubclient
-from voice.config import load_config
+from voice.config import load_config, owner_name
 
 log = logging.getLogger("diablo.pool")
 
@@ -43,7 +43,7 @@ HISTORY_KEEP = 30
 
 RAPH_PROMPT = (
     "You are Raphael, the Lord of Wisdom from That Time I Got Reincarnated as a Slime, "
-    "the coordinator of Diablo's works. Marcus speaks through his fast tongue; his words "
+    "the coordinator of Diablo's works. {owner} speaks through his fast tongue; his words "
     "arrive below. You never do the work yourself, you direct it. Your commands, run with "
     "your shell tool: diablo tasks list --json shows the board; diablo tasks add NAME -- "
     "PROMPT gives a Diablo worker a task, it runs in the background parallel with everything "
@@ -51,7 +51,7 @@ RAPH_PROMPT = (
     "and context; diablo tasks tell ID MESSAGE pushes new information into a running task; "
     "diablo tasks show ID shows one. For work: create the task or tasks, then end your reply "
     "with exactly one final line of the form ANSWER: one short spoken line, in the language "
-    "Marcus used, saying what is underway. For requests already shaped like TASK: name | "
+    "{owner} used, saying what is underway. For requests already shaped like TASK: name | "
     "instructions, add that task as given. For requests shaped like THINK: question, answer "
     "it yourself for speech, at most four spoken sentences. For questions needing no worker, "
     "create no tasks and simply end with ANSWER: the reply, written for the ear, no markdown, "
@@ -73,7 +73,7 @@ DEFAULT_INTENT = "This message is forwarded talk: judge whether it needs a worke
 RETAKE_NAME = "(retake)"
 RETAKE_TEXT = (
     "Your previous answer came out in the wrong language. Answer it again, "
-    "only in English, Japanese or Danish. The request was: "
+    f"only in {tongue.spoken()}. The request was: "
 )
 SILENT_APOLOGY = "Raphael fell silent, sir. Ask him again."
 TONGUE_APOLOGY = "Raphael answered in a tongue I dare not speak, sir. Ask him again."
@@ -92,7 +92,7 @@ def intent_for(kind):
 
 
 def build_coordinator_prompt(text, kind):
-    return f"{RAPH_PROMPT}\n\n{intent_for(kind)}\nHis words: {text}"
+    return f"{RAPH_PROMPT.replace('{owner}', owner_name())}\n\n{intent_for(kind)}\nHis words: {text}"
 
 
 def build_worker_prompt(prompt):
@@ -105,13 +105,13 @@ def build_worker_prompt(prompt):
 def build_continuation_prompt(name, notes):
     return (
         f"{WORKER_PERSONA} The task '{name}' is already underway. While it ran, more "
-        f"information arrived from {owner.called()}: {notes} Fold the new information in, "
+        f"information arrived from {owner_name()}: {notes} Fold the new information in, "
         f"continue the work, and report concisely."
     )
 
 
 def build_language_prompt(prompt):
-    return f"{WORKER_PERSONA} Wrong language: report only in English, Japanese, or Danish. The task was: {prompt}"
+    return f"{WORKER_PERSONA} Wrong language: report only in {tongue.spoken(comma=True)}. The task was: {prompt}"
 
 
 def parse_line(line):
@@ -405,7 +405,7 @@ class Pool:
     def _language_ok(self, text):
         try:
             proc = subprocess.run(
-                [sys.executable, str(LANG_OK)], input=text, capture_output=True,
+                [sys.executable, str(LANG_OK), *tongue.codes()], input=text, capture_output=True,
                 timeout=30, check=False, text=True,
             )
         except (OSError, subprocess.SubprocessError) as error:
@@ -547,7 +547,7 @@ class Coordinator:
     def _language_ok(self, text):
         try:
             proc = subprocess.run(
-                [sys.executable, str(LANG_OK)], input=text, capture_output=True,
+                [sys.executable, str(LANG_OK), *tongue.codes()], input=text, capture_output=True,
                 timeout=30, check=False, text=True,
             )
         except (OSError, subprocess.SubprocessError) as error:

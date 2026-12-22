@@ -162,17 +162,19 @@ def of(line, reading):
 
 def work(pairs):
     """Finds and keeps the contours of the lines not seen before, but not of one that broke, which is tried
-    again another time. Returns how many there were."""
+    again another time. Nothing is kept when the database is another one by then. Returns how many there were."""
     with _lock:
         have = _lines()
+        path = _kept["path"]
         left = [list(pair) for pair in dict.fromkeys(map(tuple, pairs)) if _key(*pair) not in have]
     if not left:
         return 0
     found = _ask(left)
     with _lock:
         lines = _lines()
+        if _kept["path"] != path:
+            return 0
         lines.update({_key(*pair): one for pair, one in zip(left, found) if one is not False})
-        path = _kept["path"]
         with open(f"{path}.new", "w", encoding="utf-8") as file:
             json.dump({"version": VERSION, "lines": lines}, file, ensure_ascii=False)
         os.replace(f"{path}.new", path)
