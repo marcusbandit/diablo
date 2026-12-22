@@ -63,7 +63,7 @@ jobs:
           key: bun-${{ hashFiles('bun.lock') }}
       - run: bun install --frozen-lockfile
       - run: bun run --filter web build
-      - name: the composer in the browser
+      - name: the web app in the browser
         run: bun run --filter web test:browser
         env:
           BROWSER_ONLY: ${{ matrix.browser }}

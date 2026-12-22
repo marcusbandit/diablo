@@ -37,7 +37,7 @@ fresh hub with only the core set up, to see which rooms a stranger gets.
     bun run typecheck
     bun run test        # pure logic in test/, with bun test
     bun run build       # typecheck, then web/dist
-    bun run test:browser  # the composer in dist, in Firefox and Chrome against the fake hub (needs uv)
+    bun run test:browser  # the composer and the sidebar in dist, in Firefox and Chrome against the fake hub (needs uv)
 
 The fake hub serves `web/dist` at `/app` too, so a build can be checked the way the Pi serves it:
 `http://127.0.0.1:8799/app/`.

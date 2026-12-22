@@ -1,43 +1,17 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
+import { BROWSERS, HUB, ONLY, startHub, TOKEN } from "./fake";
 
-const REPO = join(import.meta.dir, "../..");
-const TOKEN = "fake-hub-master-token-0123456789abcdef";
-const ONLY = process.env.BROWSER_ONLY;
-const PORT = Number(process.env.FAKE_HUB_PORT ?? 8797);
-const HUB = `http://127.0.0.1:${PORT}`;
 const FIELD = ".composer textarea";
-const BROWSERS = [
-  { name: "firefox", path: process.env.FIREFOX_BIN ?? Bun.which("firefox") },
-  { name: "chrome", path: process.env.CHROME_BIN ?? Bun.which("google-chrome-stable") ?? Bun.which("google-chrome") ?? Bun.which("chromium") },
-] as const;
-
-const data = mkdtempSync(join(tmpdir(), "diablo-composer-"));
-let hub: Bun.Subprocess;
+let stop: (() => Promise<void>) | undefined;
 
 const set = (id: string, value: string) =>
   fetch(`${HUB}/v1/settings/${id}`, { method: "PUT", headers: { "X-Diablo-Token": TOKEN, "Content-Type": "application/json" }, body: JSON.stringify({ value }) });
 
 beforeAll(async () => {
-  hub = Bun.spawn(
-    ["uv", "run", "-q", "--no-project", "--with-requirements", "hub/requirements.txt", "web/dev/fakehub.py", "--port", String(PORT), "--data", data],
-    { cwd: REPO, stdout: "ignore", stderr: "ignore" },
-  );
-  for (let i = 0; i < 600; i++) {
-    if (await fetch(`${HUB}/v1/health`).then((r) => r.ok, () => false)) return;
-    await Bun.sleep(200);
-  }
-  throw new Error("the fake hub did not start");
+  stop = await startHub();
 }, 130_000);
-
-afterAll(async () => {
-  hub?.kill();
-  await hub?.exited;
-  rmSync(data, { recursive: true, force: true });
-});
+afterAll(() => stop?.());
 
 type Clip = { text?: string; files?: { name: string; type: string; bytes?: number }[] };
 
