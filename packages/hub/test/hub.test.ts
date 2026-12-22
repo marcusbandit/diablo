@@ -49,6 +49,21 @@ describe("Hub", () => {
     expect(err.message).toBe("nope");
   });
 
+  test("asks for a reply's voice as audio and says why there is none", async () => {
+    let sent: unknown;
+    let answer = new Response("RIFF", { status: 200 });
+    const hub = new Hub("http://hub.example.com", "t0k", {
+      fetch: fake((_, init) => {
+        sent = JSON.parse(String(init?.body));
+        return answer;
+      }),
+    });
+    expect(await (await hub.speech("Done, sir.", { message: 7, persona: "diablo" })).text()).toBe("RIFF");
+    expect(sent).toEqual({ text: "Done, sir.", message: 7, persona: "diablo" });
+    answer = new Response(JSON.stringify({ detail: "no voice set up" }), { status: 503 });
+    expect((await hub.speech("Done, sir.").catch((e) => e)).message).toBe("no voice set up");
+  });
+
   test("pickHub falls through to the standby", async () => {
     const hub = await pickHub(["http://a.example.com", "http://b.example.com"], null, {
       fetch: fake((url) => (url.startsWith("http://a") ? new Response("", { status: 503 }) : new Response("{}"))),
