@@ -80,8 +80,9 @@ PAGE = r"""() => {
   const codes = [], everything = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let node = everything.nextNode(); node && codes.length < 50; node = everything.nextNode()) {
     const parent = node.parentElement;
-    if (/\b(DKK|SEK|NOK|ISK|EUR|USD|GBP|CHF|PLN|CAD|AUD|NZD|SGD|HKD|MXN|TWD|BRL)\b|\b[A-Z]{1,2} ?\$/.test(node.data) && parent && !parent.closest('script,style,noscript,template,select,option,[role=listbox],[role=menu]') && (/\b(prices?|priser(ne)?|preise|prix|precios|prijzen)\b/i.test(node.data) || !parent.closest('footer,header,nav,[role=contentinfo],[role=banner]')) && seen(parent)) codes.push(node.data.slice(0, 300));
+    if (/\b(DKK|SEK|NOK|ISK|EUR|USD|GBP|CHF|PLN|CAD|AUD|NZD|SGD|HKD|MXN|TWD|BRL)\b|\b[A-Z]{1,2} ?\$/.test(node.data) && parent && !parent.closest('script,style,noscript,template,select,option,[role=option]') && seen(parent)) codes.push(node.data.slice(0, 300));
   }
+  codes.push(...[...document.querySelectorAll('select')].filter(seen).flatMap(each => [...each.selectedOptions]).concat([...document.querySelectorAll('[role=option][aria-selected=true]')]).map(each => clean(each.textContent).slice(0, 100)));
   const buttons = [...document.querySelectorAll('button,input[type=submit],input[type=image],[role=button],a[href]')].filter(each => seen(each));
   window.__buttons = buttons;
   const leads = each => { if (each.tagName !== 'A' || each.getAttribute('role') === 'button') return false; try { const to = new URL(each.getAttribute('href'), document.baseURI); return /^https?:$/.test(to.protocol) && to.href.split('#')[0] !== location.href.split('#')[0]; } catch { return false; } };
@@ -102,12 +103,14 @@ HOLD = r"""() => {
   window.__his = true; window.__used = false;
   const used = () => { window.__used = true; };
   document.addEventListener('submit', used, true);
-  document.addEventListener('click', each => { if (each.target.closest && each.target.closest('button,a,summary,[role=button],[role=link],input[type=submit],input[type=image],input[type=button]')) used(); }, true);
+  const writes = each => { const at = each.composedPath()[0]; return at.tagName === 'TEXTAREA' || at.tagName === 'INPUT' && !/^(submit|image|button|radio|checkbox|reset|file)$/.test(at.type); };
+  window.addEventListener('click', each => { if (!writes(each)) used(); }, true);
+  window.addEventListener('keydown', each => { if (each.key === 'Enter') used(); }, true);
   window.addEventListener('blur', () => { if (document.activeElement && document.activeElement.tagName === 'IFRAME') used(); });
 }"""
 STEP = re.compile(r"^(\d+\.? ?)?(betaling|payment|zahlung|bezahlung|betalning|checkout|order|ordre)( (method|methods|details|information|options))?$", re.I)
 METHOD = re.compile(r"^(pay|betal\w*|bezahl\w*|mit|med|with|by) (.{0,12} )?(with|by|via|med|mit|per|card|kort|karte)\b", re.I)
-STILL = re.compile(r"\b(pay|betal|bezahlen|payer|pagar|retry payment|complete (your )?payment)\b", re.I)
+STILL = re.compile(r"^(pay|betal|betala|bezahlen|zahlen|payer|pagar)\b|\b(pay (now|again)|betal nu|retry|try again|prøv igen|jetzt (be)?zahlen|complete (your |the )?(payment|order))\b", re.I)
 
 
 def pays(button):
@@ -161,7 +164,7 @@ class Shopper:
     @staticmethod
     def thanks(page, before=()):
         """The number of an order that went through, empty for one without a number, else None. A page where something can still be paid has not said so."""
-        return None if page["card"] or any(pays(each) or STILL.search(each["name"]) for each in page["buttons"]) else till.bought(page, before)
+        return None if page["card"] or any(pays(each) or STILL.search(each["name"]) and each["name"] not in before for each in page["buttons"]) else till.bought(page, before)
 
     async def read(self):
         found, _, _ = await self._made()

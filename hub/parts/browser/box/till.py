@@ -34,23 +34,34 @@ TAX_NOTE = re.compile(rf"\(\s*(?:({WITH}|{OF_IT})\b\.?\s*)?({SUM}\s*(\d+(?:[.,]\
                       rf"\b{OF_IT}\b\.?\s*(\d+(?:[.,]\d+)?\s?%\s*)?{VAT}\b[\s:]*(\(?\d+(?:[.,]\d+)?\s?%\)?[\s:]*)?{SUM}", re.I)
 WITH_SENDS = re.compile(rf"\(?\b({WITH[1:-1]}|with|med|mit|and|og|och|und)\b\.?\s*(free |gratis |fri )?(shipping|delivery|postage|fragt|frakt|levering|leverans|versand(kosten)?|lieferung|porto)\b\)?", re.I)
 TOTAL = re.compile(r"\b[^\W\d_]*total(en|t|beløb|belopp|pris|summa|sum|e|is|preis|betrag)?\b|\bi alt\b|\b(til|at|å|att) ?betal(e|ing|a)\b|\bbetalas\b|\b(amount|sum) (due|payable|to pay)\b|\b(to pay|you pay|payable|balance due)\b|\bsamlet( pris| beløb| total)?\b|"
-                   r"\bdue (today|now)\b|\b(gesamt|end)(summe|betrag|preis)?\b|\bsum(m[ae])?\b|\bzu zahlen\b|\btotaal\b|\bte betalen\b|\b(à|a) (payer|pagar)\b|\bimporte\b|\brazem\b|\bdo zapłaty\b", re.I)
+                   r"\bdue (today|now)\b|\b(gesamt|end)(summe|betrag|preis)?\b|\bsum(m[ae])?\b|\bzu zahlen\b|\btotaal\b|\bte betalen\b|\b(à|a) (payer|pagar)\b|\bimporte\b|\brazem\b|\bdo zapłaty\b|\b\w*summa\b|\b\w*(beløb|beløp|belopp|betrag)\b", re.I)
+WEAK = re.compile(r"\b(cart|basket|bag|goods|kurv\w*|indkøbskurv\w*|handlekurv\w*|varukorg\w*|warenkorb\w*|sum|summa|summe|beløb|beløp|belopp|betrag)\b", re.I)
+STRONG = re.compile(r"\b(order|ordre|grand|pay|payable|due|betal\w*|gesamt\w*|zahl\w*|att betala)\b", re.I)
 SUBS = re.compile(r"\bsub[ -]?total|\bdelsum(ma)?\b|\bzwischensumme\b|\bsubtotaal\b|\bsous[ -]total", re.I)
 PART = re.compile(r"\b(before|excl|exkl|ekskl|eks|exc|ex|excluding|exclusive|without|uden|uten|utan|før|före|netto?|zzgl|hors|ht|ohne)\b", re.I)
 GOODS = re.compile(r"\b(items?|varer|products?|merchandise|goods|artikel) (i alt|total)|\btotal (for |of )?(items?|products?|varer|goods|merchandise)\b|\b(vare|produkt|waren)(total|sum|summe|wert)\w*\b", re.I)
-BESIDE = re.compile(r"\btotal (shipping|delivery|postage|freight|fragt|frakt|levering|weight|vægt|vekt|vikt|savings?|saved|discounts?|rabat|quantity|qty|antal|units|pieces|points?|fees?|gebyr|tax(es)?|vat|moms|mva)\b|\b(savings?|weight|quantity|antal|rabatt?|moms|mva) (i alt|totalt?|samlet)\b|\b(fragt|frakt|versand|moms|mva|rabatt?)s?total\w*\b", re.I)
+BESIDE = re.compile(r"\btotal (shipping|delivery|postage|freight|fragt|frakt|levering|weight|vægt|vekt|vikt|savings?|saved|discounts?|rabat|quantity|qty|antal|units|pieces|points?|fees?|gebyr|tax(es)?|vat|moms|mva)\b|\b(savings?|weight|quantity|antal|rabatt?|moms|mva) (i alt|totalt?|samlet)\b|\b(fragt|frakt|versand|moms|mva|rabatt?)s?total\w*\b|\b(moms|mva|mwst|rabat\w*|fragt|frakt|versand|steuer|mehrwertsteuer|mindest|minimum|minste|minsta|teil|gebyr|avgifts?|spar\w*)-?\w*(beløb|beløp|belopp|betrag|summa)\b", re.I)
 TAX = re.compile(rf"\b{VAT}\b", re.I)
 LESS = re.compile(r"\b(discount|savings?|saved?|you save|rabat(t)?|spar(er|et)?|besparelse|coupon|kupon|rabatkode)\b", re.I)
 VOUCHER = re.compile(r"\b(voucher|gift ?card|gavekort|presentkort|points?|bonus|credit)\b", re.I)
-SENDS = re.compile(r"\b(shipping|delivery|postage|freight|handling|fragt|frakt|levering|leverans|forsendelse|porto|ekspedition|versand(kosten)?|lieferung|gebyr|avgift|fees?|service charge|servicegebyr|verzend\w*|livraison)\b", re.I)
+SENDS = re.compile(r"\b(shipping|delivery|postage|freight|handling|fragt|frakt|levering|leverans|forsendelse|porto|ekspedition|versand(kosten)?|lieferung|\w*gebyr\w*|\w*avgift\w*|\w*gebühr\w*|\w*(levering|fragt|frakt|leverans|lieferung|versand)|fees?|service charge|verzend\w*|livraison)\b", re.I)
 PERIOD = r"(days?|weeks?|months?|years?|quarters?|dage?|uger?|uker?|veck(a|or)|måned(en|er)?|månad(en|er)?|md|år(et)?|kvartal|tage?n?|wochen?|monate?n?|jahre?n?|semaines?|mois|ans?|mes(es)?)"
 LATER = re.compile(rf"\b(per|pr\.?|a|each|every|hver|hvert|varje|vart|om|pro|jeden|jedes|jede|alle|par|al|cada|tous les)( \d{{1,2}}\.?)? {PERIOD}\b|\bi (måneden|månaden)\b|/ ?(mo|mth|month|md|mdr|mån|måned|månad|year|yr|år|week|wk|uge|monat|mois)\b|"
                    r"\b(monthly|yearly|annually|weekly|quarterly|månedlig\w*|månatlig\w*|årlig\w*|monatlich\w*|jährlich\w*)\b", re.I)
+PER = re.compile(rf"(\b(or|and|then|from|eller|og|och|fra|från|oder|und|ab|dann|derefter|därefter|as low as|\d+ ?x)\s+)*{SUM}[\s.]{{0,3}}(?={LATER.pattern})(?:{LATER.pattern})|\b(payments?|instal?ments?|betalinger|betalningar|rater|raten|afdrag)\s+(of|at|på|à|a|von|zu)\s+{SUM}", re.I)
+FREE = r"\b(free|gratis|fri|kostenlos\w*|kostenfrei\w*|gratuit\w*)\b|\b(porto|versandkosten|frakt|fragt)fri\w*\b"
+SENDS_FREE = re.compile(rf"({FREE}).*\b(ship\w*|deliver\w*|postage|fragt\w*|frakt\w*|levering|leverans|versand\w*|lieferung|porto)\b|\b(ship\w*|deliver\w*|postage|fragt|frakt|levering|leverans|versand\w*|lieferung|porto)\b.*({FREE})|\b(porto|versandkosten|frakt|fragt)fri\w*\b", re.I)
+LIMIT = re.compile(rf"(({FREE})[^|\d]{{0,30}}\b(over|above|from|on|ved|fra|från|för|for|ab|når|över|orders?)\b[^|\d]{{0,12}}|\b(op til|opp til|upp till|up to|bis zu|bis|over|över|above|over|mindst|minimum)\s+){SUM}", re.I)
+GRATIS = re.compile(rf"\W*({FREE})\W*", re.I)
+EXTRA = re.compile(r"^[\s(,]*(\+|plus\b|(excl|exkl|ekskl|eks|exc|ex|excluding|exclusive|before|without|uden|uten|utan|zzgl|hors|ht|ohne|netto?)\b)", re.I)
+FEES = re.compile(r"\b(\w*gebyr\w*|\w*avgift\w*|fees?|service|handling|ekspedition\w*|\w*gebühr\w*)\b", re.I)
+SALES_TAX = re.compile(r"\bsales tax\b", re.I)
+RATES = {"GBP": (20, 5), "DKK": (25,), "SEK": (25, 12, 6), "NOK": (25, 15, 12), "EUR": (5, 5.5, 6, 7, 8, 9, 10, 12, 13, 13.5, 14, 17, 19, 20, 21, 22, 23, 24, 25.5), "CHF": (8.1, 2.6, 3.8), "PLN": (23, 8, 5)}
 CREDIT = re.compile(r"\b(affirm|klarna|afterpay|clearpay|viabill|anyday|sparxpress|resurs|santander|paypal|zip|as low as|instal?ments?|interest[ -]free|rater|afdrag|delbetal\w*|avbetal\w*|ratenzahlung|raten|finansier\w*|financ\w*)\b", re.I)
 BINDS = re.compile(r"\b(subscri\w+|abonnement\w*|abonnér|prenumer\w+|auto-?renew\w*|renew(s|al|ed)?|fornyes|förnyas|verlängert|recurring|free trial|gratis prøve\w*|binding\w*)\b", re.I)
 NEWS = re.compile(r"\b(newsletters?|nyhedsbrev\w*|nyhetsbrev\w*|e?-?mail(s| list)?|sms|offers|tilbud|updates)\b", re.I)
 BESIDES = re.compile(r"\b(also like|recommend\w*|anbefal\w*|others bought|andre købte|free (shipping|delivery) (over|from|on)|fri (fragt|frakt) (over|ved|fra|för|for)|(free|gratis|fri|kostenlos\w*|kostenfrei\w*|portofrei\w*|versandkostenfrei\w*|fraktfritt?)\b.{0,30}\b(over|above|from|on|ved|fra|från|för|for|ab|når|orders?)|spend|away from free)\b", re.I)
-WAS = re.compile(r"\b(was|before|før|normal ?pris|normally|vejl(edende)?\.?( pris)?|regular price|original price|list price|rrp|ordinarie|ord\.? pris|statt|uvp)\b\.?:?", re.I)
+WAS = re.compile(r"\b(was|before|før|normal ?pris|normally|vejl(edende)?\.?( pris)?|førpris|førpr\.?|tidligere|tidigare|innan|früher|regular price|original price|list price|rrp|ordinarie|ord\.? pris|statt|uvp)\b\.?:?", re.I)
 COMES = re.compile(r"\b(arriv\w+|deliver(y|ed|s)?|get it|ships?|levering|leveres|leverans|levereras|afsendes|sendes|forventet|lieferung|lieferzeit)\b", re.I)
 WHEN = re.compile(r"\b(\d{1,2}\.? ?(-|\u2013|to|til) ?\d{1,2}\.?|\d+|today|tomorrow|i dag|i morgen|mon|tue|wed|thu|fri|sat|sun|man|tir|ons|tor|fre|lør|søn)\w*\b", re.I)
 NOT_WHEN = re.compile(r"\b(returns?|refunds?|exchange|retur\w*|fortryd\w*|ombyt\w*|within the next|order (within|before|in)|bestil (inden|før|senest)|(hours?|hrs?|timer|minutes?|mins?|minutter|seconds?|sekunder) (left|tilbage|and|og))\b|\d+:\d\d:\d\d|\b\d+ ?h \d+ ?m", re.I)
@@ -64,8 +75,11 @@ THANKS = re.compile(r"\bthank(s| you)( very much| so much)?,?( \w+,?)? for (your
                     r"\b(din|vi har modtaget din) (ordre|bestilling)( er)? (bekræftet|modtaget|gennemført|afgivet)\b|\bpayment (successful|received|complete)\b|\bbetaling(en)?( er)? (gennemført|modtaget|godkendt)\b|"
                     r"\b(købet er gennemført|purchase complete)\b", re.I)
 HEADED = re.compile(r"^order (confirmed|placed|received|complete)[!.]?$", re.I)
-NOT_PAID = re.compile(r"\b(payment|card|order|betaling\w*|kort\w*|ordre\w*|zahlung|karte|betalning\w*|bestilling\w*)\b.{0,60}\b(declined|refused|unsuccessful|failed|not (completed|successful|approved|received|gone through)|pending|on hold|awaiting|afvist|mislyk\w*|afventer|på vent|fejlede|abgelehnt|fehlgeschlagen|ausstehend|nekades|avvist)\b|"
-                      r"\b(declined|awaiting|pending|afventer|failed|mislykket) (your |din |the )?(payment|card|betaling|kort)\b", re.I)
+PAYMENT = r"\b(payments?|pay|paid|payable|cards?|bank|transfer\w*|betal\w*|kort\w*|zahl\w*|bezahl\w*|karten?|överför\w*|overfør\w*|überweis\w*|order|ordren?|bestilling\w*|beställning\w*|bestellung\w*)\b"
+UNDONE = (r"(\b(not|never|unfortunately|unsuccessful\w*|declin\w*|reject\w*|refus\w*|fail\w*|cancel\w*|pending|on hold|await\w*|required|due|approve|authori[sz]e|transfer|finish|incomplete|unpaid|outstanding|expired|"
+          r"ikke|desværre|inte|tyvärr|nicht|leider|kein\w*|mangler|saknas|afvi\w*|avvi\w*|nekad\w*|mislyk\w*|misslyck\w*|annull\w*|afvent\w*|avvent\w*|venter|väntar|på vent|godkend|godkenn|godkänn|fejl\w*|feil\w*|fehl\w*|"
+          r"abgelehnt|abgebrochen|storniert|ausstehend|offen|overfør|överför|überweisen)\b|n['\u2019]t\b|\b(please|bedes|venligst|bitte|vänligen) (pay|betal\w*|bezahl\w*|zahl\w*))")
+NOT_PAID = re.compile(rf"(?=.*{PAYMENT})(?=.*{UNDONE})", re.I)
 PROMISE = re.compile(r"\b(will|when|once|after|if|når|vil|efter|hvis|modtager du|får du|not|ikke|could|kunne|before|failed|fejl\w*|cancel\w*|annuller\w*)\b", re.I)
 NAMED = re.compile(r"\b(?:order|ordre|bestilling|booking|reference)s?[- ]?(?:number|no\.?|nr\.?|nummer|id|ref)?\s*(?:is|er)?\s*[:#]?\s*#?([A-Z]{0,6}-?\d[A-Z0-9-]{2,24})\b", re.I)
 SENT_TO = re.compile(r"^\W*(ship(s|ping|ped)? (to|address)|deliver(y|s|ed)? (to|address)|sen[dt] to|lever(es|ing)? til|leveringsadresse|levereras till|leveransadress|sendes til|lieferadresse|lieferung an|adresse de livraison|bezorgadres)\b[\s:]*", re.I)
@@ -156,29 +170,47 @@ def currency(signs, page):
     return found.pop()
 
 
+def plainly(row):
+    """A line without the amounts nobody pays now: the tax said to be in another, a price for each month, and the sum that makes the shipping free."""
+    return LIMIT.sub(" ", PER.sub(" ", TAX_NOTE.sub(" ", row)))
+
+
+def beside(row):
+    """Whether what is left of a line is about something to be had, not about the sum."""
+    return bool(BESIDES.search(row) or SENDS_FREE.search(row) and any(value for _, value, sign in amounts(row) if sign))
+
+
 def totals_of(row):
     """The amounts a line gives as the total. Raises Unclear when the line has a number in it that leaves room for doubt."""
     out, about = [], ""
-    for each in read(TAX_NOTE.sub(" ", row)):
+    for each in read(row):
         about = kind(each["label"]) if LETTERS.search(each["label"]) else about
-        if about != "total" and not (about == "" and out and LETTERS.search(each["label"])) or each["count"]:
+        if about != "total" and not (about == "" and out and LETTERS.search(each["label"])) or each["count"] or EXTRA.search(each["after"]):
             continue
         if each["value"] is None:
             raise Unclear("odd_total")
-        out.append(each)
+        out.append({**each, "weak": bool(WEAK.search(each["label"]) and not STRONG.search(each["label"]))})
     if len({each["value"] for each in out}) > 1:
         raise Unclear("two_totals")
     return out
 
 
 def the_total(rows, button):
-    """The hundredths he pays, and the signs that say in which currency. `rows` are the lines of the page, without what lies beside the cart."""
-    totals = [each for row in rows if not LATER.search(row) for each in totals_of(row)]
+    """The hundredths he pays, the signs that say in which currency, and whether only a word that may as well stand for the sum of the things
+    says so. `rows` are the lines of the page, without what lies beside the cart."""
+    totals = [each for row in rows for each in totals_of(row)]
     totals = [each for each in totals if each["sign"] or not each["whole"]]
     pressed = [each for each in read(button) if each["sign"] or each["value"] is None]
     if any(each["value"] is None for each in pressed):
         raise Unclear("odd_total")
-    found, asked = {each["value"] for each in totals}, {each["value"] for each in pressed}
+    asked = {each["value"] for each in pressed}
+    firm = [each for each in totals if not each["weak"]]
+    found = {each["value"] for each in firm or ([] if asked else totals)}
+    if len(found) > 1:
+        added = extras(rows)
+        steps = {one + other for one in (0, *added["sends"]) for other in (0, *added["fees"])}
+        steps = {step + tax for step in steps for tax in (0, *added["tax"])}
+        found = {max(found)} if all(max(found) - each in steps for each in found) else found
     if len(found | asked) > 1:
         raise Unclear("two_totals")
     if not found | asked:
@@ -186,14 +218,53 @@ def the_total(rows, button):
     total = (found | asked).pop()
     if total <= 0:
         raise Unclear("no_total")
-    return total, [each["sign"] for each in totals + pressed]
+    return total, [each["sign"] for each in totals + pressed], not firm and not asked
+
+
+def extras(rows):
+    """What the lines add to the things or take off them, as sets of hundredths: shipping, fees, tax, and what is off."""
+    out = {"sends": set(), "fees": set(), "tax": set(), "less": set()}
+    for row in rows:
+        if beside(row):
+            continue
+        about = ""
+        for each in read(row):
+            about = kind(each["label"]) if LETTERS.search(each["label"]) else about
+            if each["value"] is None or not each["sign"]:
+                continue
+            what = "less" if each["value"] < 0 else "fees" if about == "sends" and FEES.search(each["label"]) else about
+            if what in out:
+                out[what].add(abs(each["value"]))
+    return out
+
+
+def lacks(total, weak, rows, items, money, free):
+    """Whether something the page charges is not in the total: the shipping, a fee or a tax that comes on top. `free` says that the
+    shipping can be had for nothing here."""
+    added = extras(rows)
+    parts = {value for row in rows for label, value, sign in amounts(row) if sign and kind(label) == "part" and value > 0}
+    goods = parts | {each["value"] for row in rows for each in totals_of(row) if each["weak"] and each["value"] != total} | ({sum(price for _, _, price in items), sum(price * (many or 1) for _, many, price in items)} if items else set())
+    less = {0, sum(added["less"]), *added["less"]}
+    sums = {each - off for each in goods for off in less}
+    sends, fees = min(added["sends"], default=0), min(added["fees"], default=0)
+    if (sends and (weak or not free)) and (total in {each + fee for each in sums for fee in (0, *added["fees"])} or weak and not goods):
+        return True
+    if fees and total in {each + sent for each in sums for sent in (0, *added["sends"])}:
+        return True
+    every = {each + sent + fee for each in sums for sent in (0, *added["sends"]) for fee in (0, *added["fees"])}
+    if goods and total not in every:
+        return False
+    on_top = [value for row in rows for label, value, sign in amounts(row) if sign and value > 0 and kind(label) == "tax" and (money == "USD" or SALES_TAX.search(label))]
+    close = lambda value, wanted: abs(value - wanted) <= 2
+    rates = RATES.get(money, ())
+    return bool(on_top) or any(any(close(tax, total * rate / 100) for rate in rates) and not any(close(tax, total * rate / (100 + rate)) for rate in rates) for tax in added["tax"])
 
 
 def dearest(rows):
     """The largest amount of the lines that may be part of the sum, and what the lines take off it."""
     most, off = 0, 0
     for row in rows:
-        if BESIDES.search(row) or LATER.search(row):
+        if beside(row):
             continue
         about = ""
         for each in read(row):
@@ -221,9 +292,9 @@ def things(rows):
     """The things in the cart, as (name, how many or 0 when the page does not say, hundredths)."""
     out = []
     for row in rows:
-        text = TAX_NOTE.sub(" ", row["text"])
+        text = row["text"]
         found = [each for each in read(text) if each["sign"] and each["value"] is not None]
-        if row["also"] or len(text) > 300 or not found or BESIDES.search(text) or LATER.search(text) and not found[0]["label"]:
+        if row["also"] or len(text) > 300 or not found or beside(text) or LATER.search(text) and not found[0]["label"]:
             continue
         first = WAS.sub(" ", found[0]["label"])
         about = kind(first)
@@ -315,9 +386,9 @@ def made(page):
         raise Unclear("too_many")
     button = tidy(page["button"], 100)
     every = [{"also": False, "count": 0, "thing": False, **(row if isinstance(row, dict) else {"text": row})} for row in page["rows"]]
-    every = [{**row, "text": tidy(row["text"], 2000)} for row in every]
+    every = [{**row, "text": plainly(tidy(row["text"], 2000))} for row in every]
     rows = [row["text"] for row in every if not row["also"]]
-    total, signs = the_total(rows, button)
+    total, signs, weak = the_total(rows, button)
     most, off = dearest(rows)
     if most - off > total:
         raise Unclear("more_than_total")
@@ -327,9 +398,13 @@ def made(page):
     parts = {value for row in rows for label, value, sign in amounts(row)[-1:] if kind(label) == "part" and sign}
     subtotal = parts.pop() if len(parts) == 1 else total
     subtotal = subtotal if 0 < subtotal <= total else total
-    items = things(every)
+    items, money = things(every), currency(signs, page)
+    lower = {each["value"] for row in rows for each in totals_of(row) if each["weak"] and each["value"] != total}
+    adds = (not items or adds_up(items, rows, total, subtotal)) and (bool(items or lower) or subtotal != total or not any(extras(rows)["sends"]))
+    if weak and not adds or lacks(total, weak, rows, items, money, any(SENDS_FREE.search(line) and not LIMIT.search(line) or GRATIS.fullmatch(line) for line in lines)):
+        raise Unclear("not_all")
     out = {
-        "total": total, "currency": currency(signs, page), "items": items, "subtotal": subtotal, "adds": not items or adds_up(items, rows, total, subtotal),
+        "total": total, "currency": money, "items": items, "subtotal": subtotal, "adds": adds,
         "delivery": comes(lines), "to": sent_to(lines, page.get("places") or [], {tidy(each) for each in (*page["heads"], page["button"])}), "note": binds(lines), "button": button, "goes": page.get("goes") or "",
     }
     return {**out, "digest": digest(page["host"], out)}

@@ -155,9 +155,11 @@ TILLS = {
     "fern.example.org/held-page": "<h1>Thank you for your order</h1><p>Order number: FE-2231</p><p>Your payment was declined</p>",
     "fern.example.org/unpaid": SUM + "<form method=post action=/not-paid><button>Place order</button></form>",
     "fern.example.org/unpaid-page": "<h1>Thank you for your order</h1><p>Order number: FE-2231</p><a href=/later>Pay now</a>",
+    "fern.example.org/helps": SUM + "<form method=post action=/helped><button>Place order</button></form>",
+    "fern.example.org/helped-page": "<h1>Thank you for your order</h1><p>Order number: FE-2231</p><footer><a href=/help>Ways to pay</a> <a href=/apple>Apple Pay</a></footer>",
     "fern.example.org/thanks": "<h1>Thank you for your order</h1><p>Order number: FE-2231</p>",
 }
-GOES = {"fern.example.org/held": "http://fern.example.org/held-page", "fern.example.org/not-paid": "http://fern.example.org/unpaid-page",
+GOES = {"fern.example.org/helped": "http://fern.example.org/helped-page", "fern.example.org/held": "http://fern.example.org/held-page", "fern.example.org/not-paid": "http://fern.example.org/unpaid-page",
         "fern.example.org/done": "http://fern.example.org/thanks", "fern.example.org/to-the-till": "http://till.quickpay.net/", "fern.example.org/to-the-dear-till": "http://till.quickpay.net/dear",
         "fern.example.org/declined": "http://fern.example.org/declined-page?try=1", "fern.example.org/to-step-two": "http://fern.example.org/step-two",
         "till.quickpay.net/paid": "http://fern.example.org/thanks"}

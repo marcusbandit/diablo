@@ -67,6 +67,7 @@ PROBLEMS = {
     "two_totals": "This page names more than one total, so it is not clear what it would cost.",
     "odd_total": "The total on this page is written in a way that can be read as more than one amount.",
     "more_than_total": "This page names an amount larger than its total that no discount explains, so it is not clear what it would cost.",
+    "not_all": "The total on this page does not hold the shipping, a fee or the tax that the page names. Go on to the page that has the whole total.",
     "too_many": "This cart is too long for a card. He can buy it himself on the page.",
     "no_currency": "It is not clear in which currency this page counts.",
     "no_pay_button": "This page has no button that pays. Go on to the last page before paying.",

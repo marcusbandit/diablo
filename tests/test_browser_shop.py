@@ -80,6 +80,28 @@ class WhatAPageSays(unittest.TestCase):
             self.total("Fern 1 350 kr", "Rabatt -100 kr", "Total 49 kr", lang="sv")
         self.assertEqual(str(unclear.exception), "more_than_total")
 
+    def test_the_whole_of_what_is_charged_is_in_the_total(self):
+        for lang, rows, total in (
+            ("en", ("Fern $80.00", "Cart total $80.00", "Shipping $10.00", "Order total $90.00 or $15.00/mo with Affirm"), 9000), ("da", ("Fern 200 kr", "Kurv i alt 200 kr", "Fragt 49 kr", "I alt 249 kr eller 83 kr/md med ViaBill"), 24900),
+            ("da", ("Fern 100 kr", "Total 100 kr", "Fragt 49 kr", "Total 149 kr inkl. moms, leveres om 3 dage"), 14900), ("nb", ("Fern 200 kr", "Rabatt -50 kr", "Sum 150 kr", "Frakt 49 kr", "Ordrebeløp 199 kr"), 19900),
+            ("en", ("Subtotal $90.00", "Shipping $10.00", "Sales tax $8.00", "Total $108.00"), 10800), ("de", ("Summe 24,90 €", "Versand 5,00 €", "Gesamtsumme 29,90 €"), 2990), ("en", ("Basket total £50.00", "Delivery £10.00", "Total £60.00"), 6000),
+            ("sv", ("Ordersumma 1 299 kr",), 129900), ("de", ("Rechnungsbetrag 54,99 €",), 5499), ("de", ("Zu zahlender Betrag 24,90 €",), 2490), ("da", ("Fern 129,00 kr", "Moms 25,80 kr", "I alt 129,00 kr"), 12900), ("en", ("Fern £24.99", "VAT £4.17", "Total £24.99"), 2499),
+            ("da", ("Fern 90 kr", "Fragt 0 kr", "GLS hjem 49 kr", "Total 90 kr"), 9000), ("da", ("Fern 90 kr", "Fragt (fri over 499 kr) 49 kr", "Total 139 kr"), 13900), ("da", ("Fern 90 kr", "Fragt 39 kr", "Betalingsgebyr 5 kr", "Total 134 kr"), 13400),
+            ("de", ("Käuferschutz bis 2.500 €", "Farn 24,90 €", "Gesamtsumme 24,90 €"), 2490), ("da", ("Fern Førpris 399 kr Nu 299 kr", "Total 299 kr"), 29900), ("en", ("Fern £129.00", "Orders over £50 ship free", "Total £129.00"), 12900),
+            *((lang, ("Fern 129 kr", said, "Total 129 kr"), 12900) for lang, said in (("da", "Køb for 370 kr mere og få fri fragt"), ("da", "Du mangler 370 kr for at få gratis fragt"), ("sv", "Fraktfritt över 499 kr"), ("sv", "Handla för 370 kr till för fri frakt"), ("da", "Kredit op til 10.000 kr"))),
+        ):
+            self.assertEqual(self.total(*rows, lang=lang)[0], total, rows)
+        for lang, rows in (
+            ("nb", ("Fern 150 kr", "Sum 150 kr", "Frakt 49 kr")), ("nb", ("Sum 150 kr", "Frakt 49 kr")), ("nb", ("Fern 2 x 75 kr", "Sum 150 kr", "Frakt 49 kr")), ("nb", ("Fern 200 kr", "Rabatt -50 kr", "Sum 150 kr", "Frakt 49 kr", "Slutsaldo 199 kr")),
+            ("en", ("Fern £20.00", "Total £20.00 excl. VAT", "VAT £4.00")), ("en", ("Fern £20.00", "Total £20.00", "VAT £4.00")), ("da", ("Fern 100 kr", "I alt 100,00 kr ekskl. moms", "Moms 25,00 kr")),
+            ("en", ("Fern $100.00", "Total $100.00", "Sales tax $8.00")), ("en", ("Total $100.00", "Sales tax $8.00")), ("en", ("Fern $90.00", "Shipping $10.00", "Total $100.00", "Tax $8.00")),
+            ("da", ("Fern 90 kr", "Fragt (fri over 499 kr) 49 kr", "Total 90 kr")), ("da", ("Fern 90 kr", "Fragt 39 kr", "Betalingsgebyr 5 kr", "Total 129 kr")), ("da", ("Kurv i alt 100 kr", "Rabat -20 kr", "Fragt 39 kr", "At betale 80 kr")),
+        ):
+            with self.assertRaises(till.Unclear, msg=rows) as unclear:
+                self.total(*rows, lang=lang)
+            self.assertIn(str(unclear.exception), ("not_all", "no_total"), rows)
+        self.assertFalse(till.made(page("Shipping 49 kr", "Total 150 kr", lang="da"))["adds"])
+
     def test_paying_again_is_shown_in_any_words_and_before_an_offer_of_credit(self):
         for said in ("Derefter 49 kr. hver måned", "Därefter 49 kr varje månad", "Then 49 kr every 4 weeks", "9,99 € jeden Monat"):
             note = till.made(page("Total 129 kr", lang="da", text=f"Total 129 kr\nAs low as 15 kr/mo with Affirm\n{said}"))["note"]
@@ -137,6 +159,10 @@ class WhatAPageSays(unittest.TestCase):
         self.assertEqual(till.bought(page(text="Vielen Dank für Ihre Bestellung")), "")
         for text in ("We send the order confirmation to you@example.com", "Payment accepted: Visa, Mastercard", "Ordrebekræftelse", "Order complete", "You will receive an order confirmation when your order is placed", "Your order could not be placed", "Din ordre", "Thank you for your patience"):
             self.assertIsNone(till.bought(page(text=text)), text)
+        for text in ("We could not process your payment.","Unfortunately your payment did not go through.","Your bank rejected the payment.","The payment has been cancelled.","Betalingen blev ikke gennemført.","Din betaling gik ikke igennem.","Betaling mangler.","Die Zahlung wurde nicht abgeschlossen.","Payment status: Not paid","Payment required to complete the order.","Approve the payment in your bank app to finish.","Please transfer £24.99 to the account below within 7 days.","Betalingen afventer"):
+            self.assertIsNone(till.bought(page(text=f"Thank you for your order\n{text}")), text)
+        for text in ("Order number: FE-2231", "Payment method: Visa ending 4242", "Betaling: Kort", "We ship within 2 days"):
+            self.assertIsNotNone(till.bought(page(text=f"Thank you for your order\n{text}")), text)
         for text in ("Thank you for your order\nYour payment was declined", "Thank you for your order\nPayment pending", "Tak for din ordre\nBetalingen afventer"):
             self.assertIsNone(till.bought(page(text=text)), text)
         steps = page(text="Cart\nPayment\nOrder confirmation")
@@ -221,12 +247,31 @@ class InAShop(unittest.IsolatedAsyncioTestCase):
 
     async def test_he_can_pay_in_any_way_and_it_is_not_said_that_he_did_not(self):
         for used in ("document.body.insertAdjacentHTML('beforeend', '<a href=#x id=other>MobilePay</a>'); document.getElementById('other').click()",
+                     "document.body.insertAdjacentHTML('beforeend', '<div id=other>MobilePay</div>'); document.getElementById('other').click()",
+                     "document.body.insertAdjacentHTML('beforeend', '<label id=other><input type=radio> MobilePay</label>'); document.getElementById('other').click()",
+                     "document.body.insertAdjacentHTML('beforeend', '<div id=other></div>'); other.attachShadow({mode: 'closed'}).innerHTML = '<button>Pay</button>'; other.click()",
+                     "document.querySelector('[name=cvc]').dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, composed: true}))",
                      "document.querySelector('form').addEventListener('submit', each => each.preventDefault()); document.querySelector('form').requestSubmit()",
                      "document.body.insertAdjacentHTML('beforeend', '<iframe srcdoc=\"<input id=n>\"></iframe>'); const frame = document.querySelector('iframe'); frame.focus()"):
             self.assertEqual((await self.pay("http://fern.example.org/code"))["why"], "no_card")
             tab = await self.window.tab("main")
             await tab.page.evaluate(used)
             self.assertEqual(await self.window.buy("main", "after"), {"state": "unclear"}, used)
+
+    async def test_the_money_of_another_country_is_seen_where_he_chooses_it(self):
+        await self.window.open("main", "http://fern.example.org/cart")
+        tab = await self.window.tab("main")
+        self.assertEqual((await self.window.buy("main", "read"))["currency"], "USD")
+        await tab.page.evaluate("document.body.insertAdjacentHTML('beforeend', '<div id=where><select><option>Canada (CAD $)<option selected>United States (USD $)</select></div>')")
+        self.assertEqual((await self.window.buy("main", "read"))["currency"], "USD")
+        for place in ("<select><option selected>Canada (CAD $)<option>United States (USD $)</select>", "<footer><button>Canada (CAD $)</button></footer>", "<header>AUD $</header>"):
+            await tab.page.evaluate("place => { where.innerHTML = place; }", place)
+            with self.assertRaises(window.Trouble, msg=place) as trouble:
+                await self.window.buy("main", "read")
+            self.assertEqual(trouble.exception.code, "no_currency")
+
+    async def test_a_link_about_paying_does_not_hide_the_thanks(self):
+        self.assertEqual(await self.pay("http://fern.example.org/helps"), {"state": "paid", "order": "FE-2231"})
 
     async def test_a_thanks_with_something_left_to_pay_is_not_paid(self):
         self.short(3)

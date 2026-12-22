@@ -151,6 +151,14 @@ class InAWebShop(Case):
         with flow.store() as data:
             self.assertEqual(flow.spent_today(data), 14100)
 
+    def test_a_card_that_is_gone_says_nothing_about_paying(self):
+        self.paid, self.after = {"state": "his", "why": "card_code", "pressed": False}, {"state": "open"}
+        quote_id, _ = self.buy()
+        with mock.patch.object(handing.store, "hands", return_value=[]):
+            self.assertIn("Not sure it was ordered", self.tool("purchase_confirm", quote_id=quote_id))
+        with flow.store() as data:
+            self.assertEqual(flow.spent_today(data), 14100)
+
     def test_a_long_address_is_cut_with_a_mark(self):
         self.page["to"] = "Alex Example, " + "Long Street " * 20
         value = next(each["value"] for each in self.quote()[1]["approval"]["fields"] if each["label"] == "Delivery")

@@ -94,7 +94,8 @@ class Web(Provider):
         if found.get("state") == "open":
             if states - {"answered"}:
                 raise ProviderError("the page is not paid yet, and he can still do that")
-            return None
+            if states:
+                return None
         if found.get("state") == "paid":
             return Placed(order_id=str(found.get("order") or ""), known=bool(found.get("order")))
         raise RuntimeError("the page does not say whether it was paid")
