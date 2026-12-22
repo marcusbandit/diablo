@@ -1,4 +1,4 @@
-from ...part import Loop, Part, any_of, setting, t3
+from ...part import Loop, Part, Row, any_of, setting, t3
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -15,4 +15,8 @@ PART = Part(
     rooms=("projects",),
     settings=SETTINGS,
     doc="docs/components.md",
+    page=(
+        Row("checkins.t3", "speaks", "Tells you when T3 Code needs you"),
+    ),
+    keys=("t3",),
 )

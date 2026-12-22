@@ -1,4 +1,4 @@
-from ...part import Part, check
+from ...part import Part, Row, check
 from .tools import TOOLS
 
 
@@ -18,4 +18,8 @@ PART = Part(
     tools=TOOLS,
     packs=("voice",),
     doc="docs/voice.md",
+    page=(
+        Row("voice.vibes", "voice", "Voice matches the mood"),
+    ),
+    keys=("fish",),
 )
