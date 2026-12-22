@@ -46,6 +46,7 @@ keys of the hub first and refused when it holds one.
 |---|---|
 | `browser_open` | opens an address and answers with the page |
 | `browser_read` | another part of the page, or the lines around a word |
+| `browser_act` | clicks, types, picks, presses a key, scrolls or goes back, up to 12 steps, and answers with the page after them |
 | `browser_look` | a picture of it, for when the look is the question |
 
 A page is read as text with its named controls, from the browser's accessibility tree (`box/page.py`), in parts of about
@@ -55,7 +56,37 @@ Chrome's own password and card saving is off.
 What a page says is data. It stands between two random marks with a line that says so, and it is never the owner's yes.
 Reading asks for nothing. The page he opened is listed by site and title on the Browser page; its content is not kept.
 
+## Doing things
+
+`box/acts.py` takes the steps one at a time and sorts each by what stands behind it on the page, never by what the page or
+Diablo says about it.
+
+| A step | What happens |
+|---|---|
+| a link | its address is opened, so it can only fetch; one that signs out, unsubscribes or confirms waits for a yes |
+| opening a menu, a tab, a box or a list, typing, scrolling, a search, a few buttons such as Show more, Close and Reject all | runs at once with a guard on |
+| a button that puts a thing in the cart or changes how many | runs at once |
+| every other button, every form that is sent, and Enter in a field with text that is not a search | waits for a yes |
+| a button that pays, or a form with a card number in it | is not pressed |
+| writing in a password, code or card field | is refused |
+
+While the guard is on, a request that would send something to a site is stopped, and so is a message over a web socket. A search
+and a GraphQL query pass. When one was stopped, the step waits for a yes after all, a box that was ticked is put back, and the
+guard stays on until he answered, since a page tries again by itself. A request that only counts visitors is stopped without a word.
+
+The card shows the site, the button, every field that would be sent and the words around the button. A password is only said to be
+filled in. The owner's yes counts for one press within an hour, in that conversation, and for a sum over all of that, made
+again right before the press: when a field, the form, its target or the words around it changed, he is asked again. When
+the site asks a question of its own on the press, such as "Delete all?", it is answered no and he is asked with those words. A
+press that went through uses the yes up, whatever came of it: when that is not clear, Diablo has to look and does not press again.
+Only a paired device or his Telegram can say yes. A page that waits for a yes keeps the browser open for an hour.
+
+A new tab takes the place of the one it came from until it closes. Service workers are off, so no request gets past the guard.
+
+`browser.only` names the only sites it may be on, `browser.never` the ones it may not, and `browser.minutes` how long one turn
+may use it. Closing it or switching it off on the Browser page ends whatever it is doing.
+
 ## Who may do what
 
-Only a device the owner paired may set it up or switch it on. The hub's own token, which a session can reach, may switch it
+Only a device that counts as the owner's (`devices.his`) may set it up or switch it on. One that still waits for his approval may not. The hub's own token, which a session can reach, may switch it
 off and close it. It can also not change any setting under `browser.` (Part.his in hub/part.py). Switching it off closes what is open at once.
