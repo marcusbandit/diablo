@@ -53,7 +53,7 @@ said, shown, pinged or listed again. One about an event or something with a dead
 in the past tense, asked once at the desk ("How was the meeting with Alex?"); any other goes in silence. A chore
 that names no moment stays open as before, a repeating one only for the day it came.
 
-A snooze sets a real reminder through the remind CLI (modules/reminders.py), and every outcome, spoken,
+A snooze sets a real reminder through the remind CLI (hub/parts/reminders/reminders.py), and every outcome, spoken,
 shown, pushed and the answer, stays in the ledger, which list_reminders with include_past reads.
 """
 

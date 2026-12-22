@@ -298,9 +298,11 @@ def start(names):
     pkgutil.iter_modules = lambda path=None, prefix="": (
         entry for entry in real(path, prefix) if not (str(list(path or [""])[0]).endswith("hub/parts") and entry.name in names))
     import hub.mcp_server
-    from hub import charter, db, modules, parts, server
+    from hub import charter, db, modules, parts, server, tools
     if set(names) & {part.id for part in parts.PARTS}:
         raise SystemExit("a part without its folder is listed")
+    for tool in tools.LISTED:
+        tool.handler(), tool.spec()
     if len(names) == 1:
         return
     db.init(sys.argv[2])

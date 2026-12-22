@@ -4,7 +4,7 @@ can be run again and then change nothing: a day that has doses and an entry that
 doses(): for every day creatine was ticked or logged, a dose in ml as an estimate. The days are the answers
 the tick log holds as yes (a later withdrawn answer cancels it) and the days of meals that name creatine. The
 newest `recent` of them up to `until` get recent_doses, the earlier ones earlier_doses. Run from the hub's
-directory, for example python3 -c "from hub import creatinefill, db; db.init('diablo.db');
+directory, for example python3 -c "from hub import db; from hub.parts.meals import creatinefill; db.init('diablo.db');
 print(creatinefill.doses('2026-01-31', 3, (6.5,), (5, 5), apply=True))" with invented values here.
 
 food(): reads each entry's stored text and foods again with the model and adds the creatine of the food as a
