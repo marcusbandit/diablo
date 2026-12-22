@@ -274,6 +274,11 @@ def test_what_a_restart_cut_off_is_closed_and_old_words_go():
 class Going:
     def __init__(self):
         self.now, self.to_say, self.stopped = {"who": "they", "name": "", "text": "Hallo"}, [], False
+        self.ids = []
+
+    def give(self, text, client_id=""):
+        self.to_say.append(text)
+        self.ids.append(client_id)
 
     async def stop(self):
         self.stopped = True
@@ -299,7 +304,8 @@ def test_he_follows_a_talk_says_something_in_it_and_hangs_up(client):
     going = talk.live[found] = Going()
     shown = client.get("/v1/dialogues/live").json()["dialogues"][0]
     assert shown["lines"][0]["text"] == "Hej." and shown["now"]["text"] == "Hallo" and shown["live"]
-    assert client.post(f"/v1/dialogues/{found}/say", json={"text": " Vi er  fire. "}).status_code == 200 and going.to_say == ["Vi er fire."]
+    assert client.post(f"/v1/dialogues/{found}/say", json={"text": " Vi er  fire. ", "client_id": "say-1"}).status_code == 200
+    assert going.to_say == ["Vi er fire."] and going.ids == ["say-1"]
     assert client.delete(f"/v1/dialogues/{found}/words").status_code == 409
     assert client.post(f"/v1/dialogues/{found}/hang-up").status_code == 200 and going.stopped
     talk.live.clear()

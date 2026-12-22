@@ -26,7 +26,7 @@ from .pieces import Pieces
 from .quiet import Quiet
 from .store import HE, NOTE, OWNER, THEY
 from .voice import Mute
-from .words import GO_ON, HE_SAID, HEARD_HALF, HEARD_NONE, INSTEAD, NOT_PRESSED, SAID, SAID_ALREADY
+from .words import GO_ON, HE_SAID, HEARD_HALF, HEARD_NONE, INSTEAD, NOT_PRESSED, SAID, SAID_ALREADY, UNSAID
 
 log = logging.getLogger("diablo.dialogue")
 
@@ -122,7 +122,7 @@ class Talk:
         self.sure = False
         self.thought = self.speech = None
         self.opened = False
-        self.to_say = []
+        self.to_say, self.given = [], set()
         self.told = []
         self.unseen = []
         self.waits = []
@@ -179,6 +179,9 @@ class Talk:
         for job in list(self.jobs):
             job.cancel()
         await asyncio.gather(*self.jobs, return_exceptions=True)
+        for text in self.to_say:
+            self.keep(NOTE, UNSAID.format(text=text))
+        self.to_say.clear()
         if self.keeps:
             self.note(store.late, self.id, list(self.waits))
         await asyncio.gather(*self.writing, return_exceptions=True)
@@ -593,6 +596,13 @@ class Talk:
         self.lines.clear()
         self.now = {}
         self.note(store.forget, self.id)
+
+    def give(self, text, client_id=""):
+        """Takes a line the owner typed, to be said as soon as they are quiet. One that comes twice with the same id is said once."""
+        if client_id and client_id in self.given:
+            return
+        self.given.add(client_id)
+        self.to_say.append(text)
 
     def say_his(self, text):
         """Has him say what the owner typed, word for word."""

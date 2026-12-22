@@ -643,6 +643,7 @@ export const S = {
     forgotten: "The words are deleted",
     away: "I can't reach the hub, sir.",
     gone: "This talk is gone, sir.",
+    unsaid: "It ended before I could say that, sir.",
   },
 
   /** The room camera, live. */

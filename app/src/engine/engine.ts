@@ -1183,8 +1183,8 @@ export class Engine {
     return this.hub && this.token ? this.hub.webStream(conv, hold) : null;
   }
 
-  async sayInTalk(id: string, text: string): Promise<Failed | null> {
-    return this.inTalk((hub) => hub.sayInTalk(id, text));
+  async sayInTalk(id: string, text: string, clientId = newClientId("say")): Promise<Failed | null> {
+    return this.inTalk((hub) => hub.sayInTalk(id, text, clientId));
   }
 
   async endTalk(id: string): Promise<Failed | null> {
@@ -1192,7 +1192,7 @@ export class Engine {
   }
 
   private async inTalk(work: (hub: Hub) => Promise<void>): Promise<Failed | null> {
-    const hub = this.hub;
+    const { hub, pairings } = this;
     if (!hub) return { error: S.talking.away, status: 0 };
     try {
       await work(hub);
@@ -1201,7 +1201,7 @@ export class Engine {
       const status = error instanceof HubError ? error.status : 0;
       return { error: status && error instanceof Error ? error.message : S.talking.away, status };
     } finally {
-      void this.talks.load(hub);
+      if (this.hub && this.pairings === pairings) void this.talks.load(this.hub);
     }
   }
 
@@ -1329,6 +1329,7 @@ export class Engine {
       const oldToken = this.token;
       if (before && before.hub !== base) {
         this.store.forgetHub();
+        this.talks.clear();
         await empty(this.o.vault.seen).catch(() => undefined);
       }
       this.store.setHubs(this.o.learnHubs ? hubList(paired.hubs) : this.o.hubs.includes(base) ? [] : [base]);

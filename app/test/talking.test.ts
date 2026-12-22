@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { memoryDisk, memorySecrets } from "../src/engine/disk";
 import { Engine } from "../src/engine/engine";
 import { settled, Talks } from "../src/engine/talks";
-import type { Talk, TalkLine } from "../src/engine/wire";
+import type { Talk, TalkEntry, TalkLine } from "../src/engine/wire";
 import { called, ended, endWord, lasted, newestFirst, stageOf } from "../src/talking";
 import { FakeHub, until } from "./fakehub";
 
@@ -27,6 +27,10 @@ const talk = (more: Partial<Talk> = {}): Talk => ({
   lines: [line(1, "they", "Restaurant Havnen, it's Bo.")],
   ...more,
 });
+
+const entry = ({ now: _, lines: __, ...rest }: Talk): TalkEntry => rest;
+const source = (...all: Talk[]) => ({ talkEntries: async () => all.map(entry), talk: async (id: string) => all.find((t) => t.id === id) ?? Promise.reject(new Error("gone")) });
+const rest = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 const hubs: FakeHub[] = [];
 const engines: Engine[] = [];
@@ -101,52 +105,71 @@ describe("what is held", () => {
   });
 
   test("words being said leave the strip alone", async () => {
-    const talks = new Talks();
-    let now = talk();
-    const source = { liveTalks: async () => [now], talk: async () => now };
-    await talks.load(source);
+    const talks = new Talks(0);
+    talks.follow("t1");
+    await talks.load(source(talk()));
     const heads = talks.heads();
-    now = talk({ now: { who: "they", text: "One mo" } });
-    await talks.load(source);
+    await rest();
+    await talks.load(source(talk({ now: { who: "they", text: "One mo" } })));
     expect(talks.heads()).toBe(heads);
     expect(talks.one("t1")?.now.text).toBe("One mo");
   });
 
-  test("changes that come while it reads are read once more, not once each", async () => {
-    const talks = new Talks();
+  test("changes that come fast are read a few times, not once each", async () => {
+    const talks = new Talks(40);
     let asked = 0;
-    let open = () => {};
-    const source = {
-      liveTalks: async () => {
-        asked += 1;
-        if (asked === 1) await new Promise<void>((resolve) => (open = resolve));
-        return [talk()];
-      },
-      talk: async () => talk(),
-    };
-    const first = talks.load(source);
-    for (let i = 0; i < 5; i++) void talks.load(source);
-    open();
-    await first;
-    expect(asked).toBe(2);
+    const fast = { talkEntries: async () => ((asked += 1), [entry(talk())]), talk: async () => talk() };
+    for (let i = 0; i < 20; i++) {
+      void talks.load(fast);
+      await rest();
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(asked).toBeGreaterThan(1);
+    expect(asked).toBeLessThan(8);
+  });
+
+  test("words are only read for a talk that is open, and not again once it is over", async () => {
+    const talks = new Talks(0);
+    let read = 0;
+    const over = talk({ id: "t2", live: false, state: "over", ended: 160 });
+    const from = { ...source(talk(), over), talk: async (id: string) => ((read += 1), id === "t1" ? talk() : over) };
+    await talks.load(from);
+    expect(read).toBe(0);
+    expect(talks.one("t1")).toMatchObject({ title: "Restaurant Havnen", live: true, lines: [] });
+    await rest();
+    talks.follow("t2");
+    await rest();
+    for (let i = 0; i < 3; i++) {
+      await talks.load(from);
+      await rest();
+    }
+    expect(read).toBe(1);
+    expect(talks.one("t2")?.lines).toHaveLength(1);
   });
 
   test("a hub that does not answer leaves the words, and one that knows no talks clears the strip", async () => {
     const { HubError } = await import("../src/engine/hub");
-    const talks = new Talks();
-    await talks.load({ liveTalks: async () => [talk()], talk: async () => talk() });
-    await talks.load({ liveTalks: () => Promise.reject(new HubError(0, "away")), talk: async () => talk() });
+    const talks = new Talks(0);
+    talks.follow("t1");
+    await talks.load(source(talk()));
+    await rest();
+    await talks.load({ ...source(), talkEntries: () => Promise.reject(new HubError(0, "away")) });
+    await rest();
     expect(talks.heads()).toHaveLength(1);
-    await talks.load({ liveTalks: () => Promise.reject(new HubError(404, "not found")), talk: async () => talk() });
+    expect(talks.one("t1")?.live).toBe(true);
+    await talks.load({ ...source(), talkEntries: () => Promise.reject(new HubError(404, "not found")) });
     expect(talks.heads()).toHaveLength(0);
+    expect(talks.one("t1")).toMatchObject({ live: false, now: {} });
   });
 
   test("a followed talk the hub no longer has counts as over and keeps its words", async () => {
-    const talks = new Talks();
+    const talks = new Talks(0);
     const leave = talks.follow("t1");
-    await talks.load({ liveTalks: async () => [talk()], talk: async () => talk() });
-    const gone = { liveTalks: async () => [], talk: () => Promise.reject(new Error("gone")) };
+    await talks.load(source(talk()));
+    await rest();
+    const gone = source();
     await talks.load(gone);
+    await rest();
     expect(talks.one("t1")).toMatchObject({ live: false, now: {} });
     expect(talks.one("t1")?.lines).toHaveLength(1);
     leave();
@@ -196,6 +219,30 @@ describe("with the hub", () => {
     expect(hub.saidInTalks).toEqual([{ id: "t1", text: "Ask for the window" }]);
     await e.endTalk("t1");
     expect(await e.sayInTalk("t1", "Wait")).toEqual({ error: "It is over.", status: 409 });
+  });
+
+  test("a line whose answer was lost is said once when he sends it again", async () => {
+    const { hub, e } = await online(talk());
+    expect(await e.sayInTalk("t1", "We are four people", "say-1")).toBeNull();
+    expect(await e.sayInTalk("t1", "We are four people", "say-1")).toBeNull();
+    expect(hub.saidInTalks).toHaveLength(1);
+  });
+
+  test("a line under way while he unpairs brings no words back", async () => {
+    const { hub, e } = await online(talk());
+    e.talks.follow("t1");
+    await until(() => e.talks.one("t1")?.lines.length === 1);
+    let answer = () => {};
+    hub.holdSay = new Promise((resolve) => (answer = resolve));
+    const said = e.sayInTalk("t1", "Hello");
+    await until(() => hub.saidInTalks.length === 1);
+    const read = hub.talksRead;
+    await e.unpair();
+    answer();
+    await said;
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    expect(e.talks.one("t1")).toBeNull();
+    expect(hub.talksRead).toBe(read);
   });
 
   test("a hub that went away says so", async () => {

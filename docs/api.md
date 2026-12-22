@@ -1012,7 +1012,8 @@ without a word of what was said. A talk is `{id, kind, title, about, language, s
 - `GET /v1/dialogues?kind=&limit=` answers `{dialogues}`, newest first.
 - `GET /v1/dialogues/live` answers the ones going on, each with its `lines` and `now`, `{who, name, text}` of what is being said.
 - `GET /v1/dialogues/{id}` answers one the same way.
-- `POST /v1/dialogues/{id}/say` with `{text}` has Diablo say it word for word. Only devices he approved. 409 once it is over.
+- `POST /v1/dialogues/{id}/say` with `{text, client_id}` has Diablo say it word for word, once for each `client_id`. Only devices he approved. 409 once it is
+  over. A line it ended before he could say stands in the talk as a `note`.
 - `POST /v1/dialogues/{id}/hang-up` ends it at once.
 - `DELETE /v1/dialogues/{id}/words` deletes its words and keeps what came of it. Only devices he approved.
 

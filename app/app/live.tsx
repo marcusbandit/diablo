@@ -1,10 +1,11 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { type ComponentRef, useCallback, useMemo, useRef, useState } from "react";
+import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, type ListRenderItem, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, Text, TextInput, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { newClientId } from "../src/engine/store";
 import type { Talk } from "../src/engine/wire";
 import { useSplit } from "../src/layout";
 import { BarButton } from "../src/MoodBlock";
@@ -79,15 +80,18 @@ function Lines({ talk }: { talk: Talk }) {
 function SayLine({ id, onTrouble }: { id: string; onTrouble: (words: string) => void }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const sent = useRef({ line: "", clientId: "" });
   const line = text.trim();
   const say = async () => {
     if (!line || busy) return;
     setBusy(true);
     onTrouble("");
-    const failed = await engine.sayInTalk(id, line);
+    if (sent.current.line !== line) sent.current = { line, clientId: newClientId("say") };
+    const failed = await engine.sayInTalk(id, line, sent.current.clientId);
     setBusy(false);
-    if (failed) onTrouble(failed.error);
-    else setText((held) => (held === text ? "" : held));
+    if (failed) return onTrouble(failed.status === 409 ? S.talking.unsaid : failed.error);
+    sent.current = { line: "", clientId: "" };
+    setText((held) => (held === text ? "" : held));
   };
   return (
     <View style={{ flexDirection: "row", alignItems: "flex-end", gap: space(2) }}>
@@ -119,18 +123,22 @@ export default function Live() {
   const [trouble, setTrouble] = useState("");
   const [ending, setEnding] = useState(false);
 
+  useEffect(() => {
+    if (!away) setTrouble((held) => (held === S.talking.away ? "" : held));
+  }, [away]);
+
   const end = async () => {
     setEnding(true);
     setTrouble("");
     const failed = await engine.endTalk(id);
-    if (failed) setTrouble(failed.error);
+    if (failed && failed.status !== 409) setTrouble(failed.error);
     setEnding(false);
   };
 
   const stage = talk ? stageOf(talk) : "over";
   const live = stage !== "over";
   const title = talk ? (live ? called(talk) : ended(talk)) : S.talking.gone;
-  const words = live ? (away ? S.talking.away : trouble) : "";
+  const words = live ? (away ? S.talking.away : trouble) : trouble === S.talking.unsaid ? trouble : "";
 
   return (
     <Animated.View style={[{ flex: 1, backgroundColor: color.bg, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: split ? 0 : insets.right }, dock.lift]}>

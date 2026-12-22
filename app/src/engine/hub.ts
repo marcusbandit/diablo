@@ -1,4 +1,4 @@
-import type { WebTouch, WebView, AppRelease, ApprovalRule, CameraStatus, ClaudeAuth, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, LoadSnapshot, MemoryExport, MemoryFact, MemoryPage, Message, Need, Paired, Question, Reason, Reminder, Resolved, Section, StandbyStatus, Talk, Task, Trip, WhoAmI } from "./wire";
+import type { WebTouch, WebView, AppRelease, ApprovalRule, CameraStatus, ClaudeAuth, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, LoadSnapshot, MemoryExport, MemoryFact, MemoryPage, Message, Need, Paired, Question, Reason, Reminder, Resolved, Section, StandbyStatus, Talk, TalkEntry, Task, Trip, WhoAmI } from "./wire";
 import type { Persona } from "../persona";
 import type { Spoken } from "../practiceVoice.types";
 
@@ -234,16 +234,16 @@ export class Hub {
     return { uri: `${this.base}/v1/browser/live?conv=${enc(conv)}&hold=${enc(hold)}`, headers: this.headers(true) };
   }
 
-  async liveTalks(): Promise<Talk[]> {
-    return (await this.call<{ dialogues?: Talk[] }>("GET", "/v1/dialogues/live")).dialogues ?? [];
+  async talkEntries(): Promise<TalkEntry[]> {
+    return (await this.call<{ dialogues?: TalkEntry[] }>("GET", "/v1/dialogues?limit=10")).dialogues ?? [];
   }
 
   talk(id: string): Promise<Talk> {
     return this.call("GET", `/v1/dialogues/${enc(id)}`);
   }
 
-  async sayInTalk(id: string, text: string): Promise<void> {
-    await this.call("POST", `/v1/dialogues/${enc(id)}/say`, { text });
+  async sayInTalk(id: string, text: string, clientId: string): Promise<void> {
+    await this.call("POST", `/v1/dialogues/${enc(id)}/say`, { text, client_id: clientId });
   }
 
   async endTalk(id: string): Promise<void> {
