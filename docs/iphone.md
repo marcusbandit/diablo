@@ -8,7 +8,8 @@ screens; what only Android lets an app do is left out.
 | Left out | Why |
 |---|---|
 | His face over other apps, holding the power button | iOS lets no app draw over another or take the assistant's place |
-| Wake by name, the voice page, reading replies aloud | They run in the Android module `app/modules/diablo-assist`. The microphone on the iPhone's keyboard still writes what is said. Talking to him is #1068 |
+| Wake by name, the voice page, reading replies aloud | They run in the Android module `app/modules/diablo-assist`. The microphone on the iPhone's keyboard still writes what is said. Talking to him out loud is #1068 |
+| Notifications, a reminder on the lock screen too | The Android modules post them. An iPhone gets them only through Apple's push service, which needs the paid account: #1083 |
 | Health and location, Google Health | They read Health Connect, which is Android's |
 | Trips, calls by name, the bedtime nudge, the hook audit, `phone_command` | iOS shows an app neither other apps' notifications nor what is installed |
 | Updating itself | TestFlight does it |
