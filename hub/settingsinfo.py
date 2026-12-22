@@ -41,24 +41,24 @@ class Row:
 
 
 ROWS = (
-    Row("route.max_tier", "auto", "Hardest work Auto may take", CHOICE, tuple(
+    Row("route.max_tier", "auto", "Hardest work Auto can pick", CHOICE, tuple(
         (tier, brainlist.BY_ID[f"tier.{tier}"].label) for tier in ("voice", "standard", "chat", "deep"))),
-    Row("tts.order", "voice", "Voice", CHOICE, (
+    Row("tts.order", "voice", "Text to speech", CHOICE, (
         ("fish,cartesia,openai,kokoro,piper", "Fish Audio"), ("cartesia,fish,openai,kokoro,piper", "Cartesia"),
         ("openai,fish,cartesia,kokoro,piper", "OpenAI"), ("kokoro,piper,fish,cartesia,openai", "On your computer"))),
     Row("transcription.backends", "voice", "Speech to text", CHOICE, (
         ("local,cloud", "On your computer"), ("cloud,local", "Groq"), ("eleven,local,cloud", "ElevenLabs"))),
     Row("voice.intro", "voice", "Opening line before a long answer", part="desktop"),
-    Row("voice.vibes", "voice", "Voice follows the mood", part="voices"),
+    Row("voice.vibes", "voice", "Voice matches the mood", part="voices"),
     Row("ears.barge", "voice", "Interrupt him by talking", part="desktop"),
     Row("ears.silence_s", "voice", "Pause before he answers", NUMBER, low=0.5, high=10, step=0.5, unit="s", part="desktop"),
     Row("proactive.enabled", "speaks", "Offers help when you look stuck"),
-    Row("proactive.daily_cap", "speaks", "Offers a day", NUMBER, low=0, high=20, step=1),
+    Row("proactive.daily_cap", "speaks", "Max help offers a day", NUMBER, low=0, high=20, step=1),
     Row("proactive.night", "speaks", "Quiet hours", TIMES),
-    Row("asks.desk", "speaks", "Asks open questions aloud"),
-    Row("reminders.speak", "speaks", "Says reminders aloud"),
+    Row("asks.desk", "speaks", "Asks unanswered questions aloud"),
+    Row("reminders.speak", "speaks", "Reads reminders aloud"),
     Row("mail.announce", "speaks", "Tells you about important mail"),
-    Row("mail.announce_spoken", "speaks", "Says important mail aloud"),
+    Row("mail.announce_spoken", "speaks", "Reads important mail aloud"),
     Row("checkins.meal", "speaks", "Asks about meals", part="desktop"),
     Row("checkins.github", "speaks", "Tells you about GitHub", part="desktop"),
     Row("checkins.t3", "speaks", "Tells you when T3 Code needs you", part="t3"),
@@ -66,9 +66,9 @@ ROWS = (
     Row("bedtime.reading", "speaks", "Bedtime reminder"),
     Row("wake.routine", "speaks", "Wakes you up"),
     Row("usage.watch", "speaks", "Warns before a service runs out"),
-    Row("learn.facts", "himself", "Remembers facts from the conversation"),
+    Row("learn.facts", "himself", "Remembers facts from conversations"),
     Row("learn.skills", "himself", "Learns new skills"),
-    Row("restart.allowed", "himself", "May restart himself"),
+    Row("restart.allowed", "himself", "Can restart himself"),
     Row("selftest.enabled", "himself", "Tests himself"),
     Row("selftest.fix", "himself", "Fixes what he finds"),
     Row("autoship.enabled", "himself", "Updates himself"),

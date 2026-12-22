@@ -1585,6 +1585,8 @@ async def run_claude(conv, text, images, on_step, decision=None, session=None, o
 
 async def run_picked(conv, text, origin, **mine):
     """A turn on the provider and model he picked for the api brain."""
+    if llm.provider() == llm.DEFAULT_PROVIDER:
+        return await run_api(conv, text, origin, **mine)
     try:
         brain = llm.chosen()
     except llm.LLMError as error:

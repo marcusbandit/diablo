@@ -14,6 +14,8 @@ import { Devices } from "./Devices";
 import { Japanese } from "./Japanese";
 import { Memory } from "./Memory";
 import { IntroAgain } from "./Onboarding";
+import { PaletteButton, PaletteHost } from "./palette/Palette";
+import { Search } from "./search/Search";
 import { SectionView } from "./Section";
 import { SpeakingSwitch } from "./Speaking";
 import { Tasks } from "./Tasks";
@@ -152,6 +154,8 @@ export function Shell() {
                   ? "Character"
                   : route.view === "intro"
                     ? "Introduction"
+                    : route.view === "search"
+                      ? "Search"
                     : section?.name ?? "Diablo";
 
   useEffect(() => {
@@ -169,6 +173,7 @@ export function Shell() {
   else if (route.view === "devices") main = <Devices />;
   else if (route.view === "character") main = <Character />;
   else if (route.view === "intro") main = <IntroAgain onClose={() => goSection(MAIN)} />;
+  else if (route.view === "search") main = <Search route={route} rooms={sections ?? []} />;
   else if (!sections) main = <div className="page nod-page"><div className="empty-card">Reaching the hub</div></div>;
   else if (!section)
     main = (
@@ -193,6 +198,8 @@ export function Shell() {
         onOpenApprovals={() => go({ view: "approvals" })}
       />
     );
+
+  const palette = { hub, go, route, rooms, sections: sections ?? [], parts, toast, theme, toggleTheme, toggleSidebar: toggleCollapse };
 
   return (
     <div className={`shell ${drawer ? "drawer-open" : ""} ${collapsed ? "sidebar-collapsed" : ""}`}>
@@ -226,6 +233,7 @@ export function Shell() {
           </button>
         </div>
 
+        <PaletteButton />
         <div className="sidegroup">Workspace</div>
         <ul className="nav-list">
           <li>
@@ -326,6 +334,7 @@ export function Shell() {
         </div>
       </nav>
       <main className="main">{main}</main>
+      <PaletteHost context={palette} />
     </div>
   );
 }

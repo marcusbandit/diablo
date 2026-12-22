@@ -128,10 +128,10 @@ def listing():
 def _refused(name, error):
     status = error.response.status_code if isinstance(error, httpx.HTTPStatusError) else 0
     if status in (400, 401, 403):
-        return Problem(400, f"{name} refused the key. It was not saved.")
+        return Problem(400, f"{name} rejected the key. It was not saved.")
     if status:
-        return Problem(502, f"{name} answered with an error ({status}). The key was not saved.")
-    return Problem(502, f"{name} could not be reached. The key was not saved.")
+        return Problem(502, f"{name} returned an error ({status}). The key was not saved.")
+    return Problem(502, f"Could not reach {name}. The key was not saved.")
 
 
 def _checked_address(address):
@@ -184,11 +184,11 @@ def _save_provider(sid, key, address):
     moved = where != before
     taken = _at(where, sid) if moved else ""
     if taken:
-        raise Problem(409, f"{taken} already has that address.")
+        raise Problem(409, f"{taken} already uses that address.")
     key = key or ("" if moved else str(settings.get(llm.provider_key(sid, "api_key")) or ""))
     known = brainlist.HOSTS.get(brainlist._host(where))
     if not key and (known or not (row.keyless or moved)):
-        raise Problem(400, "Type the key first.")
+        raise Problem(400, "Enter a key first.")
     try:
         _get(where + ((known or row).key_check or "/models"), llm.headers(key))
     except (httpx.HTTPError, httpx.InvalidURL) as error:
@@ -201,7 +201,7 @@ def _save_service(service, key, address):
     if address:
         raise Problem(400, f"{service.name} keeps its own address.")
     if not key:
-        raise Problem(400, "Type the key first.")
+        raise Problem(400, "Enter a key first.")
     try:
         service.check(key, service.address)
     except (httpx.HTTPError, httpx.InvalidURL, ValueError) as error:
@@ -222,7 +222,7 @@ def save(sid, key="", address=""):
     writes, same = _save_service(service, key, address) if service else _save_provider(sid, key, address)
     with settings.KEYS_LOCK:
         if not same():
-            raise Problem(409, "The address changed in the meantime. The key was not saved.")
+            raise Problem(409, "The address changed. The key was not saved.")
         _write(writes)
     return listing()
 
@@ -236,11 +236,11 @@ def remove(sid):
         return listing()
     row = brainlist.provider(sid)
     if brainlist.current() == sid:
-        raise Problem(409, f"{row.name} answers him now. Pick another interface first.")
+        raise Problem(409, f"{row.name} is used for chat right now. Pick another service first.")
     writes = {llm.provider_key(sid, "api_key"): ""}
     if _provider_row(row)["can_remove"]:
         if any(str(each["value"]).startswith(f"{sid}|") for each in settings.stored()):
-            raise Problem(409, f"{row.name} still answers when Claude cannot. Pick another there first.")
+            raise Problem(409, f"{row.name} is still used when Claude cannot answer. Pick another service there first.")
         if settings.get("brain.api.provider") == sid:
             writes["brain.api.provider"] = ""
         writes.update({llm.provider_key(sid, "base_url"): "", llm.provider_key(sid, "model"): ""})

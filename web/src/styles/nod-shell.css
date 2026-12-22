@@ -411,15 +411,6 @@ body {
   border-color: color-mix(in srgb, var(--nod-fail) 40%, transparent);
 }
 
-.brain-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 6px;
-  color: var(--nod-dim);
-  font-size: 12px;
-}
-
 .nod-composer .send {
   display: inline-flex;
   align-items: center;
