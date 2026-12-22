@@ -195,6 +195,14 @@ class NullLaunch:
         raise Unsupported(base.LAUNCH, "opening links")
 
 
+class NullIpc:
+    def reach(self, path):
+        raise Unsupported(base.IPC, "talking to another process")
+
+    def listen(self, path, sink, name=""):
+        raise Unsupported(base.IPC, "listening for another process")
+
+
 class NullPlatform(base.Platform):
     name = "null"
     CAPABILITIES = frozenset()
@@ -213,3 +221,4 @@ class NullPlatform(base.Platform):
         self.idle = NullIdle()
         self.notify = NullNotify()
         self.launch = NullLaunch()
+        self.ipc = NullIpc()

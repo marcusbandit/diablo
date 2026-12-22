@@ -8,6 +8,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from .. import services
 from .context import HUB_PORT, PLACEHOLDERS, ROLES, fleet_box, owned, url_host
 from .envexample import GENERAL
 from .envfile import write_private
@@ -20,7 +21,7 @@ RUN_LONG = 3600
 UPSTREAM = "marcusbandit/diablo"
 STT_BASE = "https://api.groq.com/openai/v1"
 STT_MODEL = "whisper-large-v3-turbo"
-DESK_UNITS = ("diablo-pool", "diablo-fast", "diablo-stagehand")
+DESK_UNITS = services.installed_by("diablo setup voice")
 PIPER_URL = "https://github.com/rhasspy/piper/releases/download/2023.11.14-2/piper_linux_x86_64.tar.gz"
 PIPER_VOICE = "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium/en_GB-alan-medium"
 FISH_KEYS_URL = "https://fish.audio/app/api-keys/"
@@ -836,33 +837,30 @@ def phone(ctx):
 def unit_active(ctx, name):
     if ctx.sys.dry:
         return True
-    return ctx.sys.run(["systemctl", "--user", "is-active", name], timeout=10).out.strip() in ("active", "activating")
+    return services.manager().active(ctx.sys.run, name)
 
 
 def render_unit(ctx, text):
     repo = ctx.env.get("DIABLO_REPO_DIR") or str(ctx.paths.repo)
     return (text.replace("@REPO@", repo).replace("@HOME@", str(ctx.paths.home))
-            .replace("@USER@", ctx.sys.user()).replace("%h/Projects/diablo", repo))
+            .replace("@USER@", ctx.sys.user()))
 
 
 def install_user_unit(ctx, name, start=True):
     system, paths = ctx.sys, ctx.paths
+    keeper = services.manager()
     helper = paths.repo / "deploy" / "install-units.sh"
-    if helper.is_file():
+    if keeper is services.systemd and helper.is_file():
         flags = ["--enable", "--restart"] if start else []
         if not system.run([helper, *flags, f"{name}.service"], cwd=paths.repo, timeout=120).ok:
             return False
     else:
-        target = paths.units / f"{name}.service"
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(render_unit(ctx, (paths.repo / "deploy" / f"{name}.service").read_text()))
-        commands = [["systemctl", "--user", "daemon-reload"]]
-        if start:
-            commands += [["systemctl", "--user", "enable", "-q", f"{name}.service"],
-                         ["systemctl", "--user", "restart", f"{name}.service"]]
-        for argv in commands:
-            if not system.run(argv, timeout=60).ok:
+        try:
+            if not keeper.install(system.run, services.service(name), paths.units, lambda text: render_unit(ctx, text), start):
                 return False
+        except NotImplementedError as why:
+            ctx.ui.warn(str(why))
+            return False
     return not start or unit_active(ctx, name)
 
 
