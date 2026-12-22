@@ -9,8 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import devices, permissions, questions, server, settings, tools
-from hub.part import MONEY
+from hub import devices, gate, permissions, questions, server, settings, tools
+from hub.part import ACT, MONEY, SPEAK
 from tests.test_outside import DONE, HEADERS, Case, tool
 
 
@@ -43,6 +43,13 @@ class TestPermissions(Case):
             self.assertIn("Not run yet", self.run_tool(name))
             questions.cancel("main")
         self.assertEqual(self.asked, [])
+
+    def test_one_that_asks_by_itself_only_sometimes_asks_here_the_other_times(self):
+        guests = tool("kettle_party", lambda arguments: SPEAK if arguments.get("people") else ACT, asks=True)
+        self.enterContext(mock.patch.dict(tools.BY_NAME, {"kettle_party": guests}))
+        self.assertEqual((gate.asks(guests, {}), gate.asks(guests, {"people": ["Alex"]})), (False, False))
+        self.put("kettle_party", "ask")
+        self.assertEqual((gate.asks(guests, {}), gate.asks(guests, {"people": ["Alex"]})), (True, False))
 
     def test_never_runs_nothing_and_puts_up_no_card(self):
         self.put("kettle_send", "never")

@@ -72,7 +72,7 @@ def asks(tool, arguments):
     """Whether this call waits for his yes here. A tool that asks him by itself does not, and one that cannot say what it does, does."""
     try:
         kind = does(tool, arguments)
-        return not tool.asks and (kind in ASKED or kind != READ and permissions.asks(tool))
+        return kind in ASKED and not tool.asks or kind == ACT and permissions.asks(tool)
     except Exception:
         return True
 
