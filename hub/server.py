@@ -2348,16 +2348,16 @@ def history_out(m):
 
 @app.get("/v1/history")
 def history(before: int = 0, after: int = 0, limit: int = HISTORY_PAGE, q: str = "", channel: str = "",
-            persona: str = "", caller: dict = Depends(require_token)):
+            persona: str = "", section: str = "", caller: dict = Depends(require_token)):
     """Everything he said on every channel and every reply, one page at a time, oldest first
     within the page. `before` is the oldest id already shown, `more` says older ones remain.
     `after` is the newest id shown: only newer lines come back, and no channel counts. `persona`
-    keeps one persona's turns; every line says whose it is."""
+    keeps one persona's turns; every line says whose it is. `section` keeps one section's lines."""
     limit = max(1, min(limit, 200))
     sources = tuple(dict.fromkeys(x.strip() for x in channel.split(",") if x.strip()))[:12]
     hidden = tuple(s["id"] for s in sections.all_sections() if s.get("deleted"))
     rows = db.history(max(0, before), limit + 1, q.split()[:12], sources, after=max(0, after), hidden_sections=hidden,
-                      persona=personas.valid(persona))
+                      persona=personas.valid(persona), section=section)
     more = len(rows) > limit
     rows = rows[1:] if more and after > 0 else rows[:limit]
     body = {"messages": [history_out(m) for m in reversed(rows)], "more": more, "now": time.time()}
