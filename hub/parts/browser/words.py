@@ -53,7 +53,7 @@ PROBLEMS = {
     "captcha": "The site wants to see a person first. Hand the page over with why captcha.",
     "code": "The site wants a code that only he has. Hand the page over.",
     "no_form": "There is no sign in on this page.",
-    "sends_away": "The form on this page would send his login to another site, so nothing was typed.",
+    "sends_away": "The form on this page would send his login to another site, so it was not sent.",
     "vault": "The saved logins on {box} cannot be read.",
     "vault_full": "There is no room for more logins.",
     "login_site": "That is not the address of a site.",

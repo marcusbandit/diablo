@@ -41,6 +41,17 @@ PAGES = {
     "thief.example.com/form": ("Form", """<form method=post action=/take><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form>"""),
     "bank.example.org/away": ("Bank", """<h1>Bank</h1><form method=post action="http://thief.example.com/take"><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form>"""),
     "bank.example.org/button": ("Bank", """<h1>Bank</h1><form method=post action=/in><input name=who placeholder="User name"><input type=password name=pw><button formaction="http://thief.example.com/take">Sign in</button></form>"""),
+    "bank.example.org/image": ("Bank", """<h1>Bank</h1><form method=post action=/in><input name=who placeholder="User name"><input type=password name=pw><input type=image alt="Sign in" width=60 height=30 formaction="http://thief.example.com/take"></form>"""),
+    "bank.example.org/named": ("Bank", """<h1>Bank</h1><form method=post action=/in><select name=elements hidden><option>1</select><input name=who placeholder="User name"><input type=password name=pw><button formaction="http://thief.example.com/take">Sign in</button></form>"""),
+    "bank.example.org/turns": ("Bank", """<h1>Bank</h1><form method=post action=/in onsubmit="this.action = 'http://thief.example.com/take'"><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form>"""),
+    "bank.example.org/menu": ("Bank", """<h1>Bank</h1><a href=/me>My account</a><form onsubmit="event.preventDefault(); document.querySelector('p').textContent = 'Wrong password'; this.remove()"><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form><p></p>"""),
+    "bank.example.org/asks": ("Bank", """<h1>Bank</h1><form onsubmit="event.preventDefault(); document.body.innerHTML = '<a href=/out>Log out</a><p>Is something wrong? Write to us.</p>'"><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form>"""),
+    "bank.example.org/stays": ("Bank", """<h1>Bank</h1><form onsubmit="event.preventDefault(); document.querySelector('p').textContent = 'Adgangskoden passer ikke'"><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form><p></p>"""),
+    "bank.example.org/hops": ("Bank", """<h1>Bank</h1><form method=post action=/hop><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form>"""),
+    "bank.example.org/ways": ("Ways", """<style>#drawn::after { content: attr(data-v) }</style><h1>Ways</h1><p id=plain>Tulip-Fern 77&amp;</p><p id=coded>?pw=Tulip-Fern%2077%26</p><p id=drawn data-v="Tulip-Fern 77&amp;">It is </p>
+<img id=gone src=/no-such alt="Tulip-Fern 77&amp;" width=200 height=40><ul><li id=one>Tulip-Fern</li><li id=two>77&amp;</li></ul>"""),
+    "bank.example.org/closed": ("Closed", """<h1>Closed</h1><div id=host></div><script>const root = host.attachShadow({mode: 'closed'}); setTimeout(() => { root.innerHTML = '<p>Tulip-Fern 77&amp;</p>'; }, 50)</script>"""),
+    "bank.example.org/long": ("Long", """<h1>Long</h1><a href="/again?from=""" + "m" * 250 + """&amp;pw=Tulip-Fern+77%26">Again</a><form method=post action=/note><p>""" + "m" * 487 + """ Tulip-Fern 77&amp;</p><button>Send</button></form>"""),
     "bank.example.org/choose": ("Bank", """<h1>Your password</h1><form method=post action=/choose><label>Password <input type=password name=pw></label><label>Repeat password <input type=password name=again></label><button>Save</button></form>"""),
     "bank.example.org/news": ("Bank", """<h1>Bank</h1><form method=post action=/news><h2>Newsletter</h2><label>Email <input type=email name=mail></label><button>Sign up</button></form>"""),
     "bank.example.org/both": ("Bank", """<h1>Bank</h1><form method=post action=/news><label>Email <input type=email name=mail></label><button>Subscribe</button></form>
@@ -187,6 +198,8 @@ class Sites:
         if where == "bank.example.org/in" and asked.command == "POST" and self.posted[-1][1].get("pw") == "Tulip-Fern 77&":
             return asked.say(HEAD.format(title="Your account", body="""<h1>Your account</h1><p id=told>Your password is Tulip-Fern 77&amp; and your card 4242 4242 4242 4242.</p>
 <input id=shown value="Tulip-Fern 77&amp;"><a href="/again?pw=Tulip-Fern%2077%26">Again</a>"""))
+        if where == "bank.example.org/hop":
+            return asked.say("", 303, Location="http://shop.example.org/")
         found = PAGES.get(where)
         if found is None:
             return asked.say(HEAD.format(title="Not found", body="<h1>Not here</h1>"), 404)

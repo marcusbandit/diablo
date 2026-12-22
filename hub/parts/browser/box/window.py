@@ -370,7 +370,7 @@ class Window:
             async def follow(tab, address):
                 await self.go(tab, await self.allowed(address, sites))
 
-            hands = acts.Hands(tab, follow, self.settle)
+            hands = acts.Hands(tab, follow, self.settle, self.vault.clean)
             try:
                 async with asyncio.timeout(ACT_S):
                     for at, step in enumerate(steps[:acts.STEPS]):
@@ -488,6 +488,10 @@ class Window:
             if out["signed"]:
                 self.signed.add(live.site_of(urlsplit(tab.page.url).hostname))
             await self.keep()
+            try:
+                await self.stay(tab, sites)
+            except Trouble as trouble:
+                out = {**out, "signed": False, "why": trouble.code, "detail": trouble.detail}
             return await self.after(tab, "why", **out)
 
     async def hold(self, who):

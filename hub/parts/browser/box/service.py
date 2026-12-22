@@ -51,8 +51,8 @@ class Desk:
         self.used, self.inside = clock(), 0
         self.version = version()
         self.app = Starlette(routes=[
-            Route("/health", self.answered(self.health)),
-            Route("/start", self.answered(self.start), methods=["POST"]),
+            Route("/health", self.answered(self.health, page=False)),
+            Route("/start", self.answered(self.start, page=False), methods=["POST"]),
             Route("/open", self.answered(self.open), methods=["POST"]),
             Route("/read", self.answered(self.read), methods=["POST"]),
             Route("/act", self.answered(self.act), methods=["POST"]),
@@ -61,18 +61,19 @@ class Desk:
             Route("/take", self.answered(self.take), methods=["POST"]),
             Route("/frames", self.answered(self.frames), methods=["POST"]),
             Route("/touch", self.answered(self.touch), methods=["POST"]),
-            Route("/done", self.answered(self.done), methods=["POST"]),
+            Route("/done", self.answered(self.done, page=False), methods=["POST"]),
             Route("/sign-in", self.answered(self.sign_in), methods=["POST"]),
-            Route("/vault", self.answered(self.vault)),
-            Route("/vault/keep", self.answered(self.keep), methods=["POST"]),
-            Route("/vault/drop", self.answered(self.drop), methods=["POST"]),
-            Route("/logins", self.answered(self.logins)),
-            Route("/forget", self.answered(self.forget), methods=["POST"]),
-            Route("/close", self.answered(self.close), methods=["POST"]),
-            Route("/stop", self.answered(self.stop), methods=["POST"]),
+            Route("/vault", self.answered(self.vault, page=False)),
+            Route("/vault/keep", self.answered(self.keep, page=False), methods=["POST"]),
+            Route("/vault/drop", self.answered(self.drop, page=False), methods=["POST"]),
+            Route("/logins", self.answered(self.logins, page=False)),
+            Route("/forget", self.answered(self.forget, page=False), methods=["POST"]),
+            Route("/close", self.answered(self.close, page=False), methods=["POST"]),
+            Route("/stop", self.answered(self.stop, page=False), methods=["POST"]),
         ])
 
-    def answered(self, work):
+    def answered(self, work, page=True):
+        """A route. What it answers of a `page` passes the vault first, which lets nothing through while it cannot be read."""
         async def route(request):
             if not self.key or not hmac.compare_digest(request.headers.get(KEY, "").encode(), self.key.encode()):
                 return JSONResponse({"problem": "key"}, status_code=403)
@@ -85,7 +86,7 @@ class Desk:
                         return JSONResponse({"problem": "address"}, status_code=413)
                     said = await request.json()
                 found = await work(said if isinstance(said, dict) else {})
-                return found if isinstance(found, Response) else JSONResponse(self.window.vault.veil(found))
+                return found if isinstance(found, Response) else JSONResponse(self.window.vault.veil(found) if page else found)
             except Trouble as trouble:
                 refused = trouble.code in ("not_his", "nothing_open")
                 return JSONResponse({"problem": trouble.code, "detail": trouble.detail}, status_code=409)
@@ -152,7 +153,10 @@ class Desk:
         return {**vault.told(), **out}
 
     async def drop(self, said):
-        self.window.vault.drop(str(said.get("id") or ""))
+        if said.get("id") == "unread":
+            self.window.vault.start_over()
+        else:
+            self.window.vault.drop(str(said.get("id") or ""))
         return self.window.vault.told()
 
     async def hold(self, said):

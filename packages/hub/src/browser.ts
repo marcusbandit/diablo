@@ -14,7 +14,7 @@ export type BrowserWait = { conv: string; question: string; site: string; why: "
 export type BrowserLogin = { site: string; since: number; used: number };
 
 /** What he saved for his browser to type. Of a login only the start of its name, of a card its last four digits. */
-export type BrowserVault = { logins: { id: string; site: string; name: string; code: boolean; refused: boolean }[]; cards: { id: string; name: string; until: string }[]; kept?: number; found?: number };
+export type BrowserVault = { logins: { id: string; site: string; name: string; code: boolean; refused: boolean }[]; cards: { id: string; name: string; until: string }[]; kept?: number; found?: number; broken?: boolean };
 
 export type BrowserKeep = { login: { site: string; name: string; password: string; seed?: string } } | { card: { number: string; month: number; year: number; holder?: string } } | { csv: string };
 

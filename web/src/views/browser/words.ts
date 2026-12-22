@@ -44,6 +44,8 @@ export const WORDS = {
     add_card: "Add a card",
     import: "Import from CSV",
     none: "Nothing saved yet",
+    broken: "Could not read what you saved",
+    start_over: "Start over",
     site: "Site",
     name: "User name or email",
     password: "Password",

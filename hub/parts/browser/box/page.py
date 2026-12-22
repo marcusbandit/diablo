@@ -10,6 +10,7 @@ from urllib.parse import urljoin
 
 PART_CHARS = 12000
 LINE_CHARS = 600
+ADDRESS_CHARS = 300
 FOUND_LINES = 60
 CONTROLS = {"link", "button", "textbox", "searchbox", "combobox", "listbox", "checkbox", "radio", "switch", "tab", "menuitem", "menuitemcheckbox",
             "menuitemradio", "option", "slider", "spinbutton", "treeitem"}
@@ -58,7 +59,7 @@ def control(node, base, secret):
     if node.get("url"):
         address = urljoin(base, str(node["url"]))
         if address.startswith(("http://", "https://")):
-            said.append(f"-> {address[:300]}")
+            said.append(f"-> {address}")
     return " ".join(said)
 
 
@@ -148,7 +149,8 @@ def lines(tree, base="", secret=(), clean=list):
     for node in tree if isinstance(tree, list) else [tree]:
         walk(node, base)
     flush()
-    return [line if len(line) <= LINE_CHARS else f"{line[:LINE_CHARS]}..." for line in clean(once(out))]
+    found = [re.sub(rf"( -> \S{{{ADDRESS_CHARS}}})\S+$", r"\1", line) for line in clean(once(out))]
+    return [line if len(line) <= LINE_CHARS else f"{line[:LINE_CHARS]}..." for line in found]
 
 
 def once(out):
