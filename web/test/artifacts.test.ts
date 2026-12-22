@@ -110,6 +110,9 @@ describe("opening an artifact", () => {
   test("its window has an address of its own, and an old version too", () => {
     expect(parseRoute(routeHash({ view: "artifact", id: "0123456789ab", version: 3 }))).toEqual({ view: "artifact", id: "0123456789ab", version: 3 });
     for (const route of [{ view: "artifact", id: "ab", section: "a b" }, { view: "artifact", id: "ab", version: 2, section: "work" }] as const) expect(parseRoute(routeHash(route))).toEqual(route);
+  });
+  test("the page of them keeps its search in the address", () => {
+    for (const route of [{ view: "artifacts" }, { view: "artifacts", q: "tea & milk", kind: "chart" }, { view: "artifacts", deleted: true }] as const) expect(parseRoute(routeHash(route))).toEqual(route);
     expect(parseRoute(routeHash({ view: "artifact", id: "0123456789ab" }))).toEqual({ view: "artifact", id: "0123456789ab" });
   });
 });

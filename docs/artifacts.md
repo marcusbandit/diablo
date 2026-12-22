@@ -86,11 +86,16 @@ way out it tries has to work in a frame without the sandbox, or the test fails. 
 
 ## In the web app
 
-`web/src/views/artifacts/` holds the viewer. `lib/openArtifact.ts` says which artifact is open and at which version, so a card
-in a reply, a list or the palette opens one the same way. It stands beside the chat, over it on a narrow window, and alone in
-a window of its own at `#/artifact/<id>`, or `#/artifact/<id>/<version>` for an old one, with
-the section its lines go to behind that (`#/artifact/<id>/newest/<section>`). A reply that comes in with a new artifact opens it once, and never over one he
-opened himself. A viewer on the newest version follows new ones, and one on an old version stays there.
+`web/src/views/artifacts/` holds the viewer. `lib/openArtifact.ts` says which artifact is open and at which version, so
+a card in a reply, a list or the palette opens one the same way. It stands beside the chat, over it on a narrow window,
+and alone in a window of its own at `#/artifact/<id>`, or `#/artifact/<id>/<version>` for an old one, with the section
+its lines go to behind that (`#/artifact/<id>/newest/<section>`). A reply that comes in with a new artifact opens it
+once, and never over one he opened himself. A viewer on the newest version follows new ones, and one on an old version
+stays there.
+
+The Artifacts room at `#/artifacts` lists them all, pinned ones first and then by when the newest version came. Its
+search, kind and deleted filter are in the address (`#/artifacts?q=&kind=&deleted=1`), so going back finds the same
+list. Where no conversation is beside it, the viewer shows Diablo's answer itself.
 
 ## The brain's side
 
