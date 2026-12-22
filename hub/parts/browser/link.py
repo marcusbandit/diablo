@@ -1,0 +1,72 @@
+"""The hub's side of the browser: where it runs, and one request to it at a time (box/service.py answers)."""
+
+import httpx
+
+from ... import fleet, settings
+from ..connections import keyring
+from .words import said
+
+KEYS = "browser"
+HEADER = "X-Browser-Key"
+CONNECT_S, ANSWER_S = 6, 75
+
+
+class Problem(Exception):
+    """Why the browser did not do it, by the names of words.py."""
+
+    def __init__(self, code, detail=""):
+        super().__init__(code)
+        self.code, self.detail = code, detail
+
+    def __str__(self):
+        return said(self.code, box(), self.detail)
+
+
+def box():
+    """The machine it runs on, by its name in DIABLO_FLEET: the one he picked, else the standby hub's. Empty for the hub's own."""
+    return str(settings.get("browser.box") or "").strip() or fleet.by_role("standby")
+
+
+def here(name):
+    return not name or name.lower() in {each.lower() for each in fleet.LOCAL}
+
+
+def address():
+    return str(settings.get("browser.address") or "").strip().rstrip("/")
+
+
+def paired():
+    """Whether it was set up. The key counts only for the address it came with."""
+    return bool(address() and keyring.get(KEYS, address()))
+
+
+def ready():
+    return paired() and settings.is_on(settings.get("browser.use"))
+
+
+def ask(path, body=None, wait=ANSWER_S, transport=None):
+    """One answer of the browser: what it says, or a picture as bytes. Raises Problem."""
+    where = address()
+    key = keyring.get(KEYS, where) if where else ""
+    if not key:
+        raise Problem("off")
+    try:
+        with httpx.Client(timeout=httpx.Timeout(wait, connect=CONNECT_S), transport=transport, trust_env=False) as client:
+            answer = client.get(f"{where}{path}", headers={HEADER: key}) if body is None else client.post(f"{where}{path}", headers={HEADER: key}, json=body)
+    except (httpx.ConnectError, httpx.ConnectTimeout):
+        raise Problem("box_away") from None
+    except httpx.TimeoutException:
+        raise Problem("slow") from None
+    except httpx.HTTPError:
+        raise Problem("stopped") from None
+    if answer.headers.get("content-type", "").startswith("image/"):
+        return answer.content
+    try:
+        found = answer.json()
+    except ValueError:
+        found = None
+    if not isinstance(found, dict):
+        raise Problem("stopped")
+    if answer.status_code != 200:
+        raise Problem(str(found.get("problem") or "stopped"), str(found.get("detail") or ""))
+    return found

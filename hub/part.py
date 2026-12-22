@@ -202,7 +202,8 @@ class Panel:
 class Screen:
     """A page of its own in the app's menu, there while the part has a place in the app. The app draws the ids it
     knows (web/src/views/parts). `hint` is said on hover, `words` find it in the palette too, and `place` is its spot
-    in the menu, where the core has tasks at 20, memory at 40 and usage at 60."""
+    in the menu, where the core has tasks at 20, memory at 40 and usage at 60. With `setup` it is there also while the part
+    waits to be set up, since that is the page he does it on."""
 
     id: str
     title: str
@@ -210,6 +211,7 @@ class Screen:
     hint: str = ""
     words: str = ""
     place: int = 100
+    setup: bool = False
 
 
 @dataclass(frozen=True)
