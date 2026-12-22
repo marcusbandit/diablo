@@ -4062,7 +4062,7 @@ async def on_startup():
     db.listeners.append(lambda message_id, source, meta: events.message_added(message_id, source, meta, MAIN_SOURCES))
     db.listeners.append(questions.link)
     db.listeners.append(livewords.message_added)
-    lineup.start(run_queued, stop_in)
+    lineup.start(run_queued, stop_in, standby.is_standby)
     asyncio.create_task(brains.reap_idle())
     usage.warm()
     web_dir = os.environ.get(

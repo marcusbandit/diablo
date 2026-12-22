@@ -36,7 +36,7 @@ class Lane(Case):
         lineup._looking["soon"] = False
         for patch in (mock.patch.object(lineup, "run_line", self.run_line), mock.patch.object(lineup, "stop_turn", self.stop_turn),
                       mock.patch.object(busy, "ended", [lineup.look_soon]), mock.patch.object(liveturns, "ended", [lineup.look_soon]),
-                      mock.patch.object(lineup.standby, "is_standby", return_value=False),
+                      mock.patch.object(lineup, "elsewhere", return_value=False),
                       mock.patch.object(events, "publish", side_effect=self.told.append)):
             patch.start()
             self.addCleanup(patch.stop)
@@ -288,7 +288,7 @@ class TestStop(Stream):
         for patch in (mock.patch.object(brains, "_ask", slow), mock.patch.object(lineup, "STOP_AGAIN_S", 0.002),
                       mock.patch.object(lineup, "run_line", server.run_queued), mock.patch.object(lineup, "stop_turn", server.stop_in),
                       mock.patch.object(busy, "ended", [lineup.look_soon]), mock.patch.object(liveturns, "ended", [lineup.look_soon]),
-                      mock.patch.object(lineup.standby, "is_standby", return_value=False)):
+                      mock.patch.object(lineup, "elsewhere", return_value=False)):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -491,7 +491,7 @@ class TestLost(Lane):
         liveturns.running.clear()
 
         async def after():
-            lineup.start(self.run_line, self.stop_turn)
+            lineup.start(self.run_line, self.stop_turn, lambda: False)
             await self.still()
             self.assertEqual(self.lines(), [("half done", "failed"), ("waits", "running")])
             self.assertEqual(lineup.listing()[0]["error"], lineup.RESTARTED)
@@ -533,7 +533,7 @@ class TestLost(Lane):
         self.assertEqual((self.ran, self.lines()), ([], [("one", "failed")]))
 
     def test_a_standby_answers_none_of_them(self):
-        lineup.standby.is_standby.return_value = True
+        lineup.elsewhere.return_value = True
 
         async def run():
             self.type("one")
@@ -582,7 +582,8 @@ class TestRoutes(Lane):
 
     def test_a_standby_lists_no_lines_it_will_never_run(self):
         self.call("POST", "/v1/queue", {"text": "a", "client_id": "a"})
-        with mock.patch.object(lineup.standby, "is_standby", return_value=True), mock.patch.dict(lineup.standby._state, state="active"):
+        with mock.patch.object(lineup, "elsewhere", return_value=True), mock.patch.object(server.standby, "is_standby", return_value=True), \
+                mock.patch.dict(server.standby._state, state="active"):
             self.assertEqual(self.call("GET", "/v1/queue").json()["lines"], [])
 
     def test_now_goes_through_the_real_chat_turn(self):
