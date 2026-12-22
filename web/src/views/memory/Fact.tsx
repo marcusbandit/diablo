@@ -1,5 +1,6 @@
 import type { MemoryDetail, MemoryFact, MemoryReason } from "@diablo/hub";
 import { useEffect, useState } from "react";
+import { excerpt } from "../../lib/find";
 import { ago, day, fullDate } from "../../lib/format";
 import { errorText, useHub } from "../../lib/hub";
 import { routeHash } from "../../lib/route";
@@ -179,7 +180,7 @@ export function FactCard({
                 <span className="muted-text" title={fullDate(s.ts)}>
                   {[s.who, s.channel_label, day(s.ts)].filter(Boolean).join(", ")}
                 </span>
-                <span className="memory-quote">{s.text}</span>
+                <span className="memory-quote">{excerpt(s.text, [], 600)}</span>
               </>
             );
             return s.section ? (
