@@ -24,7 +24,7 @@ log = logging.getLogger("diablo.browser")
 BOX = Path(__file__).resolve().parent / "box"
 KINDS = (".py", ".sh", ".txt", ".socket", ".service")
 STAGE = ".cache/diablo-browser"
-UNPACK = f'set -e; cd; rm -rf {STAGE}; mkdir -p {STAGE}; tar xzf - -C {STAGE}; exec sh {STAGE}/install.sh'
+UNPACK = 'set -e; cd; rm -rf {0}; mkdir -p {0}; tar xzf - -C {0}; exec sh {0}/install.sh'
 INSTALL_S, START_S = 420, 60
 FIRST_S, EVERY_S = 60, 600
 STEPS = ("install", "try")
@@ -45,10 +45,10 @@ def version():
     return found.hexdigest()[:16]
 
 
-def packed():
+def packed(files):
     out = io.BytesIO()
     with tarfile.open(fileobj=out, mode="w:gz") as tar:
-        for path in files():
+        for path in files:
             tar.add(path, arcname=path.name, filter=lambda info: info.replace(uid=0, gid=0, uname="", gname="", deep=False))
     return out.getvalue()
 
@@ -63,13 +63,13 @@ def his(name):
     return link.here(name) or name in fleet.hosts()
 
 
-def run(name, run=subprocess.run):
-    """Runs the installer on a box. What it answered. Raises Problem."""
+def run(name, run=subprocess.run, *, parcel=None, stage=STAGE):
+    """Runs the installer in a parcel of files on a box, by default the browser's. What it answered. Raises Problem."""
     if not his(name):
         raise Problem("unknown_box")
-    command = ["sh", "-c", f"{UNPACK} 127.0.0.1"] if link.here(name) else ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", name, UNPACK]
+    command = ["sh", "-c", f"{UNPACK.format(stage)} 127.0.0.1"] if link.here(name) else ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", name, UNPACK.format(stage)]
     try:
-        done = run(command, input=packed(), capture_output=True, timeout=INSTALL_S)
+        done = run(command, input=packed(parcel or files()), capture_output=True, timeout=INSTALL_S)
     except (OSError, subprocess.TimeoutExpired):
         raise Problem("failed") from None
     if done.returncode == 255 and not link.here(name):
@@ -80,7 +80,7 @@ def run(name, run=subprocess.run):
     except (IndexError, ValueError):
         found = None
     if done.returncode or not isinstance(found, dict):
-        log.error("the browser's installer ended with %s: %s", done.returncode, done.stderr.decode(errors="replace")[-1000:])
+        log.error("the installer ended with %s: %s", done.returncode, done.stderr.decode(errors="replace")[-1000:])
         raise Problem("failed")
     if found.get("problem"):
         raise Problem(str(found["problem"]))

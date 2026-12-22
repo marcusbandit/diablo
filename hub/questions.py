@@ -1474,7 +1474,7 @@ TOOLS = owner.fill_all([{
         "asking in prose. Use it when a choice is genuinely his. The hub shows it wherever he is and reads it aloud on "
         "a spoken turn; his answer comes back as a new turn "
         "[answer to question <id>: <label>]. It stays open until he answers, and the hub asks him again when he is back, "
-        "so never repeat it yourself. A new question goes first and an older open one waits its turn: withdraw what no "
+        "so never repeat it yourself. A new question goes first and an older one waits its turn: withdraw what no "
         "longer matters with cancel_question. "
         "For a command as root give only question and command: no card shows, you end your reply with the question and his next line answers it. "
         "The question says in a full sentence what will happen, to what and where; a bare \"Do this?\" is refused."

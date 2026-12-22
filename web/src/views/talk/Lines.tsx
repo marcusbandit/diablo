@@ -36,9 +36,9 @@ export function Lines({ talk }: { talk: Talk }) {
       }}
     >
       {talk.lines.map((line) => (
-        <Line key={line.id} line={line} title={talk.title} />
+        <Line key={line.id} line={line} title={talk.kind === "call" ? talk.title : ""} />
       ))}
-      {talk.now.text ? <Line line={talk.now} title={talk.title} now /> : null}
+      {talk.now.text ? <Line line={talk.now} title={talk.kind === "call" ? talk.title : ""} now /> : null}
     </ol>
   );
 }

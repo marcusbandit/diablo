@@ -311,6 +311,77 @@ def test_in_a_meeting_he_answers_only_to_his_name():
     assert "Bo: Vi mangler stadig tallene" in held.mind.asked[-1]
 
 
+async def shows(line, name, late):
+    """The page says a while late who speaks."""
+    await asyncio.sleep(late)
+    line.name = name
+
+
+def who_said(held):
+    return [(each["name"] or each["who"], each["text"]) for each in store.lines(held.id)]
+
+
+@pytest.mark.parametrize("pause, late, slow", [(0.3, 0.9, 0.15), (0.3, 0.2, 0.15), (0.16, 1.4, 0.15), (1.6, 0.9, 2.2), (0.3, 0.9, 1.2)])
+def test_in_a_meeting_everybody_gets_their_own_words(pause, late, slow):
+    async def people(line):
+        line.name = "Bo"
+        await line.say("Jeg foreslår 40000 kroner til foråret og det nye skilt.")
+        await asyncio.sleep(pause)
+        shown = asyncio.create_task(shows(line, "Karen", late))
+        await line.say("Det er fint med mig. Jeg sender tallene på fredag.")
+        await shown
+        await asyncio.sleep(3 + slow)
+        await line.hang_up("they")
+
+    held = talk(people, "Tak.", ears=FakeEars(slow), named=("Diablo",), opening="", greeted=False)
+    assert who_said(held) == [("Bo", "Jeg foreslår 40000 kroner til foråret og det nye skilt."), ("Karen", "Det er fint med mig. Jeg sender tallene på fredag.")]
+
+
+@pytest.mark.parametrize("pause", [0.1, 0.3, 0.5])
+def test_in_a_meeting_a_short_sentence_stays_with_the_one_who_said_it_when_the_next_name_comes_first(pause):
+    async def people(line):
+        line.name = "Bo"
+        await line.say("Jeg sender tallene fredag.")
+        await asyncio.sleep(pause)
+        line.name = "Karen"
+        await asyncio.sleep(0.1)
+        await line.say("Det er fint med mig.")
+        await asyncio.sleep(3)
+        await line.hang_up("they")
+
+    held = talk(people, "Tak.", named=("Diablo",), opening="", greeted=False)
+    assert who_said(held) == [("Bo", "Jeg sender tallene fredag."), ("Karen", "Det er fint med mig.")]
+
+
+def test_in_a_meeting_he_answers_also_when_another_one_speaks_right_after_the_question():
+    async def people(line):
+        line.name = "Bo"
+        await line.say("Diablo hvad lovede Karen at sende os på fredag?")
+        await asyncio.sleep(0.2)
+        shown = asyncio.create_task(shows(line, "Karen", 0.5))
+        await line.say("Ja det vil jeg også gerne vide.")
+        await shown
+        await line.answered()
+        await line.hang_up("they")
+
+    held = talk(people, "Tallene.", named=("Diablo",), opening="", greeted=False)
+    assert [each[0] for each in who_said(held)] == ["Bo", "Karen", "he"] and "Bo: Diablo hvad lovede" in held.mind.asked[-1]
+
+
+def test_in_a_meeting_a_no_right_before_somebody_else_speaks_counts():
+    async def people(line):
+        line.name = "Bo"
+        await line.say("Jeg vil ikke have at du skriver det ned.")
+        await asyncio.sleep(0.2)
+        shown = asyncio.create_task(shows(line, "Karen", 0.5))
+        await line.say("Nå men så lad os komme videre.")
+        await shown
+        await asyncio.sleep(9)
+
+    held = talk(people, "Tak.", named=("Diablo",), opening="", greeted=False)
+    assert held.lines == [] and held.why == "he"
+
+
 def test_an_answer_given_up_never_stands_in_the_way_of_the_next_one():
     waits = []
 

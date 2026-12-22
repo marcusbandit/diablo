@@ -88,7 +88,7 @@ def world(tmp_path, monkeypatch):
     keyring.put(providers.KEY, "sip.zadarma.com", "example-password")
     for key, value in {"calls.use": "on", "calls.provider": "zadarma", "calls.user": "1000"}.items():
         settings.set_setting(key, value)
-    monkeypatch.setattr(calling, "TRIES", (0.1, 0.1))
+    monkeypatch.setattr(said, "TRIES", (0.1, 0.1))
     calling._going.update(loop=None, wake=None, call="", talk=None, dialling=None, stopped="")
     talk.live.clear()
     return types.SimpleNamespace(told=told, changes=changes, deliver=deliver_)

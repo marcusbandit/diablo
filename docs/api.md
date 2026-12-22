@@ -1037,6 +1037,19 @@ a talk, see Talking to others: a call names it in `dialogue`.
 - `DELETE /v1/calls/account` forgets it and turns calls off. Both only from a device he approved.
 - `POST /v1/calls/hang-up` ends the call that goes on, or the one being dialled. 409 when there is none.
 
+## Meetings
+
+Online meetings Diablo sits in (docs/meetings.md, hub/parts/meetings). Every change publishes `{"kind": "meetings"}`. No answer holds the key of the seat or the
+link of a meeting. What is said in one is a talk of the kind `meeting`, see Talking to others: a line has the `name` of who said it where the page showed it.
+
+- `GET /v1/meetings` answers `{on, ready, set_up, browser, box, step, steps, problem, name, most_hours, lacks, coming, recent}`. `browser` says whether his browser is set up,
+  which has to come first, `step` is what setting up does now, one of `steps` or empty, and `name` is what the others see. A meeting is `{id, state, title, service, at, dialogue,
+  artifact, people, problem, result, joined, ended}` with `state` one of `coming`, `joining`, `there`, `done`, `failed` and `called off`. `artifact` holds the notes.
+- `PUT /v1/meetings` with any of `{on, most_hours}` changes them. Only from a device he approved, but anybody may turn meetings off.
+- `POST /v1/meetings/setup` puts the seat beside his browser. Only from a device he approved. 409 while that is under way or his browser is not set up.
+- `POST /v1/meetings/leave` leaves the one that goes on, or stops waiting to be let in. 409 when there is none.
+- `DELETE /v1/meetings/coming/{id}` calls one off that has not begun, and answers with the same as `GET`. 404 when it is not coming.
+
 ## Online
 
 Artifacts he put online (docs/publish.md, hub/parts/publish). No answer holds the token.

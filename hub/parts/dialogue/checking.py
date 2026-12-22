@@ -48,7 +48,11 @@ NO_NOTES = re.compile(
     rf"\b(i|we)('d| would)( really)? (rather|prefer)( you| if you| that you| this| it)?( not| didn't| don't| wasn't| weren't)( to)?( be)? ({KEEP_EN}|{KEPT_EN}){OVER}|"
     rf"{START}(don't|do not|stop) (please )?{KEEP_EN}{OVER}|"
     rf"\b(not|n't) (\w+ )?(ok|okay|fine|comfortable|happy) (with )?((you|this|that) )?(being )?({KEEP_EN}|{KEPT_EN}){OVER}|\byou (can't|cannot|may not|are not allowed to|must not) {KEEP_EN}{OVER}|"
-    rf"(^|[.!?]\s*)(no,? )?no (notes|recordings?|transcripts?){OVER}", re.I)
+    rf"(^|[.!?]\s*)(no,? )?no (notes|recordings?|transcripts?|(ai )?note-?takers?|ai notes){OVER}|"
+    rf"\b(i|we)( \w+)? (don't|do not|can't|cannot|won't|will not)( \w+)? (consent|agree) to (being )?({KEEP_EN}|{KEPT_EN}|the notes|notes){OVER}|\b(i|we)( \w+)? (don't|do not) consent( to (this|that|it))?{OVER}|"
+    rf"{START}(delete|erase|remove) (the|your|those|these|any|all( the| your)?) (notes|transcript|recording){OVER}|"
+    rf"{START}slet (alle )?(noterne|dine noter|notaterne|optagelsen|referatet){OVER}|\b(jeg|vi) (vil|ønsker)( \w+)? ikke (have )?(nogen )?(noter|optagelser?|transskription){OVER}|"
+    rf"(^|[.!?]\s*)nej tak til (noter|optagelser?|transskription){OVER}|\b(jeg|vi) (giver|samtykker)( \w+)? ikke (samtykke )?til (det|det her|noter|optagelse|at blive optaget){OVER}", re.I)
 
 NOT = re.compile(r"\b(ikke|aldrig|not|never|cannot)\b|n't\b", re.I)
 REFUSES = re.compile(r"^\W*(nej|no|desværre|sorry|unfortunately|i'm afraid|beklager)\b(?! problem)", re.I)

@@ -16,6 +16,7 @@ import re
 import sqlite3
 import time
 from dataclasses import dataclass, field
+from functools import partial
 
 from ... import events
 from . import checking, store
@@ -23,10 +24,10 @@ from .ears import Deaf
 from .line import RATE, WIDTH, seconds
 from .mind import Lost
 from .pieces import Pieces
-from .quiet import Quiet
+from .quiet import BEGIN_S, Quiet
 from .store import HE, NOTE, OWNER, THEY
 from .voice import Mute
-from .words import GO_ON, HE_SAID, HEARD_HALF, HEARD_NONE, INSTEAD, NOT_PRESSED, SAID, SAID_ALREADY
+from .words import GO_ON, HE_SAID, HEARD_HALF, HEARD_NONE, INSTEAD, NOT_PRESSED, PLACES, SAID, SAID_ALREADY
 
 log = logging.getLogger("diablo.dialogue")
 
@@ -34,26 +35,28 @@ PAUSE_S = 0.16
 ASKED_S, DONE_S, UNSURE_S, NUMBER_S = 0.4, 0.55, 0.85, 1.2
 CUT_IN_S = 0.32
 GO_ON_S = 0.12
-LIVE_S = 1.2
 HOLD_S, COMING_S = 1.25, 0.15
 GREET_S, GREETED_S, GREETING_MOST_S = 2.0, 0.5, 25
 STILL_S, WAIT_S, NAME_S = 9.0, 120.0, 3.0
 ANSWERED_S = 1.2
 LAST_S = 14
-LAST_READ_S = 6
-WAITING_MOST = 200
+TURN_S, APART_S = 2.5, 1.0
+LAST_READ_S, LAST_LOOK_S = 6, 45
+WAITING_MOST = 1500
 AGREES = {"ja", "jo", "nej", "ok", "okay", "mhm", "nemlig", "præcis", "fint", "godt", "super", "yes", "yeah", "right", "sure", "no", "uh", "øh"}
 GOES_ON = re.compile(r"(,|\b(og|eller|men|så|at|som|fordi|med|til|på|i|en|et|den|det|øh+|uh+|um+|and|or|but|so|that|with|to|the|a|because))\W*$", re.I)
 NUMBER = re.compile(r"\d(\W?\d){1,}\W*$")
 SILENT = "(Nobody has said anything for a while. If this is an answering machine, leave the message in two sentences and hang up. Else ask whether they are there.)"
-LINES_MOST = 60
+LINES_MOST, LINES_BEFORE = 60, 12
 live = {}
 
 
 @dataclass
 class Brief:
     """What a conversation is about. `opening` is the first thing he says, whole. `named` are the names he answers to; with none he answers everything.
-    `most_s` is when he has to be done, and `greeted` whether he waits for the other one to say hello."""
+    `most_s` is when he has to be done, and `greeted` whether he waits for the other one to say hello. `place` is where it is, one of PLACES in words.py, and
+    `live_s` how often somebody who goes on speaking is read meanwhile. `doubts` looks at lines that may ask for nothing to be written down in words of their own,
+    as hub/parts/meetings/objecting.py does."""
 
     language: str
     owner: str
@@ -62,7 +65,10 @@ class Brief:
     named: tuple = ()
     most_s: float = 600
     greeted: bool = True
-    no_notes: str = "no_notes"
+    place: str = "call"
+    live_s: float = 1.2
+    notice: str = ""
+    doubts: object = None
 
 
 @dataclass
@@ -114,7 +120,7 @@ class Talk:
         self.id, self.line, self.ears, self.voice, self.mind, self.brief = found, None, ears, voice, mind, brief
         self.keeps = keeps
         self.quiet = Quiet()
-        self.said = {key: value.format(name=brief.owner) if isinstance(value, str) else value for key, value in SAID[brief.language].items()}
+        self.said = {key: value.format(name=brief.owner) if isinstance(value, str) else value for key, value in {**SAID[brief.language], **PLACES[brief.place][brief.language]}.items()}
         self.began = self.spoken_at = self.quiet_since = 0.0
         self.looking = None
         self.looked = self.lived = 0
@@ -122,7 +128,8 @@ class Talk:
         self.sure = False
         self.thought = self.speech = None
         self.opened = False
-        self.to_say = []
+        self.to_say, self.aloud = [], []
+        self.doubtful, self.asked_about, self.looking_at = [], [], None
         self.told = []
         self.unseen = []
         self.waits = []
@@ -136,6 +143,9 @@ class Talk:
         self.lines = []
         self.spoke_from = 0.0
         self.off = None
+        self.whose, self.gap, self.parting, self.owed = "", None, None, ""
+        self.spoke_before = float("-inf")
+        self.shown, self.shown_at = "", 0.0
 
     def clock(self):
         return asyncio.get_running_loop().time()
@@ -169,23 +179,30 @@ class Talk:
             live.pop(self.id, None)
             if not self.line.ended:
                 await self.line.hang_up("lost")
+            await self.line.gone()
             await self.end()
         return self.line.ended or "lost"
 
     async def end(self):
         await self.last_words()
+        if self.looking_at is not None:
+            await asyncio.wait({self.looking_at}, timeout=LAST_LOOK_S)
+            if self.keeps and any(refusal for _, refusal in (*self.asked_about, *self.doubtful)):
+                self.forget()
         if self.speech:
             self.stop_speaking()
         for job in list(self.jobs):
             job.cancel()
         await asyncio.gather(*self.jobs, return_exceptions=True)
         if self.keeps:
-            self.note(store.late, self.id, list(self.waits))
+            self.note(partial(store.written, store.late, self.id, list(self.waits)))
         await asyncio.gather(*self.writing, return_exceptions=True)
         await self.close()
 
     async def last_words(self):
         """Reads what they said right before it was over, since that may be that they want nothing kept."""
+        if self.parting is not None:
+            await asyncio.wait({self.parting}, timeout=LAST_READ_S)
         if not self.ears.length:
             return
         if not self.sure:
@@ -197,6 +214,7 @@ class Talk:
             self.forget()
         else:
             self.keep(THEY, self.reading, self.line.speaker())
+            self.doubt(self.reading)
 
     async def close(self):
         """Lets go of the mind and the voice."""
@@ -222,10 +240,14 @@ class Talk:
 
     async def listen(self, pcm):
         """Takes one piece of their sound, and does what is due."""
+        before, at = self.quiet.talking, self.ears.length
         now, talking = self.clock(), self.quiet.feed(pcm)
         if talking and not self.ears.length:
-            self.spoke_from = now
+            self.spoke_before = self.spoken_at if self.spoke_from else float("-inf")
+            self.spoke_from, self.whose, self.gap = now, "", None
         self.ears.feed(pcm, talking)
+        if self.brief.named and self.opened and not self.closing:
+            self.follow(now, talking and not before, at)
         if talking:
             self.spoken_at = self.quiet_since = now
             self.silences = 0
@@ -240,11 +262,16 @@ class Talk:
             return self.leave(self.said["limit"], "limit")
         if self.to_say and not talking and not (self.speech and self.speech.firm):
             return self.say_his(self.to_say.pop(0))
-        if self.ears.length and not talking:
+        free = not self.ears.length and not self.busy() and self.quiet.still > DONE_S
+        if self.aloud and free:
+            self.recite(self.aloud.pop(0))
+        elif self.owed and free:
+            self.answer_owed()
+        elif self.ears.length and not talking:
             self.pause(now)
         elif not self.ears.length and not self.brief.named and not self.busy() and now - self.quiet_since > (WAIT_S if self.waiting else STILL_S):
             self.nobody(now)
-        elif talking and self.ears.length / (RATE * WIDTH) - self.lived > LIVE_S and self.looking is None:
+        elif talking and self.ears.length / (RATE * WIDTH) - self.lived > self.brief.live_s and self.looking is None:
             self.look(False)
 
     def playing(self):
@@ -268,7 +295,7 @@ class Talk:
             self.they(greeting)
         self.fresh()
         if checking.wants_no_notes(greeting):
-            return self.unkept()
+            return self.unkept(asked=True)
         if self.brief.opening:
             self.recite(self.brief.opening)
 
@@ -295,6 +322,60 @@ class Talk:
         if self.quiet.still > enough(self.reading):
             self.done()
 
+    def follow(self, now, began, at):
+        """In a meeting: whose words these are. Whoever takes over begins a go of their own, and so does the one who speaks after a long quiet. A line may
+        say up to TURN_S late who speaks, so the go is parted at the last pause before that. When it names the next one in a moment of quiet, what was heard is
+        over, unless the name it showed until then may still be of the one who spoke before."""
+        who, sure = self.line.speaker(), self.shown_at > min(self.spoke_from, self.spoke_before + APART_S)
+        if who != self.shown:
+            self.shown, self.shown_at = who, now
+        if began and at:
+            start = max(at - int(BEGIN_S * RATE) * WIDTH, 0)
+            if now - self.spoken_at > APART_S:
+                self.part(start)
+            else:
+                self.gap = now, start
+        if not who or who == self.whose:
+            return
+        if self.whose and self.ears.length:
+            if self.gap and now - self.gap[0] < TURN_S:
+                self.part(self.gap[1])
+            elif now - self.spoke_from > TURN_S or self.quiet.still and sure:
+                self.part(self.ears.length)
+        self.whose = who
+
+    def part(self, at):
+        """Ends a go in the middle of the sound. What came before is read beside what goes on, and before it."""
+        done, pcm = self.ears.part(at)
+        self.drop_thought()
+        self.reading, self.sure, self.looked, self.lived, self.gap = "", False, 0, 0, None
+        self.spoke_from = self.clock() - self.ears.length / (RATE * WIDTH)
+        self.parting = self.job(self.parted(self.parting, done, pcm, self.whose))
+
+    async def parted(self, before, done, pcm, who):
+        if before is not None:
+            await asyncio.wait({before})
+        try:
+            text = f"{done} {await self.ears.hear(pcm)}".strip()
+        except Deaf:
+            text = done
+        if not text:
+            return
+        self.they(text, who)
+        if checking.wants_no_notes(text):
+            return self.unkept(asked=named_in(text, self.brief.named))
+        if self.closing:
+            return
+        if named_in(text, self.brief.named):
+            self.owed = text
+
+    def answer_owed(self):
+        """Somebody asked him, and another one spoke right after it."""
+        self.think(self.owed, taken=True)
+        self.owed = ""
+        self.unseen.clear()
+        self.answer()
+
     def look(self, sure, think=True):
         self.looked = self.ears.length
         self.lived = self.looked / (RATE * WIDTH)
@@ -303,6 +384,8 @@ class Talk:
     async def read(self, sure, think):
         spoken, go = self.spoken_at, self.ears.go
         try:
+            if self.parting is not None:
+                await asyncio.wait({self.parting})
             text = await self.ears.look()
         except Deaf:
             return self.leave(self.said["lost"], "lost")
@@ -321,14 +404,50 @@ class Talk:
 
     def wanted(self, text):
         """Whether he answers this: always on a call, and in a meeting only when his name was said, or was said just before."""
-        return not self.brief.named or named_in(text, self.brief.named) or self.spoke_from < self.called_until
+        return not self.brief.named or bool(self.owed) or named_in(text, self.brief.named) or self.spoke_from < self.called_until
 
-    def they(self, text):
-        self.keep(THEY, text, self.line.speaker())
+    def typed(self, speaker, text):
+        """Somebody on the line wrote this where all can read it, such as in the chat of a meeting. It counts as said, also while he is leaving."""
+        self.they(text, speaker)
+        if checking.wants_no_notes(text):
+            return self.unkept(asked=named_in(text, self.brief.named))
+        if not self.closing and self.brief.named and named_in(text, self.brief.named):
+            self.owed = text
+
+    def they(self, text, speaker=None):
+        speaker = self.line.speaker() if speaker is None else speaker
+        self.keep(THEY, text, speaker)
         self.brief.check.heard(text)
-        speaker = self.line.speaker()
         self.unseen.append(f"{speaker}: {text}" if speaker else text)
         del self.unseen[:-WAITING_MOST]
+        self.doubt(text)
+
+    def doubt(self, text):
+        """Has a line looked at that may say, in words of its own, that nothing is to be written down. The talk goes on meanwhile."""
+        if self.brief.doubts is None or not self.keeps or checking.wants_no_notes(text) or not self.brief.doubts.may(text, self.line.just_told()):
+            return
+        self.doubtful.append((text, self.brief.doubts.refuses(text)))
+        if self.looking_at is None:
+            self.looking_at = self.job(self.look_at_doubts())
+
+    async def look_at_doubts(self):
+        """Asks about all lines that came meanwhile at once, and once more when nobody can tell. Then a refusal counts."""
+        try:
+            while self.doubtful and self.keeps:
+                self.asked_about, self.doubtful = self.doubtful, []
+                if await self.objects(self.asked_about) and self.keeps:
+                    self.forget() if self.line.ended else self.unkept(asked=False)
+                self.asked_about = []
+        finally:
+            self.looking_at = None
+
+    async def objects(self, doubtful):
+        for _ in range(2):
+            try:
+                return await self.brief.doubts.objects(self.lines[-LINES_BEFORE:], [text for text, _ in doubtful], self.brief.notice)
+            except Exception as error:
+                log.warning("nobody could tell whether they want no notes: %s", type(error).__name__)
+        return any(refusal for _, refusal in doubtful)
 
     def done(self):
         """They are done with what they had to say."""
@@ -341,13 +460,13 @@ class Talk:
         self.fresh()
         self.waiting = False
         if checking.wants_no_notes(text):
-            return self.unkept()
+            return self.unkept(asked=wanted)
         if not wanted:
             return self.drop_thought()
         if self.brief.named and named_in(text, self.brief.named) and len(re.findall(r"\w+", text)) <= 2:
             self.called_until = self.clock() + NAME_S
             return self.drop_thought()
-        self.called_until = 0.0
+        self.called_until, self.owed = 0.0, ""
         if self.speech:
             self.stop_speaking()
         honest = self.said["person" if checking.asks_whether_person(text) else "machine"] if checking.asks_whether_machine(text) else ""
@@ -432,7 +551,7 @@ class Talk:
                     elif what == "hang up":
                         speech.leave = "he"
                     elif what == "no notes":
-                        return self.unkept()
+                        return self.unkept(asked=True)
                     elif what == "wait":
                         self.waiting = True
                         holding.cancel()
@@ -573,26 +692,34 @@ class Talk:
         if await self.line.press(keys):
             self.keep(NOTE, f"Pressed {keys}")
 
-    def leave(self, text, why):
-        """Says one last thing and ends it."""
+    def leave(self, text, why, asked=False):
+        """Says one last thing and ends it. Among several people, where nobody `asked` him, he writes it instead of saying it."""
         if self.closing:
             return
         self.closing = True
         self.drop_thought()
         if self.speech:
             self.stop_speaking()
-        self.recite(text, leave=why)
+        if self.brief.named and not asked:
+            self.job(self.write_and_go(text, why))
+        else:
+            self.recite(text, leave=why)
 
-    def unkept(self):
+    async def write_and_go(self, text, why):
+        await self.line.write(text)
+        await self.line.hang_up(why)
+
+    def unkept(self, asked):
         """They want nothing written down: what was goes, and so does he."""
         self.forget()
-        self.leave(self.said[self.brief.no_notes], "he")
+        self.leave(self.said["no_notes"], "he", asked)
 
     def forget(self):
         self.keeps = False
         self.lines.clear()
         self.now = {}
-        self.note(store.forget, self.id)
+        store.hide(self.id)
+        self.note(partial(store.surely, store.forget, self.id))
 
     def say_his(self, text):
         """Has him say what the owner typed, word for word."""
@@ -609,18 +736,18 @@ class Talk:
         if self.keeps:
             self.lines.append(f"{'You' if who in (HE, OWNER) else name or 'They'}: {text}")
             del self.lines[:-LINES_MOST]
-            self.note(store.add, self.id, who, text, name, time.time())
+            self.note(partial(store.written, store.add, self.id, who, text, name, time.time()))
         self.now = {}
 
-    def note(self, work, *details):
+    def note(self, write):
         """Has something written in the database, in its turn and on a thread, since a write can wait for another one and the sound must not."""
-        writing = asyncio.create_task(self.written(work, details))
+        writing = asyncio.create_task(self.written(write))
         self.writing.add(writing)
         writing.add_done_callback(self.writing.discard)
 
-    async def written(self, work, details):
+    async def written(self, write):
         try:
-            await store.written(work, *details)
+            await write()
         except sqlite3.Error:
             log.exception("what was said could not be written down")
         self.changed()

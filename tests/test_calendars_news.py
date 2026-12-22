@@ -73,6 +73,14 @@ class TestChanges(News):
         self.mine.remove(event)
         self.assertEqual(self.read(), [("changed", "cancelled", "Planning, short")])
 
+    def test_the_link_to_its_online_meeting_in_the_note_is_none(self):
+        event = self.add(description="Bring the plan", **SAMS)
+        self.read()
+        event["hangoutLink"] = "https://meet.google.com/abc-defg-hij"
+        self.assertEqual(self.read(), [])
+        event["description"] = "Bring nothing"
+        self.assertEqual(self.read(), [("changed", "other", "Planning")])
+
     def test_a_repeat_is_one_piece_of_news(self):
         for at, day in enumerate(("2026-12-21", "2026-12-28", "2027-01-04")):
             self.add(key=f"r_{at}", title="Lecture", day=day, recurringEventId="r")
@@ -170,6 +178,13 @@ class TestChanges(News):
         with mock.patch.object(self.google, "writes", writes), mock.patch.object(accounts, "refresh", return_value=False):
             self.do("create", title="Water plants", day="2026-12-18", time="08:00", repeats="week")
         self.assertEqual(self.read(), [])
+
+    def test_a_long_note_that_was_cut_for_its_link_is_none(self):
+        link = "https://teams.microsoft.com/meet/123456789"
+        for note, same in (("n" * 3000, True), ("n " * 1975, True), ("n " * 2250, True), ("", True)):
+            had = note[:shape.NOTE_CHARS].strip()
+            self.assertEqual(news._way_added(had, shape.with_way(note, "", link)), same)
+        self.assertFalse(news._way_added("Bring the numbers", f"Bring\n\n{link}"))
 
     def test_new_ids_on_each_read_are_none(self):
         dentist = self.row("a", "Dentist")

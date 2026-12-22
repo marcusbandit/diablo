@@ -78,7 +78,13 @@ def shaped(raw):
                 for each in raw.get("attendees") or [] if isinstance(each, dict) and not each.get("resource")],
         host=person(host.get("displayName"), host.get("email")) if host else None, his=not host or bool(host.get("self")), series=raw.get("recurringEventId") or "",
         maybe=raw.get("status") == "tentative", free=raw.get("transparency") == "transparent", link=raw.get("htmlLink") or "", ref=raw["id"],
-        maker=person(maker.get("displayName"), maker.get("email")) if maker else None)
+        maker=person(maker.get("displayName"), maker.get("email")) if maker else None, online=way_in(raw))
+
+
+def way_in(raw):
+    """The link of its video call, Google's own or that of an add-on such as Zoom."""
+    ways = (raw.get("conferenceData") or {}).get("entryPoints") or []
+    return raw.get("hangoutLink") or next((each.get("uri") for each in ways if isinstance(each, dict) and each.get("entryPointType") == "video"), "") or ""
 
 
 def plain(text):
