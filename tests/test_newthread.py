@@ -21,7 +21,7 @@ def project(env, pid, title, updated="2026-11-01T00:00:00Z"):
 
 
 ROWS = [
-    project("boxa", "p-ani-a", "AniBeam", "2026-11-20T00:00:00Z"),
+    project("boxa", "p-ani-a", "Anibeam", "2026-11-20T00:00:00Z"),
     project("boxa", "p-dia-a", "diablo", "2026-11-21T00:00:00Z"),
     project("boxb", "p-dia-b", "Diablo", "2026-11-19T00:00:00Z"),
     project("boxb", "p-shop", "shop-scan", "2026-11-18T00:00:00Z"),
@@ -49,7 +49,7 @@ def opened():
 
 class TestCommand(unittest.TestCase):
     def test_new_thread_lines_with_and_without_a_name(self):
-        for line, name in (("new thread", ""), ("new thread for me", ""), ("make us a new thread please", ""), ("Diablo, make a new thread.", ""), ("create new thread in AniBeam", "anibeam"),
+        for line, name in (("new thread", ""), ("new thread for me", ""), ("make us a new thread please", ""), ("Diablo, make a new thread.", ""), ("create new thread in Anibeam", "anibeam"),
                            ("new thread in Diablo", "diablo"), ("could you start a new thread for the diablo project please", "diablo"),
                            ("[voice] new T3 thread in shop-scan", "shop-scan"), ("open a fresh thread on ani beam", "ani beam")):
             self.assertEqual(newthread.command(line), name, line)
@@ -64,7 +64,7 @@ class TestCommand(unittest.TestCase):
         no_settings = mock.patch.object(route.settings, "get", return_value=None)
         no_settings.start()
         self.addCleanup(no_settings.stop)
-        self.assertIsNone(route.desktop_action(answer, "new thread in AniBeam", {"windows": []}))
+        self.assertIsNone(route.desktop_action(answer, "new thread in Anibeam", {"windows": []}))
         self.assertEqual(route.desktop_action(answer, "open a new tab", {"windows": []})["action"], "new_tab")
 
 
@@ -84,7 +84,7 @@ class TestWindow(unittest.TestCase):
 
 class TestMatch(unittest.TestCase):
     def test_case_spacing_and_hyphens_do_not_matter(self):
-        for said in ("AniBeam", "anibeam", "Ani Beam", "ani-beam", "ANIBEAM"):
+        for said in ("Anibeam", "anibeam", "Ani Beam", "ani-beam", "ANIBEAM"):
             self.assertEqual(newthread.one_project(newthread.match(said, ROWS))["id"], "p-ani-a", said)
         self.assertEqual(newthread.one_project(newthread.match("shop scan", ROWS))["id"], "p-shop")
 
@@ -103,7 +103,7 @@ class TestMatch(unittest.TestCase):
         self.assertEqual(newthread.one_project(newthread.match("Diablo", up, prefer="boxa"))["env"], "boxb")
 
     def test_two_different_titles_are_not_one_project(self):
-        rows = ROWS + [project("boxa", "p-ani2", "AniBeam site")]
+        rows = ROWS + [project("boxa", "p-ani2", "Anibeam site")]
         self.assertIsNone(newthread.one_project(newthread.match("ani", rows)))
 
     def test_projects_come_from_every_box_that_is_up(self):
@@ -134,7 +134,7 @@ class TestRun(StoreCase):
 
     def test_case_one_the_focused_t3_window_names_the_project(self):
         line, block = self.run_plan("new thread", T3_FOCUSED)
-        self.assertEqual(line, "New thread in AniBeam, ready for you.")
+        self.assertEqual(line, "New thread in Anibeam, ready for you.")
         self.assertIsNone(block)
         self.assertEqual(self.launches.calls, [("boxa", "t3_thread_launch", {"projectId": "p-ani-a", "title": "New thread"})])
         self.assertNotIn("message", self.launches.calls[0][2])
@@ -158,7 +158,7 @@ class TestRun(StoreCase):
         self.assertEqual(line, "Which project?")
         self.assertEqual(self.launches.calls, [])
         self.assertEqual(block["kind"], "question")
-        self.assertEqual([o["label"] for o in block["options"]], ["diablo on boxa", "AniBeam", "Diablo on boxb", "shop-scan"])
+        self.assertEqual([o["label"] for o in block["options"]], ["diablo on boxa", "Anibeam", "Diablo on boxb", "shop-scan"])
         stored = questions.get(block["id"])
         self.assertEqual(stored["action"]["kind"], "new_thread")
 
@@ -174,7 +174,7 @@ class TestRun(StoreCase):
 
     def test_one_project_anywhere_needs_no_question(self):
         line, block = self.run_plan("new thread", rows=[ROWS[0]])
-        self.assertEqual(line, "New thread in AniBeam, ready for you.")
+        self.assertEqual(line, "New thread in Anibeam, ready for you.")
         self.assertIsNone(block)
 
     def test_no_box_up_says_so(self):
@@ -183,7 +183,7 @@ class TestRun(StoreCase):
     def test_a_failed_focus_still_says_the_thread_is_made(self):
         self.open.return_value = subprocess.CompletedProcess([], 1, "T3 Code did not open\n", "")
         line, _ = self.run_plan("new thread", T3_FOCUSED)
-        self.assertEqual(line, "New thread in AniBeam is made, but T3 Code would not come forward.")
+        self.assertEqual(line, "New thread in Anibeam is made, but T3 Code would not come forward.")
 
 
 class TestAsk(StoreCase):
@@ -310,7 +310,7 @@ class TestChat(StoreCase):
 
     def test_a_spoken_new_thread_over_t3_code_runs_without_the_brain(self):
         out = self.chat("Diablo, new thread", source="voice", desktop=T3_FOCUSED)
-        self.assertEqual(out["reply"], "New thread in AniBeam, ready for you.")
+        self.assertEqual(out["reply"], "New thread in Anibeam, ready for you.")
         self.assertEqual(out["backend"], "t3")
         self.assertEqual(self.launches.calls[0][2]["projectId"], "p-ani-a")
 
@@ -321,9 +321,9 @@ class TestChat(StoreCase):
     def test_the_question_card_then_a_spoken_number(self):
         out = self.chat("new thread", source="voice")
         self.assertEqual(out["reply"], "")
-        self.assertTrue(out["say"].startswith("Which project gets the new thread? One, diablo on boxa."))
+        self.assertEqual(out["say"], "Which project gets the new thread?")
         out = self.chat("number two", source="voice")
-        self.assertEqual(out["reply"], "New thread in AniBeam, ready for you.")
+        self.assertEqual(out["reply"], "New thread in Anibeam, ready for you.")
         self.assertTrue(out["answered"])
 
     def test_the_card_belongs_to_whoever_he_asked(self):
@@ -372,7 +372,7 @@ class TestChat(StoreCase):
         self.brain.stop()
         turn = brains.Turn(text="The screen is locked.", backend="claude")
         with mock.patch.object(brains, "ask", mock.AsyncMock(return_value=turn)) as ask:
-            self.chat("new thread in AniBeam")
+            self.chat("new thread in Anibeam")
         ask.assert_called_once()
         self.assertEqual(self.launches.calls, [])
 
