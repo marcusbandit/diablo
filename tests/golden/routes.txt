@@ -79,6 +79,7 @@ GET /v1/reminders list_reminders require_token
 GET /v1/schedules list_schedules require_token
 GET /v1/schedules/runs list_runs require_token
 GET /v1/schedules/runs/{client_id} read_run require_token
+GET /v1/schedules/when next_times require_token
 GET /v1/screen/items screen_items require_token
 GET /v1/screen/items/{item_id} screen_item require_token
 GET /v1/search search require_token
@@ -179,6 +180,7 @@ POST /v1/resolve resolve_words require_token
 POST /v1/restart restart require_token
 POST /v1/scheduled scheduled require_token
 POST /v1/schedules add_schedule require_token
+POST /v1/schedules/propose propose_schedule require_token require_token
 POST /v1/schedules/{number}/{verb} act_on_schedule require_token
 POST /v1/screen screen require_token
 POST /v1/screen/clear screen_clear require_token
