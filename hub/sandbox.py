@@ -108,7 +108,10 @@ def parted():
 
     found = [Path(path) for hook in parts.hooks("kept from his shell") for path in hook()]
     for path in found:
-        path.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            path.mkdir(parents=True, exist_ok=True, mode=0o700)
+        except OSError:
+            continue
     return found
 
 
@@ -384,7 +387,7 @@ def run(argv, cwd=None, **more):
     """subprocess.run for a program the hub starts in a place a session made, such as git in a repository: the settings there can
     name programs, so it runs where the session does."""
     if not on():
-        return subprocess.run(argv, cwd=cwd or None, **more)
+        return subprocess.run(argv, **({"cwd": cwd} if cwd else {}), **more)
     cwd = str(Path(cwd or skillbook.home()).expanduser())
     return subprocess.run(wrap(argv, cwd=cwd), **{**more, "env": environment(dict(more.get("env") or os.environ))})
 

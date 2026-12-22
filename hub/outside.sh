@@ -12,7 +12,7 @@ if [ ! -s "$marks" ]; then
                 *) exit 0 ;;
             esac
             ;;
-        "a web page" | "a web search") { printf '%s\n' "$kind" >>"$marks"; } 2>/dev/null && exit 0 ;;
+        "a web page" | "a web search") { [ -d "${marks%/*}" ] || mkdir -p "${marks%/*}"; printf '%s\n' "$kind" >>"$marks"; } 2>/dev/null && exit 0 ;;
     esac
 elif [ "$kind" = "a web search" ] && [ -w "$marks" ]; then
     grep -qxF "$kind" "$marks" || printf '%s\n' "$kind" >>"$marks"

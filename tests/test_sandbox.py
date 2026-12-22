@@ -374,7 +374,7 @@ class TestLooking(Case):
             self.assertFalse(said.startswith("not read") or b"318274".hex().upper() in said, said)
         for sql in ("SELECT text FROM main.messages", "WITH messages AS (SELECT text FROM main.messages) SELECT * FROM messages"):
             self.assertTrue(looking.tool("hub_look", {"sql": sql}).startswith("not read"), sql)
-        self.assertNotIn("900000000", looking.tool("hub_look", {"sql": "SELECT length(printf('%.*c', 900000000, 'x'))"}))
+        self.assertIn("[null]", looking.tool("hub_look", {"sql": "SELECT length(printf('%.*c', 900000000, 'x')) AS size"}))
         for sql in ("DELETE FROM messages", "UPDATE messages SET text = 'x'", "ATTACH '/tmp/x.db' AS x", "PRAGMA writable_schema = 1", "DROP VIEW settings",
                     "SELECT 1; DELETE FROM messages", "SELECT load_extension('x')"):
             self.assertTrue(looking.tool("hub_look", {"sql": sql}).startswith("not read"), sql)
