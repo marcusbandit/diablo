@@ -54,6 +54,7 @@ export const WORDS = {
     bad_date: "Write the date as MM/YY",
     card: "Card",
     with_code: "With code",
+    refused: "Did not work",
     save: "Save",
     saved: "Saved",
     taken: "{kept} of {found} logins saved",

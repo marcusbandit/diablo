@@ -21,6 +21,7 @@ ROUNDS = 4
 WAIT_S = 100
 LINE_CHARS = 180
 KEEP_S = 3600
+REST_S = 300
 _began = {}
 
 TOOLS = owner.fill_all([
@@ -43,28 +44,40 @@ TOOLS = owner.fill_all([
 ])
 
 
-def over_time(turn, now=None):
-    """Whether this turn has used the browser for longer than he lets one."""
+def over_time(turn, now=None, rest=None):
+    """Whether this turn has used the browser for longer than he lets one. With `rest`, a pause that long starts it anew."""
     now = time.time() if now is None else now
-    if not turn:
-        return False
-    for each in [each for each, began in _began.items() if now - began > KEEP_S * 3]:
+    for each in [each for each, (_, last) in _began.items() if now - last > KEEP_S * 3]:
         del _began[each]
-    return now - _began.setdefault(turn, now) > link.minutes() * 60
+    began, last = _began.get(turn, (now, now))
+    _began[turn] = (now if rest and now - last > rest else began, now)
+    return now - _began[turn][0] > link.minutes() * 60
+
+
+def used_up(turn):
+    """The same for a turn as it comes with a call. One that names none counts as the turn its conversation is in, or as one long one."""
+    known = turn.key or questions.turns.get(turn.conv)
+    return over_time(known) if known else over_time(f"in {turn.conv}", rest=REST_S)
 
 
 def on_one_line(text, limit=LINE_CHARS):
     return plain(text, limit)
 
 
+def whole_end(host, limit=100):
+    """The name of a site, cut at the front when it is too long, since its end says whose it is."""
+    host = plain(host, 300)
+    return host if len(host) <= limit else f"...{host[3 - limit:]}"
+
+
 def card(about):
     """The question about one step, with what the page would send. Raises ValueError when that does not fit on a card."""
-    site = on_one_line(about.get("site"), 100)
+    site = whole_end(about.get("site"))
     button = on_one_line(about.get("button"), 60)
     fields = [{"label": CARD["site"], "value": site if about.get("secure") else CARD["not_secure"].format(site=site)}]
     for name in ("frame", "to"):
         if about.get(name):
-            fields.append({"label": CARD["part" if name == "frame" else "to"], "value": on_one_line(about[name], 100)})
+            fields.append({"label": CARD["part" if name == "frame" else "to"], "value": whole_end(about[name])})
     if about.get("address"):
         address = str(about["address"])
         if len(address) > questions.FIELD_VALUE_CHARS or plain(address, len(address)) != address:
@@ -82,7 +95,7 @@ def card(about):
             body.append(f"{on_one_line(field.get('name'), 80)}: {plain(value, len(value))}")
         body.append("")
     if about.get("around"):
-        body += [CARD["around"], plain(about["around"], 500)]
+        body += [CARD["around"], *(plain(line, 501) for line in str(about["around"]).split("\n"))]
     asks = "answer" if about.get("dialog") else "sign_in" if about.get("signs_in") else "press" if button else "open"
     return {
         "header": site[:questions.HEADER_CHARS],
@@ -129,7 +142,7 @@ def with_yes(send, turn):
                 store.give_back(taken)
             problem.done = done
             raise
-        if taken and not found.get("done") and (found.get("asks") or found.get("stuck") not in (None, *link.UNSURE)):
+        if taken and not found.get("done") and not found.get("pressed") and (found.get("asks") or found.get("stuck") not in (None, *link.UNSURE)):
             store.give_back(taken)
         done += int(found.get("done") or 0)
         asks = found.get("asks")
@@ -151,7 +164,7 @@ def open_address(address, turn):
 def act(steps, turn):
     """Takes the steps. What the brain hears."""
     handing.back(turn.conv)
-    if over_time(turn.key):
+    if used_up(turn):
         return f"Nothing was done. {said('time', detail=link.minutes())}"
     if not isinstance(steps, list) or not steps or not all(isinstance(step, dict) for step in steps):
         return "Nothing was done: give steps, a list such as [{\"do\": \"click\", \"on\": \"e12\"}]."
@@ -166,7 +179,7 @@ def act(steps, turn):
             return f"{problem} What came of the steps is not known, so read the page before you do anything again."
         return f"{problem.done or 'Nothing'} {'of the steps were' if problem.done else 'was'} done. {problem}"
     about = f"All {done} steps are done." if done == len(steps) else f"{done} of {len(steps)} steps are done, and step {done + 1} is not."
-    if done < len(steps) and found.get("stuck") in link.UNSURE:
+    if done < len(steps) and (found.get("stuck") in link.UNSURE or found.get("pressed") and not asked):
         about = f"{done} of {len(steps)} steps are done, and whether step {done + 1} was is not known, so look before you do it again."
     if asked:
         about = f"{about} {asked}"

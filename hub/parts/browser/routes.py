@@ -57,8 +57,14 @@ class TakeIn(BaseModel):
     address: str = ""
 
 
+class DoneIn(BaseModel):
+    conv: str = "main"
+    hold: str
+
+
 class TouchIn(BaseModel):
     conv: str = "main"
+    hold: str
     do: str
     x: float = 0
     y: float = 0
@@ -176,15 +182,15 @@ def take(body: TakeIn, caller: dict = Depends(require_token)):
         his(caller)
         with contextlib.suppress(Problem):
             handing.live("/done", body.conv)
-        live(caller, "/open", body.conv, {"address": body.address})
+        live(caller, "/open", body.conv, {"address": body.address, "his": True})
     return live(caller, "/take", body.conv, {"width": body.width, "height": body.height})
 
 
 @router.get("/v1/browser/live")
-async def watch(conv: str = "main", caller: dict = Depends(require_token)):
+async def watch(hold: str, conv: str = "main", caller: dict = Depends(require_token)):
     his(caller)
     try:
-        pictures = await handing.frames(conv)
+        pictures = await handing.frames(conv, hold)
     except Problem as problem:
         refuse(problem.code)
     return StreamingResponse(closing.cut(pictures), media_type=MEDIA, headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
@@ -196,8 +202,8 @@ async def touch(body: TouchIn, caller: dict = Depends(require_token)):
 
 
 @router.post("/v1/browser/live/done")
-def done(body: TakeIn, caller: dict = Depends(require_token)):
-    found = live(caller, "/done", body.conv)
+def done(body: DoneIn, caller: dict = Depends(require_token)):
+    found = live(caller, "/done", body.conv, {"hold": body.hold})
     events.publish({"kind": "browser"})
     return found
 
@@ -212,6 +218,7 @@ def vault(caller, path, body=None):
 @router.get("/v1/browser/vault")
 def saved(caller: dict = Depends(require_token)):
     """The logins and cards he saved, by site and the start of the name. The values stay on the browser's box."""
+    his(caller)
     return vault(caller, "/vault")
 
 

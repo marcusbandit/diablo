@@ -12,7 +12,7 @@ PART = Part(
             name="study",
             what="his courses, ECTS and exams, the Diablo calendar",
             when="the line is about his studies: a course, a term, an exam, a grade, ECTS, what his degree still needs or taking an extra year, or names the Diablo calendar; plans for a day alone do not count",
-            tools=("study_*", "calendar_*"),
+            tools=("study_*", "calendar_add", "calendar_list", "calendar_remove", "calendar_show"),
             text=".charter:pack",
             order=60,
         ),

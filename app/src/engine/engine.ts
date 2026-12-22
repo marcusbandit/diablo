@@ -1168,17 +1168,17 @@ export class Engine {
     return this.hub.webTake(conv, width, height);
   }
 
-  async webTouch(conv: string, touch: WebTouch): Promise<WebView> {
+  async webTouch(conv: string, hold: string, touch: WebTouch): Promise<WebView> {
     if (!this.hub) throw new Error(S.webPage.lost);
-    return this.hub.webTouch(conv, touch);
+    return this.hub.webTouch(conv, hold, touch);
   }
 
-  async webDone(conv: string): Promise<void> {
-    await this.hub?.webDone(conv);
+  async webDone(conv: string, hold: string): Promise<void> {
+    await this.hub?.webDone(conv, hold);
   }
 
-  webStream(conv: string): { uri: string; headers: Record<string, string> } | null {
-    return this.hub && this.token ? this.hub.webStream(conv) : null;
+  webStream(conv: string, hold: string): { uri: string; headers: Record<string, string> } | null {
+    return this.hub && this.token ? this.hub.webStream(conv, hold) : null;
   }
 
   /** Where a stored file lives, with the token header, or null unpaired. */

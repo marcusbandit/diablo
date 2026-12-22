@@ -5,11 +5,13 @@ import { base64, Parts } from "./cameraState";
 import type { WebTouch, WebView } from "./engine/wire";
 import { S } from "./strings";
 import { streamFetch } from "./streamFetch";
+import { newer, TouchLine, within } from "./touchLine";
 import { engine } from "./useEngine";
 
 const WEB = Platform.OS === "web";
 const AGAIN_MS = 1200;
 const DRAW_MS = 1500;
+const LEAVE_MS = 5000;
 
 type Slot = { n: number; source: ImageURISource } | null;
 
@@ -22,7 +24,7 @@ export type WebPage = {
   onDrawn: (slot: 0 | 1) => void;
   touch: (what: WebTouch) => void;
   scroll: (x: number, y: number, dx: number, dy: number) => void;
-  /** Gives the page back to Diablo, once all he did has arrived. */
+  /** Gives the page back to Diablo, once all he did has arrived or the hub took too long to answer. */
   leave: () => Promise<void>;
 };
 
@@ -47,8 +49,9 @@ export function useWebPage(conv: string, width: number, height: number): WebPage
   const busy = useRef(0);
   const waiting = useRef<Uint8Array | null>(null);
   const count = useRef(0);
-  const chain = useRef<Promise<unknown>>(Promise.resolve());
-  const wheel = useRef<{ x: number; y: number; dx: number; dy: number } | null>(null);
+  const hold = useRef("");
+  const line = useRef<TouchLine | null>(null);
+  const told = useCallback((next: WebView) => setView((before) => newer(before, next)), []);
 
   const draw = useCallback(() => {
     if ((busy.current && Date.now() - busy.current < DRAW_MS) || !waiting.current) return;
@@ -85,17 +88,23 @@ export function useWebPage(conv: string, width: number, height: number): WebPage
   useEffect(() => {
     if (!active || width < 1 || height < 1) return;
     const stop = new AbortController();
-    const read = async () => {
-      const from = engine.webStream(conv);
+    /** Whether it is worth reading again: a page that is gone or no longer his is not. */
+    const read = async (): Promise<boolean> => {
+      const from = engine.webStream(conv, hold.current);
       if (!from) throw new Error(S.webPage.lost);
       const reply = await streamFetch(from.uri, { headers: from.headers, signal: stop.signal });
-      if (!reply.ok || !reply.body) throw new Error(S.webPage.lost);
+      if (!reply.ok || !reply.body) {
+        setTrouble(S.webPage.lost);
+        return reply.status >= 500;
+      }
       const reader = reply.body.getReader();
       const parts = new Parts();
       for (;;) {
         const { done, value } = await reader.read();
-        if (done || !value) return;
-        const last = parts.push(value).at(-1);
+        if (done || !value) return true;
+        const came = parts.push(value);
+        for (const each of came) if (each.headers["content-type"] === "application/json" && !stop.signal.aborted) told(JSON.parse(new TextDecoder().decode(each.body)) as WebView);
+        const last = came.filter((each) => each.headers["content-type"] === "image/jpeg").at(-1);
         if (!last || stop.signal.aborted) continue;
         waiting.current = last.body;
         draw();
@@ -105,6 +114,7 @@ export function useWebPage(conv: string, width: number, height: number): WebPage
       try {
         const taken = await engine.webTake(conv, Math.round(width), Math.round(height));
         if (stop.signal.aborted) return;
+        hold.current = taken.hold;
         setView(taken);
       } catch (e) {
         if (!stop.signal.aborted) setTrouble(words(e));
@@ -112,7 +122,7 @@ export function useWebPage(conv: string, width: number, height: number): WebPage
       }
       while (!stop.signal.aborted) {
         try {
-          await read();
+          if (!(await read())) return;
         } catch (e) {
           if (!stop.signal.aborted) setTrouble(words(e));
         }
@@ -124,7 +134,7 @@ export function useWebPage(conv: string, width: number, height: number): WebPage
       waiting.current = null;
       busy.current = 0;
     };
-  }, [active, conv, width, height, draw]);
+  }, [active, conv, width, height, draw, told]);
 
   useEffect(
     () => () => {
@@ -135,34 +145,23 @@ export function useWebPage(conv: string, width: number, height: number): WebPage
 
   const touch = useCallback(
     (what: WebTouch) => {
-      chain.current = chain.current.then(async () => {
+      line.current ??= new TouchLine(async (next) => {
         try {
-          setView(await engine.webTouch(conv, what));
+          told(await engine.webTouch(conv, hold.current, next));
         } catch (e) {
           setTrouble(words(e));
         }
       });
+      line.current.push(what);
     },
-    [conv],
+    [conv, told],
   );
 
-  const scroll = useCallback(
-    (x: number, y: number, dx: number, dy: number) => {
-      const before = wheel.current;
-      wheel.current = { x, y, dx: (before?.dx ?? 0) + dx, dy: (before?.dy ?? 0) + dy };
-      if (before) return;
-      void chain.current.then(() => {
-        const now = wheel.current;
-        wheel.current = null;
-        if (now) touch({ do: "scroll", ...now });
-      });
-    },
-    [touch],
-  );
+  const scroll = useCallback((x: number, y: number, dx: number, dy: number) => touch({ do: "scroll", x, y, dx, dy }), [touch]);
 
   const leave = useCallback(async () => {
-    await chain.current;
-    await engine.webDone(conv);
+    await line.current?.finish(LEAVE_MS);
+    if (hold.current) await within(LEAVE_MS, engine.webDone(conv, hold.current));
   }, [conv]);
 
   return { view, slots, shown, drawn, trouble, onDrawn, touch, scroll, leave };

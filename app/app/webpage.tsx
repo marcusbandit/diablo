@@ -43,7 +43,8 @@ function Wide({ label, strong, onPress, disabled }: { label: string; strong?: bo
 
 /**
  * A page of Diablo's browser in his hands, to sign in or to show a site that he is a person. The back gesture gives the page
- * back and leaves the ask waiting; Done gives it back and answers it.
+ * back and leaves the ask waiting; Done gives it back and answers it. While he types, the page keeps its size and the field he
+ * tapped stays above the keyboard.
  */
 export default function PageInHand() {
   const insets = useSafeAreaInsets();
@@ -52,19 +53,22 @@ export default function PageInHand() {
   const [area, setArea] = useState({ width: 0, height: 0 });
   const [whole, setWhole] = useState({ width: 0, height: 0 });
   const [typed, setTyped] = useState("");
+  const [near, setNear] = useState(0);
   const [leaving, setLeaving] = useState(false);
   const page = useWebPage(conv, whole.width, whole.height);
   const writes = page.view?.writes ?? "";
   const finger = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
 
-  const scale = page.view ? Math.min(area.width / page.view.width, area.height / page.view.height) : 1;
+  const scale = page.view ? Math.min(area.width / page.view.width, writes ? Infinity : area.height / page.view.height) : 1;
   const box = page.view ? { width: page.view.width * scale, height: page.view.height * scale } : area;
+  const up = Math.max(0, Math.min(box.height - area.height, near * box.height - area.height / 2));
 
   useEffect(() => {
+    setTyped("");
     if (writes) input.current?.focus();
-    else setTyped("");
-  }, [writes, page.view?.address]);
+    else setNear(0);
+  }, [writes, page.view?.field, page.view?.address]);
 
   const leave = async (done: boolean) => {
     if (leaving) return;
@@ -118,7 +122,7 @@ export default function PageInHand() {
             accessible
             accessibilityRole="image"
             accessibilityLabel={page.view?.title || S.webPage.page}
-            style={{ width: box.width, height: box.height, backgroundColor: color.raised }}
+            style={{ width: box.width, height: box.height, marginTop: -up, backgroundColor: color.raised }}
             onStartShouldSetResponder={() => true}
             onMoveShouldSetResponder={() => true}
             onResponderTerminationRequest={() => false}
@@ -134,7 +138,10 @@ export default function PageInHand() {
             onResponderRelease={() => {
               const at = finger.current;
               finger.current = null;
-              if (at && !at.moved && page.view) page.touch({ do: "tap", x: at.x / box.width, y: at.y / box.height });
+              if (!at || at.moved || !page.view) return;
+              setNear(at.y / box.height);
+              setTyped("");
+              page.touch({ do: "tap", x: at.x / box.width, y: at.y / box.height });
             }}
             onResponderTerminate={() => void (finger.current = null)}
           >

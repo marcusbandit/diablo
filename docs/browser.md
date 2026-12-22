@@ -68,17 +68,19 @@ Diablo says about it.
 | a link | its address is opened, so it can only fetch; one that signs out, unsubscribes or confirms waits for a yes |
 | opening a menu, a tab, a box or a list, typing, scrolling, a search, a few buttons such as Show more, Close and Reject all | runs at once with a guard on |
 | a button that puts a thing in the cart or changes how many | runs at once |
-| every other button, and every form that is sent | waits for a yes |
+| every other button, every form that is sent, and Enter in a field with text that is not a search | waits for a yes |
 | a button that pays, or a form with a card number in it | is not pressed |
 | writing in a password, code or card field | is refused |
 
-While the guard is on, a request that would send something to a site is stopped. A search and a GraphQL query pass. When one
-was stopped, the step waits for a yes after all, and a box that was ticked is put back.
+While the guard is on, a request that would send something to a site is stopped, and so is a message over a web socket. A search
+and a GraphQL query pass. When one was stopped, the step waits for a yes after all, a box that was ticked is put back, and the
+guard stays on until he answered, since a page tries again by itself. A request that only counts visitors is stopped without a word.
 
 The card shows the site, the button, every field that would be sent and the words around the button. A password is only said to be
 filled in. The owner's yes counts for one press within an hour, in that conversation, and for a sum over all of that, made
 again right before the press: when a field, the form, its target or the words around it changed, he is asked again. When
-the site asks a question of its own on the press, such as "Delete all?", it is answered no and he is asked with those words.
+the site asks a question of its own on the press, such as "Delete all?", it is answered no and he is asked with those words. A
+press that went through uses the yes up, whatever came of it: when that is not clear, Diablo has to look and does not press again.
 Only a paired device or his Telegram can say yes. A page that waits for a yes keeps the browser open for an hour.
 
 A new tab takes the place of the one it came from until it closes. Service workers are off, so no request gets past the guard.
@@ -92,12 +94,17 @@ A page with a password field or a captcha on it says so in the answer (`wall`, `
 the conversation with a button that opens the page, in the web app and on the phone. He never tries to get past a captcha.
 
 The page comes as a stream of JPEGs, sent on when something on it changed, at the size of the screen that shows it. Taps, scrolling and typing go back
-the same way. A question of the site itself, such as "Leave this page?", is shown to the owner to answer. While he has the page
-Diablo gets nothing of it: reading, a picture and every step answer that it is in his hands. Done on the card or on the page gives it back, and so does
-ninety seconds without him. The Browser page can also open any address for him to sign in ahead of time.
+the same way, in the order he did them. The stream also says when the address, the field he writes in or a question of the site
+changed, and he answers such a question, "Leave this page?" say, himself. While he has the page Diablo gets nothing of it: reading,
+a picture and every step answer that it is in his hands. Done on the card or on the page gives it back, and so do ninety seconds
+without his screen and ten minutes without a touch. A card that ran out or made room for another question does not. One screen
+holds a page at a time, the one that asked last. Once it is back, Diablo leaves it when `browser.never` has the site. The Browser page can also open any address for him to sign in ahead of time.
 
-What he types passes through the hub on its way and is not kept, logged or answered. The browser remembers the site and when, once
-the password field is gone. The Browser page lists those sites, and forgetting one clears its cookies and all it stored.
+What he types passes through the hub on its way and is not kept, logged or answered. A field that was a password field while he had the
+page stays unreadable, also when the site shows what is in it. A site counts as signed in to when a password he typed was sent
+and the page after it has no field for one. The Browser page lists those sites with the time, and forgetting one clears its cookies and all it
+stored under any of its hosts. Where everybody can have a page under one name, as at github.io, each of them is a site
+(`publicsuffixlist`).
 
 ## Logins and cards he saves
 
@@ -109,11 +116,16 @@ The browser itself runs in a sandbox that cannot see that file.
 `browser_fill_login` needs a yes through the gate, and his Always holds for one site. The browser's machine then types
 (`box/vault.py`), with these rules:
 
-- The page and the frame that holds the field are both on the site the login was saved for or under it, over https, and so is the address the form is
-  sent to. This is checked for every value, on the field it is about to go into.
-- A password goes in once. A site that asks again did not take it, and Diablo says so.
+- The page, the frame that holds the field and the address the form is sent to are all on the very host the login was saved for, over https. Only
+  `www.` makes no difference: under a host may stand the page of a stranger. This is checked for every value, on the field it is about to go into,
+  and once more before the form is sent. The card he says yes to names that host.
+- A password goes in once. A site that asks again did not take it. The Browser page says so, and it is not used until he saves it anew.
+- He counts as signed in only when the page after it says so, with a way to sign out for example. When it says neither, Diablo has to look.
+- A form with two passwords, a newsletter and a registration get nothing.
 - A code is worked out on that machine at the moment it is needed.
-- Everything that leaves for the hub is searched for the values first, and each is replaced. A picture covers every place that shows one.
+- Everything that leaves for the hub is searched for the values first, however an address or a page wrote them, and each is replaced before anything is
+  cut or searched. A picture covers every place that shows one, and there is none when a part of the page cannot be checked. A password needs four
+  characters for that. The user name is not treated as a secret.
 - The security code of a card is not saved. He types it himself.
 
 ## Who may do what

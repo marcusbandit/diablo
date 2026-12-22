@@ -221,17 +221,17 @@ export class Hub {
     return this.call("POST", "/v1/browser/live/take", { conv, width, height }, { timeoutMs: 45_000 });
   }
 
-  webTouch(conv: string, touch: WebTouch): Promise<WebView> {
-    return this.call("POST", "/v1/browser/live/touch", { conv, ...touch }, { timeoutMs: 45_000 });
+  webTouch(conv: string, hold: string, touch: WebTouch): Promise<WebView> {
+    return this.call("POST", "/v1/browser/live/touch", { conv, hold, ...touch }, { timeoutMs: 45_000 });
   }
 
-  async webDone(conv: string): Promise<void> {
-    await this.call("POST", "/v1/browser/live/done", { conv }, { timeoutMs: 45_000 });
+  async webDone(conv: string, hold: string): Promise<void> {
+    await this.call("POST", "/v1/browser/live/done", { conv, hold }, { timeoutMs: 45_000 });
   }
 
-  /** The page as a multipart stream of JPEGs, read with a fetch whose body streams. */
-  webStream(conv: string): { uri: string; headers: Record<string, string> } {
-    return { uri: `${this.base}/v1/browser/live?conv=${enc(conv)}`, headers: this.headers(true) };
+  /** The page as a multipart stream of JPEGs, with a WebView in JSON whenever that changed, read with a fetch whose body streams. */
+  webStream(conv: string, hold: string): { uri: string; headers: Record<string, string> } {
+    return { uri: `${this.base}/v1/browser/live?conv=${enc(conv)}&hold=${enc(hold)}`, headers: this.headers(true) };
   }
 
   async reminders(): Promise<Reminder[]> {

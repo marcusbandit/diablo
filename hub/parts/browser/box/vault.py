@@ -85,7 +85,7 @@ ALL_TEXT = r"""() => {
   const out = [];
   const walk = root => { out.push(root.textContent || ''); for (const each of root.querySelectorAll('*')) if (each.shadowRoot) walk(each.shadowRoot); };
   walk(document.documentElement);
-  return out.join('\\n');
+  return out.join('\n');
 }"""
 
 
@@ -335,6 +335,11 @@ class Vault:
         plain = bare(text)
         return [form for form in self.values() if form in plain]
 
+    def clean(self, lines):
+        """Lines of a page without any value of the vault."""
+        here = self.on_it("\n".join(lines))
+        return [hide(line, here) for line in lines] if here else list(lines)
+
     def veil(self, found):
         """An answer for the hub with every value of the vault taken out of it."""
         forms = self.values()
@@ -431,7 +436,7 @@ class Typist:
         """Signs in on the page that is open, over as many pages as the site makes of it. `site` is what he said yes to, so it is the very host
         of the page. A password goes in once only: a site that asks for it again did not take it, and trying more often would lock him out."""
         host = urlsplit(self.tab.page.url).hostname
-        if not same(host, host_of(site)):
+        if not same(host, str(site or "").strip().lower().removeprefix("www.")):
             raise Refused("other_site")
         login, done = self.vault.login(host), set()
         try:
@@ -455,7 +460,7 @@ class Typist:
                 return "captcha"
             here = self.asked(await self.fields(fits))
             if here["password"] and "password" in done:
-                return "not_taken"
+                return "not_taken" if await self.again(here["password"][0]) else await self.outcome(asked=True)
             if here["code"] and ("code" in done or not login.get("seed")):
                 return "not_taken" if "code" in done else "code"
             wanted = {"name": login["name"], "password": login["password"], "code": login.get("seed")}
@@ -466,6 +471,9 @@ class Typist:
             for kind in ready:
                 last = await self.put(*here[kind], self.vault.code(login) if kind == "code" else wanted[kind], fits)
                 done.add(kind)
+            for frame in {here[kind][0] for kind in ready}:
+                with contextlib.suppress(Error):
+                    await frame.evaluate("window.__sent = true")
             await self.send(last, fits)
             await self.taken(ready, fits)
         return await self.outcome() if "password" in done else "no_form"
@@ -494,11 +502,18 @@ class Typist:
                     return
             await asyncio.sleep(0.5)
 
-    async def outcome(self):
-        """What the page after the last one says: nothing when it is clear that he is in, else why it is not."""
+    async def again(self, frame):
+        """Whether a frame that asks for the password is a new page, so the site answered with the same question."""
+        with contextlib.suppress(Error):
+            return not await frame.evaluate("window.__sent === true")
+        return False
+
+    async def outcome(self, asked=False):
+        """What the page after the last one says: nothing when it is clear that he is in, else why it is not. A page that still
+        `asked` for the password lets nobody in, whatever its menu says."""
         with contextlib.suppress(Error):
             text = (await self.tab.page.inner_text("body", timeout=3000))[:20000]
-            if INSIDE.search(text):
+            if INSIDE.search(text) and not asked:
                 return ""
             if WRONG.search(text):
                 return "not_taken"

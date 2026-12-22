@@ -4,6 +4,8 @@ What he sees and types passes through here on its way and is not kept or logged.
 hub's own token, which his brain can reach, would let it see him type a password.
 """
 
+import contextlib
+
 import httpx
 
 from ... import owner, questions
@@ -65,13 +67,14 @@ def waits():
 
 
 def back(conv):
-    """He answered the card without giving the page back, so it is Diablo's again."""
+    """He answered the card without giving the page back, so it is Diablo's again. Only his answer does that: a card that ran out or
+    made room for another question says nothing about whether he is still typing there."""
     for hand in store.hands(conv):
-        if (questions.get(hand["question"]) or {}).get("state") != "pending":
-            try:
+        state = (questions.get(hand["question"]) or {}).get("state")
+        if state == "answered":
+            with contextlib.suppress(Problem):
                 link.ask("/done", {"who": conv})
-            except Problem:
-                pass
+        if state not in ("pending", "superseded"):
             store.handed(hand["question"])
 
 
@@ -79,7 +82,7 @@ def live(path, conv, body=None):
     return link.ask(path, {**(body or {}), "who": conv}, wait=40)
 
 
-async def frames(conv, transport=None):
+async def frames(conv, hold, transport=None):
     """The live pictures of a page. Raises Problem before the first."""
     where = link.address()
     key = keyring.get(link.KEYS, where) if where else ""
@@ -87,14 +90,14 @@ async def frames(conv, transport=None):
         raise Problem("off")
     client = httpx.AsyncClient(timeout=httpx.Timeout(20, connect=link.CONNECT_S), transport=transport, trust_env=False)
     try:
-        answer = await client.send(client.build_request("POST", f"{where}/frames", headers={link.HEADER: key}, json={"who": conv}), stream=True)
+        answer = await client.send(client.build_request("POST", f"{where}/frames", headers={link.HEADER: key}, json={"who": conv, "hold": hold}), stream=True)
     except httpx.HTTPError:
         await client.aclose()
         raise Problem("box_away") from None
     if answer.status_code != 200:
         found = await answer.aread()
         await client.aclose()
-        raise Problem("not_his" if b"not_his" in found else "stopped")
+        raise Problem(next((code for code in ("not_his", "nothing_open") if code.encode() in found), "stopped"))
 
     async def pictures():
         try:

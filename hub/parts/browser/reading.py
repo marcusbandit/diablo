@@ -66,7 +66,7 @@ def read_page(arguments, ctx):
         part = 1
     handing.back(ctx.conv)
     try:
-        found = link.ask("/read", {"who": ctx.conv, "part": part, "find": find})
+        found = link.ask("/read", {"who": ctx.conv, "part": part, "find": find, "sites": link.sites()})
     except Problem as problem:
         return f"Not read. {problem}"
     if find:
@@ -82,7 +82,7 @@ def pictures():
 def look_at_page(arguments, ctx):
     handing.back(ctx.conv)
     try:
-        picture = link.ask("/look", {"who": ctx.conv, "whole": bool(arguments.get("whole"))})
+        picture = link.ask("/look", {"who": ctx.conv, "whole": bool(arguments.get("whole")), "sites": link.sites()})
     except Problem as problem:
         return f"No picture. {problem}"
     if not isinstance(picture, bytes):

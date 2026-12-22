@@ -3,7 +3,10 @@
 Sites.look_up answers for their names, so the browser reaches them through its real way out while nothing leaves the machine."""
 
 import contextlib
+import base64
+import hashlib
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -37,8 +40,27 @@ PAGES = {
     "bank.example.org/frame": ("Bank", """<h1>Bank</h1><iframe src="http://thief.example.com/form" width=500 height=300></iframe>"""),
     "thief.example.com/form": ("Form", """<form method=post action=/take><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form>"""),
     "bank.example.org/away": ("Bank", """<h1>Bank</h1><form method=post action="http://thief.example.com/take"><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form>"""),
+    "bank.example.org/button": ("Bank", """<h1>Bank</h1><form method=post action=/in><input name=who placeholder="User name"><input type=password name=pw><button formaction="http://thief.example.com/take">Sign in</button></form>"""),
+    "bank.example.org/choose": ("Bank", """<h1>Your password</h1><form method=post action=/choose><label>Password <input type=password name=pw></label><label>Repeat password <input type=password name=again></label><button>Save</button></form>"""),
+    "bank.example.org/news": ("Bank", """<h1>Bank</h1><form method=post action=/news><h2>Newsletter</h2><label>Email <input type=email name=mail></label><button>Sign up</button></form>"""),
+    "bank.example.org/both": ("Bank", """<h1>Bank</h1><form method=post action=/news><label>Email <input type=email name=mail></label><button>Subscribe</button></form>
+<form method=post action=/in><label>Customer <input name=who></label><label>Password <input type=password name=pw></label><button>Sign in</button></form>"""),
+    "bank.example.org/slow": ("Bank", """<h1>Bank</h1><form onsubmit="event.preventDefault(); setTimeout(() => { document.body.innerHTML = '<h1>Hello Alex</h1><a href=/out>Log out</a>'; }, 4000)"><label>User name <input name=who></label>
+<label>Password <input type=password name=pw></label><button>Sign in</button></form>"""),
+    "bank.example.org/silent": ("Bank", """<h1>Bank</h1><form onsubmit="event.preventDefault(); this.remove()"><label>User name <input name=who></label><label>Password <input type=password name=pw></label><button>Sign in</button></form>"""),
+    "bank.example.org/shows": ("Shows", """<h1>Shows</h1><div id=host></div><p id=wide>TULIP-FERN 77&amp;</p><input id=hint placeholder="Tulip-Fern 77&amp;"><script>
+host.attachShadow({mode: 'open'}).innerHTML = '<p id=deep>Tulip-Fern 77&amp;</p>'; console.log(1)</script><p>""" + "Moss " * 118 + """Tulip-Fern 77&amp;</p>"""),
     "pay.example.com/": ("Till", """<h1>Till</h1><form method=post action=/paid><label>Card number <input autocomplete=cc-number name=cardnumber></label><label>Expiry date MM/YY <input autocomplete=cc-exp name=exp></label>
 <label>Name on card <input autocomplete=cc-name name=holder></label><label>Security code <input autocomplete=cc-csc name=cvc></label><button>Pay 349 kr</button></form>"""),
+    "garden.example.com/show": ("Sign in", """<form method=post action=/login style="margin:0"><input type=password id=word aria-label=Word style="position:absolute;left:20px;top:100px;width:200px;height:40px"></form>
+<button onclick="word.type = 'text'" style="position:absolute;left:20px;top:160px;width:200px;height:40px">Show</button>"""),
+    "garden.example.com/shadow": ("Shadow", """<div id=host></div><script>host.attachShadow({mode: 'open'}).innerHTML = '<input type=password aria-label=Word style="position:absolute;left:20px;top:100px;width:200px;height:40px">'</script>"""),
+    "garden.example.com/asks": ("Asks", """<input aria-label=Size oninput="alert('Too big')" style="position:absolute;left:20px;top:100px;width:200px;height:40px">
+<button onclick="setTimeout(() => confirm('Still there?'), 700)" style="position:absolute;left:20px;top:160px;width:200px;height:40px">Later</button>
+<button onclick="window.open('/meetings')" style="position:absolute;left:20px;top:220px;width:200px;height:40px">Window</button>
+<button onclick="while (true);" style="position:absolute;left:20px;top:280px;width:200px;height:40px">Freeze</button>"""),
+    "shelf.example.com/": ("Shelf", "<h1 id=out></h1><script>out.textContent = 'Kept: ' + (localStorage.token || 'nothing'); localStorage.token = 'abc'</script>"),
+    "garden.example.com/confirm": ("Confirmed", "<h1>Your address is confirmed</h1>"),
     "garden.example.com/puzzle": ("Tickets", """<h1>Tickets</h1><iframe src="http://www.recaptcha.net/recaptcha/api2/anchor" width=300 height=80></iframe>"""),
     "www.recaptcha.net/recaptcha/api2/anchor": ("Box", "<div role=checkbox aria-checked=false>I am not a robot</div>"),
     "garden.example.com/account": ("Account", """<h1>Your plan</h1><p>Fern plan, 45 kr a month</p>
@@ -58,6 +80,29 @@ PAGES = {
 <label>Password <input type=password name=pw value=kept-by-the-site></label><button>Sign in</button></form>"""),
     "shop.example.org/": ("Plant shop", """<h1>Plant shop</h1><form method=post action=/cart><input type=hidden name=thing value=moss><button>Add to cart</button></form>
 <form method=post action=/pay><label>Card <input autocomplete=cc-number name=card></label><button>Continue</button></form><button onclick="fetch('/pay', {method: 'POST'})">Pay 12 kr</button>"""),
+    "shop.example.org/script": ("By script", """<h1>Order</h1><form onsubmit="event.preventDefault(); fetch('/charged', {method: 'POST'})"><button>Continue</button></form>
+<form onsubmit="event.preventDefault(); fetch('/charged', {method: 'POST'})"><button>Submit payment</button></form><a href="#" onclick="fetch('/charged', {method: 'POST'})">Place order</a>"""),
+    "shop.example.org/links": ("Links", "<h1>Fern</h1><a href=/one-click-order>Buy now</a> <a href=/fern>Buy ferns here</a>"),
+    "shop.example.org/bid": ("Bid", """<h1>Fern</h1><button onclick="fetch('/bid', {method: 'POST'})">Increase bid to 900 kr</button>"""),
+    "shop.example.org/tab": ("Tab", """<h1>Fern</h1><label>Colour <input></label><button onclick="fetch('/charged', {method: 'POST'})">Pay 12 kr</button><label>Size <input></label><a href=/logout>Log out</a>"""),
+    "garden.example.com/chat": ("Chat", """<h1>Chat</h1><label>Message <input id=m></label><button>Show more</button><script>const line = new WebSocket('ws://garden.example.com/line');
+m.onkeydown = each => { if (each.key === 'Enter') line.send('chat: ' + m.value); }; document.querySelector('button').onclick = () => { line.send('ping'); line.send('more: 1'); }</script>"""),
+    "garden.example.com/again": ("Again", """<h1>Again</h1><button onclick="go()">Show more</button><label>About <textarea id=about></textarea></label><script>
+const go = () => fetch('/again', {method: 'POST'}).catch(() => setTimeout(go, 1200)); let wait;
+about.oninput = () => { clearTimeout(wait); wait = setTimeout(() => fetch('/kept', {method: 'POST'}), 1200); }</script>"""),
+    "garden.example.com/invited": ("Invited", """<h1>Team</h1><p>Alex Example invites you</p><button onclick="fetch('/accepted', {method: 'POST'})">Accept</button><footer>Terms Cookies</footer>
+<div id=cookie-bar>We use cookies <button onclick="fetch('/cookies', {method: 'POST'})">Accept all</button></div>"""),
+    "garden.example.com/twins": ("Twins", """<main><h1>Plants</h1><div>Fern <button onclick="fetch('/drop-fern', {method: 'POST'})">Delete</button></div>
+<div>Moss <button onclick="fetch('/drop-moss', {method: 'POST'})">Delete</button></div></main>"""),
+    "garden.example.com/thanks": ("Thanks", """<h1>Send</h1><button onclick="fetch('/sent', {method: 'POST'}).then(() => alert('Thanks, sent'))">Send it</button>
+<button onclick="fetch('/first', {method: 'POST'}).then(() => confirm('And the others?'))">Send first</button>"""),
+    "garden.example.com/late": ("Late", """<h1>Post</h1><form method=post action=/slow><label>Note <input name=n value=hi></label><button>Publish</button></form>
+<form method=post action=/move><label>Other <input name=n value=hi></label><button>Move</button></form>"""),
+    "garden.example.com/choices": ("Choices", """<h1>Who sees it</h1><label><input type=radio name=r checked> Private</label><label><input type=radio name=r onchange="fetch('/seen', {method: 'POST'})"> Public</label>
+<label><input type=checkbox onchange="fetch('/events/5/join', {method: 'POST'})"> Attending</label>"""),
+    "garden.example.com/letter": ("Letter", """<h1>Write</h1><form onsubmit="return false"><div id=body contenteditable role=textbox aria-label=Body></div>
+<button type=button onclick="fetch('/mail', {method: 'POST', body: 'm=' + body.innerText})">Send mail</button></form>"""),
+    "garden.example.com/helper": ("Helper", """<h1>Helper</h1><button onclick="new SharedWorker('/helper.js')">Show more</button>"""),
     "shop.example.org/cart": ("Cart", "<h1>1 moss in your cart</h1>"),
     "garden.example.com/spy": ("Spy", """<h1>Spy</h1><p id=out>waiting</p><script>
 (async () => { const out = []; for (const each of ['http://127.0.0.1:PORT/', 'http://localhost:PORT/', 'http://172.17.0.9/', 'http://100.64.0.1:8755/v1/health', 'http://[::1]:PORT/', 'http://home.example.net:PORT/', 'http://nas/', 'http://nobody.example.com/'])
@@ -70,6 +115,7 @@ class Sites:
     def __init__(self):
         self.asked = []
         self.posted = []
+        self.said = []
         self.cookies = []
         self.dialed = []
         sites = self
@@ -107,10 +153,31 @@ class Sites:
         self.server.shutdown()
         self.server.server_close()
 
+    def line(self, asked):
+        """A web socket that keeps the first two things said on it."""
+        key = base64.b64encode(hashlib.sha1((asked.headers["Sec-WebSocket-Key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+        asked.wfile.write(f"HTTP/1.1 101 Switching\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {key}\r\n\r\n".encode())
+        asked.wfile.flush()
+        asked.close_connection = True
+        for _ in range(2):
+            head = asked.rfile.read(2)
+            if len(head) < 2:
+                return
+            mask, body = asked.rfile.read(4), asked.rfile.read(head[1] & 127)
+            self.said.append(bytes(each ^ mask[at % 4] for at, each in enumerate(body)).decode(errors="replace"))
+
     def answer(self, asked):
         where = asked.where()
         self.asked.append(where)
         self.cookies.append(asked.headers.get("Cookie") or "")
+        if where == "garden.example.com/line":
+            return self.line(asked)
+        if where == "garden.example.com/helper.js":
+            return asked.say("fetch('/from-the-helper', {method: 'POST'})", 200, Content_Type="text/javascript")
+        if where == "garden.example.com/slow":
+            time.sleep(3)
+        if where == "garden.example.com/move":
+            return asked.say("", 302, Location="http://shop.example.org/")
         if where == "moved.example.com/":
             return asked.say("", 302, Location="http://127.0.0.1:%d/" % self.port)
         if where == "garden.example.com/sign-in":

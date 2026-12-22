@@ -29,6 +29,8 @@ os.environ["DIABLO_STT_URL"] = "http://127.0.0.1:9"
 # Tests never find this box's Fish Audio key in the keyring or the environment.
 os.environ["DIABLO_KEYRING"] = "off"
 os.environ.pop("FISH_API_KEY", None)
+# Tests never write in the keyring of the connections and the chat apps on this box.
+os.environ["DIABLO_CONNECTION_KEYS"] = "/nonexistent/diablo-keys/connections.json"
 # Tests never ask the claude CLI for the plan windows.
 os.environ["DIABLO_CLAUDE_USAGE"] = "off"
 

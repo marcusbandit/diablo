@@ -8,37 +8,47 @@ import asyncio
 import contextlib
 import json
 import re
+import secrets
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from playwright.async_api import Error
+from publicsuffixlist import PublicSuffixList
 
+from . import acts
 from .kept import write
 
 LEAST, MOST = {"width": 320, "height": 400}, {"width": 1600, "height": 1200}
 QUALITY = 65
 AGAIN_S = 4
-LEFT_S = 90
+LEFT_S, STILL_S = 90, 600
+LOOKS_S = 0.7
 TEXT_CHARS = 2000
 KEYS = {"Enter", "Escape", "Tab", "Backspace", "Delete", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"}
 BOUNDARY = b"frame"
 MEDIA = "multipart/x-mixed-replace; boundary=frame"
-SECOND_LEVEL = {"co", "com", "net", "org", "gov", "ac", "edu", "or", "ne", "gob", "gouv"}
+SUFFIXES = PublicSuffixList()
 WALLS = re.compile(r"(google\.com|recaptcha\.net)/recaptcha/(api2|enterprise)/(anchor|bframe)|hcaptcha\.com/|challenges\.cloudflare\.com/|captcha-delivery\.com/|arkoselabs\.com/|funcaptcha\.com/", re.I)
 WALL_TITLES = re.compile(r"^(just a moment|attention required|access denied|are you (a )?human|er du et menneske|vent venligst|pardon our interruption|robot check|security check)", re.I)
-WRITES = """() => { const at = document.activeElement; if (!at) return '';
-  if (at.isContentEditable || at.tagName === 'TEXTAREA') return 'text';
-  if (at.tagName !== 'INPUT' || ['button', 'submit', 'checkbox', 'radio', 'image', 'reset', 'file', 'range', 'color'].includes(at.type)) return '';
-  return at.type === 'password' ? 'secret' : 'text'; }"""
+WRITES = """() => {
+  const mark = root => { for (const each of root.querySelectorAll('*')) { if (each.type === 'password' && each.tagName === 'INPUT') each.setAttribute('data-was-secret', ''); if (each.shadowRoot) mark(each.shadowRoot); } };
+  mark(document);
+  let at = document.activeElement;
+  while (at && at.shadowRoot && at.shadowRoot.activeElement) at = at.shadowRoot.activeElement;
+  const none = {writes: '', field: '', inside: Boolean(at) && at.tagName === 'IFRAME'};
+  if (!at || !(at.isContentEditable || at.tagName === 'TEXTAREA' || at.tagName === 'INPUT' && !['button', 'submit', 'checkbox', 'radio', 'image', 'reset', 'file', 'range', 'color'].includes(at.type))) return none;
+  const kept = window.__fieldNames = window.__fieldNames || new WeakMap();
+  if (!kept.has(at)) kept.set(at, Math.random().toString(36).slice(2, 10));
+  return {writes: at.type === 'password' ? 'secret' : 'text', field: kept.get(at), inside: false};
+}"""
 
 
 def site_of(host):
-    """The site a host belongs to: example.com for login.example.com, example.co.uk for www.example.co.uk."""
-    parts = str(host or "").lower().strip(".").split(".")
-    if len(parts) <= 2 or parts[-1].isdigit():
-        return ".".join(parts)
-    return ".".join(parts[-3:] if parts[-2] in SECOND_LEVEL and len(parts[-1]) == 2 else parts[-2:])
+    """The site a host belongs to: example.com for login.example.com, example.co.uk for www.example.co.uk. Where
+    everybody can have a page under one name, as at github.io, each of those is a site of its own."""
+    host = str(host or "").lower().strip(".")
+    return host if host.replace(".", "").isdigit() else SUFFIXES.privatesuffix(host) or host
 
 
 async def wall(page):
@@ -70,8 +80,8 @@ async def passed(frame):
 class Signed:
     """The sites he signed in to, by when he did and when they were last used. Never a name or a password."""
 
-    def __init__(self, home):
-        self.path = Path(home) / "signed.json"
+    def __init__(self, home, name="signed"):
+        self.path = Path(home) / f"{name}.json"
 
     def every(self):
         try:
@@ -101,27 +111,30 @@ class Signed:
 
 
 class Wheel:
-    """One page in his hands. `size` is the page's, so a phone gets it as a phone would."""
+    """One page in his hands. `size` is the page's, so a phone gets it as a phone would. `hold` names this taking over: a screen that lost
+    the page to another one still has the old name, and nothing it does counts. `entered` hears of a site he signed in to."""
 
-    def __init__(self, tab, clock=time.monotonic):
-        self.tab, self.clock = tab, clock
-        self.seen = clock()
+    def __init__(self, tab, entered=lambda site: None, clock=time.monotonic):
+        self.tab, self.entered, self.clock = tab, entered, clock
+        self.hold = secrets.token_hex(8)
+        self.seen = self.touched = clock()
         self.frame = None
-        self.count = 0
+        self.count = self.told = 0
         self.fresh = asyncio.Condition()
         self.shown = None
         self.dialog = None
-        self.wall = ""
+        self.writes, self.size, self.usual = "", dict(MOST), dict(MOST)
+        self.typed, self.sent, self.inside = set(), set(), 0
 
     @property
     def left(self):
-        """Whether he went away without saying so."""
-        return self.clock() - self.seen > LEFT_S
+        """Whether he went away without saying so, or left the page open and did nothing on it for long."""
+        now = self.clock()
+        return now - self.seen > LEFT_S or now - self.touched > STILL_S
 
     async def start(self, width, height, usual):
         self.usual = usual
         self.size = {"width": min(max(int(width or usual["width"]), LEAST["width"]), MOST["width"]), "height": min(max(int(height or usual["height"]), LEAST["height"]), MOST["height"])}
-        self.wall = await wall(self.tab.page)
         self.tab.answer = self.asked
         await self.follow()
 
@@ -132,14 +145,23 @@ class Wheel:
             return
         await self.unfollow()
         self.shown = page
+        page.on("request", self.saw)
         await page.set_viewport_size(self.size)
         await page.screencast.start(on_frame=self.drawn, quality=QUALITY, size=self.size)
 
     async def unfollow(self):
         page, self.shown = self.shown, None
+        if page is not None:
+            page.remove_listener("request", self.saw)
         if page is not None and not page.is_closed():
             with contextlib.suppress(Error):
                 await page.screencast.stop()
+
+    def saw(self, request):
+        """A password that was typed and then sent somewhere may have let him in."""
+        if self.typed and request.method not in acts.READS and not acts.noise(request):
+            self.sent |= self.typed
+            self.typed.clear()
 
     async def drawn(self, frame):
         async with self.fresh:
@@ -154,42 +176,58 @@ class Wheel:
         self.dialog = dialog
 
     async def frames(self):
-        """The pictures as they come, the last one again when nothing moved, so the way there stays open."""
-        last = -1
-        while self.tab.wheel is self:
+        """The pictures as they come, the last one again when nothing moved, so the way there stays open. Between them what the page is like
+        when that changed, since a site asks or moves on when it wants to. Ends when the page is gone or no longer his."""
+        last, before, looked, drew = -1, None, 0.0, 0.0
+        while self.tab.wheel is self and not self.tab.page.is_closed() and not self.left:
             self.seen = self.clock()
             with contextlib.suppress(Error):
                 await self.follow()
             async with self.fresh:
                 with contextlib.suppress(asyncio.TimeoutError):
-                    await asyncio.wait_for(self.fresh.wait_for(lambda: self.count != last), AGAIN_S)
-                last, frame = self.count, self.frame
-            if frame:
-                yield b"--" + BOUNDARY + b"\r\nContent-Type: image/jpeg\r\nContent-Length: " + str(len(frame)).encode() + b"\r\n\r\n" + frame + b"\r\n"
+                    await asyncio.wait_for(self.fresh.wait_for(lambda: self.count != last), LOOKS_S)
+                fresh, last, frame = self.count != last, self.count, self.frame
+            if frame and (fresh or self.clock() - drew > AGAIN_S):
+                drew = self.clock()
+                yield part("image/jpeg", frame)
+            if self.clock() - looked > LOOKS_S and self.tab.wheel is self:
+                found = await self.state()
+                looked = self.clock()
+                if {**found, "n": 0} != before:
+                    before = {**found, "n": 0}
+                    yield part("application/json", json.dumps(found).encode())
 
     async def touch(self, said):
-        """One thing he did. `x` and `y` are parts of the width and the height."""
-        self.seen = self.clock()
-        page, do = self.tab.page, str(said.get("do") or "")
+        """One thing he did. `x` and `y` are parts of the width and the height. What the site did not answer is seen on the page."""
+        self.seen = self.touched = self.clock()
+        page, do, text = self.tab.page, str(said.get("do") or ""), str(said.get("text") or "")
         x, y = (min(max(float(said.get(each) or 0), 0), 1) * self.size[side] for each, side in (("x", "width"), ("y", "height")))
         if self.dialog is not None:
             if do == "answer":
                 dialog, self.dialog = self.dialog, None
-                await (dialog.accept(str(said.get("text") or "")) if said.get("yes") else dialog.dismiss())
+                await self.unless_asked(dialog.accept(text) if said.get("yes") else dialog.dismiss())
             return await self.state()
-        if do == "tap":
-            await self.unless_asked(page.mouse.click(x, y))
-        elif do == "scroll":
-            await page.mouse.move(x, y)
-            await page.mouse.wheel(float(said.get("dx") or 0), float(said.get("dy") or 0))
-        elif do == "type":
-            await page.keyboard.insert_text(str(said.get("text") or "")[:TEXT_CHARS])
-        elif do == "key" and said.get("text") in KEYS:
-            await self.unless_asked(page.keyboard.press(said["text"]))
-        elif do == "back":
-            await page.go_back(wait_until="commit", timeout=10000)
-        elif do == "reload":
-            await page.reload(wait_until="commit", timeout=20000)
+        if do == "type" and self.writes == "secret":
+            self.typed.add(site_of(urlsplit(page.url).hostname))
+        try:
+            if do == "tap":
+                await self.unless_asked(page.mouse.click(x, y))
+            elif do == "scroll":
+                await self.unless_asked(page.mouse.move(x, y))
+                await self.unless_asked(page.mouse.wheel(float(said.get("dx") or 0), float(said.get("dy") or 0)))
+            elif do == "type":
+                await self.unless_asked(page.keyboard.insert_text(text[:TEXT_CHARS]))
+            elif do == "key" and text in KEYS:
+                await self.unless_asked(page.keyboard.press(text))
+            elif do == "back":
+                self.typed.clear()
+                self.sent.clear()
+                await self.unless_asked(page.go_back(wait_until="commit", timeout=10000))
+            elif do == "reload":
+                await self.unless_asked(page.reload(wait_until="commit", timeout=20000))
+        except Error:
+            if self.tab.page.is_closed():
+                raise
         await asyncio.sleep(0.05)
         await self.follow()
         return await self.state()
@@ -197,32 +235,81 @@ class Wheel:
     async def unless_asked(self, work):
         """A press whose page asks something ends only once that is answered, so nobody waits for it."""
         task = asyncio.ensure_future(work)
-        while not task.done() and self.dialog is None:
-            await asyncio.wait({task}, timeout=0.05)
+        try:
+            while not task.done() and self.dialog is None:
+                await asyncio.wait({task}, timeout=0.05)
+        except asyncio.CancelledError:
+            task.cancel()
+            raise
         if task.done():
             task.result()
         else:
             task.add_done_callback(lambda done: done.cancelled() or done.exception())
 
     async def state(self):
+        """What the page is like now. `n` tells the newer of two, and `field` names the one his typing lands in."""
         page = self.tab.page
-        out = {"address": page.url, "title": "", "writes": "", "dialog": None, **self.size}
-        if self.dialog is not None:
-            return {**out, "dialog": {"text": self.dialog.message[:500], "kind": self.dialog.type}}
+        self.told += 1
+        out = {"address": page.url, "title": "", "writes": "", "field": "", "dialog": None, "hold": self.hold, "n": self.told, **self.size}
         with contextlib.suppress(Error, asyncio.TimeoutError):
-            out["title"] = (await asyncio.wait_for(page.title(), 2))[:200]
+            looks = True
             for frame in page.frames[:12]:
-                out["writes"] = out["writes"] or await asyncio.wait_for(frame.evaluate(WRITES), 2)
+                if self.dialog is not None:
+                    break
+                found = await self.unless_shown(frame.evaluate(WRITES))
+                if found and looks:
+                    looks = found.pop("inside") if frame is page.main_frame else not found.pop("inside") and not found["writes"]
+                    out.update(found)
+            if self.dialog is None:
+                out["title"] = str(await self.unless_shown(page.title()) or "")[:200]
+        if self.dialog is not None:
+            return {**out, "writes": "", "field": "", "dialog": {"text": self.dialog.message[:500], "kind": self.dialog.type}}
+        self.writes = out["writes"]
+        await self.notice()
         return out
+
+    async def unless_shown(self, work):
+        """What a page answers, or nothing when it asks him something first or takes too long."""
+        task = asyncio.ensure_future(work)
+        until = self.clock() + 2
+        while not task.done() and self.dialog is None and self.clock() < until:
+            await asyncio.wait({task}, timeout=0.05)
+        if task.done():
+            return task.result()
+        task.cancel()
+        task.add_done_callback(lambda done: done.cancelled() or done.exception())
+        return None
+
+    async def notice(self, last=False):
+        """Sees that he got in: a password he typed was sent, and twice in a row the page that is there has no field for one."""
+        if not self.sent or self.dialog is not None:
+            return
+        with contextlib.suppress(Error):
+            page, host = self.tab.page, urlsplit(self.tab.page.url).hostname
+            ready = host and await self.unless_shown(page.evaluate("document.readyState === 'complete'"))
+            self.inside = self.inside + 1 if ready and not await wall(page) else 0
+            if self.inside > 1 or last and self.inside:
+                for site in self.sent | {site_of(host)}:
+                    self.entered(site)
+                self.sent.clear()
+                self.inside = 0
 
     async def end(self):
         """He is done: the page is Diablo's again, at its usual size."""
         self.tab.answer = None
         if self.dialog is not None:
+            dialog, self.dialog = self.dialog, None
             with contextlib.suppress(Error):
-                await self.dialog.dismiss()
+                await dialog.dismiss()
+        await self.state()
+        await self.notice(last=True)
         await self.unfollow()
-        with contextlib.suppress(Error):
-            await self.tab.page.set_viewport_size(self.usual)
+        for page in self.tab.pages:
+            with contextlib.suppress(Error):
+                await page.set_viewport_size(self.usual)
         async with self.fresh:
             self.fresh.notify_all()
+
+
+def part(kind, body):
+    return b"--" + BOUNDARY + b"\r\nContent-Type: " + kind.encode() + b"\r\nContent-Length: " + str(len(body)).encode() + b"\r\n\r\n" + body + b"\r\n"

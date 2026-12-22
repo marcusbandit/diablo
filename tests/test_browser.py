@@ -22,6 +22,7 @@ from hub import components, db, devices, fleet, questions, server, settings, too
 from hub.parts.browser import acting, calls, handing, link, reading, setup, store
 from hub.parts.connections import keyring
 
+ANY = {"only": [], "never": []}
 ADDRESS, KEY = "http://100.64.0.2:8763", "a-key-of-the-browser"
 HUB = {"X-Diablo-Token": "hub-token"}
 REAL_COMPONENTS = True
@@ -218,7 +219,7 @@ class ReadingWithIt(Case):
         self.assertIn("Part 2 of 3", self.tool("browser_read", part="2"))
         self.answers["/read"] = {**PAGE, "text": "Open 9 to 17", "hits": 1}
         self.assertIn("1 lines hold 'open'", self.tool("browser_read", find="open"))
-        self.assertEqual([body for _, body in self.asked], [{"who": "main", "part": 2, "find": ""}, {"who": "main", "part": 1, "find": "open"}])
+        self.assertEqual([body for _, body in self.asked], [{"who": "main", "part": 2, "find": "", "sites": ANY}, {"who": "main", "part": 1, "find": "open", "sites": ANY}])
 
     def test_a_picture_becomes_a_file_only_he_reads(self):
         self.answers["/look"] = httpx.Response(200, content=b"\xff\xd8picture", headers={"content-type": "image/jpeg"})
@@ -354,11 +355,7 @@ class ActingWithIt(Case):
         self.assertTrue(acting.over_time("a turn", 1000 + 11 * 60))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
-VIEW = {"address": "https://garden.example.com/login", "title": "Sign in", "writes": "", "dialog": None, "width": 400, "height": 700}
+VIEW = {"address": "https://garden.example.com/login", "title": "Sign in", "writes": "", "field": "", "dialog": None, "hold": "a-hold", "n": 1, "width": 400, "height": 700}
 
 
 class HandingItOver(Case):
@@ -388,6 +385,22 @@ class HandingItOver(Case):
         self.tool("browser_read")
         self.assertEqual(len(self.asked_of("/done")), 1)
 
+    def test_only_his_answer_gives_the_page_back(self):
+        self.tool("browser_hand_over", why="login")
+        first = questions.pending("main")[0]
+        questions.ask("main", {"question": "Tea or coffee?", "options": [{"label": "Tea"}, {"label": "Coffee"}]})
+        self.assertNotEqual(questions.get(first["id"])["state"], "pending")
+        self.tool("browser_read")
+        self.tool("browser_look")
+        self.assertEqual(self.asked_of("/done"), [])
+
+    def test_a_card_says_whose_page_it_opens_and_a_page_he_left_is_checked_against_his_sites(self):
+        settings.set_setting("browser.never", "bank.example.com")
+        self.tool("browser_hand_over", why="login")
+        self.assertEqual(questions.public(questions.pending("main")[0])["conv"], "main")
+        self.tool("browser_read")
+        self.assertEqual(self.asked_of("/read")[-1]["sites"]["never"], ["bank.example.com"])
+
     def test_he_is_told_what_to_do_there_or_nothing_is_handed_over(self):
         self.assertIn("say in what", self.tool("browser_hand_over", why="other"))
         self.tool("browser_hand_over", why="other", what="pick a seat")
@@ -396,8 +409,8 @@ class HandingItOver(Case):
         self.assertIn("Not handed over", self.tool("browser_hand_over", why="captcha"))
 
     def test_his_brain_cannot_look_or_touch_while_he_types(self):
-        for method, path in (("POST", "/v1/browser/live/take"), ("POST", "/v1/browser/live/touch"), ("POST", "/v1/browser/live/done"), ("GET", "/v1/browser/live?conv=main")):
-            self.call(method, path, 403, "hub-token", **({"conv": "main", "do": "tap"} if method == "POST" else {}))
+        for method, path in (("POST", "/v1/browser/live/take"), ("POST", "/v1/browser/live/touch"), ("POST", "/v1/browser/live/done"), ("GET", "/v1/browser/live?conv=main&hold=a-hold")):
+            self.call(method, path, 403, "hub-token", **({"conv": "main", "hold": "a-hold", "do": "tap"} if method == "POST" else {}))
         self.assertEqual(self.asked, [])
         self.answers["/read"] = httpx.Response(409, json={"problem": "his_turn"})
         self.assertNotIn("Garden", self.tool("browser_read"))
@@ -405,7 +418,7 @@ class HandingItOver(Case):
     def test_what_he_does_goes_to_the_page_and_stays_out_of_the_log(self):
         self.assertEqual(self.call("POST", "/v1/browser/live/take", conv="main", width=400, height=700), VIEW)
         with self.assertLogs(level="DEBUG") as logged:
-            self.assertEqual(self.call("POST", "/v1/browser/live/touch", conv="main", do="type", text="hunter2-secret"), VIEW)
+            self.assertEqual(self.call("POST", "/v1/browser/live/touch", conv="main", hold="a-hold", do="type", text="hunter2-secret"), VIEW)
         self.assertEqual(self.asked_of("/touch")[0]["text"], "hunter2-secret")
         self.assertNotIn("hunter2-secret", "\n".join(logged.output))
         found = self.client.post("/v1/browser/live/touch", headers={"X-Diablo-Token": "his"}, json={"conv": "main", "text": "hunter2-secret"})
@@ -424,6 +437,7 @@ class HandingItOver(Case):
         self.answers["/done"] = httpx.Response(409, json={"problem": "nothing_open"})
         self.call("POST", "/v1/browser/live/take", conv="his-own", width=400, height=700, address="garden.example.com/login")
         self.assertEqual([path for path, _ in self.asked], ["/done", "/open", "/take"])
+        self.assertIs(self.asked[1][1]["his"], True)
         self.asked.clear()
         self.call("POST", "/v1/browser/live/take", 403, "hub-token", conv="his-own", address="garden.example.com/login")
         self.assertEqual(self.asked, [])
@@ -444,7 +458,7 @@ class SavedForHim(Case):
         self.assertEqual(question["question"], "Sign in to bank.example.org?")
         questions.choose(question, [0], source="app")
         self.assertIn("Signed in as al…", self.tool("browser_fill_login", site="bank.example.org"))
-        self.assertEqual(self.asked, [("/sign-in", {"who": "main", "site": "bank.example.org"})])
+        self.assertEqual(self.asked, [("/sign-in", {"who": "main", "site": "bank.example.org", "sites": ANY})])
         self.assertIn("Not run yet", self.tool("browser_fill_login", site="bank.example.org"))
 
     def test_a_yes_is_kept_when_nothing_was_typed(self):
@@ -453,6 +467,13 @@ class SavedForHim(Case):
         questions.choose(questions.pending("main")[0], [0], source="app")
         for _ in range(2):
             self.assertIn("There is no sign in on this page", self.tool("browser_fill_login", site="bank.example.org"))
+
+    def test_a_turn_that_used_its_time_types_nothing(self):
+        with mock.patch.object(acting, "used_up", return_value=True):
+            self.tool("browser_fill_login", site="bank.example.org")
+            questions.choose(questions.pending("main")[0], [0], source="app")
+            self.assertIn("minutes for this turn", self.tool("browser_fill_login", site="bank.example.org"))
+        self.assertEqual(self.asked, [])
 
     def test_a_yes_is_used_up_when_nobody_knows_whether_it_was_typed(self):
         self.answers["/sign-in"] = httpx.ReadTimeout("slow")
@@ -476,6 +497,7 @@ class SavedForHim(Case):
     def test_only_a_paired_device_puts_one_in_or_takes_one_out(self):
         self.call("POST", "/v1/browser/vault", 403, "hub-token", csv="url,username,password")
         self.call("DELETE", "/v1/browser/vault/a1", 403, "hub-token")
+        self.call("GET", "/v1/browser/vault", 403, "hub-token")
         self.assertEqual(self.asked, [])
         self.assertEqual(self.call("GET", "/v1/browser/vault"), {"logins": [], "cards": []})
         self.call("DELETE", "/v1/browser/vault/a1")
@@ -487,3 +509,7 @@ def db_text():
     with db.read() as conn:
         names = [row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
         return [str(tuple(row)) for name in names for row in conn.execute(f'SELECT * FROM "{name}"')]
+
+
+if __name__ == "__main__":
+    unittest.main()
