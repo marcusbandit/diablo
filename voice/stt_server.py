@@ -1,4 +1,4 @@
-"""Local speech to text on banditbox's GPU, OpenAI compatible, for the hub on the tailnet.
+"""Local speech to text on the desktop box's GPU, OpenAI compatible, for the hub on the tailnet.
 
 POST /v1/audio/transcriptions takes a multipart file and answers {"text", "language",
 "duration"}; POST /v1/read takes 16 kHz mono s16le samples, with the prompt in X-Prompt, percent-encoded, and answers

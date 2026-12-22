@@ -1,6 +1,6 @@
 """What Marcus is looking at when he says the name, so a voice turn is not a bare transcript.
 
-The brain runs on diablo-pi and gets only text. Without this, "fix this button", "you
+The brain runs on the hub box and gets only text. Without this, "fix this button", "you
 misheard me" or "what I just dictated" reach it with nothing to point at. At the wake,
 before the listening chime, the ears take a snapshot here:
 

@@ -65,8 +65,17 @@ RECHECK_S = 30
 EARS_URL = "http://127.0.0.1:8758"
 
 
+def local_hub():
+    root = str(Path(__file__).resolve().parent.parent)
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    from hub import localenv
+
+    return localenv.get("DIABLO_HUB_URL")
+
+
 def config():
-    cfg = {"hub_url": "http://diablo-pi:8755", "hub_token": ""}
+    cfg = {"hub_url": local_hub(), "hub_token": ""}
     try:
         with open(CONFIG, "rb") as handle:
             data = tomllib.load(handle)
