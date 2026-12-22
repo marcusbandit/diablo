@@ -4,8 +4,7 @@ Every path that turns Diablo's audio into words, and where its model runs.
 
 | path | where it transcribes | model |
 | --- | --- | --- |
-| Desk voice loop (voice/__main__.py) | gvoice daemon on the desk box, `GET /file/<wav>` on 127.0.0.1:8756, Groq through the hub when it fails | large-v3-turbo int8_float16, RTX 3090, or Groq whisper-large-v3-turbo |
-| Ears, wake then request (voice/ears.py) | the same, with the same fallback | the same |
+| Ears, wake then request (voice/ears.py) | gvoice daemon on the desk box, `GET /file/<wav>` on 127.0.0.1:8756, Groq through the hub when it fails | large-v3-turbo int8_float16, RTX 3090, or Groq whisper-large-v3-turbo |
 | Ears end-of-turn checks and early reads | the gvoice daemon only | large-v3-turbo |
 | His words in the chat while he still says them (voice/livewords.py) | diablo-livewords on the desktop box, a Unix socket, on the CPU | Nemotron 3.5 ASR streaming 0.6B, int8, through sherpa-onnx; SenseVoice small in coach mode, told the speech is Japanese where a question asks for it; all of it read again as a whole by diablo-stt |
 | Dictation checks (voice/dictation.py) | the gvoice daemon only | the same |

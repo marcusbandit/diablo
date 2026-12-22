@@ -48,6 +48,12 @@ class Case(unittest.TestCase):
 
 
 class TestReading(Case):
+    def test_a_stored_opencode_brain_counts_as_claude(self):
+        settings.set_setting("brain.backend", "opencode")
+        with mock.patch.object(claudeusage.standby, "is_standby", return_value=False), \
+                mock.patch.dict("os.environ", {"DIABLO_CLAUDE_USAGE": ""}):
+            self.assertTrue(claudeusage.enabled())
+
     def test_only_the_weekly_window_arrives(self):
         windows = claudeusage.windows_of(report(seven_day=weekly()))
         self.assertEqual(list(windows), ["seven_day"])

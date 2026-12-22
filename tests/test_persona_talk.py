@@ -116,7 +116,7 @@ class TestBrainTurn(Case):
 
 class TestOtherBackends(Case):
     def test_only_the_claude_brain_can_answer(self):
-        with mock.patch.object(brains, "backend", return_value="opencode"), \
+        with mock.patch.object(brains, "backend", return_value="api"), \
                 mock.patch.object(brains, "run_api") as api:
             reply, error = asyncio.run(talk.brain_turn("main", "diablo", "milim", "Hi"))
         self.assertEqual(reply, "")

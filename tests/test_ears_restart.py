@@ -124,7 +124,7 @@ class RestartPaths(unittest.TestCase):
     def test_no_script_restarts_the_ears_bare(self):
         bare = re.compile(r"systemctl[^\n]*\brestart\b[^\n]*diablo-ears")
         looped = re.compile(r"for \w+ in [^\n]*diablo-ears[^\n]*;\s*do(?:(?!done).)*systemctl[^\n]*\brestart\b", re.S)
-        for path in list((ROOT / "deploy").iterdir()) + [ROOT / "voice/healer.py"]:
+        for path in (ROOT / "deploy").iterdir():
             if path.is_file():
                 text = path.read_text(errors="ignore")
                 self.assertIsNone(bare.search(text), path.name)

@@ -178,8 +178,25 @@ class TestBrainCommand(BotCase):
         self.assertEqual(len(changed), 3)
 
     def test_model_follows_the_current_backend(self):
+        bot.apply_brain(["api", "fireworks-ai/glm"])
+        self.assertEqual(settings.get("llm_model"), "fireworks-ai/glm")
+
+    def test_a_retired_backend_changes_nothing(self):
+        bot.apply_brain(["claude", "opus"])
+        changed = bot.apply_brain(["opencode"])
+        self.assertEqual(settings.get("brain.backend"), "claude")
+        self.assertEqual(settings.get("brain.claude.model"), "claude-opus-5-6")
+        self.assertIn("retired", changed[0])
+
+    def test_a_stored_opencode_brain_runs_on_claude(self):
+        settings.set_setting("brain.backend", "opencode")
+        self.assertEqual(bot.brains.backend(), "claude")
+        self.assertEqual(settings.brain_backend(), "claude")
+
+    def test_a_model_after_a_retired_backend_is_not_applied(self):
+        bot.apply_brain(["claude", "opus"])
         bot.apply_brain(["opencode", "fireworks-ai/glm"])
-        self.assertEqual(settings.get("brain.opencode.model"), "fireworks-ai/glm")
+        self.assertEqual(settings.get("brain.claude.model"), "claude-opus-5-6")
 
 
 def _context():
