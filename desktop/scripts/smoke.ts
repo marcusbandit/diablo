@@ -114,10 +114,16 @@ if (process.platform === "win32") {
 }
 const startHub = () => Bun.spawn(["uv", "run", "-q", "--python", "3.12", "--no-project", "--with-requirements", needs, "web/dev/fakehub.py", "--host", "0.0.0.0", "--port", String(PORT), "--pace", "0.3", "--data", join(data, "hub")], { cwd: REPO, env, stdout: "ignore", stderr: Bun.file(join(SHOTS, "hub.log")) });
 let hub = startHub();
+/** uv runs the hub as a child of its own on Windows, which has to go along. */
+async function stopHub(): Promise<void> {
+  if (process.platform === "win32") await out(["taskkill", "/F", "/T", "/PID", String(hub.pid)]);
+  else hub.kill();
+  await hub.exited;
+}
 /** Linux without a desktop has nothing that shows notifications, so a stand-in does, and clicks them. */
 const shown: string[] = [];
 const desk = process.platform === "linux" ? Bun.spawn(["uv", "run", "-q", "--no-project", "--with", "dbus-fast", join(import.meta.dir, "notify-server.py")], { stdout: "pipe", stderr: "inherit" }) : null;
-if (desk) void (async () => { for await (const part of desk.stdout) shown.push(new TextDecoder().decode(part)); })();
+if (desk) void (async () => { for await (const part of desk.stdout as unknown as AsyncIterable<Uint8Array>) shown.push(new TextDecoder().decode(part)); })();
 if (desk) await until("the stand-in for the desktop", () => shown.length > 0, 60_000);
 start();
 try {
@@ -233,8 +239,7 @@ try {
   await until("the window to come back", () => q.evaluate(() => document.visibilityState === "visible"));
   check("starting it again brings the window up", (await second.exited) === 0);
 
-  hub.kill();
-  await hub.exited;
+  await stopHub();
   await q.evaluate(() => void setTimeout(() => location.reload(), 100));
   const at = (url: string) => fetch(`http://127.0.0.1:${DEBUG}/json`).then(async (r) => ((await r.json()) as { url: string }[]).some((t) => t.url.startsWith(url)));
   check("a hub that is away is said to be", await until("the page that says so", () => at("diablo-app:"), 40_000));
@@ -247,10 +252,13 @@ try {
   await (browser as Browser | null)?.close().catch(() => undefined);
   if (process.platform === "win32") await out(["taskkill", "/F", "/T", "/IM", "Diablo.exe"]);
   else await out(["pkill", "-f", data]);
-  hub.kill();
   desk?.kill();
-  await hub.exited;
-  rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+  await stopHub();
+  try {
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
+  } catch (e) {
+    console.log(String(e));
+  }
 }
 console.log(`\n${steps.filter((s) => s.startsWith("ok")).length} of ${steps.length} hold`);
 process.exit(process.exitCode ?? 0);
