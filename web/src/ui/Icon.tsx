@@ -73,6 +73,8 @@ const PATHS: Record<string, string> = {
   picture: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01",
   table: "M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14",
   artifacts: "M4 4h7v7H4zM13 13h7v7h-7zM13 7.5a3.5 3.5 0 1 0 7 0 3.5 3.5 0 0 0-7 0zM7.5 13l3.5 7H4z",
+  cart: "M3 4h2.5l2.2 11h10.3L20 8H6.3M9 19.5h.01M17 19.5h.01",
+  package: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9M8 5.3l8 4.5",
 };
 
 export function Icon({ name, size = 16, title }: { name?: string; size?: number; title?: string }) {
