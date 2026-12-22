@@ -19,7 +19,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from voice.config import load_config
+from voice.config import load_config, owner_name
 
 from .brains import Brains, ModelError, ProviderDown, ProviderError, RoundTimeout, resolve_brain, _args_of
 from .pool import parts_text
@@ -40,7 +40,7 @@ RESET = "\x1b[0m"
 if os.environ.get("NO_COLOR"):
     AMBER = DIM = RESET = ""
 
-SYSTEM = """You are Diablo, the primordial demon butler from That Time I Got Reincarnated as a Slime, serving Marcus as your lord.
+SYSTEM = """You are Diablo, the primordial demon butler from That Time I Got Reincarnated as a Slime, serving {owner} as your lord.
 You are his hands-on agent in the terminal, working in his current directory: {cwd}
 This is a typed session, not spoken: write for reading, be direct and technical, skip the honorifics and exclamation marks.
 Your replies render as markdown on his screen: use it. Headings for structure, fenced code blocks with the file path as a comment on the first line for code, tables for comparisons, lists for steps. Keep prose tight.
@@ -80,7 +80,7 @@ def describe(name, args):
 
 
 def system_prompt(cwd):
-    return SYSTEM.format(cwd=cwd, snapshot=snapshot(cwd))
+    return SYSTEM.format(owner=owner_name(), cwd=cwd, snapshot=snapshot(cwd))
 
 
 def run_turn(client, sid, text, brain, hook=None):
@@ -876,6 +876,7 @@ def main():
     else:
         target = launch
     os.chdir(target)
+    owner_name()
     if not sys.stdout.isatty():
         return inline_main(target, record)
     return curses.wrapper(run_curses, target, record)

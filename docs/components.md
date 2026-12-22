@@ -31,7 +31,11 @@ theirs off. The state is read again at most every 30 seconds: tools, panels and 
 themselves, while charter text and background loops follow on the next start of the hub.
 
 A tool of a component that is off is not offered. A call that names it anyway gets one line back
-saying which component it belongs to and what it lacks.
+saying which component it belongs to and what it lacks. Its routes all give the same answer: a 404 whose
+`detail` says that line and whose `X-Diablo-Off` header names the component. It takes no part in a turn
+either: its hooks, its plain orders and its replies to a line stay out, all but the hooks that keep what
+is stored right or watch what still runs (`KEPT` in hub/parts). A card he was shown before stays open and says why its part
+cannot carry it out. A standby answers for a part it lacks itself, since the main hub may have it. Listeners to `question` follow on the next start, as loops do.
 
 | Component | What it is | Needs | Brings |
 |---|---|---|---|
@@ -133,6 +137,9 @@ reference, `".file:name"` in the same folder:
 - `routes` is a FastAPI `APIRouter` with full paths such as `/v1/kettle`. The hub's token is asked
   for on every one. A route that answers without it goes in a second router, `open_routes`. A
   handler that wants to know who called takes `Depends(require_token)` from hub/web.py.
+- `setup` are the paths that answer before the part is set up, such as the first report that sets it up. `kept` are those that
+  answer also while it is switched off, because they hand over what is stored.
+  They are off with the rest once he switches the part off.
 - `writable` are the writes a standby takes over while the main hub is down, as `(method, path)` (`("*", "/v1/kettle/")` for everything below it), and
   `always_open` the paths it answers at any time (hub/duty.py). A read needs neither.
 - `loops` are coroutine functions without arguments, started with the hub while the part is on. They
@@ -219,6 +226,8 @@ reference, `".file:name"` in the same folder:
 - `replies` are the lines of his the part answers at once, before the brain has the turn, as `Reply(".said:boil", 90)`. The
   function gets a `Line` (hub/hisline.py) and answers with `line.reply(...)`, or with None when the line is not for it. It
   asks itself whether the line is `plain`, `alone` or an answer to something else. A lower order tries first.
+- `screens` are the pages the part adds to the app's menu, as `Screen("teas", "Teas", icon="cup", place=70)`, there while the
+  part has a place in the app. The web app draws the page of that id from `web/src/views/parts/<id>.tsx`, which it finds by looking.
 - `quick` names a `Quick` (hub/quick.py): the plain orders the part carries out at once, with no brain in
   it. It holds what Jev may pick for them, `picks`, which says whether a line is one, and `run`, which does
   it and answers with a `Done`, or with None when the brain should have the line.
@@ -266,7 +275,8 @@ What the brain reads about it stands in the folder's `charter.py`:
 - `charter=".charter:CHARTER"` names its passages, `(Passage("tools", "- The kettle is his."),)`. Each
   goes in the place its slot has in the body in hub/charter.py, `@slot tools`, and is there only while
   the part is on. The text may be a function of the parts that are on. `@if <slot>` around core text
-  keeps it only when some part fills that slot.
+  keeps it only when some part fills that slot. `@{slot}` inside a line of the core takes a few words of a part
+  the same way.
 - `packs` are its packs (hub/packs.py): `Pack(name="tea", what="making tea", when="he wants tea",
   text=".charter:TEA", tools=("kettle_*",))`. `what` is its line in the index, `when` is what Jev looks
   for. A part joins another part's pack by naming it, `packs=("food",)`, and the pack is there while

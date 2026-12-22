@@ -17,7 +17,7 @@ describe("skills", () => {
   });
 
   test("the page has its own address", () => {
-    expect(parseRoute("#/skills")).toEqual({ view: "skills" });
-    expect(routeHash({ view: "skills" })).toBe("#/skills");
+    expect(parseRoute("#/skills")).toEqual({ view: "part", id: "skills" });
+    expect(routeHash({ view: "part", id: "skills" })).toBe("#/skills");
   });
 });

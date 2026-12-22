@@ -79,7 +79,7 @@ test("the cadence starts with a capital, and one that comes once says so", () =>
 });
 
 test("the page has its own address", () => {
-  expect(parseRoute(routeHash({ view: "schedules" }))).toEqual({ view: "schedules" });
+  expect(parseRoute(routeHash({ view: "part", id: "schedules" }))).toEqual({ view: "part", id: "schedules" });
 });
 
 test("the times to send later are the ones still to come", () => {

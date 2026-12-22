@@ -1,10 +1,11 @@
 import functools
 import os
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
 
-from hub import localenv
+from hub import localenv, owner
 
 DEFAULTS = {
     "hub_url": localenv.get("DIABLO_HUB_URL"),
@@ -54,6 +55,22 @@ def gvoice_dir():
 @functools.cache
 def no_hub():
     sys.stderr.write("diablo: no hub address; set DIABLO_HUB_URL in ~/.config/diablo/local.env or hub_url in config.toml\n")
+
+
+@functools.cache
+def owner_name():
+    """What the prompts of this box call him: DIABLO_OWNER_NAME, else the first word of the name git commits
+    with here, else "your owner"."""
+    if owner.name():
+        return owner.name()
+    try:
+        found = subprocess.run(["git", "config", "--global", "user.name"], capture_output=True, text=True, timeout=5, check=False)
+        words = found.stdout.split() if found.returncode == 0 else []
+    except (OSError, subprocess.SubprocessError):
+        words = []
+    called = words[0] if words else owner.called()
+    sys.stderr.write(f"diablo: no owner's name; set DIABLO_OWNER_NAME in ~/.config/diablo/local.env. Until then he is {called}\n")
+    return called
 
 
 def load_config():
