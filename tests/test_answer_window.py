@@ -175,10 +175,9 @@ class TestBrainQuickPaths(unittest.TestCase):
             (brains, "conv_session", {"new": mock.AsyncMock(return_value=None)}),
             (brains.rolling, "enabled", {"return_value": False}),
             (brains.threads, "enabled", {"return_value": False}),
-            (brains.onscreen, "note", {"return_value": ""}),
-            (brains, "mail_note", {"return_value": ("", [])}),
+            (brains.turnnotes, "gather", {"return_value": []}),
+            (brains.turnnotes, "news", {"return_value": brains.turnnotes.News()}),
             (brains, "facts_note", {"return_value": None}),
-            (brains.japanese, "his_turn", {"return_value": False}),
         ]
         with contextlib.ExitStack() as stack:
             for target, name, kwargs in patches:

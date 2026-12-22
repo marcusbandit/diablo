@@ -144,6 +144,15 @@ reference, `".file:name"` in the same folder:
   - `calendar card`, `(variant)`: the calendar as a card for his desktop. It raises a ValueError with the reason when there is none.
   - `health records`, `(kinds, since, until)`: what a watch or phone recorded, for when he got up.
   - `last heard`, `()`: when he last spoke in the part's own conversation, or None.
+  - `turn note`, `(asked)`: a line for the brain on how things stand, as a `Note` with its place among the others
+    (hub/turnnotes.py). `news`, `()`: what he has not heard yet, as the line and a function that is told whether that
+    turn answered him.
+  - `tour`, `(conv, text)`: a note that turns the line into a tour of what the hub can do.
+  - `shown in turn`, `(conv, since, turn)`: the cards the tools of a turn showed him, each handed out once.
+  - `session servers`, `()`: MCP servers a claude session gets beside the hub's own, and `keep warm`, `()`: what to look
+    up again while nothing runs.
+  - `session watcher`, `(conv)`: makes an object whose `note(event)` gets every event of one session.
+  - `reminders open`, `()`: the reminders that came due and wait on him, for the brain.
   - `packs needed`, `(text, machine, state)`: the names of the packs a line needs for sure.
   - `rows replaced`, `()`: a standby got rows from the main hub, so what a part keeps in memory of them is old.
   - `phone command`, `async (spec)`: gives his phone a command and says how it went (hub/deliver.py).

@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import datetime as dt
 import time
 
-from hub import brains, db, duty, lockguard, mailack, mailbox, mailcodes, parcels, questions, settings, standing, think, tools
+from hub import brains, db, duty, lockguard, mailack, mailbox, mailcodes, parcels, questions, settings, standing, think, tools, turnnotes
 from hub.modules import jorbis, mail
 
 PEER = "robin@example.com"
@@ -659,10 +659,10 @@ class TestTelling(MailCase):
         self.important(2, "Contract to sign")
         self.poll()
         with mock.patch.object(duty, "is_standby", return_value=False):
-            self.assertEqual(brains.mail_note("main", False, lockguard.Guard(restricted=True)), ("", []))
-            self.assertEqual(brains.mail_note("mail-task-3", False, lockguard.Guard()), ("", []))
-            self.assertEqual(brains.mail_note("main", True, lockguard.Guard()), ("", []))
-            self.assertIn("Contract to sign", brains.mail_note("main", False, lockguard.Guard())[0])
+            self.assertEqual(turnnotes.news("main", False, lockguard.Guard(restricted=True)).text, "")
+            self.assertEqual(turnnotes.news("mail-task-3", False, lockguard.Guard()).text, "")
+            self.assertEqual(turnnotes.news("main", True, lockguard.Guard()).text, "")
+            self.assertIn("Contract to sign", turnnotes.news("main", False, lockguard.Guard()).text)
 
 
 class TestAcknowledged(MailCase):
@@ -690,13 +690,16 @@ class TestAcknowledged(MailCase):
         self.baseline()
         self.important(2, "Contract to sign")
         self.poll()
-        text, ids = mailbox.note_for_turn()
-        self.assertIn("Contract to sign", text)
+        standby = mock.patch.object(duty, "is_standby", return_value=False)
+        standby.start()
+        self.addCleanup(standby.stop)
+        news = turnnotes.news("main", False, lockguard.Guard())
+        self.assertIn("Contract to sign", news.text)
         self.assertEqual(mailbox.note_for_turn(), ("", []))
-        brains.mail_heard(ids, False)
-        text, ids = mailbox.note_for_turn()
-        self.assertIn("Contract to sign", text)
-        brains.mail_heard(ids, True)
+        news.heard(False)
+        news = turnnotes.news("main", False, lockguard.Guard())
+        self.assertIn("Contract to sign", news.text)
+        news.heard(True)
         self.reopen()
         mailbox._held.clear()
         self.assertEqual(mailbox.note_for_turn(), ("", []))

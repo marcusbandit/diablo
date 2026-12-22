@@ -7,7 +7,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import agent, charter, coach, db, intro, japanese, lockguard, mcp_server, personas, tools
+from hub import agent, brains, charter, coach, db, intro, japanese, lockguard, personas, tools
 
 DAY = 86400
 NOW = 1_800_000_000
@@ -97,10 +97,10 @@ class TestWords(unittest.TestCase):
         self.assertEqual(japanese.words_in("ok, arigatou"), ["ありがとう"])
 
     def test_mail_and_scheduled_turns_are_not_his(self):
-        self.assertFalse(japanese.his_turn("approved mail task"))
-        self.assertFalse(japanese.his_turn("scheduled task"))
-        self.assertTrue(japanese.his_turn("telegram"))
-        self.assertTrue(japanese.his_turn("voice"))
+        self.assertFalse(brains.his_turn("approved mail task"))
+        self.assertFalse(brains.his_turn("scheduled task"))
+        self.assertTrue(brains.his_turn("telegram"))
+        self.assertTrue(brains.his_turn("voice"))
 
     def test_english_is_not_japanese(self):
         for line in ("Can you set a timer for ten minutes", "I want to go to Kobe", "ok thanks"):

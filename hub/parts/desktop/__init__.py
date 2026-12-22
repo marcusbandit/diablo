@@ -37,6 +37,8 @@ PART = Part(
         "action proactive": "...proactive:answer",
         "persona asking": "...checkins:persona_of",
         "screen event": "...onscreen:observe",
+        "turn note": ".turns:note",
+        "tour": "...showcase:note",
         "drawing draw_diagram": "...diagram:page",
         "at desk": "...checkins:at_desk",
         "speaking up": "...proactive:config",

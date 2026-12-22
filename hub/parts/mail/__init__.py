@@ -52,6 +52,7 @@ PART = Part(
         ),
     ),
     hooks={
+        "news": ".turns:news",
         "action mail": ".asked:decide",
         "restart reasons": ".asked:restart_reasons",
         "instead of Gmail": "...mailtools:instead_of_gmail",

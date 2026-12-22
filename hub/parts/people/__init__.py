@@ -11,6 +11,7 @@ PART = Part(
     ),
     modules=(Module("people", "...modules.people", order=100),),
     tools=TOOLS,
+    hooks={"shown in turn": "...modules.people:claim"},
     packs=(
         Pack(
             name="people",

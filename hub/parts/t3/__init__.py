@@ -14,6 +14,9 @@ PART = Part(
     charter=".charter:CHARTER",
     packs=PACKS,
     hooks={
+        "session servers": "...t3link:mcp_servers",
+        "keep warm": "...t3link:refresh_tools",
+        "session watcher": "...autowatch:Watcher",
         "pack questions": ".packs:ask",
         "pack picks": ".packs:pick",
         "packs needed": ".packs:needed",

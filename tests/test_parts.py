@@ -25,11 +25,11 @@ from hub.part import Loop, Pack, Part, Tool
 
 HUB = ROOT / "hub"
 LEFT = {
-    "core imports a part": 23,
+    "core imports a part": 13,
     "a part imports one it does not need": 0,
-    "modules in an import cycle": 58,
+    "modules in an import cycle": 51,
     "files outside their part": 89,
-    "tool names in the core": 30,
+    "tool names in the core": 29,
     "setting keys in the core": 19,
     "tables in the core": 0,
     "routes in the core": 1,
@@ -294,7 +294,7 @@ class TestParts(unittest.TestCase):
         for part in parts.PARTS:
             for name in part.hooks:
                 word, _, rest = name.partition(" ")
-                calls = [f'hooks("{name}")', f'ask("{name}"', *([f'hooks(f"{word} ', f'ask(f"{word} '] if rest else [])]
+                calls = [f'hooks("{name}")', f'ask("{name}"', f'ask, "{name}"', *([f'hooks(f"{word} ', f'ask(f"{word} '] if rest else [])]
                 self.assertTrue(any(call in asked for call in calls), f"{part.id}: nobody asks {name}")
                 self.assertTrue(f"`{name}`" in written or f"`{word} <" in written, f"{part.id}: docs/components.md does not name {name}")
 

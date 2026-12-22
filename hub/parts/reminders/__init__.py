@@ -14,6 +14,8 @@ PART = Part(
     charter=".charter:CHARTER",
     loops=(Loop("due reminders", "...duereminders:run"), Loop("schedules", ".schedules:run")),
     hooks={
+        "turn note": ".turns:note",
+        "reminders open": "...duereminders:open_note",
         "notice": "...duereminders:notice",
         "card question": "...duereminders:card_question",
         "question": "...duereminders:on_question",

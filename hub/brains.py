@@ -17,8 +17,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import busy as busy_turns
-from . import agent, autowatch, character, claudeauth, claudeusage, coach, context, cues, db, duereminders, events, footprint, japanese, jev, lockguard, models, modules, onscreen, packs, parts, personas, questions, replycheck, rolling, route, sentences, settings, duty, streamer, t3link, threads, upcoming, usage, voicebook, llm
-from . import followup, intro, learn, quick, showcase, skillbook, tools
+from . import agent, character, claudeauth, claudeusage, context, cues, db, events, footprint, jev, lockguard, models, packs, parts, personas, questions, replycheck, rolling, route, sentences, settings, duty, streamer, threads, turnnotes, usage, llm
+from . import followup, intro, learn, quick, skillbook, tools
 
 logger = logging.getLogger(__name__)
 
@@ -260,8 +260,13 @@ def mcp_config(conv, turn_key="main", persona=None, asks=None):
             "env": env,
         }
     }
-    servers.update(t3link.mcp_servers())
+    servers.update(part_servers())
     return {"mcpServers": servers}
+
+
+def part_servers():
+    """The MCP servers the parts give a session beside the hub's own."""
+    return {name: server for hook in parts.hooks("session servers") for name, server in hook().items()}
 
 
 def write_private(path, text):
@@ -275,56 +280,6 @@ def write_private(path, text):
 def host_line():
     role = ", standby" if duty.is_standby() else ""
     return f"[running on {socket.gethostname()}{role}]"
-
-
-def mail_note(conv, machine, guard):
-    """Important mail the owner has not opened and parcels that moved, for a turn he is part of. Never on a locked screen, where someone else
-    may hear it, never on the standby, and never in a turn of its own that a mail started. Each mail is named once,
-    ever (hub/mailack.py)."""
-    if machine or guard.restricted or str(conv).startswith("mail-") or duty.is_standby():
-        return "", []
-    notes, ids = [], []
-    try:
-        from . import mailbox
-
-        text, mail_ids = mailbox.note_for_turn()
-        if text:
-            notes.append(text)
-            ids.extend(mail_ids)
-    except Exception:
-        logger.exception("unread mail note failed")
-    try:
-        from . import parcels
-
-        text, step_ids = parcels.note_for_turn()
-        if text:
-            notes.append(text)
-            ids.extend(f"p{step_id}" for step_id in step_ids)
-    except Exception:
-        logger.exception("parcel note failed")
-    return "\n".join(notes), ids
-
-
-def mail_heard(ids, said):
-    """After the turn: mail it named counts as heard when it answered, and comes back next turn when it did not."""
-    if not ids:
-        return
-    mail_ids = [i for i in ids if not str(i).startswith("p")]
-    step_ids = [int(str(i)[1:]) for i in ids if str(i).startswith("p")]
-    try:
-        from . import mailbox
-
-        if mail_ids:
-            mailbox.heard(mail_ids) if said else mailbox.unheard(mail_ids)
-    except Exception:
-        logger.exception("could not record the mail the turn named")
-    try:
-        from . import parcels
-
-        if step_ids:
-            parcels.heard(step_ids) if said else parcels.unheard(step_ids)
-    except Exception:
-        logger.exception("could not record the parcels the turn named")
 
 
 def prefix(origin, notes=None):
@@ -417,6 +372,11 @@ def collect_shown(turn, tool, arguments):
         turn.drawings.append(agent.clean_object(drawn))
 
 
+def shown_in_turn(conv, since, turn):
+    """What the tools of the turn showed him, such as photos, each handed to one turn only."""
+    return [shown for hook in parts.hooks("shown in turn") for shown in hook(conv, since, turn)]
+
+
 def refresh_panels(turn):
     if turn.modules:
         events.publish({"kind": "panel", "modules": list(dict.fromkeys(turn.modules + ["today"]))})
@@ -483,7 +443,7 @@ class ClaudeSession:
         self.effort_level = ""
         self.spent = {}
         self.stray_texts = []
-        self.watcher = autowatch.Watcher(conv)
+        self.watchers = [watcher(conv) for watcher in parts.hooks("session watcher")]
         # Set on a side session that answered but still runs a background command: what it reports goes to the app.
         self.lingers = False
         # Whether the turn going on still takes another line of his: from the CLI taking its message
@@ -742,8 +702,10 @@ class ClaudeSession:
 
     def note_system(self, event):
         """Keeps which background commands the CLI still runs, which it names whenever that changes, and
-        forgets what the session held once the CLI compacted it. A T3 thread it launched is watched."""
-        self.watcher.note(event)
+        forgets what the session held once the CLI compacted it. The parts that
+        follow a session see every event."""
+        for watcher in self.watchers:
+            watcher.note(event)
         if event.get("type") != "system":
             return
         if event.get("subtype") == "background_tasks_changed":
@@ -1240,7 +1202,7 @@ async def run_deep(conv, text, images, decision, guard, persona=None, needed=())
     try:
         asked = questions.claim(conv, time.time() + 60, asking)
         reply = questions.put(reply, asked)
-        asked = asked + modules.people.claim(conv, started, asking)
+        asked = asked + shown_in_turn(conv, started, asking)
         await delivery.deliver(reply, "report", origin=DEEP_ORIGIN, **({"objects": asked} if asked else {}),
                                meta={"did": did, "pushed": False, "deep": True, "persona": personas.of(persona)})
     except Exception:
@@ -1442,8 +1404,9 @@ async def keep_warm():
     """Keep the main session spawned and current so a message never pays the cold start."""
     if backend() != "claude" or lock(MAIN).locked() or not duty.serving() or not executable("claude"):
         return
-    await asyncio.to_thread(t3link.mcp_servers)
-    background(asyncio.to_thread(t3link.refresh_tools))
+    await asyncio.to_thread(part_servers)
+    for hook in parts.hooks("keep warm"):
+        background(asyncio.to_thread(hook))
     if laned(MAIN):
         lanes = lanes_for(MAIN)
         async with lock(MAIN):
@@ -1843,37 +1806,18 @@ async def ask(conv, text, origin="telegram", images=None, on_step=None, **kwargs
             del inflight[conv]
 
 
+NOT_HIS = ("approved mail task", SCHEDULED_ORIGIN)
+
+
+def his_turn(origin):
+    """Whether he wrote or said the line himself, not a mail or a scheduled task run for him."""
+    return str(origin or "").strip().lower() not in NOT_HIS
+
+
 def spoken(origin):
     from . import character
 
     return character.spoken(origin)
-
-
-def practice_now():
-    """(whether coach mode is on, whether a workout is open), each False when it cannot be read."""
-    from .modules import workout
-
-    states = []
-    for name, state in (("coach mode", coach.coaching), ("the open workout", workout.training)):
-        try:
-            states.append(bool(state()))
-        except Exception:
-            logger.exception("could not read %s", name)
-            states.append(False)
-    return states
-
-
-def japanese_note(said):
-    """The turn's [japanese coach] note while coach mode is on (hub/coach.py), else its chance
-    [japanese] note (hub/japanese.py) over his green words, or "" when they cannot be read."""
-    put = None if duty.is_standby() else settings.set_setting
-    try:
-        if coach.coaching():
-            return coach.note(said, put=put)
-        return japanese.note(said, put=put, green=coach.green_words())
-    except Exception:
-        logger.exception("could not read the Japanese level")
-        return ""
 
 
 def wants_beat(text):
@@ -2016,7 +1960,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                              machine=machine, **({"pick": pick} if pick else {}))
         if needs_context:
             notes = [CONTEXT_NOTE] + list(notes or [])
-        tour = None if machine else showcase.note(conv, text)
+        tour = None if machine else parts.ask("tour", conv, text)
         if tour:
             notes = [tour] + list(notes or [])
             asked = None
@@ -2086,33 +2030,22 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     pre["guarded"] = time.time()
     if guard.line:
         notes = [guard.line] + list(notes or [])
-    screen_line = await asyncio.to_thread(onscreen.note)
-    if screen_line:
-        notes = list(notes or []) + [screen_line]
     guest_line = character.guest_line(origin)
     if guest_line:
         notes = [guest_line] + list(notes or [])
     live_line = streamer.line(lockguard.kind_of(origin))
     if live_line:
         notes = [live_line] + list(notes or [])
-    his_own = not machine and not guest_line and japanese.his_turn(origin)
-    due_line = await asyncio.to_thread(duereminders.open_note) if his_own else ""
-    if due_line:
-        notes = list(notes or []) + [due_line]
-    plan_line = await asyncio.to_thread(upcoming.note) if his_own else ""
-    if plan_line:
-        notes = list(notes or []) + [plan_line]
-    vibes = voicebook.vibes_line(persona) if spoken(origin) and not machine else ""
-    if vibes:
-        notes = list(notes or []) + [vibes]
-    nihongo = "" if machine or not japanese.his_turn(origin) else await asyncio.to_thread(japanese_note, said)
-    if nihongo:
-        notes = list(notes or []) + [nihongo]
+    noted = await asyncio.to_thread(turnnotes.gather, turnnotes.Asked(
+        conv=conv, text=said, persona=persona, machine=machine, his=not machine and his_turn(origin), aloud=spoken(origin),
+        guest=bool(guest_line)))
+    if noted:
+        notes = list(notes or []) + [note.text for note in noted]
     needed = []
     if chosen == "claude" and packs.enabled():
-        coaching, training = await asyncio.to_thread(practice_now)
-        needed = packs.forced(text, machine, nihongo=nihongo, coaching=coaching, training=training,
-                              handoff=bool(decision is not None and decision.handoff and not tour)) + packs.picked(answer)
+        needed = await asyncio.to_thread(packs.forced, text, machine, noted=[note.about for note in noted if note.about],
+                                         handoff=bool(decision is not None and decision.handoff and not tour))
+        needed += packs.picked(answer)
         own = personas.brain_key(conv, persona)
         if quiet:
             needed = list(dict.fromkeys(needed + last_needed[own]))
@@ -2124,9 +2057,9 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         else:
             launch_deep(conv, text, images, decision, guard, persona, needed)
             notes = [DEEP_NOTE] + list(notes or [])
-    waiting_mail, mail_ids = await asyncio.to_thread(mail_note, conv, machine, guard)
-    if waiting_mail:
-        notes = list(notes or []) + [waiting_mail]
+    news = await asyncio.to_thread(turnnotes.news, conv, machine, guard)
+    if news.text:
+        notes = list(notes or []) + [news.text]
     if picked is not None:
         pre["picked"] = started + picked.ms / 1000 if picked.ms else time.time()
     if picked is not None and picked.attach:
@@ -2152,12 +2085,12 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         try:
             joined = await join_turn(earlier, guard, build_content(prefix(shown_origin or origin, told) + "\n" + text, images), line)
         except BaseException:
-            mail_heard(mail_ids, False)
+            news.heard(False)
             if handover:
                 give_back_handover(conv, handover)
             raise
         if joined:
-            mail_heard(mail_ids, joined is True)
+            news.heard(joined is True)
             if handover and joined is not True:
                 give_back_handover(conv, handover)
             turn = Turn(backend="claude", model=decision.model if decision is not None else "",
@@ -2283,7 +2216,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             if turn.backend != "claude" and turn.text:
                 turn.text = await replycheck.whole(turn.text)
     except BaseException:
-        mail_heard(mail_ids, False)
+        news.heard(False)
         if handover:
             give_back_handover(conv, handover)
         raise
@@ -2299,7 +2232,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                 lanes_for(conv).fill_soon()
             except RuntimeError:
                 pass
-    mail_heard(mail_ids, bool(turn.text) and not turn.error)
+    news.heard(bool(turn.text) and not turn.error)
     if handover and turn.error and not turn.text:
         give_back_handover(conv, handover)
     turn.did = turn.did or did_for(turn)
@@ -2313,9 +2246,9 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     except Exception:
         logger.exception("could not claim the questions of the turn")
     try:
-        turn.objects = list(turn.objects) + modules.people.claim(conv, started, asking)
+        turn.objects = list(turn.objects) + shown_in_turn(conv, started, asking)
     except Exception:
-        logger.exception("could not claim the photos the turn showed")
+        logger.exception("could not claim what the turn showed")
     if filed:
         turn.threads = list(picked.attach)
         threads.touched(picked.attach)

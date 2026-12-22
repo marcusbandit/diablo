@@ -11,7 +11,7 @@ PART = Part(
     ),
     tools=TOOLS,
     charter=".charter:CHARTER",
-    hooks={"packs needed": ".packs:needed", "last heard": ".store:coach_last_line", "clip judged": "...practice:heard_him",
+    hooks={"turn note": ".turns:note", "packs needed": ".packs:needed", "last heard": ".store:coach_last_line", "clip judged": "...practice:heard_him",
         "coaching": "...coach:coaching",
         "green words": "...coach:green_words",
         "practice words": "...practice_aids:words",

@@ -26,5 +26,6 @@ PART = Part(
             order=90,
         ),
     ),
+    hooks={"turn note": ".turns:note"},
     doc="docs/voice.md",
 )
