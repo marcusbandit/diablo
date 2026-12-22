@@ -6,6 +6,7 @@ CREATE INDEX coach_lines_client ON coach_lines (client_id)
 CREATE INDEX coach_lines_session ON coach_lines (session, id)
 CREATE INDEX creatine_doses_day ON creatine_doses (day)
 CREATE INDEX creatine_doses_meal ON creatine_doses (meal_id)
+CREATE INDEX gate_calls_digest ON gate_calls (digest)
 CREATE INDEX groceries_state ON groceries (state, key)
 CREATE INDEX health_records_kind ON health_records (kind, start)
 CREATE INDEX japanese_said_word ON japanese_said (word, at)
@@ -32,6 +33,7 @@ index sqlite_autoindex_connection_calls_1
 index sqlite_autoindex_connection_tools_1
 index sqlite_autoindex_connections_1
 index sqlite_autoindex_devices_1
+index sqlite_autoindex_gate_calls_1
 index sqlite_autoindex_health_records_1
 index sqlite_autoindex_japanese_cards_1
 index sqlite_autoindex_japanese_words_1
@@ -72,6 +74,7 @@ CREATE TABLE creatine_doses ( id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT
 CREATE TABLE devices ( id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, token_hash TEXT UNIQUE, created REAL, last_seen REAL, revoked REAL, parent INTEGER )
 CREATE TABLE fact_marks ( fact_id INTEGER PRIMARY KEY, heard INTEGER, stated INTEGER, sources TEXT, let_go REAL, reason TEXT, replaced_by INTEGER, edited REAL )
 CREATE TABLE facts ( id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, text TEXT, tags TEXT )
+CREATE TABLE gate_calls ( question TEXT PRIMARY KEY, digest TEXT NOT NULL, created REAL NOT NULL, used REAL )
 CREATE VIRTUAL TABLE gone_fts USING fts5(body, tokenize = 'unicode61 remove_diacritics 2')
 table gone_fts_config
 table gone_fts_content
