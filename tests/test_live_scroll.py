@@ -1,4 +1,4 @@
-"""Scrolling to something by its name, and slowly until he says stop (voice/live.py, voice/rolling.py)."""
+"""Scrolling to something by its name, and slowly until he says stop (voice/modules/live/live.py, voice/rolling.py)."""
 
 import threading
 from types import SimpleNamespace
@@ -7,7 +7,8 @@ from unittest import mock
 import pytest
 from test_live import Talk, thing, window
 
-from voice import hands, live, reflex, rolling
+from voice import hands, reflex, rolling
+from voice.modules.live import live
 
 
 @pytest.mark.parametrize("said,words,way", [

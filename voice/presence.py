@@ -17,6 +17,8 @@ from pathlib import Path
 
 from hub import personas
 
+from . import platform
+
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "diablo"
 FILE = STATE_DIR / "presence.json"
 KEEP = 3
@@ -49,6 +51,9 @@ def _file_lock():
 
 
 def _write(cards, **more):
+    """Nothing is kept while no overlay draws them."""
+    if not platform.standing().overlay.draws():
+        return
     try:
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         tmp = FILE.with_suffix(".tmp")

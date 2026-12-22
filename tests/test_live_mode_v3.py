@@ -13,7 +13,9 @@ import pytest
 
 from hub import context as hub_context
 from hub import livewords as hub_livewords
-from voice import clap, deskmode, ears, ears_api, hands, live, liveaudit, liveclauses, livedesk, liveplan, livequeue, liverules, timeline
+from voice.modules.live import clap
+from voice import deskmode, ears, ears_api, hands, liveaudit, timeline
+from voice.modules.live import live, liveclauses, livedesk, liveplan, livequeue, liverules
 
 
 class FakeClock:

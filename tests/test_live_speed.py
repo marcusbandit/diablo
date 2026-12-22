@@ -3,7 +3,8 @@
 import time
 from unittest import mock
 
-from voice import desktop, hands, live, liveaudit, liveclauses, shortcuts
+from voice import desktop, hands, liveaudit, shortcuts
+from voice.modules.live import live, liveclauses
 
 
 def test_a_key_combo_is_held_for_a_short_gap_not_a_quarter_second():

@@ -1,4 +1,4 @@
-"""The ears' end of a live session: how it starts, whose words reach it, and what becomes of a line (voice/livedesk.py)."""
+"""The ears' end of a live session: how it starts, whose words reach it, and what becomes of a line (voice/modules/live/livedesk.py)."""
 
 import json
 import sys
@@ -9,7 +9,8 @@ from unittest import mock
 import numpy as np
 import pytest
 
-from voice import ears, livedesk, livewords, timeline
+from voice import ears, livewords, timeline
+from voice.modules.live import livedesk
 
 BLOCK = np.full(1280, 0.5, dtype=np.float32)
 

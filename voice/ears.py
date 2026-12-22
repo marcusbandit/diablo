@@ -38,7 +38,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 
-from . import burst, captions, caught, chime, clap, clips, commands, deskmode, duck, echo, tour, ears_api, endturn, feedback, floor, goeson, hubaway, hubclient, jevfast, kokoro, livedesk, mouth, nearmiss, ownsound, ownvoice, panel, phrases, platform, practice, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, tls, voiceid, wake, window
+from . import burst, captions, caught, chime, clips, commands, deskmode, duck, echo, tour, ears_api, endturn, feedback, floor, goeson, hubaway, hubclient, jevfast, kokoro, modules, mouth, ownsound, ownvoice, panel, phrases, platform, practice, presence, quick, recordings, speakers, stt, surroundings, timeline, tls, voiceid, wake, window
 from . import spoken as kept
 from . import livewords, visuals, whole
 from . import state as vstate
@@ -46,6 +46,9 @@ from hub import cues, feelings, owner, personas, sentences
 from hub import visuals as hubvisuals
 from .dictation import NAME as DIABLO_SAID
 from .config import load_config
+from .platform import standing
+
+clap, livedesk, nearmiss = modules.Later("modules.live.clap"), modules.Later("modules.live.livedesk"), modules.Later("modules.nearmiss.nearmiss")
 
 # Either name as Whisper spells it: Diablo's spellings, and Milim's (Melim, Mellim, Milym...).
 SAID_NAME = re.compile(f"(?:{DIABLO_SAID.pattern})|(?:{personas.SAID[personas.MILIM].pattern})", re.I)
@@ -199,16 +202,53 @@ REPORT = None
 _last_state = None
 
 
+def screen_lock():
+    """locked or unlocked, as the hub's lock guard counts it (hub/lockguard.py); empty when nothing here can say."""
+    try:
+        return {True: "locked", False: "unlocked"}.get(standing().lock.secured(), "")
+    except Exception as error:
+        log.debug("the screen lock could not be read: %s", error)
+        return ""
+
+
+def still_locked():
+    """Whether a locked screen is locked yet. The compositor alone can say so, which costs one short call."""
+    try:
+        if standing().lock.locked():
+            return True
+    except Exception as error:
+        log.debug("the compositor could not be asked about the lock: %s", error)
+    return screen_lock() == "locked"
+
+
+def within(seconds, look, late):
+    """What a look says, or `late` when it takes longer. It ends by itself then, and what waited goes on."""
+    said = []
+    worker = threading.Thread(target=lambda: said.append(look()), name="hub-report-look", daemon=True)
+    worker.start()
+    worker.join(seconds)
+    return said[0] if said else late
+
+
 class HubReport:
     """Tells the hub the ears' state on every change and every few seconds, so the hub can tell when it is safe to restart.
-    A state the hub has not heard of lately counts as unknown there, which blocks a restart."""
+    A state the hub has not heard of lately counts as unknown there, which blocks a restart.
+
+    The screen lock goes along. The hub trusts "locked" until the next report is due, so while it is locked the
+    screen is looked at every LOOK_S and an unlock is told at once. It trusts "unlocked" for seconds only, counted
+    from the stamp of its last answer, so while he talks it gets a second report with the stamp of the first.
+    A look that hangs never holds the state back: after LATE_S the report goes without the lock."""
 
     EVERY_S = 15.0
+    LOOK_S = 2.0
+    LATE_S = 1.0
+    TURN = ("waking", "listening", "thinking")
     GUESTS_FRESH_S = 60.0
 
     def __init__(self, cfg):
         self.cfg = cfg
         self.guests, self.told_at = None, 0.0
+        self.lock, self.stamp = "", ""
         self.changed = threading.Event()
         self.stopped = False
         self.thread = threading.Thread(target=self._run, name="hub-report", daemon=True)
@@ -216,12 +256,29 @@ class HubReport:
 
     def _run(self):
         while not self.stopped:
-            self.changed.wait(self.EVERY_S)
+            self._wait()
             self.changed.clear()
-            if not self.stopped:
-                found = hubclient.report_ears(self.cfg, _last_state or "asleep")
-                if found is not None:
-                    self.guests, self.told_at = found.get("guests"), time.monotonic()
+            if self._tell() and self.lock == "unlocked" and _last_state in self.TURN:
+                self._tell()
+
+    def _wait(self):
+        """Until the state changes, a report is due, or a locked screen opens."""
+        due = time.monotonic() + self.EVERY_S
+        while self.lock == "locked" and time.monotonic() + self.LOOK_S < due:
+            if self.changed.wait(self.LOOK_S) or not within(self.LATE_S, still_locked, True):
+                return
+        self.changed.wait(max(0.0, due - time.monotonic()))
+
+    def _tell(self):
+        """One report. Whether the hub took it and gave a stamp, so a look from now on can be told as fresh."""
+        self.lock = within(self.LATE_S, screen_lock, "")
+        if self.stopped:
+            return False
+        found = hubclient.report_ears(self.cfg, _last_state or "asleep", **({"lock": self.lock, "stamp": self.stamp} if self.lock else {}))
+        self.stamp = str((found or {}).get("stamp") or "")
+        if found is not None:
+            self.guests, self.told_at = found.get("guests"), time.monotonic()
+        return bool(self.stamp)
 
     def alone(self):
         """Whether the hub said lately that no guests are over. Not knowing counts as guests."""
@@ -471,40 +528,6 @@ class Mic:
                 self.queue.get_nowait()
             except queue.Empty:
                 return
-
-
-class DictationWatch:
-    """Knows whether Marcus is dictating, or was in the last couple of seconds.
-
-    The dictation daemon (gvoice) shares the mic. Its name in a dictated sentence must
-    never wake him, including the name said just as dictation stops, so a wake counts
-    only when dictation has been idle for QUIET_S.
-    """
-
-    QUIET_S = 2.0
-
-    def __init__(self, cfg, poll=0.25):
-        import threading
-
-        self.cfg, self.poll = cfg, poll
-        self.last_busy = 0.0
-        threading.Thread(target=self._watch, name="dictation-watch", daemon=True).start()
-
-    def _watch(self):
-        while True:
-            try:
-                status = stt.dictation_status(self.cfg)
-                if status.get("listening") or status.get("phase") not in (None, "idle"):
-                    self.last_busy = time.monotonic()
-            except FileNotFoundError:
-                log.info("no dictation daemon set up; not watching for it")
-                return
-            except Exception:
-                pass
-            time.sleep(self.poll)
-
-    def busy(self):
-        return time.monotonic() - self.last_busy < self.QUIET_S
 
 
 class Ambient:
@@ -1552,7 +1575,7 @@ def early_local(words, loop=False, named=True):
         return {"local": "name"}
     if commands.wants_dictation(words):
         return {"local": "dictate"}
-    if not loop and livedesk.wanted(words, named=named):
+    if not loop and modules.on("live") and livedesk.wanted(words, named=named):
         return {"local": "live"}
     intent = commands.loop_intent(words, active=loop)
     if intent == ("stop" if loop else "start"):
@@ -1685,7 +1708,7 @@ def keep_unpasted(cfg, text, what):
 def card_line(text, tl):
     """A command for the workout card on screen ("start the timer", "snooze this"): carried out at
     once, with the words to say, or None when no card is up or the line is not one."""
-    card = workcard.handle(text)
+    card = modules.line(text)
     if card is None:
         return None
     words, answer = card
@@ -2914,7 +2937,7 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
         own = own_voice(cfg, tap, slack, **({"mine": went["mine"]} if went is not None else {}))
         live = live_words(cfg, tl, slack=slack)
         bridge = None
-        if not window and went is None and not in_loop and not locked():
+        if not window and went is None and not in_loop and modules.on("live") and not locked():
             bridge = livedesk.LazyDesk(lambda: livedesk.Desk(lambda clip: talk_ok(clip, settings.get(), sound_slack(tap))))
             live.desk = bridge
         heard = record(mic, cfg, after, vad, start_audio=lead,
@@ -3038,7 +3061,7 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
         tl.note(outcome="name again" if in_loop else "name alone, listening")
         tl.drop_live(noise=True)
         return True
-    if not quiet and not in_loop and livedesk.wanted(text, named=not window and went is None):
+    if not quiet and not in_loop and modules.on("live") and livedesk.wanted(text, named=not window and went is None):
         if bridge is not None and tl.live is not None:
             bridge.drop(tl.live.id)
         OPEN_MIC["paused"] = False
@@ -3607,6 +3630,8 @@ def set_live_muted(muted=None):
 
 
 def request_live_mode(on=None):
+    if not modules.on("live"):
+        return False
     with _live_lock:
         target = (not LIVE_STATE["active"]) if on is None else bool(on)
         LIVE_STATE["want"] = target
@@ -4105,7 +4130,8 @@ def run():
             tap = ears["tap"]
             return tap.level(0.2) if tap is not None else 0.0
 
-        dictation = DictationWatch(cfg)
+        dictation = modules.start(cfg).get("dictation")
+        atexit.register(modules.stop)
         controller = ears_api.Controller(live, start_session, listening, set_listening,
                                          mic.take_level, speaker_level,
                                          on_wait=SETUP_ASKED.set, on_offer=offer, busy=busy, on_clip=play_clips,
@@ -4466,7 +4492,7 @@ def keep_wake(clip, label, word=None, info=None, heard_at=None):
 
 
 def keep_near_miss(audio, about, tap=None):
-    """A sound that came near a name, kept for Marcus to judge (voice/nearmiss.py), on a thread of its
+    """A sound that came near a name, kept for Marcus to judge (voice/modules/nearmiss/nearmiss.py), on a thread of its
     own so the mic loop never waits for the disk. Not while guests are over, or when the speakers
     carried the same sound. True when it is being kept."""
     if REPORT is None or not REPORT.alone():
@@ -4477,6 +4503,15 @@ def keep_near_miss(audio, about, tap=None):
         return False
     threading.Thread(target=nearmiss.save, args=(audio, about), name="near-miss", daemon=True).start()
     return True
+
+
+class NoMisses:
+    """What stands in for the collector while near misses are switched off."""
+
+    def drop(self):
+        pass
+
+    feed = refused = flush = lambda self, *_, **__: None
 
 
 EXPIRE_CHECK_S = 600.0
@@ -4721,9 +4756,10 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
     autolearn_at = time.monotonic() + AUTOLEARN_CHECK_S
     expire_at = time.monotonic()
     ambient = Ambient()
-    near = nearmiss.Collector(keep=lambda audio, about: keep_near_miss(audio, about, ears["tap"]))
+    misses = modules.on("nearmiss")
+    near = nearmiss.Collector(keep=lambda audio, about: keep_near_miss(audio, about, ears["tap"])) if misses else NoMisses()
     while True:
-        if time.monotonic() >= expire_at:
+        if misses and time.monotonic() >= expire_at:
             expire_at = time.monotonic() + EXPIRE_CHECK_S
             threading.Thread(target=nearmiss.expire, name="near-miss-expiry", daemon=True).start()
         controller.handover()
@@ -4779,7 +4815,7 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
             highs.clear()
             set_state("asleep", loop=False)
             continue
-        if (vad is not None and not GOING.active and open_mic_on(settings.get())
+        if (vad is not None and not GOING.active and modules.on("live") and open_mic_on(settings.get())
                 and not OPEN_MIC["paused"] and time.monotonic() >= OPEN_MIC["retry_at"]
                 and not open_mic_guarded(dictation)):
             outcome = live_loop(mic, settings, speaker, vad, detector, ears["tap"], dictation, open_mic=True)

@@ -69,7 +69,9 @@ def seed():
     store.set_gate("task_board", ["list_cards"], store.ALLOW, seen)
     servers["board.example.com"].tools[0]["description"] = "Every card with its column, its due date and who has it."
     links.check("task_board")
+    from hub import db, questions
     from hub.parts.connections import gateway
 
     gateway.use("notes-add_note", {"text": "Water the fern\nand the cactus", "tags": ["plants", "home"], "due": "2027-01-04"}, gateway.Turn(conv="notes-demo"))
+    db.add_message("fleet", "assistant", "I will note it down once you say yes.", {"section": "projects", "objects": [questions.public(questions.pending("notes-demo")[0])]})
     asking.propose(store.add("Photo folder", store.STDIO, '["photo-server", "--folder", "holiday pictures"]', "none", enabled=False))

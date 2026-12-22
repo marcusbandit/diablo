@@ -133,7 +133,7 @@ export function collect(needs: Need[] | null, questions: Question[], tasks: Task
 }
 
 /** Whether a row, with one line for each field and none of the text, shows all of what a yes does. */
-const inBrief = (a?: Approval): boolean => !a?.body && (a?.fields ?? []).every((f) => f.label.length <= 10 && f.value.length <= 32);
+const inBrief = (a?: Approval): boolean => !a?.body && (a?.fields ?? []).every((f) => f.label.length <= 10 && f.value.length <= 32 && /^[ -~]*$/.test(f.label + f.value));
 
 /** One the den can answer with a tap: a single pick among a few short options. */
 export function simple(ask: Ask): boolean {
