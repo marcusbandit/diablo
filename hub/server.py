@@ -22,7 +22,7 @@ from . import answering as answering_mod
 from . import replies
 from . import deviceask, pairask
 from . import talk
-from . import agent, answerwindow, approval, brains, busy, character, claudeauth, closing, components, cutoffs, db, deskcan, devices, duty, events, feelings, files, flights, furigana, grams, hearing, hisline, intro, jev, llm, load, lockguard, loops, memory, modules, needs, permissions, personas, questions, readmarks, releases, revision, sections, selfrestart, sentences, standing, stt, sumup, tasks, threads, tts, usage, voicetimes
+from . import agent, answerwindow, approval, brains, busy, character, claudeauth, closing, components, cutoffs, db, deskcan, devices, duty, events, feelings, files, flights, furigana, grams, hearing, hisline, intro, jev, llm, load, lockguard, loops, memory, modules, needs, outside, permissions, personas, questions, readmarks, releases, revision, sections, selfrestart, sentences, standing, stt, sumup, tasks, threads, tts, usage, voicetimes
 from . import backup, cues, fleet, transcripts
 from . import notices
 from . import owner
@@ -1134,6 +1134,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         notes = [*(notes or []), *filter(None, [beside["closed" if shut else "note"]])] or None
     if attached:
         file_notes, file_images = files.for_turn(attached, text)
+        written = any(record["media_type"] not in files.IMAGE_TYPES for record in attached)
         notes = list(notes or []) + file_notes
         images = images + file_images
     his_line = question is None and edited is None and spoken_turn(source, body.persona)
@@ -1159,6 +1160,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     try:
         turn = await brains.ask(conv, said, origin=origin, notes=notes, persona=persona,
                                 images=images or None, on_step=on_step, message_id=user_id, arrived=arrived,
+                                **({"untrusted": outside.FILE} if attached and written else {}),
                                 **({"shown_origin": shown} if shown != origin else {}),
                                 **({"thread_hint": hint} if hint else {}),
                                 **({"intro_gate": gate} if gate is not None else {}),
@@ -1361,7 +1363,7 @@ def ask_question(body: QuestionIn, caller: dict = Depends(require_token)):
     except (TypeError, ValueError):
         ttl_s = None
     try:
-        return {"question": questions.public(questions.ask(conv, arguments, origin=origin, ttl_s=ttl_s, turn=turn, persona=persona, **toolcall.gate.noted(arguments, guard)))}
+        return {"question": questions.public(questions.ask(conv, arguments, origin=origin, ttl_s=ttl_s, turn=turn, persona=persona, **outside.noted(arguments, guard)))}
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
 
@@ -1375,6 +1377,7 @@ class GateIn(BaseModel):
     persona: str = ""
     message: Optional[int] = None
     workspace: str = ""
+    cwd: str = ""
 
 
 @app.post("/v1/gate/run")
@@ -1404,7 +1407,7 @@ def check_gated(body: GateIn, caller: dict = Depends(require_token)):
     ctx = toolcall.Call(brain="session", conv=body.conv, guard=body.guard, persona=body.persona or told.get("persona") or None,
                         turn=body.turn or told.get("turn") or None)
     own = toolcall.tools.BY_NAME.get(body.tool)
-    verdict = toolcall.gate.clear(own, body.arguments, ctx) if own else toolcall.gate.check(body.tool, body.arguments, ctx)
+    verdict = toolcall.gate.clear(own, body.arguments, ctx) if own else toolcall.gate.check(body.tool, body.arguments, ctx, body.cwd)
     return {"run": verdict.run, "said": verdict.said}
 
 

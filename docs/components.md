@@ -343,7 +343,7 @@ reference, `".file:name"` in the same folder:
   the brain something a stranger can write has it**: a page, a mail, a chat, an invitation, a shop, a transcript. From then on
   the turn is marked (hub/outside.py): a call that changes something runs only when his own words ask for it, and else puts
   up a card that says where the text came from. A tool with `locked=True`, such as the lights, and everything that is `READ` stay free. The
-  mark ends with his next own line.
+  mark lasts an hour from the last thing read, over his next lines too: what those ask for is his own words.
 - `unasked=True` is for what the brain does by itself, such as keeping a fact: in a marked turn, a call his words do not ask
   for is left undone with no card.
 - A turn the hub starts itself says what it stands on: `brains.ask(..., order="what he asked for, in his words",
