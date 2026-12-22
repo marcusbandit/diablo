@@ -96,6 +96,9 @@
    "guests",
    "connection_propose",
    "streamer_mode",
+   "browser_open",
+   "browser_read",
+   "browser_look",
    "focus_window",
    "desk_call",
    "play_at_desk",
@@ -228,6 +231,9 @@
    "guests",
    "connection_propose",
    "streamer_mode",
+   "browser_open",
+   "browser_read",
+   "browser_look",
    "focus_window",
    "desk_call",
    "play_at_desk",
@@ -365,6 +371,9 @@
    "guests",
    "connection_propose",
    "streamer_mode",
+   "browser_open",
+   "browser_read",
+   "browser_look",
    "artifact_create",
    "artifact_update",
    "artifact_read",
@@ -3396,6 +3405,52 @@
    }
   },
   {
+   "name": "browser_open",
+   "description": "Opens a web page in your own browser, an ordinary Chrome with its own logins, and reads it: the words in order, and each link, button and field with a mark such as [e12]. For a page Alex names, one that needs a login, or one WebFetch cannot read. It only opens public pages, never his home network. Opening a page never changes anything for him.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "address": {
+      "type": "string",
+      "description": "the page, such as https://example.com/menu"
+     }
+    },
+    "required": [
+     "address"
+    ]
+   }
+  },
+  {
+   "name": "browser_read",
+   "description": "Reads the page that is open in your browser again, as it is now: another part of a long one, or only the lines that hold the words in find.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "part": {
+      "type": "integer",
+      "description": "which part of a long page, 1 by default"
+     },
+     "find": {
+      "type": "string",
+      "description": "words that have to be on a line, such as opening hours"
+     }
+    }
+   }
+  },
+  {
+   "name": "browser_look",
+   "description": "Takes a picture of the page that is open in your browser, for when how it looks is the question, such as a chart, a map or a photo. The answer names a file; Read it to see the picture. Words are quicker with browser_read.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "whole": {
+      "type": "boolean",
+      "description": "the page from top to bottom instead of its first screen"
+     }
+    }
+   }
+  },
+  {
    "name": "focus_window",
    "description": "Focus a window on Alex's desktop by its app name or part of its title, when he says focus, switch to or go to an app. Uses real workspace keybinds and smooth pointer motion only (never hyprctl dispatch). It never stages, centers or resizes anything.",
    "inputSchema": {
@@ -4200,6 +4255,7 @@
         "japanese",
         "voice",
         "fleet",
+        "browser",
         "people",
         "artifacts",
         "t3-pulls",
