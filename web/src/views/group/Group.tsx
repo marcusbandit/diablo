@@ -175,7 +175,7 @@ export function Group() {
               </div>
             ) : null}
             {room.lines.map((line) => (
-              <Line key={line.id} line={line} tone={tone(line.who)} />
+              <Line key={line.id} line={line} tone={line.who === "diablo" || line.who === "him" ? undefined : tone(line.who)} />
             ))}
             {leaving ? (
               <article className="msg user pending">

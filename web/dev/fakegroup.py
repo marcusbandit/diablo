@@ -19,6 +19,8 @@ def ready(pace=1.0):
         await asyncio.sleep(0.8 * pace)
         await on_step("reminders_list" if who == "milim" else "calendar_list")
         await asyncio.sleep(1.6 * pace)
+        if "which one do you mean" in line or line.startswith("desk lamp"):
+            return brains.Turn(text="The desk lamp is on.", backend="claude")
         if "lamp" in line:
             questions.ask(conv, {"header": "Lamp", "question": "Which one do you mean?", "options": ["Desk lamp", "Shelf strip"]}, turn=key, persona=who)
             return brains.Turn(text="There are two.", backend="claude")
