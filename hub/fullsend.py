@@ -43,7 +43,7 @@ def _claude(target):
     target = target if isinstance(target, dict) else {}
     named = [str(target.get(key) or "").lower() for key in ("providerInstanceId", "driverKind", "model")]
     named = [value for value in named if value]
-    return not named or any("claude" in value or value in ("opus", "sonnet", "haiku") for value in named)
+    return not named or any("claude" in value or "opus" in value for value in named)
 
 
 def arguments(name, given):
