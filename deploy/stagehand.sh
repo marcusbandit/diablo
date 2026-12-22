@@ -5,7 +5,6 @@
 # themselves, this catches everything else.
 
 STATE="$HOME/.local/state/diablo"
-here="$(dirname "$(readlink -f "$0")")"
 mkdir -p "$STATE"
 exec > >(tee -a "$STATE/stagehand-color.log") 2>&1
 
@@ -25,6 +24,6 @@ while true; do
     ensure_unit "$unit"
   done
   ensure_unit ydotoold.service
-  "$here/tmux-start.sh" 2>/dev/null || true
+  "$HOME/Projects/diablo/deploy/tmux-start.sh" 2>/dev/null || true
   sleep 10
 done
