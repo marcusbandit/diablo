@@ -11,6 +11,7 @@ import { parseFlight, shortDate } from "../src/lib/flight";
 import { ago, countdown, resetsIn } from "../src/lib/format";
 import { blocksOf, hearWords, mergeMessages, newClientId, panelTouched, patchQuestion, stepsOf } from "../src/lib/messages";
 import { standing } from "../src/lib/versions";
+import { PAGE_SANDBOX, pageDoc, readFrame, readsAhead, stillDoc, tame } from "../src/lib/sandbox";
 import { roomsKept, roomsShown, wakesRoom } from "../src/lib/rooms";
 import { parseRoute, routeHash } from "../src/lib/route";
 import { tokensCss, type TokenFile } from "../src/lib/tokens";
@@ -335,5 +336,51 @@ describe("how his Japanese sounds", () => {
     const phrase = { moras: [], drop: false, his: [], held: [0.1, 0.05, 0.1], off: [1] } as TonePhrase;
     expect(beats({ kind: "late" }, phrase)).toEqual([]);
     expect(beats({ kind: "short" }, phrase)[1]).toBeCloseTo(1 / 3);
+  });
+});
+
+describe("the sandbox of an artifact page (web/test/sandbox.py proves it in real browsers)", () => {
+  const style = { getPropertyValue: () => "#000" };
+  const frame = {};
+  test("the page never gets the app's origin", () => {
+    expect(PAGE_SANDBOX).not.toContain("same-origin");
+    expect(PAGE_SANDBOX).not.toContain("navigation");
+    expect(PAGE_SANDBOX).not.toContain("popups");
+  });
+  test("the policy and the prelude come first, on one line", () => {
+    const doc = pageDoc("<script>mine()</script>", style);
+    expect(doc.indexOf("Content-Security-Policy")).toBeLessThan(doc.indexOf("<script>"));
+    expect(doc.split("\n")).toHaveLength(1);
+    // Only Chrome sees the page in the source: Firefox would fetch from it ahead of the policy.
+    expect(pageDoc("<script>mine()</script>", style, false)).toEndWith("</script><script>mine()</script>");
+    expect(["Mozilla/5.0 (X11) Gecko/20100101 Firefox/162.0", "Version/26.0 Safari/605.1.15", "", "HeadlessChrome/150.0"].map(readsAhead)).toEqual([true, true, true, false]);
+    expect(doc).not.toContain("mine()</script>");
+    expect(doc).toEndWith('("\\u003cscript>mine()\\u003c/script>")</script>');
+    expect(stillDoc("<p>x</p>", style)).not.toContain("script");
+    expect(stillDoc(`<img srcset="a"><img/SRCSET = b>srcset`, style)).toEndWith(`<img data-srcset="a"><img/data-srcset = b>srcset`);
+  });
+  test("links and frames become harmless, and nothing else changes", () => {
+    expect(tame(`<LINK rel=x><link/><iframe src=a></iframe><linked><link-x>a < link &lt;link`)).toBe(
+      `<base data-tag="link" rel=x><base data-tag="link"/><x-iframe src=a></x-iframe><linked><link-x>a < link &lt;link`,
+    );
+    expect(tame(`<p>it's <b title="<link>" onclick='i<frame'>`)).toBe(`<p>it's <b title="&lt;link>" onclick='i&lt;frame'>`);
+    expect(tame(`<script>i<frame</script><script type="x/shader">i<frame</script>`)).toBe(`<script>i<\\u0066rame</script><script type="x/shader">i<\uE000frame</script>`);
+    expect(tame(`<template shadowrootmode=closed><script>x.shadowRootMode</script>`)).toBe(`<template data-shadowrootmode=closed><script>x.\\u0073hadowRootMode</script>`);
+  });
+  test("a drawing may move, but not an address into a link", () => {
+    const moved = (name: string) => stillDoc(`<set attributeName=${name}>`, style).endsWith(`<set data-attributeName=${name}>`);
+    expect(["href", `"href"`, "'xlink:href'", `" HREF "`, "a:href", `"&#104;ref"`, `"h&#x72;ef"`].map(moved)).not.toContain(false);
+    expect(["width", `"stroke-width"`, `'xlink:title' `, `"d"/`].map(moved)).not.toContain(true);
+  });
+  test("only the frame itself is heard, and only as text", () => {
+    const from = (data: unknown, source: unknown = frame) => readFrame({ source, data }, frame);
+    expect(from({ artifact: 1, kind: "error", text: " x is not defined ", line: 3 })).toEqual({ kind: "error", text: "x is not defined", line: 3 });
+    expect(from({ artifact: 1, kind: "error", text: "a".repeat(9000), line: "3" })).toEqual({ kind: "error", text: "a".repeat(500), line: 0 });
+    expect(from({ artifact: 1, kind: "error", text: "x" }, {})).toBeNull();
+    expect(readFrame({ source: null, data: { artifact: 1, kind: "error", text: "x" } }, null)).toBeNull();
+    expect(from({ artifact: 1, kind: "link", url: "https://example.com/a" })).toEqual({ kind: "link", url: "https://example.com/a" });
+    for (const url of ["javascript:alert(1)", "data:text/html,x", "/app/", "file:///x", `https://example.com/${"a".repeat(2000)}`, 4])
+      expect(from({ artifact: 1, kind: "link", url })).toBeNull();
+    for (const data of [null, "x", 4, {}, { kind: "error", text: "x" }, { artifact: 1, kind: "save" }]) expect(from(data)).toBeNull();
   });
 });

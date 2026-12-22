@@ -1,11 +1,11 @@
-import type { Target } from "../../lib/draft";
+import { changes, type Target } from "../../lib/draft";
 import { spokenText } from "../../lib/spoken";
 import { Icon } from "../../ui/Icon";
 import { nameOf } from "../chat/Quote";
 import { WORDS } from "../chat/words";
 
 export function TargetBar({ target, onClear }: { target: Target; onClear: () => void }) {
-  const editing = target.kind === "edit";
+  const editing = changes(target);
   const label = editing ? WORDS.editing : target.message.role === "user" ? WORDS.replyingToSelf : WORDS.replyingTo(nameOf(target.message));
   const clear = editing ? WORDS.cancelEdit : WORDS.cancelReply;
   return (

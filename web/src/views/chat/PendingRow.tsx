@@ -5,7 +5,7 @@ import { SentFiles } from "../attach/Sent";
 import { WORDS } from "./words";
 
 /** A line of his that the hub has not answered yet and does not show. */
-export function PendingRow({ line, onRetry, onDrop }: { line: Outgoing; onRetry: () => void; onDrop: () => void }) {
+export function PendingRow({ line, onRetry, onDrop }: { line: Pick<Outgoing, "text" | "ts" | "state" | "error" | "files">; onRetry: () => void; onDrop: () => void }) {
   const failed = line.state === "failed";
   return (
     <article className={`msg user pending ${line.state}`}>
@@ -18,7 +18,7 @@ export function PendingRow({ line, onRetry, onDrop }: { line: Outgoing; onRetry:
         <SentFiles files={line.files ?? []} />
         {failed ? (
           <div className="sendfail" role="status">
-            <span title={line.error}>{WORDS.notSent}</span>
+            <span title={line.error}>{line.error === "restarted" ? WORDS.restarted : WORDS.notSent}</span>
             <button type="button" className="button small" onClick={onRetry}>
               <Icon name="retry" size={14} /> {WORDS.retry}
             </button>
