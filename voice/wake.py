@@ -1439,7 +1439,7 @@ def meta(word=None):
 
 def share(cfg=None, progress=print):
     """Hands the hub what the phone needs to hear his names the way these ears do: openWakeWord's
-    two feature models and every trained name with its threshold (hub/wakepack.py). Returns the
+    two feature models and every trained name with its threshold (hub/parts/phone/wakepack.py). Returns the
     names sent. Raises httpx errors when the hub refuses or cannot be reached."""
     import httpx
     from openwakeword.utils import download_models

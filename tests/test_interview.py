@@ -274,12 +274,14 @@ class TestServer(Base):
         self.assertEqual((made["from"], made["state"]), ("a thread", "queued"))
         interview.tick(desk=lambda now: self.where, say=self.say)
         ask = mock.AsyncMock()
-        with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"):
+        with mock.patch.object(server.brains, "ask", ask), mock.patch("hub.events.publish") as told:
             response = self.client.post("/v1/chat", headers=HEADERS,
                                         json={"text": "When my friends are on it", "source": "voice"})
         self.assertEqual(response.status_code, 200)
         body = response.json()
         ask.assert_not_called()
+        self.assertIn({"kind": "turn", "section": body["section"], "source": "voice", "state": "done", "id": body["id"]},
+                      [call.args[0] for call in told.call_args_list])
         self.assertEqual((body["backend"], body["say"], body["interview"]),
                          ("interview", "Which friends would join first?", made["id"]))
         got = self.client.get(f"/v1/interviews/{made['id']}", headers=HEADERS).json()
@@ -299,7 +301,7 @@ class TestServer(Base):
     def test_a_resent_spoken_answer_gets_the_stored_reply(self):
         self.client.post("/v1/interviews", headers=HEADERS, json={"questions": QUESTIONS})
         interview.tick(desk=lambda now: self.where, say=self.say)
-        with mock.patch.object(server, "publish"):
+        with mock.patch("hub.events.publish"):
             first = self.client.post("/v1/chat", headers=HEADERS,
                                      json={"text": "Daily", "source": "voice", "client_id": "c1"}).json()
             again = self.client.post("/v1/chat", headers=HEADERS,
@@ -309,7 +311,7 @@ class TestServer(Base):
 
     def test_a_typed_answer_and_cancel(self):
         made = self.client.post("/v1/interviews", headers=HEADERS, json={"questions": QUESTIONS}).json()
-        with mock.patch.object(server, "publish"):
+        with mock.patch("hub.events.publish"):
             typed = self.client.post(f"/v1/interviews/{made['id']}/answer", headers=HEADERS, json={"text": "Daily"})
         self.assertEqual(typed.json()["say"], "Which friends would join first?")
         with mock.patch.object(interview, "save_answers", return_value={"ok": True, "path": None}), \
