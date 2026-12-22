@@ -191,12 +191,14 @@
   list-style: none;
 }
 
-.talk-line {
+.talk-lines .talk-line {
   display: grid;
+  grid-template-columns: minmax(0, auto);
   gap: 2px;
   max-width: 82%;
   padding: 9px 14px;
   border-radius: var(--nod-radius-lg);
+  border: 0;
   background: var(--nod-surface-subtle);
   overflow-wrap: anywhere;
 }
@@ -207,16 +209,16 @@
   font-weight: 500;
 }
 
-.talk-line.they {
+.talk-lines .they {
   align-self: flex-start;
 }
 
-.talk-line.he {
+.talk-lines .he {
   align-self: flex-end;
   background: color-mix(in srgb, var(--diablo) 20%, transparent);
 }
 
-.talk-line.owner {
+.talk-lines .owner {
   background: color-mix(in srgb, var(--listening) 20%, transparent);
 }
 
@@ -224,7 +226,10 @@
   color: var(--muted);
 }
 
-.talk-note {
+.talk-lines .talk-note {
+  display: block;
+  padding: 0;
+  border: 0;
   align-self: center;
   color: var(--faint);
   font-size: 13px;

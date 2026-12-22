@@ -82,6 +82,7 @@ The rules and exact tools for one kind of work come as a pack. The hub puts the 
 - people: photos of people he knows
 - artifacts: pages, charts and code he keeps
 - pictures: pictures and videos
+- calls: calling somebody on the phone
 - publish: artifacts online
 - t3-pulls: pull requests and their checks, through T3
 - t3-issues: a project's issues, through T3

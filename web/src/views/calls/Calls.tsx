@@ -190,7 +190,7 @@ function Abroad({ found, busy, change }: { found: Found; busy: boolean; change: 
 }
 
 const OPEN = ["waiting", "calling", "talking"];
-const paid = (call: PhoneCall): string => (call.cost !== null ? euros(call.cost) : fill(W.about, { price: euros(call.expected) }));
+const paid = (call: PhoneCall): string => (call.cost !== null ? `€${call.cost.toFixed(2)}` : fill(W.about, { price: euros(call.expected) }));
 
 /** One call of the past. A tap opens what was said. */
 function Past({ call, now }: { call: PhoneCall; now: number }) {

@@ -15,6 +15,7 @@ from ..dialogue import holding, summing
 from ..dialogue import store as said
 from . import asking, providers, store
 from .asking import Asked
+from .tools import THEIRS
 
 log = logging.getLogger("diablo.calls")
 
@@ -179,7 +180,7 @@ async def over(row, state, cost, problem, why=""):
     if row["dialogue"]:
         await said.written(said.note, row["dialogue"], result=text)
     changed()
-    await deliver.deliver(text, "report", origin=row["asked"].get("where", {}).get("origin") or "", client_id=f"call-{row['id']}")
+    await deliver.deliver(text, "report", origin=row["asked"].get("where", {}).get("origin") or "", client_id=f"call-{row['id']}", meta={"brought": THEIRS} if found else None)
 
 
 def unsaid(row, state):
