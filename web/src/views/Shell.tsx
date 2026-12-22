@@ -192,6 +192,7 @@ export function Shell() {
       <SectionView
         key={section.id}
         section={section}
+        route={route.view === "section" ? route : {}}
         turn={turns[section.id]}
         sections={sections}
         go={goSection}

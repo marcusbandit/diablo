@@ -164,7 +164,7 @@ export class Hub {
   }
 
   /** Everything said on every channel, one page oldest first; `before` pages back from an id. */
-  history(ask: { q?: string; before?: number; limit?: number; channel?: string; persona?: string } = {}): Promise<HistoryPage> {
+  history(ask: { q?: string; before?: number; limit?: number; channel?: string; persona?: string; section?: string } = {}): Promise<HistoryPage> {
     const q = new URLSearchParams();
     for (const [name, value] of Object.entries(ask)) if (value) q.set(name, String(value));
     return this.request("GET", `/v1/history?${q}`, undefined, { timeoutMs: 20_000 });

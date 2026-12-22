@@ -22,11 +22,15 @@ import { useStream } from "./chat/useStream";
 import { WORDS } from "./chat/words";
 import { Working } from "./chat/Working";
 import { Composer } from "./Composer";
+import { FindBar } from "./find/FindBar";
+import { useJump } from "./find/useJump";
+import { closePanel, usePanel as useOpenPanel } from "./palette/store";
 import type { Turn } from "./turns";
 
 /** One room: its conversation, the composer and its panel. Shell keys it by room, so it starts fresh in each. */
 export function SectionView({
   section,
+  route,
   turn,
   sections,
   go,
@@ -34,6 +38,8 @@ export function SectionView({
   onOpenApprovals,
 }: {
   section: Section;
+  /** Where the address points; a new object on every visit. */
+  route: { at?: number };
   turn: Turn | undefined;
   sections: Section[];
   go: (sectionId: string) => void;
@@ -43,7 +49,7 @@ export function SectionView({
   const { hub } = useHub();
   const toast = useToast();
   const id = section.id;
-  const chat = useConversation(id);
+  const chat = useConversation(id, route.at);
   const { messages, old, loaded, more, older, asks, again, waiting, saying, loadOlder, refresh, retry, drop } = chat;
   const { panel, put: putPanel, shown: hasPanel } = usePanel(section);
   const [showPanel, setShowPanel] = useState(false);
@@ -53,7 +59,11 @@ export function SectionView({
   const [target, setTarget] = useState<Target | null>(saved.target);
   const [picks, setPicks] = useState<Picks>({});
   const kept = useRef(saved.aside);
-  const { stream, inner, onScroll, follow, hold, away, toBottom } = useStream([messages, chat.pending, chat.spoken, turn, loaded, again], () => loadOlder(hold));
+  const scroll = useStream([messages, chat.pending, chat.spoken, turn, loaded, again], () => loadOlder(hold), !chat.newer, chat.loadNewer);
+  const { stream, inner, onScroll, follow, hold, away } = scroll;
+  const { latest: toLatest, find } = useJump(route, chat, scroll);
+  const finding = useOpenPanel() === "find";
+  useEffect(() => () => closePanel("find"), []);
 
   useEffect(() => {
     saveDraft(id, { text: draft, target, aside: kept.current });
@@ -156,6 +166,8 @@ export function SectionView({
     const leaving = waiting.filter((p) => p.state === "sending" && p.edits != null).map((p) => p.edits as number);
     return standing(messages, leaving).filter((m) => m.id !== again);
   }, [messages, waiting, again]);
+  // Back at an old message, the page does not reach the end, and what stands there waits too.
+  const ending = chat.newer ? { waiting: [], saying: [], turn: undefined } : { waiting, saying, turn };
   const busy = !!turn || again !== null || chat.pending.some((p) => p.state === "sending");
   const rows = useMemo(() => arrange(visible, old.length ? mergeMessages(old, messages) : messages, picks), [visible, old, messages, picks]);
 
@@ -166,30 +178,33 @@ export function SectionView({
         <div className="sectionbody">
           <div className="chatcol">
             <AskBanner asks={asks} onReview={onOpenApprovals} />
-            <div className="stream" ref={stream} onScroll={onScroll}>
-              <div className="streaminner" ref={inner}>
-                {loaded && !more ? <div className="streamstart">The start of {section.name}</div> : null}
-                {older ? <div className="streamstart">Reading older messages</div> : null}
-                <Rows rows={rows} busy={busy} on={on} />
-                {waiting.map((p) => (
-                  <PendingRow key={p.clientId} line={p} onRetry={() => send(p)} onDrop={() => drop(p.clientId)} />
-                ))}
-                {saying.map((s) => (
-                  <SpokenRow key={s.clientId} line={s} />
-                ))}
-                {turn ? <Working turn={turn} /> : null}
-                {loaded && !visible.length && !waiting.length && !saying.length && !turn ? (
-                  <div className="emptystate">
-                    <span className="face" style={{ maskImage: `url("${restingFace}")` }} />
-                    <h2>How may I help, sir?</h2>
-                  </div>
+            <div className="streambox">
+              {finding ? <FindBar room={id} onFound={find} /> : null}
+              <div className="stream" ref={stream} onScroll={onScroll}>
+                <div className="streaminner" ref={inner}>
+                  {loaded && !more ? <div className="streamstart">The start of {section.name}</div> : null}
+                  {older ? <div className="streamstart">Reading older messages</div> : null}
+                  <Rows rows={rows} busy={busy} on={on} />
+                  {ending.waiting.map((p) => (
+                    <PendingRow key={p.clientId} line={p} onRetry={() => send(p)} onDrop={() => drop(p.clientId)} />
+                  ))}
+                  {ending.saying.map((s) => (
+                    <SpokenRow key={s.clientId} line={s} />
+                  ))}
+                  {ending.turn ? <Working turn={ending.turn} /> : null}
+                  {loaded && !visible.length && !waiting.length && !saying.length && !turn ? (
+                    <div className="emptystate">
+                      <span className="face" style={{ maskImage: `url("${restingFace}")` }} />
+                      <h2>How may I help, sir?</h2>
+                    </div>
+                  ) : null}
+                </div>
+                {away || chat.newer ? (
+                  <button type="button" className="tolatest" onClick={toLatest} title={WORDS.toLatest} aria-label={WORDS.toLatest}>
+                    <Icon name="down" size={18} />
+                  </button>
                 ) : null}
               </div>
-              {away ? (
-                <button type="button" className="tolatest" onClick={toBottom} title={WORDS.toLatest} aria-label={WORDS.toLatest}>
-                  <Icon name="down" size={18} />
-                </button>
-              ) : null}
             </div>
             <Composer
               value={draft}

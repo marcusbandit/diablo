@@ -12,6 +12,7 @@ export const WORDS = {
     act_theme_dark: "Switch to dark mode",
     act_sidebar: "Toggle sidebar",
     act_shortcuts: "Show keyboard shortcuts",
+    act_find: "Find in conversation",
     act_stop: "Stop reply",
     act_intro: "Open introduction",
   },
@@ -86,6 +87,15 @@ export const WORDS = {
     last: "Last used {ago}",
     failed: "Approvals did not load",
     retry: "Try again",
+  },
+  find: {
+    open: "Find in conversation",
+    placeholder: "Find in conversation",
+    none: "No matches",
+    count: "{n} of {total}",
+    next: "Next match",
+    previous: "Previous match",
+    close: "Close",
   },
 };
 

@@ -9,16 +9,19 @@ import { standing, unread } from "../../lib/versions";
 
 const PAGE = 60;
 const OLDER = 40;
+const AROUND = 30;
 export const SOURCE = "web";
 
 /** One room's conversation: its messages, the lines on their way out and what waits for his answer. */
-export function useConversation(id: string) {
+export function useConversation(id: string, at?: number) {
   const { hub, link } = useHub();
   const toast = useToast();
   const [messages, setMessages] = useState<Message[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [more, setMore] = useState(false);
   const [older, setOlder] = useState(false);
+  /** Newer messages exist that are not on the page: he jumped back to an old one. */
+  const [newer, setNewer] = useState(false);
   const [pending, setPending] = useState<Outgoing[]>(() => readOutbox(id));
   const [again, setAgain] = useState<number | null>(null);
   const [old, setOld] = useState<Message[]>([]);
@@ -27,10 +30,39 @@ export function useConversation(id: string) {
   const current = useRef(id);
   const lastId = useRef(0);
   const flying = useRef(new Set<string>());
+  const start = useRef(at);
+  const behind = useRef(false);
+  const reading = useRef(0);
+  const paging = useRef(false);
+  behind.current = newer;
   const now = useRef({ messages, pending });
   now.current = { messages, pending };
   current.current = id;
   lastId.current = messages.length ? messages[messages.length - 1].id : 0;
+
+  /** Reads the newest page, or the one around a message, in place of what is there. */
+  const open = useCallback(
+    async (around?: number) => {
+      const mine = ++reading.current;
+      const back = around ? AROUND : PAGE;
+      try {
+        const [page, after] = await Promise.all([
+          hub.messages(id, { limit: back, ...(around ? { before: around + 1 } : {}) }),
+          around ? hub.messages(id, { after: around, limit: AROUND }) : [],
+        ]);
+        if (current.current !== id || mine !== reading.current) return;
+        const last = after.length < AROUND;
+        setMessages([...page, ...after]);
+        setMore(page.length >= back);
+        setNewer(!last);
+        if (last) setPending((p) => stillOpen(p, [...page, ...after], flying.current));
+      } catch (e) {
+        toast(errorText(e), "fail");
+      }
+      if (current.current === id) setLoaded(true);
+    },
+    [hub, id, toast],
+  );
 
   useEffect(() => {
     setMessages([]);
@@ -40,20 +72,8 @@ export function useConversation(id: string) {
     setAsks([]);
     setLoaded(false);
     setMore(false);
-    hub.messages(id, { limit: PAGE }).then(
-      (page) => {
-        if (current.current !== id) return;
-        setMessages(page);
-        setMore(page.length >= PAGE);
-        setLoaded(true);
-        setPending((p) => stillOpen(p, page, flying.current));
-      },
-      (e) => {
-        setLoaded(true);
-        toast(errorText(e), "fail");
-      },
-    );
-  }, [hub, id, toast]);
+    open(start.current);
+  }, [open]);
 
   useEffect(() => writeOutbox(id, pending), [id, pending]);
 
@@ -78,6 +98,7 @@ export function useConversation(id: string) {
   useEffect(loadAsks, [loadAsks]);
 
   const refresh = useCallback(async () => {
+    if (behind.current) return;
     const after = lastId.current;
     try {
       const fresh = await hub.messages(id, after ? { after } : { limit: PAGE });
@@ -94,7 +115,7 @@ export function useConversation(id: string) {
    * may have answered one whose request was cut off. */
   const settle = useCallback(async () => {
     const open = new Set(now.current.pending.map((x) => x.clientId));
-    if (!open.size) return;
+    if (!open.size || behind.current) return;
     const mine = now.current.messages.filter((m) => m.role === "user" && open.has(clientIdOf(m) ?? ""));
     const from = Math.min(lastId.current + 1, ...mine.map((m) => m.id));
     const rows = await hub.messages(id, { after: from - 1, limit: 200 });
@@ -160,10 +181,28 @@ export function useConversation(id: string) {
     [hub, id, messages, more, older, toast],
   );
 
+  /** Reads one page on, while he is back at an old message. */
+  const loadNewer = useCallback(async () => {
+    const mine = reading.current;
+    if (!behind.current || paging.current) return;
+    paging.current = true;
+    try {
+      const page = await hub.messages(id, { after: lastId.current, limit: OLDER });
+      if (current.current !== id || mine !== reading.current) return;
+      setMessages((have) => mergeMessages(have, page));
+      setNewer(page.length >= OLDER);
+    } catch (e) {
+      toast(errorText(e), "fail");
+    } finally {
+      paging.current = false;
+    }
+  }, [hub, id, toast]);
+
   const send = useCallback(
     async (line: Pick<Outgoing, "text"> & Partial<Outgoing>) => {
       const text = line.text.trim();
       if (!text) return;
+      if (behind.current) await open();
       const { clientId = newClientId(), attachments, edits, replyTo } = line;
       const out: Outgoing = { clientId, text, ts: Date.now() / 1000, state: "sending", attachments, edits, replyTo };
       const others = (p: Outgoing[]) => p.filter((x) => x.clientId !== clientId);
@@ -186,7 +225,7 @@ export function useConversation(id: string) {
         flying.current.delete(clientId);
       }
     },
-    [hub, id, refresh, settle],
+    [hub, id, open, refresh, settle],
   );
 
   /** Asks the same thing again. The reply it replaces stays, as an earlier version. */
@@ -220,12 +259,15 @@ export function useConversation(id: string) {
     loaded,
     more,
     older,
+    newer,
     asks,
     pending,
     spoken,
     waiting,
     saying: spoken.filter((s) => !sent.has(s.clientId)),
+    open,
     loadOlder,
+    loadNewer,
     refresh,
     send,
     retry,
