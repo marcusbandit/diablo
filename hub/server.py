@@ -1134,7 +1134,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         notes = [*(notes or []), *filter(None, [beside["closed" if shut else "note"]])] or None
     if attached:
         file_notes, file_images = files.for_turn(attached, text)
-        written = any(record["media_type"] not in files.IMAGE_TYPES for record in attached)
+        written = any(record.get("media_type") not in files.IMAGE_TYPES for record in attached)
         notes = list(notes or []) + file_notes
         images = images + file_images
     his_line = question is None and edited is None and spoken_turn(source, body.persona)
