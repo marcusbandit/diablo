@@ -294,6 +294,9 @@ class FakeSystem(System):
     def hue_pair(self, host):
         return "hue-key-not-real", ""
 
+    def lan_ip(self):
+        return "192.0.2.10"
+
 
 HUB_REPLIES = {
     ("GET", "/v1/health"): Reply(200, {"ok": True, "role": "hub"}),
@@ -584,6 +587,94 @@ def test_the_hub_step_offers_the_checkouts_repo_for_autoship(tmp_path, no_real_w
     env.write_text("DIABLO_HUB_BIND=100.64.0.1\n")
     run_wizard(home, ["hub"], {"welcome.roles": "hub"}, OriginSystem(replies=dict(HUB_REPLIES)))
     assert "DIABLO_REPO=you/diablo" in env.read_text().splitlines()
+
+
+class Stranger(FakeSystem):
+    def __init__(self, tools=("rsync", "git", "python3"), venv_fails=False, **kwargs):
+        super().__init__(tools=tools, **kwargs)
+        self.venv_fails = venv_fails
+
+    def language(self):
+        return ""
+
+    def run(self, argv, **kwargs):
+        line = " ".join(str(part) for part in argv)
+        if self.venv_fails and line.startswith("python3 -m venv"):
+            self.calls.append([str(part) for part in argv])
+            return Ran(1, "ensurepip is not available, install the python3-venv package", "")
+        return super().run(argv, **kwargs)
+
+
+def test_a_box_without_tailscale_listens_everywhere_and_is_found_on_its_lan(tmp_path, no_real_world):
+    home = tmp_path / "home"
+    answers = {"welcome.roles": "hub", "welcome.name": "Alex", "network.alias": "boxa"}
+    code, out = run_wizard(home, ["welcome", "network"], answers, Stranger())
+    env = EnvFile(home / ".config/diablo/local.env")
+    assert env.get("DIABLO_HUB_BIND") == "192.0.2.10", out
+    assert env.get("DIABLO_HUB_URL") == "http://192.0.2.10:8755"
+    assert env.get("DIABLO_LOCALE") == "en-US"
+    assert not env.get("DIABLO_TAILNET")
+    state = State(home / ".config/diablo/setup-state.json")
+    assert state.status("welcome") == DONE and state.status("network") == DONE
+
+
+def test_a_hub_listening_everywhere_is_checked_on_this_machine(tmp_path, no_real_world):
+    home = tmp_path / "home"
+    env = home / ".config/diablo/local.env"
+    env.parent.mkdir(parents=True)
+    env.write_text("DIABLO_HUB_BIND=0.0.0.0\n")
+    system = FakeSystem(replies=dict(HUB_REPLIES))
+    run_wizard(home, ["hub"], {"welcome.roles": "hub"}, system)
+    assert any(url == "http://127.0.0.1:8755/v1/health" for method, url, headers, body in system.requests)
+    assert State(home / ".config/diablo/setup-state.json").status("hub") in (DONE, "partial")
+
+
+def test_a_hub_on_its_own_asks_for_the_address_phones_use(tmp_path, no_real_world):
+    home = tmp_path / "home"
+    env = home / ".config/diablo/local.env"
+    env.parent.mkdir(parents=True)
+    env.write_text("DIABLO_HUB_BIND=0.0.0.0\n")
+    run_wizard(home, ["hub"], {"welcome.roles": "hub"}, Stranger(replies=dict(HUB_REPLIES)))
+    assert EnvFile(env).get("DIABLO_HUB_URL") == "http://192.0.2.10:8755"
+
+
+def test_a_public_address_is_never_the_default(tmp_path, no_real_world):
+    class Public(Stranger):
+        def lan_ip(self):
+            return "1.1.1.1"
+
+    home = tmp_path / "home"
+    answers = {"welcome.roles": "hub", "welcome.name": "Alex", "network.alias": "boxa"}
+    run_wizard(home, ["welcome", "network"], answers, Public())
+    assert not EnvFile(home / ".config/diablo/local.env").get("DIABLO_HUB_BIND")
+
+
+def test_a_hub_whose_packages_did_not_install_is_not_started(tmp_path, no_real_world):
+    home = tmp_path / "home"
+    env = home / ".config/diablo/local.env"
+    env.parent.mkdir(parents=True)
+    env.write_text("DIABLO_HUB_BIND=0.0.0.0\n")
+    system = Stranger(venv_fails=True, replies=dict(HUB_REPLIES))
+    code, out = run_wizard(home, ["hub"], {"welcome.roles": "hub"}, system)
+    state = State(home / ".config/diablo/setup-state.json")
+    assert state.status("hub") == "failed"
+    assert TEXT["hub.not_started"] in state.note("hub")
+    assert "python3-venv" in out
+    assert "astral.sh/uv/install.sh" in out
+    assert TEXT["hub.no_bun"].split(";")[0] in out
+    assert not any(call[0] == "sudo" for call in system.calls)
+
+
+def test_a_phone_without_a_drawn_qr_is_told_to_type_the_code(tmp_path, no_real_world):
+    home = tmp_path / "home"
+    env = home / ".config/diablo/local.env"
+    env.parent.mkdir(parents=True)
+    env.write_text("DIABLO_HUB_URL=http://192.0.2.10:8755\n")
+    (home / ".config/diablo/config.toml").write_text('hub_token = "not-a-real-token"\n')
+    answers = {"welcome.roles": "hub", "phone.installed": "", "phone.scanned": ""}
+    code, out = run_wizard(home, ["phone"], answers, Stranger(replies=dict(HUB_REPLIES)))
+    assert "diablo://pair?host=x&code=ABCDEFGH" in out
+    assert "scan this QR code" not in out
 
 
 def test_dry_run_touches_nothing_outside_its_own_home(tmp_path, no_real_world):
