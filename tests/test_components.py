@@ -301,6 +301,7 @@ class TestLockAndLoops(Case):
                 mock.patch.object(watch.tasks, "prune") as prune, \
                 mock.patch.object(watch.tasks, "sweep", return_value=[]) as sweep, \
                 mock.patch.object(watch, "_check_watches") as watches:
+            asyncio.run(watch.tasks.tidy())
             asyncio.run(watch.check_once(lambda *a, **k: None))
         prune.assert_called_once()
         sweep.assert_called_once()

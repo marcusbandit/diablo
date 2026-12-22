@@ -402,7 +402,7 @@ async def _finish(row, turn, error):
 
 async def ping(row, text):
     """The phone notification a schedule asks for when a run ends."""
-    if delivery.phone is None or not components.main_hub():
+    if not components.main_hub():
         return
     try:
         await delivery.phone({"op": "notify", "title": row["title"], "text": " ".join(text.split())[:PING_CHARS], "label": "schedule"})
@@ -578,7 +578,8 @@ def public_run(row, whole=False):
            "missed": row["missed"], "lands": row["options"].get("lands") or "room", "message": row["reply_id"]}
     reply = str(row["reply"] or "")
     if whole:
-        return {**out, "text": row["text"], "reply": reply, "steps": row["steps"], "model": row["model"] or ""}
+        return {**out, "text": row["text"], "reply": reply, "model": row["model"] or "",
+                "steps": [{"step": step, "tool": events.plain_step(step)} for step in row["steps"]]}
     return {**out, "reply": " ".join(reply.split())[:200]}
 
 

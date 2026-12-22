@@ -21,6 +21,7 @@ const pages: PaletteSource = {
     { id: "approvals", title: "Approvals", icon: "shield", words: "questions asks", run: () => go({ view: "approvals" }) },
     { id: "always", title: WORDS.standing.tab_always, icon: "shield", words: "standing approvals rules", run: () => go({ view: "approvals", always: true }) },
     { id: "tasks", title: "Tasks", icon: "tasks", words: "threads work", run: () => go({ view: "tasks" }) },
+    { id: "schedules", title: "Schedules", icon: "calendar", words: "reminders send later repeat cron", run: () => go({ view: "schedules" }) },
     { id: "memory", title: "Memory", icon: "memory", words: "facts", run: () => go({ view: "memory" }) },
     ...(parts.includes("practice")
       ? [{ id: "japanese", title: "Japanese", icon: "japanese", words: "practice", run: () => go({ view: "japanese" }) }]
@@ -28,6 +29,7 @@ const pages: PaletteSource = {
     { id: "usage", title: "Usage", icon: "usage", words: "cost spend limits", run: () => go({ view: "usage" }) },
     { id: "devices", title: "Devices", icon: "devices", words: "pair phone browser", run: () => go({ view: "devices" }) },
     { id: "character", title: "Character", icon: "sparkles", words: "persona manner", run: () => go({ view: "character" }) },
+    { id: "settings", title: "Settings", icon: "settings", words: "model reasoning voice keys", run: () => go({ view: "settings" }) },
   ],
 };
 

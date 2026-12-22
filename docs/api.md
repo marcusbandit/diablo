@@ -966,8 +966,9 @@ message, reply}`, times in Unix seconds, `reply` cut to one line and `message` t
 - `POST /v1/schedules/{id}/pause`, `/resume` and `/run` (one run at once, the series goes on as before), and
   `DELETE /v1/schedules/{id}`. All of these answer `{"schedule"}`; 400 and 404 say why in `detail`, 503 means the
   service could not be reached.
-- `GET /v1/schedules/when?due=&repeat=&count=` stores nothing and answers `{recurrence, repeats, timezone, time, next, words}`, the
-  next times those two come to, or 400 with the reason, for a form that shows them while he types.
+- `GET /v1/schedules/when?due=&repeat=&count=&id=` stores nothing and answers `{recurrence, repeats, timezone, time, next, words}`, the
+  next times those two come to, or 400 with the reason, for a form that shows them while he types. With `id` it tells what that
+  change to a stored schedule would come to, and `due` may be left out.
 - `GET /v1/schedules/runs?schedule=&before=&limit=` pages through the history, newest first, `before` a `due`.
   `GET /v1/schedules/runs/{id}` answers one run with its whole `reply`, `text`, `steps` and `model`. Runs are kept 90 days.
 

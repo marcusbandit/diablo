@@ -152,8 +152,8 @@ class TestNotifyRoute(Case):
         self.push.assert_awaited_once_with("From the chat.")
 
     def test_a_t3_event_lands_in_the_app(self):
-        asyncio.run(server.deliver("The thread waits on you.", {"conv": "main", "thread_id": "t1"}))
-        asyncio.run(server.deliver("I restarted myself.", {"conv": "main", "thread_id": "restart"}))
+        asyncio.run(deliver.event("The thread waits on you.", {"conv": "main", "thread_id": "t1"}))
+        asyncio.run(deliver.event("I restarted myself.", {"conv": "main", "thread_id": "restart"}))
         kinds = [m["meta"]["kind"] for m in db.get_messages(5)]
         self.assertEqual(kinds, ["t3", "restart"])
         self.push.assert_not_called()

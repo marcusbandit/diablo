@@ -149,6 +149,7 @@ class Case(unittest.TestCase):
             pass
 
         asyncio.run(watch.check_once(deliver))
+        asyncio.run(tasks.tidy())
 
     def launch(self, thread_id="mcp:a", project=APP, prs=(), status="completed", said="", **fields):
         self.world.thread(thread_id, project, prs, **fields)

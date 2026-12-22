@@ -264,7 +264,6 @@ MAX_ATTEMPTS = 3
 _lock = threading.Lock()
 _conn = None
 _tasks = {}
-_runner = None
 
 
 def setting(key):
@@ -1917,10 +1916,3 @@ async def run():
         except Exception:
             log.exception("mail loop failed, trying again shortly")
         await asyncio.sleep(3)
-
-
-def start():
-    """Start the handler and keep a reference to it, so the loop is never garbage collected."""
-    global _runner
-    _runner = asyncio.get_running_loop().create_task(run())
-    return _runner

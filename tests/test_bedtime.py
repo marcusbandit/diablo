@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import bedtime, db, devices, server, settings, standby
+from hub import bedtime, db, devices, events, server, settings, standby
 from hub.modules import phone
 
 TOKEN = "test-token"
@@ -300,8 +300,8 @@ class ServerCase(unittest.TestCase):
 
     def test_phone_send_queues_and_waits(self):
         published = []
-        with mock.patch.object(server, "publish", published.append):
-            answer = asyncio.run(server.phone_send({"op": "front"}, wait=0))
+        with mock.patch.object(events, "publish", published.append):
+            answer = asyncio.run(phone.send({"op": "front"}, wait=0))
         self.assertEqual(answer["state"], "pending")
         self.assertEqual(published[0]["kind"], "phone_command")
         self.assertEqual(published[0]["spec"]["op"], "front")
