@@ -208,10 +208,11 @@ class TestFallback(CodeCase):
             return await asyncio.gather(*(mailcodes.tell("home", "alex@example.com", 2, headers, body) for _ in range(2)))
 
         with mock.patch.object(mailnews, "push", side_effect=flaky):
-            first, second = self.go(both())
+            outcomes = self.go(both())
         self.assertEqual(len(calls), 2)
-        self.assertIsNone(first)
-        self.assertEqual(second.code, "482913")
+        # Either path may reach the lock first: tell() reads the mail in a thread before it takes it.
+        self.assertEqual(outcomes.count(None), 1)
+        self.assertEqual([found.code for found in outcomes if found], ["482913"])
         self.assertIsNotNone(mailcodes.told(headers["message-id"]))
 
     def test_his_own_mail_is_never_told_as_a_code(self):
