@@ -17,7 +17,7 @@ PART = Part(
     settings=SETTINGS,
     tables=".store:TABLES",
     tools=TOOLS,
-    screens=(Screen("calls", "Calls", icon="phone", words="phone call ring dial number telephone", place=45, setup=True),),
+    screens=(Screen("calls", "Calls", icon="call", words="phone call ring dial number telephone", place=45, setup=True),),
     page=(
         Row("calls.month_cap", "himself", "Monthly limit for phone calls", NUMBER, low=0, high=100, step=1, unit="€"),
         Row("calls.most_minutes", "himself", "Longest phone call", NUMBER, low=1, high=30, step=1, unit="min"),

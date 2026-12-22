@@ -6,6 +6,7 @@ export * from "./artifacts";
 export * from "./chats";
 export * from "./browser";
 export * from "./calendars";
+export * from "./calls";
 export * from "./connections";
 export * from "./group";
 export * from "./orders";

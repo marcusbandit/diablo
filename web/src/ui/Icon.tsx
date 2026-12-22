@@ -25,6 +25,7 @@ const PATHS: Record<string, string> = {
   handshake: "M2 12l4-4 4 2 4-3 4 3 4 2M6 12l4 4 2-1 2 2 3-3",
   devices: "M3 5h13v10H3zM1 18h17M18 9h5v11h-5z",
   phone: "M7 2h10v20H7zM11 18h2",
+  call: "M21 16.5v2.6a1.9 1.9 0 0 1-2.1 1.9A17 17 0 0 1 3 5.1 1.9 1.9 0 0 1 4.9 3h2.6a1.5 1.5 0 0 1 1.5 1.2l.7 3a1.5 1.5 0 0 1-.4 1.4L7.9 10a13 13 0 0 0 6.1 6.1l1.4-1.4a1.5 1.5 0 0 1 1.4-.4l3 .7a1.5 1.5 0 0 1 1.2 1.5z",
   desktop: "M3 4h18v12H3zM8 20h8M12 16v4",
   laptop: "M5 5h14v10H5zM2 19h20",
   other: "M5 5h14v14H5zM9.5 9.5h5v5h-5z",
