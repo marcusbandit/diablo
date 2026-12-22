@@ -332,6 +332,8 @@ class Trigger:
     order: int = 1000
 
 
+OFF = ("0", "off", "false", "no")
+
 SWITCH, CHOICE, NUMBER, TEXT, TIMES = "switch", "choice", "number", "text", "times"
 
 
@@ -387,6 +389,7 @@ class Part:
     writable: tuple = ()
     always_open: tuple = ()
     setup: tuple = ()
+    his: tuple = ()
     kept: tuple = ()
     charter: str = ""
     uses: tuple = ()

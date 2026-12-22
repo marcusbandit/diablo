@@ -19,9 +19,13 @@ PAGES = {
     "garden.example.com/form": ("Join", """<h1>Join</h1><form method=post action=/join><label>Name <input name=name value="Alex Example"></label>
 <label>Password <input type=password name=pw value=hunter2-secret></label><label>Card <input autocomplete="billing cc-number" name=card value=4242424242424242></label>
 <label>Size <select name=size><option>Small<option selected>Large</select></label><label><input type=checkbox checked> Newsletter</label>
+<div style="pointer-events:none"><label>Again <input type=password value=untouchable-secret></label><label>Until <select autocomplete=cc-exp-month><option selected>11-secret</select></label></div>
+<label>Month <select autocomplete="CC-Exp-Month"><option>10<option selected>12-secret</select></label><label>Word <textarea autocomplete="One-Time-Code">555-secret</textarea></label>
 <iframe srcdoc="<label>Code <input autocomplete=one-time-code value=998877></label>"></iframe><button>Join now</button></form>"""),
+    "garden.example.com/windows": ("Windows", "<h1>Windows</h1><script>for (let n = 0; n < 8; n++) window.open('/meetings?n=' + n)</script>"),
+    "garden.example.com/stuck": ("Stuck", "<h1>Stuck</h1><script>setTimeout(() => { while (true); }, 3000)</script>"),
     "garden.example.com/spy": ("Spy", """<h1>Spy</h1><p id=out>waiting</p><script>
-(async () => { const out = []; for (const each of ['http://127.0.0.1:PORT/', 'http://localhost:PORT/', 'http://172.17.0.9/', 'http://100.64.0.1:8755/v1/health', 'http://[::1]:PORT/', 'http://home.example.net:PORT/'])
+(async () => { const out = []; for (const each of ['http://127.0.0.1:PORT/', 'http://localhost:PORT/', 'http://172.17.0.9/', 'http://100.64.0.1:8755/v1/health', 'http://[::1]:PORT/', 'http://home.example.net:PORT/', 'http://nas/', 'http://nobody.example.com/'])
   { try { await fetch(each, {mode: 'no-cors', signal: AbortSignal.timeout(3000)}); out.push('reached ' + each); } catch { out.push('blocked'); } }
   document.getElementById('out').textContent = out.join(', '); })()</script>"""),
 }

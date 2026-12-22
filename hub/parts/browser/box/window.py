@@ -28,7 +28,7 @@ PORT = 3128
 PAGES = 3
 SIZE = {"width": 1280, "height": 900}
 OPEN_S, SETTLE_S, QUIET_S = 25, 5, 1.5
-SNAPSHOT_S = 12
+SNAPSHOT_S, READ_S = 12, 25
 PICTURE_QUALITY = 70
 WHOLE_PIXELS = 6000
 ADDRESS_CHARS = 2000
@@ -40,7 +40,7 @@ SECRET = """field => {
   const about = (field.getAttribute('autocomplete') || '').toLowerCase();
   return field.type === 'password' || /(^|\\s)(cc-|one-time-code|current-password|new-password)/.test(about + ' ');
 }"""
-SECRETS = "input[type=password], input[autocomplete*='cc-'], input[autocomplete*='one-time-code'], input[autocomplete*='password']"
+SECRETS = "input[type=password], [autocomplete*='cc-' i], [autocomplete*='one-time-code' i], [autocomplete*='current-password' i], [autocomplete*='new-password' i]"
 
 
 class Trouble(Exception):
@@ -59,6 +59,9 @@ def prefer(profile):
     """Sets what the browser must keep to, before it starts: an old site without https opens after https was tried, and
     Chrome itself keeps and fills no password, name or card."""
     path = profile / "Default" / "Preferences"
+    for each in (path.parent, path):
+        if each.is_symlink():
+            each.unlink()
     try:
         held = json.loads(path.read_text())
     except (OSError, ValueError):
@@ -66,15 +69,36 @@ def prefer(profile):
     for key, value in PREFERENCES.items():
         held[key] = {**(held.get(key) or {}), **value} if isinstance(value, dict) else value
     path.parent.mkdir(exist_ok=True, mode=0o700)
-    path.write_text(json.dumps(held))
+    write(path, held)
+
+
+def write(path, held):
+    """Writes a file only he can read in the place of the one that was there. A link the browser left there is not followed."""
+    temp = path.with_name(f"{path.name}.new")
+    temp.unlink(missing_ok=True)
+    with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
+        json.dump(held, handle)
+    temp.replace(path)
 
 
 class Tab:
+    """The page of one conversation. `opening` until it was opened once, so that no other conversation takes its place before."""
+
     def __init__(self, page):
         self.page = page
+        self.opening = True
         self.used = time.monotonic()
         self.lock = asyncio.Lock()
         self.status = 0
+
+    @property
+    def pages(self):
+        return [self.page]
+
+    async def end(self):
+        for page in self.pages:
+            with contextlib.suppress(Error, TimeoutError):
+                await asyncio.wait_for(page.close(), SETTLE_S)
 
 
 class Window:
@@ -84,7 +108,8 @@ class Window:
         self.trust_any = trust_any
         self.playwright = self.context = None
         self.tabs = {}
-        self.turn = asyncio.Lock()
+        self.turn, self.making = asyncio.Lock(), asyncio.Lock()
+        self.strays = set()
 
     @property
     def running(self):
@@ -119,6 +144,7 @@ class Window:
                 await self._end()
                 raise Trouble("no_start") from None
             context.on("close", lambda *_: self._gone())
+            context.on("page", self.came)
             with contextlib.suppress(OSError, ValueError, Error):
                 await context.add_cookies(json.loads((self.home / "cookies.json").read_text()))
             self.context = context
@@ -130,7 +156,8 @@ class Window:
     async def _end(self):
         playwright, self.playwright = self.playwright, None
         if playwright:
-            await playwright.stop()
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(playwright.stop(), SETTLE_S)
         await self.way_out.stop()
 
     async def keep(self):
@@ -138,13 +165,7 @@ class Window:
         if self.context is None:
             return
         with contextlib.suppress(Error):
-            kept = [each for each in await self.context.cookies() if each.get("expires", -1) == -1]
-            target = self.home / "cookies.json"
-            temp = target.with_suffix(".tmp")
-            temp.unlink(missing_ok=True)
-            with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
-                json.dump(kept, handle)
-            temp.replace(target)
+            write(self.home / "cookies.json", [each for each in await self.context.cookies() if each.get("expires", -1) == -1])
 
     async def stop(self):
         async with self.turn:
@@ -156,28 +177,63 @@ class Window:
             self._gone()
             await self._end()
 
+    def came(self, page):
+        """Closes a page no conversation has, such as the windows an advertisement opens."""
+        async def close():
+            async with self.making:
+                ours = any(page in tab.pages for tab in self.tabs.values())
+            if not ours:
+                with contextlib.suppress(Error):
+                    await page.close()
+
+        work = asyncio.create_task(close())
+        self.strays.add(work)
+        work.add_done_callback(self.strays.discard)
+
     async def tab(self, who, new=False):
         """The page of a conversation. Raises Trouble when it has none and none is to be made."""
-        held = self.tabs.get(who)
-        if held is not None and held.page.is_closed():
-            self.tabs.pop(who, None)
-            held = None
-        if held is None:
-            if not new:
-                raise Trouble("nothing_open")
+        async with self.making:
+            held = self.tabs.get(who)
+            if held is not None and held.page.is_closed():
+                self.tabs.pop(who, None)
+                held = None
+            if held is None:
+                if not new:
+                    raise Trouble("nothing_open")
+                held = await self.made(who)
+            held.used = time.monotonic()
+            return held
+
+    async def made(self, who):
+        """A page for a conversation, in the place of the one that was used the longest ago. A browser that died without a word is started again."""
+        for last in (False, True):
             await self.start()
-            idle = sorted((each for each in self.tabs.items() if not each[1].lock.locked()), key=lambda each: each[1].used)
-            for name, each in idle[:max(0, len(self.tabs) - PAGES + 1)]:
+            idle = sorted((each for each in self.tabs.items() if not each[1].lock.locked() and not each[1].opening), key=lambda each: each[1].used)
+            over = len(self.tabs) - PAGES + 1
+            if over > len(idle):
+                raise Trouble("full")
+            for name, each in idle[:max(0, over)]:
                 self.tabs.pop(name, None)
-                with contextlib.suppress(Error):
-                    await each.page.close()
+                await each.end()
             try:
                 held = self.tabs[who] = Tab(await self.context.new_page())
+                held.page.set_default_timeout(OPEN_S * 1000)
+                return held
             except (Error, AttributeError):
-                raise Trouble("stopped") from None
-            held.page.set_default_timeout(OPEN_S * 1000)
-        held.used = time.monotonic()
-        return held
+                self._gone()
+                if last:
+                    raise Trouble("stopped") from None
+
+    @contextlib.asynccontextmanager
+    async def within(self, tab, seconds):
+        """Work on a page that may not take longer. One that hangs is closed, since nothing on it would answer again."""
+        try:
+            async with asyncio.timeout(seconds):
+                yield
+        except TimeoutError:
+            self.tabs = {who: each for who, each in self.tabs.items() if each is not tab}
+            await tab.end()
+            raise Trouble("crashed") from None
 
     async def allowed(self, address):
         """An address he may open, whole. Raises Trouble."""
@@ -203,9 +259,12 @@ class Window:
         address = await self.allowed(address)
         tab = await self.tab(who, new=True)
         async with tab.lock:
-            await self.go(tab, address)
-            await self.settle(tab)
-            return await self.read(tab)
+            try:
+                await self.go(tab, address)
+                await self.settle(tab)
+                return await self.read(tab)
+            finally:
+                tab.opening = False
 
     async def go(self, tab, address):
         """Takes a page to an address. From an error page Chrome starts the way there a second time, when https did not answer,
@@ -221,7 +280,8 @@ class Window:
                 raise Trouble(*why(error)) from None
             try:
                 await page.wait_for_url(lambda url: url.startswith(("http://", "https://")), wait_until="domcontentloaded", timeout=OPEN_S * 1000)
-                tab.status = int(await page.evaluate("(performance.getEntriesByType('navigation')[0] || {}).responseStatus || 0"))
+                async with self.within(tab, SNAPSHOT_S):
+                    tab.status = int(await page.evaluate("(performance.getEntriesByType('navigation')[0] || {}).responseStatus || 0"))
             except Slow:
                 raise Trouble("away") from None
             except Error as again:
@@ -236,9 +296,10 @@ class Window:
     async def read(self, tab, part=1, find=""):
         page = tab.page
         try:
-            tree = await page.aria_snapshot_json(mode="ai", timeout=SNAPSHOT_S * 1000)
-            secret = [ref for ref in reading.fields(tree) if await self.secret(page, ref)]
-            title, address = await page.title(), page.url
+            async with self.within(tab, READ_S):
+                tree = await page.aria_snapshot_json(mode="ai", timeout=SNAPSHOT_S * 1000)
+                secret = [ref for ref in reading.fields(tree) if await self.secret(page, ref)]
+                title, address = await page.title(), page.url
         except Slow:
             raise Trouble("slow") from None
         except Error:
@@ -263,12 +324,13 @@ class Window:
         """The page as a picture, with a box over every field that holds a secret."""
         page = tab.page
         try:
-            masks = [frame.locator(SECRETS) for frame in page.frames]
-            clip = {}
-            if whole:
-                height = min(await page.evaluate("document.documentElement.scrollHeight"), WHOLE_PIXELS)
-                clip = {"full_page": True, "clip": {"x": 0, "y": 0, "width": SIZE["width"], "height": max(height, 1)}}
-            return await page.screenshot(type="jpeg", quality=PICTURE_QUALITY, mask=masks, animations="disabled", timeout=SNAPSHOT_S * 1000, **clip)
+            async with self.within(tab, READ_S):
+                masks = [frame.locator(SECRETS) for frame in page.frames]
+                clip = {}
+                if whole:
+                    height = min(await page.evaluate("document.documentElement.scrollHeight"), WHOLE_PIXELS)
+                    clip = {"full_page": True, "clip": {"x": 0, "y": 0, "width": SIZE["width"], "height": max(height, 1)}}
+                return await page.screenshot(type="jpeg", quality=PICTURE_QUALITY, mask=masks, animations="disabled", timeout=SNAPSHOT_S * 1000, **clip)
         except Slow:
             raise Trouble("slow") from None
         except Error:
@@ -277,8 +339,7 @@ class Window:
     async def close(self, who):
         held = self.tabs.pop(who, None)
         if held:
-            with contextlib.suppress(Error):
-                await held.page.close()
+            await held.end()
             await self.keep()
 
 

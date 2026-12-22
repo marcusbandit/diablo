@@ -16,7 +16,7 @@ def ready():
         return {"address": "http://127.0.0.1:9", "key": "a-key-of-the-fake-browser"}
 
     def answer(request):
-        time.sleep(1.2 if request.url.path == "/health" else 0.2)
+        time.sleep(1.2 if request.url.path == "/start" else 0.2)
         return httpx.Response(200, json={"stopped": True})
 
     boxes = ["sparebox", "lapbox"]

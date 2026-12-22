@@ -103,7 +103,7 @@ class SettingItUp(Case):
         found = self.call("GET", "/v1/browser")
         self.assertEqual((found["state"], found["on"], found["problem"]), ("ready", True, ""))
         self.assertNotIn(KEY, json.dumps(found))
-        self.assertEqual(self.asked, [("/health", None)])
+        self.assertEqual(self.asked, [("/start", {})])
         command, sent = ran[0]
         self.assertEqual(command[:-1], ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "sparebox"])
         with tarfile.open(fileobj=io.BytesIO(sent)) as tar:
@@ -119,6 +119,30 @@ class SettingItUp(Case):
             found = self.call("GET", "/v1/browser")
             self.assertEqual(found["state"], "new")
             self.assertIn(words, found["problem"])
+
+    def test_a_browser_that_does_not_start_there_is_not_the_one_in_use(self):
+        ssh = lambda *a, **k: SimpleNamespace(returncode=0, stdout=json.dumps({"address": ADDRESS, "key": KEY}).encode(), stderr=b"")
+        with mock.patch.object(setup.run, "__defaults__", (ssh,)):
+            for answer, words in ((httpx.ReadTimeout("slow"), "too long"), (httpx.Response(409, json={"problem": "no_start"}), "Chrome did not start on sparebox")):
+                self.answers["/start"] = answer
+                self.call("POST", "/v1/browser/setup")
+                self.finish()
+                found = self.call("GET", "/v1/browser")
+                self.assertEqual((found["state"], found["on"]), ("new", False))
+                self.assertIn(words, found["problem"])
+                self.assertFalse(components.on("browser"))
+
+    def test_the_hubs_own_token_cannot_change_where_it_runs_or_switch_it_on(self):
+        self.pair()
+        for route in ("settings", "settings-info"):
+            for key, value in (("browser.box", "deskbox"), ("browser.version", "older"), ("browser.address", "http://100.64.0.9:8763"), ("browser.use", "on"), ("components.browser", "on")):
+                self.call("PUT", f"/v1/{route}/{key}", 403, "hub-token", value=value)
+        self.assertFalse(setup.outdated())
+        self.call("PUT", "/v1/settings/browser.use", token="hub-token", value="off")
+        self.assertFalse(components.on("browser"))
+        self.call("PUT", "/v1/settings/browser.use", 403, "hub-token", value="on")
+        self.call("PUT", "/v1/settings/browser.use", value="on")
+        self.assertTrue(components.on("browser"))
 
     def test_only_a_machine_of_his_is_ever_reached(self):
         with mock.patch.object(setup.run, "__defaults__", (mock.Mock(side_effect=AssertionError("reached")),)):

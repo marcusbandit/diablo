@@ -11,6 +11,7 @@ import ipaddress
 import json
 import logging
 import os
+import re
 import subprocess
 import time
 from urllib.parse import urlsplit
@@ -29,11 +30,22 @@ class Refused(Exception):
 
 
 def own_networks(run=subprocess.run):
-    """The networks this box is in. A home gets a /56 of public IPv6 addresses at most sites, so all of that counts."""
+    """The networks this box is in. A home gets a /56 of public IPv6 addresses at most sites, so all of that counts. The public address
+    the home shares counts too, since its router may answer to it from inside. Tailscale knows that one. When the box
+    cannot say which networks it is in, all of IPv6 counts as its own."""
+    def asked(*command):
+        return json.loads(run(command, capture_output=True, text=True, timeout=5).stdout)
+
     try:
-        listed = json.loads(run(["ip", "-j", "addr"], capture_output=True, text=True, timeout=5).stdout)
+        listed = asked("ip", "-j", "addr")
     except (OSError, ValueError, subprocess.SubprocessError):
-        return []
+        log.warning("the networks of this box cannot be read, so the browser gets no IPv6")
+        listed = [{"addr_info": [{"local": "::", "prefixlen": 0}]}]
+    try:
+        seen = [str(each).rpartition(":")[0].strip("[]") for each in (asked("tailscale", "status", "--json", "--peers=false").get("Self") or {}).get("Addrs") or []]
+        listed.append({"addr_info": [{"local": each, "prefixlen": 128 if ":" in each else 32} for each in seen]})
+    except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
+        pass
     found = []
     for link in listed:
         for each in link.get("addr_info") or []:
@@ -55,9 +67,16 @@ def public(address, own=()):
     return not any(address in each for each in own if each.version == address.version)
 
 
+def literal(host):
+    try:
+        return bool(ipaddress.ip_address(host.partition("%")[0]))
+    except ValueError:
+        return False
+
+
 async def look_up(host, port):
-    """Every address of a name, in the order the box would try them."""
-    found = await asyncio.get_running_loop().getaddrinfo(host, port, type=1)
+    """Every address of a name, in the order the box would try them. The dot at the end keeps the box from completing it to a name at home."""
+    found = await asyncio.get_running_loop().getaddrinfo(host if literal(host) else f"{host}.", port, type=1)
     return list(dict.fromkeys(entry[4][0] for entry in found))
 
 
@@ -80,7 +99,7 @@ class WayOut:
     async def address(self, host, port):
         """Where a connection to this name may go: nothing when the name leads nowhere. Raises Refused."""
         name = host.strip("[]").rstrip(".").lower()
-        if port in MAIL_PORTS or not name or name == "localhost" or name.endswith(HOME_NAMES):
+        if port in MAIL_PORTS or not name or "." not in name and not literal(name) or name.endswith(HOME_NAMES):
             raise Refused(host)
         try:
             found = [ipaddress.ip_address(each.partition("%")[0]) for each in await self.look_up(name, port)]
@@ -110,7 +129,8 @@ class WayOut:
             writer.close()
 
     async def serve(self, reader, writer):
-        """One connection. A plain request that is refused gets no answer at all: a page would take any answer for one of the address it asked."""
+        """One connection. A plain request that leads nowhere gets no answer at all, whatever the reason: a page would take any answer for one
+        of the address it asked, and could tell a machine at home from a name that does not exist."""
         head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), FIRST_S)
         line, _, rest = head.partition(b"\r\n")
         method, target, version = line.decode("latin-1").split(" ", 2)
@@ -126,12 +146,13 @@ class WayOut:
             return await say(writer, 403, "Forbidden") if tunnel else None
         joined = await self.reach(addresses or [], port)
         if joined is None:
-            return await say(writer, 502, "Bad Gateway")
+            return await say(writer, 502, "Bad Gateway") if tunnel else None
         far_reader, far_writer = joined
         if tunnel:
             writer.write(b"HTTP/1.1 200 OK\r\n\r\n")
         else:
-            path = found._replace(scheme="", netloc="", fragment="").geturl() or "/"
+            path = re.sub(r"^[a-z]+://[^/?#]*", "", target, flags=re.I).partition("#")[0]
+            path = path if path.startswith("/") else f"/{path}"
             kept = [each for each in rest.split(b"\r\n") if each and each.split(b":", 1)[0].strip().lower() not in (b"proxy-connection", b"connection", b"proxy-authorization")]
             far_writer.write(b"\r\n".join([f"{method} {path} {version}".encode("latin-1"), *kept, b"Connection: close", b"", b""]))
         await asyncio.gather(carry(reader, far_writer), carry(far_reader, writer))

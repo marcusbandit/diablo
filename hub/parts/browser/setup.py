@@ -25,7 +25,7 @@ BOX = Path(__file__).resolve().parent / "box"
 KINDS = (".py", ".sh", ".txt", ".socket", ".service")
 STAGE = ".cache/diablo-browser"
 UNPACK = f'set -e; cd; rm -rf {STAGE}; mkdir -p {STAGE}; tar xzf - -C {STAGE}; exec sh {STAGE}/install.sh'
-INSTALL_S = 420
+INSTALL_S, START_S = 420, 60
 FIRST_S, EVERY_S = 60, 600
 STEPS = ("install", "try")
 
@@ -90,15 +90,15 @@ def run(name, run=subprocess.run):
 
 
 def install(name):
-    """Puts it on a box, keeps the key and tries it once. Raises Problem."""
+    """Puts it on a box and starts the browser there once. Only when that worked is it the one in use. Raises Problem."""
     step("install")
     found = run(name)
+    step("try")
+    link.ask("/start", {}, wait=START_S, at=(found["address"], found["key"]))
     settings.set_setting("browser.box", name)
     keyring.put(link.KEYS, found["address"], found["key"])
     settings.set_setting("browser.address", found["address"])
     settings.set_setting("browser.version", version())
-    step("try")
-    link.ask("/health", wait=30)
 
 
 def step(name="", problem=""):

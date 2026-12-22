@@ -29,7 +29,7 @@ def fields(tree):
 
     def walk(node):
         if isinstance(node, dict):
-            if node.get("role") in FIELDS and node.get("ref") and words(node.get("text")):
+            if node.get("role") in FIELDS and node.get("ref") and (words(node.get("text")) or chosen(node)):
                 found.append(node["ref"])
             for child in node.get("children") or []:
                 walk(child)
@@ -40,7 +40,8 @@ def fields(tree):
 
 
 def control(node, base, secret):
-    """One thing he can use, in a line: [e12] button "Pay" (disabled)."""
+    """One thing he can use, in a line: [e12] button "Pay" (disabled). A field without a mark cannot be asked whether it holds a
+    secret, so it counts as one that does."""
     role, ref = node.get("role"), node.get("ref")
     if role == "generic":
         role = "clickable"
@@ -49,7 +50,8 @@ def control(node, base, secret):
     if name:
         said.append(f'"{name}"')
     if role in FIELDS:
-        value = HIDDEN if ref in secret and words(node.get("text")) else words(node.get("text")) or chosen(node)
+        value = words(node.get("text")) or chosen(node)
+        value = HIDDEN if value and (not ref or ref in secret) else value
         if value:
             said.append(f'= "{value}"')
     said += [f"({state})" if node[state] is True else f"({state}: {node[state]})" for state in STATES if node.get(state) not in (None, False)]
@@ -101,7 +103,7 @@ def lines(tree, base="", secret=()):
             return
         role = node.get("role") or "generic"
         children = node.get("children") or []
-        if usable(node):
+        if usable(node) or role in FIELDS and (words(node.get("text")) or chosen(node)):
             put(control(node, base, secret))
             if role in ("combobox", "listbox"):
                 options = [words(child.get("name")) for child in children if isinstance(child, dict) and child.get("role") == "option"]

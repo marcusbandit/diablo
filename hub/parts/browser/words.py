@@ -24,6 +24,7 @@ PROBLEMS = {
     "unsafe": "The site's certificate is not valid, so it was not opened.",
     "file": "That address is a file to download, not a page.",
     "slow": "The page took too long.",
+    "full": "The browser has as many pages open as it can. Try again in a moment.",
     "crashed": "The page stopped working. Open it again.",
     "stopped": "The browser stopped. Open the page again.",
     "nothing_open": "No page is open. Open one first.",

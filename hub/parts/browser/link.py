@@ -44,10 +44,10 @@ def ready():
     return paired() and settings.is_on(settings.get("browser.use"))
 
 
-def ask(path, body=None, wait=ANSWER_S, transport=None):
-    """One answer of the browser: what it says, or a picture as bytes. Raises Problem."""
+def ask(path, body=None, wait=ANSWER_S, transport=None, at=None):
+    """One answer of the browser: what it says, or a picture as bytes. `at` is the address and the key of one that is not in use yet. Raises Problem."""
     where = address()
-    key = keyring.get(KEYS, where) if where else ""
+    where, key = at or (where, keyring.get(KEYS, where) if where else "")
     if not key:
         raise Problem("off")
     try:

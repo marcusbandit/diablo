@@ -21,6 +21,7 @@ PART = Part(
     routes=".routes:router",
     setup=("/v1/browser", "/v1/browser/setup", "/v1/browser/use"),
     kept=("/v1/browser/stop",),
+    his=("browser.*",),
     loops=(Loop("browser", ".setup:keep"),),
     hooks={"setting changed": ".setup:switched"},
     packs=(

@@ -50,6 +50,7 @@ class Desk:
         self.version = version()
         self.app = Starlette(routes=[
             Route("/health", self.answered(self.health)),
+            Route("/start", self.answered(self.start), methods=["POST"]),
             Route("/open", self.answered(self.open), methods=["POST"]),
             Route("/read", self.answered(self.read), methods=["POST"]),
             Route("/look", self.answered(self.look), methods=["POST"]),
@@ -86,6 +87,11 @@ class Desk:
 
     async def health(self, said):
         return {"version": self.version, "program": bool(program()), "running": self.window.running, "pages": len(self.window.tabs)}
+
+    async def start(self, said):
+        """Starts the browser, which shows that it runs here."""
+        await self.window.start()
+        return await self.health(said)
 
     async def open(self, said):
         return await self.window.open(self.who(said), said.get("address"))

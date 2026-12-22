@@ -1,10 +1,11 @@
 """The hub's parts, one folder each, found by looking (hub/part.py, docs/components.md)."""
 
+import fnmatch
 import importlib
 import pkgutil
 from dataclasses import replace
 
-from ..part import Pack, Part
+from ..part import OFF, Pack, Part
 
 
 def found():
@@ -96,6 +97,16 @@ def hooks(name):
     """What the parts that are on do at a named moment, in the order they are listed: a part's `hooks` says which function
     answers which moment, and the code that has the moment calls them. One of KEPT is answered by a part that is off too."""
     return [part.load(ref) for part in PARTS if part.hooks.get(name) and (name in KEPT or running(part.id)) for ref in part.answers(name)]
+
+
+def his_only(key, value):
+    """Whether only a device the owner paired may write this setting: one that a part lists under `his`, and the switch of such a part.
+    Switching off is always allowed."""
+    for part in PARTS:
+        switch = key == f"components.{part.id}"
+        if part.his and (switch or any(fnmatch.fnmatchcase(key, each) for each in part.his)):
+            return not ((switch or key.endswith(".use")) and str(value or "").strip().lower() in OFF)
+    return False
 
 
 def ask(name, *args):

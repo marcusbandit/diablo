@@ -25,9 +25,8 @@ from functools import lru_cache
 from pathlib import Path
 
 from . import coretools, db, deskcan, fleet, localenv, parts, tools
-from .part import Module, Pack, Part, check
+from .part import Module, Pack, Part, check, OFF
 
-OFF = ("0", "off", "false", "no")
 ON = ("1", "on", "true", "yes")
 SHOWN_KEY = "rooms.shown"
 TTL_S = 30.0

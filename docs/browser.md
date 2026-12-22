@@ -22,7 +22,8 @@ systemd holds the port and starts the service on the first request. Ten minutes 
 (`DIABLO_BROWSER_IDLE_S`) it closes the browser and ends. The unit is capped at 1 GB of memory with no swap. A machine that is off is
 said to be off; the hub never wakes it.
 
-Every conversation has one page, three at most in all; the oldest closes first. Cookies that last only until a browser
+Every conversation has one page, three at most in all; the oldest closes first. A page no conversation has, such as a window an
+advertisement opens, is closed, and so is one that hangs. Cookies that last only until a browser
 closes are kept beside the profile, so a login survives the service ending.
 
 ## What it can reach
@@ -31,9 +32,10 @@ The browser runs in bubblewrap with no network and none of the machine's files, 
 Its one way out is a unix socket to a proxy in the service (`box/outside.py`), which
 
 - looks a name up once and connects to the address it looked at,
-- refuses every address that is not public, the networks the machine is in, addresses that hold a private one inside, and
+- refuses every address that is not public, the networks the machine is in, the public address of the home as Tailscale knows it, addresses that hold a private one inside, and
   names that end in `.local`, `.lan`, `.internal`, `.home.arpa`, `.localhost` or `.ts.net`,
-- refuses mail ports.
+- refuses mail ports and names without a dot, and never lets the machine complete a name to one at home,
+- gives a plain request that leads nowhere no answer, whatever the reason, so a page cannot tell a machine at home from a name that does not exist.
 
 So neither Diablo nor a page he reads reaches the hub, the home network or the tailnet. An address he opens is checked for
 keys of the hub first and refused when it holds one.
@@ -56,4 +58,4 @@ Reading asks for nothing. The page he opened is listed by site and title on the 
 ## Who may do what
 
 Only a device the owner paired may set it up or switch it on. The hub's own token, which a session can reach, may switch it
-off and close it. Switching it off closes what is open at once.
+off and close it. It can also not change any setting under `browser.` (Part.his in hub/part.py). Switching it off closes what is open at once.
