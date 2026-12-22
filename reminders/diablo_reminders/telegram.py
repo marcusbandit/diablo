@@ -188,7 +188,8 @@ class TaskSender:
     def send(self, text, meta=None):
         meta = meta or {}
         client_id = meta.get("client_id") or f"task-{meta.get('reminder')}-{meta.get('delivery')}"
-        post_hub("/v1/scheduled", {"text": text, "client_id": client_id}, self.timeout)
+        about = {"schedule": meta["schedule"]} if meta.get("schedule") else {}
+        post_hub("/v1/scheduled", {"text": text, "client_id": client_id, **about}, self.timeout)
         return None
 
 
@@ -256,10 +257,10 @@ class Fallback:
 
 
 class Router:
-    """Reminders go to the app through the hub (Telegram while it is down), tasks go to the hub."""
+    """Reminders go to the app through the hub (Telegram while it is down), tasks and messages go to the hub."""
 
     def __init__(self, remind, task):
-        self.senders = {"remind": remind, "task": task}
+        self.senders = {"remind": remind, "task": task, "message": task}
 
     def send(self, text, meta=None):
         return self.senders[(meta or {}).get("kind") or "remind"].send(text, meta)
