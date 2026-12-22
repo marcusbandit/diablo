@@ -1,3 +1,4 @@
+import { router } from "expo-router";
 import { Fragment, memo, type ReactNode, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { BackHandler, Image, type LayoutChangeEvent, Platform, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, Text, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
@@ -32,6 +33,7 @@ import { Composer } from "./Composer";
 import { MenuLayer, useDock } from "./Dock";
 import { ArrowDown, Back } from "./Icon";
 import { Sent } from "./Files";
+import { LiveStrip } from "./Talking";
 import { drawsMail } from "../mail";
 import { Markdown, RubyText, Selectable } from "./Markdown";
 import { Quote } from "./Quote";
@@ -41,6 +43,7 @@ import { BlockSection } from "./section";
 import { cause } from "../engine/hubload";
 
 const EMPTY: Shown[] = [];
+const openLive = (href: string) => router.push(href as never);
 const PAGE = 40;
 const FILL_PAGES = 3;
 /** How long a line brought into view stays marked. */
@@ -523,6 +526,7 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder, header, no
         ) : (
           <View style={{ height: insets.top }} />
         ))}
+      <LiveStrip go={openLive} />
       <GestureDetector gesture={swipe}>
       <View style={{ flex: 1 }} collapsable={false}>
       <ScrollView

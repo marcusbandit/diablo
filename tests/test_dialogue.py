@@ -238,15 +238,28 @@ def test_what_the_owner_types_is_said_word_for_word():
         await line.until("Example.")
         from hub.parts.dialogue import talk as module
 
-        next(iter(module.live.values())).to_say.append("Sig at vi kommer lidt senere.")
+        for _ in range(2):
+            next(iter(module.live.values())).give("Sig at vi kommer lidt senere.", "say-1")
         await line.until("senere.")
         await line.say("Det er i orden.")
         await line.answered()
         await line.hang_up("they")
 
     held = talk(person, "Tak.")
-    assert ("owner", "Sig at vi kommer lidt senere.") in held.lines
+    assert held.lines.count(("owner", "Sig at vi kommer lidt senere.")) == 1
     assert "had you say this" in held.mind.asked[-1]
+
+
+def test_what_it_ended_before_he_could_say_stands_in_the_talk_as_not_said():
+    async def person(line):
+        await line.until("Example.")
+        from hub.parts.dialogue import talk as module
+
+        next(iter(module.live.values())).give("Sig at vi er fire.")
+        await line.hang_up("they")
+
+    held = talk(person, "Tak.")
+    assert ("note", "Not said: Sig at vi er fire.") in held.lines
 
 
 def test_the_longest_time_ends_it_with_a_goodbye():

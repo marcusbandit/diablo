@@ -27,7 +27,7 @@ from .pieces import Pieces
 from .quiet import BEGIN_S, Quiet
 from .store import HE, NOTE, OWNER, THEY
 from .voice import Mute
-from .words import GO_ON, HE_SAID, HEARD_HALF, HEARD_NONE, INSTEAD, NOT_PRESSED, PLACES, SAID, SAID_ALREADY
+from .words import GO_ON, HE_SAID, HEARD_HALF, HEARD_NONE, INSTEAD, NOT_PRESSED, PLACES, SAID, SAID_ALREADY, UNSAID
 
 log = logging.getLogger("diablo.dialogue")
 
@@ -73,7 +73,7 @@ class Brief:
 
 @dataclass
 class Speech:
-    """What he says now. `firm` when they cannot cut in. `text` is what went to the voice, `sent_s` how long that is."""
+    """What he says now. `firm` when they cannot cut in. `text` is what went to the voice, `sent_s` how long that is, `typed` the owner's own line."""
 
     firm: bool = False
     who: str = HE
@@ -83,6 +83,7 @@ class Speech:
     utterance: object = None
     thought: object = None
     leave: str = ""
+    typed: str = ""
     begun: bool = False
 
 
@@ -128,7 +129,7 @@ class Talk:
         self.sure = False
         self.thought = self.speech = None
         self.opened = False
-        self.to_say, self.aloud = [], []
+        self.to_say, self.given, self.aloud = [], set(), []
         self.doubtful, self.asked_about, self.looking_at = [], [], None
         self.told = []
         self.unseen = []
@@ -194,6 +195,9 @@ class Talk:
         for job in list(self.jobs):
             job.cancel()
         await asyncio.gather(*self.jobs, return_exceptions=True)
+        for text in self.to_say:
+            self.keep(NOTE, UNSAID.format(text=text))
+        self.to_say.clear()
         if self.keeps:
             self.note(partial(store.written, store.late, self.id, list(self.waits)))
         await asyncio.gather(*self.writing, return_exceptions=True)
@@ -671,6 +675,8 @@ class Talk:
         heard = text[:int(len(text) * share)].rpartition(" ")[0] if share < 1 else text
         if heard:
             self.keep(speech.who, heard if heard == text else f"{heard} ...")
+        elif speech.typed:
+            self.to_say.insert(0, speech.typed)
         if speech.who == HE and heard != text:
             self.told.append(HEARD_HALF.format(heard=heard) if heard else HEARD_NONE)
 
@@ -721,6 +727,13 @@ class Talk:
         store.hide(self.id)
         self.note(partial(store.surely, store.forget, self.id))
 
+    def give(self, text, client_id=""):
+        """Takes a line the owner typed, to be said as soon as they are quiet. One that comes twice with the same id is said once."""
+        if client_id and client_id in self.given:
+            return
+        self.given.add(client_id)
+        self.to_say.append(text)
+
     def say_his(self, text):
         """Has him say what the owner typed, word for word."""
         self.drop_thought()
@@ -728,6 +741,7 @@ class Talk:
             self.stop_speaking()
         self.told.append(HE_SAID.format(name=self.brief.owner, text=text))
         self.recite(text, firm=True, who=OWNER)
+        self.speech.typed = text
 
     def keep(self, who, text, name=""):
         """Keeps a line and shows it on his screens."""

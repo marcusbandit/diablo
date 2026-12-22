@@ -13,6 +13,8 @@ import { S } from "../src/strings";
 import { board, boardLine, young } from "../src/tasks";
 import { color, space } from "../src/tokens";
 import { Away, EndedRow, Group, NeedsCard, Nothing, RunningRow } from "../src/ui/Work";
+import { LiveStrip } from "../src/ui/Talking";
+import { useSplit } from "../src/layout";
 import { useEngine } from "../src/useEngine";
 import { useNow } from "../src/useNow";
 
@@ -20,11 +22,13 @@ import { useNow } from "../src/useNow";
 const TWO_COLUMNS = 800;
 const COLUMN = 720;
 
+const openLive = (href: string) => router.push(href as never);
 const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 
 /** Every task card in four groups: what waits on you, what runs, what failed and what is done. */
 export default function Work() {
   const insets = useSafeAreaInsets();
+  const split = useSplit();
   const [width, setWidth] = useState(0);
   const s = useEngine((x) => x);
   const asks = useAsks();
@@ -46,6 +50,7 @@ export default function Work() {
     <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)} style={{ flex: 1, backgroundColor: color.bg }}>
       <StatusBar style="light" />
       <MoodBlock mood={{ ...m, headline: S.work.title }} label={boardLine(b) ?? (away || asks.length ? " " : S.work.label)} height={118} inset={insets.top} onBack={back} backLabel={S.backToDen} />
+      {split ? null : <LiveStrip go={openLive} />}
       {openWork || ended ? (
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: space(5), paddingTop: space(2), paddingBottom: space(8) + insets.bottom, gap: space(5) }}>
           {away ? <Away text={lost} /> : null}
