@@ -849,7 +849,8 @@ hub/brainlist.py, served by hub/brainroutes.py.
   counts from the next message. Picking a Claude Code model turns Auto off, so that model answers every line;
   `"auto": true` turns it back on. A provider's model has to give one real reply first: 502 and nothing changes when
   it does not. 409 for an interface with no key, and for a level alone while Auto picks it; 400 for a level the
-  model does not take. `backend` (`claude` or `api`) still works in place of `interface`. Clients get a `brain` event.
+  model does not take. `backend` (`claude` or `api`) still works in place of `interface`, and `api` is then stored
+  without a trial. Clients get a `brain` event.
 - `GET /v1/brain/models/{interface}` answers `{interface, models: [{id, name, levels, default_level, more}]}`.
   Claude Code tells its own list; a provider's comes from its `/models`, without what cannot chat or use tools.
   `levels` is empty for a model that takes none, and `more` marks the older ones. Lists are kept for an hour,
@@ -861,7 +862,8 @@ hub/brainlist.py, served by hub/brainroutes.py.
   spoken lines (group `auto`), and mail, scheduled tasks and the rest (group `work`). An empty body puts the default
   back. A part with `can_follow` and no `model` runs on whatever answers the chat.
 - `PUT /v1/brain/fallbacks/{failed|signed_out} {"interface", "model"}` says who answers when a Claude turn fails, and
-  while Claude waits for a sign-in. It has to give a real reply first. An empty body means nobody.
+  while Claude waits for a sign-in. It has to give a real reply first. An empty body means nobody. With no key for the
+  sign-in one, `signed_out` is the same as `failed`.
 
 The api brain thinks as hard as `brain.api.effort` says, `low` unless changed. A model that refuses a reasoning
 level is asked again without one.

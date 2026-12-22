@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT))
 import httpx
 from fastapi.testclient import TestClient
 
-from hub import brainlist, brains, db, devices, llm, server, settings
+from hub import brainlist, brains, components, db, devices, llm, server, settings
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -135,6 +135,37 @@ class TestLists(Case):
         self.assertEqual((rows["example"]["name"], rows["example"]["key"]), ("Example", "provider.example.api_key"))
 
 
+    def test_a_wrong_key_is_told_even_when_the_list_is_open(self):
+        settings.set_setting("provider.openrouter.api_key", "or-wrong")
+        answers = lambda url, **_: reply(401) if url.endswith("/key") else reply(body=OPENROUTER)
+        with mock.patch.object(brainlist.httpx, "get", side_effect=answers):
+            self.get("/v1/brain/models/openrouter", 400)
+
+    def test_a_provider_under_the_default_address(self):
+        settings.set_setting("llm_base_url", "https://api.openai.com/v1")
+        settings.set_setting("llm_api_key", "")
+        rows = {row["id"]: row for row in brainlist.interfaces()}
+        self.assertEqual((rows["default"]["name"], rows["default"]["problem"]), ("OpenAI", "no_key"))
+        self.assertNotIn("openai", rows)
+        settings.set_setting("brain.backend", "api")
+        settings.set_setting("brain.api.provider", "openai")
+        self.assertIn("openai", [row["id"] for row in brainlist.interfaces()])
+
+    def test_a_server_of_his_own_may_need_no_key(self):
+        settings.set_setting("provider.workshop.base_url", "http://models.example.com:8000/v1")
+        self.assertTrue(next(row for row in brainlist.interfaces() if row["id"] == "workshop")["ready"])
+        self.assertEqual(llm.resolve_brain("workshop|example"), ("http://models.example.com:8000/v1", "", "example"))
+        with self.assertRaises(llm.LLMError):
+            llm.resolve_brain("openai|example")
+
+    def test_the_setup_sees_a_brain_on_any_provider(self):
+        settings.set_setting("brain.backend", "api")
+        settings.set_setting("llm_api_key", "")
+        self.assertFalse(components._brain())
+        settings.set_setting("brain.api.provider", "ollama")
+        self.assertTrue(components._brain())
+
+
 class TestPick(Case):
     def test_nothing_changes_until_he_picks(self):
         now = self.get("/v1/brain")
@@ -189,8 +220,36 @@ class TestPick(Case):
 
     def test_a_provider_without_a_key_is_refused(self):
         self.put("/v1/brain", 409, interface="openai", model="example")
-        self.put("/v1/brain", 409, backend="api")
         self.put("/v1/brain", 400, backend="opencode")
+
+    def test_the_older_switch_still_stores_a_brain_before_its_key(self):
+        out = self.put("/v1/brain", backend="api", model="example/thinker", effort="high")
+        self.assertEqual((out["backend"], out["interface"], out["model"], out["effort"]), ("api", "default", "example/thinker", "high"))
+        self.assertEqual(self.put("/v1/brain", backend="claude")["interface"], "claude")
+
+    def test_a_trial_carries_a_tool(self):
+        settings.set_setting("provider.openai.api_key", "oa-test")
+        with mock.patch.object(brainlist.httpx, "get", return_value=reply(body={"data": []})), \
+                mock.patch.object(llm.httpx, "post", return_value=reply(400, text="tools are not supported")) as post:
+            self.put("/v1/brain", 502, interface="openai", model="example")
+        self.assertTrue(post.call_args.kwargs["json"]["tools"])
+
+    def test_a_level_is_checked_with_no_list_held(self):
+        self.put("/v1/brain", 400, model="claude-opus-4-6", effort="xhigh")
+        settings.set_setting("provider.openrouter.api_key", "or-test")
+        with mock.patch.object(brainlist.httpx, "get", return_value=reply(body=OPENROUTER)), \
+                mock.patch.object(brainlist, "try_out"):
+            self.put("/v1/brain", 400, interface="openrouter", model="example/plain", effort="high")
+            self.assertEqual(self.put("/v1/brain", interface="openrouter", model="example/plain")["effort"], "")
+
+    def test_a_key_never_reaches_the_log(self):
+        with self.assertLogs("hub.brainlist", "WARNING") as logs, mock.patch.object(brainlist, "_levels", return_value=None):
+            for key in ("made-up\nkey", "made-up-kæy"):
+                settings.set_setting("provider.openai.api_key", key)
+                settings.set_setting("provider.openai.base_url", "http://127.0.0.1:9")
+                self.put("/v1/brain", 502, interface="openai", model="example")
+        self.assertNotIn("made-up", " ".join(logs.output))
+        self.assertEqual(llm.headers(" made-up-key\n"), {"Authorization": "Bearer made-up-key"})
 
     def test_the_picked_provider_runs_the_turn(self):
         settings.set_setting("provider.openrouter.api_key", "or-test")
@@ -230,6 +289,14 @@ class TestParts(Case):
         self.assertEqual((due.model, due.effort), ("claude-fable-5-2", "high"))
         self.assertEqual(typed.model, "claude-opus-5-6")
 
+    def test_a_scheduled_task_with_its_own_model_runs_on_claude_code(self):
+        settings.set_setting("brain.backend", "api")
+        self.assertEqual(brains.turn_backend(brains.SCHEDULED_ORIGIN), "api")
+        self.put("/v1/brain/parts/scheduled", model="claude-fable-5-2")
+        self.assertEqual((brains.turn_backend(brains.SCHEDULED_ORIGIN), brains.turn_backend("web")), ("claude", "api"))
+        settings.set_setting(brains.SCHEDULED_KEY, "claude-haiku-5-5|high")
+        self.assertNotIn("haiku", settings.get(brains.SCHEDULED_KEY))
+
     def test_an_unknown_part(self):
         self.put("/v1/brain/parts/nothing", 404, model="claude-fable-5-2")
 
@@ -255,6 +322,16 @@ class TestFallbacks(Case):
         self.assertEqual(self.put("/v1/brain/fallbacks/signed_out")["fallbacks"], {"failed": None, "signed_out": None})
         self.assertIsNone(asyncio.run(brains.run_fallback("main", "hi", "web", brains.Turn(error="gone"))))
 
+    def test_nobody_answers_a_spent_login_when_only_that_is_off(self):
+        settings.set_setting("llm_api_key", "fw-test")
+        out = self.put("/v1/brain/fallbacks/signed_out")["fallbacks"]
+        self.assertEqual((out["signed_out"], bool(out["failed"])), (None, True))
+        api = mock.AsyncMock()
+        with mock.patch.object(brains, "run_api", new=api):
+            turn = asyncio.run(brains.run_fallback("main", "hi", "web", brains.Turn(error="signed out", auth=True)))
+        api.assert_not_called()
+        self.assertEqual(turn.text, brains.SIGN_IN_ALONE)
+
     def test_the_sign_in_note_names_who_answers(self):
         self.assertIn("Gemini is answering", brains.sign_in_note("google/gemini-3.8-flash"))
         self.assertIn("thinker is answering", brains.sign_in_note("example/thinker"))
@@ -277,6 +354,10 @@ class TestEffort(Case):
             llm.chat([{"role": "user", "content": "hi"}])
         self.assertEqual(post.call_count, 2)
         self.assertNotIn("reasoning_effort", post.call_args.kwargs["json"])
+
+    def test_a_model_that_takes_no_temperature_either(self):
+        self.assertEqual(self.chat(reply(400, text="temperature must be 1"), reply(400, text="no reasoning_effort here"),
+                                   reply(body=ANSWER)), ["low", "low", None])
 
 
 if __name__ == "__main__":

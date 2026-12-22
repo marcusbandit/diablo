@@ -42,7 +42,14 @@ def chosen():
 
 
 def headers(key):
+    key = str(key or "").strip()
     return {"Authorization": f"Bearer {key}"} if key else {}
+
+
+def _said(error):
+    """What went wrong with a request, for a log or a screen. A header that cannot be sent is quoted by the HTTP client,
+    and that header holds the key."""
+    return "the key cannot be sent" if isinstance(error, httpx.LocalProtocolError) else str(error)
 
 
 def resolve_brain(requested):
@@ -63,19 +70,26 @@ def resolve_brain(requested):
         named, _, model_id = name.partition("|")
         base = settings.get(provider_key(named, "base_url"))
         key = settings.get(provider_key(named, "api_key"))
-        if not base or not key and named not in (*KEYLESS, DEFAULT_PROVIDER):
+        # A server he added himself may need no key. The big providers always do.
+        needs_key = named not in KEYLESS and settings.DEFAULTS.get(f"provider.{named}.base_url")
+        if not base or needs_key and not key:
             raise LLMError(f"unknown provider: {named}")
         return (base.rstrip("/"), key, model_id)
     return (settings.get("llm_base_url").rstrip("/"), settings.get("llm_api_key"), name)
 
 
-def _refuses_effort(response):
-    return response.status_code in (400, 422) and "reasoning" in response.text.lower()
+def _refused_field(response, payload):
+    """The optional field a provider says the model does not take, or None."""
+    if response.status_code not in (400, 422):
+        return None
+    text = response.text.lower()
+    return next((field for word, field in (("temperature", "temperature"), ("reasoning", "reasoning_effort"))
+                 if word in text and field in payload), None)
 
 
 def chat(messages, tools=None, temperature=0.6, model=None, brain=None, effort=None, timeout=TIMEOUT_SECONDS):
     """One answer from an OpenAI-compatible provider, thinking as hard as effort says, else as he set it.
-    A model that takes no reasoning level is asked again without one."""
+    A model that takes no reasoning level, or no temperature, is asked again without it."""
     if brain:
         base, key, default_model = brain
     else:
@@ -89,12 +103,12 @@ def chat(messages, tools=None, temperature=0.6, model=None, brain=None, effort=N
         payload["tools"] = tools
     try:
         response = httpx.post(f"{base}/chat/completions", json=payload, headers=headers(key), timeout=timeout)
-        if _refuses_effort(response):
-            del payload["reasoning_effort"]
+        while field := _refused_field(response, payload):
+            payload = {name: value for name, value in payload.items() if name != field}
             response = httpx.post(f"{base}/chat/completions", json=payload, headers=headers(key), timeout=timeout)
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, UnicodeError) as exc:
         usage.record_chat(base, chosen, None, ok=False)
-        raise LLMError(f"chat request failed: {exc}") from exc
+        raise LLMError(f"chat request failed: {_said(exc)}") from None
     if response.status_code >= 400:
         usage.record_chat(base, chosen, None, ok=False)
         raise LLMError(f"chat failed with status {response.status_code}: {response.text[:300]}")
@@ -112,14 +126,14 @@ def completions_raw(body):
         payload["model"] = settings.get("llm_model")
     base = settings.get("llm_base_url").rstrip("/")
     key = settings.get("llm_api_key")
-    headers = {"Authorization": f"Bearer {key}"}
+    sent = headers(key)
     try:
         response = httpx.post(
-            f"{base}/chat/completions", json=payload, headers=headers, timeout=TIMEOUT_SECONDS
+            f"{base}/chat/completions", json=payload, headers=sent, timeout=TIMEOUT_SECONDS
         )
     except httpx.HTTPError as exc:
         usage.record_chat(base, payload["model"], None, ok=False)
-        raise LLMError(f"chat request failed: {exc}") from exc
+        raise LLMError(f"chat request failed: {_said(exc)}") from None
     if response.status_code != 200:
         usage.record_chat(base, payload["model"], None, ok=False)
         raise LLMError(f"chat failed with status {response.status_code}: {response.text[:300]}")
@@ -134,13 +148,13 @@ def completions_raw(body):
 def stream_completions_raw(body):
     base = settings.get("llm_base_url").rstrip("/")
     key = settings.get("llm_api_key")
-    headers = {"Authorization": f"Bearer {key}"}
+    sent = headers(key)
 
     def generate():
         seen = {}
         try:
             with httpx.stream(
-                "POST", f"{base}/chat/completions", json=body, headers=headers, timeout=TIMEOUT_SECONDS
+                "POST", f"{base}/chat/completions", json=body, headers=sent, timeout=TIMEOUT_SECONDS
             ) as response:
                 if response.status_code != 200:
                     detail = response.read().decode(encoding="utf-8", errors="replace")[:300]
@@ -160,7 +174,7 @@ def stream_completions_raw(body):
                             pass
         except httpx.HTTPError as exc:
             seen["ok"] = False
-            yield sse_error(f"chat request failed: {exc}")
+            yield sse_error(f"chat request failed: {_said(exc)}")
         finally:
             usage.record_chat(base, body.get("model") or settings.get("llm_model"), {"usage": seen.get("usage")},
                               ok=seen.get("ok", True))

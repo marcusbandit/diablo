@@ -166,6 +166,11 @@ def scheduled_brain():
     return (model.strip(), level.strip() or effort()) if model.strip() else None
 
 
+def turn_backend(origin):
+    """What runs a turn: the picked one, except that a scheduled task with a model of its own runs on Claude Code."""
+    return "claude" if origin == SCHEDULED_ORIGIN and scheduled_brain() and executable("claude") else backend()
+
+
 def spoken_model():
     """The model a line said aloud runs on, for priming a waiting session; empty when that is the picked one."""
     try:
@@ -1612,10 +1617,18 @@ def fallback_name():
     return name if _brain(name) else ""
 
 
+def signed_out_nobody():
+    """Whether he said nobody answers while Claude waits for a sign-in."""
+    return str(settings.get("brain.fallback.gemini")).strip().lower() in ("off", "0", "false", "no")
+
+
 def signed_out_name():
-    """Who answers while Claude waits for a sign-in, as "provider|model". Empty for nobody."""
+    """Who answers while Claude waits for a sign-in, as "provider|model": the one set for it, or when that has no key
+    the same as for any other failure. Empty for nobody."""
+    if signed_out_nobody():
+        return ""
     name = str(settings.get("brain.fallback.gemini") or "").strip()
-    return name if _brain(name) else ""
+    return name if _brain(name) else fallback_name()
 
 
 def _brain(name):
@@ -1639,7 +1652,8 @@ def fallback_brain():
     return None if name in ("", plain) else _brain(name)
 
 
-SIGN_IN_NOTE = "Claude needs signing in again from the app, sir. Gemini is answering for now."
+SIGN_IN_ALONE = "Claude needs signing in again from the app, sir."
+SIGN_IN_NOTE = SIGN_IN_ALONE + " Gemini is answering for now."
 
 
 def sign_in_note(model=""):
@@ -1651,7 +1665,9 @@ async def run_fallback(conv, text, origin, failed, **mine):
     says so once in a while; any other failure goes to the api brain set in brain.fallback. None when no fallback is
     set up."""
     if failed.auth:
-        brain = _brain(signed_out_name())
+        if signed_out_nobody():
+            return Turn(backend="claude", model=failed.model, text=SIGN_IN_ALONE)
+        brain = _brain(str(settings.get("brain.fallback.gemini") or "").strip())
         if brain is not None:
             turn = await run_api(conv, text, origin, brain=brain, label=brain[2], **mine)
             if turn.text and turn.text != agent.FALLBACK:
@@ -1660,8 +1676,7 @@ async def run_fallback(conv, text, origin, failed, **mine):
                 return turn
             logger.warning("%s could not answer either (%s)", brain[2], turn.error)
         if not fallback_allowed():
-            turn = Turn(backend="claude", model=failed.model, text=SIGN_IN_NOTE)
-            return turn
+            return Turn(backend="claude", model=failed.model, text=SIGN_IN_ALONE)
     if not fallback_allowed():
         return None
     other = fallback_brain()
@@ -2226,7 +2241,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     mine = {"persona": persona} if persona != personas.DIABLO else {}
     pre = {}
     looking = asyncio.create_task(asyncio.to_thread(lockguard.for_turn, origin))
-    chosen = backend()
+    chosen = turn_backend(origin)
     said = text
     decision = None
     event = None
