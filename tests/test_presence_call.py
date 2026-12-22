@@ -15,7 +15,7 @@ spec = importlib.util.spec_from_file_location("presence_call", ROOT / "presence"
 call = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(call)
 
-from hub import db, lockguard, mcp_server
+from hub import db, lockguard, mcp_server, settings
 
 AG = "/org/pipewire/Telephony/ag0"
 
@@ -160,7 +160,7 @@ class HubTool(unittest.TestCase):
                 return subprocess.CompletedProcess(argv, 0, stdout="Active=yes\nLockedHint=no\n", stderr="")
             return subprocess.CompletedProcess(argv, 0, stdout=stdout, stderr="")
         with mock.patch("subprocess.run", side_effect=run), \
-                mock.patch.object(mcp_server.lockguard, "host", return_value="desk"):
+                mock.patch.object(settings, "lock_host", return_value="desk"):
             reply = mcp_server.handle({"method": "tools/call", "params": {"name": name, "arguments": arguments}})
         return reply["content"][0]["text"]
 
@@ -174,6 +174,7 @@ class HubTool(unittest.TestCase):
         self.assertEqual(said, "answered")
         command = self.seen[-1][-1]
         self.assertIn("python3 -I presence/call.py answer", command)
+        self.assertIn("desk", self.seen[-1])
 
     def test_unmute_and_dial_map_to_call_py(self):
         self.use("desk_call", {"action": "unmute"}, '{"ok": true, "muted": false}\n')

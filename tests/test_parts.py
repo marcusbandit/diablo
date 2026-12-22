@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import partmap
-from hub import components, coretools, db, parts, tools
+from hub import components, coretools, db, parts, toolcall, tools
 from hub.part import Loop, Part, Tool
 
 HUB = ROOT / "hub"
@@ -290,6 +290,10 @@ class TestParts(unittest.TestCase):
     def test_a_tool_nobody_declared_never_runs_on_a_locked_desk(self):
         self.assertFalse(tools.marked("locked", "kettle_boil"))
         self.assertFalse(tools.marked("locked", None))
+
+    def test_a_tool_runs_only_by_its_own_name(self):
+        said = toolcall.run("functions__emit_object", {"kind": "diff", "diff": "x"}, toolcall.Call(brain="api"))
+        self.assertEqual(said, "unknown tool functions__emit_object")
 
     def test_the_guards_load_without_a_package_installed(self):
         done = subprocess.run([sys.executable, "-S", "-c", "import hub.lockguard, hub.streamer, hub.tools; hub.lockguard.host()"], cwd=ROOT,
