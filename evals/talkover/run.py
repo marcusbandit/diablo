@@ -19,7 +19,7 @@ from . import replay, room
 
 RATE = room.RATE
 LATE_S = 4.0
-ECHO_DB = (-52.0, -34.0)
+ECHO_OVER_HISS_DB = (4.0, 22.0)
 BEND = (1.0, 3.0)
 FLOOR_DB = (-66.0, -50.0)
 OVER_HISS_DB = (17.0, 36.0)
@@ -40,12 +40,13 @@ def first_kept(reference, found, most=3):
     return sum(1 for a, _, size in blocks for at in range(a, a + size) if at < first), first
 
 
-def speakers_in(rng, reply, response=None):
-    """A room for this scene, scaled so the reply comes back into the mic at some level in ECHO_DB."""
+def speakers_in(rng, reply, hiss, response=None):
+    """A room for this scene, scaled so the reply comes back into the mic somewhat over its hiss: a mic turned up brings more
+    of both."""
     ir = room.response(int(rng.integers(1 << 31)), rt60=rng.uniform(0.2, 0.5), direct=rng.uniform(0.3, 0.8)) if response is None else response
     if response is not None:
         return ir
-    return ir * 10.0 ** ((rng.uniform(*ECHO_DB) - room.talk_db(reply)) / 20.0)
+    return ir * 10.0 ** ((hiss + rng.uniform(*ECHO_OVER_HISS_DB) - room.talk_db(reply)) / 20.0)
 
 
 def cut_in(rng, replies, clip, onset_s, vad, voice, read, delay, response=None, bed=None, media=None, seconds=7.0, wary=False):
@@ -86,7 +87,7 @@ def _he_talks(rng, replies, clip, onset_s, at, vad, voice, read, delay, response
     start = int((at - min(onset_s, BEFORE_S)) * RATE)
     piece = clip[:len(near) - start]
     near[start:start + len(piece)] += piece
-    played = replay.play(replies, near, vad, voice, read, speakers_in(rng, replies[0]["audio"], response), delay, stop_at_cut=True, media=media,
+    played = replay.play(replies, near, vad, voice, read, speakers_in(rng, replies[0]["audio"], hiss, response), delay, stop_at_cut=True, media=media,
                          seed=int(rng.integers(1 << 31)), bend=rng.uniform(*BEND), floor_db=hiss, gaps=_gaps(rng, len(near) / RATE), **how)
     stops = (talkover.CUT, replay.ANSWER)
     hush = next((t for t, what, _ in played.events if what == talkover.HUSH and t >= at), None)
@@ -105,9 +106,9 @@ def _he_talks(rng, replies, clip, onset_s, at, vad, voice, read, delay, response
 
 def others(rng, replies, near, vad, voice, read, delay, response=None, media=None):
     """A stretch with something else in the room: how often he went quiet for it, and how often he stopped."""
-    first = replies[0]["audio"]
-    played = replay.play(replies, near, vad, voice, read, speakers_in(rng, first, response), delay, media=media,
-                         seed=int(rng.integers(1 << 31)), bend=rng.uniform(*BEND), floor_db=rng.uniform(*FLOOR_DB), gaps=_gaps(rng, len(near) / RATE))
+    first, hiss = replies[0]["audio"], rng.uniform(*FLOOR_DB)
+    played = replay.play(replies, near, vad, voice, read, speakers_in(rng, first, hiss, response), delay, media=media,
+                         seed=int(rng.integers(1 << 31)), bend=rng.uniform(*BEND), floor_db=hiss, gaps=_gaps(rng, len(near) / RATE))
     count = collections.Counter(what for _, what, _ in played.events)
     return {"seconds": played.over, "off_guard": played.off_guard, "after": played.after, "hushes": count[talkover.HUSH], "cuts": count[talkover.CUT],
             "answers": count[replay.ANSWER], "looks": played.looks,
