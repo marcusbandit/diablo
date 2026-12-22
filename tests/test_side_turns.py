@@ -323,7 +323,7 @@ class TestSideSession(Case):
             his.kill.assert_called_once()
 
     def test_her_question_leaves_his_open(self):
-        ask = lambda who: questions.ask("main", {"question": "Go?", "options": ["Yes", "No"]}, persona=who)["id"]
+        ask = lambda who: questions.ask("main", {"question": "Shall I go to the shop?", "options": ["Yes", "No"]}, persona=who)["id"]
         first, second, third = ask(D), ask(M), ask(M)
         self.assertEqual([questions.get(i)["state"] for i in (first, second, third)], ["pending", "superseded", "pending"])
 

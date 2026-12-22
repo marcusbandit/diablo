@@ -80,6 +80,7 @@ TOOLS = owner.fill_all([
             "properties": {
                 "host": {"type": "string"},
                 "command": {"type": "string"},
+                "description": {"type": "string", "description": "what it does, to what, in a few plain words, like Uninstall Blender and Steam"},
                 "timeout": {"type": "integer", "default": 60},
             },
             "required": ["host", "command"],

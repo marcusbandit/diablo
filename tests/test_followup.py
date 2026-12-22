@@ -218,13 +218,13 @@ class TestWhileItWorks(Case):
         self.assertIn("talked straight on", cli.read[1])
 
     def test_the_rest_of_a_line_answers_the_question_its_first_half_got(self):
-        """"Which table?" is not said yet when he says which one."""
+        """"Which table shall I book?" is not said yet when he says which one."""
         async def run():
             cli = FakeClaude(asked, tool=False)
             with self.claude(cli):
                 await self.say(FIRST, "c1")
                 reply = db.by_client_id("c1", server.sections.MAIN_ID)[1]
-                question = questions.ask("main", {"question": "Which table?", "options": ["Window", "Garden"]})
+                question = questions.ask("main", {"question": "Which table shall I book?", "options": ["Window", "Garden"]})
                 db.change_message_meta(reply["id"], lambda meta: {**meta, "objects": [questions.public(question)]})
                 return question, cli, await self.say(SECOND, "c2", unsaid=["c1"], continues="c1")
 

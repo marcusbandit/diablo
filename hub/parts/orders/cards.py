@@ -40,7 +40,7 @@ def propose(given, number=None, origin="", persona=None):
             questions.cancel(question_id=same["id"])
     try:
         asked = questions.ask(f"order-card-{uuid.uuid4().hex[:12]}", {
-            "header": CARD["header"], "question": CARD["question_new" if new else "question_change"],
+            "header": CARD["header"], "question": CARD["question_new" if new else "question_change"].format(title=draft["title"]),
             "options": [{"label": CARD["yes_new" if new else "yes_change"]}, {"label": CARD["no"]}], "allow_text": False,
             "approval": {"fields": [{"label": label, "value": value} for label, value in fields if value], "body": draft["text"], "approve": 0},
         }, ttl_s=CARD_S, action={"kind": KIND, "id": number, "draft": draft, "was": shape(old), "trigger": trigger.kind}, origin=origin, turn="",

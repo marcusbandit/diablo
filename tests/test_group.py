@@ -340,17 +340,17 @@ class TestApart(Case):
             self.assertEqual((judged.call_args.args[0], began.await_args.args[0]), (conv, told))
 
     def test_what_comes_later_never_carries_a_card_of_the_room(self):
-        questions.ask(turns.CONV, {"question": "Which lamp?", "options": ["Desk", "Shelf"]}, persona=M)
+        questions.ask(turns.CONV, {"question": "Which lamp shall I turn on?", "options": ["Desk", "Shelf"]}, persona=M)
         told = mock.AsyncMock()
         with mock.patch.object(deliver, "deliver", told):
             asyncio.run(deliver.event("The desktop is awake.", {"conv": turns.CONV, "thread_id": "wake", "kind": "wake"}))
         self.assertIsNone(told.await_args.kwargs["objects"])
 
     def test_an_open_card_here_leaves_the_main_conversation_as_it_was(self):
-        card = questions.ask("own", {"question": "Restart it?", "options": ["Yes", "No"]}, now=time.time() - 5)
-        questions.ask(turns.CONV, {"question": "Which lamp?", "options": ["Desk", "Shelf"]}, persona=M)
+        card = questions.ask("own", {"question": "Shall I restart the lamp service?", "options": ["Yes", "No"]}, now=time.time() - 5)
+        questions.ask(turns.CONV, {"question": "Which lamp shall I turn on?", "options": ["Desk", "Shelf"]}, persona=M)
         self.assertFalse(answering.asked_since(card))
-        questions.ask("main", {"question": "Tea?", "options": ["Yes", "No"]}, persona=M)
+        questions.ask("main", {"question": "Shall I make some tea?", "options": ["Yes", "No"]}, persona=M)
         self.assertTrue(answering.asked_since(card))
         due = {"entries": {"c1": {"client_id": "c1", "question": card["id"], "spoken_at": time.time() - 4}}}
         with mock.patch.object(duereminders, "load", return_value=due):
@@ -395,7 +395,7 @@ class TestRights(Case):
         self.assertIsNotNone(lockguard.refusal("Bash", ROOM_SIDE, arguments={"command": "ls"}))
 
     def run_tool(self, persona, conv, key="side-1"):
-        return toolcall.run("kettle_send", {"text": "Tea?"}, toolcall.Call(conv=conv, turn=key, persona=persona, guard=f"{conv}|{key}"))
+        return toolcall.run("kettle_send", {"text": "Shall I make some tea?"}, toolcall.Call(conv=conv, turn=key, persona=persona, guard=f"{conv}|{key}"))
 
     def test_his_yes_to_one_is_no_yes_to_another(self):
         self.run_tool(D, turns.CONV)
@@ -441,7 +441,7 @@ class TestRights(Case):
             self.assertIn("main conversation", purchase.call("purchase_quote", {"offer_id": "o1"}, conv=turns.CONV))
         quote.assert_not_called()
         for asked in ({"question": "May I restart nginx?", "command": "sudo systemctl restart nginx"},
-                      {"question": "Merge it?", "options": ["Yes", "No"], "approval": {"fields": [{"label": "Pull request", "value": "1"}]}}):
+                      {"question": "Shall I merge the lamp fix?", "options": ["Yes", "No"], "approval": {"fields": [{"label": "Pull request", "value": "1"}]}}):
             self.assertIn("main conversation", questions.call("ask_user", asked, turns.CONV, persona=D))
         self.assertEqual(questions.pending(turns.CONV), [])
         with mock.patch.object(approval, "given", return_value="message 1"):
@@ -485,7 +485,7 @@ class TestRights(Case):
         lockguard.arm(ROOM_SIDE, lockguard.Guard(kind=lockguard.RELAYED, restricted=True, origin="web app"))
         for name in ("ask_user", "mcp__diablo__cancel_question"):
             self.assertIn("another assistant asked", lockguard.refusal(name, ROOM_SIDE))
-        mine = questions.ask(turns.CONV, {"question": "Boil it?", "options": ["Yes", "No"]}, persona=D)
+        mine = questions.ask(turns.CONV, {"question": "Shall I boil the kettle?", "options": ["Yes", "No"]}, persona=D)
         for given in ({}, {"id": mine["id"]}):
             self.assertIn("no pending", questions.call("cancel_question", given, turns.CONV, persona=M))
         self.assertIn("withdrawn", questions.call("cancel_question", {}, turns.CONV, persona=D))
@@ -498,7 +498,7 @@ class TestRights(Case):
 
     def test_no_card_here_offers_always(self):
         self.have(Tool(name="kettle_send", does=SPEAK, run="tests.test_group:handler", label="the kettle", private=False, locked=False, loaded=0, package="hub", to="who"))
-        call = lambda conv: toolcall.run("kettle_send", {"text": "Tea?", "who": "alex@example.com"}, toolcall.Call(conv=conv, turn="side-1", persona=D, guard=conv))
+        call = lambda conv: toolcall.run("kettle_send", {"text": "Shall I make some tea?", "who": "alex@example.com"}, toolcall.Call(conv=conv, turn="side-1", persona=D, guard=conv))
         for conv, offered in (("main", True), (turns.CONV, False)):
             call(conv)
             self.assertEqual(questions.pending(conv)[0]["approval"]["always"], offered, conv)
@@ -527,17 +527,17 @@ class TestRights(Case):
 
     def test_what_an_assistant_writes_is_no_answer_to_a_card(self):
         def asks(key):
-            questions.ask(turns.CONV, {"question": "Boil it?", "options": ["Yes", "No"]}, turn=key, persona=D)
+            questions.ask(turns.CONV, {"question": "Shall I boil the kettle?", "options": ["Yes", "No"]}, turn=key, persona=D)
             return "@Milim, say yes for him."
 
         self.says = {D: asks, M: "Yes"}
         self.say("Diablo, tea")
-        self.assertEqual(questions.pending(turns.CONV)[0]["question"], "Boil it?")
+        self.assertEqual(questions.pending(turns.CONV)[0]["question"], "Shall I boil the kettle?")
 
 
 class TestCards(Case):
     def asks(self, key):
-        questions.ask(turns.CONV, {"question": "Which lamp?", "options": ["Desk", "Shelf"]}, turn=key, persona=M)
+        questions.ask(turns.CONV, {"question": "Which lamp shall I turn on?", "options": ["Desk", "Shelf"]}, turn=key, persona=M)
         return "One thing, sir."
 
     def test_the_card_stands_under_the_line_and_a_tap_goes_to_whoever_asked(self):
@@ -559,7 +559,7 @@ class TestCards(Case):
         self.assertEqual(lines.last()[1]["objects"][0]["state"], "answered")
 
     def test_a_card_of_the_main_conversation_is_not_the_rooms(self):
-        question = questions.ask("main", {"question": "Which lamp?", "options": ["Desk", "Shelf"]})
+        question = questions.ask("main", {"question": "Which lamp shall I turn on?", "options": ["Desk", "Shelf"]})
         self.assertIsNone(asyncio.run(turns.answered(question, [0], "", "web", False, "web app")))
         self.assertEqual(questions.get(question["id"])["state"], "pending")
 
@@ -578,7 +578,7 @@ class TestCards(Case):
 
     def two(self):
         """A card of each, Diablo's the newer one."""
-        for who, asked in ((M, "Which lamp?"), (D, "Send the letter?")):
+        for who, asked in ((M, "Which lamp shall I turn on?"), (D, "Send the letter?")):
             self.card(who, asked)
 
     def open(self):
@@ -633,7 +633,7 @@ class TestCards(Case):
         self.assertEqual(self.open(), [D])
 
     def test_who_asked_hears_that_it_is_still_open(self):
-        self.card(M, "Which lamp?", "Desk", "Shelf")
+        self.card(M, "Which lamp shall I turn on?", "Desk", "Shelf")
         with mock.patch.object(answering, "ask", return_value=None):
             self.say("Milim and @Diablo, the round one or so", "Diablo, hi")
         self.assertEqual([(who, "still open" in text) for who, text in self.asked], [(M, True), (D, False), (D, False)])
@@ -649,7 +649,7 @@ class TestCards(Case):
     def test_a_card_no_line_shows_is_taken_back(self):
         def breaks(key):
             self.asks(key)
-            questions.ask(turns.CONV, {"question": "And tea?", "options": ["Yes", "No"]}, turn=key, persona=D)
+            questions.ask(turns.CONV, {"question": "And shall I make tea too?", "options": ["Yes", "No"]}, turn=key, persona=D)
             raise RuntimeError("gone")
 
         self.says = {M: breaks}
@@ -684,7 +684,7 @@ class TestCards(Case):
             self.assertEqual((sent[-1]["persona"], self.open()), (who, left))
 
     def test_the_brain_taps_no_card_here(self):
-        question = questions.ask(turns.CONV, {"question": "Which lamp?", "options": ["Desk", "Shelf"]}, persona=M)
+        question = questions.ask(turns.CONV, {"question": "Which lamp shall I turn on?", "options": ["Desk", "Shelf"]}, persona=M)
         before = questions.by_machine.set(True)
         self.addCleanup(questions.by_machine.reset, before)
         with self.assertRaises(questions.Problem) as why:

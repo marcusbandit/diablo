@@ -421,7 +421,7 @@ class T3LoopCase(LoopBase):
             request_id, found = t3ask.read_request("box", "thread-1")
             line, block = t3ask.pick_block({"env": "box", "thread_id": "thread-1", "title": "Fix", "request_id": request_id,
                                                "questions": found, "answers": {}}, 0)
-            self.assertEqual(line, "It asks: Ship it? Option one, Ship now. Option two, Wait for CI, recommended. Which shall it be?")
+            self.assertEqual(line, "Fix in T3 asks: Ship it? Option one, Ship now. Option two, Wait for CI, recommended. Which shall it be?")
             pick = questions.get(block["id"])
             self.assertEqual(checkins.reply_choice(pick, "option two"), 1)
             self.assertEqual(checkins.reply_choice(pick, "the recommended one"), 1)
@@ -552,7 +552,7 @@ class ServerCase(LoopBase):
         ask.assert_called_once()
 
     def test_a_spoken_pick_waits_while_the_desk_is_locked(self):
-        questions.ask(deskcards.CONV, {"question": "Ship?", "options": [{"label": "Now"}, {"label": "Later"}]},
+        questions.ask(deskcards.CONV, {"question": "Shall I ship the lamp fix?", "options": [{"label": "Now"}, {"label": "Later"}]},
                       action={"kind": deskcards.KIND, "checkin": "t3_pick", "env": "box", "thread_id": "t", "index": 0,
                               "request_id": "r", "questions": [{"id": "q", "question": "Ship?", "labels": ["Now", "Later"]}]})
         turn = brains.Turn(text="It is locked.", backend="claude")

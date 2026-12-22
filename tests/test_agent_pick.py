@@ -89,7 +89,7 @@ class TestAgentPick(unittest.TestCase):
         self.assertEqual(self.answers("make it two", reply_to=first["id"], agent="diablo"), personas.DIABLO)
 
     def test_a_line_answers_only_the_picked_ones_questions(self):
-        asked = questions.ask("main", {"question": "Which colour?", "options": ["Red", "Blue"]}, persona=personas.DIABLO)
+        asked = questions.ask("main", {"question": "Which colour shall the lamp be?", "options": ["Red", "Blue"]}, persona=personas.DIABLO)
         self.assertEqual(self.answers("Blue", agent="milim"), personas.MILIM)
         self.assertEqual(questions.get(asked["id"])["state"], "pending")
         out, ask = self.chat("Blue", agent="diablo")

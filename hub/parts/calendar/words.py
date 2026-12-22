@@ -50,9 +50,9 @@ CARD = {
         "make": {"question": "Invite them to {title}?", "yes": "Invite"},
         "move": {"question": "Change {title} for everyone?", "yes": "Change it"},
         "cancel": {"question": "Cancel {title} for everyone?", "yes": "Cancel it"},
-        "yes": {"question": "Accept {title}?", "yes": "Accept"},
-        "no": {"question": "Decline {title}?", "yes": "Decline"},
-        "maybe": {"question": "Answer maybe to {title}?", "yes": "Answer maybe"},
+        "yes": {"question": "Shall I accept the invitation to {title}?", "yes": "Accept"},
+        "no": {"question": "Shall I decline the invitation to {title}?", "yes": "Decline"},
+        "maybe": {"question": "Shall I answer maybe to the invitation to {title}?", "yes": "Answer maybe"},
     },
     "done": {
         "make": "{title} is in {calendar}: {when}.",

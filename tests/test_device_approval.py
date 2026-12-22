@@ -62,7 +62,7 @@ class TestWaiting(Case):
         self.assertEqual(self.client.get("/v1/history", headers=self.other).status_code, 200)
 
     def test_a_waiting_device_does_none_of_what_only_he_may(self):
-        asked = questions.ask("main", {"question": "Send it?", "options": ["Yes", "No"]}, paired=True)
+        asked = questions.ask("main", {"question": "Shall I send the mail to Alex?", "options": ["Yes", "No"]}, paired=True)
         for headers in (HUB, self.other):
             self.assertEqual(self.tap(asked, headers).status_code, 403)
             self.assertEqual(self.client.post("/v1/connections", headers=headers, json={"name": "Example", "url": "https://mcp.example.com/mcp"}).status_code, 403)
