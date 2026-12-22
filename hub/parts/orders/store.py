@@ -187,10 +187,20 @@ def reclaim(run, tool, ref):
         conn.execute("UPDATE order_made SET at = ? WHERE run = ? AND tool = ? AND ref = ?", (time.time(), run, tool, ref))
 
 
-def did(number, tool, since, but):
-    """Whether another run of an order did this since then, one he tried by hand left out."""
+TRY = "-try-"
+WAITS = "EXISTS (SELECT 1 FROM order_later WHERE order_later.run = order_made.run AND what = 'whole' AND state = 'held')"
+
+
+def by_hand(run):
+    """Whether he tried this run by hand."""
+    return TRY in run
+
+
+def did(number, tool, since, but, waits=False):
+    """Whether another run of an order did this since then, one he tried by hand left out. What only waits to be done counts with `waits`, however old."""
+    when = f"(at >= ? OR {WAITS})" if waits else f"at >= ? AND NOT {WAITS}"
     with db.read() as conn:
-        return conn.execute("SELECT 1 FROM order_made WHERE order_id = ? AND tool = ? AND at >= ? AND run != ? AND run NOT LIKE '%-try-%'", (number, tool, since, but)).fetchone() is not None
+        return conn.execute(f"SELECT 1 FROM order_made WHERE order_id = ? AND tool = ? AND run != ? AND run NOT LIKE '%{TRY}%' AND {when}", (number, tool, but, since)).fetchone() is not None
 
 
 def release(run, tool, ref):

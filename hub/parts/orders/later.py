@@ -52,8 +52,8 @@ async def due(now):
 async def whole(row):
     """Makes the call that had to wait, or tells him that none will come. When it has to wait once more, that is put by anew."""
     order, do = store.get(row["order_id"]), row["data"]["do"]
-    if order is None or not authority.given(order, do):
-        return
+    if order is None or not authority.given(order, do) or order["status"] != store.ACTIVE and not store.by_hand(row["run"]):
+        return store.release(row["run"], do, do)
     try:
         await asyncio.to_thread(doing.begin, do, order, row["data"]["event"], row["run"])
     except doing.Missed as missed:

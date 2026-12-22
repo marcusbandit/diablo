@@ -13,7 +13,8 @@ into an online meeting in a field of its own, which the calendar part puts at th
 A standing order joins only a meeting his own sentence names (`ordered.py`). The meeting, its link and what may be told are fixed on the card of
 the order, so an invitation from somebody else can neither send him to another link nor give him more to say. An event in his calendar only sets it
 off when it is that meeting: it holds the very link, or he made it himself and it has the name. He is there a minute before it begins, not at once, and does not
-join when the event is no longer in his calendar at that time. When the order is paused, deleted or no longer names the meeting, what it had coming is called off.
+join when the event is no longer in his calendar. When the event is moved the seat goes along (`sitting.follow`, every five minutes). When the order is paused,
+deleted or changed in more than its name, what it had coming is called off.
 
 With a time he joins by himself when it begins. One that began more than half an hour ago while the hub was off is left alone, and he
 says so. Meetings that come can be called off on the Meetings page. One at a time.

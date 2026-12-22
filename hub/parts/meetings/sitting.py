@@ -25,6 +25,7 @@ log = logging.getLogger("diablo.meetings")
 ROUND_S = 30
 CLOSING_S = 3
 LATE_S = 1800
+FOLLOW_S = 300
 LIVE_S = 6
 HOURS_MOST = 8
 TELL_S = 24 * 3600
@@ -74,10 +75,13 @@ async def keep():
         _going["wake"].clear()
         try:
             await tidy()
+            await asyncio.to_thread(follow)
             coming = await asyncio.to_thread(store.in_state, store.COMING)
             if coming and coming[0]["at"] <= time.time() and await one(coming[0]):
                 continue
             pause = max(min(coming[0]["at"] - time.time(), 3600), ROUND_S if coming[0]["at"] <= time.time() else 0) if coming else None
+            if any(begins(row) for row in coming):
+                pause = min(pause, FOLLOW_S)
             if await asyncio.to_thread(unfinished):
                 pause = ROUND_S
         except Exception:
@@ -85,6 +89,30 @@ async def keep():
             pause = ROUND_S
         if not await loops.rest(pause, until=_going["wake"]):
             return
+
+
+def begins(row):
+    """When the event in his calendar begins that a seat was taken for, or nothing."""
+    return (row["asked"].get("where") or {}).get("begins")
+
+
+def follow():
+    """Moves a seat along with its event. One whose event is gone, or was moved to a time that is over, stays, and he hears why nobody joins it."""
+    for row in store.in_state(store.COMING):
+        try:
+            at = begins(row) and asking.begins_now(row["asked"]["where"])
+        except Exception:
+            log.exception("could not see whether a meeting was moved")
+            continue
+        if at and at > time.time() - LATE_S:
+            move(row, at)
+
+
+def move(row, at):
+    """Has him join when the event begins now."""
+    if at != begins(row) and store.move(row["id"], {**row["asked"], "at": at - asking.BEFORE_S, "where": {**row["asked"]["where"], "begins": at}}, at - asking.BEFORE_S):
+        changed()
+        wake()
 
 
 async def tidy():

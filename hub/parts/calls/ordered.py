@@ -5,18 +5,20 @@ never reaches the call."""
 import datetime as dt
 import math
 
-from ... import owner
-from . import asking, calling, providers
+from ... import owner, replycheck
+from . import asking, calling, providers, store
 from .asking import Later, Problem
 
 TEXTS = ("who", "number", "why", "task", "may_say", "may_agree", "language")
 HOURS = range(8, 21)
 REASON = "Your words"
 REASON_LETTERS = 4
+RECENT = 50
 
 
-def fixed(given, sentence):
-    """The call as it is kept with the order. `sentence` is his (authority.Sentence). Raises Problem."""
+def fixed(given, sentence, before):
+    """The call as it is kept with the order. `sentence` is his (authority.Sentence), `before` what the order had until now. A highest price above what the
+    call can cost only stands when it stood there before. Raises Problem."""
     if not sentence.names(asking.line(given, "who", asking.WHO_CHARS)):
         raise Problem("his sentence has to name who is called, in the words of who")
     reason = asking.line(given, "reason", asking.WHY_CHARS)
@@ -24,13 +26,13 @@ def fixed(given, sentence):
         raise Problem("reason has to be the words of his sentence that say what the call is for")
     minutes = limit(given, "minutes")
     asked, price = asking.wanted(given, minutes and max(int(minutes), 1))
-    if sentence.language == asked.language and not sentence.names(asked.why, REASON_LETTERS):
-        raise Problem("why has to stand in his sentence too, since the call is in the same language")
+    if sentence.language in (asked.language, replycheck.home(asked.why)) and not sentence.names(asked.why, REASON_LETTERS):
+        raise Problem("why has to stand in his sentence too, since it is in the same language")
     most, highest = providers.most(price, asked.minutes), limit(given, "most")
     if highest and most > highest + 1e-9:
         raise Problem(f"it can cost {asking.money(most)} now, which is more than {asking.money(highest)}")
     return {**{name: str(given.get(name) or "").strip() for name in TEXTS}, "number": asked.number, "language": asked.language, "reason": reason,
-            "minutes": asked.minutes, "most": highest or most}
+            "minutes": asked.minutes, "most": highest if highest and highest == before.get("most") else most}
 
 
 def limit(given, name):
@@ -74,5 +76,11 @@ def start(given, where, event):
     return calling.start(given, where, given["minutes"])
 
 
+def began(run):
+    """Whether this run of an order had a call made."""
+    return any((row["asked"].get("where") or {}).get("run") == run for row in store.recent(RECENT))
+
+
 def let_go(room):
     """A call begins at once, so there is none to call off."""
+    return False

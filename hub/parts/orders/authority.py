@@ -31,7 +31,7 @@ CALL, JOIN = "call_make", "meeting_join"
 WHOLE = (CALL, JOIN)
 OUTWARD = (SEND, START, CALL, JOIN)
 SENDER = "sender"
-MAIL, CALENDAR = "mail", "calendar."
+MAIL, CALENDAR, MOVED = "mail", "calendar.", "calendar.changed"
 
 
 class Unfit(ValueError):
@@ -74,13 +74,18 @@ class Sentence:
         return bool(telling) and re.search(rf"(?<!\w){re.escape(words)}(?!\w)", " ".join(self.text.casefold().split())) is not None
 
 
-def fixed(do, given, text):
-    """One of WHOLE as it is kept: all of it, and named in his own sentence. Raises Unfit."""
+def fixes(order):
+    """Whether this order may do one of WHOLE."""
+    return any(each["do"] in WHOLE for each in order["may"])
+
+
+def fixed(do, given, text, before=None):
+    """One of WHOLE as it is kept: all of it, and named in his own sentence. `before` is what the order had of it until now. Raises Unfit."""
     part = whole(do)
     if part is None:
         raise Unfit(OFF[do])
     try:
-        given = part.fixed(given if isinstance(given, dict) else {}, Sentence(text))
+        given = part.fixed(given if isinstance(given, dict) else {}, Sentence(text), before or {})
     except ValueError as error:
         raise Unfit(f"{do}: {error}") from None
     return {"do": do, "to": part.name(given), "given": given}
@@ -99,7 +104,7 @@ def clean(raw, trigger, text="", old=None):
         if do in WHOLE:
             if any(kept["do"] == do for kept in out):
                 raise Unfit(f"an order does {do} for one thing only, so make two orders of it")
-            out.append(next((kept for kept in stands if kept["do"] == do and kept["given"] == each.get("given")), None) or fixed(do, each.get("given"), text))
+            out.append(next((kept for kept in stands if kept["do"] == do and kept["given"] == each.get("given")), None) or fixed(do, each.get("given"), text, given(old, do) if old else None))
             continue
         if do in READS or do in ACTS:
             to = ""
@@ -166,12 +171,9 @@ def details(may):
     return out
 
 
-def taken_out(old, new, room):
-    """Calls off what an order has coming in a meeting, once it may no longer do that. `new` is nothing when the whole order stops."""
-    for do in WHOLE:
-        part = doer(do)
-        if given(old, do) and part is not None and (new is None or given(new, do) != given(old, do)):
-            part.let_go(room)
+def taken_out(order, dos, room):
+    """Calls off what an order has coming of these. Gives the ones there was something of."""
+    return [do for do in dos if given(order, do) and (part := doer(do)) is not None and part.let_go(room)]
 
 
 def named(order, do, to=""):
@@ -202,9 +204,9 @@ def sure(order, event):
 
 def may_whole(order, event, do):
     """Whether what happened may set one of WHOLE off. Nobody proves who made an event in his calendar, since anybody can send him one: a call is only made on
-    one he made himself, and for a meeting its own part looks whether it is that very meeting."""
+    one he made himself, never on a change, since a calendar does not say who made that, and for a meeting its own part looks whether it is that very meeting."""
     if event["kind"].startswith(CALENDAR):
-        return do == JOIN or not event["fields"].get(event["who"])
+        return do == JOIN or event["kind"] != MOVED and not event["fields"].get(event["who"])
     return sure(order, event)
 
 
@@ -212,6 +214,8 @@ def hopeless(may, trigger, filters, signed):
     """Why something of WHOLE in the list could never be done on what sets the order off, or "". `signed` is asked whether the web address is."""
     for do in (each["do"] for each in may if each["do"] in WHOLE):
         if trigger.kind.startswith(CALENDAR):
+            if do == CALL and trigger.kind == MOVED:
+                return NEVER["changed"]
             if do == CALL and filters.get(trigger.who):
                 return NEVER["calendar"]
         elif trigger.own:

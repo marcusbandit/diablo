@@ -13,6 +13,7 @@ from .words import BRIEF, CHAT, MAY_SAY, NOTHING, SERVICES, SHOWN
 
 TITLE_CHARS, TEXT_CHARS, NAME_CHARS = 120, 1200, 60
 PAST_S, AHEAD_S = 4 * 3600, 60 * 86400
+BEFORE_S = 60
 
 
 class Problem(ValueError):
@@ -108,13 +109,33 @@ def card(arguments):
     }
 
 
+def begins_now(where):
+    """When the event he joins for begins, now that it may have been moved. As it was when nobody can tell, None when it is gone. Of a repeat only
+    the same day counts, since the others are other meetings."""
+    was, calendars = where.get("begins"), parts.hooks("calendar")
+    if not was or not calendars:
+        return was
+    day = dt.datetime.fromtimestamp(was, owner.zone()).date()
+    found = timed(calendars, day, day)
+    if any(each["starts"] == was and (its(each, where) or upcoming.bare(each["title"]) == upcoming.bare(where["event"])) for each in found):
+        return was
+    mine = [each["starts"] for each in found if its(each, where)]
+    if not mine:
+        mine = [each["starts"] for each in timed(calendars, dt.datetime.now(owner.zone()).date(), day + dt.timedelta(seconds=AHEAD_S)) if its(each, where) and not each["repeats"]]
+    return min(mine, key=lambda at: abs(at - was), default=None)
+
+
+def timed(calendars, first, last):
+    return [each for hook in calendars for each in hook(first.isoformat(), last.isoformat()) if each.get("starts") is not None]
+
+
+def its(entry, where):
+    return bool(where.get("uid")) and entry.get("uid") == where["uid"]
+
+
 def stands(where):
-    """Whether the event he joins for still begins then. Yes when nobody can tell."""
-    if not where.get("begins"):
-        return True
-    day = f"{dt.datetime.fromtimestamp(where['begins'], owner.zone()):%Y-%m-%d}"
-    calendars = parts.hooks("calendar")
-    return not calendars or any(each.get("starts") == where["begins"] and upcoming.bare(each["title"]) == upcoming.bare(where["event"]) for hook in calendars for each in hook(day, day))
+    """Whether the event he joins for still begins then."""
+    return begins_now(where) == where.get("begins")
 
 
 def reserve(arguments, where):

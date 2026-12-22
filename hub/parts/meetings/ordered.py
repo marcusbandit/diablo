@@ -11,14 +11,14 @@ from . import asking, sitting, store
 from .asking import Problem
 from .box import rooms
 
-BEFORE_S = 60
+RECENT = 50
 TITLE_LETTERS = 3
 TEXTS = ("title", "link", "language", "may_say", "look_for")
 LINKS = re.compile(r"https?://[^\s<>\"']+")
 
 
-def fixed(given, sentence):
-    """The meeting as it is kept with the order. `sentence` is his (authority.Sentence). Raises Problem."""
+def fixed(given, sentence, before):
+    """The meeting as it is kept with the order. `sentence` is his (authority.Sentence). What it had before gives it nothing. Raises Problem."""
     kept = {name: str(given.get(name) or "").strip() for name in TEXTS}
     asked = asking.wanted(kept)
     if not sentence.names(asked.title, TITLE_LETTERS):
@@ -48,8 +48,13 @@ def start(given, where, event):
         raise Problem("the event has no time of day")
     if begins < time.time() - sitting.LATE_S:
         raise Problem("it began too long ago")
-    at = max(begins - BEFORE_S, time.time())
-    return sitting.start({**given, "at": dt.datetime.fromtimestamp(at, owner.zone()).isoformat()}, {**where, "event": event["title"], "begins": begins})
+    where = {**where, "event": event["title"], "begins": begins, "uid": event["about"]}
+    for row in seats(where["conv"]):
+        if where["uid"] and row["asked"]["where"].get("uid") == where["uid"]:
+            sitting.move(row, begins)
+            return row["id"]
+    at = max(begins - asking.BEFORE_S, time.time())
+    return sitting.start({**given, "at": dt.datetime.fromtimestamp(at, owner.zone()).isoformat()}, where)
 
 
 def same(given, event):
@@ -58,8 +63,16 @@ def same(given, event):
     return given["link"].partition("?")[0] in links or not links and not event["fields"].get("who") and upcoming.bare(event["title"]) == upcoming.bare(given["title"])
 
 
+def seats(room):
+    """What an order has coming."""
+    return [row for row in store.in_state(store.COMING) if (row["asked"].get("where") or {}).get("conv") == room]
+
+
+def began(run):
+    """Whether this run of an order took a seat."""
+    return any((row["asked"].get("where") or {}).get("run") == run for row in (*store.in_state(*store.OPEN), *store.recent(RECENT)))
+
+
 def let_go(room):
-    """Calls off what an order has coming, once it is stopped or no longer names the meeting."""
-    for row in store.in_state(store.COMING):
-        if (row["asked"].get("where") or {}).get("conv") == room:
-            sitting.call_off(row["id"])
+    """Calls off what an order has coming, once it is stopped or changed. Whether there was any."""
+    return any([sitting.call_off(row["id"]) for row in seats(room)])

@@ -3,6 +3,7 @@
 import asyncio
 import datetime as dt
 import json
+import sqlite3
 import time
 
 import pytest
@@ -20,7 +21,8 @@ from hub.parts.meetings import asking as meeting_asking
 from hub.parts.meetings import ordered as meeting
 from hub.parts.meetings import sitting
 from hub.parts.meetings import store as meetings
-from hub.parts.orders import authority, cards, gateway, hooks, orders, store
+from hub.parts.orders import authority, cards, doing, gateway, hooks, orders, running, store, taking
+from hub.parts.reminders import schedules
 
 TEXT = "When a mail from the shop says the bike is ready, call Example Bikes about picking up the bike."
 CALL = {"who": "Example Bikes", "number": "20 12 34 56", "why": "en cykel, der er klar", "reason": "picking up the bike", "task": "Ask how late the shop is open.", "may_say": "The name is Alex Example."}
@@ -75,6 +77,7 @@ class Whole(Fixed):
         for reason in ("a", "n", "about", "the bike is rea"):
             self.refused("reason", [{"do": "call_make", "given": {**CALL, "reason": reason}}])
         self.refused("why has to stand", [{"do": "call_make", "given": {**CALL, "language": "en", "why": "a new yearly subscription"}}])
+        self.refused("why has to stand", [{"do": "call_make", "given": {**CALL, "why": "a new yearly subscription"}}])
         self.refused("name the meeting", [{"do": "meeting_join", "given": {**JOIN, "title": "e"}}], "Take notes in Weekly plan when it begins.")
         self.refused("reason", [{"do": "call_make", "given": {**CALL, "reason": "a new subscription"}}])
         self.refused("reason", [{"do": "call_make", "given": {**CALL, "reason": ""}}])
@@ -108,8 +111,11 @@ class Whole(Fixed):
         for most in ("nan", "inf", -5, 0, "much"):
             self.refused("most is a number", [{"do": "call_make", "given": {**CALL, "most": most}}])
         self.refused("it can cost", [{"do": "call_make", "given": {**CALL, "most": 0.01}}])
-        kept = self.calls_them(most=50.0)["may"][0]["given"]
-        assert kept["most"] == 50.0 and kept["minutes"] == providers.most_minutes()
+        order = self.calls_them(most=50.0)
+        kept = order["may"][0]["given"]
+        assert kept["most"] < 1 and kept["minutes"] == providers.most_minutes()
+        self.patch(providers, "price", lambda _: {"begin": 0.0, "minute": 0.01, "whole": False})
+        assert orders.edit(order["id"], text=TEXT + " Be kind.", may=order["may"])["may"][0]["given"]["most"] == kept["most"]
 
     def test_a_call_takes_no_longer_than_his_card_said(self):
         self.calls_them()
@@ -133,20 +139,101 @@ class Whole(Fixed):
 
     def test_an_order_that_anybody_could_set_off_is_not_made(self):
         may = [{"do": "call_make", "given": CALL}]
-        for kind, filters, words in (("mail", {}, "fill in from"), ("calendar.soon", {"who": SHOP}, "made the event himself"), ("web.hook", {}, "fill in hook")):
+        for kind, filters, words in (("mail", {}, "fill in from"), ("calendar.changed", {}, "who changed an event"), ("calendar.soon", {"who": SHOP}, "made the event himself"), ("web.hook", {}, "fill in hook")):
             with pytest.raises(orders.Problem) as problem:
                 orders.draft({"text": TEXT, "kind": kind, "filters": filters, "may": may})
             assert words in problem.value.detail
         assert "anybody" in authority.hopeless([{"do": "call_make"}], happened.trigger("connection.poll"), {}, lambda: True)
         self.patch(hooks, "known", lambda *_: None)
         self.patch(hooks, "every", lambda: [{"id": 1, "name": "Door"}])
-        for key in ("", "a secret of his"):
+        for key in ("a secret of his", ""):
             self.patch(hooks, "kept", lambda _, key=key: {"key": key})
             if key:
-                assert orders.draft({"text": TEXT, "kind": "web.hook", "filters": {"hook": "door"}, "may": may})["may"]
+                made = store.add(**orders.draft({"text": TEXT, "kind": "web.hook", "filters": {"hook": "door"}, "may": may}))
             else:
                 with pytest.raises(orders.Problem):
                     orders.draft({"text": TEXT, "kind": "web.hook", "filters": {"hook": "door"}, "may": may})
+                assert orders.edit(made["id"], title="Bikes")["title"] == "Bikes"
+
+    def test_a_run_that_called_nobody_leaves_the_day_to_the_mail_that_counts(self):
+        self.calls_them()
+        self.does = [("call_make", {})]
+        self.tell(mail(proven=False), mail("<2@example.com>"))
+        assert len(made_calls.recent()) == 1
+        self.tell(mail("<3@example.com>"))
+        assert len(self.answers) == 2 and "makes one call a day" in self.room()[-1] and orders.the(1) and taking.today(orders.the(1)) == 1
+
+    def test_a_newsletter_first_or_a_thing_for_the_list_does_not_use_up_the_call(self):
+        self.order(text=TEXT, filters={"from": SHOP}, may=[{"do": "call_make", "given": CALL}, {"do": "grocery_add"}])
+        self.says = "NOTHING"
+        self.tell(mail())
+        self.does = [("grocery_add", {"items": ["parcel"]}), ("call_make", {})]
+        self.tell(mail("<2@example.com>", proven=False))
+        self.tell(mail("<3@example.com>"))
+        assert len(made_calls.recent()) == 1
+
+    def test_with_a_condition_ten_that_came_to_nothing_are_enough_too(self):
+        self.order(text=TEXT, filters={"from": SHOP}, only_if="it is about a bike", may=[{"do": "call_make", "given": CALL}])
+        self.does = [("call_make", {})]
+        for number in range(12):
+            self.tell(mail(f"<{number}@example.com>", proven=False))
+        assert len(self.answers) == 10
+
+    def test_something_of_days_ago_calls_nobody_unless_he_tries_it(self):
+        self.calls_them()
+        event = {**self.event_of(mail()), "at": time.time() - 3 * 86400}
+        with pytest.raises(doing.Missed, match="more than a day ago"):
+            doing.whole("call_make", store.get(1), event, "order-1-a")
+        assert not made_calls.recent() and not store.made_by("order-1-a")
+        doing.whole("call_make", store.get(1), event, "order-1-try-a")
+        assert len(made_calls.recent()) == 1
+
+    def test_whatever_goes_wrong_he_hears_that_nobody_was_called(self):
+        def locked(*_):
+            raise sqlite3.OperationalError("database is locked")
+
+        self.calls_them()
+        self.does = [("call_make", {})]
+        for target, name in ((calling, "start"), (store, "claim")):
+            with self.subTest(name), pytest.MonkeyPatch.context() as patch:
+                patch.setattr(target, name, locked)
+                self.tell(mail(f"<{name}@example.com>"))
+                assert "I have not called Example Bikes: something went wrong" in self.room()[-1]
+        self.tell(mail("<3@example.com>"))
+        assert len(made_calls.recent()) == 1
+
+    def test_a_call_that_waited_and_broke_is_told(self):
+        self.night()
+        self.patch(call, "start", lambda *_: (_ for _ in ()).throw(sqlite3.OperationalError("database is locked")))
+        self.later(self.at + 1)
+        assert "I have not called Example Bikes: something went wrong" in self.room()[-1]
+
+    def taken_up(self, before):
+        """A run that the hub took up again after it stopped, with what `before` did by then."""
+        self.calls_them()
+        event = self.event_of(mail())
+        row = {**taking.row_of(store.get(1), event, "order-1-b"), "attempt": 0}
+        store.claim(store.get(1), "order-1-b", "call_make", event, "call_make")
+        before(event)
+        self.patch(schedules, "_set_run", lambda *_, **__: None)
+        self.says = "I am done."
+        return asyncio.run(running.worked(row, store.get(1), event, True)).text
+
+    def test_after_a_restart_he_hears_when_nobody_knows_whether_the_call_was_made(self):
+        said = self.taken_up(lambda event: None)
+        assert "I cannot tell whether I called Example Bikes" in said and not made_calls.recent()
+
+    def test_after_a_restart_a_call_that_was_made_or_waits_is_not_doubted(self):
+        assert self.taken_up(lambda event: doing.begin("call_make", store.get(1), event, "order-1-b")) == "I am done."
+        self.doCleanups()
+        self.setUp()
+        said = self.taken_up(lambda event: store.hold(1, "order-1-b", "whole", {"do": "call_make", "event": event}, time.time() + 60))
+        assert "I will call Example Bikes on" in said
+
+    def test_what_did_not_happen_is_told_also_when_answers_go_to_the_history(self):
+        self.calls_them()
+        orders.edit(1, lands="history")
+        self.unsure(mail(proven=False))
 
     def test_ten_runs_that_came_to_nothing_are_enough_for_a_day(self):
         self.calls_them()
@@ -176,7 +263,8 @@ class Whole(Fixed):
         assert len(made_calls.recent()) == 1
 
     def test_a_call_that_waits_goes_with_its_order(self):
-        for stop in (lambda: orders.act(1, "pause"), lambda: orders.edit(1, may=[]), lambda: orders.act(1, "delete")):
+        edits = [{"may": []}, {"filters": {"from": "other@example.org"}}, {"only_if": "it is not Wednesday"}, {"text": TEXT + " Not on a holiday."}, {"kind": "github.build", "filters": {}}]
+        for stop in (lambda: orders.act(1, "pause"), lambda: orders.act(1, "delete"), lambda: store.change(1, status=store.PAUSED), *(lambda edit=edit: self.edits(edit) for edit in edits)):
             with self.subTest():
                 self.tearDown()
                 self.doCleanups()
@@ -185,7 +273,20 @@ class Whole(Fixed):
                 stop()
                 self.patch(call, "HOURS", range(0, 24))
                 self.later(self.at + 1)
-                assert not made_calls.recent()
+                assert not made_calls.recent() and not store.made_by("order-1-a") and not store.did(1, "call_make", 0, "")
+
+    def edits(self, edit):
+        orders.edit(1, **edit)
+        assert "I will not make the call to Example Bikes that was waiting" in self.room()[-1]
+
+    def test_a_call_that_waits_stands_when_only_the_name_changed_and_is_the_only_one(self):
+        self.night()
+        orders.edit(1, title="Bikes")
+        self.tell(mail("<2@example.com>"))
+        assert len(self.answers) == 1 and "makes one call a day" in self.room()[-1]
+        self.patch(call, "HOURS", range(0, 24))
+        self.later(self.at + 1)
+        assert len(made_calls.recent()) == 1
 
     def test_a_call_that_waited_in_vain_is_told(self):
         self.night()
@@ -225,7 +326,7 @@ class Whole(Fixed):
         assert "call_make" not in [each["name"] for each in gateway.listed(run)]
 
     def event_of(self, event):
-        return {"key": event.key, "title": event.title, "kind": event.kind, "fields": event.fields, "about": event.about, "text": event.text, "proven": True, "own": False, "who": "from"}
+        return {"key": event.key, "title": event.title, "kind": event.kind, "fields": event.fields, "about": event.about, "text": event.text, "proven": True, "own": False, "who": "from", "at": event.at or time.time()}
 
     def test_the_link_of_an_event_never_replaces_his(self):
         self.order(text="Take notes in Weekly plan when it begins.", kind="github.build", may=[{"do": "meeting_join", "given": JOIN}])
@@ -322,7 +423,7 @@ class Joining(Fixed):
         assert not self.coming()
 
     def test_the_seat_goes_with_the_order(self):
-        for stop in (lambda: orders.act(1, "pause"), lambda: orders.act(1, "delete"), lambda: orders.edit(1, may=[])):
+        for stop in (lambda: orders.act(1, "pause"), lambda: orders.act(1, "delete"), lambda: orders.edit(1, may=[]), lambda: orders.edit(1, filters={"calendar": "Private"})):
             with self.subTest():
                 self.doCleanups()
                 self.setUp()
@@ -345,6 +446,41 @@ class Joining(Fixed):
         assert not meeting_asking.stands(where)
         self.patch(sitting.seats, "ready", lambda: True)
         assert asyncio.run(sitting.hold(row))[1] == "It is no longer in your calendar at that time."
+
+    def held_by(self, *entries):
+        self.patch(meeting_asking.parts, "hooks", lambda name: [lambda first, last: [each for each in entries if first <= f"{dt.datetime.fromtimestamp(each['starts'], owner.zone()):%Y-%m-%d}" <= last]])
+
+    def test_the_seat_goes_along_when_the_event_is_moved_or_renamed(self):
+        self.joins()
+        found = self.event(minutes=8)
+        self.begins(found)
+        entry = {"title": "Weekly plan, room 2", "starts": found["start"], "uid": found["uid"], "repeats": False}
+        self.held_by(entry)
+        sitting.follow()
+        assert abs(self.coming()[0]["at"] - (found["start"] - 60)) < 2
+        for later in (300, -120, 3 * 86400):
+            entry["starts"] = found["start"] + later
+            sitting.follow()
+            row, = self.coming()
+            assert row["at"] == entry["starts"] - 60 == row["asked"]["at"] and meeting_asking.stands(row["asked"]["where"])
+
+    def test_the_next_one_of_a_repeat_is_another_meeting(self):
+        self.joins()
+        found = self.event()
+        self.begins(found)
+        before = self.coming()[0]["at"]
+        self.held_by({"title": "Weekly plan", "starts": found["start"] + 7 * 86400, "uid": found["uid"], "repeats": True})
+        sitting.follow()
+        assert self.coming()[0]["at"] == before and not meeting_asking.stands(self.coming()[0]["asked"]["where"])
+
+    def test_an_event_told_again_at_its_new_time_keeps_the_one_seat(self):
+        self.joins()
+        event = {**self.told_of(), "about": "weekly"}
+        where = {"conv": "order-1"}
+        first = meeting.start(JOIN, where, event)
+        assert meeting.start(JOIN, where, {**event, "begins": event["begins"] + 300}) == first
+        row, = self.coming()
+        assert row["at"] == event["begins"] + 240
 
 
 del Case, Fixed

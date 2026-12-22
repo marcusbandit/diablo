@@ -62,6 +62,12 @@ def note(meeting, **fields):
         conn.execute(f"UPDATE online_meetings SET {', '.join(f'{name} = ?' for name in fields)} WHERE id = ?", (*fields.values(), meeting))
 
 
+def move(meeting, asked, at):
+    """Gives one that has not begun another time."""
+    with db.write() as conn:
+        return conn.execute("UPDATE online_meetings SET asked = ?, at = ? WHERE id = ? AND state = ?", (json.dumps(asked, ensure_ascii=False), at, meeting, COMING)).rowcount > 0
+
+
 def call_off(meeting, now=None):
     """Takes one out that has not begun. False when it has, or when there is none."""
     with db.write() as conn:
