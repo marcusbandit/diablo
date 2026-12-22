@@ -32,7 +32,7 @@ from pathlib import Path
 
 import httpx
 
-from ... import brains, localenv, releases, selfrestart, settings, duty
+from ... import brains, localenv, loops, releases, selfrestart, settings, duty
 from ...revision import revision
 
 logger = logging.getLogger(__name__)
@@ -475,7 +475,8 @@ async def standby_step():
 async def run():
     from ... import deliver
 
-    await asyncio.sleep(FIRST_DELAY_S)
+    if not await loops.rest(FIRST_DELAY_S):
+        return
     while True:
         try:
             outcome = await (standby_step() if duty.is_standby() else step(deliver.event))
@@ -485,4 +486,5 @@ async def run():
             logger.warning("autoship could not reach GitHub: %s", error)
         except Exception:
             logger.exception("autoship step failed")
-        await asyncio.sleep(interval())
+        if not await loops.rest(interval()):
+            return

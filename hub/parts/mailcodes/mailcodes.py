@@ -25,7 +25,7 @@ import logging
 import time
 from email.utils import parseaddr
 
-from ... import mailcode, settings
+from ... import loops, mailcode, settings
 
 log = logging.getLogger(__name__)
 
@@ -263,4 +263,5 @@ async def run():
             raise
         except Exception:
             log.exception("mail codes: look failed")
-        await asyncio.sleep(max(1.0, number("mail.codes.poll_seconds") - (time.monotonic() - started)))
+        if not await loops.rest(max(1.0, number("mail.codes.poll_seconds") - (time.monotonic() - started))):
+            return

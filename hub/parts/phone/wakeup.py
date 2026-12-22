@@ -64,7 +64,7 @@ import re
 import threading
 import time
 from pathlib import Path
-from ... import owner, parts, settings
+from ... import loops, owner, parts, settings
 from . import bedtime
 
 logger = logging.getLogger(__name__)
@@ -694,4 +694,6 @@ async def run():
             await _loop.tick()
         except Exception:
             logger.exception("wake look failed")
-        await asyncio.sleep(TICK_S)
+        if not await loops.rest(TICK_S):
+            await _loop.release_all(time.time(), "the part is off")
+            return

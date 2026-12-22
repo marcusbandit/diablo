@@ -32,7 +32,7 @@ import socket
 import threading
 import time
 
-from ... import agent, brains, closing, components, db, events, models, owner, questions, sections
+from ... import agent, brains, closing, components, db, events, loops, models, owner, questions, sections
 from ... import deliver as delivery
 from . import reminders
 from .words import IDEAS as IDEA_WORDS
@@ -472,7 +472,8 @@ async def run():
             take_up()
         except Exception:
             logger.exception("the schedules loop failed")
-        await asyncio.sleep(LOOK_S)
+        if not await loops.rest(LOOK_S):
+            return
 
 
 # The mirror of the reminder service

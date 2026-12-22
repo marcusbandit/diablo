@@ -78,7 +78,7 @@ import threading
 import time
 import uuid
 
-from ... import answers, cues, db, events, furigana, hearing, jev, models, owner, parts, personas, romaji, route, sections, sentences, settings, threads
+from ... import answers, cues, db, events, furigana, hearing, jev, loops, models, owner, parts, personas, romaji, route, sections, sentences, settings, threads
 from . import accent_lesson, coach, green, practice_lines as lines, practice_settings, practice_words, teaching, tutor
 from . import confirmwords, pitch
 from . import language as languages
@@ -2217,7 +2217,8 @@ async def run():
                 accent.sweep()
         except Exception:
             logger.exception("the practice sweep failed")
-        await asyncio.sleep(TICK_S)
+        if not await loops.rest(TICK_S):
+            return
 
 
 def written(raw, have):

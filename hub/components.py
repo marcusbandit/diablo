@@ -160,7 +160,7 @@ def _state(comp, seen=()):
 
 def states(fresh=False):
     """Every component's state, read again at most every TTL_S seconds. While the settings cannot be read the last one
-    known holds, and what was made of the failed read is not kept."""
+    known holds, also after forget(), and what was made of the failed read is not kept."""
     from . import settings
 
     now = time.monotonic()
@@ -179,7 +179,7 @@ def states(fresh=False):
 
 def forget():
     with _lock:
-        _cache.update(at=0.0, states=None)
+        _cache["at"] = float("-inf")
         _desk.update(at=0.0, lacks=None)
     for tell in changed:
         tell()

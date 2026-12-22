@@ -31,7 +31,7 @@ import threading
 import time
 from pathlib import Path
 
-from ... import db, events, parts, settings
+from ... import db, events, loops, parts, settings
 from . import entries, meals
 
 log_ = logging.getLogger(__name__)
@@ -338,4 +338,5 @@ async def run():
             await asyncio.to_thread(catch_up)
         except Exception as error:
             log_.warning("the meal log could not catch up with Health Connect: %s", type(error).__name__)
-        await asyncio.sleep(CATCH_UP_S)
+        if not await loops.rest(CATCH_UP_S):
+            return

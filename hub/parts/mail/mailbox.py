@@ -34,7 +34,7 @@ from email.message import EmailMessage
 from email.utils import formatdate, make_msgid, parseaddr
 from typing import NamedTuple
 
-from ... import events, mailcode, models, owner, parts, settings, standing, think
+from ... import events, loops, mailcode, models, owner, parts, settings, standing, think
 from . import mailack, mailnews, mailstore
 from .mailstore import accounts, addresses, agent_name, mail_row, number, query, setting, write
 from .mailwords import SPAM, ZONE, automated, due_words, mail_object, mail_text, own_github, ping_text, plain, pull_request_mail, verified
@@ -1487,10 +1487,12 @@ async def tell_sender(row, line):
 
 
 async def recover():
-    """Tasks that were running when the hub stopped wait for the owner instead of hanging, and the older
+    """Tasks that ran when the hub stopped, and in none of its own now, wait for the owner instead of hanging, and the older
     always rules show among his standing approvals."""
     adopt_always()
     for row in query("SELECT * FROM approvals WHERE status = 'running'"):
+        if row["id"] in _tasks and not _tasks[row["id"]].done():
+            continue
         write("UPDATE approvals SET status = 'held', note = ? WHERE id = ?", ("the hub restarted mid task", row["id"]))
         await notify(
             f"<b>Task #{row['id']} stopped</b> when the hub restarted: {html.escape(row['task'])}",
@@ -1573,4 +1575,5 @@ async def run():
             raise
         except Exception:
             log.exception("mail loop failed, trying again shortly")
-        await asyncio.sleep(3)
+        if not await loops.rest(3):
+            return

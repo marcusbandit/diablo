@@ -47,7 +47,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from ... import deskbox, localenv, owner, parts, settings
+from ... import deskbox, localenv, loops, owner, parts, settings
 
 logger = logging.getLogger(__name__)
 
@@ -625,10 +625,8 @@ async def run():
     _wake["loop"], _wake["event"] = asyncio.get_running_loop(), asyncio.Event()
     delay = START_DELAY_S
     while True:
-        try:
-            await asyncio.wait_for(_wake["event"].wait(), delay)
-        except asyncio.TimeoutError:
-            pass
+        if not await loops.rest(delay, until=_wake["event"]):
+            return
         _wake["event"].clear()
         cfg = config()
         delay = cfg["every_min"] * 60

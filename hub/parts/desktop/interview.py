@@ -29,7 +29,7 @@ import time
 import uuid
 from pathlib import Path
 
-from ... import deskbox, parts, settings
+from ... import deskbox, loops, parts, settings
 
 log = logging.getLogger(__name__)
 
@@ -471,7 +471,8 @@ async def run(deliver=None):
                     await finish(item_id, deliver)
         except Exception:
             log.exception("interview look failed")
-        await asyncio.sleep(TICK_S)
+        if not await loops.rest(TICK_S):
+            return
 
 
 _ends = set()

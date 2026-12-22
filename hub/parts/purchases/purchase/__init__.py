@@ -8,7 +8,7 @@ import asyncio
 import logging
 import os
 
-from .... import owner
+from .... import loops, owner
 from . import flow, providers
 from .base import ProviderError
 
@@ -150,7 +150,8 @@ async def run(every=flow.TRACK_EVERY_S):
                 await asyncio.to_thread(flow.track)
         except Exception:
             log.exception("purchase tracking failed")
-        await asyncio.sleep(every)
+        if not await loops.rest(every):
+            return
 
 
 def call_tool(name, arguments, ctx):

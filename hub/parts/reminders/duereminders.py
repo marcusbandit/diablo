@@ -64,7 +64,7 @@ import re
 import threading
 import time
 
-from ... import deskbox, needs, origin as origins, owner, parts, personas, settings, snooze
+from ... import deskbox, loops, needs, origin as origins, owner, parts, personas, settings, snooze
 from . import moments, reminderfit, reminders
 from .ledger import PASSED, entry, load, local_time, prune, update
 
@@ -1092,4 +1092,5 @@ async def every_tick(look, failed):
             await look()
         except Exception:
             logger.exception(failed)
-        await asyncio.sleep(TICK_S)
+        if not await loops.rest(TICK_S):
+            return
