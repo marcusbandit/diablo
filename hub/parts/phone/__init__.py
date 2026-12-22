@@ -11,6 +11,7 @@ PART = Part(
     ),
     modules=(Module("phone", ".phone", order=90),),
     tools=TOOLS,
+    charter=".charter:CHARTER",
     packs=(
         Pack(
             name="phone",

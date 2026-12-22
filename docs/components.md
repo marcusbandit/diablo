@@ -273,7 +273,8 @@ What the brain reads about it stands in the folder's `charter.py`:
 - `charter=".charter:CHARTER"` names its passages, `(Passage("tools", "- The kettle is his."),)`. Each
   goes in the place its slot has in the body in hub/charter.py, `@slot tools`, and is there only while
   the part is on. The text may be a function of the parts that are on. `@if <slot>` around core text
-  keeps it only when some part fills that slot.
+  keeps it only when some part fills that slot. `@{slot}` inside a line of the core takes a few words of a part
+  the same way.
 - `packs` are its packs (hub/packs.py): `Pack(name="tea", what="making tea", when="he wants tea",
   text=".charter:TEA", tools=("kettle_*",))`. `what` is its line in the index, `when` is what Jev looks
   for. A part joins another part's pack by naming it, `packs=("food",)`, and the pack is there while

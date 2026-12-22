@@ -241,7 +241,7 @@ class TestCharter(unittest.TestCase):
         self.assertEqual(charter.keep(body, lambda name: False), "a\nc\nd")
 
     def test_every_passage_has_a_place(self):
-        slots = set(re.findall(r"^@slot (\S+)$", charter.BODY, re.M))
+        slots = set(re.findall(r"^@slot (\S+)$", charter.BODY, re.M)) | set(re.findall(r"@\{([\w-]+)\}", charter.BODY))
         named = {passage.slot for part in parts.PARTS if part.charter for passage in part.load(part.charter)}
         self.assertEqual(named, slots)
         self.assertLessEqual(set(re.findall(r"^@if !?([\w-]+)$", charter.BODY, re.M)), slots)

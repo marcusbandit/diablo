@@ -1,6 +1,7 @@
 """A part that is off: every route of it gives the same reply, and it takes no part in a turn."""
 
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -92,6 +93,13 @@ class TestOff(unittest.TestCase):
         gone = [workout.load(reply.run) for reply in workout.replies]
         self.assertTrue(gone)
         self.assertEqual(parts.replies(), [run for run in before if run not in gone])
+
+    def test_no_part_is_asked_while_the_hub_loads(self):
+        """What is asked then is answered before the settings can be read, and stays that way until the next start."""
+        asked = ("from hub import components, parts; import sys; found = []; parts.running = lambda part: bool(found.append(part)) or True; "
+                 "import hub.agent, hub.mcp_server, hub.server; sys.exit(', '.join(sorted(set(found))) or 0)")
+        done = subprocess.run([sys.executable, "-c", asked], capture_output=True, text=True, cwd=Path(__file__).resolve().parent.parent)
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
 
     def test_what_it_stored_stays_right(self):
         health = components.BY_ID["health"]

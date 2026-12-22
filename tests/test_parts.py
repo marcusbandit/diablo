@@ -30,7 +30,7 @@ LEFT = {
     "a part imports one it does not need": 0,
     "modules in an import cycle": 0,
     "files outside their part": 0,
-    "tool names in the core": 2,
+    "tool names in the core": 0,
     "setting keys in the core": 0,
     "tables in the core": 0,
     "routes in the core": 0,
