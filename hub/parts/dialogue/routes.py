@@ -13,6 +13,7 @@ SAY_CHARS = 400
 
 class SayIn(BaseModel):
     text: str = Field(min_length=1, max_length=SAY_CHARS)
+    client_id: str = Field(default="", max_length=80)
 
 
 def shown(found):
@@ -57,9 +58,9 @@ def one(dialogue: str, caller: dict = Depends(require_token)):
 
 @router.post("/v1/dialogues/{dialogue}/say")
 async def say(dialogue: str, body: SayIn, caller: dict = Depends(require_token)):
-    """Has Diablo say this to the other one, word for word. It goes out in his name, so only he may."""
+    """Has Diablo say this to the other one, word for word, once for each client id. It goes out in his name, so only he may."""
     himself(caller)
-    live_or_409(dialogue).to_say.append(" ".join(body.text.split()))
+    live_or_409(dialogue).give(" ".join(body.text.split()), body.client_id)
     return {"ok": True}
 
 

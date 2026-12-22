@@ -1,6 +1,7 @@
 """What he says by himself on a line, in the two languages he talks to others in, and what the mind is told. {name} is the owner's full name."""
 
 DANISH, ENGLISH = "da", "en"
+UNSAID = "Not said: {text}"
 LANGUAGES = {DANISH: "Danish", ENGLISH: "English"}
 
 SAID = {
