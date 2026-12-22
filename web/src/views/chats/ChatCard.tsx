@@ -1,4 +1,4 @@
-import type { ChatApp } from "@diablo/hub";
+import type { ChatApp, ChatApps } from "@diablo/hub";
 import { useState } from "react";
 import { useHub } from "../../lib/hub";
 import { useToast } from "../../lib/toast";
@@ -6,7 +6,7 @@ import { Icon } from "../../ui/Icon";
 import { WORDS as W, filled } from "./words";
 
 /** One app: how it stands, and what he can change about it. */
-export function ChatCard({ app, onSetUp, onChange, onDelivery }: { app: ChatApp; onSetUp: (pairing: boolean) => void; onChange: (work: () => Promise<ChatApp[]>) => Promise<boolean>; onDelivery: (value: string) => Promise<void> }) {
+export function ChatCard({ app, onSetUp, onChange, onDelivery }: { app: ChatApp; onSetUp: (pairing: boolean) => void; onChange: (work: () => Promise<ChatApps>) => Promise<boolean>; onDelivery: (value: string) => Promise<void> }) {
   const { hub } = useHub();
   const toast = useToast();
   const [sure, setSure] = useState(false);
@@ -14,6 +14,7 @@ export function ChatCard({ app, onSetUp, onChange, onDelivery }: { app: ChatApp;
   const { id, name, state } = app;
   const on = state === "on";
   const mine = on && app.owned;
+  const scanning = state === "starting" && Boolean(app.scan?.code);
   const pill = on && !app.owned ? W.unpaired : W.states[state];
   const all = app.delivery === "all";
 
@@ -68,9 +69,9 @@ export function ChatCard({ app, onSetUp, onChange, onDelivery }: { app: ChatApp;
                   {filled(W.open, { name })} <Icon name="open" size={13} />
                 </a>
               ) : null}
-              {!mine && app.steps.length && state !== "starting" ? (
-                <button type="button" className="button small primary" onClick={() => onSetUp(on)}>
-                  {on ? W.go_on : state === "problem" ? W.again : W.set_up}
+              {!mine && app.steps.length && (state !== "starting" || scanning) ? (
+                <button type="button" className="button small primary" onClick={() => onSetUp(on || scanning)}>
+                  {on || scanning ? W.go_on : state === "problem" ? W.again : W.set_up}
                 </button>
               ) : null}
               {app.can_leave && state !== "off" ? (
@@ -97,7 +98,7 @@ export function ChatCard({ app, onSetUp, onChange, onDelivery }: { app: ChatApp;
               </button>
             </div>
           ) : null}
-          {mine && app.steps.length ? (
+          {mine && app.steps.length && app.pairs ? (
             <div className="buttons">
               <button type="button" className="button small" onClick={() => onSetUp(true)}>
                 {W.other}

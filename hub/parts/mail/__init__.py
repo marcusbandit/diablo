@@ -1,4 +1,4 @@
-from ...part import Card, Grant, Loop, Module, Pack, Part, Room, Row, Step, Topic, Uses, check, program
+from ...part import Card, Field, Grant, Loop, Module, Pack, Part, Room, Row, Step, Topic, Trigger, Uses, check, program
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -58,7 +58,7 @@ PART = Part(
         "instead of Gmail": ".mailtools:instead_of_gmail",
         "mail fields": ".mailtools:card_fields",
     },
-    offers={"mailbox": ".mailbox", "mailnews": ".mailnews"},
+    offers={"mailbox": ".mailbox", "mailnews": ".mailnews", "mailtools": ".mailtools"},
     settings=SETTINGS,
     doc="docs/mail.md",
     page=(
@@ -69,6 +69,19 @@ PART = Part(
     topics=(Topic("mail", "mail or a message to or from someone", 110),),
     cards=(Card("mail", private=True),),
     steps=(Step("*mail*", "mail", "checking mail"),),
+    triggers=(
+        Trigger(
+            "mail", "New mail arrives", "A mail came to one of his inboxes and was sorted. The text holds its summary, its id for mail_read, and how it begins.",
+            fields=(
+                Field("from", "From"), Field("subject", "Subject"),
+                Field("category", "Sorted as", (
+                    ("personal", "Personal"), ("school", "School"), ("work", "Work"), ("money", "Money"), ("orders", "Orders"), ("travel", "Travel"),
+                    ("notifications", "Notifications"), ("newsletters", "Newsletters"), ("promotions", "Promotions"), ("other", "Other"))),
+                Field("important", "Important", (("yes", "Yes"), ("no", "No"))), Field("name", "Sender name"), Field("account", "To account"),
+            ),
+            who="from", order=10,
+        ),
+    ),
     grants=(
         Grant("mail.task", "{detail} for {name}"),
         Grant("mail.reply", "Reply to {name} past the limit", ("limit",)),
