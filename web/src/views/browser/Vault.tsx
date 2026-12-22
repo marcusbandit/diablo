@@ -135,7 +135,7 @@ export function Vault() {
         </div>
       ) : saved?.broken ? (
         <div className="plan-trouble" role="alert">
-          {V.broken}
+          {saved.lost ? V.lost : V.broken}
           <button type="button" className="button small" disabled={busy} onClick={() => void drop("unread")}>
             {V.start_over}
           </button>

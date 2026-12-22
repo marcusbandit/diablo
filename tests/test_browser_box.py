@@ -6,6 +6,7 @@ import ipaddress
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -22,9 +23,9 @@ import fakesites
 from hub.parts.browser.box import outside, page
 
 try:
-    from hub.parts.browser.box import acts, service, vault, window
+    from hub.parts.browser.box import acts, sealed, service, vault, window
 except ImportError:
-    acts = service = vault = window = None
+    acts = sealed = service = vault = window = None
 READY = os.environ.get("DIABLO_BROWSER_TESTS") == "must" or bool(window and window.program() and shutil.which("bwrap"))
 
 
@@ -757,12 +758,20 @@ class InHisHands(unittest.IsolatedAsyncioTestCase):
 
 
 PASSWORD, SEED, CARD = "Tulip-Fern 77&", "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", "4242424242424242"
+HUB_KEY = secrets.token_hex(32)
+
+
+def on_the_disk(home, *values):
+    """Those of the values that stand in any file below a folder, as UTF-8 or as the UTF-16 that Chrome writes too."""
+    held = [path.read_bytes() for path in Path(home).rglob("*") if path.is_file() and not path.is_symlink()]
+    return [value for value in values if any(value.encode(how) in each for each in held for how in ("utf-8", "utf-16-le"))]
 
 
 @unittest.skipUnless(vault, "needs playwright")
 class WhatHeSaved(unittest.TestCase):
     def setUp(self):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(sealed.opened(HUB_KEY))
         self.vault = vault.Vault(self.home)
 
     def refused(self, code, work, *said):
@@ -806,15 +815,98 @@ class WhatHeSaved(unittest.TestCase):
             self.assertTrue(self.vault.told()["broken"])
             self.vault.start_over()
             self.assertEqual(self.vault.told(), {"logins": [], "cards": []})
-        self.assertEqual({each.read_text() for each in self.home.glob("vault-unread*.json")}, {"[]", "{", "7"})
+        self.assertEqual({sealed.unseal(json.loads(each.read_text()))["unread"] for each in self.home.glob("vault-unread*.json")}, {"[]", "{", "7"})
         self.vault.keep_login("bank.example.org", "alex", PASSWORD)
         self.vault.start_over()
         self.assertEqual(len(self.vault.told()["logins"]), 1)
 
+    def fill(self):
+        self.vault.keep_login("bank.example.org", "alex@example.org", PASSWORD, SEED)
+        self.vault.keep_card(CARD, 8, 39, "Alex Example")
+
+    def test_nothing_he_saved_can_be_read_from_the_folder(self):
+        self.fill()
+        self.assertEqual(self.vault.login("bank.example.org")["password"], PASSWORD)
+        self.assertEqual(on_the_disk(self.home, PASSWORD, "Tulip", SEED, CARD, "4242", "alex", "Alex Example", "bank.example.org", HUB_KEY), [])
+        self.assertEqual(on_the_disk(self.home, sealed.sum_of(bytes.fromhex(HUB_KEY))), [sealed.sum_of(bytes.fromhex(HUB_KEY))])
+
+    def test_without_the_key_or_with_another_one_it_says_so_and_the_file_stays_as_it_is(self):
+        self.fill()
+        before = (self.home / "vault.json").read_bytes()
+        for key in ("", "short", secrets.token_hex(32)):
+            with sealed.opened(key):
+                self.assertEqual(self.vault.told(), {"logins": [], "cards": [], "broken": True, "lost": True})
+                self.refused("vault_key", self.vault.veil, {"text": "a page"})
+                self.refused("vault_key", self.vault.login, "bank.example.org")
+                self.refused("vault_key", self.vault.keep_login, "shop.example.org", "alex", PASSWORD)
+                self.refused("vault_key", self.vault.keep_card, CARD, 8, 39)
+                self.refused("vault_key", self.vault.drop, "any")
+                self.vault.seal_all()
+            self.assertEqual({each.name: each.read_bytes() for each in self.home.iterdir()}, {"vault.json": before})
+        self.assertEqual(len(self.vault.told()["logins"]), 1)
+
+    def test_after_a_lost_key_he_starts_over_and_the_old_file_opens_with_the_old_key(self):
+        self.fill()
+        before = (self.home / "vault.json").read_bytes()
+        with sealed.opened(""):
+            self.refused("vault_key", self.vault.start_over)
+        self.assertEqual((self.home / "vault.json").read_bytes(), before)
+        with sealed.opened(secrets.token_hex(32)):
+            self.vault.start_over()
+            self.assertEqual(self.vault.told(), {"logins": [], "cards": []})
+            self.vault.keep_login("shop.example.org", "alex", "Moss 1234")
+        self.assertEqual((self.home / "vault-unread.json").read_bytes(), before)
+
+    def test_a_sealed_file_that_was_changed_is_damaged_and_not_a_lost_key(self):
+        self.fill()
+        whole = json.loads((self.home / "vault.json").read_text())
+        for sealed_text in (whole["sealed"][:-8] + "AAAAAAA=", whole["sealed"][:8], "", None, "not base64!"):
+            (self.home / "vault.json").write_text(json.dumps({**whole, "sealed": sealed_text}))
+            self.assertEqual(self.vault.told(), {"logins": [], "cards": [], "broken": True, "lost": False})
+            self.refused("vault", self.vault.values)
+
+    def test_a_plain_file_is_taken_over_once_and_no_plain_copy_stays(self):
+        plain = {"logins": [{"id": "a1", "site": "bank.example.org", "name": "alex", "password": PASSWORD, "seed": SEED, "at": 1.0}], "cards": [{"id": "c1", "number": CARD, "month": 8, "year": 2039, "holder": ""}]}
+        for name in ("vault.json", "vault.json.new", "vault-unread.json"):
+            (self.home / name).write_text(json.dumps(plain))
+        (self.home / "vault-unread1.json").write_text('{"logins": [{"password": "' + PASSWORD)
+        with sealed.opened(""):
+            self.refused("vault_key", self.vault.values)
+        self.assertEqual(on_the_disk(self.home, PASSWORD), [PASSWORD])
+        self.assertEqual([self.vault.login("bank.example.org")["password"], self.vault.card()["number"]], [PASSWORD, CARD])
+        self.assertEqual(sorted(each.name for each in self.home.iterdir()), ["vault-unread.json", "vault-unread1.json", "vault.json"])
+        self.assertEqual(on_the_disk(self.home, PASSWORD, "Tulip", SEED, CARD, "alex"), [])
+        before = {each: each.read_bytes() for each in self.home.iterdir()}
+        self.vault.seal_all()
+        self.vault.told()
+        self.assertEqual({each: each.read_bytes() for each in self.home.iterdir()}, before)
+
+    def test_a_key_counts_for_its_own_request_and_not_for_what_outlasts_it(self):
+        self.fill()
+
+        async def later(gate):
+            await gate.wait()
+            return self.vault.told()
+
+        async def both():
+            gate = asyncio.Event()
+            with sealed.opened(HUB_KEY):
+                outlasts = asyncio.create_task(later(gate))
+                await asyncio.sleep(0)
+                with sealed.opened(""):
+                    beside = self.vault.told()
+                inside = self.vault.told()
+            gate.set()
+            return beside, inside, await outlasts
+
+        beside, inside, outlasts = asyncio.run(both())
+        self.assertEqual((beside["broken"], len(inside["logins"]), outlasts["broken"]), (True, 1, True))
+
     def test_two_that_save_at_once_both_do(self):
+        import contextvars
         import threading
 
-        each = [threading.Thread(target=self.vault.keep_login, args=(f"shop{n}.example.org", "alex", PASSWORD)) for n in range(12)]
+        each = [threading.Thread(target=contextvars.copy_context().run, args=(self.vault.keep_login, f"shop{n}.example.org", "alex", PASSWORD)) for n in range(12)]
         for one in each:
             one.start()
         for one in each:
@@ -873,9 +965,41 @@ class WhatHeSaved(unittest.TestCase):
 
 @unittest.skipUnless(READY, "needs Chrome, bwrap and playwright")
 class SigningIn(unittest.IsolatedAsyncioTestCase):
+    async def test_once_the_browser_ended_no_file_of_it_has_what_was_typed(self):
+        self.window.vault.keep_card(CARD, 8, 39, "Alex Example")
+        self.assertEqual(await self.into("http://bank.example.org/in"), (True, ""))
+        await self.window.open("shop", "http://bank.example.org/news")
+        tab = await self.window.tab("shop")
+        await tab.page.fill("[name=mail]", CARD)
+        await tab.page.evaluate("history.pushState({pw: 'Tulip-Fern 77&'}, '', '/news?pw=Tulip-Fern')")
+        await asyncio.sleep(4)
+        await self.window.open("shop", "http://bank.example.org/silent")
+        await self.window.keep()
+        await self.window.stop()
+        self.assertEqual(on_the_disk(self.home, PASSWORD, "Tulip-Fern", CARD, HUB_KEY), [])
+        self.assertEqual([each for name in ("Sessions", "Sessions_Encrypted") for each in (Path(self.home) / "profile/Default" / name).iterdir()], [])
+
+    async def test_the_key_comes_with_each_request_and_only_that_one_may_read_or_sign_in(self):
+        import httpx
+
+        desk = service.Desk(self.window, "key")
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=desk.app), base_url="http://browser.example", headers={"X-Browser-Key": "key"}, timeout=60) as client:
+            with_key = {"X-Browser-Vault": HUB_KEY}
+            opened = await client.post("/open", headers=with_key, json={"who": "main", "address": "http://bank.example.org/in"})
+            self.assertEqual(opened.json()["title"], "Bank")
+            for headers in ({}, {"X-Browser-Vault": "0" * 64}):
+                self.assertTrue((await client.get("/vault", headers=headers)).json()["lost"])
+                for path, said in (("/open", {"address": "http://bank.example.org/news"}), ("/act", {"steps": [{"do": "scroll", "text": "bottom"}]}), ("/read", {}), ("/look", {}), ("/sign-in", {"site": "bank.example.org"}), ("/vault/keep", {"card": {"number": CARD, "month": 8, "year": 39}})):
+                    answer = await client.post(path, headers=headers, json={"who": "main", **said})
+                    self.assertEqual((answer.status_code, answer.json()["problem"]), (409, "vault_key"), path)
+            self.assertEqual(((await self.window.tab("main")).page.url, self.sites.posted), ("http://bank.example.org/in", []))
+            self.assertEqual((await client.get("/logins")).json(), {"logins": []})
+            self.assertTrue((await client.post("/sign-in", headers=with_key, json={"who": "main", "site": "bank.example.org"})).json()["signed"])
+
     async def asyncSetUp(self):
         self.home = self.enterContext(tempfile.TemporaryDirectory(prefix="dbr-"))
         self.sites = self.enterContext(fakesites.served())
+        self.enterContext(sealed.opened(HUB_KEY))
         self.window = window.Window(self.home, outside.WayOut(look_up=self.sites.look_up, connect=self.sites.connect, own=list), plain=True)
         self.window.vault.keep_login("bank.example.org", "alex", PASSWORD)
         self.addAsyncCleanup(self.ended)
@@ -900,7 +1024,7 @@ class SigningIn(unittest.IsolatedAsyncioTestCase):
         desk = service.Desk(self.window, "key")
         import httpx
 
-        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=desk.app), base_url="http://browser.example", headers={"X-Browser-Key": "key"}, timeout=60) as client:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=desk.app), base_url="http://browser.example", headers={"X-Browser-Key": "key", "X-Browser-Vault": HUB_KEY}, timeout=60) as client:
             for path, said in (("/read", {}), ("/read", {"find": "password"}), ("/act", {"steps": [{"do": "scroll", "text": "bottom"}]}), ("/hold", {})):
                 answer = await client.post(path, json={"who": "main", **said})
                 self.assertEqual(answer.status_code, 200)

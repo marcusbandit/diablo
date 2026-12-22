@@ -510,6 +510,35 @@ class SavedForHim(Case):
         self.assertEqual(found.status_code, 422)
         self.assertNotIn(secret, found.text)
 
+    def test_the_key_to_it_stays_the_same_one_and_goes_only_where_it_is_needed(self):
+        sent = []
+        real = httpx.Client.send
+        with mock.patch.object(httpx.Client, "send", lambda client, request, **k: (sent.append((request.url.path, request.headers.get("X-Browser-Vault"))) if request.url.host == httpx.URL(ADDRESS).host else None, real(client, request, **k))[1]):
+            for method, path in (("GET", "/v1/browser/vault"), ("DELETE", "/v1/browser/vault/a1"), ("GET", "/v1/browser/vault")):
+                self.call(method, path)
+            self.answers["/logins"] = {"logins": []}
+            self.call("GET", "/v1/browser/logins")
+        keys = dict(sent)
+        self.assertEqual([path for path, _ in sent], ["/vault", "/vault/drop", "/vault", "/logins"])
+        self.assertRegex(keys["/vault"], "^[0-9a-f]{64}$")
+        self.assertEqual((keys["/vault/drop"], keys["/logins"], {key for path, key in sent if path == "/vault"}), (keys["/vault"], None, {keys["/vault"]}))
+        self.assertNotEqual(link.vault_key("deskbox"), keys["/vault"])
+        self.assertEqual(link.vault_key("sparebox"), keys["/vault"])
+        self.assertTrue(keyring.leaks([keys["/vault"]]))
+        self.assertNotIn(keys["/vault"], json.dumps(settings.get_all()) + "".join(db_text()) + json.dumps(self.call("GET", "/v1/browser")))
+
+    def test_keys_that_cannot_be_read_are_never_written_over_by_a_new_one(self):
+        link.vault_key("sparebox")
+        keyring.path().write_text("{")
+        with self.assertRaises(link.Problem) as caught:
+            link.vault_key("sparebox")
+        self.assertEqual((caught.exception.code, keyring.path().read_text()), ("vault_key", "{"))
+        self.assertIn("does not have the key", str(caught.exception))
+
+    def test_a_lost_key_is_said_on_the_page(self):
+        self.answers["/vault"] = {"logins": [], "cards": [], "broken": True, "lost": True}
+        self.assertIs(self.call("GET", "/v1/browser/vault")["lost"], True)
+
     def test_only_a_paired_device_puts_one_in_or_takes_one_out(self):
         self.call("POST", "/v1/browser/vault", 403, "hub-token", csv="url,username,password")
         self.call("DELETE", "/v1/browser/vault/a1", 403, "hub-token")

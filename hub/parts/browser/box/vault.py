@@ -1,14 +1,16 @@
 """His passwords, code seeds and cards, on the browser's box alone, and the hand that types them.
 
-They come in from a device he paired and never go out again: the hub is told the site and the first two characters of the name.
-A value is typed only into a field whose own frame, and the page around it, are on the very site it was saved for, and whose form goes
-there too. All that leaves for the hub passes `veil`, so a page that shows a value back to him does not show it to Diablo.
+The file is sealed with a key the hub keeps (sealed.py), so without a request of the hub nothing here can read it. They come in from a
+device he paired and never go out again: the hub is told the site and the first two characters of the name. A value is typed only into a
+field whose own frame, and the page around it, are on the very site it was saved for, and whose form goes there too. All that
+leaves for the hub passes `veil`, so a page that shows a value back to him does not show it to Diablo.
 """
 
 import asyncio
 import base64
 import binascii
 import contextlib
+import contextvars
 import csv
 import functools
 import hashlib
@@ -27,7 +29,7 @@ from urllib.parse import unquote, urlsplit
 
 from playwright.async_api import Error
 
-from . import live
+from . import live, sealed
 from .kept import write
 
 HIDDEN = "(hidden)"
@@ -304,26 +306,51 @@ class Vault:
         self.turn = threading.RLock()
 
     def held(self):
-        try:
-            found = json.loads(self.path.read_text())
-        except FileNotFoundError:
-            found = {}
-        except (OSError, ValueError):
-            raise Refused("vault") from None
+        """What he saved. Raises Refused: vault_key when the key is missing or is another one, vault when the file cannot be read."""
+        with self.turn:
+            try:
+                found = json.loads(self.path.read_text())
+                if sealed.is_sealed(found):
+                    found = sealed.unseal(found)
+                elif isinstance(found, dict):
+                    self.seal_all()
+            except FileNotFoundError:
+                found = {}
+            except sealed.NoKey:
+                raise Refused("vault_key") from None
+            except (OSError, ValueError, sealed.Damaged):
+                raise Refused("vault") from None
         if not isinstance(found, dict):
             raise Refused("vault")
         return {"logins": list(found.get("logins") or []), "cards": list(found.get("cards") or [])}
 
     def write(self, held):
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        write(self.path, held)
+        try:
+            write(self.path, sealed.seal(held))
+        except sealed.NoKey:
+            raise Refused("vault_key") from None
+
+    def seal_all(self):
+        """Seals what an older version wrote down as it was: the file itself and those put aside. Raises sealed.NoKey."""
+        with self.turn:
+            for path in sorted(self.path.parent.glob("vault*.json")):
+                text = path.read_text(errors="replace")
+                try:
+                    found = json.loads(text)
+                except ValueError:
+                    found = None
+                if sealed.is_sealed(found) or path == self.path and not isinstance(found, dict):
+                    continue
+                write(path, sealed.seal(found if path == self.path else {"unread": text}))
+            self.path.with_name(f"{self.path.name}.new").unlink(missing_ok=True)
 
     def told(self):
         """What may leave the box about them."""
         try:
             held = self.held()
-        except Refused:
-            return {"logins": [], "cards": [], "broken": True}
+        except Refused as why:
+            return {"logins": [], "cards": [], "broken": True, "lost": str(why) == "vault_key"}
         return {
             "logins": [{"id": each["id"], "site": each["site"], "name": hint(each["name"]), "code": bool(each.get("seed")), "refused": bool(each.get("refused"))} for each in sorted(held["logins"], key=lambda each: each["site"])],
             "cards": [{"id": each["id"], "name": f"•••• {each['number'][-4:]}", "until": f"{each['month']:02d}/{each['year'] % 100:02d}"} for each in held["cards"]],
@@ -378,13 +405,18 @@ class Vault:
             held["cards"].append({"id": secrets.token_hex(6), "number": number, "month": month, "year": year, "holder": str(holder or "").strip()[:100]})
 
     def start_over(self):
-        """Puts a file that cannot be read aside, so that he can save his logins again."""
+        """Puts a file that cannot be read aside, so that he can save his logins again. Without a key nothing could be saved, so it stays."""
         with self.turn:
+            try:
+                sealed.key()
+            except sealed.NoKey:
+                raise Refused("vault_key") from None
             try:
                 self.held()
             except Refused:
                 beside = (self.path.with_name(f"vault-unread{at or ''}.json") for at in itertools.count())
                 self.path.replace(next(each for each in beside if not each.exists()))
+                self.seal_all()
 
     def drop(self, entry):
         with self.changing() as held:
@@ -580,9 +612,14 @@ class Typist:
         button say and wherever the site sends it on. The driver shows only the first address of a request, so a page is also watched by
         the browser's own means, which name every address after a redirect. Raises Refused at the end when one was stopped."""
         context, stopped, watched, before = self.tab.page.context, [], {}, []
+        here = contextvars.copy_context()
+
+        def on_it(text):
+            """The browser calls from outside of this request, which has the key."""
+            return here.copy().run(self.vault.on_it, text)
 
         def takes_it(address, headers, body):
-            return not fits(address) and self.vault.on_it("\n".join((address, *headers.values(), body)))
+            return not fits(address) and on_it("\n".join((address, *headers.values(), body)))
 
         async def watch(page):
             if page in watched:
@@ -620,7 +657,7 @@ class Typist:
         async def look(route):
             request = route.request
             if request.is_navigation_request():
-                carries = self.vault.on_it(f"{request.url}\n{(request.post_data_buffer or b'').decode(errors='replace')}")
+                carries = on_it(f"{request.url}\n{(request.post_data_buffer or b'').decode(errors='replace')}")
                 try:
                     await watch(request.frame.page)
                     away = takes_it(request.url, request.headers, (request.post_data_buffer or b"").decode(errors="replace"))

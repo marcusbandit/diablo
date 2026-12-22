@@ -7,7 +7,8 @@ from ..connections import keyring
 from .words import said
 
 KEYS = "browser"
-HEADER = "X-Browser-Key"
+HEADER, VAULT = "X-Browser-Key", "X-Browser-Vault"
+SHUT = ("/health", "/done", "/logins", "/forget", "/close", "/stop")
 CONNECT_S, ANSWER_S = 6, 75
 UNSURE = ("crashed", "slow", "stopped")
 
@@ -41,6 +42,14 @@ def paired():
     return bool(address() and keyring.get(KEYS, address()))
 
 
+def vault_key(name):
+    """The key to what he saved on this machine. It is kept here and nowhere else, one for each machine. Raises Problem."""
+    try:
+        return keyring.made(f"browser vault {name or 'hub'}", name or "hub")
+    except (OSError, ValueError):
+        raise Problem("vault_key") from None
+
+
 def ready():
     return paired() and settings.is_on(settings.get("browser.use"))
 
@@ -63,14 +72,16 @@ def minutes():
 
 
 def ask(path, body=None, wait=ANSWER_S, transport=None, at=None):
-    """One answer of the browser: what it says, or a picture as bytes. `at` is the address and the key of one that is not in use yet. Raises Problem."""
+    """One answer of the browser: what it says, or a picture as bytes. `at` is the address, the key and the machine of one that is not in use
+    yet. Those that are not SHUT also carry the key to what he saved, which every page is searched for. Raises Problem."""
     where = address()
-    where, key = at or (where, keyring.get(KEYS, where) if where else "")
+    where, key, name = at or (where, keyring.get(KEYS, where) if where else "", box())
     if not key:
         raise Problem("off")
+    headers = {HEADER: key, **({} if path in SHUT else {VAULT: vault_key(name)})}
     try:
         with httpx.Client(timeout=httpx.Timeout(wait, connect=CONNECT_S), transport=transport, trust_env=False) as client:
-            answer = client.get(f"{where}{path}", headers={HEADER: key}) if body is None else client.post(f"{where}{path}", headers={HEADER: key}, json=body)
+            answer = client.get(f"{where}{path}", headers=headers) if body is None else client.post(f"{where}{path}", headers=headers, json=body)
     except (httpx.ConnectError, httpx.ConnectTimeout):
         raise Problem("box_away") from None
     except httpx.TimeoutException:

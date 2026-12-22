@@ -2,7 +2,7 @@
 
 systemd holds the port and starts this on the first request (diablo-browser.socket). After IDLE_S without one it
 closes the browser and ends, so an unused browser takes no memory. Every request carries the key the hub got when it was
-set up. Nothing of a page is logged.
+set up, and one that may need what he saved also the key to that, which is never written down here. Nothing of a page is logged.
 """
 
 import asyncio
@@ -21,6 +21,7 @@ from starlette.applications import Starlette
 from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
+from . import sealed
 from .live import MEDIA
 from .vault import Refused
 from .window import Trouble, Window, program
@@ -29,7 +30,7 @@ log = logging.getLogger("diablo.browser")
 
 IDLE_S = float(os.environ.get("DIABLO_BROWSER_IDLE_S") or 600)
 HOME = Path(os.environ.get("DIABLO_BROWSER_HOME") or Path.home() / ".local/state/diablo-browser")
-KEY = "x-browser-key"
+KEY, VAULT = "x-browser-key", "x-browser-vault"
 BODY_BYTES = 2 * 1024 * 1024
 WHO_CHARS = 120
 
@@ -59,7 +60,7 @@ class Desk:
             Route("/look", self.answered(self.look), methods=["POST"]),
             Route("/hold", self.answered(self.hold), methods=["POST"]),
             Route("/take", self.answered(self.take), methods=["POST"]),
-            Route("/frames", self.answered(self.frames), methods=["POST"]),
+            Route("/frames", self.answered(self.frames, page=False), methods=["POST"]),
             Route("/touch", self.answered(self.touch), methods=["POST"]),
             Route("/done", self.answered(self.done, page=False), methods=["POST"]),
             Route("/sign-in", self.answered(self.sign_in), methods=["POST"]),
@@ -74,7 +75,8 @@ class Desk:
         ])
 
     def answered(self, work, page=True):
-        """A route. What it answers of a `page` passes the vault first, which lets nothing through while it cannot be read."""
+        """A route. What it answers of a `page` passes the vault first, which lets nothing through while it cannot be read. So then nothing
+        is done on a page either. The live pictures are for him and pass as they are."""
         async def route(request):
             if not self.key or not hmac.compare_digest(request.headers.get(KEY, "").encode(), self.key.encode()):
                 return JSONResponse({"problem": "key"}, status_code=403)
@@ -86,8 +88,11 @@ class Desk:
                     if int(request.headers.get("content-length") or 0) > BODY_BYTES:
                         return JSONResponse({"problem": "address"}, status_code=413)
                     said = await request.json()
-                found = await work(said if isinstance(said, dict) else {})
-                return found if isinstance(found, Response) else JSONResponse(self.window.vault.veil(found) if page else found)
+                with sealed.opened(request.headers.get(VAULT, "")):
+                    if page:
+                        self.window.vault.held()
+                    found = await work(said if isinstance(said, dict) else {})
+                    return found if isinstance(found, Response) else JSONResponse(self.window.vault.veil(found) if page else found)
             except Trouble as trouble:
                 refused = trouble.code in ("not_his", "nothing_open")
                 return JSONResponse({"problem": trouble.code, "detail": trouble.detail}, status_code=409)
@@ -109,7 +114,10 @@ class Desk:
         return {"version": self.version, "program": bool(program()), "running": self.window.running, "pages": len(self.window.tabs)}
 
     async def start(self, said):
-        """Starts the browser, which shows that it runs here."""
+        """Starts the browser, which shows that it runs here. The hub does so after it put these files here, so what an older version left
+        unsealed is sealed now."""
+        with contextlib.suppress(sealed.NoKey, OSError):
+            self.window.vault.seal_all()
         await self.window.start()
         return await self.health(said)
 

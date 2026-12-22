@@ -8,6 +8,7 @@ for and handed out for that address alone.
 import json
 import os
 import re
+import secrets
 import shlex
 import threading
 from pathlib import Path
@@ -51,6 +52,8 @@ def _save(data):
     tmp.unlink(missing_ok=True)
     with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
         json.dump(data, handle)
+        handle.flush()
+        os.fsync(handle.fileno())
     tmp.replace(target)
 
 
@@ -58,6 +61,24 @@ def put(connection_id, address, secret, about=None):
     """Keeps a key, or the tokens of a sign in with what is known about them."""
     with _lock:
         _save({**_load(), connection_id: {"address": address, "secret": secret, **({"about": about} if about else {})}})
+
+
+def made(connection_id, address):
+    """A key the hub makes up itself, the same one from then on. Raises OSError or ValueError when the file is there and cannot be read,
+    since a new one in its place would lock him out of all that the old one closed."""
+    with _lock:
+        try:
+            data = json.loads(path().read_text())
+        except FileNotFoundError:
+            data = {}
+        if not isinstance(data, dict):
+            raise ValueError("the file with the keys holds something else")
+        kept = data.get(connection_id)
+        if isinstance(kept, dict) and kept.get("address") == address and kept.get("secret"):
+            return kept["secret"]
+        secret = secrets.token_hex(32)
+        _save({**data, connection_id: {"address": address, "secret": secret}})
+        return secret
 
 
 def drop(connection_id):

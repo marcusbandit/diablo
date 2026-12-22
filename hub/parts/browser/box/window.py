@@ -56,6 +56,19 @@ def program():
     return next((found for name in PROGRAMS if (found := shutil.which(name))), "")
 
 
+def forget_typed(profile):
+    """Takes away what Chrome wrote down of the pages it had open and where it was, with all that was typed into them. outfit.sh keeps the new
+    of it in memory, on top of these two folders."""
+    for name in ("History", "History-journal", "Sessions", "Sessions_Encrypted"):
+        path = profile / "Default" / name
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        else:
+            path.unlink(missing_ok=True)
+        if name.startswith("Sessions"):
+            path.mkdir(mode=0o700)
+
+
 def prefer(profile):
     """Sets what the browser must keep to, before it starts: an old site without https opens after https was tried, and
     Chrome itself keeps and fills no password, name or card."""
@@ -178,6 +191,7 @@ class Window:
             for left in profile.glob("Singleton*"):
                 left.unlink(missing_ok=True)
             await asyncio.to_thread(prefer, profile)
+            await asyncio.to_thread(forget_typed, profile)
             await self.way_out.start(str(run / "proxy.sock"))
             self.playwright = await async_playwright().start()
             try:
