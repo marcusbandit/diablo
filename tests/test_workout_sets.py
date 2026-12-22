@@ -228,17 +228,19 @@ class TestTheseOnes(SetsCase):
 
 class TestOldEntries(SetsCase):
     def test_old_count_lines_still_read_and_show(self):
-        old = {"id": "old-2", "ts": time.time() - 600, "logged": time.time() - 600, "result": "manual",
+        old = {"id": "old-2", "ts": NOW - 600, "logged": NOW - 600, "result": "manual",
                "exercise": "pushups", "did": 12, "source": "diablo"}
         self.write_inbox(old)
         [session] = workout.sessions(self.lines())
         self.assertEqual((session["name"], session["sets"], session["closed"]), ("Push-ups", [12], True))
-        self.assertIsNone(workout.current(self.lines(), time.time()))
+        self.assertIsNone(workout.current(self.lines(), NOW))
         self.assertEqual(workout.describe(old), "12 push-ups")
-        self.write_overview(generated=time.time() - 3600)
-        queue = next(b for b in workout.panel({}) if b.get("link") == "queue")
+        self.write_overview(generated=NOW - 3600)
+        with mock.patch.object(workout.time, "time", return_value=NOW):
+            panel = workout.panel({})
+        queue = next(b for b in panel if b.get("link") == "queue")
         self.assertEqual(queue["items"][0]["title"], "12 push-ups")
-        today = next(b for b in workout.panel({}) if b.get("title") == "Sessions today")
+        today = next(b for b in panel if b.get("title") == "Sessions today")
         self.assertEqual(today["items"][0]["title"], "Push-ups")
 
     def test_the_file_is_only_ever_appended_to(self):
