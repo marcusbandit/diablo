@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import charter, db, devices, events, lockguard, mcp_server, modules, packs, sections, server, standby, studyplan, toolcall, tools
+from hub import charter, db, devices, duty, events, lockguard, mcp_server, modules, packs, sections, server, studyplan, toolcall, tools
 from hub.modules import calendar
 from hub.parts.study import store as studystore
 
@@ -348,7 +348,7 @@ class PanelTest(CalendarCase):
     def setUp(self):
         super().setUp()
         patches = [mock.patch.object(target, "get_config", return_value={"hub_token": TOKEN}) for target in (server, devices)]
-        for patch in (*patches, mock.patch.object(standby, "get_config", return_value={})):
+        for patch in (*patches, mock.patch.object(duty, "get_config", return_value={})):
             patch.start()
             self.addCleanup(patch.stop)
         self.client = TestClient(server.app)

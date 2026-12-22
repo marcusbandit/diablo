@@ -36,7 +36,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import db, events, jev, owner, personas, sensitive, settings, skillbook, standby, threads
+from . import db, events, jev, owner, personas, sensitive, settings, skillbook, duty, threads
 
 logger = logging.getLogger(__name__)
 
@@ -88,7 +88,7 @@ quick_facts = threads.Quick(FACTS_SYSTEM)
 
 
 def on(key):
-    return threads._on(key) and not standby.is_standby()
+    return threads._on(key) and not duty.is_standby()
 
 
 def announce(what, change, label, **extra):

@@ -25,6 +25,9 @@ PART = Part(
     hooks={"reminder": "...wakeup:due", "phone command": "...modules.phone:send"},
     settings=SETTINGS,
     doc="docs/phone.md",
+    routes=".routes:router",
+    writable=(("POST", "/v1/phone/report"),),
+    open_routes=".routes:opened",
     page=(
         Row("bedtime.reading", "speaks", "Bedtime reminder"),
         Row("wake.routine", "speaks", "Wakes you up"),

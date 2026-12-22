@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import db, devices, files, lockguard, mailbox, modules, server, standby, toolcall, tools
+from hub import db, devices, duty, files, lockguard, mailbox, modules, server, toolcall, tools
 from hub.modules import meals
 from hub.parts.meals import store as mealstore
 
@@ -380,7 +380,7 @@ class MealApiCase(unittest.TestCase):
             config.start()
             self.addCleanup(config.stop)
         for name, value in (("allowed", True), ("is_standby", False)):
-            gate = mock.patch.object(standby, name, return_value=value)
+            gate = mock.patch.object(duty, name, return_value=value)
             gate.start()
             self.addCleanup(gate.stop)
         think = mock.patch.object(mailbox, "think", return_value=guess(minutes_ago=0))

@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, charter, db, devices, server, standby
+from hub import brains, charter, db, devices, duty, server
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -74,7 +74,7 @@ class TestChatOrigin(OriginCase):
 class TestHostLine(unittest.TestCase):
     def test_primary_names_the_host(self):
         with mock.patch.object(brains.socket, "gethostname", return_value="hubbox"), \
-                mock.patch.object(brains.standby, "is_standby", return_value=False):
+                mock.patch.object(duty, "is_standby", return_value=False):
             head = brains.prefix("desktop app on deskbox desktop", ["a note"])
         lines = head.split("\n")
         self.assertTrue(lines[0].startswith("[desktop app on deskbox desktop, "))
@@ -83,7 +83,7 @@ class TestHostLine(unittest.TestCase):
 
     def test_standby_is_marked(self):
         with mock.patch.object(brains.socket, "gethostname", return_value="sparebox"), \
-                mock.patch.object(brains.standby, "is_standby", return_value=True):
+                mock.patch.object(duty, "is_standby", return_value=True):
             self.assertEqual(brains.host_line(), "[running on sparebox, standby]")
 
     def test_charter_is_untouched_by_the_host(self):
@@ -131,7 +131,7 @@ class TestApiHostLine(unittest.TestCase):
 
         with mock.patch.object(brains.agent, "run_agent", fake), \
                 mock.patch.object(brains.socket, "gethostname", return_value="sparebox"), \
-                mock.patch.object(brains.standby, "is_standby", return_value=True):
+                mock.patch.object(duty, "is_standby", return_value=True):
             asyncio.run(brains.run_api("main", "hi", "telegram"))
         self.assertEqual(seen["host_line"], "[running on sparebox, standby]")
 

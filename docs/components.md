@@ -131,12 +131,15 @@ reference, `".file:name"` in the same folder:
 - `routes` is a FastAPI `APIRouter` with full paths such as `/v1/kettle`. The hub's token is asked
   for on every one. A route that answers without it goes in a second router, `open_routes`. A
   handler that wants to know who called takes `Depends(require_token)` from hub/web.py.
+- `writable` are the writes a standby takes over while the main hub is down, as `(method, path)` (`("*", "/v1/kettle/")` for everything below it), and
+  `always_open` the paths it answers at any time (hub/duty.py). A read needs neither.
 - `loops` are coroutine functions without arguments, started with the hub while the part is on. They
   run on the main hub; `where="standby"` or `where="both"` says otherwise. What one needs from the
   hub it imports from the core, such as hub/deliver.py to reach the owner. `always=True` starts one
   with the part switched off too, as the standby's mirror does.
 - `hooks` name the functions that answer a moment in the core or in another part. A part that wants
-  to be asked says so here, and whoever has the moment calls `parts.hooks("<moment>")`:
+  to be asked says so here, and whoever has the moment calls `parts.hooks("<moment>")`, or
+  `parts.ask("<moment>")` when one answer is enough:
   - `notice`, `async (Notice)`: before a message for the owner goes out (hub/notices.py). It may change
     the notice, add to it, or answer itself, and then nothing is sent.
   - `calendar`, `(first, last)`: the calendar entries between two ISO dates, for what comes up (hub/upcoming.py).
@@ -148,6 +151,9 @@ reference, `".file:name"` in the same folder:
   - `reminder`, `async (Notice)`: before a reminder that comes due goes out (hub/duereminders.py).
   - `start thread`, `(project, title, message, model, envs, key)`: starts work on the owner's code by itself.
   - `watches`, `(*states)`, and `watch`, `(thread_id)`: work outside the hub it keeps an eye on (hub/watchlist.py).
+  - `meal asks`, `()`, and `creatine answers`, `(days)`: when he was asked about food, and what he said.
+  - `card question`, `(show)`: the open question a card on his desktop belongs to.
+  - `words said`, `()`: how he says each word he practised.
 - `uses` is its work that runs on a model of its own, one `Uses` each with the two settings that hold
   the model and the level. The settings page offers a pick for every one (hub/brainlist.py).
 - `page` is its rows on the settings page, one `Row` each, and `keys` how the names of its settings

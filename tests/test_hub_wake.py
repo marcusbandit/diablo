@@ -6,7 +6,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import devices, wakepack
+from hub import devices
+from hub.parts.phone import wakepack
 from tests.test_hub_api import HEADERS, ApiCase
 
 

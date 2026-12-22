@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import httpx
 from fastapi.testclient import TestClient
 
-from hub import agent, artifacts, brains, db, devices, events, files, lockguard, mcp_server, packs, questions, server, standby, streamer, tools, web
+from hub import agent, artifacts, brains, db, devices, duty, events, files, lockguard, mcp_server, packs, questions, server, standby, streamer, tools, web
 from hub.parts.artifacts import tool
 
 TOKEN = "test-token"
@@ -31,11 +31,11 @@ class Case(unittest.TestCase):
         self.path = str(Path(self.tmp.name) / "diablo.db")
         db.init(self.path)
         self.config = {"hub_token": TOKEN}
-        for module in (server, standby, devices, mcp_server, tool):
+        for module in (server, standby, duty, devices, mcp_server, tool):
             patch = mock.patch.object(module, "get_config", side_effect=lambda: self.config)
             patch.start()
             self.addCleanup(patch.stop)
-        standby._state = {"state": "mirror"}
+        duty.now = standby._state = {"state": "mirror"}
         self.client = TestClient(server.app)
         self.said = []
         patch = mock.patch.object(events, "publish", side_effect=self.said.append)
@@ -431,14 +431,14 @@ class TestStandby(Case):
         self.config = {"hub_token": TOKEN, "standby": {"primary": "http://pi.test:8755"}}
         made = self.make()
         self.assertEqual(self.client.patch(f"/v1/artifacts/{made['id']}", headers=HEADERS, json={"pinned": True}).status_code, 503)
-        standby._state = {"state": "active"}
+        duty.now = standby._state = {"state": "active"}
         self.assertEqual(self.client.patch(f"/v1/artifacts/{made['id']}", headers=HEADERS, json={"pinned": True}).status_code, 200)
 
 
 class TestHandover(Case):
     def drained(self, status, answer):
         self.config = {"hub_token": TOKEN, "standby": {"primary": "http://pi.test:8755"}}
-        standby._state = {"state": "active", "first_message": 1, "first_fact": 1, "active_since": 50.0}
+        duty.now = standby._state = {"state": "active", "first_message": 1, "first_fact": 1, "active_since": 50.0}
         made = self.make(now=60.0)
         db.add_message("phone", "assistant", "Here.", {"section": "diablo", "objects": [artifacts.block(made)]})
         sent, pulled = [], []

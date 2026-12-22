@@ -21,7 +21,7 @@ import math
 import threading
 import time
 
-from . import fleetview, localenv
+from . import clock, fleetview, localenv
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +75,7 @@ def judge(report, now):
         return UNKNOWN, f"{KEY} is not set on the hub"
     location = report.get("location") if isinstance(report, dict) else None
     location = location if isinstance(location, dict) else {}
-    found, taken = point(location.get("lat"), location.get("lon")), fleetview._epoch(location.get("ts"))
+    found, taken = point(location.get("lat"), location.get("lon")), clock.epoch(location.get("ts"))
     if found is None or taken is None:
         return UNKNOWN, "his phone sent no location"
     if not -AHEAD_S <= now - taken <= FRESH_S:

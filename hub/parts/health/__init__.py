@@ -17,5 +17,6 @@ PART = Part(
     doc="docs/health.md",
     hooks={"health records": ".store:health_records", "rows replaced": ".store:forget"},
     tables=".store:TABLES",
+    routes=".routes:router",
     keys=("health",),
 )

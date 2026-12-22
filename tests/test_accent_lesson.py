@@ -10,7 +10,7 @@ from unittest import mock
 import httpx
 from fastapi.testclient import TestClient
 
-from hub import accent, accent_lesson, answers, coach, db, devices, pitch, practice, practice_tones, server, settings, standby
+from hub import accent, accent_lesson, answers, coach, db, devices, duty, pitch, practice, practice_tones, server, settings
 from hub.parts.practice import store as practicestore
 from tests.test_practice import HEADERS, NOW, TOKEN, Base
 
@@ -385,7 +385,7 @@ class Drawing(Lesson):
 class Routes(Lesson):
     def setUp(self):
         super().setUp()
-        for target in (server, devices, standby):
+        for target in (server, devices, duty):
             patch = mock.patch.object(target, "get_config", return_value={"hub_token": TOKEN})
             patch.start()
             self.addCleanup(patch.stop)

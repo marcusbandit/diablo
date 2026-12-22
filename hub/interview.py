@@ -475,3 +475,34 @@ async def run(deliver=None):
         except Exception:
             log.exception("interview look failed")
         await asyncio.sleep(TICK_S)
+
+
+_ends = set()
+
+
+async def turn(text, source, section, client_id=None, found=None):
+    """His answer to a question another agent asked through Diablo: kept with no brain turn, and the
+    reply says the next question. None when no interview waits on him."""
+    from . import db, events, personas
+    from .origin import with_origin
+
+    if found is None:
+        found = await asyncio.to_thread(answer, text)
+    if found is None:
+        return None
+    item = found["interview"]
+    user_id = db.add_message(source, "user", text, with_origin({"section": section["id"], "client_id": client_id,
+                                                                 "kind": KIND, "interview": item["id"]}))
+    shown = "\n\n".join(part for part in (found["reply"], found["say"]) if part)
+    reply_id = db.add_message(source, "assistant", shown or "Noted.", {
+        "section": section["id"], "client_id": client_id, "backend": KIND, "kind": KIND, "interview": item["id"]})
+    events.publish({"kind": "turn", "section": section["id"], "source": source, "state": "done", "id": reply_id})
+    out = {"reply": found["reply"], "backend": KIND, "id": reply_id, "section": section["id"],
+           "user_id": user_id, "objects": [], "threads": [], "persona": personas.DIABLO, "interview": item["id"]}
+    if found["say"]:
+        out["say"] = found["say"]
+    if found["done"]:
+        task = asyncio.create_task(finish(item["id"]))
+        _ends.add(task)
+        task.add_done_callback(_ends.discard)
+    return out

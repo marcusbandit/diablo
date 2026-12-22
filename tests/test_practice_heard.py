@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import httpx
 import numpy as np
 
-from hub import answers, coach, cues, db, japanesefirst, practice, practice_lines, pronunciation, server, stt as hub_stt
+from hub import answers, coach, cues, db, duty, japanesefirst, practice, practice_lines, pronunciation, server, stt as hub_stt
 from hub.parts.practice import store as practicestore
 from tests.test_practice import HEADERS, ServerCase, said
 from voice import ears, livewords, livewords_server, stt
@@ -122,8 +122,8 @@ class GuessCase(Case):
         self.assertTrue(answers.same("inexpensive", "inexpensiv"))
 
     def test_an_answer_reaching_a_standby_hub_goes_nowhere_else(self):
-        with mock.patch.object(server.standby, "is_standby", return_value=True), \
-                mock.patch.dict(server.standby._state, {"state": "active"}):
+        with mock.patch.object(duty, "is_standby", return_value=True), \
+                mock.patch.dict(duty.now, {"state": "active"}):
             out = self.chat("Hold it.", practice="gone")
         self.assertEqual(out["backend"], "coach")
         self.brain.assert_not_awaited()

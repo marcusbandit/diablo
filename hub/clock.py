@@ -206,3 +206,14 @@ TOOLS = owner.fill_all([
 
 def tool(arguments):
     return now(arguments.get("place"))
+
+
+def epoch(value):
+    """A time stamp in seconds or milliseconds as seconds, or None when it is not one."""
+    try:
+        stamp = float(value)
+    except (TypeError, ValueError):
+        return None
+    if stamp > 1e12:
+        stamp /= 1000.0
+    return stamp

@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, context, db, devices, route, server, standby, tools
+from hub import brains, context, db, devices, duty, route, server, standby, tools
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -37,7 +37,7 @@ class Case(unittest.TestCase):
         patches = [
             mock.patch.object(server, "get_config", side_effect=lambda: self.config),
             mock.patch.object(devices, "get_config", side_effect=lambda: self.config),
-            mock.patch.object(standby, "get_config", side_effect=lambda: self.config),
+            mock.patch.object(duty, "get_config", side_effect=lambda: self.config),
             mock.patch.object(context, "STATE", folder / "context.json"),
             mock.patch.object(brains, "STATE", folder),
             mock.patch.object(route, "LOG", folder / "route.jsonl"),
@@ -49,7 +49,7 @@ class Case(unittest.TestCase):
         self.addCleanup(brains._sessions.clear)
         context._events.clear()
         context._answered.clear()
-        standby._state = {"state": "mirror"}
+        duty.now = standby._state = {"state": "mirror"}
         self.client = TestClient(server.app)
         self.lamps = [dict(lamp) for lamp in LAMPS_ON]
         self.sent = []

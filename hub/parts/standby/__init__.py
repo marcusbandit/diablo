@@ -2,9 +2,9 @@ from ...part import Loop, Part, any_of, check, env
 
 
 def table():
-    from ... import standby
+    from ... import duty
 
-    return standby.is_standby()
+    return duty.is_standby()
 
 
 PART = Part(
@@ -16,4 +16,7 @@ PART = Part(
     ),
     loops=(Loop("standby mirror", "...standby:run", where="standby", always=True),),
     doc="docs/standby.md",
+    routes=".routes:router",
+    always_open=("/v1/standby/status",),
+    open_routes=".routes:opened",
 )

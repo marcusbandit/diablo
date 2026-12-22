@@ -1012,6 +1012,11 @@ def meal_said_at(path=None):
     return said_yes(load(path).get("meal"))
 
 
+def meal_asks():
+    """What the desktop's meal card needs to wait its turn: when she asked, when he said he ate, when to ask again."""
+    return {"asked_at": meal_asked_at(), "ate_at": meal_said_at(), "ask_from": meal_ask_from()}
+
+
 def meal_ask_from(now=None, path=None):
     """The moment from which the desktop's meal card may ask, the same one Milim waits for: on a later day once
     today's asks are used up."""

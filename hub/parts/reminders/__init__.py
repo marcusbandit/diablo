@@ -13,7 +13,7 @@ PART = Part(
     tools=TOOLS,
     charter=".charter:CHARTER",
     loops=(Loop("due reminders", "...duereminders:run"), Loop("schedules", ".schedules:run")),
-    hooks={"notice": "...duereminders:notice"},
+    hooks={"notice": "...duereminders:notice", "card question": "...duereminders:card_question"},
     panels=(Panel("home", "reminders", order=40),),
     settings=SETTINGS,
     tables=".tables:TABLES",

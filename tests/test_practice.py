@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import answers, coach, db, devices, events, green, pitch, practice, practice_aids, practice_lines, practice_scenes, practice_words, proactive, server, settings, standby, teaching, tutor
+from hub import answers, coach, db, devices, duty, events, green, pitch, practice, practice_aids, practice_lines, practice_scenes, practice_words, proactive, server, settings, teaching, tutor
 from hub.parts.practice import store as practicestore
 
 TOKEN = "test-token"
@@ -666,7 +666,7 @@ class GuessCase(Base):
 class ServerCase(Base):
     def setUp(self):
         super().setUp()
-        for target in (server, devices, standby):
+        for target in (server, devices, duty):
             config = mock.patch.object(target, "get_config", return_value={"hub_token": TOKEN})
             config.start()
             self.addCleanup(config.stop)
@@ -771,7 +771,7 @@ class ServerCase(Base):
 
     def test_the_standby_never_asks(self):
         settings.set_setting("japanese.coach", "on")
-        with mock.patch.object(standby, "is_standby", return_value=True):
+        with mock.patch.object(duty, "is_standby", return_value=True):
             out = asyncio.run(server.practice_after({"reply": "Done.", "backend": "claude"}, server.ChatIn(text="x", source="voice"),
                                                     "voice", {"id": server.sections.MAIN_ID}))
         self.assertNotIn("coach", out)

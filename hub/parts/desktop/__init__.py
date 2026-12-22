@@ -26,10 +26,12 @@ PART = Part(
         ),
         "voice",
     ),
+    hooks={"meal asks": "...checkins:meal_asks", "creatine answers": "...checkins:creatine_log"},
     loops=(Loop("proactive offers", "...proactive:run"), Loop("interviews", "...interview:run"), Loop("spoken check-ins", "...checkins:run")),
     settings=SETTINGS,
     doc="docs/presence.md",
     tables=".store:TABLES",
+    routes=".routes:router",
     page=(
         Row("voice.intro", "voice", "Opening line before a long answer"),
         Row("ears.barge", "voice", "Interrupt him by talking"),

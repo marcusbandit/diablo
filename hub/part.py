@@ -238,6 +238,8 @@ class Part:
     upgrade: str = ""
     routes: str = ""
     open_routes: str = ""
+    writable: tuple = ()
+    always_open: tuple = ()
     charter: str = ""
     uses: tuple = ()
     # Its rows on the settings page, and how the keys of its settings start.

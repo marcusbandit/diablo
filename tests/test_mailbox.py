@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import datetime as dt
 import time
 
-from hub import brains, db, lockguard, mailack, mailbox, mailcodes, questions, settings, standing, tools
+from hub import brains, db, duty, lockguard, mailack, mailbox, mailcodes, questions, settings, standing, tools
 from hub.modules import jorbis, mail
 
 PEER = "robin@example.com"
@@ -253,7 +253,6 @@ class TestSorting(MailCase):
             self.poll()
         self.assertIn("could not sort a mail", self.pings[-1][0])
         self.assertEqual(sum("could not sort" in p[0] for p in self.pings), 1)
-
 
 
 class TestTelling(MailCase):
@@ -658,7 +657,7 @@ class TestTelling(MailCase):
         self.baseline()
         self.important(2, "Contract to sign")
         self.poll()
-        with mock.patch.object(brains.standby, "is_standby", return_value=False):
+        with mock.patch.object(duty, "is_standby", return_value=False):
             self.assertEqual(brains.mail_note("main", False, lockguard.Guard(restricted=True)), ("", []))
             self.assertEqual(brains.mail_note("mail-task-3", False, lockguard.Guard()), ("", []))
             self.assertEqual(brains.mail_note("main", True, lockguard.Guard()), ("", []))
@@ -1110,7 +1109,6 @@ class TestApprovals(MailCase):
         self.assertFalse([tool["name"] for tool in mail.TOOLS if tools.refreshes(tool["name"])])
 
 
-
 class TestStanding(MailCase):
     def busy(self, uids):
         for uid in uids:
@@ -1319,8 +1317,6 @@ class TestPanel(MailCase):
         blocks = mail.panel({"id": "mail"})
         self.assertEqual([b["kind"] for b in blocks], ["notice"])
         self.assertIn("No mail sorted yet", blocks[0]["text"])
-
-
 
 
 class TestPeerPanel(MailCase):

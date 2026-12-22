@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, db, devices, events, proactive, questions, server, settings, standby
+from hub import brains, db, devices, duty, events, proactive, questions, server, settings
 from voice import ears_api, quiet
 
 TOKEN = "test-token"
@@ -287,7 +287,7 @@ class LoopCase(LoopBase):
 class ServerCase(LoopBase):
     def setUp(self):
         super().setUp()
-        for target in (server, devices, standby):
+        for target in (server, devices, duty):
             config = mock.patch.object(target, "get_config", return_value={"hub_token": TOKEN})
             config.start()
             self.addCleanup(config.stop)

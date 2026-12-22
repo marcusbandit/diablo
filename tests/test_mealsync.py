@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import db, devices, events, mailbox, server, standby
+from hub import db, devices, duty, events, mailbox, server, standby
 from hub.modules import healthdata, meals, mealsync
 from hub.parts.health import store as healthstore
 from hub.parts.meals import store as mealstore
@@ -421,7 +421,7 @@ class RouteCase(SyncCase):
             config = mock.patch.object(target, "get_config", return_value={"hub_token": TOKEN})
             config.start()
             self.addCleanup(config.stop)
-        gate = mock.patch.object(standby, "is_standby", return_value=False)
+        gate = mock.patch.object(duty, "is_standby", return_value=False)
         gate.start()
         self.addCleanup(gate.stop)
         self.client = TestClient(server.app)
@@ -441,7 +441,7 @@ class RouteCase(SyncCase):
         self.assertEqual(self.client.post("/v1/health/meals", json={"after": "x"}, headers=HEADERS).status_code, 400)
 
     def test_a_standby_never_answers_the_phone(self):
-        with mock.patch.object(standby, "is_standby", return_value=True), mock.patch.dict(standby._state, {"state": "active"}):
+        with mock.patch.object(duty, "is_standby", return_value=True), mock.patch.dict(standby._state, {"state": "active"}):
             self.assertEqual(self.client.post("/v1/health/meals", json={"after": 0}, headers=HEADERS).status_code, 503)
 
 

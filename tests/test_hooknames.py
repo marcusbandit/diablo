@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_modules import HEADERS, ModuleCase
 
-from hub import hooknames, standby, threads
+from hub import duty, hooknames, threads
 
 
 def run(coro):
@@ -100,7 +100,7 @@ class TestNaming(NamesCase):
 
     def test_the_standby_only_answers_what_it_has(self):
         ask, calls = model(lambda i: "Some name")
-        with mock.patch.object(standby, "is_standby", return_value=True):
+        with mock.patch.object(duty, "is_standby", return_value=True):
             out = run(hooknames.name_app("com.example.notes", "Notes", HOOKS, ask=ask))
         self.assertEqual(calls, [])
         self.assertEqual(out["missing"], 3)

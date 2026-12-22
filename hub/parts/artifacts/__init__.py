@@ -17,5 +17,6 @@ PART = Part(
         ),
     ),
     routes=".routes:router",
+    writable=(("*", "/v1/artifacts/"),),
     doc="docs/artifacts.md",
 )
