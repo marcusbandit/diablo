@@ -6,6 +6,7 @@ import { errorText, useHub } from "../../lib/hub";
 import { useToast } from "../../lib/toast";
 import type { Row } from "../../lib/versions";
 import { Icon } from "../../ui/Icon";
+import { PinAct } from "../pins/pins";
 import { WORDS } from "./words";
 
 export type OnMessage = {
@@ -66,6 +67,7 @@ export function Actions({ row, busy, on, text, ended }: { row: Row; busy: boolea
       {newest && his ? <Act name="edit" label={WORDS.edit} onClick={() => on.edit(message)} /> : null}
       {newest && answers && !ended ? <Act name="retry" label={WORDS.retry} disabled={busy} onClick={() => on.retry(message)} /> : null}
       {newest && text ? <Act name="reply" label={WORDS.reply} onClick={() => on.reply(message)} /> : null}
+      {newest && text ? <PinAct message={message} /> : null}
       {!his && text && !ended ? <Act name={reading ? "stop" : "speaking"} label={reading ? WORDS.stopReading : WORDS.readAloud} onClick={read} on={reading} /> : null}
     </div>
   );

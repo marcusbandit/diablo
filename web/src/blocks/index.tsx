@@ -1,5 +1,6 @@
 import type { Block } from "@diablo/hub";
-import { Build, Converter } from "./cards";
+import { ArtifactBlock } from "./artifact";
+import { Converter } from "./cards";
 import { Actions, Asks, Code, Diff, Git, Html, Image, Notice, Question } from "./content";
 import { Bars, Devices, Goal, List, Machines, Progress, Readout, Stats, Table } from "./data";
 import { FlightCard } from "./flight";
@@ -12,7 +13,7 @@ export { BlockContext, type BlockCtx } from "./core";
 /** Every kind this app draws. A kind missing here is skipped, so a new kind never breaks it. */
 export const registry: Record<string, BlockView> = {
   actions: Actions,
-  artifact: Build,
+  artifact: ArtifactBlock,
   asks: Asks,
   bars: Bars,
   code: Code,

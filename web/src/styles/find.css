@@ -456,3 +456,59 @@ button.memory-link:hover {
   flex: 1;
   border-top: 1px solid color-mix(in srgb, var(--attention) 50%, transparent);
 }
+
+/* Pinned messages of a room. */
+
+.pinned .modal-box {
+  display: flex;
+  flex-direction: column;
+  max-height: 76vh;
+  padding: 18px 12px 14px 24px;
+}
+
+.pinned header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.pinned h2 {
+  font-family: var(--font-display);
+  font-size: 22px;
+}
+
+.pinned ul {
+  margin: 8px 0 0 -12px;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.pinned li {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.pinned-row {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--nod-radius-md);
+  background: none;
+  color: var(--ink);
+  font-size: 14px;
+  text-align: left;
+}
+
+.pinned-row:hover {
+  background: var(--press);
+}
+
+.pinned-text {
+  overflow-wrap: anywhere;
+}
