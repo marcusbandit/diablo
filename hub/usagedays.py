@@ -17,13 +17,14 @@ SUMS = (
 _guard = threading.Lock()
 _days = {}
 _seen = None
+_first = None
 
 
 def forget():
-    global _seen
+    global _seen, _first
     with _guard:
         _days.clear()
-        _seen = None
+        _seen = _first = None
 
 
 def rows(conn, since, until=None):
@@ -33,14 +34,14 @@ def rows(conn, since, until=None):
             "SELECT (SELECT MIN(ts) FROM usage_calls), (SELECT MAX(ts) FROM usage_calls)").fetchone()
         if first is None:
             return []
-        start = max(first, since)
+        _drop_changed(conn, first)
+        at = max(first, since)
         end = last if until is None else min(last, until)
         today = _midnight(datetime.date.today())
-        _drop_late(conn)
         found = []
-        day = datetime.date.fromtimestamp(start)
-        while (begin := _midnight(day)) <= end:
-            after = _midnight(day + datetime.timedelta(days=1))
+        while at is not None and at <= end:
+            day = datetime.date.fromtimestamp(at)
+            begin, after = _midnight(day), _midnight(day + datetime.timedelta(days=1))
             whole = begin >= since and (until is None or after <= until) and after <= today
             if not whole:
                 part = _sums(conn, max(begin, since), after if until is None else min(after, until))
@@ -49,7 +50,7 @@ def rows(conn, since, until=None):
             else:
                 part = _days[day] = _sums(conn, begin, after)
             found += [(day.isoformat(), *row) for row in part]
-            day += datetime.timedelta(days=1)
+            at = after if part else conn.execute("SELECT MIN(ts) FROM usage_calls WHERE ts >= ?", (after,)).fetchone()[0]
     return found
 
 
@@ -79,13 +80,13 @@ def _sums(conn, start, end):
         f"SELECT service, model, {SUMS} FROM usage_calls WHERE ts >= ? AND ts < ? GROUP BY 1, 2", (start, end))]
 
 
-def _drop_late(conn):
-    """Forgets the days that calls logged since the last look belong to."""
-    global _seen
+def _drop_changed(conn, first):
+    """Forgets the days that calls logged since the last look belong to, and all of them once old calls are gone."""
+    global _seen, _first
     newest = conn.execute("SELECT MAX(id) FROM usage_calls").fetchone()[0]
-    if _seen is not None and newest < _seen:
+    if _seen is not None and (newest < _seen or first > _first):
         _days.clear()
     elif _seen is not None:
         for (ts,) in conn.execute("SELECT ts FROM usage_calls WHERE id > ?", (_seen,)):
             _days.pop(datetime.date.fromtimestamp(ts), None)
-    _seen = newest
+    _seen, _first = newest, first

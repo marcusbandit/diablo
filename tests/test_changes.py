@@ -79,6 +79,18 @@ class TwoHubs(unittest.TestCase):
 
 
 class TestDelta(TwoHubs):
+    def test_a_usage_report_reads_the_calls_a_pull_changed(self):
+        for n in range(3):
+            db.add_usage(86400 * 30.5 + n, "groq", "m", "tokens", 1, 2, 3, 0.5, "desk", True)
+        self.copy()
+        db._conn.execute("UPDATE usage_calls SET cost = 2 WHERE id = 2")
+        db._conn.commit()
+        found = self.asked()
+        self.on(self.spare)
+        self.assertEqual(db.usage_totals(0)["groq"]["cost"], 1.5)
+        changes.apply(found)
+        self.assertEqual(db.usage_totals(0)["groq"]["cost"], 3.0)
+
     def scribble(self, rng, n):
         """One write of the kinds the hub does, through its own functions."""
         ids = [row["id"] for row in db._conn.execute("SELECT id FROM messages")] or [0]

@@ -4,6 +4,7 @@ import sqlite3
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -238,13 +239,38 @@ class TestUsageDays(Speed):
         db.prune_usage(self.midnight - 6.5 * 86400)
         self.same()
 
+    def test_calls_another_process_pruned_are_gone(self):
+        self.same()
+        other = sqlite3.connect(self.path)
+        self.addCleanup(other.close)
+        other.execute("DELETE FROM usage_calls WHERE ts < ?", (self.midnight - 6.5 * 86400,))
+        other.commit()
+        self.same()
+
     def test_a_database_put_in_place_is_read_anew(self):
         kept = self.path + ".kept"
-        self.assertTrue(db.snapshot_to(kept) or Path(kept).exists())
-        self.call(self.midnight - 2 * 86400)
+        db.snapshot_to(kept)
+        with sqlite3.connect(kept) as other:
+            other.execute("UPDATE usage_calls SET units = units + 1, cost = 3")
+        other.close()
         self.same()
         db.swap_in(kept)
         self.same()
+
+    def test_a_time_beyond_the_last_call_is_nothing(self):
+        for since in (time.time() + 1e6, time.time() * 1000):
+            self.assertEqual((db.usage_totals(since), db.usage_days(since), db.usage_models(since)), ({}, [], []))
+
+    def test_a_call_with_a_wrong_clock_does_not_read_every_day_between(self):
+        self.call(86400 * 3.5)
+        self.call(self.midnight + 86400 * 20000)
+        self.same()
+        asked = []
+        with db._reading() as conn:
+            conn.set_trace_callback(asked.append)
+        self.addCleanup(conn.set_trace_callback, None)
+        db.usage_totals(0)
+        self.assertLess(len(asked), 30)
 
     def test_a_past_day_is_read_once(self):
         db.usage_totals(0)
