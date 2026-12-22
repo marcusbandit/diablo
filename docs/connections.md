@@ -77,10 +77,11 @@ server, registers itself there, and gives him the page to open. Nothing is kept 
 - A sign in is open for ten minutes, ends once, and only for the state the hub gave out. The issuer in the answer has to be
   the one the hub asked. One for a connection that was removed or changed since does nothing. The log of requests has no code.
 - The server names who signs in, so each of those addresses is checked: https, not on his own network by name or by what the
-  name resolves to, no redirects. A server on his own network, by its name and by what that resolves to, may name addresses there.
+  name resolves to, no redirects. A server on his own network may name addresses there. A tailnet name
+  counts as that only when it leads there, since a stranger can have one too.
 - Tokens are for that one server (`resource`) and live with the other keys. They are renewed ten minutes before they end, or in
   the last fifth of a short life, and once when the server refuses one early. A call waits for that only when its token no longer
-  works, and never with all of its time. A renewal writes nothing when he changed the connection or signed in anew meanwhile. When the service signed him out, he gets one message, and the page has a button to sign
+  works, and never with all of its time. After a renewal that failed no call waits for another for a minute. A renewal writes nothing when he changed the connection or signed in anew meanwhile. When the service signed him out, he gets one message, and the page has a button to sign
   in again. His gates stay.
 - What a service makes up as a token has to be long and no address, since the hub sends on nothing that holds one. It is taken
   out of what that service says and changes nothing in the answers of the others.

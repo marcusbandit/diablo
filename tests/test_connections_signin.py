@@ -32,6 +32,7 @@ class Case(test_connections.Case):
 
         self.enterContext(mock.patch.object(checking.deliver, "deliver", deliver))
         signin._open.clear()
+        signin._rest.clear()
 
     def begin(self, status=200, page="https://hub.example.net", headers=None, **body):
         found = self.client.post("/v1/connections/sign-in", headers={**(headers or self.device), **PAGE}, json={"name": "Notes", "url": URL, "page": page, **body})
@@ -202,6 +203,8 @@ class TestWhoSignsIn(Case):
             with self.subTest(leads), mock.patch.object(addresses, "resolved", lambda host, deadline, leads=leads: [ipaddress.ip_address(leads)]):
                 self.assertEqual(addresses.at_home("https://notes.example.ts.net/mcp", wire.Deadline(5)), home)
         with mock.patch.object(addresses, "resolved", lambda host, deadline: [ipaddress.ip_address("8.8.8.8")]):
+            self.assertTrue(addresses.at_home("http://nas.lan/mcp", wire.Deadline(5)))
+            self.assertFalse(addresses.at_home("https://notes.example.ts.net./mcp", wire.Deadline(5)))
             for named in ("http://127.0.0.1:8080/x", "https://169.254.169.254/x"):
                 self.assertRaises(wire.Problem, signin.fetch, "POST", named, "https://notes.example.ts.net/mcp", wire.Deadline(5), servers.transport)
         self.assertEqual(self.service.seen, [])
@@ -260,6 +263,18 @@ class TestKeepingIt(Case):
         [thread.join() for thread in threads]
         self.assertEqual((set(got), len(self.service.given)), ({"access-token-number-2"}, 2))
 
+    def test_a_token_is_read_with_its_own_end(self):
+        self.signed()
+        self.ages(-5)
+        reads, real = [], keyring._load
+
+        def load():
+            reads.append(1)
+            return real()
+        with mock.patch.object(keyring, "_load", load):
+            self.assertFalse(signin._held(store.get("notes"), "", False)[2])
+        self.assertEqual(len(reads), 1)
+
     def test_signed_out_there_he_hears_of_it_once(self):
         self.signed()
         self.service.renews = False
@@ -314,6 +329,9 @@ class TestKeepingIt(Case):
             return real(*given)
         with mock.patch.object(signin, "_tokens", removed), mock.patch.object(signin, "give_back") as given:
             self.assertRaises(wire.Problem, signin.access, connection, wire.Deadline(5), servers.transport)
+            end = time.monotonic() + 5
+            while not given.called and time.monotonic() < end:
+                time.sleep(0.01)
         self.assertEqual((keyring.own(), store.every()), ([], []))
         self.assertIn("access-token-number-2", json.dumps([call.args[1] for call in given.call_args_list]))
 
@@ -406,6 +424,32 @@ class TestKeepingIt(Case):
             signin.access(store.get("notes"), wire.Deadline(10), servers.transport)
         self.assertLess(asked.call_args.args[4].left(), 7)
 
+    def test_a_sign_in_service_that_is_gone_is_waited_for_once(self):
+        self.signed()
+        self.ages(-5)
+        with mock.patch.object(signin, "_tokens", side_effect=wire.Problem("slow")) as asked:
+            for _ in range(3):
+                with self.assertRaises(wire.Problem) as caught:
+                    signin.access(store.get("notes"), wire.Deadline(5), servers.transport)
+                self.assertEqual(caught.exception.code, "no_renew")
+            self.assertEqual(asked.call_count, 1)
+            checking.signed_out(store.get("notes"))
+            self.assertEqual(asked.call_count, 2)
+        self.look()
+        self.assertEqual(signin.access(store.get("notes"), wire.Deadline(5), servers.transport), "access-token-number-2")
+        self.assertEqual(signin._rest, {})
+
+    def test_handing_tokens_back_holds_no_call_up(self):
+        self.signed()
+        self.ages(-5)
+        connection, over = store.get("notes"), threading.Event()
+        self.meanwhile(lambda: self.client.delete("/v1/connections/notes", headers=self.device))
+        with mock.patch.object(signin, "give_back", lambda *_: over.wait(5)):
+            began = time.monotonic()
+            self.assertRaises(wire.Problem, signin.access, connection, wire.Deadline(2), servers.transport)
+            self.assertLess(time.monotonic() - began, 2)
+            over.set()
+
     def test_a_tool_he_may_not_use_there_does_not_sign_him_out(self):
         self.signed()
         self.gate("allow", "find_note")
@@ -442,6 +486,7 @@ class TestKeepingIt(Case):
                 for _ in range(3):
                     self.assertIn(PROBLEMS["no_renew"], gateway.use(tool["called"], {}, gateway.Turn()))
             self.assertFalse(servers.resting("notes"))
+            signin._rest.clear()
             self.service.renews = False
             self.assertIn(PROBLEMS["signed_out"], gateway.use(tool["called"], {}, gateway.Turn()))
         self.assertEqual((back.call_count, self.service.notes.ran), (4, []))

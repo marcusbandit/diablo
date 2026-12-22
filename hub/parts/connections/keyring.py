@@ -62,10 +62,15 @@ def drop(connection_id):
             _save(data)
 
 
+def both(connection_id, address):
+    """(the key for this connection at this address, what is known about its sign in), as they stood at one moment."""
+    kept = _load().get(connection_id)
+    return (kept.get("secret") or "", dict(kept.get("about") or {})) if isinstance(kept, dict) and kept.get("address") == address else ("", {})
+
+
 def get(connection_id, address):
     """The key typed for this connection at this address, or nothing."""
-    kept = _load().get(connection_id)
-    return kept["secret"] if isinstance(kept, dict) and kept.get("address") == address and kept.get("secret") else ""
+    return both(connection_id, address)[0]
 
 
 def note(connection_id, grant, secret=None, **facts):
@@ -84,8 +89,7 @@ def note(connection_id, grant, secret=None, **facts):
 
 def about(connection_id, address):
     """What is known about its sign in, or nothing."""
-    kept = _load().get(connection_id)
-    return dict(kept.get("about") or {}) if isinstance(kept, dict) and kept.get("address") == address else {}
+    return both(connection_id, address)[1]
 
 
 def _texts(value):
