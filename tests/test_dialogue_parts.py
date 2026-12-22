@@ -23,6 +23,8 @@ def fresh(tmp_path, monkeypatch):
     monkeypatch.setattr(events, "publish", lambda event: None)
     monkeypatch.setitem(settings.DEFAULTS, "tts_api_key", "test-key") if hasattr(settings, "DEFAULTS") else None
     talk.live.clear()
+    yield
+    talk.live.clear()
 
 
 async def heard(utterance):
