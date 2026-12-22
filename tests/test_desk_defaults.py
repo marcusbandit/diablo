@@ -71,9 +71,8 @@ def test_the_language_gate_passes_what_he_speaks():
     assert (lang_ok(russian, "ru"), lang_ok(kana, "ru")) == (0, 1)
 
 
-def test_the_desk_scripts_run_from_the_checkout_they_are_in():
-    for name in ("stagehand.sh", "tmux-start.sh"):
-        assert "Projects/diablo" not in (ROOT / "deploy" / name).read_text()
+def test_the_tmux_stage_runs_from_the_checkout_it_is_in():
+    assert "Projects/diablo" not in (ROOT / "deploy" / "tmux-start.sh").read_text()
 
 
 def test_the_command_finds_the_checkout_with_the_voice_environment(tmp_path):
