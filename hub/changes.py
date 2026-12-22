@@ -111,6 +111,7 @@ def ensure():
             conn.rollback()
             raise
         _checked = (conn, version)
+        trim(conn)
     return True
 
 
@@ -130,6 +131,12 @@ def _install(conn, tables):
             conn.execute(sql)
     conn.execute("DELETE FROM changes")
     conn.execute("INSERT INTO changes (tbl, key, mark) VALUES ('', '[]', random())")
+
+
+def start():
+    """Trims the log once as the hub starts, also when no standby asks for it any more."""
+    with db._lock:
+        trim(db._conn)
 
 
 def trim(conn):

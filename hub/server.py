@@ -4047,6 +4047,7 @@ parts.check()
 @app.on_event("startup")
 async def on_startup():
     db.init(DB_PATH)
+    changes.start()
     if not standby.is_standby():
         await asyncio.to_thread(app_settings.retire_models)
         await asyncio.to_thread(split_personas)
