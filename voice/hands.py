@@ -506,6 +506,9 @@ class Tree:
     def _text(self, acc):
         return clean(self._raw(acc))
 
+    def has_focus(self, acc):
+        return acc.get_state_set().contains(self.Atspi.StateType.FOCUSED)
+
     def _value(self, acc, kind):
         try:
             if kind in ("field", "combo", "terminal") and acc.get_text_iface() is not None:
@@ -752,14 +755,18 @@ def capture(region):
     return clean.grim(["-g", f"{x},{y} {w}x{h}", "-t", "ppm", "-"], run=lambda cmd: _run(cmd, timeout=10, text=False))
 
 
+def tesseract(image):
+    """tesseract's TSV of every word in a ppm."""
+    return _run(["tesseract", "stdin", "stdout", "--psm", "11", "-l", ocr_langs(), "tsv"], timeout=30, data=image, text=False)
+
+
 def ocr(region):
     """Every word on screen in region, boxes in image pixels, plus the image size."""
     grab = capture(region)
     if grab.returncode != 0 or not grab.stdout:
         raise HandsError(f"grim failed: {(grab.stderr or b'').decode(errors='replace').strip()[:160]}")
     size = ppm_size(grab.stdout)
-    read = _run(["tesseract", "stdin", "stdout", "--psm", "11", "-l", ocr_langs(), "tsv"], timeout=30,
-                data=grab.stdout, text=False)
+    read = tesseract(grab.stdout)
     if read.returncode != 0:
         raise HandsError(f"tesseract failed: {(read.stderr or b'').decode(errors='replace').strip()[-160:]}")
     return parse_tsv(read.stdout.decode(errors="replace")), size

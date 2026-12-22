@@ -3,7 +3,7 @@
 import asyncio
 
 from ... import answering, approval, db, parts, personas, questions
-from . import interview, proactive, waiting
+from . import deskcards, interview, ownwords, proactive, waiting
 
 
 async def interviewed(line):
@@ -37,7 +37,7 @@ async def offered(line):
 
 async def _offered(line):
     found = proactive.pending_offer()
-    choice = proactive.reply_for(found, line.text) if found is not None and questions.theirs(found, line.to) else None
+    choice = ownwords.reply_for(found, line.text) if found is not None and questions.theirs(found, line.to) else None
     if choice is None or await asyncio.to_thread(asked_else, found, line):
         return None
     out = await line.settle(found, choice)
@@ -53,4 +53,4 @@ def asked_else(offer, line):
     doubt when another question waits."""
     said = " ".join((db.get_message(offer.get("message") or 0) or {"text": ""})["text"].split())
     heard = line.asked is not None and " ".join(line.asked.question.split()) in said
-    return answering.asked_since(offer, line.section["id"], line.to, lines=proactive.reply_choice(line.text) is not None and not heard)
+    return answering.asked_since(offer, line.section["id"], line.to, lines=deskcards.reply_choice(line.text) is not None and not heard)

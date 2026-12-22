@@ -1,5 +1,5 @@
 from ... import localenv
-from ...part import Module, Part, Room, check, component
+from ...part import Module, Part, Room, Step, check, component
 from .tools import TOOLS
 
 
@@ -36,4 +36,5 @@ PART = Part(
         ),
     ),
     doc="docs/mail.md",
+    steps=(Step("*jorbis*", "mail", "checking mail"),),
 )

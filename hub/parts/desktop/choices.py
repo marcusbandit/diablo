@@ -7,7 +7,7 @@ title, then one card per option with its number, label and description, the reco
 marked. Each piece is its own beat of a marks show with `keep`, paced by the line that names it,
 so the cards come in one by one as he says them.
 
-The cards come down by themselves the moment the question is settled in any way: an option picked
+The cards come down by themselves the moment the question is settled in any way (hub/parts/desktop/choicecards.py): an option picked
 in any app, an answer in his own words, a newer question, cancel_question, or expiry. A question the hub
 asks him at his desk by itself (hub/parts/desktop/waiting.py) gets the same cards through show(), each time it is asked. A line from
 him that does not answer it, like "give me a moment" or a question about the options, leaves them
@@ -178,22 +178,6 @@ def draw(question, screen_of=None, publish=None):
     publish({"kind": "screen", "marks": {"clear": True}})
 
 
-def on_question(question, start=None, publish=None):
-    """questions listener, called on every change: a pending question asked from his desk is drawn
-    as cards beside the apps, once, and its cards come down once it is answered, withdrawn or gone."""
-    from ... import duty
-
-    if duty.is_standby():
-        return
-    if question.get("state") != "pending":
-        settle(question, publish)
-        return
-    if question.get("action") or not from_desk(question):
-        return
-    if not mine(question.get("id")):
-        show(question, start, publish)
-
-
 def show(question, start=None, publish=None):
     """Draws the cards of a question that is being said to him, unless they went up a moment ago."""
     if question is None:
@@ -206,42 +190,14 @@ def show(question, start=None, publish=None):
     start(lambda: draw(question, publish=publish))
 
 
-def settle(question, publish=None):
-    """The cards of a question that is no longer pending come down at once, wherever they were
-    drawn from; one still being laid out is dropped before it goes up."""
-    question_id = str(question.get("id") or "")
-    if not question_id:
-        return
+def forget(question_id):
+    """The question is over, so its cards are nobody's any more. Whether they were up."""
     with _lock:
-        tracked = _current["question"] == question_id
-        up = tracked and bool(_current["show"])
-        if tracked:
-            _current.update(show="", question="", conv="")
-    take_down(lambda source: source.get("question") == question_id, up, publish)
-
-
-def take_down(match, up=False, publish=None):
-    """Hides every choice item on screen whose source matches. up says the cards this process drew
-    are still up, so they are cleared even when the store kept no record of them."""
-    hidden = False
-    try:
-        from . import onscreen
-
-        for row in onscreen.items():
-            if row["kind"] != "choices":
-                continue
-            item = onscreen.get(row["id"])
-            source = (item or {}).get("data", {}).get("source")
-            if isinstance(source, dict) and match(source):
-                onscreen.hide(row["id"], publish)
-                hidden = True
-    except Exception:
-        logger.exception("could not take the choice cards down")
-    if up and not hidden:
-        from ... import events
-
-        (publish or events.publish)({"kind": "screen", "marks": {"clear": True}})
-    return hidden
+        if _current["question"] != question_id:
+            return False
+        up = bool(_current["show"])
+        _current.update(show="", question="", conv="")
+        return up
 
 
 def replaced(show):

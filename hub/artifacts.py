@@ -22,7 +22,7 @@ import secrets
 import sqlite3
 import time
 
-from . import db, history, owner
+from . import db, historytables, owner
 
 KINDS = {"html": "Web page", "markdown": "Document", "svg": "Drawing", "chart": "Chart", "table": "Table", "code": "Code"}
 CHARTS = ("line", "area", "bar", "pie")
@@ -306,11 +306,11 @@ def get(artifact_id, version=None):
 def listing(query="", deleted=False, limit=500, kind=""):
     """The artifacts, pinned ones first and then the one written last first, each with when that was ("written"): a pin or
     a new title moves none. Deleted ones come by when they were deleted. Every word of the query must be in the title or
-    in the newest content, in any spelling hub/history.py folds together."""
-    words = history.fold(_line(query, 200)).split()[:12]
+    in the newest content, in any spelling hub/historytables.py folds together."""
+    words = historytables.fold(_line(query, 200)).split()[:12]
     names = ", ".join(f"a.{name}" for name in HEADER.split(", "))
     # Each content is folded once, on a connection of its own: a long search never holds up the hub's database.
-    body = history._fold_sql("a.title || ' ' || a.kind || ' ' || a.lang || ' ' || v.content") if words else "''"
+    body = historytables.fold_sql("a.title || ' ' || a.kind || ' ' || a.lang || ' ' || v.content") if words else "''"
     sql = (f"WITH a AS MATERIALIZED (SELECT {names}, substr(v.content, 1, 4000) AS start, length(v.content) AS size, v.created AS written, lower({body}) AS body"
            " FROM artifacts a JOIN artifact_versions v ON v.artifact = a.id AND v.version = a.version WHERE (a.deleted IS NOT NULL) = ?"
            " AND ? IN ('', a.kind))"

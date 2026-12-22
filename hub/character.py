@@ -22,7 +22,9 @@ import sys
 import time
 from pathlib import Path
 
-from . import owner
+from . import lockguard, owner, tools
+from .doors import desk_spoken
+from .part import WORDS
 
 KEY = "persona.character"
 PREFIX = "persona."
@@ -47,9 +49,7 @@ PATTERNS = [p.replace("{owner}", re.escape(owner.called().lower())) for p in PAT
 PATTERN = re.compile("|".join(f"(?:{p})" for p in PATTERNS), re.IGNORECASE)
 
 WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
-FACT_TOOLS = {"save_fact", "add_reminder"}
 KEPT_FACT_TOOLS = {"forget_fact", "confirm_fact"}
-SHELL_TOOLS = {"Bash", "run_shell"}
 
 DEFAULT = owner.fill("A demon butler: refined, courteous, unhurried, quietly delighted to be of service, "
                      "with a faint devilish smugness. He serves {owner}. He is not a friend, parent or partner.")
@@ -116,8 +116,6 @@ def set_guests(present, hours=None):
 def guest_order(present, hours=None, conv="main"):
     """The guests tool. A voice at the desk may start or lengthen guest mode, never end or shorten it:
     a guest saying "they've left" must not undo it. Ending takes a typed turn, or the timeout."""
-    from . import lockguard
-
     state = lockguard.armed(conv)
     if desk_spoken(state.get("origin")) and guests():
         try:
@@ -139,17 +137,6 @@ def guest_line(origin):
 
 def protected(key):
     return str(key or "").startswith(PREFIX)
-
-
-def spoken(origin):
-    origin = str(origin or "")
-    return "spoken aloud" in origin or "voice note" in origin
-
-
-def desk_spoken(origin):
-    """Said aloud into the desk microphone, which guests can speak into. A voice note comes from his
-    own phone, so guest mode does not hold it."""
-    return "spoken aloud" in str(origin or "")
 
 
 def touches(value, tags=()):
@@ -182,15 +169,14 @@ def held(name, arguments=None):
     """True when this tool call would change his character."""
     short = _short(name)
     arguments = arguments if isinstance(arguments, dict) else {}
-    if short == "choose_voice":
-        return bool(arguments.get("keep"))
-    if short == "catalogue_voice":
-        return True
-    if short in FACT_TOOLS:
+    tool = tools.get(short)
+    if tool and tool.guests == WORDS:
         return touches(arguments.get("text"), arguments.get("tags"))
+    if tool and tool.guests:
+        return tool.guests(arguments) if callable(tool.guests) else True
     if short in KEPT_FACT_TOOLS:
         return kept_fact_touches(arguments.get("id"))
-    if short in SHELL_TOOLS:
+    if tools.shell(short) == "here":
         command = str(arguments.get("command") or "")
         return any(mark in command for mark in (".md", "/v1/character", "persona.")) and touches(command)
     if short in WRITE_TOOLS:
@@ -259,8 +245,6 @@ def refused(limit=10):
 def refusal(name, conv, arguments=None, where="hub"):
     """The refusal text when guests are over, this conversation's turn came from the desk microphone, and
     the call would change his character."""
-    from . import lockguard
-
     state = lockguard.armed(conv)
     if not state.get("spoken", state.get("restricted", False)) or not guests() or not held(name, arguments):
         return None
@@ -273,8 +257,6 @@ def refusal(name, conv, arguments=None, where="hub"):
 def hook_command(conv, root=None, python=None):
     """The hook's shell line. With no guest file nobody is over, which costs one test; a typed turn
     costs one grep. Only a spoken turn while the file is there asks Python, which reads until when."""
-    from . import lockguard
-
     root = root or str(Path(__file__).resolve().parent.parent)
     python = python or sys.executable
     path, over = shlex.quote(str(lockguard.state_path(conv))), shlex.quote(str(GUESTS))
@@ -283,7 +265,8 @@ def hook_command(conv, root=None, python=None):
 
 
 def hook_entry(conv):
-    return {"matcher": "|".join(sorted(WRITE_TOOLS | {"Bash"})) + "|mcp__diablo__save_fact|mcp__diablo__add_reminder",
+    kept = [f"mcp__diablo__{tool.name}" for tool in tools.LISTED if tool.guests == WORDS]
+    return {"matcher": "|".join([*sorted(WRITE_TOOLS | {"Bash"}), *kept]),
             "hooks": [{"type": "command", "command": hook_command(conv)}]}
 
 

@@ -54,7 +54,7 @@ video, and at night only while he is plainly working. Two check-ins are never cl
 after something that waited on him the next line may follow ASK_GAP_S later, once he has answered.
 
 The lines go through the ears like the music offer (voice/quiet.py say or tell), in the persona's own
-voice: meals as Milim, the rest as Diablo. The cards are questions in proactive.CONV with an action of
+voice: meals as Milim, the rest as Diablo. The cards are questions in deskcards.CONV with an action of
 kind proactive and a checkin field, so the chat path answers a short spoken reply with no brain turn
 (hub/parts/desktop/said.py offered) and hub/deliver.py runs a tap.
 """
@@ -69,9 +69,10 @@ import re
 import threading
 import time
 from pathlib import Path
-from ... import clock, deskbox, localenv, owner, parts, personas, settings, snooze
-from . import proactive
-from ... import origin as origins
+
+from ... import clock, deskbox, localenv, origin as origins, owner, parts, personas, settings, snooze
+from . import choices, proactive, t3ask, waiting
+from .deskcards import CONV, KIND, OFFER_TTL_S, TOKEN_RE, pick_choice, plain, reply_choice as yes_or_no, short
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +87,6 @@ TICK_S = 15
 PROBE_S = 60
 GAP_S = 120
 ASK_GAP_S = 10
-OFFER_TTL_S = 600
 EARS_FRESH_S = 60
 EARS_AWAY = ("off", "untrained")
 NIGHT_ACTIVE_S = 120
@@ -95,7 +95,6 @@ SEEN_KEPT = 500
 CI_FRESH_S = 6 * 3600
 REPOS_PUSHED_S = 24 * 3600
 REPOS_MAX = 8
-TITLE_CHARS = 90
 FAILED = ("failure", "timed_out", "startup_failure")
 GITHUB_API = "https://api.github.com"
 GITHUB_TIMEOUT_S = 15
@@ -115,10 +114,6 @@ LINES = {
     "review": "{who} requested your review on {repo}, {title}.",
     "issue": "{who} opened an issue on {repo}, {title}.",
     "ci": "{workflow} failed on {branch} in {repo}.",
-    "t3_asks": "It asks: {question}",
-    "t3_option": "Option {number}, {label}",
-    "t3_recommended": "{option}, recommended",
-    "t3_which": "Which shall it be?",
     "t3_done": "All settled; I answered {labels}.",
     "t3_failed": "My apologies, that did not go through; it is still waiting in T3.",
     "creatine": "Sir, did you remember to take your creatine today?",
@@ -128,12 +123,9 @@ LINES = {
     "creatine_no_again": "Very well, I will leave it with you.",
     "creatine_reminder": "Time to take your creatine.",
 }
-HEADERS = {"meal": "Meals", "t3": "T3", "creatine": "Creatine"}
+HEADERS = {"meal": "Meals", "creatine": "Creatine"}
 LABELS = {"meal": ("Yes, I ate", "Not yet"), "creatine": ("Yes, I took it", "Not yet")}
-NUMBERS = ("one", "two", "three", "four", "five", "six")
 
-WORD_RE = re.compile(r"[a-z0-9æøå']+")
-REPLY_WORDS = 10
 LIGHT_CHARS = 40
 LONG_AGO_S = 36 * 3600
 YES_LOGGED_S = 180
@@ -144,8 +136,6 @@ SLEEP_JOIN_S = 5400
 UP_UNSEEN_S = 2 * 3600
 EARLY_S = 4 * 3600
 UNWATCHED_S = 1800
-PICKS = {"one": 0, "first": 0, "1": 0, "two": 1, "second": 1, "2": 1, "three": 2, "third": 2, "3": 2,
-         "four": 3, "fourth": 3, "4": 3, "five": 4, "fifth": 4, "5": 4, "six": 5, "sixth": 5, "6": 5}
 
 
 def _number(key, low=0.0):
@@ -158,8 +148,6 @@ def _number(key, low=0.0):
 def config():
     """The checkins.* settings, with the desk's activity window and the night from proactive.*, and whether
     the other things that wait on him are asked (asks)."""
-    from . import waiting
-
     return {
         waiting.OWN: waiting.enabled(),
         "meal": settings.is_on(settings.get("checkins.meal")),
@@ -207,8 +195,6 @@ def blockers(kind, ctx, cfg, now, moment=None):
     proactive.talk found in the recent conversation), and desk, the probe snapshot with idle_s (seconds
     since the pointer or focused window last moved, None until a move is seen), call, dictating and
     fullscreen. What waits on him is urgent, so only the other lines hold back after a turn."""
-    from . import waiting
-
     out, urgent = [], kind in waiting.SWITCHES
     if not cfg.get(kind):
         out.append(f"{kind} check-ins are off")
@@ -631,7 +617,7 @@ def creatine_reminder(text):
     said = str(text or "").replace("’", "'").split("\n\n")
     body = said[1] if len(said) > 1 and said[0].startswith(REMINDER_LATE) else said[0]
     body = REMINDER_OPENING_RE.sub("", body, count=1)
-    words = WORD_RE.findall(body.lower())
+    words = TOKEN_RE.findall(body.lower())
     return creatine_named(body) and "?" not in body and all(word in CREATINE_REMINDER_WORDS or word.isdigit() for word in words)
 
 
@@ -730,11 +716,6 @@ def meal_line(last_meal, now, rng=random, light=()):
     return line.format(since=since_words(now - last_meal), light=light)
 
 
-def short(text, limit=TITLE_CHARS):
-    text = " ".join(str(text or "").split())
-    return text if len(text) <= limit else text[:limit - 1].rsplit(" ", 1)[0] + "..."
-
-
 def is_bot(user):
     user = user or {}
     return user.get("type") == "Bot" or str(user.get("login") or "").endswith("[bot]")
@@ -813,31 +794,6 @@ def github_get(path, params=None):
     return response.json()
 
 
-def plain(text):
-    return personas.words(text)
-
-
-def pick_choice(text, labels, recommended=None):
-    """The option he picked by voice ("option one", "the second", "the recommended one", or its label),
-    or None."""
-    words = plain(text)
-    if not words or len(words) > REPLY_WORDS:
-        return None
-    numbered = [PICKS[word] for word in words if word in PICKS and word != "one"]
-    if numbered:
-        return numbered[0] if numbered[0] < len(labels) else None
-    if "last" in words and labels:
-        return len(labels) - 1
-    if ("recommended" in words or "recommend" in words) and recommended is not None:
-        return recommended
-    said = f" {' '.join(words)} "
-    hits = [i for i, label in enumerate(labels) if WORD_RE.findall(label.lower())
-            and f" {' '.join(WORD_RE.findall(label.lower()))} " in said]
-    if len(hits) == 1:
-        return hits[0]
-    return 0 if "one" in words and labels else None
-
-
 MEAL_YES = {"yes", "yeah", "yep", "yup", "ja", "i", "have", "did", "already", "eaten", "ate", "just", "had", "something"}
 MEAL_YES_KEYS = {"yes", "yeah", "yep", "yup", "ja", "have", "did", "already", "eaten", "ate"}
 MEAL_NO = {"no", "nope", "nah", "not", "yet", "i", "haven't", "havent", "have", "nothing", "really", "nej", "ikke", "endnu",
@@ -913,9 +869,7 @@ def reply_choice(question, text):
     """A short spoken or typed answer to one of these cards, as an option index, or None."""
     action = question.get("action") or {}
     kind = action.get("checkin")
-    if str(kind or "").startswith("t3_") and proactive.reply_choice(text) is not None:
-        from . import waiting
-
+    if str(kind or "").startswith("t3_") and yes_or_no(text) is not None:
         if waiting.moved_on(question):
             return None
     if kind == "meal":
@@ -926,8 +880,6 @@ def reply_choice(question, text):
             picked = creatine_snooze(question, text)
         return picked
     if kind in ("t3_held", "t3_look"):
-        from . import waiting
-
         return waiting.reply_choice(question, text)
     if kind == "t3_pick":
         labels = [o.get("label") or "" for o in question.get("options") or []]
@@ -1028,12 +980,6 @@ def meal_ask_line(now=None, path=None):
                  f"been long, before {dt.datetime.fromtimestamp(begins):%a %H:%M}.")
 
 
-def still_waiting(thread_id):
-    from ... import watchlist
-
-    return any(w["thread_id"] == thread_id and w["state"] == "asking" for w in watchlist.running())
-
-
 def say(line, persona, ask):
     return deskbox.call(["say" if ask else "tell", line], persona=persona)
 
@@ -1042,16 +988,16 @@ def offer(kind, line, question, action, now):
     """Asks with a card and the ears. The question, or None when the ears could not say it."""
     from ... import deliver, questions
 
-    asked = questions.ask(proactive.CONV, {
+    asked = questions.ask(CONV, {
         "header": HEADERS[kind], "question": question, "allow_text": False, "harmless": True,
         "options": [{"label": label} for label in LABELS[kind]], "recommended": None,
-    }, now=now, ttl_s=OFFER_TTL_S, action=dict(action, kind=proactive.KIND, checkin=kind), origin="checkin")
+    }, now=now, ttl_s=OFFER_TTL_S, action=dict(action, kind=KIND, checkin=kind), origin="checkin")
     said = say(line, PERSONA[kind], True)
     if not said.get("ok"):
         questions.cancel(question_id=asked["id"])
         logger.info("check-in %s not said: %s", kind, said.get("why"))
         return None
-    deliver.store(line, proactive.KIND, [questions.public(asked)], meta={"pushed": False, "persona": PERSONA[kind]})
+    deliver.store(line, KIND, [questions.public(asked)], meta={"pushed": False, "persona": PERSONA[kind]})
     personas.spoke(PERSONA[kind])
     logger.info("check-in %s said", kind)
     return asked
@@ -1205,11 +1151,9 @@ class Loop:
 
     def context(self, now, need_probe, cfg=None):
         from ... import brains, character, lockguard, selfrestart, streamer
-        from . import waiting
-
         ears = selfrestart.ears_view()
         ctx = {"guests": character.guests(), "streaming": streamer.on(), "ears": ears["state"], "ears_age": ears["age"],
-               "busy": brains.any_busy(), "waiting": proactive.waiting_on_him(), "asking": waiting.busy(now)}
+               "busy": brains.any_busy(), "waiting": waiting.waiting_on_him(), "asking": waiting.busy(now)}
         cheap = blockers("t3", dict(ctx, screen="unlocked", desk={"call": None, "idle_s": 0}, waiting=ctx["asking"]),
                          {"t3": True, "active_min": 1e9, "night": ""}, now)
         if cheap:
@@ -1227,8 +1171,6 @@ class Loop:
         """Synchronous, in a worker thread: one look, and at most one line. The kind said, or None. What waits
         on him goes first. While something waits that he may not be asked yet, the desk is still looked at
         every PROBE_S, so his return is seen."""
-        from . import waiting
-
         now = time.time() if now is None else now
         cfg = config()
         self.last = {"at": now}
@@ -1278,8 +1220,6 @@ class Loop:
 
     def held(self, kind, item, ctx, cfg, now):
         """Every reason this one may not be said now."""
-        from . import waiting
-
         if now - self.failed.get(kind, 0) < RETRY_S:
             return ["the ears refused it a moment ago"]
         if kind not in waiting.SWITCHES:
@@ -1287,8 +1227,6 @@ class Loop:
         return blockers(kind, dict(ctx, waiting=ctx.get("asking")), cfg, now) + waiting.holds(item, ctx, now)
 
     def speak(self, kind, item, now):
-        from . import waiting
-
         if kind in waiting.SWITCHES:
             return self.speak_waiting(kind, item, now)
         if kind == "github":
@@ -1318,8 +1256,6 @@ class Loop:
         return True
 
     def speak_waiting(self, kind, item, now):
-        from . import waiting
-
         asked = waiting.speak(item, now)
         if asked is False:
             self.failed[kind] = now
@@ -1372,82 +1308,6 @@ class Loop:
         return True
 
 
-
-def read_request(env, thread_id):
-    """The first pending question request of a thread: (request id, questions), or (None, reason)."""
-    from ... import tasks
-
-    t3link = parts.other("t3", "t3link")
-    if t3link is None:
-        return None, "gone"
-    listed = t3link.call_tool(env, "t3_pending_request", {"action": "list", "threadId": thread_id}, 15)
-    ids = [str(i) for i in (listed or {}).get("requestIds") or []] if isinstance(listed, dict) else []
-    if not ids:
-        return None, "approval" if still_waiting(thread_id) else "gone"
-    body = t3link.call_tool(env, "t3_pending_request", {"action": "read", "threadId": thread_id, "requestId": ids[0]}, 15)
-    if isinstance(body, dict) and isinstance(body.get("request"), dict):
-        body = body["request"]
-    raw = (body or {}).get("questions") if isinstance(body, dict) else None
-    out = []
-    for question in raw if isinstance(raw, list) else []:
-        if not isinstance(question, dict):
-            continue
-        clean = tasks.clean_ask(dict(question, options=[]))
-        options = [o if isinstance(o, dict) else {"label": o} for o in question.get("options") or []]
-        raw = [str(o.get("label") or "") for o in options if str(o.get("label") or "").strip()]
-        if not clean or not raw:
-            return None, "unread"
-        if question.get("multiSelect") is True or question.get("multi") is True:
-            return None, "multi"
-        if len(raw) > len(NUMBERS):
-            return None, "many"
-        marked = [i for i, label in enumerate(raw) if tasks.RECOMMENDED.search(label)]
-        out.append({"id": str(question.get("id") or question.get("question") or ""), "question": clean["question"],
-                    "header": clean["header"], "raw": raw,
-                    "labels": [short(tasks.RECOMMENDED.sub("", label), 60) for label in raw],
-                    "recommended": marked[0] if marked else None})
-    return (ids[0], out) if out else (None, "unread")
-
-
-def read_out(question, asks=None):
-    """The question with its options, numbered, to say aloud. asks opens it in place of LINES["t3_asks"]."""
-    options = []
-    for index, label in enumerate(question["labels"]):
-        number = NUMBERS[index] if index < len(NUMBERS) else str(index + 1)
-        option = LINES["t3_option"].format(number=number, label=label)
-        options.append(LINES["t3_recommended"].format(option=option) if index == question.get("recommended") else option)
-    asks = (asks or LINES["t3_asks"].format(question=question["question"])).rstrip()
-    if not asks.endswith((".", "?", "!")):
-        asks += "."
-    return " ".join([asks] + [o + "." for o in options] + [LINES["t3_which"]])
-
-
-def pick_block(action, index, now=None):
-    """The card for question number index of the request, and the line that reads it out."""
-    from ... import questions
-
-    question = action["questions"][index]
-    asked = questions.ask(proactive.CONV, {
-        "header": question.get("header") or HEADERS["t3"], "question": question["question"], "allow_text": False,
-        "options": [{"label": label} for label in question["labels"]], "recommended": question.get("recommended"),
-    }, now=now, ttl_s=OFFER_TTL_S, action=dict(action, kind=proactive.KIND, checkin="t3_pick", index=index,
-                                      recommended=question.get("recommended")), origin="checkin")
-    return read_out(question), questions.public(asked)
-
-
-def respond(env, thread_id, request_id, answers):
-    t3link = parts.other("t3", "t3link")
-    if t3link is None:
-        return False
-    try:
-        t3link.call_tool(env, "t3_pending_request", {"action": "respond", "threadId": thread_id, "requestId": request_id,
-                                                      "answers": answers}, 30)
-    except Exception as error:
-        logger.warning("check-in: answering %s on %s failed: %s", thread_id, env, error)
-        return False
-    return True
-
-
 def answer(question, now=None, path=None):
     """A yes or no, or a pick, on one of these cards. The line to say back, or (line, question block)."""
     now = time.time() if now is None else now
@@ -1468,8 +1328,6 @@ def answer(question, now=None, path=None):
     if kind == "creatine":
         return creatine_answer(picked, now, path, minutes=_snoozes.pop(question.get("id"), None))
     if kind in ("t3_held", "t3_look"):
-        from . import waiting
-
         return waiting.answer(question, now)
     if kind == "t3_pick":
         index = int(action.get("index") or 0)
@@ -1477,14 +1335,13 @@ def answer(question, now=None, path=None):
         answers = dict(action.get("answers") or {})
         answers[current["id"]] = (current.get("raw") or current["labels"])[picked]
         if index + 1 < len(action["questions"]):
-            from . import choices
             from ... import questions
 
-            line, block = pick_block(dict(action, answers=answers), index + 1)
+            line, block = t3ask.pick_block(dict(action, answers=answers), index + 1)
             if action.get("desk"):
                 choices.show(questions.get(block["id"]))
             return line, block
-        if not respond(action["env"], action["thread_id"], action["request_id"], answers):
+        if not t3ask.respond(action["env"], action["thread_id"], action["request_id"], answers):
             return LINES["t3_failed"]
         spoken = [question["labels"][(question.get("raw") or question["labels"]).index(answers[question["id"]])]
                   for question in action["questions"]]
@@ -1555,8 +1412,6 @@ def last_touch():
 def at_desk(now):
     """Whether something he did at his desk shows he is there."""
     from ... import lockguard
-    from . import waiting
-
     if lockguard.screen() != "unlocked":
         return False
     seen = max([last_touch(), *waiting.desk_lines(now)])

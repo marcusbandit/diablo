@@ -12,7 +12,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import brains, db, devices, lockguard, mcp_server
+from hub import brains, db, devices, guards, lockguard, mcp_server
 
 VOICE = devices.KINDS["voice"]
 HYPR_LOCKED = "true\n" + lockguard.MARK + "\nActive=yes\nLockedHint=yes\n\nActive=yes\nLockedHint=no\n"
@@ -329,7 +329,7 @@ class TestHook(Case):
         self.assertEqual(done.returncode, 2)
 
     def test_settings_put_the_hook_in_front_of_every_tool(self):
-        hooks = json.loads(lockguard.hook_settings("main"))["hooks"]["PreToolUse"]
+        hooks = json.loads(guards.hook_settings("main"))["hooks"]["PreToolUse"]
         self.assertEqual(hooks[0]["matcher"], "*")
         self.assertIn("-m hub.lockguard hook main", hooks[0]["hooks"][0]["command"])
 

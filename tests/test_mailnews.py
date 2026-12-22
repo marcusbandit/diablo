@@ -7,7 +7,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import brains, character, db, deskbox, lockguard, selfrestart, settings
-from hub.parts.desktop import proactive
+from hub.parts.desktop import ownwords, waiting
 from hub.parts.mail import mailack, mailbox, mailnews
 from hub.parts.mailcodes import mailcodes
 from tests.test_mailbox import BULK, SPAM, MailCase, passing
@@ -343,13 +343,13 @@ class TestSpoken(NewsCase):
         self.assertEqual(self.said, [])
 
     def test_the_spoken_switch_keeps_the_push_and_says_nothing(self):
-        proactive.change(mail_spoken=False)
+        ownwords.change(mail_spoken=False)
         self.baseline()
         self.mail(2, "anna@example.com", "Dinner")
         self.poll()
         self.assertEqual(len(self.pushes), 1)
         self.assertEqual(mailnews.waiting(), 0)
-        self.assertEqual(proactive.view()["mail"], {"enabled": True, "spoken": False})
+        self.assertEqual(ownwords.view()["mail"], {"enabled": True, "spoken": False})
 
     def test_said_aloud_keeps_its_still_unread_reminder_but_leaves_the_turn_note(self):
         settings.set_setting("mail.quiet_hours", "0-0")
@@ -460,7 +460,7 @@ class TestDesk:
                 mock.patch.object(selfrestart, "ears_view", return_value=state["ears"]), \
                 mock.patch.object(lockguard, "screen", return_value=state["screen"]), \
                 mock.patch.object(brains, "any_busy", return_value=state["busy"]), \
-                mock.patch.object(proactive, "waiting_on_him", return_value=state["waiting"]), \
+                mock.patch.object(waiting, "waiting_on_him", return_value=state["waiting"]), \
                 mock.patch.object(deskbox, "talk", return_value=state["talk"]), \
                 mock.patch.object(deskbox, "call", return_value=probe):
             return deskbox.moment()[0]

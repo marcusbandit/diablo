@@ -2,7 +2,7 @@
 
 The mail_search, mail_read and mail_send tools of hub/parts/mail/mail.py, built on hub/parts/mail/mailbox.py. The
 claude.ai Gmail connector reaches only one of his accounts, so the hub's sessions leave it out
-(footprint.CONNECTORS_LEFT_OUT), and lockguard.gmail_entry() refuses it when it still shows up, with a pointer here.
+(footprint.CONNECTORS_LEFT_OUT), and guards.gmail_entry() refuses it when it still shows up, with a pointer here.
 
 A mail is named by one id, account/box/number, like home/all/45140. The number is its IMAP uid in that
 box only, so an id always comes from a search or from mail_recent.

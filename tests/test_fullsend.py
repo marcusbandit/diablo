@@ -7,7 +7,7 @@ import subprocess
 import unittest
 from unittest import mock
 
-from hub import lockguard
+from hub import guards
 from hub.parts.t3 import fullsend
 
 
@@ -51,7 +51,7 @@ class TestBrief(unittest.TestCase):
 
 class TestHook(unittest.TestCase):
     def test_every_session_has_it_and_it_matches_the_launch_tools_only(self):
-        hooks = json.loads(lockguard.hook_settings("main"))["hooks"]["PreToolUse"]
+        hooks = json.loads(guards.hook_settings("main"))["hooks"]["PreToolUse"]
         entry = next(one for one in hooks if "hub.parts.t3.fullsend" in one["hooks"][0]["command"])
         for tool in fullsend.TOOLS:
             self.assertTrue(re.fullmatch(entry["matcher"], f"mcp__t3-deskbox__{tool}"), tool)
