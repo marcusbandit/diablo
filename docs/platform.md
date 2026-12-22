@@ -110,6 +110,14 @@ in `voice/apps.py` is what the Linux `launch` looks names up in.
 the session's environment filled in, and the seam's way of starting programs needs the packages of the ears.
 The cards in `presence/` open links from QML.
 
+## Between processes
+
+The workers, the panel and the command line hand each other one line at a time: `ipc.listen(path, sink)`
+puts every line sent to a path into a queue, and `ipc.reach(path)` is the way there for a writer, which
+raises when nobody listens. `voice.platform.ipc()` gives the seam whatever `platform` says, since it needs no
+compositor. A listener answers its socket and the named pipe, and a writer that finds no socket takes the
+pipe, so the two ends may be of different versions. The pipe goes when nothing writes to it any more.
+
 ## Seams
 
 Each row names the capability an adapter reports for it and the files that reach the system for it
@@ -132,14 +140,14 @@ themselves. A file that only asks the seam is not listed.
 | Notifications | `notify` | `notify-send`; room asks the session bus itself with `gdbus` | voice/platform/linux_hyprland.py, room/room/daemon.py |
 | Launching apps and links | `launch` | `.desktop` entries for the app index, `xdg-open` for links and files, the launcher key for apps | voice/apps.py, voice/hands.py, voice/window.py, voice/platform/linux_hyprland.py, deploy/setup/steps.py, presence/CardActions.qml and the other cards that open a link |
 | Overlay | `overlay` | Quickshell (presence/), Gtk4LayerShell (presence/webcard.py, pushup/pushup_ui.py) | presence/, pushup/pushup_ui.py |
-| Services | `services` | systemd user units, `systemctl --user` | deploy/*.service, deploy/*.timer, deploy/*-install.sh, voice/ears.py, voice/apps.py, pushup/install.sh, room/install.sh |
+| Services | `services` | systemd user units written from deploy/services/table.py by deploy/services/systemd.py, with launchd and Windows as stubs beside it; `systemctl --user` | deploy/services/, deploy/*.service, deploy/*.timer, deploy/*-install.sh, voice/ears.py, voice/apps.py, pushup/install.sh, room/install.sh |
 | Terminal | `terminal` | `tmux` for the pool panel, `kitty` and `foot` for windows he opens | pool/panel.py, voice/apps.py, presence/terminal.py, deploy/tmux-start.sh, deploy/stagehand.sh |
-| Local IPC | `ipc` | named pipes (`mkfifo`) | pool/pool.py, deploy/oc-fast.sh, deploy/oc-think.sh, deploy/diablos.sh |
+| Local IPC | `ipc` | one mailbox per path in ~/.local/state/diablo: a unix socket at `<path>.sock` and the named pipe at the path (voice/platform/mailbox.py) | hub/agent.py over ssh, deploy/oc-fast.sh, deploy/oc-think.sh, deploy/diablos.sh, all four still on the pipe |
 | Camera | `camera` | V4L2, one process that owns the webcam | camera/server.py |
 
 The voice side's protocols in voice/platform/base.py cover audio, mixer, windows, input, capture,
-OCR, accessibility, clipboard, media, lock, idle, notify and launch. Overlay, services, terminal,
-IPC and camera get theirs when their step in #882 moves them.
+OCR, accessibility, clipboard, media, lock, idle, notify, launch and IPC. Overlay, services, terminal
+and camera get theirs when their step in #882 moves them.
 
 The hub reaches the desk in one way, hub/deskshell.py: a shell line run there, or a file copied there,
 over ssh or straight through bash on a hub that is that box. `deskbox.run` builds a command in the
