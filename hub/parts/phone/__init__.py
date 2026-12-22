@@ -1,4 +1,5 @@
 from ...part import Loop, Part, Row, setting
+from .settings import SETTINGS
 from .tools import TOOLS
 
 PART = Part(
@@ -12,6 +13,7 @@ PART = Part(
     tools=TOOLS,
     packs=("phone",),
     loops=(Loop("bedtime"), Loop("wake-up")),
+    settings=SETTINGS,
     doc="docs/phone.md",
     page=(
         Row("bedtime.reading", "speaks", "Bedtime reminder"),

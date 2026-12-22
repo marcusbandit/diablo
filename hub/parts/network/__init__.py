@@ -1,4 +1,5 @@
 from ...part import Part, program
+from .settings import SETTINGS
 
 PART = Part(
     id="network",
@@ -8,4 +9,5 @@ PART = Part(
         program("tailscale"),
     ),
     modules=("network",),
+    settings=SETTINGS,
 )

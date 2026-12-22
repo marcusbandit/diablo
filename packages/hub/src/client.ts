@@ -1,4 +1,5 @@
 import { sseParser } from "./sse";
+import type { BrainPatch, ModelInfo } from "./settings";
 import type {
   Block,
   BrainInfo,
@@ -291,8 +292,15 @@ export class Hub {
     return this.request("GET", "/v1/brain");
   }
 
-  async setBrain(patch: { backend?: string; model?: string; effort?: string }): Promise<BrainInfo> {
-    return this.request("PUT", "/v1/brain", patch);
+  /** Counts from the next message. A provider's model has to answer once first. The hub waits up to 60 s for each of
+   * three tries and stores what it took even after a client left, so this waits longer than the hub does. */
+  async setBrain(patch: BrainPatch): Promise<BrainInfo> {
+    return this.request("PUT", "/v1/brain", patch, { timeoutMs: 210_000 });
+  }
+
+  async brainModels(from: string, refresh = false): Promise<ModelInfo[]> {
+    const path = `/v1/brain/models/${encodeURIComponent(from)}${refresh ? "?refresh=true" : ""}`;
+    return (await this.request<{ models: ModelInfo[] }>("GET", path, undefined, { timeoutMs: 30_000 })).models;
   }
 
   async cancelQuestion(id: string): Promise<void> {

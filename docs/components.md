@@ -67,6 +67,7 @@ saying which component it belongs to and what it lacks.
 | meals | Meals | nothing | panel meals and its tools; pack food; the meal sorter |
 | groceries | Shopping list | nothing | panel groceries and its tools |
 | taste | His taste | nothing | panel taste and its tools |
+| artifacts | Artifacts | nothing | tools artifact_*, pack artifacts (docs/artifacts.md) |
 | study | Study plan and calendar | nothing | panel calendar and its tools; pack study |
 | attachments | Files in the web app | nothing | the paperclip, pasting and dropping files in the web app's composer |
 
@@ -119,7 +120,8 @@ reference, `".file:name"` in the same folder:
         doc="docs/kettle.md",
     )
 
-- `settings` are its keys with their defaults, read with `settings.get`.
+- `settings` are its keys with their defaults, read with `settings.get`. A longer list stands in the
+  folder's `settings.py`. A default the box itself answers, such as a machine's name, is a function.
 - `tables` is its `CREATE TABLE IF NOT EXISTS` SQL. They are made on every hub, also while the part
   is off, so nothing it stored is lost.
 - `upgrade` names a function that gets the open database before that SQL runs, for a table that has

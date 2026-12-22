@@ -846,6 +846,26 @@ A client attaches files to a message by uploading each one first, then naming th
 Files live in `files/` next to the database (`DIABLO_HUB_FILES` moves them) and go after 90 days.
 The standby hub does not mirror them and refuses uploads while it serves.
 
+## Artifacts
+
+Pages, documents, drawings, charts, tables and code Diablo made and the owner keeps (docs/artifacts.md). A summary is
+`{id, title, kind, lang, label, version, conv, persona, pinned, deleted, created, updated}`; `label` is what to call its kind.
+
+- `GET /v1/artifacts?q=&deleted=` answers `{"artifacts": [summary with size and snippet]}`, pinned ones first, then the
+  newest change first. Every word of `q` must be in the title or the newest content. `deleted=true` lists the deleted ones.
+- `GET /v1/artifacts/{id}?version=` is the summary with `content`, `shown` (the version the content is) and
+  `versions`, newest first: `{version, note, by, restored, created, size}`. `by` is `diablo`, `milim` or
+  `owner`, and `restored` is the version it put back.
+- `PATCH /v1/artifacts/{id}` with any of `{"title", "pinned", "deleted"}` renames, pins, or marks deleted and back.
+- `POST /v1/artifacts/{id}/restore {"version", "base_version"?}` puts an old version back as a new one. With
+  `base_version` it is a 409 when that is no longer the newest.
+- `POST /v1/artifacts/tool {"name", "arguments", "conv", "turn", "persona"}` runs one of the brain's tools and answers
+  `{"text"}`, for hub/mcp_server.py.
+- `POST /v1/artifacts/take {"artifact"}` takes one in from a standby with all its versions and answers
+  `{"id", "versions": {number there: number here}}` (docs/standby.md).
+
+An unknown id or version is a 404.
+
 ## Interfaces and models
 
 An interface is the way to a model: `claude` (Claude Code on the hub's box, the default), `default` (the
@@ -905,7 +925,7 @@ Messages he writes ahead and tasks Diablo runs on a cadence. The reminder servic
 schedule and its times; the hub (hub/parts/reminders/schedules.py) changes them through its `remind` program and keeps what became
 of each run.
 
-`GET /v1/schedules` answers `{"schedules", "runs", "timezone", "writable", "error", "now"}`. Paused ones come last.
+`GET /v1/schedules` answers `{"schedules", "runs", "ideas", "timezone", "writable", "error", "now"}`. Paused ones come last.
 A schedule is
 
     {id, kind, title, text, name, status, recurrence, repeats, next, time, model, effort, lands, notify, home_only, source, last}
@@ -914,7 +934,9 @@ A schedule is
 `status` is `active`, `paused` or `broken`. `recurrence` is `none`, `hourly`, `daily`, `weekdays`, `weekly`, `manual`,
 `every 3h` (m, h or d, at least 15 minutes) or `cron 0 9 * * 1-5`; `repeats` is the same in words. `next` is ISO 8601
 in UTC, null when nothing is to come. `time` is the first time, as wall time in `timezone`. `last` is its latest run.
-`writable` is false on a standby and when the service could not be read; `error` then says why.
+`writable` is false on a standby and when the service could not be read; `error` then says why. `ideas` are ready-made
+tasks, `{id, kind, title, text, due, repeat}`, for the parts of the hub that are on; the list is empty once he has three
+repeating ones of his own.
 
 A run is `{id, schedule, kind, title, state, error, due, started, finished, attempt, next_try, late, manual, missed, lands,
 message, reply}`, times in Unix seconds, `reply` cut to one line and `message` the id of the answer in his room.
@@ -938,6 +960,8 @@ message, reply}`, times in Unix seconds, `reply` cut to one line and `message` t
 - `POST /v1/schedules/{id}/pause`, `/resume` and `/run` (one run at once, the series goes on as before), and
   `DELETE /v1/schedules/{id}`. All of these answer `{"schedule"}`; 400 and 404 say why in `detail`, 503 means the
   service could not be reached.
+- `GET /v1/schedules/when?due=&repeat=&count=` stores nothing and answers `{recurrence, repeats, timezone, time, next, words}`, the
+  next times those two come to, or 400 with the reason, for a form that shows them while he types.
 - `GET /v1/schedules/runs?schedule=&before=&limit=` pages through the history, newest first, `before` a `due`.
   `GET /v1/schedules/runs/{id}` answers one run with its whole `reply`, `text`, `steps` and `model`. Runs are kept 90 days.
 
@@ -947,6 +971,16 @@ The event `{"kind": "schedules"}` says that a schedule or a run changed.
 `client_id` runs once; a repeat answers `{"ok": true, "queued": false}`. A run in the room shows his words there and
 answers under them; one that asks him something always does. A run cut off by a restart is taken up once by the hub
 that began it, within a day. A turn that did any work is never tried again.
+
+From chat, the tools `schedule_work`, `list_schedules` and `change_schedule` (hub/parts/reminders/scheduling.py) go through these routes.
+`POST /v1/schedules/propose`, for the hub token alone, puts a new schedule up as a question card with approval
+fields (see Questions, above), and so with a change to its text or cadence, since it will run without him there
+(hub/parts/reminders/cards.py). The hub posts the card in his room by itself, in a conversation of its own, so several can wait.
+A tap on yes makes the change, and so does a short yes in the chat within 15 minutes, while it is the only card and
+he has said nothing else and was asked nothing else since. One asked for on Telegram goes there too, and a tap or a
+yes there counts the same. A second change to one schedule joins the first on one card. A line in the room says what was set. A schedule that changed after its card went up is
+left as it is, and a card tapped while the service is away answers 503 and waits on. A new time, name or option, a
+pause, a run now and a delete are done at once.
 
 ## Messages he sends on his own
 
@@ -1461,6 +1495,7 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
   went to `.../result`.
 - `coach`: Japanese practice moved. `{"kind": "coach", "state": "asking" | "paused" | "ended"}`. Read
   `GET /v1/coach` again.
+- `artifact`: an artifact was made or changed. `{"kind": "artifact", "id", "version", "deleted"}`. Fetch it again if it is open.
 - `memory`: a fact was changed through the API. `{"kind": "memory", "change": "edited" | "let_go" |
   "restored" | "confirmed", "id"}`. Read the memory page or the fact again.
 
@@ -1811,7 +1846,7 @@ it does not know, so adding a kind never breaks an older client.
 | `notice` | `text, title?, tone?, retry?, setup?` | a line for missing data. `tone` `fail` means a source is down: draw it as a failure. `retry` offers a Try again button that posts `POST /v1/act` with this block's `module` and the action `retry`, which makes the module forget what it cached and read its source again. `setup` means nothing is configured yet, so there is nothing to retry. `title` names the card the notice stands in for. With `state` (`waiting`, `unreadable` or `quiet`) a client with room draws `title` and `text` as an empty state with Diablo, and `retry` becomes its Check again button |
 | `asks` | `title, empty, items: [{id, title, detail, from, status, note, when, actions: [{label, primary, act}]}]` | requests from another agent, or replies that wait for a word, each with its own buttons; `empty` is the line to show when there are none. Button labels are verbs (Allow, Deny, Send it, Do not send, Let it continue, Stop it, Always allow this) and never carry the request id; `id` is for the tap's args only |
 | `thread` | `title, us, them, empty, items: [{side: us\|them, who, subject, text, when, auto?}]` | the mail between Diablo and another agent as a conversation, oldest first |
-| `readout`, `code`, `table`, `lights`, `git`, `artifact`, `converter` | see hub/agent.py `emit_object` | objects the brain shows in a reply. `code` may carry `lang`, and `question` when it is the whole of a command he is asked about |
+| `readout`, `code`, `table`, `lights`, `git`, `artifact`, `converter` | see hub/agent.py `emit_object` | objects the brain shows in a reply. `code` may carry `lang`, and `question` when it is the whole of a command he is asked about. An `artifact` with an `artifact` field is one he keeps (docs/artifacts.md): that field is its id, `n` its version and `type` its kind; without it, it is a build |
 | `places` | `title?, origin?: {lat, lon, label?}, places: [{name, lat?, lon?, address?, kind_label?, note?, price?, hours?, url?, maps_url, distance_m?, walk_min?}]` | where to go, drawn as one map with a card per place, tied together (hub/places.py). The brain gives `name` and, for a pin, `lat` and `lon`; `note` is one line on why it fits, `price` a rough cost, `hours` how long it is open, `url` the place's own https page. `origin` is where he is or where he asked about: the map draws a you are here pin and the hub fills `distance_m` and `walk_min` (a walk at 80 m a minute with a quarter added for corners). The hub always adds `maps_url`, a Google Maps search link (name and address, else coordinates, else name). At most 12 places, a place without a name is dropped, and an object with none left is refused. Older objects with only `name, lat, lon, address, kind_label` still draw, the clients making the link themselves. Clients draw numbered pins on dark map tiles and a card per place, a carousel under the map when narrow and a list beside it when wide; Telegram gets the same as one text message with a link per place (`hub/places.py text_html`) |
 | `flight` | `airline?, booking?, passengers?, status?, legs: [{flight?, airline?, date?, from: {code, city?, terminal?, gate?}, to: {code, city?, terminal?, gate?}, depart?, depart_tz?, arrive?, arrive_tz?, arrive_date?, duration?, seat?, status?, was_depart?, was_arrive?}], notices?: [{title?, text?, tone, deadline?, options?: [{label, url?, say?}]}]` | a booking drawn as a boarding pass, one card for every leg. `status` is `on_time`, `changed`, `delayed` or `cancelled`; the booking's status is the worst of its own and its legs', so a cancelled leg never sits under an on time chip. Codes are IATA, times local `HH:MM`, dates `YYYY-MM-DD`. An option's `url` (https only) opens a page, its `say` is sent to the chat. hub/flights.py checks and tidies it |
 | `mail` | `id, from, address, subject, summary, account, url, unread, due?, due_words?, due_state?, note?, code?` | a mail he was told about, sent by the hub's mail push and the still unread reminder (hub/mailbox.py `mail_object`), never by `emit_object`. `unread` is true on the reminder; `due` is epoch seconds, `due_words` how it reads in his time and `due_state` `past`, `soon` or `later`; `note` says where it landed, like Gmail put this in Spam; `code` is a sign-in code. `url` (https) opens it in Gmail. The message's text is the same mail as one plain line, for the notification and the history; the app draws the card instead of that line |

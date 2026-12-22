@@ -212,6 +212,9 @@ export type StandingRule = {
 
 export type BrainInfo = {
   backend: string;
+  /** `claude` or a provider's id, and the model's name for a screen. */
+  interface: string;
+  name: string;
   model: string;
   effort: string;
   /** The hub picks the model for each message; `model` is what it uses with the router off. */

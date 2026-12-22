@@ -28,6 +28,7 @@ from . import talk
 from . import duereminders
 from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, grams, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, textplace, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wakeup, watch, wordtap
 from . import backup, confirmwords, cues, fleet, transcripts
+from . import artifacts
 from . import owner
 from . import parts
 from . import streamer
@@ -43,7 +44,7 @@ from .modules import purchase
 from . import settings as app_settings
 from . import context as history_context
 from .config import get_config
-from .web import require_api_token, require_token
+from .web import desk_caller, for_desk, require_api_token, require_token
 
 logger = logging.getLogger(__name__)
 
@@ -969,21 +970,6 @@ def to_desk(body, caller):
         return True
 
 
-def for_desk(caller, value):
-    """A response scrubbed of his private details while streamer mode is on and the reader sits at the desk."""
-    return streamer.scrub_deep(value) if streamer.on() and desk_caller(caller) else value
-
-
-def desk_caller(caller):
-    """Whether a reader of the history sits at the desk: the machines, or a device named after the desk box."""
-    if (caller or {}).get("master"):
-        return True
-    try:
-        return bool(lockguard.kind_of(devices.origin_for(caller, "desktop")))
-    except Exception:
-        return True
-
-
 _streamed = set()
 
 
@@ -1230,6 +1216,9 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         offered = await proactive_turn(text, body, source, caller, to)
         if offered is not None:
             return offered
+        confirmed = await card_turn(text, body, source, caller, to)
+        if confirmed is not None:
+            return confirmed
         if to is None or questions.theirs(proactive.pending_offer(), to):
             proactive.withdraw()
     if picking is None and question is None and edited is None and not attached and replied is None and not body.continues and not body.caught:
@@ -1806,7 +1795,8 @@ async def proactive_turn(text, body, source, caller=None, to=None):
     persona he said the line to: a yes to one of them never takes the other one's offer."""
     found = proactive.pending_offer()
     if found is None or not questions.theirs(found, to) or \
-            any(questions.stamp(q) > questions.stamp(found) for q in answering_mod.open_in(brains.MAIN) if questions.theirs(q, to)):
+            any(questions.stamp(q) > questions.stamp(found) for q in answering_mod.open_in(brains.MAIN) if questions.theirs(q, to)) or \
+            answering_mod.newer_card(found, to):
         return None
     choice = proactive.reply_for(found, text)
     if choice is None:
@@ -1819,6 +1809,18 @@ async def proactive_turn(text, body, source, caller=None, to=None):
         return None
     persona = personas.spoke(checkins.persona_of(found))
     return dict(out, backend="proactive", threads=[], persona=persona)
+
+
+async def card_turn(text, body, source, caller=None, to=None):
+    """A short yes or no to a card the hub acts on itself (questions.TAKERS), the way a tap on it is. None for any other line."""
+    found, choice = await asyncio.to_thread(answering_mod.card_said, text, to)
+    if found is None or not await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
+        return None
+    try:
+        out = await delivery.answer_action(found, [choice], "", source, body.client_id, origin=LINE_ORIGIN.get())
+    except questions.Problem as problem:
+        raise HTTPException(status_code=problem.status, detail=problem.detail)
+    return dict(out, backend=found["action"]["kind"], threads=[], persona=personas.spoke(found.get("persona")))
 
 
 async def reminder_turn(text, body, source, caller=None):
@@ -2929,7 +2931,7 @@ async def chat_completions(request: Request, caller: dict = Depends(require_api_
                 {"workspace": ws_id, "chat": chat_id, "device": device, "origin": origin, "guard_conv": conv},
             )
             asked = questions.claim(conv, started)
-            reply, objects, did = questions.put(cues.read(reply), asked), list(objects) + asked, ""
+            reply, objects, did = questions.put(cues.read(reply), asked), list(objects) + asked + artifacts.claim(conv, started), ""
         else:
             where = devices.origin_for(caller, "web")
             if device and device != (caller.get("device") or {}).get("name"):
