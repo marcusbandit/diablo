@@ -50,8 +50,8 @@ def speakers_in(rng, reply, hiss, response=None):
 
 
 def cut_in(rng, replies, clip, onset_s, vad, voice, read, delay, response=None, bed=None, media=None, seconds=7.0, wary=False):
-    """One cut-in: the clip, whose first word starts onset_s in, begins somewhere in the reply."""
-    return _he_talks(rng, replies, clip, onset_s, rng.uniform(4.0, 6.0), vad, voice, read, delay, response, bed, media, seconds, wary=wary)
+    """One cut-in: the clip, whose first word starts onset_s in, begins anywhere from the reply's second word on."""
+    return _he_talks(rng, replies, clip, onset_s, START_S + rng.uniform(0.4, 6.0), vad, voice, read, delay, response, bed, media, seconds, wary=wary)
 
 
 def answer(rng, replies, clip, onset_s, vad, voice, read, delay, response=None, bed=None, media=None, seconds=7.0):

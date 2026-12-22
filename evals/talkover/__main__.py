@@ -5,11 +5,12 @@ often he stops, or takes a line just after a reply, for something else (docs/ear
 
 Everybody is a computer voice (voices.py) and the reply plays through the ears' own output, an invented room, the echo
 canceller and the noise filter, into the same watch the ears use. Every reply is met off its guard, as after a quiet minute,
-which is when a wrong stop is likeliest. --sounds takes a folder with a folder of recordings per kind of sound (coughing, typing,
+which is when a wrong stop is likeliest. A stop later than run.LATE_S is told as late and counts as missed. --sounds takes a folder with a folder of recordings per kind of sound (coughing, typing,
 music, ...), which are played in the room and through the speakers in turn. --kept lets the owner's kept dictations do the
 talking, those the print is never made from, against the owner's own print. The ears keep only those that sounded like the
-owner at the time, and no bare stop is among them, so that row stays empty. It runs on the box that keeps them, and only
-numbers come out. The computer voices are few and say few things, so ten hours of them are the same few minutes over and over:
+owner at the time. No bare stop is among them, so every word that stands alone in them is taken for one: whose voice it is
+is what a short word makes hard, and that it reads as "stop" is given. A clip nobody can read a word in is left out. It runs
+on the box that keeps them, and only numbers come out. The computer voices are few and say few things, so ten hours of them are the same few minutes over and over:
 a number to act on takes --sounds with hours of recordings. It needs deploy/talkover-install.sh, libspeexdsp and the speech to text the ears
 use. --minutes is how long the other sounds play in all; about a third of it is computing time on one idle core."""
 
@@ -27,6 +28,7 @@ RATE = room.RATE
 STRETCH_S = 60.0
 READ_S, PASSED_S, SLOWER = 0.45, 0.08, 0.35
 LEVEL_DB = (-44.0, -22.0)
+WORD_S, WORD_ALONE_S = (0.25, 0.8), 0.16
 MISSED = {"caught": False, "at_once": False, "stopped_early": False, "stopped": False, "quiet_s": None, "stop_s": None}
 
 
@@ -119,6 +121,27 @@ def his_clips(rng, count):
     return [wake.read_wav(dictation.CLIPS / name)[:8 * RATE] for name in names if plain(name) != words.BACK][:count]
 
 
+def alone(vad, audio):
+    """Every short word that stands between two pauses in it, with some of each pause."""
+    vad.reset()
+    speech = [vad.prob(audio[at:at + 512]) >= 0.5 for at in range(0, len(audio) - 511, 512)]
+    runs, need = [], int(WORD_ALONE_S * RATE / 512)
+    for at, said in enumerate(speech):
+        if said and runs and at - runs[-1][1] < need:
+            runs[-1][1] = at + 1
+        elif said:
+            runs.append([at, at + 1])
+    fade = np.linspace(0.0, 1.0, int(0.02 * RATE), dtype=np.float32)
+    for n, (begin, end) in enumerate(runs):
+        before = begin - (runs[n - 1][1] if n else 0)
+        after = (runs[n + 1][0] if n + 1 < len(runs) else len(speech)) - end
+        if WORD_S[0] <= (end - begin) * 512 / RATE <= WORD_S[1] and min(before, after) >= need:
+            word = audio[(begin - before // 2) * 512:(end + after // 2) * 512].astype(np.float32)
+            word[:len(fade)] *= fade
+            word[-len(fade):] *= fade[::-1]
+            yield np.pad(word, int(0.2 * RATE))
+
+
 def around(rng, at):
     """What else goes on while somebody talks over him, by turns: nothing, another person, typing, a video."""
     clips, level, gap, speakers = ((None, None, None, False), (spoken_by(voices.STRANGERS, voices.LEARNED), (-48, -38), (0.2, 3), False),
@@ -131,7 +154,7 @@ def row(name, rows):
     caught = [each for each in rows if each["caught"]]
     first = [each["first"] for each in caught if each.get("first")]
     middle = lambda key: next((round(float(np.median(each)), 2) for each in [[row[key] for row in rows if row[key] is not None]] if each), None)
-    return {"kind": name, "of": len(rows), "stopped": len(caught), "at_once": sum(each["at_once"] for each in rows), "quiet_s": middle("quiet_s"), "stop_s": middle("stop_s"),
+    return {"kind": name, "of": len(rows), "stopped": len(caught), "late": sum(each["stopped"] and not each["caught"] and not each["stopped_early"] for each in rows), "at_once": sum(each["at_once"] for each in rows), "quiet_s": middle("quiet_s"), "stop_s": middle("stop_s"),
             "first_words_kept": f"{sum(kept for kept, _ in first)}/{sum(of for _, of in first)}", "stopped_before_a_word": sum(each["stopped_early"] for each in rows)}
 
 
@@ -154,7 +177,8 @@ def main(argv=None):
         sys.exit("the voice model is missing: run deploy/talkover-install.sh")
     if args.kept:
         mine = voice.his()
-        talks, stops, backs = his_clips(rng, 40), [], []
+        talks, backs = his_clips(rng, 40), []
+        stops = [word for clip in talks for word in alone(listen, clip)]
     else:
         mine = voice.mean([voice.embed(voices.say(line, voices.OWNER)["audio"]) for line in voices.LEARNED])
         talks, stops, backs = ([voices.say(line, voices.OWNER)["audio"] for line in lines] for lines in (voices.SAYS, voices.STOPS, voices.BACKS))
@@ -169,7 +193,8 @@ def main(argv=None):
         text = ears.transcribe(clip, cfg)
         return "" if stt.is_noise(text) else text
 
-    tools = (vad, score, read, lambda read: (READ_S if read else PASSED_S) * rng.lognormal(0.0, SLOWER))
+    takes = lambda read: (READ_S if read else PASSED_S) * rng.lognormal(0.0, SLOWER)
+    tools, given = (vad, score, read, takes), (vad, score, lambda clip: voices.STOPS[0], takes)
     results, wrong = [], 0
     talk_over = lambda wary: lambda *args, **around: run.cut_in(*args, wary=wary, **around)
     for name, clips, scene in (("he talks over him", talks, talk_over(False)), ("the same on his guard", talks, talk_over(True)), ("as a reply ends", talks, run.answer),
@@ -179,9 +204,10 @@ def main(argv=None):
             clip = room.at_level(clip if args.kept else walls(rng)(clip), rng.uniform(*LEVEL_DB))
             begin = onset(listen, clip)
             if begin is None:
-                rows.append(dict(MISSED))
+                if clips is stops or read(clip):
+                    rows.append(dict(MISSED))
                 continue
-            found = scene(rng, voices.replies(rng, (voices.HIM, voices.HER)[at % 2]), clip, begin, *tools, **around(rng, at))
+            found = scene(rng, voices.replies(rng, (voices.HIM, voices.HER)[at % 2]), clip, begin, *(given if args.kept and clips is stops else tools), **around(rng, at))
             wrong += found["stopped"] if clips is backs else found["stopped_early"]
             if found["caught"]:
                 found["first"] = run.first_kept(read(found.pop("said")), read(found.pop("lead")))

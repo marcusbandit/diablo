@@ -45,21 +45,24 @@ END_S = 0.4
 LIMIT_S = 2.4
 WARY_WINDOW_S = 1.0
 WARY_STEP_S = 0.4
-WARY_BAR = 0.40
+WARY_BAR = 0.36
 WARY_S = 90.0
 KEPT_S = 6.0
 GAP_S = 0.6
 LEAD_S = 0.3
 VOICE_S = 3.0
-OPEN_S = 1.6
+OPEN_S = 2.6
+OPEN_GAP_S = 0.8
 DIPS_MAX = 2
 SPOKEN_S = 0.5
 
 
-BARS = ((0.0, 0.34, 0.10), (0.7, 0.34, 0.18), (1.1, 0.38, 0.28), (1.5, 0.40, 0.30))
-SURE = 0.45
-STOP_BAR = 0.30
+BARS = ((0.0, 0.34, 0.10), (0.7, 0.34, 0.18), (1.1, 0.36, 0.25), (1.5, 0.38, 0.28))
+SURE = 0.42
+STOP_BAR = 0.22
 STOP_S = 0.9
+AGAIN_BAR = 0.26
+AGAIN_S = 6.0
 
 
 def whose(score, spoken_s, sure=False):
@@ -75,10 +78,11 @@ def level_db(audio):
 
 
 class Answer:
-    """What a look at the speech so far came to. voice is HIS, OTHER or None when it cannot be told."""
+    """What a look at the speech so far came to. voice is HIS, OTHER or None when it cannot be told, both the score of
+    a stop said twice, the two together."""
 
-    def __init__(self, voice=None, score=None, text="", upto=0.0):
-        self.voice, self.score, self.text, self.upto = voice, score, text, upto
+    def __init__(self, voice=None, score=None, text="", upto=0.0, both=None):
+        self.voice, self.score, self.text, self.upto, self.both = voice, score, text, upto, both
 
 
 class Threaded:
@@ -120,12 +124,12 @@ class Watch:
         self.lately = {} if lately is None else lately
         self.wary = None
         self.off = False
+        self.before = None
         self.dips = 0
         self.why = ""
         self.last = None
         vad.reset()
         self.rest = np.zeros(0, dtype=np.float32)
-        self.pre = collections.deque(maxlen=int(PRE_ROLL_S / STEP_S))
         self.kept = collections.deque(maxlen=int(KEPT_S / STEP_S))
         self._listen()
 
@@ -155,7 +159,6 @@ class Watch:
     def _forget(self):
         self.vad.reset()
         self.rest = self.rest[:0]
-        self.pre.clear()
         self.kept.clear()
         self._listen()
 
@@ -171,7 +174,6 @@ class Watch:
             chunk, self.rest = self.rest[:FRAME], self.rest[FRAME:]
             at = stamp - len(self.rest) / RATE
             speech = self.vad.prob(chunk) >= SPEECH_PROB
-            self.pre.append(chunk)
             self.kept.append((chunk, speech))
             due = (self._hushed(at, chunk, speech) if self.hushed_at is not None else self._listening(at, chunk, speech)) or due
             if due == CUT:
@@ -183,7 +185,8 @@ class Watch:
         self.loud.append(level_db(chunk) if speech else -120.0)
         started = sum(self.flags) >= START and max(self.loud) >= FLOOR_DB
         if not self.wary:
-            return self._hush(at, list(self.pre), len(self.pre) - START_OF - int(0.2 / STEP_S), sum(self.flags)) if started else None
+            before = list(self.kept)[-int(PRE_ROLL_S / STEP_S):]
+            return self._hush(at, before, len(before) - START_OF - int(0.2 / STEP_S), sum(self.flags)) if started else None
         if speech:
             self.speech.append(chunk)
             self.fresh += 1
@@ -194,7 +197,7 @@ class Watch:
                 self.last = answer
                 if answer.voice == HIS and started:
                     talk = self._stretch()
-                    return self._hush(at, [chunk for chunk, _ in talk], 0, sum(speech for _, speech in talk), heard=FIRST_ASK_S)
+                    return self._hush(at, talk, 0, sum(speech for _, speech in talk), heard=FIRST_ASK_S)
         elif started and self.fresh * STEP_S >= WARY_STEP_S and len(self.speech) == self.speech.maxlen:
             clip, self.fresh, self.busy = np.concatenate(self.speech), 0, True
             self.looks.start(lambda: self._glance(clip, at), at)
@@ -216,7 +219,8 @@ class Watch:
         return Answer(HIS if score is not None and score >= WARY_BAR else None, score, "", at)
 
     def _hush(self, at, clip, first, spoken, heard=START_OF * STEP_S):
-        """clip is what was said so far, asked about from chunk first on, heard how long he has been listened to."""
+        """clip is what was said so far, each chunk with whether it is speech, asked about from chunk first on, heard how
+        long he has been listened to."""
         self.hushed_at, self.began = at, at - heard
         self.clip, self.first, self.spoken, self.quiet = clip, max(0, first), spoken, 0
         self.asked, self.covered, self.busy = 0.0, 0, False
@@ -225,7 +229,7 @@ class Watch:
         return HUSH
 
     def _hushed(self, at, chunk, speech):
-        self.clip.append(chunk)
+        self.clip.append((chunk, speech))
         self.spoken += speech
         self.quiet = 0 if speech else self.quiet + 1
         since, paused, over = at - self.began, self.quiet * STEP_S >= PAUSE_S, self.quiet * STEP_S >= END_S
@@ -242,40 +246,58 @@ class Watch:
             self._ask(at)
             return None
         if over and not news:
-            return self._go_on("nothing said")
+            return self._stops(self.last) or self._go_on("nothing said")
         return self._go_on("undecided") if since >= LIMIT_S else None
 
     def _ask(self, at):
-        clip = np.concatenate(self.clip[self.first:])
-        spoken = self.spoken * STEP_S
+        said = self.clip[self.first:]
+        clip = np.concatenate([chunk for chunk, _ in said])
+        self.voiced = np.concatenate([chunk for n, (chunk, _) in enumerate(said) if any(speech for _, speech in said[max(0, n - 1):n + 2])])
+        spoken, voiced = self.spoken * STEP_S, self.voiced
+        before = self.before[1] if self.before is not None and at - self.before[0] <= AGAIN_S else None
         self.asked, self.covered, self.busy = at, self.spoken, True
         self.heard_s, self.near = spoken, self.line()
-        self.looks.start(lambda: self._look(clip, spoken, at), at)
+        self.looks.start(lambda: self._look(clip, voiced, spoken, at, before), at)
 
-    def _look(self, clip, spoken_s, at):
+    def _look(self, clip, voiced, spoken_s, at, before=None):
+        """Whose voice is told from the speech alone: the silence round a word makes anybody's voice less their own."""
         if self.away():
             return Answer(OTHER, None, "", at)
-        score = self.voice(clip[-int(VOICE_S * RATE):])
+        score = self.voice(voiced[-int(VOICE_S * RATE):])
         voice = whose(score, spoken_s, sure=self.wary)
-        return Answer(voice, score, self.read(clip) if voice != OTHER else "", at)
+        text = self.read(clip) if voice != OTHER else ""
+        both = self.voice(np.concatenate([before, voiced])) if before is not None and voice is None and words.only_stop(text) else None
+        return Answer(voice, score, text, at, both)
 
     def _judge(self, answer):
         if answer.voice == OTHER:
             self.lately["others"] = answer.upto
             return self._go_on("somebody else")
         said = words.kind(answer.text, self.near)
-        bare = said == words.STOP and words.only_stop(answer.text) and self.heard_s <= STOP_S
-        near_enough = bare and not self.wary and answer.score is not None and answer.score >= STOP_BAR
-        if not near_enough and (answer.voice != HIS or said not in (words.STOP, words.WORDS)):
-            return None
+        if answer.voice != HIS or said not in (words.STOP, words.WORDS):
+            return self._stops(answer)
         if said == words.WORDS and self.heard_s < SPOKEN_S:
             return None
         self.why = said
         return CUT
 
+    def _stops(self, answer):
+        """CUT for a word like "stop" with nothing before or after it, which is too short to be sure whose it is: it takes
+        less of a voice than anything else he says, and one said again is judged together with the first."""
+        if self.wary or not self._bare(answer) or self.quiet * STEP_S < PAUSE_S or self.spoken > self.covered:
+            return None
+        if answer.score < STOP_BAR and (answer.both is None or answer.both < AGAIN_BAR):
+            return None
+        self.why = words.STOP
+        return CUT
+
+    def _bare(self, answer):
+        return answer is not None and answer.score is not None and self.heard_s <= STOP_S and words.only_stop(answer.text)
+
     def _go_on(self, why):
         self.why = why
         self.dips += 1
+        self.before = (self.began, self.voiced) if why == "nothing said" and self._bare(self.last) else None
         talking = self.quiet * STEP_S < END_S
         self.wary = self.wary or self.dips >= DIPS_MAX or why == "somebody else" or talking
         self._listen()
@@ -286,8 +308,10 @@ class Watch:
         return self.hushed_at is not None
 
     def open(self, late):
-        """Whether to listen on, late seconds after the window to answer a reply closed: he may have begun just before."""
-        return self.his() or late < OPEN_S and (self.busy or sum(self.flags) >= START)
+        """Whether to listen on, late seconds after the window to answer a reply closed: he may have begun just before, and
+        a short pause in what he says does not close it."""
+        lately = sum(speech for _, speech in list(self.kept)[-int(OPEN_GAP_S / STEP_S):])
+        return self.his() or late < OPEN_S and (self.busy or lately >= START)
 
     def after(self):
         """The reply is over: from here on only what is surely the owner's counts."""
@@ -296,7 +320,7 @@ class Watch:
 
     def taken(self):
         """What he said so far, for the line he has begun, with a moment before his first word."""
-        return np.concatenate([*(self.clip or self.pre), self.rest])
+        return np.concatenate([*(chunk for chunk, _ in self.clip or list(self.kept)[-int(PRE_ROLL_S / STEP_S):]), self.rest])
 
 
 DEFAULT = "0"

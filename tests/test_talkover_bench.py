@@ -5,6 +5,7 @@ from unittest import mock
 
 import numpy as np
 
+from evals.talkover import __main__ as bench
 from evals.talkover import replay, room, run
 from voice.modules.talkover import talkover
 
@@ -134,6 +135,14 @@ class TestScenes(unittest.TestCase):
         self.assertGreater(played.over, 20.0)
         self.assertGreater(played.after, 2 * replay.AFTER_S - 0.5)
         self.assertEqual(played.over, played.off_guard)
+
+    def test_words_that_stand_alone_in_a_clip(self):
+        still = lambda seconds: np.zeros(int(seconds * RATE), dtype=np.float32)
+        clip = np.concatenate([still(0.4), tone(HIM, 0.45), still(0.5), tone(HIM, 1.6), still(0.4), tone(HIM, 0.3), still(0.08), tone(HIM, 0.3), still(0.5), tone(HIM, 0.4)])
+        found = [np.count_nonzero(np.abs(word) > 0.03) / RATE for word in bench.alone(ToneVAD(), clip)]
+        self.assertEqual(len(found), 2)
+        for seconds, tones in zip(found, (0.45, 0.6)):
+            self.assertAlmostEqual(seconds, 0.8 * tones, delta=0.06)
 
     def test_the_first_words_kept(self):
         self.assertEqual(run.first_kept("Can you turn it down?", "you turn it down"), (2, 3))
