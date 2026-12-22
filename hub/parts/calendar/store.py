@@ -106,7 +106,7 @@ def keep_calendars(account_id, listed):
         if not conn.execute("SELECT 1 FROM calendar_accounts WHERE id = ?", (account_id,)).fetchone():
             return
         had = {row["remote"]: _calendar(row) for row in conn.execute("SELECT * FROM calendar_calendars WHERE account = ?", (account_id,))}
-        used = conn.execute("SELECT COUNT(*) FROM calendar_calendars").fetchone()[0]
+        used = [row["color"] for row in conn.execute("SELECT color FROM calendar_calendars")] + [str(new.get("color") or "").lower() for new in listed]
         for new in listed:
             old = had.pop(new["remote"], None)
             color = new.get("color") if COLOR.match(str(new.get("color") or "")) else ""
@@ -115,9 +115,10 @@ def keep_calendars(account_id, listed):
                 if now != (old["name"], old["color"], old["writes"], old["main"]):
                     conn.execute("UPDATE calendar_calendars SET name = ?, color = ?, writes = ?, main = ? WHERE id = ?", (*now, old["id"]))
             else:
+                color = color.lower() or min(COLORS, key=used.count)
                 conn.execute("INSERT INTO calendar_calendars (account, remote, name, color, shown, writes, main) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                             (account_id, new["remote"], new["name"], color.lower() or COLORS[used % len(COLORS)], int(new.get("shown", True)), int(new["writes"]), int(new["main"])))
-                used += 1
+                             (account_id, new["remote"], new["name"], color, int(new.get("shown", True)), int(new["writes"]), int(new["main"])))
+                used.append(color)
         for old in had.values():
             conn.execute("DELETE FROM calendar_events WHERE calendar = ?", (old["id"],))
             conn.execute("DELETE FROM calendar_calendars WHERE id = ?", (old["id"],))
