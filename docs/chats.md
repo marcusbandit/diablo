@@ -80,7 +80,7 @@ number the safe one.
 The program is [GOWA](https://github.com/aldinokemal/go-whatsapp-web-multidevice). It is fetched when he sets WhatsApp up, only with the
 checksum in `hub/parts/whatsapp/bridge.py`, and runs only while the app is on. It listens on this machine alone, behind a password made
 anew each time, and what it tells the hub is signed. It keeps the keys of the linked device under `bridges/whatsapp` beside the
-database, readable by the hub's user alone, and no chats. Idle and not linked it took 39 MB on a PC. It does not start with less than
+database, readable by the hub's user alone, and no chats. Idle and not linked it took 42 MB on a PC. It does not start with less than
 360 MB free, and it is the first to go when the memory runs out, never the hub.
 
 WhatsApp signs a linked device out when the phone was away for about two weeks. The page says so, and he links it again.
