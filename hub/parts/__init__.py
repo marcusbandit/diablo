@@ -70,6 +70,11 @@ def writable():
     return {route for part in PARTS for route in part.writable}
 
 
+def guarded():
+    """The settings that say who he is, which only he changes once they are set."""
+    return {key for part in PARTS for key in part.guarded}
+
+
 def replies():
     """The functions that may answer a line of his at once (hub/hisline.py), in the order they try."""
     listed = [(reply.order, part.load(reply.run)) for part in PARTS if part.replies and running(part.id) for reply in part.replies]

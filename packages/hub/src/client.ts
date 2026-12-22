@@ -111,7 +111,7 @@ export class Hub {
     return this.request("GET", `/v1/pair/status?code=${encodeURIComponent(code)}`);
   }
 
-  whoami(): Promise<{ master: boolean; device: { id: number; name: string } | null; hub: string; https?: string }> {
+  whoami(): Promise<{ master: boolean; device: { id: number; name: string; waits?: boolean } | null; hub: string; https?: string }> {
     return this.request("GET", "/v1/whoami");
   }
 
@@ -166,6 +166,11 @@ export class Hub {
 
   async scheduleRun(id: string): Promise<WholeRun> {
     return (await this.request<{ run: WholeRun }>("GET", `/v1/schedules/runs/${encodeURIComponent(id)}`)).run;
+  }
+
+  /** Makes a waiting device his. Only a device that already is may say so. */
+  async approveDevice(id: number): Promise<void> {
+    await this.request("POST", `/v1/devices/${id}/approve`);
   }
 
   async revokeDevice(id: number): Promise<void> {

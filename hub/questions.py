@@ -87,12 +87,13 @@ class Problem(Exception):
         self.detail = detail
 
 
+# Whether the request this runs in came from anyone but him on a device of his (devices.his).
 by_machine = ContextVar("by_machine", default=False)
 
 
 def barred(question):
-    """Whether whoever is asking now may not answer this one: it takes a device he paired or his Telegram, and the
-    hub's own token, which his brain can reach, is neither."""
+    """Whether whoever is asking now may not answer this one: it takes a device that counts as his or his Telegram, and
+    the hub's own token, which his brain can reach, is neither. Nor is a device he has not approved yet."""
     return bool(question.get("paired")) and by_machine.get()
 
 
@@ -1201,7 +1202,7 @@ WORDS = {
     "always_for": "Always {scope}",
     "always_said": "{labels}, always",
     "whole": "The whole command",
-    "paired": "Answer this one on your phone, in the web app or in Telegram.",
+    "paired": "Answer this one in Telegram or on a device you approved.",
 }
 ALWAYS_WORDS = {"always", "altid"}
 ALWAYS_WITH = set("""approve approved approves allow allowed do that this from now on for good ja go ahead""".split())

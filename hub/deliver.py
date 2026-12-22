@@ -162,6 +162,10 @@ async def run_action(question):
             return await asyncio.to_thread(pairask.decide, question["action"].get("ask"), questions.decision(question))
         except LookupError as error:
             raise questions.Refused(str(error)) from None
+    if kind == "device":
+        from . import deviceask
+
+        return await asyncio.to_thread(deviceask.decided, question)
     for act in parts.hooks(f"action {kind}"):
         return await asyncio.to_thread(act, question)
     raise questions.Refused("That did nothing.")

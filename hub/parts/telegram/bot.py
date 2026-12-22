@@ -12,7 +12,7 @@ from telegram.error import BadRequest, NetworkError, TimedOut
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 from telegram.request import HTTPXRequest
 
-from ... import agent, brains, cues, db, devices, events, files, parts as hubparts, personas, places, questions, settings, stt, tts, watchlist, llm
+from ... import agent, brains, cues, db, deviceask, devices, events, files, parts as hubparts, personas, places, questions, settings, stt, tts, watchlist, llm
 from ... import answering as answerjudge
 from ... import origin as origins
 from ... import parts as hub_parts
@@ -612,7 +612,7 @@ async def _on_t3(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 async def _on_pair(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not allowed(update):
         return
-    await update.effective_message.reply_text(devices.pair_text(devices.mint()))
+    await update.effective_message.reply_text(devices.pair_text(devices.mint(his=True)))
 
 
 async def _on_devices(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -622,6 +622,10 @@ async def _on_devices(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     if len(args) == 2 and args[0] == "revoke" and args[1].isdigit():
         done = devices.revoke(int(args[1]))
         await update.effective_message.reply_text(devices.revoked_text(done) if done else f"No device {args[1]}.")
+        return
+    if len(args) == 2 and args[0] == "approve" and args[1].isdigit():
+        done = await asyncio.to_thread(deviceask.approve, int(args[1]))
+        await update.effective_message.reply_text(f"Device {args[1]} is yours now." if done else f"No device {args[1]} is waiting.")
         return
     await update.effective_message.reply_text(devices.devices_text())
 

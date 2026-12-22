@@ -25,6 +25,16 @@ in local.env, printed by `deploy/door-up.sh`), or empty when it has none. The we
 http asks `GET /v1/health` there, and once it answers offers the same page at that address; it never
 redirects. `POST /v1/pair/tailnet` answers `hubs` too.
 
+The hub's own token can make a code too, and his brain can reach that token. So a device paired with such a
+code, or let in by `POST /v1/pair/tailnet`, waits for him (`hub/deviceask.py`): it may use the hub like any other,
+but counts for nothing that takes a device of his. That is a card with `paired` on it, his character, connections,
+sign ins, installing a skill, and who he is on Telegram. The hub asks him with a card, header "New device", which only
+a device that is already his or Telegram can answer. `POST /v1/devices/{id}/approve` does the same from such a
+device, and `/devices approve <number>` in Telegram. `waits` is true on it in the pair reply, `GET /v1/whoami`,
+`GET /v1/devices` and `GET /v1/pair/status`. The first device a hub ever had is his at once, and so is one paired with
+a code made on a device of his or by `/pair` in Telegram. When the only one is lost and there is no Telegram,
+`python -m hub.deviceask <number>` on the hub's box approves another.
+
 A watch pairs with no typing, by one of two paths:
 
 - Through the phone: the watch sends a Wearable Data Layer request on `/diablo/pair` to the node

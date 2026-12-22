@@ -203,6 +203,11 @@ def machine_only(key):
     return name.startswith("t3.") and name.endswith(".url")
 
 
+def held(key):
+    """Whether a setting says who he is and is set, so only he may change it: his yes in Telegram counts by his chat."""
+    return str(key or "") in parts.guarded() and bool(get(key))
+
+
 def set_setting(key, value):
     db.set_setting(key, models.setting(key, value))
 

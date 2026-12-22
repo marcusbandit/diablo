@@ -274,6 +274,7 @@ TEXT = {
     "phone.link_only": "Open the app, tap Pair, and paste this link:",
     "phone.scanned": "Press Enter once the app confirms it is paired.",
     "phone.paired": "Paired with {name}.",
+    "phone.approve": "One tap left: open Diablo in the browser you paired first and tap It is mine.",
     "phone.not_paired": "phone is not paired yet",
 
     "orb.title": "Screen orb",
