@@ -15,8 +15,9 @@ from fastapi.testclient import TestClient
 
 import asyncio
 
-from hub import agent, charter, components, db, devices, fleet, lockguard, mailbox, mcp_server, modules, packs, sections, server, settings, skillbook, toolcall, tools, watch
+from hub import agent, charter, components, db, devices, fleet, lockguard, mailbox, mcp_server, modules, packs, parts, sections, server, settings, skillbook, toolcall, tools, watch
 from hub.parts import mail as mail_part, peer as peer_part
+from hub.parts.t3 import charter as t3_charter
 
 REAL_COMPONENTS = True
 FLEET = "hubbox hub t3; sparebox standby t3; deskbox desktop t3 wake=00:11:22:33:44:55; lapbox laptop t3; nasbox"
@@ -155,8 +156,8 @@ class TestStates(Case):
                 self.assertIn(tool.name, names, comp.id)
             for module in comp.modules:
                 self.assertIn(module, modules.BY_ID, comp.id)
-            for pack in comp.packs:
-                self.assertTrue(any(name == pack or name.startswith(pack.rstrip("*")) for name in packs.INDEX), pack)
+            for pack in comp.pack_names:
+                self.assertIn(pack, packs.INDEX)
 
     def test_a_tool_its_module_brings_follows_the_component(self):
         self.assertFalse(components.tool_on("add_reminder", lambda cid: cid != "reminders"))
@@ -233,11 +234,11 @@ class TestCharter(unittest.TestCase):
         self.assertEqual(charter.keep(body, lambda name: True), "a\nb\nd")
         self.assertEqual(charter.keep(body, lambda name: False), "a\nc\nd")
 
-    def test_every_block_names_a_component(self):
-        names = [part for found in re.findall(r"^@if !?([\w|-]+)$", charter.BODY, re.M) for part in found.split("|")]
-        self.assertTrue(names)
-        for name in names:
-            self.assertIn(name, components.BY_ID)
+    def test_every_passage_has_a_place(self):
+        slots = set(re.findall(r"^@slot (\S+)$", charter.BODY, re.M))
+        named = {passage.slot for part in parts.PARTS if part.charter for passage in part.load(part.charter)}
+        self.assertEqual(named, slots)
+        self.assertLessEqual(set(re.findall(r"^@if !?([\w-]+)$", charter.BODY, re.M)), slots)
 
     def test_a_block_can_stand_for_any_of_several(self):
         body = "@if workout|meals\na\n@endif\nb"
@@ -266,11 +267,11 @@ class TestCharter(unittest.TestCase):
         self.assertIn("- t3-deskbox: his desktop", text)
         self.assertIn("wake_desktop", text)
         self.assertIn("- t3-sparebox:", text)
-        self.assertIn(charter.WORK, text)
+        self.assertIn(t3_charter.WORK, text)
 
     def test_no_box_name_is_left_as_a_token(self):
         for text in (*charter.build()[:2], *charter.build()[2].values()):
-            for token in ("@t3machines", "@where", "@desktop", "@work", "@loaded", "@if ", "@endif"):
+            for token in ("@t3machines", "@where", "@desktop", "@work", "@loaded", "@always", "@slot", "@if ", "@endif"):
                 self.assertNotIn(token, text)
 
     def test_the_same_components_give_the_same_bytes(self):
@@ -281,8 +282,8 @@ class TestWorkHost(Case):
     def test_new_work_never_goes_to_a_desktop_or_a_laptop(self):
         settings.set_setting("t3.environments", "deskbox,lapbox")
         with mock.patch.dict(os.environ, {"DIABLO_FLEET": "deskbox desktop t3; lapbox laptop t3"}):
-            self.assertEqual(charter.work_host(), "")
-            self.assertIn("the always-on server", charter.where_work_runs(lambda name: True))
+            self.assertEqual(t3_charter.work_host(), "")
+            self.assertIn("the always-on server", t3_charter.where_work_runs(lambda name: True))
 
 
 class TestLockAndLoops(Case):

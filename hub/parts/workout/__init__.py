@@ -1,4 +1,4 @@
-from ...part import Part
+from ...part import Pack, Part, Room
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -15,7 +15,27 @@ PART = Part(
     order=280,
     modules=("workout",),
     tools=TOOLS,
-    packs=("health",),
+    charter=".charter:CHARTER",
+    hooks={"packs needed": ".packs:needed"},
+    packs=(
+        Pack(
+            name="health",
+            what="training, sleep, steps and other health numbers",
+            when="the line is about training, exercise, sleep, steps, weight or his body, or reports a set he did, like a number of reps or I did some of these",
+            tools=("workout_*", "health_*"),
+            text=".charter:HEALTH",
+            order=50,
+        ),
+    ),
+    rooms=(
+        Room(
+            id="workout", name="Workout", icon="dumbbell", accent="#3fd6b8", panels=("workout",), position=1,
+            brief=(
+                "Training: anything he says here about sets, reps or a session is something to log with workout_log;"
+                " questions go to workout_stats. Suggest the next session from the history."
+            ),
+        ),
+    ),
     used=trained,
     settings=SETTINGS,
     keys=("workout",),

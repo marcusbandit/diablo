@@ -16,6 +16,7 @@ import "./styles/blocks.css";
 import "./styles/find.css";
 import "./styles/artifacts.css";
 import "./styles/schedules.css";
+import "./styles/send-later.css";
 import "./styles/settings.css";
 import "./styles/attach.css";
 

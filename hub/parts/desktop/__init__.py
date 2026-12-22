@@ -1,4 +1,4 @@
-from ...part import NUMBER, TIMES, Loop, Part, Row, role
+from ...part import NUMBER, TIMES, Loop, Pack, Part, Row, role
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -10,7 +10,22 @@ PART = Part(
         role("desktop"),
     ),
     tools=TOOLS,
-    packs=("screen", "voice"),
+    charter=".charter:CHARTER",
+    packs=(
+        Pack(
+            name="screen",
+            what="showing, drawing or pointing on his desktop, where your orb sits, working its windows, keeping other sound up",
+            when="the line wants something shown, drawn or pointed at on his computer screen, a window or a drawing there moved or changed, or a video or music not turned down while he talks",
+            tools=(
+                "show_on_screen", "point_on_screen", "draw_diagram", "show_timeline", "on_screen", "open_settings",
+                "keep_sound_up", "desktop_front", "read_window", "find_on_screen", "act_on_desktop", "computer_audit",
+                "focus_window", "stage_window",
+            ),
+            text=".charter:SCREEN",
+            order=70,
+        ),
+        "voice",
+    ),
     loops=(Loop("proactive offers", "...proactive:run"), Loop("interviews", "...interview:run"), Loop("spoken check-ins", "...checkins:run")),
     settings=SETTINGS,
     doc="docs/presence.md",

@@ -5,6 +5,7 @@ import { Tray } from "./attach/Tray";
 import type { Attachments } from "./attach/useAttachments";
 import { AttachButton } from "./composer/AttachButton";
 import { ModelPill } from "./composer/ModelPill";
+import { SendLater } from "./composer/SendLater";
 import { SendButton } from "./composer/SendButton";
 import { TargetBar } from "./composer/Target";
 import { MicButton, useVoiceNote } from "./composer/VoiceNote";
@@ -67,6 +68,11 @@ export function Composer({
     onSend(text, sent, now);
   };
 
+  const take = () => {
+    onChange("");
+    area.current?.focus();
+  };
+
   return (
     <form
       className={`composer nod-composer ${canSend ? "typed" : ""}`}
@@ -105,6 +111,7 @@ export function Composer({
           <ModelPill brain={brain} />
         </div>
         <div className="composer-actions">
+          {sectionKey === "diablo" ? <SendLater text={value} ready={canSend && !files.files.length && !target} editing={target?.kind === "edit"} onTake={take} onBack={onChange} /> : null}
           <SendButton running={running} canSend={canSend} onStop={onStop} />
         </div>
       </div>

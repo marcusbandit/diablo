@@ -1,4 +1,4 @@
-from ...part import Part, Row, check
+from ...part import Pack, Part, Row, check
 from .tools import TOOLS
 
 
@@ -16,7 +16,16 @@ PART = Part(
         check("fish key", key, "a Fish Audio key: fish.api_key or FISH_API_KEY"),
     ),
     tools=TOOLS,
-    packs=("voice",),
+    packs=(
+        Pack(
+            name="voice",
+            what="voices and how you sound, recordings of his wake words",
+            when="the line is about how the assistant sounds, its voice, or recordings of its name being said",
+            tools=("catalogue_voice", "review_wake_clips", "play_at_desk"),
+            text=".charter:VOICE",
+            order=90,
+        ),
+    ),
     doc="docs/voice.md",
     page=(
         Row("voice.vibes", "voice", "Voice matches the mood"),

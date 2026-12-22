@@ -145,7 +145,7 @@ def _state(comp, seen=()):
     switched_on = enabled(comp)
     return {"id": comp.id, "title": comp.title, "core": comp.core, "enabled": switched_on, "configured": configured,
             "on": comp.core or (switched_on and configured), "needs": needs, "modules": list(comp.modules),
-            "tools": [tool.name for tool in comp.tools], "packs": list(comp.packs), "loops": [loop.name for loop in comp.loops], "doc": comp.doc}
+            "tools": [tool.name for tool in comp.tools], "packs": list(comp.pack_names), "loops": [loop.name for loop in comp.loops], "doc": comp.doc}
 
 
 def states(fresh=False):
@@ -210,7 +210,7 @@ def showing():
 def room_shown(section, ids):
     """A room shows while one of the components behind it is in ids. One with none behind it always shows."""
     owners = {comp.id for panel in section.get("panels") or () for comp in _owners("modules", panel)}
-    owners.update(comp.id for comp in _owners("rooms", section["id"]))
+    owners.update(comp.id for comp in _owners("room_ids", section["id"]))
     return not owners or any(cid in ids for cid in owners)
 
 
@@ -235,7 +235,7 @@ def module_on(module_id, is_on=None):
 
 
 def pack_on(name, is_on=None):
-    owners = _owners("packs", name)
+    owners = _owners("pack_names", name)
     return not owners or any((is_on or on)(comp.id) for comp in owners)
 
 
