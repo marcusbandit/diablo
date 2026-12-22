@@ -6,7 +6,7 @@ import sqlite3
 import threading
 import time
 
-from . import cues, parts, personas
+from . import changes, cues, parts, personas
 
 _lock = threading.Lock()
 _conn = None
@@ -403,8 +403,6 @@ def _open(db_path):
     from . import history
 
     history.install(conn)
-    from . import changes
-
     changes.trim(conn)
     return conn
 
@@ -558,6 +556,32 @@ def max_ids():
         seq = _conn.execute("SELECT seq FROM sqlite_sequence WHERE name = 'messages'").fetchone()
         fact = _conn.execute("SELECT COALESCE(MAX(id), 0) FROM facts").fetchone()[0]
     return max(message, seq[0] if seq else 0), fact
+
+
+def log_changes():
+    """Makes sure every change is logged for a standby (hub/changes.py). False when that cannot be."""
+    with _lock:
+        return changes.ensure(_conn)
+
+
+def last_change():
+    """(seq, mark) of the last logged change, None when this database has no log."""
+    with _lock:
+        return changes.last(_conn)
+
+
+def changes_since(after, mark):
+    """Every row changed after that line of the log, or None when only a whole copy will do."""
+    return changes.delta(_path, after, mark) if log_changes() else None
+
+
+def take_changes(found):
+    """Writes what changes_since() gave on the main hub into this mirror, or raises changes.Apart."""
+    from . import history
+
+    with _lock:
+        changes.apply(_conn, found, history.SEARCHED)
+        _totals.clear()
 
 
 def start_messages_at(first_id):
