@@ -17,7 +17,8 @@ scripts, the systemd units and the phone build) and `~/.config/diablo/config.tom
 Where this is going: Diablo becomes an open source body for any agent. Voice, the desktop overlay,
 the apps, task cards and personas are the body; the brain behind them (Claude, Hermes Agent, the
 Pi coding agent or any other, for example over the Agent Client Protocol) is a setting, and T3 Code
-is one optional backend among many, never a hard dependency. Build toward that:
+is one optional backend among many, never a hard dependency. The plan for getting there, with every
+tie mapped, is docs/plans/agent-body.md. Build toward that:
 
 - Past the core, a new feature or a change to one is a self-contained module that can be switched
   on or off, with its own config and a clear boundary to the core. On the hub that is a component
