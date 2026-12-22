@@ -1,7 +1,7 @@
 {
   "0.83.0": [
-    "When a site wants a sign in or a captcha, you do it on the page itself, right in the app",
-    "A device you did not pair yourself waits until you allow it"
+    "Sign in or pass a captcha for Diablo on the live web page",
+    "Tap, scroll and type on it, then press Done"
   ],
   "0.82.0": [
     "Meals shows the day's creatine: powder, food and total",
