@@ -25,7 +25,7 @@ export function PaletteHost({ context }: { context: PaletteContext }) {
       const wanted = panelFor(e);
       if (!wanted) return;
       e.preventDefault();
-      openPanel(now.current === wanted ? null : wanted);
+      if (!e.repeat) openPanel(now.current === wanted ? null : wanted);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -41,17 +41,18 @@ function Palette({ context }: { context: PaletteContext }) {
   const [query, setQuery] = useState("");
   const [loaded, setLoaded] = useState<Record<string, PaletteEntry[]>>({});
   const [hits, setHits] = useState<HistoryLine[]>([]);
-  const [at, setAt] = useState(0);
+  const [at, setAt] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
-  const first = useRef(context);
-  const { hub, go, rooms } = context;
+  const latest = useRef(context);
+  latest.current = context;
+  const { hub, go, rooms, parts, sections } = context;
   const term = query.trim();
 
   useEffect(() => {
     let gone = false;
     for (const source of SOURCES) {
       Promise.resolve()
-        .then(() => source.entries(first.current))
+        .then(() => source.entries(latest.current))
         .then(
           (entries) => !gone && setLoaded((have) => ({ ...have, [source.id]: entries })),
           () => {},
@@ -60,7 +61,7 @@ function Palette({ context }: { context: PaletteContext }) {
     return () => {
       gone = true;
     };
-  }, []);
+  }, [rooms, parts]);
 
   useEffect(() => {
     setHits([]);
@@ -84,7 +85,7 @@ function Palette({ context }: { context: PaletteContext }) {
     const out = matching(all, term);
     if (!term) return out;
     const messages: PaletteEntry[] = hits.map((line) => {
-      const room = rooms.find((s) => s.id === roomOf(line));
+      const room = sections.find((s) => s.id === roomOf(line));
       return {
         id: String(line.id),
         title: excerpt(line.text, words, 110, 16),
@@ -93,15 +94,16 @@ function Palette({ context }: { context: PaletteContext }) {
         run: () => go(room ? { view: "section", id: room.id, at: line.id } : { view: "search", q: term }),
       };
     });
-    messages.push({ id: "all", title: fill(W.search_all, { q: term }), icon: "search", run: () => go({ view: "search", q: term }) });
+    // First, so that hits which arrive later never move it from under the selection.
+    messages.unshift({ id: "all", title: fill(W.search_all, { q: term }), icon: "search", run: () => go({ view: "search", q: term }) });
     return [...out, { id: "messages", title: W.group_messages, entries: messages }];
-  }, [loaded, hits, term, words, rooms, go]);
+  }, [loaded, hits, term, words, sections, go]);
 
   const flat = useMemo(() => groups.flatMap((g) => g.entries.map((entry) => ({ key: `${g.id}-${entry.id}`, entry }))), [groups]);
-  const here = Math.min(at, Math.max(0, flat.length - 1));
+  const here = Math.max(0, flat.findIndex((x) => x.key === at));
   const current = flat[here];
 
-  useEffect(() => setAt(0), [term]);
+  useEffect(() => setAt(null), [term]);
   useEffect(() => {
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
   }, [current?.key]);
@@ -117,7 +119,7 @@ function Palette({ context }: { context: PaletteContext }) {
     const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
     if (step) {
       e.preventDefault();
-      setAt((here + step + flat.length) % flat.length);
+      setAt(flat[(here + step + flat.length) % flat.length].key);
     } else if (e.key === "Enter" && current) {
       e.preventDefault();
       pick(current.entry);
@@ -162,7 +164,7 @@ function Palette({ context }: { context: PaletteContext }) {
                   role="option"
                   aria-selected={mine === here}
                   className="palette-row"
-                  onMouseMove={() => mine !== here && setAt(mine)}
+                  onMouseMove={() => mine !== here && setAt(key)}
                   onClick={() => pick(entry)}
                 >
                   <Icon name={entry.icon} size={16} />

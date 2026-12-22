@@ -18,12 +18,15 @@ export type PaletteContext = {
   hub: Hub;
   go: (route: Route) => void;
   route: Route;
+  /** The rooms the sidebar shows, and every room that can still be opened. */
   rooms: Section[];
+  sections: Section[];
   /** The ids of the parts of the hub that have a place in the app. */
   parts: string[];
   theme: "dark" | "light";
   toggleTheme: () => void;
   toggleSidebar: () => void;
+  toast: (text: string, tone?: "ok" | "fail") => void;
 };
 
 /** One group of the palette. A source that fails to load is left out, the rest still show. */

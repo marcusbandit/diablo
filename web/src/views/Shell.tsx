@@ -174,7 +174,7 @@ export function Shell() {
   else if (route.view === "devices") main = <Devices />;
   else if (route.view === "character") main = <Character />;
   else if (route.view === "intro") main = <IntroAgain onClose={() => goSection(MAIN)} />;
-  else if (route.view === "search") main = <Search q={route.q} rooms={sections ?? []} />;
+  else if (route.view === "search") main = <Search route={route} rooms={sections ?? []} />;
   else if (!sections) main = <div className="page nod-page"><div className="empty-card">Reaching the hub</div></div>;
   else if (!section)
     main = (
@@ -200,7 +200,7 @@ export function Shell() {
       />
     );
 
-  const palette = { hub, go, route, rooms, parts, theme, toggleTheme, toggleSidebar: toggleCollapse };
+  const palette = { hub, go, route, rooms, sections: sections ?? [], parts, toast, theme, toggleTheme, toggleSidebar: toggleCollapse };
 
   return (
     <div className={`shell ${drawer ? "drawer-open" : ""} ${collapsed ? "sidebar-collapsed" : ""}`}>
