@@ -158,6 +158,16 @@ CREATE TABLE IF NOT EXISTS approval_rules (
     revoked REAL
 );
 CREATE INDEX IF NOT EXISTS approval_rules_scope ON approval_rules (kind, target, detail);
+CREATE TABLE IF NOT EXISTS queued_lines (
+    client_id TEXT PRIMARY KEY,
+    section TEXT NOT NULL,
+    created REAL NOT NULL,
+    position REAL NOT NULL,
+    state TEXT NOT NULL,
+    error TEXT NOT NULL DEFAULT '',
+    device TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS artifacts (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
