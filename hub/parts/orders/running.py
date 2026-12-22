@@ -27,19 +27,21 @@ def way():
 
 
 async def turn(row, resumed):
-    """The run's brains.Turn, or None when it is over without one."""
+    """The run's brains.Turn, or None when it is over without one: what ran while it waited may have handled the same thing,
+    used up the day, or changed the order."""
     order, event = store.get(-row["schedule"]), json.loads(row["note"])
     if order is None or order["status"] != store.ACTIVE and not row["manual"]:
         schedules._set_run(row["client_id"], state="did_not_run", error=WHY["paused" if order else "deleted"], finished=time.time())
         return None
-    if not taking.fits(order, event):
-        schedules._set_run(row["client_id"], state="did_not_run", error=WHY["changed"], finished=time.time())
+    why = WHY["changed"] if not taking.fits(order, event) else "" if row["manual"] else taking.acted(order, event, row["client_id"])
+    if why:
+        schedules._set_run(row["client_id"], state="did_not_run", error=why, finished=time.time())
         return None
     try:
-        if order["only_if"] and row["options"].get("met") != order["only_if"]:
-            if not await asyncio.to_thread(meets, order, event):
+        if row["options"].get("met") != order["only_if"]:
+            if order["only_if"] and not await asyncio.to_thread(meets, order, event):
                 return passed(row, order, event)
-            if not row["manual"] and taking.today(order) >= order["cap"]:
+            if not row["manual"] and taking.begun(order, row["client_id"]) >= order["cap"]:
                 taking.over(order, event, row["client_id"], order["cap"])
                 return None
             row = {**row, "options": {**row["options"], "met": order["only_if"]}}

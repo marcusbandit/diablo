@@ -187,6 +187,33 @@ class Taking(Case):
         self.assertEqual(sorted(run["state"] for run in self.runs()), ["did_not_run", "done", "done"])
         self.assertEqual(len([line for line in self.room() if "2 runs today" in line]), 1)
 
+    def test_a_condition_nobody_could_check_uses_up_nothing(self):
+        self.order(cap=1, only_if="it is about a parcel")
+        self.patch(think, "ask", mock.Mock(side_effect=RuntimeError("claude failed: no such model")))
+        self.tell(mail("<1@example.com>"))
+        self.patch(think, "ask", self.judge)
+        self.tell(mail("<2@example.com>"))
+        self.assertEqual([run["state"] for run in self.runs()], ["done", "failed"])
+
+    def test_the_cap_holds_for_what_waited_while_the_order_changed(self):
+        self.order(cap=2, only_if="it is about a parcel")
+        real = self.work
+
+        def work(*args, **kwargs):
+            orders.edit(1, only_if="")
+            return real(*args, **kwargs)
+
+        self.patch(think, "work", work)
+        self.tell(*(mail(f"<{number}@example.com>") for number in range(6)))
+        self.assertEqual(len(self.prompts), 2)
+
+    def test_two_that_come_at_once_on_one_thing_start_work_once(self):
+        self.order(text="Look into it", kind="github.build", may=[{"do": "start_work"}])
+        self.does = [("start_work", {"project": "example/kettle"})]
+        self.tell(build("ci:1"), build("ci:2"))
+        self.assertEqual(len(self.started), 1)
+        self.assertEqual(sorted(run["state"] for run in self.runs()), ["did_not_run", "done"])
+
     def test_a_restart_during_the_condition_asks_it_again_and_after_it_does_not(self):
         self.order(only_if="it is about a parcel", lands="history")
         row = taking.row_of(store.get(1), {**mail(at=time.time()).__dict__, "who": "from", "own": False, "trigger": "New mail"}, "order-1-x")

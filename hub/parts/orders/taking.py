@@ -107,15 +107,21 @@ def started(order):
     return schedules._runs("schedule = ? AND state != 'did_not_run' AND manual = 0 AND due >= ?", (-order["id"], midnight()))
 
 
+def begun(order, but=""):
+    """How many runs of today got to work, another one left out. running.turn() marks each with the condition it met."""
+    return len([run for run in started(order) if "met" in run["options"] and run["client_id"] != but])
+
+
 def today(order):
-    """How many runs of today count. One that still waits to hear whether it meets the condition does not yet."""
-    return len([run for run in started(order) if not order["only_if"] or run["options"].get("met") or run["state"] not in schedules.LIVE])
+    """How many runs of today count: those that got to work, and those sure to when there is no condition to meet."""
+    sure = [] if order["only_if"] else [run for run in started(order) if "met" not in run["options"] and run["state"] in schedules.LIVE]
+    return begun(order) + len(sure)
 
 
-def acted(order, event):
-    """Why this comes of what the order did itself, or ""."""
+def acted(order, event, but=""):
+    """Why this comes of what the order did itself, or "". What the run `but` did is left out."""
     since = time.time() - schedules.KEEP_DAYS * 86400
-    before = [each for each in store.acted_on(order["id"], event["kind"], event["about"], since) if each["tool"] in authority.OUTWARD]
+    before = [each for each in store.acted_on(order["id"], event["kind"], event["about"], since) if each["tool"] in authority.OUTWARD and each["run"] != but]
     if any(each["tool"] == authority.START and watchlist.state(each["ref"]) in watchlist.OPEN for each in before):
         return WHY["going"]
     return WHY["again"] if any(time.time() - each["at"] < COOL_S for each in before) else ""
