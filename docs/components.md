@@ -141,6 +141,7 @@ reference, `".file:name"` in the same folder:
   - `health records`, `(kinds, since, until)`: what a watch or phone recorded, for when he got up.
   - `last heard`, `()`: when he last spoke in the part's own conversation, or None.
   - `packs needed`, `(text, machine, state)`: the names of the packs a line needs for sure.
+  - `rows replaced`, `()`: a standby got rows from the main hub, so what a part keeps in memory of them is old.
   - `reminder`, `async (Notice)`: before a reminder that comes due goes out (hub/duereminders.py).
   - `start thread`, `(project, title, message, model, envs, key)`: starts work on the owner's code by itself.
   - `watches`, `(*states)`, and `watch`, `(thread_id)`: work outside the hub it keeps an eye on (hub/watchlist.py).
