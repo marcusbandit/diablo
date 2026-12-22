@@ -6,7 +6,7 @@ import { fill } from "../../lib/words";
 import { Icon } from "../../ui/Icon";
 import { Markdown } from "../../ui/Markdown";
 import { sentence } from "./ScheduleForm";
-import { whenWords } from "./when";
+import { plainLine, whenWords } from "./when";
 import { WORDS } from "./words";
 
 const S = WORDS.states;
@@ -72,7 +72,7 @@ export function RunRow({ run, zone, titled }: { run: ScheduleRun; zone: string; 
           ) : null}
         </div>
       ) : error || run.reply ? (
-        <p className="plan-run-line">{error || run.reply}</p>
+        <p className="plan-run-line">{error || plainLine(run.reply)}</p>
       ) : null}
     </li>
   );

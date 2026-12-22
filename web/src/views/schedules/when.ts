@@ -137,6 +137,15 @@ export function whenWords(at: Date, zone: string, now = new Date()): string {
   return `${dayWords(wall.date, wallNow(zone, now).date)} at ${wall.time}`;
 }
 
+/** One line of an answer without its Markdown marks. */
+export function plainLine(text: string): string {
+  return text
+    .replace(/\[([^\]]+)\]\([^)\s]*\)/g, "$1")
+    .replace(/(^|\s)(#{1,6}|>)\s+/g, "$1")
+    .replace(/\*\*|__|`+/g, "")
+    .trim();
+}
+
 /** "Every weekday at 08:00", as the hub words the cadence; "Once" for one that comes a single time. */
 export function repeatsWords(row: Pick<Schedule, "recurrence" | "repeats">): string {
   if (row.recurrence === "none") return WORDS.repeats.none;

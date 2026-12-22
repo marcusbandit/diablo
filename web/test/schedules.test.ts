@@ -1,7 +1,7 @@
 import type { Schedule } from "@diablo/hub";
 import { describe, expect, test } from "bun:test";
 import { parseRoute, routeHash } from "../src/lib/route";
-import { addDays, changeOf, draftOf, draftOfIdea, dueOf, emptyDraft, newOf, nextOn, repeatOf, repeatsWords, timed, wallNow, weekday, whenWords } from "../src/views/schedules/when";
+import { addDays, changeOf, draftOf, draftOfIdea, dueOf, emptyDraft, newOf, nextOn, repeatOf, repeatsWords, timed, wallNow, weekday, whenWords, plainLine } from "../src/views/schedules/when";
 
 const ZONE = "Europe/Copenhagen";
 const NOW = { date: "2026-12-22", time: "10:00" };
@@ -79,4 +79,9 @@ test("the cadence starts with a capital, and one that comes once says so", () =>
 
 test("the page has its own address", () => {
   expect(parseRoute(routeHash({ view: "schedules" }))).toEqual({ view: "schedules" });
+});
+
+test("a run's one line has no Markdown marks", () => {
+  expect(plainLine("Moved **14 notes**. Two left: - `ideas` - [train times](https://example.com/a)")).toBe("Moved 14 notes. Two left: - ideas - train times");
+  expect(plainLine("## Today 2 - 1 is 1")).toBe("Today 2 - 1 is 1");
 });
