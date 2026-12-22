@@ -24,7 +24,7 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import accent, agent, answers, answerwindow, autoship, brains, busy, cardwords, character, claudeauth, closing, coach, components, cutoffs, db, devices, duty, events, feelings, files, flights, furigana, grams, hearing, interview, intro, jev, llm, load, lockguard, memory, modules, needs, newthread, personas, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, stt, sumup, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting
+from . import accent, agent, answers, answerwindow, artifacts, autoship, brains, busy, cardwords, character, claudeauth, closing, coach, components, cutoffs, db, devices, duty, events, feelings, files, flights, furigana, grams, hearing, interview, intro, jev, llm, load, lockguard, memory, modules, needs, newthread, personas, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, stt, sumup, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting
 from . import backup, cues, fleet, transcripts
 from . import notices
 from . import owner
@@ -126,6 +126,9 @@ class ChatIn(BaseModel):
     # The id of an earlier message in the same conversation that this line replies to. The hub keeps
     # the link in meta.reply_to and hands the brain the original in full (hub/replies.py).
     reply_to: Optional[int] = None
+    # The artifact this line was written beside: {"id", "version", "selection", "error", "line"}, all but the id optional.
+    # The hub keeps it in meta.about and tells the brain what it is (hub/artifacts.py, about).
+    artifact: Optional[dict] = None
     # From the ears: what they caught of a line of his that a crash cut off and nobody answered. This line is his own
     # message and is answered on its own by the brain, with that one beside it (hub/followup.py, caught_note): no quick
     # path takes it, so the caught words always reach the brain.
@@ -922,9 +925,10 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
                 replied = replies.resolve(body.reply_to, lambda found: in_section(found, section["id"]))
             except replies.Problem as problem:
                 raise HTTPException(status_code=problem.status, detail=problem.detail)
+        beside = written_beside(body, question, edited, again, section)
         out = await chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, on_intro=on_intro, on_cover=on_cover, arrived=arrived,
                               text=text, attached=attached, section=section, source=source, edited=edited,
-                              again=again, question=question, replied=replied, joins=joins, written=written)
+                              again=again, question=question, replied=replied, beside=beside, joins=joins, written=written)
         practised = out.get("backend") == practice.KIND and out.get("verdict") != "ended"
         return with_visuals(await practice_after(out, body, source, section))
     finally:
@@ -966,9 +970,31 @@ def folded_out(his, section, reply_id):
             "threads": [], "persona": (his["meta"] or {}).get("persona") or personas.DIABLO, "answered_by": reply_id}
 
 
+def written_beside(body, question, edited, again, section):
+    """The artifact a line is about, or None. An edit and an answer again keep the one of the first time, and what
+    the answers they take the place of made of it is not built on."""
+    first = question if question is not None else (edited if body.artifact is None else None)
+    if first is not None:
+        kept = (first["meta"] or {}).get("about")
+        try:
+            return artifacts.about(kept, () if not kept else [again] if again is not None else
+                                   db.section_messages(section["id"], first["id"], 500, MAIN_SOURCES))
+        except artifacts.ArtifactProblem:
+            return None
+    try:
+        return artifacts.about(body.artifact)
+    except artifacts.ArtifactProblem as problem:
+        raise HTTPException(status_code=problem.status, detail=str(problem))
+
+
+def desk_is_shut(origin):
+    """Whether a turn from here is one the private tools are refused on, for the lock or for viewers."""
+    return bool(lockguard.kind_of(origin)) and streamer.on() or lockguard.for_turn(origin).restricted
+
+
 @liveturns.closing
 async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, *, arrived, text, attached,
-                    section, source, edited, again, question, replied=None, on_intro=None, on_cover=None, joins=None,
+                    section, source, edited, again, question, replied=None, beside=None, on_intro=None, on_cover=None, joins=None,
                     written=None):
     """The turn itself, once run_chat knows the request is good and holds its client id."""
     answering = None
@@ -983,7 +1009,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     came = await line_origin(body, caller, source, attached)
     LINE_ORIGIN.set(came if question is None else None)
     plain_line = picking is None and question is None and edited is None and not attached and replied is None and conv == brains.MAIN \
-        and not body.continues and not body.caught and written is None
+        and not body.continues and not body.caught and written is None and beside is None
     if plain_line or body.practice and picking is None and question is None and edited is None and replied is None:
         practised = await practice_turn(text, body, source, aloud)
         if practised is not None:
@@ -1010,7 +1036,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
             return confirmed
         if to is None or questions.theirs(proactive.pending_offer(), to):
             proactive.withdraw()
-    if picking is None and question is None and edited is None and not attached and replied is None and not body.continues and not body.caught:
+    if picking is None and question is None and edited is None and not attached and replied is None and not body.continues and not body.caught and beside is None:
         quick = await new_thread_turn(conv, text, body, caller, source, section, commands=not quiet, window=window or picked, to=to, answers=written is None)
         if quick is not None:
             return quick
@@ -1024,7 +1050,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
                                          always=bool(picking[3]) if len(picking) > 3 else False)
         except questions.Problem as problem:
             raise HTTPException(status_code=problem.status, detail=problem.detail)
-    elif question is None and edited is None and not attached and not body.continues and not body.caught:
+    elif question is None and edited is None and not attached and not body.continues and not body.caught and beside is None:
         found, verdict = await answering_mod.match(conv, text, judged=source in interview.HIS,
                                                    spoken=spoken_turn(source, body.persona), to=body.persona or (aloud.persona if aloud is not None else None) or picked,
                                                    about=(replied.get("text") if replied is not None else aloud.question if aloud is not None else "") or "",
@@ -1039,6 +1065,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     else:
         addressed = body.persona or (aloud.persona if aloud is not None and answering is None else None)
         persona = (joins.where.get("persona") if joins is not None else None) or picked or (None if answering is not None else replies.persona_for(replied, words, addressed)) or \
+            (personas.valid(beside["persona"]) if beside is not None and answering is None and not personas.valid(addressed)
+             and not personas.named(words) else None) or \
             questions.answer_persona(answering, words, addressed, spoken=spoken_turn(source, addressed))
     if question is not None:
         user_id = question["id"]
@@ -1054,6 +1082,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
             meta_in["attachments"] = [files.public(record) for record in attached]
         if replied is not None:
             meta_in["reply_to"] = replies.link(replied)
+        if beside is not None:
+            meta_in["about"] = beside["link"]
         user_id = db.add_message(source, "user", text, with_origin(meta_in))
     withdrawn = []
     if edited is not None:
@@ -1099,6 +1129,9 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         notes = list(notes or []) + [place]
     if replied is not None:
         notes = list(notes or []) + [replies.note(replied, persona)]
+    if beside is not None:
+        shut = await asyncio.to_thread(desk_is_shut, origin)
+        notes = list(notes or []) + [beside["closed" if shut else "note"]]
     if attached:
         file_notes, file_images = files.for_turn(attached, text)
         notes = list(notes or []) + file_notes
@@ -1132,6 +1165,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
                                 **({"his_line": watched or True} if his_line else {}),
                                 **({"continues": before_it["id"]} if before_it else {}),
                                 **({"unsaid": unsaid, "on_cover": on_cover} if unsaid is not None else {}),
+                                **({"needs": ("artifacts",)} if beside is not None else {}),
                                 **({"answers": answering or aloud} if answering is not None or aloud is not None else {}),
                                 **({"on_say": early} if early else {}),
                                 **({"on_text": live.writer} if live.writer is not None else {}),
