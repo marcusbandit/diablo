@@ -3,7 +3,7 @@
 import json
 import re
 
-from hub import artifacts
+from hub.parts.artifacts import artifacts
 from hub.parts.artifacts.tool import announce
 
 TIMER = """<style>

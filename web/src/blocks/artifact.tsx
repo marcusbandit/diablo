@@ -8,7 +8,7 @@ import { arr, type BlockProps } from "./core";
 
 export const KIND_ICONS: Record<string, string> = { html: "web", markdown: "page", svg: "picture", chart: "insights", table: "table", code: "code" };
 
-/** An artifact in a reply (hub/artifacts.py). A tap opens it beside the chat, as the version that reply made.
+/** An artifact in a reply (hub/parts/artifacts/artifacts.py). A tap opens it beside the chat, as the version that reply made.
  * A block with no artifact behind it is a finished build. */
 export function ArtifactBlock({ block }: BlockProps) {
   const open = useOpenArtifact();

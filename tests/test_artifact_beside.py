@@ -11,7 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_replies import ReplyCase
 
-from hub import artifacts, context, db, hisline, personas, server
+from hub import context, db, hisline, personas, server
+from hub.parts.artifacts import artifacts
 
 PAGE = "<h1>Tea timer</h1>\n<script>start()</script>"
 
