@@ -34,6 +34,34 @@ over. The primary skips a version it already has. When both boxes saved a versio
 under the next one, so both stay, and the replies that name it are renumbered. Title, pin and delete mark each keep their
 newest change. The standby takes a fresh copy only after the primary took every one; until then it stays draining.
 
+## The sandbox
+
+An `html` artifact runs its scripts in a frame that cannot reach the hub, the token, the app around it or the network
+(web/src/lib/sandbox.ts). Three layers hold it:
+
+- The frame has an opaque origin: `sandbox="allow-scripts allow-forms"` and never `allow-same-origin`. It cannot read the
+  app's storage or page, open a window, show a dialog, download or move the tab.
+- The page's own policy stands in front of everything the page brings. Nothing loads and nothing is sent; pictures and
+  fonts work as data in the page.
+- The app's policy in web/index.html, `frame-src 'none'`, stops the frame from going to another address. A page's own
+  policy does not cover that.
+
+Two things get past all of that. Firefox reads ahead in a page's source and fetches a `srcset` before the policy holds, so
+in any browser but Chrome a script writes the page into the frame once the policy is there. An error then comes without its
+line. And Chrome lets a `<link>` connect early or prerender whatever a policy says, and WebRTC sends packets of its own. So no
+link element and no frame can exist in the page: its source is rewritten, and a script that starts before the page's own does
+the same for whatever its scripts make. That last part is a net, not a wall. What a page could send through a hole in it is
+what the page itself holds, since the first three layers keep everything else out of its reach.
+
+The page gets a `localStorage` that forgets when it closes. It tells the app about errors and about clicked links. The app
+reads both as a stranger's words: an error is only quoted, and a link opens only after the owner saw its address.
+
+A drawing, and an `html` block in a chat, get the same frame with no scripts at all. A script that never ends can freeze the
+tab in a browser that runs the frame in the app's own process, so a page starts only when its artifact is opened.
+
+`web/test/sandbox.py` runs hostile pages in Chrome and in Firefox and listens at the socket for anything that gets out.
+CI runs it. None of this needs https.
+
 ## The brain's side
 
 The tools are `artifact_create`, `artifact_update`, `artifact_read`, `artifact_find`, `artifact_show` and
