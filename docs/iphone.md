@@ -49,10 +49,10 @@ Everything after that is ready: the workflow builds, signs and sends the app to 
    Admin role. Copy the Issuer ID and the Key ID, and download the .p8 file. It can be downloaded once.
 6. Put the four values in the repo's secrets, from the folder with the file:
 
-       gh secret set APPLE_TEAM_ID
-       gh secret set APPLE_ISSUER_ID
-       gh secret set APPLE_KEY_ID
-       gh secret set APPLE_KEY_P8 < AuthKey_XXXXXXXXXX.p8
+       gh secret set APPLE_TEAM_ID -R marcusbandit/diablo
+       gh secret set APPLE_ISSUER_ID -R marcusbandit/diablo
+       gh secret set APPLE_KEY_ID -R marcusbandit/diablo
+       gh secret set APPLE_KEY_P8 -R marcusbandit/diablo < AuthKey_XXXXXXXXXX.p8
 
 7. On GitHub open Actions, iphone, Run workflow, tick the box for a real iPhone and press "Run workflow".
 8. When the build shows under TestFlight in App Store Connect, make a group under Internal Testing and
