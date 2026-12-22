@@ -1435,7 +1435,7 @@ async def close_all():
 
 async def keep_warm():
     """Keep the main session spawned and current so a message never pays the cold start."""
-    if backend() != "claude" or lock(MAIN).locked() or not standby.serving():
+    if backend() != "claude" or lock(MAIN).locked() or not standby.serving() or not executable("claude"):
         return
     await asyncio.to_thread(t3link.mcp_servers)
     background(asyncio.to_thread(t3link.refresh_tools))
