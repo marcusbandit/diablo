@@ -1,0 +1,152 @@
+"""diablo-browser: the browser of Diablo's own, for his hub alone (docs/browser.md).
+
+systemd holds the port and starts this on the first request (diablo-browser.socket). After IDLE_S without one it
+closes the browser and ends, so an unused browser takes no memory. Every request carries the key the hub got when it was
+set up. Nothing of a page is logged.
+"""
+
+import asyncio
+import contextlib
+import hashlib
+import hmac
+import logging
+import os
+import socket
+import sys
+import time
+from pathlib import Path
+
+import uvicorn
+from starlette.applications import Starlette
+from starlette.responses import JSONResponse, Response
+from starlette.routing import Route
+
+from .window import Trouble, Window, program
+
+log = logging.getLogger("diablo.browser")
+
+IDLE_S = float(os.environ.get("DIABLO_BROWSER_IDLE_S") or 600)
+HOME = Path(os.environ.get("DIABLO_BROWSER_HOME") or Path.home() / ".local/state/diablo-browser")
+KEY = "x-browser-key"
+BODY_BYTES = 256 * 1024
+WHO_CHARS = 120
+
+
+def version(folder=None):
+    """What these files are, so the hub sees when it has newer ones."""
+    folder = Path(folder or Path(__file__).resolve().parent)
+    found = hashlib.sha256()
+    for path in sorted(each for each in folder.iterdir() if each.is_file() and each.suffix in (".py", ".sh", ".txt", ".socket", ".service")):
+        found.update(path.name.encode() + b"\0" + path.read_bytes() + b"\0")
+    return found.hexdigest()[:16]
+
+
+class Desk:
+    """The routes, and when one was last used."""
+
+    def __init__(self, window, key, clock=time.monotonic):
+        self.window, self.key, self.clock = window, key, clock
+        self.used, self.inside = clock(), 0
+        self.version = version()
+        self.app = Starlette(routes=[
+            Route("/health", self.answered(self.health)),
+            Route("/start", self.answered(self.start), methods=["POST"]),
+            Route("/open", self.answered(self.open), methods=["POST"]),
+            Route("/read", self.answered(self.read), methods=["POST"]),
+            Route("/look", self.answered(self.look), methods=["POST"]),
+            Route("/close", self.answered(self.close), methods=["POST"]),
+            Route("/stop", self.answered(self.stop), methods=["POST"]),
+        ])
+
+    def answered(self, work):
+        async def route(request):
+            if not self.key or not hmac.compare_digest(request.headers.get(KEY, "").encode(), self.key.encode()):
+                return JSONResponse({"problem": "key"}, status_code=403)
+            self.inside += 1
+            try:
+                said = {}
+                if request.method == "POST":
+                    if int(request.headers.get("content-length") or 0) > BODY_BYTES:
+                        return JSONResponse({"problem": "address"}, status_code=413)
+                    said = await request.json()
+                found = await work(said if isinstance(said, dict) else {})
+                return found if isinstance(found, Response) else JSONResponse(found)
+            except Trouble as trouble:
+                return JSONResponse({"problem": trouble.code, "detail": trouble.detail}, status_code=409)
+            except ValueError:
+                return JSONResponse({"problem": "address"}, status_code=400)
+            finally:
+                self.inside -= 1
+                self.used = self.clock()
+
+        return route
+
+    @staticmethod
+    def who(said):
+        return str(said.get("who") or "main")[:WHO_CHARS]
+
+    async def health(self, said):
+        return {"version": self.version, "program": bool(program()), "running": self.window.running, "pages": len(self.window.tabs)}
+
+    async def start(self, said):
+        """Starts the browser, which shows that it runs here."""
+        await self.window.start()
+        return await self.health(said)
+
+    async def open(self, said):
+        return await self.window.open(self.who(said), said.get("address"))
+
+    async def read(self, said):
+        tab = await self.window.tab(self.who(said))
+        async with tab.lock:
+            return await self.window.read(tab, int(said.get("part") or 1), str(said.get("find") or "")[:200])
+
+    async def look(self, said):
+        tab = await self.window.tab(self.who(said))
+        async with tab.lock:
+            return Response(await self.window.look(tab, bool(said.get("whole"))), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+    async def close(self, said):
+        await self.window.close(self.who(said))
+        return {"closed": True}
+
+    async def stop(self, said):
+        await self.window.stop()
+        return {"stopped": True}
+
+    def idle(self, after=None):
+        return not self.inside and self.clock() - self.used > (IDLE_S if after is None else after)
+
+
+async def run(desk, listening):
+    server = uvicorn.Server(uvicorn.Config(desk.app, log_level="warning", access_log=False, lifespan="off", timeout_graceful_shutdown=5))
+
+    async def leave():
+        kept = desk.used
+        while not desk.idle():
+            await asyncio.sleep(min(15, max(IDLE_S / 4, 0.2)))
+            if kept != desk.used:
+                kept = desk.used
+                await desk.window.keep()
+        server.should_exit = True
+
+    leaving = asyncio.create_task(leave())
+    try:
+        await server.serve(sockets=[listening])
+    finally:
+        leaving.cancel()
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(desk.window.stop(), 15)
+
+
+def main():
+    logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stderr)
+    logging.getLogger("diablo.browser").setLevel(logging.INFO)
+    key = (HOME / "key").read_text().strip()
+    if int(os.environ.get("LISTEN_FDS") or 0) < 1:
+        sys.exit("diablo-browser is started by diablo-browser.socket")
+    asyncio.run(run(Desk(Window(HOME), key), socket.socket(fileno=3)))
+
+
+if __name__ == "__main__":
+    main()
