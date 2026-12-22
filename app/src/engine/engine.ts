@@ -7,6 +7,7 @@ import { emptyWatch, LOAD_EVERY_MS, loaded, missed, reached, readWatch, restarti
 import { flush, judge, turnMessages, type Verdict } from "./outbox";
 import { hubList, hubUrl, readPairing } from "./pair";
 import { newClientId, Store, type Device, type Outgoing } from "./store";
+import { Talks } from "./talks";
 import { S } from "../strings";
 import { arrived, elsewhere, hidden, left, reach, said, seenTo, startAt, type Arrival, type Mark } from "./unread";
 import type { WebTouch, WebView, AppRelease, ApprovalRule, Attached, CameraStatus, ChatReply, ClaudeAuth, Block, BusyTurn, Fact, FactDetail, HubEvent, LiveWords, MemoryExport, MemoryFact, MemoryPage, Message, Need, Leaving, Question, Reason, Reminder, ReplyLink, Resolved, Section, Task, Trip } from "./wire";
@@ -204,6 +205,7 @@ const visible = (s: Section) => !s.deleted && (!s.hidden || s.id === MAIN);
 export class Engine {
   /** Called when the hub asks the phone to report its status and location now. */
   onPhoneRequest: (() => void) | null = null;
+  readonly talks = new Talks();
   private store!: Store;
   private token: string | null = null;
   private listeners = new Set<() => void>();
@@ -1181,6 +1183,28 @@ export class Engine {
     return this.hub && this.token ? this.hub.webStream(conv, hold) : null;
   }
 
+  async sayInTalk(id: string, text: string): Promise<Failed | null> {
+    return this.inTalk((hub) => hub.sayInTalk(id, text));
+  }
+
+  async endTalk(id: string): Promise<Failed | null> {
+    return this.inTalk((hub) => hub.endTalk(id));
+  }
+
+  private async inTalk(work: (hub: Hub) => Promise<void>): Promise<Failed | null> {
+    const hub = this.hub;
+    if (!hub) return { error: S.talking.away, status: 0 };
+    try {
+      await work(hub);
+      return null;
+    } catch (error) {
+      const status = error instanceof HubError ? error.status : 0;
+      return { error: status && error instanceof Error ? error.message : S.talking.away, status };
+    } finally {
+      void this.talks.load(hub);
+    }
+  }
+
   /** Where a stored file lives, with the token header, or null unpaired. */
   file(id: string): { uri: string; headers: Record<string, string> } | null {
     return this.hub?.file(id) ?? null;
@@ -1346,6 +1370,7 @@ export class Engine {
     if (device && this.o.learnHubs) this.store.setHubs(unique([...this.store.hubs, device.hub]));
     this.pairings += 1;
     this.stopStream();
+    this.talks.clear();
     await this.store.forgetAll();
     await this.forget(true);
     this.set({ device: null, hubs: this.hubs(), link: "unpaired", answered: [] });
@@ -1380,6 +1405,7 @@ export class Engine {
   /** The hub stopped knowing this device: what it sent goes from here, and what he has not sent waits for a new pairing. */
   private refuse(hub: Hub) {
     this.stopStream();
+    this.talks.clear();
     if (!hub.standby && this.state.link !== "refused") void this.forget(false);
   }
 
@@ -1496,6 +1522,7 @@ export class Engine {
       if (this.token) void this.syncLoad(hub, back);
       this.set({ link: "online", hub: hub.base, pairing: this.state.pairing.error ? { ...this.state.pairing, error: null } : this.state.pairing });
       this.listen(hub);
+      void this.talks.load(hub);
       void this.keepAhead(hub);
     } catch (error) {
       const status = error instanceof HubError ? error.status : 0;
@@ -2040,6 +2067,10 @@ export class Engine {
       }
       case "live_words":
         this.hearLive(event as LiveWords);
+        break;
+      case "dialogue":
+      case "calls":
+        void this.talks.load(hub);
         break;
       case "coach":
         this.set({ practiceTick: this.state.practiceTick + 1 });

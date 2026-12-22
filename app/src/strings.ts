@@ -629,6 +629,22 @@ export const S = {
     enter: "Enter",
   },
 
+  talking: {
+    with: { call: (name: string) => `On the phone with ${name}`, meeting: (name: string) => `In ${name}` } as Record<string, (name: string) => string>,
+    before: { call: (name: string) => `Calling ${name}`, meeting: (name: string) => `Joining ${name}` } as Record<string, (name: string) => string>,
+    over: { call: (name: string) => `The call with ${name} is over`, meeting: (name: string) => `${name} is over` } as Record<string, (name: string) => string>,
+    you: "Your words",
+    they: "They",
+    someone: "Someone",
+    say: "Say this",
+    field: "A line for Diablo to say",
+    end: { call: "Hang up", meeting: "Leave" } as Record<string, string>,
+    newest: "Newest line",
+    forgotten: "The words are deleted",
+    away: "I can't reach the hub, sir.",
+    gone: "This talk is gone, sir.",
+  },
+
   /** The room camera, live. */
   camera: {
     title: "Camera",

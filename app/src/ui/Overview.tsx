@@ -31,6 +31,7 @@ import { GroceriesPanel, RemindersPanel, TripPanel, UsagePanel, WorkPanel } from
 import { EarsToggle } from "./Ears";
 import { Alert, Basket, Bell, Book, Briefcase, Calendar, Camera, Cutlery, Dumbbell, Meter, Plane, Power, Sliders, Torii } from "./Icon";
 import { PersonaSwitch } from "./PersonaSwitch";
+import { LiveStrip } from "./Talking";
 import { offered, UpdateOffer, WhatChanged } from "./Update";
 
 const tabular = { fontVariant: ["tabular-nums"] } as const;
@@ -194,6 +195,7 @@ export function Overview({ variant, go, open = false, close }: { variant: "drawe
     return (
       <View style={{ flex: 1, paddingTop: insets.top, paddingBottom: insets.bottom }}>
         {header}
+        <LiveStrip go={go} />
         <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: space(2), paddingBottom: space(2) }}>{rows}</ScrollView>
         <View style={{ paddingHorizontal: space(2), paddingBottom: space(2) }}>{footer}</View>
       </View>

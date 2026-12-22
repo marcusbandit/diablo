@@ -251,6 +251,28 @@ export type WebTouch =
   | { do: "back" | "reload" }
   | { do: "answer"; yes: boolean };
 
+export type TalkLine = { id: number; at: number; who: "they" | "he" | "owner" | "note"; name: string; text: string };
+
+export type TalkNow = { who?: TalkLine["who"]; name?: string; text?: string };
+
+export type Talk = {
+  id: string;
+  kind: string;
+  title: string;
+  about: string;
+  language: string;
+  state: "open" | "over";
+  created: number;
+  began: number | null;
+  ended: number | null;
+  why: string;
+  result: string;
+  kept: boolean;
+  live: boolean;
+  now: TalkNow;
+  lines: TalkLine[];
+};
+
 /** The room camera as the hub sees it: `away` when the box it hangs on does not answer. */
 export type CameraState = "idle" | "starting" | "live" | "no_camera" | "failed" | "off" | "away";
 export type CameraStatus = { state: CameraState; on?: boolean; detail?: string; host?: string; rotate?: number; size?: string; view?: string; vision_age_s?: number | null };
