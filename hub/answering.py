@@ -299,6 +299,14 @@ def record(question, verdict, text, source):
         return None
 
 
+def elsewhere_note(question):
+    """The note on a turn whose line would answer a card that counts only from a device he paired or his Telegram."""
+    if not questions.barred(question):
+        return None
+    return (f"[question {question['id']} is still open: he can answer it only on his phone, in the web app or in Telegram, not by voice "
+            "at the desk. When this line is his answer to it, tell him so.]")
+
+
 def still_open_note(question, verdict):
     """The note on a turn whose line left the question open."""
     if verdict is None or verdict.answers or question is None or verdict.by == "unjudged":

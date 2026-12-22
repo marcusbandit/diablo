@@ -1,3 +1,5 @@
+import type { Approval } from "@diablo/hub";
+import { ApprovalDetail } from "../ui/ApprovalDetail";
 import { useEffect, useState } from "react";
 import { Icon } from "../ui/Icon";
 import { CodeBlock } from "../ui/Markdown";
@@ -179,6 +181,7 @@ export function Question({ block }: BlockProps) {
         <p className="qtext">{str(block.question)}</p>
         {pending ? (
           <>
+            <ApprovalDetail approval={block.approval as Approval | null} />
             <ol className="qopts">
               {options.map((o, i) => {
                 const on = picked.includes(i);

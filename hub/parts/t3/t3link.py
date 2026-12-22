@@ -209,7 +209,7 @@ def live_urls(urls):
     return {url for url in urls if _reach[url][1]}
 
 
-def mcp_servers():
+def mcp_servers(session=None):
     servers = {}
     now = time.time()
     data = load()
