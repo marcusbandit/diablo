@@ -17,8 +17,7 @@ from . import gateway, hooks
 from .words import CARD
 
 router = APIRouter()
-opened = APIRouter()
-opened.include_router(gateway.opened)
+opened = gateway.opened
 READ_S = 10
 ANSWERS = {hooks.UNSIGNED: (401, "the signature does not match"), hooks.BUSY: (429, "too many calls"), hooks.GONE: (404, "Not Found"),
            hooks.FAILED: (503, "try again")}
