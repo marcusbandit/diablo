@@ -10,7 +10,7 @@ Sounds that come out wrong, such as an r or an f, are not measured, so nothing i
 
 from statistics import median
 
-from . import answers
+from ... import answers
 from .practice_lines import vary
 from .practice_tones import FIX, LINES, OFF
 

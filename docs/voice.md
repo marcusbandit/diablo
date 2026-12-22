@@ -293,7 +293,7 @@ a pick or a new default, is heard on the very next spoken reply.
 Two things decide it: his green words say which Japanese Diablo and Milim may use, and his level says how
 much of it and in what shape (hub/japanese.py).
 
-**Only green words.** Every word has one colour, worked out in hub/green.py from his tries and nothing else:
+**Only green words.** Every word has one colour, worked out in hub/parts/practice/green.py from his tries and nothing else:
 
 | Colour | What it means |
 |---|---|
@@ -306,7 +306,7 @@ Neither a level nor time passing makes a word green, any number of right answers
 day, saying a word after the voice proves nothing either way, nor does a right guess after he said he did not know it or a right answer moments after he was told, and a green word he misses, by ear or
 saying it himself, is red until it has earned green again. Outside
 practice the two use green words only, in replies and in the intro line, and the phrases of
-hub/practice_words.py made of nothing but green words and particles. Two things are free of it: when he
+hub/parts/practice/practice_words.py made of nothing but green words and particles. Two things are free of it: when he
 asks for Japanese or what a word means, and practice itself. When he speaks Japanese first, the words he
 just used may be said back too. With no green word that fits, the reply is English.
 
@@ -336,7 +336,7 @@ open a line, such as もちろん, and any other Japanese its writer adds is cut
 
 ## Coach mode
 
-Coach mode is Japanese practice by voice that runs by itself (hub/practice.py). He turns it on and off
+Coach mode is Japanese practice by voice that runs by itself (hub/parts/practice/practice.py). He turns it on and off
 by saying so ("let's practice Japanese", "stop"), in the app's Japanese room, or with the switch
 in its settings, which writes `japanese.coach` (`on` or `off`). It asks one question at a time and goes
 on to the next until he stops it.
@@ -349,7 +349,7 @@ and the practice question is asked again after the reply.
 There are four kinds of question, most of them listening: what a line means, say it after me, say this in
 Japanese, and a small question in Japanese to answer in Japanese.
 
-**It is a talk, not a test** (hub/tutor.py, #656). What he says to a question gets a reply to what he said: a whole sentence is
+**It is a talk, not a test** (hub/parts/practice/tutor.py, #656). What he says to a question gets a reply to what he said: a whole sentence is
 understood, a joke is played along with, a question is answered, a complaint is owned and something changes. One
 model turn reads the last lines of the session, the open question, the word that comes next, how the word stands,
 words he has, and every way the recognisers wrote down his line. It gives what he most likely said, whether that
@@ -391,7 +391,7 @@ Opus writes the best replies and is too slow for talk. `python -m evals.tutor` o
 lines of the same kinds, with `--model` to try another. With the harder lines of 2026-12-14 the default got 79 of 81, median 0.70 s,
 nine in ten within 1.5 s.
 
-**Every question has a scene** (hub/practice_scenes.py, `teaching.scene`). He is in a shop, with a friend or in the rain, and
+**Every question has a scene** (hub/parts/practice/practice_scenes.py, `teaching.scene`). He is in a shop, with a friend or in the rain, and
 the word has one clear form there. A bare word whose form hangs on what is counted or who is spoken to is never asked
 for. The scenes a word has had are kept for the session, and it gets another one the next time. Any answer right for the question as asked counts, another word for the same too, which marks nothing.
 
@@ -436,7 +436,7 @@ and level:
 `[soft tone]` calms no more than `[calm]` and is much quieter, so `[calm]` it is.
 
 **A plain answer is judged here, with no model.** What counts as right is known before a question is asked: the lines in
-hub/practice_words.py carry every meaning a beginner could rightly give, and hub/answers.py knows the
+hub/parts/practice/practice_words.py carry every meaning a beginner could rightly give, and hub/answers.py knows the
 fillers around them, near spellings and what speech to text makes of them. Japanese he says is
 matched by its sound. The reply to a right answer and the next question are made with the question
 itself (`ahead`), so the ears have their audio before he answers. The tutor's turn on anything else starts as
@@ -455,8 +455,8 @@ whether it is right; if not, he gets the answer as a near miss, still with nothi
 a short sentence with it. Asked for a sentence, he always gets one: while the
 question is open it is the Japanese alone, or the English alone when the Japanese is asked for, so it never holds the
 answer, and after that both. A word he is asked to repeat always comes with its meaning. The aids are made
-ahead, so none of this waits for a model (hub/teaching.py): those of the everyday words are in
-hub/practice_aids.py, Opus writes those of any other word he has met in the background and the hub keeps
+ahead, so none of this waits for a model (hub/parts/practice/teaching.py): those of the everyday words are in
+hub/parts/practice/practice_aids.py, Opus writes those of any other word he has met in the background and the hub keeps
 them in `coach_aids`, and until it has, a practice line with the word in it or a plain frame stands in.
 
 **A missed word comes back** after a minute and a half, and when he has it then, once more five minutes later
@@ -500,7 +500,7 @@ any of it: a line it does not know, or reads another way than the practice line,
 off, how to put it right and the line said right, and is asked to say it once more: docs/pronunciation.md. It marks no word,
 and no question waits for it.
 
-**Every question says what it wants.** The lines for each kind (hub/practice_lines.py) say in words whether
+**Every question says what it wants.** The lines for each kind (hub/parts/practice/practice_lines.py) say in words whether
 the English meaning or the Japanese is asked for, the first time and every time after: a repeat, a hint, a long
 quiet, a return from another topic. One that the tutor wrote without naming the language gets "In English." or "In Japanese." after it. A bare word with a question mark sounds the same for both, so there is none.
 
@@ -518,7 +518,7 @@ and the next question, and so does a fourth round of anything else: a hum, a mom
 could be made of. The word comes back later; it is
 marked as missed only when he gave a wrong answer or said he does not know it.
 
-**Which words come** is spaced repetition, in the background (hub/coach.py). Each word has one card for
+**Which words come** is spaced repetition, in the background (hub/parts/practice/coach.py). Each word has one card for
 hearing it and one for saying it (`japanese_cards`): when it is due, and how often he got it right and wrong. A right answer moves a card up a box, and it comes back after 1,
 2, 4, 8, 16, 32 and then 64 days, two boxes when he used the word in a sentence of his own; a missed one drops to the first box and comes back after 20 hours.
 He works on five new or red words at a time (`coach.working()`), red ones that are due first, and the next one joins when

@@ -9,7 +9,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import claudeauth, db, hooknames, models, practice, route, settings, threads
+from hub import claudeauth, db, hooknames, models, route, settings, threads
+from hub.parts.practice import practice
 from hub.parts.mail import mailbox
 
 ROOT = Path(__file__).resolve().parent.parent

@@ -4,7 +4,7 @@ Asked for on 2026-12-14: practice that talks like a person. A judge that only sa
 follow a whole sentence, a question, a joke or a complaint, so the model gets the conversation so far, the open
 question, every reading of what he said, and the word that comes next, and writes the reply itself. With it comes
 what code needs: whether his line answers the question, which words he used rightly, which he does not know, and
-whether to go on. Code keeps the rest (hub/practice.py): which word is next, what is recorded, when it ends.
+whether to go on. Code keeps the rest (hub/parts/practice/practice.py): which word is next, what is recorded, when it ends.
 
 What the model says is checked before it is used. usable() makes a line fit to be said: calm, short, with no dash
 and no romaji. opens() says whether its question can be asked as it is: one for a meaning holds the word, and one for
@@ -30,7 +30,7 @@ import time
 
 import httpx
 
-from . import answers, furigana, personas, romaji, settings, threads, usage
+from ... import answers, furigana, personas, romaji, settings, threads, usage
 
 logger = logging.getLogger("diablo.hub.tutor")
 

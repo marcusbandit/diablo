@@ -1,5 +1,5 @@
 """An example sentence and something to remember it by for each everyday word, said when he misses the word
-(hub/teaching.py).
+(hub/parts/practice/teaching.py).
 
 A row is (word, sentence, its English, tip). The sentence holds the word exactly as it is written here and is short
 enough to take in by ear. The tip hangs the word on an English sound or on what it is made of.

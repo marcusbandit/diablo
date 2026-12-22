@@ -9,7 +9,8 @@ them. practice.py reads both when a session starts (start()) and honours them fo
 The level samples come from the language's profile, so a second language shows its own.
 """
 
-from . import answers, coach, japanese, lang, settings
+from ... import answers, japanese, lang, settings
+from . import coach
 
 LENGTH = "practice.length"
 KINDS = "practice.kinds"

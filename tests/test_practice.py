@@ -12,7 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import answers, coach, db, devices, duty, events, green, practice, practice_aids, practice_lines, practice_scenes, practice_words, proactive, server, settings, teaching, tutor
+from hub import answers, db, devices, duty, events, proactive, server, settings
+from hub.parts.practice import coach, green, practice, practice_aids, practice_lines, practice_scenes, practice_words, teaching, tutor
 from hub.parts.practice import said as practicesaid
 from hub.parts.practice import pitch
 from hub.parts.practice import store as practicestore

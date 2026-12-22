@@ -4,11 +4,11 @@ The owner asked on 2026-12-11 for a coach that trains his ear more than his read
 flashcards behind it in place of the levels, kept entirely in the background. Every word has two
 cards, one for hearing it and one for saying it, since knowing a word when it is said and finding it
 yourself are two skills. How well he has a word is its colour, new, red, yellow or green, and that
-comes from his tries alone (hub/green.py).
+comes from his tries alone (hub/parts/practice/green.py).
 
 The schedule is a Leitner box: a card he gets right moves up a box and comes back after DAYS[box - 1]
 days, a card he misses drops to box 0 and comes back after MISSED_S, the next day or so; a right answer
-before a card is due leaves it where it is. Practice (hub/practice.py) works on WORKING new or red words at
+before a card is due leaves it where it is. Practice (hub/parts/practice/practice.py) works on WORKING new or red words at
 a time (working()), reviews the other words that are due in between, and brings new words in as fast as pace()
 allows for how he is doing. How long and how hard a line may be follows from his green words (reach()). Every
 try is a row in japanese_tries, every card a row in japanese_cards and every word's reading and
@@ -33,8 +33,9 @@ import re
 import threading
 import time
 
-from . import db, furigana, green, japanese, lang, owner, practice_words, romaji, settings
-from .parts.practice import store
+from ... import db, furigana, japanese, lang, owner, romaji, settings
+from . import green, practice_words
+from . import store
 
 logger = logging.getLogger("diablo.hub.coach")
 
@@ -101,7 +102,7 @@ def _side(how):
 
 def from_tries(word, tries, said_wrong=0):
     """The cards a word has earned, by playing its tries again. said_wrong is how many spoken misses its
-    card for saying it knows of; the ones before those do not count (hub/green.py)."""
+    card for saying it knows of; the ones before those do not count (hub/parts/practice/green.py)."""
     cards = {}
     for one in green.counted(tries, said_wrong):
         how, right = _side(one["how"]), bool(one["right"])
@@ -118,7 +119,7 @@ def from_tries(word, tries, said_wrong=0):
 
 
 def _bank_words():
-    """The words of the practice lines that ship with the hub, as hub/green.py compares them."""
+    """The words of the practice lines that ship with the hub, as hub/parts/practice/green.py compares them."""
     found = {}
     for item in practice_words.BANK:
         for word in item["words"]:

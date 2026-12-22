@@ -42,7 +42,7 @@ from . import burst, captions, caught, chime, clap, clips, commands, deskmode, d
 from . import spoken as kept
 from . import livewords, visuals, whole
 from . import state as vstate
-from hub import coach, cues, feelings, owner, personas, practice_lines, sentences
+from hub import cues, feelings, owner, personas, sentences
 from hub import visuals as hubvisuals
 from .dictation import NAME as DIABLO_SAID
 from .config import load_config
@@ -2488,7 +2488,7 @@ def live_words(cfg, tl, slack=0.0, **more):
     """His words on the screens while he says them (voice/livewords.py), kept on the turn's Timeline so
     they end with it: answer_words hands them to the chat request, and after anything else the hub keeps them unless they
     were noise or somebody else's."""
-    coached = more.get("section") == "practice" or coach.coaching(cfg.get)
+    coached = more.get("section") == "practice" or practice.coached(cfg.get)
     persona = tl.info.get("persona") or ADDRESSED["persona"]
     tl.live = livewords.LiveWords(cfg, persona=persona, coach=coached, **more)
     tl.live.caught = caught.Line(tl.live.id, kind=str(tl.info.get("kind") or "wake"), persona=persona, slack=slack)
@@ -4555,12 +4555,12 @@ class PracticeDesk:
         self.persona(item)
         whole.warm()
         ready = [line for line in (*item.get("ahead", []), item.get("filler")) if line]
-        self.speaker.keep_ready([practice_lines.calmly(line) for line in ready], self.cfg())
+        self.speaker.keep_ready([cues.calmly(line) for line in ready], self.cfg())
         self.opened = item.get("id")
         model = str((item.get("tone") or {}).get("model") or "")
         if model and item.get("line"):
             cfg = self.cfg()
-            self.speaker.keep_recording(practice_lines.calmly(f"{item['line']}。"), lambda: hubclient.practice_model(cfg, model), cfg)
+            self.speaker.keep_recording(cues.calmly(f"{item['line']}。"), lambda: hubclient.practice_model(cfg, model), cfg)
         if item.get("ahead") and item.get("status") == "asking":
             threading.Thread(target=self.think_ahead, args=(item, ready), name="practice-ahead", daemon=True).start()
 
@@ -4568,13 +4568,13 @@ class PracticeDesk:
         """Makes the audio of what the tutor wrote to follow a right answer, unless the question is over by then."""
         more = hubclient.practice_ahead(self.cfg(), str(item.get("id") or ""))
         if more and self.opened == item.get("id") and any(line not in ready for line in more):
-            self.speaker.keep_ready([practice_lines.calmly(line) for line in dict.fromkeys([*more, *ready])], self.cfg())
+            self.speaker.keep_ready([cues.calmly(line) for line in dict.fromkeys([*more, *ready])], self.cfg())
 
     def say(self, lines, item):
         """True when his name cut it off."""
         self.persona(item)
         self.said = " ".join(str(line) for line in lines)
-        lines = [practice_lines.calmly(line) for line in lines]
+        lines = [cues.calmly(line) for line in lines]
         tl = self.tl or timeline.Timeline("practice")
         self.speaker.follow_on()
         tl.note(reply=" ".join(lines)[:300])
@@ -4698,7 +4698,7 @@ class PracticeDesk:
         line = str(item.get("filler") or "")
         if line:
             log.info("practice: %s", line)
-            self.speaker.say_stream([practice_lines.calmly(line)], cfg, interruptible=False)
+            self.speaker.say_stream([cues.calmly(line)], cfg, interruptible=False)
 
     def silence(self, item, spoke=False):
         """Tells the hub nothing came, or that he spoke and no words came out of it. What it answers waits

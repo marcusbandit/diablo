@@ -128,8 +128,8 @@ label that a setting or a rename fixes.
 - hub/threads.py:624-711 hard. `Quick`: one `claude -p` per call with `--tools ""`,
   `--strict-mcp-config`, `--no-session-persistence`, a spare process kept warm. Callers:
   hub/replycheck.py:164 (every reply that needs a rewrite), hub/rolling.py:336 (the summary),
-  hub/learn.py:86-87, hub/parts/workout/plainwords.py:58, hub/practice.py:209, hub/sumup.py:78,
-  hub/reminderfit.py:308, hub/hooknames.py:57, hub/tutor.py:352, hub/threads.py:710-711.
+  hub/learn.py:86-87, hub/parts/workout/plainwords.py:58, hub/parts/practice/practice.py:209, hub/sumup.py:78,
+  hub/reminderfit.py:308, hub/hooknames.py:57, hub/parts/practice/tutor.py:352, hub/threads.py:710-711.
 - hub/modules/meals.py:885, hub/parts/food/pizza.py:730 hard. Images go through `Quick` as Anthropic
   image blocks.
 - hub/parts/mail/mailbox.py:581-620 hard. Mail triage runs `claude -p --output-format json --json-schema`

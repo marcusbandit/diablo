@@ -14,10 +14,11 @@ how the word stands in his practice (practice()), and POST /v1/coach/words/add p
 
 import logging
 
-from . import coach, furigana, green, duty
-from .parts.practice import pitch
-from .parts.practice import store
-from .lang import ja
+from ... import furigana, duty
+from . import coach, green
+from . import pitch
+from . import store
+from ...lang import ja
 
 logger = logging.getLogger("diablo.hub.wordtap")
 

@@ -3,7 +3,7 @@
 Every list holds several ways to say one thing, and vary() leaves out the ones used lately, so a
 session never falls into one phrase. {meaning} is the English, {line} the Japanese.
 
-A question is asked in a small scene (hub/practice_scenes.py). ASK and IN_A_LINE are for a line that has none:
+A question is asked in a small scene (hub/parts/practice/practice_scenes.py). ASK and IN_A_LINE are for a line that has none:
 IN_A_LINE puts the word in a sentence, ASK is for a whole line and for the kinds that bring their own Japanese. No
 question is a bare word, since what a word is may hang on what it is said about. AGAIN, REPEATED and STILL are
 for the kinds without a scene, and say what he is to give back. BACK is said for a word that comes back in the
@@ -15,14 +15,12 @@ OWN_LINE is for an answer that is a whole line of his own, MOVE_ON for one the e
 EXAMPLE gives a sentence with its English, for a word he has been told. EXAMPLE_OPEN holds the Japanese alone and
 EXAMPLE_ENGLISH the English alone, for a question that is still open, so neither answers it.
 
-No line of practice is shouted: each goes to the voice through calmly().
+No line of practice is shouted: each goes to the voice through cues.calmly().
 """
 
 import random
 
-from . import answers, cues, personas
-
-CALM = "[calm]"
+from ... import answers, personas
 
 RIGHT = {
     personas.DIABLO: ("Exactly, {meaning}.", "Correct.", "{meaning}, yes.", "Very good.", "Precisely.", "Just so.", "That's it.",
@@ -155,10 +153,3 @@ def vary(choices, recent, rng=random, **words):
     del recent[:-KEPT * 3]
     said = picked.format(**words)
     return said[:1].upper() + said[1:]
-
-
-def calmly(line):
-    """A line of practice as a voice is sent it, told to stay calm (docs/voice.md). Its words stay the
-    line's, so the cue is never shown and only a voice that performs cues gets it."""
-    text = str(line or "")
-    return cues.Line(text, f"{CALM} {text}") if text.strip() else text

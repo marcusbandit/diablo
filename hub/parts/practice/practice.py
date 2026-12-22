@@ -3,9 +3,9 @@ feel like talking.
 
 Asked for on 2026-12-12: a coach that answers at once, carries on until he stops it, and stays out of the main
 chat. A session asks one question at a time. A plain right answer is known before the question is asked
-(hub/practice_words.py) and needs no model (hub/answers.py): the words for it and the next question are ready with the
+(hub/parts/practice/practice_words.py) and needs no model (hub/answers.py): the words for it and the next question are ready with the
 question itself ("ahead"), so the ears can have the audio made while he thinks. Everything else he says, a sentence, a
-question, a joke, a complaint, a wrong answer or one that was heard badly, gets a turn of the tutor (hub/tutor.py),
+question, a joke, a complaint, a wrong answer or one that was heard badly, gets a turn of the tutor (hub/parts/practice/tutor.py),
 which reads the talk so far and replies to it. Without a tutor the rules here settle it, with Jev for what the matcher
 cannot (_at_once()) and Opus where Jev is not sure or words are needed. A line that is not practice at all, an order or another question, gives None and goes
 to the main brain as ever; the practice question is asked again after the reply. While a question is
@@ -21,7 +21,7 @@ Questions put him in a small scene in which the word has one clear form (teachin
 
 Four kinds of question, most of them listening: what a line means, say it after me, say this in
 Japanese, and a small question in Japanese to answer in Japanese. Which words come is decided by the
-cards (hub/coach.py): five new or red words at a time, and the others that are due in between.
+cards (hub/parts/practice/coach.py): five new or red words at a time, and the others that are due in between.
 
 The owner asked on 2026-12-13 to guess before he is told anything. So a word he has not learned, any that is not
 green, comes in a line he is to understand. A no gets him one guess, and only a wrong guess, or
@@ -31,7 +31,7 @@ counts as met, never as known (green.GUESS, and green.ECHO for a word he had to 
 carries the colour of its word for the card, which is left out where the name of the colour is the answer itself. It is not said.
 
 He asked the same day that practice teach him. A word he misses gets a sentence and something to remember it by
-(hub/teaching.py), comes back after a minute and a half and once more minutes later (RETURN_S), never before APART others were asked, in another scene
+(hub/parts/practice/teaching.py), comes back after a minute and a half and once more minutes later (RETURN_S), never before APART others were asked, in another scene
 than before (_ways()), and MOST times in a session at most: what does not stick by then rests until the next one. Right within
 SPACED_S of being told is no proof that he has it (green.TOLD), so only the later one counts. A word that
 counted is done for the session and another takes its place among the five. The session ends with the words
@@ -41,7 +41,7 @@ came out as another word, was more likely misheard than wrong: he is asked to sa
 is marked for it either way.
 
 Everything he says gets something said back, and every time a question is asked it says whether it
-wants the English or the Japanese (hub/practice_lines.py). A repeat of the Japanese where the English
+wants the English or the Japanese (hub/parts/practice/practice_lines.py). A repeat of the Japanese where the English
 is wanted is told so, and marks nothing. No word is gone over for long: after FAILS tries that did not
 get there, or ROUNDS of anything without an answer, he is told it and the next one comes.
 
@@ -50,12 +50,12 @@ What he says is never lost (2026-12-14): his line stays on the screens with what
 out gets the same question again, word for word. Only what he said himself counts as right: a word the tutor had to give
 him, or correct the sound of, does not. The small words in a sentence are explained until he has them (hub/parts/practice/grammar.py).
 
-How he says the Japanese is taught beside all this (hub/parts/accent/accent.py, hub/accent_lesson.py). The clip of an answer is looked at
+How he says the Japanese is taught beside all this (hub/parts/accent/accent.py, hub/parts/practice/accent_lesson.py). The clip of an answer is looked at
 in the background, and what came of it waits for the next gap between two questions (_onwards()): one thing that was off, how
 to put it right, the line said right, and a try of his own. It never marks a card, and the question that was ready stays
 the next one.
 
-How long a session runs and which kinds of question it asks are his to set (hub/practice_settings.py, #825). Both are read
+How long a session runs and which kinds of question it asks are his to set (hub/parts/practice/practice_settings.py, #825). Both are read
 when a session starts: after its size in questions it ends the way a stopped one does, with what stuck, and a kind he did
 not pick is never asked: a question of another kind for the same word is asked in its place (_fit()). A word he has not
 got yet (new or red) is never asked to be said from the English: with only that kind picked, a word he has is asked instead,
@@ -78,10 +78,11 @@ import threading
 import time
 import uuid
 
-from . import accent_lesson, answers, coach, cues, db, events, furigana, green, hearing, jev, lang as languages, models, owner, parts, personas, practice_lines as lines, practice_settings, practice_words, romaji, route, sections, sentences, settings, teaching, threads, tutor
-from .parts.practice import confirmwords, pitch
-from .lang import ja
-from .parts.practice import grammar, store
+from ... import answers, cues, db, events, furigana, hearing, jev, lang as languages, models, owner, parts, personas, romaji, route, sections, sentences, settings, threads
+from . import accent_lesson, coach, green, practice_lines as lines, practice_settings, practice_words, teaching, tutor
+from . import confirmwords, pitch
+from ...lang import ja
+from . import grammar, store
 
 logger = logging.getLogger("diablo.hub.practice")
 
@@ -847,9 +848,9 @@ def voiced(text, now=None):
         if not said or not heard:
             continue
         if f" {heard} " in f" {sentences.key(said)} ":
-            return lines.calmly(text)
+            return cues.calmly(text)
         if text.endswith(said):
-            return cues.join([text[:-len(said)].strip(), lines.calmly(said)])
+            return cues.join([text[:-len(said)].strip(), cues.calmly(said)])
     return text
 
 
@@ -864,7 +865,7 @@ def modelled(text):
     if not sound or spoken not in text or tone["say"][0] not in text:
         return None
     before, after = text.split(spoken, 1)
-    return lines.calmly(before.strip()), sound, lines.calmly(after.strip())
+    return cues.calmly(before.strip()), sound, cues.calmly(after.strip())
 
 
 def _keep(session, state, said, verdict, now, text=None, source="", client_id=None, result=None, heard=""):

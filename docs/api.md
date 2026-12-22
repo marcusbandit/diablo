@@ -555,7 +555,7 @@ phrases as practice draws them (`[{"moras": [[kana, 0 or 1], ...], "drop"}]`, hu
 `surface` read as `reading`: kept from before, or worked out once in a short process of its own (a
 second or two the first time). Null when Open JTalk does not know the word, when that process fails,
 and on a standby when it was not kept, since the standby works nothing out. Neither endpoint touches the
-database or counts as a try at a word, and the pitch it works out is the only thing kept (hub/wordtap.py). A standby serving the phone answers both.
+database or counts as a try at a word, and the pitch it works out is the only thing kept (hub/parts/practice/wordtap.py). A standby serving the phone answers both.
 The card also carries `practice`, how the word stands in his practice: `{colour, days, need}` for a word he has met (`days` right
 so far, `need` the days that make it green), `{colour: "new", days: 0, need}` for one a practice line brings in, and null when
 it is in neither. `POST /v1/coach/words/add {"word", "reading", "meaning"}` puts a word that is not there into practice as a new
@@ -613,7 +613,7 @@ The coach mode session (docs/voice.md). Nothing of it is in the messages.
   `japanese.level`, `practice.length`, `practice.kinds`, `japanese.coach` and `japanese.mix`, and answers the settings as GET does.
   A value that cannot be is 400 and changes nothing. Turning `coach` on starts a session and off ends it; sent as it already stood, it leaves the session alone. Length and kinds are read
   when a session starts: it ends with its usual closing after `length` questions, and asks no kind he did not pick (the same word
-  is asked another way, hub/practice_settings.py). A new or red word is never asked as `say`: a word he has is asked instead, or
+  is asked another way, hub/parts/practice/practice_settings.py). A new or red word is never asked as `say`: a word he has is asked instead, or
   the new one as `repeat`, and a session of only `say` and `reply` is a speaking one.
 - `POST /v1/coach/start` (`{persona}` optional) starts one, or asks the open question again;
   `POST /v1/coach/stop` ends it. Writing `japanese.coach` does the same.

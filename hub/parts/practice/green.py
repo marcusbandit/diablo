@@ -27,7 +27,7 @@ keeps the spelling of the practice lines, else the one with the most kanji.
 import re
 import time
 
-from . import furigana, settings
+from ... import furigana, settings
 
 NEW, RED, YELLOW, GREEN = "new", "red", "yellow", "green"
 COLOURS = (GREEN, YELLOW, RED, NEW)

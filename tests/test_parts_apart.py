@@ -10,8 +10,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import (accent_lesson, bedtime, bot, checkins, creatinefill, db, deskbox, duereminders, needs, parts, practice,
-                 proactive, reminderfit, waiting, wakeup, watch)
+from hub.parts.practice import accent_lesson, practice
+from hub import bedtime, bot, checkins, creatinefill, db, deskbox, duereminders, needs, parts, proactive, reminderfit, waiting, wakeup, watch
 from hub.parts.fleetview import fleetview
 from hub.parts.selftest import selftest
 from hub.modules import deficit, goals, meals, mealsync, workout

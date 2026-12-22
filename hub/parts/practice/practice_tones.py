@@ -1,4 +1,4 @@
-"""What practice says about how he said a word (hub/accent_lesson.py).
+"""What practice says about how he said a word (hub/parts/practice/accent_lesson.py).
 
 OFF is what was off and FIX how to put it right, one of each at a time. {mora} is the kana it is about, {next} the one after
 it, {was} the one after which his voice fell by mistake. LINES go around them.

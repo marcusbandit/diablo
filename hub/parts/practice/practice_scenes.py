@@ -2,9 +2,9 @@
 one where somebody says it to him. A bare "what is two in Japanese" has several right answers, a table for two teas
 has one, and a word is learned where it is used.
 
-Every word of hub/practice_aids.py and every line that ships with the hub has both. A word Opus brings later is asked
-in its example sentence (hub/practice.py), and the tutor writes a scene of its own for most questions anyway
-(hub/tutor.py).
+Every word of hub/parts/practice/practice_aids.py and every line that ships with the hub has both. A word Opus brings later is asked
+in its example sentence (hub/parts/practice/practice.py), and the tutor writes a scene of its own for most questions anyway
+(hub/parts/practice/tutor.py).
 """
 
 ROWS = (

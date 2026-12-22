@@ -15,7 +15,8 @@ from fastapi.testclient import TestClient
 
 from accent import judge as accent_judge
 from accent import voice as accent_voice
-from hub import answers, coach, db, devices, duty, green, lang, practice, practice_lines, practice_settings, practice_words, server, settings, wordtap
+from hub import answers, db, devices, duty, lang, server, settings
+from hub.parts.practice import coach, green, practice, practice_lines, practice_settings, practice_words, wordtap
 from hub.parts.accent import accent
 from hub.parts.practice import store as practicestore
 from tests.test_accent_lesson import FLAT, Lesson, found

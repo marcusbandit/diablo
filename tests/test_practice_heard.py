@@ -13,7 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import httpx
 import numpy as np
 
-from hub import answers, coach, cues, db, duty, japanesefirst, practice, practice_lines, pronunciation, server, stt as hub_stt
+from hub import answers, cues, db, duty, japanesefirst, pronunciation, server, stt as hub_stt
+from hub.parts.practice import coach, practice, practice_lines
 from hub.parts.practice import store as practicestore
 from tests.test_practice import HEADERS, ServerCase, said
 from voice import ears, livewords, livewords_server, stt
