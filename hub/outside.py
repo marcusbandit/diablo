@@ -43,7 +43,7 @@ T3_READS = r"mcp__t3-.*__(?!(?:un)?(?:link|watch)_)(?:.*(?:issue|pull_request).*
 CHANGES = rf"Write|Edit|MultiEdit|NotebookEdit|mcp__(?!diablo__|connections__|claude_ai_)(?!{T3_READS.removeprefix('mcp__')}$).*"
 CONNECTOR = r"mcp__claude_ai_(?!Gmail__).*"
 WEB = "WebFetch|WebSearch"
-TELLS = re.compile(r"(?:^|_)(?:send|reply|forward|share|post|comment|respond|invite|publish)(?:_|$)")
+TELLS = re.compile(r"(?:^|_)(?:send|reply|forward|share|post|comment|respond|invite|publish|request)(?:_|$)")
 CONNECTOR_LOOKS = re.compile(r"^(?:get|list|search|read|suggest|find|download|fetch|query)(?:_|$)")
 T3_LOOKS = re.compile(r"(?:^|_)(?:list|read|get|search|status|capabilities|links|logs|wait|snapshot|screenshot)(?:_|$)|^html_|^link_|^watch_|^unwatch_")
 BROKEN = "refused: the hub's check for turns that read text from outside {what}, so this did not run. Tell him in a line that it is broken; do not try another way around it."
@@ -90,7 +90,7 @@ def hand_on(guard, into):
         os.utime(path(into), (last, last))
 
 
-def begin(guard, brought="", after=None):
+def begin(guard, *brought, after=None):
     """A turn starts. after: the turn it was started from, whose marks it takes over. brought: what its own text already
     holds from outside."""
     for each in filter(None, (guard, after)):
@@ -98,7 +98,7 @@ def begin(guard, brought="", after=None):
             path(each).unlink(missing_ok=True)
     if after:
         hand_on(after, guard)
-    mark(guard, brought)
+    mark(guard, *brought)
 
 
 def end(guard, into=None):
@@ -106,6 +106,26 @@ def end(guard, into=None):
     if into:
         hand_on(guard, into)
     path(guard).unlink(missing_ok=True)
+
+
+def theirs(message):
+    """Whose words a stored message holds when they are somebody else's: one he passed on, or a notice of the hub's."""
+    meta = (message or {}).get("meta")
+    meta = meta if isinstance(meta, dict) else {}
+    return str(meta.get("brought") or (FORWARDED if meta.get("forwarded") else ""))
+
+
+def told_him(conv, now=None):
+    """Where the notices the hub sent him in the last hour have their words from. A turn of the conversation he talks in reads
+    those too (hub/rolling.py), and a mail's sender picks their name."""
+    from . import db
+
+    if str(conv).startswith("web-"):
+        return []
+    now = time.time() if now is None else now
+    with db.read() as conn:
+        rows = conn.execute("SELECT meta FROM messages WHERE ts > ? AND role = 'assistant' AND meta LIKE '%\"brought\"%'", (now - HOUR_S,)).fetchall()
+    return list(dict.fromkeys(str(kept_beside(row["meta"]).get("brought") or "") for row in rows))
 
 
 def because(sources):
@@ -169,8 +189,8 @@ def his_lines(guard, now=None):
     now = time.time() if now is None else now
     lines, told = [], turn(guard)
     order = " ".join(str(told.get("order") or "").split())
-    if order and told.get("message") is None:
-        return [json.dumps(order[:LINE_CHARS * 3], ensure_ascii=False)]
+    if told and told.get("message") is None:
+        return [json.dumps(order[:LINE_CHARS * 3], ensure_ascii=False)] if order else []
     talk = str(guard or "main").partition("|")[0]
     chat = talk[4:] if talk.startswith("web-") else None
     with db.read() as conn:
@@ -182,7 +202,7 @@ def his_lines(guard, now=None):
                 conn.execute(f"SELECT id, data FROM questions WHERE id IN ({','.join('?' * len(answers))})", answers)} if answers else {}
     for at, (row, meta) in enumerate(rows):
         text = " ".join(str(row["text"] or "").split())
-        if row["role"] != "user" or row["source"] not in approval.HIS and not approval.in_chat_app(meta) or meta.get("forwarded") or not text:
+        if row["role"] != "user" or row["source"] not in approval.HIS and not approval.in_chat_app(meta) or meta.get("forwarded") or meta.get("superseded_by") or not text:
             continue
         answered = meta.get("answers")
         asked = asks.get(answered, "")

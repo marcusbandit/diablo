@@ -126,14 +126,19 @@ def zones(lines):
     return out
 
 
-def zone_of(name, known):
-    """The zone of a TZID. One written as a path ends in the name everybody has."""
+def known_zone(name):
+    """The zone of a name everybody has, or None. One written as a path ends in it."""
     for each in (name, "/".join(name.split("/")[-2:])) if name else ():
         try:
             return ZoneInfo(each)
         except (KeyError, OSError, ValueError):
             pass
-    return known.get(name) or owner.zone()
+    return None
+
+
+def zone_of(name, known):
+    """The zone of a TZID: a known name, what the file itself says of it, else his own."""
+    return known_zone(name) or known.get(name) or owner.zone()
 
 
 def moment(params, value, known):
@@ -151,6 +156,15 @@ def moment(params, value, known):
 def mark(at):
     """What names one occurrence: the moment it was to start, or its day."""
     return at.timestamp() if isinstance(at, dt.datetime) else at
+
+
+def stamp(at):
+    """The same as text, the way the key of an event ends."""
+    return at.astimezone(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ") if isinstance(at, dt.datetime) else at.strftime("%Y%m%d")
+
+
+def unstamp(text):
+    return moment({}, text, {})
 
 
 def length(text):
@@ -292,7 +306,7 @@ def expand(events, first_day, last_day, me=(), room=None):
             if not room.fits(held):
                 return out, False
             asked = held["moved"] if held["moved"] is not None else start
-            named = asked.astimezone(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ") if isinstance(asked, dt.datetime) else asked.strftime("%Y%m%d")
+            named = stamp(asked)
             out.append(event(
                 key=f"{name}/{named}" if repeating else held["uid"] or f"{held['title']}/{named}", uid=held["uid"], title=held["title"], start=start, end=end, place=held["place"], note=held["note"],
                 people=people, host=host, his=host is None or host["mail"].lower() in mine, series=name if repeating else "",

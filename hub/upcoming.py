@@ -21,6 +21,8 @@ named on the line, so it never reads as a free morning:
                 could be read and what was not reached for a while. Without Google the line says so, and
                 the brain knows to look with its connector when it matters.
 
+An invitation he has not answered stands there without its title: anybody can send one, and this line is in every turn.
+
 The window is upcoming.horizon_h hours (24). The first plan for sleep is the first timed thing within
 upcoming.sleep_h hours (12) that is not a repeating reminder. upcoming.enabled off drops the line and the
 sleep words.
@@ -42,6 +44,7 @@ MOST = 6
 TITLE_MOST = 80
 SOURCE_MOST = 40
 PLAIN = str.maketrans("[]", "()")
+ASKED = "an invitation he has not answered"
 KINDS = {"exam": "exam", "deadline": "deadline", "event": "event"}
 SLEEP_RE = re.compile(r"\b(?:lights?[\s-]*(?:out|off)|bedtime|(?:go|get|head|off)\s+to\s+bed|sleep\w*|asleep)\b", re.I)
 SENTENCE_RE = re.compile(r"^(.+?[.!?])(?:\s|$)")
@@ -105,6 +108,8 @@ def from_calendar(entries):
             continue
         kind = KINDS.get(entry.get("kind"), "event")
         title = f"{kind}: {entry.get('title')}" if kind != "event" else entry.get("title")
+        if entry.get("asked"):
+            title = ASKED
         source = "calendar"
         if entry.get("source"):
             source, title = (clip(str(text).translate(PLAIN), limit) for text, limit in ((entry["source"], SOURCE_MOST), (title, TITLE_MOST)))

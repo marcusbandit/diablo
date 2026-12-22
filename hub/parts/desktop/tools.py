@@ -2,7 +2,10 @@ import re
 
 from ...part import ACT, READ, Tool
 
-REACHES_OUT = re.compile(r"//|\\|&#|<\s*(?:script|iframe|object|embed|form|meta|base|link)\b|javascript:|\bon[a-z]+\s*=|@import|url\(", re.I)
+REACHES_OUT = re.compile(r"//|\\|&(?!(?:amp|lt|gt|quot|nbsp|middot|times|deg|hellip|euro|pound|copy);|\s)|<\s*/?(?!(?:html|head|body|style|title|div|span|p|h[1-6]|ul|ol|li|dl|dt|dd|table|thead|tbody|tfoot|tr|td|th|caption"
+                         r"|b|i|em|strong|small|mark|s|u|sub|sup|br|hr|pre|code|kbd|section|article|header|footer|main|figure|figcaption|time|blockquote|svg|g|path|circle|ellipse|rect|line|polyline|polygon|text|tspan|defs"
+                         r"|lineargradient|radialgradient|stop)[\s/>])[a-z!?]|\b(?:src|srcset|href|poster|background|action|formaction|data|ping|content|http-equiv)\s*=|\bon[a-z]+\s*=|script:|https?:|ftp:|wss?:"
+                         r"|@import|url|image-set|image\(|cross-fade|\bsrc\(", re.I)
 
 
 def drawn(arguments):

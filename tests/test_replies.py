@@ -172,6 +172,13 @@ class TestReplyWords(unittest.TestCase):
         self.assertIn("from telegram, section workout", note)
         self.assertIn("2 min ago", note)
 
+    def test_a_code_the_hub_told_him_is_not_quoted(self):
+        message = {"id": 5, "role": "assistant", "text": "Example: 318274 is your Example login code.", "ts": 1, "source": "hub",
+                   "meta": {"objects": [{"kind": "mail", "subject": "318 274 is your code", "code": "318274"}]}}
+        note = replies.note(message, "diablo", now=100)
+        self.assertIn("(left out) is your Example login code", note)
+        self.assertNotIn("274", note)
+
     def test_the_rolling_window_shows_what_a_line_replied_to(self):
         turn = {"said": "make it nine", "reply": "Done.", "age": 30, "source": "phone", "section": "diablo",
                 "replying": {"id": 7, "speaker": "milim", "excerpt": "Your table is at eight."}}

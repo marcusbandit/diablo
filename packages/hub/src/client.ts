@@ -4,6 +4,8 @@ import type { ComingTimes, NewSchedule, Schedule, ScheduleChange, ScheduleList, 
 import { sseParser } from "./sse";
 import type { Artifact, ArtifactAbout, ArtifactHead, ArtifactListed } from "./artifacts";
 import type { BrainChoices, BrainPart, BrainPatch, FallbackCase, Fallbacks, KeyRow, ModelInfo, SettingRow, SettingsInfo } from "./settings";
+import type { ChatApp, ChatCode, ChatStep } from "./chats";
+import type { OwnBrowser } from "./browser";
 import type { Connection, ConnectionChange, ConnectionTool, Gate, NewConnection, SignInStart } from "./connections";
 import type { PickedFile, SkillList, SkillLook, SkillText, WholeSkill } from "./skills";
 import type {
@@ -430,6 +432,28 @@ export class Hub {
     return (await this.request<{ keys: KeyRow[] }>("DELETE", `/v1/keys/${encodeURIComponent(id)}`)).keys;
   }
 
+  async chatApps(): Promise<ChatApp[]> {
+    return (await this.request<{ apps: ChatApp[] }>("GET", "/v1/chatapps")).apps;
+  }
+
+  async setUpChatApp(id: string, values: Record<string, string>): Promise<ChatApp[]> {
+    return (await this.request<{ apps: ChatApp[] }>("POST", `/v1/chatapps/${encodeURIComponent(id)}`, { values }, { timeoutMs: 45_000 })).apps;
+  }
+
+  /** Tries what he typed so far. The steps as they are from here on. */
+  async checkChatApp(id: string, values: Record<string, string>): Promise<ChatStep[]> {
+    return (await this.request<{ steps: ChatStep[] }>("POST", `/v1/chatapps/${encodeURIComponent(id)}/check`, { values }, { timeoutMs: 45_000 })).steps;
+  }
+
+  /** A code he sends the bot, so it knows his account. */
+  chatCode(id: string): Promise<ChatCode> {
+    return this.request("POST", `/v1/chatapps/${encodeURIComponent(id)}/code`);
+  }
+
+  async leaveChatApp(id: string): Promise<ChatApp[]> {
+    return (await this.request<{ apps: ChatApp[] }>("DELETE", `/v1/chatapps/${encodeURIComponent(id)}`)).apps;
+  }
+
   connections(): Promise<Connection[]> {
     return this.connected("GET", "");
   }
@@ -472,6 +496,23 @@ export class Hub {
   gateTools(id: string, tools: Pick<ConnectionTool, "tool" | "print">[], gate: Gate): Promise<Connection[]> {
     const seen = Object.fromEntries(tools.map((tool) => [tool.tool, tool.print]));
     return this.connected("PUT", `/${encodeURIComponent(id)}/tools`, { tools: tools.map((tool) => tool.tool), gate, seen });
+  }
+
+  browser(): Promise<OwnBrowser> {
+    return this.request("GET", "/v1/browser");
+  }
+
+  /** Starts setting it up on that computer and answers at once. A `browser` event comes with every step. */
+  setUpBrowser(box: string): Promise<OwnBrowser> {
+    return this.request("POST", "/v1/browser/setup", { box });
+  }
+
+  useBrowser(on: boolean): Promise<OwnBrowser> {
+    return this.request("PUT", "/v1/browser/use", { on });
+  }
+
+  stopBrowser(): Promise<OwnBrowser> {
+    return this.request("POST", "/v1/browser/stop", undefined, { timeoutMs: 40_000 });
   }
 
   skills(): Promise<SkillList> {

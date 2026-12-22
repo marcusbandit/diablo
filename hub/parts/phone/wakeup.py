@@ -64,7 +64,7 @@ import re
 import threading
 import time
 from pathlib import Path
-from ... import loops, owner, parts, settings
+from ... import loops, origin as origins, owner, parts, settings
 from . import bedtime
 
 logger = logging.getLogger(__name__)
@@ -312,7 +312,7 @@ def awake_signs(now, since):
     except Exception:
         logger.exception("wake: reading the desk failed")
     for message in db.messages_since(since):
-        if message.get("role") == "user" and message.get("source") in MESSAGE_SOURCES and message.get("ts"):
+        if message.get("role") == "user" and (message.get("source") in MESSAGE_SOURCES or origins.from_chat_app((message.get("meta") or {}).get("origin") or {})) and message.get("ts"):
             signs.append(float(message["ts"]))
     for row in [row for hook in parts.hooks("health records") for row in hook(["sleep", "steps"], since=since, until=now)]:
         if row["kind"] == "sleep":

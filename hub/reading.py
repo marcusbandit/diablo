@@ -1,30 +1,32 @@
 """Whether a shell line only looks things up, and whether it brings in text from outside.
 
-Only a turn that read something from outside is held to this (hub/outside.py). What is not on the lists here counts as a
-change, so a command nobody thought of is asked about and never let through. That goes for options too: a command that
-could write or run something with one has a list of those it may be given, and a word the shell still makes something of
-(shellread.acts) is on none of them."""
+Only a turn that read something from outside is held to this (hub/outside.py). A line counts as a look when it is plain
+(hub/plainline.py) and every command in it is on the lists here with options that only look. All the rest counts as a change:
+it is weighed against what he asked for, which takes a moment, and is never let through because nobody thought of it."""
 
+import ipaddress
 import os
 import re
 import urllib.parse
 
-from . import sensitive, shellread
+from . import plainline, sensitive
 
-FREE = set("""ls cat head tail grep egrep fgrep wc stat du df ps pgrep pidof echo pwd whoami uname which type true false [ jq cut tr nl column diff cmp comm md5sum
-sha1sum sha256sum basename dirname realpath readlink id uptime free lsblk lscpu lsusb lspci tac seq strings sleep : cal nproc groups test printf break continue exit
-read""".split())
-AFTER_XARGS = {"grep", "egrep", "fgrep", "cat", "head", "tail", "wc", "ls", "stat", "du", "basename", "dirname", "echo", "cut", "tr", "jq"}
-QUIET_ENV = re.compile(r"^(?:LANG|LC_\w+|TZ|COLUMNS|NO_COLOR|TERM|DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|DBUS_SESSION_BUS_ADDRESS|HYPRLAND_INSTANCE_SIGNATURE|_ZO_DOCTOR)$")
+FREE = set("""ls cat head tail wc stat du df ps pgrep pidof echo pwd whoami uname which type true false jq cut tr nl column diff cmp comm md5sum sha1sum sha256sum
+basename dirname realpath readlink id uptime free lsblk lscpu lsusb lspci tac seq strings sleep : cal nproc groups""".split())
+AFTER_XARGS = {"grep", "cat", "head", "tail", "wc", "ls", "stat", "du", "basename", "dirname", "echo", "cut", "jq"}
+LOOSE = FREE | {"grep", "egrep", "fgrep", "rg", "sed", "sort"}
+QUIET_ENV = re.compile(r"^(?:(?:LANG|LC_\w+|TZ|NO_COLOR|TERM|DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|HYPRLAND_INSTANCE_SIGNATURE)=[\w./:,@+-]*|COLUMNS=\d+)$", re.A)
 PASSING = re.compile(r"^/tmp/[\w-]{1,80}\.(?:txt|json|jsonl|csv|tsv|md|log|out|err|html|xml|png|jpe?g|webp|pdf|diff|patch)$")
 PART = r"(?:\\[^/|#,\n]|[^/|#,\\\n])*"
 STEP = (rf"(?:(?:(?:\d+|\$|/{PART}/)(?:,(?:\d+|\$|\+\d+|/{PART}/))?)?[ \t]*"
         r"(?:[pdq=]|s([/|#,])(?:\\(?!\1)[^\n]|(?!\1)[^\\\n])*\1(?:\\(?!\1)[^\n]|(?!\1)[^\\\n])*\1[gIp\d]*)[ \t]*(?:[;\n]|$)\s*)")
 SED_LOOKS = re.compile(rf"^{STEP}+$")
-AWK_ACTS = re.compile(r"[>|@]|\bsystem\b|\bgetline\b|\bclose\b")
+AWK_ACTS = re.compile(r"[>|@]|system|getline|close|ARG|SYMTAB|PROCINFO|ENVIRON|inet")
 GIT = {"status", "log", "diff", "show", "rev-parse", "ls-files", "ls-tree", "blame", "describe", "shortlog", "cat-file", "grep", "rev-list", "merge-base", "name-rev"}
 GIT_RUNS = ("--output", "--open-files-in-pager", "--ext-diff", "--textconv", "--filters", "--upload-pack", "--exec", "--exec-path", "--config-env")
 SHOWN = r"--(?:sort|format)=.*|--no-color|--porcelain"
+RUNS_SECTION = re.compile(r"^(?:include|includeif|alias|filter|diff|difftool|mergetool|credential|gpg|pager|man|browser|url|protocol)")
+RUNS_KEY = re.compile(r"^(?:fsmonitor|sshcommand|hookspath|pager|editor|askpass|gitproxy|uploadpack|receivepack|helper|program|external|textconv|command|driver|clean|smudge|process|vcs|update|proxy)$")
 GIT_LISTS = {"branch": r"-[arv]+|--all|--remotes|--show-current|--merged|--no-merged|" + SHOWN, "remote": r"-v|--verbose", "tag": SHOWN}
 SYSTEMCTL = {"status", "is-active", "is-enabled", "is-failed", "list-units", "list-timers", "list-unit-files", "show", "cat"}
 CONTAINERS = {"ps", "logs", "images", "inspect", "stats", "top", "port", "version", "info"}
@@ -34,61 +36,90 @@ CURL_FLAGS = re.compile(r"^(?:-[sSfLgikIvG46]+|--(?:silent|show-error|fail|locat
 CURL_VALUED = {"-m", "--max-time", "--connect-timeout", "--retry", "-A", "--user-agent", "-H", "--header", "-X", "--request", "-w", "--write-out", "-o", "--output", "--url"}
 CURL_SAYS = {"-A", "--user-agent", "-H", "--header"}
 NOWHERE = {"/dev/null", "/dev/stderr", "/dev/stdout"}
-JOINED = re.compile(r">&\s*[12-](?![\w.])")
 ADDRESS_MOST, QUERY_MOST = 300, 200
-FETCHES = {"curl", "wget", "lynx", "w3m", "links", "http", "https", "httpie", "xh"}
+FETCHES = re.compile(r"(?<![\w./-])(?:curl|wget|lynx|w3m|links|https?|httpie|xh)(?=\s)")
 HUB_ITSELF = re.compile(r"^(?:https?://)?(?:localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0)(?=[:/?\"']|$)", re.I)
 URL = re.compile(r"https?://", re.I)
 IN_CODE = re.compile(r"\burllib\b|\brequests\.(?:get|post)\b|\bhttpx\b|\bfetch\(", re.I)
-WEB = re.compile(r"\b(?:curl|wget|lynx|w3m|links|https?|httpie|xh|gh|git|npm|pnpm|yarn|pip3?|cargo|paru|yay)\b", re.I)
-PACKAGES = {"npm": {"view", "info", "show", "search", "docs"}, "pnpm": {"view", "info", "show", "search"}, "yarn": {"info"}, "pip": {"index", "search", "download"},
-            "pip3": {"index", "search", "download"}, "cargo": {"search", "info"}}
+BRINGS = re.compile(r"(?<![\w./-])(?:gh\s+(?!auth\b|config\b|alias\b|--version)[\w-]|git\s(?:[^\n;|&]*\s)?(?:clone|submodule|remote\s+update|(?:fetch|pull)\s[^\n;|&]*(?:pull/|@))\b"
+                    r"|(?:npm|pnpm|yarn)\s+(?:view|info|show|search|docs)|pip3?\s+(?:index|search|download)|cargo\s+(?:search|info)|(?:paru|yay)\s+-(?:S[si]|G)|(?:dig|host|nslookup|whois|yt-dlp)\s)")
 
 
 def looks(command, cwd=""):
-    """Whether every command in this shell line only looks something up. cwd: where it starts, when that is known."""
-    text = str(command or "")
+    """Whether every command in this shell line only looks something up. cwd: where it starts, his home when that is not known."""
     try:
-        found = shellread.read(text, cwd=cwd, sure=QUIET_ENV)
-    except (shellread.Unreadable, ValueError):
+        return _all_look(command, [os.path.expanduser(cwd or "~")])
+    except (plainline.Unplain, ValueError, OSError):
         return False
-    kept = NOWHERE | {"1", "2", "-"} if JOINED.search(text) else NOWHERE
-    return bool(found) and all(_looks(each, kept) for each in found)
 
 
-def _looks(command, kept):
-    if command.root or any(not QUIET_ENV.match(name) for name, _ in command.env):
-        return False
-    if any(target not in kept and not _passing(target) for target, _ in command.into) \
-            or any(shellread.acts(place) or re.search(r"/dev/(?:tcp|udp)", place) for place in command.reads):
-        return False
-    name, words = command.name, [shellread.bare(word) for word in command.words[1:]]
-    if name == "{":
-        return True
-    if command.handed and name not in AFTER_XARGS:
+def _all_look(text, folders):
+    """folders are all those the line may stand in by now, since a cd can fail. None on another machine."""
+    found = plainline.read(text)
+    for each in found:
+        if not all(target in NOWHERE or _passing(target) for target in each.into):
+            return False
+        words = list(each.words)
+        while words and QUIET_ENV.match(words[0]):
+            words.pop(0)
+        if words[:1] == ["timeout"] and len(words) > 2 and re.fullmatch(r"\d+[smh]?", words[1]):
+            words = words[2:]
+        if words[:1] == ["cd"]:
+            if len(words) != 2 or words[1][:1] in ("-", "+", "") or each.loose:
+                return False
+            folders = folders and folders + [os.path.join(folder, words[1]) for folder in folders]
+            continue
+        if not words or not _looks(words, each, folders):
+            return False
+    return bool(found)
+
+
+def _looks(words, command, folders):
+    name = re.sub(r"^/(?:usr/)?bin/(?=[\w.-]+$)", "", words[0])
+    words = words[1:]
+    if command.loose and (name not in LOOSE or name == "sed" and any(SED_LOOKS.match(word) and re.search(r"[*?]", word) for word in words)):
         return False
     if name in FREE:
-        return _counts(name, words, command.words[1:])
-    if name == "export":
-        return all(QUIET_ENV.match(word.partition("=")[0]) for word in words)
-    own = OWN.get(name)
-    return own is not None and not any(map(shellread.acts, command.words[1:])) and bool(own(words, command))
-
-
-def _counts(name, words, given):
-    """Whether a word the shell itself works out as a number is one: zsh runs a command written inside it."""
-    if name in ("break", "continue", "exit"):
-        return all(re.fullmatch(r"\d+|\$\?", word) for word in words)
-    if name in ("test", "["):
-        return not {"-v", "-R"} & set(words) and all(after.isdigit() for word, after in zip(words, words[1:]) if word == "-t")
-    if name != "printf":
         return True
-    if {"-v", "-R"} & set(words):
+    if name == "ssh":
+        return folders is not None and _ssh(words)
+    if name in ("git", "gh") and (folders is None or not all(map(_his_repository, _places(folders, words if name == "git" else [])))):
         return False
-    shape = words[1:] if words[:1] == ["--"] else words
-    only_text = shape and not shellread.acts(given[len(words) - len(shape)]) and "$" not in shape[0] \
-        and not re.sub(r"%(?:%|-?\d*(?:\.\d+)?[sbqc])", "", shape[0]).count("%")
-    return bool(only_text) or all(re.fullmatch(r"[-+]?[\d.]+", word) for word in shape[1:]) and "$" not in "".join(shape[:1])
+    own = OWN.get(name)
+    return own is not None and bool(own(words))
+
+
+def his(host):
+    """Whether a machine can only be one of his own network: a name with no domain, or a private address."""
+    if re.fullmatch(r"\d+(?:\.\d+){3}", host):
+        try:
+            return ipaddress.ip_address(host).is_private or ipaddress.ip_address(host) in ipaddress.ip_network("100.64.0.0/10")
+        except ValueError:
+            return False
+    return re.fullmatch(r"(?!0x)[A-Za-z][A-Za-z0-9_-]{0,62}", host) is not None
+
+
+def _ssh(words):
+    """A line for another machine of his, read like one of this machine. What git would go by over there cannot be seen."""
+    while words and words[0].startswith("-"):
+        if words[0] == "-o" and re.fullmatch(r"ConnectTimeout=\d+|BatchMode=yes", " ".join(words[1:2])):
+            words = words[2:]
+        elif re.fullmatch(r"-[qnT46]+|-oConnectTimeout=\d+|-oBatchMode=yes", words[0]):
+            words = words[1:]
+        else:
+            return False
+    return len(words) > 1 and his(words[0].rpartition("@")[2]) and not words[0].startswith("-") and _all_look(" ".join(words[1:]), None)
+
+
+def _xargs(words):
+    while words and re.fullmatch(r"-0|-r|-[nPL]\d+|-d", words[0]):
+        words = words[2 if words[0] == "-d" else 1:]
+    return bool(words) and words[0] in AFTER_XARGS
+
+
+def _printf(words):
+    """Only %s and its like: a word that has to be a number is worked out by the shell, and zsh runs a command written in it."""
+    return bool(words) and not words[0].startswith("-") and "%" not in re.sub(r"%(?:%|-?\d*(?:\.\d+)?[sbqc])", "", words[0])
 
 
 def _passing(target):
@@ -117,7 +148,7 @@ def _only(pattern, valued=(), most=None):
     """A command that may be given these options, and no more than so many other words."""
     allowed = re.compile(rf"^(?:{pattern})$", re.S)
 
-    def own(words, _):
+    def own(words):
         options, others = _split(words, valued)
         return all(word in valued or allowed.match(word) for word, _ in options) and (most is None or len(others) <= most)
     return own
@@ -127,7 +158,7 @@ def _verb(allowed, before="", after=""):
     """A command whose first word says what it does, with these options before it and those after it."""
     first, later = re.compile(rf"^(?:{before})$"), re.compile(rf"^(?:{after})$", re.S)
 
-    def own(words, _):
+    def own(words):
         words = list(words)
         while words and words[0] and first.match(words[0]):
             words.pop(0)
@@ -139,7 +170,7 @@ FIND_VALUED = {"-name", "-iname", "-path", "-ipath", "-regex", "-iregex", "-type
                "-mindepth", "-printf", "-user", "-group", "-perm", "-links", "-inum", "-samefile", "-regextype"}
 
 
-def _sed(words, _):
+def _sed(words):
     scripts, others, at = [], [], 0
     while at < len(words):
         word = words[at]
@@ -156,31 +187,75 @@ def _sed(words, _):
     return bool(scripts) and all(SED_LOOKS.match(script) for script in scripts)
 
 
-def _awk(words, _):
+def _awk(words):
     options, others = _split(words, {"-F", "-v"})
-    return all(re.match(r"^-[Fv]", word) for word, _ in options) and bool(others) and not AWK_ACTS.search(others[0])
+    return all(re.match(r"^-[Fv]", word) for word, _ in options) and bool(others) and not AWK_ACTS.search(others[0]) and "inet" not in " ".join(words)
 
 
-def _anybodys(command, place):
-    """Whether a folder is one anybody could have filled, so that git would go by a configuration that is not his."""
-    whole = os.path.normpath(shellread.joined(command.cwd, place)) + "/"
-    return "$" in command.cwd or whole.startswith(("/tmp/", "/var/tmp/", "/dev/shm/"))
-
-
-def _git(words, command):
-    place = "."
+def _places(folders, words):
+    """Where git would stand, for each folder the line may be in."""
+    found = list(folders)
     while words and words[0] in ("-C", "--no-pager", "-P"):
         if words[0] == "-C":
-            place = os.path.join(place, *words[1:2])
+            found = [os.path.join(folder, *words[1:2]) for folder in found]
         words = words[2 if words[0] == "-C" else 1:]
-    if not words or _anybodys(command, place):
+    return found
+
+
+def _his_repository(place):
+    """Whether git can go by the settings it finds here. Those of a folder that came from somewhere else can name a program to
+    run, also for a plain status."""
+    at = os.path.realpath(place)
+    if (at + "/").startswith(("/tmp/", "/var/tmp/", "/dev/shm/", "/proc/")):
+        return False
+    while True:
+        kept = os.path.join(at, ".git")
+        if os.path.isfile(kept):
+            with open(kept) as pointer:
+                kept = os.path.realpath(os.path.join(at, pointer.read(4096).removeprefix("gitdir:").strip()))
+            shared = os.path.join(kept, "commondir")
+            if os.path.isfile(shared):
+                with open(shared) as pointer:
+                    return _quiet(kept) and _quiet(os.path.realpath(os.path.join(kept, pointer.read(4096).strip())))
+            return _quiet(kept)
+        if os.path.isdir(kept):
+            return _quiet(kept)
+        if os.path.exists(os.path.join(at, "HEAD")) and os.path.exists(os.path.join(at, "objects")):
+            return _quiet(at)
+        if at == os.path.dirname(at):
+            return True
+        at = os.path.dirname(at)
+
+
+def _quiet(kept):
+    """Whether no setting of a repository names a program."""
+    for name in ("config", "config.worktree"):
+        path = os.path.join(kept, name)
+        if not os.path.exists(path):
+            continue
+        with open(path) as handle:
+            text = handle.read(200_000)
+        for line in text.lower().splitlines():
+            section = re.match(r"\s*\[\s*([\w.-]*)\s*(?:\"[^\"\\\]]*\")?\s*\](.*)", line)
+            if section is None and line.lstrip().startswith("["):
+                return False
+            key = re.match(r"\s*([\w-]*)", section[2] if section else line)[1]
+            if section and RUNS_SECTION.match(section[1]) or RUNS_KEY.match(key) or "ext::" in line:
+                return False
+    return True
+
+
+def _git(words):
+    while words and words[0] in ("-C", "--no-pager", "-P"):
+        words = words[2 if words[0] == "-C" else 1:]
+    if not words:
         return False
     name, rest = words[0], words[1:]
     options, others = [word for word in rest if word.startswith("-")], [word for word in rest if not word.startswith("-")]
     if any(re.match(r"^-[a-zA-Z]*O", word) or len(word) > 3 and any(run.startswith(word.partition("=")[0]) or word.startswith(run) for run in GIT_RUNS) for word in options):
         return False
     if name == "remote" and others:
-        return rest[0] in ("get-url", "show") and not options
+        return rest[0] in ("get-url", "show") and not options and all(re.match(r"^[\w-]+$", word) for word in rest[1:])
     if name in GIT_LISTS:
         listed = {"-l", "--list"} & set(options)
         return all(word in listed or re.match(rf"^(?:{GIT_LISTS[name]})$", word) for word in options) and bool(listed or not others)
@@ -194,54 +269,53 @@ def _git(words, command):
     return name in GIT
 
 
-def _throwaway(words, _):
+def _throwaway(words):
     names = [word for word in words if word != "-f"]
     return bool(names) and all(map(_passing, names))
 
 
-def _scp(words, _):
+def _scp(words):
     """A copy from another machine of his into a file of the moment."""
     named = [word for word in words if word not in ("-q", "-p", "-C")]
-    if len(named) != 2 or named[0].startswith("-") or ":" not in named[0].split("/")[0]:
+    if len(named) != 2 or named[0].startswith("-") or "://" in named[0] or ":" not in named[0].split("/")[0]:
         return False
-    return _passing(named[1]) and shellread.his(named[0].partition(":")[0].rpartition("@")[2])
+    return _passing(named[1]) and his(named[0].partition(":")[0].rpartition("@")[2])
 
 
-def _adb(words, _):
+def _adb(words):
     if words[:1] == ["-s"]:
         words = words[2:]
     if words[:1] in (["devices"], ["get-state"], ["version"]):
         return True
     inner = " ".join(words[1:]).split()
-    if words[:1] != ["shell"] or re.search(r"[;&|<>`$(){}\n]", " ".join(words)):
+    if words[:1] != ["shell"] or not re.fullmatch(r"[\w. -]+", " ".join(words), re.A):
         return False
-    return inner[:1] == ["getprop"] or inner[:1] == ["dumpsys"] and _dumpsys(inner[1:], None)
+    return inner[:1] == ["getprop"] or inner[:1] == ["dumpsys"] and _dumpsys(inner[1:])
 
 
-def _dumpsys(words, _):
-    return len(words) < 2 or words[0] not in ("battery", "deviceidle")
+def _dumpsys(words):
+    return all(re.fullmatch(r"[\w.]+", word) for word in words[:1]) and all(word in ("--checkin", "--proto", "--noredact") for word in words[1:]) \
+        or len(words) == 2 and words[0] == "package" and re.fullmatch(r"\w+(?:\.\w+)+", words[1]) is not None
 
 
-def _ping(words, _):
+def _ping(words):
     options, others = _split(words, {"-c", "-W", "-w", "-i"})
     return all(re.match(r"^-(?:[cWwi][\d.]*|[46nq]+)$", word) for word, _ in options) and len(others) == 1 \
-        and (shellread.his(others[0]) or re.fullmatch(r"\d+(?:\.\d+){3}", others[0]) is not None)
+        and (his(others[0]) or re.fullmatch(r"\d+(?:\.\d+){3}", others[0]) is not None)
 
 
-def _ip(words, _):
+def _ip(words):
     words = [word for word in words if not re.match(r"^-(?:4|6|br|brief|c|j|o|s|d|p|json|color=\w+)$", word)]
     return not words or re.match(r"^(?:a|addr|address|r|route|l|link|n|neigh|rule|maddr)$", words[0]) is not None and (len(words) == 1 or words[1] in ("show", "list", "ls", "get"))
 
 
-def _date(words, _):
+def _date(words):
     options, others = _split(words, {"-d", "--date", "-r"})
     return all(re.match(r"^(?:-[dr].*|-[uR]|-I\w*|--date|--date=.*|--utc|--iso-8601(?:=\w+)?)$", word, re.S) for word, _ in options) and all(word.startswith("+") for word in others)
 
 
-def _web(words, command):
+def _web(words):
     """A fetch that sends nothing but its address."""
-    if command.runs:
-        return False
     at, addresses, told = 0, [], 0
     while at < len(words):
         word = words[at]
@@ -263,7 +337,7 @@ def _web(words, command):
     return bool(addresses) and all(address(each) for each in addresses) and told + sum(map(len, addresses)) <= ADDRESS_MOST + 100
 
 
-def _wget(words, command):
+def _wget(words):
     out = [at for at, word in enumerate(words) if re.match(r"^(?:-[a-zA-Z]*O|--output-d)", word)]
     if len(out) != 1:
         return False
@@ -271,11 +345,11 @@ def _wget(words, command):
     if words[at + 1:at + 2] != ["-"] if apart else words[at] not in ("-O-", "-qO-", "--output-document=-"):
         return False
     rest = [word for word in words[:at] + words[at + 1 + apart:] if word not in ("-q", "--quiet", "-nv")]
-    return bool(rest) and all(URL.match(word) for word in rest) and _web(rest, command)
+    return bool(rest) and all(URL.match(word) for word in rest) and _web(rest)
 
 
-def _gh(words, command):
-    if command.runs or len(words) < 2 or sum(map(len, words)) > ADDRESS_MOST or sensitive.problem(" ".join(words)) or words[0].startswith("-"):
+def _gh(words):
+    if len(words) < 2 or sum(map(len, words)) > ADDRESS_MOST or sensitive.problem(" ".join(words)) or words[0].startswith("-"):
         return False
     if words[0] == "api":
         return "graphql" not in " ".join(words[1:]) and "://" not in " ".join(words[1:]) and all(not word.startswith("-") or word in ("--paginate", "--jq", "-q", "--slurp") for word in words[1:])
@@ -284,17 +358,23 @@ def _gh(words, command):
     return not {"--web", "-w"} & set(words) and (words[0] == "search" or words[1] in GH) and not words[1].startswith("-")
 
 
+GREP = _only(r"-[A-PR-Za-z]*\d*|--(?:include|exclude|exclude-dir|color|colour|count|line-number|ignore-case|recursive|only-matching|files-with-matches|files-without-match|after-context"
+             r"|before-context|context|max-count|no-filename|with-filename|perl-regexp|extended-regexp|fixed-strings|invert-match|word-regexp|text|null|line-buffered|regexp|no-messages|quiet)(?:=.*)?",
+             {"-e", "-A", "-B", "-C", "-m"})
+
 OWN = {
+    "xargs": _xargs, "printf": _printf, "exit": lambda words: len(words) < 2 and all(re.fullmatch(r"\d+", word) for word in words),
+    "grep": GREP, "egrep": GREP, "fgrep": GREP,
     "find": _only(r"-(?:print0?|ls|empty|prune|not|a|o|and|or|xdev|mount|L|H|P|quit|follow|readable|writable|executable|daystart|depth|true|false)", FIND_VALUED),
-    "sed": _sed, "awk": _awk, "git": _git, "curl": _web, "wget": _wget, "gh": _gh, "rm": _throwaway, "scp": _scp, "adb": _adb, "getprop": lambda *_: True, "dumpsys": _dumpsys, "ip": _ip, "ping": _ping, "date": _date,
+    "sed": _sed, "awk": _awk, "git": _git, "curl": _web, "wget": _wget, "gh": _gh, "rm": _throwaway, "scp": _scp, "adb": _adb, "getprop": lambda words: True, "dumpsys": _dumpsys, "ip": _ip, "ping": _ping, "date": _date,
     "mktemp": _only("-d", most=0),
-    "rg": lambda words, _: not any(word.startswith(("--pre", "--hostname-bin")) for word in words),
+    "rg": lambda words: not any(word.startswith(("--pre", "--hostname-bin")) for word in words),
     "fd": _only(r"-[HIugsaipLF0l]+|-[HIugsaipLF0l]*[eEtdS1].*|--(?:hidden|no-ignore|glob|absolute-path|full-path|follow)|--(?:type|extension|max-depth|exclude)=.*",
                 {"-e", "-E", "-t", "-d", "--type", "--extension", "--max-depth", "--exclude"}),
     "sort": _only(r"-[bdfghiMnRrsuVcCz]*(?:k[\d.,bdfgiMhnRrV]*|t.?)?|--(?:reverse|unique|numeric-sort|human-numeric-sort|version-sort|(?:key|field-separator)=.*)", {"-k", "-t"}),
     "uniq": _only(r"-[cdDiuz]+|-[fsw]\d+", {"-f", "-s", "-w"}, 1), "xxd": _only(r"-(?:[abeiupr]|ps|[clgso]\d+)", {"-l", "-c", "-g", "-s", "-o"}, 1),
     "tree": _only(r"-[adfilpsuhDCFrtLIP]+|--(?:noreport|dirsfirst|du|prune|gitignore)", {"-L", "-I", "-P"}), "file": _only(r"-[bikLs]+|--(?:brief|mime|mime-type|mime-encoding)"),
-    "less": _only("-[RSNFX]+"), "more": _only("-s"), "sensors": _only("-[ujA]"), "hostname": _only("-[fsiId]", most=0), "wl-paste": _only("-[nlp]|--(?:no-newline|list-types|primary)", most=0),
+    "sensors": _only("-[ujA]"), "hostname": _only("-[fsiId]", most=0), "wl-paste": _only("-[nlp]|--(?:no-newline|list-types|primary)", most=0),
     "journalctl": _only(r"-[qrefxka]*(?:[unbpotgSU].*)?|--(?:user|system|no-pager|no-hostname|reverse|disk-usage|list-boots|boot|dmesg|utc|all|quiet|catalog)"
                         r"|--(?:since|until|grep|output|unit|user-unit|identifier|priority|lines|boot)=.*",
                         {"-u", "-n", "-p", "-o", "-t", "-g", "-S", "-U", "--since", "--until", "--grep", "--output", "--unit", "--user-unit", "--identifier", "--priority", "--lines"}, 1),
@@ -303,9 +383,9 @@ OWN = {
     "docker": _verb(CONTAINERS, after=r"-[aqsfnl]+\d*|--(?:all|quiet|no-trunc|no-stream|follow|timestamps|size)|--(?:format|filter|tail|since|until)(?:=.*)?"),
     "hyprctl": _verb(HYPRCTL, "-j", "-j|all"), "tailscale": _verb({"status", "ip", "version", "netcheck", "whois"}, after=r"--json|--peers(?:=.*)?|--active|-4|-6"),
     "playerctl": _verb({"status", "metadata"}, "-a", "--format=.*|-f|-a"), "pactl": _verb({"list", "info", "get-default-sink", "get-default-source", "get-sink-volume", "get-sink-mute"}),
-    "pacman": lambda words, _: bool(words) and re.match(r"^-(?:Q[a-z]*|S[si]+|F[lxq]*)$", words[0]) and not any(word.startswith("-") for word in words[1:]),
-    "set": lambda words, _: all(re.match(r"^[-+][euo]+$|^pipefail$", word) for word in words), "command": lambda words, _: words[:1] in (["-v"], ["-V"]),
-    "grim": lambda words, _: bool(words) and _passing(words[-1]) and all(re.match(r"^(?:-[cgosqtl]|[\w,. x-]+)$", word) for word in words[:-1]),
+    "pacman": lambda words: bool(words) and re.match(r"^-(?:Q[a-z]*|S[si]+|F[lxq]*)$", words[0]) and not any(word.startswith("-") for word in words[1:]),
+    "command": lambda words: words[:1] in (["-v"], ["-V"]),
+    "grim": lambda words: bool(words) and _passing(words[-1]) and all(re.match(r"^(?:-[cgosqtl]|[\w,. x-]+)$", word) for word in words[:-1]),
 }
 OWN["podman"] = OWN["docker"]
 
@@ -324,29 +404,15 @@ def address(url):
 
 def brings(command):
     """Whether a shell line brings in text from outside: a page, an issue, a repository, what a service answers. The hub's own
-    address is not outside. A line nobody can read here counts by the words in it."""
+    address is not outside. This goes by the words in the line, so one that only names an address counts too."""
     text = str(command or "")
-    if IN_CODE.search(text) and not (URL.search(text) and all(HUB_ITSELF.match(text[found.start():]) for found in URL.finditer(text))):
+    pages = [found.start() for found in URL.finditer(text)]
+    if any(not HUB_ITSELF.match(text[at:]) for at in pages) or IN_CODE.search(text) and not pages:
         return True
-    if not WEB.search(text):
-        return False
-    try:
-        found = shellread.read(text)
-    except (shellread.Unreadable, ValueError):
-        found = [shellread.Command(tuple(part.split())) for part in re.split(r"[;&|()\n`]+", text) if part.split()]
-    return any(map(_brings, found))
-
-
-def _brings(command):
-    name, words = command.name, command.words[1:]
-    plain = [word for word in words if not word.startswith("-")]
-    if name in FETCHES:
-        named = [word for word in plain if HUB_ITSELF.match(word) or URL.match(word) or re.match(r"^[\w-]+(?:\.[\w-]+)+(?:[:/?]|$)", word)]
-        return not named or not all(HUB_ITSELF.match(word) for word in named)
-    if name == "gh":
-        return bool(plain) and plain[0] not in ("auth", "config", "alias")
-    if name == "git":
-        return "clone" in plain or bool({"fetch", "pull"} & set(plain)) and any(sign in word for word in plain for sign in ("pull/", "://", "@"))
-    if name in ("paru", "yay"):
-        return any(re.match(r"^-(?:S[si]|G)", word) for word in words)
-    return bool(plain) and plain[0] in PACKAGES.get(name, ())
+    for found in FETCHES.finditer(text):
+        named = re.split(r"[\n;|]|&&", text[found.end():], maxsplit=1)[0].split()
+        named = [word.strip("\"'") for word in named]
+        if "$" in "".join(named) or not any(HUB_ITSELF.match(word) for word in named) \
+                or any(re.match(r"^[\w-]+(?:\.[\w-]+)+(?:[:/?]|$)", word) and not HUB_ITSELF.match(word) for word in named):
+            return True
+    return BRINGS.search(text) is not None

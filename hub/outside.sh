@@ -5,8 +5,9 @@ if [ ! -s "$marks" ]; then
         change) exit 0 ;;
         bash)
             case "$p" in
-                *curl* | *wget* | *"gh "* | *lynx* | *w3m* | *urllib* | *requests.* | *httpx* | *"fetch("* | *links* | *httpie* | *"xh "* | *"http "* | *"https "*) ;;
+                *curl* | *wget* | *"gh "* | *lynx* | *w3m* | *urllib* | *requests.* | *"fetch("* | *links* | *"xh "* | *http*) ;;
                 *"clone"* | *"fetch "* | *"pull "* | *"npm "* | *"yarn "* | *"pip"*" "* | *"cargo "* | *"yay "* | *"paru "*) ;;
+                *submodule* | *"remote "* | *"dig "* | *"host "* | *nslookup* | *whois* | *yt-dlp*) ;;
                 *) exit 0 ;;
             esac
             ;;
@@ -17,7 +18,7 @@ elif [ "$kind" = "a web search" ]; then
     touch "$marks"
     exit 0
 fi
-printf '%s' "$p" | timeout 25 env PYTHONPATH="$4" "$3" -S -m hub.outside hook "$5" "$marks"
+printf '%s' "$p" | timeout 25 env PYTHONPATH="$4" "$3" -P -S -m hub.outside hook "$5" "$marks"
 r=$?
 case $r in
     0 | 2) exit $r ;;

@@ -82,10 +82,11 @@ def waits(tool, arguments, guard):
     read text from outside."""
     if asks(tool, arguments):
         return True
-    if tool.asks or not outside.marks(guard):
+    if not outside.marks(guard):
         return False
     try:
-        return does(tool, arguments) != READ
+        kind = does(tool, arguments)
+        return kind != READ and not (tool.asks and kind in ASKED)
     except Exception:
         return True
 
@@ -193,7 +194,7 @@ def check(name, arguments, ctx, cwd=""):
     kind, _ = outside.of_call(name, arguments, cwd)
     label = LABELS.get(name) or name.removeprefix("mcp__").replace("__", " ").replace("_", " ").strip()
     if name == "Bash":
-        arguments = {"command": str(arguments.get("command") or "")}
+        arguments = {"command": str(arguments.get("command") or ""), **({"folder": cwd} if cwd else {})}
     return clear(Tool(name=name, run="", label=label, private=False, locked=False, loaded=0, does=kind), arguments, ctx)
 
 

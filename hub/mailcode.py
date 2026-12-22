@@ -295,16 +295,24 @@ LINK_RE = re.compile(r"https?://|<a\s", re.I)
 
 KEY_LINK_RE = re.compile(r"[?&#/](?:[\w-]*(?:token|magic|reset|recover|verif|confirm|sign-?in|log-?in|auth|activat|otp|invit|passw|session|secret|ticket|nonce)[\w-]*|key|code|sig|hash|t)(?:[=/?&#]|$)"
                          r"|[=/][\w-]*(?=[\w-]*\d)(?=[\w-]*[A-Za-z])[\w-]{20,}", re.I)
-WHOLE_LINK_RE = re.compile(r"https?://[^\s<>\"')\]]+", re.I)
+WHOLE_LINK_RE = re.compile(r"(?:https?://|www\.)[^\s<>\"')\]]+|(?<![\w@.-])(?:[\w-]+\.)+[a-z]{2,}/[^\s<>\"')\]]+|(?<!\S)[?&][\w-]+=[^\s<>\"')\]]+", re.I)
 PREFIXED_RE = re.compile(r"(?<![\w-])[A-Z]{1,3}-\d{4,8}(?![\w-])")
 AROUND_RE = re.compile(rf"(?:{LABEL})", re.I)
+
+
+# A mail that says here is your code, also when no code is found in it: find() is there to tell him one it is sure of, and what
+# it misses would be handed over.
+TALKS_OF_ONE_RE = re.compile(r"(?<![\w-])(?:(?:log[- ]?in|sign[- ]?in|verification|security|authentication|authenticator|one[- ]?time|2fa|two[- ]factor|confirmation|temporary|access|engangs|bekræftelses|login|sikkerheds|adgangs)"
+                             r"[- ]?(?:code|kode|number|nummer|pin|passcode|password|phrase)|(?:your|din) (?:code|kode|pin|passcode|otp))\s*(?:is\b|er\b|:|below|nedenfor|here\b)", re.I)
 
 
 def lets_in(subject, body=""):
     """Whether this mail is there to let somebody in: it holds a login code, or its subject speaks of a new password or a
     link to sign in with."""
     subject = str(subject or "")
-    return bool(find(subject, body or "") or LETS_IN_RE.search(subject) or PREFIXED_RE.search(subject) and AROUND_RE.search(subject))
+    text = " ".join(plain_text(subject) + plain_text(body or ""))
+    said = any(not SALE_RE.search(text[max(0, found.start() - 120):found.end() + 120]) and not (BOOKING_RE.search(text) and not LOGIN_LABEL_RE.search(found[0])) for found in TALKS_OF_ONE_RE.finditer(text))
+    return bool(said or find(subject, body or "") or LETS_IN_RE.search(subject) or PREFIXED_RE.search(subject) and AROUND_RE.search(subject))
 
 
 def shut(body):

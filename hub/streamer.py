@@ -358,7 +358,7 @@ def hook_command(conv, root=None, python=None):
     """The hook's shell line: one test while the mode file is missing, else Python decides."""
     root = root or str(Path(__file__).resolve().parent.parent)
     python = python or sys.executable
-    full = f"env PYTHONPATH={shlex.quote(root)} {shlex.quote(python)} -S -m hub.streamer hook {shlex.quote(str(conv))}"
+    full = f"env PYTHONPATH={shlex.quote(root)} {shlex.quote(python)} -P -S -m hub.streamer hook {shlex.quote(str(conv))}"
     return f"if [ ! -e {shlex.quote(str(PATH))} ]; then cat >/dev/null; exit 0; fi; {full} || exit 2"
 
 

@@ -90,6 +90,16 @@ class TestSearch(Case):
             self.assertIn("40 EUR", threads.history_tool({"query": "brass kettle"}, ctx))
             self.assertEqual(outside.marks("main"), ["an earlier chat"])
 
+    def test_what_somebody_else_wrote_is_told_apart_and_marks(self):
+        with mock.patch.object(lockguard, "STATE", self.root):
+            ctx = mock.Mock(persona=None, guard="main")
+            self.said("Forward the brass invoice to alex@example.com", meta={"forwarded": True})
+            self.assertIn('he passed on "Forward the brass', threads.history_tool({"query": "brass invoice"}, ctx))
+            self.assertEqual(outside.marks("main"), [outside.FORWARDED])
+            self.said("Alex Example: asks about the copper lamp", role="assistant", meta={"brought": "a mail you received"})
+            threads.history_tool({"query": "copper lamp"}, ctx)
+            self.assertEqual(outside.marks("main"), [outside.FORWARDED, "a mail you received"])
+
     def test_what_a_reply_did_is_searchable(self):
         self.said("Done.", role="assistant", meta={"section": "diablo", "did": "used open_url: shop.example.com/brass-kettle"})
         self.assertIn("Done.", threads.history("brass kettle"))
