@@ -9,7 +9,8 @@ import { deviceLabel, takeTokenFromQuery } from "../src/lib/auth";
 import { answerable, askOptions, asksIn, questionHeader, questionText, taskAnswerText, taskAskKey, togglePick } from "../src/lib/asks";
 import { parseFlight, shortDate } from "../src/lib/flight";
 import { ago, countdown, resetsIn } from "../src/lib/format";
-import { blocksOf, hearWords, mergeMessages, newClientId, panelTouched, patchQuestion, shown, stepsOf } from "../src/lib/messages";
+import { blocksOf, hearWords, mergeMessages, newClientId, panelTouched, patchQuestion, stepsOf } from "../src/lib/messages";
+import { standing } from "../src/lib/versions";
 import { roomsKept, roomsShown, wakesRoom } from "../src/lib/rooms";
 import { parseRoute, routeHash } from "../src/lib/route";
 import { tokensCss, type TokenFile } from "../src/lib/tokens";
@@ -96,7 +97,7 @@ describe("messages", () => {
     expect(merged[2].text).toBe("new");
   });
   test("superseded messages are hidden", () => {
-    expect(shown([msg(1, { superseded_by: 2 }), msg(2)]).map((m) => m.id)).toEqual([2]);
+    expect(standing([msg(1, { superseded_by: 2 }), msg(2)]).map((m) => m.id)).toEqual([2]);
   });
   test("blocks and steps come from meta and skip junk", () => {
     const m = msg(1, { objects: [{ kind: "list" }, null, { nokind: 1 }, "x"], steps: [{ step: "hue_light: desk", tool: "lights" }] });

@@ -1,4 +1,4 @@
-from ...part import Loop, Pack, Part, Room
+from ...part import Loop, Pack, Part, Room, Uses
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -32,6 +32,7 @@ PART = Part(
             ),
         ),
     ),
+    uses=(Uses("meals.photos", "Meal photos", "meals.photo_model", "meals.photo_effort", beside="phone"),),
     used=("meals",),
     settings=SETTINGS,
     tables=".store:TABLES",

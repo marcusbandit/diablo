@@ -395,7 +395,7 @@ def brain(ctx):
         else:
             ui.warn(t("brain.key_unchecked", status=reply.status or reply.error))
         settings.update({"brain.backend": "api", "llm_base_url": base.rstrip("/"), "llm_model": model,
-                         "llm_api_key": key})
+                         "llm_api_key": key, "brain.api.provider": ""})
     if not ctx.hub_up():
         problems.append(t("brain.hub_down"))
         ui.warn(t("brain.hub_down"))
