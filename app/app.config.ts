@@ -50,6 +50,19 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       backgroundColor: "#F2F1EE",
     },
   },
+  ios: {
+    bundleIdentifier: APP_ID,
+    buildNumber: "101",
+    supportsTablet: true,
+    config: { usesNonExemptEncryption: false },
+    infoPlist: {
+      CFBundleDisplayName: "Diablo",
+      NSAppTransportSecurity: { NSAllowsArbitraryLoads: true },
+      NSLocalNetworkUsageDescription: "Diablo reaches your hub on this network.",
+      NSCameraUsageDescription: "Diablo sends the photos you take in a message.",
+      NSPhotoLibraryUsageDescription: "Diablo sends the photos you pick in a message.",
+    },
+  },
   web: { bundler: "metro", output: "single" },
   plugins: [
     "expo-router",

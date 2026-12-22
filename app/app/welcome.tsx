@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams, useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
-import { BackHandler, Image, Pressable, Text, TextInput, View } from "react-native";
+import { BackHandler, Image, Platform, Pressable, Text, TextInput, View } from "react-native";
 import Animated, { FadeIn, FadeOut, SlideInLeft, SlideInRight, useSharedValue, withRepeat, withSequence, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -17,6 +17,9 @@ import { VoiceDots } from "../src/ui/VoiceDots";
 import { engine, useEngine } from "../src/useEngine";
 
 type Page = "chat" | "voice" | "today" | "pair";
+
+/** What the app does here. Talking to him is not on the iPhone yet. */
+const TOUR: Page[] = Platform.OS === "ios" ? ["chat", "today"] : ["chat", "voice", "today"];
 
 /** A small conversation, the way it will look: his words on the canvas, yours in a bubble. */
 function ChatPreview() {
@@ -116,7 +119,7 @@ export default function Welcome() {
   // Pairing shows only once the hub has said this phone is not known: while the link is still
   // starting a paired phone looks the same as a new one. Once shown, the page stays.
   const [pairShown, setPairShown] = useState(false);
-  const pages: Page[] = link === "unpaired" || link === "refused" || pairShown ? ["chat", "voice", "today", "pair"] : ["chat", "voice", "today"];
+  const pages: Page[] = link === "unpaired" || link === "refused" || pairShown ? [...TOUR, "pair"] : TOUR;
   const [at, setAt] = useState(0);
   const [dir, setDir] = useState(1);
   const page = pages[Math.min(at, pages.length - 1)];
