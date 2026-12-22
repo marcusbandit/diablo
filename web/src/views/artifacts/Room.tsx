@@ -14,8 +14,8 @@ const KINDS: Record<string, string> = {
   html: W.kind_html, markdown: W.kind_markdown, svg: W.kind_svg, chart: W.kind_chart, table: W.kind_table, code: W.kind_code, image: W.kind_image, video: W.kind_video,
 };
 
-/** The picture itself, fetched once its row comes near. */
-function Thumb({ file }: { file: string }) {
+/** The picture itself, or how a video starts, fetched once its row comes near. */
+function Thumb({ file, video }: { file: string; video: boolean }) {
   const box = useRef<HTMLSpanElement>(null);
   const [near, setNear] = useState(false);
   const { url } = useFileUrl(near ? file : null);
@@ -27,7 +27,7 @@ function Thumb({ file }: { file: string }) {
   }, [near]);
   return (
     <span className="artthumb" ref={box}>
-      {url ? <img src={url} alt="" /> : null}
+      {!url ? null : video ? <video src={url} muted playsInline preload="metadata" tabIndex={-1} aria-hidden /> : <img src={url} alt="" />}
     </span>
   );
 }
@@ -53,7 +53,7 @@ function Entry({ found, on, now, onMark }: { found: ArtifactListed; on: boolean;
             <span className="artcardfacts" title={fullDate(found.written)}>{`${found.label}, ${ago(found.written, now)}`}</span>
           </span>
         </span>
-        {found.kind === "image" && found.file ? <Thumb file={found.file} /> : null}
+        {found.file ? <Thumb file={found.file} video={found.kind === "video"} /> : null}
         <span className={`artsnippet ${found.kind === "code" ? "mono" : ""}`}>{found.snippet}</span>
       </a>
       <button type="button" className={`ghost arttool ${found.pinned ? "on" : ""}`} aria-label={`${mark} ${found.title}`} title={mark} data-mark={found.id} onClick={onMark}>

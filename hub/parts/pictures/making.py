@@ -106,6 +106,12 @@ def opened(name):
     return {"data": data, "type": images.media_type(data), "photo": bool(about.get("photo")), "artifact": found}
 
 
+def called(name):
+    """What to call a picture on a card."""
+    record = files.get(name)
+    return f"your photo {record['name']}" if record is not None else artifact(name)["title"]
+
+
 def artifact(name):
     try:
         found = artifacts().get(name)

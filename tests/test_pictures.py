@@ -395,6 +395,7 @@ class Videos(Case):
         asked = {**self.ASKED, "picture": made, "seconds": 40}
         card = self.yes(**asked)
         self.assertIn({"label": "Length", "value": "15 seconds"}, card["approval"]["fields"])
+        self.assertIn({"label": "Starts from", "value": "Fox"}, card["approval"]["fields"])
         self.assertIn("started", self.tool("video_make", **asked))
         self.assertEqual(self.provider.asked[1][3]["frame_images"][0]["frame_type"], "first_frame")
         self.assertEqual(self.looks, [])

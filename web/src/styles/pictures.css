@@ -9,8 +9,13 @@
 
 .pic-choices {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr));
   gap: 14px;
+}
+
+/* The price stands at the end of a choice, so nothing may cut it off before he turns it on. */
+.web-setup .pic-choices {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .pic-card .pic-choices {

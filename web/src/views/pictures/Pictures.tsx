@@ -68,7 +68,7 @@ function Choices({ found, busy, change }: { found: Found; busy: boolean; change:
           </button>
           <output>{money(found.day_cap)}</output>
           <button type="button" className="button small" aria-label={W.more} disabled={busy || found.day_cap >= MOST} onClick={() => move(STEP)}>
-            <Icon name="plus" size={15} />
+            <Icon name="add" size={15} />
           </button>
         </span>
       </div>

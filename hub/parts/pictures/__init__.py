@@ -22,7 +22,7 @@ PART = Part(
     page=(
         Row("pictures.model", "himself", "Makes pictures with", CHOICE, choices(PICTURE), usable=".catalog:usable"),
         Row("pictures.video_model", "himself", "Makes videos with", CHOICE, choices(VIDEO), usable=".catalog:usable"),
-        Row("pictures.day_cap", "himself", "Most to spend on pictures and videos a day", NUMBER, low=0, high=50, step=0.5, unit="$"),
+        Row("pictures.day_cap", "himself", "Daily limit for pictures and videos", NUMBER, low=0, high=50, step=0.5, unit="$"),
     ),
     routes=".routes:router",
     setup=("/v1/pictures",),

@@ -34,7 +34,7 @@ TOOLS = [
     },
     {
         "name": "video_make",
-        "description": "Make a short video with sound. He sees the price on a card and says yes first. It takes minutes and comes to him by itself. " + RULES,
+        "description": "Make a short video with sound. He sees the price on a card and says yes first. It takes minutes and comes to him by itself. " + RULES.strip(),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -83,7 +83,7 @@ def video_card(arguments):
     fields = [{"label": "Price", "value": money(expected)}, {"label": "Length", "value": f"{asked['seconds']} seconds"},
               {"label": "Shape", "value": asked["shape"].capitalize()}, {"label": "Model", "value": f"{model.name} on {catalog.PROVIDERS[model.provider]}"}]
     if asked["first"]:
-        fields.append({"label": "Starts from", "value": asked["first"]})
+        fields.append({"label": "Starts from", "value": making.called(asked["first"])[:80]})
     if asked["artifact"]:
         fields.append({"label": "New version of", "value": asked["was"][:80]})
     return {"header": "Video", "question": f"Make this video for {money(expected)}?", "fields": fields, "body": asked["prompt"]}

@@ -154,7 +154,8 @@
   background: var(--bg);
 }
 
-.artthumb img {
+.artthumb img,
+.artthumb video {
   display: block;
   width: 100%;
   height: 100%;

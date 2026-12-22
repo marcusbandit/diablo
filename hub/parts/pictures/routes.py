@@ -53,7 +53,7 @@ def change(body: ChangeIn, caller: dict = Depends(require_token)):
     """Turns it on or off and sets the models and the daily limit. Anybody who may call the hub may turn it off; the rest is
     his, on a device he paired, since it is his money."""
     if caller.get("master") and body.model_dump(exclude_none=True) != {"on": False}:
-        raise HTTPException(status_code=403, detail="Do this on a device you paired.")
+        raise HTTPException(status_code=403, detail="Do this on a paired device.")
     wanted = {"pictures.model": body.model, "pictures.video_model": body.video_model,
               "pictures.day_cap": None if body.day_cap is None else f"{body.day_cap:g}"}
     try:

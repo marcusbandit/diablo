@@ -106,6 +106,8 @@
    "browser_read",
    "browser_look",
    "focus_window",
+   "picture_make",
+   "video_make",
    "desk_call",
    "play_at_desk",
    "review_wake_clips",
@@ -247,6 +249,8 @@
    "browser_read",
    "browser_look",
    "focus_window",
+   "picture_make",
+   "video_make",
    "desk_call",
    "play_at_desk",
    "review_wake_clips",
@@ -392,6 +396,8 @@
    "browser_open",
    "browser_read",
    "browser_look",
+   "picture_make",
+   "video_make",
    "artifact_create",
    "artifact_update",
    "artifact_read",
@@ -3722,6 +3728,84 @@
    }
   },
   {
+   "name": "picture_make",
+   "description": "Make a picture from words, or change one: with artifact, the id of a picture among his artifacts, the result is its next version and the old one stays. It costs a few cents out of his daily limit. Never anything sexual, and never a real person doing or wearing what they did not. The picture goes with your reply by itself, so answer in one short line.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "prompt": {
+      "type": "string",
+      "description": "what it shows, or for a change only what changes, in full sentences"
+     },
+     "title": {
+      "type": "string",
+      "description": "a few words he would look for it by; for a change only when it needs a new one"
+     },
+     "artifact": {
+      "type": "string",
+      "description": "the picture to change"
+     },
+     "from": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "pictures to work from: artifact ids, or ids of photos he attached"
+     },
+     "shape": {
+      "type": "string",
+      "enum": [
+       "square",
+       "wide",
+       "tall"
+      ]
+     }
+    },
+    "required": [
+     "prompt"
+    ]
+   }
+  },
+  {
+   "name": "video_make",
+   "description": "Make a short video with sound. He sees the price on a card and says yes first. It takes minutes and comes to him by itself. Never anything sexual, and never a real person doing or wearing what they did not.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "prompt": {
+      "type": "string",
+      "description": "what happens in it, start to end, in full sentences"
+     },
+     "title": {
+      "type": "string",
+      "description": "a few words he would look for it by"
+     },
+     "seconds": {
+      "type": "integer",
+      "description": "its length, 5 when left out, 15 at most"
+     },
+     "shape": {
+      "type": "string",
+      "enum": [
+       "wide",
+       "tall"
+      ]
+     },
+     "picture": {
+      "type": "string",
+      "description": "the picture it starts from: an artifact id"
+     },
+     "artifact": {
+      "type": "string",
+      "description": "a video among his artifacts this is the next version of"
+     }
+    },
+    "required": [
+     "prompt"
+    ]
+   }
+  },
+  {
    "name": "desk_call",
    "description": "Alex's phone calls at his desk: his phone is linked to the desktop over Bluetooth hands-free, so a call plays on the desk speakers and the desk microphone carries his voice, and a card by the orb shows it. Use when he says answer, pick up, decline, hang up, end the call, mute or unmute, or asks you to call a number. action status says whether a call rings or runs and who it is. To call a person by name, find the number first; dial takes digits only.",
    "inputSchema": {
@@ -4515,6 +4599,7 @@
         "browser",
         "people",
         "artifacts",
+        "pictures",
         "t3-pulls",
         "t3-issues",
         "t3-scheduled",
