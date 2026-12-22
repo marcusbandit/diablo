@@ -88,8 +88,11 @@ def tell(section):
 
 
 def persona_of(line):
-    """Who a line goes to, the way chat_turn picks them."""
+    """Who a line goes to, the way chat_turn picks them. That can hang on who answered last, so a line that
+    runs keeps who it was when it started."""
     body = line["body"]
+    if line.get("state") == RUNNING and body.get("lane"):
+        return body["lane"]
     text, addressed = body["text"], personas.valid(body.get("persona"))
     replied = db.get_message(body["reply_to"]) if body.get("reply_to") is not None else None
     return personas.picked(text, body.get("agent")) or replies.persona_for(replied, text, addressed) or personas.route(text, addressed)
@@ -217,33 +220,46 @@ async def send_now(client_id):
 
 
 async def stop(section, persona=None, using=None):
-    """Stops what runs in a section, for one persona or both. A typed turn that is still being prepared has no
-    brain to stop yet, so it is stopped the moment it has one."""
-    stop_it = using or stop_turn
-    lives = [live.id for live in _lives(section) if live.writer is not None and persona in (None, personas.of(live.where.get("persona")))]
-    started = _starting(section, persona)
+    """Stops what runs in a section, for one persona or both. A typed turn that is still being prepared, or that
+    waits behind another, has no brain to stop yet: it is told, and stopped the moment it has one."""
+    lives = [live for live in _lives(section) if live.line is not None and persona in (None, personas.of(live.where.get("persona")))]
+    starting = [(client_id, _tasks[client_id]) for client_id in _starting(section, persona)
+                if client_id not in {live.where.get("client_id") for live in lives}]
+    for live in lives:
+        live.line.stopped = True
+    stopped = await (using or stop_turn)(section, persona)
+    for wait in [_stop_live(live) for live in lives] + [_stop_starting(*each) for each in starting]:
+        task = asyncio.get_running_loop().create_task(wait)
+        _stopping.add(task)
+        task.add_done_callback(_stopping.discard)
+    return bool(stopped or lives or starting)
 
-    def wanted():
-        return any(each in liveturns.running for each in lives) or any(each in _tasks for each in started)
 
-    if await stop_it(section, persona):
-        return True
-    if not wanted():
-        return False
+async def _stop_live(live):
+    """Ends one typed turn, and never another one: its line names a session only while this turn runs in it."""
+    until = time.monotonic() + STOP_WITHIN_S
+    while not live.over and time.monotonic() < until:
+        session = live.line.session() if live.line.session is not None else None
+        if session is not None and session.busy:
+            session.kill()
+            return
+        await asyncio.sleep(STOP_AGAIN_S)
 
-    async def again():
-        until = time.monotonic() + STOP_WITHIN_S
-        while wanted() and time.monotonic() < until and not await stop_it(section, persona, wanted):
-            await asyncio.sleep(STOP_AGAIN_S)
 
-    task = asyncio.get_running_loop().create_task(again())
-    _stopping.add(task)
-    task.add_done_callback(_stopping.discard)
-    return True
+async def _stop_starting(client_id, task):
+    """The same for a line that has only just started and has no turn to see yet."""
+    while _tasks.get(client_id) is task:
+        live = next((live for live in liveturns.running.values() if live.where.get("client_id") == client_id), None)
+        if live is not None:
+            if live.line is not None:
+                live.line.stopped = True
+                await _stop_live(live)
+            return
+        await asyncio.sleep(STOP_AGAIN_S)
 
 
 def _starting(section, persona=None):
-    """The client ids of the lines that run now. One that has only just started has no turn to see yet."""
+    """The client ids of the lines that run now."""
     return [line["client_id"] for line in _rows("section = ? AND state = ?", (section, RUNNING))
             if line["client_id"] in _tasks and persona in (None, persona_of(line))]
 
@@ -300,7 +316,8 @@ def look():
 
 def _start(line):
     client_id = line["client_id"]
-    if not _write("UPDATE queued_lines SET state = ?, error = '' WHERE client_id = ? AND state = ?", (RUNNING, client_id, WAITING)):
+    body = json.dumps({**line["body"], "lane": persona_of(line)})
+    if not _write("UPDATE queued_lines SET state = ?, error = '', body = ? WHERE client_id = ? AND state = ?", (RUNNING, body, client_id, WAITING)):
         return
     tell(line["section"])
     # A context of its own: the turn that just ended left its message and origin in this one.

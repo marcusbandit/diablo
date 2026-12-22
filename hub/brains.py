@@ -2038,6 +2038,7 @@ async def ask(conv, text, origin="telegram", images=None, on_step=None, **kwargs
     line = None
     if kwargs.pop("his_line", False):
         line = kwargs["line"] = followup.begin(conv, text, kwargs.get("persona"), kwargs.get("message_id"), place=origin)
+    typed = kwargs.get("typed")
     try:
         turn = await _ask(conv, text, origin, images, stepped, **kwargs)
         turn.line = line
@@ -2049,6 +2050,9 @@ async def ask(conv, text, origin="telegram", images=None, on_step=None, **kwargs
     finally:
         if line is not None:
             followup.end(line)
+        if typed is not None:
+            typed.session = None
+            typed.over.set()
         if gate is not None:
             gate.cancel()
         busy_turns.end(shown)
@@ -2156,7 +2160,8 @@ _background = set()
 
 async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=None, machine=False, message_id=None,
                thread_hint=None, desktop=None, on_say=None, on_brain=None, arrived=None, persona=None, intro_gate=None,
-               answers=None, shown_origin="", line=None, unsaid=None, on_cover=None, continues=None, on_text=None):
+               answers=None, shown_origin="", line=None, unsaid=None, on_cover=None, continues=None, on_text=None,
+               typed=None):
     """shown_origin: the origin as the brain reads it, when it says more than the one the rules read
     (hub/origin.py, bracket). answers: the line answers a question (an ask_user pick, or an
     answerwindow.Asked for a line heard in the window the ears reopen after a question asked aloud).
@@ -2165,7 +2170,8 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     [(his line, the reply)] for the answers the ears have not said yet, [] when there are none and None
     from a client that cannot drop one; on_cover(client_ids) tells it this turn's answer takes their place.
     continues: the message id of the line he talked straight on from. While that one is worked on or its answer is
-    unsaid this is the rest of it, and of no other line: no quick path, and never a turn beside it."""
+    unsaid this is the rest of it, and of no other line: no quick path, and never a turn beside it.
+    typed: the followup.Line of a typed turn, which is never registered there, so no spoken line finds it."""
     started = time.time()
     earlier = followup.earlier(line) if line is not None else None
     went_from, went_unsaid = followup.goes_on(line, continues, unsaid)
@@ -2453,12 +2459,16 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                     notes = list(notes or []) + [told]
             message = prefix(shown_origin or origin, notes) + "\n" + text
             pre["context"] = time.time()
-            if line is not None and chosen == "claude":
-                line.guard = guard
-                line.session = lambda: (None if beside else session) or running_session(conv, persona, asking if beside else None)
+            answered = line if line is not None else typed
+            if answered is not None and chosen == "claude":
+                answered.guard = guard
+                answered.session = lambda: (None if beside else session) or running_session(conv, persona, asking if beside else None)
             if notes:
                 text = "\n".join([note for note in notes if note != rules] + [text])
-            if beside:
+            if typed is not None and typed.stopped:
+                # He stopped it before there was a brain to stop.
+                turn = Turn(backend=chosen, error="stopped")
+            elif beside:
                 turn = await run_side(conv, message, images, on_step, decision, origin=origin, message_id=message_id,
                                       guard=guard, key=asking, **({"on_say": on_say} if on_say else {}),
                                       **({"on_text": on_text} if on_text is not None else {}), **mine)

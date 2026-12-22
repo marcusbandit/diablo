@@ -1307,7 +1307,9 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         file_notes, file_images = files.for_turn(attached, text)
         notes = list(notes or []) + file_notes
         images = images + file_images
-    live = liveturns.Live(section["id"], source, body.client_id, user_id, persona)
+    his_line = question is None and edited is None and spoken_turn(source, body.persona)
+    typed = followup.Line(conv, text, persona, user_id, origin) if source != "voice" and not his_line else None
+    live = liveturns.Live(section["id"], source, body.client_id, user_id, persona, line=typed)
 
     async def on_step(label):
         live.step(label)
@@ -1318,7 +1320,6 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     early = on_say if source == "voice" else None
     beat = on_brain if source == "voice" else None
     hint = (answering.get("threads") or None) if answering is not None else None
-    his_line = question is None and edited is None and spoken_turn(source, body.persona)
     unsaid = None
     if his_line and on_cover is not None and body.unsaid is not None:
         unsaid = followup.unsaid_rows(body.unsaid, persona, section["id"], body.continues or None)
@@ -1336,6 +1337,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
                                 **({"answers": answering or aloud} if answering is not None or aloud is not None else {}),
                                 **({"on_say": early} if early else {}),
                                 **({"on_text": live.writer} if live.writer is not None else {}),
+                                **({"typed": typed} if typed is not None else {}),
                                 **({"on_brain": beat} if beat else {}),
                                 **({"desktop": await with_threads(said, body.desktop)} if body.desktop and source == "voice" else {}))
     except Exception:
@@ -3398,11 +3400,10 @@ async def stop_turn(body: StopIn, _: None = Depends(require_token)):
     return {"stopped": await lineup.stop(section["id"], body.persona or None, using=stop_in)}
 
 
-async def stop_in(section_id, persona=None, wanted=None):
-    """wanted() says whether what should be stopped still runs, asked again right before it is."""
+async def stop_in(section_id, persona=None):
     conv = sections.conv_for(section_id)
     await asyncio.to_thread(questions.take_back, conv, "stop")
-    return await brains.stop(conv, persona) if wanted is None or wanted() else False
+    return await brains.stop(conv, persona)
 
 
 async def run_queued(line, caller, written=None):

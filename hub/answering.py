@@ -238,7 +238,7 @@ async def match(conv, text, judged=True, spoken=False, about="", to=None, skip=N
     not seen, so the line neither answers nor closes it."""
     if judged:
         questions.take_back(conv, text)
-    found = [question for question in open_in(conv) if before is None or questions.stamp(question) <= before]
+    found = [question for question in open_in(conv) if before is None or questions.seen_at(question) <= before]
     if judged:
         for question in found[1:]:
             if question.get("plain"):

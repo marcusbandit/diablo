@@ -163,7 +163,7 @@ class Writer:
 
 
 class Live:
-    def __init__(self, section, source, client_id=None, message=None, persona=None):
+    def __init__(self, section, source, client_id=None, message=None, persona=None, line=None):
         self.id = uuid.uuid4().hex[:12]
         self.where = {"kind": "turn", "section": section, "source": source, "turn": self.id}
         if client_id is not None:
@@ -179,6 +179,8 @@ class Live:
         self.n = 0
         self.over = False
         self.writer = None if source == "voice" else Writer(self)
+        # The followup.Line of a typed turn.
+        self.line = line
         running[self.id] = self
         if opened.get() is not None:
             opened.get().append(self)
