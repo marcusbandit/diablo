@@ -22,8 +22,19 @@ host is in, when the last snapshot came, and how many writes wait for the primar
 
 ## Data flow
 
-In mirror the standby pulls `GET /v1/standby/snapshot` from the primary every 60 s. The primary answers
-with a `VACUUM INTO` copy of diablo.db, or 304 when the database files have not changed, and
+In mirror the standby asks the primary every 60 s for what changed. The first time that happens the
+primary starts a log, the table `changes` (hub/changes.py): triggers write one line for every row
+added, changed or taken out, with a random mark. `GET /v1/standby/changes` sends the rows behind the
+lines after the standby's own last one, and the standby writes them in one transaction and checks that
+every table holds as many rows as on the primary. A device's `last_seen` is not logged, so on the
+standby it is as old as the last whole copy.
+
+It takes a whole copy instead, `GET /v1/standby/snapshot`, for its first one, every 8 hours, after it
+served, and whenever the two went apart: the primary answers 409 when it does not hold the standby's
+last line with that mark (a write on the standby, a primary restored from a backup or cut off by a
+power loss, a standby too far behind), and the standby refuses changes that do not fit or add up. An
+older primary has no such route and an older standby never asks for it, so those pairs keep to whole
+copies. The primary answers with a `VACUUM INTO` copy of diablo.db, or 304 when nothing changed, and
 the standby swaps the copy in. The copy comes in chunks with its full size in `X-Snapshot-Size`:
 a primary that starts stopping mid-send ends it early, or answers 503 with `X-Hub-Restarting` before it
 starts one, and the standby throws a short copy away or skips that pull, and pulls again next minute. A standby that never got a snapshot never goes active.
@@ -34,6 +45,11 @@ id cursor, so ids the primary has never used keep its history consistent across 
 clears the primary's Claude session ids, which do not exist on the standby, and leaves each
 conversation a one time handover note with its last few messages, so the fresh session knows
 where it was.
+
+Scheduled work (docs/api.md) is mirrored with its history, and none of it runs here: the reminder service posts to the
+primary only, and the loop that tries a run again never starts on a standby. Each run also carries the box that began
+it, so a copy of the database never takes one up. An occurrence that comes due while the primary is down waits in the
+reminder service and is made once when the primary is back.
 
 The watermark lives in `standby.json` beside the database, so a restart mid outage keeps the
 queue.
