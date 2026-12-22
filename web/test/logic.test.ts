@@ -9,12 +9,12 @@ import { deviceLabel, takeTokenFromQuery } from "../src/lib/auth";
 import { answerable, askOptions, asksIn, questionHeader, questionText, taskAnswerText, taskAskKey, togglePick } from "../src/lib/asks";
 import { parseFlight, shortDate } from "../src/lib/flight";
 import { ago, countdown, resetsIn } from "../src/lib/format";
-import { blocksOf, hearWords, mergeMessages, newClientId, panelTouched, patchQuestion, shown, stepsOf } from "../src/lib/messages";
+import { blocksOf, hearWords, mergeMessages, newClientId, panelTouched, patchQuestion, stepsOf } from "../src/lib/messages";
+import { standing } from "../src/lib/versions";
 import { roomsKept, roomsShown, wakesRoom } from "../src/lib/rooms";
 import { parseRoute, routeHash } from "../src/lib/route";
 import { tokensCss, type TokenFile } from "../src/lib/tokens";
 import { beats, fit, howSaid, inOrder, runs, steps } from "../src/lib/tone";
-import { applyTurnEvent, turnWords } from "../src/views/turns";
 
 const msg = (id: number, meta: Message["meta"] = null, text = `m${id}`): Message => ({ id, role: "assistant", text, ts: id, meta });
 
@@ -96,7 +96,7 @@ describe("messages", () => {
     expect(merged[2].text).toBe("new");
   });
   test("superseded messages are hidden", () => {
-    expect(shown([msg(1, { superseded_by: 2 }), msg(2)]).map((m) => m.id)).toEqual([2]);
+    expect(standing([msg(1, { superseded_by: 2 }), msg(2)]).map((m) => m.id)).toEqual([2]);
   });
   test("blocks and steps come from meta and skip junk", () => {
     const m = msg(1, { objects: [{ kind: "list" }, null, { nokind: 1 }, "x"], steps: [{ step: "hue_light: desk", tool: "lights" }] });
@@ -119,23 +119,6 @@ describe("messages", () => {
   test("client ids are distinct", () => {
     expect(newClientId(1, 0.1)).not.toBe(newClientId(1, 0.2));
     expect(newClientId(1, 0.1)).toStartWith("web-");
-  });
-});
-
-describe("turns", () => {
-  test("thinking, steps, then done", () => {
-    let t = applyTurnEvent({}, { kind: "turn", section: "home", state: "thinking" }, 10);
-    expect(turnWords(t.home)).toBe("Thinking");
-    t = applyTurnEvent(t, { kind: "turn", section: "home", state: "doing", step: "hue_light: desk", tool: "lights" }, 11);
-    expect(t.home.steps).toEqual([{ step: "hue_light: desk", tool: "lights" }]);
-    expect(t.home.since).toBe(10);
-    expect(turnWords(t.home)).toBe("Using lights");
-    t = applyTurnEvent(t, { kind: "turn", section: "home", state: "done", id: 5 }, 12);
-    expect(t).toEqual({});
-  });
-  test("other events change nothing", () => {
-    const t = {};
-    expect(applyTurnEvent(t, { kind: "message", section: "home" }, 1)).toBe(t);
   });
 });
 

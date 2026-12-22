@@ -96,6 +96,7 @@ GET /v1/t3/threads t3_threads require_token
 GET /v1/tasks list_tasks require_token
 GET /v1/threads list_threads require_token
 GET /v1/threads/{thread_id}/messages thread_messages require_token
+GET /v1/turns turns require_token
 GET /v1/usage usage_report require_token
 GET /v1/voice/cues voice_cues require_token
 GET /v1/voice/threads voice_threads require_token

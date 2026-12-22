@@ -1,4 +1,4 @@
-import type { Block, HubEvent, Message } from "@diablo/hub";
+import type { Block, HubEvent, Message, TurnNote, TurnStep } from "@diablo/hub";
 
 /** Both lists together, each id once (the newer copy wins), oldest first. */
 export function mergeMessages(have: Message[], incoming: Message[]): Message[] {
@@ -8,25 +8,31 @@ export function mergeMessages(have: Message[], incoming: Message[]): Message[] {
   return [...byId.values()].sort((a, b) => a.id - b.id);
 }
 
-/** Drops what an edit withdrew or an answer again replaced. */
-export function shown(messages: Message[]): Message[] {
-  return messages.filter((m) => !m.meta || m.meta.superseded_by == null);
-}
-
 export function blocksOf(message: Message): Block[] {
   const objects = message.meta?.objects;
   if (!Array.isArray(objects)) return [];
   return objects.filter((o): o is Block => !!o && typeof o === "object" && typeof (o as Block).kind === "string");
 }
 
-export type Step = { step: string; tool: string };
-
-export function stepsOf(message: Message): Step[] {
+export function stepsOf(message: Message): TurnStep[] {
   const steps = message.meta?.steps;
   if (!Array.isArray(steps)) return [];
   return steps
     .filter((s) => s && typeof s === "object")
-    .map((s) => ({ step: String((s as Step).step ?? ""), tool: String((s as Step).tool ?? "") }));
+    .map((s) => ({ step: String((s as TurnStep).step ?? ""), tool: String((s as TurnStep).tool ?? "") }));
+}
+
+/** What he wrote on the way to a reply, between its steps. */
+export function notesOf(message: Message): TurnNote[] {
+  const notes = message.meta?.notes;
+  if (!Array.isArray(notes)) return [];
+  return notes.filter((n): n is TurnNote => typeof n?.text === "string" && typeof n.after === "number");
+}
+
+/** The ids of the files he sent with a line. */
+export function filesOf(message: Message): string[] {
+  const files = message.meta?.attachments;
+  return Array.isArray(files) ? files.map((f) => f?.id).filter((id): id is string => typeof id === "string") : [];
 }
 
 export function clientIdOf(message: Message): string | null {
