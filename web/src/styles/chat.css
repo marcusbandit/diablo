@@ -160,7 +160,7 @@
 }
 
 .lineup {
-  width: min(808px, calc(100% - 64px));
+  width: min(752px, calc(100% - 120px));
   max-height: 32vh;
   margin: 0 auto -14px;
   padding: 6px 6px 18px;
