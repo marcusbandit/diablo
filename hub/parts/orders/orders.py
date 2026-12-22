@@ -7,7 +7,7 @@ import uuid
 from ... import components, happened, questions
 from ..reminders import schedules
 from ..reminders.schedules import Problem
-from . import authority, polling, store, taking
+from . import authority, hooks, polling, store, taking
 from .words import READ, WHY
 
 CAP, CAP_MOST = 10, 100
@@ -47,6 +47,8 @@ def draft(given, old=None):
     except authority.Unfit as error:
         raise Problem(400, str(error)) from None
     options = schedules.options_of({**((old or {}).get("options") or {}), **schedules._checked({name: given.get(name) for name in OPTIONS})})
+    if trigger.kind == hooks.KIND:
+        hooks.known((whole.get("filters") or {}).get("hook"), ((old or {}).get("filters") or {}).get("hook"))
     look = polling.clean(given.get("look"), (old or {}).get("look")) if trigger.kind == polling.KIND else {}
     title = one_line(whole.get("title"), TITLE_CHARS, "the name") or schedules.title_of({}, text)
     return {"title": title, "text": schedules._plain(text), "kind": trigger.kind, "filters": filters(whole.get("filters"), trigger),
@@ -172,5 +174,10 @@ def listing():
 
 def triggers():
     return [{"kind": each.kind, "title": each.title, "what": each.what, "who": each.who,
-             "fields": [{"name": field.name, "label": field.label, "options": [list(option) for option in field.options]} for field in each.fields]}
+             "fields": [{"name": field.name, "label": field.label, "options": [list(option) for option in options_of(each, field)]} for field in each.fields]}
             for each in happened.triggers()]
+
+
+def options_of(trigger, field):
+    """The choices of a field, for a form: his own web addresses are choices too."""
+    return [(hook["name"], hook["name"]) for hook in hooks.every()] if (trigger.kind, field.name) == (hooks.KIND, "hook") else field.options

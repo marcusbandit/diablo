@@ -20,6 +20,15 @@ LOOK = {
     "new": "{tool}, something new, every {count} minutes",
     "changed": "{tool}, something new or changed, every {count} minutes",
 }
+HOOK = {
+    "test": "A test from Diablo",
+    "why": {
+        "signature": "the signature did not match",
+        "busy": "too many calls at once",
+        "large": "the request was too large",
+        "unused": "no standing order uses it",
+    },
+}
 MAY = {
     "grocery_add": "Add to the shopping list",
     "grocery_mark": "Tick items off the shopping list",

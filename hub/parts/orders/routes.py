@@ -10,10 +10,11 @@ from pydantic import BaseModel, Field
 from ... import deliver, devices, questions
 from ...web import require_token
 from ..reminders import schedules
-from . import authority, cards, orders
+from . import authority, cards, hookroutes, orders
 from .words import CARD
 
 router = APIRouter()
+router.include_router(hookroutes.router)
 Number = Annotated[int, Field(ge=1, le=2 ** 63 - 1)]
 
 
