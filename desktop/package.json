@@ -1,0 +1,31 @@
+{
+  "name": "diablo-desktop",
+  "productName": "Diablo",
+  "desktopName": "diablo-desktop.desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Diablo for Mac, Windows and Linux: a window around the hub's web app",
+  "author": "Diablo",
+  "license": "SEE LICENSE IN ../LICENSE",
+  "main": "out/main.cjs",
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "bun test test",
+    "start": "bun scripts/build.ts && electron .",
+    "pack": "bun scripts/build.ts && electron-builder --publish never",
+    "smoke": "bun scripts/smoke.ts"
+  },
+  "devDependencies": {
+    "@fontsource/bricolage-grotesque": "5.3.2",
+    "@fontsource/roboto": "5.3.1",
+    "@types/bun": "1.4.4",
+    "@types/node": "^22.0.0",
+    "electron": "44.11.2",
+    "electron-builder": "26.18.0",
+    "electron-updater": "6.8.11",
+    "playwright-core": "1.66.1",
+    "typescript": "~5.9.0"
+  },
+  "trustedDependencies": ["electron"]
+}
