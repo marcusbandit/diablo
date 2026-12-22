@@ -14,6 +14,7 @@ mid-November went. Three things stop that:
     the index       ingest() reads what each transcript gained since the last read and keeps every
                     tool call and result in the steps table (hub/history.py), where thread_history
                     finds them. A file is read from where the last read stopped, whole lines only.
+                    read_again() goes once over what was read before #973.
 
 run() does both every INTERVAL_S on the main hub; a standby only mirrors.
 """
@@ -29,7 +30,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import duty, history, personas, skillbook
+from . import db, duty, history, personas, skillbook
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +39,10 @@ INTERVAL_S = 600
 FIRST_DELAY_S = 60
 PAUSE_S = 0.02
 CHUNK = 8 << 20
+CUT_AT = ("\u2028", "\u2029", "\x85")
+AGAIN_KEY = "transcripts.again"
+AGAIN_DONE = "done"
+AGAIN_FILES = 5
 ARCHIVE = Path(__file__).resolve().parent.parent / "archive" / "transcripts"
 PERSONA_MARKS = {
     personas.DIABLO: f"{personas.name(personas.MILIM)} keeps a history of her own",
@@ -172,16 +177,12 @@ def steps_of(lines, session, persona=None, names=None):
     return found, persona
 
 
-def read_file(path, root, chunk=CHUNK):
-    """Reads what one transcript gained since the last read into the history, a chunk of whole lines
-    at a time, so a large file never sits in memory at once. The steps it added."""
-    path = Path(path)
-    key = str(path.relative_to(root.parent))
-    done, persona = history.transcript_read(key)
+def _pieces(path, done, chunk=CHUNK):
+    """(whole lines, where they end) of a transcript from done on, a chunk at a time, so a large file never sits in memory
+    at once."""
     size = path.stat().st_size
     if size < done:
         done = 0
-    added = 0
     with open(path, "rb") as handle:
         handle.seek(done)
         while done < size:
@@ -192,11 +193,49 @@ def read_file(path, root, chunk=CHUNK):
             end = piece.rfind(b"\n")
             if end < 0:
                 break
-            handle.seek(done + end + 1)
-            lines = piece[:end + 1].decode("utf-8", errors="replace").split("\n")
-            found, persona = steps_of(lines, path.stem, persona)
             done += end + 1
-            added += history.add_steps(found, key, done, persona)
+            handle.seek(done)
+            yield piece[:end + 1].decode("utf-8", errors="replace").split("\n"), done
+
+
+def read_file(path, root, chunk=CHUNK):
+    """Reads what one transcript gained since the last read into the history. The steps it added."""
+    path = Path(path)
+    key = str(path.relative_to(root.parent))
+    done, persona = history.transcript_read(key)
+    added = 0
+    for lines, done in _pieces(path, done, chunk):
+        found, persona = steps_of(lines, path.stem, persona)
+        added += history.add_steps(found, key, done, persona)
+    return added
+
+
+def read_again(archive_root=None, files=AGAIN_FILES):
+    """Until #973 a line was also cut at the marks in CUT_AT, so a step with one in it was lost and the read went on past
+    it. This looks at those lines once more, a few archived transcripts a pass, and keeps where it got to in AGAIN_KEY. A
+    step already stored is not stored twice, and a result kept without its tool gets it from the call. The steps it added."""
+    reached = db.get_setting(AGAIN_KEY) or ""
+    if reached == AGAIN_DONE:
+        return 0
+    root = Path(archive_root or ARCHIVE)
+    left = [key for key in sorted(str(path.relative_to(root)) for path in root.rglob("*.jsonl")) if key > reached]
+    added = 0
+    for key in left[:files]:
+        path, names = root / key, {}
+        done, persona = history.transcript_read(key)
+        try:
+            for lines, _ in _pieces(path, 0):
+                found, persona = steps_of([line for line in lines if any(mark in line for mark in CUT_AT)], path.stem, persona, names)
+                added += history.add_steps(found, key, done, persona)
+            history.name_results(names)
+        except sqlite3.OperationalError:
+            raise
+        except Exception as error:
+            logger.warning("transcripts: could not read %s again: %s", path, error)
+        db.set_setting(AGAIN_KEY, key)
+        time.sleep(PAUSE_S)
+    if len(left) <= files:
+        db.set_setting(AGAIN_KEY, AGAIN_DONE)
     return added
 
 
@@ -233,6 +272,7 @@ async def run():
         try:
             await asyncio.to_thread(guard)
             files, added = await asyncio.to_thread(ingest)
+            added += await asyncio.to_thread(read_again)
             if added:
                 logger.info("transcripts: %d new tool steps from %d files in %.1f s", added, files, time.time() - started)
         except Exception:

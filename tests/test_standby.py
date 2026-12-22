@@ -258,6 +258,19 @@ class TestFailover(Case):
             asyncio.run(go())
         self.assertFalse(os.path.exists(db.path() + ".incoming"))
 
+    def test_a_copy_that_cannot_be_put_in_is_not_left_behind(self):
+        async def go():
+            async with httpx.AsyncClient(transport=httpx.MockTransport(self.pi.handle)) as client:
+                return await standby.pull(client, force=True)
+
+        db.add_message("phone", "user", "here", None)
+        with mock.patch.object(db.os, "link", side_effect=PermissionError), \
+                mock.patch.object(db.shutil, "copy2", side_effect=OSError("full")), self.assertRaises(OSError):
+            asyncio.run(go())
+        self.assertEqual((os.path.exists(db.path() + ".incoming"), [m["text"] for m in db.get_messages(10)]), (False, ["here"]))
+        self.assertTrue(asyncio.run(go()))
+        self.assertEqual([m["text"] for m in db.get_messages(10)], ["from the pi"])
+
     def test_a_failed_replay_keeps_the_queue(self):
         self.step(1000)
         self.pi.up = False
