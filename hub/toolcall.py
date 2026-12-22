@@ -3,14 +3,15 @@
 import inspect
 from dataclasses import dataclass, field
 
-from . import components, events, tools
+from . import character, components, events, gate, lockguard, streamer, tools
 
 
 @dataclass
 class Call:
     """The turn a tool is called from. `brain` is session or api. A session's tools run in a process
     beside the hub, so it brings its own ways to the hub: ask (his question tools), ask_card (a card the
-    hub built), save_task and write_fact. Without them a tool does the work here."""
+    hub built), save_task, write_fact, and hub, which has the hub run a call that waits for his yes (hub/gate.py).
+    Without them a tool does the work here."""
 
     brain: str = "api"
     conv: str = "main"
@@ -25,6 +26,7 @@ class Call:
     ask_card: object = None
     save_task: object = None
     write_fact: object = None
+    hub: object = None
 
 
 def offered(brain, persona=""):
@@ -37,6 +39,12 @@ def off(name):
     return "" if components.tool_on(name) else components.why_off(name)
 
 
+def held(name, guard, arguments, where):
+    """Why this turn may not run the tool at all: it is off, his desk is locked, guests are over or he streams."""
+    return (off(name) or lockguard.refusal(name, guard, where, arguments) or character.refusal(name, guard, arguments, where)
+            or streamer.refusal(name, guard, arguments, where))
+
+
 def run(name, arguments, ctx=None):
     """The tool's answer as text. Its handler is given what it names: name, arguments, ctx."""
     ctx = ctx or Call()
@@ -45,9 +53,20 @@ def run(name, arguments, ctx=None):
         return f"unknown tool {name}"
     if not components.tool_on(name):
         return components.why_off(name)
+    arguments = arguments or {}
+    if ctx.hub is not None and gate.asks(tool, arguments):
+        return ctx.hub(name, arguments)
+    cleared = gate.clear(tool, arguments, ctx)
+    if not cleared.run:
+        return cleared.said
     handler = tool.handler()
-    given = {"name": tool.name, "arguments": arguments or {}, "ctx": ctx}
-    said = handler(**{key: given[key] for key in inspect.signature(handler).parameters if key in given})
+    given = {"name": tool.name, "arguments": arguments, "ctx": ctx}
+    try:
+        said = handler(**{key: given[key] for key in inspect.signature(handler).parameters if key in given})
+    except gate.NotDone as why:
+        if cleared.yes:
+            gate.give_back(cleared.yes)
+        return f"not done: {why}"
     if tool.refreshes:
         events.publish({"kind": "panel", "modules": [tool.refreshes, "today"]})
     return said

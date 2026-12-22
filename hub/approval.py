@@ -308,7 +308,7 @@ def no_yes(card, action, now):
     own pick has to be its yes. A button such as Stop nginx is a yes to a command that stops it, and a no to
     anything else."""
     approval, answer = card.get("approval"), card.get("answer")
-    if not isinstance(answer, dict) or card.get("action") or card.get("about") or card.get("fixed") or card.get("paired"):
+    if not isinstance(answer, dict) or card.get("action") or card.get("about") or card.get("fixed") or card.get("paired") or card.get("gate"):
         return "that question did not ask for it"
     if card.get("plain"):
         if answer.get("source") not in HIS:

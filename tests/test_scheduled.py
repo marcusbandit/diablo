@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, db, devices, server, settings
+from hub import brains, db, devices, gate, server, settings
 from hub.parts.mail import mailbox
 from hub.parts.mailcodes import mailcodes
 from hub.parts.parcels import parcels
@@ -155,20 +155,21 @@ class TestMailAgent(Case):
         self.assertEqual(len(self.checks), 1)
 
     def test_no_one_else_can_be_written_to(self):
-        said = mail.call("mail_agent", {"to": "boss@example.com", "subject": "[Agent] x", "text": "y"})
-        self.assertTrue(said.startswith("not sent"))
+        with self.assertRaisesRegex(gate.NotDone, "^not sent"):
+            mail.call("mail_agent", {"to": "boss@example.com", "subject": "[Agent] x", "text": "y"})
         self.assertEqual(self.sent, [])
 
     def test_a_failed_self_check_stops_the_mail(self):
         self.check = (False, "shares his schedule")
-        said = mail.call("mail_agent", {"subject": "[For Sam] plans", "text": "He is away all week."})
-        self.assertIn("shares his schedule", said)
+        with self.assertRaisesRegex(gate.NotDone, "shares his schedule"):
+            mail.call("mail_agent", {"subject": "[For Sam] plans", "text": "He is away all week."})
         self.assertEqual(self.sent, [])
 
     def test_the_cap_counts_these_mails_too(self):
         for n in range(3):
             mail.call("mail_agent", {"subject": f"[Agent] {n}", "text": "x"})
-        self.assertIn("three times", mail.call("mail_agent", {"subject": "[Agent] 4", "text": "x"}))
+        with self.assertRaisesRegex(gate.NotDone, "three times"):
+            mail.call("mail_agent", {"subject": "[Agent] 4", "text": "x"})
         self.assertEqual(len(self.sent), 3)
 
 
