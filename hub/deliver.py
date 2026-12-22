@@ -15,7 +15,7 @@ import html
 import logging
 import re
 
-from . import cues, db, parts, questions, sections, settings, standing
+from . import cues, db, parts, questions, sections, settings, standing, tasks
 
 logger = logging.getLogger(__name__)
 
@@ -215,9 +215,7 @@ async def act_quietly(question, choices, source="fleet", client_id=None):
 
 
 def _clear_card(question):
-    from . import needs
-
-    needs.let_go(question["about"]["task"])
+    tasks.let_go(question["about"]["task"])
 
 
 async def answer_action(question, choices, text="", source="fleet", client_id=None, always=False, origin=None):

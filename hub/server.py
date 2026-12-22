@@ -2164,7 +2164,7 @@ async def task_dismiss(task_id: str, caller: dict = Depends(require_token)):
     if not await hisline.may_answer({}, devices.origin_for(caller, "fleet")):
         raise HTTPException(status_code=423, detail="Unlock your computer to clear this.")
     try:
-        await asyncio.to_thread(needs.let_go, task_id)
+        await asyncio.to_thread(tasks.let_go, task_id)
     except questions.Problem as problem:
         raise HTTPException(status_code=problem.status, detail=problem.detail)
     return {"task": tasks.public(db.get_task(task_id))}

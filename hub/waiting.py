@@ -239,7 +239,7 @@ def card_answered(item, question, record, now):
     record["settled"] = True
     record["quiet_until"] = now + PASSED_S
     if label == LABELS["let_go"] or (not labels and needs.is_let_go(label)):
-        tasks.save(item["id"], {"state": "done", "step": needs.LET_GO}, now)
+        tasks.save(item["id"], {"state": "done", "step": tasks.LET_GO}, now)
     else:
         tasks.save(item["id"], {"state": "working", "step": LINES["step_answered"].format(label=label)}, now)
 
