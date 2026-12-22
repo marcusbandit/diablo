@@ -1,0 +1,301 @@
+/* The build, converter and flight blocks. */
+
+.converter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.converterrate {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.converter label {
+  flex: 1 1 140px;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  padding: 10px 14px;
+  border-radius: var(--nod-radius-md);
+  background: var(--press);
+  color: var(--muted);
+}
+
+.converter label:focus-within {
+  outline: 2px solid var(--line-strong);
+}
+
+.converter input {
+  flex: 1 0 96px;
+  width: 96px;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  font-family: var(--font-display);
+  font-size: 22px;
+}
+
+.flight {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 560px;
+  min-width: 0;
+}
+
+.flightpass {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px;
+  border-radius: var(--nod-radius-lg);
+  background: var(--surface);
+}
+
+.flightpass header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.flightpass h3 {
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+
+.flightpass ol,
+.flightpass ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.flightchip {
+  flex: none;
+  padding: 2px 10px;
+  border-radius: var(--nod-radius-full);
+  background: var(--nod-good-soft);
+  color: var(--ok);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.flightchip.warn {
+  background: var(--nod-warn-soft);
+  color: var(--warn);
+}
+
+.flightchip.fail {
+  background: var(--nod-fail-soft);
+  color: var(--fail);
+}
+
+.flightleg {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.flightleg + .flightleg {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line-strong);
+}
+
+.flighthead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.flighthead .flightchip {
+  margin-left: auto;
+}
+
+.flightroute {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.flightcode {
+  font-family: var(--font-display);
+  font-size: 34px;
+  line-height: 1.1;
+  letter-spacing: 1px;
+}
+
+.flightleg.gone .flightcode,
+.flightleg.gone .flighttime b {
+  color: var(--faint);
+  text-decoration: line-through;
+  text-decoration-color: var(--fail);
+}
+
+.flightpath {
+  position: relative;
+  flex: 1;
+  min-width: 24px;
+  height: 7px;
+  background: linear-gradient(var(--faint), var(--faint)) center / 100% 1.5px no-repeat;
+}
+
+.flightpath::before,
+.flightpath::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--faint);
+}
+
+.flightpath::before {
+  left: 0;
+}
+
+.flightpath::after {
+  right: 0;
+}
+
+.flightpath i {
+  position: absolute;
+  inset: auto 0 100%;
+  color: var(--muted);
+  font-size: 13px;
+  font-style: normal;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.flightends {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.flightends > span {
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.flightends > .end {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.flightcity,
+.flightby {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.flighttime {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
+  min-width: 0;
+}
+
+.flighttime.end {
+  justify-content: flex-end;
+}
+
+.flighttime small {
+  overflow-wrap: anywhere;
+}
+
+.flighttime b {
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 500;
+}
+
+.flighttime b.moved {
+  color: var(--warn);
+}
+
+.flighttime s,
+.flighttime small,
+.flighttime sup {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.flighttime s {
+  margin-right: 5px;
+}
+
+.flighttime sup {
+  margin-left: 3px;
+}
+
+.flightfacts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  margin: 0;
+}
+
+.flightfacts dt {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.flightfacts dd {
+  margin: 0;
+  font-weight: 500;
+}
+
+.flightpass footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px 28px;
+  padding-top: 16px;
+  border-top: 1.5px dashed var(--line-strong);
+}
+
+.flightpass footer ul {
+  text-align: right;
+}
+
+.flightnotice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding-left: 14px;
+  border-left: 3px solid var(--line-strong);
+  border-radius: 2px;
+}
+
+.flightnotice.warn {
+  border-color: var(--warn);
+}
+
+.flightnotice.fail {
+  border-color: var(--fail);
+}
+
+.flightnotice p {
+  margin: 0;
+  color: var(--muted);
+}
