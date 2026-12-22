@@ -12,8 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, db, deskbox, devices, duty, events, questions, server, settings
-from hub.parts.desktop import deskcards, proactive
+from hub import answering, brains, db, deskbox, devices, duty, events, questions, server, settings
+from hub.parts.desktop import deskcards, proactive, said
 from voice import ears_api, quiet
 
 TOKEN = "test-token"
@@ -293,6 +293,8 @@ class ServerCase(LoopBase):
             config.start()
             self.addCleanup(config.stop)
         self.client = TestClient(server.app)
+        db.listeners.append(questions.link)
+        self.addCleanup(db.listeners.remove, questions.link)
 
     def test_a_spoken_yes_answers_the_offer_without_a_brain_turn(self):
         self.run_ticks(self.quiet(21))
@@ -344,6 +346,88 @@ class ServerCase(LoopBase):
         ask.assert_called_once()
         desk.assert_not_called()
         self.assertEqual(questions.get(offer["id"])["state"], "cancelled")
+
+    def yes_after(self, *asked, heard=None, **line):
+        """What becomes of an offer when Diablo asks this after it, a (text, room, more meta) each, and he then says yes.
+        heard: the question he said it right after, from the offer as it was said."""
+        self.state.unlink(missing_ok=True)
+        db.init(str(Path(self.tmp.name) / f"{time.time_ns()}.db"))
+        settings.set_setting("proactive.night", "off")
+        self.run_ticks(self.quiet(21))
+        offer = proactive.pending_offer()
+        if heard:
+            line["answering"] = {"question": heard(db.get_message(offer["message"])["text"]), "age_s": 1}
+        for text, room, *more in asked:
+            db.add_message("fleet", "assistant", text, {**({"section": room} if room else {}), **(more[0] if more else {})})
+        with mock.patch.object(server.brains, "ask", mock.AsyncMock(return_value=brains.Turn(text="Very well.", backend="claude"))), \
+                mock.patch.object(server, "publish"), mock.patch.object(deskbox, "call", side_effect=self.desk):
+            response = self.client.post("/v1/chat", headers=HEADERS, json={"text": "yes please", "source": "fleet", **line})
+        self.assertEqual(response.status_code, 200)
+        return questions.get(offer["id"])["state"]
+
+    def test_a_yes_to_what_diablo_asked_after_the_offer_is_not_for_it(self):
+        lamp = "The lamp is on. Shall I dim it?"
+        for room in ("home", "diablo"):
+            self.assertEqual(self.yes_after((lamp, room), section=room), "cancelled", room)
+        self.assertEqual(self.yes_after((lamp, "diablo"), section="home"), "cancelled")
+
+    def test_a_yes_right_after_the_offer_is_for_it(self):
+        self.assertEqual(self.yes_after(), "answered")
+        self.assertEqual(self.yes_after(("The lamp is on.", "diablo")), "answered")
+        self.assertEqual(self.yes_after(("The lamp is on. Shall I dim it?", "home"), section="diablo"), "answered")
+        self.assertEqual(self.yes_after(("The lamp is on.", "home"), section="home"), "answered")
+
+    def test_what_another_chat_or_a_link_asks_leaves_the_offer(self):
+        self.assertEqual(self.yes_after(("Shall I run it?", None, {"chat": "c1"})), "answered")
+        self.assertEqual(self.yes_after(("Shall I run it?", None, {"chat": "scratch"})), "cancelled")
+        self.assertEqual(self.yes_after(("A parcel is on its way: https://example.com/track?id=1", "diablo")), "answered")
+
+    def test_only_what_the_one_he_names_asked_counts(self):
+        hers = ("Shall I log the tea?", "diablo", {"persona": "milim"})
+        self.assertEqual(self.yes_after(hers), "cancelled")
+        self.assertEqual(self.yes_after(hers, source="voice", persona="diablo"), "answered")
+
+    def test_a_question_with_options_in_another_chat_leaves_the_offer(self):
+        self.run_ticks(self.quiet(21))
+        offer = proactive.pending_offer()
+        for conv, asked in (("web-c1", False), (brains.MAIN, True)):
+            questions.ask(conv, {"question": "Send it?", "options": [{"label": "Send"}, {"label": "Hold"}]}, persona="milim")
+            self.assertEqual((answering.asked_since(offer), answering.asked_since(offer, to="milim"), answering.asked_since(offer, to="diablo")),
+                             (asked, asked, False))
+
+    def test_a_yes_said_right_after_the_offer_is_for_it_whatever_came_in_silently(self):
+        notice = ("Mail from Robin: are you there?", "diablo")
+        self.assertEqual(self.yes_after(notice, source="voice"), "cancelled")
+        for heard, state in ((lambda offered: offered.split(". ", 1)[1], "answered"), (lambda offered: "Shall I dim it?", "cancelled")):
+            self.assertEqual(self.yes_after(notice, source="voice", heard=heard), state)
+
+    def test_an_option_he_names_is_for_the_card_that_has_it(self):
+        card = questions.ask(proactive.CONV, {"question": "Which colour?", "options": [{"label": "Blue"}, {"label": "Green"}]},
+                             action={"kind": proactive.KIND, "checkin": "t3_pick"})
+        time.sleep(0.01)
+        db.add_message("fleet", "assistant", "It is sunny. Shall I open the blinds?", {"section": "diablo"})
+
+        def in_doubt(text):
+            return said.asked_else(card, mock.Mock(text=text, asked=None, to=None, section={"id": "diablo"}))
+
+        self.assertEqual((in_doubt("yes"), in_doubt("option two")), (True, False))
+        questions.ask(brains.MAIN, {"question": "Which lamp?", "options": [{"label": "Left"}, {"label": "Right"}]})
+        self.assertTrue(in_doubt("option two"))
+
+    def test_a_command_question_read_after_the_offer_counts_as_asked_after_it(self):
+        words = "Shall I restart the example service?"
+        self.run_ticks(self.quiet(21))
+        offer = proactive.pending_offer()
+        plain = questions.ask(brains.MAIN, {"header": "Command", "question": words, "options": ["Yes", "No"]}, now=questions.stamp(offer) - 1)
+        self.assertFalse(answering.asked_since(offer))
+        questions._put(dict(plain, plain=True), expect="pending")
+        self.assertLess(questions.stamp(plain), questions.stamp(offer))
+        self.assertTrue(answering.asked_since(offer))
+        reply = db.add_message("fleet", "assistant", words, {"section": "home"})
+        questions._put(dict(questions.get(plain["id"]), message=reply), expect="pending")
+        self.assertTrue(answering.asked_since(offer))
+        questions.cancel(question_id=plain["id"])
+        self.assertFalse(answering.asked_since(offer))
 
     def test_a_tap_runs_the_action(self):
         self.run_ticks(self.quiet(21))

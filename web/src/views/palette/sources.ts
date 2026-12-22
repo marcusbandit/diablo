@@ -26,6 +26,7 @@ const pages: PaletteSource = {
     { id: "tasks", title: "Tasks", icon: "tasks", words: "threads work", run: () => go({ view: "tasks" }) },
     { id: "schedules", title: "Schedules", icon: "calendar", words: "reminders send later repeat cron", run: () => go({ view: "schedules" }) },
     { id: "memory", title: "Memory", icon: "memory", words: "facts", run: () => go({ view: "memory" }) },
+    { id: "skills", title: "Skills", icon: "skills", words: "learned teach how to", run: () => go({ view: "skills" }) },
     ...(parts.includes("artifacts")
       ? [{ id: "artifacts", title: ARTIFACT_WORDS.title, icon: "artifacts", words: "pages documents charts made", run: () => go({ view: "artifacts" }) }]
       : []),

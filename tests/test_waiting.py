@@ -20,7 +20,7 @@ from hub.parts.t3 import cards, store as t3store
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
-T0 = time.time()
+T0 = time.time() - 3600
 DESK = {"client": "ears"}
 VENUE = {"question": "Where should the team demo happen?", "header": "Venue", "options": ["Hall A", "Online"], "recommended": 1}
 LUNCH = {"question": "Which colour suits the new logo?", "header": "Logo", "options": ["Teal", "Amber"], "recommended": 2}
@@ -50,7 +50,7 @@ class Base(unittest.TestCase):
             mock.patch("hub.character.guests", side_effect=lambda: self.guests),
             mock.patch("hub.brains.any_busy", side_effect=lambda: self.busy),
             *(mock.patch.object(module, "time", clock) for module in
-              (db, deskbox, needs, questions, proactive, checkins, tasks, waiting, duereminders, t3settle)),
+              (db, deskbox, needs, questions, proactive, checkins, tasks, waiting, duereminders, t3settle, answering)),
         ]
         for patch in patches:
             patch.start()

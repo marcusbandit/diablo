@@ -107,18 +107,19 @@ def install_skills():
         previous = {}
     shipped = sorted(p.name for p in SKILLS_SRC.iterdir() if p.is_dir()) if SKILLS_SRC.is_dir() else []
     digest = skills_digest()
-    present = all((target / name).is_dir() for name in shipped)
+    present = all(skillbook.place(name).is_dir() for name in shipped)
     if previous.get("digest") == digest and previous.get("names") == shipped and present:
         return shipped
     target.mkdir(parents=True, exist_ok=True)
     for name in previous.get("names") or []:
-        if name not in shipped and "/" not in name and name not in ("", ".", "..") and not skillbook.is_learned(target / name):
-            shutil.rmtree(target / name, ignore_errors=True)
+        if name not in shipped and "/" not in name and name not in ("", ".", "..") and not skillbook.is_learned(skillbook.place(name)):
+            shutil.rmtree(skillbook.place(name), ignore_errors=True)
+    fresh = claude_dir / "skills-new"
     for name in shipped:
-        destination = target / name
-        skillbook.keep_learned(destination)
-        shutil.rmtree(destination, ignore_errors=True)
-        shutil.copytree(SKILLS_SRC / name, destination, ignore=shutil.ignore_patterns("__pycache__"))
+        skillbook.keep_learned(skillbook.place(name))
+        shutil.rmtree(fresh, ignore_errors=True)
+        shutil.copytree(SKILLS_SRC / name, fresh, ignore=shutil.ignore_patterns("__pycache__"))
+        skillbook.move(fresh, skillbook.place(name))
     write_private(manifest, json.dumps({"digest": digest, "names": shipped}))
     return shipped
 
@@ -133,7 +134,8 @@ def drop_opencode_config():
 def ensure_skills():
     drop_opencode_config()
     try:
-        return install_skills()
+        with skillbook.changing():
+            return install_skills()
     except Exception:
         logger.exception("could not install the brain skills")
         return None
