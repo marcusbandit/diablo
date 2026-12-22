@@ -8,11 +8,6 @@ export function mergeMessages(have: Message[], incoming: Message[]): Message[] {
   return [...byId.values()].sort((a, b) => a.id - b.id);
 }
 
-/** Drops what an edit withdrew or an answer again replaced. */
-export function shown(messages: Message[]): Message[] {
-  return messages.filter((m) => !m.meta || m.meta.superseded_by == null);
-}
-
 export function blocksOf(message: Message): Block[] {
   const objects = message.meta?.objects;
   if (!Array.isArray(objects)) return [];
@@ -27,6 +22,12 @@ export function stepsOf(message: Message): Step[] {
   return steps
     .filter((s) => s && typeof s === "object")
     .map((s) => ({ step: String((s as Step).step ?? ""), tool: String((s as Step).tool ?? "") }));
+}
+
+/** The ids of the files he sent with a line. */
+export function filesOf(message: Message): string[] {
+  const files = message.meta?.attachments;
+  return Array.isArray(files) ? files.map((f) => f?.id).filter((id): id is string => typeof id === "string") : [];
 }
 
 export function clientIdOf(message: Message): string | null {
