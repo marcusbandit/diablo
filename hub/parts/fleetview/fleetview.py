@@ -267,7 +267,7 @@ def phone_status(fresh=False, detail=False):
 
 
 def _trip_line():
-    """The running trip's line from hub/modules/phone.py, or None; a missing database is no trip."""
+    """The running trip's line from hub/parts/phone/phone.py, or None; a missing database is no trip."""
     phone = parts.other("phone", "phone")
     try:
         return phone.fresh_trip_line() if phone else None

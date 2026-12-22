@@ -13,9 +13,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from anyio.from_thread import start_blocking_portal
 from fastapi.testclient import TestClient
 
-from hub import brains, db, deskbox, devices, duereminders, duty, events, onscreen, proactive, questions, server, settings, snooze
+from hub import brains, db, deskbox, devices, duty, events, onscreen, proactive, questions, server, settings, snooze
+from hub.parts.reminders import duereminders
 from hub.parts.desktop import screentools
-from hub.modules import phone, reminders
+from hub.parts.phone import phone
+from hub.parts.reminders import reminders
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -375,7 +377,7 @@ class PushCase(Base):
         self.assertEqual(self.entry()["pushed"]["state"], "shown")
 
     def test_a_phone_out_of_reach_is_pinged_again_until_it_takes_one(self):
-        from hub.modules import phone
+        from hub.parts.phone import phone
 
         self.arrive()
         sent = []
@@ -866,7 +868,7 @@ class ServerCase(Base):
         ask = mock.AsyncMock(return_value=brains.Turn(text="Brain.", backend="claude"))
         with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"), \
                 mock.patch.object(server.lockguard, "for_turn", return_value=mock.Mock(restricted=False)), \
-                mock.patch("hub.duereminders.time.time", return_value=at):
+                mock.patch("hub.parts.reminders.duereminders.time.time", return_value=at):
             body = self.client.post("/v1/chat", headers=HEADERS, json={"text": text, "source": "voice"}).json()
         return body, ask
 

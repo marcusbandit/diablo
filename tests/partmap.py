@@ -5,10 +5,6 @@ FILES = {
     "telegram": "bot",
     "desktop": "onscreen pointing diagram timeline textplace choices proactive interview checkins waiting showcase",
     "t3": "t3link t3settle t3threads watch autowatch newthread pulls fullsend",
-    "phone": "modules.phone bedtime wakeup hooknames",
-    "reminders": "modules.reminders duereminders reminderfit moments",
-    "workout": "modules.workout modules.exercises",
-    "meals": "modules.meals modules.goals modules.deficit modules.mealsync creatine creatinefill",
 }
 TABLES = {}
 SETTINGS = {

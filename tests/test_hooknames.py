@@ -10,7 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_modules import HEADERS, ModuleCase
 
-from hub import duty, hooknames, threads
+from hub import duty, threads
+from hub.parts.phone import hooknames
 
 
 def run(coro):

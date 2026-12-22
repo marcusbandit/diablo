@@ -41,11 +41,11 @@ before arrive() is called: while he is not known to be home it answers that the 
 stored, shown, said or pinged, and the reminder service asks again until he is or the day's limit passes. The
 second tries make the same check: the phone ping (ping_again) and the ask at the desk (say_again).
 
-What is said, shown and pinged is worded for what he is doing at that moment (hub/reminderfit.py): a reminder
+What is said, shown and pinged is worded for what he is doing at that moment (hub/parts/reminders/reminderfit.py): a reminder
 that tells him to put the phone down while he watches a video at the desk says to close the video instead. The
 stored text never changes, and without a moment to read the words go out as they are.
 
-A reminder is written for the minute it comes due, so its words run out (hub/moments.py). Found on 2026-12-21: one
+A reminder is written for the minute it comes due, so its words run out (hub/parts/reminders/moments.py). Found on 2026-12-21: one
 for a meeting was read out as still open many hours after it, "in 30 minutes" and all. Every road
 that says, shows or pings one now asks the clock first. The time left is counted from now, on something that
 stays up it gives way to the clock time, and once the moment has passed the reminder is closed with its card and never
@@ -66,8 +66,9 @@ import re
 import threading
 import time
 from pathlib import Path
-from . import deskbox, moments, needs, owner, parts, personas, reminderfit, settings, snooze
-from . import origin as origins
+from ... import deskbox, needs, owner, parts, personas, settings, snooze
+from . import moments, reminderfit
+from ... import origin as origins
 
 logger = logging.getLogger(__name__)
 
@@ -197,7 +198,7 @@ def entry(client_id, path=None):
 
 
 def own_rows():
-    from .modules import reminders
+    from . import reminders
 
     try:
         reply = reminders.run(["list", "--all"])
@@ -220,7 +221,7 @@ def home_only(found):
 
 def kept_for_home(found):
     """Whether it must stay quiet now because he is not known to be home. Asks his phone, so never on the loop."""
-    from . import athome
+    from ... import athome
 
     return home_only(found) and not athome.is_home()
 
@@ -297,7 +298,7 @@ def arrive(client_id, said, now=None, path=None, at_home=False, late=False):
     """late: the service says its moment has passed, and said is the question it leaves. A due reminder from the reminder service. Its ledger entry and question, made once per client id:
     a retry or a restart gets the same ones back. None for a notify that is not a due reminder, the word
     about a task that came too late to run among them."""
-    from . import questions
+    from ... import questions
 
     parsed = parse_client(client_id)
     if parsed is None:
@@ -366,7 +367,7 @@ def skipped(found):
 
 def replace_earlier(made, path=None):
     """A repeating reminder keeps one card: the occurrence before, still unanswered, goes."""
-    from . import questions
+    from ... import questions
 
     for found in load(path)["entries"].values():
         if found["client_id"] == made["client_id"] or found.get("reminder") != made["reminder"] or found.get("answer"):
@@ -384,7 +385,7 @@ def replace_earlier(made, path=None):
 
 
 def on_question(question, path=None):
-    from . import duty
+    from ... import duty
 
     if duty.is_standby():
         return
@@ -404,7 +405,7 @@ def on_question(question, path=None):
 
 def open_ones(now=None, path=None):
     """The due reminders still asking for him, oldest first."""
-    from . import questions
+    from ... import questions
 
     out = []
     for found in load(path)["entries"].values():
@@ -427,7 +428,7 @@ def open_note(now=None, path=None):
 
 def card_question(show, now=None):
     """The question id behind a reminder's card while that question is still open; "" for anything else."""
-    from . import questions
+    from ... import questions
 
     kind, _, question_id = str(show or "").partition("-")
     if kind != KIND or not question_id:
@@ -456,7 +457,7 @@ def still_in_bed(text):
 
 def close(found, answer, why, now, path=None, **more):
     """Settles a reminder the hub can tell is over, with no line about it."""
-    from . import questions
+    from ... import questions
 
     fields = {"answer": answer, "answered_at": now, **more}
     if found.get("state") == "waiting":
@@ -503,7 +504,7 @@ def raised(found, now):
 def ask_after(found, now, path=None):
     """Asks the question a passed reminder left, once. No card: what he says to it is a turn like any other, so
     the line goes in the conversation for the brain to read. Let go when he already spoke of it."""
-    from . import deliver
+    from ... import deliver
 
     client_id, follow = found["client_id"], found["follow"]
     if needs.just_talked({"id": client_id, "title": "", "text": follow["text"]}, now, now - float(follow["from"]) + moments.SETTLE_S):
@@ -554,7 +555,7 @@ def say_again(client_id, now=None, path=None):
 
 
 def question_block(found):
-    from . import questions
+    from ... import questions
 
     asked = questions.get((found or {}).get("question") or "")
     return questions.public(asked) if asked else None
@@ -665,7 +666,7 @@ async def ping(found, send, path=None, now=None):
 async def ping_again(send, now=None, path=None):
     """The pings no phone picked up, sent again while the reminder is unanswered: an asleep or offline phone
     drops one after seconds, so it would never ring. One the phone took after all counts as shown."""
-    from . import questions
+    from ... import questions
 
     phone = parts.other("phone", "phone")
     if phone is None:
@@ -757,14 +758,14 @@ def card(found, text=None):
 
 
 def show_card(found, text=None):
-    from . import events
+    from ... import events
 
     events.publish({"kind": "screen", "card": card(found, text), "size": "small"})
 
 
 def drop_card(found):
     """The desktop card down, in the screen store too, once the reminder is settled."""
-    from . import events
+    from ... import events
 
     onscreen = parts.other("desktop", "onscreen")
     card_id = f"reminder-{found.get('question')}"
@@ -785,7 +786,7 @@ def say(line, key):
 
 def last_spoken_s(now):
     """Seconds since his last spoken line at the desk, or None."""
-    from . import db
+    from ... import db
 
     try:
         rows = db.messages_since(now - 3600, limit=200)
@@ -816,7 +817,7 @@ class Loop:
             return self.read(now)
 
     def read(self, now):
-        from . import character, lockguard, selfrestart, streamer
+        from ... import character, lockguard, selfrestart, streamer
 
         ears = selfrestart.ears_view()
         ctx = {"guests": character.guests(), "streaming": streamer.on(), "ears": ears["state"], "ears_age": ears["age"]}
@@ -839,7 +840,7 @@ class Loop:
 
     def settle(self, waiting, now):
         """Entries whose question was answered elsewhere, or expired, stop waiting."""
-        from . import questions
+        from ... import questions
 
         left = []
         for found in waiting:
@@ -939,7 +940,7 @@ class Loop:
 
     def drop_woken(self, now):
         """A wake-up is over once he has said or typed something AWAKE_S or more after it came due."""
-        from . import db
+        from ... import db
 
         found_open = [f for f in open_ones(now, self.path) if now - float(f.get("at") or 0) >= AWAKE_S and gets_up(f)]
         if not found_open:
@@ -985,7 +986,7 @@ class Loop:
 def awaiting_reply(now=None, path=None, text=""):
     """The question of the reminder said last, while its reply window is open and it is still pending. None
     when he was asked something since, or when text is a bare yes or ok and any other question is open."""
-    from . import questions
+    from ... import questions
 
     now = time.time() if now is None else now
     spoken = [f for f in load(path)["entries"].values()
@@ -1003,7 +1004,7 @@ def awaiting_reply(now=None, path=None, text=""):
 
 def set_again(text, minutes, home_only=False):
     """A new reminder through the remind CLI. (id or None, the CLI's line)."""
-    from .modules import reminders
+    from . import reminders
 
     said = reminders.call("add_reminder", {"text": text, "due": f"+{int(minutes)}m", **({"home_only": True} if home_only else {})})
     if said.startswith("not set"):
@@ -1015,7 +1016,7 @@ def set_again(text, minutes, home_only=False):
 def answer(question, now=None, path=None, again=None):
     """A pick or words on a reminder's card. The line to say back. Raises questions.Problem for words that
     are no answer and for a snooze that could not be stored, which puts the card back (deliver.answer_action)."""
-    from . import questions
+    from ... import questions
 
     now = time.time() if now is None else now
     action = question.get("action") or {}
@@ -1154,7 +1155,7 @@ async def notice(told):
     if not ours:
         return None
     if told.home_only and first:
-        from . import athome
+        from ... import athome
 
         found = await asyncio.to_thread(athome.look)
         changed = await asyncio.to_thread(called_off, told.client_id)

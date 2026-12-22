@@ -33,12 +33,12 @@ Four kinds, each a switch under On his own (checkins.meal, checkins.github, chec
             the desktop's ears first report on that day (days start at 04:00 his time, like the meal
             log's, so a late night counts for the day before). A no sets one real reminder
             checkins.creatine_remind_min minutes on, or as many minutes as he names ("not yet, remind me in
-            ten minutes"), which hub/duereminders.py says at the desk like any reminder he set himself.
+            ten minutes"), which hub/parts/reminders/duereminders.py says at the desk like any reminder he set himself.
             Every answer is appended to CREATINE_LOG. The day has one tick (creatine_done): a yes to the
             card, done on a reminder to take it, creatine in anything logged today, a line where the owner says
             he took it, or a yes to a creatine question from either persona (creatine_evidence). The loop
             looks for it every minute, and the ask, its reminder, meal_status and a due creatine reminder
-            (POST /v1/notify and hub/duereminders.py) all read it.
+            (POST /v1/notify and hub/parts/reminders/duereminders.py) all read it.
 
 The same loop and gate ask the rest of what waits on him, his open questions and the task cards in
 waiting, under a switch of their own (asks.desk, kind asks). hub/waiting.py says which and when.
@@ -1491,7 +1491,7 @@ def answer(question, now=None, path=None):
 
 def creatine_answer(picked, now, path=None, minutes=None, again=None):
     """Logs a yes or no to the creatine card and the line to say back. A first no sets one real reminder
-    through the remind CLI (hub/duereminders.py says it at the desk and pings the phone), checkins.
+    through the remind CLI (hub/parts/reminders/duereminders.py says it at the desk and pings the phone), checkins.
     creatine_remind_min minutes on or the minutes he named; only when that fails does the check-in ask
     again itself."""
     duereminders = parts.other("reminders", "duereminders")

@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 
 from hub import brains, checkins, clock, db, deskbox, devices, duty, events, localenv, personas, proactive, questions, server, settings
-from hub.modules import meals
+from hub.parts.meals import meals
 from hub.parts.meals import store as mealstore
 
 TOKEN = "test-token"

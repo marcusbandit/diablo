@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from hub import clock, db, devices, duty, events, server, think
 from hub.parts.mail import mailbox
 from hub.parts.standby import standby
-from hub.modules import meals, mealsync
+from hub.parts.meals import meals, mealsync
 from hub.parts.health import healthdata
 from hub.parts.health import store as healthstore
 from hub.parts.meals import store as mealstore

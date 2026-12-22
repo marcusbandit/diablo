@@ -16,7 +16,7 @@ from hub.parts.mail import mailbox
 from hub.parts.mailcodes import mailcodes
 from hub.parts.parcels import parcels
 from hub.parts.reminders import schedules
-from hub.modules import reminders
+from hub.parts.reminders import reminders
 from hub.parts.mail import mail
 
 TOKEN = "test-token"

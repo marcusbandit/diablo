@@ -228,7 +228,7 @@ card finishes quietly. A failed card whose thread was settled, deleted or comple
 
 A reminder he set himself is not a nudge. Until 2026-12-12 a due one only became a line in the main
 conversation: nothing said it at the desk, and the app has no notifier for such lines, so it passed
-unnoticed. hub/duereminders.py now takes every due reminder from the reminder service's `POST /v1/notify`
+unnoticed. hub/parts/reminders/duereminders.py now takes every due reminder from the reminder service's `POST /v1/notify`
 (client id `remind-task-<reminder>-<due>-<claimed>`) and sees that it reaches him three ways:
 
 - The phone gets a `notify` command at once, at the desk or away. One no phone picked up is sent again, at
@@ -276,7 +276,7 @@ twice. `reminders.speak` off leaves the card and the phone ping.
 ### Its words run out
 
 A reminder for a meeting was read aloud as still open many hours after it, "in 30 minutes" and all. A reminder is written for the minute it comes due, so every road that says, shows, pings or lists one asks
-hub/moments.py first. It reads the words, the due time and the clock by rules, with no model.
+hub/parts/reminders/moments.py first. It reads the words, the due time and the clock by rules, with no model.
 
 - The words are over at the clock time or time left they name. A wake-up, a bedtime or a "get ready" that names none is over
   half an hour after it came due. "This morning", "tonight" and "today" end with that part of the day. A chore
@@ -300,7 +300,7 @@ hub/moments.py first. It reads the words, the due time and the clock by rules, w
 
 A lights out reminder that said to finish the chapter and put the phone down was said aloud while he
 watched a video at the desk, with the phone unused. What is said, shown on the card and pinged is now worded
-for that moment (hub/reminderfit.py); the stored text never changes.
+for that moment (hub/parts/reminders/reminderfit.py); the stored text never changes.
 
 - Only a reminder whose words assume a moment (the phone, a chapter, a video, a game, the computer) is
   looked at. Everything else goes out as written, with no look and no model.
@@ -370,7 +370,7 @@ one still open. A snooze of one keeps the flag.
 ## Bedtime reading
 
 The owner asked on 2026-12-11: "remind me on my phone if you can see that I'm reading manhwa for a long
-time ... I enjoy your presence everywhere, so why not just use that presence." hub/bedtime.py runs
+time ... I enjoy your presence everywhere, so why not just use that presence." hub/parts/phone/bedtime.py runs
 beside the check-ins, on the main hub only, and looks every 30 seconds.
 
 - Lights out comes from his reminders: the daily one whose text says lights out (`remind list`), the
@@ -397,7 +397,7 @@ claimed counts even when its answer comes late, and one it refuses (notification
 
 ## Waking up and sleeping
 
-hub/wakeup.py wakes him only when he is asleep and has slept enough, holds reminders while he sleeps, and
+hub/parts/phone/wakeup.py wakes him only when he is asleep and has slept enough, holds reminders while he sleeps, and
 switches the lamps off once he has fallen asleep with them on. Only the main hub runs it.
 
 His watch's nights reach the hub hours after he wakes (Fitbit writes a night into Health Connect once it is

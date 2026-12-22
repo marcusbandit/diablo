@@ -6,13 +6,13 @@ a corrected density changes every day at once. A day holds any number of doses a
 daily tick in hub/checkins.py stays the answer to "taken today"; the doses are how much.
 
 A dose comes from a logged meal ("creatine 6.5 ml", "two 5 ml scoops"), which the meal log reads here first and
-the meal estimate second, or from a backfill (hub/creatinefill.py). Every gram figure is an estimate.
+the meal estimate second, or from a backfill (hub/parts/meals/creatinefill.py). Every gram figure is an estimate.
 """
 
 import re
 
-from . import clock, settings
-from .parts.meals import store
+from ... import clock, settings
+from . import store
 
 DENSITY_KEY = "meals.creatine_g_per_ml"
 DENSITY_DEFAULT = 0.6

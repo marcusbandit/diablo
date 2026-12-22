@@ -31,7 +31,7 @@ import threading
 import time
 from pathlib import Path
 
-from .. import db, events, parts, settings
+from ... import db, events, parts, settings
 from . import meals
 
 log_ = logging.getLogger(__name__)

@@ -4,13 +4,13 @@ Found on 2026-12-18: a lights out reminder whose text said to finish the chapter
 was said aloud while he sat at the desk watching a video in the browser, with the phone unused. The
 reminder's own words assume a moment; the moment it comes due can be another.
 
-Before hub/duereminders.py says a due reminder at the desk, puts its card up or pings the phone, fit()
+Before hub/parts/reminders/duereminders.py says a due reminder at the desk, puts its card up or pings the phone, fit()
 words the line for what the hub already knows:
 
     desk      presence() from the due reminder loop, the focused window's class and title and the
               windows in view from voice/quiet.py's probe, and which apps play sound
     phone     the phone's last report (phone.report) while it is fresh: screen on or off, and the app
-              in front when the bedtime look read it lately (hub/bedtime.py keeps it in its state)
+              in front when the bedtime look read it lately (hub/parts/phone/bedtime.py keeps it in its state)
 
 Fast and cheap, in three steps:
 
@@ -39,7 +39,7 @@ import re
 import threading
 import time
 
-from . import parts, settings, upcoming
+from ... import parts, settings, upcoming
 
 logger = logging.getLogger(__name__)
 
@@ -285,7 +285,7 @@ def by_rules(text, moment, clashing):
 
 def clean(answer, text):
     """The model's words when they are a usable reminder, None to keep the text, raising when odd."""
-    from .replycheck import undash
+    from ...replycheck import undash
 
     answer = str(answer or "").strip().strip('"').strip()
     if "\n" in answer:
@@ -300,7 +300,7 @@ def clean(answer, text):
 
 async def ask_model(text, moment):
     global _quick
-    from . import threads
+    from ... import threads
 
     if _quick is None:
         _quick = threads.Quick(SYSTEM, effort="medium")

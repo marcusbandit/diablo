@@ -14,7 +14,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import db, lockguard, modules, settings, tools
-from hub.modules import meals
+from hub.parts.meals import meals
 from hub.parts.food import food
 from hub.parts.health import health
 

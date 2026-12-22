@@ -19,7 +19,7 @@ DIABLO_SAY_KEY names the line: the ears take each key once, so a repeat answers 
 probe prints {"cursor", "window", "fullscreen", "title", "visible", "sound", "call", "dictating", "ears"}:
 the pointer and the focused window, which the hub compares between polls to tell he is at the desk; the
 focused window's title and the windows on the workspaces in view, which word a due reminder for what he
-is doing (hub/reminderfit.py) and never count as moving; the apps
+is doing (hub/parts/reminders/reminderfit.py) and never count as moving; the apps
 playing sound right now; the app holding a microphone for a call; whether gvoice is recording;
 and the ears' own state. A part that could not be read is null, never a guess.
 """

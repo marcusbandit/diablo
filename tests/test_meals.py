@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from hub import clock, db, devices, duty, files, lockguard, modules, server, think, toolcall, tools
 from hub.parts.mail import mailbox
-from hub.modules import meals
+from hub.parts.meals import meals
 from hub.parts.meals import store as mealstore
 
 TOKEN = "test-token"

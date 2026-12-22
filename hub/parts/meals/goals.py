@@ -21,9 +21,9 @@ Where the figures come from:
 
 import time
 
-from .. import clock, settings
+from ... import clock, settings
 from . import deficit, meals
-from .common import Wrong
+from ...modules.common import Wrong
 
 FLOOR, CEILING, RANGE = "floor", "ceiling", "range"
 KCAL = "kcal"

@@ -64,7 +64,8 @@ import re
 import threading
 import time
 from pathlib import Path
-from . import bedtime, owner, parts, settings
+from ... import owner, parts, settings
+from . import bedtime
 
 logger = logging.getLogger(__name__)
 
@@ -300,7 +301,7 @@ def save(state, path=None):
 
 def awake_signs(now, since):
     """Epochs since then at which something showed him up, from the hub's own records."""
-    from . import db
+    from ... import db
 
     signs = []
     try:
@@ -340,7 +341,7 @@ def lights(action, level=None):
 
 def playlist_spec(value):
     """The phone command that opens the wake playlist: a phone recipe by name, or a link. None without one."""
-    from .modules import phone
+    from . import phone
 
     value = str(value or "").strip()
     if not value:
@@ -367,7 +368,7 @@ def alarm_moment(now):
 
 
 def alarm_spec(now):
-    from .modules import phone
+    from . import phone
 
     moment = alarm_moment(now)
     return phone.expand("alarm", {"hour": moment.hour, "minute": moment.minute, "label": LINES["alarm"]})
@@ -383,7 +384,7 @@ class Loop:
 
     def __init__(self, send, release=None, path=None, rows=None, signs=None, home=None, lamps=None, switch=None,
                  sleep=asyncio.sleep):
-        from . import athome
+        from ... import athome
 
         self.send = send
         self.release = release
@@ -675,7 +676,7 @@ async def due(notice):
 async def release(item):
     """A reminder the routine held while he slept goes out the way it would have when it came due. An answer
     of held (only for when he is home, and he is out) keeps it with the routine for later."""
-    from . import notices
+    from ... import notices
 
     return await notices.send(notices.Notice(text=item["text"].strip(), kind="reminder", origin=item.get("origin") or "",
                                              client_id=item["client_id"], home_only=bool(item.get("home_only")), again=True))
@@ -684,7 +685,7 @@ async def release(item):
 async def run():
     """The loop the hub starts."""
     global _loop
-    from .modules import phone
+    from . import phone
 
     with _lock:
         _loop = Loop(phone.send, release)

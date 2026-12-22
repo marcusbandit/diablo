@@ -13,8 +13,8 @@ import logging
 import re
 import time
 
-from . import models, duty, threads
-from .modules import phone
+from ... import models, duty, threads
+from . import phone
 
 logger = logging.getLogger("diablo.hooknames")
 

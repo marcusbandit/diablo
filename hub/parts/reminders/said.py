@@ -4,13 +4,14 @@ import asyncio
 
 from fastapi import HTTPException
 
-from ... import answering, deliver, duereminders, personas, questions, snooze
+from ... import answering, deliver, personas, questions, snooze
+from . import duereminders
 from ...origin import LINE_ORIGIN
 
 
 async def reminded(line):
     """ "Done", "snooze" or "in ten minutes" right after a due reminder was said at the desk
-    (hub/duereminders.py)."""
+    (hub/parts/reminders/duereminders.py)."""
     if not line.plain or not line.own:
         return None
     found = await asyncio.to_thread(duereminders.awaiting_reply, None, None, line.text)

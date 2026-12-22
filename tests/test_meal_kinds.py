@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import charter, checkins, db, deskbox, modules, personas, proactive, questions, settings, think, toolcall, tools
 from hub.parts.mail import mailbox
-from hub.modules import meals
+from hub.parts.meals import meals
 from hub.parts.health import store as healthstore
 from hub.parts.meals import store as mealstore
 

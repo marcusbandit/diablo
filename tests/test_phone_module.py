@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 
 from hub import db, devices, duty, events, lockguard, mcp_server, modules, server, settings, toolcall, tools
 from hub.parts.fleetview import fleetview
-from hub.modules import phone
+from hub.parts.phone import phone
 from hub.parts.phone import routes as phone_routes
 
 TOKEN = "test-token"

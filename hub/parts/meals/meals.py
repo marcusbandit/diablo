@@ -44,9 +44,10 @@ import subprocess
 import time
 from pathlib import Path
 
-from .. import clock, creatine, images, owner, parts, settings, think
-from ..parts.meals import store
-from .common import ActFailed, Wrong as MealError
+from ... import clock, images, owner, parts, settings, think
+from . import creatine
+from . import store
+from ...modules.common import ActFailed, Wrong as MealError
 
 log_ = logging.getLogger(__name__)
 
@@ -743,7 +744,7 @@ async def sorter():
         wait = SORT_S
         try:
             if await asyncio.to_thread(sort_waiting):
-                from .. import events
+                from ... import events
 
                 events.publish({"kind": "panel", "modules": [ID, "today"]})
         except Exception as error:
@@ -820,7 +821,7 @@ def keep_both(meal_id):
 
 
 def _ffmpeg():
-    from .. import tts
+    from ... import tts
 
     return tts._ffmpeg()
 
@@ -866,7 +867,7 @@ def photo_model():
 
 def look(data):
     """What Claude sees on the plate, through the claude CLI on the subscription."""
-    from .. import threads
+    from ... import threads
 
     kind = images.media_type(data)
     if not kind:
@@ -896,7 +897,7 @@ def look(data):
 def recognise(file_id, vision=None):
     """A draft meal from a stored photo: what Claude saw, each food with its weight and numbers. Nothing
     is logged; the app shows it for him to correct and confirm."""
-    from .. import files
+    from ... import files
 
     record = files.get(file_id)
     if record is None:

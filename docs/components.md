@@ -159,7 +159,7 @@ reference, `".file:name"` in the same folder:
   - `packs needed`, `(text, machine, state)`: the names of the packs a line needs for sure.
   - `rows replaced`, `()`: a standby got rows from the main hub, so what a part keeps in memory of them is old.
   - `phone command`, `async (spec)`: gives his phone a command and says how it went (hub/deliver.py).
-  - `reminder`, `async (Notice)`: before a reminder that comes due goes out (hub/duereminders.py).
+  - `reminder`, `async (Notice)`: before a reminder that comes due goes out (hub/parts/reminders/duereminders.py).
   - `start thread`, `(project, title, message, model, envs, key)`: starts work on the owner's code by itself.
   - `watches`, `(*states)`, and `watch`, `(thread_id)`: work outside the hub it keeps an eye on (hub/watchlist.py).
   - `meal asks`, `()`, and `creatine answers`, `(days)`: when he was asked about food, and what he said.

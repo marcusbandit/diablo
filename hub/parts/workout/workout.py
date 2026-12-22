@@ -17,7 +17,7 @@ import time
 import uuid
 from pathlib import Path
 
-from .. import cardwords, owner, parts, settings
+from ... import cardwords, owner, parts, settings
 from . import exercises
 
 ID = "workout"
@@ -944,7 +944,7 @@ def plan(arguments, now=None):
         said = reminders.call("add_reminder", {"text": slot_text(slot), "due": slot["at"]})
         if said.startswith("not set"):
             failed.append(f"{slot['at']}: {said}")
-    from .. import events
+    from ... import events
 
     events.publish({"kind": "panel", "modules": ["reminders", "today"]})
     set_count = len(slots) - len(failed)
@@ -1313,7 +1313,7 @@ def stats_text(data, waiting, lines=(), now=None):
 
 def card_run(argv, run=None):
     """pushup's card command on the desk box, as its JSON answer; unreachable when the box is not."""
-    from .. import deskbox
+    from ... import deskbox
 
     try:
         done = deskbox.run(["pushup/pushup", "card", *argv, "--json"], CARD_TIMEOUT_S, connect=CARD_CONNECT_S, run=run)
@@ -1404,7 +1404,7 @@ def act(action, args):
         try:
             entries = log({**args, "kind": action}, source="app")
         except OSError as error:
-            from .common import ActFailed
+            from ...modules.common import ActFailed
             raise ActFailed(f"The log could not be written here: {error}")
         return logged_text(entries, inbox_lines(), time.time())
     raise ValueError(f"workout has no action {action}")

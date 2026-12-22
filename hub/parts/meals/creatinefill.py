@@ -15,8 +15,8 @@ import datetime as dt
 import logging
 import subprocess
 
-from . import clock, parts, think
-from .modules import meals
+from ... import clock, parts, think
+from . import meals
 
 log = logging.getLogger(__name__)
 

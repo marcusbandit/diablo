@@ -310,7 +310,7 @@ def seed_workout():
     """The real workout module over invented training: two sessions today and one still open."""
     import datetime as dt
     import json as _json
-    from hub.modules import workout
+    from hub.parts.workout import workout
     now = time.time()
     day = workout.day_of(now)
     (data / "pushup").mkdir(exist_ok=True)

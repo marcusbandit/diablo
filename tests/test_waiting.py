@@ -12,8 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import (deskbox, answering, brains, checkins, choices, db, devices, duereminders, duty, events, interview, needs, personas, proactive, questions,
-                 server, settings, t3settle, tasks, waiting)
+from hub import (deskbox, answering, brains, checkins, choices, db, devices, duty, events, interview, needs, personas,
+                 proactive, questions, server, settings, t3settle, tasks, waiting)
+from hub.parts.reminders import duereminders
 from hub.parts.t3 import cards, store as t3store
 
 TOKEN = "test-token"

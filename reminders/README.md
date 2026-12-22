@@ -15,7 +15,7 @@ the hub's memory and died with every restart.
 Diablo (claude session in diablo-hub)
   └ MCP server hub/mcp_server.py
       └ add_reminder / list_reminders / update_reminder / cancel_reminder
-          └ hub/modules/reminders.py runs `remind --json ...`
+          └ hub/parts/reminders/reminders.py runs `remind --json ...`
               └ ~/.local/state/diablo/reminders.db   (sqlite, WAL)
                     ▲
 diablo-reminders.service (systemd user unit, own process)
@@ -29,7 +29,7 @@ diablo-reminders.service (systemd user unit, own process)
   and the delivery's own client id, using the hub's `hub_token` from
   `config.toml` and `REMIND_HUB_URL`, else `DIABLO_HUB_URL`, else `DIABLO_HUB_BIND` on port 8755, from the box's local.env. The hub stores it in the main
   conversation, pings the phone, shows it as a card on the desktop and says it
-  there (hub/duereminders.py, Due reminders in docs/proactive.md). A repeat of
+  there (hub/parts/reminders/duereminders.py, Due reminders in docs/proactive.md). A repeat of
   the same client id is stored, pinged and said once. "sent" here means the hub
   took it; `list_reminders` with `include_past` adds what came of it.
 - Telegram, the fallback: when the request never reaches the hub (no URL, no
@@ -208,7 +208,7 @@ Logs: `journalctl --user -u diablo-reminders`.
 
 ## Wiring the tools into Diablo
 
-The hub carries the tools itself, as the reminders module in `hub/modules/reminders.py`. It runs
+The hub carries the tools itself, as the reminders module in `hub/parts/reminders/reminders.py`. It runs
 `remind --json`, hands back the sentence it prints and lists the upcoming reminders in the Home
 panel of the app. A missing install comes back as a plain error. The charter tells Diablo that
 every remind me order goes to `add_reminder`, never a session cron job. It ships with the hub

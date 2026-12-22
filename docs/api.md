@@ -1356,7 +1356,7 @@ without a card around it, and `wide` keeps a `list` out of a two column layout. 
 
 ## Phone: trips, commands and hooks
 
-hub/modules/phone.py, module `phone`. Every route takes a device token; hub_token also works.
+hub/parts/phone/phone.py, module `phone`. Every route takes a device token; hub_token also works.
 
 `POST /v1/phone/trip` takes the trip Google Maps shows in its navigation notification, posted by the
 app while a trip runs and once more with `active` false when Maps drops the notification:
@@ -1407,7 +1407,7 @@ components, shortcuts and capabilities, and `full=true` the whole audit. A 404 m
 
 ### Hook names
 
-The app's audit lists every hook under a plain name, with the raw name under it (hub/hooknames.py).
+The app's audit lists every hook under a plain name, with the raw name under it (hub/parts/phone/hooknames.py).
 `POST /v1/phone/hooks/names {"package", "label", "hooks": [{"id", "kind", "name", "lines"}]}` names
 one app's hooks: `id` is the app's own key for the hook (`activity|<class>`, `shortcut|<id>`,
 `action|<name>`, ...), `name` the raw name and `lines` a few lines of its filters. The hooks without

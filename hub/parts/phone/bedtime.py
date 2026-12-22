@@ -23,7 +23,7 @@ When something is planned for the morning (hub/upcoming.py), a nudge ends on it 
 leaves, and the line that promises a late morning is picked only when the morning is known to be free.
 
 Each answer is kept in STATE as front with when it came, so a due reminder at that hour is worded for the app
-in front (hub/reminderfit.py).
+in front (hub/parts/reminders/reminderfit.py).
 
 bedtime.reading turns it off; it shows under On his own in the central card's Settings. Only the main
 hub runs it, never the standby.
@@ -39,7 +39,7 @@ import re
 import threading
 import time
 from pathlib import Path
-from . import deskbox, owner, parts, personas, settings, upcoming
+from ... import deskbox, owner, parts, personas, settings, upcoming
 
 logger = logging.getLogger(__name__)
 
@@ -315,7 +315,7 @@ def _reminder_rows():
 
 
 def _store(line):
-    from . import deliver
+    from ... import deliver
 
     deliver.store(line, KIND, meta={"pushed": False, "persona": personas.MILIM})
     personas.spoke(personas.MILIM)
@@ -332,7 +332,7 @@ def status():
 async def run():
     """The loop the hub starts."""
     global _loop
-    from .modules import phone
+    from . import phone
 
     with _lock:
         _loop = Loop(phone.send)

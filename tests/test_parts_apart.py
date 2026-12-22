@@ -11,10 +11,14 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub.parts.practice import accent_lesson, practice
-from hub import bedtime, bot, checkins, creatinefill, db, deskbox, duereminders, needs, parts, proactive, reminderfit, waiting, wakeup, watch
+from hub.parts.phone import bedtime, wakeup
+from hub import bot, checkins, db, deskbox, needs, parts, proactive, waiting, watch
+from hub.parts.meals import creatinefill
+from hub.parts.reminders import duereminders, reminderfit
 from hub.parts.fleetview import fleetview
 from hub.parts.selftest import selftest
-from hub.modules import deficit, goals, meals, mealsync, workout
+from hub.parts.meals import deficit, goals, meals, mealsync
+from hub.parts.workout import workout
 from hub.parts.food import food
 from hub.parts.health import health, healthdata
 from hub.parts.fleetview import machines

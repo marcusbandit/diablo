@@ -11,7 +11,7 @@ a skip costs nothing.
 - It waits while you are in a voice call, dictating or talking to Diablo, and while a pushup card
   is up. A card the lock screen closes is not counted and comes back after you unlock.
 - If the hub cannot be reached, the card keeps what you typed for the next one.
-- The hub owns the meal log (`hub/modules/meals.py`, `GET`/`POST /v1/meals` in docs/api.md), so
+- The hub owns the meal log (`hub/parts/meals/meals.py`, `GET`/`POST /v1/meals` in docs/api.md), so
   saying "I just had a sandwich" to Diablo logs it too.
 
 Settings live in `~/.config/mealcard/config.toml`: `again_after_min`, `window`,

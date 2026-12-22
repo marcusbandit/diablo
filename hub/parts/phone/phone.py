@@ -28,7 +28,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import quote
 
-from .. import clock, db, owner, settings
+from ... import clock, db, owner, settings
 
 ID = "phone"
 TITLE = "Phone"
@@ -1058,7 +1058,7 @@ queue = Commands()
 
 async def send(spec, wait=SEND_WAIT_S, checked=False):
     """Queues a spec for the phone, tells it over the event stream, and waits for its answer."""
-    from .. import events
+    from ... import events
 
     record = queue.add(spec if checked else validate_spec(spec))
     events.publish({"kind": "phone_command", "id": record["id"], "spec": record["spec"], "expires": record["expires"]})
@@ -1099,8 +1099,8 @@ def send_command(body, post=None):
     """Through the hub's POST /v1/phone/commands, which holds the queue, from any process."""
     import httpx
 
-    from .. import devices
-    from ..config import get_config
+    from ... import devices
+    from ...config import get_config
 
     post = post or httpx.post
     token = str(get_config().get("hub_token") or "")

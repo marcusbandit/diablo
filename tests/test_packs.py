@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import brains, charter, db, japanese, jev, lockguard, mcp_server, packs, personas, t3link, tools
 from hub.parts.practice import coach
-from hub.modules import workout
+from hub.parts.workout import workout
 from hub.parts.t3 import packs as t3_packs
 
 from test_rolling import RollingCase

@@ -8,9 +8,10 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import checkins, creatine, creatinefill, db, settings, think
+from hub import checkins, db, settings, think
+from hub.parts.meals import creatine, creatinefill
 from hub.parts.mail import mailbox
-from hub.modules import meals
+from hub.parts.meals import meals
 from hub.parts.meals import store as mealstore
 
 DAY = dt.date(2026, 3, 10)

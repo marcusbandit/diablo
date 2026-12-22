@@ -9,9 +9,9 @@ optional: he enters them by hand, and a weight from Health Connect counts the sa
 
 import time
 
-from .. import clock, parts, settings
-from ..parts.meals import store
-from .common import Wrong
+from ... import clock, parts, settings
+from . import store
+from ...modules.common import Wrong
 
 WINDOW = 28
 KCAL_PER_KG = 7700
