@@ -142,6 +142,8 @@ reference, `".file:name"` in the same folder:
   - `last heard`, `()`: when he last spoke in the part's own conversation, or None.
   - `packs needed`, `(text, machine, state)`: the names of the packs a line needs for sure.
   - `reminder`, `async (Notice)`: before a reminder that comes due goes out (hub/duereminders.py).
+  - `start thread`, `(project, title, message, model, envs, key)`: starts work on the owner's code by itself.
+  - `watches`, `(*states)`, and `watch`, `(thread_id)`: work outside the hub it keeps an eye on (hub/watchlist.py).
 - `needs` may name another part with `component("<id>")`. A part imports the core and the parts it
   needs, nothing else, and the core imports no part.
 
