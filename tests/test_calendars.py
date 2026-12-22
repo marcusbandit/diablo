@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 import httpx
 from fastapi.testclient import TestClient
 
-from hub import db, devices, duty, lockguard, owner, server, streamer, upcoming
+from hub import components, db, devices, duty, lockguard, owner, server, settings, streamer, upcoming
 from hub.parts.calendar import accounts, agenda, ics, net, repeats, secret, store, syncing
 from hub.parts.connections import keyring
 from tests.fakecaldav import Caldav, Services
@@ -147,6 +147,40 @@ class TestIcs(unittest.TestCase):
         self.assertEqual((theirs["his"], theirs["answer"], theirs["others"], theirs["host"]["name"]), (False, "no", 1, "Sam: Lead"))
         self.assertEqual((mine["his"], mine["answer"], mine["others"]), (True, "", 0))
 
+    def test_a_zone_that_lists_its_changes_one_by_one(self):
+        head = ("BEGIN:VTIMEZONE", "TZID:Foo", "BEGIN:DAYLIGHT", "DTSTART:20260329T020000", "TZOFFSETFROM:+0100", "TZOFFSETTO:+0200", "END:DAYLIGHT",
+                "BEGIN:STANDARD", "DTSTART:20251026T030000", "RDATE:20251026T030000", "RDATE:20261025T030000,20271031T030000", "TZOFFSETFROM:+0200", "TZOFFSETTO:+0100", "END:STANDARD", "END:VTIMEZONE")
+        text = feed(["DTSTART;TZID=Foo:20261201T120000", "SUMMARY:Call"], ["DTSTART;TZID=Foo:20260701T120000", "SUMMARY:Call"], head=head)
+        self.assertEqual(starts(text, "2026-07-01", "2026-12-01"), ["07-01 12:00", "12-01 12:00"])
+
+    def test_two_repeats_without_a_name_are_two(self):
+        text = feed(*(["DTSTART;TZID=Europe/Berlin:20261212T090000", "RRULE:FREQ=WEEKLY", f"SUMMARY:{name}"] for name in ("One", "Two")))
+        found = ics.expand(ics.parse(text), day("2026-12-19"), day("2026-12-19"))[0]
+        self.assertEqual(len({each["key"] for each in found}), 2)
+
+    def test_a_date_outside_all_calendars_takes_nothing_else_with_it(self):
+        other = ["DTSTART;TZID=Europe/Berlin:20261219T130000", "SUMMARY:Dentist"]
+        for odd, whole in ((["DTSTART:00010101T000000Z"], True), (["DTSTART:99991231T230000Z"], True), (["DTSTART;VALUE=DATE:99991231"], True), (["DTSTART:00010101T000000Z", "RRULE:FREQ=DAILY"], False),
+                           (["DTSTART:20261219T080000Z", "DURATION:P99999999999W"], False)):
+            self.assertEqual(happens(feed([*odd, "SUMMARY:Odd"], other), "2026-12-19", "2026-12-20"), ([("Dentist", "12-19 13:00", "2026-12-19", "2026-12-19")], whole), odd)
+
+    def test_a_small_file_never_becomes_a_big_one(self):
+        many = feed(*([f"UID:{at}", "DTSTART:20261201T090000Z", "RRULE:FREQ=DAILY", "DESCRIPTION:" + "x" * 4000, "SUMMARY:Busy"] for at in range(60)))
+        found, whole = ics.expand(ics.parse(many), day("2026-11-18"), day("2027-11-18"))
+        self.assertFalse(whole)
+        self.assertLessEqual(len(json.dumps(found)), 1.3 * ics.SIZE_MOST)
+        never = feed(*(["DTSTART:19750101T090000Z", "RRULE:FREQ=DAILY;BYMONTH=2;BYMONTHDAY=30", "SUMMARY:Never"] for _ in range(30)))
+        with mock.patch.object(ics, "STEPS_MOST", 50_000):
+            room = ics.Room()
+            self.assertFalse(ics.expand(ics.parse(never), day("2026-11-18"), day("2027-11-18"), (), room)[1])
+        self.assertGreater(room.steps, -40)
+
+    def test_a_long_folded_line_is_put_together_at_once(self):
+        folded = "ATTACH:" + "\r\n ".join(["A" * 74] * 60_000)
+        began = time.process_time()
+        self.assertEqual(len(ics.unfold(folded)[0]), 7 + 74 * 60_000)
+        self.assertLess(time.process_time() - began, 1)
+
     def test_nonsense_breaks_nothing(self):
         for text in ("", "BEGIN:VEVENT", feed(["SUMMARY:No time"]), feed(["DTSTART:soon", "SUMMARY:Bad"]), feed(["DTSTART;TZID=../../etc/passwd:20261219T100000", "SUMMARY:x", "RRULE:=;;"]), "\x00" * 50):
             ics.expand(ics.parse(text), day("2026-12-01"), day("2026-12-31"))
@@ -168,6 +202,7 @@ class Case(unittest.TestCase):
                       mock.patch.object(devices, "get_config", return_value={"hub_token": "test-token"}),
                       mock.patch.object(keyring, "get_config", return_value={"hub_token": "test-token"}),
                       mock.patch.object(net, "transport", httpx.MockTransport(lambda request: self.services(request))),
+                      mock.patch.object(net, "BESIDE", ("caldav.example.com", "p01-caldav.example.com")),
                       mock.patch.object(accounts.events, "publish", self.said.append),
                       mock.patch.object(accounts, "window", return_value=(day("2026-11-18"), day("2027-11-18"))),
                       mock.patch.object(lockguard, "STATE", folder / "state"),
@@ -247,6 +282,33 @@ class TestAccounts(Case):
         self.assertFalse([each for each in self.dav.asked if "elsewhere" in each[1]])
         self.assertEqual(store.accounts(), [])
 
+    def test_a_stranger_under_the_same_name_gets_no_key(self):
+        for one, two in (("https://cloud.co.uk/", "https://evil.co.uk/"), ("https://alex.dyn.example/", "https://mallory.dyn.example/"), ("https://198.51.100.7/", "https://203.51.100.7/"),
+                         ("https://caldav.icloud.com/", "http://p01-caldav.icloud.com/"), ("https://caldav.icloud.com/", "https://noticloud.com/")):
+            self.assertFalse(net.near(one, two), two)
+        with mock.patch.object(net, "BESIDE", ("icloud.com",)):
+            self.assertTrue(net.near("https://caldav.icloud.com/", "https://p01-caldav.icloud.com/8/"))
+            self.assertFalse(net.near("https://caldav.icloud.com/", "https://icloud.com.example.org/"))
+
+    def test_a_public_address_never_leads_into_his_network(self):
+        self.services.hosts["127.0.0.1"] = lambda request: httpx.Response(200, text=self.feed)
+        self.services.hosts["calendar.example.org"] = lambda request: httpx.Response(302, headers={"location": "http://127.0.0.1:8099/reboot?now=1"})
+        real, open_to = net.webline.within, []
+
+        def within(deadline, public):
+            open_to.append(public)
+            return real(deadline, public=public)
+
+        with mock.patch.object(net.webline, "within", within):
+            self.client.post("/v1/calendars", json={"kind": "ics", "address": FEED}, headers=self.device)
+        self.assertEqual(set(open_to), {True})
+
+    def test_an_account_whose_key_cannot_be_kept_is_not_there(self):
+        self.dav.add("Home")
+        with mock.patch.object(accounts.secret, "put", side_effect=OSError("disk full")), self.assertRaises(OSError):
+            accounts.add("caldav", ADDRESS, user="alex@example.com", password=KEY)
+        self.assertEqual(store.accounts(), [])
+
     def test_no_password_in_the_answers_the_log_or_the_database(self):
         self.dav.add("Home")
         with self.assertLogs(level=logging.DEBUG) as heard:
@@ -316,6 +378,65 @@ class TestCopy(Case):
         with mock.patch.object(Caldav, "__call__", broken):
             self.assertEqual(accounts.look(self.account), "away")
         self.assertEqual(self.titles(), ["Planning"])
+
+    def answer(self, *rows):
+        """What the server says to a look at Home, in place of what it has."""
+        real = Caldav.__call__
+        body = '<?xml version="1.0"?><d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">' + "".join(rows) + "</d:multistatus>"
+        return mock.patch.object(Caldav, "__call__", lambda dav, request: httpx.Response(207, text=body) if request.method == "REPORT" else real(dav, request))
+
+    def test_an_invitation_with_a_page_in_it_is_read_and_a_document_type_is_not(self):
+        text = feed(["UID:o", "DTSTART;TZID=Europe/Berlin:20261220T100000", "SUMMARY:Planning", 'X-ALT-DESC;FMTTYPE=text/html:<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2//EN"><html></html>'])
+        row = f"<d:response><d:href>/o.ics</d:href><d:propstat><d:prop><c:calendar-data><![CDATA[{text}]]></c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
+        with self.answer(row):
+            self.assertEqual(accounts.look(self.account), "")
+        self.assertEqual(self.titles(), ["Planning"])
+        real = Caldav.__call__
+        for code in ("utf-8", "utf-16"):
+            body = '<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "b">]><x>&a;</x>'.encode(code)
+            with mock.patch.object(Caldav, "__call__", lambda dav, request: httpx.Response(207, content=body) if request.method == "REPORT" else real(dav, request)):
+                self.assertEqual(accounts.look(self.account), "strange")
+        self.assertEqual(self.titles(), ["Planning"])
+
+    def test_what_the_server_keeps_back_is_said(self):
+        kept = "<d:response><d:href>/k.ics</d:href><d:propstat><d:prop><c:calendar-data/></d:prop><d:status>HTTP/1.1 503 Service Unavailable</d:status></d:propstat></d:response>"
+        cut = "<d:response><d:href>/8/calendars/home/</d:href><d:status>HTTP/1.1 507 Insufficient Storage</d:status></d:response>"
+        with self.answer(kept, cut):
+            self.assertEqual(accounts.look(self.account), "away")
+        self.assertEqual((self.titles(), agenda.state()["whole"]), (["Dentist"], True))
+        text = feed(["UID:o", "DTSTART;TZID=Europe/Berlin:20261220T100000", "SUMMARY:Planning"])
+        given = f"<d:response><d:href>/o.ics</d:href><d:propstat><d:prop><c:calendar-data>{text}</c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
+        with self.answer(given, cut):
+            self.assertEqual(accounts.look(self.account), "")
+        self.assertEqual((self.titles(), agenda.state()["whole"]), (["Planning"], False))
+        with self.answer():
+            accounts.look(self.account)
+        self.assertEqual((self.titles(), agenda.state()["whole"]), ([], True))
+
+    def test_a_look_that_finds_nothing_new_writes_next_to_nothing(self):
+        self.dav.add("Busy", *(["UID:%d" % at, "DTSTART:20261118T090000Z", "RRULE:FREQ=DAILY", "SUMMARY:Standup"] for at in range(3)))
+        accounts.look(self.account)
+        with db.read() as conn:
+            before = conn.execute("SELECT MAX(seq) FROM changes").fetchone()[0]
+        accounts.look(self.account)
+        with db.read() as conn:
+            self.assertLess(conn.execute("SELECT MAX(seq) FROM changes").fetchone()[0] - before, 10)
+        self.dav.calendars["/8/calendars/busy/"]["files"]["/8/calendars/busy/0.ics"] = feed(["UID:0", "DTSTART;TZID=Europe/Berlin:20261220T080000", "SUMMARY:Standup, once"])
+        accounts.look(self.account)
+        self.assertEqual(sorted(self.titles()), ["Dentist", "Standup", "Standup", "Standup, once"])
+
+    def test_one_calendar_that_breaks_takes_no_other_with_it(self):
+        self.dav.add("Team", ["UID:b", "DTSTART;TZID=Europe/Berlin:20261219T150000", "SUMMARY:Planning"])
+        home, real = store.calendars()[0]["id"], accounts.KINDS["caldav"].events
+
+        def events(account, calendar, *window):
+            if calendar["id"] == home:
+                raise RuntimeError("odd")
+            return real(account, calendar, *window)
+
+        with mock.patch.object(accounts.KINDS["caldav"], "events", events):
+            self.assertEqual(accounts.look(self.account), "strange")
+        self.assertEqual(self.titles(), ["Dentist", "Planning"])
 
     def test_what_is_gone_there_is_gone_here(self):
         self.dav.calendars["/8/calendars/home/"]["files"].clear()
@@ -396,6 +517,16 @@ class TestUpcoming(Case):
         self.caldav()
         self.assertIn("Not every event of his calendars is listed.", self.note())
         self.assertIsNone(upcoming.sleep_words(NOW.timestamp(), rows=[]))
+
+    def test_a_calendar_nobody_reads_any_more_is_no_free_morning(self):
+        self.addCleanup(components.forget)
+        self.addCleanup(settings.set_setting, "components.connections", "on")
+        settings.set_setting("components.connections", "off")
+        components.forget()
+        self.assertEqual(upcoming.sleep_words(NOW.timestamp(), rows=[]), "")
+        with mock.patch.dict("os.environ", {"DIABLO_CALENDAR_ICS": FEED}):
+            components.forget()
+            self.assertIsNone(upcoming.sleep_words(NOW.timestamp(), rows=[]))
 
 
 if __name__ == "__main__":

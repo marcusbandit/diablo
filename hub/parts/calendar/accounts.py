@@ -55,6 +55,9 @@ def look(account_id):
                         if failed.code in ("key", "signed_out"):
                             raise
                         problem = problem or failed.code
+                    except Exception:
+                        logger.exception("could not read the calendar %s", calendar["id"])
+                        problem = problem or "strange"
         except Problem as failed:
             problem = failed.code
         store.change_account(account_id, problem=problem, checked=time.time())
@@ -80,8 +83,12 @@ def add(kind, address, *, name="", user="", password=""):
 def kept(about, key, known=None):
     """Keeps a new account and reads it. One that cannot be read is let go again."""
     account = store.add_account(**about)
-    secret.put(account, key, known)
-    problem = look(account["id"])
+    try:
+        secret.put(account, key, known)
+        problem = look(account["id"])
+    except Exception:
+        remove(account["id"])
+        raise
     if problem and not store.calendars(account["id"]) or problem and about["kind"] == ICS:
         remove(account["id"])
         raise Problem(problem)
