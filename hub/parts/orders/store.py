@@ -49,12 +49,32 @@ CREATE TABLE IF NOT EXISTS order_later (
     state TEXT NOT NULL DEFAULT 'held',
     question TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS order_looks (
+    order_id INTEGER PRIMARY KEY,
+    print TEXT NOT NULL DEFAULT '',
+    ready INTEGER NOT NULL DEFAULT 0,
+    next REAL NOT NULL DEFAULT 0,
+    at REAL NOT NULL DEFAULT 0,
+    day TEXT NOT NULL DEFAULT '',
+    count INTEGER NOT NULL DEFAULT 0,
+    fails INTEGER NOT NULL DEFAULT 0,
+    error TEXT NOT NULL DEFAULT '',
+    told INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS order_things (
+    order_id INTEGER NOT NULL,
+    thing TEXT NOT NULL,
+    print TEXT NOT NULL,
+    at REAL NOT NULL,
+    PRIMARY KEY (order_id, thing)
+);
 """
 
 ACTIVE, PAUSED = "active", "paused"
 JSON_COLUMNS = {"filters": {}, "look": {}, "may": [], "options": {}, "newest": None}
 CHANGES = ("title", "text", "kind", "filters", "only_if", "look", "may", "cap", "options", "status", "newest")
 KEEP_S = 90 * 86400
+LOOK = {"print": "", "ready": 0, "next": 0.0, "at": 0.0, "day": "", "count": 0, "fails": 0, "error": "", "told": 0}
 
 
 def _order(row):
@@ -102,7 +122,7 @@ def change(number, **fields):
 def remove(number):
     with db.write() as conn:
         conn.execute("DELETE FROM orders WHERE id = ?", (number,))
-        for table in ("order_seen", "order_later"):
+        for table in ("order_seen", "order_later", "order_looks", "order_things"):
             conn.execute(f"DELETE FROM {table} WHERE order_id = ?", (number,))
 
 
@@ -183,8 +203,36 @@ def move(number, before, after, **fields):
                             (*fields.values(), number, before)).rowcount == 1
 
 
+def look_of(number):
+    """How the looks of an order go (polling.py)."""
+    with db.read() as conn:
+        row = conn.execute("SELECT * FROM order_looks WHERE order_id = ?", (number,)).fetchone()
+    return {name: row[name] for name in LOOK} if row else dict(LOOK)
+
+
+def keep_look(number, **fields):
+    named = [name for name in LOOK if name in fields]
+    with db.write() as conn:
+        conn.execute("INSERT OR IGNORE INTO order_looks (order_id) VALUES (?)", (number,))
+        conn.execute(f"UPDATE order_looks SET {', '.join(f'{name} = ?' for name in named)} WHERE order_id = ?", (*(fields[name] for name in named), number))
+
+
+def things(number):
+    """What an order knows is there already: {key: print}."""
+    with db.read() as conn:
+        return {row["thing"]: row["print"] for row in conn.execute("SELECT thing, print FROM order_things WHERE order_id = ?", (number,))}
+
+
+def know(number, prints, now):
+    """Writes down that these are there. One that is as it was is written again only once a day."""
+    with db.write() as conn:
+        conn.executemany("INSERT INTO order_things (order_id, thing, print, at) VALUES (?, ?, ?, ?) ON CONFLICT (order_id, thing) DO UPDATE"
+                         " SET print = excluded.print, at = excluded.at WHERE print != excluded.print OR at < excluded.at - 86400",
+                         [(number, thing, mark, now) for thing, mark in prints.items()])
+
+
 def prune(now):
     with db.write() as conn:
-        for table in ("order_seen", "order_made"):
+        for table in ("order_seen", "order_made", "order_things"):
             conn.execute(f"DELETE FROM {table} WHERE at < ?", (now - KEEP_S,))
         conn.execute("DELETE FROM order_later WHERE at < ? AND state != 'held'", (now - KEEP_S,))

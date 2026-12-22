@@ -14,6 +14,11 @@ WHY = {
 SAID = {
     "cap": "The standing order {title} has reached {cap} runs today, so I will leave the rest until tomorrow.",
     "nothing": "There was nothing to do.",
+    "blind": "I cannot check {tool} for the standing order {title}. {why}",
+}
+LOOK = {
+    "new": "{tool}, something new, every {count} minutes",
+    "changed": "{tool}, something new or changed, every {count} minutes",
 }
 MAY = {
     "grocery_add": "Add to the shopping list",
@@ -58,6 +63,7 @@ CARD = {
     "yes_change": "Change it",
     "no": "Leave it",
     "field_when": "When",
+    "field_inputs": "Inputs",
     "field_only_if": "Only if",
     "field_may": "Without asking",
     "field_cap": "At most",

@@ -5,7 +5,8 @@ import { useToast } from "../../lib/toast";
 import { Icon } from "../../ui/Icon";
 import { Modal } from "../../ui/Modal";
 import { Field, HowFields, Pick } from "./fields";
-import { CAP_MOST, MAIL, orderOf, orderReady, type OrderDraft } from "./order";
+import { LookFields } from "./LookFields";
+import { CAP_MOST, MAIL, orderOf, orderReady, POLL, type OrderDraft } from "./order";
 import { sentence } from "./ScheduleForm";
 import { WORDS } from "./words";
 
@@ -44,7 +45,7 @@ export function OrderForm({ row, start, list, kinds, onClose, onSaved }: { row?:
 
   const trigger = list.triggers.find((each) => each.kind === draft.kind);
   const made = orderOf(draft, trigger);
-  const ready = orderReady(draft, trigger) && (!row || JSON.stringify(made) !== JSON.stringify(orderOf(start, list.triggers.find((each) => each.kind === start.kind))));
+  const ready = orderReady(draft, trigger, list.looks.tools) && (!row || JSON.stringify(made) !== JSON.stringify(orderOf(start, list.triggers.find((each) => each.kind === start.kind))));
   const can = (what: string) => list.may.find((each) => each.do === what)?.title;
   const mail = can("send_mail");
   const work = can("start_work");
@@ -90,13 +91,14 @@ export function OrderForm({ row, start, list, kinds, onClose, onSaved }: { row?:
           <Field label={O.when} wide>
             <Pick value={trigger ? draft.kind : ""} onChange={(kind) => set({ kind, filters: {} })}>
               {trigger ? null : <option value="">{O.off}</option>}
-              {list.triggers.map((each) => (
+              {list.triggers.filter((each) => each.kind !== POLL || each.kind === draft.kind || list.looks.tools.length > 0).map((each) => (
                 <option key={each.kind} value={each.kind}>
                   {each.title}
                 </option>
               ))}
             </Pick>
           </Field>
+          {trigger?.kind === POLL ? <LookFields value={draft.look} looks={list.looks} onChange={(look) => set({ look })} /> : null}
           {trigger?.fields.map((field) => (
             <Field key={field.name} label={field.label}>
               {field.options.length && !draft.filters[field.name]?.includes(",") ? (

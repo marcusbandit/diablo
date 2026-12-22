@@ -128,8 +128,12 @@ def acted(order, event, but=""):
 
 
 def fits(order, event):
-    """Whether this is what the order starts on, as the order is now."""
-    return event["kind"] == order["kind"] and all(meets(event["fields"].get(name, ""), wanted, name == event["who"]) for name, wanted in order["filters"].items())
+    """Whether this is what the order starts on, as the order is now. A trigger with a field `text` is narrowed by all of its text,
+    and what a look found counts only while the order looks there."""
+    has = {"text": event.get("text", ""), **event["fields"]}
+    if event["kind"] != order["kind"] or any(order["look"].get(name) != value for name, value in (event.get("look") or {}).items()):
+        return False
+    return all(meets(has.get(name, ""), wanted, name == event["who"]) for name, wanted in order["filters"].items())
 
 
 def meets(value, wanted, who):

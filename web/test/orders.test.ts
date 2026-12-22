@@ -37,9 +37,21 @@ describe("a standing order", () => {
     expect(sent.filters).toEqual({ from: "shop@example.com" });
     expect(sent.text).toBe("Put it on my list");
   });
+  test("looks at a connection with all its tool needs", () => {
+    const poll = { kind: "connection.poll", label: "", who: "", fields: [field("text")] } as unknown as OrderTrigger;
+    const tools = [{ tool: "board-list", title: "Board, List", inputs: ["column", "limit"], required: ["column"] }];
+    const start = { ...draft, kind: "connection.poll" };
+    expect(orderReady(start, poll, tools)).toBe(false);
+    const look = { tool: "board-list", inputs: { limit: "5" }, every: "30", key: "", changed: false };
+    expect(orderReady({ ...start, look }, poll, tools)).toBe(false);
+    const whole = { ...start, look: { ...look, inputs: { column: " Doing ", limit: "" } } };
+    expect(orderReady(whole, poll, tools)).toBe(true);
+    expect(orderOf(whole, poll).look).toEqual({ tool: "board-list", arguments: { column: "Doing" }, every: 30, key: "", changed: false });
+    expect(orderOf(draft, mail).look).toBeUndefined();
+  });
   test("comes back from the form the way it went in", () => {
     const may = [{ do: "add_task", to: "" }, { do: "send_mail", to: "sender" }, { do: "send_mail", to: "alex@example.com" }];
-    const row = { title: "Parcels", text: "Put it on my list", kind: "mail", filters: { from: "shop@example.com" }, only_if: "", may, cap: 5, model: "", effort: "", lands: "room", notify: false } as unknown as Order;
+    const row = { title: "Parcels", text: "Put it on my list", kind: "mail", filters: { from: "shop@example.com" }, only_if: "", look: {}, may, cap: 5, model: "", effort: "", lands: "room", notify: false } as unknown as Order;
     const sent = orderOf(orderDraft(row), mail);
     expect(sent).toMatchObject({ title: "Parcels", text: "Put it on my list", kind: "mail", filters: { from: "shop@example.com" }, may, cap: 5 });
   });

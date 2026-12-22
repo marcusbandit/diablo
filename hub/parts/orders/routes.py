@@ -23,6 +23,7 @@ class OrderIn(BaseModel):
     kind: Optional[str] = None
     filters: Optional[dict[str, str]] = None
     only_if: Optional[str] = None
+    look: Optional[dict] = None
     may: Optional[list[dict[str, str]]] = None
     cap: Optional[int] = None
     model: Optional[str] = None
