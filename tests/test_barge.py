@@ -79,7 +79,7 @@ class TestEcho(unittest.TestCase):
     """The tap and the mic are lined up by measuring the echo, not by their clocks, which put them
     780 ms apart on the desk box (2026-12-11)."""
 
-    def run_echo(self, skew, delay=700, seconds=7, level=1.0):
+    def run_echo(self, skew, delay=700, seconds=7, level=1.0, lost=None):
         n = 16000 * seconds
         sound = level * noise(n + 16000)
         mic = np.zeros(n, dtype=np.float32)
@@ -91,6 +91,8 @@ class TestEcho(unittest.TestCase):
             while fed + 1280 <= at + 4000:
                 ref.feed(sound[fed:fed + 1280], stamp=(fed + 1280) / 16000 + skew)
                 fed += 1280
+            if lost and lost[0] <= at < sum(lost):
+                continue
             out += [piece if cleaned else None for piece, cleaned, _ in cleaner.feed(mic[at:at + 320], (at + 320) / 16000)]
             if cleaner._wake.is_set():
                 cleaner._wake.clear()
@@ -106,6 +108,10 @@ class TestEcho(unittest.TestCase):
         last = np.concatenate([o for o in out[-50:]])
         self.assertTrue(all(o is not None for o in out[-50:]))
         self.assertTrue(np.array_equal(last, mic[-16000:] - cleaner.reference.take(len(mic) - 16000 + cleaner.offset, 16000)))
+
+    def test_mic_samples_lost_on_the_way_are_noticed_within_two_seconds(self):
+        cleaner, _, _ = self.run_echo(skew=0.78, seconds=9, lost=(16000 * 7, 960))
+        self.assertEqual(cleaner.offset, -700 + 960 + int(round(echo.LEAD_S * 16000)))
 
     def test_nothing_is_cleaned_while_inactive(self):
         cleaner = echo.Echo(reference=echo.Reference(), canceller=Subtract(), worker=False)
@@ -146,6 +152,31 @@ class TestEcho(unittest.TestCase):
         self.assertEqual([len(done) for done in out], [0] * echo.WAIT + [1, 1, 1])
         self.assertFalse(any(cleaned for done in out for _, cleaned, _ in done))
 
+    def test_dropped_pieces_never_come_out(self):
+        cleaner, _, _ = self.run_echo(skew=0.0)
+        cleaner.offset = cleaner.reference.count - cleaner.count
+        self.assertEqual(cleaner.feed(np.ones(320, dtype=np.float32), 7.0), [])
+        cleaner.drop()
+        self.assertEqual([at for _, _, at in cleaner.feed(np.zeros(320, dtype=np.float32), 7.02, active=False)], [7.02])
+
+    def test_a_check_asked_for_by_the_worker_midway_does_not_stop_the_mic(self):
+        cleaner, _, _ = self.run_echo(skew=0.0)
+
+        class Midway(echo.Echo):
+            reads = 0
+
+            @property
+            def checked_at(self):
+                self.reads += 1
+                return None if self.reads > 1 else 0.0
+
+            @checked_at.setter
+            def checked_at(self, value):
+                pass
+
+        cleaner._playing, cleaner.__class__ = True, Midway
+        self.assertEqual(len(cleaner.feed(np.zeros(320, dtype=np.float32), 7.0)), 1)
+
     def test_a_line_up_moves_only_when_the_canceller_cannot_cover_it(self):
         cleaner, _, _ = self.run_echo(skew=0.0)
         self.assertTrue(cleaner._covers(cleaner.offset + 224))
@@ -159,7 +190,7 @@ class TestEcho(unittest.TestCase):
             self.assertIsNone(cleaner.offset)
             lag.assert_not_called()
 
-    def test_a_first_line_up_takes_two_looks_at_different_sound(self):
+    def test_the_second_look_at_a_line_up_waits_for_new_sound(self):
         looks = []
         with mock.patch.object(echo, "lag", side_effect=lambda near, *rest: looks.append(near) or (100, 90.0)):
             self.run_echo(skew=0.0, seconds=6)

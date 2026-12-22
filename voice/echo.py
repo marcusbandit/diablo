@@ -67,6 +67,9 @@ MOVE = 16
 # The rear speakers play later than the front, so either may be the one a look finds. An echo found up to this much
 # later than the one in use is inside the canceller's filter, and an earlier one is as long as the lead covers it.
 LATER_S = 0.03
+# A crowded box loses mic samples without an overflow: 95 ms in five minutes at a load of 14 (2026-12-22). The clocks
+# are too rough to line up by, but when they move this much the line up is checked at once.
+SLIP_S = 0.01
 
 _LIB = {}
 
@@ -240,8 +243,8 @@ class Echo:
     thread finds the echo of the tap in the mic (GCC-PHAT over ALIGN_S of both, around where the
     stamps say it should be) and the reference is then taken LEAD_S ahead of its echo. Both are
     PipeWire streams on one clock, so the line holds by counting samples; it is checked again
-    when a sound starts and every CHECK_S of playing. Until the first line up, nothing is cleaned
-    and the gate stays shut. A mic overflow or a reopened tap starts over."""
+    when a sound starts, when the clocks moved and every CHECK_S of playing. Until the first line
+    up, nothing is cleaned and the gate stays shut. A mic overflow or a reopened tap starts over."""
 
     def __init__(self, reference=None, lead_s=LEAD_S, rate=RATE, canceller=None, worker=True):
         self.reference = REFERENCE if reference is None else reference
@@ -254,9 +257,10 @@ class Echo:
         self.epoch = self.reference.epoch
         self.active_s = 0.0
         self.checked_at = None
-        self.tried_at = -1e9
+        self.clocks = None
+        self.tried_at = self.again_until = -1e9
         self._held = collections.deque()
-        self._playing = False
+        self._playing = self._dropped = False
         self._wake = threading.Event()
         self._busy = False
         if worker:
@@ -271,26 +275,33 @@ class Echo:
         self.offset = self.seen = None
         self.mic.restart()
 
-    def feed(self, piece, at, active=True):
+    def drop(self):
+        """Throws the waiting pieces away with the next one that comes, so no thread touches them but the mic's."""
+        self._dropped = True
+
+    def feed(self, piece, at, active=True, came=None):
         """Takes a mic piece, at when its last sample was captured, and gives back the pieces that are done, oldest
-        first: each piece, whether the speakers were taken out of it, and its at. A piece whose reference is not here
-        yet waits for it, for as long as WAIT more pieces take."""
+        first: each piece, whether the speakers were taken out of it, and when it came. A piece whose reference is not
+        here yet waits for it, for as long as WAIT more pieces take."""
+        if self._dropped:
+            self._dropped = False
+            self._held.clear()
         first = self.mic.count
         self.mic.feed(piece, at)
         active = active and not len(piece) % FRAME
         if active:
             self._look(len(piece))
         self._playing = active
-        self._held.append((first, piece, active, at))
+        self._held.append((first, piece, active, at if came is None else came))
         done = []
         while self._held:
-            first, piece, active, at = self._held[0]
+            first, piece, active, came = self._held[0]
             late = active and self.offset is not None and first + self.offset + len(piece) > self.reference.count
             if late and len(self._held) <= WAIT:
                 break
             self._held.popleft()
             clean = self._take_out(first, piece) if active else None
-            done.append((piece, False, at) if clean is None else (clean, True, at))
+            done.append((piece, False, came) if clean is None else (clean, True, came))
         return done
 
     def _look(self, n):
@@ -300,10 +311,29 @@ class Echo:
             self.offset, self.seen, self.epoch = None, None, self.reference.epoch
         if not self._playing:
             self.checked_at = None
-        due = self.offset is None or self.checked_at is None or self.active_s - self.checked_at >= CHECK_S
-        if due and self.active_s - self.tried_at >= RETRY_S and not self._busy:
-            self.tried_at = self.active_s
+        if self.active_s - self.tried_at < RETRY_S or self._busy:
+            return
+        self.tried_at = self.active_s
+        if self._slipped():
+            # The first looks still hear mostly what came before the gap.
+            self.again_until = self.active_s + ALIGN_S
+        checked = self.checked_at
+        due = self.offset is None or checked is None or self.active_s - checked >= CHECK_S
+        if due or self.active_s <= self.again_until:
             self._wake.set()
+
+    def _slipped(self):
+        """Whether the two streams' clocks moved apart since the last time, as when mic samples went missing."""
+        now, then = self._clocks(), self.clocks
+        if now is None or (then is not None and abs(now - then) <= SLIP_S):
+            return False
+        self.clocks = now
+        return then is not None
+
+    def _clocks(self):
+        """How far the mic's count is from the tap's by their stamps, in seconds."""
+        mic, ref = self.mic.origin(), self.reference.origin()
+        return None if mic is None or ref is None else mic - ref
 
     def _take_out(self, first, piece):
         """piece, the mic from sample first, with the speakers taken out, or None when it could not be cleaned."""
@@ -342,10 +372,10 @@ class Echo:
         span, search = int(ALIGN_S * rate), int(SEARCH_S * rate)
         end = self.mic.count
         near = self.mic.take(end - span, span)
-        mic_origin, ref_origin = self.mic.origin(), self.reference.origin()
-        if near is None or mic_origin is None or ref_origin is None:
+        clocks = self._clocks()
+        if near is None or clocks is None:
             return False
-        guess = int(round((mic_origin - ref_origin) * rate))
+        guess = int(round(clocks * rate))
         if self.offset is not None:
             guess = self.offset - int(round(self.lead_s * rate))
         start = end - span + guess - search
@@ -358,8 +388,8 @@ class Echo:
         if sharp < ALIGN_SHARP or epoch != self.reference.epoch:
             return False
         offset = start + shift - (end - span) + int(round(self.lead_s * rate))
-        # A first line up, or one that moved, must be found twice in a row before it is used, RETRY_S apart so the
-        # second look is at other sound.
+        # A first line up, or one that moved, must be found twice in a row before it is used, RETRY_S apart so a third
+        # of what the second look hears is new.
         seen, self.seen = self.seen, offset
         moved = not self._covers(offset)
         if moved and (seen is None or abs(offset - seen) > MOVE):
