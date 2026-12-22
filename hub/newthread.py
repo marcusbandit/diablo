@@ -1,7 +1,7 @@
 """"New thread" for T3 Code, worked out from what the owner is looking at, with no model turn.
 
     "new thread"                with a T3 Code window focused: that window's project
-    "new thread in AniBeam"     the T3 project of that name, on whichever box has it
+    "new thread in Anibeam"     the T3 project of that name, on whichever box has it
     "new thread"                with neither: a question card lists the projects
 
 The project in a T3 Code window is the part of its title before " / ", as in

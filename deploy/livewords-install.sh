@@ -5,7 +5,9 @@
 # (ReazonSpeech, about 700 MB to fetch) into livewords-japanese-model beside it, and diablo-livewords.service.
 # Run it again after a pull that changes it. Without it the ears work as before, with no live words.
 set -eu
-repo="$(cd "$(dirname "$0")/.." && pwd)"
+here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/deploy/env.sh"
+repo="$(diablo_repo "$here")"
 py="$repo/.venv-voice/bin/python"
 data="${XDG_DATA_HOME:-$HOME/.local/share}/diablo"
 
@@ -42,9 +44,5 @@ fetch "sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-320ms-int8-2026-06-11" \
   decoder-epoch-99-avg-1.onnx joiner-epoch-99-avg-1.int8.onnx) ||
   echo "livewords-install: no second Japanese reader, practice hears short words with one. Run this again." >&2
 
-mkdir -p "$HOME/.config/systemd/user"
-cp "$repo/deploy/diablo-livewords.service" "$HOME/.config/systemd/user/diablo-livewords.service"
-systemctl --user daemon-reload
-systemctl --user enable diablo-livewords.service
-systemctl --user restart diablo-livewords.service
+"$here/deploy/install-units.sh" --enable --restart diablo-livewords.service
 echo "live words installed"

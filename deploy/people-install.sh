@@ -4,7 +4,9 @@
 # its completions, and the hourly scan timer. Everything it keeps is under ~/.local/share/diablo/people
 # and never leaves this box. Run it again after a pull that changes people/.
 set -eu
-repo="$(cd "$(dirname "$0")/.." && pwd)"
+here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/deploy/env.sh"
+repo="$(diablo_repo "$here")"
 dest="${DIABLO_PEOPLE_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/diablo/people}"
 models="$dest/models"
 pack="https://github.com/deepinsight/insightface/releases/download/v0.7/buffalo_l.zip"
@@ -35,7 +37,6 @@ fi
 ln -sf "$repo/deploy/diablo-people" "$HOME/.local/bin/diablo-people"
 ln -sf "$repo/people/completions/_diablo-people" "$HOME/.local/share/zsh/site-functions/_diablo-people"
 ln -sf "$repo/people/completions/diablo-people.bash" "$HOME/.local/share/bash-completion/completions/diablo-people"
-cp "$repo/deploy/diablo-people-scan.service" "$repo/deploy/diablo-people-scan.timer" "$HOME/.config/systemd/user/"
-systemctl --user daemon-reload
+"$here/deploy/install-units.sh" diablo-people-scan.service diablo-people-scan.timer
 systemctl --user enable --now diablo-people-scan.timer
 "$repo/deploy/diablo-people" status

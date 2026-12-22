@@ -4,9 +4,9 @@ After=default.target
 StartLimitIntervalSec=0
 
 [Service]
-WorkingDirectory=%h/Projects/diablo
+WorkingDirectory=@REPO@
 Environment=MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=1048576 MALLOC_TRIM_THRESHOLD_=8388608
-ExecStart=%h/Projects/diablo/.venv-voice/bin/python -m voice.kokoro_server 8769
+ExecStart=@REPO@/.venv-voice/bin/python -m voice.kokoro_server 8769
 Restart=always
 RestartSec=1
 # Measured at about 2.1 GB resident with every voice loaded. Its own cap, apart from the ears:

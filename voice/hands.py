@@ -23,6 +23,8 @@ import sys
 import time
 from pathlib import Path
 
+from hub import owner
+
 from . import deskmode, window
 
 MAX_STEPS = 30
@@ -1660,7 +1662,7 @@ class Hands:
     def check(self, label, step, doing=None):
         if risky(label) and not step.get("confirmed"):
             doing = doing or f'clicking "{str(label)[:80]}"'
-            raise NeedsConfirm(f"{doing} may delete, pay, send or sign out; ask Marcus, then run the step again with confirmed true")
+            raise NeedsConfirm(f"{doing} may delete, pay, send or sign out; ask {owner.called()}, then run the step again with confirmed true")
 
     def label_at(self, x, y):
         """The name of the control at a point, or the words OCR reads there when AT-SPI has none."""
@@ -1671,7 +1673,7 @@ class Hands:
             return ocr_label(x, y, self.monitors)
         except HandsError as error:
             raise NeedsConfirm(f"could not read what is at {x},{y} ({str(error)[:120]}); "
-                               "ask Marcus, then run the step again with confirmed true") from error
+                               f"ask {owner.called()}, then run the step again with confirmed true") from error
 
     def check_point(self, step):
         if not step.get("confirmed"):
@@ -1898,7 +1900,7 @@ def act(target, steps):
     if state is None:
         raise HandsError("could not read whether the screen is locked, so nothing is clicked or typed; try again in a moment")
     if state:
-        raise HandsError("the screen is locked; nothing on it can be clicked or typed into until Marcus unlocks it")
+        raise HandsError(f"the screen is locked; nothing on it can be clicked or typed into until {owner.called()} unlocks it")
     deskmode.touch_by_hand()
     hands = Hands(target)
     plan, note = rewrite(plan, hands.client)

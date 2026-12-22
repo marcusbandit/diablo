@@ -3,7 +3,13 @@
 # Usage: scripts/run.sh [debug|release] [--no-build]
 set -euo pipefail
 cd "$(dirname "$0")/.."
-PKG=com.marcusrosado.diablo.next
+app_id() {
+  local file="${DIABLO_LOCAL_ENV:-${XDG_CONFIG_HOME:-$HOME/.config}/diablo/local.env}"
+  [ -f "$file" ] || return 0
+  sed -n 's/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}DIABLO_APP_ID=//p' "$file" | tail -n 1 | tr -d "\"'"
+}
+PKG="${DIABLO_APP_ID:-$(app_id)}"
+PKG="${PKG:-com.marcusrosado.diablo.next}"
 ACT=com.marcusrosado.diablo.watch.MainActivity
 
 variant=debug

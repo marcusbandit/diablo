@@ -1,8 +1,31 @@
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import type { ConfigContext, ExpoConfig } from "expo/config";
 
 // Built side by side with the old app (phone/) under its own id until the cutover in #91,
 // which moves this app onto com.marcusrosado.diablo and deletes phone/ and web/.
 const BG = "#202326";
+
+function local(key: string): string {
+  if (process.env[key]) return process.env[key] as string;
+  const base = process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
+  const file = process.env.DIABLO_LOCAL_ENV || join(base, "diablo", "local.env");
+  let lines: string[] = [];
+  try {
+    lines = readFileSync(file, "utf8").split("\n");
+  } catch {
+    return "";
+  }
+  let found = "";
+  for (const raw of lines) {
+    const match = raw.trim().match(/^(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*)$/);
+    if (match && match[1] === key) found = match[2].replace(/^(["'])(.*)\1$/, "$2");
+  }
+  return found;
+}
+
+const APP_ID = local("DIABLO_APP_ID") || "com.marcusrosado.diablo.next";
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
@@ -15,7 +38,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   backgroundColor: BG,
   icon: "./assets/images/icon.png",
   android: {
-    package: "com.marcusrosado.diablo.next",
+    package: APP_ID,
     versionCode: 101,
     allowBackup: false,
     predictiveBackGestureEnabled: true,

@@ -4,7 +4,9 @@
 # with the desktop session. Run it again after a pull. It also switches off the retired diablo-voice
 # and diablo-remind services.
 set -eu
-repo="$(cd "$(dirname "$0")/.." && pwd)"
+here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/deploy/env.sh"
+repo="$(diablo_repo "$here")"
 py="$repo/.venv-voice/bin/python"
 
 # openwakeword pulls tflite-runtime by default, which has no wheel for 3.12; the onnx path
@@ -48,9 +50,9 @@ ln -sf "$repo/voice/completions/_diablo-live" "$HOME/.local/share/zsh/site-funct
 ln -sf "$repo/voice/completions/diablo-live.bash" "$HOME/.local/share/bash-completion/completions/diablo-live"
 ln -sf "$repo/voice/completions/_diablo-core" "$HOME/.local/share/zsh/site-functions/_diablo-core"
 ln -sf "$repo/voice/completions/diablo-core.bash" "$HOME/.local/share/bash-completion/completions/diablo-core"
-cp "$repo/deploy/diablo-ears.service" "$HOME/.config/systemd/user/diablo-ears.service"
-cp "$repo/deploy/diablo-kokoro.service" "$HOME/.config/systemd/user/diablo-kokoro.service"
-systemctl --user daemon-reload
+ln -sf "$repo/voice/completions/_diablo-install-units" "$HOME/.local/share/zsh/site-functions/_diablo-install-units"
+ln -sf "$repo/voice/completions/install-units.bash" "$HOME/.local/share/bash-completion/completions/install-units.sh"
+"$here/deploy/install-units.sh" diablo-ears.service diablo-kokoro.service
 # The voice server keeps its model loaded across ears restarts: it restarts only when its own
 # code is newer than the running process.
 systemctl --user enable --now diablo-kokoro.service

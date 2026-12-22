@@ -8,7 +8,7 @@ named window: focus it, call that bind's own put_on_stage, then put the cursor i
 The staging itself stays in hypr-config; nothing here lays windows out.
 
 thread: open a t3code://threads/... link in T3 Code and focus its window, for a thread the hub
-just made ("new thread in AniBeam").
+just made ("new thread in Anibeam").
 
 Run over ssh from the hub as `python -m voice.window focus|stage <app or title>` or
 `python -m voice.window thread <t3code link>`; it prints one line and exits 0 when done. No target, or "it" or "this", means the focused window. The voice

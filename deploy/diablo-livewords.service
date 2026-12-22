@@ -4,9 +4,9 @@ After=default.target
 StartLimitIntervalSec=0
 
 [Service]
-WorkingDirectory=%h/Projects/diablo
+WorkingDirectory=@REPO@
 Environment=MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=1048576 MALLOC_TRIM_THRESHOLD_=8388608
-ExecStart=%h/Projects/diablo/.venv-voice/bin/python -m voice.livewords_server
+ExecStart=@REPO@/.venv-voice/bin/python -m voice.livewords_server
 Restart=always
 RestartSec=1
 # With the second Japanese reader the three models hold 2 GB over practice answers; a long line in coach mode comes on

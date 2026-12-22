@@ -3,7 +3,7 @@ Description=Diablo stagehand, keeps the stage standing
 After=graphical-session.target
 
 [Service]
-ExecStart=%h/Projects/diablo/deploy/stagehand.sh
+ExecStart=@REPO@/deploy/stagehand.sh
 Restart=always
 RestartSec=5
 

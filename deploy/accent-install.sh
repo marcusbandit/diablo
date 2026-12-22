@@ -37,12 +37,9 @@ if [ ! -d "$natives" ]; then
   mv "$dest/natives.part/lib/ogg" "$natives"
   rm -rf "$dest/natives.part"
 fi
-mkdir -p "$dest/accent" "$HOME/.config/systemd/user"
+mkdir -p "$dest/accent"
 cp "$repo"/accent/*.py "$repo"/accent/*.json "$dest/accent/"
 [ -x "$dest/venv/bin/python" ] || uv venv -q -p 3.12 "$dest/venv"
 uv pip install -q -p "$dest/venv/bin/python" -r "$repo/accent/requirements.txt"
-cp "$repo/deploy/diablo-accent.service" "$HOME/.config/systemd/user/diablo-accent.service"
-systemctl --user daemon-reload
-systemctl --user enable -q diablo-accent.service
-systemctl --user restart diablo-accent.service
+"$repo/deploy/install-units.sh" --enable --restart diablo-accent.service
 echo "diablo-accent installed on port 8761, tailnet only."

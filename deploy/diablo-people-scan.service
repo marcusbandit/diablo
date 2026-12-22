@@ -3,8 +3,8 @@ Description=Diablo people index: faces in new photos
 
 [Service]
 Type=oneshot
-WorkingDirectory=%h/Projects/diablo
-ExecStart=%h/Projects/diablo/deploy/diablo-people scan --budget 2700
+WorkingDirectory=@REPO@
+ExecStart=@REPO@/deploy/diablo-people scan --budget 2700
 Nice=15
 IOSchedulingClass=idle
 CPUQuota=200%
