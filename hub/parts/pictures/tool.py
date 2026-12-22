@@ -79,8 +79,9 @@ def picture(arguments, ctx, post=None):
 def video_card(arguments):
     """What he says yes to: everything that is sent, how long, by whom, and the price."""
     asked, model, expected = making.video_wanted(arguments)
-    fields = [{"label": "Price", "value": money(expected)}, {"label": "Length", "value": f"{asked['seconds']} seconds"},
-              {"label": "Shape", "value": asked["shape"].capitalize()}, {"label": "Model", "value": f"{model.name} on {catalog.PROVIDERS[model.provider]}"}]
+    # Four lines at most, since the gate may have two more to say (hub/outside.py).
+    fields = [{"label": "Price", "value": money(expected)},
+              {"label": "Video", "value": f"{asked['seconds']} seconds, {asked['shape']}, {model.name} on {catalog.PROVIDERS[model.provider]}"}]
     if asked["first"]:
         fields.append({"label": "Starts from", "value": asked["starts"]})
     if asked["artifact"]:

@@ -197,7 +197,7 @@ TEXT = {
     "talk.bot_not_saved": "hub did not accept the bot token",
     "talk.restarting": "Restarting the hub to bring the bot online.",
     "talk.restart_later": "The bot will start the next time the hub restarts.",
-    "talk.claim": "Send your new bot any message in Telegram. The first chat that messages it becomes the owner chat, once you tap It is me in Diablo.",
+    "talk.claim": "Send your new bot any message in Telegram. If Diablo asks, tap It's me.",
 
     "voice.title": "Voice at your desk",
     "voice.payoff": (
@@ -274,7 +274,7 @@ TEXT = {
     "phone.link_only": "Open the app, tap Pair, and paste this link:",
     "phone.scanned": "Press Enter once the app confirms it is paired.",
     "phone.paired": "Paired with {name}.",
-    "phone.approve": "One tap left: open Diablo in the browser you paired first and tap It is mine.",
+    "phone.approve": "Open Diablo in the browser you paired first, then tap It's mine.",
     "phone.not_paired": "phone is not paired yet",
 
     "orb.title": "Screen orb",

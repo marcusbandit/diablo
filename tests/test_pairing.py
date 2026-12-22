@@ -232,7 +232,7 @@ class TestMcpTools(PairCase):
         code = text.split("Pairing code ", 1)[1].split(",", 1)[0]
         token = self.pair(code, "browser").json()["token"]
         self.assertIn("1. browser", self.call("list_devices")["content"][0]["text"])
-        self.assertIn("locked out", self.call("revoke_device", {"id": 1})["content"][0]["text"])
+        self.assertIn("blocked", self.call("revoke_device", {"id": 1})["content"][0]["text"])
         self.assertIsNone(devices.authorized(token))
 
 

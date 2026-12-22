@@ -334,6 +334,10 @@ def clean_approval(raw, options, multi=False, kinds=standing.ASKED, question="",
     whole = whole_texts(question, given, str(raw.get("body") or "").strip()) if not found and not exact else None
     if whole:
         out["whole"] = whole
+    page = raw.get("page")
+    if exact and isinstance(page, dict) and re.fullmatch(r"[0-9a-f]{12}", str(page.get("artifact") or "")) and isinstance(page.get("version"), int):
+        # What would go online, for the apps that can open it whole. Only the hub's own card may name one.
+        out["page"] = {"artifact": page["artifact"], "version": page["version"]}
     if found:
         out.update(kind=found[0], target=found[1], detail=found[2],
                    name=_flat(raw.get("name"), standing.NAME_CHARS) or found[1])
@@ -626,6 +630,7 @@ def public(question):
             "target": approval.get("target") or "",
             "scope": scope_label(approval),
             "always_label": always_label(approval),
+            **({"page": approval["page"]} if approval.get("page") else {}),
         }
     if question.get("answer"):
         out["answer"] = question["answer"]
@@ -1288,7 +1293,7 @@ WORDS = {
     "always_for": "Always {scope}",
     "always_said": "{labels}, always",
     "whole": "The whole command",
-    "paired": "Answer this one in Telegram or on a device you approved.",
+    "paired": "Answer this one in Telegram or on an approved device.",
     "money": "This spends money. Answer it in the Diablo app.",
 }
 ALWAYS_WORDS = {"always", "altid"}

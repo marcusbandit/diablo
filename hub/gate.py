@@ -45,7 +45,8 @@ WORDS = {
 
 
 class NotDone(Exception):
-    """What a tool raises when it did nothing at all: his yes stays good for another try. A tool that may have done
+    """What a tool raises when it did nothing at all: his yes stays good for another try. Its card raises it when there is
+    nothing to ask him about. A tool that may have done
     it all the same answers in text instead, and the yes is spent."""
 
 
@@ -135,7 +136,8 @@ def card(tool, arguments, kind):
     if not (own.get("fields") or own.get("body") if own else fields or body):
         own = dict(own, fields=[{"label": "Tool", "value": tool.name}])
     approval = {"fields": [{"label": spelled(each["label"]), "value": spelled(each["value"])} for each in own.get("fields", fields)],
-                "body": spelled(own.get("body", "" if own else body)), "approve": 1}
+                "body": spelled(own.get("body", "" if own else body)), "approve": 1,
+                **({"page": own["page"]} if own.get("page") else {})}
     if secret:
         approval["fields"].append({"label": outside.HOLDS, "value": secret[:1].upper() + secret[1:]})
     if named and kind not in (ACT, MONEY) and not secret:
@@ -165,6 +167,8 @@ def clear(tool, arguments, ctx):
             return Verdict(True)
         shown = card(tool, arguments, kind)
         mark = digest(tool, arguments, shown)
+    except NotDone as why:
+        return Verdict(False, said=f"Not run: {why}")
     except Exception as error:
         logger.exception("the gate cannot tell what %s would do", tool.name)
         return Verdict(False, said=f"Not run: the hub cannot tell what this call would do ({type(error).__name__}: {error}).")
