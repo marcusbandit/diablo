@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT))
 import httpx
 from fastapi.testclient import TestClient
 
-from hub import brainlist, brains, components, db, devices, llm, server, settings
+from hub import brainlist, brains, components, db, devices, llm, models, server, settings
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -277,6 +277,7 @@ class TestParts(Case):
                 "mail.machines": (mailstore.DEFAULTS["mail.model.default"], mailstore.DEFAULTS["mail.effort.default"]),
                 "mail.replies": (mailstore.DEFAULTS["mail.model.reply"], mailstore.DEFAULTS["mail.effort.reply"]),
                 "meals.photos": (meals.MODEL, meals.EFFORT), "food.orders": (pizza.MODEL, pizza.EFFORT),
+                "group.added": (models.OPUS, models.EFFORT),
                 "orders.judge": (settings.DEFAULTS["orders.judge.model"], settings.DEFAULTS["orders.judge.effort"]),
                 "dialogue.mind": (settings.DEFAULTS["dialogue.model"], settings.DEFAULTS["dialogue.effort"]),
                 "selftest.fixes": (settings.DEFAULTS["selftest.fix_model"], settings.DEFAULTS["selftest.fix_effort"])}

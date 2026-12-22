@@ -31,7 +31,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import lockguard, tools
+from . import doors, lockguard, tools
 
 LOG = "rules.jsonl"
 LOG_BYTES = 512 * 1024
@@ -133,6 +133,9 @@ def _unapproved(name, conv, actions, where, now, line=None):
     """The refusal for the first action without a yes. A yes is used up only when every action has one."""
     from . import approval
 
+    if doors.room(conv):
+        log(actions[0].kind, "refused", name, about(actions[0]), where, conv)
+        return f"refused: {doors.ELSEWHERE}."
     yes = []
     for action in actions:
         if action.kind == "delete" and action.thing != "worktree" and not action.title:

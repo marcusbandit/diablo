@@ -133,7 +133,7 @@ def use(name, arguments, turn):
     yes = None
     if tool["gate"] == store.ASK:
         now = asking.digest(tool, arguments)
-        yes = asking.said_yes(connection, tool, now)
+        yes = asking.said_yes(connection, tool, now, turn)
         if not yes:
             return asking.ask(connection, tool, arguments, now, turn)
     spoken = turn.spoken

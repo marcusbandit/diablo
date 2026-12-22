@@ -220,7 +220,7 @@ def ask_through_hub(name, arguments, conv, post=None):
     if name == "ask_user":
         url, body = f"{devices.public_url()}/v1/questions", dict(arguments, conv=conv, origin=turn_origin(), **asker())
     else:
-        url, body = f"{devices.public_url()}/v1/questions/cancel", {"conv": conv, "id": arguments.get("id")}
+        url, body = f"{devices.public_url()}/v1/questions/cancel", {"conv": conv, "id": arguments.get("id"), "persona": me()}
     try:
         response = post(url, headers={"X-Diablo-Token": token}, json=body, timeout=10)
     except (httpx.ConnectError, httpx.ConnectTimeout) as error:
