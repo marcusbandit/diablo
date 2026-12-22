@@ -16,7 +16,6 @@ log = logging.getLogger(__name__)
 ID = "network"
 TITLE = "Network"
 TOOLS = []
-WRITES = ()
 TIMEOUT = 5
 _cache = Cache(30, keep_none=True)
 CACHES = (_cache,)

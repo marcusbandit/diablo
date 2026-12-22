@@ -258,6 +258,11 @@ def peek(key):
         return ""
 
 
+def lock_host():
+    """The box whose screen lock counts: the lock.host setting, else the desktop in DIABLO_FLEET, else none."""
+    return str(peek("lock.host") or "").strip() or fleet.by_role("desktop")
+
+
 def get_all():
     merged = dict(DEFAULTS)
     merged.update((row["key"], row["value"]) for row in stored())

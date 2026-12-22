@@ -8,7 +8,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import mcp_server, onscreen, server
+from hub import mcp_server, onscreen, server, tools
 from tests.test_hub_api import HEADERS, ApiCase
 
 _spec = importlib.util.spec_from_file_location("presence_busy", Path(__file__).resolve().parent.parent / "presence" / "busy.py")
@@ -85,7 +85,7 @@ class TestEndpoint(ApiCase):
         style = (Path(__file__).resolve().parents[1] / "presence" / "Style.qml").read_text()
         order = re.search(r"accentOrder: \[([^\]]*)\]", style).group(1)
         self.assertEqual(tuple(re.findall(r'"(\w+)"', order)), onscreen.COLORS)
-        tool = next(t for t in mcp_server.EXTRA if t["name"] == "show_on_screen")["inputSchema"]["properties"]
+        tool = tools.spec("show_on_screen")["inputSchema"]["properties"]
         self.assertEqual(tool["color"]["enum"], list(onscreen.COLORS))
         self.assertEqual(tool["sections"]["items"]["properties"]["color"]["enum"], list(onscreen.COLORS))
 
@@ -285,7 +285,7 @@ class TestTool(unittest.TestCase):
             text = mcp_server.call("show_on_screen", {"title": "Packing", "sections": sections})
         self.assertIn("central card", text)
         self.assertEqual({k: v for k, v in post.call_args.kwargs["json"].items() if k != "item"}, {"title": "Packing", "sections": sections})
-        tool = next(t for t in mcp_server.EXTRA if t["name"] == "show_on_screen")
+        tool = tools.spec("show_on_screen")
         self.assertIn("sections", tool["inputSchema"]["properties"])
         self.assertIn("never in html", tool["description"])
 
@@ -295,7 +295,7 @@ class TestTool(unittest.TestCase):
                 mock.patch.object(mcp_server.httpx, "post", return_value=mock.Mock(status_code=200)) as post:
             mcp_server.call("show_on_screen", {"title": "List it", "code": blocks})
         self.assertEqual({k: v for k, v in post.call_args.kwargs["json"].items() if k != "item"}, {"title": "List it", "code": blocks})
-        tool = next(t for t in mcp_server.EXTRA if t["name"] == "show_on_screen")
+        tool = tools.spec("show_on_screen")
         self.assertEqual(set(tool["inputSchema"]["properties"]["code"]["items"]["properties"]), {"language", "code", "run", "cwd"})
         self.assertIn("run true", tool["description"])
 
@@ -303,8 +303,8 @@ class TestTool(unittest.TestCase):
         from hub import lockguard
 
         for name in ("show_on_screen", "open_settings"):
-            self.assertIn(name, [t["name"] for t in mcp_server.EXTRA])
-            self.assertIn(name, lockguard.SAFE_HOUSE)
+            self.assertIn(name, tools.names("session"))
+            self.assertTrue(lockguard.allowed(name))
 
     def test_open_settings_posts_the_page(self):
         reply = mock.Mock(status_code=200)

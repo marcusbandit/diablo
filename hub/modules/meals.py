@@ -51,7 +51,6 @@ log_ = logging.getLogger(__name__)
 
 ID = "meals"
 TITLE = "Meals"
-WRITES = ("meal_log", "meal_remove", "meal_kind")
 CACHES = ()
 
 MODEL = "claude-opus-5-6"

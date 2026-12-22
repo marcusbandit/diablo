@@ -1,0 +1,53 @@
+"""Runs a tool for a turn: the Claude session's, through the hub's MCP server, or the api brain's (hub/tools.py)."""
+
+import inspect
+from dataclasses import dataclass, field
+
+from . import components, events, tools
+
+
+@dataclass
+class Call:
+    """The turn a tool is called from. `brain` is session or api. A session's tools run in a process
+    beside the hub, so it brings its own ways to the hub: ask (his question tools), ask_card (a card the
+    hub built), save_task and write_fact. Without them a tool does the work here."""
+
+    brain: str = "api"
+    conv: str = "main"
+    guard: str = "main"
+    persona: str = None
+    turn: object = None
+    message: object = None
+    workspace: str = ""
+    spoken: bool = False
+    objects: list = field(default_factory=list)
+    ask: object = None
+    ask_card: object = None
+    save_task: object = None
+    write_fact: object = None
+
+
+def offered(brain, persona=""):
+    """The tools a brain gets, without those of components that are off."""
+    return [tool for tool in tools.LISTED if tool.offered_to(brain, persona) and components.tool_on(tool.name)]
+
+
+def off(name):
+    """Why the tool is off, or nothing when it is on."""
+    return "" if components.tool_on(name) else components.why_off(name)
+
+
+def run(name, arguments, ctx=None):
+    """The tool's answer as text. Its handler is given what it names: name, arguments, ctx."""
+    ctx = ctx or Call()
+    tool = tools.BY_NAME.get(name)
+    if tool is None or (tool.brain and tool.brain != ctx.brain):
+        return f"unknown tool {name}"
+    if not components.tool_on(name):
+        return components.why_off(name)
+    handler = tool.handler()
+    given = {"name": tool.name, "arguments": arguments or {}, "ctx": ctx}
+    said = handler(**{key: given[key] for key in inspect.signature(handler).parameters if key in given})
+    if tool.refreshes:
+        events.publish({"kind": "panel", "modules": [tool.refreshes, "today"]})
+    return said

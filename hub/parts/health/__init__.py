@@ -1,4 +1,5 @@
 from ...part import Loop, Part, component
+from .tools import TOOLS
 
 PART = Part(
     id="health",
@@ -8,6 +9,7 @@ PART = Part(
         component("phone"),
     ),
     modules=("health",),
+    tools=TOOLS,
     loops=(Loop("Health Connect meals"),),
     doc="docs/health.md",
     keys=("health",),

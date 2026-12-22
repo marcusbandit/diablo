@@ -1,4 +1,7 @@
 import type { Section } from "@diablo/hub";
+import { WORDS } from "../../lib/words";
+import { Icon } from "../../ui/Icon";
+import { openPanel } from "../palette/store";
 import { turnWords, type Turn } from "../turns";
 
 export function SectionHead({
@@ -24,6 +27,9 @@ export function SectionHead({
         </span>
       ) : null}
       <span className="headright">
+        <button type="button" className="ghost headfind" onClick={() => openPanel("find")} title={WORDS.find.open} aria-label={WORDS.find.open}>
+          <Icon name="search" size={16} />
+        </button>
         {hasPanel ? (
           <button
             type="button"

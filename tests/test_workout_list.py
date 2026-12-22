@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import catalog
 import rounds
-from hub import cardwords, modules
+from hub import cardwords, modules, toolcall
 from hub.modules import workout
 from test_modules import ModuleCase
 
@@ -44,7 +44,7 @@ class TestHubList(ModuleCase):
             "needs": {"pull-ups": "a pull-up bar"}, "goals": ["core"], "gear": ["table"], **plan}}))
 
     def config(self, **args):
-        return modules.call("workout_config", args)
+        return toolcall.run("workout_config", args)
 
     def written(self):
         return [{k: e[k] for k in ("add", "remove", "goals") if k in e} for e in workout.inbox_lines() if e.get("result") == "config"]

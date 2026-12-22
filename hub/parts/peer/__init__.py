@@ -1,5 +1,6 @@
 from ... import localenv
 from ...part import Part, check, component
+from .tools import TOOLS
 
 
 def address():
@@ -24,6 +25,6 @@ PART = Part(
         component("mail"),
     ),
     modules=("jorbis",),
-    tools=("mail_agent",),
+    tools=TOOLS,
     doc="docs/mail.md",
 )

@@ -37,6 +37,7 @@ const actions: PaletteSource = {
   entries: ({ hub, go, route, theme, toggleTheme, toggleSidebar, toast }) => [
     ...(route.view === "section"
       ? [
+          { id: "find", title: W.act_find, icon: "search", words: "search messages", keys: "Ctrl Shift F", run: () => openPanel("find") },
           {
             id: "stop",
             title: W.act_stop,

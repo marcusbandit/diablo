@@ -52,6 +52,8 @@ describe("the palette", () => {
     expect(panelFor(press("K", { ctrlKey: false, metaKey: true }))).toBe("palette");
     expect(panelFor(press("/", { shiftKey: true }))).toBe("shortcuts");
     expect(panelFor(press("K", { shiftKey: true }))).toBeNull();
+    expect(panelFor(press("F", { shiftKey: true }))).toBe("find");
+    expect(panelFor(press("f"))).toBeNull();
     expect(panelFor(press("k", { ctrlKey: false }))).toBeNull();
     expect(panelFor(press("k", { altKey: true }))).toBeNull();
   });

@@ -5,7 +5,7 @@ from unittest import mock
 
 from fastapi.testclient import TestClient
 
-from hub import db, devices, modules, server, settings, standby
+from hub import db, devices, modules, server, settings, standby, toolcall
 from hub.modules import deficit, food, goals, health, meals
 from test_history_days import DAY, HEADERS, TOKEN, HistoryCase, at, day, eat
 
@@ -292,7 +292,7 @@ class SpokenTest(GoalCase):
             eat(ago, 19, 1850)
             self.watch(ago, 2400)
         with mock.patch("time.time", return_value=at(14)):
-            text = modules.call("health_status", {})
+            text = toolcall.run("health_status", {})
         shown = self.pace(at(14))
         self.assertIn(f"on average a deficit of {-shown['balance']} kcal a day (eaten 1850, burned 2400) over 2 full days of the last 28", text)
         self.assertIn("about 0.5 kg lost a week, only a rough guess with so few days", text)
