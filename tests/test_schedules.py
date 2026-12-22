@@ -741,6 +741,49 @@ class TestFromChat(Service):
         questions.cancel(question_id=plain["id"])
         self.assertEqual(answering.card_said("yes")[1], 0)
 
+    def says_yes(self, reply, room, asks=None):
+        """How many schedules are set after a turn in this room asks this, puts a card up and replies, and he then says yes."""
+        for card in schedulecards.waiting():
+            questions.cancel(question_id=card["id"])
+
+        async def go():
+            if asks:
+                questions.ask("main", asks, turn="t1")
+                time.sleep(0.01)
+            schedulecards.propose({"kind": "task", "text": "Sort the notes", "due": "08:00"})
+            return turn(reply, objects=questions.claim("main", 0, "t1") if asks else [])
+
+        self.answers.append(go)
+        for line in ("sort the notes at eight", "yes"):
+            self.assertEqual(self.client.post("/v1/chat", json={"text": line, "source": "fleet", "section": room}).status_code, 200)
+        return len(self.listed())
+
+    def test_a_yes_in_any_room_is_for_what_was_asked_last_there(self):
+        for room in ("diablo", "home"):
+            self.assertEqual(self.says_yes("The card is up. Shall I also clear the list?", room), 0, room)
+        self.assertEqual(self.says_yes("The card waits for your yes.", "home"), 1)
+        self.assertEqual(self.says_yes("The card waits for your yes.", "diablo"), 2)
+
+    def test_a_yes_in_a_room_that_never_heard_of_the_card_is_not_for_it(self):
+        db.add_message("fleet", "assistant", "The lamp is on. Shall I dim it?", {"section": "home"})
+        time.sleep(0.01)
+        self.tool("schedule_work", kind="task", text="Sort the notes", due="08:00")
+        self.assertEqual(answering.card_said("yes", room="home"), (None, None))
+        self.assertEqual(answering.card_said("yes")[1], 0)
+
+    def test_a_question_that_hangs_under_the_reply_comes_after_the_card(self):
+        asks = {"header": "List", "question": "Shall I clear the list?", "options": ["Yes", "No"]}
+        self.assertEqual(self.says_yes("The card waits for your yes.", "diablo", asks), 0)
+
+    def test_a_telegram_reply_to_another_message_is_not_for_the_card(self):
+        self.tool("schedule_work", kind="task", text="Sort the notes", due="08:00")
+        card, = schedulecards.waiting()
+        questions._put(dict(card, telegram={"message": 7}), expect="pending")
+        for number, taken in ((3, False), (7, True)):
+            message = mock.AsyncMock(reply_to_message=mock.Mock(message_id=number, text="Shall I?"))
+            self.assertEqual(asyncio.run(bot.card_said(message, "yes")), taken)
+        self.assertEqual(len(self.listed()), 1)
+
     def test_a_yes_goes_to_what_he_was_asked_last(self):
         offer = questions.ask(proactive.CONV, {"header": "Music", "question": "Shall I play some?", "options": ["Yes", "No"]},
                               action={"kind": proactive.KIND, "act": "none"}, now=time.time() - 5)

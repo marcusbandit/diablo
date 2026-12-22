@@ -326,9 +326,10 @@ def newer_card(than, to=None):
     return any(questions.stamp(each) > questions.stamp(than) for each in cards() if questions.theirs(each, to))
 
 
-def card_said(text, to=None, now=None):
+def card_said(text, to=None, now=None, room=sections.MAIN_ID):
     """(the card, the choice) for a short yes or no right after one went up, else (None, None). Once he has said anything
-    else or was asked anything else, the yes may be for that, and with several cards up only a tap can say which."""
+    else or was asked anything else, the yes may be for that, and with several cards up only a tap can say which. room is
+    the section he says it in."""
     now = time.time() if now is None else now
     found = [each for each in cards(now) if questions.theirs(each, to)]
     if len(found) != 1 or now - questions.stamp(found[0]) > CARD_SAID_S:
@@ -339,7 +340,7 @@ def card_said(text, to=None, now=None):
     if choice not in (0, 1):
         return None, None
     moment = questions.stamp(card)
-    if any(questions.seen_at(each) > moment for each in questions.live(None, now)) or _talked_since(card):
+    if any(questions.seen_at(each) > moment for each in questions.live(None, now)) or not _card_is_last(card, room):
         return None, None
     return card, choice
 
@@ -349,14 +350,19 @@ def _short(text):
     return plainyes.read(text).said if len(plainyes.words(text)) <= 4 else ""
 
 
-def _talked_since(card):
-    """Whether he said anything in the main conversation since the card went up, or Diablo asked anything there besides it."""
+def _card_is_last(card, room):
+    """Whether the card is the last thing he was asked: nothing of his came after it, and no other question of Diablo's,
+    in the main conversation, where every card goes up, or in the room he answers from. Any other room must also hold the
+    reply to the turn that put the card up, or what he reads there last is older than the card."""
+    replied = room == sections.MAIN_ID
     for line in db.messages_since(questions.stamp(card)):
         meta = line["meta"] or {}
-        if meta.get("section", sections.MAIN_ID) != sections.MAIN_ID:
+        place = meta.get("section", sections.MAIN_ID)
+        if place not in (sections.MAIN_ID, room):
             continue
         if line["role"] == "user":
-            return True
-        if "?" in line["text"] and line["text"] != card["question"]:
-            return True
-    return False
+            return False
+        if line["text"] != card["question"] and ("?" in line["text"] or any(map(questions.asks, meta.get("objects") or []))):
+            return False
+        replied = replied or place == room
+    return replied
