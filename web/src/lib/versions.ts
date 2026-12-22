@@ -75,6 +75,28 @@ export function unread(messages: Message[], byId: Map<number, Message>): number[
   return out;
 }
 
+/** The ids of answers given again that the browser has not read. Their place is on the page, but they came
+ * after the end of it. */
+export function unreadAgain(messages: Message[]): number[] {
+  const have = new Set(messages.map((m) => m.id));
+  return messages.flatMap((m) => {
+    const by = m.role === "assistant" ? m.meta?.superseded_by : null;
+    return typeof by === "number" && !have.has(by) ? [by] : [];
+  });
+}
+
+/** `messages` with the answers in `beyond` that take the place of one of them. */
+export function withAgain(messages: Message[], beyond: Message[]): Message[] {
+  const have = new Set(messages.map((m) => m.id));
+  const extra = [...beyond].sort((a, b) => a.id - b.id).filter((m) => {
+    const before = replaces(m);
+    if (m.role !== "assistant" || before == null || !have.has(before) || have.has(m.id)) return false;
+    have.add(m.id);
+    return true;
+  });
+  return extra.length ? [...messages, ...extra] : messages;
+}
+
 /** The rows on screen: `messages` with each choice in `picks` put in. An older version of one of his
  * lines brings back what followed it then, and hides what came after the newer one. */
 export function arrange(messages: Message[], all: Message[], picks: Picks): Row[] {
