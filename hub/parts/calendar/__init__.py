@@ -1,5 +1,6 @@
-from ...part import Loop, Module, Pack, Part, Screen, any_of, check, component, env
+from ...part import Loop, Module, Pack, Part, Row, Screen, any_of, check, component, env
 from .tools import TOOLS
+from .words import SETTINGS
 
 
 def connected():
@@ -25,5 +26,7 @@ PART = Part(
     loops=(Loop("calendars", ".syncing:run"),),
     hooks={"calendar": ".agenda:entries", "calendars read": ".agenda:state", "own card": ".doing:own", "action calendar": ".doing:settled",
            "connectors left out": ".leaving:connectors"},
+    settings=SETTINGS,
+    page=(Row("calendar.connector", "himself", "Uses Google Calendar through Claude too"),),
     doc="docs/calendar.md",
 )

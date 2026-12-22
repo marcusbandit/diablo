@@ -126,14 +126,19 @@ def zones(lines):
     return out
 
 
-def zone_of(name, known):
-    """The zone of a TZID. One written as a path ends in the name everybody has."""
+def known_zone(name):
+    """The zone of a name everybody has, or None. One written as a path ends in it."""
     for each in (name, "/".join(name.split("/")[-2:])) if name else ():
         try:
             return ZoneInfo(each)
         except (KeyError, OSError, ValueError):
             pass
-    return known.get(name) or owner.zone()
+    return None
+
+
+def zone_of(name, known):
+    """The zone of a TZID: a known name, what the file itself says of it, else his own."""
+    return known_zone(name) or known.get(name) or owner.zone()
 
 
 def moment(params, value, known):

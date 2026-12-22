@@ -19,6 +19,7 @@ KINDS = {ICS: feed, CALDAV: caldav, signing.GOOGLE: google, signing.OUTLOOK: out
 BACK_DAYS, AHEAD_DAYS = 31, 400
 _looking = {}
 _lock = threading.Lock()
+_changing = threading.Lock()
 
 
 def any_there():
@@ -67,7 +68,8 @@ def look(account_id):
 
 
 def refresh(calendar_id):
-    """Reads one calendar again right after something in it was changed. When that fails the next round does it."""
+    """Reads one calendar again right after something in it was changed. When that fails the next round does it: the change is made, so nothing
+    here may say otherwise."""
     calendar = next((each for each in store.calendars() if each["id"] == calendar_id), None)
     account = store.account(calendar["account"]) if calendar else None
     if account is None:
@@ -77,8 +79,8 @@ def refresh(calendar_id):
     try:
         with turn:
             store.replace(calendar_id, *KINDS[account["kind"]].events(account, calendar, *window()))
-    except Problem as problem:
-        logger.info("a calendar could not be read after a change: %s", problem.code)
+    except Exception as error:
+        logger.info("a calendar could not be read after a change: %s", getattr(error, "code", type(error).__name__))
     changed_now()
 
 
@@ -107,36 +109,60 @@ def kept(about, key, known=None):
     except Exception:
         remove(account["id"])
         raise
-    if problem and (about["kind"] == ICS or problem == "not_allowed" or not store.calendars(account["id"])):
+    if problem and (about["kind"] == ICS or not store.calendars(account["id"])):
         remove(account["id"])
-        raise Problem("unticked" if problem == "not_allowed" and about["kind"] in signing.DOORS else problem)
+        raise Problem(problem)
     changed_now()
     return account
+
+
+def _known(kind, mail, account_id):
+    """The account a sign in is for: the one he did it for, else the one that is there under that address, or nothing. Raises Problem."""
+    if not account_id:
+        return next((each for each in store.accounts() if each["kind"] == kind and each["user"].lower() == mail.lower()), None)
+    account = store.account(account_id)
+    if account is None:
+        raise Problem("missing")
+    if account["user"].lower() != mail.lower():
+        raise Problem("other_account")
+    return account
+
+
+def _ticked(new, mail):
+    """Reads a day of his first calendar with the new tokens, while the old ones still stand: he may have left out a box."""
+    source, today = KINDS[new["kind"]], window()[0]
+    main = next((each for each in source.calendars(new) if each["main"]), None)
+    try:
+        if main:
+            source.events({**new, "mine": [mail]}, main, today, today)
+    except Problem as problem:
+        if problem.code == "not_allowed":
+            raise
+        logger.info("a new sign in could not read its calendar yet: %s", problem.code)
 
 
 def signed_in(said):
     """Ends a sign in: a new account, or one he signed in to again. What it is called. Raises Problem."""
     draft, tokens, about = signing.finish(said)
-    kind, old = draft["kind"], store.account(draft["account"]) if draft["account"] else None
+    kind, mail = draft["kind"], ""
+    new = {"kind": kind, "address": draft["address"], "token": tokens["access"]}
     try:
-        mail = KINDS[kind].who({"kind": kind, "address": draft["address"], "token": tokens["access"]})
-        if draft["account"] and old is None:
-            raise Problem("missing")
+        mail = KINDS[kind].who(new)
         if not mail:
             raise Problem("strange")
-        if old and old["user"].lower() != mail.lower():
-            raise Problem("other_account")
+        _known(kind, mail, draft["account"])
+        _ticked(new, mail)
+        with _changing:
+            account = _known(kind, mail, draft["account"])
+            signing.take(account, tokens, about) if account else None
+        account = account or kept({"kind": kind, "name": NAMES[kind], "address": draft["address"], "user": mail, "mine": [mail]}, tokens, about)
     except Problem as problem:
-        if old is None or problem.code == "other_account":
+        if not signing.shares(kind, about["client"], mail):
             signing.give_back(kind, tokens, about)
-        raise Problem("unticked" if problem.code == "not_allowed" else problem.code) from None
-    old = old or next((each for each in store.accounts() if each["kind"] == kind and each["user"].lower() == mail.lower()), None)
-    if old:
-        secret.put(old, tokens, about)
-        look(old["id"])
-        changed_now()
-        return old["name"]
-    return kept({"kind": kind, "name": NAMES[kind], "address": draft["address"], "user": mail, "mine": [mail]}, tokens, about)["name"]
+        raise Problem({"not_allowed": "unticked", "api_off": "api_off_new"}.get(problem.code, problem.code)) from None
+    look(account["id"])
+    changed_now()
+    return account["name"]
 
 
 def remove(account_id):
@@ -145,8 +171,9 @@ def remove(account_id):
         raise Problem("missing")
     if account_id == secret.FEED:
         raise Problem("feed")
-    store.remove_account(account_id)
-    signing.let_go(account) if account["kind"] in signing.DOORS else secret.drop(account)
+    with _changing:
+        store.remove_account(account_id)
+        signing.let_go(account) if account["kind"] in signing.DOORS else secret.drop(account)
     changed_now()
 
 

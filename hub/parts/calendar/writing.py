@@ -1,7 +1,8 @@
 """Making, moving and calling off what is in his calendars, at the service it lives at.
 
 Each kind of account answers the same four: make, change, drop and answer. An event is read again right before it is
-touched (fresh), so a copy a few minutes old never decides whether somebody gets a mail or what is overwritten.
+touched (fresh, and series for every one of a repeat), so a copy a few minutes old never decides whether somebody gets a mail
+or what is overwritten. What is written then counts only for the event as it was read there.
 """
 
 import datetime as dt
@@ -9,7 +10,7 @@ import uuid
 from urllib.parse import urljoin
 
 from ..connections.wire import Problem
-from . import google, ics, icswrite, net, outlook, secret, signing
+from . import google, ics, icswrite, net, outlook, secret, signing, windowszones
 from .rules import pattern_of, rule_of
 
 UTC = dt.timezone.utc
@@ -17,6 +18,31 @@ UTC = dt.timezone.utc
 
 def _text(found):
     return found if isinstance(found, str) else ""
+
+
+def sure(ask, *given, **more):
+    """One write. When no answer came nobody knows whether it was carried out, which is another thing than that it was not."""
+    try:
+        return ask(*given, **more)
+    except Problem as problem:
+        raise Problem("unsure" if problem.code in ("slow", "away") else problem.code) from None
+
+
+def every(found):
+    """The rows of a list that has to be whole, since he is told who hears of it."""
+    rows, whole = found
+    if not whole:
+        raise Problem("large")
+    return rows
+
+
+def guests(events):
+    """Everybody in any of these, each once."""
+    known = {}
+    for event in events:
+        for each in event["people"] if event else ():
+            known.setdefault(each["mail"].lower() or each["name"], each)
+    return list(known.values())
 
 
 class Google:
@@ -29,7 +55,18 @@ class Google:
         return google.ask(account, "GET", self.at(calendar, key))
 
     def fresh(self, account, calendar, event):
-        return google.shaped(self.raw(account, calendar, event["ref"]))
+        raw = self.raw(account, calendar, event["ref"])
+        found = google.shaped(raw)
+        return found and {**found, "raw": raw, "slot": google.when(raw.get("originalStartTime") or raw["start"])}
+
+    def series(self, account, calendar, event):
+        raw = self.raw(account, calendar, event["series"])
+        times = every(google.every(account, f"{self.at(calendar, event['series'])}/instances", maxResults=2500))
+        zone = ics.known_zone(raw["start"].get("timeZone") or calendar.get("zone") or "")
+        return {"raw": raw, "start": google.when(raw["start"]), "end": google.when(raw["end"]), "zone": zone, "people": guests([google.shaped(each) for each in (raw, *times)]), "there": guests([google.shaped(raw)])}
+
+    def match(self, raw):
+        return {"If-Match": _text(raw.get("etag")) or "*"}
 
     def body(self, what, people=None):
         out = {}
@@ -49,29 +86,28 @@ class Google:
         for name in ("start", "end"):
             body[name] = {field: value for field, value in body[name].items() if value}
         rule = rule_of(what)
-        google.ask(account, "POST", self.at(calendar), params={"sendUpdates": "all" if what.get("people") else "none"}, json={**body, **({"recurrence": [f"RRULE:{rule}"]} if rule else {})})
+        sure(google.ask, account, "POST", self.at(calendar), params={"sendUpdates": "all" if what.get("people") else "none"}, json={**body, **({"recurrence": [f"RRULE:{rule}"]} if rule else {})})
 
-    def change(self, account, calendar, event, what, every=False):
-        key = event["series"] if every else event["ref"]
-        raw = self.raw(account, calendar, key)
-        if every and "by" in what:
-            begun = google.when(raw["start"])
-            begun = begun.astimezone(ics.zone_of((raw["start"].get("timeZone") or ""), {})) if isinstance(begun, dt.datetime) else begun
+    def change(self, account, calendar, event, what, whole=None, tell=False):
+        raw = (whole or event)["raw"]
+        if whole and "by" in what:
+            begun = whole["start"].astimezone(whole["zone"])
             what = {**what, "start": begun + what["by"], "end": begun + what["by"] + what["length"]}
-        google.ask(account, "PATCH", self.at(calendar, key), params={"sendUpdates": "all" if event["others"] or what.get("people") else "none"},
-                   headers={"If-Match": _text(raw.get("etag")) or "*"}, json=self.body(what, raw.get("attendees")))
+        sure(google.ask, account, "PATCH", self.at(calendar, raw["id"]), params={"sendUpdates": "all" if tell else "none"}, headers=self.match(raw), json=self.body(what, raw.get("attendees")))
 
-    def drop(self, account, calendar, event, every=False):
-        google.ask(account, "DELETE", self.at(calendar, event["series"] if every else event["ref"]), params={"sendUpdates": "all" if event["others"] else "none"})
+    def drop(self, account, calendar, event, whole=None, tell=False):
+        raw = (whole or event)["raw"]
+        sure(google.ask, account, "DELETE", self.at(calendar, raw["id"]), params={"sendUpdates": "all" if tell else "none"}, headers=self.match(raw))
 
-    def answer(self, account, calendar, event, answer, every=False):
-        key = event["series"] if every else event["ref"]
-        people = self.raw(account, calendar, key).get("attendees") or []
-        google.ask(account, "PATCH", self.at(calendar, key), params={"sendUpdates": "all"}, json={
-            "attendees": [{**each, "responseStatus": self.ANSWERS[answer]} if each.get("self") else each for each in people]})
+    def answer(self, account, calendar, event, answer, whole=None):
+        raw = (whole or event)["raw"]
+        sure(google.ask, account, "PATCH", self.at(calendar, raw["id"]), params={"sendUpdates": "all"}, headers=self.match(raw), json={
+            "attendees": [{**each, "responseStatus": self.ANSWERS[answer]} if each.get("self") else each for each in raw.get("attendees") or []]})
 
 
 class Outlook:
+    """Graph takes If-Match where an event is written itself. Calling one off and answering are orders, which take none."""
+
     ANSWERS = {"yes": "accept", "no": "decline", "maybe": "tentativelyAccept"}
 
     def at(self, key):
@@ -81,7 +117,22 @@ class Outlook:
         return outlook.ask(account, "GET", self.at(key))
 
     def fresh(self, account, calendar, event):
-        return outlook.shaped(self.raw(account, event["ref"]), account["mine"])
+        raw = self.raw(account, event["ref"])
+        found = outlook.shaped(raw, account["mine"])
+        return found and {**found, "raw": raw, "slot": outlook.moment(raw.get("originalStart")) or outlook.when(raw["start"], bool(raw.get("isAllDay"))), "online": bool(raw.get("isOnlineMeeting"))}
+
+    def series(self, account, calendar, event):
+        raw = self.raw(account, event["series"])
+        first = outlook.when(raw["start"], True)
+        low, high = (f"{day.isoformat()}T00:00:00Z" for day in (max(first, dt.date.today() - dt.timedelta(days=365)), dt.date.today() + dt.timedelta(days=5 * 365)))
+        times = every(outlook.every(account, f"{self.at(event['series'])}/instances", startDateTime=low, endDateTime=high, **{"$top": 500, "$select": outlook.FIELDS}))
+        whole = bool(raw.get("isAllDay"))
+        return {"raw": raw, "start": outlook.when(raw["start"], whole), "end": outlook.when(raw["end"], whole), "zone": windowszones.zone(raw.get("originalStartTimeZone")),
+                "people": guests([outlook.shaped(each, account["mine"]) for each in (raw, *times)]), "there": guests([outlook.shaped(raw, account["mine"])])}
+
+    def match(self, raw):
+        tag = _text(raw.get("@odata.etag"))
+        return {"If-Match": tag} if tag else {}
 
     def body(self, what, people=None):
         out = {}
@@ -96,35 +147,36 @@ class Outlook:
             out["isAllDay"] = whole
             for name in ("start", "end"):
                 at = what[name]
-                out[name] = {"dateTime": f"{at.isoformat()}T00:00:00" if whole else f"{at.replace(tzinfo=None):%Y-%m-%dT%H:%M:%S}", "timeZone": what["zone"] if whole else at.tzinfo.key}
+                out[name] = {"dateTime": f"{at.isoformat()}T00:00:00" if whole else f"{at.replace(tzinfo=None):%Y-%m-%dT%H:%M:%S}", "timeZone": what.get("named") or (what["zone"] if whole else at.tzinfo.key)}
         if what.get("people"):
             out["attendees"] = [*(people or []), *({"emailAddress": {"address": each}, "type": "required"} for each in what["people"])]
         return out
 
     def make(self, account, calendar, what):
         pattern = pattern_of(what)
-        outlook.ask(account, "POST", f"me/calendars/{signing.quoted(calendar['remote'])}/events", json={**self.body(what), **({"recurrence": pattern} if pattern else {})})
+        sure(outlook.ask, account, "POST", f"me/calendars/{signing.quoted(calendar['remote'])}/events", json={**self.body(what), **({"recurrence": pattern} if pattern else {})})
 
-    def change(self, account, calendar, event, what, every=False):
-        key = event["series"] if every else event["ref"]
-        raw = self.raw(account, key)
-        if every and "by" in what:
-            begun = outlook.when(raw["start"], False).astimezone(ics.zone_of(raw.get("originalStartTimeZone") or "", {}))
-            what = {**what, "start": begun + what["by"], "end": begun + what["by"] + what["length"]}
-        outlook.ask(account, "PATCH", self.at(key), json=self.body(what, raw.get("attendees")))
+    def change(self, account, calendar, event, what, whole=None, tell=False):
+        raw = (whole or event)["raw"]
+        if whole and "by" in what:
+            begun = whole["start"].astimezone(whole["zone"])
+            what = {**what, "start": begun + what["by"], "end": begun + what["by"] + what["length"], "named": raw["originalStartTimeZone"]}
+        sure(outlook.ask, account, "PATCH", self.at(raw["id"]), more=self.match(raw), json=self.body(what, raw.get("attendees")))
 
-    def drop(self, account, calendar, event, every=False):
-        key = self.at(event["series"] if every else event["ref"])
-        if event["others"]:
-            outlook.ask(account, "POST", f"{key}/cancel", json={})
+    def drop(self, account, calendar, event, whole=None, tell=False):
+        raw = (whole or event)["raw"]
+        if tell:
+            sure(outlook.ask, account, "POST", f"{self.at(raw['id'])}/cancel", json={})
         else:
-            outlook.ask(account, "DELETE", key)
+            sure(outlook.ask, account, "DELETE", self.at(raw["id"]), more=self.match(raw))
 
-    def answer(self, account, calendar, event, answer, every=False):
-        outlook.ask(account, "POST", f"{self.at(event['series'] if every else event['ref'])}/{self.ANSWERS[answer]}", json={"sendResponse": True})
+    def answer(self, account, calendar, event, answer, whole=None):
+        sure(outlook.ask, account, "POST", f"{self.at((whole or event)['raw']['id'])}/{self.ANSWERS[answer]}", json={"sendResponse": True})
 
 
 class Caldav:
+    """An event is a file here. What is written comes from the text that was judged, and only while it is still that."""
+
     def ask(self, account, method, address, **given):
         return net.call(method, address, home=account["address"], auth=(account["user"], secret.of(account)), **given)
 
@@ -137,40 +189,50 @@ class Caldav:
 
     def fresh(self, account, calendar, event):
         day, last = (dt.date.fromisoformat(event[name]) for name in ("day", "last"))
-        found = ics.expand(ics.parse(self.file(account, event)[1]), day - dt.timedelta(days=400), last + dt.timedelta(days=400), account["mine"])[0]
-        return next((dict(each, ref=event["ref"]) for each in found if each["key"] == event["key"]), None)
+        tag, text = self.file(account, event)
+        found = ics.expand(ics.parse(text), day - dt.timedelta(days=400), last + dt.timedelta(days=400), account["mine"])[0]
+        one = next((each for each in found if each["key"] == event["key"]), None)
+        return one and {**one, "ref": event["ref"], "tag": tag, "file": text, "slot": ics.unstamp(self.stamp(one)) if one["series"] else None}
+
+    def series(self, account, calendar, event):
+        return icswrite.whole(event["file"], account["mine"])
 
     def put(self, account, address, text, **headers):
-        self.ask(account, "PUT", address, content=text.encode(), headers={"Content-Type": "text/calendar; charset=utf-8", **headers})
+        sure(self.ask, account, "PUT", address, content=text.encode(), headers={"Content-Type": "text/calendar; charset=utf-8", **headers})
 
     def make(self, account, calendar, what):
         uid = str(uuid.uuid4())
         self.put(account, urljoin(calendar["remote"], f"{uid}.ics"), icswrite.make(what, uid, self.host(account), dt.datetime.now(UTC)), **{"If-None-Match": "*"})
 
-    def again(self, account, event, change):
-        """Writes the file of an event back changed, unless it changed there meanwhile."""
-        etag, text = self.file(account, event)
-        text = change(text)
+    def match(self, account, event):
+        """What makes a write count only for the file that was judged. A server without a firm tag is asked once more what it has."""
+        if event["tag"] and not event["tag"].startswith("W/"):
+            return {"If-Match": event["tag"]}
+        if self.file(account, event)[1] != event["file"]:
+            raise Problem("changed")
+        return {}
+
+    def again(self, account, event, text):
         if text is None:
             raise Problem("gone")
-        self.put(account, event["ref"], text, **({"If-Match": etag} if etag and not etag.startswith("W/") else {}))
+        self.put(account, event["ref"], text, **self.match(account, event))
 
     def stamp(self, event):
         return event["key"].rpartition("/")[2] if event["series"] else ""
 
-    def change(self, account, calendar, event, what, every=False):
-        if event["series"] and not every and "start" not in what:
+    def change(self, account, calendar, event, what, whole=None, tell=False):
+        if event["series"] and not whole and "start" not in what:
             what = {**what, **times(event)}
-        self.again(account, event, lambda text: icswrite.changed(text, self.stamp(event), what, self.host(account), dt.datetime.now(UTC), every=every))
+        self.again(account, event, icswrite.changed(event["file"], self.stamp(event), what, self.host(account), dt.datetime.now(UTC), every=bool(whole)))
 
-    def drop(self, account, calendar, event, every=False):
-        if event["series"] and not every:
-            self.again(account, event, lambda text: icswrite.without(text, self.stamp(event), dt.datetime.now(UTC)))
+    def drop(self, account, calendar, event, whole=None, tell=False):
+        if event["series"] and not whole:
+            self.again(account, event, icswrite.without(event["file"], self.stamp(event), dt.datetime.now(UTC)))
         else:
-            self.ask(account, "DELETE", event["ref"])
+            sure(self.ask, account, "DELETE", event["ref"], headers=self.match(account, event))
 
-    def answer(self, account, calendar, event, answer, every=False):
-        self.again(account, event, lambda text: icswrite.answered(text, account["mine"], answer))
+    def answer(self, account, calendar, event, answer, whole=None):
+        self.again(account, event, icswrite.answered(event["file"], account["mine"], answer, "" if whole else self.stamp(event), times(event)))
 
 
 def times(event):

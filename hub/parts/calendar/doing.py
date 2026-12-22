@@ -11,11 +11,11 @@ import logging
 import re
 import uuid
 
-from ... import deliver, duty, owner, personas, questions
+from ... import deliver, duty, gate, owner, personas, questions
 from ..connections.wire import Problem
 from . import accounts, store
 from .rules import EVERY
-from .shape import NOTE_CHARS, PLACE_CHARS, TITLE_CHARS, line
+from .shape import NOTE_CHARS, PLACE_CHARS, TITLE_CHARS, UNSEEN, line
 from .words import CARD, PROBLEMS
 from .writing import WRITERS, times
 
@@ -25,6 +25,7 @@ KIND = "calendar"
 MAKE, MOVE, CANCEL, ANSWER = "make", "move", "cancel", "answer"
 CARD_S = 7 * 24 * 3600
 PEOPLE_MOST = 50
+NAMED_MOST = 20
 MAIL = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
 HOUR, DAY = dt.timedelta(hours=1), dt.timedelta(days=1)
 
@@ -82,12 +83,11 @@ def new_times(wish):
     return first, last + DAY
 
 
-def other_times(wish, event):
-    """(start, end) an event is to have, or None when they stay."""
+def other_times(wish, old):
+    """(start, end) an event is to have that has `old` now, or None when they stay."""
     if not any(wish.get(name) for name in ("day", "time", "end", "minutes", "last_day", "all_day")):
         return None
-    old = times(event)
-    start, end = old["start"], old["end"]
+    start, end = old
     whole = not isinstance(start, dt.datetime)
     if not whole:
         start, end = start.astimezone(owner.zone()), end.astimezone(owner.zone())
@@ -136,7 +136,7 @@ def words(what, wish):
         if wish.get(name) is not None:
             what[name] = line(wish[name], limit)
     if wish.get("note") is not None:
-        what["note"] = str(wish["note"]).strip()[:NOTE_CHARS]
+        what["note"] = UNSEEN.sub("", str(wish["note"])).strip()[:NOTE_CHARS]
     if "title" in what and not what["title"]:
         raise Cannot("it needs a title.")
     return what
@@ -164,11 +164,15 @@ def who(event):
     return others
 
 
+def _named(people):
+    return [each["mail"] or each["name"] for each in people]
+
+
 class Job:
     """One wish worked out: what is done to which event, who hears of it, and what a card about it says."""
 
     def __init__(self, wish):
-        self.do, self.every, self.event, self.what = wish["do"], False, None, {}
+        self.do, self.every, self.event, self.what, self.whole, self.was = wish["do"], False, None, {}, None, None
         if self.do == MAKE:
             self.account, self.calendar = chosen(wish.get("calendar"))
             start, end = new_times(wish)
@@ -180,6 +184,8 @@ class Job:
                 if wish["repeats"] == "weekday" and start.weekday() > 4:
                     raise Cannot("every weekday starts on a weekday.")
                 self.what.update(repeats=wish["repeats"], until=day(wish["until"], "until") if wish.get("until") else None)
+                if self.what["until"] and self.what["until"] < (start.date() if isinstance(start, dt.datetime) else start):
+                    raise Cannot("until is before the day it starts.")
             self.others = self.what["people"]
             self.at = (start, end)
             return
@@ -191,8 +197,9 @@ class Job:
         if event is None:
             raise Cannot("it is not in his calendar any more.")
         self.every = bool(event["series"]) and wish.get("which") == "all"
-        self.at = tuple(times(event).values())
-        self.others = [each["mail"] or each["name"] for each in who(event)]
+        self.whole = writer.series(self.account, self.calendar, event) if self.every else None
+        self.was = self.at = (event["slot"], event["slot"] + (self.whole["end"] - self.whole["start"])) if self.every else tuple(times(event).values())
+        self.others = _named(who({**event, "people": self.whole["people"]} if self.every else event))
         invited = any(each["me"] for each in event["people"])
         if self.do == CANCEL and not event["his"]:
             self.do, wish = ANSWER, {**wish, "answer": "no"}
@@ -202,6 +209,7 @@ class Job:
             if wish.get("answer") not in ("yes", "no", "maybe"):
                 raise Cannot("answer must be yes, no or maybe.")
             self.what = {"answer": wish["answer"]}
+            self.others = _named([event["host"]] if event["host"] else [])
         elif self.do == MOVE:
             self._moves(wish)
 
@@ -211,52 +219,92 @@ class Job:
     def _moves(self, wish):
         if not self.event["his"]:
             raise Cannot(f"it is {self._host()}'s event, so only they can change it. Offer to write to them.")
-        what, at = words({"zone": owner.zone().key}, wish), other_times(wish, self.event)
+        what, at = words({"zone": owner.zone().key}, wish), other_times(wish, self.was)
+        if "note" in what and self.event.get("online"):
+            raise Cannot("the way into its online meeting stands in its note, so the note is only changed in Outlook itself.")
         if at and self.every:
-            old = self.at[0].astimezone(owner.zone()) if isinstance(self.at[0], dt.datetime) else self.at[0]
-            if not isinstance(at[0], dt.datetime) or not isinstance(old, dt.datetime) or at[0].date() != old.date():
-                raise Cannot("every one of a repeating event can only get another time of day. Move this one alone, or cancel all of them and make a new one.")
-            what.update(by=at[0].replace(tzinfo=None) - old.replace(tzinfo=None), length=at[1].replace(tzinfo=None) - at[0].replace(tzinfo=None))
+            what.update(by=self._shift(at), length=at[1].replace(tzinfo=None) - at[0].replace(tzinfo=None))
         elif at:
             what.update(start=at[0], end=at[1])
-        what["people"] = people(wish, self.event["people"])
+        what["people"] = people(wish, self.whole["there"] if self.every else self.event["people"])
         if not (at or what["people"] or any(name in what for name in ("title", "place", "note"))):
             raise Cannot("say what is to change.")
-        self.at, self.others, self.what = at or self.at, [*self.others, *what["people"]], what
+        self.at, self.others, self.what = at or self.at, list(dict.fromkeys([*what["people"], *self.others])), what
+
+    def _shift(self, at):
+        """How far the clock of every one of a repeat moves. They stay on their days, in the zone the repeat is kept in too."""
+        old, begun, zone = self.was[0], self.whole["start"], self.whole["zone"]
+        if isinstance(at[0], dt.datetime) and isinstance(old, dt.datetime):
+            if zone is None:
+                raise Cannot("it is not known here in which time zone that repeat is kept, so all of them can only be moved in his calendar itself.")
+            by = at[0].replace(tzinfo=None) - old.astimezone(owner.zone()).replace(tzinfo=None)
+            begun = begun.astimezone(zone)
+            if at[0].date() == old.astimezone(owner.zone()).date() and (begun + by).date() == begun.date():
+                return by
+        raise Cannot("every one of a repeating event can only get another time of day. Move this one alone, or cancel all of them and make a new one.")
 
     @property
     def title(self):
-        return self.what.get("title") or self.event["title"]
+        """What it is called now. A new name stands beside it on a card."""
+        return self.event["title"] if self.event else self.what["title"]
 
     def fields(self):
-        """What a card says, and what has to be the same when his yes is carried out."""
-        was = shown(*times(self.event).values()) if self.event else ""
-        when = shown(*self.at)
-        told = [(CARD["what"], self.title), (CARD["was"], was if was != when else ""), (CARD["when"], when),
-                (CARD["repeats"], CARD["all"] if self.every else CARD["one"] if self.event and self.event["series"] else CARD["every"].get(self.what.get("repeats") or "", "")),
-                (CARD["until"], _day(self.what["until"]) if self.what.get("until") else ""),
-                (CARD["where"], self.what.get("place") or ""), (CARD["calendar"], self.calendar["name"]), (CARD["answer"], CARD["answers"].get(self.what.get("answer") or "", ""))]
-        return [(label, value) for label, value in told if value]
+        """What a card says, the most telling first."""
+        what, was, when = self.what, shown(*self.was) if self.was else "", shown(*self.at)
+        gone = [CARD[label] for label, name in (("where", "place"), ("note", "note")) if self.event and self.event[name] and what.get(name) == ""]
+        told = [(CARD["what"], self.title), (CARD["new"], what["title"] if self.event and what.get("title") not in (None, self.title) else ""),
+                (CARD["was"], was if was != when else ""), (CARD["when"], when), (CARD["answer"], CARD["answers"].get(what.get("answer") or "", "")),
+                (CARD["repeats"], CARD["all"] if self.every else CARD["one"] if self.event and self.event["series"] else CARD["every"].get(what.get("repeats") or "", "")),
+                (CARD["until"], _day(what["until"]) if what.get("until") else ""), (CARD["where"], what.get("place") or ""), (CARD["removed"], ", ".join(gone)), (CARD["calendar"], self.calendar["name"])]
+        told = [(label, line(gate.spelled(value), questions.FIELD_VALUE_CHARS)) for label, value in told if value]
+        return told[:questions.FIELDS_MAX], told[questions.FIELDS_MAX:]
 
     def body(self):
-        return "\n\n".join(each for each in (CARD["people"].format(people=", ".join(self.others)), self.what.get("note") or "") if each)
+        """The rest of the card: what did not fit above, who hears of it, and a new note."""
+        named = ", ".join(self.others[:NAMED_MOST])
+        if len(self.others) > NAMED_MOST:
+            named = CARD["more"].format(people=named, count=len(self.others) - NAMED_MOST)
+        return "\n\n".join(gate.spelled(each) for each in (*(f"{label}: {value}" for label, value in self.fields()[1]), CARD["people"].format(people=named), self.what.get("note") or "") if each)
 
     def print(self):
-        return hashlib.sha256(json.dumps([self.do, self.calendar["id"], self.event and self.event["key"], self.fields(), self.body()]).encode()).hexdigest()
+        """All of what he said yes to, whole, so a yes counts only while it is still that."""
+        event = self.event and [self.event[name] for name in ("key", "title", "place", "note")]
+        told = [self.do, self.calendar["id"], self.every, event, self.what, self.others, [each.isoformat() for each in (*(self.was or ()), *self.at)]]
+        return hashlib.sha256(json.dumps(told, default=str).encode()).hexdigest()
+
+    def _there(self):
+        """The events in the copy by the title and time of the one that is made."""
+        start = self.at[0]
+        day = (start.astimezone(owner.zone()).date() if isinstance(start, dt.datetime) else start).isoformat()
+        return {each["key"] for each in store.events(day, day, shown=False) if each["calendar"] == self.calendar["id"] and each["title"] == self.title and times(each)["start"] == start}
+
+    def _sure(self, before):
+        """Whether what was not answered was done after all, as far as the copy that was just read can tell."""
+        if self.do == MAKE:
+            return bool(self._there() - before)
+        return self.do == CANCEL and store.event(self.calendar["id"], self.event["key"]) is None
 
     def run(self):
-        """Does it. One line on what is so now."""
-        writer = WRITERS[self.account["kind"]]
-        if self.do == MAKE:
-            writer.make(self.account, self.calendar, self.what)
-        elif self.do == MOVE:
-            writer.change(self.account, self.calendar, self.event, self.what, self.every)
-        elif self.do == CANCEL:
-            writer.drop(self.account, self.calendar, self.event, self.every)
-        else:
-            writer.answer(self.account, self.calendar, self.event, self.what["answer"], self.every)
+        """Does it. One line on what is so now. Nothing after the write may raise, or it would be done twice."""
+        writer, done, before = WRITERS[self.account["kind"]], True, self._there() if self.do == MAKE else set()
+        try:
+            if self.do == MAKE:
+                writer.make(self.account, self.calendar, self.what)
+            elif self.do == MOVE:
+                writer.change(self.account, self.calendar, self.event, self.what, self.whole, tell=bool(self.others))
+            elif self.do == CANCEL:
+                writer.drop(self.account, self.calendar, self.event, self.whole, tell=bool(self.others))
+            else:
+                writer.answer(self.account, self.calendar, self.event, self.what["answer"], self.whole)
+        except Problem as problem:
+            if problem.code != "unsure":
+                raise
+            done = False
         accounts.refresh(self.calendar["id"])
-        return CARD["done"][self.what.get("answer") or self.do].format(title=self.title, when=shown(*self.at), calendar=self.calendar["name"])
+        title = self.what.get("title") or self.title
+        if not done and not self._sure(before):
+            return CARD["unsure"].format(title=title)
+        return CARD["done"][self.what.get("answer") or self.do].format(title=title, when=shown(*self.at), calendar=self.calendar["name"])
 
 
 def wanted(wish, origin="", persona=None):
@@ -279,8 +327,8 @@ def ask(job, wish, origin, persona):
     said = CARD["ask"][job.what.get("answer") or job.do]
     try:
         asked = questions.ask(f"calendar-card-{uuid.uuid4().hex[:12]}", {
-            "header": CARD["header"], "question": said["question"].format(title=line(job.title, 120)), "options": [{"label": said["yes"]}, {"label": CARD["no"]}], "allow_text": False,
-            "approval": {"fields": [{"label": label, "value": value} for label, value in job.fields()], "body": job.body(), "approve": 1},
+            "header": CARD["header"], "question": said["question"].format(title=line(gate.spelled(job.title), 120)), "options": [{"label": said["yes"]}, {"label": CARD["no"]}], "allow_text": False,
+            "approval": {"fields": [{"label": label, "value": value} for label, value in job.fields()[0]], "body": job.body(), "approve": 1},
         }, ttl_s=CARD_S, action={"kind": KIND, "wish": wish, "print": job.print()}, origin=origin, turn="", persona=persona or None, paired=True)
     except ValueError as error:
         raise Cannot(f"it does not fit on a card he can answer: {error}. Make the note or the title shorter.") from None

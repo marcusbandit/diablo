@@ -2396,7 +2396,8 @@
       "type": "string"
      },
      "note": {
-      "type": "string"
+      "type": "string",
+      "description": "for an event that has a note this takes the place of all of it: read it with calendar_find first, and give the old words too when he only adds some"
      },
      "people": {
       "type": "array",
@@ -2478,7 +2479,8 @@
       "type": "string"
      },
      "note": {
-      "type": "string"
+      "type": "string",
+      "description": "for an event that has a note this takes the place of all of it: read it with calendar_find first, and give the old words too when he only adds some"
      },
      "people": {
       "type": "array",

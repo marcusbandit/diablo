@@ -271,6 +271,11 @@
   font-weight: 600;
 }
 
+.cal-walk .link-door,
+.cal-copy .button {
+  justify-content: center;
+}
+
 .cal-copy {
   display: flex;
   grid-column: 2;
