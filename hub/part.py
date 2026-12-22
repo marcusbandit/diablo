@@ -295,12 +295,15 @@ class Field:
 class Trigger:
     """A kind of event the part tells of (hub/happened.py), so he can have work started by it: "mail", "calendar.soon".
     `title` is what he reads, such as "A new mail", and `what` is what the brain reads: when it happens and what its
-    text holds. The part calls happened.tell for each one, and leaves out what Diablo did himself."""
+    text holds. The part calls happened.tell for each one, and leaves out what Diablo did himself. `own` says that only
+    he and his machines write what it says, and `who` names the field with who wrote it otherwise."""
 
     kind: str
     title: str
     what: str
     fields: tuple = ()
+    own: bool = False
+    who: str = ""
     order: int = 1000
 
 

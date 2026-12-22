@@ -7,6 +7,7 @@ title, text and fields are what somebody else wrote, data and never an order.
 """
 
 import logging
+import time
 from dataclasses import dataclass, field
 
 from . import parts
@@ -15,6 +16,7 @@ logger = logging.getLogger("diablo.happened")
 TITLE_CHARS = 200
 TEXT_CHARS = 6000
 VALUE_CHARS = 300
+KEY_CHARS = 300
 
 
 @dataclass(frozen=True)
@@ -25,7 +27,9 @@ class Event:
     title   it in one line
     text    more of it, such as the start of a mail
     fields  a value for each field of its Trigger that it has
-    about   what it is on, such as a mail thread or a chat: events with the same one belong together, "" for one alone"""
+    about   what it is on, such as a mail thread or a chat: events with the same one belong together, "" for one alone
+    proven  whether the part knows for sure who it is from, such as a mail whose sender was checked
+    at      when it happened, in epoch seconds, 0 for now: one that is hours old is known to be so"""
 
     kind: str
     key: str
@@ -33,6 +37,8 @@ class Event:
     text: str = ""
     fields: dict = field(default_factory=dict)
     about: str = ""
+    proven: bool = False
+    at: float = 0
 
 
 def triggers():
@@ -46,31 +52,45 @@ def trigger(kind):
 
 
 def waited_for(kind):
-    """Whether something he asked for waits on this kind of event."""
-    return bool(parts.ask("waited for", kind))
+    """Whether something he asked for waits on this kind of event. When that cannot be told, it may."""
+    try:
+        return bool(parts.ask("waited for", kind))
+    except Exception:
+        logger.exception("cannot tell whether anything waits on %s", kind)
+        return True
+
+
+def line(value, limit):
+    """A value on one line, "" for None."""
+    return "" if value is None else " ".join(str(value).split())[:limit]
 
 
 def tidy(event, known):
     """The event cut to size, with only the fields its trigger has."""
     names = {each.name for each in known.fields}
-    fields = {name: str(value)[:VALUE_CHARS] for name, value in event.fields.items() if name in names and value not in (None, "")}
-    return Event(event.kind, str(event.key), " ".join(str(event.title).split())[:TITLE_CHARS], str(event.text)[:TEXT_CHARS], fields, str(event.about))
+    fields = {name: line(value, VALUE_CHARS) for name, value in event.fields.items() if name in names and line(value, VALUE_CHARS)}
+    return Event(event.kind, line(event.key, KEY_CHARS), line(event.title, TITLE_CHARS), str(event.text or "")[:TEXT_CHARS], fields,
+                 line(event.about, KEY_CHARS), bool(event.proven), float(event.at or time.time()))
 
 
 async def tell(event):
-    """Tells that something happened. Never raises, so what a part does with it goes on whatever comes of this."""
+    """Tells that something happened, from the hub's own loop. Never raises. False when it was not taken in and is worth
+    telling again."""
     try:
         known = trigger(event.kind)
-        if known is None or not str(event.key):
+        seen = tidy(event, known) if known else None
+        if seen is None or not seen.key:
             logger.warning("nobody declares %s, or it has no key", event.kind)
-            return
-        seen = tidy(event, known)
+            return True
         listening = parts.hooks("happened")
     except Exception:
         logger.exception("%s could not be told", event.kind)
-        return
+        return False
+    taken = True
     for hook in listening:
         try:
             await hook(seen)
         except Exception:
             logger.exception("%s was not taken in", event.kind)
+            taken = False
+    return taken

@@ -277,7 +277,7 @@ reference, `".file:name"` in the same folder:
   the rule shows as (hub/standing.py).
 - `triggers` are the kinds of events the part tells of, so he can have work started by one (hub/happened.py):
 
-      triggers=(Trigger("kettle.boiled", "The kettle has boiled", "Tea water is ready. The text says how much.",
+      triggers=(Trigger("kettle.boiled", "The kettle has boiled", "Tea water is ready.",
                         fields=(Field("cups", "Cups"),)),)
 
   It then tells of each one as it happens, on the main hub:
@@ -286,8 +286,11 @@ reference, `".file:name"` in the same folder:
 
   `key` is what makes it one event: an event told twice with the same key, also after a restart, starts one run. `title`,
   `text` and `fields` may hold what a stranger wrote, and reach the brain as data. `about` ties together events on the same
-  thing, such as a chat. What Diablo did himself is never told, so work cannot start itself again. Before a look that costs
-  something, `happened.waited_for("kettle.boiled")` says whether anything waits on it. tell() never raises.
+  thing, such as a chat. A trigger whose words only he and his machines write says `own=True`. Any other names the field that
+  holds who wrote it, `who="from"`, and its events say `proven=True` when the part checked that sender. What Diablo did himself is never told, so work cannot start itself again. Before a look that costs
+  something, `happened.waited_for("kettle.boiled")` says whether anything waits on it. Both are quick: what an event starts
+  runs by itself later. tell() is awaited on the hub's own loop, so a look that runs in a thread hands its events back first. It
+  never raises, and answers False for an event that was not taken in and is worth telling again.
 - `needs` may name another part with `component("<id>")`. A part imports the core and the parts it
   needs, nothing else, and the core imports no part.
 
