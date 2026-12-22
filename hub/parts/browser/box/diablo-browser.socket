@@ -1,0 +1,10 @@
+[Unit]
+Description=Diablo's own browser: waits here for his hub
+
+[Socket]
+ListenStream=@ADDRESS@
+FreeBind=true
+Service=diablo-browser.service
+
+[Install]
+WantedBy=sockets.target

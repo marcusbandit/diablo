@@ -1,0 +1,357 @@
+"""The browser itself: an ordinary Chrome in its sandbox, driven by Playwright, with one profile of its own.
+
+Every conversation has a page of its own in it, and the oldest one closes when there are more than PAGES. Cookies
+that a site only gives until the browser closes are kept beside the profile, since this browser closes whenever nobody uses
+it and he would be signed out each time.
+"""
+
+import asyncio
+import contextlib
+import json
+import logging
+import os
+import shutil
+import time
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.async_api import Error, TimeoutError as Slow, async_playwright
+
+from . import page as reading
+from .outside import Refused, WayOut
+
+log = logging.getLogger("diablo.browser")
+
+HERE = Path(__file__).resolve().parent
+PROGRAMS = ("google-chrome-stable", "google-chrome", "chromium", "chromium-browser")
+PORT = 3128
+PAGES = 3
+SIZE = {"width": 1280, "height": 900}
+OPEN_S, SETTLE_S, QUIET_S = 25, 5, 1.5
+SNAPSHOT_S, READ_S = 12, 25
+PICTURE_QUALITY = 70
+WHOLE_PIXELS = 6000
+ADDRESS_CHARS = 2000
+FLAGS = ["--disable-quic", "--disable-dev-shm-usage", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--renderer-process-limit=3",
+         "--disable-background-networking", "--disable-component-update", "--disable-sync", "--no-first-run", "--disable-features=Translate,OptimizationHints,MediaRouter,AutofillServerCommunication"]
+PREFERENCES = {"https_only_mode_enabled": False, "https_first_balanced_mode_enabled": False, "credentials_enable_service": False, "credentials_enable_autosignin": False,
+               "profile": {"password_manager_enabled": False}, "autofill": {"profile_enabled": False, "credit_card_enabled": False}}
+SECRET = """field => {
+  const about = (field.getAttribute('autocomplete') || '').toLowerCase();
+  return field.type === 'password' || /(^|\\s)(cc-|one-time-code|current-password|new-password)/.test(about + ' ');
+}"""
+SECRETS = "input[type=password], [autocomplete*='cc-' i], [autocomplete*='one-time-code' i], [autocomplete*='current-password' i], [autocomplete*='new-password' i]"
+
+
+class Trouble(Exception):
+    """Something he can be told. `code` names it (hub/parts/browser/words.py)."""
+
+    def __init__(self, code, detail=""):
+        super().__init__(code)
+        self.code, self.detail = code, detail
+
+
+def program():
+    return next((found for name in PROGRAMS if (found := shutil.which(name))), "")
+
+
+def prefer(profile):
+    """Sets what the browser must keep to, before it starts: an old site without https opens after https was tried, and
+    Chrome itself keeps and fills no password, name or card."""
+    path = profile / "Default" / "Preferences"
+    for each in (path.parent, path):
+        if each.is_symlink():
+            each.unlink()
+    try:
+        held = json.loads(path.read_text())
+    except (OSError, ValueError):
+        held = {}
+    for key, value in PREFERENCES.items():
+        held[key] = {**(held.get(key) or {}), **value} if isinstance(value, dict) else value
+    path.parent.mkdir(exist_ok=True, mode=0o700)
+    write(path, held)
+
+
+def write(path, held):
+    """Writes a file only he can read in the place of the one that was there. A link the browser left there is not followed."""
+    temp = path.with_name(f"{path.name}.new")
+    temp.unlink(missing_ok=True)
+    with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
+        json.dump(held, handle)
+    temp.replace(path)
+
+
+class Tab:
+    """The page of one conversation. `opening` until it was opened once, so that no other conversation takes its place before."""
+
+    def __init__(self, page):
+        self.page = page
+        self.opening = True
+        self.used = time.monotonic()
+        self.lock = asyncio.Lock()
+        self.status = 0
+
+    @property
+    def pages(self):
+        return [self.page]
+
+    async def end(self):
+        for page in self.pages:
+            with contextlib.suppress(Error, TimeoutError):
+                await asyncio.wait_for(page.close(), SETTLE_S)
+
+
+class Window:
+    def __init__(self, home, way_out=None, trust_any=False):
+        self.home = Path(home)
+        self.way_out = way_out or WayOut()
+        self.trust_any = trust_any
+        self.playwright = self.context = None
+        self.tabs = {}
+        self.turn, self.making = asyncio.Lock(), asyncio.Lock()
+        self.strays = set()
+
+    @property
+    def running(self):
+        return self.context is not None
+
+    async def start(self):
+        async with self.turn:
+            if self.context is not None:
+                return
+            await self._end()
+            found = program()
+            if not found:
+                raise Trouble("no_program")
+            if not shutil.which("bwrap"):
+                raise Trouble("no_sandbox")
+            profile, run = self.home / "profile", self.home / "run"
+            for each in (self.home, profile, run):
+                each.mkdir(parents=True, exist_ok=True, mode=0o700)
+            for left in profile.glob("Singleton*"):
+                left.unlink(missing_ok=True)
+            await asyncio.to_thread(prefer, profile)
+            await self.way_out.start(str(run / "proxy.sock"))
+            self.playwright = await async_playwright().start()
+            try:
+                context = await self.playwright.chromium.launch_persistent_context(
+                    str(profile), executable_path=str(HERE / "outfit.sh"), headless=True, chromium_sandbox=True, viewport=SIZE, args=FLAGS,
+                    proxy={"server": f"http://127.0.0.1:{PORT}", "bypass": "<-loopback>"}, accept_downloads=False, ignore_https_errors=self.trust_any,
+                    env={**os.environ, "DIABLO_BROWSER_PROFILE": str(profile), "DIABLO_BROWSER_RUN": str(run), "DIABLO_BROWSER_PORT": str(PORT),
+                         "DIABLO_BROWSER_PROGRAM": found}, timeout=30000)
+            except Error as error:
+                log.error("the browser did not start: %s", str(error)[-1500:])
+                await self._end()
+                raise Trouble("no_start") from None
+            context.on("close", lambda *_: self._gone())
+            context.on("page", self.came)
+            with contextlib.suppress(OSError, ValueError, Error):
+                await context.add_cookies(json.loads((self.home / "cookies.json").read_text()))
+            self.context = context
+
+    def _gone(self):
+        self.context = None
+        self.tabs = {}
+
+    async def _end(self):
+        playwright, self.playwright = self.playwright, None
+        if playwright:
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(playwright.stop(), SETTLE_S)
+        await self.way_out.stop()
+
+    async def keep(self):
+        """Writes down the cookies that would end with the browser."""
+        if self.context is None:
+            return
+        with contextlib.suppress(Error):
+            write(self.home / "cookies.json", [each for each in await self.context.cookies() if each.get("expires", -1) == -1])
+
+    async def stop(self):
+        async with self.turn:
+            context = self.context
+            if context is not None:
+                await self.keep()
+                with contextlib.suppress(Error):
+                    await context.close()
+            self._gone()
+            await self._end()
+
+    def came(self, page):
+        """Closes a page no conversation has, such as the windows an advertisement opens."""
+        async def close():
+            async with self.making:
+                ours = any(page in tab.pages for tab in self.tabs.values())
+            if not ours:
+                with contextlib.suppress(Error):
+                    await page.close()
+
+        work = asyncio.create_task(close())
+        self.strays.add(work)
+        work.add_done_callback(self.strays.discard)
+
+    async def tab(self, who, new=False):
+        """The page of a conversation. Raises Trouble when it has none and none is to be made."""
+        async with self.making:
+            held = self.tabs.get(who)
+            if held is not None and held.page.is_closed():
+                self.tabs.pop(who, None)
+                held = None
+            if held is None:
+                if not new:
+                    raise Trouble("nothing_open")
+                held = await self.made(who)
+            held.used = time.monotonic()
+            return held
+
+    async def made(self, who):
+        """A page for a conversation, in the place of the one that was used the longest ago. A browser that died without a word is started again."""
+        for last in (False, True):
+            await self.start()
+            idle = sorted((each for each in self.tabs.items() if not each[1].lock.locked() and not each[1].opening), key=lambda each: each[1].used)
+            over = len(self.tabs) - PAGES + 1
+            if over > len(idle):
+                raise Trouble("full")
+            for name, each in idle[:max(0, over)]:
+                self.tabs.pop(name, None)
+                await each.end()
+            try:
+                held = self.tabs[who] = Tab(await self.context.new_page())
+                held.page.set_default_timeout(OPEN_S * 1000)
+                return held
+            except (Error, AttributeError):
+                self._gone()
+                if last:
+                    raise Trouble("stopped") from None
+
+    @contextlib.asynccontextmanager
+    async def within(self, tab, seconds):
+        """Work on a page that may not take longer. One that hangs is closed, since nothing on it would answer again."""
+        try:
+            async with asyncio.timeout(seconds):
+                yield
+        except TimeoutError:
+            self.tabs = {who: each for who, each in self.tabs.items() if each is not tab}
+            await tab.end()
+            raise Trouble("crashed") from None
+
+    async def allowed(self, address):
+        """An address he may open, whole. Raises Trouble."""
+        address = str(address or "").strip()
+        if address and "://" not in address:
+            address = f"https://{address}"
+        try:
+            found = urlsplit(address)
+            port = found.port or (443 if found.scheme == "https" else 80)
+        except ValueError:
+            raise Trouble("address") from None
+        if found.scheme not in ("http", "https") or not found.hostname or found.username or found.password or len(address) > ADDRESS_CHARS or not address.isprintable():
+            raise Trouble("address")
+        try:
+            known = await self.way_out.address(found.hostname, port)
+        except Refused:
+            raise Trouble("private") from None
+        if known is None:
+            raise Trouble("nowhere", found.hostname)
+        return address
+
+    async def open(self, who, address):
+        address = await self.allowed(address)
+        tab = await self.tab(who, new=True)
+        async with tab.lock:
+            try:
+                await self.go(tab, address)
+                await self.settle(tab)
+                return await self.read(tab)
+            finally:
+                tab.opening = False
+
+    async def go(self, tab, address):
+        """Takes a page to an address. From an error page Chrome starts the way there a second time, when https did not answer,
+        and Playwright gives up on the first: then the second is waited for."""
+        page = tab.page
+        try:
+            answer = await page.goto(address, wait_until="commit", timeout=OPEN_S * 1000)
+            tab.status = answer.status if answer else 0
+        except Slow:
+            raise Trouble("slow") from None
+        except Error as error:
+            if "interrupted by another navigation" not in str(error):
+                raise Trouble(*why(error)) from None
+            try:
+                await page.wait_for_url(lambda url: url.startswith(("http://", "https://")), wait_until="domcontentloaded", timeout=OPEN_S * 1000)
+                async with self.within(tab, SNAPSHOT_S):
+                    tab.status = int(await page.evaluate("(performance.getEntriesByType('navigation')[0] || {}).responseStatus || 0"))
+            except Slow:
+                raise Trouble("away") from None
+            except Error as again:
+                raise Trouble(*why(again)) from None
+
+    async def settle(self, tab):
+        """Waits until the page has its content, and no longer than a moment for the rest."""
+        for state, seconds in (("domcontentloaded", OPEN_S), ("load", SETTLE_S), ("networkidle", QUIET_S)):
+            with contextlib.suppress(Error):
+                await tab.page.wait_for_load_state(state, timeout=seconds * 1000)
+
+    async def read(self, tab, part=1, find=""):
+        page = tab.page
+        try:
+            async with self.within(tab, READ_S):
+                tree = await page.aria_snapshot_json(mode="ai", timeout=SNAPSHOT_S * 1000)
+                secret = [ref for ref in reading.fields(tree) if await self.secret(page, ref)]
+                title, address = await page.title(), page.url
+        except Slow:
+            raise Trouble("slow") from None
+        except Error:
+            raise Trouble("stopped" if page.is_closed() else "crashed") from None
+        found = reading.lines(tree, address, secret)
+        about = {"address": address, "title": reading.words(title)[:200], "status": tab.status}
+        if find:
+            text, hits = reading.finds(found, find)
+            return {**about, "text": text, "hits": hits}
+        pieces = reading.parts(found)
+        part = min(max(int(part), 1), len(pieces))
+        return {**about, "text": pieces[part - 1], "part": part, "parts": len(pieces)}
+
+    async def secret(self, page, ref):
+        """Whether a field holds something he never gets to read. One that cannot be asked counts as one."""
+        try:
+            return await page.locator(f"aria-ref={ref}").evaluate(SECRET, timeout=2000)
+        except Error:
+            return True
+
+    async def look(self, tab, whole=False):
+        """The page as a picture, with a box over every field that holds a secret."""
+        page = tab.page
+        try:
+            async with self.within(tab, READ_S):
+                masks = [frame.locator(SECRETS) for frame in page.frames]
+                clip = {}
+                if whole:
+                    height = min(await page.evaluate("document.documentElement.scrollHeight"), WHOLE_PIXELS)
+                    clip = {"full_page": True, "clip": {"x": 0, "y": 0, "width": SIZE["width"], "height": max(height, 1)}}
+                return await page.screenshot(type="jpeg", quality=PICTURE_QUALITY, mask=masks, animations="disabled", timeout=SNAPSHOT_S * 1000, **clip)
+        except Slow:
+            raise Trouble("slow") from None
+        except Error:
+            raise Trouble("stopped" if page.is_closed() else "crashed") from None
+
+    async def close(self, who):
+        held = self.tabs.pop(who, None)
+        if held:
+            await held.end()
+            await self.keep()
+
+
+def why(error):
+    text = str(error)
+    if "ERR_TUNNEL_CONNECTION_FAILED" in text or "ERR_HTTP_RESPONSE_CODE_FAILURE" in text or "ERR_EMPTY_RESPONSE" in text or "ERR_CONNECTION" in text:
+        return "away", ""
+    if "ERR_CERT" in text or "ERR_SSL" in text:
+        return "unsafe", ""
+    if "ERR_ABORTED" in text or "Download is starting" in text:
+        return "file", ""
+    if "Target page, context or browser has been closed" in text or "crashed" in text.lower():
+        return "stopped", ""
+    log.info("a page did not open: %s", text.splitlines()[0][:200])
+    return "away", ""

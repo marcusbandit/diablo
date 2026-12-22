@@ -941,6 +941,19 @@ publishes `{"kind": "skills"}`. A desk on stream does not see a skill whose name
 
 A text that hub/skillbook.py refuses is a 400 with the reason in plain words.
 
+## Browser
+
+Diablo's own browser (docs/browser.md, hub/parts/browser). Every change answers with the whole of it and publishes
+`{"kind": "browser"}`. A refusal has its reason in plain words. No answer holds the browser's key.
+
+- `GET /v1/browser` answers `{state, step, steps, problem, box, boxes, on, pages}`. `state` is `new`, `working` or `ready`,
+  `step` what the setup does now, one of `steps`, `problem` why the last one failed, `boxes` the machines it can run on, and
+  `pages` the last twenty he opened, `{id, at, site, title}`.
+- `POST /v1/browser/setup` with `{box}` starts setting it up there and answers at once, or 409 when that is under way.
+  Paired devices only.
+- `PUT /v1/browser/use` with `{on}` switches it. On is for paired devices only.
+- `POST /v1/browser/stop` closes it now, with every page in it.
+
 ## Calendars
 
 His own calendars (docs/calendar.md, hub/parts/calendar). Every change answers with the whole list and publishes
@@ -1618,6 +1631,7 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
   comes with no event of its own: look again when a `turn` is `done`.
 - `chats`: a chat app came on, broke or got its owner. Fetch `GET /v1/chatapps`.
 - `connections`: a connection, its state or a gate changed. Fetch `GET /v1/connections`.
+- `browser`: his own browser is being set up, is ready, or was switched. Fetch `GET /v1/browser`.
 - `screen`: something for the desktop's presence to show. `{"kind": "screen", "card", "size"}` from
   `POST /v1/screen`, `{"kind": "screen", "open"}` from `POST /v1/screen/open`, or `{"kind":
   "screen", "marks"}` from `POST /v1/screen/marks`, one beat of marks or `{"clear": true}`.
