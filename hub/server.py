@@ -24,7 +24,7 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import accent, agent, answers, answerwindow, autoship, brains, busy, cardwords, character, claudeauth, closing, coach, components, cutoffs, db, devices, duty, events, feelings, files, flights, furigana, grams, hearing, interview, intro, jev, llm, load, lockguard, memory, modules, newthread, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, stt, sumup, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting
+from . import accent, agent, answers, answerwindow, artifacts, autoship, brains, busy, cardwords, character, claudeauth, closing, coach, components, cutoffs, db, devices, duty, events, feelings, files, flights, furigana, grams, hearing, interview, intro, jev, llm, load, lockguard, memory, modules, newthread, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, stt, sumup, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting
 from . import backup, cues, fleet, transcripts
 from . import notices
 from . import owner
@@ -1830,16 +1830,16 @@ def history_out(m):
 
 @app.get("/v1/history")
 def history(before: int = 0, after: int = 0, limit: int = HISTORY_PAGE, q: str = "", channel: str = "",
-            persona: str = "", caller: dict = Depends(require_token)):
+            persona: str = "", section: str = "", caller: dict = Depends(require_token)):
     """Everything he said on every channel and every reply, one page at a time, oldest first
     within the page. `before` is the oldest id already shown, `more` says older ones remain.
     `after` is the newest id shown: only newer lines come back, and no channel counts. `persona`
-    keeps one persona's turns; every line says whose it is."""
+    keeps one persona's turns; every line says whose it is. `section` keeps one section's lines."""
     limit = max(1, min(limit, 200))
     sources = tuple(dict.fromkeys(x.strip() for x in channel.split(",") if x.strip()))[:12]
     hidden = tuple(s["id"] for s in sections.all_sections() if s.get("deleted"))
     rows = db.history(max(0, before), limit + 1, q.split()[:12], sources, after=max(0, after), hidden_sections=hidden,
-                      persona=personas.valid(persona))
+                      persona=personas.valid(persona), section=section)
     more = len(rows) > limit
     rows = rows[1:] if more and after > 0 else rows[:limit]
     body = {"messages": [history_out(m) for m in reversed(rows)], "more": more, "now": time.time()}
@@ -2087,7 +2087,7 @@ async def chat_completions(request: Request, caller: dict = Depends(require_api_
                 {"workspace": ws_id, "chat": chat_id, "device": device, "origin": origin, "guard_conv": conv},
             )
             asked = questions.claim(conv, started)
-            reply, objects, did = questions.put(cues.read(reply), asked), list(objects) + asked, ""
+            reply, objects, did = questions.put(cues.read(reply), asked), list(objects) + asked + artifacts.claim(conv, started), ""
         else:
             where = devices.origin_for(caller, "web")
             if device and device != (caller.get("device") or {}).get("name"):

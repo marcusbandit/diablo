@@ -25,6 +25,9 @@ import { useStream } from "./chat/useStream";
 import { WORDS } from "./chat/words";
 import { Working } from "./chat/Working";
 import { Composer } from "./Composer";
+import { FindBar } from "./find/FindBar";
+import { useJump } from "./find/useJump";
+import { closePanel, usePanel as useOpenPanel } from "./palette/store";
 import { runningIn, type Turn } from "./turns";
 
 const editTray = (room: string, message: Message) => `${room}/${message.id}`;
@@ -32,6 +35,7 @@ const editTray = (room: string, message: Message) => `${room}/${message.id}`;
 /** One room: its conversation, the composer and its panel. Shell keys it by room, so it starts fresh in each. */
 export function SectionView({
   section,
+  route,
   turns,
   sections,
   go,
@@ -40,6 +44,8 @@ export function SectionView({
   onOpenApprovals,
 }: {
   section: Section;
+  /** Where the address points; a new object on every visit. */
+  route: { at?: number };
   turns: Turn[];
   sections: Section[];
   go: (sectionId: string) => void;
@@ -50,7 +56,7 @@ export function SectionView({
   const { hub } = useHub();
   const toast = useToast();
   const id = section.id;
-  const chat = useConversation(id);
+  const chat = useConversation(id, route.at);
   const turn = runningIn(turns, id);
   const { messages, old, loaded, more, older, asks, again, waiting, saying, answered, loadOlder, refresh, retry, drop } = chat;
   const { panel, put: putPanel, shown: hasPanel } = usePanel(section);
@@ -64,7 +70,13 @@ export function SectionView({
   const edited = target?.kind === "edit" ? target.message : null;
   const files = useAttachments(edited ? editTray(id, edited) : id, edited ? filesIn(edited.meta).length : 0);
   const clearFiles = files.clear;
-  const { stream, inner, onScroll, follow, hold, away, toBottom } = useStream([messages, chat.pending, chat.spoken, turns, loaded, again], () => loadOlder(hold));
+  const scroll = useStream([messages, chat.pending, chat.spoken, turns, loaded, again], () => loadOlder(hold), !chat.newer, chat.loadNewer);
+  const { stream, inner, onScroll, follow, hold, away } = scroll;
+  const { latest: toLatest, find } = useJump(route, chat, scroll);
+  const behind = useRef(chat.newer);
+  behind.current = chat.newer;
+  const finding = useOpenPanel() === "find";
+  useEffect(() => () => closePanel("find"), []);
 
   useEffect(() => {
     saveDraft(id, { text: draft, target, aside: kept.current });
@@ -155,7 +167,7 @@ export function SectionView({
         if (target) go(target.id);
       },
       answer: async (qid, answer) => {
-        follow();
+        if (!behind.current) follow();
         try {
           await hub.answerAndWait(qid, answer, newClientId(), SOURCE);
           await refresh();
@@ -172,10 +184,13 @@ export function SectionView({
   // What a line on its way replaces is out of sight from the moment he sends it.
   const visible = useMemo(() => {
     const leaving = waiting.filter((p) => p.state === "sending" && p.edits != null).map((p) => p.edits as number);
-    return standing(messages, leaving).filter((m) => m.id !== again);
-  }, [messages, waiting, again]);
+    // Back at an old message the working card is not in sight, so the reply stays until the new one is there.
+    return standing(messages, leaving).filter((m) => chat.newer || m.id !== again);
+  }, [messages, waiting, again, chat.newer]);
   // A finished reply gives way to the stored one the moment that is on the page.
   const live = turns.filter((t) => t.section === id && !(t.clientId && answered.has(t.clientId)) && !(t.reply && messages.some((m) => m.id === t.reply)));
+  // Back at an old message, the page does not reach the end, and what stands there waits too.
+  const ending = chat.newer ? { waiting: [], saying: [], live: [] } : { waiting, saying, live };
   const busy = !!turn || again !== null || chat.pending.some((p) => p.state === "sending");
   const rows = useMemo(() => arrange(visible, old.length ? mergeMessages(old, messages) : messages, picks), [visible, old, messages, picks]);
 
@@ -187,32 +202,35 @@ export function SectionView({
           <div className="chatcol">
             {canAttach ? <Intake onFiles={files.add} /> : null}
             <AskBanner asks={asks} onReview={onOpenApprovals} />
-            <div className="stream" ref={stream} onScroll={onScroll}>
-              <div className="streaminner" ref={inner}>
-                {loaded && !more ? <div className="streamstart">The start of {section.name}</div> : null}
-                {older ? <div className="streamstart">Reading older messages</div> : null}
-                <Rows rows={rows} busy={busy} on={on} />
-                {waiting.map((p) => (
-                  <PendingRow key={p.clientId} line={p} onRetry={() => send(p)} onDrop={() => drop(p.clientId)} />
-                ))}
-                {saying.map((s) => (
-                  <SpokenRow key={s.clientId} line={s} />
-                ))}
-                {live.map((t) => (
-                  <Working key={t.id} turn={t} />
-                ))}
-                {loaded && !visible.length && !waiting.length && !saying.length && !live.length ? (
-                  <div className="emptystate">
-                    <span className="face" style={{ maskImage: `url("${restingFace}")` }} />
-                    <h2>How may I help, sir?</h2>
-                  </div>
+            <div className="streambox">
+              {finding ? <FindBar room={id} onFound={find} /> : null}
+              <div className="stream" ref={stream} onScroll={onScroll}>
+                <div className="streaminner" ref={inner}>
+                  {loaded && !more ? <div className="streamstart">The start of {section.name}</div> : null}
+                  {older ? <div className="streamstart">Reading older messages</div> : null}
+                  <Rows rows={rows} busy={busy} on={on} />
+                  {ending.waiting.map((p) => (
+                    <PendingRow key={p.clientId} line={p} onRetry={() => send(p)} onDrop={() => drop(p.clientId)} />
+                  ))}
+                  {ending.saying.map((s) => (
+                    <SpokenRow key={s.clientId} line={s} />
+                  ))}
+                  {ending.live.map((t) => (
+                    <Working key={t.id} turn={t} />
+                  ))}
+                  {loaded && !visible.length && !waiting.length && !saying.length && !live.length ? (
+                    <div className="emptystate">
+                      <span className="face" style={{ maskImage: `url("${restingFace}")` }} />
+                      <h2>How may I help, sir?</h2>
+                    </div>
+                  ) : null}
+                </div>
+                {away || chat.newer ? (
+                  <button type="button" className="tolatest" onClick={toLatest} title={WORDS.toLatest} aria-label={WORDS.toLatest}>
+                    <Icon name="down" size={18} />
+                  </button>
                 ) : null}
               </div>
-              {away ? (
-                <button type="button" className="tolatest" onClick={toBottom} title={WORDS.toLatest} aria-label={WORDS.toLatest}>
-                  <Icon name="down" size={18} />
-                </button>
-              ) : null}
             </div>
             <Composer
               value={draft}
