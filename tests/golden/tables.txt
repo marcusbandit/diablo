@@ -1,4 +1,5 @@
 CREATE INDEX approval_rules_scope ON approval_rules (kind, target, detail)
+CREATE INDEX artifacts_updated ON artifacts (updated)
 CREATE INDEX calendar_entries_day ON calendar_entries (day)
 CREATE INDEX coach_lines_client ON coach_lines (client_id)
 CREATE INDEX coach_lines_session ON coach_lines (session, id)
@@ -22,6 +23,8 @@ CREATE INDEX schedule_runs_due ON schedule_runs (due)
 CREATE INDEX schedule_runs_schedule ON schedule_runs (schedule, due)
 CREATE INDEX screen_items_show ON screen_items (show)
 index sqlite_autoindex_activity_1
+index sqlite_autoindex_artifact_versions_1
+index sqlite_autoindex_artifacts_1
 index sqlite_autoindex_coach_aids_1
 index sqlite_autoindex_coach_bank_1
 index sqlite_autoindex_devices_1
@@ -49,6 +52,9 @@ CREATE INDEX tastes_key ON tastes (person_key, category, item_key, context_key)
 CREATE INDEX usage_calls_ts ON usage_calls (ts)
 CREATE TABLE activity ( day TEXT PRIMARY KEY, report TEXT NOT NULL, received REAL NOT NULL )
 CREATE TABLE approval_rules ( id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, target TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '', created REAL NOT NULL, source TEXT NOT NULL DEFAULT '', uses INTEGER NOT NULL DEFAULT 0, last_used REAL, revoked REAL )
+CREATE TABLE artifact_touched ( id INTEGER PRIMARY KEY AUTOINCREMENT, artifact TEXT NOT NULL, conv TEXT NOT NULL, turn TEXT NOT NULL DEFAULT '', at REAL NOT NULL )
+CREATE TABLE artifact_versions ( artifact TEXT NOT NULL, version INTEGER NOT NULL, content TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', by TEXT NOT NULL DEFAULT '', restored INTEGER, created REAL NOT NULL, PRIMARY KEY (artifact, version) )
+CREATE TABLE artifacts ( id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL, lang TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL, conv TEXT NOT NULL DEFAULT '', persona TEXT NOT NULL DEFAULT '', pinned REAL, deleted REAL, created REAL NOT NULL, updated REAL NOT NULL, title_at REAL NOT NULL, pinned_at REAL NOT NULL, deleted_at REAL NOT NULL )
 CREATE TABLE calendar_entries ( id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL, day TEXT NOT NULL, until TEXT NOT NULL DEFAULT '', at TEXT NOT NULL DEFAULT '', ref TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', unconfirmed INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL, updated REAL NOT NULL )
 CREATE TABLE coach_aids ( word TEXT PRIMARY KEY, aid TEXT NOT NULL, added REAL NOT NULL )
 CREATE TABLE coach_bank ( line TEXT PRIMARY KEY, item TEXT NOT NULL, added REAL NOT NULL )
@@ -118,6 +124,9 @@ CREATE TABLE usage_calls ( id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, servic
 CREATE TABLE workspaces ( id TEXT PRIMARY KEY, name TEXT, created REAL )
 CREATE TABLE ws_chats ( chat_id TEXT PRIMARY KEY, workspace_id TEXT, title TEXT, state TEXT, last_touched REAL, created REAL )
 CREATE TABLE ws_todos ( id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT, text TEXT, state TEXT, created REAL )
+CREATE TRIGGER artifact_versions_fixed BEFORE UPDATE ON artifact_versions BEGIN SELECT RAISE(ABORT, 'a version of an artifact never changes'); END
+CREATE TRIGGER artifact_versions_kept BEFORE DELETE ON artifact_versions BEGIN SELECT RAISE(ABORT, 'every version of an artifact is kept'); END
+CREATE TRIGGER artifacts_kept BEFORE DELETE ON artifacts BEGIN SELECT RAISE(ABORT, 'an artifact is only ever marked deleted'); END
 CREATE TRIGGER gone_indexed AFTER INSERT ON messages_gone BEGIN INSERT INTO gone_fts (rowid, body) VALUES (new.gone_id, replace(replace(replace(replace(replace(replace(coalesce(new.text, '') || ' ' || coalesce((CASE WHEN json_valid(new.meta) THEN json_extract(new.meta, '$.did') END), ''), 'æ', 'ae'), 'ø', 'oe'), 'å', 'aa'), 'Æ', 'AE'), 'Ø', 'OE'), 'Å', 'AA')); END
 CREATE TRIGGER message_versions_kept BEFORE DELETE ON message_versions BEGIN SELECT RAISE(ABORT, 'the conversation history is append-only'); END
 CREATE TRIGGER messages_gone_kept BEFORE DELETE ON messages_gone BEGIN SELECT RAISE(ABORT, 'the conversation history is append-only'); END
