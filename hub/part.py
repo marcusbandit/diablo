@@ -336,6 +336,7 @@ class Part:
     writable: tuple = ()
     always_open: tuple = ()
     setup: tuple = ()
+    kept: tuple = ()
     charter: str = ""
     uses: tuple = ()
     quick: str = ""

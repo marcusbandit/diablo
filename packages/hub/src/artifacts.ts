@@ -1,6 +1,6 @@
 export type ArtifactKind = "html" | "markdown" | "svg" | "chart" | "table" | "code";
 
-/** An artifact without its content (hub/artifacts.py). `kind` stays a string: a newer hub may know more kinds. */
+/** An artifact without its content (hub/parts/artifacts/artifacts.py). `kind` stays a string: a newer hub may know more kinds. */
 export type ArtifactHead = {
   id: string;
   title: string;

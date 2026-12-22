@@ -33,14 +33,9 @@ TTL_S = 30.0
 
 
 def _settings_get(key):
-    """A setting, or "" when it cannot be read, which states() then hears of."""
     from . import settings
 
-    try:
-        return settings.get(key)
-    except Exception:
-        _unread.failed = True
-        return ""
+    return settings.peek(key)
 
 
 def _brain():
@@ -69,7 +64,6 @@ BY_ID = {c.id: c for c in COMPONENTS}
 _lock = threading.Lock()
 _cache = {"at": 0.0, "states": None}
 _desk = {"at": 0.0, "lacks": None}
-_unread = threading.local()
 
 
 def _path(raw):
@@ -164,13 +158,15 @@ def _state(comp, seen=()):
 def states(fresh=False):
     """Every component's state, read again at most every TTL_S seconds. While the settings cannot be read the last one
     known holds, and what was made of the failed read is not kept."""
+    from . import settings
+
     now = time.monotonic()
     with _lock:
         if not fresh and _cache["states"] is not None and now - _cache["at"] < TTL_S:
             return _cache["states"]
-    _unread.failed = False
+    settings.unread.failed = False
     found = {comp.id: _state(comp) for comp in COMPONENTS}
-    if _unread.failed:
+    if settings.unread.failed:
         with _lock:
             return _cache["states"] or found
     with _lock:
@@ -216,7 +212,12 @@ def running(cid):
     lacks, so there it does unless he switched it off."""
     from . import duty
 
-    return on(cid) or cid in BY_ID and duty.is_standby() and enabled(BY_ID[cid])
+    return on(cid) or cid in BY_ID and duty.is_standby() and wanted(BY_ID[cid])
+
+
+def wanted(comp):
+    """Whether he has switched off neither the part nor one it cannot do without."""
+    return enabled(comp) and all(wanted(BY_ID[need.name]) for need in comp.needs if need.kind == "component" and need.name in BY_ID)
 
 
 parts.running = lambda cid: running(cid)

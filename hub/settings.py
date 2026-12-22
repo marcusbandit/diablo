@@ -129,8 +129,21 @@ def brain_backend():
     return chosen if chosen in BRAIN_BACKENDS else "claude"
 
 
+class Unread(threading.local):
+    """Whether a setting could not be read in this thread since somebody set this back (hub/components.py)."""
+
+    failed = False
+
+
+unread = Unread()
+
+
 def get(key):
-    value = db.get_setting(key)
+    try:
+        value = db.get_setting(key)
+    except Exception:
+        unread.failed = True
+        raise
     if value is None or value == "":
         return DEFAULTS.get(key, "")
     return models.setting(key, value)
