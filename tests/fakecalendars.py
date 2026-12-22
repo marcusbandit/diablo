@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import json
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import httpx
@@ -18,7 +19,7 @@ class Service:
     def __init__(self, mail):
         self.mail, self.codes, self.live, self.given, self.back, self.asked = mail, {}, set(), [], [], []
         self.number, self.renews, self.lasts, self.status, self.refresh = 0, True, 3600, None, ""
-        self.calendars, self.events, self.page = [], {}, 2
+        self.calendars, self.events, self.page, self.wrote = [], {}, 2, []
 
     def agrees(self, url, answer="yes"):
         """He signs in on the page: where the service sends him then."""
@@ -54,6 +55,10 @@ class Service:
         self.refresh = f"refresh-token-number-{self.number}"
         return {"refresh_token": self.refresh}
 
+    def held(self, key):
+        """(the calendar, the event) an id stands for."""
+        return next(((name, each) for name, events in self.events.items() for each in events if each["id"] == key), (None, None))
+
     def __call__(self, request):
         form = {name: values[0] for name, values in parse_qs(request.content.decode()).items()}
         path = request.url.path
@@ -87,7 +92,29 @@ class Google(Service):
             at = int(asked.get("pageToken") or 0)
             held = self.events[path[3]]
             return httpx.Response(200, json={"kind": "calendar#events", "items": held[at:at + self.page], **({"nextPageToken": str(at + self.page)} if at + self.page < len(held) else {})})
+        if path[2] == "calendars" and path[4:5] == ["events"] and path[3] in self.events:
+            return self.writes(request, path[3], path[5] if len(path) > 5 else "", asked)
         return httpx.Response(404, json={"error": {"code": 404}})
+
+    def writes(self, request, calendar, key, asked):
+        event = next((each for each in self.events[calendar] if each["id"] == key), None)
+        if key and event is None:
+            return httpx.Response(404, json={"error": {"code": 404}})
+        if request.method == "GET":
+            return httpx.Response(200, json=event)
+        body = json.loads(request.content) if request.content else None
+        self.wrote.append((request.method, key, asked["sendUpdates"], body))
+        if request.headers.get("if-match") not in (None, "*", (event or {}).get("etag")):
+            return httpx.Response(412, json={"error": {"code": 412}})
+        if request.method == "DELETE":
+            self.events[calendar].remove(event)
+            return httpx.Response(204)
+        if request.method == "POST":
+            event = {"id": f"new-{len(self.wrote)}", "status": "confirmed", "organizer": {"email": self.mail, "self": True}}
+            self.events[calendar].append(event)
+        for name, value in body.items():
+            event[name] = {**(event.get(name) or {}), **value} if isinstance(value, dict) else value
+        return httpx.Response(200, json=event)
 
 
 class Graph(Service):
@@ -105,4 +132,27 @@ class Graph(Service):
             held = self.events[path[3]]
             more = str(request.url.copy_merge_params({"$skip": str(at + self.page)}))
             return httpx.Response(200, json={"value": held[at:at + self.page], **({"@odata.nextLink": more} if at + self.page < len(held) else {})})
+        if path[:3] == ["v1.0", "me", "calendars"] and path[4:] == ["events"] or path[:3] == ["v1.0", "me", "events"]:
+            return self.writes(request, path)
         return httpx.Response(404, json={"error": {"code": "ErrorItemNotFound"}})
+
+    def writes(self, request, path):
+        body = json.loads(request.content) if request.content else None
+        if path[2] == "calendars":
+            self.wrote.append(("POST", "", body))
+            self.events[path[3]].append({"id": f"new-{len(self.wrote)}", "isOrganizer": True, "attendees": [], **body})
+            return httpx.Response(201, json=self.events[path[3]][-1])
+        calendar, event = self.held(path[3])
+        if event is None:
+            return httpx.Response(404, json={"error": {"code": "ErrorItemNotFound"}})
+        if request.method == "GET":
+            return httpx.Response(200, json=event)
+        self.wrote.append((request.method, "/".join(path[3:]), body))
+        if request.method == "DELETE" or path[4:] == ["cancel"]:
+            self.events[calendar].remove(event)
+            return httpx.Response(202)
+        if path[4:]:
+            event["responseStatus"] = {"response": {"accept": "accepted", "decline": "declined", "tentativelyAccept": "tentativelyAccepted"}[path[4]]}
+            return httpx.Response(202)
+        event.update(body)
+        return httpx.Response(200, json=event)

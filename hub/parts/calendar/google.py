@@ -57,7 +57,8 @@ def events(account, calendar, first, last):
     return [each for each in map(shaped, found) if each], whole
 
 
-def _when(held):
+def when(held):
+    """A moment, or a day for what takes whole days."""
     if held.get("date"):
         return dt.date.fromisoformat(held["date"])
     return dt.datetime.fromisoformat(held["dateTime"]) if held.get("dateTime") else None
@@ -67,7 +68,7 @@ def shaped(raw):
     """One event of Google's as the hub has it, None for what is no event of his day."""
     if raw.get("status") == "cancelled" or raw.get("eventType") == "workingLocation":
         return None
-    start, end = _when(raw.get("start") or {}), _when(raw.get("end") or {})
+    start, end = when(raw.get("start") or {}), when(raw.get("end") or {})
     if start is None or end is None or not raw.get("id"):
         return None
     host = raw.get("organizer") or {}

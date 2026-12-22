@@ -136,6 +136,15 @@ def mark(at):
     return at.timestamp() if isinstance(at, dt.datetime) else at
 
 
+def stamp(at):
+    """The same as text, the way the key of an event ends."""
+    return at.astimezone(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ") if isinstance(at, dt.datetime) else at.strftime("%Y%m%d")
+
+
+def unstamp(text):
+    return moment({}, text, {})
+
+
 def length(text):
     found = LENGTH.match(text.strip().upper())
     if not found:
@@ -261,7 +270,7 @@ def expand(events, first_day, last_day, me=()):
             if last < first_day or day > last_day:
                 continue
             asked = held["moved"] if held["moved"] is not None else start
-            named = asked.astimezone(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ") if isinstance(asked, dt.datetime) else asked.strftime("%Y%m%d")
+            named = stamp(asked)
             repeating = bool(held["rule"] or held["extra"] or held["moved"] is not None)
             out.append(event(
                 key=f"{held['uid']}/{named}" if repeating else held["uid"] or f"{held['title']}/{named}", uid=held["uid"], title=held["title"], start=start, end=end, place=held["place"], note=held["note"],

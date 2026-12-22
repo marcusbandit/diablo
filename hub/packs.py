@@ -22,7 +22,7 @@ languages and manner) stands in the charter itself.
 
 import fnmatch
 
-from . import charter, mcp_server, parts, settings
+from . import charter, connectors, mcp_server, parts, settings
 
 PACKS = {pack.name: pack for pack in parts.packs()}
 INDEX = {name: pack.what for name, pack in PACKS.items()}
@@ -94,7 +94,7 @@ def render(name, live=None):
     pack = PACKS[name]
     if pack.render:
         return pack.load(pack.render)(name, live)
-    tools = house_tools(name) + list(pack.connected)
+    tools = house_tools(name) + connectors.wanted(pack.connected)
     load = f"\nIts tools, in one tool search: select:{','.join(tools)}" if tools else ""
     return f"(Pack {name}, part of your standing rules and it holds for the rest of this session.\n{charter.packed().get(name, '')}{load})"
 

@@ -1,4 +1,5 @@
-from ...part import Loop, Part, any_of, check, component, env
+from ...part import Loop, Pack, Part, any_of, check, component, env
+from .tools import TOOLS
 
 
 def connected():
@@ -12,11 +13,16 @@ PART = Part(
     title="Calendars",
     order=315,
     needs=(component("connections"), any_of(check("calendar accounts", connected, "a calendar account"), env("DIABLO_CALENDAR_ICS"), label="a calendar he connected")),
+    tools=TOOLS,
+    charter=".charter:CHARTER",
+    packs=(Pack(name="calendar", what="his calendars: what is planned, new events, moving and cancelling",
+                when="the line asks what is planned or when something is, or wants an event made, moved, cancelled or answered", text=".charter:CALENDAR", tools=("calendar_*",), order=15),),
     tables=".store:TABLES",
     routes=".routes:router",
     open_routes=".routes:landing",
     setup=("/v1/calendars", "/v1/calendars/doors", "/v1/calendars/sign-in", "/v1/calendars/signed-in", "/v1/calendars/{account_id}", "/v1/calendars/{account_id}/check", "/v1/calendars/{account_id}/{calendar_id}"),
     loops=(Loop("calendars", ".syncing:run"),),
-    hooks={"calendar": ".agenda:entries", "calendars read": ".agenda:state"},
+    hooks={"calendar": ".agenda:entries", "calendars read": ".agenda:state", "own card": ".doing:own", "action calendar": ".doing:settled",
+           "connectors left out": ".leaving:connectors"},
     doc="docs/calendar.md",
 )

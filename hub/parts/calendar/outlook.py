@@ -44,7 +44,8 @@ def events(account, calendar, first, last):
     return [each for each in (shaped(raw, account["mine"]) for raw in found) if each], whole
 
 
-def _when(held, whole):
+def when(held, whole):
+    """A moment, or a day for what takes whole days."""
     text = str((held or {}).get("dateTime") or "")[:19]
     if not text:
         return None
@@ -60,7 +61,7 @@ def _who(raw, answer=""):
 def shaped(raw, mine=()):
     """One event of Graph's as the hub has it, None for one that was called off."""
     whole = bool(raw.get("isAllDay"))
-    start, end = _when(raw.get("start"), whole), _when(raw.get("end"), whole)
+    start, end = when(raw.get("start"), whole), when(raw.get("end"), whole)
     if raw.get("isCancelled") or start is None or end is None or not raw.get("id"):
         return None
     his = raw.get("isOrganizer") is not False
