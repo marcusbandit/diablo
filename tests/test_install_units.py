@@ -146,6 +146,34 @@ class DesktopConfigTest(unittest.TestCase):
                 HOME=tmp, DIABLO_LOCAL_ENV=str(Path(tmp) / "none.env"))
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertEqual(done.stdout.split(), ["''", f"{tmp}/Projects/voice"])
+            self.assertIn("DIABLO_HUB_URL", done.stderr)
+
+    def test_the_run_scripts_take_the_app_id_from_the_environment_or_local_env(self):
+        for script in (ROOT / "app" / "scripts" / "run.sh", ROOT / "watch" / "scripts" / "run.sh"):
+            lines = script.read_text().splitlines()
+            start = lines.index("app_id() {")
+            block = "\n".join(lines[start:start + 7])
+            self.assertTrue(block.endswith('PKG="${PKG:-com.marcusrosado.diablo.next}"'), script)
+            with tempfile.TemporaryDirectory() as tmp:
+                local_env = Path(tmp) / "local.env"
+                run = ["bash", "-c", f"set -euo pipefail\n{block}\necho \"$PKG\""]
+                base = {"HOME": tmp, "PATH": "/usr/bin:/bin"}
+                found = [subprocess.run(run, capture_output=True, text=True, env={**base, **env}, timeout=10).stdout.strip()
+                         for env in ({}, {"DIABLO_APP_ID": "com.example.one"})]
+                local_env.write_text('export DIABLO_APP_ID="com.example.two"\n')
+                found.append(subprocess.run(run, capture_output=True, text=True, env={**base, "DIABLO_LOCAL_ENV": str(local_env)},
+                                            timeout=10).stdout.strip())
+                self.assertEqual(found, ["com.marcusrosado.diablo.next", "com.example.one", "com.example.two"], script)
+
+    def test_the_ears_eyes_and_hands_name_the_owner_from_local_env(self):
+        code = ("from voice import ears, eyes, hands; "
+                "print(ears.AWAY_QUESTION['away']['instructions']); print(eyes.LOOKS['proud'])")
+        done = self.run_python(code, DIABLO_OWNER_NAME="Alex", DIABLO_LOCAL_ENV="/nonexistent/local.env")
+        if done.returncode and "ModuleNotFoundError" in done.stderr:
+            self.skipTest(done.stderr.strip().splitlines()[-1])
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("Is Alex telling Diablo", done.stdout)
+        self.assertIn("praise for Alex", done.stdout)
 
     def test_the_presence_feed_reads_the_hub_from_local_env(self):
         with tempfile.TemporaryDirectory() as tmp:

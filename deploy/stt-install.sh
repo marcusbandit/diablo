@@ -4,7 +4,9 @@
 # diablo-stt.service started with the desktop session. Run it again after a pull.
 # Afterwards the hub needs the token as its transcription.local.api_key setting.
 set -eu
-repo="$(cd "$(dirname "$0")/.." && pwd)"
+here="$(cd "$(dirname "$0")/.." && pwd)"
+. "$here/deploy/env.sh"
+repo="$(diablo_repo "$here")"
 conf="$HOME/.config/diablo-stt"
 
 uv venv -q --allow-existing --python 3.12 "$repo/.venv-stt"
@@ -29,5 +31,5 @@ if [ -f "$HOME/.config/gvoice/env" ]; then
   fi
 fi
 
-"$repo/deploy/install-units.sh" --enable --restart diablo-stt.service
+"$here/deploy/install-units.sh" --enable --restart diablo-stt.service
 echo "diablo-stt installed. Token: $conf/token"

@@ -7,7 +7,7 @@ plugins {
 
 fun localEnv(): Map<String, String> {
     val base = System.getenv("XDG_CONFIG_HOME") ?: (System.getProperty("user.home") + "/.config")
-    val file = File(base, "diablo/local.env")
+    val file = System.getenv("DIABLO_LOCAL_ENV")?.ifBlank { null }?.let { File(it) } ?: File(base, "diablo/local.env")
     if (!file.exists()) return emptyMap()
     val line = Regex("""^(?:export\s+)?([A-Z0-9_]+)\s*=\s*(.*)$""")
     return file.readLines().mapNotNull { raw ->

@@ -57,7 +57,7 @@ repo="$(diablo_repo "$here")"
 case "$repo" in /*) ;; *) echo "install-units: DIABLO_REPO_DIR must be an absolute path" >&2; exit 1 ;; esac
 login="$(id -un)"
 for value in "$repo" "$HOME" "$login"; do
-  case "$value" in *[\#\&\\]*) echo "install-units: $value holds #, & or \\, which a unit cannot take" >&2; exit 1 ;; esac
+  case "$value" in *[\#\&\\[:space:]]*) echo "install-units: $value holds a space, #, & or \\, which a unit cannot take" >&2; exit 1 ;; esac
 done
 
 for name in $names; do

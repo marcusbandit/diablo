@@ -1,0 +1,15 @@
+#compdef install-units.sh
+
+_diablo-install-units() {
+  local -a units
+  units=(${(f)"$(${~words[1]} --list 2>/dev/null)"})
+  _arguments \
+    '(-h --help)'{-h,--help}'[show help]' \
+    '(--list)--print[write the rendered units to stdout, install nothing]' \
+    '(--list)--enable[enable each unit after installing it]' \
+    '(--list)--restart[restart each unit after installing it]' \
+    '(- *)--list[the user units this script can install]' \
+    '*:unit:compadd -a units'
+}
+
+_diablo-install-units "$@"
