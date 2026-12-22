@@ -92,6 +92,7 @@ export const AskRow = memo(function AskRow({ ask, showKind = true }: { ask: Ask;
   };
 
   const always = () => {
+    if (!quick) return openAsk(ask, ask.always ?? undefined);
     setBusy(true);
     void answer(ask, [], "", true).finally(() => setBusy(false));
   };
