@@ -1,4 +1,4 @@
-import type { ChatApp } from "@diablo/hub";
+import type { ChatApp, ChatApps } from "@diablo/hub";
 import { useState } from "react";
 import { useHub } from "../../lib/hub";
 import { useToast } from "../../lib/toast";
@@ -6,7 +6,7 @@ import { Icon } from "../../ui/Icon";
 import { WORDS as W, filled } from "./words";
 
 /** One app: how it stands, and what he can change about it. */
-export function ChatCard({ app, onSetUp, onChange, onDelivery }: { app: ChatApp; onSetUp: (pairing: boolean) => void; onChange: (work: () => Promise<ChatApp[]>) => Promise<boolean>; onDelivery: (value: string) => Promise<void> }) {
+export function ChatCard({ app, onSetUp, onChange, onDelivery }: { app: ChatApp; onSetUp: (pairing: boolean) => void; onChange: (work: () => Promise<ChatApps>) => Promise<boolean>; onDelivery: (value: string) => Promise<void> }) {
   const { hub } = useHub();
   const toast = useToast();
   const [sure, setSure] = useState(false);

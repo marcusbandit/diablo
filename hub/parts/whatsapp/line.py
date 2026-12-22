@@ -17,18 +17,32 @@ from .words import PROBLEMS
 logger = logging.getLogger(__name__)
 
 LINK_S = 300
+PAIRS_S = 8
 SIGNS_IN_S = 60
+BANNED_S = 3600
 OWN = "own"
 PICTURES = {"image/jpeg": "image", "image/png": "image", "image/webp": "image"}
 SENT = {"image": ("picture.jpg", "image/jpeg"), "video": ("video.mp4", "video/mp4"), "audio": ("voice.ogg", "audio/ogg"),
         "document": ("file", ""), "sticker": ("sticker.webp", "image/webp"), "video_note": ("video.mp4", "video/mp4")}
-now = {"bridge": None, "me": "", "own": False}
+MARK = re.compile(r"[*_~`]|^\s*>", re.MULTILINE)
+TICKS = re.compile(r"`(?=`)")
+now = {"open": None, "bridge": None, "me": "", "own": False}
 
 
 class WhatsApp(talk.Talk):
     app, name = "whatsapp", "WhatsApp"
     limit = 4000
     bold = "*"
+
+    def older(self, one, other):
+        """The ids here have no order, so a reply to any other message than the card is not about the card."""
+        return one != other
+
+    def literal(self, text):
+        """WhatsApp hides the signs it reads as bold or struck out. Between three backticks it shows every one of them, so no three
+        may stand together inside."""
+        shown = TICKS.sub("`\u2060", text)
+        return f"```{shown}```" if MARK.search(text) else text
 
     def _signed(self, text):
         """In his chat with himself every line looks like his own, so each of these says whose it is."""
@@ -81,13 +95,14 @@ def pairs():
 
 
 async def sign_out():
-    """Takes the hub off the linked devices of the number, so it does not stay there. It is gone for good either way."""
-    open_ = now["bridge"]
-    if open_ is not None and now["me"]:
-        try:
-            await open_.call("POST", f"/devices/{bridge.DEVICE}/logout")
-        except (bridge.Problem, httpx.HTTPError):
-            logger.warning("WhatsApp did not hear that the hub signs out")
+    """Takes the hub off the linked devices of the number. What he has to do himself when WhatsApp could not be told."""
+    if not keys.of("whatsapp", bridge.ADDRESS).get("linked"):
+        return ""
+    try:
+        done = now["open"] is not None and await now["open"].sign_out()
+    except (bridge.Problem, httpx.HTTPError):
+        done = False
+    return "" if done else PROBLEMS["stays"]
 
 
 async def run():
@@ -100,14 +115,17 @@ async def session(given):
     talk.here()
     try:
         async with bridge.opened(fresh=not linked) as opened:
-            me = await signed_in(opened) if linked else await link(opened, number)
-            now.update(bridge=opened, me=me, own=number == OWN)
+            now["open"] = opened
             try:
+                me = await signed_in(opened) if linked else await link(opened, number)
+                now.update(bridge=opened, me=me, own=number == OWN)
                 digits = me.split("@")[0]
                 keeping.say("whatsapp", "on", name=f"+{digits}", link=f"https://wa.me/{digits}")
+                for event in opened.early:
+                    heard(event)
                 await listen(opened)
             finally:
-                now.update(bridge=None, me="")
+                now.update(open=None, bridge=None, me="")
     except program.Full:
         raise keeping.Later(PROBLEMS["memory"])
     except program.Missing as error:
@@ -134,18 +152,29 @@ async def signed_in(opened):
 
 
 async def link(opened, number):
-    """Shows a QR code, and a fresh one each time it runs out, until he scanned one. Whose number it is then."""
+    """Shows a QR code, and a fresh one each time it runs out, until he scanned one. Whose number it is then. A fresh one breaks off
+    a pairing that is under way, so an old one goes from the page some seconds before."""
     loop = asyncio.get_running_loop()
     ends = loop.time() + LINK_S
     while loop.time() < ends:
         picture, good_s = await opened.code()
         keeping.say("whatsapp", "starting", scan="data:image/png;base64," + base64.b64encode(picture).decode())
-        event = await waited(opened, min(good_s, ends - loop.time()))
-        if event == "device.paired" or (await opened.status())[1]:
-            keeping.say("whatsapp", "starting")
+        scanned = await paired(opened, min(good_s, ends - loop.time()))
+        keeping.say("whatsapp", "starting")
+        if scanned or await paired(opened, PAIRS_S):
             return await linked(opened, number)
     keys.drop("whatsapp")
     raise chatapps.Refused(PROBLEMS["late"])
+
+
+async def paired(opened, seconds):
+    """Whether his phone took the code before the time is over."""
+    loop = asyncio.get_running_loop()
+    ends = loop.time() + seconds
+    while (left := ends - loop.time()) > 0:
+        if await waited(opened, left) == "device.paired":
+            return True
+    return bool((await opened.status())[1])
 
 
 async def linked(opened, number):
@@ -157,11 +186,14 @@ async def linked(opened, number):
 
 
 async def waited(opened, seconds):
-    """The name of the next thing the bridge tells, or nothing when it is quiet for so long. What ends the line is raised."""
+    """The name of the next thing the bridge tells, or nothing when it is quiet for so long. What ends the line is raised, and a
+    message is kept until it is known whose number this is."""
     try:
         event = await asyncio.wait_for(opened.events.get(), seconds)
     except TimeoutError:
         return ""
+    if event.get("event") == "message":
+        opened.early.append(event)
     return heard(event)
 
 
@@ -176,10 +208,11 @@ def heard(event):
     if event is bridge.GONE:
         raise bridge.Problem(0, "it stopped")
     if kind == "device.logged_out":
-        keys.drop("whatsapp")
+        if keys.of("whatsapp", bridge.ADDRESS).get("linked"):
+            keys.drop("whatsapp")
         raise chatapps.Refused(PROBLEMS["out"])
     if kind == "device.temporary_ban":
-        raise chatapps.Refused(PROBLEMS["banned"])
+        raise keeping.Later(PROBLEMS["banned"], float(given.get("expires_in_seconds") or 0) or BANNED_S)
     if kind == "device.disconnected":
         return "" if given.get("auto_reconnect", True) else kind
     if kind == "message" and now["me"]:
@@ -200,10 +233,11 @@ def read(message):
         sender = now["me"]
     message_id = str(message["id"])
     found = [piece(kind, message[kind], message_id, sender) for kind in SENT if message.get(kind)]
-    spoken = found[0] if found and message.get("audio") else None
+    forwarded = bool(message.get("forwarded"))
+    spoken = found[0] if found and message.get("audio") and not forwarded else None
     replied = str(message.get("replied_to_id") or "") or None
     return talk.Line(id=message_id, sender=sender, chat=sender, text=str(message.get("body") or "").strip(), name=str(message.get("from_name") or ""),
-                     pieces=() if spoken else tuple(found), voice=spoken, said=chatapps.Said(id=message_id, replies_to=replied, replied=str(message.get("quoted_body") or "")))
+                     pieces=() if spoken else tuple(found), voice=spoken, forwarded=forwarded, said=chatapps.Said(id=message_id, replies_to=replied, replied=str(message.get("quoted_body") or "")))
 
 
 def piece(kind, given, message_id, phone):

@@ -999,7 +999,7 @@ The apps he can write to Diablo in (docs/chats.md). No answer holds a key.
 - `POST /v1/chatapps/{id}/check {"values": {key: typed}}` tries what he typed so far and keeps nothing. It answers `{"steps"}`, as they are
   from there on, or a 400 with why not.
 - `POST /v1/chatapps/{id}/code` answers `{"code", "until"}`, good for ten minutes and one use, while the line is open.
-- `DELETE /v1/chatapps/{id}` forgets the keys and whose account it was.
+- `DELETE /v1/chatapps/{id}` forgets the keys and whose account it was. Its answer and that of the set up also have `left`, what he still has to do in the app himself.
 
 The writes want a device he paired: the hub's own token gets a 403.
 

@@ -16,15 +16,17 @@ async def connect(values):
         program.fits(bridge.PROGRAM)
     except program.Full:
         raise chatapps.Refused(PROBLEMS["memory"])
-    await line.sign_out()
+    left = await line.sign_out()
     keys.put("whatsapp", bridge.ADDRESS, {"number": values["number"], "linked": ""})
+    return left
 
 
 async def leave():
     from . import line
 
-    await line.sign_out()
+    left = await line.sign_out()
     keys.drop("whatsapp")
+    return left
 
 
 def chat(place):

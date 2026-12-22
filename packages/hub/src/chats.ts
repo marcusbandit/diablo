@@ -28,4 +28,7 @@ export type ChatApp = {
   can_leave: boolean;
 };
 
+/** The list after a change, and what he still has to do himself in the app. */
+export type ChatApps = { apps: ChatApp[]; left: string };
+
 export type ChatCode = { code: string; until: number };

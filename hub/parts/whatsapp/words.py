@@ -29,5 +29,6 @@ PROBLEMS = {
     "out": "WhatsApp signed the hub out. Link it again.",
     "banned": "WhatsApp has blocked that number for now.",
     "away": "Cannot reach WhatsApp right now. Try again in a moment.",
+    "stays": "WhatsApp could not be told. Remove Diablo from Linked devices on that phone too.",
     "late": "Nobody scanned the QR code in time. Set it up again.",
 }

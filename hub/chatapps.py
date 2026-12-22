@@ -67,7 +67,7 @@ class App:
     check    async (values): tries what he typed so far, before the last step. The steps as they are now, or None when they stay.
              Raises Refused
     connect  async (values): tries what he typed and keeps it. Raises Refused with why it cannot be used
-    leave    async (): forgets all of it
+    leave    async (): forgets all of it. This and connect give what he still has to do in the app himself, or nothing
     state    (): how it stands, as State
     chat     (): his own chat there, for what the hub sends by itself, or None while there is none
     mode     (): what the part's own setting delivery.<app> says

@@ -4,7 +4,7 @@ import type { ComingTimes, NewSchedule, Schedule, ScheduleChange, ScheduleList, 
 import { sseParser } from "./sse";
 import type { Artifact, ArtifactAbout, ArtifactHead, ArtifactListed } from "./artifacts";
 import type { BrainChoices, BrainPart, BrainPatch, FallbackCase, Fallbacks, KeyRow, ModelInfo, SettingRow, SettingsInfo } from "./settings";
-import type { ChatApp, ChatCode, ChatStep } from "./chats";
+import type { ChatApp, ChatApps, ChatCode, ChatStep } from "./chats";
 import type { Connection, ConnectionChange, ConnectionTool, Gate, NewConnection, SignInStart } from "./connections";
 import type { PickedFile, SkillList, SkillLook, SkillText, WholeSkill } from "./skills";
 import type {
@@ -425,8 +425,8 @@ export class Hub {
     return (await this.request<{ apps: ChatApp[] }>("GET", "/v1/chatapps")).apps;
   }
 
-  async setUpChatApp(id: string, values: Record<string, string>): Promise<ChatApp[]> {
-    return (await this.request<{ apps: ChatApp[] }>("POST", `/v1/chatapps/${encodeURIComponent(id)}`, { values }, { timeoutMs: 45_000 })).apps;
+  setUpChatApp(id: string, values: Record<string, string>): Promise<ChatApps> {
+    return this.request("POST", `/v1/chatapps/${encodeURIComponent(id)}`, { values }, { timeoutMs: 45_000 });
   }
 
   /** Tries what he typed so far. The steps as they are from here on. */
@@ -439,8 +439,8 @@ export class Hub {
     return this.request("POST", `/v1/chatapps/${encodeURIComponent(id)}/code`);
   }
 
-  async leaveChatApp(id: string): Promise<ChatApp[]> {
-    return (await this.request<{ apps: ChatApp[] }>("DELETE", `/v1/chatapps/${encodeURIComponent(id)}`)).apps;
+  leaveChatApp(id: string): Promise<ChatApps> {
+    return this.request("DELETE", `/v1/chatapps/${encodeURIComponent(id)}`);
   }
 
   connections(): Promise<Connection[]> {
