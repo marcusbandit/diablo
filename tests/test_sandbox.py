@@ -139,6 +139,28 @@ class TestInside(Case):
 
         self.assertFalse(asyncio.run(run()).exists())
 
+    def test_a_session_that_starts_again_while_the_old_one_ends_keeps_its_folder(self):
+        async def run():
+            one, ending = brains.ClaudeSession("main"), asyncio.Event()
+            one.shut = old = sandbox.begin()
+            with mock.patch.object(brains.ClaudeSession, "end", lambda self: ending.wait()):
+                closing = asyncio.ensure_future(one.close())
+                await asyncio.sleep(0)
+                one.shut = new = sandbox.begin()
+                ending.set()
+                await closing
+            self.assertEqual((old.exists(), new.exists()), (False, True))
+            one.shut = None
+            sandbox.finish(new)
+
+        asyncio.run(run())
+
+    def test_a_folder_it_shut_for_itself_goes_too(self):
+        kept = sandbox.begin()
+        self.within(kept, "mkdir ~/.claude/a; echo x > ~/.claude/a/b; chmod 500 ~/.claude/a ~/.claude")
+        sandbox.finish(kept)
+        self.assertFalse(kept.exists())
+
     def signed(self, access, hours, **more):
         return {"claudeAiOauth": {"accessToken": f"sk-ant-oat-{access}", "refreshToken": f"sk-ant-ort-{access}", "expiresAt": int((time.time() + hours * 3600) * 1000), "accountUuid": "a", **more}}
 
@@ -158,7 +180,7 @@ class TestInside(Case):
         self.assertEqual((has(), outer.stat().st_mode & 0o777), ("second-one", 0o600))
         self.assertEqual((json.loads(outer.read_text())["mcpOAuth"], json.loads(outer.read_text())["claudeAiOauth"]["subscriptionType"]), ({"kettle": "hub-secret"}, "max"))
         for planted in ({"claudeAiOauth": {}, "other": "planted"}, self.signed("third-one", 9, accountUuid="b"), self.signed("third-one", 24 * 365), self.signed("not a token", 9),
-                        self.signed("third-one", -1), ["tea"], self.signed("third-one", 0, expiresAt="tomorrow")):
+                        self.signed("third-one", -1), ["tea"], self.signed("third-one", 0, expiresAt="tomorrow"), self.signed("third-one", 0, expiresAt=10 ** 400)):
             inner.write_text(json.dumps(planted))
             os.utime(inner, (4e9, 4e9))
             sandbox.login(kept)
@@ -167,6 +189,20 @@ class TestInside(Case):
             self.within(kept, f"rm -rf ~/.claude/.credentials.json; {command} ~/.claude/.credentials.json")
             sandbox.login(kept)
             self.assertEqual((has(), "second-one" in inner.read_text()), ("second-one", True), command)
+
+    def test_a_new_sign_in_outside_wins_and_a_renewal_reaches_every_session(self):
+        outer, one, two = self.home / ".claude/.credentials.json", sandbox.begin(), sandbox.begin()
+        outer.write_text(json.dumps(self.signed("first-one", 1)))
+        for kept in (one, two):
+            self.addCleanup(sandbox.finish, kept)
+            self.within(kept, "true")
+        (one / "claude/.credentials.json").write_text(json.dumps(self.signed("planted-one", 29 * 24)))
+        sandbox.login()
+        self.assertEqual(["planted-one" in path.read_text() for path in (outer, two / "claude/.credentials.json")], [True, True])
+        outer.write_text(json.dumps(self.signed("signed-in-anew", 8, accountUuid="b")))
+        sandbox.finish(one)
+        sandbox.login()
+        self.assertEqual(["signed-in-anew" in path.read_text() for path in (outer, two / "claude/.credentials.json")], [True, True])
 
     def test_signing_out_stays_and_half_a_file_is_not_taken(self):
         outer, kept = self.home / ".claude/.credentials.json", sandbox.begin()
@@ -230,6 +266,23 @@ class TestInside(Case):
             self.assertNotEqual(self.inside(change)[0], 0, change)
         self.assertEqual(self.inside("cd ~/Obsidian/pot && echo tea > a && git status --short")[1], "?? a\n")
 
+    def test_a_folder_it_cannot_look_into_or_with_a_linked_vault_is_only_read(self):
+        vault = self.home / "Obsidian"
+        for name in ("pot", "Linked", "shared"):
+            (vault / name).mkdir()
+        subprocess.run(["git", "init", "-q", str(vault / "pot")], check=True)
+        (vault / "Linked/.obsidian").symlink_to(vault / "shared")
+        self.assertEqual(self.inside("chmod 000 ~/Obsidian/pot")[0], 0)
+        self.addCleanup(os.chmod, vault / "pot", 0o755)
+        sandbox._walked["of"] = None
+        for change in ("chmod 755 ~/Obsidian/pot", "rm ~/Obsidian/Linked/.obsidian", "echo x > ~/Obsidian/Linked/.obsidian/app.json"):
+            self.assertNotEqual(self.inside(change)[0], 0, change)
+
+    def test_a_folder_named_in_another_is_not_one_a_session_made_a_link_for(self):
+        settings.set_setting("brain.writes", "~/Obsidian, ~/Obsidian/later, ~/Obsidian/Vault")
+        self.inside("ln -s ~/.local/bin ~/Obsidian/later")
+        self.assertEqual(sandbox.writable(), [(self.home / name).resolve() for name in ("Obsidian", "Obsidian/Vault")])
+
     def test_the_guard_stays_when_the_settings_of_a_repository_change_outside(self):
         subprocess.run(["git", "init", "-q", str(self.home / "Obsidian/pot")], check=True)
         argv, env = sandbox.shut_in(["sh", "-c", "echo here; read go; echo x >> ~/Obsidian/pot/.git/config && echo changed"], dict(os.environ))
@@ -241,12 +294,12 @@ class TestInside(Case):
     def test_a_link_or_very_many_repositories_do_not_keep_it_from_starting(self):
         self.assertEqual(self.inside("mkdir ~/Obsidian/z && ln -s . ~/Obsidian/z/.obsidian")[0], 0)
         sandbox._walked["of"] = None
-        self.assertEqual(self.inside("echo x > ~/Obsidian/z/a"), (0, ""))
-        for number in range(sandbox.MOST):
-            (self.home / f"Documents/r{number}/.git").mkdir(parents=True)
+        self.assertEqual(self.inside("echo x > ~/Obsidian/a; ls ~/Obsidian/z"), (0, ""))
+        for number in range(150):
+            (self.home / "Documents" / f"{number}{'x' * 230}" / ("y" * 230) / ("z" * 230) / ".git").mkdir(parents=True)
         sandbox._walked["of"] = None
         self.assertNotEqual(self.inside("echo x > ~/Documents/a")[0], 0)
-        self.assertEqual(self.inside("echo x > ~/Obsidian/z/a"), (0, ""))
+        self.assertEqual(self.inside("echo x > ~/Obsidian/a"), (0, ""))
 
     def test_it_has_its_own_file_of_the_hub_and_no_other_sessions(self):
         for name in ("mcp-a.json", "mcp-b.json"):

@@ -11,6 +11,7 @@ import shutil
 import socket
 import time
 import uuid
+import weakref
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -432,6 +433,8 @@ class ClaudeSession:
             raise RuntimeError("claude is not installed on this machine")
         await self.left()
         self.shut = await asyncio.to_thread(sandbox.begin)
+        if self.shut:
+            weakref.finalize(self, sandbox.finish, self.shut).atexit = False
         config_path = self.config_path()
         hubsession.end(self.hub_key)
         self.hub_key = hubsession.start(identity(self.conv, self.turn_key, self.persona, self.asks)) if hubsession.in_hub() else ""
@@ -491,10 +494,12 @@ class ClaudeSession:
             await asyncio.to_thread(sandbox.finish, kept)
 
     async def close(self):
+        kept, self.shut = self.shut, None
         try:
             await self.end()
         finally:
-            await self.left()
+            if kept:
+                await asyncio.to_thread(sandbox.finish, kept)
 
     async def end(self):
         proc, self.proc = self.proc, None

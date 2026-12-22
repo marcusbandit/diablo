@@ -41,10 +41,11 @@ CLI_OWN = {".credentials.json", "projects", "sessions", "session-env", "shell-sn
            "downloads", "history.jsonl", "paste-cache", "jobs", ".last-cleanup"}
 GUARDED = {".obsidian", ".git"}
 BARE = {"objects", "refs"}
-DEEP, WALK_S, MOST = 4, 60, 400
+DEEP, WALK_S = 4, 60
+MOST, MOST_CHARS = 2000, 400_000
 SIGNED = re.compile(r"sk-ant-[\w-]{8,500}")
 LOGIN = ("accessToken", "refreshToken", "expiresAt", "refreshTokenExpiresAt")
-LOGIN_BYTES, LOGIN_DAYS = 100_000, 30
+LOGIN_BYTES, LOGIN_DAYS, LATEST = 100_000, 30, 10 ** 14
 CACHES = ("ms-playwright",)
 LEFT = re.compile(r"^(?:DBUS_SESSION_BUS_ADDRESS|DIABLO_HUB_DB|DIABLO_HUB_CONFIG|NOTIFY_SOCKET|LISTEN_\w+|INVOCATION_ID|TMPDIR|SSH_AUTH_SOCK)$")
 NEEDED = ("CLAUDE_", "ANTHROPIC_", "GH_")
@@ -61,7 +62,7 @@ _doors = {"proc": None, "keys": None, "agent": None, "tailscale": None}
 _swept = {"next": 0.0}
 _walked = {"of": None, "found": [], "until": 0.0}
 _kept = set()
-_lock = threading.Lock()
+_lock, _login = threading.Lock(), threading.RLock()
 
 
 class Hidden(OSError):
@@ -149,9 +150,14 @@ def named():
 
 
 def writable():
-    """The folders of his a shell may change."""
-    home = Path.home().resolve()
-    return [path.resolve() for path in named() if path.is_dir() and path.resolve() not in (home, *home.parents)]
+    """The folders of his a shell may change. One that lies in another counts only where that one really has it: a session could make
+    a link there in its name."""
+    home, all_named, found = Path.home().resolve(), named(), []
+    for path in all_named:
+        real = path.resolve()
+        if path.is_dir() and real not in (home, *home.parents) and all(real == above.resolve() / path.relative_to(above) for above in all_named if above in path.parents):
+            found.append(real)
+    return found
 
 
 def shown():
@@ -175,23 +181,31 @@ def runs_outside(places):
 
 
 def walked(places):
-    """A folder with more of them than a command line can name is only read as a whole."""
-    found = []
+    """A folder that cannot be looked into, whose vault or repository is only a link, or with more of them than a command line can
+    name is read only as a whole."""
+    found, linked = [], []
     for place in places:
-        here = []
-        for at, folders, names in os.walk(place):
+        here, shut_off = [], []
+        for at, folders, names in os.walk(place, onerror=lambda error: shut_off.append(Path(error.filename))):
             at = Path(at)
-            if "HEAD" in names and BARE <= set(folders):
+            guarded = GUARDED.intersection([*folders, *names])
+            links = [Path(os.path.realpath(at / name)) for name in guarded if (at / name).is_symlink()]
+            linked += links
+            if "HEAD" in names and BARE <= set(folders) or links:
                 here.append(at)
                 folders[:] = []
                 continue
-            here += [at / name for name in GUARDED.intersection([*folders, *names]) if not (at / name).is_symlink()]
+            here += [at / name for name in guarded]
             folders[:] = [] if len(at.relative_to(place).parts) >= DEEP else [name for name in folders if name not in GUARDED and name != "node_modules"]
-        if len(here) + len({above for path in here for above in path.relative_to(place).parents}) > MOST:
+        here += [path for path in shut_off if path == place or place in path.parents]
+        mounted = {*here, *(place / above for path in here for above in path.relative_to(place).parents)}
+        if len(mounted) > MOST // len(places) or sum(2 * len(os.fsencode(path)) + 20 for path in mounted) > MOST_CHARS // len(places):
             logger.warning("%s holds too many repositories to guard each, so his shell only reads it", place)
             here = [place]
+        elif here and place in here:
+            logger.warning("%s is only read by his shell: its own vault or repository is a link, or it cannot be looked into", place)
         found += [(place, path) for path in here]
-    return found
+    return found + [(place, path) for path in linked for place in places if path.exists() and (path == place or place in path.parents)]
 
 
 def guard_binds(places):
@@ -215,18 +229,27 @@ def begin():
     """A folder for what the CLI of one session keeps, or None when it is not shut in. finish() takes it away."""
     if not on():
         return None
-    for left in set(own("cli").iterdir()) - _kept:
-        finish(left)
-    kept = own("cli", uuid.uuid4().hex)
+    for left in own("cli").iterdir():
+        if left not in _kept and not (left.name.split("-")[0] != str(os.getpid()) and Path("/proc", left.name.split("-")[0]).exists()):
+            finish(left)
+    kept = own("cli") / f"{os.getpid()}-{uuid.uuid4().hex}"
     _kept.add(kept)
+    kept.mkdir(mode=0o700)
     return kept
 
 
 def finish(kept):
-    if kept:
+    if not kept or not kept.exists():
+        _kept.discard(kept)
+        return
+    try:
         login(kept)
+    finally:
         _kept.discard(kept)
         shutil.rmtree(kept, ignore_errors=True)
+        if kept.exists():
+            subprocess.run(["chmod", "-R", "u+rwx", str(kept)], capture_output=True, timeout=KEY_S)
+            shutil.rmtree(kept, ignore_errors=True)
 
 
 def claude_binds(kept):
@@ -264,32 +287,57 @@ def signed_in(path):
 def until(said):
     """When a login ends."""
     ends = said.get("claudeAiOauth", {}).get("expiresAt")
-    return ends if isinstance(ends, int) and not isinstance(ends, bool) else 0
+    return ends if type(ends) is int and 0 < ends < LATEST else 0
 
 
-def login(kept):
-    """Keeps the login of the CLI the same inside and outside when one side renews it. With a token of the hub's own
-    (hub/claudeauth.py) a session needs none, so it has none. A renewal from inside counts when it is a later one of the
-    same shape, and only while he is signed in outside; the rest of his file stays."""
-    here, there = kept / "claude" / ".credentials.json", Path(os.path.realpath(claude_dir() / ".credentials.json"))
+def token_of(said):
+    return str(said.get("claudeAiOauth", {}).get("accessToken") or "")
+
+
+def login(*fresh):
+    """Keeps the login of the CLI the same outside and in every session that runs, when one of them renews it. With a token of the
+    hub's own (hub/claudeauth.py) a session needs none, so it has none. A renewal from inside counts when it is a later one of the same
+    shape and he has not signed in anew, or out, since that session got its login. The rest of his file stays."""
+    there, sessions = Path(os.path.realpath(claude_dir() / ".credentials.json")), {*_kept, *fresh}
+    with _login:
+        try:
+            own_token = claudeauth.token()
+            for kept in () if own_token else sessions:
+                outer, inner = signed_in(there), signed_in(kept / "claude" / ".credentials.json")
+                if token_of(outer) and token_of(outer) == given(kept) != token_of(inner) and until(inner) > until(outer) and renewed(inner["claudeAiOauth"], outer["claudeAiOauth"]):
+                    put(there, json.dumps({**outer, "claudeAiOauth": {**outer["claudeAiOauth"], **{name: inner["claudeAiOauth"][name] for name in LOGIN if name in inner["claudeAiOauth"]}}}).encode())
+            outer = {} if own_token else signed_in(there)
+            for kept in sessions:
+                hand_in(kept, outer, own_token)
+        except OSError as error:
+            logger.warning("the login of the brain was not brought along: %s", type(error).__name__)
+
+
+def given(kept):
+    """The login a session was last given, by its token. It is beside what the session sees."""
     try:
-        if claudeauth.token():
-            here.unlink(missing_ok=True)
-            return
-        outer, inner = signed_in(there), signed_in(here)
-        if outer and (not inner or until(outer) > until(inner)):
-            if here.is_dir() and not here.is_symlink():
-                shutil.rmtree(here)
-            put(here, json.dumps({"claudeAiOauth": outer["claudeAiOauth"]}).encode())
-        elif outer and until(inner) > until(outer) and renewed(inner["claudeAiOauth"], outer["claudeAiOauth"]):
-            put(there, json.dumps({**outer, "claudeAiOauth": {**outer["claudeAiOauth"], **{name: inner["claudeAiOauth"][name] for name in LOGIN if name in inner["claudeAiOauth"]}}}).encode())
-    except OSError as error:
-        logger.warning("the login of the brain was not brought along: %s", type(error).__name__)
+        return (kept / "given").read_text()
+    except OSError:
+        return ""
+
+
+def hand_in(kept, outer, own_token):
+    here = kept / "claude" / ".credentials.json"
+    if not here.parent.is_dir() or not own_token and (not outer or token_of(signed_in(here)) == given(kept) == token_of(outer)):
+        return
+    if here.is_dir() and not here.is_symlink():
+        shutil.rmtree(here)
+    if own_token:
+        here.unlink(missing_ok=True)
+    else:
+        put(kept / "given", token_of(outer).encode())
+        put(here, json.dumps({"claudeAiOauth": outer["claudeAiOauth"]}).encode())
 
 
 def renewed(said, before):
     """Whether a login a session left is one his account could have had next."""
-    return said.get("accountUuid") == before.get("accountUuid") and all(SIGNED.fullmatch(str(said.get(name))) for name in LOGIN[:2]) and time.time() < said["expiresAt"] / 1000 < time.time() + LOGIN_DAYS * 86400
+    return said.get("accountUuid") == before.get("accountUuid") and all(SIGNED.fullmatch(str(said.get(name))) for name in LOGIN[:2]) and \
+        time.time() * 1000 < said["expiresAt"] < (time.time() + LOGIN_DAYS * 86400) * 1000
 
 
 def is_key(path):

@@ -29,13 +29,14 @@ read and nothing of it changed, but for this:
 
 So nothing that later runs outside can be changed from inside: his programs, the start files of his shell, his services, the
 skills, memory and settings of other sessions, a program `~/.local/bin` points at, the plugins of a vault, the `.git` of a
-repository. So a commit in a repository in one of those folders is made outside, such as in a T3 thread. A folder with hundreds
-of repositories is only read. The rest of what is in `brain.writes` is data, and nobody should run it unread. That goes for a
+repository. So a commit in a repository in one of those folders is made outside, such as in a T3 thread. A folder is only
+read as a whole when its vault or repository is a link, when it cannot be looked into, or when it holds more repositories than can
+be named; the log says so. The rest of what is in `brain.writes` is data, and nobody should run it unread. That goes for a
 script, and for a vault or a repository a session makes there itself or that lies more than four folders deep.
 
 With the token the app's sign-in leaves (hub/claudeauth.py) a session has no login file. Without one it has a copy of the login
-`claude auth login` left. The hub brings a renewal over from either side, and takes one from inside only when it is a later one for
-the same account and he is still signed in.
+`claude auth login` left. The hub brings a renewal to every session that runs, and takes one from inside only when it is a later one and
+he has not signed in anew or out since.
 
 Two sockets are doors of the hub's own (hub/shelldoors.py):
 
@@ -69,6 +70,6 @@ to be there too. Without them the shell runs as it did, and the hub says so in i
 - A T3 thread works outside, which is what it is for. Whether a turn may start one is up to the gate (docs/rules.md).
 - The login of the claude CLI and of `gh` can be read, since both run in there.
 - Without the hub's own token a session can change its copy of the login into one that still looks like his, and the hub
-  takes that over. He would have to sign in again.
+  takes that over. Signing in again puts his own back.
 - A program `~/.local/bin` points at that is a single file in one of the folders is guarded until something outside puts a new
   file in its place, and again from the next session on.
