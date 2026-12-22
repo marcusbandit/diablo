@@ -19,11 +19,13 @@ import { NotifySwitch } from "./notify/NotifySwitch";
 import { useReadMarks } from "./notify/reading";
 import { useNotifications } from "./notify/store";
 import { PaletteButton, PaletteHost } from "./palette/Palette";
+import { Schedules } from "./schedules/Schedules";
 import { Search } from "./search/Search";
 import { SectionView } from "./Section";
 import { SpeakingSwitch } from "./Speaking";
 import { Standing } from "./Standing";
 import { Tasks } from "./Tasks";
+import { Settings } from "./settings/Settings";
 import { Usage } from "./Usage";
 import { runningIn, turnWords } from "./turns";
 import { useTurns } from "./useTurns";
@@ -157,6 +159,8 @@ export function Shell() {
       ? "Approvals"
       : route.view === "tasks"
         ? "Tasks"
+        : route.view === "schedules"
+          ? "Schedules"
         : route.view === "memory"
           ? "Memory"
           : route.view === "japanese"
@@ -167,6 +171,8 @@ export function Shell() {
                 ? "Devices"
                 : route.view === "character"
                   ? "Character"
+                  : route.view === "settings"
+                    ? "Settings"
                   : route.view === "intro"
                     ? "Introduction"
                     : route.view === "search"
@@ -179,11 +185,13 @@ export function Shell() {
   if (route.view === "approvals" && route.always) main = <Standing />;
   else if (route.view === "approvals") main = <Approvals onCount={setPendingCount} onOpenSection={goSection} />;
   else if (route.view === "tasks") main = <Tasks onActiveCount={setActiveTasks} />;
+  else if (route.view === "schedules") main = <Schedules />;
   else if (route.view === "memory") main = <Memory />;
   else if (route.view === "japanese") main = <Japanese />;
   else if (route.view === "usage") main = <Usage />;
   else if (route.view === "devices") main = <Devices />;
   else if (route.view === "character") main = <Character />;
+  else if (route.view === "settings") main = <Settings section={route.section} theme={theme} onTheme={toggleTheme} />;
   else if (route.view === "intro") main = <IntroAgain onClose={() => goSection(MAIN)} />;
   else if (route.view === "search") main = <Search route={route} rooms={sections ?? []} />;
   else if (!sections) main = <div className="page nod-page"><div className="empty-card">Reaching the hub</div></div>;
@@ -275,6 +283,12 @@ export function Shell() {
             </a>
           </li>
           <li>
+            <a href={routeHash({ view: "schedules" })} className={`nav-link ${route.view === "schedules" ? "on" : ""}`} title="Schedules">
+              <Icon name="calendar" size={16} />
+              <span className="nav-label">Schedules</span>
+            </a>
+          </li>
+          <li>
             <a
               href={routeHash({ view: "memory" })}
               className={`nav-link ${route.view === "memory" ? "on" : ""}`}
@@ -329,6 +343,10 @@ export function Shell() {
         </ul>
 
         <div className="sidefoot">
+          <a href={routeHash({ view: "settings" })} className={`sidelink ${route.view === "settings" ? "on" : ""}`} title="Settings">
+            <Icon name="settings" size={16} />
+            <span className="nav-label">Settings</span>
+          </a>
           <a href={routeHash({ view: "devices" })} className={`sidelink ${route.view === "devices" ? "on" : ""}`} title="Pair or revoke devices">
             <Icon name="devices" size={16} />
             <span className="nav-label">Devices</span>
