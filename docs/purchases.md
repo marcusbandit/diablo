@@ -64,18 +64,18 @@ search, fills the cart with `browser_act` and goes on to the last page before pa
 from there on it is code on the browser's machine that reads and presses.
 
 - **Reading** (`hub/parts/browser/box/till.py`). The total, the currency, the things in the cart, the delivery, the address and a line about paying again later
-  come off the page. Nothing is guessed: no total, two totals, a number that can be read in two ways, an amount above the total without a discount, a pay button
+  come off the page. Nothing is guessed: no total, two totals, a number that can be read in two ways, an amount above the total and the discounts together, a pay button
   that names another amount, two pay buttons that do not send the same form, a currency that does not fit the country, more than 30 things or a page
-  without https is an answer that says so, and he buys there himself. What stands under "You may also like" is not in the cart.
+  without https is an answer that says so, and he buys there himself. The tax in the total, a shipping total and a struck out price never pass for the total. What stands under "You may also like" is not in the cart.
 - **The card** shows the shop, the items, the total, the delivery with the address, and where it is paid when that is a payment service. It says so when the items do
   not add up to the total, and when the page shows no address. His yes stands for a sum over all of that and over where the button sends the order.
 - **Paying** (`box/shop.py`). The page is read again right before the press, and anything that moved asks again. His saved card is filled in, except its
   security code. A shop may lead on to a payment service, whose page is pressed on too when it wants the same sum. No page is pressed on twice, and nothing is
   pressed again after his card was typed in. Then the page is watched for the shop's own thanks, and only that counts as paid. A page with a
-  button that pays or a field for a card on it has not said thanks.
+  button or link that pays, a field for a card, or a word about a payment that was declined or still waits has not said thanks.
 - **His turn.** The security code, the bank's approval, a captcha, another total, or anything that is not understood after the press hands the page to him with
-  a card. After his answer the page is read once more. He did not pay only when it is still the very page he said yes to and nobody pressed its
-  button. A total he accepted there himself is what counts against his caps.
+  a card. After his answer the page is read once more. He did not pay only when it is still the very page he said yes to, nobody pressed, sent or
+  typed in a card frame there, and he answered the card. A total he accepted there himself is what counts against his caps.
 - **Unclear.** An order that nobody can tell the end of, also after the hub went down in the middle of it, is marked so, counts against his caps, stands in
   `purchase_status` and is never tried again.
 

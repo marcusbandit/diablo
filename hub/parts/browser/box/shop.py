@@ -80,7 +80,7 @@ PAGE = r"""() => {
   const codes = [], everything = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let node = everything.nextNode(); node && codes.length < 50; node = everything.nextNode()) {
     const parent = node.parentElement;
-    if (/\b(DKK|SEK|NOK|ISK|EUR|USD|GBP|CHF|PLN|CAD|AUD|NZD|SGD|HKD|MXN|TWD|BRL)\b|\b[A-Z]{1,2} ?\$/.test(node.data) && parent && !parent.closest('script,style,noscript,template,select,option,footer,header,nav,[role=listbox],[role=menu],[role=contentinfo],[role=banner]') && seen(parent)) codes.push(node.data.slice(0, 300));
+    if (/\b(DKK|SEK|NOK|ISK|EUR|USD|GBP|CHF|PLN|CAD|AUD|NZD|SGD|HKD|MXN|TWD|BRL)\b|\b[A-Z]{1,2} ?\$/.test(node.data) && parent && !parent.closest('script,style,noscript,template,select,option,[role=listbox],[role=menu]') && (/\b(prices?|priser(ne)?|preise|prix|precios|prijzen)\b/i.test(node.data) || !parent.closest('footer,header,nav,[role=contentinfo],[role=banner]')) && seen(parent)) codes.push(node.data.slice(0, 300));
   }
   const buttons = [...document.querySelectorAll('button,input[type=submit],input[type=image],[role=button],a[href]')].filter(each => seen(each));
   window.__buttons = buttons;

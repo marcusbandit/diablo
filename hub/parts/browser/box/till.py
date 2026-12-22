@@ -326,7 +326,7 @@ def made(page):
     items = things(every)
     out = {
         "total": total, "currency": currency(signs, page), "items": items, "subtotal": subtotal, "adds": not items or adds_up(items, rows, total, subtotal),
-        "delivery": comes(lines), "to": sent_to(lines, page.get("places") or [], {tidy(each) for each in page["heads"]}), "note": binds(lines), "button": button, "goes": page.get("goes") or "",
+        "delivery": comes(lines), "to": sent_to(lines, page.get("places") or [], {tidy(each) for each in (*page["heads"], page["button"])}), "note": binds(lines), "button": button, "goes": page.get("goes") or "",
     }
     return {**out, "digest": digest(page["host"], out)}
 

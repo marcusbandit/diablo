@@ -234,6 +234,12 @@ class InAShop(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((found["total"], found["currency"], found["button"], found["to"]), (12900, "DKK", "Gennemfør køb", "Alex Example, Example Street 12, 1234 Sometown"))
         self.assertEqual([tuple(each) for each in found["items"]], [("Bregne", 2, 9000), ("Mos", 1, 3900)])
         self.assertEqual((await self.window.buy("main", "pay", found["digest"]))["state"], "paid")
+        await self.window.open("main", "http://fern.example.org/dansk")
+        tab = await self.window.tab("main")
+        await tab.page.evaluate("document.body.insertAdjacentHTML('beforeend', '<footer>All prices are in SEK</footer>')")
+        with self.assertRaises(window.Trouble) as trouble:
+            await self.window.buy("main", "read")
+        self.assertEqual(trouble.exception.code, "no_currency")
         with self.assertRaises(window.Trouble) as trouble:
             await self.read("http://fern.example.org/step-only")
         self.assertEqual(trouble.exception.code, "no_pay_button")
