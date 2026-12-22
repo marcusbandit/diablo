@@ -463,7 +463,7 @@ async def _on_question_tap(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if question is not None:
             await refresh_card(question)
         return
-    if isinstance(tap[1], int) and hub_parts.ask("own card", question):
+    if isinstance(tap[1], int) and (hub_parts.ask("own card", question) or question.get("paired") and question.get("action")):
         try:
             told = await answer_card(question, tap[1])
         except questions.Problem as problem:

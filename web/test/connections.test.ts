@@ -1,7 +1,7 @@
 import type { ConnectionTool, Gate } from "@diablo/hub";
 import { describe, expect, test } from "bun:test";
 import { parseRoute, routeHash } from "../src/lib/route";
-import { joined, named, parted, shared } from "../src/views/connections/lists";
+import { named, parted, shared } from "../src/views/connections/lists";
 
 describe("connections", () => {
   test("a command line is split as a shell does", () => {
@@ -9,10 +9,6 @@ describe("connections", () => {
     expect(parted(`  run  'my notes' "a \\"b\\"" x\\ y '' `)).toEqual(["run", "my notes", 'a "b"', "x y", ""]);
     expect(parted("run 'open")).toBeNull();
     expect(parted("   ")).toEqual([]);
-  });
-
-  test("a command reads back as the line that makes it", () => {
-    for (const parts of [["run", "my notes", ""], ["a'b", 'c"d', "e\\f"], ["plain"]]) expect(parted(joined(parts))).toEqual(parts);
   });
 
   test("the gate of all tools is only named when they agree", () => {

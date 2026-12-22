@@ -109,6 +109,9 @@ export type TaskAsk = {
  * A question Diablo asked that still waits, with where it was asked: hub/questions.py public()
  * plus message, section and conv. `recommended` is one 0-based option index, or null.
  */
+/** What a yes covers, as the hub sends it. */
+export type Approval = { fields?: { label: string; value: string }[]; body?: string; cut?: boolean };
+
 export type Pending = Block & {
   id: string;
   header?: string;
@@ -123,6 +126,7 @@ export type Pending = Block & {
   section?: string | null;
   message?: number | null;
   conv?: string | null;
+  approval?: Approval | null;
 };
 
 export type PairCode = { code: string; expires_at: number; ttl: number; url: string; link: string };

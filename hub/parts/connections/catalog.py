@@ -18,6 +18,7 @@ TITLE_CHARS = 80
 DESCRIPTION_CHARS = 1000
 WORDS_CHARS = 300
 SCHEMA_CHARS = 20000
+RAW_CHARS = 5 * SCHEMA_CHARS
 TOOLS_MOST = 200
 DEPTH = 12
 SPOKEN_OF = ("description", "title")
@@ -86,6 +87,8 @@ def _shape(value, depth=0):
 def shape(schema):
     if not isinstance(schema, dict) or schema.get("type") != "object":
         return NO_INPUT
+    if len(json.dumps(schema)) > RAW_CHARS:
+        return ANY_INPUT
     try:
         found = _shape(schema)
     except Unfit:

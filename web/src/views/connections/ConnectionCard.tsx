@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { errorText, useHub } from "../../lib/hub";
 import { useToast } from "../../lib/toast";
 import { Icon } from "../../ui/Icon";
-import { GATES, named, shared, whereOf } from "./lists";
+import { GATES, named, shared } from "./lists";
 import { WORDS as W } from "./words";
 
 const TONES: Partial<Record<Connection["state"], string>> = { waiting: "warn", unanswered: "warn", problem: "fail", new: "info", off: "muted" };
@@ -164,7 +164,7 @@ export function ConnectionCard({ connection, onChange, onGone, onEdit }: { conne
       </div>
       {open || asking ? (
         <div className="plan-card-more">
-          <code className="link-where">{whereOf(connection)}</code>
+          <code className="link-where">{connection.shows}</code>
           {connection.problem ? (
             <p className="plan-run-error" role="status">
               {connection.problem}

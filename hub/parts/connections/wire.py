@@ -46,14 +46,22 @@ class Gone(Exception):
 
 
 class Deadline:
+    """The time and the room everything of one call shares."""
+
     def __init__(self, seconds):
         self.end = time.monotonic() + seconds
+        self.room = ANSWER_BYTES
 
     def left(self):
         left = self.end - time.monotonic()
         if left <= 0:
             raise Problem("slow")
         return left
+
+    def took(self, size):
+        self.room -= size
+        if self.room < 0:
+            raise Problem("large")
 
 
 def _number(text):
@@ -242,11 +250,8 @@ class Http(Link):
             raise Problem("strange")
 
     def _bytes(self, reply, deadline):
-        size = 0
         for chunk in reply.iter_raw():
-            size += len(chunk)
-            if size > ANSWER_BYTES:
-                raise Problem("large")
+            deadline.took(len(chunk))
             deadline.left()
             yield chunk
 
@@ -293,7 +298,7 @@ class Program(Link):
             raise Problem("no_program") from None
 
     def call(self, method, params, deadline):
-        if self.running is None or self.running.over:
+        if self.running is None or self.running.ended():
             self.open = False
         return super().call(method, params, deadline)
 
@@ -324,12 +329,14 @@ class Run:
         os.set_blocking(self.proc.stdin.fileno(), False)
         self.waiting = {}
         self.over = False
+        self.heard = time.monotonic()
         self.ending, self.writing = threading.Lock(), threading.Lock()
         threading.Thread(target=self._listen, daemon=True).start()
 
     def _listen(self):
         try:
             while line := self.proc.stdout.readline(ANSWER_BYTES + 1):
+                self.heard = time.monotonic()
                 if len(line) > ANSWER_BYTES:
                     break
                 try:
@@ -339,11 +346,15 @@ class Run:
                 number = message.get("id") if isinstance(message, dict) and "method" not in message else None
                 waits = self.waiting.get(number) if type(number) is int else None
                 if waits is not None:
-                    waits.put(message)
+                    waits.put((message, len(line)))
         finally:
             self.end()
             for each in list(self.waiting.values()):
-                each.put(None)
+                each.put((None, 0))
+
+    def ended(self):
+        """Whether it is over, also when something it started still holds its output open."""
+        return self.over or self.proc.poll() is not None
 
     def write(self, message, deadline):
         """Hands it a whole message. One that stops reading halfway is ended, since no other message could follow."""
@@ -355,12 +366,13 @@ class Run:
             with selectors.DefaultSelector() as ready:
                 ready.register(self.proc.stdin, selectors.EVENT_WRITE)
                 while sent < len(line):
-                    if self.over:
+                    if self.ended():
                         raise Problem("stopped")
                     if ready.select(min(deadline.left(), 0.5)):
                         with contextlib.suppress(BlockingIOError):
                             sent += os.write(self.proc.stdin.fileno(), line[sent:sent + 65536])
         except (OSError, ValueError):
+            self.end()
             raise Problem("stopped") from None
         finally:
             self.writing.release()
@@ -368,20 +380,32 @@ class Run:
                 self.end()
 
     def ask(self, message, deadline):
-        number = message["id"]
+        number, began = message["id"], time.monotonic()
         waits = self.waiting[number] = queue.Queue()
         try:
             self.write(message, deadline)
-            if self.over:
-                raise Problem("stopped")
-            answer = waits.get(timeout=deadline.left())
-        except queue.Empty:
-            raise Problem("slow") from None
+            answer, size = self._answer(waits, deadline)
+        except Problem as problem:
+            self.waiting.pop(number, None)
+            if problem.code == "slow" and self.heard < began and not self.waiting:
+                self.end()
+            raise
         finally:
             self.waiting.pop(number, None)
         if answer is None:
             raise Problem("stopped")
+        deadline.took(size)
         return answer
+
+    def _answer(self, waits, deadline):
+        while True:
+            gone = self.ended()
+            try:
+                return waits.get(timeout=min(deadline.left(), 0.5))
+            except queue.Empty:
+                if gone:
+                    self.end()
+                    raise Problem("stopped") from None
 
     def end(self):
         """Ends the program and everything it started, once."""

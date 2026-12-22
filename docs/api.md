@@ -517,7 +517,7 @@ went down under it; the same POST sends it again) or `held` (it waits until he s
 or the hub was away for more than 45 seconds). A line is gone once its reply is stored.
 `GET /v1/queue?section=<id>` lists them in order.
 `PUT /v1/queue/{client_id} {"text", "attachments", "held", "before"}` changes one that has not started:
-`now` with it sends it at once, `before` is the client id it goes in front of, or null for the last place. `DELETE` takes it back and `POST
+`now` with it sends it at once, a line the hub's token gave new words is that token's line from then on, `before` is the client id it goes in front of, or null for the last place. `DELETE` takes it back and `POST
 /v1/queue/{client_id}/now` sends it now. `POST /v1/queue/{client_id}/join` adds it to the typed reply being
 written with that persona: his line then has that reply's id in `meta.answered_by`. If that reply is over before
 the line is read, or cannot take it (the turn's id is then in `alone`), the line waits in its place again; 409 when no reply takes one. 409 once he is at it, 404 when there is none. The standby keeps no
@@ -690,7 +690,8 @@ to date, so a client that fetches the message later sees the current state.
   404 for an unknown id, 409 when it is already answered, cancelled or superseded, 410 when it
   expired, 400 for an option that does not exist, two picks on a single choice, or text where
   only options count, 423 when it comes from a locked desktop and the question is not harmless. 403 when it
-  comes with the hub's token and the question takes a device he paired, as the cards of connections do.
+  comes with the hub's token and the question takes a device he paired, as the cards of connections do
+  (`paired` on the block: draw all of its `approval` before you offer a yes).
   A failed turn puts the question back to pending.
 - A block's `quiet` lists the option indices that only mark it done, put it off or clear it (Done, In 10
   minutes and Dismiss on a reminder, Let it go on a held thread's card, No on an offer). A tap on those alone,
@@ -919,8 +920,9 @@ MCP servers the owner added (docs/connections.md, hub/parts/connections). Every 
 `{"kind": "connections"}`. A refusal is a 400 with the reason in plain words, and 403 when only a paired device may do it.
 No answer holds a key.
 
-- `GET /v1/connections` answers `{"connections": [{id, name, kind, url | command, auth, header, enabled, state, question,
-  problem, checked, has_key, tools}]}`. `kind` is `http` or `stdio`; `auth` is `none`, `bearer` or `header`. `state` is `on`, `off`,
+- `GET /v1/connections` answers `{"connections": [{id, name, kind, url | command, shows, auth, header, enabled, state, question,
+  problem, checked, has_key, tools}]}`. `kind` is `http` or `stdio`; `shows` is the
+  address or the command as the card shows it, with every sign nobody sees written out; `auth` is `none`, `bearer` or `header`. `state` is `on`, `off`,
   `problem` (with the words in `problem`), `new` (not looked at yet), `waiting` (a card asks for his yes) or `unanswered` (that
   card is gone). `question` is the card that waits: its first choice connects, its second removes. A tool is `{tool, title, description, gate, changed, print}` with `gate` `allow`, `ask` or `blocked`.
 - `POST /v1/connections` with `{name, url, auth, header?, secret?}` looks at the server and keeps it with its tools at
