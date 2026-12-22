@@ -365,6 +365,26 @@ _path = None
 MAIN_SOURCES = ("telegram", "fleet", "phone")
 
 
+def _meta(key):
+    """One key of a message's meta in SQL, NULL when the meta is no JSON, so an index over it can always be
+    built. SQLite uses such an index only for a query that spells the expression the same way."""
+    return f"(CASE WHEN json_valid(meta) THEN json_extract(meta, '$.{key}') END)"
+
+
+CLIENT_ID = _meta("client_id")
+CHAT = _meta("chat")
+NOT_WITHDRAWN = "(meta IS NULL OR NOT json_valid(meta) OR json_extract(meta, '$.superseded_by') IS NULL)"
+SECTION_OF = f"COALESCE({_meta('section')}, '')"
+PERSONA_OF = ("(CASE WHEN meta IS NOT NULL AND json_valid(meta)"
+              " AND lower(trim(COALESCE(json_extract(meta, '$.persona'), ''))) = 'milim' THEN 'milim' ELSE 'diablo' END)")
+
+_MESSAGE_INDEXES = f"""
+CREATE INDEX IF NOT EXISTS messages_client ON messages ({CLIENT_ID}) WHERE {CLIENT_ID} IS NOT NULL;
+CREATE INDEX IF NOT EXISTS messages_chat ON messages ({CHAT}) WHERE {CHAT} IS NOT NULL;
+CREATE INDEX IF NOT EXISTS messages_counted ON messages (source, {PERSONA_OF}, {SECTION_OF}) WHERE {NOT_WITHDRAWN};
+"""
+
+
 def _open(db_path):
     conn = sqlite3.connect(db_path, check_same_thread=False, timeout=15)
     conn.row_factory = sqlite3.Row
@@ -377,6 +397,7 @@ def _open(db_path):
     _keyed_by_lang(conn, "japanese_words", ("lang", "word"))
     _keyed_by_lang(conn, "japanese_cards", ("lang", "word", "how"))
     conn.commit()
+    conn.executescript(_MESSAGE_INDEXES)
     from . import history
 
     history.install(conn)
@@ -502,7 +523,7 @@ def written_since(first_message, first_fact):
 
 def _drop_unanswered(client_id, section, before):
     rows = _conn.execute(
-        "SELECT id, role FROM messages WHERE id < ? AND json_extract(meta, '$.client_id') = ?"
+        f"SELECT id, role FROM messages WHERE id < ? AND {CLIENT_ID} = ?"
         " AND json_extract(meta, '$.section') IS ?",
         (before, client_id, section),
     ).fetchall()
@@ -673,7 +694,7 @@ def reply_by_client_id(client_id):
     """The newest stored reply to the line a client sent with this id, or None."""
     with _lock:
         row = _conn.execute(
-            "SELECT id, meta FROM messages WHERE role = 'assistant' AND json_extract(meta, '$.client_id') = ?"
+            f"SELECT id, meta FROM messages WHERE role = 'assistant' AND {CLIENT_ID} = ?"
             " ORDER BY id DESC LIMIT 1",
             (str(client_id),),
         ).fetchone()
@@ -703,7 +724,7 @@ def by_client_id(client_id, section):
     with _lock:
         rows = _conn.execute(
             f"SELECT {MESSAGE} FROM messages"
-            " WHERE json_extract(meta, '$.client_id') = ? AND json_extract(meta, '$.section') = ?"
+            f" WHERE {CLIENT_ID} = ? AND json_extract(meta, '$.section') = ?"
             " ORDER BY id ASC",
             (str(client_id), section),
         ).fetchall()
@@ -729,7 +750,8 @@ def messages_since(since, limit=500):
     """Every stored message from since on, oldest first, across every source and conversation."""
     with _lock:
         rows = _conn.execute(
-            f"SELECT {MESSAGE} FROM messages WHERE ts >= ? ORDER BY id DESC LIMIT ?",
+            f"SELECT {MESSAGE} FROM messages WHERE id IN"
+            " (SELECT id FROM messages WHERE ts >= ? ORDER BY +id DESC LIMIT ?) ORDER BY id DESC",
             (since, limit),
         ).fetchall()
     return _message_rows(reversed(rows))
@@ -1146,7 +1168,7 @@ def chat_messages(chat_id, limit=100):
     with _lock:
         rows = _conn.execute(
             f"SELECT {MESSAGE} FROM messages"
-            " WHERE json_extract(meta, '$.chat') = ? ORDER BY id ASC LIMIT ?",
+            f" WHERE {CHAT} = ? ORDER BY id ASC LIMIT ?",
             (chat_id, limit),
         ).fetchall()
     return _message_rows(rows)
@@ -2280,9 +2302,6 @@ def _folded():
         _folding = _conn
 
 
-NOT_WITHDRAWN = "(meta IS NULL OR NOT json_valid(meta) OR json_extract(meta, '$.superseded_by') IS NULL)"
-
-
 def _shown(hidden_sections):
     """Lines an edit withdrew and lines of deleted sections stay out of the history."""
     where, args = NOT_WITHDRAWN, []
@@ -2299,7 +2318,7 @@ def flight_replies(since, hidden_sections=(), limit=200):
     with _lock:
         rows = _conn.execute(
             f"SELECT id, ts, meta FROM messages WHERE role = 'assistant' AND ts >= ? AND meta LIKE '%\"flight\"%' AND {where}"
-            " ORDER BY id DESC LIMIT ?",
+            " ORDER BY +id DESC LIMIT ?",
             (since, *args, limit),
         ).fetchall()
     out = []
@@ -2311,10 +2330,6 @@ def flight_replies(since, hidden_sections=(), limit=200):
         if isinstance(meta, dict):
             out.append((row["id"], row["ts"], meta))
     return out
-
-
-PERSONA_OF = ("(CASE WHEN meta IS NOT NULL AND json_valid(meta)"
-              " AND lower(trim(COALESCE(json_extract(meta, '$.persona'), ''))) = 'milim' THEN 'milim' ELSE 'diablo' END)")
 
 
 def history(before=0, limit=60, words=(), sources=(), after=0, hidden_sections=(), persona=None):
@@ -2344,23 +2359,21 @@ def history(before=0, limit=60, words=(), sources=(), after=0, hidden_sections=(
     return messages
 
 
-def history_channels(hidden_sections=()):
-    """How many messages each channel holds, counted the way history() shows them."""
-    where, args = _shown(hidden_sections)
+def history_counts(hidden_sections=()):
+    """How many messages each channel and each persona's history holds, counted the way history() shows
+    them: (channels, personas), read from the index messages_counted alone."""
+    hidden = {str(section) for section in hidden_sections}
     with _lock:
-        rows = _conn.execute(f"SELECT source, COUNT(*) FROM messages WHERE {where} GROUP BY source", args).fetchall()
-    return {row[0] or "": row[1] for row in rows}
-
-
-def history_personas(hidden_sections=()):
-    """How many messages each persona's history holds, counted the way history() shows them."""
-    where, args = _shown(hidden_sections)
-    with _lock:
-        rows = _conn.execute(f"SELECT {PERSONA_OF}, COUNT(*) FROM messages WHERE {where} GROUP BY 1", args).fetchall()
-    counts = dict.fromkeys(personas.PERSONAS, 0)
-    for persona, count in rows:
-        counts[personas.of(persona)] += count
-    return counts
+        rows = _conn.execute(
+            f"SELECT source, {PERSONA_OF}, {SECTION_OF}, COUNT(*) FROM messages WHERE {NOT_WITHDRAWN}"
+            f" GROUP BY source, {PERSONA_OF}, {SECTION_OF}"
+        ).fetchall()
+    channels, by_persona = {}, dict.fromkeys(personas.PERSONAS, 0)
+    for source, persona, section, count in rows:
+        if section not in hidden:
+            channels[source or ""] = channels.get(source or "", 0) + count
+            by_persona[personas.of(persona)] += count
+    return channels, by_persona
 
 
 def stamp_personas(pairs):
