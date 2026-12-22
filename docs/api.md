@@ -836,6 +836,36 @@ A client attaches files to a message by uploading each one first, then naming th
 Files live in `files/` next to the database (`DIABLO_HUB_FILES` moves them) and go after 90 days.
 The standby hub does not mirror them and refuses uploads while it serves.
 
+## Interfaces and models
+
+An interface is the way to a model: `claude` (Claude Code on the hub's box, the default), `default` (the
+provider in `llm_base_url`, `llm_api_key` and `llm_model`), or a provider kept under `provider.<id>.*`:
+`openrouter`, `openai`, `gemini`, `groq`, `mistral`, `ollama`, and any other with a stored `base_url`.
+hub/brainlist.py, served by hub/brainroutes.py.
+
+- `GET /v1/brain` answers `{backend, interface, model, name, effort, router, describe}`. With `router` true (Auto)
+  the hub picks the model for each message, and `model` is what it uses with Auto off.
+- `PUT /v1/brain {"interface"?, "model"?, "effort"?, "auto"?}` stores a pick and answers the same as the GET. It
+  counts from the next message. Picking a Claude Code model turns Auto off, so that model answers every line;
+  `"auto": true` turns it back on. A provider's model has to give one real reply first: 502 and nothing changes when
+  it does not. 409 for an interface with no key, and for a level alone while Auto picks it; 400 for a level the
+  model does not take. `backend` (`claude` or `api`) still works in place of `interface`. Clients get a `brain` event.
+- `GET /v1/brain/models/{interface}` answers `{interface, models: [{id, name, levels, default_level, more}]}`.
+  Claude Code tells its own list; a provider's comes from its `/models`, without what cannot chat or use tools.
+  `levels` is empty for a model that takes none, and `more` marks the older ones. Lists are kept for an hour,
+  `?refresh=true` reads one again. 400 for a refused key, 409 without one, 502 for a provider that does not answer.
+- `GET /v1/brain/choices` is the GET above with `interfaces`, `parts` and `fallbacks`. No provider is asked. An
+  interface has `ready` and, when it is not, `problem`: `not_installed`, `signed_out`, `no_key` or `no_address`. `key`
+  and `address_key` name the settings to write; `key_set` says whether there is a key, which is never sent.
+- `PUT /v1/brain/parts/{id} {"model", "effort"?}` gives one part its own Claude Code model: the router's tiers and
+  spoken lines (group `auto`), and mail, scheduled tasks and the rest (group `work`). An empty body puts the default
+  back. A part with `can_follow` and no `model` runs on whatever answers the chat.
+- `PUT /v1/brain/fallbacks/{failed|signed_out} {"interface", "model"}` says who answers when a Claude turn fails, and
+  while Claude waits for a sign-in. It has to give a real reply first. An empty body means nobody.
+
+The api brain thinks as hard as `brain.api.effort` says, `low` unless changed. A model that refuses a reasoning
+level is asked again without one.
+
 ## Scheduled tasks
 
 `POST /v1/scheduled {"text", "client_id"}` is for the reminder service on the main hub: it runs `text` as

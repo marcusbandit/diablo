@@ -11,6 +11,38 @@ class LLMError(RuntimeError):
 
 
 RANKS = ("imp", "fiend", "baron", "viscount", "marquis", "duke", "lord")
+# The provider kept in llm_base_url, llm_api_key and llm_model; every other one is provider.<name>.*.
+DEFAULT_PROVIDER = "default"
+KEYLESS = ("ollama",)
+_PLAIN = {"base_url": "llm_base_url", "api_key": "llm_api_key", "model": "llm_model"}
+
+
+def provider_key(name, field):
+    """The setting that holds a provider's base_url, api_key or model."""
+    return _PLAIN[field] if name == DEFAULT_PROVIDER else f"provider.{name}.{field}"
+
+
+def provider():
+    """The provider he picked for the api brain."""
+    return str(settings.get("brain.api.provider") or "").strip() or DEFAULT_PROVIDER
+
+
+def model_of(name):
+    return str(settings.get(provider_key(name, "model")) or "")
+
+
+def effort():
+    """How hard the api brain thinks."""
+    return str(settings.get("brain.api.effort") or "low")
+
+
+def chosen():
+    """base, key and model id of the api brain he picked."""
+    return resolve_brain(f"{provider()}|{model_of(provider())}")
+
+
+def headers(key):
+    return {"Authorization": f"Bearer {key}"} if key else {}
 
 
 def resolve_brain(requested):
@@ -18,8 +50,9 @@ def resolve_brain(requested):
 
     A rank name resolves through the rank.<name> setting, an unset rank falls
     to the default provider settings. "provider|model-id" resolves
-    provider.<name>.base_url and provider.<name>.api_key from settings. A plain
-    model id rides the default provider.
+    provider.<name>.base_url and provider.<name>.api_key from settings, and
+    "default|model-id" is the default provider. A plain model id rides the
+    default provider too.
     """
     name = str(requested or "").strip()
     if name in RANKS:
@@ -27,16 +60,22 @@ def resolve_brain(requested):
     if not name:
         return (settings.get("llm_base_url").rstrip("/"), settings.get("llm_api_key"), settings.get("llm_model"))
     if "|" in name:
-        provider, _, model_id = name.partition("|")
-        base = settings.get(f"provider.{provider}.base_url")
-        key = settings.get(f"provider.{provider}.api_key")
-        if not base or not key:
-            raise LLMError(f"unknown provider: {provider}")
+        named, _, model_id = name.partition("|")
+        base = settings.get(provider_key(named, "base_url"))
+        key = settings.get(provider_key(named, "api_key"))
+        if not base or not key and named not in (*KEYLESS, DEFAULT_PROVIDER):
+            raise LLMError(f"unknown provider: {named}")
         return (base.rstrip("/"), key, model_id)
     return (settings.get("llm_base_url").rstrip("/"), settings.get("llm_api_key"), name)
 
 
-def chat(messages, tools=None, temperature=0.6, model=None, brain=None):
+def _refuses_effort(response):
+    return response.status_code in (400, 422) and "reasoning" in response.text.lower()
+
+
+def chat(messages, tools=None, temperature=0.6, model=None, brain=None, effort=None, timeout=TIMEOUT_SECONDS):
+    """One answer from an OpenAI-compatible provider, thinking as hard as effort says, else as he set it.
+    A model that takes no reasoning level is asked again without one."""
     if brain:
         base, key, default_model = brain
     else:
@@ -44,14 +83,15 @@ def chat(messages, tools=None, temperature=0.6, model=None, brain=None):
         key = settings.get("llm_api_key")
         default_model = settings.get("llm_model")
     chosen = model or default_model
-    payload = {"model": chosen, "messages": messages, "temperature": temperature, "reasoning_effort": "low"}
+    payload = {"model": chosen, "messages": messages, "temperature": temperature,
+               "reasoning_effort": effort or settings.get("brain.api.effort") or "low"}
     if tools:
         payload["tools"] = tools
-    headers = {"Authorization": f"Bearer {key}"}
     try:
-        response = httpx.post(
-            f"{base}/chat/completions", json=payload, headers=headers, timeout=TIMEOUT_SECONDS
-        )
+        response = httpx.post(f"{base}/chat/completions", json=payload, headers=headers(key), timeout=timeout)
+        if _refuses_effort(response):
+            del payload["reasoning_effort"]
+            response = httpx.post(f"{base}/chat/completions", json=payload, headers=headers(key), timeout=timeout)
     except httpx.HTTPError as exc:
         usage.record_chat(base, chosen, None, ok=False)
         raise LLMError(f"chat request failed: {exc}") from exc
