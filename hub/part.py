@@ -69,6 +69,9 @@ def check(name, fn, label):
 
 WORDS = "words"
 
+READ, ACT, SPEAK, MONEY, PUBLISH, SIGN_IN = "read", "act", "speak", "money", "publish", "sign_in"
+DOES = (READ, ACT, SPEAK, MONEY, PUBLISH, SIGN_IN)
+
 
 @dataclass(frozen=True, kw_only=True)
 class Tool:
@@ -90,8 +93,20 @@ class Tool:
                of the arguments, or WORDS for a tool that keeps what its `text` and `tags` say
     desk       what his desktop must be able to do for it, such as ("windows", "input"): it is off once the
                desktop said it has not got one of them (hub/deskcan.py)
+    does       what a call of it does, which decides whether he is asked first (hub/gate.py):
+               READ     looks something up, or shows or tells him something in his own apps
+               ACT      changes something of his: a setting, a list, a light, a file, a window
+               SPEAK    says something to somebody else: a mail, a message, a call the hub speaks in
+               MONEY    spends his money, or binds him to
+               PUBLISH  puts something where others can see it
+               SIGN_IN  signs in as him, or hands somebody an access to what is his
+    to         whom or what it reaches: the name of an argument, or a function of the arguments. With it he may answer
+               Always, which holds for this tool and exactly that one
+    card       names a function of the arguments, "module:function", for a card that says it better than the arguments as
+               they are: a dict with question, and header, fields and body as it needs them
+    asks       it asks him by itself and runs only what he said yes to there, so the gate lets it through
 
-    private and locked may be a function of the arguments, for a tool that is one thing or the other by what it is asked."""
+    private, locked and does may be a function of the arguments, for a tool that is one thing or the other by what it is asked."""
 
     name: str
     run: str
@@ -107,6 +122,10 @@ class Tool:
     approved: bool = False
     guests: object = False
     desk: tuple = ()
+    does: object = ""
+    to: object = ""
+    card: str = ""
+    asks: bool = False
     order: int = 100000
     package: str = "hub"
 
@@ -119,6 +138,10 @@ class Tool:
     def spec(self):
         listed = self.module().TOOLS
         return next(spec for spec in (listed() if callable(listed) else listed) if spec["name"] == self.name)
+
+    def card_of(self, arguments):
+        module, _, name = self.card.partition(":")
+        return getattr(importlib.import_module(module, self.package), name)(arguments)
 
     def offered_to(self, brain, persona=""):
         return self.brain in ("", brain) and (not self.persona or self.persona == persona)

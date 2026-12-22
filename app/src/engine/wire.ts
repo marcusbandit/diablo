@@ -121,6 +121,7 @@ export type Question = Block & {
   approval?: Approval | null;
   /** Only a device he paired may answer it, and only when it shows everything. */
   paired?: boolean;
+  exact?: boolean;
   quiet?: number[];
 };
 

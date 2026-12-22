@@ -7,13 +7,14 @@ import uuid
 
 import httpx
 
-from . import character, db, deliver, devices, lockguard, memory, owner, personas, questions, streamer, talk, tasks, toolcall
+from . import db, deliver, devices, lockguard, memory, owner, personas, questions, talk, tasks, toolcall
 from .config import get_config
 
 logger = logging.getLogger("diablo.mcp")
 
 DB_PATH = os.environ.get("DIABLO_HUB_DB", os.path.expanduser("~/diablo-hub/diablo.db"))
 SERVER_INFO = {"name": "diablo", "version": "2.0"}
+GATE_S = 180
 LOADED_META = {"anthropic/alwaysLoad": True}
 TOOLS = owner.fill_all([
     {
@@ -302,20 +303,37 @@ def notify_tool(arguments):
     return notify(arguments.get("text"))
 
 
+def run_in_hub(name, arguments, post=None):
+    """A call that needs his yes runs in the hub, which asks him, keeps the yes and spends it."""
+    post = post or httpx.post
+    body = {"tool": name, "arguments": arguments, "conv": os.environ.get("DIABLO_CONVERSATION") or "main", "guard": guard_conv(),
+            "message": turn_message(), "workspace": os.environ.get("DIABLO_WORKSPACE") or "", **asker()}
+    try:
+        response = post(f"{devices.public_url()}/v1/gate/run", headers={"X-Diablo-Token": str(get_config().get("hub_token") or "")}, json=body,
+                        timeout=GATE_S)
+    except (httpx.ConnectError, httpx.ConnectTimeout) as error:
+        return f"not run: the hub cannot be reached to ask him ({error})"
+    except httpx.HTTPError as error:
+        return f"the hub did not say how it went ({type(error).__name__}). It may have been done all the same, so do not repeat it before you looked."
+    if response.status_code != 200:
+        raise RuntimeError(f"the hub answered {response.status_code}")
+    data = response.json()
+    if data.get("failed"):
+        raise RuntimeError(data.get("text"))
+    return data.get("text")
+
+
 def caller():
     """This session's turn, and its ways to the hub it runs beside."""
     conv, guard = os.environ.get("DIABLO_CONVERSATION") or "main", guard_conv()
     return toolcall.Call(brain="session", conv=conv, guard=guard, persona=os.environ.get("DIABLO_PERSONA"), message=turn_message(),
                          workspace=os.environ.get("DIABLO_WORKSPACE") or "", spoken=bool(lockguard.armed(guard).get("spoken")),
                          ask=ask_through_hub, ask_card=lambda card, ttl_s: hub_question(card, conv, ttl_s),
-                         save_task=save_task, write_fact=write_fact)
+                         save_task=save_task, write_fact=write_fact, hub=run_in_hub)
 
 
 def call(name, arguments):
-    refused = toolcall.off(name) or (
-        lockguard.refusal(name, guard_conv(), "mcp", arguments) or character.refusal(name, guard_conv(), arguments, "mcp")
-        or streamer.refusal(name, guard_conv(), arguments, "mcp"))
-    return refused or toolcall.run(name, arguments, caller())
+    return toolcall.held(name, guard_conv(), arguments, "mcp") or toolcall.run(name, arguments, caller())
 
 
 def handle(request):

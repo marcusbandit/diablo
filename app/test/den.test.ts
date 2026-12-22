@@ -72,6 +72,13 @@ describe("lettered choices", () => {
     expect(simple(fromQuestion(question("q1", { options: [{ label: "A label that is far too long to be a chip" }, { label: "No" }] })))).toBe(false);
   });
 
+  test("one tap never sends a text the row does not show", () => {
+    const sends = (body: string) =>
+      simple(fromQuestion(question("q1", { exact: true, approval: { fields: [{ label: "To", value: "Alex Example" }], body, cut: false, approve: 0, always: true, kind: "speak", target: "kettle_send", scope: "" } })));
+    expect(sends("")).toBe(true);
+    expect(sends("Tea at four?")).toBe(false);
+  });
+
   test("one tap never covers what the row does not show", () => {
     const paired = (fields: { label: string; value: string }[], body = "") =>
       simple(fromQuestion(question("q1", { paired: true, approval: { fields, body, cut: false, approve: 0, always: false, kind: "", target: "", scope: "" } })));

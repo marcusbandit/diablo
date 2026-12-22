@@ -7,9 +7,11 @@ blanket yes: a rule always names its target, and only the kinds below and those 
 
     merge_pr      merge pull requests in one repo, target owner/name
     send_mail     send mail to one address
+    speak, publish, sign_in     one tool of the hub with exactly one it reaches, target the tool and detail that
+                  one: a person, a site, a service (hub/gate.py). Money has none
 
-The brain may attach these two to a question it asks (ASKED); a part's kinds come from the part's
-own code only. A later approval that matches an active rule is approved without
+The brain may attach the first two to a question it asks (ASKED); a part's kinds come from the part's
+own code only, and those of a tool from the gate. A later approval that matches an active rule is approved without
 asking, counts as a use of that rule, and is recorded with the line because() gives. Rules are
 listed and revoked through /v1/approvals/rules; a revoked rule stays in the table, so the record
 of what it allowed survives.
@@ -19,12 +21,14 @@ import re
 import time
 from email.utils import parseaddr
 
-from . import db
+from . import db, tools
+from .part import PUBLISH, SIGN_IN, SPEAK
 from .parts import PARTS
 
 ASKED = ("merge_pr", "send_mail")
 GRANTS = {grant.kind: grant for part in PARTS for grant in part.grants}
-KINDS = (*ASKED, *GRANTS)
+CALLS = (SPEAK, PUBLISH, SIGN_IN)
+KINDS = (*ASKED, *CALLS, *GRANTS)
 NAME_CHARS = 80
 DETAIL_CHARS = 60
 REPO_RE = re.compile(r"^[a-z0-9_.-]+/[a-z0-9_.-]+$")
@@ -64,6 +68,10 @@ def scope(kind, target, detail=""):
     kind = str(kind or "").strip()
     if kind not in KINDS:
         return None
+    if kind in CALLS:
+        target, detail = str(target or ""), str(detail or "")
+        whole = detail == _flat(detail, NAME_CHARS) and detail.isprintable() and detail.lower() not in BLANKET
+        return (kind, target, detail) if tools.BY_NAME.get(target) and detail and whole else None
     detail = _flat(detail, DETAIL_CHARS).lower()
     if kind == "merge_pr":
         target, detail = repo(target), ""
@@ -180,6 +188,9 @@ def listing(revoked=False):
 WORDS = {
     "merge_pr": "Merge pull requests in {target}",
     "send_mail": "Send mail to {name}",
+    SPEAK: "Write to {name} with {tool}",
+    PUBLISH: "Publish on {name} with {tool}",
+    SIGN_IN: "Sign in to {name} with {tool}",
     "because": "Approved because you said always on {day}.",
 }
 
@@ -189,7 +200,8 @@ def label(kind, target, detail="", name=""):
     template = GRANTS[kind].words if kind in GRANTS else WORDS.get(kind)
     if template is None:
         return f"{kind} on {target}"
-    text = template.format(target=target, name=name or target, detail=detail.replace("-", " "))
+    tool = tools.BY_NAME.get(target) if kind in CALLS else None
+    text = template.format(target=target, name=name or target, detail=detail.replace("-", " "), tool=tool.label if tool else target)
     return text[:1].upper() + text[1:]
 
 
