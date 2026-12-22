@@ -23,44 +23,30 @@ appId: com.marcusrosado.diablo.next
     timeout: 20000
 - takeScreenshot: 03-paired
 - tapOn: "Get started"
+- extendedWaitUntil:
+    visible: "Talk to Diablo"
+    timeout: 20000
 - waitForAnimationToEnd
 - takeScreenshot: 04-home
-- openLink: diablo-next:///needs
+- tapOn: "Open menu"
 - waitForAnimationToEnd
-- takeScreenshot: 05-needs-you
-- openLink: diablo-next:///work
-- waitForAnimationToEnd
-- takeScreenshot: 06-work
-- openLink: diablo-next:///reminders
+- takeScreenshot: 04-menu
+- tapOn: "Reminders"
+- extendedWaitUntil:
+    visible: "Reminders"
+    timeout: 5000
 - waitForAnimationToEnd
 - takeScreenshot: 07-reminders
-- openLink: diablo-next:///groceries
-- waitForAnimationToEnd
-- takeScreenshot: 08-groceries
-- openLink: diablo-next:///meals
-- waitForAnimationToEnd
-- takeScreenshot: 09-meals
-- openLink: diablo-next:///workout
-- waitForAnimationToEnd
-- takeScreenshot: 10-workout
-- openLink: diablo-next:///practice
-- waitForAnimationToEnd
-- takeScreenshot: 11-japanese
-- openLink: diablo-next:///calendar
-- waitForAnimationToEnd
-- takeScreenshot: 12-calendar
-- openLink: diablo-next:///usage
-- waitForAnimationToEnd
-- takeScreenshot: 13-usage
-- openLink: diablo-next:///memory
-- waitForAnimationToEnd
-- takeScreenshot: 14-memory
-- openLink: diablo-next:///settings
-- waitForAnimationToEnd
-- takeScreenshot: 15-settings
-- openLink: diablo-next:///settings/voice
-- waitForAnimationToEnd
-- takeScreenshot: 16-settings-voice
-- openLink: diablo-next:///settings/app
-- waitForAnimationToEnd
-- takeScreenshot: 17-settings-app
+- runFlow: { file: page.yaml, env: { PAGE: "needs", SEES: "Needs you", SHOT: "05-needs-you" } }
+- runFlow: { file: page.yaml, env: { PAGE: "work", SEES: "Work", SHOT: "06-work" } }
+- runFlow: { file: page.yaml, env: { PAGE: "groceries", SEES: "Groceries", SHOT: "08-groceries" } }
+- runFlow: { file: page.yaml, env: { PAGE: "meals", SEES: "Meals", SHOT: "09-meals" } }
+- runFlow: { file: page.yaml, env: { PAGE: "workout", SEES: "Workout", SHOT: "10-workout" } }
+- runFlow: { file: page.yaml, env: { PAGE: "practice", SEES: "Japanese", SHOT: "11-japanese" } }
+- runFlow: { file: page.yaml, env: { PAGE: "calendar", SEES: "Calendar", SHOT: "12-calendar" } }
+- runFlow: { file: page.yaml, env: { PAGE: "usage", SEES: "Usage", SHOT: "13-usage" } }
+- runFlow: { file: page.yaml, env: { PAGE: "memory", SEES: "What I know", SHOT: "14-memory" } }
+- runFlow: { file: page.yaml, env: { PAGE: "settings", SEES: "Settings", SHOT: "15-settings" } }
+- runFlow: { file: page.yaml, env: { PAGE: "settings/voice", SEES: "Voice cues", SHOT: "16-settings-voice" } }
+- runFlow: { file: page.yaml, env: { PAGE: "settings/app", SEES: "Version", SHOT: "17-settings-app" } }
+- runFlow: { file: page.yaml, env: { PAGE: "trip", SEES: "Talk to Diablo", SHOT: "18-android-page" } }

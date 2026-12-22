@@ -91,6 +91,7 @@ function Pair() {
         accessibilityLabel={S.welcome.pair}
         autoCapitalize={/[:/]/.test(code) ? "none" : "characters"}
         autoCorrect={false}
+        lineBreakModeIOS="head"
         onSubmitEditing={() => code.trim() && void engine.pairFrom(code.trim())}
         style={{ height: 56, borderRadius: radius.field, backgroundColor: color.raised, borderWidth: 1, borderColor: color.line, paddingHorizontal: space(4), color: color.text, fontFamily: font.body, fontSize: 20, letterSpacing: 2, textAlign: "center" }}
       />

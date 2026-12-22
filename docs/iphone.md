@@ -8,7 +8,7 @@ screens; what only Android lets an app do is left out.
 | Left out | Why |
 |---|---|
 | His face over other apps, holding the power button | iOS lets no app draw over another or take the assistant's place |
-| Wake by name, the voice page, reading replies aloud | They run in the Android module `app/modules/diablo-assist`. The microphone on the iPhone's keyboard still writes what is said |
+| Wake by name, the voice page, reading replies aloud | They run in the Android module `app/modules/diablo-assist`. The microphone on the iPhone's keyboard still writes what is said. Talking to him is #1068 |
 | Health and location, Google Health | They read Health Connect, which is Android's |
 | Trips, calls by name, the bedtime nudge, the hook audit, `phone_command` | iOS shows an app neither other apps' notifications nor what is installed |
 | Updating itself | TestFlight does it |
@@ -20,7 +20,7 @@ link cannot open one either. A new screen that needs an Android module goes on t
 ## In CI
 
 `.github/workflows/iphone.yml` builds the app for the simulator, starts it there, pairs it with
-`web/dev/fakehub.py` and takes a picture of each main screen (`app/ios-test/main.yaml`). The pictures are the
+`web/dev/fakehub.py`, opens each main screen, waits for its title and takes a picture (`app/ios-test/`). The pictures are the
 run's artifact `iphone-screens`. It runs on a pull request that touches the iPhone's own files and on main
 for any change to `app/`. The native build takes a while, so the built app is cached under a
 fingerprint of everything native, and a change to the screens only swaps the JavaScript in it.
