@@ -1,10 +1,10 @@
 # Opens one page by its link, PAGE, and takes its picture once the words that page shows are there.
-# iOS asks whether the link may open Diablo, a moment after it is sent.
+# ios-shots.sh approves the links; should iOS ask all the same, this says yes.
 appId: com.marcusrosado.diablo.next
 ---
 - openLink: ${PAGE}
 - repeat:
-    times: 15
+    times: 5
     while:
       notVisible: ${SEES}
     commands:
@@ -15,7 +15,7 @@ appId: com.marcusrosado.diablo.next
             - tapOn: "Open"
 - extendedWaitUntil:
     visible: ${SEES}
-    timeout: 60000
+    timeout: 180000
 - assertNotVisible: "Open in .Diablo.."
 - waitForAnimationToEnd
 - takeScreenshot: ${SHOT}

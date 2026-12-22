@@ -16,6 +16,14 @@ want = sys.argv[1]
 found = [d for runtime, devices in sorted(json.load(sys.stdin)["devices"].items()) if "iOS" in runtime for d in devices if d["name"].startswith(want)]
 print(found[-1]["udid"] if found else "")' "$want")
 [ -n "$id" ] || { echo "ios-shots.sh: no simulator called $want" >&2; exit 1; }
+# Diablo's links are approved before the simulator starts. Asked about one, it takes a minute or more
+# to pass it on after "Open".
+xcrun simctl shutdown "$id" 2>/dev/null || true
+prefs="$HOME/Library/Developer/CoreSimulator/Devices/$id/data/Library/Preferences"
+mkdir -p "$prefs"
+for scheme in diablo diablo-next; do
+  /usr/libexec/PlistBuddy -c "Add :com.apple.CoreSimulator.CoreSimulatorBridge-->$scheme string com.marcusrosado.diablo.next" "$prefs/com.apple.launchservices.schemeapproval.plist" 2>/dev/null || true
+done
 xcrun simctl boot "$id" 2>/dev/null || true
 xcrun simctl bootstatus "$id" -b >/dev/null
 echo "$(date +%T) the simulator is up"

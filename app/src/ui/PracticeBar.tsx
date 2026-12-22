@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, Text, TextInput, View } from "react-native";
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
 
 import { type Io, type IoKey, type Mic } from "../practiceIO";
@@ -45,6 +45,7 @@ function Switch({ label, on, can, ink, icon, onPress }: { label: string; on: boo
 }
 
 export function IoSwitches({ io, can, flip }: { io: Io; can: { say: boolean; hear: boolean }; flip: (key: IoKey) => void }) {
+  if (Platform.OS === "ios" && !can.say && !can.hear) return null;
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2) }}>
       <Switch label={T.listening} on={io.listening && can.say} can={can.say} ink={state.listening} icon={(ink) => <Speaker ink={ink} />} onPress={() => flip("listening")} />

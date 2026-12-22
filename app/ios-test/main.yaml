@@ -47,6 +47,7 @@ appId: com.marcusrosado.diablo.next
 - runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///meals", SEES: "Meals", SHOT: "09-meals" } }
 - runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///workout", SEES: "Workout", SHOT: "10-workout" } }
 - runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///practice", SEES: "Japanese", SHOT: "11-japanese" } }
+- runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///practice-settings", SEES: "Practice", SHOT: "11-practice-settings" } }
 - runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///calendar", SEES: "Calendar", SHOT: "12-calendar" } }
 - runFlow: { file: page.yaml, env: { PAGE: "diablo:///usage", SEES: "Usage", SHOT: "13-usage" } }
 - runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///memory", SEES: "What I know", SHOT: "14-memory" } }
