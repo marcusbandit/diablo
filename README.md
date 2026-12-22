@@ -11,6 +11,7 @@ signed in on the hub, or any OpenAI compatible API.
 - `python3` 3.11 or newer, `git`, `curl` and `unzip`.
 - [uv](https://docs.astral.sh/uv/), which installs Python 3.12 and the hub's packages:
   `curl -LsSf https://astral.sh/uv/install.sh | sh`
+- `bubblewrap`, so the shell of the brain runs without the hub's keys (docs/shell.md): `sudo apt install bubblewrap`.
 - [bun](https://bun.sh), which builds the web app: `curl -fsSL https://bun.sh/install | bash`
 - A brain: [Claude Code](https://claude.com/claude-code) signed in on that machine, or the base
   URL, model name and key of an OpenAI compatible API.

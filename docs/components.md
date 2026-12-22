@@ -258,6 +258,7 @@ reference, `".file:name"` in the same folder:
   - `mail came`, `async (row, headers, body, verified, spam)`, and `mail looked`, `async ()`: a mail was read, and a look at his mail is over (hub/parts/mail/mailbox.py).
   - `coaching`, `()`, `practice words`, `()`, and `language practised`, `()`: whether a lesson is running, the words he can be asked, and the code of the language he practises.
   - `opening line`, `(line, text, rng)`: the prepared first line of a reply, opened with a word he has learned.
+  - `kept from his shell`, `()`: folders with keys of the part, which a session shut in by hub/sandbox.py does not see.
   - `tool guards`, `()`: a PreToolUse entry the part puts in front of a claude session's tools (hub/guards.py).
   - `connectors left out`, `()`: the claude.ai connectors the part does the work of, each with what to use instead, or
     nothing while they are still needed (hub/connectors.py).

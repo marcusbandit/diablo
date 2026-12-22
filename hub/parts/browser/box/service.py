@@ -22,6 +22,7 @@ from starlette.responses import JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
 from .live import MEDIA
+from .vault import Refused
 from .window import Trouble, Window, program
 
 log = logging.getLogger("diablo.browser")
@@ -29,7 +30,7 @@ log = logging.getLogger("diablo.browser")
 IDLE_S = float(os.environ.get("DIABLO_BROWSER_IDLE_S") or 600)
 HOME = Path(os.environ.get("DIABLO_BROWSER_HOME") or Path.home() / ".local/state/diablo-browser")
 KEY = "x-browser-key"
-BODY_BYTES = 256 * 1024
+BODY_BYTES = 2 * 1024 * 1024
 WHO_CHARS = 120
 
 
@@ -50,8 +51,8 @@ class Desk:
         self.used, self.inside = clock(), 0
         self.version = version()
         self.app = Starlette(routes=[
-            Route("/health", self.answered(self.health)),
-            Route("/start", self.answered(self.start), methods=["POST"]),
+            Route("/health", self.answered(self.health, page=False)),
+            Route("/start", self.answered(self.start, page=False), methods=["POST"]),
             Route("/open", self.answered(self.open), methods=["POST"]),
             Route("/read", self.answered(self.read), methods=["POST"]),
             Route("/act", self.answered(self.act), methods=["POST"]),
@@ -60,14 +61,19 @@ class Desk:
             Route("/take", self.answered(self.take), methods=["POST"]),
             Route("/frames", self.answered(self.frames), methods=["POST"]),
             Route("/touch", self.answered(self.touch), methods=["POST"]),
-            Route("/done", self.answered(self.done), methods=["POST"]),
-            Route("/logins", self.answered(self.logins)),
-            Route("/forget", self.answered(self.forget), methods=["POST"]),
-            Route("/close", self.answered(self.close), methods=["POST"]),
-            Route("/stop", self.answered(self.stop), methods=["POST"]),
+            Route("/done", self.answered(self.done, page=False), methods=["POST"]),
+            Route("/sign-in", self.answered(self.sign_in), methods=["POST"]),
+            Route("/vault", self.answered(self.vault, page=False)),
+            Route("/vault/keep", self.answered(self.keep, page=False), methods=["POST"]),
+            Route("/vault/drop", self.answered(self.drop, page=False), methods=["POST"]),
+            Route("/logins", self.answered(self.logins, page=False)),
+            Route("/forget", self.answered(self.forget, page=False), methods=["POST"]),
+            Route("/close", self.answered(self.close, page=False), methods=["POST"]),
+            Route("/stop", self.answered(self.stop, page=False), methods=["POST"]),
         ])
 
-    def answered(self, work):
+    def answered(self, work, page=True):
+        """A route. What it answers of a `page` passes the vault first, which lets nothing through while it cannot be read."""
         async def route(request):
             if not self.key or not hmac.compare_digest(request.headers.get(KEY, "").encode(), self.key.encode()):
                 return JSONResponse({"problem": "key"}, status_code=403)
@@ -80,10 +86,12 @@ class Desk:
                         return JSONResponse({"problem": "address"}, status_code=413)
                     said = await request.json()
                 found = await work(said if isinstance(said, dict) else {})
-                return found if isinstance(found, Response) else JSONResponse(found)
+                return found if isinstance(found, Response) else JSONResponse(self.window.vault.veil(found) if page else found)
             except Trouble as trouble:
                 refused = trouble.code in ("not_his", "nothing_open")
                 return JSONResponse({"problem": trouble.code, "detail": trouble.detail}, status_code=409)
+            except Refused as why:
+                return JSONResponse({"problem": str(why)}, status_code=409)
             except ValueError:
                 return JSONResponse({"problem": "address"}, status_code=400)
             finally:
@@ -124,6 +132,32 @@ class Desk:
             self.window.free(tab)
             await self.window.stay(tab, said.get("sites"))
             return Response(await self.window.look(tab, bool(said.get("whole"))), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+    async def sign_in(self, said):
+        return await self.window.sign_in(self.who(said), said.get("site"), said.get("sites"))
+
+    async def vault(self, said):
+        return self.window.vault.told()
+
+    async def keep(self, said):
+        """Takes in a login, a card or a file of logins. The answer names none of the values."""
+        vault, out = self.window.vault, {}
+        if isinstance(said.get("login"), dict):
+            login = said["login"]
+            vault.keep_login(login.get("site"), login.get("name"), str(login.get("password") or ""), login.get("seed"))
+        if isinstance(said.get("card"), dict):
+            card = said["card"]
+            vault.keep_card(card.get("number"), card.get("month"), card.get("year"), card.get("holder"))
+        if said.get("csv"):
+            out["kept"], out["found"] = await asyncio.to_thread(vault.take_csv, str(said["csv"]))
+        return {**vault.told(), **out}
+
+    async def drop(self, said):
+        if said.get("id") == "unread":
+            self.window.vault.start_over()
+        else:
+            self.window.vault.drop(str(said.get("id") or ""))
+        return self.window.vault.told()
 
     async def hold(self, said):
         return await self.window.hold(self.who(said))

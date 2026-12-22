@@ -74,6 +74,26 @@ class TouchIn(BaseModel):
     yes: bool = False
 
 
+class LoginIn(BaseModel):
+    site: str = Field(max_length=500)
+    name: str = Field("", max_length=300)
+    password: str = Field(max_length=500, repr=False)
+    seed: str = Field("", max_length=500, repr=False)
+
+
+class CardIn(BaseModel):
+    number: str = Field(max_length=40, repr=False)
+    month: int
+    year: int
+    holder: str = Field("", max_length=100)
+
+
+class KeepIn(BaseModel):
+    login: LoginIn | None = None
+    card: CardIn | None = None
+    csv: str = Field("", max_length=1_500_000, repr=False)
+
+
 def refuse(code):
     raise HTTPException(status_code=STATUS.get(code, 400), detail=said(code, link.box()))
 
@@ -186,6 +206,33 @@ def done(body: DoneIn, caller: dict = Depends(require_token)):
     found = live(caller, "/done", body.conv, {"hold": body.hold})
     events.publish({"kind": "browser"})
     return found
+
+
+def vault(caller, path, body=None):
+    try:
+        return for_desk(caller, link.ask(path, body, wait=25))
+    except Problem as problem:
+        refuse(problem.code)
+
+
+@router.get("/v1/browser/vault")
+def saved(caller: dict = Depends(require_token)):
+    """The logins and cards he saved, by site and the start of the name. The values stay on the browser's box."""
+    his(caller)
+    return vault(caller, "/vault")
+
+
+@router.post("/v1/browser/vault")
+def keep(body: KeepIn, caller: dict = Depends(require_token)):
+    """Hands a login, a card or a file of logins on to the browser's box."""
+    his(caller)
+    return vault(caller, "/vault/keep", body.model_dump(exclude_none=True))
+
+
+@router.delete("/v1/browser/vault/{entry}")
+def drop(entry: str, caller: dict = Depends(require_token)):
+    his(caller)
+    return vault(caller, "/vault/drop", {"id": entry})
 
 
 @router.get("/v1/browser/logins")

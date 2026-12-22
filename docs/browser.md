@@ -47,6 +47,7 @@ keys of the hub first and refused when it holds one.
 | `browser_open` | opens an address and answers with the page |
 | `browser_read` | another part of the page, or the lines around a word |
 | `browser_act` | clicks, types, picks, presses a key, scrolls or goes back, up to 12 steps, and answers with the page after them |
+| `browser_fill_login` | signs in with a login the owner saved, after his yes to that site |
 | `browser_hand_over` | gives the page to the owner, to sign in, to show a site that he is a person, or for something only he can do |
 | `browser_look` | a picture of it, for when the look is the question |
 
@@ -105,8 +106,35 @@ and the page after it has no field for one. The Browser page lists those sites w
 stored under any of its hosts. Where everybody can have a page under one name, as at github.io, each of them is a site
 (`publicsuffixlist`).
 
+## Logins and cards he saves
+
+The owner can save logins, the seed of a code from an authenticator, and cards on the Browser page, one at a time or logins as the CSV file of a password
+manager. The hub hands them on to the browser's machine and keeps nothing. They stand there in `vault.json`, readable by his user
+alone and not encrypted, and never come back: the hub is told the site and the first two letters of the name, or the last four digits of a card.
+The browser itself runs in a sandbox that cannot see that file.
+
+`browser_fill_login` needs a yes through the gate, and his Always holds for one site. The browser's machine then types
+(`box/vault.py`), with these rules:
+
+- The page, the frame that holds the field and the address the form is sent to are all on the very host the login was saved for, over https. Only
+  `www.` makes no difference: under a host may stand the page of a stranger. This is checked for every value, on the field it is about to go into,
+  and once more before the form is sent. While he is signed in, a page with a saved value on its way to any other host is stopped as well, whatever the form
+  and its button say, and also when the site itself sends it on there. The card he says yes to names that host. When the way in leads to a site he does not let the browser on, it is left at once.
+- A password goes in once. A site that still asks, or says that it is wrong, did not take it. The Browser page says so, and it is not used until he saves it
+  anew. One that nobody knows the end of goes in twice an hour at most, also after the browser was off.
+- He counts as signed in only when the page after it says so, with a way to sign out for example. When it says neither, Diablo has to look.
+- A form with two passwords, a newsletter and a registration get nothing.
+- A code is worked out on that machine at the moment it is needed.
+- Everything that leaves for the hub is searched for the values first, however an address or a page wrote them, and each is replaced before anything is
+  cut or searched. A picture covers every place that shows one, also when the page moves it. There is no picture when the page keeps making
+  new ones, when one stands where no script can look, or when a part of the page cannot be checked. A password needs four characters for that, one of digits alone six. The user name is not treated as a secret.
+- A file that cannot be read lets no page through, since nobody knows then what may not be shown. The Browser page offers to start over, which puts it aside as
+  `vault-unread.json` and never over an older one.
+- The security code of a card is not saved. He types it himself.
+
 ## Who may do what
 
-Only a device that counts as the owner's (`devices.his`) may set it up, switch it on, or see and touch a page in his hands. One that still
-waits for his approval may not. The hub's own token, which a session can reach, may switch it off and close it, and sign a site out. It can neither
-see that page nor type on it, and it can not change any setting under `browser.` (Part.his in hub/part.py). Switching it off closes what is open at once.
+Only a device that counts as the owner's (`devices.his`) may set it up, switch it on, see and touch a page in his hands, or save and remove
+logins and cards. One that still waits for his approval may not. The hub's own token, which a session can reach, may switch it off and close it, and sign a
+site out. It can neither see that page nor type on it, and it can not change any setting under `browser.` (Part.his in hub/part.py). Switching it off closes what
+is open at once.

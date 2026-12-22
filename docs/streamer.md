@@ -6,7 +6,7 @@ is voice/onair.py.
 
 ## When it is on
 
-The mode is `auto`, `on` or `off`, kept in `~/.local/state/diablo/streamer.json` on the hub.
+The mode is `auto`, `on` or `off`, kept in `~/.local/state/diablo/guard/streamer.json` on the hub.
 
 - `auto`, the default: on while OBS on the desk streams, records or runs its virtual camera. The
   ears ask OBS over obs-websocket every 3 s, with the password from OBS's own config, and report to

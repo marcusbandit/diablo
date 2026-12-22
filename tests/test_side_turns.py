@@ -211,7 +211,7 @@ class TestGuard(Case):
             seen.clear()
             asyncio.run(brains.run_side("main", "hello", None, None, origin="Diablo, not Alex", persona=M))
             self.assertFalse(seen["restricted"])
-        self.assertEqual(len(list(self.folder.glob("locked-*"))), 1)
+        self.assertEqual(len(list(self.folder.rglob("locked-*"))), 1)
 
     def test_a_side_turn_without_its_file_counts_as_locked(self):
         self.assertTrue(lockguard.refusal("run_shell", "main|side-9", "mcp"))
@@ -244,7 +244,7 @@ class TestGuard(Case):
         self.assertEqual(len(seen), 1)
         self.assertTrue(seen[0][0])
         self.assertEqual(seen[0][1], "main")
-        self.assertEqual(len(list(self.folder.glob("locked-*"))), 1)
+        self.assertEqual(len(list(self.folder.rglob("locked-*"))), 1)
 
     def test_two_side_sessions_never_share_a_config(self):
         paths = {brains.new_session("main", M, fork_from="", turn_key=key).config_path() for key in ("side-1", "side-2")}
