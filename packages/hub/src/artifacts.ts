@@ -23,3 +23,6 @@ export type ArtifactVersion = { version: number; note: string; by: string; resto
 
 /** One artifact as the version `shown`, with every version it had, newest first. */
 export type Artifact = ArtifactHead & { shown: number; content: string; versions: ArtifactVersion[] };
+
+/** The artifact a line of his was written beside (docs/api.md, Chat). */
+export type ArtifactAbout = { id: string; version?: number; selection?: string; error?: string; line?: number };
