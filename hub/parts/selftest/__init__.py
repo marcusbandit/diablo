@@ -14,6 +14,7 @@ PART = Part(
     tools=TOOLS,
     loops=(Loop("self-test", "...selftest:run"),),
     switch="DIABLO_SELFTEST",
+    offers={"panel": "...modules.selftest"},
     settings=SETTINGS,
     doc="docs/selftest.md",
 )

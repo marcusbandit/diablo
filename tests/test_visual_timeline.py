@@ -223,7 +223,7 @@ class Tool(unittest.TestCase):
         posted = []
         done = mock.Mock(stdout='{"screen": {"x": 0, "y": 0, "w": 5120, "h": 1440}}\n', stderr="", returncode=0)
         with mock.patch.object(self.mcp, "screen_call", side_effect=lambda path, body: (posted.append((path, body)), (None, {}))[1]), \
-                mock.patch("hub.desktop.desktop_run", return_value=done), \
+                mock.patch("hub.deskbox.run", return_value=done), \
                 mock.patch.object(self.mcp.lockguard, "refusal", return_value=None), \
                 mock.patch.object(self.mcp.character, "refusal", return_value=None):
             text = self.mcp.call("show_timeline", timeline.SAMPLE)

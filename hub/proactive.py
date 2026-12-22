@@ -40,7 +40,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import origin as origins, settings
+from . import deskbox, parts, personas, settings
 
 logger = logging.getLogger(__name__)
 
@@ -48,10 +48,8 @@ CONV = "proactive"
 KIND = "proactive"
 STATE = Path(os.environ.get("DIABLO_PROACTIVE_STATE") or Path.home() / ".local" / "state" / "diablo" / "proactive.json")
 OFFER_TTL_S = 600
-DESK_TIMEOUT_S = 15
 PLAY_TIMEOUT_S = 40
 QUIET_CHOICES = (10, 20, 30)
-EARS_FREE = ("asleep",)
 REPLY_WORDS = 6
 YES = set("""yes yeah yep yup yea sure please ok okay alright go ahead do it play music some put on that
 sounds good great lovely absolutely definitely ja gerne course of let's lets the a would love then""".split())
@@ -61,7 +59,6 @@ YES_KEYS = {"yes", "yeah", "yep", "yup", "yea", "sure", "please", "ok", "okay", 
             "definitely", "ja", "gerne", "play", "go"}
 NO_KEYS = {"no", "nope", "nah", "not", "later", "don't", "dont", "stop", "skip", "nej", "ikke", "pass"}
 WORD_RE = re.compile(r"[a-zæøå']+")
-WAKE_RE = re.compile(r"^(?:(?:hey|hi|ok|okay)\s+)?(?:diablo|dia)\b[\s,.!:]*")
 
 
 @dataclass
@@ -93,7 +90,7 @@ def music_trigger(desk, cfg):
 
 
 def music_act():
-    found = desk_call(["play"], PLAY_TIMEOUT_S)
+    found = deskbox.call(["play"], PLAY_TIMEOUT_S)
     return bool(found.get("ok")), str(found.get("why") or "")
 
 
@@ -172,91 +169,6 @@ def mentions(message, topic):
     return any(step_tool(step) in found["tools"] for step in (message.get("meta") or {}).get("steps") or [])
 
 
-def talk(now, window_s, topics=()):
-    """What the recent conversation, every client and both personas, says about speaking up unprompted:
-    {"last_turn_s": seconds since the newest turn or None, "topics": the topics that came up}. window_s is
-    how far back to look."""
-    from . import db, parts
-
-    try:
-        rows = [m for m in db.messages_since(now - window_s) if m.get("ts") is None or m["ts"] <= now]
-        practised = max((at for at in (hook() for hook in parts.hooks("last heard")) if at), default=0.0)
-    except Exception:
-        logger.exception("could not read the recent conversation")
-        return {"last_turn_s": 0.0, "topics": set(topics), "unread": True}
-    turns = [m for m in rows if origins.is_turn(m)]
-    last = max((float(m["ts"]) for m in turns if m.get("ts") is not None), default=None)
-    if now - window_s <= practised <= now:
-        last = max(last or 0.0, practised)
-    return {"last_turn_s": None if last is None else max(0.0, now - last),
-            "topics": {topic for topic in topics if any(mentions(m, topic) for m in turns)}}
-
-
-def talk_blockers(found, after_turn_min, topic=None):
-    """Why the recent conversation holds an unprompted line back, in words."""
-    out = []
-    found = found or {}
-    if found.get("unread"):
-        return ["the recent conversation could not be read"]
-    since = found.get("last_turn_s")
-    if since is not None and since < after_turn_min * 60:
-        out.append(f"he spoke with us {round(since)} s ago")
-    if topic and topic in (found.get("topics") or ()):
-        out.append(f"{(TOPICS.get(topic) or {}).get('noun', topic)} came up in the conversation lately")
-    return out
-
-
-def at_night(spec, moment):
-    """Whether moment (a datetime) falls in a "HH:MM-HH:MM" span, which may run past midnight. A span
-    that cannot be read counts as no night."""
-    try:
-        begin, end = (dt.datetime.strptime(part.strip(), "%H:%M").time() for part in str(spec).split("-", 1))
-    except ValueError:
-        return False
-    now = moment.time()
-    if begin == end:
-        return False
-    if begin < end:
-        return begin <= now < end
-    return now >= begin or now < end
-
-
-@dataclass
-class Desk:
-    """What the loop remembers between looks: when he last moved, when sound last played."""
-    cursor: object = None
-    window: object = None
-    moved_at: float = 0.0
-    sound_at: float = 0.0
-    seen: bool = False
-    looked_at: float = 0.0
-
-    def observe(self, probe, now, gap_s=None):
-        """Folds one probe into the memory and returns the snapshot the triggers read: the probe plus
-        idle_s (since the pointer or focused window last changed, None until a change is seen) and
-        quiet_s (since sound last played, counted from the first look). A look after more than gap_s
-        without one starts the memory over, and a look that could not read the sound counts as
-        sound, so time nobody watched never counts as quiet."""
-        probe = probe if isinstance(probe, dict) else {}
-        if gap_s is not None and self.seen and now - self.looked_at > gap_s:
-            self.cursor, self.window, self.moved_at, self.seen = None, None, 0.0, False
-        self.looked_at = now
-        cursor, window = probe.get("cursor"), probe.get("window")
-        if self.seen and cursor is not None and window is not None and (cursor, window) != (self.cursor, self.window):
-            self.moved_at = now
-        if cursor is not None and window is not None:
-            self.cursor, self.window = cursor, window
-        sound = probe.get("sound")
-        if sound or sound is None or not self.seen:
-            self.sound_at = now
-        self.seen = True
-        snapshot = dict(probe)
-        snapshot["idle_s"] = now - self.moved_at if self.moved_at else None
-        snapshot["quiet_s"] = now - self.sound_at if sound is not None else None
-        snapshot["stretch"] = self.sound_at
-        return snapshot
-
-
 def blockers(desk, cfg, now, screen="unlocked", ears=None, busy=False, guests=False, waiting=False, moment=None,
              talked=None, streaming=False):
     """Every reason not to speak up right now, in words; empty when the moment is clear. talked is what
@@ -276,7 +188,7 @@ def blockers(desk, cfg, now, screen="unlocked", ears=None, busy=False, guests=Fa
     if desk.get("dictating"):
         out.append("he is dictating")
     state = ears if ears is not None else desk.get("ears")
-    if state not in EARS_FREE:
+    if state not in deskbox.EARS_FREE:
         out.append(f"the ears are {state or 'not reporting'}")
     if busy:
         out.append("a turn is running")
@@ -286,9 +198,21 @@ def blockers(desk, cfg, now, screen="unlocked", ears=None, busy=False, guests=Fa
         out.append("streamer mode is on")
     if waiting:
         out.append("a question already waits on him")
-    if at_night(cfg["night"], moment or dt.datetime.fromtimestamp(now)):
+    if deskbox.at_night(cfg["night"], moment or dt.datetime.fromtimestamp(now)):
         out.append("it is night")
     out += talk_blockers(talked, cfg.get("after_turn_min", 0))
+    return out
+
+
+def talk(now, window_s, topics=()):
+    """deskbox.talk, with the TOPICS that came up in that time."""
+    return deskbox.talk(now, window_s, {topic: lambda message, topic=topic: mentions(message, topic) for topic in topics})
+
+
+def talk_blockers(found, after_turn_min, topic=None):
+    out = deskbox.talk_blockers(found, after_turn_min)
+    if topic and not (found or {}).get("unread") and topic in ((found or {}).get("topics") or ()):
+        out.append(f"{(TOPICS.get(topic) or {}).get('noun', topic)} came up in the conversation lately")
     return out
 
 
@@ -339,7 +263,7 @@ def settle(record, question, now):
 
 def reply_choice(text):
     """0 for a short yes, 1 for a short no, None for anything else, which goes to the brain as usual."""
-    low = WAKE_RE.sub("", " ".join(str(text or "").replace("’", "'").lower().split()), count=1)
+    low = personas.WAKE_RE.sub("", " ".join(str(text or "").replace("’", "'").lower().split()), count=1)
     words = WORD_RE.findall(low)
     if not words or len(words) > REPLY_WORDS:
         return None
@@ -387,32 +311,6 @@ def update(change, path=None):
         return state
 
 
-def desk_call(args, timeout=DESK_TIMEOUT_S, persona=None, key=None):
-    """voice/quiet.py on the desktop box: its JSON answer, or {"ok": False, "why"} when it failed.
-    persona names the voice a said line is spoken in; left out, the ears keep whoever spoke last. key
-    marks a line to say: the ears take each key once, so asking again never says it twice."""
-    from . import desktop, streamer
-
-    held = streamer.holds_desk(args)
-    if held:
-        return {"ok": False, "why": held}
-    env = [f"DIABLO_SAY_AS={persona}"] if persona else []
-    env += [f"DIABLO_SAY_KEY={key}"] if key else []
-    voice = ["env", *env] if env else []
-    try:
-        done = desktop.desktop_run([*voice, "python3", "-m", "voice.quiet", *args], timeout)
-    except desktop.Unreachable as error:
-        return {"ok": False, "why": str(error)}
-    line = desktop.last_json(done.stdout)
-    if not line:
-        return {"ok": False, "why": (done.stderr or "no answer").strip()[-200:]}
-    try:
-        found = json.loads(line)
-    except ValueError:
-        return {"ok": False, "why": "an answer that was not JSON"}
-    return found if isinstance(found, dict) else {"ok": False, "why": "an odd answer"}
-
-
 def wanted(goal):
     """Whether he saved this goal: a kept fact carries its tag."""
     from . import db
@@ -428,12 +326,12 @@ def is_mine(question):
     return isinstance(question, dict) and (question.get("action") or {}).get("kind") == KIND
 
 
-def waiting_on_him():
+def waiting_on_him(now=None):
     """A question already waits on him: Diablo's own in the main conversation, unless he let it rest
     (hub/waiting.py), or anything he is being asked aloud."""
     from . import brains, questions, waiting
 
-    return any(not waiting.settled(q["id"]) for q in questions.live(brains.MAIN)) or waiting.busy()
+    return any(not waiting.settled(q["id"]) for q in questions.live(brains.MAIN)) or waiting.busy(now)
 
 
 class Loop:
@@ -442,7 +340,7 @@ class Loop:
     def __init__(self, goals=None, path=None, rng=None):
         self.goals = goals or GOALS
         self.path = path
-        self.desk = Desk()
+        self.desk = deskbox.Desk()
         self.rng = rng or random.Random()
         self.last = {}
 
@@ -463,7 +361,7 @@ class Loop:
         if not cfg["enabled"] or not live:
             self.last = {"why": ["proactive offers are off"] if not cfg["enabled"] else ["no goal is saved"]}
             return None
-        snapshot = self.desk.observe(desk_call(["probe"]), now, gap_s=3 * cfg["poll_s"])
+        snapshot = self.desk.observe(deskbox.call(["probe"]), now, gap_s=3 * cfg["poll_s"])
         ears = selfrestart.ears_view()
         ears_state = ears["state"] if ears["age"] is not None and ears["age"] <= 60 else snapshot.get("ears")
         why = blockers(snapshot, cfg, now, screen=lockguard.screen(), ears=ears_state, busy=brains.any_busy(),
@@ -496,7 +394,7 @@ class Loop:
             "options": [{"label": goal.yes}, {"label": goal.no}], "recommended": None,
         }, now=now, ttl_s=OFFER_TTL_S, action={"kind": KIND, "goal": goal.key, "decisions": ["yes", "no"]},
             origin="proactive")
-        said = desk_call(["say", line], persona="diablo")
+        said = deskbox.call(["say", line], persona="diablo")
         if not said.get("ok"):
             questions.cancel(question_id=asked["id"])
             logger.info("proactive %s offer not said: %s", goal.key, said.get("why"))
@@ -573,30 +471,32 @@ def view():
     announcements' two switches (hub/mailnews.py), checkins the spoken check-ins' (hub/checkins.py), asks the
     one for his open questions and task cards (hub/waiting.py) and bedtime the bedtime reading nudge's
     (hub/bedtime.py), which sit in the same section."""
-    from . import bedtime, checkins, mailnews, waiting
+    from . import checkins, waiting
 
+    bedtime, mailnews = parts.other("phone", "bedtime"), parts.other("mail", "mailnews")
     cfg = config()
     return {"enabled": cfg["enabled"], "quiet_min": int(cfg["quiet_min"]), "choices": list(QUIET_CHOICES),
-            "last": _loop.last, "mail": mailnews.view(), "checkins": checkins.view(), "checkins_last": checkins.status(),
+            "last": _loop.last, "mail": mailnews and mailnews.view(), "checkins": checkins.view(), "checkins_last": checkins.status(),
             "asks": waiting.enabled(),
-            "bedtime": bedtime.view(), "bedtime_last": bedtime.status()}
+            "bedtime": bedtime and bedtime.view(), "bedtime_last": bedtime and bedtime.status()}
 
 
 def change(enabled=None, quiet_min=None, mail=None, mail_spoken=None, checkins=None, bedtime=None, asks=None):
-    from . import bedtime as reading, checkins as spoken, mailnews, waiting
+    from . import checkins as spoken, waiting
 
+    reading, mailnews = parts.other("phone", "bedtime"), parts.other("mail", "mailnews")
     if checkins:
         spoken.change(checkins)
     if asks is not None:
         waiting.change(asks)
-    if bedtime is not None:
+    if bedtime is not None and reading:
         reading.change(bedtime)
 
     if enabled is not None:
         settings.set_setting("proactive.enabled", "on" if enabled else "off")
     if quiet_min is not None:
         settings.set_setting("proactive.quiet_min", str(max(1, min(240, int(quiet_min)))))
-    if mail is not None or mail_spoken is not None:
+    if mailnews and (mail is not None or mail_spoken is not None):
         mailnews.change(mail, mail_spoken)
     return view()
 

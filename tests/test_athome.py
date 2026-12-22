@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from hub import athome, checkins, db, duereminders, fleetview, proactive, questions, server, settings
+from hub import athome, checkins, db, deskbox, duereminders, fleetview, proactive, questions, server, settings, snooze
 from hub.modules import reminders
 from tests import test_duereminders as due
 from tests.test_duereminders import CLIENT, HEADERS, NOON, SAID
@@ -104,7 +104,7 @@ class DeskCase(Set):
     def test_a_touch_counts_whichever_loop_saw_it(self):
         loops = (proactive._loop, "desk"), (checkins._loop, "desk"), (checkins._loop, "eyes")
         for loop, name in loops:
-            with self.subTest(name=name), mock.patch.object(loop, name, proactive.Desk(moved_at=NOW - 7)):
+            with self.subTest(name=name), mock.patch.object(loop, name, deskbox.Desk(moved_at=NOW - 7)):
                 self.assertEqual(checkins.last_touch(), NOW - 7)
 
 
@@ -192,7 +192,7 @@ class AgainCase(due.Base):
         self.row["home_only"] = True
         self.arrive()
         duereminders.note(CLIENT, self.state, state="away")
-        with mock.patch.object(proactive, "desk_call", side_effect=self.desk):
+        with mock.patch.object(deskbox, "call", side_effect=self.desk):
             self.assertIsNone(duereminders.say_again(CLIENT, NOON + 60, self.state))
             self.assertEqual((self.said, self.cards(), duereminders.bring_back(NOON + 61, self.state)), ([], [], []))
             later = NOON + 61 + duereminders.NOT_HOME_S
@@ -237,7 +237,7 @@ class AgainCase(due.Base):
         self.arrive()
         duereminders.note(CLIENT, self.state, state="away")
         self.looked.side_effect = lambda: duereminders.note(CLIENT, self.state, answer="done") is not None
-        with mock.patch.object(proactive, "desk_call", side_effect=self.desk):
+        with mock.patch.object(deskbox, "call", side_effect=self.desk):
             self.assertIsNone(duereminders.say_again(CLIENT, NOON + 60, self.state))
         self.assertEqual(self.said, [])
 
@@ -250,7 +250,7 @@ class AgainCase(due.Base):
     def test_an_ordinary_one_is_asked_again_without_a_look(self):
         self.arrive()
         duereminders.note(CLIENT, self.state, state="away")
-        with mock.patch.object(proactive, "desk_call", side_effect=self.desk):
+        with mock.patch.object(deskbox, "call", side_effect=self.desk):
             self.assertTrue(duereminders.say_again(CLIENT, NOON + 60, self.state))
         self.looked.assert_not_called()
 
@@ -260,7 +260,7 @@ class AgainCase(due.Base):
                 self.row["home_only"] = flag
                 client = CLIENT if flag else CLIENT.replace("task-31", "task-32")
                 made = self.arrive(client)
-                asked = dict(questions.get(made["question"]), answer={"choices": [duereminders.SNOOZE]})
+                asked = dict(questions.get(made["question"]), answer={"choices": [snooze.SNOOZE]})
                 duereminders.answer(asked, NOON, self.state)
             self.assertEqual(call.call_args.args, ("add_reminder", {"text": "Stretch your legs.", "due": "+10m", **expected}))
 

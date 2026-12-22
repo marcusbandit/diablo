@@ -78,7 +78,7 @@ import threading
 import time
 import uuid
 
-from . import accent, accent_lesson, answers, coach, confirmwords, cues, db, events, furigana, green, hearing, jev, lang as languages, models, owner, personas, pitch, practice_lines as lines, practice_settings, practice_words, romaji, route, sections, sentences, settings, teaching, threads, tutor
+from . import accent_lesson, answers, coach, confirmwords, cues, db, events, furigana, green, hearing, jev, lang as languages, models, owner, parts, personas, pitch, practice_lines as lines, practice_settings, practice_words, romaji, route, sections, sentences, settings, teaching, threads, tutor
 from .lang import ja
 from .parts.practice import grammar, store
 
@@ -452,6 +452,7 @@ def _choose(state, now, rng=random, held=None):
     found = returning(lambda back: back["at"] <= now + ANSWER_S and state["count"] - back.get("count", -APART - 1) > APART)
     if found:
         return found
+    accent = parts.other("accent", "accent")
     skip = {*used, *tired, *(name for back in again for name in (back["item"]["line"], back["item"]["target"]))}
 
     def may(word):
@@ -506,7 +507,7 @@ def _choose(state, now, rng=random, held=None):
         """A word whose pronunciation was off, to say again: by himself once he has it, else after the voice. Once in a
         session each, since a clip that cannot be judged leaves it as it was."""
         brought = state.get("resaid", [])
-        for word in accent.returning(now) if len(brought) < accent_lesson.BROUGHT_BACK else ():
+        for word in accent.returning(now) if accent and len(brought) < accent_lesson.BROUGHT_BACK else ():
             if word in brought:
                 continue
             card = heard.get(word) or held[coach.SAID].get(word)
@@ -530,7 +531,7 @@ def _choose(state, now, rng=random, held=None):
     def resting():
         return listening(sorted(heard.values(), key=lambda card: card.get("last_right") or 0))
 
-    if state["count"] and accent.on() and rng.random() < TONE_CHANCE:
+    if state["count"] and accent and accent.on() and rng.random() < TONE_CHANCE:
         found = said_wrong()
         if found:
             return found
@@ -856,7 +857,8 @@ def modelled(text):
     question that holds one, else None. The recording is the one the hub has, never another voice's guess."""
     _, state = _open()
     tone = state["item"].get("tone") if state and state.get("item") else None
-    sound = accent.sound(tone["model"]) if tone and tone["model"] else None
+    accent = parts.other("accent", "accent")
+    sound = accent.sound(tone["model"]) if accent and tone and tone["model"] else None
     spoken = f"{tone['line']}。" if sound else ""
     if not sound or spoken not in text or tone["say"][0] not in text:
         return None
@@ -1004,7 +1006,9 @@ def _closed(session, state, now, source="fleet"):
     seconds = max(0, round(min(now, state["asked_at"] + 60) - state["started"]))
     state.update(status="ended", ended=now, seconds=seconds, moved=_moved(state))
     store.coach_save(session, state["persona"], state, ended=now)
-    accent.drop_takes(session)
+    accent = parts.other("accent", "accent")
+    if accent:
+        accent.drop_takes(session)
     if coach.coaching():
         settings.set_setting("japanese.coach", "off")
     count = score(state)
@@ -1802,7 +1806,7 @@ async def take(text, source="voice", client_id=None, now=None, rng=random, ask=N
     readings = _readings(text, _unnamed(text)[0], heard)
     found = await _take(text, source, client_id, now, rng, ask, named, item_id, heard)
     if fresh and item and not item.get("tone") and found and found["verdict"] not in ("stale", "ended", answers.STOP):
-        accent.said(text, _job(session, item, readings, found["verdict"]))
+        _listened(text, session, item, readings, found["verdict"])
     return found
 
 
@@ -1832,7 +1836,7 @@ async def _take(text, source="voice", client_id=None, now=None, rng=random, ask=
     if item.get("tone") and verdict != answers.STOP:
         if called or an_order(bare, item) or verdict == answers.UNSURE and not answers.SCRIPT.search(bare) and answers.about(bare):
             return None
-        accent.said(text, _job(session, item, readings, verdict))
+        _listened(text, session, item, readings, verdict)
         return await asyncio.to_thread(_taken, session, item["id"], bare, source, client_id, "", "", stamp, rng, False, lambda now_open: _tried(now_open, verdict, stamp, rng))
     wish = answers.grammar_wish(fixed)
     if wish is not None:
@@ -2051,6 +2055,13 @@ def _past(row):
             "seconds": state.get("seconds", max(0, round(ended - row["started"]))), "moved": list(state.get("moved", []))}
 
 
+def _listened(text, session, item, readings, verdict):
+    """Tells the accent part what a line of his was, on a hub that listens to how he says it."""
+    accent = parts.other("accent", "accent")
+    if accent:
+        accent.said(text, _job(session, item, readings, verdict))
+
+
 def _job(session, item, readings, verdict):
     """What accent.said() is to know of a line of his, or None when there is no Japanese in it to look at. It is the line of the
     question when that is what was heard, also where he only said it back, and else a line of his own with its word in it, whose
@@ -2083,9 +2094,10 @@ def _tried(state, verdict, now, rng):
     return "tone", [state["plan"]["right"] if verdict not in (answers.GIVE_UP, answers.TELL) else "", _onwards(state, now, rng)], ""
 
 
-def _heard_him(job, contour, found, now=None, rng=random):
-    """What came of a clip (accent.listener). It is kept, and when it is worth a word that waits for the next gap."""
+def heard_him(job, contour, found, now=None, rng=random):
+    """What came of a clip (the moment "clip judged"). It is kept, and when it is worth a word that waits for the next gap."""
     now = _now(now)
+    accent = parts.other("accent", "accent")
     wrong = accent_lesson.problem(found, job["own"], contour)
     right = found["verdict"] == "right"
     if not right and not wrong:
@@ -2102,6 +2114,7 @@ def _heard_him(job, contour, found, now=None, rng=random):
 
 def _weighed(job, contour, found, wrong, before, tone, now, rng):
     """Keeps what is to be said of a clip for the next gap, when there is anything."""
+    accent = parts.other("accent", "accent")
     right = not wrong
     session, state = _open()
     if state is None or job["session"] != session:
@@ -2147,7 +2160,7 @@ def _weighed(job, contour, found, wrong, before, tone, now, rng):
 def _with_take(tone, job, session):
     """A tone with his clip kept beside it as his take. Only a clip a tone shows is kept, so none that a screen may still ask
     for is pushed out by clips that came to nothing."""
-    tone["take"] = accent.keep_take(job.get("clip"), session)
+    tone["take"] = parts.other("accent", "accent").keep_take(job.get("clip"), session)
     return tone
 
 
@@ -2155,9 +2168,6 @@ def _takes_shown(state):
     """The takes of every tone the session can still show."""
     tones = (state.get("tone_next"), state.get("tone_result"), state.get("tone_shown"), (state.get("item") or {}).get("tone"))
     return {tone.get("take") for tone in tones if tone and tone.get("take")}
-
-
-accent.listener["tell"] = _heard_him
 
 
 def needed(now=None):
@@ -2199,7 +2209,9 @@ async def run():
     while True:
         try:
             await asyncio.to_thread(tidy)
-            accent.sweep()
+            accent = parts.other("accent", "accent")
+            if accent:
+                accent.sweep()
         except Exception:
             logger.exception("the practice sweep failed")
         await asyncio.sleep(TICK_S)

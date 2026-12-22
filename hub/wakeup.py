@@ -300,11 +300,12 @@ def save(state, path=None):
 
 def awake_signs(now, since):
     """Epochs since then at which something showed him up, from the hub's own records."""
-    from . import checkins, db
+    from . import db
 
     signs = []
     try:
-        touched = checkins.last_touch()
+        checkins = parts.other("desktop", "checkins")
+        touched = checkins and checkins.last_touch()
         if touched:
             signs.append(float(touched))
     except Exception:
@@ -321,15 +322,15 @@ def awake_signs(now, since):
 
 
 def lamps_on():
-    from . import hue
-
-    return any(lamp["on"] and lamp.get("reachable", True) for lamp in hue.lamp_states())
+    hue = parts.other("hue", "hue")
+    return bool(hue) and any(lamp["on"] and lamp.get("reachable", True) for lamp in hue.lamp_states())
 
 
 def lights(action, level=None):
     """(whether every lamp did it, what the bridge said)."""
-    from . import hue
-
+    hue = parts.other("hue", "hue")
+    if hue is None:
+        return False, "this hub has no lamps"
     if action == "off":
         done = hue.hue_light("off", "all")
     else:
@@ -373,9 +374,8 @@ def alarm_spec(now):
 
 
 def _reminder_rows():
-    from .modules import reminders
-
-    return reminders.upcoming()
+    reminders = parts.other("reminders", "reminders")
+    return reminders.upcoming() if reminders else []
 
 
 class Loop:

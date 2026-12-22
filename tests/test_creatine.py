@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import checkins, personas, proactive, questions, settings
+from hub import checkins, deskbox, personas, proactive, questions, settings
 from hub.parts.meals import store as mealstore
 
 from tests.test_checkins import CFG, ClockBase, said_at
@@ -176,7 +176,7 @@ class CreatineLoopCase(ClockBase):
 
     def test_no_ask_without_the_desktop(self):
         loop = self.loop()
-        with mock.patch.object(proactive, "desk_call", side_effect=self.desk), \
+        with mock.patch.object(deskbox, "call", side_effect=self.desk), \
                 mock.patch("hub.selfrestart.ears_view", return_value={"state": None, "age": None}):
             self.fullscreen = False
             for i in range(8):

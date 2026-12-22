@@ -226,7 +226,7 @@ def find_argv(text, window, hands=HANDS):
 
 def parse_found(code, out):
     """find-text's answer: the matches, or the error it gave, or why it could not be read."""
-    from .desktop import last_json
+    from .deskbox import last_json
 
     line = last_json(out)
     try:
@@ -240,12 +240,12 @@ def parse_found(code, out):
 
 def ssh_runner(host, repo, timeout=FIND_SECONDS, run=None):
     """find(text, window) in the desktop checkout, the way the window verbs and hands tools reach it."""
-    from .desktop import Unreachable, desktop_run
+    from . import deskbox
 
     def find(text, window):
         try:
-            done = desktop_run(find_argv(text, window), timeout, host=host, repo=repo, connect=6, run=run)
-        except Unreachable as error:
+            done = deskbox.run(find_argv(text, window), timeout, host=host, repo=repo, connect=6, run=run)
+        except deskbox.Unreachable as error:
             return {"matches": [], "error": str(error)[:200]}
         return parse_found(done.returncode, done.stdout or done.stderr)
 

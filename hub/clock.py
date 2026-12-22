@@ -7,6 +7,7 @@ several zones, resolves to nothing rather than to a guess.
 
 import datetime
 import re
+import time
 import unicodedata
 from functools import lru_cache
 from pathlib import Path
@@ -14,6 +15,7 @@ from zoneinfo import TZPATH, ZoneInfo, ZoneInfoNotFoundError
 
 from . import owner
 
+DAY_ROLL_H = 4
 ALIASES = {
     "quebec": "America/Toronto",
     "quebec city": "America/Toronto",
@@ -217,3 +219,70 @@ def epoch(value):
     if stamp > 1e12:
         stamp /= 1000.0
     return stamp
+
+
+def fmt_age(seconds):
+    """An age in words, "3 h 20 min"."""
+    if seconds is None:
+        return "unknown age"
+    seconds = max(0, int(seconds))
+    if seconds < 60:
+        return f"{seconds} s"
+    minutes = seconds // 60
+    if minutes < 60:
+        return f"{minutes} min"
+    hours = minutes // 60
+    if hours < 24:
+        rest = minutes % 60
+        return f"{hours} h {rest} min" if rest else f"{hours} h"
+    days = hours // 24
+    rest = hours % 24
+    return f"{days} d {rest} h" if rest else f"{days} d"
+
+
+def parse(value):
+    """An ISO time as epoch seconds, 0.0 when it is none."""
+    if not value:
+        return 0.0
+    try:
+        return datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def time_of_day(ts, tz=None):
+    """A time of day in the phone's own zone when it said which, else the hub's."""
+    try:
+        zone = ZoneInfo(tz) if tz else None
+    except (KeyError, ValueError):
+        zone = None
+    if zone is None:
+        return time.strftime("%H:%M", time.localtime(ts))
+    return datetime.datetime.fromtimestamp(ts, zone).strftime("%H:%M")
+
+
+def day_start(now=None):
+    """When the day of this moment began."""
+    return start_of(day_of(time.time() if now is None else now))
+
+
+def day_of(ts):
+    """The day a moment counts for, which runs from DAY_ROLL_H, as a date."""
+    return (datetime.datetime.fromtimestamp(ts) - datetime.timedelta(hours=DAY_ROLL_H)).date()
+
+
+def start_of(day):
+    """When that day began, as epoch seconds."""
+    return datetime.datetime.combine(day, datetime.time(DAY_ROLL_H)).timestamp()
+
+
+def since_text(seconds):
+    """An age as the food and health cards write it, "5h 20m"."""
+    minutes = max(0, int(seconds // 60))
+    days, rest = divmod(minutes, 24 * 60)
+    hours, minutes = divmod(rest, 60)
+    if days:
+        return f"{days}d {hours}h"
+    if hours:
+        return f"{hours}h {minutes}m"
+    return f"{minutes}m"

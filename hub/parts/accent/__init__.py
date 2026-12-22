@@ -11,6 +11,7 @@ PART = Part(
     ),
     settings=SETTINGS,
     hooks={"words said": "...accent:standing"},
+    offers={"accent": "...accent"},
     routes=".routes:router",
     doc="docs/pronunciation.md",
 )

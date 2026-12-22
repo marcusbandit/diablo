@@ -23,6 +23,7 @@ PART = Part(
     ),
     loops=(Loop("bedtime", "...bedtime:run"), Loop("wake-up", "...wakeup:run")),
     hooks={"reminder": "...wakeup:due", "phone command": "...modules.phone:send"},
+    offers={"phone": "...modules.phone", "bedtime": "...bedtime"},
     settings=SETTINGS,
     doc="docs/phone.md",
     routes=".routes:router",

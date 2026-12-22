@@ -4,7 +4,7 @@ import logging
 import re
 import time
 
-from ... import db, localenv, tasks, t3link, watchlist
+from ... import clock, db, localenv, t3link, tasks, watchlist
 
 logger = logging.getLogger(__name__)
 
@@ -158,7 +158,7 @@ def read_ask(env, thread, timeout=15):
 def observe(watch, data, step=None, ask=None):
     """Bring a watched thread's task card up to date from a t3_thread_read answer, with what it
     asks when it waits on the owner (read here when not given). Returns the task."""
-    from ... import t3threads, watch as watching
+    from ... import t3threads
 
     known = db.get_task(watch["thread_id"])
     if known and watchlist.state(watch["thread_id"]) == "held":
@@ -167,8 +167,8 @@ def observe(watch, data, step=None, ask=None):
     runs = (data or {}).get("recentRuns") or []
     run = runs[0] if runs and isinstance(runs[0], dict) else {}
     state, fixed = thread_state(thread, run)
-    ended = watching.parse_time(run.get("completedAt"))
-    began = watching.parse_time(run.get("startedAt") or run.get("requestedAt"))
+    ended = clock.parse(run.get("completedAt"))
+    began = clock.parse(run.get("startedAt") or run.get("requestedAt"))
     created = float(watch.get("created") or 0)
     stale = bool(state in tasks.FINISHED and known and known.get("state") in tasks.ACTIVE and began and created
                  and began < created - REWATCH_GRACE_S and time.time() - created < REWATCH_S)
@@ -196,7 +196,7 @@ def observe(watch, data, step=None, ask=None):
     if began and not stale:
         fields["started_at"] = began
     if state in tasks.FINISHED:
-        finished = ended or watching.parse_time(thread.get("updatedAt"))
+        finished = ended or clock.parse(thread.get("updatedAt"))
         if finished:
             fields["finished_at"] = finished
     pr = t3threads.newest_pr(thread)

@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest import mock
 
-from hub import diagram, pointing, tools
+from hub import deskbox, diagram, pointing, tools
 
 SCREEN = {"x": 2560, "y": 0, "w": 1920, "h": 1080}
 
@@ -277,7 +277,7 @@ class Tool(unittest.TestCase):
         posted = []
         done = mock.Mock(stdout='{"class": "x", "screen": {"x": 100, "y": 0, "w": 2560, "h": 1440}}\n', stderr="", returncode=0)
         with mock.patch.object(self.mcp, "screen_call", side_effect=lambda path, body: (posted.append((path, body)), (None, {}))[1]), \
-                mock.patch("hub.desktop.desktop_run", return_value=done), \
+                mock.patch("hub.deskbox.run", return_value=done), \
                 mock.patch.object(self.mcp.lockguard, "refusal", return_value=None), \
                 mock.patch.object(self.mcp.character, "refusal", return_value=None):
             text = self.mcp.call("draw_diagram", diagram.SAMPLE)
@@ -287,9 +287,8 @@ class Tool(unittest.TestCase):
         self.assertIn("Drawing", text)
 
     def test_an_unreachable_desktop_falls_back_to_a_default_region(self):
-        from hub import desktop
 
-        with mock.patch("hub.desktop.desktop_run", side_effect=desktop.Unreachable("down")):
+        with mock.patch("hub.deskbox.run", side_effect=deskbox.Unreachable("down")):
             self.assertIsNone(self.mcp.desktop_screen())
         sent = []
         self.mcp.draw_diagram(diagram.SAMPLE, screen={}, send=lambda body: sent.append(body))

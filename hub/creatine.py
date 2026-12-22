@@ -11,7 +11,7 @@ the meal estimate second, or from a backfill (hub/creatinefill.py). Every gram f
 
 import re
 
-from . import settings
+from . import clock, settings
 from .parts.meals import store
 
 DENSITY_KEY = "meals.creatine_g_per_ml"
@@ -89,9 +89,8 @@ def parse(text):
 
 
 def day_of(ts):
-    from .modules import meals
 
-    return meals.day_of(ts).isoformat()
+    return clock.day_of(ts).isoformat()
 
 
 def note_meal(meal_id, ts, doses):

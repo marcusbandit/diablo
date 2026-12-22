@@ -25,12 +25,12 @@ from hub.part import Loop, Pack, Part, Tool
 
 HUB = ROOT / "hub"
 LEFT = {
-    "core imports a part": 48,
-    "a part imports one it does not need": 61,
-    "modules in an import cycle": 72,
+    "core imports a part": 42,
+    "a part imports one it does not need": 0,
+    "modules in an import cycle": 65,
     "files outside their part": 89,
     "tool names in the core": 54,
-    "setting keys in the core": 24,
+    "setting keys in the core": 23,
     "tables in the core": 0,
     "routes in the core": 2,
     "rooms and panels in the core": 45,
@@ -297,6 +297,25 @@ class TestParts(unittest.TestCase):
                 calls = [f'hooks("{name}")', f'ask("{name}"', *([f'hooks(f"{word} '] if rest else [])]
                 self.assertTrue(any(call in asked for call in calls), f"{part.id}: nobody asks {name}")
                 self.assertTrue(f"`{name}`" in written or f"`{word} <" in written, f"{part.id}: docs/components.md does not name {name}")
+
+    def test_a_part_asks_only_for_what_another_offers(self):
+        offers = {part.id: part.offers for part in parts.PARTS}
+        asked = set()
+        for name, (path, tree) in sources().items():
+            for call in ast.walk(tree):
+                if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == "other"
+                        and isinstance(call.func.value, ast.Name) and call.func.value.id in ("parts", "hubparts")):
+                    continue
+                part, offered = (arg.value for arg in call.args)
+                self.assertTrue(owner(name), f"{name} is the core, which asks no part by name")
+                self.assertNotEqual(owner(name), part, f"{name} asks its own part")
+                self.assertIn(offered, offers[part], f"{name} asks {part} for {offered}")
+                asked.add((part, offered))
+        self.assertEqual({(part, name) for part, listed in offers.items() for name in listed}, asked)
+
+    def test_a_part_that_is_not_there_offers_nothing(self):
+        with mock.patch.object(parts, "PARTS", ()):
+            self.assertIsNone(parts.other("meals", "meals"))
 
     def test_a_setting_has_one_owner(self):
         for core, listed in (({"kettle.cups": "1"}, ("kettle",)), ({}, ("kettle", "teapot"))):

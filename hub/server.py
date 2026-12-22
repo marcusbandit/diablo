@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import deliver as delivery
+from . import deliver as delivery, snooze
 from . import offline
 from . import answering as answering_mod
 from . import replies
@@ -23,7 +23,7 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import accent, agent, answers, answerwindow, autoship, closing, cardwords, brains, busy, character, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, flights, furigana, hearing, interview, intro, jev, llm, load, lockguard, memory, modules, newthread, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, duty, stt, sumup, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting
+from . import accent, agent, answers, answerwindow, autoship, closing, cardwords, brains, busy, character, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, flights, furigana, hearing, interview, intro, jev, llm, load, lockguard, memory, modules, needs, newthread, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, duty, stt, sumup, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting
 from . import backup, cues, fleet, transcripts
 from . import notices
 from . import owner
@@ -1301,7 +1301,7 @@ async def reminder_turn(text, body, source, caller=None):
     found = await asyncio.to_thread(duereminders.awaiting_reply, None, None, text)
     if found is None:
         return None
-    choice, minutes = duereminders.reply_choice(text)
+    choice, minutes = snooze.reply_choice(text)
     if choice is None:
         return None
     if not await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
@@ -1490,8 +1490,8 @@ def ask_question(body: QuestionIn, caller: dict = Depends(require_token)):
 
 @app.get("/v1/needs")
 def list_needs(caller: dict = Depends(require_token)):
-    """Everything that waits on him, oldest first (hub/waiting.py): the count on the orb."""
-    return for_desk(caller, {"needs": waiting.needs(), "now": time.time()})
+    """Everything that waits on him, oldest first (hub/needs.py): the count on the orb."""
+    return for_desk(caller, {"needs": needs.listed(), "now": time.time()})
 
 
 @app.get("/v1/questions")
@@ -2421,7 +2421,7 @@ async def task_dismiss(task_id: str, caller: dict = Depends(require_token)):
     if not await may_answer({}, devices.origin_for(caller, "fleet")):
         raise HTTPException(status_code=423, detail="Unlock your computer to clear this.")
     try:
-        await asyncio.to_thread(waiting.let_go, task_id)
+        await asyncio.to_thread(needs.let_go, task_id)
     except questions.Problem as problem:
         raise HTTPException(status_code=problem.status, detail=problem.detail)
     return {"task": tasks.public(db.get_task(task_id))}
@@ -2774,7 +2774,7 @@ async def on_startup():
     logger.info("components on: %s", ", ".join(components.active()))
     if not os.environ.get("DIABLO_FLEET") and fleet.hosts():
         logger.warning("DIABLO_FLEET is not set: the fleet is only what the older keys name (docs/components.md)")
-    questions.listeners += [hook for hook in parts.hooks("question") if hook not in questions.listeners]
+    questions.listeners += [hook for hook in (needs.on_question, *parts.hooks("question")) if hook not in questions.listeners]
     mirror = duty.is_standby()
     keep = [run() for run in parts.loops(mirror, components.on)]
     if mirror:

@@ -51,6 +51,7 @@ PART = Part(
         "restart reasons": ".asked:restart_reasons",
         "mail fields": "...mailtools:card_fields",
     },
+    offers={"mailbox": "...mailbox", "mailnews": "...mailnews"},
     settings=SETTINGS,
     doc="docs/mail.md",
 )

@@ -12,10 +12,9 @@ POST /v1/health/records and is read by health_query; that side lives in healthda
 import datetime as dt
 import re
 import time
-from zoneinfo import ZoneInfo
 
-from .. import owner
-from . import deficit, healthdata, meals
+from .. import clock, owner, parts
+from . import healthdata
 from ..parts.health import store
 
 ID = "health"
@@ -231,18 +230,7 @@ def with_burn(report, now=None):
 def burn_on(day, now=None):
     """burn() for one meal day, a date."""
     row = store.activity(day.isoformat())
-    return burn(meals.start_of(day), meals.start_of(day + dt.timedelta(days=1)), (row or {}).get("report"), now)
-
-
-def clock(ts, tz=None):
-    """A time of day in the phone's own zone when it said which, else the hub's."""
-    try:
-        zone = ZoneInfo(tz) if tz else None
-    except (KeyError, ValueError):
-        zone = None
-    if zone is None:
-        return time.strftime("%H:%M", time.localtime(ts))
-    return dt.datetime.fromtimestamp(ts, zone).strftime("%H:%M")
+    return burn(clock.start_of(day), clock.start_of(day + dt.timedelta(days=1)), (row or {}).get("report"), now)
 
 
 def burned_line(report):
@@ -279,7 +267,7 @@ def exercise_line(report):
     for s in sessions:
         name = s["type"] + (f" \"{s['title']}\"" if s.get("title") else "")
         tz = report.get("tz")
-        rows.append(f"{name} {clock(s['start'], tz)} to {clock(s['end'], tz)} ({s['minutes']} min)")
+        rows.append(f"{name} {clock.time_of_day(s['start'], tz)} to {clock.time_of_day(s['end'], tz)} ({s['minutes']} min)")
     return head + "; ".join(rows) + "."
 
 
@@ -291,6 +279,9 @@ def eaten(report=None, now=None):
 
 
 def eaten_rows(report=None, now=None):
+    meals = parts.other("meals", "meals")
+    if meals is None:
+        return []
     now = time.time() if now is None else now
     if report is None:
         return meals.today_meals(now)
@@ -301,7 +292,8 @@ def eaten_rows(report=None, now=None):
 def net(report, rows, now):
     """Eaten minus burned so far today, or None while nothing is logged or the burn is read too long ago to
     stand against the food, as in the app."""
-    if report.get("total_kcal") is None or now - report["until"] > meals.BURN_LATE_S:
+    meals = parts.other("meals", "meals")
+    if meals is None or report.get("total_kcal") is None or now - report["until"] > meals.BURN_LATE_S:
         return None
     known = [m["kcal"] for m in rows if m["kcal"] is not None]
     return sum(known) - report["total_kcal"] if known else None
@@ -312,6 +304,7 @@ def net_line(report, now=None):
     rows = eaten_rows(report, now)
     if not rows:
         return "Nothing he ate is logged yet today, so there is no deficit to give for today."
+    meals = parts.other("meals", "meals")
     line = f"Eaten today: {sum(m['kcal'] or 0 for m in rows)} kcal over {meals.counted(rows)}."
     so_far = net(report, rows, now)
     if so_far is not None:
@@ -331,19 +324,20 @@ def status_text(now=None):
             return NO_REPORT
         lines = ["No activity report from his phone yet today."]
     elif now >= report.get("day_end", report["since"] + 86400):
-        age = meals.since_text(now - report["received"])
+        age = clock.since_text(now - report["received"])
         lines = [f"No report from his phone yet today; the last one, {age} old, was for {report['day']}: "
                  f"{burned_line(with_burn(report, now))}."]
     else:
         report = with_burn(report, now)
-        age = meals.since_text(now - report["received"])
-        read_at = clock(report["until"], report.get("tz"))
+        age = clock.since_text(now - report["received"])
+        read_at = clock.time_of_day(report["until"], report.get("tz"))
         lines = [f"Today since 04:00, read on his phone at {read_at} ({age} ago): {burned_line(report)}."]
         exercise = exercise_line(report)
         if exercise:
             lines.append(exercise)
         lines.append(net_line(report, now))
-    lines.extend(deficit.status_lines(now))
+    deficit = parts.other("meals", "deficit")
+    lines.extend(deficit.status_lines(now) if deficit else ())
     lines.extend(line for line in (sleep, more) if line)
     return "\n".join(lines)
 
@@ -357,7 +351,7 @@ def meals_line(now=None):
     line = f"Burned today: {report['total_kcal']} kcal in total"
     if report.get("active_kcal") is not None:
         line += f", {report['active_kcal']} active"
-    line += f" (his phone, {meals.since_text(now - report['received'])} ago)."
+    line += f" (his phone, {clock.since_text(now - report['received'])} ago)."
     so_far = net(report, eaten_rows(report, now), now)
     return line if so_far is None else line + f" Eaten minus burned so far: {so_far:+d} kcal."
 

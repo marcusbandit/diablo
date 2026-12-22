@@ -557,7 +557,7 @@ CALL_VERBS = {"status": ["status"], "answer": ["answer"], "decline": ["decline"]
 
 def desk_call(arguments):
     """Runs presence/call.py on the desktop box, which drives the call over PipeWire's telephony service."""
-    from . import desktop
+    from . import deskbox
 
     action = str(arguments.get("action") or "status")
     argv = CALL_VERBS.get(action)
@@ -570,10 +570,10 @@ def desk_call(arguments):
             return "say which number to call"
         argv.append(number)
     try:
-        done = desktop.desktop_run(["python3", "-I", "presence/call.py", *argv], timeout=20)
-    except desktop.Unreachable as error:
+        done = deskbox.run(["python3", "-I", "presence/call.py", *argv], timeout=20)
+    except deskbox.Unreachable as error:
         return str(error)
-    line = desktop.last_json(done.stdout)
+    line = deskbox.last_json(done.stdout)
     try:
         got = json.loads(line) if line else {}
     except ValueError:
@@ -606,7 +606,7 @@ def play_at_desk(arguments, run=None):
     """Copies clips from this box to the desktop box and hands them to the ears (voice.quiet clip),
     which play them through the same speaker queue as his replies. A path not on this box is taken
     as one already on the desktop box; the ears say when it is not there either."""
-    from . import desktop
+    from . import deskbox
 
     files = arguments.get("files")
     if isinstance(files, str):
@@ -625,7 +625,7 @@ def play_at_desk(arguments, run=None):
     if sum(os.path.getsize(p) for p in here) > CLIPS_MAX_BYTES:
         return "the clips are over 100 MB together"
     run = run or subprocess.run
-    host = desktop.desktop_host()
+    host = deskbox.host_name()
     if socket.gethostname() == host or not here:
         targets = paths
     else:
@@ -649,10 +649,10 @@ def play_at_desk(arguments, run=None):
         except (OSError, subprocess.TimeoutExpired) as error:
             return f"could not copy the clips to {host}: {error}"
     try:
-        done = desktop.desktop_run(["python3", "-m", "voice.quiet", "clip", *targets], timeout=40, run=run)
-    except desktop.Unreachable as error:
+        done = deskbox.run(["python3", "-m", "voice.quiet", "clip", *targets], timeout=40, run=run)
+    except deskbox.Unreachable as error:
         return str(error)
-    line = desktop.last_json(done.stdout)
+    line = deskbox.last_json(done.stdout)
     try:
         got = json.loads(line) if line else {}
     except ValueError:
@@ -667,18 +667,18 @@ def play_at_desk(arguments, run=None):
 def review_wake_clips(arguments, run=None):
     """One step of the near miss review, run in the ears on the desktop box (voice/nearmiss.py), which
     hold the clips: they never leave that box."""
-    from . import desktop
+    from . import deskbox
 
     action = str(arguments.get("action") or "next")
     clip = str(arguments.get("id") or "").strip()
     if action in ("yes", "no", "skip") and not clip:
         return f"{action} needs the id of the clip he just heard"
     try:
-        done = desktop.desktop_run(["python3", "-m", "voice.quiet", "review", action, *([clip] if clip else [])],
+        done = deskbox.run(["python3", "-m", "voice.quiet", "review", action, *([clip] if clip else [])],
                                    timeout=40, run=run)
-    except desktop.Unreachable as error:
+    except deskbox.Unreachable as error:
         return str(error)
-    line = desktop.last_json(done.stdout)
+    line = deskbox.last_json(done.stdout)
     try:
         got = json.loads(line) if line else {}
     except ValueError:
@@ -715,14 +715,14 @@ def review_text(action, got):
 
 def window_verb(verb, arguments):
     """Runs voice/window.py on the desktop box: the one place focus and stage are done."""
-    from . import desktop
+    from . import deskbox
 
     target = " ".join(str(arguments.get("target") or "").split())
     if verb == "focus" and not target:
         return "say which window to focus"
     try:
-        done = desktop.desktop_run([".venv-voice/bin/python", "-m", "voice.window", verb, target], timeout=30)
-    except desktop.Unreachable as error:
+        done = deskbox.run([".venv-voice/bin/python", "-m", "voice.window", verb, target], timeout=30)
+    except deskbox.Unreachable as error:
         return str(error)
     said = (done.stdout or done.stderr).strip().splitlines()
     return (said[-1] if said else f"{verb} said nothing")[:300]
@@ -837,17 +837,17 @@ def hands_argv(name, arguments):
 
 def hands(name, arguments):
     """Runs diablo-hands on the desktop box and hands back its one JSON line as is."""
-    from . import desktop
+    from . import deskbox
 
     try:
         argv = hands_argv(name, arguments)
     except (TypeError, ValueError) as error:
         return json.dumps({"error": str(error)})
     try:
-        done = desktop.desktop_run(["./deploy/diablo-hands", *argv], timeout=120 if argv[0] == "act" else 40)
-    except desktop.Unreachable as error:
+        done = deskbox.run(["./deploy/diablo-hands", *argv], timeout=120 if argv[0] == "act" else 40)
+    except deskbox.Unreachable as error:
         return json.dumps({"error": str(error)})
-    line = desktop.last_json(done.stdout)
+    line = deskbox.last_json(done.stdout)
     if line:
         return line[:60000]
     said = (done.stderr or done.stdout or "").strip().splitlines()
@@ -917,7 +917,7 @@ TOOLS.append(POINT_TOOL)
 
 def point_on_screen(arguments, find=None, send=None):
     """Looks the targets up on the desktop and sends the beats to presence as each is ready."""
-    from . import desktop, pointing
+    from . import deskbox, pointing
 
     if arguments.get("clear") and not arguments.get("beats"):
         failed = screen_post("/v1/screen/marks", {"clear": True})
@@ -926,7 +926,7 @@ def point_on_screen(arguments, find=None, send=None):
     if not beats:
         return "nothing to point at: give beats, each with marks that have a target"
     if find is None:
-        find = pointing.ssh_runner(desktop.desktop_host(), desktop.desktop_repo())
+        find = pointing.ssh_runner(deskbox.host_name(), deskbox.repo_path())
     got = {}
     if send is None:
         send, got = tagged_marks("pointing", beats[0].get("say") or "pointing", {"beats": arguments.get("beats")})
@@ -1057,14 +1057,14 @@ TOOLS.append(TIMELINE_TOOL)
 
 def desktop_screen(run=None):
     """The focused monitor in global logical pixels, from the hands' front on the desktop, or None."""
-    from . import desktop, pointing
+    from . import deskbox, pointing
 
     try:
-        done = desktop.desktop_run([pointing.HANDS, "front"], 8, connect=5, run=run)
-    except desktop.Unreachable:
+        done = deskbox.run([pointing.HANDS, "front"], 8, connect=5, run=run)
+    except deskbox.Unreachable:
         return None
     try:
-        body = json.loads(desktop.last_json(done.stdout) or "{}")
+        body = json.loads(deskbox.last_json(done.stdout) or "{}")
     except ValueError:
         return None
     return body.get("screen") if isinstance(body, dict) else None

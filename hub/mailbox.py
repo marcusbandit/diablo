@@ -29,7 +29,6 @@ import re
 import socket
 import sqlite3
 import subprocess
-import tempfile
 import threading
 import time
 import urllib.parse
@@ -38,7 +37,7 @@ from email.utils import formatdate, make_msgid, parseaddr
 from pathlib import Path
 from typing import NamedTuple
 
-from . import claudeauth, events, localenv, mailack, mailcode, mailcodes, mailnews, models, owner, parcels, settings, standing
+from . import events, localenv, mailack, mailnews, models, owner, parts, settings, standing, think
 
 log = logging.getLogger(__name__)
 
@@ -328,9 +327,7 @@ def reset_for_tests():
     _tasks.clear()
     _folders.clear()
     mailack.reset_for_tests()
-    parcels.reset_for_tests()
     mailnews.reset_for_tests()
-    mailcodes.reset_for_tests()
     _held.clear()
     global _last_unread_check, _cut_off_at
     _last_unread_check = 0.0
@@ -580,50 +577,6 @@ def gmail_link(account_email, message_id):
             f"#search/rfc822msgid%3A{urllib.parse.quote(msgid, safe='')}")
 
 
-def claude_bin():
-    for candidate in (os.environ.get("DIABLO_CLAUDE"), str(Path.home() / ".local" / "bin" / "claude"), "/usr/bin/claude"):
-        if candidate and os.access(candidate, os.X_OK):
-            return candidate
-    raise RuntimeError("claude is not installed on this machine")
-
-
-def think(system, prompt, schema, model, effort, timeout=180):
-    """One structured answer from the logged-in claude CLI. No tools, no MCP, no session kept."""
-    argv = [
-        claude_bin(), "-p",
-        "--model", models.current(model),
-        "--effort", effort,
-        "--tools", "",
-        "--strict-mcp-config",
-        "--no-session-persistence",
-        "--setting-sources", "",
-        "--system-prompt", system,
-        "--output-format", "json",
-        "--json-schema", json.dumps(schema),
-    ]
-    env = claudeauth.env()
-    env.pop("CLAUDECODE", None)
-    env.pop("ANTHROPIC_API_KEY", None)
-    with tempfile.TemporaryDirectory(prefix="diablo-mail-") as cwd:
-        done = subprocess.run(argv, input=prompt, capture_output=True, text=True, timeout=timeout, cwd=cwd, env=env)
-    try:
-        data = json.loads(done.stdout)
-    except ValueError:
-        raise RuntimeError(f"claude gave no json: {(done.stderr or done.stdout).strip()[-300:]}")
-    if data.get("is_error") or not isinstance(data.get("structured_output"), dict):
-        said = str(data.get('result') or data.get('subtype'))
-        if claudeauth.is_auth_error(said):
-            claudeauth.broken(said)
-            raise SignInNeeded(said[:300])
-        raise RuntimeError(f"claude failed: {said[:300]}")
-    claudeauth.fixed()
-    return data["structured_output"]
-
-
-class SignInNeeded(RuntimeError):
-    """Claude's login ran out. The mail waits for the sign-in instead of counting a failed try."""
-
-
 def mail_prompt(headers, body, limit=8000):
     lines = [f"{name}: {headers.get(name.lower(), '')}" for name in ("From", "To", "Subject", "Date")]
     return "\n".join(lines) + "\n\n" + body[:limit]
@@ -660,11 +613,11 @@ def sort_mail(sender, headers, body, level, in_spam=False):
                    "what it says. Real junk and phishing are category spam and never important.")
     prompt = mail_prompt(headers, body)
     model, effort = setting(f"mail.model.{tier}"), setting(f"mail.effort.{tier}")
-    verdict = think(system, prompt, SORT_SCHEMA, model, effort)
+    verdict = think.ask(system, prompt, SORT_SCHEMA, model, effort)
     used = f"{model}/{effort}"
     if tier == "default" and verdict.get("important") and not models.same(model, setting("mail.model.priority")):
         model, effort = setting("mail.model.priority"), setting("mail.effort.priority")
-        verdict = think(system, prompt, SORT_SCHEMA, model, effort)
+        verdict = think.ask(system, prompt, SORT_SCHEMA, model, effort)
         used += f"+{model}/{effort}"
     verdict["category"] = verdict.get("category") if verdict.get("category") in CATEGORIES else "other"
     verdict["kind"] = verdict.get("kind") if verdict.get("kind") in KINDS and level == "agent" else "other"
@@ -697,14 +650,14 @@ def due_words(ts, now=None):
 
 def compose_reply(sender, headers, body):
     system = REPLY_SYSTEM.format(name=agent_name(sender), protocol=PROTOCOL)
-    answer = think(system, mail_prompt(headers, body), REPLY_SCHEMA, setting("mail.model.reply"), setting("mail.effort.reply"))
+    answer = think.ask(system, mail_prompt(headers, body), REPLY_SCHEMA, setting("mail.model.reply"), setting("mail.effort.reply"))
     return str(answer.get("reply") or "").strip()
 
 
 def self_check(context, outgoing):
     system = CHECK_SYSTEM.format(protocol=PROTOCOL)
     prompt = f"What {owner.called()} allowed:\n{context}\n\nWhat Diablo is about to do or send:\n{outgoing}"
-    verdict = think(system, prompt, CHECK_SCHEMA, setting("mail.model.reply"), setting("mail.effort.reply"), timeout=120)
+    verdict = think.ask(system, prompt, CHECK_SCHEMA, setting("mail.model.reply"), setting("mail.effort.reply"), timeout=120)
     return bool(verdict.get("ok")), str(verdict.get("why") or "")
 
 
@@ -1198,11 +1151,11 @@ async def handle_one(account, account_email, uid, envelope, box="inbox", folder=
         online = await log_failure("mail %s %s failed", account, stored)
         sender = str((envelope.get("from") or {}).get("addr") or "")
         subject = str(envelope.get("subject") or "")
-        tried = attempts if isinstance(error, SignInNeeded) or not online else attempts + 1
+        tried = attempts if isinstance(error, think.SignInNeeded) or not online else attempts + 1
         write("INSERT OR REPLACE INTO mails (account, uid, sender, subject, received, error, attempts)"
               " VALUES (?, ?, ?, ?, ?, ?, ?)",
               (account, stored, sender, subject, time.time(), str(error)[:300] or "failed", tried))
-        if tried >= MAX_ATTEMPTS and not isinstance(error, SignInNeeded):
+        if tried >= MAX_ATTEMPTS and not isinstance(error, think.SignInNeeded):
             await notify(f"<b>Diablo could not sort a mail</b> from {html.escape(sender)}: {html.escape(subject)}\n"
                          f"It failed {MAX_ATTEMPTS} times ({html.escape(str(error)[:160])}). Have a look in {html.escape(account_email)}.")
 
@@ -1232,7 +1185,8 @@ async def handle_mail(account, account_email, uid, envelope, box="inbox", folder
     message_id = headers.get("message-id", "")
     acts_here = level == "agent" and account == setting("mail.reply_from") and box == "inbox"
     # A code is told before the sorter runs, and only once: the fast loop has usually told it already.
-    coded = await mailcodes.tell(account, account_email, uid, headers, body, box) if mailcodes.on() else None
+    mailcodes = parts.other("mailcodes", "mailcodes")
+    coded = await mailcodes.tell(account, account_email, uid, headers, body, box) if mailcodes and mailcodes.on() else None
     if message_id:
         twins = query("SELECT * FROM mails WHERE message_id = ? AND error = ''", (message_id,))
         if any(twin["account"] == account or not acts_here for twin in twins):
@@ -1240,7 +1194,8 @@ async def handle_mail(account, account_email, uid, envelope, box="inbox", folder
     verdict = first_verdict(sender, headers, body, level, box)
     if verdict is None:
         verdict = await asyncio.to_thread(sort_mail, sender, headers, body, level, box == SPAM)
-    verdict["summary"] = mailcode.scrub(verdict["summary"], coded.code if coded else "")
+    if mailcodes:
+        verdict["summary"] = parts.other("mailcodes", "mailcode").scrub(verdict["summary"], coded.code if coded else "")
     mail_id = write(
         "INSERT INTO mails (account, uid, message_id, sender, sender_name, subject, received, category, important,"
         " summary, kind, trust, model) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -1249,10 +1204,11 @@ async def handle_mail(account, account_email, uid, envelope, box="inbox", folder
          verdict["model"]),
     )
     row = mail_row(mail_id)
-    try:
-        await parcels.on_mail(row, headers, body, verified(headers, sender), box == SPAM)
-    except Exception:
-        log.exception("parcels: could not read mail #%s", mail_id)
+    for hook in parts.hooks("mail came"):
+        try:
+            await hook(row, headers, body, verified(headers, sender), box == SPAM)
+        except Exception:
+            log.exception("mail: a part could not read mail #%s", mail_id)
     link = gmail_link(account_email, message_id)
     due = due_at(verdict.get("due"))
     if acts_here:
@@ -1886,10 +1842,11 @@ async def tick():
         await check_nudges()
     except Exception:
         log.exception("mail: nudge check failed")
-    try:
-        await parcels.tick()
-    except Exception:
-        log.exception("parcels: tick failed")
+    for hook in parts.hooks("mail looked"):
+        try:
+            await hook()
+        except Exception:
+            log.exception("mail: a part's look failed")
 
 
 async def run():

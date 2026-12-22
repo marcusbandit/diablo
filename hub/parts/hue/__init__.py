@@ -12,6 +12,7 @@ PART = Part(
     modules=(Module("lights", "...modules.lights", order=110, today=30),),
     tools=TOOLS,
     panels=(Panel("home", "lights", order=20),),
+    offers={"hue": "...hue"},
     doc="docs/setup.md",
     routes=".routes:router",
 )

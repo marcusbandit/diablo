@@ -4,10 +4,17 @@ import asyncio
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from ... import modules
+from ... import modules, parts
 from ...web import PHONE_REPORT_BYTES, require_token, small_json
 
 router = APIRouter()
+
+
+def _mealsync():
+    found = parts.other("meals", "mealsync")
+    if found is None:
+        raise HTTPException(status_code=404, detail="this hub keeps no meals")
+    return found
 
 
 @router.get("/v1/activity")
@@ -45,14 +52,15 @@ async def health_records(request: Request):
 @router.get("/v1/health/meals")
 def health_meals_state():
     """How the meal log and Health Connect stand: written, waiting, read in and maybe logged twice."""
-    return modules.mealsync.status()
+    return _mealsync().status()
 
 
 @router.post("/v1/health/meals")
 async def health_meals(request: Request):
     """The phone asks what changed in the meal log since its last write to Health Connect."""
     body = await small_json(request, PHONE_REPORT_BYTES, "the body")
+    mealsync = _mealsync()
     try:
-        return await asyncio.to_thread(modules.mealsync.changes, body)
-    except modules.mealsync.SyncError as error:
+        return await asyncio.to_thread(mealsync.changes, body)
+    except mealsync.SyncError as error:
         raise HTTPException(status_code=400, detail=str(error))

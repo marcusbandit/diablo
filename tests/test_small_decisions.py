@@ -161,7 +161,7 @@ class TestMail(Hub):
             return {"category": "money", "important": True, "summary": "x"}
 
         settings.set_setting("mail.model.default", "haiku")
-        with mock.patch.object(mailbox, "think", think):
+        with mock.patch.object(think, "ask", think):
             mailbox.sort_mail("news@example.com", {"list-id": "x"}, "An invented bill.", "plain")
             self.assertEqual(asked, [models.OPUS])
             settings.set_setting("mail.model.default", "claude-sonnet-5-5")

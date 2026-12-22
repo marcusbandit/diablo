@@ -22,7 +22,7 @@ from urllib.parse import quote, urlparse
 
 import httpx
 
-from . import localenv, pitch, settings
+from . import localenv, parts, pitch, settings
 from .parts.practice import store
 from .lang import ja
 
@@ -47,7 +47,6 @@ _model_times = {}
 _ended = deque(maxlen=8)
 _queue = deque()
 _work = {"thread": None, "away": 0.0}
-listener = {"tell": None}
 
 
 def on(get=settings.get):
@@ -146,10 +145,11 @@ def _look(job):
         _work["away"] = time.monotonic() + AWAY_S
         logger.warning("diablo-accent did not answer: %s", type(error).__name__)
         return
-    if found and listener["tell"]:
+    if found:
         job["clip"] = {"audio": audio, "times": found.get("times")}
         del audio
-        listener["tell"](job, contour, found)
+        for hook in parts.hooks("clip judged"):
+            hook(job, contour, found)
 
 
 def judge(audio, line, contour):

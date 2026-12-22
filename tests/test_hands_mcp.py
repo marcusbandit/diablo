@@ -10,7 +10,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import db, desktop, devices, lockguard, mcp_server
+from hub import db, deskbox, devices, lockguard, mcp_server
 
 NAMES = ("desktop_front", "read_window", "find_on_screen", "act_on_desktop", "computer_audit")
 
@@ -151,9 +151,9 @@ class Calls(Case):
             self.assertEqual(mcp_server.window_verb("stage", {}), "could not reach desk: no ssh")
 
     def test_the_last_json_line_is_the_answer(self):
-        self.assertEqual(desktop.last_json('warming up\n{"a": 1}\n{"b": 2}\nbye\n'), '{"b": 2}')
-        self.assertEqual(desktop.last_json("no json here\n"), "")
-        self.assertEqual(desktop.last_json(None), "")
+        self.assertEqual(deskbox.last_json('warming up\n{"a": 1}\n{"b": 2}\nbye\n'), '{"b": 2}')
+        self.assertEqual(deskbox.last_json("no json here\n"), "")
+        self.assertEqual(deskbox.last_json(None), "")
 
     def test_a_locked_spoken_turn_refuses_before_ssh(self):
         guard = lockguard.for_turn(devices.KINDS["voice"], look=lambda: "locked")

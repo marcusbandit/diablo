@@ -31,9 +31,8 @@ import threading
 import time
 from pathlib import Path
 
-from .. import db, events, settings
+from .. import db, events, parts, settings
 from . import meals
-from ..parts.health import store
 
 log_ = logging.getLogger(__name__)
 
@@ -106,8 +105,8 @@ def water(meal):
     if meal["kind"] != meals.DRINK or meal["kcal"] is None or meal["kcal"] > WATER_KCAL:
         return None
     found = VOLUME_RE.findall(meal["text"])
-    parts = meals.parts_of(VOLUME_RE.sub(" ", meal["text"]))
-    if len(found) != 1 or len(parts) != 1 or not meals.is_drink(parts[0]) or COUNT_RE.search(meal["text"]):
+    named = meals.parts_of(VOLUME_RE.sub(" ", meal["text"]))
+    if len(found) != 1 or len(named) != 1 or not meals.is_drink(named[0]) or COUNT_RE.search(meal["text"]):
         return None
     litres = float(found[0][0].replace(",", ".")) * LITRES.get(found[0][1].lower(), 1)
     return round(litres, 3) if 0 < litres <= MAX_WATER_L else None
@@ -296,7 +295,8 @@ def follow(records, deleted, now=None):
 def catch_up(now=None):
     """Takes in the nutrition the hub already holds. Running it again changes nothing."""
     with turn:
-        return follow(store.health_records(["nutrition"]), (), now)
+        health = parts.other("health", "store")
+        return follow(health.health_records(["nutrition"]) if health else [], (), now)
 
 
 def backup_file():

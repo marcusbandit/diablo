@@ -169,6 +169,17 @@ reference, `".file:name"` in the same folder:
   - `notes`, `(words, count)`: his notes that hold these words.
   - `out of credits`, `()`: a paid voice or model said its money is gone.
   - `handoff`, `(handoff)`: a line for the brain about work it hands on.
+  - `asked aloud`, `()`, `still to ask`, `(card, now)`, and `only an offer`, `(question)`: what a voice already asked him
+    of what waits on him, whether one is still his to answer, and whether a question is only an offer (hub/needs.py).
+  - `let go`, `(thread_id, now)`, and `thread let go`, `(thread_id, now)`: he let a piece of work rest, for the part that
+    does the work and for the one that asks him about it.
+  - `asking him`, `(now)`, and `reply awaited`, `(now)`: whether something is in front of him that he has yet to answer.
+  - `speaking up`, `()`: how quiet he must have been, and the hours of the night, before the hub says something of its own (hub/deskbox.py).
+  - `mail came`, `async (row, headers, body, verified, spam)`, and `mail looked`, `async ()`: a mail was read, and a look at his mail is over (hub/mailbox.py).
+  - `clip judged`, `(job, contour, found)`: how he said a word (hub/accent.py).
+- `offers` name the files other parts may use when this one is there: `offers={"kettle": ".kettle"}`.
+  Another part gets one with `parts.other("kettle", "kettle")`, which is None on a hub without the
+  part, and does with what is left. The core never asks for one; it has the hooks.
 - `needs` may name another part with `component("<id>")`. A part imports the core and the parts it
   needs, nothing else, and the core imports no part.
 

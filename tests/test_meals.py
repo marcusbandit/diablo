@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import db, devices, duty, files, lockguard, mailbox, modules, server, toolcall, tools
+from hub import clock, db, devices, duty, files, lockguard, mailbox, modules, server, think, toolcall, tools
 from hub.modules import meals
 from hub.parts.meals import store as mealstore
 
@@ -54,7 +54,7 @@ class MealCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         db.init(str(Path(self.tmp.name) / "diablo.db"))
-        self.think = mock.patch.object(mailbox, "think", return_value=guess())
+        self.think = mock.patch.object(think, "ask", return_value=guess())
         self.thought = self.think.start()
         self.addCleanup(self.think.stop)
 
@@ -133,9 +133,9 @@ class MealCase(unittest.TestCase):
         self.thought.return_value = guess(kcal=300, what="Late snack")
         meals.log("snack", now=at(2, 30, day=nxt))
         self.assertEqual(meals.today_total(at(3, 0, day=nxt)), 950)
-        self.assertEqual(meals.day_start(at(3, 0, day=nxt)), at(4, day=day))
+        self.assertEqual(clock.day_start(at(3, 0, day=nxt)), at(4, day=day))
         self.assertEqual(meals.today_total(at(5, 0, day=nxt)), 0)
-        self.assertEqual(meals.day_start(at(5, 0, day=nxt)), at(4, day=nxt))
+        self.assertEqual(clock.day_start(at(5, 0, day=nxt)), at(4, day=nxt))
 
     def test_unknown_calories_add_nothing_to_the_total(self):
         meals.log("lunch", now=at(13))
@@ -154,9 +154,9 @@ class MealCase(unittest.TestCase):
             meals.remove("lunch")
 
     def test_since_text(self):
-        self.assertEqual(meals.since_text(5 * 3600 + 20 * 60 + 59), "5h 20m")
-        self.assertEqual(meals.since_text(40 * 60), "40m")
-        self.assertEqual(meals.since_text(26 * 3600), "1d 2h")
+        self.assertEqual(clock.since_text(5 * 3600 + 20 * 60 + 59), "5h 20m")
+        self.assertEqual(clock.since_text(40 * 60), "40m")
+        self.assertEqual(clock.since_text(26 * 3600), "1d 2h")
 
     def test_tools(self):
         with mock.patch.object(meals.time, "time", return_value=at(13)):
@@ -215,7 +215,7 @@ class MealCase(unittest.TestCase):
         self.assertEqual(room["today"]["without_nutrients"], 1)
         self.assertEqual(room["meals"][0]["nutrients"]["protein_g"], 20)
         self.assertEqual([k["key"] for k in room["keys"]], list(meals.KEYS))
-        self.assertEqual(room["meals"][0]["day"], meals.day_start(room["meals"][0]["ts"]))
+        self.assertEqual(room["meals"][0]["day"], clock.day_start(room["meals"][0]["ts"]))
 
     def test_nutrients_are_kept_per_meal_and_summed_per_day(self):
         self.thought.return_value = rich()
@@ -383,7 +383,7 @@ class MealApiCase(unittest.TestCase):
             gate = mock.patch.object(duty, name, return_value=value)
             gate.start()
             self.addCleanup(gate.stop)
-        think = mock.patch.object(mailbox, "think", return_value=guess(minutes_ago=0))
+        think = mock.patch.object(think, "ask", return_value=guess(minutes_ago=0))
         self.thought = think.start()
         self.addCleanup(think.stop)
         self.client = TestClient(server.app)

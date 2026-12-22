@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import db, devices, duty, lockguard, mailbox, modules, server, toolcall, tools
+from hub import clock, db, devices, duty, lockguard, mailbox, modules, server, think, toolcall, tools
 from hub.modules import health, meals
 
 TOKEN = "test-token"
@@ -44,7 +44,7 @@ class HealthCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         db.init(str(Path(self.tmp.name) / "diablo.db"))
-        think = mock.patch.object(mailbox, "think", return_value={"kcal": 700, "what": "Pasta", "minutes_ago": 0, "items": []})
+        think = mock.patch.object(think, "ask", return_value={"kcal": 700, "what": "Pasta", "minutes_ago": 0, "items": []})
         think.start()
         self.addCleanup(think.stop)
 
@@ -113,8 +113,8 @@ class HealthCase(unittest.TestCase):
         self.assertEqual(health.eaten(now=at(14)), (700, 1))
 
     def test_session_times_are_the_phones(self):
-        self.assertEqual(health.clock(dt.datetime(2026, 3, 10, 12, tzinfo=dt.timezone.utc).timestamp(), "UTC"), "12:00")
-        self.assertEqual(health.clock(at(12), "Not/AZone"), "12:00")
+        self.assertEqual(clock.time_of_day(dt.datetime(2026, 3, 10, 12, tzinfo=dt.timezone.utc).timestamp(), "UTC"), "12:00")
+        self.assertEqual(clock.time_of_day(at(12), "Not/AZone"), "12:00")
 
     def test_health_status_is_harmless_while_locked(self):
         self.assertTrue(lockguard.allowed("health_status"))

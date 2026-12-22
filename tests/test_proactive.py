@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, db, devices, duty, events, proactive, questions, server, settings
+from hub import brains, db, deskbox, devices, duty, events, proactive, questions, server, settings
 from voice import ears_api, quiet
 
 TOKEN = "test-token"
@@ -69,11 +69,11 @@ class TriggerCase(unittest.TestCase):
 
     def test_night_spans_midnight_or_not(self):
         at = lambda h, m=0: dt.datetime(2026, 12, 7, h, m)
-        self.assertTrue(proactive.at_night("23:00-09:00", at(2)))
-        self.assertFalse(proactive.at_night("23:00-09:00", at(9)))
-        self.assertTrue(proactive.at_night("01:00-06:00", at(5, 59)))
-        self.assertFalse(proactive.at_night("01:00-06:00", at(12)))
-        self.assertFalse(proactive.at_night("nonsense", at(2)))
+        self.assertTrue(deskbox.at_night("23:00-09:00", at(2)))
+        self.assertFalse(deskbox.at_night("23:00-09:00", at(9)))
+        self.assertTrue(deskbox.at_night("01:00-06:00", at(5, 59)))
+        self.assertFalse(deskbox.at_night("01:00-06:00", at(12)))
+        self.assertFalse(deskbox.at_night("nonsense", at(2)))
 
 
 class LimitCase(unittest.TestCase):
@@ -125,7 +125,7 @@ class DeskCase(unittest.TestCase):
         return {"cursor": cursor, "window": window, "sound": list(sound)}
 
     def test_idle_needs_a_change_seen(self):
-        desk = proactive.Desk()
+        desk = deskbox.Desk()
         self.assertIsNone(desk.observe(self.probe(), NOON)["idle_s"])
         self.assertIsNone(desk.observe(self.probe(), NOON + 60)["idle_s"])
         self.assertEqual(desk.observe(self.probe(cursor="11, 10"), NOON + 120)["idle_s"], 0)
@@ -133,7 +133,7 @@ class DeskCase(unittest.TestCase):
         self.assertEqual(desk.observe(self.probe(cursor="11, 10", window="w2"), NOON + 240)["idle_s"], 0)
 
     def test_quiet_counts_from_the_last_sound_and_marks_the_stretch(self):
-        desk = proactive.Desk()
+        desk = deskbox.Desk()
         first = desk.observe(self.probe(sound=["Spotify"]), NOON)
         self.assertEqual(first["quiet_s"], 0)
         later = desk.observe(self.probe(), NOON + 600)
@@ -142,13 +142,13 @@ class DeskCase(unittest.TestCase):
         self.assertEqual(again["stretch"], NOON + 660)
 
     def test_unreadable_sound_is_not_quiet(self):
-        desk = proactive.Desk()
+        desk = deskbox.Desk()
         desk.observe(self.probe(), NOON)
         self.assertIsNone(desk.observe({"cursor": "1, 1", "window": "w", "sound": None}, NOON + 60)["quiet_s"])
         self.assertEqual(desk.observe(self.probe(), NOON + 120)["quiet_s"], 60)
 
     def test_time_nobody_watched_never_counts_as_quiet(self):
-        desk = proactive.Desk()
+        desk = deskbox.Desk()
         desk.observe(self.probe(), NOON, gap_s=180)
         desk.observe(self.probe(cursor="2, 2"), NOON + 60, gap_s=180)
         back = desk.observe(self.probe(cursor="3, 3"), NOON + 3600, gap_s=180)
@@ -187,7 +187,7 @@ class LoopBase(unittest.TestCase):
         self.said = []
         self.probes = []
 
-    def desk(self, args, timeout=proactive.DESK_TIMEOUT_S, persona=None):
+    def desk(self, args, timeout=deskbox.TIMEOUT_S, persona=None):
         if args[0] == "probe":
             return self.probes.pop(0)
         if args[0] == "say":
@@ -203,7 +203,7 @@ class LoopBase(unittest.TestCase):
         loop = proactive.Loop(rng=__import__("random").Random(1))
         out = []
         desk = self.desk if ears_ok else (lambda args, timeout=0, persona=None: self.probes.pop(0) if args[0] == "probe" else {"ok": False, "why": "busy (thinking)"})
-        with mock.patch.object(proactive, "desk_call", side_effect=desk), \
+        with mock.patch.object(deskbox, "call", side_effect=desk), \
                 mock.patch("hub.lockguard.screen", return_value="unlocked"), \
                 mock.patch("hub.selfrestart.ears_view", return_value={"state": "asleep", "age": 3}), \
                 mock.patch("hub.character.guests", return_value=False), \
@@ -266,7 +266,7 @@ class LoopCase(LoopBase):
     def test_yes_plays_and_no_starts_the_cooldown(self):
         self.run_ticks(self.quiet(21))
         offer = proactive.pending_offer()
-        with mock.patch.object(proactive, "desk_call", side_effect=self.desk) as call:
+        with mock.patch.object(deskbox, "call", side_effect=self.desk) as call:
             answered = questions.choose(offer, [0], source="voice")
             self.assertEqual(proactive.answer(answered), proactive.GOALS["music"].started)
         call.assert_called_once_with(["play"], proactive.PLAY_TIMEOUT_S)
@@ -280,7 +280,7 @@ class LoopCase(LoopBase):
     def test_a_failed_start_says_so(self):
         self.run_ticks(self.quiet(21))
         offer = questions.choose(proactive.pending_offer(), [0], source="voice")
-        with mock.patch.object(proactive, "desk_call", return_value={"ok": False, "why": "Spotify did not come up"}):
+        with mock.patch.object(deskbox, "call", return_value={"ok": False, "why": "Spotify did not come up"}):
             self.assertEqual(proactive.answer(offer), proactive.GOALS["music"].failed)
 
 
@@ -298,7 +298,7 @@ class ServerCase(LoopBase):
         offer = proactive.pending_offer()
         ask = mock.AsyncMock()
         with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"), \
-                mock.patch.object(proactive, "desk_call", side_effect=self.desk):
+                mock.patch.object(deskbox, "call", side_effect=self.desk):
             response = self.client.post("/v1/chat", headers=HEADERS, json={"text": "yes please", "source": "voice"})
         self.assertEqual(response.status_code, 200)
         body = response.json()
@@ -312,7 +312,7 @@ class ServerCase(LoopBase):
         offer = proactive.pending_offer()
         ask = mock.AsyncMock(return_value=brains.Turn(text="On the list.", backend="claude"))
         with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"), \
-                mock.patch.object(proactive, "desk_call", side_effect=self.desk):
+                mock.patch.object(deskbox, "call", side_effect=self.desk):
             for who, state in (("milim", "pending"), ("diablo", "answered")):
                 response = self.client.post("/v1/chat", headers=HEADERS, json={"text": "yes please", "source": "voice", "persona": who})
                 self.assertEqual(response.status_code, 200)
@@ -337,7 +337,7 @@ class ServerCase(LoopBase):
         turn = brains.Turn(text="Sent.", backend="claude")
         ask = mock.AsyncMock(return_value=turn)
         with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"), \
-                mock.patch.object(proactive, "desk_call", side_effect=self.desk) as desk:
+                mock.patch.object(deskbox, "call", side_effect=self.desk) as desk:
             response = self.client.post("/v1/chat", headers=HEADERS, json={"text": "yes please", "source": "voice"})
         self.assertEqual(response.status_code, 200)
         ask.assert_called_once()
@@ -347,7 +347,7 @@ class ServerCase(LoopBase):
     def test_a_tap_runs_the_action(self):
         self.run_ticks(self.quiet(21))
         offer = proactive.pending_offer()
-        with mock.patch.object(proactive, "desk_call", side_effect=self.desk):
+        with mock.patch.object(deskbox, "call", side_effect=self.desk):
             response = self.client.post(f"/v1/questions/{offer['id']}/answer", headers=HEADERS,
                                         json={"choices": [1], "source": "desktop"})
         self.assertEqual(response.status_code, 200)
