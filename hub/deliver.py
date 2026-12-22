@@ -124,6 +124,13 @@ async def _telegram(text, markup, buttons, objects):
     return sent
 
 
+async def card_to_telegram(question):
+    """The card of a question that was asked for on Telegram, sent there."""
+    from . import bot
+
+    return await bot.push_card_of(question)
+
+
 def choice(conv, header, question, labels, action, approval=None):
     """A question block whose answer runs action instead of a brain turn. Its own conv, so it never
     replaces a question Diablo asked, and he cannot answer it from a typed reply. approval is the
@@ -157,6 +164,8 @@ async def run_action(question):
         from . import proactive
 
         return await asyncio.to_thread(proactive.answer, question)
+    if action.get("kind") in questions.TAKERS:
+        return await asyncio.to_thread(questions.TAKERS[action["kind"]], question)
     if action.get("kind") == "reminder":
         from . import duereminders
 
