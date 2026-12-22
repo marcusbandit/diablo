@@ -1,4 +1,4 @@
-import { HubError, type Artifact, type ArtifactHead } from "@diablo/hub";
+import { HubError, type Hub, type Artifact, type ArtifactHead } from "@diablo/hub";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { KIND_ICONS } from "../../blocks/artifact";
 import { ARTIFACT_WORDS as W } from "../../lib/artifactWords";
@@ -184,9 +184,9 @@ async function whenDone<T>(ask: () => Promise<T>): Promise<T> {
   }
 }
 
-function save(found: Artifact) {
+async function save(found: Artifact, hub: Hub) {
   const { name, type } = fileOf(found);
-  const url = URL.createObjectURL(new Blob([found.content], { type: `${type};charset=utf-8` }));
+  const url = URL.createObjectURL(found.file ? await hub.fileBytes(found.file) : new Blob([found.content], { type: `${type};charset=utf-8` }));
   const link = document.createElement("a");
   link.href = url;
   link.download = name;
@@ -325,6 +325,7 @@ export function Viewer({
   };
 
   const old = found.shown !== found.version;
+  const seen = found.kind === "image" || found.kind === "video";
   // What he marks in a document, a table or the source. A page in a frame tells its own (lib/sandbox.ts).
   const markHere = (e: { currentTarget: HTMLElement }) => {
     const box = e.currentTarget;
@@ -381,8 +382,8 @@ export function Viewer({
         </Drop>
         <div className="arttools">
           {drawable(found.kind) ? <Tool icon={source ? "eye" : "code"} label={source ? W.preview : W.code} onClick={() => setSource((s) => !s)} /> : null}
-          <Tool icon={copied ? "done" : "copy"} label={copied ? W.copied : W.copy} onClick={copy} />
-          <Tool icon="download" label={W.download} onClick={() => save(found)} />
+          {seen ? null : <Tool icon={copied ? "done" : "copy"} label={copied ? W.copied : W.copy} onClick={copy} />}
+          <Tool icon="download" label={W.download} onClick={() => save(found, hub).catch((e: unknown) => toast(errorText(e), "fail"))} />
           {onFull ? <Tool icon="fit" label={full ? W.full_leave : W.full} on={full} onClick={onFull} /> : null}
           <Drop label={W.more} className="ghost arttool" face={<Icon name="more" size={17} />}>
             {(close) => {

@@ -351,6 +351,8 @@ class Row:
     high: float = None
     step: float = None
     unit: str = ""
+    # A function of the part that says whether a choice can be picked now, such as one that needs a key.
+    usable: str = ""
 
 
 @dataclass(frozen=True)
@@ -408,7 +410,7 @@ class Part:
 
     @property
     def references(self):
-        return tuple(ref for ref in (self.tables, self.upgrade, self.routes, self.open_routes, self.charter, self.quick, *(loop.run for loop in self.loops), *(reply.run for reply in self.replies), *(module.file for module in self.modules), *(ref for name in self.hooks for ref in self.answers(name)), *self.offers.values(),
+        return tuple(ref for ref in (self.tables, self.upgrade, self.routes, self.open_routes, self.charter, self.quick, *(row.usable for row in self.page), *(loop.run for loop in self.loops), *(reply.run for reply in self.replies), *(module.file for module in self.modules), *(ref for name in self.hooks for ref in self.answers(name)), *self.offers.values(),
                                  *(ref for pack in self.packs if isinstance(pack, Pack) for ref in (pack.text, pack.render))) if ref)
 
     def answers(self, name):

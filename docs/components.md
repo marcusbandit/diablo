@@ -183,6 +183,8 @@ reference, `".file:name"` in the same folder:
     message keeps, the `note` for the brain, `closed` in its place on a desk that is shut, the `persona` whose it is, and the
     `packs` it needs. A ValueError with a `status` says why it cannot be.
   - `shown in turn`, `(conv, since, turn)`: the cards the tools of a turn showed him, each handed out once.
+  - `stored file`, `(file_id)`: a file the part keeps itself, as hub/files.py has its own, or None. A part that is off
+    answers too, so an old reply still shows its picture.
   - `session servers`, `(session)`: MCP servers a claude session gets beside the hub's own, and `keep warm`, `()`: what to look
     up again while nothing runs.
   - `api tools`, `()`, and `api tool`, `(name, arguments, ctx)`: tools the api brain gets beside the hub's own, and what one

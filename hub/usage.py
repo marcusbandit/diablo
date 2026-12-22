@@ -871,6 +871,19 @@ def _groq(now):
     }
 
 
+def _gemini():
+    """Pictures made with his Gemini key. It is there only once something was, since the key is mostly there for chat."""
+    return {
+        "id": "gemini", "name": "Gemini", "does": "pictures made with his key", "source": "ours", "unit": "calls",
+        "source_note": "Counted by us, at Google's list price for each picture.", "cost_kind": "estimate", "limits": [],
+        "status": _status([], bool(_flag("provider.gemini.api_key"))), "checked": None, "provider": None, "error": "", "setup": None,
+    }
+
+
+def month_or_window(month, window, service):
+    return bool(month.get(service) or window.get(service))
+
+
 def _tts_taken():
     return bool(_flag("tts_api_key")) or _flag("tts_provider") not in ("", "none", "cartesia")
 
@@ -1000,9 +1013,9 @@ def _fish_has_backup():
 
 
 HISTORY_FIELD = {"claude": "cost", "openrouter": "calls", "fireworks": "tokens", "groq": "units", "cartesia": "units",
-                 "fish": "units"}
+                 "fish": "units", "gemini": "calls"}
 HISTORY_UNIT = {"claude": "usd", "openrouter": "calls", "fireworks": "tokens", "groq": "seconds", "cartesia": "characters",
-                "fish": "bytes"}
+                "fish": "bytes", "gemini": "calls"}
 
 
 def report(since=None, now=None, wait=False, days=None):
@@ -1023,6 +1036,8 @@ def report(since=None, now=None, wait=False, days=None):
     window = db.usage_totals(start.timestamp()) if reach else {}
     services = [_claude(now), _openrouter(wait, now), _fireworks(wait, now), _groq(now), _cartesia(now, wait),
                 _fish(now, wait)]
+    if month_or_window(this_month, window, "gemini"):
+        services.append(_gemini())
     for service in services:
         sid, unit = service["id"], service["unit"]
         service.setdefault("balance", None)

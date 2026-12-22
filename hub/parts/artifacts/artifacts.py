@@ -23,8 +23,12 @@ import sqlite3
 import time
 
 from ... import db, historytables, owner
+from . import media
 
-KINDS = {"html": "Web page", "markdown": "Document", "svg": "Drawing", "chart": "Chart", "table": "Table", "code": "Code"}
+KINDS = {"html": "Web page", "markdown": "Document", "svg": "Drawing", "chart": "Chart", "table": "Table", "code": "Code",
+         "image": "Picture", "video": "Video"}
+# The kinds whose content the brain writes. A picture and a video come from the part that makes them.
+WRITTEN = tuple(kind for kind in KINDS if kind not in media.KINDS)
 CHARTS = ("line", "area", "bar", "pie")
 LIMIT = 1_000_000
 TITLE_CHARS = 120
@@ -134,6 +138,8 @@ def _content(kind, content):
         problem = chart_problem(spec)
         if problem:
             raise ArtifactProblem(problem)
+    if kind in media.KINDS and media.problem(kind, content):
+        raise ArtifactProblem(media.problem(kind, content))
     if kind == "svg" and not re.search(r"<svg[\s>]", content, re.I):
         raise ArtifactProblem("an svg artifact is one <svg> element")
     return content
@@ -300,7 +306,7 @@ def get(artifact_id, version=None):
         content = _text(db._conn, found["id"], shown)
         rows = db._conn.execute("SELECT version, note, by, restored, created, length(content) AS size FROM artifact_versions"
                                 " WHERE artifact = ? ORDER BY version DESC", (found["id"],)).fetchall()
-    return {**public(found), "shown": shown, "content": content, "versions": [dict(row) for row in rows]}
+    return {**public(found), **shown_by(found["kind"], content), "shown": shown, "content": content, "versions": [dict(row) for row in rows]}
 
 
 def listing(query="", deleted=False, limit=500, kind=""):
@@ -323,13 +329,21 @@ def listing(query="", deleted=False, limit=500, kind=""):
     for row in rows:
         row = dict(row)
         start, size = row.pop("start"), row.pop("size")
-        out.append({**public(row), "size": size, "snippet": snippet(row["kind"], start)})
+        out.append({**public(row), "size": size, "snippet": snippet(row["kind"], start), **shown_by(row["kind"], start)})
     return out
+
+
+def shown_by(kind, content):
+    """The file that shows a picture or a video, for a list and a block: file and media_type, nothing for another kind."""
+    found = media.spec(content) if kind in media.KINDS else {}
+    return {"file": found["media"], "media_type": found.get("type") or "", **({"photo": True} if found.get("photo") else {})} if found.get("media") else {}
 
 
 def snippet(kind, start):
     """The first words of an artifact, for a list: of a chart what it compares, of a table its columns. Tags, styles,
     scripts and markup are not words."""
+    if kind in media.KINDS:
+        return " ".join(str(media.spec(start).get("prompt") or "").split())[:SNIPPET]
     if kind == "chart":
         names = re.findall(r'"name":\s*("(?:[^"\\]|\\.)*")', start)
         labels = re.search(r'"labels":\s*\[(.*?)(?:\]|\Z)', start, re.S)
@@ -350,10 +364,20 @@ def snippet(kind, start):
     return " ".join(start.split())[:SNIPPET]
 
 
-def block(found):
-    """The artifact as a block of a reply. artifact and n are for the web app; the rest is what every app draws."""
-    return {"kind": "artifact", "title": found["title"], "version": f"v{found['version']}", "facts": [label(found)],
-            "artifact": found["id"], "n": found["version"], "type": found["kind"]}
+def block(found, content=""):
+    """The artifact as a block of a reply. artifact and n are for the web app; the rest is what every app draws. A picture
+    is an image block, which every app and chat app already shows, and a video brings its file along."""
+    out = {"kind": "artifact", "title": found["title"], "version": f"v{found['version']}", "facts": [label(found)],
+           "artifact": found["id"], "n": found["version"], "type": found["kind"]}
+    file = shown_by(found["kind"], content)
+    if not file:
+        return out
+    about = media.spec(content)
+    out.update(file=file["file"], media_type=file["media_type"], name=media.name(found["title"], file["media_type"]), size=about.get("bytes") or 0, shown=True,
+               **({"private": True} if about.get("photo") else {}))
+    if found["kind"] == "image":
+        return {**out, "kind": "image", "caption": found["title"]}
+    return {**out, "facts": [label(found), *([f"{about['seconds']} s"] if about.get("seconds") else [])]}
 
 
 def about(given, withdrawn=()):
@@ -381,7 +405,9 @@ def about(given, withdrawn=()):
     others = [v["version"] for v in found["versions"] if v["version"] > found["shown"] and v["version"] not in undone]
     parts = [f"({owner.called()} wrote this beside the open artifact {json.dumps(found['title'], ensure_ascii=False)}, id {found['id']}, "
              f"kind {found['kind']}, version {found['shown']}, {newest}. His words are about it: read \"this\" and \"it\" against it."
-             f" Change it with the artifact update tool, on that id with base_version {found['version']}, never a new artifact."]
+             + (f" Change it with the artifact update tool, on that id with base_version {found['version']}, never a new artifact."
+                if found["kind"] in WRITTEN else
+                f" Change it with the tool that makes pictures and videos, naming artifact {found['id']}, never a new artifact.")]
     if undone:
         gone = ", ".join(str(n) for n in undone)
         parts.append(f" What the withdrawn answer made, version {gone}, is not to be built on: start from "
@@ -421,7 +447,7 @@ def claim(conv, since, turn=None):
                 if (row["turn"] == turn if row["turn"] else row["at"] >= since - 1)]
         conn.executemany("DELETE FROM artifact_touched WHERE id = ?", [(row["id"],) for row in rows])
         found = [_header(conn, artifact_id) for artifact_id in dict.fromkeys(row["artifact"] for row in rows)]
-    return [block(one) for one in found if not one["deleted"]]
+        return [block(one, _text(conn, one["id"], one["version"]) if one["kind"] in media.KINDS else "") for one in found if not one["deleted"]]
 
 
 # What a standby wrote while it served, and putting it back on the hub (hub/parts/standby/standby.py).
@@ -439,7 +465,7 @@ def whole(artifact_id):
         found = _header(db._conn, artifact_id)
         rows = db._conn.execute("SELECT version, content, note, by, restored, created FROM artifact_versions"
                                 " WHERE artifact = ? ORDER BY version", (found["id"],)).fetchall()
-    return {**found, "versions": [dict(row) for row in rows]}
+    return {**found, "versions": [dict(row) for row in rows], **({"media": media.of_versions(rows)} if found["kind"] in media.KINDS else {})}
 
 
 def _number(value):
@@ -465,6 +491,14 @@ def take(row):
     change left it. It is all or nothing, and a shape it does not know is refused, so the standby keeps it."""
     if not _sound(row):
         raise ArtifactProblem("that is no artifact this hub knows how to keep")
+    if row["kind"] in media.KINDS:
+        given = row.get("media") if isinstance(row.get("media"), list) else []
+        if not all(media.sound(one) for one in given):
+            raise ArtifactProblem("a picture of that artifact did not come over whole")
+        for one in given:
+            media.put(one)
+        if any(media.problem(row["kind"], version["content"]) for version in row["versions"]):
+            raise ArtifactProblem("a picture of that artifact is missing")
     numbers = {}
     with _write() as conn:
         here = conn.execute(f"SELECT {HEADER} FROM artifacts WHERE id = ?", (row["id"],)).fetchone()

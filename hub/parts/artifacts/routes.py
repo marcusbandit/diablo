@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, StrictBool
 
 from ... import streamer
-from . import artifacts
+from . import artifacts, media
 from ...web import for_desk, require_token
 from . import tool as tools
 
@@ -39,13 +39,24 @@ class TakeIn(BaseModel):
     artifact: dict
 
 
+def streamed(caller):
+    probe = []
+    return for_desk(caller, probe) is not probe
+
+
+def unshown(found):
+    """A picture made from a photo of his, without the file that shows it."""
+    return {name: value for name, value in found.items() if name not in ("file", "media_type")}
+
+
 def scrubbed(caller, found):
     """An artifact as this reader may see it. Scrubbing passes over a very long text and takes minutes on a very
     long line, such as a picture written into a page, so a streamed desk gets the content scrubbed in small pieces of
     whole lines and never sees a line longer than one."""
-    probe = []
-    if for_desk(caller, probe) is probe:
+    if not streamed(caller):
         return found
+    if media.spec(found["content"]).get("photo") and found["kind"] in media.KINDS:
+        return {**for_desk(caller, unshown(found)), "content": "{}"}
     pieces, size = [], PIECE
     for line in found["content"].splitlines(keepends=True):
         if len(line) > PIECE:
@@ -69,7 +80,10 @@ def _tried(work, *args, **kwargs):
 @router.get("/v1/artifacts")
 def listing(q: str = "", deleted: bool = False, kind: str = "", limit: int = Query(500, ge=1, le=5000), caller: dict = Depends(require_token)):
     found = artifacts.listing(q[:200], deleted, limit + 1, kind)
-    return for_desk(caller, {"artifacts": found[:limit], "more": len(found) > limit})
+    shown = found[:limit]
+    if streamed(caller):
+        shown = [unshown(one) if one.get("photo") else one for one in shown]
+    return for_desk(caller, {"artifacts": shown, "more": len(found) > limit})
 
 
 @router.post("/v1/artifacts/tool")
