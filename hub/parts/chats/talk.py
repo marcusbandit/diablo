@@ -56,6 +56,12 @@ class Talk(chatapps.Chat):
         self.chat = chat
         self.shared = shared
 
+    def alone(self):
+        if not self.shared:
+            return self
+        owner = store.owner(self.app)
+        return type(self)(owner["chat"]) if owner and owner["chat"] else None
+
     async def post(self, text):
         raise NotImplementedError
 

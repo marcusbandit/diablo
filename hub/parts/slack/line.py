@@ -27,12 +27,6 @@ class Slack(talk.Talk):
         super().__init__(chat, shared)
         self.thread = thread
 
-    def alone(self):
-        if not self.shared:
-            return self
-        owner = talk.store.owner(self.app)
-        return Slack(owner["chat"]) if owner and owner["chat"] else None
-
     def _where(self):
         return {"channel": self.chat, **({"thread_ts": self.thread} if self.thread else {})}
 
