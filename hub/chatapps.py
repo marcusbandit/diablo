@@ -313,8 +313,8 @@ async def answer(chat, said, text, images=None, meta=None, answered=None, left_o
         return turn
     reply = turn.text.strip()
     if not reply:
-        reply = agent.FALLBACK if not turn.error else f"That failed, sir: {turn.error[:600]}"
-    if turn.note:
+        reply = agent.FALLBACK if not turn.error else WORDS["failed"] if chat.shared else f"That failed, sir: {turn.error[:600]}"
+    if turn.note and not chat.shared:
         reply += f"\n\n({turn.note})"
     chat.reply = db.add_message(chat.app, "assistant", reply, kept(turn, persona))
     if chat.shared:
@@ -322,8 +322,7 @@ async def answer(chat, said, text, images=None, meta=None, answered=None, left_o
     await chat.say(reply)
     alone = chat.alone()
     if alone is not None:
-        if not chat.shared:
-            await alone.extras(turn.objects)
+        await alone.extras(turn.objects)
         for question in asked_in(turn):
             await show(alone, question)
     return turn

@@ -29,6 +29,17 @@ def mint(app, now=None):
         return _codes[app]
 
 
+def until(app, now=None):
+    """When the code of the app ends, or 0 while there is none."""
+    with _lock:
+        held = _codes.get(app)
+    return held.until if held and held.until > (time.time() if now is None else now) else 0
+
+
+def waits(app):
+    return until(app) > 0
+
+
 def drop(app):
     with _lock:
         _codes.pop(app, None)

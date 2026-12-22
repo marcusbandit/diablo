@@ -6,7 +6,7 @@ import { Icon } from "../../ui/Icon";
 import { WORDS as W, filled } from "./words";
 
 /** One app: how it stands, and what he can change about it. */
-export function ChatCard({ app, onSetUp, onChange, onDelivery }: { app: ChatApp; onSetUp: (pairing: boolean) => void; onChange: (work: () => Promise<ChatApp[]>) => Promise<unknown>; onDelivery: (value: string) => Promise<void> }) {
+export function ChatCard({ app, onSetUp, onChange, onDelivery }: { app: ChatApp; onSetUp: (pairing: boolean) => void; onChange: (work: () => Promise<ChatApp[]>) => Promise<boolean>; onDelivery: (value: string) => Promise<void> }) {
   const { hub } = useHub();
   const toast = useToast();
   const [sure, setSure] = useState(false);
@@ -49,9 +49,9 @@ export function ChatCard({ app, onSetUp, onChange, onDelivery }: { app: ChatApp;
                 disabled={busy}
                 onClick={() =>
                   void work(async () => {
-                    await onChange(() => hub.leaveChatApp(id));
+                    const gone = await onChange(() => hub.leaveChatApp(id));
                     setSure(false);
-                    toast(filled(W.removed, { name }));
+                    if (gone) toast(filled(W.removed, { name }));
                   })
                 }
               >

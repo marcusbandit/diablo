@@ -73,6 +73,14 @@ class TestWhoIsAnswered(Case):
         self.hears(f" {code[:4].lower()} {code[4:].lower()} ", name="Alex Example").assert_not_called()
         self.assertEqual({key: store.owner("pigeon")[key] for key in ("owner", "name", "chat")}, {"owner": "him", "name": "Alex Example", "chat": "c1"})
         self.assertEqual(Pigeon.out, [WORDS["paired"]])
+
+    def test_the_same_account_can_be_paired_again(self):
+        store.bind("pigeon", "him", "Alex Example", "c1")
+        before = store.owner("pigeon")["since"]
+        code = pairing.mint("pigeon").code
+        self.hears(code).assert_not_called()
+        self.assertGreater(store.owner("pigeon")["since"], before)
+        self.assertEqual((Pigeon.out, pairing._codes, db.get_messages(10)), ([WORDS["paired"]], {}, []))
         self.hears("hello").assert_called_once()
         self.hears(code, sender="eve").assert_not_called()
         self.assertEqual(store.owner("pigeon")["owner"], "him")
@@ -100,6 +108,34 @@ class TestWhoIsAnswered(Case):
 
 
 class TestShared(Case):
+    def talks(self, text, turn=None):
+        """What each chat got, by its name, for a line of his in a channel."""
+        got = []
+
+        async def post(chat, words):
+            got.append((chat.chat, words))
+            return len(got)
+
+        ask = mock.AsyncMock(return_value=turn)
+        with mock.patch.object(brains, "ask", ask), mock.patch.object(Pigeon, "post", post):
+            asyncio.run(talk.heard(Pigeon("team", shared=True), talk.Line(id=1, sender="him", chat="team", text=text, shared=True)))
+        return got
+
+    def test_what_a_command_says_goes_to_his_own_chat(self):
+        with mock.patch.object(talk.watchlist, "running", return_value=[{"title": "A quiet plan", "state": "open"}]):
+            got = self.talks("/status")
+        self.assertEqual({chat for chat, _ in got}, {"c1"})
+        self.assertIn("A quiet plan", " ".join(words for _, words in got))
+
+    def test_an_artifact_goes_to_his_own_chat(self):
+        got = self.talks("draw it", brains.Turn(text="Done, sir.", backend="claude", objects=[{"kind": "artifact", "artifact": "a1", "title": "Plan"}]))
+        self.assertEqual([chat for chat, _ in got], ["team", "c1"])
+        self.assertIn("#/artifact/a1", got[1][1])
+
+    def test_why_a_turn_failed_stays_out(self):
+        got = self.talks("open it", brains.Turn(text="", backend="claude", error="cannot reach box-7", note="on the spare brain"))
+        self.assertEqual(got, [("team", chatapps.WORDS["failed"])])
+
     def setUp(self):
         super().setUp()
         store.bind("pigeon", "him", chat="c1")
@@ -189,7 +225,7 @@ class TestTalk(Case):
             object.__setattr__(self.app, "mode", lambda mode=mode: mode)
             self.assertEqual(asyncio.run(talk.copy("<b>Mail</b>", "html", None, None, came)), went)
             self.assertEqual(Pigeon.out, ["**Mail**"] if went else [])
-        keeping._states["pigeon"] = chatapps.State("problem")
+        keeping._states["pigeon"] = chatapps.State("off")
         self.assertEqual(asyncio.run(talk.copy("Mail", "plain", None, None, "chat app pigeon")), "")
 
     def test_a_message_that_comes_twice_counts_once(self):

@@ -5,9 +5,9 @@ PART = Part(
     title="Slack",
     order=13,
     needs=(component("chats"),),
-    settings={"slack.app_token": "", "slack.bot_token": "", "delivery.slack": "replies"},
+    settings={"delivery.slack": "replies"},
     loops=(Loop("slack line", ".line:run"),),
     hooks={"chat app": ".app:shown"},
-    keys=("slack", "delivery.slack"),
+    keys=("delivery.slack",),
     doc="docs/chats.md",
 )

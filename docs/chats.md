@@ -17,7 +17,8 @@ from then on, by its id in that app. A code is good for ten minutes and one use,
 silence, whatever they write, and nothing of it is kept.
 
 In a channel other people read, Diablo answers only when the owner names him. What he says there goes through the same scrub as a
-stream (docs/streamer.md), his questions go to the owner's own chat, and nothing said there answers one.
+stream (docs/streamer.md), his questions, pictures, artifacts and what a command
+says go to the owner's own chat, and nothing said there answers one.
 
 Only a paired device may set an app up, make a code or disconnect it. The hub's own token, which a session can reach, may not.
 
@@ -39,7 +40,8 @@ When somebody else names him in a channel he stays silent, and the trigger `chat
 
 The page opens Slack with the whole app filled in: its scopes, socket mode, the buttons and the `/diablo` command
 (`MANIFEST` in `hub/parts/slack/app.py`). He makes an app-level token with `connections:write` and installs the app for the bot
-token. Both are tried before they are kept, in the settings `slack.app_token` and `slack.bot_token`, which no client can read.
+token. Both are tried before they are kept, in
+the keyring of the connections (hub/parts/connections/keyring.py), so no route that lists or writes settings has them.
 
 A file is fetched with the token from `files.slack.com` alone.
 

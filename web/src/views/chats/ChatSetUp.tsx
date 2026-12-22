@@ -22,7 +22,7 @@ export function ChatSetUp({ app, pairing, onChange, onClose }: { app: ChatApp; p
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [code, setCode] = useState<ChatCode | null>(null);
-  const [since] = useState(app.owned);
+  const [before] = useState(app.since);
   const [paired, setPaired] = useState(false);
   const head = useRef<HTMLHeadingElement>(null);
   const here = useRef(true);
@@ -54,10 +54,18 @@ export function ChatSetUp({ app, pairing, onChange, onClose }: { app: ChatApp; p
   useEffect(() => {
     if (at === last && app.state === "on" && !code && !problem) void mint();
   }, [at, last, app.state, code, problem, mint]);
-  const owner = useRef(app.owner);
   useEffect(() => {
-    if (code && app.owned && (!since || app.owner !== owner.current)) setPaired(true);
-  }, [code, app.owned, app.owner, since]);
+    if (at === last && app.owned && app.since !== before) setPaired(true);
+  }, [at, last, app.owned, app.since, before]);
+  /** A code ends by itself, or after some wrong ones, which the hub tells. The next one is made in its place. */
+  const known = useRef(0);
+  useEffect(() => {
+    if (!code || paired) return;
+    if (app.code_until === code.until) known.current = code.until;
+    if (known.current === code.until && !app.code_until && app.since === before) setCode(null);
+    const ends = setTimeout(() => setCode(null), Math.max(0, code.until * 1000 - Date.now()));
+    return () => clearTimeout(ends);
+  }, [code, paired, app.code_until, app.since, before]);
 
   const connect = async () => {
     setBusy(true);

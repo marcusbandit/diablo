@@ -56,11 +56,21 @@ class Talk(chatapps.Chat):
         self.chat = chat
         self.shared = shared
 
+    def alone(self):
+        if not self.shared:
+            return self
+        owner = store.owner(self.app)
+        return type(self)(owner["chat"]) if owner and owner["chat"] else None
+
+    def literal(self, text):
+        """A text of a card, so written that the app shows every sign of it."""
+        return text
+
     async def post(self, text):
         raise NotImplementedError
 
     async def card(self, question):
-        return await self.post(card_text(question, self.buttons))
+        return await self.post(card_text(question, self.buttons, self.literal))
 
     async def recard(self, question, message):
         """The card as it stands now, in the place of the one that is there. An app that cannot change a message leaves it."""
@@ -176,31 +186,35 @@ def shut(piece):
     return piece + "\n```" if piece.count("```") % 2 else piece
 
 
-def card_text(question, buttons=False):
-    """A question as Markdown, for its state now: what it is about, the options with their numbers and how to answer."""
-    lines = [f"**{question.get('header') or ''}**", question.get("question") or ""]
+def card_lines(question, buttons=False):
+    """A question for its state now as (kind, text) lines: what it is about, the options with their numbers and how to answer.
+    A "title" and a "quote" are drawn so by the app. All of it is shown as it is written, so nothing in it can hide."""
+    lines = [("title", question.get("header") or ""), ("", question.get("question") or "")]
     state, answer = question.get("state"), question.get("answer") or {}
     if state == "answered":
         chosen = questions.shown_text({"answer": dict(answer, text="")})
-        lines += [WORDS["chose"].format(choice=chosen)] if chosen else []
-        lines += [WORDS["said"].format(text=answer["text"])] if answer.get("text") else []
-        lines += [answer["because"]] if answer.get("because") else []
-        return "\n".join(lines)
+        said = [WORDS["chose"].format(choice=chosen) if chosen else "", WORDS["said"].format(text=answer["text"]) if answer.get("text") else "", answer.get("because")]
+        return [*lines, *(("", line) for line in said if line)]
     if state in ("expired", "cancelled", "superseded"):
-        return "\n".join([*lines, WORDS[state]])
+        return [*lines, ("", WORDS[state])]
     approval = question.get("approval") or {}
-    lines += [f"{field['label']}: {field['value']}" for field in approval.get("fields") or []]
+    lines += [("", f"{field['label']}: {field['value']}") for field in approval.get("fields") or []]
     if approval.get("body"):
-        lines += ["", *(f"> {line}" for line in approval["body"].splitlines())]
-    lines.append("")
+        lines += [("", ""), ("quote", approval["body"])]
+    lines.append(("", ""))
     picked = question.get("picked") or []
     for index, option in enumerate(question.get("options") or []):
         mark = f" ({WORDS['recommended']})" if index == question.get("recommended") else ""
         detail = f": {option['description']}" if option.get("description") else ""
-        lines.append(f"{index + 1}. {option['label']}{mark}{detail}{' ✓' if index in picked else ''}")
+        lines.append(("", f"{index + 1}. {option['label']}{mark}{detail}{' ✓' if index in picked else ''}"))
     hint = (WORDS["tap_more"] if question.get("multi") else WORDS["tap"]) if buttons else WORDS["number"]
-    lines += ["", f"{hint} {WORDS['own_words']}" if question.get("allow_text") else hint]
-    return "\n".join(lines)
+    return [*lines, ("", ""), ("", f"{hint} {WORDS['own_words']}" if question.get("allow_text") else hint)]
+
+
+def card_text(question, buttons=False, literal=str):
+    """The card as Markdown, each line of it through `literal`, which writes out what the app would take for markup."""
+    drawn = {"title": lambda text: f"**{literal(text)}**", "quote": lambda text: "\n".join(f"> {literal(line)}" for line in text.splitlines()), "": literal}
+    return "\n".join(drawn[kind](text) for kind, text in card_lines(question, buttons))
 
 
 def buttons_of(question):
@@ -241,13 +255,18 @@ def his(app, sender):
 
 async def heard(chat, line):
     """A message somebody wrote there. Only his own account is answered; a stranger gets nothing back, whatever he writes, unless
-    it is the code that makes the account his."""
-    if not his(chat.app, line.sender):
-        if not line.shared and pairing.claim(chat.app, line.text):
-            store.bind(chat.app, line.sender, line.name, line.chat)
+    it is the code that makes the account his. He may send one again from the account that is his already."""
+    if not line.shared and pairing.waits(chat.app):
+        claimed = pairing.claim(chat.app, line.text)
+        if claimed:
+            store.bind(chat.app, line.sender, line.name or await chat.called(line.sender), line.chat)
+        if claimed or not pairing.waits(chat.app):
             keeping.changed()
+        if claimed:
             await chat.say(WORDS["paired"])
-        elif line.shared and line.named and store.owner(chat.app):
+            return
+    if not his(chat.app, line.sender):
+        if line.shared and line.named and store.owner(chat.app):
             await told(chat, line)
         return
     if line.shared and not line.named:
@@ -273,7 +292,9 @@ async def answer(chat, line):
     text = line.text.strip()
     done = await command(text) if not line.pieces and line.voice is None else None
     if done is not None:
-        await chat.say(done)
+        alone = chat.alone()
+        if alone is not None:
+            await alone.say(done)
     elif line.voice is not None and not line.shared:
         await chatapps.voice(chat, line.said, line.voice.read, line.voice.name)
     elif line.pieces:
@@ -322,9 +343,9 @@ def apps():
 
 
 def own_chats():
-    """(app, his own chat) for each app whose line is open and that knows him."""
+    """(app, his own chat) for each app that is set up and knows him."""
     for app in apps():
-        if app.chat is None or keeping.state(app.id).is_ != "on":
+        if app.chat is None or keeping.state(app.id).is_ == "off":
             continue
         owner = store.owner(app.id)
         if owner is not None and owner["chat"]:

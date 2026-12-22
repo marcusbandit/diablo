@@ -4,11 +4,10 @@ and the /diablo command come in over it."""
 import asyncio
 import json
 import logging
-from dataclasses import replace
 from pathlib import Path
 
-from ... import chatapps, settings
-from ..chats import keeping, talk
+from ... import chatapps
+from ..chats import keeping, keys, talk
 from . import wire
 from .words import PROBLEMS
 
@@ -27,12 +26,6 @@ class Slack(talk.Talk):
         super().__init__(chat, shared)
         self.thread = thread
 
-    def alone(self):
-        if not self.shared:
-            return self
-        owner = talk.store.owner(self.app)
-        return Slack(owner["chat"]) if owner and owner["chat"] else None
-
     def _where(self):
         return {"channel": self.chat, **({"thread_ts": self.thread} if self.thread else {})}
 
@@ -40,10 +33,10 @@ class Slack(talk.Talk):
         return (await wire.call(now["token"], "chat.postMessage", **self._where(), markdown_text=tame(text), unfurl_links=False, unfurl_media=False))["ts"]
 
     async def card(self, question):
-        return (await wire.call(now["token"], "chat.postMessage", **self._where(), text=question.get("question") or "", blocks=blocks(question)))["ts"]
+        return (await wire.call(now["token"], "chat.postMessage", **self._where(), text=tame(question.get("question")), blocks=blocks(question)))["ts"]
 
     async def recard(self, question, message):
-        await wire.call(now["token"], "chat.update", channel=self.chat, ts=message, text=question.get("question") or "", blocks=blocks(question))
+        await wire.call(now["token"], "chat.update", channel=self.chat, ts=message, text=tame(question.get("question")), blocks=blocks(question))
 
     async def picture(self, path, name, media_type, caption):
         await self.file(path, name, media_type, caption)
@@ -68,8 +61,16 @@ def tame(text):
 
 
 def blocks(question):
-    """The card: its words, and a button for each option while it waits."""
-    drawn = [{"type": "markdown", "text": tame(talk.card_text(question, buttons=True))[:11000]}]
+    """The card: its words as they are, with no markup read in them, and a button for each option while it waits."""
+    elements = []
+    for kind, text in talk.card_lines(question, buttons=True):
+        if kind == "quote":
+            elements.append({"type": "rich_text_quote", "elements": [{"type": "text", "text": text}]})
+            continue
+        if not elements or elements[-1]["type"] != "rich_text_section":
+            elements.append({"type": "rich_text_section", "elements": []})
+        elements[-1]["elements"].append({"type": "text", "text": text + "\n", **({"style": {"bold": True}} if kind == "title" else {})})
+    drawn = [{"type": "rich_text", "elements": elements}]
     pressed = talk.buttons_of(question)
     if pressed:
         drawn.append({"type": "actions", "elements": [
@@ -83,8 +84,12 @@ def own(place):
 
 
 def configured():
-    tokens = settings.get("slack.app_token"), settings.get("slack.bot_token")
-    return tokens if all(tokens) else None
+    held = keys.of("slack", wire.ADDRESS)
+    tokens = held.get("app_token"), held.get("bot_token")
+    if not all(tokens):
+        now.update(token="", me="", team="")
+        return None
+    return tokens
 
 
 async def run():
@@ -105,23 +110,20 @@ async def session(tokens):
             raise chatapps.Refused(PROBLEMS["revoked"])
         raise
     now.update(token=bot_token, me=known["user_id"], team=known.get("team_id") or "")
-    try:
-        async with connect(url, max_size=4 * 1024 * 1024, ping_interval=30, ping_timeout=30) as socket:
-            async for raw in socket:
-                frame = json.loads(raw)
-                if frame.get("envelope_id"):
-                    await socket.send(json.dumps({"envelope_id": frame["envelope_id"]}))
-                kind = frame.get("type")
-                if kind == "hello":
-                    keeping.say("slack", "on", name=known.get("user") or "", link=door(app_token, now["team"]))
-                elif kind == "disconnect":
-                    if frame.get("reason") == "link_disabled":
-                        raise chatapps.Refused(PROBLEMS["socket"])
-                    return
-                else:
-                    taken(kind, frame.get("payload") or {})
-    finally:
-        now.update(token="", me="", team="")
+    async with connect(url, max_size=4 * 1024 * 1024, ping_interval=30, ping_timeout=30) as socket:
+        async for raw in socket:
+            frame = json.loads(raw)
+            if frame.get("envelope_id"):
+                await socket.send(json.dumps({"envelope_id": frame["envelope_id"]}))
+            kind = frame.get("type")
+            if kind == "hello":
+                keeping.say("slack", "on", name=known.get("user") or "", link=door(app_token, now["team"]))
+            elif kind == "disconnect":
+                if frame.get("reason") == "link_disabled":
+                    raise chatapps.Refused(PROBLEMS["socket"])
+                return
+            else:
+                taken(kind, frame.get("payload") or {})
 
 
 def door(app_token, team):
@@ -170,8 +172,6 @@ def read(event):
 async def arrived(line):
     replied = line.said.replies_to
     chat = Slack(line.chat, (replied or line.id) if line.shared else replied, line.shared)
-    if not line.shared and talk.store.owner("slack") is None:
-        line = replace(line, name=await chat.called(line.sender))
     await talk.heard(chat, line)
 
 
@@ -194,6 +194,6 @@ async def ordered(payload):
         return
     place = str(payload.get("channel_id") or "")
     said = await talk.command("/" + (str(payload.get("text") or "").strip() or "help"))
-    chat = Slack(place) if place.startswith("D") else Slack(place, shared=True).alone()
+    chat = Slack(place, shared=True).alone()
     if chat is not None:
         await chat.say(said or await talk.command("/help"))
