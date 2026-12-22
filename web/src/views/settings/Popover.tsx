@@ -75,7 +75,11 @@ export function Popover({
         role="dialog"
         aria-label={title}
         className="set-pop"
-        onToggle={(e) => setOpen(e.newState === "open")}
+        onToggle={(e) => {
+          setOpen(e.newState === "open");
+          // A row that was disabled while its pick was saved let go of the focus, so the browser has none to hand back.
+          if (e.newState === "closed" && (!document.activeElement || document.activeElement === document.body)) button.current?.focus();
+        }}
         onKeyDown={(e) => e.stopPropagation()}
       >
         {open ? children(close) : null}

@@ -205,15 +205,15 @@
   max-height: 420px;
 }
 
-.set-card .set-model {
+.set-card > .set-models .set-model {
   margin-inline: -12px;
 }
 
-.set-card .set-older {
+.set-card > .set-models .set-older {
   margin-inline: -12px;
 }
 
-.set-card .set-model-rows {
+.set-card > .set-models .set-model-rows {
   padding-inline: 12px;
   margin-inline: -12px;
 }
