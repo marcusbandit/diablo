@@ -1,7 +1,7 @@
 import json
 import re
 
-from . import brains, db, owner
+from . import brains, components, db, owner
 from . import settings
 
 KEY = "sections.list"
@@ -136,6 +136,11 @@ def all_sections():
         if isinstance(stored, list):
             return _filled(stored)
     return seeds()
+
+
+def listed(rows):
+    """The sections as a client reads them: each with `on`, false while everything behind it is off."""
+    return [dict(section, on=components.room_shown(section)) for section in rows]
 
 
 def visible():

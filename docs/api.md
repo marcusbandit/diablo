@@ -227,7 +227,8 @@ memory: whatever is said in one section, on Telegram or by voice, the brain know
 The section only adds a note with its brief to the turn.
 
 - `GET /v1/sections`: `{"sections": [...], "now": <unix time>}`. Each section has `id`, `name`,
-  `icon`, `accent` (`#rrggbb`), `brief`, `position`, `hidden`, `deleted`, `updated` and `panels`.
+  `icon`, `accent` (`#rrggbb`), `brief`, `position`, `hidden`, `deleted`, `updated`, `panels` and `on`, false while every component behind the
+  section is off or never used (docs/components.md). `on` is worked out by the hub and ignored in a PUT.
 - `PUT /v1/sections {"sections": [...]}`: merge by `updated`, newest wins. A client that does not
   send `panels` keeps the hub's.
 - `GET /v1/sections/{id}/messages?after=<id>&limit=<n>`: the section's messages, oldest first.
@@ -1023,7 +1024,7 @@ A bad argument is a 400. A write the bridge refuses (`<label>: refused`) is a 50
 A module whose component is off (docs/components.md) shows no panel and refuses its taps.
 
 `GET /v1/components` lists the hub's components: `{"components": [{id, title, core, enabled, configured,
-on, needs: [{needs, kind, met}], modules, tools, packs, loops, doc}], "on": [ids]}`. docs/components.md.
+on, needs: [{needs, kind, met}], modules, tools, packs, loops, doc}], "on": [ids], "shown": [ids]}`, `shown` the ones with a place in the app. docs/components.md.
 
 `GET /v1/reminders` lists the reminders that are set, soonest first: `{"reminders": [{id, text, kind,
 repeats, next_local, next_due_utc}], "now"}`. A single one held until he is home stays in the list with no next time. `next_due_utc` is ISO 8601 in UTC and `kind` is `remind` or

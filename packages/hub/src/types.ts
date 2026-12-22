@@ -11,6 +11,8 @@ export type Section = {
   deleted: boolean;
   updated: number;
   panels?: string[];
+  /** False while every component behind it is off or never used (docs/components.md). */
+  on?: boolean;
 };
 
 export type Role = "user" | "assistant" | "system" | string;

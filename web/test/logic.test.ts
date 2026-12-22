@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Message, Pending, TaskAsk, TonePhrase } from "@diablo/hub";
+import type { Message, Pending, Section, TaskAsk, TonePhrase } from "@diablo/hub";
 import tokens from "../../design/tokens.json";
 import { barLayout } from "../src/blocks/bars";
 import { diffLines, sandboxDoc } from "../src/blocks/pure";
@@ -7,12 +7,38 @@ import { deviceLabel, takeTokenFromQuery } from "../src/lib/auth";
 import { answerable, askOptions, asksIn, questionHeader, questionText, taskAnswerText, taskAskKey, togglePick } from "../src/lib/asks";
 import { ago, countdown, resetsIn } from "../src/lib/format";
 import { blocksOf, hearWords, mergeMessages, newClientId, panelTouched, patchQuestion, shown, stepsOf } from "../src/lib/messages";
+import { roomsShown, wakesRoom } from "../src/lib/rooms";
 import { parseRoute, routeHash } from "../src/lib/route";
 import { tokensCss, type TokenFile } from "../src/lib/tokens";
 import { beats, fit, howSaid, inOrder, runs, steps } from "../src/lib/tone";
 import { applyTurnEvent, turnWords } from "../src/views/turns";
 
 const msg = (id: number, meta: Message["meta"] = null, text = `m${id}`): Message => ({ id, role: "assistant", text, ts: id, meta });
+
+const room = (id: string, more: Partial<Section> = {}): Section => ({
+  id, name: id, icon: "folder", accent: "#112233", brief: "", position: 0, hidden: false, deleted: false, updated: 1, ...more,
+});
+
+describe("rooms", () => {
+  const all = [
+    room("mail", { position: 2, on: false, panels: ["mail"] }),
+    room("home", { position: 1, on: true, panels: ["lights"] }),
+    room("diablo"),
+    room("gone", { deleted: true, on: false, panels: ["workout"] }),
+    room("tucked", { hidden: true, on: true }),
+  ];
+
+  test("a room whose parts are off is left out, and one from an older hub stays", () => {
+    expect(roomsShown(all).map((s) => s.id)).toEqual(["diablo", "home"]);
+  });
+
+  test("only news from a room that is off asks for the rooms again", () => {
+    expect(wakesRoom(all, ["mail", "today"])).toBe(true);
+    expect(wakesRoom(all, ["lights", "today"])).toBe(false);
+    expect(wakesRoom(all, ["workout"])).toBe(false);
+    expect(wakesRoom(all, undefined)).toBe(false);
+  });
+});
 
 describe("token bootstrap", () => {
   test("takes ?token= and strips it from the query", () => {

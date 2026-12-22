@@ -1,7 +1,8 @@
 import type { BrainInfo, HubEvent, Section } from "@diablo/hub";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { answerable } from "../lib/asks";
 import { errorText, useHub, useHubEvents, type Link } from "../lib/hub";
+import { roomsShown, wakesRoom } from "../lib/rooms";
 import { parseRoute, routeHash, type Route } from "../lib/route";
 import { applyTheme, readSidebarCollapsed, readTheme, writeSidebarCollapsed, type Theme } from "../lib/theme";
 import { useToast } from "../lib/toast";
@@ -42,7 +43,9 @@ export function Shell() {
   const { hub, link } = useHub();
   const toast = useToast();
   const [route, go] = useRoute();
-  const [sections, setSections] = useState<Section[] | null>(null);
+  const [all, setAll] = useState<Section[] | null>(null);
+  const sections = useMemo(() => (all ? roomsShown(all) : null), [all]);
+  const [parts, setParts] = useState<string[]>([]);
   const [turns, setTurns] = useState<Turns>({});
   const [unread, setUnread] = useState<Record<string, boolean>>({});
   const [drawer, setDrawer] = useState(false);
@@ -55,12 +58,13 @@ export function Shell() {
 
   const loadSections = useCallback(() => {
     hub.sections().then(
-      (all) => setSections(all.filter((s) => !s.deleted && !s.hidden).sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))),
+      setAll,
       (e) => {
-        setSections((s) => s ?? []);
+        setAll((s) => s ?? []);
         toast(errorText(e), "fail");
       },
     );
+    hub.shownComponents().then(setParts, () => {});
   }, [hub, toast]);
 
   const loadCounts = useCallback(() => {
@@ -78,10 +82,20 @@ export function Shell() {
     hub.brain().then((b) => setBrain(b), () => {});
   }, [hub, loadSections, loadCounts]);
 
+  useEffect(() => {
+    const back = () => document.visibilityState === "visible" && loadSections();
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, [loadSections]);
+
+  useEffect(() => {
+    if (link === "live") loadSections();
+  }, [link, loadSections]);
+
   const openId = route.view === "section" ? route.id : null;
 
   useHubEvents((e: HubEvent) => {
-    if (e.kind === "sections") loadSections();
+    if (e.kind === "sections" || (e.kind === "panel" && wakesRoom(all ?? [], e.modules))) loadSections();
     if (e.kind === "turn") setTurns((t) => applyTurnEvent(t, e, Date.now() / 1000));
     if (e.kind === "question" || e.kind === "task") loadCounts();
     if (e.kind === "message" && typeof e.section === "string" && e.section !== openId) {
@@ -242,12 +256,14 @@ export function Shell() {
               <span className="nav-label">Memory</span>
             </a>
           </li>
-          <li>
-            <a href={routeHash({ view: "japanese" })} className={`nav-link ${route.view === "japanese" ? "on" : ""}`} title="How your Japanese sounds">
-              <Icon name="japanese" size={16} />
-              <span className="nav-label">Japanese</span>
-            </a>
-          </li>
+          {parts.includes("practice") ? (
+            <li>
+              <a href={routeHash({ view: "japanese" })} className={`nav-link ${route.view === "japanese" ? "on" : ""}`} title="How your Japanese sounds">
+                <Icon name="japanese" size={16} />
+                <span className="nav-label">Japanese</span>
+              </a>
+            </li>
+          ) : null}
           <li>
             <a
               href={routeHash({ view: "usage" })}

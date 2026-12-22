@@ -137,6 +137,11 @@ export class Hub {
     return out.sections ?? [];
   }
 
+  /** The ids of the hub's components that have a place in the app (docs/components.md). */
+  async shownComponents(): Promise<string[]> {
+    return (await this.request<{ shown?: string[] }>("GET", "/v1/components")).shown ?? [];
+  }
+
   async putSections(sections: Section[]): Promise<Section[]> {
     const out = await this.request<{ sections: Section[] }>("PUT", "/v1/sections", { sections });
     return out.sections ?? [];

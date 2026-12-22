@@ -26,6 +26,7 @@ TOKEN = "fake-hub-master-token-0123456789abcdef"
 parser = argparse.ArgumentParser()
 parser.add_argument("--port", type=int, default=8799)
 parser.add_argument("--host", default="127.0.0.1")
+parser.add_argument("--core", action="store_true", help="a fresh hub with only the core set up, and nothing in it")
 parser.add_argument("--data", help="data directory, a fresh temporary one by default")
 args = parser.parse_args()
 
@@ -44,10 +45,12 @@ os.environ.update({
     "WORKOUT_DIR": str(data / "pushup"),
     "WORKOUT_INBOX": str(data / "pushup-inbox"),
 })
+if args.core:
+    os.environ.update({"HOME": str(data / "home"), "PATH": "/nonexistent"})
 os.environ.setdefault("DIABLO_WEB", str(REPO / "web" / "dist"))
 sys.path.insert(0, str(REPO))
 
-from hub import brains, db, devices, files, modules, questions, sections, selfrestart, server, settings, t3threads, tasks, threads, usage, watch  # noqa: E402
+from hub import brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, t3threads, tasks, threads, usage, watch  # noqa: E402
 
 
 
@@ -58,6 +61,8 @@ async def nothing(*_a, **_k):
 # No skills, no idle reaper, no background readers of real machines.
 brains.ensure_skills = lambda: None
 brains.reap_idle = nothing
+if not args.core:
+    components.shown = lambda cid: cid in components.BY_ID
 usage.warm = lambda: None
 threads.migrate = nothing
 threads.executable = lambda: None
@@ -251,9 +256,10 @@ def seed_workout():
 
 real_panel = modules.panel
 real_act = modules.act
-seed_workout()
-modules.panel = panel
-modules.act = act
+if not args.core:
+    seed_workout()
+    modules.panel = panel
+    modules.act = act
 
 # The sections and their history.
 
@@ -425,7 +431,7 @@ def seed():
 
 @server.app.on_event("startup")
 async def seeded():
-    if not db.section_messages("diablo", 0, 1, server.MAIN_SOURCES):
+    if not args.core and not db.section_messages("diablo", 0, 1, server.MAIN_SOURCES):
         await asyncio.to_thread(seed)
     print(f"fake hub on http://{args.host}:{args.port}/app/?token={TOKEN}", flush=True)
     print(f"data in {data}", flush=True)
