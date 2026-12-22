@@ -7,7 +7,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 INSTALL = ROOT / "deploy" / "install-units.sh"
-RETIRING = {"diablo-remind.service"}
 
 
 class InstallUnitsTest(unittest.TestCase):
@@ -32,8 +31,7 @@ class InstallUnitsTest(unittest.TestCase):
     def test_no_unit_in_the_repo_names_a_checkout_path(self):
         for unit in list((ROOT / "deploy").glob("*.service")) + list((ROOT / "deploy").glob("*.timer")):
             text = unit.read_text()
-            if unit.name not in RETIRING:
-                self.assertNotIn("Projects/diablo", text, unit.name)
+            self.assertNotIn("Projects/diablo", text, unit.name)
             self.assertNotRegex(text, r"\b100\.\d+\.\d+\.\d+|\b192\.168\.", unit.name)
 
     def test_every_install_script_renders_its_units(self):

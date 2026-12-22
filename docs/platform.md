@@ -130,7 +130,7 @@ themselves. A file that only asks the seam is not listed.
 | Notifications | `notify` | `notify-send`; room asks the session bus itself with `gdbus` | voice/platform/linux_hyprland.py, room/room/daemon.py |
 | Launching apps and links | `launch` | `.desktop` entries for the app index, `xdg-open` for links and files, the launcher key for apps | voice/apps.py, voice/hands.py, voice/window.py, voice/platform/linux_hyprland.py, deploy/setup/steps.py, presence/CardActions.qml and the other cards that open a link |
 | Overlay | `overlay` | Quickshell (presence/), Gtk4LayerShell (presence/webcard.py, pushup/pushup_ui.py) | presence/, pushup/pushup_ui.py |
-| Services | `services` | systemd user units, `systemctl --user` | deploy/*.service, deploy/*.timer, deploy/*-install.sh, voice/ears.py, voice/apps.py, pushup/install.sh, room/install.sh |
+| Services | `services` | systemd user units written from deploy/services/table.py by deploy/services/systemd.py, with launchd and Windows as stubs beside it; `systemctl --user` | deploy/services/, deploy/*.service, deploy/*.timer, deploy/*-install.sh, voice/ears.py, voice/apps.py, pushup/install.sh, room/install.sh |
 | Terminal | `terminal` | `tmux` for the pool panel, `kitty` and `foot` for windows he opens | pool/panel.py, voice/apps.py, presence/terminal.py, deploy/tmux-start.sh, deploy/stagehand.sh |
 | Local IPC | `ipc` | named pipes (`mkfifo`) | pool/pool.py, deploy/oc-fast.sh, deploy/oc-think.sh, deploy/diablos.sh |
 | Camera | `camera` | V4L2, one process that owns the webcam | camera/server.py |
