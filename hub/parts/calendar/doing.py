@@ -280,7 +280,7 @@ class Job:
         named = ", ".join(self.others[:NAMED_MOST])
         if len(self.others) > NAMED_MOST:
             named = CARD["more"].format(people=named, count=len(self.others) - NAMED_MOST)
-        return "\n\n".join(gate.spelled(each) for each in (*(f"{label}: {value}" for label, value in self.fields()[1]), CARD["people"].format(people=named), self._apart(), self.what.get("note") or "") if each)
+        return "\n\n".join(gate.spelled(each) for each in (*(f"{label}: {value}" for label, value in self.fields()[1]), CARD["people"].format(people=named) if named else "", self._apart(), self.what.get("note") or "") if each)
 
     def print(self):
         """All of what he said yes to, whole, so a yes counts only while it is still that."""
@@ -327,13 +327,14 @@ class Job:
         return CARD["done"][self.what.get("answer") or self.do].format(title=title, when=shown(*self.at), calendar=self.calendar["name"])
 
 
-def wanted(wish, origin="", persona=None):
-    """Carries out a wish, or puts it on a card when others hear of it: {"said"} or {"question"}. Raises Cannot."""
+def wanted(wish, origin="", persona=None, sure=True):
+    """Carries out a wish, or puts it on a card when others hear of it: {"said"} or {"question"}. Raises Cannot. sure: whether
+    somebody already held it to his words. When not, it goes on a card in any case."""
     if duty.is_standby():
         raise Cannot(PROBLEMS["standby"])
     try:
         job = Job(wish)
-        if not job.others:
+        if sure and not job.others:
             return {"said": job.run()}
     except Problem as problem:
         raise Cannot(PROBLEMS.get(problem.code) or PROBLEMS["strange"]) from None

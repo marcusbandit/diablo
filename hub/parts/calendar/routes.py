@@ -1,12 +1,13 @@
 """The routes of his calendars (docs/calendar.md). No answer ever holds a password, a secret address or a token."""
 
+import datetime as dt
 import threading
 from typing import Annotated, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, StrictBool
 
-from ... import components, duty
+from ... import components, duty, owner, upcoming
 from ...web import for_desk, require_token
 from ..connections import signin
 from ..connections.routes import his, landed
@@ -68,6 +69,7 @@ class WishIn(BaseModel):
     do: Literal["make", "move", "cancel", "answer"]
     wish: Wish
     persona: Short = ""
+    sure: bool = True
 
 
 class CalendarIn(BaseModel):
@@ -107,6 +109,15 @@ def on_now():
 @router.get("/v1/calendars")
 def listing(caller: dict = Depends(require_token)):
     return everything(caller)
+
+
+@router.get("/v1/calendars/agenda")
+def coming(days: int = Query(7, ge=1, le=62), caller: dict = Depends(require_token)):
+    """What is planned from today on, his calendars and what the hub keeps itself in one."""
+    today = dt.datetime.now(owner.zone()).date()
+    shown = ("kind", "title", "day", "until", "at", "end", "source", "color", "note", "unconfirmed")
+    return for_desk(caller, {"today": today.isoformat(), "entries": [{name: entry.get(name) or "" for name in shown} | {"unconfirmed": bool(entry.get("unconfirmed"))}
+                                                                    for entry in upcoming.dated(today, today + dt.timedelta(days=days - 1))]})
 
 
 @router.post("/v1/calendars")
@@ -167,7 +178,7 @@ def signed_in_here(request: Request):
 def wish(body: WishIn, _: dict = Depends(require_token)):
     """What Diablo is to do in his calendars. Done at once, or put on a card when others hear of it."""
     try:
-        done = doing.wanted({"do": body.do, **body.wish.model_dump(exclude_none=True)}, persona=body.persona or None)
+        done = doing.wanted({"do": body.do, **body.wish.model_dump(exclude_none=True)}, persona=body.persona or None, sure=body.sure)
     except doing.Cannot as reason:
         raise HTTPException(status_code=400, detail=str(reason))
     return {"said": done["said"]} if "said" in done else {"question": done["question"]["id"]}

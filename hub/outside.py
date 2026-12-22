@@ -37,6 +37,7 @@ LINE_CHARS = 500
 DOING_CHARS = 4000
 LONG_CHARS = 1500
 WRITTEN = {"content", "new_string", "old_string", "new_source", "html"}
+ADDRESS = re.compile(r"(?:https?:|wss?:)?//[^\s\"'<>)]{3,200}", re.I)
 SHORT_WORDS = 6
 HOOK_S = 20
 T3_READS = r"mcp__t3-.*__(?!(?:un)?(?:link|watch)_)(?:.*(?:issue|pull_request).*|ci_logs|(?:t3_)?preview_.*)"
@@ -235,12 +236,14 @@ def weighed(lines, doing, sources):
 
 
 def told(label, arguments):
-    """One call as Jev reads it. The middle of a long file or page it writes is left out and said to be. Nothing else is, so a
+    """One call as Jev reads it. The middle of a long file or page it writes is left out and said to be, with the addresses in it. Nothing else is, so a
     command or what another agent is told is seen whole."""
     def short(name, value):
         if name not in WRITTEN or not isinstance(value, str) or len(value) <= LONG_CHARS:
             return value
-        return f"{value[:LONG_CHARS // 2]} [{len(value) - LONG_CHARS} more characters of it] {value[-LONG_CHARS // 2:]}"
+        left = value[LONG_CHARS // 2:-LONG_CHARS // 2]
+        named = ", ".join(dict.fromkeys(ADDRESS.findall(left)))[:LONG_CHARS]
+        return f"{value[:LONG_CHARS // 2]} [{len(left)} more characters of it{', with ' + named if named else ''}] {value[-LONG_CHARS // 2:]}"
     return f"{label}: {json.dumps({name: short(name, value) for name, value in arguments.items()}, ensure_ascii=False)}"
 
 
@@ -281,6 +284,8 @@ def of_call(name, arguments, cwd=""):
             return READ, source
         return SPEAK if TELLS.search(short) or invites(arguments) else ACT, source
     source = (PAGE if "preview_" in short else GITHUB) if re.fullmatch(T3_READS, name) else ""
+    if name.startswith("mcp__t3-") and short.startswith("html_"):
+        return ACT if arguments.get("path") or reading.reaches_out(arguments.get("html")) else READ, source
     return READ if name.startswith("mcp__t3-") and T3_LOOKS.search(short) else ACT, source
 
 

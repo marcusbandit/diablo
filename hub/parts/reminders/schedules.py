@@ -21,6 +21,10 @@ began it and within RESUME_S of its start; a copy of the database on another box
 
 Options, kept on the schedule by the reminder service: name, model, effort, lands ("room", the main
 conversation, or "history", only the run), notify (a phone notification when it ends).
+
+Another part may bring runs of a kind of its own (line_up, the moment "run <kind>"): they stand in the same history, are tried
+again, taken up after a restart and wait for each other, and the part does the turn itself. Their schedule is a number below
+0, and their note holds what happened, as JSON with a title.
 """
 
 import asyncio
@@ -32,7 +36,7 @@ import socket
 import threading
 import time
 
-from ... import agent, brains, closing, components, db, events, loops, models, owner, questions, sections
+from ... import agent, brains, closing, components, db, events, loops, models, owner, parts, questions, sections
 from ... import deliver as delivery
 from . import reminders
 from .words import IDEAS as IDEA_WORDS
@@ -151,6 +155,12 @@ def _set_run(client_id, **fields):
     changed()
 
 
+def drop(client_id):
+    """Leaves a run out of the history, as if it never was."""
+    _write("DELETE FROM schedule_runs WHERE client_id = ?", (client_id,))
+    changed()
+
+
 def _move(client_id, states, **fields):
     """_set_run for a run that is still in one of these states. False when it has moved on, since his changes and the
     loop come from different threads."""
@@ -252,6 +262,36 @@ def arrive(text, client_id, raw=None):
     return True
 
 
+def brought(kind):
+    """The part that brings runs of a kind the reminder service does not have (the moment "run <kind>"): it does the turn
+    of one and rings his phone. None for the service's own, and for a part that is off."""
+    return None if kind in KINDS else parts.ask(f"run {kind}")
+
+
+def line_up(row):
+    """Starts a run another part brings, or lets it wait while another of its kind goes: none is ever dropped for a later
+    one. False when it is known already."""
+    going = _runs("kind = ? AND state = 'running'", (row["kind"],))
+    if not _add_run({**row, "state": "waiting" if going else "running", "attempt": 0, "hub": host()}):
+        return False
+    changed()
+    if not going:
+        launch(row["client_id"])
+    return True
+
+
+def follow(row):
+    """The run that waited for this one starts now."""
+    if row["kind"] in KINDS:
+        if row["schedule"]:
+            next_waiting(row["schedule"])
+        return
+    rows = _runs("kind = ? AND own = 1 AND state IN ('running', 'waiting')", (row["kind"],), "ORDER BY due, rowid")
+    waits = next((each for each in rows if each["state"] == "waiting"), None)
+    if waits and all(each["state"] == "waiting" for each in rows) and _move(waits["client_id"], ("waiting",), state="running"):
+        launch(waits["client_id"])
+
+
 def launch(client_id, resumed=False):
     if client_id in active or not components.main_hub() or closing.closing():
         return
@@ -273,8 +313,8 @@ async def _go(client_id, resumed=False):
             _set_run(client_id, state="failed", error=str(error)[:ERROR_CHARS], finished=time.time())
     finally:
         active.discard(client_id)
-    if row is not None and row["schedule"]:
-        next_waiting(row["schedule"])
+    if row is not None:
+        follow(row)
 
 
 def next_waiting(schedule):
@@ -331,7 +371,11 @@ def unreached(turn):
 
 
 async def _attempt(row, resumed=False):
-    client_id, room = row["client_id"], lands_in_room(row)
+    client_id, other = row["client_id"], brought(row["kind"])
+    if other is None and row["kind"] not in KINDS:
+        _set_run(client_id, state="did_not_run", error=WHY["off"], finished=time.time())
+        return
+    room = lands_in_room(row) and other is None
     said = row["said"]
     if room and said is None:
         said = (db.by_client_id(client_id, sections.MAIN_ID)[0] or {}).get("id")
@@ -346,8 +390,13 @@ async def _attempt(row, resumed=False):
     notes = [note for note in (row["note"], RESUMED if resumed else "") if note]
     turn, error = None, ""
     try:
-        turn = await brains.ask(conv, row["text"], origin=ORIGIN, **({"notes": notes} if notes else {}),
-                                **({"message_id": said} if room else {}), **({"pick": chosen} if chosen else {}))
+        if other is not None:
+            turn = await other.turn(get_run(client_id), resumed)
+            if turn is None:
+                return
+        else:
+            turn = await brains.ask(conv, row["text"], origin=ORIGIN, **({"notes": notes} if notes else {}),
+                                    **({"message_id": said} if room else {}), **({"pick": chosen} if chosen else {}))
     except Exception as problem:
         logger.exception("scheduled run %s failed", client_id)
         error = str(problem)[:ERROR_CHARS] or type(problem).__name__
@@ -363,7 +412,7 @@ async def _attempt(row, resumed=False):
             return
         error = UNREACHED
     await _finish(get_run(client_id), turn, error)
-    if not room:
+    if not room and other is None:
         try:
             await brains.reset(conv)
         except Exception:
@@ -373,7 +422,7 @@ async def _attempt(row, resumed=False):
 async def _finish(row, turn, error):
     """Puts the outcome where he asked for it, then closes the run. A run that asks him something is always in the
     room, where the question can be answered."""
-    client_id = row["client_id"]
+    client_id, other = row["client_id"], brought(row["kind"])
     reply = _answer(turn) if not error else ""
     if not error and not reply:
         error = _text(turn.error) or WHY["no_answer"]
@@ -386,9 +435,10 @@ async def _finish(row, turn, error):
         filed = [each for each in _list(getattr(turn, "threads", None)) if isinstance(each, str)]
         try:
             done = await delivery.deliver(
-                shown, "scheduled", objects=asked or None, client_id=client_id, source="schedule",
-                meta={"did": did, "pushed": False, "schedule": {"id": row["schedule"], "title": row["title"]},
-                      **({"threads": filed} if filed else {})},
+                shown, "scheduled" if other is None else row["kind"], objects=asked or None, client_id=client_id,
+                source="schedule" if other is None else delivery.SOURCE,
+                meta={"did": did, "pushed": other is not None, "schedule": {"id": row["schedule"], "title": row["title"]},
+                      **({"threads": filed} if filed else {}), **({"brought": turn.brought} if _text(getattr(turn, "brought", "")) else {})},
                 telegram_text=f"Scheduled task done. {shown}")
             message_id = (done or {}).get("id")
         except Exception:
@@ -397,7 +447,7 @@ async def _finish(row, turn, error):
              steps=[str(step) for step in _list(getattr(turn, "steps", None))][:50],
              asked=[block["id"] for block in asked if block.get("id")], model=_text(getattr(turn, "model", "")))
     if row["options"].get("notify"):
-        await ping(row, shown)
+        await (other.ping if other else ping)(row, shown)
 
 
 async def ping(row, text):
@@ -447,8 +497,9 @@ def take_up(now=None):
                 logger.warning("scheduled run %s was cut off by a restart; taking it up", client_id)
                 _set_run(client_id, resumed=1)
                 launch(client_id, resumed=bool(row["attempt"]))
-    for schedule in {row["schedule"] for row in _runs("own = 1 AND state = 'waiting'") if row["client_id"] not in active}:
-        next_waiting(schedule)
+    for row in _runs("own = 1 AND state = 'waiting'", (), "ORDER BY due"):
+        if row["client_id"] not in active:
+            follow(row)
 
 
 def prune(now=None):
@@ -572,11 +623,19 @@ def _state(row):
     return row["state"]
 
 
+def because(row):
+    """What happened that started a run another part brings."""
+    if row["kind"] in KINDS or row["kind"] == "remind" or not row["note"]:
+        return ""
+    return str(json.loads(row["note"]).get("title") or "")
+
+
 def public_run(row, whole=False):
     out = {"id": row["client_id"], "schedule": row["schedule"], "kind": row["kind"], "title": row["title"], "state": _state(row),
            "error": row["error"] or "", "due": row["due"], "started": row["started"], "finished": row["finished"],
            "attempt": row["attempt"], "next_try": row["next_try"], "late": bool(row["late"]), "manual": bool(row["manual"]),
-           "missed": row["missed"], "lands": row["options"].get("lands") or "room", "message": row["reply_id"]}
+           "missed": row["missed"], "lands": row["options"].get("lands") or "room", "message": row["reply_id"],
+           "because": because(row)}
     reply = str(row["reply"] or "")
     if whole:
         return {**out, "text": row["text"], "reply": reply, "model": row["model"] or "",

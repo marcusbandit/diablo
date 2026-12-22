@@ -34,7 +34,7 @@ from email.message import EmailMessage
 from email.utils import formatdate, make_msgid, parseaddr
 from typing import NamedTuple
 
-from ... import events, loops, mailcode, models, owner, parts, settings, standing, think
+from ... import events, happened, loops, mailcode, models, owner, parts, settings, standing, think
 from . import mailack, mailnews, mailstore, tools
 from .mailstore import accounts, addresses, agent_name, mail_row, number, query, setting, write
 from .mailwords import SPAM, THEIRS, ZONE, automated, due_words, mail_object, mail_text, own_github, ping_text, plain, pull_request_mail, verified
@@ -146,6 +146,8 @@ FIELDS = {"from": "From", "to": "To", "task": "Task", "subject": "Subject"}
 OPEN = ("pending", "held")
 PAGE_SIZE = 50
 MAX_PAGES = 6
+ARRIVAL_CHARS = 4000
+TELL_S = 6 * 3600
 MAX_ATTEMPTS = 3
 
 _tasks = {}
@@ -833,6 +835,7 @@ async def handle_box(account, account_email, box):
         write("INSERT OR REPLACE INTO seen (account, last_uid) VALUES (?, ?)", (key, top))
         log.info("mail %s: starting after uid %s", key, top)
         return 0
+    await tell_again(account, box, folder)
     fresh = await asyncio.to_thread(fresh_envelopes, account, last, folder)
     answered()
     retry = {}
@@ -910,12 +913,13 @@ async def handle_mail(account, account_email, uid, envelope, box="inbox", folder
     if verdict is None:
         verdict = await asyncio.to_thread(sort_mail, sender, headers, body, level, box == SPAM)
     verdict["summary"] = mailcode.scrub(verdict["summary"], coded.code if coded else "")
+    tells = box != SPAM and level != "agent" and not coded and verdict["category"] != "codes" and sender not in own_senders()
     mail_id = write(
         "INSERT INTO mails (account, uid, message_id, sender, sender_name, subject, received, category, important,"
-        " summary, kind, trust, model) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " summary, kind, trust, model, told) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (account, stored_uid(box, uid), message_id, sender, name, headers.get("subject", ""), time.time(),
          verdict["category"], int(bool(verdict["important"])), verdict["summary"][:300], verdict["kind"], level,
-         verdict["model"]),
+         verdict["model"], int(not tells)),
     )
     row = mail_row(mail_id)
     for hook in parts.hooks("mail came"):
@@ -923,6 +927,8 @@ async def handle_mail(account, account_email, uid, envelope, box="inbox", folder
             await hook(row, headers, body, verified(headers, sender), box == SPAM)
         except Exception:
             log.exception("mail: a part could not read mail #%s", mail_id)
+    if tells:
+        await tell_arrival(row, headers, body, box)
     link = gmail_link(account_email, message_id)
     due = due_at(verdict.get("due"))
     if acts_here:
@@ -934,6 +940,40 @@ async def handle_mail(account, account_email, uid, envelope, box="inbox", folder
         if level != "agent":
             plan_nudge(row, folder, due)
     await mailnews.arrived(row, headers, body, box, acts_here, link, account_email, coded=coded)
+
+
+async def tell_arrival(row, headers, body, box):
+    if await happened.tell(arrival(row, headers, body, verified(headers, row["sender"]), box)):
+        write("UPDATE mails SET told = 1 WHERE id = ?", (row["id"],))
+
+
+async def tell_again(account, box, folder):
+    """Tells of the mails of the last hours that nobody heard of, because the hub stopped just then or they were not taken in."""
+    for row in query("SELECT * FROM mails WHERE account = ? AND told = 0 AND received >= ?", (account, time.time() - TELL_S)):
+        if box_of(row["uid"]) != box:
+            continue
+        try:
+            headers, body = await asyncio.to_thread(read, account, raw_uid(row["uid"]), folder)
+            await tell_arrival(row, headers, body, box)
+        except Exception:
+            if await log_failure("mail #%s: could not be read again to tell of it", row["id"]):
+                write("UPDATE mails SET told = 1 WHERE id = ?", (row["id"],))
+
+
+def own_senders():
+    return {address.lower() for address in accounts().values()}
+
+
+def arrival(row, headers, body, proven, box):
+    """A mail as something that happened (hub/happened.py). A code to sign in with, his own mail and Spam never are."""
+    before = re.findall(r"<[^<>\s]+>", f"{headers.get('references', '')} {headers.get('in-reply-to', '')}")
+    mail_id = f"{row['account']}/{box}/{raw_uid(row['uid'])}"
+    return happened.Event(
+        "mail", key=row["message_id"] or mail_id, title=f"Mail from {row['sender_name'] or row['sender']}: {row['subject'] or 'no subject'}",
+        text=f"{row['summary']}\n\nMail id: {mail_id}\n\n{body[:ARRIVAL_CHARS]}",
+        fields={"from": row["sender"], "name": row["sender_name"], "subject": row["subject"], "category": row["category"],
+                "important": "yes" if row["important"] else "no", "account": row["account"]},
+        about=before[0] if before else row["message_id"], proven=proven, at=row["received"])
 
 
 def repeat_of_recent(row, headers, machine, hours=6):

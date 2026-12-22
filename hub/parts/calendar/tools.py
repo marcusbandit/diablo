@@ -16,6 +16,8 @@ def changes(arguments):
         return ACT
 
 
+DOES = {"make": makes, "move": changes, "cancel": changes, "answer": lambda arguments: SPEAK}
+
 TOOLS = (
     Tool(name="calendar_agenda", does=READ, run=".asking:agenda", label="his calendar", busy="looking at his calendar", private=True, locked=False, loaded=0, order=540),
     Tool(name="calendar_find", does=READ, run=".asking:find", label="his calendar", busy="looking in his calendar", private=True, locked=False, loaded=0, order=541),

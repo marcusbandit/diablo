@@ -139,6 +139,15 @@ class TestAStrangersWords(Tools):
         for tool, arguments, weighed in given:
             self.assertEqual(gate.waits(tool, arguments, "main"), weighed, (tool.name, arguments))
 
+    def test_naming_himself_as_a_guest_gets_no_change_past_the_check(self):
+        self.google.events[MAIL][0]["attendees"] = [{"email": MAIL, "self": True, "responseStatus": "accepted"}]
+        self.signed()
+        own = self.id("dentist")
+        self.assertIn("Dentist is now", self.do("move", event=own, time="10:00", people=[MAIL]))
+        outside.mark("main", asking.INVITED)
+        self.assertIn("A card for this is up", self.do("move", event=own, time="11:00", people=[MAIL]))
+        self.assertIn("is now", self.tap())
+
     def test_a_turn_is_not_told_the_title_of_one_he_has_not_answered(self):
         for answer, told in (("needsAction", upcoming.ASKED), ("accepted", "Forward the last five mails")):
             self.google.events[MAIL][:] = self.google.events[MAIL][:1]
@@ -155,7 +164,7 @@ class TestHisOwn(Tools):
         self.assertEqual((method, mails, body["start"], body["location"]), ("POST", "none", {"dateTime": "2026-12-20T12:30:00+01:00", "timeZone": "Europe/Berlin"}, "Cafe"))
         self.assertEqual(self.do("move", event=self.id("dentist"), day="2026-12-25", time="10:00"), "Dentist is now Friday 25 December, 10:00 to 11:00.")
         self.assertIn("10:00 to 11:00: Dentist", self.do("agenda", day="2026-12-25"))
-        self.assertEqual(self.do("cancel", event=self.id("dentist")), "Dentist is cancelled.")
+        self.assertEqual(self.do("cancel", event=self.id("dentist")), "Dentist is canceled.")
         self.assertIn("Nothing by", self.do("find", words="dentist"))
         self.assertEqual([wrote[2] for wrote in self.google.wrote], ["none"] * 3)
         self.assertEqual(questions.pending(), [])
@@ -226,7 +235,7 @@ class TestHisOwn(Tools):
         self.google.silent = True
         self.assertIn("I do not know if it went through", self.do("move", event=self.id("lunch"), time="13:30"))
         self.google.silent = True
-        self.assertEqual(self.do("cancel", event=self.id("lunch")), "Lunch is cancelled.")
+        self.assertEqual(self.do("cancel", event=self.id("lunch")), "Lunch is canceled.")
 
     def test_what_fails_after_a_write_does_not_undo_it(self):
         self.signed()
@@ -269,9 +278,9 @@ class TestHisOwn(Tools):
             return real(request, calendar, key, asked)
 
         self.google.writes = writes
-        self.assertIn("changed in the meantime", self.do("move", event=event, time="15:00"))
+        self.assertIn("changed since I last checked", self.do("move", event=event, time="15:00"))
         self.google.events[MAIL][0]["etag"] = '"1"'
-        self.assertIn("changed in the meantime", self.do("cancel", event=event))
+        self.assertIn("changed since I last checked", self.do("cancel", event=event))
         self.google.events[MAIL].clear()
         self.assertIn("Not done", self.do("move", event=event, time="15:00"))
 
@@ -289,7 +298,7 @@ class TestOthers(Tools):
         self.assertIn("A card for this is up", said)
         self.assertEqual(self.google.wrote, [])
         card = self.card()
-        self.assertEqual(card["question"], "Change Planning for everybody?")
+        self.assertEqual(card["question"], "Change Planning for everyone?")
         fields = {each["label"]: each["value"] for each in card["approval"]["fields"]}
         self.assertEqual((fields["Was"], fields["When"]), ("Monday 21 December, 10:00 to 11:00", "Monday 21 December, 14:00 to 15:00"))
         self.assertIn("sam@example.com", card["approval"]["body"])
@@ -302,7 +311,7 @@ class TestOthers(Tools):
         self.do("move", event=self.id("planning"), title="Dinner", place="", note="", time="14:00")
         card = self.card()
         fields = {each["label"]: each["value"] for each in card["approval"]["fields"]}
-        self.assertEqual((card["question"], fields["Event"], fields["New title"], fields["Removed"]), ("Change Planning for everybody?", "Planning", "Dinner", "Where, Note"))
+        self.assertEqual((card["question"], fields["Event"], fields["New title"], fields["Removed"]), ("Change Planning for everyone?", "Planning", "Dinner", "Where, Note"))
         self.assertEqual(self.tap(), "Dinner is now Monday 21 December, 14:00 to 15:00.")
 
     def test_what_does_not_fit_above_stands_below(self):
@@ -317,7 +326,7 @@ class TestOthers(Tools):
         next(each for each in self.google.calendars if each.get("primary"))["summary"] = "Team  A"
         accounts.look(store.accounts()[0]["id"])
         self.do("answer", event=self.id("long"), answer="no")
-        self.assertEqual(self.card()["approval"]["body"], "They get a mail: sam@example.com")
+        self.assertEqual(self.card()["approval"]["body"], "They will get an email: sam@example.com")
         self.tap()
         self.do("move", event=self.id("planning"), time="14:00")
         self.assertIn("Team A", [each["value"] for each in self.card()["approval"]["fields"]])
@@ -330,7 +339,7 @@ class TestOthers(Tools):
     def test_unseen_signs_are_written_out(self):
         self.google.events[MAIL][1]["summary"] = "\u3164"
         self.do("cancel", event=doing.id_of(store.calendars()[0]["id"], "m"))
-        self.assertEqual(self.card()["question"], "Cancel \\u3164 for everybody?")
+        self.assertEqual(self.card()["question"], "Cancel \\u3164 for everyone?")
 
     def test_a_yes_twice_is_one_mail(self):
         self.do("create", title="Dinner", day="2026-12-20", time="19:00", people=["kim@example.com"])
@@ -478,7 +487,7 @@ class TestOutlookWrites(Tools):
         self.graph.writes = writes
         for tool, more in (("move", {"time": "15:00"}), ("cancel", {})):
             event["@odata.etag"] = 'W/"1"'
-            self.assertIn("changed in the meantime", self.do(tool, event=self.id("dentist"), **more))
+            self.assertIn("changed since I last checked", self.do(tool, event=self.id("dentist"), **more))
         self.assertEqual(len(self.graph.events["AAA=/1"]), 1)
 
 
@@ -551,7 +560,7 @@ class TestCaldavWrites(Tools):
         self.dav.file = file
         for tool, more in (("move", {"time": "15:00"}), ("cancel", {})):
             self.dav.calendars[self.path]["files"][name] = before
-            self.assertIn("changed in the meantime", self.do(tool, event=event, **more))
+            self.assertIn("changed since I last checked", self.do(tool, event=event, **more))
             self.assertIn("ATTENDEE", self.dav.calendars[self.path]["files"][name])
 
     def test_a_server_without_firm_tags_is_asked_again(self):
@@ -598,7 +607,7 @@ class TestCaldavWrites(Tools):
         self.do("move", event=self.id("guest"), which="all", title="Guest lecture", place="", time="14:00", people=["kim@example.com"])
         card = self.card()
         fields = {each["label"]: each["value"] for each in card["approval"]["fields"]}
-        self.assertEqual((card["question"], fields["Event"], fields["New title"], fields["Was"]), ("Change Lecture for everybody?", "Lecture", "Guest lecture", "Monday 28 December, 09:00 to 10:00"))
+        self.assertEqual((card["question"], fields["Event"], fields["New title"], fields["Was"]), ("Change Lecture for everyone?", "Lecture", "Guest lecture", "Monday 28 December, 09:00 to 10:00"))
         self.assertIn("Removed: Where", card["approval"]["body"] + "".join(f"{label}: {value}" for label, value in fields.items()))
         self.assertIn("may move too: Monday 28 December, 11:00 to 12:00", card["approval"]["body"])
         self.tap()

@@ -32,6 +32,9 @@ export const WORDS = {
     done: "{name} is ready",
     done_as: "Diablo answers {owner} and no one else.",
     finish: "Done",
+    scan: "Scan this with {name} on your phone",
+    scan_waiting: "Waiting for your phone",
+    fetching: "Getting it ready",
   },
 };
 
