@@ -14,20 +14,12 @@ appId: com.marcusrosado.diablo.next
 - extendedWaitUntil:
     visible: "Pair with your hub"
     timeout: 60000
-- tapOn: "ABCD-EFGH"
-- inputText: ${LINK}
-- extendedWaitUntil:
-    visible: ".*code=....-...."
-    timeout: 60000
+- waitForAnimationToEnd
 - takeScreenshot: 02-pair
-- tapOn: { text: "Pair", enabled: true, retryTapIfNoChange: true }
+- runFlow: { file: page.yaml, env: { PAGE: "${LINK}", SEES: "Pair with http.*", SHOT: "03-asks" } }
+- tapOn: { text: "Pair", retryTapIfNoChange: true }
 - extendedWaitUntil:
-    visible: "Paired and ready, sir"
-    timeout: 60000
-- takeScreenshot: 03-paired
-- tapOn: { text: "Get started", retryTapIfNoChange: true }
-- extendedWaitUntil:
-    visible: "Talk to Diablo"
+    visible: ".*need you"
     timeout: 60000
 - waitForAnimationToEnd
 - takeScreenshot: 04-home
@@ -36,20 +28,20 @@ appId: com.marcusrosado.diablo.next
 - takeScreenshot: 04-menu
 - tapOn: "Reminders"
 - extendedWaitUntil:
-    visible: "Reminders"
+    visible: "Back to the den"
     timeout: 60000
 - waitForAnimationToEnd
 - takeScreenshot: 07-reminders
-- runFlow: { file: page.yaml, env: { PAGE: "needs", SEES: "Needs you", SHOT: "05-needs-you" } }
-- runFlow: { file: page.yaml, env: { PAGE: "work", SEES: "Work", SHOT: "06-work" } }
-- runFlow: { file: page.yaml, env: { PAGE: "groceries", SEES: "Groceries", SHOT: "08-groceries" } }
-- runFlow: { file: page.yaml, env: { PAGE: "meals", SEES: "Meals", SHOT: "09-meals" } }
-- runFlow: { file: page.yaml, env: { PAGE: "workout", SEES: "Workout", SHOT: "10-workout" } }
-- runFlow: { file: page.yaml, env: { PAGE: "practice", SEES: "Japanese", SHOT: "11-japanese" } }
-- runFlow: { file: page.yaml, env: { PAGE: "calendar", SEES: "Calendar", SHOT: "12-calendar" } }
-- runFlow: { file: page.yaml, env: { PAGE: "usage", SEES: "Usage", SHOT: "13-usage" } }
-- runFlow: { file: page.yaml, env: { PAGE: "memory", SEES: "What I know", SHOT: "14-memory" } }
-- runFlow: { file: page.yaml, env: { PAGE: "settings", SEES: "Settings", SHOT: "15-settings" } }
-- runFlow: { file: page.yaml, env: { PAGE: "settings/voice", SEES: "Voice cues", SHOT: "16-settings-voice" } }
-- runFlow: { file: page.yaml, env: { PAGE: "settings/app", SEES: "Version", SHOT: "17-settings-app" } }
-- runFlow: { file: page.yaml, env: { PAGE: "trip", SEES: "Talk to Diablo", SHOT: "18-android-page" } }
+- runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///needs", SEES: "Needs you", SHOT: "05-needs-you" } }
+- runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///work", SEES: "Work", SHOT: "06-work" } }
+- runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///groceries", SEES: "Groceries", SHOT: "08-groceries" } }
+- runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///meals", SEES: "Meals", SHOT: "09-meals" } }
+- runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///workout", SEES: "Workout", SHOT: "10-workout" } }
+- runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///practice", SEES: "Japanese", SHOT: "11-japanese" } }
+- runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///calendar", SEES: "Calendar", SHOT: "12-calendar" } }
+- runFlow: { file: page.yaml, env: { PAGE: "diablo:///usage", SEES: "Usage", SHOT: "13-usage" } }
+- runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///memory", SEES: "What I know", SHOT: "14-memory" } }
+- runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///settings", SEES: "Settings", SHOT: "15-settings" } }
+- runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///settings/voice", SEES: "Voice cues", SHOT: "16-settings-voice" } }
+- runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///settings/app", SEES: "Version", SHOT: "17-settings-app" } }
+- runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///trip", SEES: "Talk to Diablo", SHOT: "18-android-page" } }

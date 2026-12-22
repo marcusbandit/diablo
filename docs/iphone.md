@@ -15,12 +15,13 @@ screens; what only Android lets an app do is left out.
 
 Each native module says `available: false` off Android, and a screen hides what hangs on it. The
 pages about these things are not there on an iPhone at all (`ANDROID_PAGES` in `app/app/_layout.tsx`), so a
-link cannot open one either. A new screen that needs an Android module goes on that list.
+link cannot open one either. The iPhone app answers the hub's own `diablo://` links too, which on
+Android belong to the old app. A new screen that needs an Android module goes on that list.
 
 ## In CI
 
 `.github/workflows/iphone.yml` builds the app for the simulator, starts it there, pairs it with
-`web/dev/fakehub.py`, opens each main screen, waits for its title and takes a picture (`app/ios-test/`). The pictures are the
+`web/dev/fakehub.py` by a link like the one in the QR code, opens each main screen, waits for its title and takes a picture (`app/ios-test/`). The pictures are the
 run's artifact `iphone-screens`. It runs on a pull request that touches the iPhone's own files and on main
 for any change to `app/`. The native build takes a while, so the built app is cached under a
 fingerprint of everything native, and a change to the screens only swaps the JavaScript in it.
@@ -55,7 +56,11 @@ Everything after that is ready: the workflow builds, signs and sends the app to 
 7. On GitHub open Actions, iphone, Run workflow, tick the box for a real iPhone and press "Run workflow".
 8. When the build shows under TestFlight in App Store Connect, make a group under Internal Testing and
    add yourself. Install TestFlight on the iPhone, open the mail from Apple on it and press Install.
+9. Put the iPhone on the hub's network; with a hub on Tailscale that means the Tailscale app, signed in. In a
+   browser that is paired open Devices, press "Pair a device", and scan the QR code with the iPhone's
+   camera. On the page it opens press "open in the Diablo app", then "Pair" in Diablo.
 
 Without the secrets step 7 builds the same app unsigned and stops, which shows that it compiles for a phone.
+The app is built unsigned and signed as it is exported, so no device has to be registered with Apple.
 A TestFlight build works for 90 days; run step 7 again for a new one. The signing and sending have not been run, since that
 needs the account.

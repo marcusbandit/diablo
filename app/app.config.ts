@@ -52,6 +52,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   ios: {
     bundleIdentifier: APP_ID,
+    // The hub's own pairing links. On Android the old app has this scheme.
+    scheme: "diablo",
     buildNumber: "101",
     supportsTablet: true,
     config: { usesNonExemptEncryption: false },

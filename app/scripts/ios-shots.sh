@@ -37,4 +37,4 @@ code=$(curl -sf -X POST -H "X-Diablo-Token: $token" "http://127.0.0.1:$port/v1/p
 echo "$(date +%T) the hub is up"
 
 cd "$shots"
-maestro --device "$id" test -e LINK="diablo-next://pair?host=http://127.0.0.1:$port&code=$code" --debug-output "$shots/debug" --flatten-debug-output ../../ios-test/main.yaml
+maestro --device "$id" test -e LINK="diablo://pair?host=http://127.0.0.1:$port&code=$code" --debug-output "$shots/debug" --flatten-debug-output ../../ios-test/main.yaml

@@ -1,8 +1,8 @@
-# Opens one page by its link and takes its picture once the words that page shows are there.
+# Opens one page by its link, PAGE, and takes its picture once the words that page shows are there.
 # iOS asks whether the link may open Diablo, a moment after it is sent.
 appId: com.marcusrosado.diablo.next
 ---
-- openLink: diablo-next:///${PAGE}
+- openLink: ${PAGE}
 - repeat:
     times: 15
     while:
