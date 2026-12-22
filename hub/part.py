@@ -106,6 +106,7 @@ class Tool:
                they are: a dict with question, and header, fields and body as it needs them, and page {artifact, version}
                when what goes out can be opened whole (GET /v1/publish/pages/{artifact})
     asks       it asks him by itself and runs only what he said yes to there, so the gate lets it through
+    rooms      with asks: in a room with several assistants it does what takes no yes and turns down the rest by itself
 
     private, locked and does may be a function of the arguments, for a tool that is one thing or the other by what it is asked."""
 
@@ -127,6 +128,7 @@ class Tool:
     to: object = ""
     card: str = ""
     asks: bool = False
+    rooms: bool = False
     order: int = 100000
     package: str = "hub"
 

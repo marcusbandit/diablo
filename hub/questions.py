@@ -48,7 +48,7 @@ import shlex
 import time
 from contextvars import ContextVar
 
-from . import db, events, fleet, localenv, money, owner, parts, personas, plainyes, settings, standing, tools
+from . import db, doors, events, fleet, localenv, money, owner, parts, personas, plainyes, settings, standing, tools
 
 logger = logging.getLogger(__name__)
 
@@ -656,6 +656,8 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
     too, and its yes covers that call and nothing else. exact alone only shows everything as it is. page is the id of a part's
     page (hub/part.py Screen) he answers it on, and the card has a button that opens it.
 
+    In a room with several assistants no card offers Always, since that holds for all of them.
+
     An approval with no action that a standing rule covers is not asked: it comes back answered by the
     rule (answered_by_rule()), and nothing pending is touched."""
     now = time.time() if now is None else now
@@ -663,12 +665,16 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
     conv = str(conv or "main")
     turn = turn if turn is not None else turns.get(conv)
     approval = body.get("approval") or {}
+    if doors.room(conv) and not (paired or gate) and (approval or body.get("plain")):
+        raise ValueError(doors.ELSEWHERE)
     if approval.get("always") and not action:
         rule = standing.match(approval["kind"], approval["target"], approval.get("detail") or "")
         if rule is not None:
             return record(conv, body, rule, now=now, turn=turn, origin=origin)
     if paired or gate or exact:
         body = clean(arguments, kinds, exact=True)
+    if doors.room(conv) and body.get("approval"):
+        body["approval"]["always"] = False
     persona = personas.valid(persona)
     for old in pending(conv, now):
         if not (persona and old.get("persona") and old["persona"] != persona):
@@ -847,6 +853,14 @@ def whose(question):
     return asked_by(question) or parts.ask("persona asking", question) or personas.DIABLO
 
 
+def counts_for(question, conv, persona):
+    """Whether a yes on this question may be used by this assistant in this conversation. In a room with several assistants it is
+    for the one that asked alone, and a yes from anywhere else is none there."""
+    if not doors.room(conv) and not doors.room(question.get("conv")):
+        return True
+    return question.get("conv") == conv and whose(question) == personas.of(persona)
+
+
 def theirs(question, window):
     """Whether a line heard in the window after a question of window's may answer this one. window None: the
     line came some other way, so it may."""
@@ -937,16 +951,18 @@ def tell_parts(question):
             logger.exception("question listener failed")
 
 
-def cancel(conv=None, question_id=None, now=None):
-    """Withdraw one pending or parked question, or the newest pending one in conv. The question, or None."""
+def cancel(conv=None, question_id=None, now=None, persona=None):
+    """Withdraw one pending or parked question, or the newest pending one in conv. The question, or None. In a room with several
+    assistants persona withdraws only what it asked itself."""
+    mine = (lambda question: whose(question) == persona) if persona and doors.room(conv) else (lambda question: True)
     if question_id:
         question = get(question_id, now)
         if question is None or not (question["state"] == "pending" or question["state"] == "superseded" and question.get("parked")):
             return None
-        if conv and question["conv"] != conv and not goes(question).get("anywhere"):
+        if conv and question["conv"] != conv and not goes(question).get("anywhere") or not mine(question):
             return None
     else:
-        found = pending(conv, now)
+        found = [question for question in pending(conv, now) if mine(question)]
         if not found:
             return None
         question = found[0]
@@ -1401,7 +1417,7 @@ def call(name, arguments, conv, turn=None, persona=None):
         except ValueError as error:
             return f"not asked: {error}"
     if name == "cancel_question":
-        done = cancel(conv, str(arguments.get("id") or "").strip() or None)
+        done = cancel(conv, str(arguments.get("id") or "").strip() or None, persona=persona)
         return f"question {done['id']} withdrawn" if done else "no pending question to withdraw"
     return f"unknown tool {name}"
 

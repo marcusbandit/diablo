@@ -62,6 +62,7 @@ import fakeschedules  # noqa: E402
 
 fakeschedules.begin(data, f"http://{args.host}:{args.port}", TOKEN)
 
+import fakegroup  # noqa: E402
 import fakeartifacts  # noqa: E402
 import fakechats  # noqa: E402
 import fakebrowser  # noqa: E402
@@ -588,6 +589,7 @@ def seed():
 
 @server.app.on_event("startup")
 async def seeded():
+    fakegroup.ready(args.pace)
     fakeconnections.ready()
     fakechats.start()
     fakebrowser.ready()

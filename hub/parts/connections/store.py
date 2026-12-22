@@ -182,7 +182,7 @@ def calls(connection_id, tool, digest):
     """The questions about exactly this call that no run has used, the newest first."""
     with db.read() as conn:
         return [row["question"] for row in conn.execute(
-            "SELECT question FROM connection_calls WHERE connection = ? AND tool = ? AND digest = ? AND used IS NULL ORDER BY created DESC LIMIT 5",
+            "SELECT question FROM connection_calls WHERE connection = ? AND tool = ? AND digest = ? AND used IS NULL ORDER BY created DESC",
             (connection_id, tool, digest))]
 
 

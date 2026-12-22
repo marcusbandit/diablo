@@ -61,6 +61,6 @@ def page(content):
 def around(head, title, inside, scripts):
     """The page of the hub's own, with the artifact's whole page in its frame."""
     allow = SANDBOX if scripts else ""
-    # The keys go to the page at once. Chrome only lets them once the page is there.
+    # The keys go to the page at once. With autofocus instead, or beside it, they get lost in Chrome.
     keys = ' onload="this.focus()"' if scripts else ""
-    return f'{head}<style>{STYLE}</style><iframe autofocus{keys} sandbox="{allow}" title="{escape(title)}" srcdoc="{escape(inside)}"></iframe>'
+    return f'{head}<style>{STYLE}</style><iframe{keys} sandbox="{allow}" title="{escape(title)}" srcdoc="{escape(inside)}"></iframe>'
