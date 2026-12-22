@@ -44,6 +44,18 @@ class TestMessageIndexes(Speed):
                 self.assertIn(index, plan)
                 self.assertNotIn("SCAN messages |", plan + " |")
 
+    def test_a_channel_page_stops_at_its_limit(self):
+        for page in ({"sources": ("phone",)}, {"sources": ("phone", "voice"), "hidden_sections": ("old",)}, {"persona": "milim"}):
+            plan = self.plan(lambda: db.history(before=50, **page))
+            self.assertIn("INTEGER PRIMARY KEY", plan)
+            self.assertNotIn("TEMP B-TREE", plan)
+
+    def test_a_number_json_does_not_know_keeps_the_line_findable(self):
+        kept = db.add_message("voice", "user", "odd", {"client_id": "c1", "section": "diablo", "size": [float("nan"), float("inf"), 1.5]})
+        self.assertEqual(db.by_client_id("c1", "diablo")[0]["meta"]["size"], [None, None, 1.5])
+        db.set_message_meta(kept, {"client_id": "c2", "section": "diablo", "size": float("-inf")})
+        self.assertEqual(db.by_client_id("c2", "diablo")[0]["id"], kept)
+
     def test_a_meta_that_is_no_json_stops_nothing(self):
         db._conn.execute("DROP INDEX messages_client")
         db._conn.execute("DROP INDEX messages_chat")
