@@ -9,7 +9,6 @@ from .common import ActFailed
 
 ID = "mail"
 TITLE = "Mail"
-WRITES = ()
 NAMED = " or ".join(mailbox.ACCOUNT_NAMES) or "the account's name"
 
 TOOLS = owner.fill_all([

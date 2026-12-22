@@ -15,7 +15,6 @@ from .common import ActFailed
 
 ID = "groceries"
 TITLE = "Groceries"
-WRITES = ("grocery_add", "grocery_mark")
 CACHES = ()
 
 OPEN = ("need", "got")

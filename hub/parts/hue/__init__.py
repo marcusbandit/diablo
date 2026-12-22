@@ -1,4 +1,5 @@
 from ...part import Part, setting
+from .tools import TOOLS
 
 PART = Part(
     id="hue",
@@ -9,7 +10,7 @@ PART = Part(
         setting("hue_app_key"),
     ),
     modules=("lights",),
-    tools=("hue_light",),
+    tools=TOOLS,
     doc="docs/setup.md",
     keys=("hue_bridge_ip", "hue_app_key"),
 )

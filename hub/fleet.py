@@ -16,6 +16,8 @@ import socket
 import subprocess
 from dataclasses import dataclass
 
+from . import owner
+
 log = logging.getLogger("diablo.fleet")
 
 ROLES = ("hub", "standby", "desktop", "laptop", "build", "other")
@@ -206,3 +208,58 @@ def fleet_put(host, local_path, remote_path):
     if done.returncode != 0:
         return f"scp failed: {done.stderr.strip()[:300]}"
     return f"put {local_path} to {host}:{remote_path}"
+
+
+TOOLS = owner.fill_all([
+    {
+        "name": "fleet_run",
+        "description": f"Run a shell command on another machine of the fleet over ssh: {', '.join(others()) or 'none listed'}, the machines DIABLO_FLEET lists. This agent itself runs on {socket.gethostname()}",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "host": {"type": "string"},
+                "command": {"type": "string"},
+                "timeout": {"type": "integer", "default": 60},
+            },
+            "required": ["host", "command"],
+        },
+    },
+    {
+        "name": "fleet_fetch",
+        "description": f"Copy a file from a fleet machine to {socket.gethostname()}, the machine this agent runs on",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "host": {"type": "string"},
+                "remote_path": {"type": "string"},
+                "local_path": {"type": "string", "default": "/tmp"},
+            },
+            "required": ["host", "remote_path"],
+        },
+    },
+    {
+        "name": "fleet_put",
+        "description": f"Copy a file on {socket.gethostname()}, the machine this agent runs on, to a fleet machine",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "host": {"type": "string"},
+                "local_path": {"type": "string"},
+                "remote_path": {"type": "string"},
+            },
+            "required": ["host", "local_path", "remote_path"],
+        },
+    },
+])
+
+
+def run_tool(arguments):
+    return fleet_run(arguments.get("host", ""), arguments.get("command", ""), int(arguments.get("timeout", 60)))
+
+
+def fetch_tool(arguments):
+    return fleet_fetch(arguments.get("host", ""), arguments.get("remote_path", ""), arguments.get("local_path", "/tmp"))
+
+
+def put_tool(arguments):
+    return fleet_put(arguments.get("host", ""), arguments.get("local_path", ""), arguments.get("remote_path", ""))

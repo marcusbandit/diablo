@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import agent, clock, mcp_server
+from hub import agent, clock, mcp_server, tools
 from voice import quick
 
 WINTER = datetime.datetime(2026, 11, 26, 12, 30, tzinfo=datetime.timezone.utc)
@@ -80,7 +80,7 @@ class TestTool(unittest.TestCase):
         schema = listed["now"]["inputSchema"]
         self.assertIn("place", schema["properties"])
         self.assertNotIn("place", schema.get("required", []))
-        self.assertIn("now", mcp_server.ALWAYS_LOADED)
+        self.assertIn("now", tools.always_loaded())
 
     def test_the_tool_answers_with_and_without_a_place(self):
         self.assertRegex(agent._call_tool("now", {}), r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$")

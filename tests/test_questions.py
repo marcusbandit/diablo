@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import agent, bot, brains, db, devices, events, lockguard, mcp_server, questions, server, threads
+from hub import agent, bot, brains, db, devices, events, lockguard, mcp_server, questions, server, threads, tools
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -268,7 +268,7 @@ class TestTools(StoreCase):
         names = [t["name"] for t in mcp_server.tools()]
         self.assertIn("ask_user", names)
         self.assertIn("cancel_question", names)
-        api = [t["function"]["name"] for t in agent.TOOLS]
+        api = tools.names("api")
         self.assertIn("ask_user", api)
 
     def test_the_api_brain_asks_in_its_conversation(self):
