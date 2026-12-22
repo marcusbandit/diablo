@@ -1267,7 +1267,9 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         user_id = db.add_message(source, "user", text, with_origin(meta_in))
     withdrawn = []
     if edited is not None:
-        withdrawn = [m["id"] for m in db.section_messages(section["id"], edited["id"] - 1, 500, MAIN_SOURCES) if m["id"] < user_id]
+        # An answer given again is newer than the lines after its question, and goes only with its question.
+        withdrawn = [m["id"] for m in db.section_messages(section["id"], edited["id"] - 1, 500, MAIN_SOURCES)
+                     if m["id"] < user_id and not (isinstance((m["meta"] or {}).get("question"), int) and m["meta"]["question"] < edited["id"])]
     origin, notes = devices.origin_for(caller, source, voice_host(caller, body.host), body.client), None
     shown = origin_mod.bracket(origin, came)
     back_line = origin_mod.reply_line(came)
@@ -1373,6 +1375,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         meta["act"] = turn.act
     if turn.error == "stopped":
         meta["stopped"] = True
+    elif turn.error and not turn.text.strip():
+        meta["failed"] = True
     if turn.steps:
         meta["steps"] = [{"step": step, "tool": events.plain_step(step)} for step in turn.steps[:STEPS_KEPT]]
     if turn.threads:
@@ -2154,14 +2158,29 @@ def in_section(message, section_id):
 
 
 def joined_lines(reply, section_id):
-    """What he said while a reply was being worked on that the reply answers too (hub/followup.py)."""
+    """What he said while a reply was being worked on that the reply answers too (hub/followup.py). A reply
+    that is an answer again covers what the first one did."""
+    ids = {reply["id"]}
+    while isinstance((reply["meta"] or {}).get("regenerates"), int) and reply["meta"]["regenerates"] not in ids:
+        earlier = db.get_message(reply["meta"]["regenerates"])
+        if earlier is None:
+            break
+        reply = earlier
+        ids.add(reply["id"])
     rows = db.section_messages(section_id, 0, 50, MAIN_SOURCES, before=reply["id"])
-    return [m for m in rows if m["role"] == "user" and (m["meta"] or {}).get("answered_by") == reply["id"]]
+    return [m for m in rows if m["role"] == "user" and (m["meta"] or {}).get("answered_by") in ids]
 
 
 def asked_before(reply, section_id):
-    """The question a reply answered: his newest message in the section before it, or the one before the
-    lines that joined it."""
+    """The question a reply answered: the line it was sent for, else his newest message in the section
+    before it, or the one before the lines that joined it."""
+    meta = reply["meta"] or {}
+    sent_for = db.get_message(meta["question"]) if isinstance(meta.get("question"), int) else None
+    if sent_for is None and meta.get("client_id") is not None:
+        # A line he sent while this one was worked on is newer, and is not the question.
+        sent_for = db.by_client_id(meta["client_id"], section_id)[0]
+    if sent_for is not None and sent_for["role"] == "user" and in_section(sent_for, section_id):
+        return sent_for
     joined = {m["id"] for m in joined_lines(reply, section_id)}
     rows = db.section_messages(section_id, 0, 50, MAIN_SOURCES, before=reply["id"])
     return next((m for m in reversed(rows) if m["role"] == "user" and m["id"] not in joined), None)
