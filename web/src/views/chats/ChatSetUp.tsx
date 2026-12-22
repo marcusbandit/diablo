@@ -7,6 +7,8 @@ import { Modal } from "../../ui/Modal";
 import { WORDS, filled } from "./words";
 
 const W = WORDS.wizard;
+/** How long a code is good for, for a browser whose clock is off. */
+const CODE_MS = 600_000;
 
 /** Walks him through one app: what he gets, each step with its exact clicks, then the code that says which account is his.
  *  A key typed here lives only in this form. */
@@ -63,7 +65,8 @@ export function ChatSetUp({ app, pairing, onChange, onClose }: { app: ChatApp; p
     if (!code || paired) return;
     if (app.code_until === code.until) known.current = code.until;
     if (known.current === code.until && !app.code_until && app.since === before) setCode(null);
-    const ends = setTimeout(() => setCode(null), Math.max(0, code.until * 1000 - Date.now()));
+    const left = code.until * 1000 - Date.now();
+    const ends = setTimeout(() => setCode(null), left > 0 && left < CODE_MS ? left : CODE_MS);
     return () => clearTimeout(ends);
   }, [code, paired, app.code_until, app.since, before]);
 

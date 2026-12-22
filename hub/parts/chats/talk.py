@@ -104,10 +104,14 @@ class Talk(chatapps.Chat):
         last = next(pieces(listed[self.most - 1], self.limit - len(end) - 8))
         return [*listed[:self.most - 1], shut(last) + end]
 
+    async def code(self, text):
+        """A command, with every sign of it in sight. One that could end its own code block goes without one."""
+        for piece in pieces(self.literal(text) if "```" in text else f"```\n{text}\n```", self.limit):
+            await self.post(piece)
+
     async def extras(self, objects, spoken=False):
         for command in chatapps.command_texts(objects):
-            for piece in pieces(f"```\n{command}\n```", self.limit):
-                await self.post(piece)
+            await self.code(command)
         for record, caption in chatapps.pictures(objects):
             await self.picture(record["path"], record["name"], record["media_type"], caption)
         for block in objects or []:
