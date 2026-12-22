@@ -80,9 +80,11 @@ def _env():
     return session_env()
 
 
-def _json(*args):
+def _json(*args, timeout=10, instance=None):
+    """One hyprctl answer, parsed, or None. instance asks the compositor at that place in hyprctl's own list."""
+    where = [] if instance is None else ["-i", str(instance)]
     try:
-        done = subprocess.run(["hyprctl", "-j", *args], capture_output=True, text=True, timeout=10, env=_env())
+        done = subprocess.run(["hyprctl", *where, "-j", *args], capture_output=True, text=True, timeout=timeout, env=_env())
         return json.loads(done.stdout or "null") if done.returncode == 0 else None
     except (OSError, subprocess.TimeoutExpired, ValueError):
         return None

@@ -36,11 +36,29 @@ class NullWindows:
     def monitors(self):
         return []
 
+    def look(self, part, timeout=10, instance=None):
+        return None
+
     def find(self, target):
         return None, "this platform cannot see windows"
 
+    def bring(self, address):
+        raise Unsupported(base.WINDOWS, "focusing a window")
+
     def focus(self, address):
         raise Unsupported(base.WINDOWS, "focusing a window")
+
+    def stage(self, address):
+        raise Unsupported(base.WINDOWS, "staging a window")
+
+    def holder(self, address):
+        return ""
+
+    def workspace(self, number, carry=False):
+        raise Unsupported(base.WINDOWS, "switching workspaces")
+
+    def close(self):
+        raise Unsupported(base.WINDOWS, "closing a window")
 
     def cursor(self):
         return None
@@ -99,6 +117,9 @@ class NullMedia:
     def players(self):
         return {}
 
+    def statuses(self):
+        return {}
+
     def control(self, action, player=""):
         raise Unsupported(base.MEDIA, "media control")
 
@@ -129,6 +150,9 @@ class NullLaunch:
         return None
 
     def open_app(self, name):
+        raise Unsupported(base.LAUNCH, "opening apps")
+
+    def start(self, name):
         raise Unsupported(base.LAUNCH, "opening apps")
 
     def open(self, target):

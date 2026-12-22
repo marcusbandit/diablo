@@ -11,31 +11,80 @@ and `macos` and `windows` (stubs on top of null). The voice config key `platform
 `null` everywhere else. `voice.platform.current()` returns the picked adapter and
 `capabilities()` on it says which seams it implements.
 
-Nothing calls voice/platform yet. The steps in issue #882 move each caller over one at a time.
+The steps in issue #882 move the callers over one at a time. `voice.platform.act(seam, action, ...)`
+runs one action and gives `(False, why)` on a platform without that seam, so its caller never has to
+catch `Unsupported`.
+
+## The desk snapshot
+
+`voice.snapshot.take()` hands back a `Desk`: the focused window, the windows, the screens, the
+players, the lock and the idle time, all through the seams. A part is read the first time it is
+used and kept, so a reader waits only for what it needs and everybody who shares a `Desk` sees the
+same moment.
+
+| Part | Seam | Unknown |
+|---|---|---|
+| `active`, `windows`, `monitors` | `windows.look(part)`, the compositor's own answer, hidden and unmapped windows too | None; nothing focused is `{}` |
+| `players` | `media.players()`, by name, those with something loaded | `{}` |
+| `statuses` | `media.statuses()`, every player instance | `{}` |
+| `locked` | `lock.locked()` | None, never "unlocked" |
+| `idle_s` | `idle.idle_s()` | None, which it always is until a platform has a source |
+
+Three readers take their parts from it:
+
+- `commands.desktop_state()`, what a voice line carries to the hub: `active`, `windows`, `statuses`.
+- `voice/surroundings.py`, the notes of a turn: `active`, `windows`, `monitors`. The look at the wake
+  shares one `Desk` between these notes, `desktop_state()` and the picture.
+- `python3 -m voice.quiet probe`, what the hub's goals read over ssh: `active`, `windows`, `monitors`,
+  `players`. It asks the first compositor on the box (`instance=0`), since ssh brings no session.
+
+The snapshot reads through `voice.platform.standing()`, which differs from `current()` in one way:
+auto on Linux is `linux_hyprland` even while no compositor runs, because the players still answer
+and a compositor that comes up later has to be found.
+
+Two readers keep their own way of asking:
+
+- `hub/lockguard.py` decides what a turn may do while the screen is locked. The hub cannot import
+  voice/, and its probe is one shell line that needs neither Python nor the checkout on the desk. It
+  also counts logind's LockedHint, which `locked` does not, and anything unreadable stays locked.
+- `room/room/signals.py` is a program of its own that does not load voice/. Its lock is logind's
+  LockedHint, not the compositor's, its players carry the address and title of what they play, and it
+  reads each on its own timer.
+
+## Voice commands
+
+`voice/commands.py` decides what a line means and keeps the history that undo walks back. What it does
+goes through `input`, `windows`, `mixer`, `media` and `launch`. `voice/desktop.py` is what the Linux
+input and clipboard are made of: ydotool for the mouse and keys, and a paste through the clipboard.
+
+The acts on a video or a page (fullscreen, seeking, and play and pause in the focused window) call
+`voice/hands.py`, which reads the page and presses keys in one plan. They run only on a platform that
+has both `windows` and `input`.
 
 ## Seams
 
-Each row names the capability an adapter reports for it and the files that touch it today.
+Each row names the capability an adapter reports for it and the files that reach the system for it
+themselves. A file that only asks the seam is not listed.
 
 | Seam | Capability | Today | Files |
 |---|---|---|---|
 | Audio in | `audio` | the microphone through PortAudio (sounddevice); the speaker monitor with `parec` on `pactl get-default-sink`; recordings to a file with `pw-record` | voice/speakers.py, voice/quiet.py, voice/act.py, pushup/pushup |
 | Audio out | `audio` | replies through PortAudio (voice/playback.py); chimes, clips and fallbacks with `pw-play` and `pw-cat` | voice/playback.py, voice/tts.py, voice/chime.py, voice/clips.py, voice/duck.py, voice/ears_api.py, voice/speakers.py, presence/shell.qml, pushup/pushup_ui.py |
-| Mixer and ducking | `mixer` | `pw-dump` for the streams, `pw-cli set-param` for the soft volume, `pactl` for sink inputs, `wpctl` for the default volume | voice/duck.py, voice/commands.py, voice/quiet.py, voice/speakers.py, presence/call.py, room/room/signals.py |
-| Windows and workspaces | `windows` | `hyprctl -j` clients, activewindow, monitors, cursorpos, locked; Quickshell.Hyprland in the orb | voice/window.py, voice/commands.py, voice/desktop.py, voice/apps.py, voice/hands.py, voice/surroundings.py, voice/quiet.py, voice/clean.py, voice/ears.py, voice/tour.py, voice/liveaudit.py, presence/shell.qml, pushup/pushup, room/room/signals.py |
-| Input | `input` | `ydotool` for the mouse and keys, `wtype` for keys and paste chords | voice/desktop.py, voice/commands.py, voice/hands.py, voice/handwatch.py, presence/shell.qml, deploy/desktop.sh, deploy/stagehand.sh |
+| Mixer and ducking | `mixer` | `pw-dump` for the streams, `pw-cli set-param` for the soft volume, `pactl` for sink inputs, `wpctl` for the default volume | voice/duck.py, voice/quiet.py, voice/speakers.py, voice/platform/linux_hyprland.py, presence/call.py, pushup/pushup, room/room/signals.py |
+| Windows and workspaces | `windows` | `hyprctl -j` clients, activewindow, monitors, cursorpos, locked; Quickshell.Hyprland in the orb | voice/window.py, voice/desktop.py, voice/apps.py, voice/hands.py, voice/quiet.py, voice/clean.py, voice/tour.py, voice/liveaudit.py, presence/shell.qml, presence/TextPanel.qml, pushup/pushup, pushup/pushup_ui.py, room/room/signals.py |
+| Input | `input` | `ydotool` for the mouse and keys, `wtype` for keys and paste chords | voice/desktop.py, voice/hands.py, voice/handwatch.py (reads his own mouse and keys), presence/shell.qml, deploy/desktop.sh, deploy/stagehand.sh |
 | Screen capture | `capture` | `grim`, cleaned of Diablo's own cards (voice/clean.py, deploy/grim) | voice/clean.py, voice/hands.py, voice/surroundings.py |
 | OCR | `ocr` | `tesseract` on a grim capture | voice/hands.py, voice/reading.py, voice/reflex.py |
 | Accessibility tree | `accessibility` | AT-SPI through `gi.repository.Atspi` | voice/hands.py, voice/live.py, voice/reflex.py, voice/rolling.py |
-| Clipboard | `clipboard` | `wl-copy`, `wl-paste` | voice/commands.py, voice/apps.py, presence/CardActions.qml |
-| Media players | `media` | `playerctl` over MPRIS | voice/commands.py, voice/quiet.py, voice/speakers.py, voice/liveaudit.py, room/room/signals.py, pushup/pushup |
-| Lock | `lock` | `hyprctl locked`, `loginctl` LockedHint, `hyprlock` to lock | voice/clean.py, voice/apps.py, room/room/signals.py, pushup/pushup, hub/lockguard.py over ssh |
-| Idle | `idle` | nothing on the desk yet; step 3 of #882 adds it to the desk snapshot | |
+| Clipboard | `clipboard` | `wl-copy`, `wl-paste` | voice/desktop.py, voice/apps.py, voice/platform/linux_hyprland.py, deploy/desktop.sh, presence/CardActions.qml |
+| Media players | `media` | `playerctl` over MPRIS | voice/quiet.py, voice/speakers.py, voice/liveaudit.py, voice/platform/linux_hyprland.py, room/room/signals.py, pushup/pushup |
+| Lock | `lock` | `hyprctl locked`, `loginctl` LockedHint, `hyprlock` to lock | voice/clean.py, voice/hands.py, voice/apps.py, room/room/signals.py, pushup/pushup, hub/lockguard.py over ssh |
+| Idle | `idle` | no source on the desk yet, so `idle_s` in the desk snapshot is None | voice/snapshot.py |
 | Notifications | `notify` | `notify-send` | voice/apps.py, voice/ears.py, room/room/daemon.py |
-| Launching apps and links | `launch` | `.desktop` entries for the app index, `xdg-open` for links and files, the launcher key for apps | voice/apps.py, voice/hands.py, voice/commands.py, voice/window.py, voice/act.py, presence/CardActions.qml |
+| Launching apps and links | `launch` | `.desktop` entries for the app index, `xdg-open` for links and files, the launcher key for apps | voice/apps.py, voice/hands.py, voice/window.py, voice/act.py, presence/CardActions.qml and the other cards that open a link |
 | Overlay | `overlay` | Quickshell (presence/), Gtk4LayerShell (presence/webcard.py, pushup/pushup_ui.py) | presence/, pushup/pushup_ui.py |
 | Services | `services` | systemd user units, `systemctl --user` | deploy/*.service, deploy/*.timer, deploy/*-install.sh, voice/ears.py, voice/apps.py, pushup/install.sh, room/install.sh |
-| Terminal | `terminal` | `tmux` for the pool panel, `kitty` and `foot` for windows he opens | pool/panel.py, voice/apps.py, voice/commands.py, presence/terminal.py, deploy/tmux-start.sh, deploy/stagehand.sh |
+| Terminal | `terminal` | `tmux` for the pool panel, `kitty` and `foot` for windows he opens | pool/panel.py, voice/apps.py, presence/terminal.py, deploy/tmux-start.sh, deploy/stagehand.sh |
 | Local IPC | `ipc` | named pipes (`mkfifo`) | pool/pool.py, deploy/oc-fast.sh, deploy/oc-think.sh, deploy/diablos.sh |
 | Camera | `camera` | V4L2, one process that owns the webcam | camera/server.py |
 

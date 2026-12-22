@@ -1,6 +1,7 @@
 """A part that is off: every route of it gives the same reply, and it takes no part in a turn."""
 
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -12,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import components, db, devices, parts, server, settings
+from hub import components, db, deliver, devices, parts, questions, server, settings
 
 REAL_COMPONENTS = True
 TOKEN = "test-token"
@@ -70,7 +71,7 @@ class TestOff(unittest.TestCase):
 
     def test_the_paths_that_set_a_part_up_are_its_own(self):
         for part in parts.PARTS:
-            self.assertLessEqual(set(part.setup), {path for _, path in routes(part)}, part.id)
+            self.assertLessEqual(set(part.setup), {route.path for ref in (part.routes, part.open_routes) if ref for route in part.load(ref).routes}, part.id)
 
     def test_a_standby_answers_from_its_copy(self):
         self.switch("meals")
@@ -100,6 +101,40 @@ class TestOff(unittest.TestCase):
                  "import hub.agent, hub.mcp_server, hub.server; sys.exit(', '.join(sorted(set(found))) or 0)")
         done = subprocess.run([sys.executable, "-c", asked], capture_output=True, text=True, cwd=Path(__file__).resolve().parent.parent)
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+
+    def test_the_models_of_his_wake_word_reach_the_hub_before_a_phone_does(self):
+        self.assertFalse(components.on("phone"))
+        with mock.patch("hub.parts.phone.wakepack.put", return_value={"name": "diablo.onnx"}) as put:
+            self.client.put("/v1/wake/diablo.onnx", content=b"model")
+        self.assertTrue(put.called)
+
+    def test_a_card_waits_for_the_part_that_carries_it_out(self):
+        card = deliver.choice("act-1", "Mail", "Send it?", ("Send", "No"), {"kind": "mail", "id": 7})
+        self.switch("mail")
+        reply = self.client.post(f"/v1/questions/{card['id']}/answer", json={"choices": [0]})
+        self.assertEqual((reply.status_code, reply.json()["detail"]), (409, components.off_reason("mail")))
+        self.assertEqual(questions.get(card["id"])["state"], "pending")
+
+    def test_what_it_watched_is_still_watched(self):
+        self.switch("t3")
+        t3 = components.BY_ID["t3"]
+        for name in ("watch", "watches", "card held"):
+            self.assertIn(t3.load(t3.hooks[name]), parts.hooks(name), name)
+
+    def test_a_standby_stands_in_for_what_only_the_main_hub_has(self):
+        self.assertFalse(components.running("phone"))
+        with mock.patch("hub.duty.is_standby", return_value=True):
+            self.assertTrue(components.running("phone"))
+            self.switch("phone")
+            self.assertFalse(components.running("phone"))
+
+    def test_settings_that_cannot_be_read_turn_nothing_on_or_off(self):
+        self.switch("meals")
+        self.client.post("/v1/phone/report", json={"battery": 50})
+        before = components.states()
+        with mock.patch.object(db, "get_setting", side_effect=sqlite3.OperationalError("database is locked")):
+            self.assertIs(components.states(fresh=True), before)
+        self.assertEqual((components.on("phone"), components.on("meals")), (True, False))
 
     def test_what_it_stored_stays_right(self):
         health = components.BY_ID["health"]
