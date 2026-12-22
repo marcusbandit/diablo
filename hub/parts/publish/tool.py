@@ -14,6 +14,7 @@ WAIT_S = 90
 BODY_CHARS = 2600
 FOUND_CHARS = 900
 LINE_CHARS = 190
+FOUND_LINE = 160
 _card = threading.local()  # the mark of the card this thread made last: the gate makes it and runs put() right after
 ID = {"type": "string", "description": "the artifact's id"}
 TOOLS = [
@@ -44,8 +45,10 @@ def words_of(problem):
     return said(problem.code, online.host_name(), problem.detail)
 
 
-def _short(text):
-    return text if len(text) <= LINE_CHARS else f"{text[:LINE_CHARS - 1]}…"
+def _short(text, most=LINE_CHARS):
+    """As it stands on the card, where a sign nobody sees is written out, cut to fit there."""
+    text = gate.spelled(text)
+    return text if len(text) <= most else f"{text[:most - 1]}…"
 
 
 def _row_of(texts):
@@ -70,16 +73,18 @@ def card_of(plan):
         fields.append({"label": CARD["personal"], "value": CARD["nothing"]})
     if plan["missing"]:
         fields.append({"label": CARD["missing"], "value": _row_of([MISSING[name] for name in plan["missing"]])})
+    if plan["links"]:
+        fields.append({"label": CARD["links"], "value": _row_of([_short(site, 60) for site in plan["links"]])})
     lines, left = [], 0
     for kind, text in plan["personal"]:
-        line = f"{LABELS[kind]}: {text}" if text else LABELS[kind]
-        if left or sum(map(len, lines)) + len(line) > FOUND_CHARS:
+        line = _short(f"{LABELS[kind]}: {text}" if text else LABELS[kind], FOUND_LINE)
+        if sum(map(len, lines)) + len(line) > FOUND_CHARS:
             left += 1
         else:
             lines.append(line)
     if left:
         lines.append(CARD["others"].format(n=left))
-    text, room = plan["words"], BODY_CHARS - sum(len(line) + 1 for line in lines)
+    text, room = gate.spelled(plan["words"]), BODY_CHARS - sum(len(line) + 1 for line in lines)
     if len(text) > room:
         text = f"{text[:room].rstrip()}\n{CARD['more'].format(n=f'{len(text) - len(text[:room].rstrip()):,}')}"
     body = "\n\n".join(part for part in ("\n".join(lines), f"{CARD['text']}:\n{text}" if text else "") if part)
@@ -113,6 +118,8 @@ def take_down(arguments):
         row = online.down(_wanted(arguments))
     except Problem as problem:
         return f"not done: {words_of(problem)}"
+    except Unsure:
+        return "nobody knows whether it is down: the host did not say. It is still on his Online page. Try once more, then tell him."
     return f"taken down: {row['address']} answers no more"
 
 

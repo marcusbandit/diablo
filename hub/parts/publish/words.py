@@ -21,7 +21,6 @@ PROBLEMS = {
     "not_online": "It is not online.",
     "moved": "This is on another account. Connect that account to update or take it down.",
     "unsure": "{host} did not say if it worked. Check the page or try again.",
-    "still_online": "It is still online: {detail}",
 }
 LABELS = {
     "mail": "Email address",
@@ -52,6 +51,7 @@ CARD = {
     "missing": "Won't work online",
     "unread": "Diablo could not check this for personal details",
     "nothing": "No personal details found",
+    "links": "Links to",
     "text": "What people can read",
     "more": "and {n} more characters",
     "others": "and {n} more",

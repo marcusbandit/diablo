@@ -10,7 +10,7 @@ export const ONLINE_WORDS = {
   start: "Start",
   address: "tea-timer-4f2a91.you.workers.dev",
   facts: ["You see everything before it goes online", "He points out anything personal", "Take any page down in one click", "Free on your own Cloudflare account"],
-  steps: ["Open Cloudflare and sign in", "Click Continue to summary, then Create Token", "Copy the token and paste it here"],
+  steps: ["Open Cloudflare and sign in", "Click Review token, then Create token", "Copy the token and paste it here"],
   open_host: "Open Cloudflare",
   token: "Cloudflare token",
   connect: "Connect",

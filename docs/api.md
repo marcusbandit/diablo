@@ -979,10 +979,10 @@ Artifacts he put online (docs/publish.md, hub/parts/publish). No answer holds th
 - `POST /v1/publish/connect` with `{token}` tries it at the host, keeps it and answers with the same. `POST /v1/publish/disconnect` with `{leave}` forgets
   it, and is a 409 while pages are online unless `leave` is true. Both only from a device he approved.
 - `GET /v1/publish/pages/{artifact}?version=` answers what would go online: `{artifact, title, kind, version, online, address, question, fields, body, page, mark}`.
-  `page` is the file word for word, `online` the version it replaces or 0. 409 with the reason when it may not go.
+  `page` is the page people see, word for word, `online` the version it replaces or 0. 409 with the reason when it may not go.
 - `POST /v1/publish/pages/{artifact}` with `{version, mark}` puts exactly that online, only from a device he approved. 409 when it changed since. 504 when the host did not say
   how it went.
-- `DELETE /v1/publish/pages/{artifact}` takes it down. `POST /v1/publish/down` with `{artifact}` does the same for hub/mcp_server.py and answers `{text}`.
+- `DELETE /v1/publish/pages/{artifact}` takes it down, with a 504 when the host did not say how it went. `POST /v1/publish/down` with `{artifact}` does the same for hub/mcp_server.py and answers `{text}`.
 
 An approval card that puts something online has `page`, `{artifact, version}`, beside `fields` and `body`: open it with the third of these.
 

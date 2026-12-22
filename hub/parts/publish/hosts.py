@@ -28,16 +28,3 @@ class Problem(Exception):
 
 class Unsure(Exception):
     """The host did not say how it went."""
-
-
-def every():
-    from .cloudflare import Cloudflare
-
-    return {host.id: host for host in (Cloudflare(),)}
-
-
-def of(host_id):
-    found = every().get(host_id)
-    if found is None:
-        raise Problem("off")
-    return found

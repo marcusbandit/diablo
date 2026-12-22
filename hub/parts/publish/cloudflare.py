@@ -50,7 +50,7 @@ def _call(http, method, path, token, **more):
         return found.get("result")
     errors = _errors(found)
     detail = " ".join(str(errors[0].get("message") or "").split())[:160] if errors else f"error {answer.status_code}"
-    if any(each.get("code") == GONE for each in errors) or answer.status_code == 404:
+    if any(each.get("code") == GONE for each in errors):
         raise Problem("gone", detail)
     if answer.status_code in (400, 401, 403):
         raise Problem("rights" if answer.status_code == 403 else "token" if answer.status_code == 401 else "refused", detail)
@@ -118,7 +118,7 @@ class Cloudflare:
                     raise Unsure(str(error)) from None
                 try:
                     self._delete(http, script, token)
-                except Problem:
+                except (Problem, Unsure):
                     raise Unsure(str(error)) from None
                 raise Problem("refused", getattr(error, "detail", "") or str(error)) from None
 
@@ -128,8 +128,6 @@ class Cloudflare:
         except Problem as problem:
             if problem.code != "gone":
                 raise
-        except Unsure as unsure:
-            raise Problem("still_online", str(unsure)) from None
 
     def remove(self, place, token, name):
         with client() as http:

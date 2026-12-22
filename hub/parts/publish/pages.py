@@ -2,14 +2,14 @@
 
 The file stands by itself: no script of the hub, no address of it, nothing it would have to load. The policy is the one
 its page has in the web app (web/src/lib/sandbox.ts), so what works there works here and nothing else does: it cannot
-load, send or ask for anything.
+load, send or ask for anything. A web page and a drawing stand in a frame, so they cannot go anywhere either (frame.py).
 """
 
 import re
 from html import escape
 from html.parser import HTMLParser
 
-from . import chart
+from . import chart, frame
 
 KINDS = ("html", "markdown", "svg", "chart")
 STILL = "default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'"
@@ -24,7 +24,7 @@ BASE = ("html,body{margin:0;background:var(--bg);color:var(--ink);font-family:va
         ":root{--font-sans:\"Source Sans 3\",system-ui,sans-serif;--font-mono:ui-monospace,monospace;color-scheme:light dark}")
 STYLES = {
     "html": "",
-    "svg": "html,body{height:100%}body{display:flex}svg{display:block;margin:auto;max-width:100%;max-height:100%}",
+    "svg": "html,body{height:100%}body{display:flex}a[data-href]{text-decoration:underline}svg{display:block;margin:auto;max-width:100%;max-height:100%}",
     "markdown": ("main{max-width:720px;margin:0 auto;padding:32px 20px 72px;font-size:16px;line-height:1.6;overflow-wrap:break-word}main>:first-child{margin-top:0}"
                  "h1,h2,h3,h4{line-height:1.25;margin:1.6em 0 .5em}h1{font-size:1.75em}h2{font-size:1.35em}h3{font-size:1.12em}a{color:inherit}"
                  "blockquote{margin:1em 0;padding-left:16px;border-left:3px solid var(--line);color:var(--muted)}hr{border:0;border-top:1px solid var(--line);margin:2em 0}"
@@ -81,15 +81,25 @@ def body(kind, title, content):
     return content
 
 
-def whole(kind, title, content):
-    """The file, or an empty text when there is nothing to show."""
-    inside = body(kind, title, content)
-    if not inside.strip():
-        return ""
+def _head(kind, title):
     return ('<!doctype html><meta charset="utf-8">'
             f'<meta http-equiv="Content-Security-Policy" content="{SCRIPTED if kind == "html" else STILL}">'
             '<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">'
-            f"<title>{escape(title)}</title><style>{_colours(DARK)}@media (prefers-color-scheme:light){{{_colours(LIGHT)}}}{BASE}{STYLES[kind]}</style>{inside}")
+            f"<title>{escape(title)}</title><style>{_colours(DARK)}@media (prefers-color-scheme:light){{{_colours(LIGHT)}}}{BASE}</style>")
+
+
+def shown(kind, title, content):
+    """The page people see, or an empty text when there is nothing to show."""
+    inside = body(kind, title, content)
+    if not inside.strip():
+        return ""
+    inside = frame.page(inside) if kind == "html" else frame.drawing(inside) if kind == "svg" else inside
+    return f"{_head(kind, title)}<style>{STYLES[kind]}</style>\n{inside}"
+
+
+def whole(kind, title, page):
+    """The file that goes online, from the page of shown()."""
+    return frame.around(_head(kind, title), title, page, kind == "html") if kind in ("html", "svg") else page
 
 
 class _Words(HTMLParser):
@@ -125,7 +135,8 @@ class _Words(HTMLParser):
 def words(page):
     """The text people read on the page before any script of it ran."""
     found = _Words()
-    found.feed(page)
+    # A browser ends a comment here, the parser reads on.
+    found.feed(page.replace("<!-->", "").replace("<!--->", ""))
     found.close()
     lines = (" ".join(line.split()) for line in "".join(found.parts).splitlines())
     return "\n".join(line for line in lines if line)

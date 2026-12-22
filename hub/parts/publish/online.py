@@ -14,7 +14,7 @@ import unicodedata
 from ... import components, duty, events, settings
 from ..artifacts import artifacts
 from ..connections import keyring
-from . import hosts, pages, scan, store
+from . import known, pages, scan, store
 from .hosts import Place, Problem, Unsure
 
 KEYS = "publish"
@@ -32,7 +32,7 @@ def _where(host_id, account):
 
 def connected():
     """(the host, his place there, the token). Raises Problem when none is connected."""
-    host = hosts.of(str(settings.get("publish.host") or ""))
+    host = known.of(str(settings.get("publish.host") or ""))
     place = Place(account=str(settings.get("publish.account") or ""), home=str(settings.get("publish.home") or ""))
     token = keyring.get(KEYS, _where(host.id, place.account))
     if not (place.account and place.home and token):
@@ -55,7 +55,7 @@ def _here():
 def connect(host_id, token):
     """Keeps a token once the host says it can do this and whose it is."""
     _here()
-    host = hosts.of(host_id)
+    host = known.of(host_id)
     token = "".join(str(token or "").split())
     if not re.fullmatch(r"[\x21-\x7e]{16,400}", token):
         raise Problem("token")
@@ -114,20 +114,21 @@ def plan(artifact, version=None):
     row = store.page(found["id"])
     if row:
         _same(row, host, place)
-    page = pages.whole(found["kind"], found["title"], found["content"])
+    page = pages.shown(found["kind"], found["title"], found["content"])
     if not page:
         raise Problem("chart")
-    stopped = scan.stops(page)
+    words = pages.words(page)
+    stopped = scan.stops(page, words)
     if stopped:
         raise Problem(stopped)
-    words = pages.words(page)
+    whole = pages.whole(found["kind"], found["title"], page)
     personal, read = scan.personal(page, words)
     name = row["name"] if row else named(found["id"], found["title"])
     heads = pages.headers(found["kind"])
-    mark = hashlib.sha256(json.dumps([host.id, place.account, name, found["id"], found["shown"], page, heads], sort_keys=True).encode()).hexdigest()
+    mark = hashlib.sha256(json.dumps([host.id, place.account, name, found["id"], found["shown"], whole, heads, row["version"] if row else 0], sort_keys=True).encode()).hexdigest()
     return {"artifact": found["id"], "title": found["title"], "kind": found["kind"], "version": found["shown"], "online": row["version"] if row else 0,
             "host": host.name, "name": name, "address": host.address(place, name), "personal": personal, "read": read,
-            "missing": scan.missing(found["kind"], page), "words": words, "page": page, "headers": heads, "mark": mark}
+            "missing": scan.missing(found["kind"], page), "links": scan.links(page) if found["kind"] in ("html", "markdown") else [], "words": words, "page": page, "whole": whole, "headers": heads, "mark": mark}
 
 
 def put(artifact, version=None, mark=None):
@@ -145,7 +146,7 @@ def put(artifact, version=None, mark=None):
         # Written before the call, so a restart in the middle leaves it on the list, where he can take it down.
         store.keep(row)
         try:
-            host.put(place, token, wanted["name"], wanted["page"].encode(), wanted["headers"], new=before is None)
+            host.put(place, token, wanted["name"], wanted["whole"].encode(), wanted["headers"], new=before is None)
         except Problem:
             if before:
                 store.keep(before)
@@ -161,7 +162,7 @@ def put(artifact, version=None, mark=None):
 
 
 def down(artifact):
-    """Takes it down and returns the row it had."""
+    """Takes it down and returns the row it had. Raises Unsure when nobody knows, and then it stays on the list."""
     _here()
     with _lock:
         row = store.page(str(artifact or ""))
@@ -169,7 +170,14 @@ def down(artifact):
             raise Problem("not_online")
         host, place, token = connected()
         _same(row, host, place)
-        host.remove(place, token, row["name"])
+        try:
+            host.remove(place, token, row["name"])
+        except Problem:
+            raise
+        except Exception as error:
+            store.keep(row | {"state": store.UNSURE, "changed": time.time()})
+            changed()
+            raise error if isinstance(error, Unsure) else Unsure(type(error).__name__) from error
         store.drop(row["artifact"])
     changed()
     return row
@@ -190,6 +198,6 @@ def listing():
 
 def host_name():
     try:
-        return hosts.of(str(settings.get("publish.host") or "")).name
+        return known.of(str(settings.get("publish.host") or "")).name
     except Problem:
-        return next(iter(hosts.every().values())).name
+        return next(iter(known.every().values())).name

@@ -15,9 +15,11 @@ import re
 import time
 from urllib.parse import unquote, urlsplit
 
-from ... import devices, models, owner, think
+from ... import devices, models, owner, settings, think
+from ...config import get_config
+from ...gate import UNSEEN
 from ..connections import keyring
-from . import store
+from . import pages, store
 
 logger = logging.getLogger(__name__)
 
@@ -25,22 +27,34 @@ READ_MOST = 120_000
 FOUND_MOST = 40
 LOOK_S = 90
 AGAIN_S = 3600
-MAIL = re.compile(r"[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63})*\.[a-z]{2,24}\b", re.I)
-PHONE = re.compile(r"(?<![\w.,/#-])(?:(?:\+|00)\d{1,3}[ .-]?)(?:\(?\d{1,4}\)?[ .-]?){2,5}\d{2,4}(?![\w-])|(?<![\w.,/#+-])\d{2}(?: \d{2}){3}(?![\w-]| \d)")
-STREET = re.compile(r"\b[A-ZÆØÅÄÖ][\wæøåäöüß.'-]*(?: [A-ZÆØÅÄÖ][\wæøåäöüß.'-]*){0,2}(?:vej|gade|allé|plads|vænge|stræde|straße|strasse|straat|gatan|vägen| Street| St\.?| Road| Rd\.?| Avenue| Ave\.?| Lane| Drive"
+# Every pattern starts where a run of its signs starts and bounds what it repeats: a page may be a long line of one drawing.
+MAIL = re.compile(r"(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63})*\.[a-z]{2,24}\b", re.I)
+PHONE = re.compile(r"(?<![\w.,/#-])(?:(?:\+|00)\d{1,3}[ .-]?)(?:\(?\d{1,4}\)?[ .-]?){2,5}\d{2,4}(?![\w-])")
+# Without the code of a country it is only looked for in the words people read, since a drawing is full of such numbers.
+SPOKEN = re.compile(r"(?<![\w.,/#+-])\d{2}(?: \d{2}){3}(?![\w-]| \d)|(?<![\w.,/#+-])(?:\(\d{3}\) ?|\d{3}[ .-])\d{3}[ .-]\d{4}(?![\w-])")
+CALLED = re.compile(r"\btel:(\+?[\d(][\d ().-]{4,20}\d)", re.I)
+THOUSANDS = re.compile(r"\+?\d{1,3}(?:\.\d{3})+")
+FILES = re.compile(r"\.(?:png|jpe?g|gif|svg|webp|avif|ico|css|js|json|html?|mp[34]|pdf|woff2?)$", re.I)
+STREET = re.compile(r"(?<![\w.'-])[A-ZÆØÅÄÖ][\w.'-]{0,40}(?: [A-ZÆØÅÄÖ][\w.'-]{0,40}){0,2}(?:vej|gade|allé|plads|vænge|stræde|straße|strasse|straat|gatan|vägen| Street| St\.?| Road| Rd\.?| Avenue| Ave\.?| Lane| Drive"
                     r"| Boulevard| Alle| Allé| Plads| Vej| Gade)\.? \d{1,4}\s?[A-Za-z]?\b"
                     r"|\b\d{1,5} [A-Z][a-z]+(?: [A-Z][a-z]+)? (?:Street|St|Road|Rd|Avenue|Ave|Lane|Ln|Drive|Boulevard|Blvd)\b")
-PLACE = re.compile(r"(?<![\d.])-?\d{1,3}\.\d{4,},\s*-?\d{1,3}\.\d{4,}(?!\.?\d)")
+PLACE = re.compile(r"(?<![\d.])-?\d{1,3}\.\d{4,20},\s{0,9}-?\d{1,3}\.\d{4,20}(?!\.?\d)"
+                   r"|\blat(?:itude)?\b[\"']?\s{0,9}[:=]\s{0,9}[\"']?-?\d{1,2}\.\d{4,20}[^<>]{0,60}?\b(?:lng|lon|long|longitude)\b[\"']?\s{0,9}[:=]\s{0,9}[\"']?-?\d{1,3}\.\d{4,20}"
+                   r"|(?<![\d.])\d{1,2}\.\d{4,20} ?° ?[NS],? {0,3}\d{1,3}\.\d{4,20} ?° ?[EW]", re.I)
 CPR = re.compile(r"(?<![\w-])(?:0[1-9]|[12]\d|3[01])(?:0[1-9]|1[0-2])\d{2}-\d{4}(?![\w-])")
 CARD = re.compile(r"(?<![\w.-])\d(?:[ -]?\d){12,18}(?![\w.-])")
 IBAN = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})?\b")
 ADDRESS = re.compile(r"(?<![\w.])\d{1,3}(?:\.\d{1,3}){3}(?![\w.])")
 FOLDER = re.compile(r"(?:/home/|/Users/|[A-Z]:\\Users\\)[\w.-]+")
-DATA = re.compile(r"data:([\w/+.-]*)(?:;[\w=-]+)*;base64,([A-Za-z0-9+/=\s%]+)")
-TAILNET = re.compile(r"\b[\w-]+(?:\.[\w-]+)*\.ts\.net\b", re.I)
+DATA = re.compile(r"data:([\w/+.-]{0,80})[^,<>]{0,200}?;\s{0,9}base64\s{0,9},([A-Za-z0-9+/=\s%]+)", re.I)
+TAILNET = re.compile(r"[\w-]\.ts\.net\b", re.I)
+WRITTEN = re.compile(r"\\(?:x([0-9a-f]{2})|u([0-9a-f]{4})|u\{([0-9a-f]{1,6})\})", re.I)
+PACKED = re.compile(r"[\"'`]([A-Za-z0-9+/]{8,4000}={0,2})[\"'`]")
+SITE = re.compile(r"\bhttps?://(?:[^\s/@\"'<>]{0,80}@)?([a-z0-9][a-z0-9.-]{0,252})", re.I)
+NAMES_ONLY = ("www.w3.org",)
 NEEDS = (
-    ("ask", re.compile(r"\b(?:parent|top|opener)\s*\.\s*postMessage\b|[\"'`/]v1/(?:chat|turns|messages|artifacts)\b|\bpostMessage\s*\([^)]*[\"']\*[\"']", re.I)),
-    ("web", re.compile(r"<(?:script|img|iframe|video|audio|source|embed)\b[^>]*\ssrc\s*=\s*[\"']?\s*(?:https?:)?//|<link\b[^>]*\shref\s*=\s*[\"']?\s*(?:https?:)?//|@import\b|url\(\s*[\"']?\s*(?:https?:)?//"
+    ("ask", re.compile(r"\b(?:parent|top|opener)\s{0,9}\.\s{0,9}postMessage\b|[\"'`/]v1/(?:chat|turns|messages|artifacts)\b|\bpostMessage\s{0,9}\([^)]{0,400}[\"']\*[\"']", re.I)),
+    ("web", re.compile(r"<(?:script|img|iframe|video|audio|source|embed)\b[^>]{0,600}\ssrc\s{0,9}=\s{0,9}[\"']?\s{0,9}(?:https?:)?//|<(?:link|image|use)\b[^>]{0,600}[\s:-]href\s{0,9}=\s{0,9}[\"']?\s{0,9}(?:https?:)?//|@import\b|url\(\s{0,9}[\"']?\s{0,9}(?:https?:)?//"
                        r"|\bfetch\s*\(|\bXMLHttpRequest\b|\bnew\s+(?:WebSocket|EventSource)\b|\bimport\s*\(|\bsendBeacon\b", re.I)),
     ("senses", re.compile(r"\bgetUserMedia\b|\bgeolocation\b", re.I)),
 )
@@ -82,21 +96,39 @@ def _home(text):
 def readings(page):
     """The page as text in every way it is written, without the pictures and fonts in it."""
     plain = DATA.sub(" ", page)
-    return list(dict.fromkeys((plain, html.unescape(plain), unquote(plain))))
+    return list(dict.fromkeys((plain, html.unescape(plain), unquote(plain), html.unescape(unquote(plain)))))
 
 
-def stops(page):
+def _sign(found):
+    code = int(found[1] or found[2] or found[3], 16)
+    return chr(code) if code < 0x110000 else found[0]
+
+
+def every_way(page, words, deep=2):
+    """The page in every way a key could stand in it: as source, as read, spelled out in a script, and packed in base64."""
+    texts = [page, words, *readings(page)]
+    texts += [WRITTEN.sub(_sign, text) for text in texts if "\\" in text]
+    packed = [_bytes(data).decode("utf-8", "replace") for kind, data in DATA.findall(page)
+              if not kind.lower().startswith(("image/", "font/", "audio/", "video/")) or "svg" in kind.lower()]
+    texts.append("\n".join(_bytes(data).decode("utf-8", "replace") for data in PACKED.findall(DATA.sub(" ", page))))
+    for inside in packed if deep else ():
+        texts += every_way(inside, pages.words(inside), deep - 1)
+    return list(dict.fromkeys(UNSEEN.sub(lambda sign: sign[0] if sign[0].isspace() else "", text) for text in texts))
+
+
+def _own_keys():
+    """The keys in config.toml, which the keyring does not know."""
+    return [value for key, value in get_config().items() if settings.secret(key) and isinstance(value, str) and len(value) >= keyring.SHORTEST]
+
+
+def stops(page, words):
     """Why it may not go out at all: "secret", "hub_address", or an empty text."""
-    texts = [page, *readings(page)]
-    for kind, data in DATA.findall(page):
-        inside = _bytes(data)
-        if not kind.startswith(("image/", "font/", "audio/", "video/")) or "svg" in kind:
-            texts.append(inside.decode("utf-8", "replace"))
-    if any(keyring.leaks(text) for text in texts):
+    text = "\n".join(every_way(page, words))
+    if keyring.leaks(text) or any(key in text for key in _own_keys()):
         return "secret"
     hosts = {urlsplit(url).hostname or "" for url in (*devices.hubs(), devices.public_url(), devices.https_url()) if url}
     hosts = {host for host in hosts if host not in ("", "localhost", "::1") and not host.startswith("127.")}
-    if any(TAILNET.search(text) or any(re.search(rf"(?<![\w.-]){re.escape(host)}(?![\w-])", text, re.I) for host in hosts) for text in texts):
+    if TAILNET.search(text) or any(re.search(rf"(?<![\w.-]){re.escape(host)}(?![\w-])", text, re.I) for host in hosts):
         return "hub_address"
     return ""
 
@@ -109,12 +141,22 @@ def _bytes(data):
         return b""
 
 
-def shapes(page):
+def _phone(text):
+    return sum(sign.isdigit() for sign in text) >= 8 and not THOUSANDS.fullmatch(text.strip())
+
+
+def _in_turn(found):
+    """The first of every kind first, then the second of every kind, so a long list of one hides no other."""
+    seen = {}
+    return sorted(found, key=lambda each: seen.setdefault(each[0], []).append(1) or len(seen[each[0]]))
+
+
+def shapes(page, words):
     """What has a shape, as [(kind, text)], each once."""
     found = {}
     known = [name for name in dict.fromkeys((owner.full_name(), owner.name())) if len(name) > 2]
     for text in readings(page):
-        for kind, pattern, sure in (("mail", MAIL, None), ("phone", PHONE, None), ("street", STREET, None), ("place", PLACE, None), ("number", CPR, None),
+        for kind, pattern, sure in (("mail", MAIL, lambda hit: not FILES.search(hit)), ("phone", PHONE, _phone), ("phone", CALLED, None), ("street", STREET, None), ("place", PLACE, None), ("number", CPR, None),
                                     ("number", CARD, lambda hit: _luhn(re.sub(r"\D", "", hit))), ("number", IBAN, _iban), ("network", ADDRESS, _home), ("path", FOLDER, None)):
             for hit in pattern.findall(text):
                 if sure is None or sure(hit):
@@ -123,10 +165,12 @@ def shapes(page):
             hit = re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text, re.I)
             if hit and not any(hit[0].lower() in had.lower() for had, kind in found.items() if kind == "name"):
                 found.setdefault(hit[0], "name")
+    for hit in SPOKEN.findall(words):
+        found.setdefault(" ".join(hit.split()), "phone")
     for kind, data in DATA.findall(page):
-        if kind.startswith("image/") and any(mark in _bytes(data)[:200_000] for mark in (b"Exif\0\0", b"eXIf", b"EXIF")):
+        if kind.lower().startswith("image/") and any(mark in _bytes(data)[:200_000] for mark in (b"Exif\0\0", b"eXIf", b"EXIF")):
             found.setdefault("", "photo")
-    return [(kind, text) for text, kind in found.items()][:FOUND_MOST]
+    return _in_turn([(kind, text) for text, kind in found.items()])
 
 
 def read(page, words, now=None):
@@ -156,11 +200,16 @@ def read(page, words, now=None):
 
 def personal(page, words):
     """([(kind, text)] of what looks personal, whether the page was read through)."""
-    found = shapes(page)
+    found = shapes(page, words)
     more = read(page, words)
     held = [text for _, text in found if text]
     found += [("other", text) for text in more or () if not any(text in had or had in text for had in held)]
-    return found[:FOUND_MOST], more is not None
+    return _in_turn(found), more is not None
+
+
+def links(page):
+    """The sites the page names, which is where a link or a script of it can take people."""
+    return sorted({site.lower().rstrip(".") for text in readings(page) for site in SITE.findall(text)} - set(NAMES_ONLY))
 
 
 def missing(kind, page):

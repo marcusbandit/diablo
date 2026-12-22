@@ -1,10 +1,12 @@
 """Putting an artifact online (hub/parts/publish, docs/publish.md), against a Cloudflare that is only made up here: nothing ever goes out."""
 
 import base64
+import html
 import json
 import re
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -16,10 +18,11 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient
 
-from hub import components, db, devices, duty, gate, owner, questions, server, settings, toolcall
+from hub import components, db, devices, duty, gate, owner, questions, server, settings, streamer, toolcall
 from hub.parts.artifacts import artifacts
 from hub.parts.connections import keyring
 from hub.parts.publish import chart, cloudflare, hosts, online, pages, scan, store, tool
+from hub.parts.publish.tools import TOOLS
 
 REAL_COMPONENTS = True
 ACCOUNT = "0123456789abcdef" * 2
@@ -189,7 +192,7 @@ class Putting(Case):
         self.assertNotIn("main_module", script["meta"])
         self.assertNotIn("bindings", script["meta"])
         self.assertIn("Content-Security-Policy: default-src 'none'", script["meta"]["assets"]["config"]["_headers"])
-        self.assertEqual(script["page"], self.call("GET", f"/v1/publish/pages/{made}")["page"])
+        self.assertIn(html.escape(self.call("GET", f"/v1/publish/pages/{made}")["page"]), script["page"])
         self.assertIn("Not run yet", self.tool("publish_put", artifact=made))
 
     def test_a_change_after_his_yes_asks_again(self):
@@ -224,6 +227,20 @@ class Putting(Case):
         [page] = self.put(made)["pages"]
         self.assertEqual((page["title"], page["version"], page["newest"], page["state"]), ("Other", 1, 1, "online"))
 
+    def test_an_old_dialog_does_not_replace_what_went_online_since(self):
+        made = self.page()
+        seen = self.call("GET", f"/v1/publish/pages/{made}")
+        artifacts.update(made, 1, content="<p>Two</p>")
+        self.put(made)
+        self.assertIn("This changed", self.call("POST", f"/v1/publish/pages/{made}", 409, json={"version": 1, "mark": seen["mark"]})["detail"])
+
+    def test_a_desk_on_stream_sees_no_long_page_and_no_list(self):
+        made = self.page("<p>Sam Sample</p>" + "x" * 400_100)
+        with mock.patch.object(streamer, "on", lambda: True), mock.patch.object(streamer, "scrub_deep", lambda value: json.loads(json.dumps(value).replace("Sam Sample", "[hidden]"))):
+            self.assertNotIn("Sam Sample", self.call("GET", f"/v1/publish/pages/{made}", token="hub-token")["page"])
+        private = {each.name: each.private for each in TOOLS}
+        self.assertEqual(private, {"publish_put": True, "publish_down": False, "publish_list": True})
+
     def test_an_update_keeps_its_address_and_says_what_it_replaces(self):
         made = self.page()
         [before] = self.put(made)["pages"]
@@ -247,7 +264,13 @@ class Putting(Case):
         self.assertIn("not online", self.tool("publish_down", artifact=made))
         self.put(made)
         self.assertEqual(self.call("DELETE", f"/v1/publish/pages/{made}", token="hub-token")["pages"], [])
-        self.put(made)
+        for answer, status, state in ((Cloudflare.bad(404, 7003, "no route"), 502, "online"), (httpx.ReadTimeout("slow"), 504, "unsure")):
+            self.put(made)
+            self.host.next = {"DELETE": answer}
+            self.call("DELETE", f"/v1/publish/pages/{made}", status)
+            self.assertEqual([page["state"] for page in self.call("GET", "/v1/publish")["pages"]], [state])
+        self.host.next = {"DELETE": httpx.ReadTimeout("slow")}
+        self.assertIn("nobody knows", self.tool("publish_down", artifact=made))
         self.host.scripts.clear()
         self.assertEqual(self.call("DELETE", f"/v1/publish/pages/{made}")["pages"], [])
 
@@ -300,12 +323,22 @@ class Putting(Case):
         self.assertEqual(len(self.host.scripts), 1)
 
 
+def packed(text):
+    return base64.b64encode(text.encode()).decode()
+
+
 class What(Case):
     def test_nothing_of_the_hub_goes_out(self):
         settings.set_setting("provider.openrouter.api_key", "sk-secret-key-1")
+        self.enterContext(mock.patch.object(scan, "get_config", lambda: {"telegram_bot_token": "123456:made-up-bot-token", "port": 8755}))
         for text, words in ((TOKEN, "key or password"), ("sk-secret-key-1", "key or password"), ("sk-secret&#45;key-1", "key or password"),
                             ("data:text/plain;base64," + base64.b64encode(b"sk-secret-key-1").decode(), "key or password"),
-                            ("http://hub.example.com:8755/v1", "hub address"), (TAILNET, "hub address")):
+                            ("<code><b>sk-secret</b><b>-key-1</b></code>", "key or password"), ("sk-secret&shy;-key-1", "key or password"), ("sk-secret<wbr>-key-1", "key or password"),
+                            ("<script>x = 'sk\\x2dsecret\\u002dkey\\u{2d}1'</script>", "key or password"), ("<script>x = atob('" + packed("say sk-secret-key-1") + "')</script>", "key or password"),
+                            (f"<img src='data:image/svg+xml;base64,{packed('<svg><text>sk-secret&#45;key-1</text></svg>')}'>", "key or password"),
+                            (f"<img src='data:image/svg+xml;charset=\"utf-8\"; BASE64,{packed('<svg><text><tspan>sk-secret</tspan><tspan>-key-1</tspan></text></svg>')}'>", "key or password"),
+                            ("123456:made-up-bot-token", "key or password"),
+                            ("http://hub.example.com:8755/v1", "hub address"), ("http://<b>hub</b>.example.com:8755", "hub address"), (TAILNET, "hub address")):
             with self.subTest(text):
                 self.assertIn(words, self.tool("publish_put", artifact=self.page(f"<p>{text}</p>")))
         page = self.call("GET", f"/v1/publish/pages/{self.page()}")["page"]
@@ -328,8 +361,58 @@ class What(Case):
         self.assertNotIn("base64", self.read[0])
 
     def test_plain_numbers_are_not_personal(self):
-        page = pages.whole("html", "X", "<p>In 2026 it cost 1,250.50 and 12.5%, version 1.2.3, 10:30 to 11:45, 2026-12-22, 1234 5678, 198.51.100.7.</p>")
-        self.assertEqual(scan.shapes(page), [])
+        page = pages.shown("html", "X", "<p>In 2026 it cost 1,250.50 and 12.5%, version 1.2.3, 10:30 to 11:45, 2026-12-22, 1234 5678, 198.51.100.7, +10000 kr, +10.000.000 kr.</p><img src='icon@2x.png'>"
+                           '<svg viewBox="10 10 80 80"><path d="M 12 22 12 22" stroke-dasharray="10 10 20 20"/><polygon points="20 20 40 40"/></svg>')
+        self.assertEqual(scan.shapes(page, pages.words(page)), [])
+
+    def test_more_ways_to_write_a_place_and_a_phone_number(self):
+        for text, kind in (("<script>at = {lat: 55.12345, lng: 12.54321}</script>", "place"), ('<p data-lat="55.12345" data-lng="12.54321">x</p>', "place"), ("55.12345° N, 12.54321° E", "place"),
+                           ("(555) 010-1234", "phone"), ("555-010-1234", "phone"), ("12 34 56 78", "phone"), ('<a href="tel:12345678">x</a>', "phone")):
+            with self.subTest(text):
+                page = pages.shown("html", "X", text)
+                self.assertEqual([each[0] for each in scan.shapes(page, pages.words(page))], [kind])
+
+    def test_a_long_list_of_one_kind_hides_no_other(self):
+        self.found = ["Sam Sample has asthma"]
+        people = " ".join(f"person{i}@example.com" for i in range(60))
+        seen = self.call("GET", f"/v1/publish/pages/{self.page(f'<p>a{chr(64)}{"x" * 60}.example.com {people} Examplevej 12, +45 12 34 56 78, 010170-1234. Sam Sample has asthma.</p>')}")
+        self.assertEqual(next(field["value"] for field in seen["fields"] if field["label"] == "Looks personal"), "Email address, Phone number, Street address, ID, card or account number, Personal")
+        for words in ("Street address: Examplevej 12", "number: 010170-1234", "Personal: Sam Sample has asthma"):
+            self.assertIn(words, seen["body"])
+
+    def test_a_long_line_does_not_hold_up_the_hub(self):
+        for text in ("A-" * 60_000, "c-1.2-3.4-5.6.7-8.9" * 8_000, "<img " * 30_000, "<img src=" + " " * 100_000, "postMessage(" * 12_000, "1" * 100_000, "+45 " * 30_000, "data:;a" * 20_000,
+                     "Ab " * 40_000, "lat: 55.12345 " * 10_000, "\\x2" * 40_000, "<meta " * 30_000, "href =" * 20_000):
+            with self.subTest(text[:12]):
+                began = time.process_time()
+                page = pages.shown("html", "X", text)
+                scan.stops(page, pages.words(page)), scan.shapes(page, pages.words(page)), scan.missing("html", page), scan.links(page), pages.shown("svg", "X", text)
+                self.assertLess(time.process_time() - began, 3)
+
+    def test_signs_nobody_sees_do_not_make_it_too_long_to_ask(self):
+        made = self.page("<p>" + "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 \u2764\ufe0f " * 400 + "</p>", title="\u2764\ufe0f" * 40)
+        self.assertIn("\\u200c", self.yes(made)["approval"]["body"])
+
+    def test_words_a_browser_shows_are_on_the_card(self):
+        self.assertIn("Sam Sample is ill", pages.words("<p>seen</p><!--> <p>Sam Sample is ill</p> <!-- -->"))
+
+    def test_the_card_names_the_sites_a_page_leads_to(self):
+        seen = self.call("GET", f"/v1/publish/pages/{self.page('<a href=https://Maps.example.com/x>map</a><script>open(`https://forms.example.org/${a}`)</script><svg xmlns=http://www.w3.org/2000/svg></svg>')}")
+        self.assertIn({"label": "Links to", "value": "forms.example.org, maps.example.com"}, seen["fields"])
+
+    def test_a_page_and_a_drawing_stand_in_a_frame_that_goes_nowhere(self):
+        away = "<meta http-equiv=refresh content='0;url=https://example.org/'><base href='https://example.org/'>"
+        page = pages.whole("html", "Tea & co", pages.shown("html", "Tea & co", away + "<h1>Tea</h1>"))
+        self.assertEqual((page.count("<iframe"), page.count("<script"), page.count("<h1")), (1, 0, 0))
+        self.assertIn("&lt;h1&gt;Tea", page)
+        self.assertNotIn("allow-same-origin", page)
+        self.assertNotIn("allow-top", page)
+        self.assertNotIn("example.org", page)
+        self.assertIn("frame-src 'none'", pages.headers("html")["Content-Security-Policy"])
+        drawing = pages.shown("svg", "Fox", f"<svg><a href='https://example.org/'><text>x</text></a><use href='#a'/></svg>{away}")
+        self.assertIn("href='#a'", drawing)
+        self.assertNotRegex(drawing, r"<(meta http-equiv=refresh|base)|\shref='https")
+        self.assertIn('sandbox=""', pages.whole("svg", "Fox", drawing))
 
     def test_the_card_says_when_nobody_could_read_it(self):
         self.found = RuntimeError("signed out")
@@ -350,15 +433,15 @@ class What(Case):
         self.assertNotIn("Won't work", json.dumps(self.call("GET", f"/v1/publish/pages/{self.page()}")["fields"]))
 
     def test_a_document_a_drawing_and_a_chart_stand_by_themselves(self):
-        document = pages.whole("markdown", "Plan", "# The plan\n\n[down](#the-end)\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<script>alert(1)</script>\n\n[bad](javascript:alert(1))\n\n## The end")
+        document = pages.shown("markdown", "Plan", "# The plan\n\n[down](#the-end)\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n<script>alert(1)</script>\n\n[bad](javascript:alert(1))\n\n## The end")
         self.assertIn('<h2 id="the-end">', document)
         self.assertIn("<td>1</td>", document)
         self.assertNotIn("<script", document)
         self.assertNotIn('href="javascript', document)
         self.assertNotIn("script-src", document)
-        self.assertIn("<svg", pages.whole("svg", "Fox", "<svg viewBox='0 0 1 1'></svg>"))
+        self.assertIn("<svg", pages.shown("svg", "Fox", "<svg viewBox='0 0 1 1'></svg>"))
         for kind in ("line", "area", "bar", "pie"):
-            drawn = pages.whole("chart", "Costs & more", json.dumps({"type": kind, "labels": ["May", "<b>June"], "series": [{"name": "Tea", "values": [3, 4.5]}], "unit": "kr"}))
+            drawn = pages.shown("chart", "Costs & more", json.dumps({"type": kind, "labels": ["May", "<b>June"], "series": [{"name": "Tea", "values": [3, 4.5]}], "unit": "kr"}))
             self.assertIn("<svg", drawn)
             self.assertIn("Costs &amp; more", drawn)
             self.assertNotIn("<b>June", drawn)

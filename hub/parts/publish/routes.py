@@ -5,12 +5,13 @@ from pydantic import BaseModel, Field
 
 from ... import devices
 from ...web import for_desk, require_token
-from . import hosts, online, tool
+from ..artifacts.routes import scrubbed
+from . import known, online, tool
 from .hosts import Problem, Unsure
 from .words import said
 
 router = APIRouter()
-STATUS = {"device": 403, "no_artifact": 404, "not_online": 404, "off": 409, "standby": 503, "away": 502, "refused": 502, "still_online": 502}
+STATUS = {"device": 403, "no_artifact": 404, "not_online": 404, "off": 409, "standby": 503, "away": 502, "refused": 502}
 
 
 class ConnectIn(BaseModel):
@@ -47,7 +48,7 @@ def his(caller):
 
 
 def everything(caller):
-    host = next(iter(hosts.every().values()))
+    host = next(iter(known.every().values()))
     place = online.connected()[1] if online.ready() else None
     return for_desk(caller, {"on": place is not None, "host": {"id": host.id, "name": host.name, "token_page": host.token_page},
                              "home": host.address(place, "name").removeprefix("https://name.").rstrip("/") if place else "", "pages": online.listing()})
@@ -78,7 +79,8 @@ def look(artifact: str, version: int = 0, caller: dict = Depends(require_token))
     plan = _tried(online.plan, artifact, version or None)
     card = tool.card_of(plan)
     return for_desk(caller, {"artifact": plan["artifact"], "title": plan["title"], "kind": plan["kind"], "version": plan["version"], "online": plan["online"], "address": plan["address"],
-                             "question": card["question"], "fields": card["fields"], "body": card["body"], "page": plan["page"], "mark": plan["mark"]})
+                             "question": card["question"], "fields": card["fields"], "body": card["body"], "mark": plan["mark"],
+                             "page": ""}) | {"page": scrubbed(caller, {"kind": "html", "content": plan["page"]})["content"]}
 
 
 @router.post("/v1/publish/pages/{artifact}")
