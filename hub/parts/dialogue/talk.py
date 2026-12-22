@@ -67,7 +67,7 @@ class Brief:
 
 @dataclass
 class Speech:
-    """What he says now. `firm` when they cannot cut in. `text` is what went to the voice, `sent_s` how long that is."""
+    """What he says now. `firm` when they cannot cut in. `text` is what went to the voice, `sent_s` how long that is, `typed` the owner's own line."""
 
     firm: bool = False
     who: str = HE
@@ -77,6 +77,7 @@ class Speech:
     utterance: object = None
     thought: object = None
     leave: str = ""
+    typed: str = ""
     begun: bool = False
 
 
@@ -555,6 +556,8 @@ class Talk:
         heard = text[:int(len(text) * share)].rpartition(" ")[0] if share < 1 else text
         if heard:
             self.keep(speech.who, heard if heard == text else f"{heard} ...")
+        elif speech.typed:
+            self.to_say.insert(0, speech.typed)
         if speech.who == HE and heard != text:
             self.told.append(HEARD_HALF.format(heard=heard) if heard else HEARD_NONE)
 
@@ -611,6 +614,7 @@ class Talk:
             self.stop_speaking()
         self.told.append(HE_SAID.format(name=self.brief.owner, text=text))
         self.recite(text, firm=True, who=OWNER)
+        self.speech.typed = text
 
     def keep(self, who, text, name=""):
         """Keeps a line and shows it on his screens."""
