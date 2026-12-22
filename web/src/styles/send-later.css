@@ -1,21 +1,3 @@
-.set-pop {
-  position: fixed;
-  inset: auto;
-  margin: 0;
-  padding: 8px;
-  border: 1px solid var(--nod-border-strong);
-  border-radius: var(--nod-radius-lg);
-  background: var(--nod-surface);
-  color: var(--nod-ink);
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
-  overflow: hidden;
-}
-
-.set-pop:popover-open {
-  display: flex;
-  flex-direction: column;
-}
-
 .later-rows {
   display: flex;
   flex-direction: column;

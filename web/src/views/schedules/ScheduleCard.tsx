@@ -4,7 +4,7 @@ import { errorText, useHub } from "../../lib/hub";
 import { useToast } from "../../lib/toast";
 import { Icon } from "../../ui/Icon";
 import { RunRow, StatePill } from "./Runs";
-import { LEVEL_WORDS } from "./useSchedules";
+import { LEVELS } from "../settings/words";
 import { repeatsWords, whenWords } from "./when";
 import { WORDS } from "./words";
 
@@ -52,7 +52,7 @@ export function ScheduleCard({ row, zone, writable, onEdit, onChanged }: { row: 
   const paused = row.status === "paused";
   const broken = row.status === "broken";
   const set = [
-    [row.model, row.effort && (LEVEL_WORDS[row.effort] ?? row.effort)].filter(Boolean).join(", "),
+    [row.model, row.effort && (LEVELS[row.effort] ?? row.effort)].filter(Boolean).join(", "),
     row.lands === "history" ? WORDS.form.lands_history : "",
     row.notify ? WORDS.form.notify : "",
   ].filter(Boolean);
