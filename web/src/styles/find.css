@@ -439,3 +439,20 @@ button.memory-link:hover {
     right: 12px;
   }
 }
+
+/* The line above what came in while he was away. */
+
+.newsep {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--attention);
+  font-size: var(--fs-small);
+}
+
+.newsep::before,
+.newsep::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid color-mix(in srgb, var(--attention) 50%, transparent);
+}
