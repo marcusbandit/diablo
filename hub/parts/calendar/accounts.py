@@ -67,6 +67,23 @@ def look(account_id):
         return problem
 
 
+def refresh(calendar_id):
+    """Reads one calendar again right after something in it was changed. When that fails the next round does it: the change is made, so nothing
+    here may say otherwise."""
+    calendar = next((each for each in store.calendars() if each["id"] == calendar_id), None)
+    account = store.account(calendar["account"]) if calendar else None
+    if account is None:
+        return
+    with _lock:
+        turn = _looking.setdefault(account["id"], threading.Lock())
+    try:
+        with turn:
+            store.replace(calendar_id, *KINDS[account["kind"]].events(account, calendar, *window()))
+    except Exception as error:
+        logger.info("a calendar could not be read after a change: %s", getattr(error, "code", type(error).__name__))
+    changed_now()
+
+
 def add(kind, address, *, name="", user="", password=""):
     """Adds an account that takes a password or a secret address, once it answered. Raises Problem."""
     address = addresses.address(address.strip().replace("webcal://", "https://", 1), his=False)

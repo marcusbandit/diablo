@@ -88,7 +88,7 @@ gives these per component as `lacks`, `{tool: [what it lacks]}`, and `python -m 
 | skills | Skills | nothing | the Skills page: see, switch, write and edit what he knows how to do (docs/learning.md) |
 | connections | Connections | nothing | MCP servers he adds himself, each tool behind a gate, and the tool connection_propose (docs/connections.md) |
 | browser | His own browser | connections; set up once on the Browser page: a machine in `DIABLO_FLEET` with Chrome or Chromium and bubblewrap | tools browser_*, pack browser, the Browser page (docs/browser.md) |
-| calendar | Calendars | connections; a calendar account he connected, or `DIABLO_CALENDAR_ICS` | a copy of his own calendars for what comes up (docs/calendar.md) |
+| calendar | Calendars | connections; a calendar account he connected, or `DIABLO_CALENDAR_ICS` | a copy of his own calendars for what comes up, and the `calendar_agenda`, `calendar_find`, `calendar_create`, `calendar_move`, `calendar_cancel` and `calendar_answer` tools (docs/calendar.md) |
 | study | Study plan and calendar | nothing | panel calendar and its tools; pack study |
 | attachments | Files in the web app | nothing | the paperclip, pasting and dropping files in the web app's composer |
 
@@ -245,6 +245,8 @@ reference, `".file:name"` in the same folder:
   - `coaching`, `()`, `practice words`, `()`, and `language practised`, `()`: whether a lesson is running, the words he can be asked, and the code of the language he practises.
   - `opening line`, `(line, text, rng)`: the prepared first line of a reply, opened with a word he has learned.
   - `tool guards`, `()`: a PreToolUse entry the part puts in front of a claude session's tools (hub/guards.py).
+  - `connectors left out`, `()`: the claude.ai connectors the part does the work of, each with what to use instead, or
+    nothing while they are still needed (hub/connectors.py).
   - `instead of Gmail`, `()`: which tools reach his mail, for a call to the Gmail connector, which is always refused.
   - `clip judged`, `(job, contour, found)`: how he said a word (hub/parts/accent/accent.py).
   - `clip expected`, `(named, early)`: the question a recording from a client answers, as an object with `asks(readings)`, what
