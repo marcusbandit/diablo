@@ -390,6 +390,7 @@ class ClaudeSession:
         self.tasks = []
         self.proc = None
         self.signature = None
+        self.hub_key = ""
         self.session_id = ""
         self.last_used = time.monotonic()
         self.stderr = collections.deque(maxlen=40)
@@ -429,7 +430,9 @@ class ClaudeSession:
         if not binary:
             raise RuntimeError("claude is not installed on this machine")
         config_path = self.config_path()
-        config = mcp_config(self.conv, self.turn_key, self.persona, self.asks)
+        hubsession.end(self.hub_key)
+        self.hub_key = hubsession.start(identity(self.conv, self.turn_key, self.persona, self.asks)) if hubsession.in_hub() else ""
+        config = mcp_config(self.conv, self.turn_key, self.persona, self.asks, key=self.hub_key)
         write_private(config_path, json.dumps(config))
         argv = [
             binary, "-p",
@@ -458,7 +461,7 @@ class ClaudeSession:
         env = footprint.environment(claudeauth.env())
         env["PATH"] = f"{Path.home() / '.local' / 'bin'}:{env.get('PATH', '/usr/bin:/bin')}"
         env.pop("CLAUDECODE", None)
-        env.update(hubsession.environment(identity(self.conv, self.turn_key, self.persona, self.asks)))
+        env.update(hubsession.environment(self.hub_key))
         self.stderr.clear()
         self.spent = {}
         self.stray_texts = []
@@ -479,6 +482,7 @@ class ClaudeSession:
     async def close(self):
         proc, self.proc = self.proc, None
         self.tasks = []
+        hubsession.end(self.hub_key)
         if proc is None or proc.returncode is not None:
             return
         try:
@@ -504,10 +508,11 @@ class ClaudeSession:
     def kill(self):
         if self.alive():
             self.stopping = True
+            hubsession.end(self.hub_key)
             self.proc.kill()
 
     def current(self):
-        config = mcp_config(self.conv, self.turn_key, self.persona)
+        config = mcp_config(self.conv, self.turn_key, self.persona, key="")
         flags = footprint.arguments(lockguard.guard_key(self.conv, self.turn_key), self.persona)
         signature = hashlib.sha1(json.dumps([config, flags], sort_keys=True).encode()).hexdigest()
         return self.alive() and self.signature == signature, signature
@@ -1233,7 +1238,6 @@ async def run_side(conv, text, images, on_step, decision=None, on_say=None, orig
 
     def clean():
         outside.end(own_guard, under or conv)
-        hubsession.close(own_guard)
         lockguard.turn_path(conv, key).unlink(missing_ok=True)
         lockguard.state_path(lockguard.guard_key(conv, key)).unlink(missing_ok=True)
         (STATE / f"mcp-{own}-{key}.json").unlink(missing_ok=True)

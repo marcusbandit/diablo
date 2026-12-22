@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 
-from . import mcp_server, session
+from . import closing, mcp_server, session
 
 logger = logging.getLogger(__name__)
 
@@ -60,4 +60,4 @@ async def tools(request: Request):
     running = asyncio.get_running_loop().run_in_executor(_calls, inside.run, reply_to, message)
     if message.get("method") != "tools/call":
         return await running
-    return StreamingResponse(streamed(running), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
+    return StreamingResponse(closing.cut(streamed(running)), media_type="text/event-stream", headers={"Cache-Control": "no-store"})

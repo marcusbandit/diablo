@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from fastapi import APIRouter, HTTPException, Request, Response
 
 from ... import components, db, devices, duty, lockguard, outside, streamer
+from ... import session as hubsession
 from . import asking, catalog, keyring, servers, store, wire
 from .words import PROBLEMS
 
@@ -75,9 +76,9 @@ def servers_for(session):
     if not found:
         return {}
     state = hashlib.sha256(json.dumps(catalog.specs(found.values(), chars=LISTED_CHARS), sort_keys=True).encode()).hexdigest()[:16]
-    return {SERVER: {"type": "http", "url": f"{devices.public_url()}{PATH}", "headers": {
-        "X-Connections": SECRET, "X-Connections-State": state, "X-Conversation": session.conv, "X-Guard": session.guard,
-        "X-Turn": session.turn, "X-Persona": session.persona}}}
+    known = {hubsession.HEADER: session.key} if hubsession.in_hub() else {
+        "X-Connections": SECRET, "X-Conversation": session.conv, "X-Guard": session.guard, "X-Turn": session.turn, "X-Persona": session.persona}
+    return {SERVER: {"type": "http", "url": f"{devices.own_url() if hubsession.in_hub() else devices.public_url()}{PATH}", "headers": {**known, "X-Connections-State": state}}}
 
 
 def refused(name, turn):
@@ -188,9 +189,11 @@ async def answered(message, turn):
 
 @opened.post(PATH)
 async def mcp(request: Request):
-    """For the sessions of this hub alone. A caller without the secret hears that there is nothing here."""
+    """For the sessions of this hub alone. One with a key of its own is who that key says; one with its tools beside it has the
+    secret. Anyone else hears that there is nothing here."""
     given = request.headers
-    if not hmac.compare_digest(given.get("x-connections", "").encode(), SECRET.encode()):
+    who = hubsession.whose(given.get(hubsession.HEADER))
+    if who is None and not hmac.compare_digest(given.get("x-connections", "").encode(), SECRET.encode()):
         raise HTTPException(status_code=404, detail="Not Found")
     raw = await request.body()
     if len(raw) > BODY_BYTES:
@@ -201,7 +204,7 @@ async def mcp(request: Request):
         message = None
     if not isinstance(message, dict):
         raise HTTPException(status_code=400, detail="one JSON message at a time")
-    turn = Turn(conv=given.get("x-conversation") or "main", guard=given.get("x-guard") or "main", key=given.get("x-turn") or "", persona=given.get("x-persona") or "")
+    turn = Turn(conv=who.conv, guard=who.guard, key=who.turn, persona=who.persona) if who else Turn(conv=given.get("x-conversation") or "main", guard=given.get("x-guard") or "main", key=given.get("x-turn") or "", persona=given.get("x-persona") or "")
     reply = await answered(message, turn)
     return Response(status_code=202) if reply is None else reply
 

@@ -2695,7 +2695,7 @@ async def on_startup():
     events.bind(asyncio.get_running_loop())
     closing.install()
     load.start()
-    session.serve(devices.public_url() + toolroutes.PATH)
+    session.serve(devices.own_url() + toolroutes.PATH)
     db.listeners.append(lambda message_id, source, meta: events.message_added(message_id, source, meta, MAIN_SOURCES))
     db.listeners.append(questions.link)
     db.listeners.append(livewords.message_added)

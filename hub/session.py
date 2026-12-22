@@ -1,9 +1,10 @@
 """Which session of his brain a tool call comes from, and the key such a session has.
 
 A session of the claude CLI gets its tools from the hub by address (hub/toolroutes.py), so it needs neither the hub's token
-nor its database. What it has is a key of its own: made when it starts, gone when it closes or the hub restarts, and good for
-two things only, the tools and the question whether a call may run (hub/outside.py). Every other route refuses it, so nothing
-in a session can say yes for him, pair a device or read what the tools do not give.
+nor its database. What it has is a key of its own: made when its process starts, gone when that ends or the hub restarts, and
+good for three things only: the hub's tools, those of his connections (hub/parts/connections/gateway.py) and the question whether a
+call may run (hub/outside.py). Every other route refuses it, so nothing in a session can say yes for him, pair a device or read what
+the tools do not give.
 
 The key says who calls: the conversation, the lock guard, the turn and the persona. A caller's own word for those is never
 taken. With brain.tools on "beside" a session starts the tools as a process of its own again, as before.
@@ -66,32 +67,32 @@ def in_hub():
     return bool(_open["at"]) and str(settings.get("brain.tools") or WAYS[0]).strip().lower() != "beside"
 
 
-def environment(who):
+def environment(key):
     """What the hooks of a session need to ask the hub (hub/outside.py), when it has no token of the hub to do it with."""
-    return {ENV: key(who), "DIABLO_HUB_URL": address().partition("/v1/")[0]} if in_hub() else {}
+    return {ENV: key, "DIABLO_HUB_URL": address().partition("/v1/")[0]} if key else {}
 
 
 def address():
     return _open["at"]
 
 
-def key(who):
-    """The key of this session, the same one until it closes."""
-    return _keys.setdefault(who, secrets.token_urlsafe(32))
+def start(who):
+    """A key for a session that starts now."""
+    key = secrets.token_urlsafe(32)
+    _keys[key] = who
+    return key
 
 
 def whose(given):
     """The session a key belongs to, or None."""
     given = str(given or "").encode()
     found = None
-    for who, held in list(_keys.items()):
+    for held, who in list(_keys.items()):
         if secrets.compare_digest(held.encode(), given):
             found = who
     return found
 
 
-def close(guard):
-    """The turn beside another that ran under this guard is over, and so is its key. That of a conversation's own session
-    stays the same while the hub runs, since the next session of it may start before the last one is gone."""
-    for who in [each for each in _keys if each.guard == guard]:
-        _keys.pop(who, None)
+def end(key):
+    """The process that had this key is over."""
+    _keys.pop(key, None)
