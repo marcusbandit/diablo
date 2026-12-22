@@ -21,7 +21,7 @@ tables are not logged either, the standby fills its own from the rows it gets.
 import json
 import sqlite3
 
-from . import db, history
+from . import db, history, usagedays
 
 PREFIX = "changed_"
 QUIET = {"devices": ("last_seen",)}
@@ -220,6 +220,7 @@ def apply(found):
         finally:
             conn.setconfig(sqlite3.SQLITE_DBCONFIG_ENABLE_TRIGGER, True)
         db._totals.clear()
+        usagedays.forget()
 
 
 def _write(conn, found):
