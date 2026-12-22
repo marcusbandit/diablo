@@ -8,7 +8,7 @@ import { WORDS } from "./words";
 type Drag = { id: string; dy: number; to: number; from: number; height: number };
 
 /** The lines he sent while Diablo works, over the composer until their turn comes. */
-export function Lineup({ lines, queue, editing, onEdit }: { lines: QueuedLine[]; queue: Queue; editing: string | null; onEdit: (line: QueuedLine) => void }) {
+export function Lineup({ lines, queue, editing, joins, onEdit }: { lines: QueuedLine[]; queue: Queue; editing: string | null; joins: (line: QueuedLine) => boolean; onEdit: (line: QueuedLine) => void }) {
   const list = useRef<HTMLOListElement>(null);
   const start = useRef({ y: 0, middles: [] as number[] });
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -78,6 +78,11 @@ export function Lineup({ lines, queue, editing, onEdit }: { lines: QueuedLine[];
                 {line.text}
               </span>
               {held ? <span className="held">{WORDS.held}</span> : null}
+              {line === first && joins(line) ? (
+                <button type="button" className="button small" onClick={() => queue.join(line.client_id)}>
+                  {WORDS.join}
+                </button>
+              ) : null}
               {line === first || held ? (
                 <button type="button" className="button small" onClick={() => queue.now(line.client_id)}>
                   {WORDS.sendNow}

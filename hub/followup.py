@@ -14,6 +14,9 @@ persona finds it (earlier). What happens then depends on how far the first one g
     said, or being said      the new turn's bracket quotes what he heard of it, up to where he cut
                              it off (heard_note), and it says only what is new.
 
+A typed turn has a Line too, but never in `lines`: only a typed line he asked to have added to that reply
+joins it (hub/lineup.py, join), and a spoken one never finds it.
+
 A line about something else runs beside the busy turn when Jev is sure of it, as before
 (brains.runs_beside), and gets a full answer of its own. Where Jev is wrong or unsure the notes let
 the main brain decide, and tell it to answer both in full, so a wrong guess loses nothing.
@@ -154,6 +157,12 @@ def join_note(line, carries_on=False):
     """Above a line that goes into the turn still working on the one before it."""
     return (f"(He said this while you were still working on \"{clip(line.said, LINE_CHARS)}\". {CARRIES_ON if carries_on else ''}No answer to that has been said aloud: "
             f"anything you wrote for it was held back, and he heard at most the quick line. {ONE_ANSWER})")
+
+
+def join_note_typed(line):
+    """The same for a line he typed and asked to have added to the reply being written."""
+    return (f"(He wrote this while you were still working on \"{clip(line.said, LINE_CHARS)}\" and wants it answered in the same reply. "
+            f"{ONE_ANSWER})")
 
 
 def caught_note(words):

@@ -1080,8 +1080,8 @@ async def may_answer(question, origin):
 
 
 async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_work=None, on_persona=None, on_intro=None,
-                   on_cover=None):
-    """One chat turn. picking is (question, choices, words) for a tap on a question card: the answer is
+                   on_cover=None, joins=None):
+    """One chat turn. joins is the running turn (liveturns.Live) whose reply should take this line in. picking is (question, choices, words) for a tap on a question card: the answer is
     recorded only once the request is known to be good, and the turn carries it."""
     arrived = time.time()
     text = body.text.strip()
@@ -1157,7 +1157,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
                 raise HTTPException(status_code=problem.status, detail=problem.detail)
         out = await chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, on_intro=on_intro, on_cover=on_cover, arrived=arrived,
                               text=text, attached=attached, section=section, source=source, edited=edited,
-                              again=again, question=question, replied=replied)
+                              again=again, question=question, replied=replied, joins=joins)
         practised = out.get("backend") == practice.KIND and out.get("verdict") != "ended"
         return with_visuals(await practice_after(out, body, source, section))
     finally:
@@ -1201,7 +1201,7 @@ def folded_out(his, section, reply_id):
 
 @liveturns.closing
 async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, *, arrived, text, attached,
-                    section, source, edited, again, question, replied=None, on_intro=None, on_cover=None):
+                    section, source, edited, again, question, replied=None, on_intro=None, on_cover=None, joins=None):
     """The turn itself, once run_chat knows the request is good and holds its client id."""
     answering = None
     conv = sections.conv_for(section["id"])
@@ -1325,7 +1325,9 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         file_notes, file_images = files.for_turn(attached, text)
         notes = list(notes or []) + file_notes
         images = images + file_images
-    live = liveturns.Live(section["id"], source, body.client_id, user_id, persona)
+    his_line = question is None and edited is None and spoken_turn(source, body.persona)
+    typed = followup.Line(conv, text, persona, user_id, origin) if source != "voice" and question is None and not his_line else None
+    live = liveturns.Live(section["id"], source, body.client_id, user_id, persona, quiet=joins is not None, line=typed)
 
     async def on_step(label):
         live.step(label)
@@ -1336,7 +1338,6 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     early = on_say if source == "voice" else None
     beat = on_brain if source == "voice" else None
     hint = (answering.get("threads") or None) if answering is not None else None
-    his_line = question is None and edited is None and spoken_turn(source, body.persona)
     unsaid = None
     if his_line and on_cover is not None and body.unsaid is not None:
         unsaid = followup.unsaid_rows(body.unsaid, persona, section["id"], body.continues or None)
@@ -1354,6 +1355,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
                                 **({"answers": answering or aloud} if answering is not None or aloud is not None else {}),
                                 **({"on_say": early} if early else {}),
                                 **({"on_text": live.writer} if live.writer is not None else {}),
+                                **({"typed": typed} if typed is not None else {}),
+                                **({"joins": joins.line, "on_own": live.show} if joins is not None and typed is not None else {}),
                                 **({"on_brain": beat} if beat else {}),
                                 **({"desktop": await with_threads(said, body.desktop)} if body.desktop and source == "voice" else {}))
     except Exception:
@@ -1369,7 +1372,11 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         raise
     if turn.folded is not None:
         reply_id = await turn.folded.reply()
-        turn.line.stored(reply_id)
+        if turn.line is not None:
+            turn.line.stored(reply_id)
+        elif reply_id is not None and turn.error:
+            # The reply he stopped had read this line: Retry asks both again.
+            db.set_answered_by([user_id], reply_id)
         live.end("done", id=reply_id)
         return folded_out(db.get_message(user_id), section, reply_id)
     if answering is not None and turn.error and not turn.text.strip():
@@ -3420,9 +3427,9 @@ async def stop_in(section_id, persona=None):
     return await brains.stop(conv, persona)
 
 
-async def run_queued(line, caller):
-    """One line of the queue as a chat turn (hub/lineup.py)."""
-    await run_chat(ChatIn(**line), caller)
+async def run_queued(line, caller, joins=None):
+    """One line of the queue as a chat turn, or added to the one it joins (hub/lineup.py)."""
+    await run_chat(ChatIn(**line), caller, joins=joins)
 
 
 @app.post("/v1/brain/reset")

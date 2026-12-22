@@ -65,7 +65,9 @@ export function useQueue(id: string) {
   );
   const now = useCallback((clientId: string) => change((have) => moved(have, clientId, have[0]?.client_id ?? null), () => hub.sendQueuedNow(clientId)), [change, hub]);
 
-  return { lines, news, setLines, read, edit, move, remove, now };
+  const join = useCallback((clientId: string) => change(set(clientId, { state: "running" }), () => hub.joinQueued(clientId)), [change, hub]);
+
+  return { lines, news, setLines, read, edit, move, remove, now, join };
 }
 
 export type Queue = ReturnType<typeof useQueue>;

@@ -244,3 +244,18 @@
     width: calc(100% - 44px);
   }
 }
+@media (max-width: 560px) {
+  .lineup li {
+    flex-wrap: wrap;
+  }
+  .lineup .lineuptext {
+    flex-basis: calc(100% - 110px);
+  }
+  .lineup .button {
+    order: 1;
+    margin: 0 0 6px;
+  }
+  .lineup .grip + .lineuptext ~ .button {
+    margin-left: 6px;
+  }
+}

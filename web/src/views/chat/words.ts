@@ -19,6 +19,7 @@ export const WORDS = {
   waiting: "Waiting",
   held: "Held, not sent",
   sendNow: "Send now",
+  join: "Add to reply",
   move: "Reorder",
   tooLate: "He already started answering",
   stopped: "Stopped",

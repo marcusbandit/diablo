@@ -80,4 +80,8 @@ def router(require_token, for_desk):
     async def now(client_id: str, caller: dict = Depends(require_token)):
         return for_desk(caller, {"line": await sent_now(client_id)})
 
+    @routes.post("/queue/{client_id}/join")
+    async def join(client_id: str, caller: dict = Depends(require_token)):
+        return for_desk(caller, {"line": tried(lineup.join, client_id)})
+
     return routes

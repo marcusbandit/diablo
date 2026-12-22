@@ -163,7 +163,10 @@ class Writer:
 
 
 class Live:
-    def __init__(self, section, source, client_id=None, message=None, persona=None):
+    """quiet: a line added to another reply (hub/lineup.py, join) is no turn of its own until show().
+    line: the followup.Line of a typed turn, which is how such a line finds it."""
+
+    def __init__(self, section, source, client_id=None, message=None, persona=None, quiet=False, line=None):
         self.id = uuid.uuid4().hex[:12]
         self.where = {"kind": "turn", "section": section, "source": source, "turn": self.id}
         if client_id is not None:
@@ -179,10 +182,18 @@ class Live:
         self.n = 0
         self.over = False
         self.writer = None if source == "voice" else Writer(self)
-        running[self.id] = self
+        self.line = line
+        self.quiet = True
         if opened.get() is not None:
             opened.get().append(self)
-        self._tell(state="thinking")
+        if not quiet:
+            self.show()
+
+    def show(self):
+        if self.quiet and not self.over:
+            self.quiet = False
+            running[self.id] = self
+            self._tell(state="thinking")
 
     def _tell(self, **what):
         self.n += 1
@@ -193,6 +204,7 @@ class Live:
         events.publish_text({"kind": "turn_text", "section": self.where["section"], "turn": self.id, "n": self.n, **what})
 
     def step(self, label):
+        self.show()
         self.state = "doing"
         tool = events.plain_step(label)
         self.steps = (self.steps + [{"step": label, "tool": tool}])[-STEPS_KEPT:]
@@ -200,6 +212,7 @@ class Live:
 
     def write(self, text):
         """The reply reads text now. Only what changed goes out: from `at` on, it is `add`."""
+        self.show()
         if text == self.text:
             return
         same = alike(self.text, text)
@@ -219,8 +232,11 @@ class Live:
         self.over = True
         if self.writer is not None:
             self.writer.cancel()
+        if self.line is not None:
+            self.line.stored(what.get("id"))
         running.pop(self.id, None)
-        self._tell(state=state, **what)
+        if not self.quiet:
+            self._tell(state=state, **what)
         for look in ended:
             look()
 

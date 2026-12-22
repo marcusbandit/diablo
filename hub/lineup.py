@@ -195,6 +195,25 @@ async def send_now(client_id):
     return public(found) if found else None
 
 
+def joinable(line):
+    """The typed turn whose reply can take a line in, or None. A spoken one never does: its words are on their way out."""
+    persona = persona_of(line)
+    return next((live for live in liveturns.running.values()
+                 if live.line is not None and live.where["section"] == line["section"]
+                 and personas.of(live.where.get("persona")) == persona and not live.line.over.is_set()), None)
+
+
+def join(client_id):
+    """The line goes into the reply he is writing now, and is answered there. When that one is over before
+    it has read the line, or cannot take it, the line gets a turn of its own."""
+    line = _open(client_id)
+    live = joinable(line)
+    if line["body"].get("edits") is not None or live is None:
+        raise Problem(409, "no reply to add this to")
+    _start(line, live)
+    return public(get(client_id))
+
+
 def blocked(section, persona):
     """Whether a turn is open in a lane. The runs that go on in the background by themselves hold nobody up."""
     now = time.time()
@@ -225,32 +244,29 @@ def look():
     # A standby holds a copy of these lines, and the main hub answers them.
     if run_line is None or standby.is_standby() or closing.closing():
         return
-    taken = set()
-    for line in _rows("state IN (?, ?)", (WAITING, RUNNING)):
+    lines = _rows("state IN (?, ?)", (WAITING, RUNNING))
+    taken = {(line["section"], persona_of(line)) for line in lines if line["state"] == RUNNING}
+    for line in lines:
         lane = (line["section"], persona_of(line))
-        if lane in taken:
-            continue
-        if line["state"] == RUNNING:
-            taken.add(lane)
-        elif not blocked(*lane):
+        if lane not in taken and not blocked(*lane):
             taken.add(lane)
             _start(line)
 
 
-def _start(line):
+def _start(line, joins=None):
     client_id = line["client_id"]
-    if not _write("UPDATE queued_lines SET state = ?, error = '' WHERE client_id = ? AND state = ?", (RUNNING, client_id, WAITING)):
+    if not _write("UPDATE queued_lines SET state = ?, error = '' WHERE client_id = ? AND state = ?", (RUNNING, client_id, line["state"])):
         return
     tell(line["section"])
     # A context of its own: the turn that just ended left its message and origin in this one.
-    _tasks[client_id] = asyncio.get_running_loop().create_task(_run(line), context=contextvars.Context())
+    _tasks[client_id] = asyncio.get_running_loop().create_task(_run(line, joins), context=contextvars.Context())
 
 
-async def _run(line):
+async def _run(line, joins=None):
     client_id = line["client_id"]
     error = None
     try:
-        await run_line(line["body"], caller_of(line))
+        await run_line(line["body"], caller_of(line), **({"joins": joins} if joins is not None else {}))
     except asyncio.CancelledError:
         # The hub goes down: settle() finds the line at the next start.
         raise

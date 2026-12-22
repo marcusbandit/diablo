@@ -2038,6 +2038,7 @@ async def ask(conv, text, origin="telegram", images=None, on_step=None, **kwargs
     line = None
     if kwargs.pop("his_line", False):
         line = kwargs["line"] = followup.begin(conv, text, kwargs.get("persona"), kwargs.get("message_id"), place=origin)
+    typed = kwargs.get("typed")
     try:
         turn = await _ask(conv, text, origin, images, stepped, **kwargs)
         turn.line = line
@@ -2049,6 +2050,9 @@ async def ask(conv, text, origin="telegram", images=None, on_step=None, **kwargs
     finally:
         if line is not None:
             followup.end(line)
+        if typed is not None:
+            typed.session = None
+            typed.over.set()
         if gate is not None:
             gate.cancel()
         busy_turns.end(shown)
@@ -2156,7 +2160,8 @@ _background = set()
 
 async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=None, machine=False, message_id=None,
                thread_hint=None, desktop=None, on_say=None, on_brain=None, arrived=None, persona=None, intro_gate=None,
-               answers=None, shown_origin="", line=None, unsaid=None, on_cover=None, continues=None, on_text=None):
+               answers=None, shown_origin="", line=None, unsaid=None, on_cover=None, continues=None, on_text=None,
+               typed=None, joins=None, on_own=None):
     """shown_origin: the origin as the brain reads it, when it says more than the one the rules read
     (hub/origin.py, bracket). answers: the line answers a question (an ask_user pick, or an
     answerwindow.Asked for a line heard in the window the ears reopen after a question asked aloud).
@@ -2165,9 +2170,11 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     [(his line, the reply)] for the answers the ears have not said yet, [] when there are none and None
     from a client that cannot drop one; on_cover(client_ids) tells it this turn's answer takes their place.
     continues: the message id of the line he talked straight on from. While that one is worked on or its answer is
-    unsaid this is the rest of it, and of no other line: no quick path, and never a turn beside it."""
+    unsaid this is the rest of it, and of no other line: no quick path, and never a turn beside it.
+    typed: the followup.Line of a typed turn, which is never registered there, so no spoken line finds it.
+    joins: that of the reply he wants this typed one added to; on_own() is called when it gets its own after all."""
     started = time.time()
-    earlier = followup.earlier(line) if line is not None else None
+    earlier = joins if joins is not None else followup.earlier(line) if line is not None else None
     went_from, went_unsaid = followup.goes_on(line, continues, unsaid)
     carries_on = went_from is not None or bool(went_unsaid)
     if carries_on:
@@ -2356,24 +2363,29 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         rules = packs.for_turn(needed)[0]
         known = facts_note(conv, chosen, said, None, False, True, persona)
         told = ([rules] if rules else []) + ([handover] if handover else []) + ([known.text] if known is not None and known.text else [])
-        told += list(notes or []) + [followup.join_note(earlier, carries_on)]
-        line.threads = list(picked.attach) if filed else []
+        told += list(notes or []) + [followup.join_note(earlier, carries_on) if joins is None else followup.join_note_typed(earlier)]
+        mine_too = line if joins is None else typed
+        mine_too.threads = list(picked.attach) if filed else []
         try:
-            joined = await join_turn(earlier, guard, build_content(prefix(shown_origin or origin, told) + "\n" + text, images), line)
+            joined = await join_turn(earlier, guard, build_content(prefix(shown_origin or origin, told) + "\n" + text, images), mine_too)
         except BaseException:
             mail_heard(mail_ids, False)
             if handover:
                 give_back_handover(conv, handover)
             raise
+        into = mine_too.into
+        if joins is not None and joined == "stopped":
+            # He stopped that reply. A line it had read went down with it, any other still has its turn.
+            joined, into = (joined, earlier.working()) if mine_too.started else (None, None)
         if joined:
             mail_heard(mail_ids, joined is True)
             if handover and joined is not True:
                 give_back_handover(conv, handover)
             turn = Turn(backend="claude", model=decision.model if decision is not None else "",
-                        error="" if joined is True else "stopped", folded=line.into)
+                        error="" if joined is True else "stopped", folded=into)
             usage_log(turn, conv, origin, started, decision, extra, arrived=arrived)
             return turn
-        if line.started:
+        if mine_too.started:
             notes = list(notes or []) + [followup.STARTED]
         if unsaid and time.time() - (arrived or started) >= followup.COVER_WITHIN_S:
             # The wait on that turn was long enough for the ears to say these.
@@ -2385,6 +2397,8 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             just_written = followup.unsaid_rows([meta.get("client_id")], persona, meta.get("section"),
                                                 meta.get("client_id") if carries_on else None)
             unsaid = [pair for pair in unsaid if pair[1]["id"] != written] + just_written
+    if on_own is not None:
+        on_own()
     if unsaid and apart:
         notes = list(notes or []) + [followup.waiting_note(unsaid)]
     elif unsaid and on_cover is not None and (time.time() - (arrived or started) < followup.COVER_WITHIN_S or just_written):
@@ -2453,9 +2467,10 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                     notes = list(notes or []) + [told]
             message = prefix(shown_origin or origin, notes) + "\n" + text
             pre["context"] = time.time()
-            if line is not None and chosen == "claude":
-                line.guard = guard
-                line.session = lambda: (None if beside else session) or running_session(conv, persona, asking if beside else None)
+            answered = line if line is not None else typed
+            if answered is not None and chosen == "claude":
+                answered.guard = guard
+                answered.session = lambda: (None if beside else session) or running_session(conv, persona, asking if beside else None)
             if notes:
                 text = "\n".join([note for note in notes if note != rules] + [text])
             if beside:

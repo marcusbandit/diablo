@@ -372,6 +372,11 @@ export class Hub {
     await this.request("POST", `/v1/queue/${encodeURIComponent(clientId)}/now`);
   }
 
+  /** Adds a waiting line to the reply he is writing now. */
+  async joinQueued(clientId: string): Promise<void> {
+    await this.request("POST", `/v1/queue/${encodeURIComponent(clientId)}/join`);
+  }
+
   async stopTurn(section: string): Promise<boolean> {
     const out = await this.request<{ stopped: boolean }>("POST", "/v1/turns/stop", { section });
     return out.stopped;
