@@ -189,13 +189,37 @@ def test_a_mail_task_that_still_runs_is_not_taken_for_one_a_restart_left(monkeyp
     assert written == [2] and len(told) == 1
 
 
+def test_autoship_that_waits_for_a_quiet_hub_ships_nothing_once_its_part_is_off(monkeypatch):
+    from hub import selfrestart
+    from hub.parts.autoship import autoship
+
+    async def through():
+        off = asyncio.Event()
+        off.set()
+        loops._mine.set(off)
+        return (await asyncio.wait_for(autoship.wait_until_safe(), 5), await asyncio.wait_for(autoship.restart_into("abc", "a fix"), 5))
+
+    asked = mock.Mock(return_value={"restarting": False, "reasons": ["a turn is running"]})
+    monkeypatch.setattr(autoship, "enabled", lambda: True)
+    monkeypatch.setattr(autoship, "record", lambda *_: None)
+    monkeypatch.setattr(selfrestart, "assess", lambda _: {"safe": False})
+    monkeypatch.setattr(selfrestart, "request", asked)
+    assert asyncio.run(through()) == (False, "swapped")
+    assert asked.call_count == 1
+
+
 def test_what_the_wake_routine_held_goes_out_when_the_phone_part_goes_off(tmp_path, monkeypatch):
     from hub.parts.phone import wakeup
 
     path, sent = tmp_path / "wake.json", []
-    wakeup.save({"held": [{"client_id": "r1", "text": "call the dentist", "at": time.time()}]}, path)
+    wakeup.save({"held": [
+        {"client_id": "r1", "text": "call the dentist", "at": time.time()},
+        {"client_id": "r2", "text": "water the plants", "at": time.time(), "home_only": True},
+        {"client_id": "r3", "text": "take the bins out", "at": time.time(), "retry_at": time.time() + 600}]}, path)
 
     async def release(item):
+        if item.get("home_only"):
+            return {"held": True}
         sent.append(item["client_id"])
 
     async def quiet():
@@ -215,7 +239,7 @@ def test_what_the_wake_routine_held_goes_out_when_the_phone_part_goes_off(tmp_pa
     monkeypatch.setattr(wakeup, "Loop", Held)
     monkeypatch.setattr(wakeup, "_loop", None)
     asyncio.run(through())
-    assert sent == ["r1"] and wakeup.load(path)["held"] == []
+    assert sent == ["r1", "r2", "r3"] and wakeup.load(path)["held"] == []
 
 
 def test_a_loop_that_fails_is_logged_and_takes_no_other_with_it(hub, caplog):

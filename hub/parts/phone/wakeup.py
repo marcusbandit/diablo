@@ -647,6 +647,14 @@ class Loop:
                 save(state, self.path)
         logger.info("wake: %d held reminder(s) released, %d kept: %s", sent, len(back), why)
 
+    async def let_go(self):
+        """Its part goes off, and nothing looks at what is held any more: all of it goes out now, wherever he is."""
+        with self.lock:
+            state = load(self.path)
+            state["held"] = [dict(item, retry_at=0, home_only=False) for item in state.get("held") or []]
+            save(state, self.path)
+        await self.release_all(time.time(), "the part is off")
+
 
 _loop = None
 _lock = threading.Lock()
@@ -695,5 +703,5 @@ async def run():
         except Exception:
             logger.exception("wake look failed")
         if not await loops.rest(TICK_S):
-            await _loop.release_all(time.time(), "the part is off")
+            await _loop.let_go()
             return

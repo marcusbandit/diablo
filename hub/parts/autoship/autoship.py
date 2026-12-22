@@ -377,9 +377,8 @@ async def failed(sha, error, deliver):
 
 async def wait_until_safe():
     while not selfrestart.assess(None)["safe"] or selfrestart._scheduled["conv"] is not None:
-        if not enabled():
+        if not enabled() or not await loops.rest(SAFE_WAIT_S):
             return False
-        await asyncio.sleep(SAFE_WAIT_S)
     return True
 
 
@@ -419,8 +418,9 @@ async def restart_into(sha, reason):
     """The new code is on disk: keep asking for the restart until it happens. A restart that was
     scheduled and then cancelled (he started speaking) is asked for again. Switched off, the new code
     waits on disk for the next restart."""
+    wanted = True
     while True:
-        if not enabled():
+        if not wanted or not enabled():
             record("waiting", sha, "autoship switched off, the new code starts with the next restart")
             return "swapped"
         verdict = selfrestart.request(brains.MAIN, reason, handover=False)
@@ -431,7 +431,7 @@ async def restart_into(sha, reason):
             record("waiting", sha, "the restart was cancelled, asking again")
         else:
             record("waiting", sha, "; ".join(verdict["reasons"]))
-        await asyncio.sleep(SAFE_WAIT_S)
+        wanted = await loops.rest(SAFE_WAIT_S)
 
 
 def primary_revision():
@@ -465,7 +465,8 @@ async def standby_step():
         return "failed"
     # The primary may have gone down during the download or the install: never drop the phone mid-service.
     while duty.serving():
-        await asyncio.sleep(SAFE_WAIT_S)
+        if not await loops.rest(SAFE_WAIT_S):
+            return "swapped"
     record("restarting", sha, "following the primary")
     if selfrestart.under_systemd():
         os.kill(os.getpid(), signal.SIGTERM)
