@@ -10,7 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, charter, db, devices, duty, parts, server, skillbook
+from hub import brains, charter, db, devices, doors, duty, parts, server, skillbook
+from hub.parts.telegram import bot
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -285,9 +286,8 @@ class TestShippedSkill(unittest.TestCase):
         self.assertIn("tailscale ip -4", self.text)
 
     def test_telegram_wording_matches_the_bot(self):
-        bot = (Path(brains.__file__).parent / "parts" / "telegram" / "bot.py").read_text()
-        self.assertIn('origin="telegram"', bot)
-        self.assertIn("telegram voice note", self.text)
+        self.assertEqual((bot.TelegramChat.app, doors.chat_origin(bot.TelegramChat.app)), ("telegram", "telegram"))
+        self.assertIn(doors.chat_origin(bot.TelegramChat.app, voice=True), self.text)
         self.assertNotIn("Telegram,", self.text)
 
 

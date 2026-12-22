@@ -762,7 +762,7 @@ def revoke_device(device_id: int, _: dict = Depends(require_token)):
 
 @app.post("/v1/messages")
 def post_message(body: MessageIn, _: None = Depends(require_token)):
-    return {"id": db.add_message(body.source, body.role, body.text, body.meta)}
+    return {"id": db.add_message(body.source, body.role, body.text, origin_mod.posted(body.meta))}
 
 
 @app.get("/v1/messages")

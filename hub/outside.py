@@ -182,7 +182,7 @@ def his_lines(guard, now=None):
                 conn.execute(f"SELECT id, data FROM questions WHERE id IN ({','.join('?' * len(answers))})", answers)} if answers else {}
     for at, (row, meta) in enumerate(rows):
         text = " ".join(str(row["text"] or "").split())
-        if row["role"] != "user" or row["source"] not in approval.HIS or meta.get("forwarded") or not text:
+        if row["role"] != "user" or row["source"] not in approval.HIS and not approval.in_chat_app(meta) or meta.get("forwarded") or not text:
             continue
         answered = meta.get("answers")
         asked = asks.get(answered, "")
