@@ -343,7 +343,7 @@ class Talk:
         honest = self.said["person" if checking.asks_whether_person(text) else "machine"] if checking.asks_whether_machine(text) else ""
         if honest:
             self.told.append(SAID_ALREADY.format(text=honest))
-        if honest or self.thought is None or self.thought.asked != text:
+        if self.told or self.thought is None or self.thought.asked != text:
             self.think(text, taken=True)
         self.unseen.clear()
         self.answer(first=honest)
@@ -389,7 +389,7 @@ class Talk:
         if thought is None:
             return
         thought.task.cancel()
-        self.told = [*thought.told, GO_ON]
+        self.told = [*thought.told, *(each for each in self.told if each != GO_ON), GO_ON]
 
     def answer(self, first=""):
         """Says what is being written, from its first piece on."""

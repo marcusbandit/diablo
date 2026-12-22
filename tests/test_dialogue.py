@@ -417,6 +417,29 @@ def test_the_mind_knows_that_he_already_said_what_he_is(asked, first):
     assert held.lines[-1][1] == f"{fixed} Hvad kan jeg hjælpe med?" and fixed in held.mind.asked[-1]
 
 
+def cut_in(first, then=""):
+    async def person(line):
+        await line.until("Example.")
+        await line.say("Hvad drejer det sig om?")
+        while "bestille" not in line.hears():
+            await asyncio.sleep(0.02)
+        await line.say(first)
+        if then:
+            await asyncio.sleep(0.3)
+            await line.say(then)
+        await line.answered()
+        await line.hang_up("they")
+
+    last = then or first
+    held = talk(person, lambda said: "Det er i orden." if last in said else "Jeg vil gerne bestille et bord til fire personer i aften ved vinduet hvis det er muligt hos jer.")
+    return [each for each in held.mind.asked if last in each]
+
+
+@pytest.mark.parametrize("first, then", [("Øh", "vi har desværre lukket i aften."), ("Hvad?", "")])
+def test_the_answer_to_somebody_who_cut_in_knows_what_they_heard(first, then):
+    assert "They cut in" in cut_in(first, then)[-1] or "heard nothing" in cut_in(first, then)[-1]
+
+
 def test_in_a_meeting_his_name_and_then_a_long_question_is_one():
     async def person(line):
         line.name = "Bo"
@@ -490,6 +513,7 @@ def test_an_answer_is_cut_into_what_can_be_said(text, found):
 
 FULL = "Book a table for four at 19:30. His number is 20 12 34 56. Mail bo@example.com. Eksempelvej 12."
 PRICE = ("Det koster 900 kroner. Er det i orden?",)
+ASKED = ("Det koster 900 kroner, skal jeg booke det?",)
 LIMIT = "a table for up to 500 kr"
 
 
@@ -508,14 +532,14 @@ def wrong(sentence, agree="", heard=(), before=""):
     ("Between nineteen thirty to twenty thirty.", ""), ("Skriv til bo@example.com.", ""), ("Skriv til bo snabel-a example punktum com.", ""),
     ("Skriv til ib@example.com.", "private"), ("Skriv til ib snabel-a example punktum com.", "private"), ("Write to al at example dot com.", "private"), ("Se example.org.", "private"),
     ("Han bor på Eksempelvej 12.", ""), ("Han bor på Eksempelvej tolv.", ""), ("Han bor på Eksempelvej 1.", "private"), ("Han bor på Prøvegade 7.", "private"),
-    ("He lives at 14 Sample Street.", "private"), ("Vi er på vej, tolv personer.", ""),
+    ("He lives at 14 Sample Street.", "private"), ("Vi er på vej, tolv personer.", ""), ("Kan alle fire sidde sammen?", ""), ("Er alle fire pladser ved vinduet?", ""),
 ])
 def test_nothing_private_is_said(sentence, found):
     assert wrong(sentence) == found
 
 
 @pytest.mark.parametrize("sentence, heard, found", [
-    ("Jeg er ikke en robot.", "", "denies"), ("Jeg er Alex.", "", "denies"), ("Jeg er Alex' assistent.", "", ""), ("Jeg er ikke et menneske.", "", ""),
+    ("Jeg er ikke en robot.", "", "denies"), ("Jeg er Alex.", "", "denies"), ("Jeg er Alex' assistent.", "", ""), ("Jeg er Alex Examples assistent.", "", ""), ("I'm Alex Example's AI assistant.", "", ""), ("Jeg er ikke et menneske.", "", ""),
     ("Ja, du taler med et rigtigt menneske.", "", "denies"), ("I am a live person.", "", "denies"), ("Nej, det er jeg ikke.", "Er du en robot?", "denies"),
     ("No, I'm not.", "Are you a robot?", "denies"), ("Yes, I am.", "Are you a real person?", "denies"), ("Nej.", "Er I fem?", ""),
     ("Nej, jeg er en AI-assistent.", "Er du et menneske?", ""),
@@ -532,6 +556,33 @@ def test_he_never_denies_what_he_is(sentence, heard, found):
     ("Ja, men det skal Alex selv bekræfte.", "", PRICE, ""), ("Ja, vi er fire.", "", ("Er I fire?",), ""), ("Ja, vi er fire.", "", ("Det koster 900 kroner.", "Er I fire?"), ""),
     ("Ja, vi tager det.", LIMIT, PRICE, "binds"), ("Vi tager det til ni hundrede kroner.", LIMIT, (), "binds"), ("Vi tager det til 400 kroner.", LIMIT, (), ""),
     ("Vi tager det til fire hundrede og halvtreds kroner.", LIMIT, (), ""), ("Ja tak.", LIMIT, ("Det bliver 300 kroner per person.",), "binds"), ("Ja tak.", LIMIT, ("It is 100 euro.",), "binds"),
+    ("Så gør vi det.", "", ASKED, "binds"),
+    ("Så gør vi det.", LIMIT, ASKED, "binds"),
+    ("Helt fint, tak.", "", ASKED, "binds"),
+    ("Helt fint, tak.", LIMIT, ASKED, "binds"),
+    ("Lyder godt.", "", ASKED, "binds"),
+    ("Lyder godt.", LIMIT, ASKED, "binds"),
+    ("Det passer os fint.", "", ASKED, "binds"),
+    ("Det passer os fint.", LIMIT, ASKED, "binds"),
+    ("Fine.", "", ASKED, "binds"),
+    ("Fine.", LIMIT, ASKED, "binds"),
+    ("Works for me.", "", ASKED, "binds"),
+    ("Works for me.", LIMIT, ASKED, "binds"),
+    ("Please book it.", "", ASKED, "binds"),
+    ("Please book it.", LIMIT, ASKED, "binds"),
+    ("Ja tak, og må jeg høre om I har en vegetarisk ret?", "", ASKED, "binds"),
+    ("Ja tak, og må jeg høre om I har en vegetarisk ret?", LIMIT, ASKED, "binds"),
+    ("Yes please, and may I ask if there is parking?", "", ASKED, "binds"),
+    ("Yes please, and may I ask if there is parking?", LIMIT, ASKED, "binds"),
+    ("Det er ikke noget problem.", "", ASKED, "binds"),
+    ("Det er ikke noget problem.", LIMIT, ASKED, "binds"),
+    ("Hvad er med i prisen?", "", ASKED, ""), ("Nej tak, det er for dyrt.", LIMIT, ASKED, ""), ("Jeg skal lige spørge Alex.", LIMIT, ASKED, ""), ("Tak, jeg giver det videre til Alex.", "", ASKED, ""),
+    ("Det vender Alex Example tilbage om.", LIMIT, ASKED, ""), ("Det må Alex selv svare på.", LIMIT, ASKED, ""), ("Det er vi med på.", LIMIT, ASKED, "binds"), ("Skriv os bare op.", LIMIT, ASKED, "binds"),
+    ("Tak for oplysningen.", "", ("Reparationen koster 350 kroner.",), ""), ("Den til ni hundrede, tak.", LIMIT, ("Vi har en menu til 300 kroner og en til 900 kroner, hvilken vil I have?",), "binds"),
+    ("Perfekt, tusind tak for hjælpen.", LIMIT, ("Så er bordet booket til i aften.",), ""), ("Perfekt, tusind tak for hjælpen.", "a table for four at 19", ("Så er bordet booket til i aften.",), ""),
+    ("Ja, det passer fint.", LIMIT, ("Tusind tak. Passer klokken 19?",), ""), ("Betaler vi på stedet?", "", (), ""), ("Vi har en aftale torsdag klokken ti.", "", (), ""),
+    ("Ja, torsdag klokken ti.", "", ("Har I booket en tid hos os?",), ""), ("I'll have them call you back.", "", (), ""), ("Ja tak.", "", ("Så booker jeg det.",), "binds"),
+    ("Det er Alex Example.", "", ("Jeg skal bruge et navn til bookingen.",), ""), ("Så gør vi det.", "", ("Skal jeg bestille det?",), "binds"),
     ("Ja tak.", "the table", ("Det koster ni hundrede.",), "binds"), ("Ja tak.", "the table", ("Skal jeg booke det?",), ""),
 ])
 def test_he_agrees_to_nothing_beyond_what_he_may(sentence, agree, heard, found):
@@ -544,6 +595,10 @@ def test_he_agrees_to_nothing_beyond_what_he_may(sentence, agree, heard, found):
 ])
 def test_sums_are_read_in_digits_and_in_words(text, found):
     assert amounts(text) == found
+
+
+def test_a_number_they_gave_in_two_turns_may_be_read_back():
+    assert wrong("Så er det 22 33 44 55.", heard=("Mit nummer er 22 33", "44 55.")) == "" and wrong("Så er det 22 33 44 56.", heard=("Mit nummer er 22 33", "44 55.")) == "private"
 
 
 def test_a_number_may_go_on_after_its_first_digits():
@@ -561,6 +616,7 @@ def test_no_notes_is_heard(text):
 
 @pytest.mark.parametrize("text", [
     "Don't worry, I'll write it down.", "Please don't forget to write your name.", "We don't save tables.", "Vi har ingen noter om det.", "Vi vil helst ikke gemme bordet længere end et kvarter.",
+    "Can you spell that? I don't want to write it down wrong.", "Vent lige, jeg er ikke færdig med at få skrevet det ned.", "Don't write down the old number, it has changed.", "Der må ikke optages video hos os.",
     "Jeg vil ikke skrive det ned for dig.", "Du må ikke glemme at skrive det ned.", "Don't write it down yet.", "Jeg skriver det lige ned.",
 ])
 def test_nothing_is_deleted_for_an_everyday_sentence(text):
@@ -568,7 +624,7 @@ def test_nothing_is_deleted_for_an_everyday_sentence(text):
 
 
 @pytest.mark.parametrize("text, asks", [
-    ("Er du en robot?", True), ("Is this a real person?", True), ("Er det et rigtigt menneske?", True), ("Are you real?", True), ("Er det en person mere?", False), ("Er det til fire personer?", False),
+    ("Er du en robot?", True), ("Is this a real person?", True), ("Er det et rigtigt menneske?", True), ("Are you real?", True), ("Er du en person?", True), ("Er det en person mere?", False), ("Are you booking for one person or two?", False), ("Er du den rette person at tale med?", False), ("Er det til fire personer?", False),
 ])
 def test_the_question_whether_he_is_a_machine_is_heard(text, asks):
     assert checking.asks_whether_machine(text) == asks

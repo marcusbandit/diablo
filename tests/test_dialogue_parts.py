@@ -81,6 +81,23 @@ def test_a_voice_that_refuses_is_mute():
     asyncio.run(work())
 
 
+def test_when_one_sentence_fails_none_goes_on_after_the_end():
+    async def work():
+        async with FakeCartesia(refuses=True) as service:
+            voice = Streamed("da", url=service.url)
+            with pytest.raises(Mute):
+                await voice.ready([f"Nummer {at}." for at in range(8)])
+            await voice.close()
+            sent = len(service.got)
+            await asyncio.sleep(0.2)
+            with pytest.raises(Mute):
+                await voice.utter().say("Hej.")
+            return sent, len(service.got), len([task for task in asyncio.all_tasks() if "Voice" in str(task) or "make" in str(task)])
+
+    before, after, left = asyncio.run(work())
+    assert before == after and not left
+
+
 def test_a_cut_sentence_gives_no_more_sound():
     async def work():
         async with FakeCartesia() as service:

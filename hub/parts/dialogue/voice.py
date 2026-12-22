@@ -59,7 +59,13 @@ class Voice:
                 await utterance.end()
                 self.clips[text] = b"".join([pcm async for pcm in utterance.sound()])
 
-        await asyncio.gather(*(make(text) for text in dict.fromkeys(texts) if text not in self.clips))
+        making = [asyncio.create_task(make(text)) for text in dict.fromkeys(texts) if text not in self.clips]
+        try:
+            await asyncio.gather(*making)
+        finally:
+            for each in making:
+                each.cancel()
+            await asyncio.gather(*making, return_exceptions=True)
 
     def utter(self):
         """Something he is about to say: say() for each sentence, end() after the last one, and sound() for how it sounds."""
@@ -76,6 +82,7 @@ class Streamed(Voice):
         self.socket = self.reader = None
         self.opening = asyncio.Lock()
         self.open_ones = {}
+        self.closed = False
 
     def utter(self):
         return Utterance(self)
@@ -85,6 +92,8 @@ class Streamed(Voice):
         from websockets.exceptions import WebSocketException
 
         async with self.opening:
+            if self.closed:
+                raise Mute("the talk is over")
             if self.socket is None:
                 try:
                     self.socket = await connect(self.url, additional_headers={"X-API-Key": settings.get("tts_api_key") or ""}, open_timeout=OPEN_S, max_size=None)
@@ -135,6 +144,7 @@ class Streamed(Voice):
         }
 
     async def close(self):
+        self.closed = True
         socket, self.socket = self.socket, None
         if socket is not None:
             await socket.close()

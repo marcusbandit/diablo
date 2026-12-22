@@ -50,7 +50,9 @@ sentence that breaks one is replaced by a fixed line:
 - He gives out no long number, mail address, link or street address that is not in the brief and that they did not say themselves,
   also when he says it in words or in two halves.
 - He agrees to nothing that costs money or binds the owner beyond what the brief allows. A plain "ja tak" is judged by what they just asked, and a sum
-  in digits or words is held against the highest one he may agree to (`figures.py`).
+  in digits or words is held against the highest one he may agree to (`figures.py`). While a price beyond that is on the table,
+  everything is held back but a question, a no, a thank you for the information and leaving it to the owner, since nobody can list
+  every way to say yes.
 
 When they want nothing written down, the words are deleted at once and he says goodbye. That counts in their hello and in their last
 words too. Code takes only a plain demand for it, since what is deleted is gone, and leaves other wordings to the mind.
