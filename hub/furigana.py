@@ -23,7 +23,7 @@ import re
 import threading
 from functools import lru_cache
 
-from .lang import ja
+from .kana import CHARS
 
 logger = logging.getLogger("diablo.hub.furigana")
 
@@ -34,7 +34,7 @@ _HAS_KANJI = re.compile(f"[{KANJI}]")
 _PARTS = re.compile(f"[{KANJI}]+|[^{KANJI}]+")
 _RUN = re.compile(f"[{KANJI}]+")
 _CLOCK = re.compile(r"\d[:：.．/]$")
-_JAPANESE = ja.PROFILE.script
+_JAPANESE = re.compile(f"[{CHARS}]")
 _BENDS = ("動詞", "形容詞", "形状詞", "助動詞")
 _ENDINGS = ("て", "で", "ちゃ", "じゃ", "ば")
 

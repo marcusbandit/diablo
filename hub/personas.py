@@ -33,6 +33,7 @@ NAMES = {DIABLO: "Diablo", MILIM: "Milim"}
 
 # The settings key that holds each voice. Diablo keeps the key every client already reads.
 VOICE_KEYS = {DIABLO: "tts_voice_id", MILIM: "milim.voice_id"}
+FISH_MODEL = "s3-pro"
 FISH_KEYS = {DIABLO: "fish.voice_id", MILIM: "milim.fish_voice_id"}
 FISH_DEFAULTS = {DIABLO: "678035d6b95945398596c1137bbde937", MILIM: "91f2fedea8bc4465a6c668b2776be809"}
 # Each Fish voice has its own pace (prosody.speed), calibrated so a spoken reply runs at about

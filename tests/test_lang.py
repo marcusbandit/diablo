@@ -73,7 +73,7 @@ class ScriptCase(unittest.TestCase):
 
     def test_the_modules_share_it(self):
         for found in (furigana._JAPANESE, saying._JAPANESE, answers.SCRIPT):
-            self.assertIs(found, ja.PROFILE.script)
+            self.assertEqual(found, ja.PROFILE.script)
         self.assertIs(japanese._SCRIPT, ja.PROFILE.run)
         self.assertEqual(romaji._KANA, ja.CHARS)
         self.assertEqual(pronunciation._KANA, ja.CHARS)

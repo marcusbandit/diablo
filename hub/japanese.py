@@ -31,6 +31,7 @@ import time
 
 from . import furigana, localenv, owner, personas, romaji, settings
 from .lang import ja
+from .lang.ja import LEVELS
 
 MAX = 5
 TIME_CAP = 2
@@ -40,23 +41,6 @@ CHANCES = (0.25, 0.3, 0.35, 0.4, 0.5, 0.6)
 INTRO_CHANCES = (0.2, 0.25, 0.3, 0.3, 0.35, 0.4)
 PLACES = ("at the start", "in the middle", "at the end")
 
-LEVELS = (
-    "One word in the whole reply, never a phrase or a sentence, and the English around it carries the meaning.",
-    "One word or tiny set phrase in the reply, and the English around it carries the meaning.",
-    "One word or short phrase of two or three words in the reply, and the English around it carries the meaning.",
-    "One short, simple sentence in polite form, with its English after it.",
-    "A sentence or two of simple Japanese where the moment makes the meaning clear, and English for the rest.",
-    "Whole short replies in simple Japanese when he talks Japanese with you, and English for anything hard or important.",
-)
-# What an ordinary reply sounds like at each level, for the level picker in the practice settings. Invented lines.
-SAMPLES = (
-    "The rain stops around noon, so take your 傘 just in case.",
-    "おはよう. The rain stops around noon, so the walk can wait.",
-    "The rain stops around noon. 傘を持って, just in case.",
-    "雨は昼に止みます。The rain stops around noon.",
-    "雨は昼に止みます。傘を持って行ってください。After that it stays dry all afternoon.",
-    "雨は昼に止みますよ。午後はずっと晴れです。散歩はその後にしましょう。",
-)
 GREEN_SHOWN = 40
 JOINED = 2
 
