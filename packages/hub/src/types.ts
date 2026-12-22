@@ -239,12 +239,32 @@ export type LiveTurn = {
   client_id?: string;
   message: number | null;
   persona: string | null;
+  /** A waiting line can be added to its reply. */
+  joins?: boolean;
   since: number;
   state: "thinking" | "doing";
   n: number;
   steps: TurnStep[];
   notes: TurnNote[];
   text: string;
+};
+
+/** A typed line that waits its turn on the hub (GET /v1/queue). `held` waits until he sends it himself. */
+export type QueuedLine = {
+  client_id: string;
+  section: string;
+  text: string;
+  state: "waiting" | "running" | "failed" | "held";
+  error: string;
+  created: number;
+  persona: string;
+  source: string;
+  attachments?: string[];
+  files?: UploadedFile[];
+  edits?: number;
+  reply_to?: number;
+  /** The turn whose reply could not take it in. */
+  alone?: string;
 };
 
 export type UploadedFile = {

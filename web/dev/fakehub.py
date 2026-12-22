@@ -123,9 +123,34 @@ httpx.post = lambda url, **kwargs: web("POST", url, **kwargs)
 # The brain: a short pause, a couple of steps, a canned answer.
 
 running = {}
+# The lines he had added to a reply still being written.
+added = {}
 
 
-async def fake_ask(conv, text, origin="web", images=None, on_step=None, **kwargs):
+async def fake_ask(conv, text, origin="web", images=None, on_step=None, typed=None, joins=None, **kwargs):
+    if joins is not None and "apart" in text.lower():
+        await asyncio.sleep(0.4 * args.pace)
+        raise brains.Unjoined(alone=True)
+    if joins is not None and not joins.over.is_set():
+        added.setdefault(joins, []).append(typed)
+        await joins.over.wait()
+        if typed.into is not None:
+            return brains.Turn(text="", backend="fake", folded=joins)
+    if joins is not None:
+        raise brains.Unjoined()
+    try:
+        turn = await fake_turn(conv, text, on_step, typed, **kwargs)
+        turn.covered = [line for line in added.get(typed, ()) if not turn.error]
+        for line in turn.covered:
+            line.into = typed
+        return turn
+    finally:
+        added.pop(typed, None)
+        if typed is not None:
+            typed.over.set()
+
+
+async def fake_turn(conv, text, on_step, typed, **kwargs):
     stop = asyncio.Event()
     running[conv] = stop
     slow = "slow" in text.lower()
@@ -147,7 +172,7 @@ async def fake_ask(conv, text, origin="web", images=None, on_step=None, **kwargs
                 await on_step(step)
         await asyncio.sleep(0.4 * args.pace)
         if "crash" not in text.lower() and "goes wrong" not in text.lower():
-            reply = answer(text)
+            reply = "\n\n".join(answer(each) for each in [text] + [line.said for line in added.get(typed, ())])
             for word in re.findall(r"\S+\s*", reply) if writer else []:
                 writer.add(word)
                 await asyncio.sleep((0.3 if slow else 0.05) * args.pace)

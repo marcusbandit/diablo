@@ -25,7 +25,7 @@ function Act({ name, label, onClick, disabled, on }: { name: string; label: stri
   );
 }
 
-/** What he can do with one message. `busy` while a reply runs here: nothing is replaced under it.
+/** What he can do with one message. `busy` while a reply runs here: no other is asked for again under it.
  * A reply that `ended` early has its own Retry. */
 export function Actions({ row, busy, on, text, ended }: { row: Row; busy: boolean; on: OnMessage; text: string; ended: boolean }) {
   const { hub } = useHub();
@@ -64,7 +64,7 @@ export function Actions({ row, busy, on, text, ended }: { row: Row; busy: boolea
         </span>
       ) : null}
       {text ? <Act name={copied ? "done" : "copy"} label={copied ? WORDS.copied : WORDS.copy} onClick={copy} /> : null}
-      {newest && his ? <Act name="edit" label={WORDS.edit} disabled={busy} onClick={() => on.edit(message)} /> : null}
+      {newest && his ? <Act name="edit" label={WORDS.edit} onClick={() => on.edit(message)} /> : null}
       {newest && answers && !ended ? <Act name="retry" label={WORDS.retry} disabled={busy} onClick={() => on.retry(message)} /> : null}
       {newest && text ? <Act name="reply" label={WORDS.reply} onClick={() => on.reply(message)} /> : null}
       {newest && text ? <PinAct message={message} /> : null}

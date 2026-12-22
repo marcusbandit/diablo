@@ -16,6 +16,8 @@ from . import events, personas, tools
 MAX_AGE_S = 30 * 60
 
 running: dict = {}
+# Called with nothing when a turn is over (hub/lineup.py).
+ended: list = []
 _ids = itertools.count(1)
 
 LAUNCH = {"t3_thread_launch", "create_threads", "delegate_task", "t3_thread_send"}
@@ -82,3 +84,5 @@ def step(key, label):
 def end(key):
     if running.pop(key, None) is not None:
         _publish()
+        for look in ended:
+            look()
