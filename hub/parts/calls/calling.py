@@ -43,6 +43,7 @@ WHY_NOT = {
     "password": "The phone account did not accept the password.", "away": "The phone company could not be reached.", "money": "There is no money left on the phone account.",
     "failed": "The call did not go through.",
 }
+BROKE = "The call broke off in the middle."
 CUT = "The hub restarted in the middle of it."
 OFF = "Calls were turned off."
 STOPPED = "You stopped it before anybody answered."
@@ -124,7 +125,7 @@ async def tidy():
             if not mine:
                 await over(row, store.FAILED, 0.0, "The hub restarted before it was made.")
         else:
-            await over(row, store.FAILED if row["state"] == store.CALLING else store.DONE, None, WHY_NOT["failed"] if mine else CUT)
+            await over(row, store.FAILED if row["state"] == store.CALLING else store.DONE, None, CUT if not mine else WHY_NOT["failed"] if row["state"] == store.CALLING else BROKE)
     for row in await asyncio.to_thread(store.untold, now - TELL_S):
         await told(row, row["state"], row["problem"])
 
@@ -161,7 +162,7 @@ async def one(row):
             ended = await hold(row)
         except Exception:
             log.exception("a call broke off")
-            ended = store.DONE if row["answered"] else store.FAILED, None, WHY_NOT["failed"], ""
+            ended = (store.DONE, None, BROKE, "") if row["answered"] else (store.FAILED, None, WHY_NOT["failed"], "")
         finally:
             _going.update(call="", talk=None, dialling=None, stopped="")
         await over(row, *ended)

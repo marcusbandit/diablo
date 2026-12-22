@@ -396,6 +396,22 @@ def test_he_hangs_up_in_the_middle(monkeypatch, world):
     assert row["state"] == store.DONE and said.get(row["dialogue"])["why"] == "he"
 
 
+def test_a_call_that_breaks_off_is_not_told_as_one_that_never_connected(monkeypatch, world):
+    async def person(line):
+        await line.until("det.")
+        await line.hang_up("they")
+
+    run = calling.holding.Talk.run
+
+    async def breaks(self, line):
+        await run(self, line)
+        raise RuntimeError("something nobody thought of")
+
+    monkeypatch.setattr(calling.holding.Talk, "run", breaks)
+    row, _ = made(monkeypatch, person)
+    assert row["state"] == store.DONE and "broke off in the middle" in world.told[0] and "did not go through" not in world.told[0]
+
+
 def test_when_they_want_no_notes_he_is_told_to_call_himself(monkeypatch, world):
     async def person(line):
         await line.until("det.")
