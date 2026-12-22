@@ -4,7 +4,7 @@ run taken up again after a restart does none of them twice."""
 import hashlib
 import json
 
-from ... import components, gate, models, parts, toolcall, tools
+from ... import components, gate, models, parts, permissions, toolcall, tools
 from . import authority, store
 from .words import DOING, SOURCE
 
@@ -41,7 +41,7 @@ def hub_tool(name, arguments, order):
     """Runs a tool his sentence covers. What a run read before it takes nothing away from that."""
     def covered(called, given):
         tool = tools.BY_NAME[called]
-        return gate.clear(tool, given, call) if gate.asks(tool, given) else gate.Verdict(True)
+        return gate.clear(tool, given, call) if gate.does(tool, given) in gate.ASKED else gate.Verdict(True)
 
     call = toolcall.Call(conv=room(order), guard=room(order), check=covered)
     return str(toolcall.run(name, trimmed(name, arguments), call))
@@ -70,6 +70,9 @@ def mail(arguments):
     box = parts.other("mail", "mailtools")
     if box is None or not components.tool_on("mail_send"):
         raise Undone(DOING["no_mail"])
+    refused = permissions.refusal("mail_send")
+    if refused:
+        raise Undone(refused)
     try:
         found = box.drafted({key: arguments.get(key) for key in ("to", "subject", "text", "reply_to", "account") if arguments.get(key)})
     except Exception as error:

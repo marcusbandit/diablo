@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient
 
-from hub import components, db, deliver, devices, gate, happened, outside, questions, server, think, toolcall, tools
+from hub import components, db, deliver, devices, gate, happened, outside, permissions, questions, server, think, toolcall, tools
 from hub.parts.mail import mailbox, mailtools
 from hub.parts.orders import authority, cards, chat, gateway, later, orders, quiet, running, store, taking
 from hub.parts.reminders import schedules
@@ -369,6 +369,23 @@ class May(Case):
         self.assertEqual(self.sent, [])
         self.later()
         self.assertIn("Contains", [field["label"] for field in self.card()["approval"]["fields"]])
+
+    def test_a_tool_he_blocked_stays_blocked_for_an_order(self):
+        permissions.choose("mail_send", permissions.NEVER)
+        self.order(text="Thank them", may=[{"do": "send_mail", "to": "sender"}])
+        self.does = [("send_mail", {"reply_to": "home/inbox/1", "text": "Thank you."})]
+        self.tell(mail())
+        self.assertEqual(self.sent, [])
+        self.assertIn("Blocked", self.answers[0])
+
+    def test_a_tool_that_asks_first_runs_for_the_order_that_names_it(self):
+        self.patch(toolcall, "run", toolcall_run)
+        permissions.choose("grocery_add", permissions.ASK)
+        with mock.patch.object(type(tools.BY_NAME["grocery_add"]), "handler", lambda each: lambda: "done"):
+            self.order()
+            self.does = [("grocery_add", {"items": ["parcel"]})]
+            self.tell(mail())
+        self.assertEqual((self.answers, questions.pending()), (["done"], []))
 
     def test_what_the_order_names_is_done_though_the_run_read_a_mail_before(self):
         self.patch(toolcall, "run", toolcall_run)
