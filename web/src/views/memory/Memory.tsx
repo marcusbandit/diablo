@@ -2,6 +2,7 @@ import type { MemoryFact, MemoryPage } from "@diablo/hub";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ago } from "../../lib/format";
 import { errorText, useHub, useHubEvents } from "../../lib/hub";
+import { saveBlob } from "../../lib/save";
 import { useToast } from "../../lib/toast";
 import { WORDS } from "../../lib/words";
 import { Icon } from "../../ui/Icon";
@@ -132,12 +133,7 @@ export function Memory() {
       return;
     }
     const blob = new Blob([out.markdown], { type: "text/markdown;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = out.filename;
-    a.click();
-    URL.revokeObjectURL(url);
+    saveBlob(blob, out.filename);
   };
 
   return (

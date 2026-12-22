@@ -11,6 +11,8 @@ used, so a declaration imports nothing heavy.
 import importlib
 from dataclasses import dataclass, field
 
+from . import models
+
 
 @dataclass(frozen=True)
 class Need:
@@ -108,11 +110,47 @@ class Tool:
 class Loop:
     """Work the part does in the background: run names a coroutine function, started with the hub
     while the part is on. It takes no arguments; what it needs of the hub it imports from the core,
-    such as hub.deliver to reach him. `where` is the hub it runs on: main, standby or both."""
+    such as hub.deliver to reach him. `where` is the hub it runs on: main, standby or both.
+    `always` starts it with the part switched off too, for one the hub itself rests on."""
 
     name: str
-    run: str = ""
+    run: str
     where: str = "main"
+    always: bool = False
+
+
+@dataclass(frozen=True)
+class Uses:
+    """Work of the part that runs on a model he can pick on the settings page (hub/brainlist.py): the two
+    settings that hold the model and the level, and what they are until he picks. `beside` is another
+    part it is shown with, when the work comes from there."""
+
+    id: str
+    label: str
+    key: str
+    effort_key: str
+    model: str = models.OPUS
+    effort: str = models.EFFORT
+    beside: str = ""
+
+
+SWITCH, CHOICE, NUMBER, TEXT, TIMES = "switch", "choice", "number", "text", "times"
+
+
+@dataclass(frozen=True)
+class Row:
+    """A setting he can change on the settings page (hub/settingsinfo.py), in one of its groups."""
+
+    key: str
+    group: str
+    label: str
+    type: str = SWITCH
+    # (value, label) pairs of a choice.
+    options: tuple = ()
+    low: float = None
+    high: float = None
+    step: float = None
+    unit: str = ""
 
 
 @dataclass(frozen=True)
@@ -131,14 +169,19 @@ class Part:
     used: object = None
     order: int = 1000
     settings: dict = field(default_factory=dict)
+    hooks: dict = field(default_factory=dict)
     tables: str = ""
     upgrade: str = ""
     routes: str = ""
     open_routes: str = ""
+    uses: tuple = ()
+    # Its rows on the settings page, and how the keys of its settings start.
+    page: tuple = ()
+    keys: tuple = ()
 
     @property
     def references(self):
-        return tuple(ref for ref in (self.tables, self.upgrade, self.routes, self.open_routes, *(loop.run for loop in self.loops)) if ref)
+        return tuple(ref for ref in (self.tables, self.upgrade, self.routes, self.open_routes, *(loop.run for loop in self.loops), *self.hooks.values()) if ref)
 
     @property
     def folder(self):

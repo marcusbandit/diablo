@@ -248,8 +248,10 @@ def request_run():
     return True
 
 
-async def run(deliver):
+async def run():
     """The loop the hub starts: once START_DELAY_S after a start, then every usage.watch_min."""
+    from . import deliver
+
     _wake["loop"], _wake["event"] = asyncio.get_running_loop(), asyncio.Event()
     delay = START_DELAY_S
     while True:
@@ -265,7 +267,7 @@ async def run(deliver):
         try:
             now = time.time()
             notices = await asyncio.to_thread(once, now)
-            if await tell(notices, deliver):
+            if await tell(notices, deliver.deliver):
                 await asyncio.to_thread(mark, [k for n in notices for k in n["keys"]], now)
         except Exception:
             logger.exception("spend watch pass failed")

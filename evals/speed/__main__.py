@@ -73,6 +73,7 @@ def measure(db, path, runs, only=()):
     found["open, first start with these rows"] = (time.perf_counter() - start) * 1000
     db._conn.close()
     found["open, every start after"] = timed(lambda: db.init(path), 3)
+    db.set_setting("threads.migrated", "done")
 
     from fastapi.testclient import TestClient
 
@@ -87,6 +88,8 @@ def measure(db, path, runs, only=()):
         answer = client.get(route, headers={"X-Diablo-Token": TOKEN})
         assert answer.status_code == 200, f"{route}: {answer.status_code}"
 
+    while hasattr(db, "link_messages") and db.link_messages():
+        pass
     work = {
         "a line's client id": lambda: db.by_client_id("c-new", "diablo"),
         "the reply to a client id": lambda: db.reply_by_client_id("c-new"),
@@ -113,19 +116,14 @@ def measure(db, path, runs, only=()):
 def standby_minute(db, path):
     """What the main hub does for its standby after a minute of small writes."""
     copy = path + ".copy"
-    try:
-        from hub import changes
-    except ImportError:
-        changes = None
-    else:
-        changes.ensure()
+    logged = hasattr(db, "log_changes") and db.log_changes()
 
     def minute():
-        after = changes.cursor() if changes else None
+        after = db.last_change() if logged else None
         for n in range(30):
             db.set_setting(f"state.item{n}", str(time.time()))
-        if changes:
-            assert changes.delta(*after)["lines"]
+        if logged:
+            assert db.changes_since(*after)["lines"]
             return
         db.snapshot_to(copy)
         os.unlink(copy)

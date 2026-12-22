@@ -447,8 +447,23 @@ class TestSweep(DbCase):
         tasks.save("t24", {"title": "Old", "state": "working", "source": "t3:t24"}, now=time.time() - 600)
         with mock.patch.object(watch.brains, "ask", mock.AsyncMock()) as ask:
             asyncio.run(watch.check_once(mock.AsyncMock()))
+            asyncio.run(tasks.tidy())
         ask.assert_not_called()
         self.assertEqual(db.get_task("t24")["state"], "done")
+
+    def test_no_card_is_swept_while_the_watches_are_read(self):
+        seen = []
+
+        async def reading(deliver):
+            sweep = asyncio.create_task(tasks.tidy())
+            await asyncio.sleep(0.05)
+            seen.append(swept.called)
+            asyncio.get_running_loop().call_soon(sweep.cancel)
+
+        with mock.patch.object(watch, "_check_watches", reading), mock.patch.object(tasks, "sweep", return_value=[]) as swept, \
+                mock.patch.object(watch.components, "on", return_value=True):
+            asyncio.run(watch.check_once(mock.AsyncMock()))
+        self.assertEqual(seen, [False])
 
     def test_a_rewatch_on_an_old_run_stays_open_and_working(self):
         db.add_watch("t25", "box-b", "Again", "main")
@@ -457,6 +472,7 @@ class TestSweep(DbCase):
                 mock.patch.object(watch.brains, "ask", mock.AsyncMock()) as ask:
             tasks.save("t25", {"title": "Again", "state": "working", "source": "t3:t25"})
             asyncio.run(watch.check_once(mock.AsyncMock()))
+            asyncio.run(tasks.tidy())
         ask.assert_not_called()
         self.assertTrue(db.watch_is_open("t25"))
         self.assertEqual(db.get_task("t25")["state"], "working")
@@ -492,10 +508,10 @@ class TestSweep(DbCase):
         self.assertEqual((card["state"], card["step"]), ("done", tasks.EXPIRED_STEP))
         self.assertIn("with no question on it", card["result"])
         self.assertEqual(db.get_task("task-f")["state"], "waiting")
-        with self.assertLogs("hub.watch", "WARNING") as logged, \
+        with self.assertLogs("hub.tasks", "WARNING") as logged, \
                 mock.patch.object(tasks, "sweep", return_value=finished), \
                 mock.patch.object(watch.brains, "ask", mock.AsyncMock()):
-            asyncio.run(watch.check_once(mock.AsyncMock()))
+            asyncio.run(tasks.tidy())
         self.assertIn("task-e", logged.output[0])
 
     def test_an_asked_tool_card_expires_once_unanswered_for_long(self):

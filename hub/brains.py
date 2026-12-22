@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import busy as busy_turns
-from . import agent, artifacts, autowatch, character, charter, claudeauth, claudeusage, coach, context, cues, db, duereminders, events, footprint, hue, japanese, jev, lockguard, models, modules, onscreen, packs, personas, questions, replycheck, rolling, route, sentences, settings, standby, streamer, t3link, threads, upcoming, usage, voicebook
+from . import agent, artifacts, autowatch, character, charter, claudeauth, claudeusage, coach, context, cues, db, duereminders, events, footprint, hue, japanese, jev, llm, lockguard, models, modules, onscreen, packs, personas, questions, replycheck, rolling, route, sentences, settings, standby, streamer, t3link, threads, upcoming, usage, voicebook
 from . import boot, diagram, followup, intro, learn, showcase, skillbook, tools
 
 logger = logging.getLogger(__name__)
@@ -151,17 +151,34 @@ def backend():
 def model_for(name):
     if name == "claude":
         return str(settings.get("brain.claude.model") or "claude-sonnet-5-5")
-    return str(settings.get("llm_model") or "")
+    return llm.model_of(llm.provider())
 
 
 def effort():
     return str(settings.get("brain.claude.effort") or "medium")
 
 
+SCHEDULED_ORIGIN = "scheduled task"
+SCHEDULED_KEY = "brain.scheduled"
+
+
+def scheduled_brain():
+    """(model, effort) for a task he scheduled, from "model|effort" in brain.scheduled. None when it follows the chat."""
+    model, _, level = str(settings.get(SCHEDULED_KEY) or "").partition("|")
+    return (model.strip(), level.strip() or effort()) if model.strip() else None
+
+
+def turn_backend(origin, pick=None):
+    """What runs a turn: the picked one, except that scheduled work with a model of its own, or work with a model
+    in pick (pick_tier), runs on Claude Code."""
+    own = pick and pick[0] or origin == SCHEDULED_ORIGIN and scheduled_brain()
+    return "claude" if own and executable("claude") else backend()
+
+
 def spoken_model():
-    """The model a line said aloud runs on, for priming a waiting session; empty when route.spoken is off."""
+    """The model a line said aloud runs on, for priming a waiting session; empty when that is the picked one."""
     try:
-        found = route.spoken_brain()
+        found = route.spoken_brain() if route.enabled() else None
     except Exception:
         return ""
     return found[0] if found else ""
@@ -664,7 +681,7 @@ class ClaudeSession:
         self.signature = signature
         return True
 
-    async def turn(self, content, model, effort_level, on_step=None, on_say=None):
+    async def turn(self, content, model, effort_level, on_step=None, on_say=None, on_text=None):
         await self.warm(model, effort_level)
         warmed = time.time()
         self.used = True
@@ -684,7 +701,7 @@ class ClaudeSession:
             self.proc.stdin.write((json.dumps(message) + "\n").encode())
             await self.proc.stdin.drain()
             result.mark("sent")
-            await asyncio.wait_for(self._read(result, on_step, on_say, mine), timeout=TURN_SECONDS)
+            await asyncio.wait_for(self._read(result, on_step, on_say, mine, on_text), timeout=TURN_SECONDS)
         except asyncio.TimeoutError:
             broke = not self.stopping
             self.kill()
@@ -812,7 +829,7 @@ class ClaudeSession:
             except ValueError:
                 continue
 
-    async def _read(self, result, on_step, on_say=None, mine=None):
+    async def _read(self, result, on_step, on_say=None, mine=None, on_text=None):
         """Reads the turn for the user message whose uuid is mine. The CLI echoes each message it
         takes from stdin (--replay-user-messages); everything before that echo belongs to a turn
         it ran on its own and is kept apart, so a late result is never read as this turn's.
@@ -823,7 +840,9 @@ class ClaudeSession:
 
         A line fed to the turn (feed) keeps it going until the CLI has read that line and answered:
         a message that ends before then is an answer without it, so it is not said and stands only
-        when no later one comes."""
+        when no later one comes.
+
+        on_text gets the words of a typed turn as they come (liveturns.Writer)."""
         acked = mine is None
         texts = []
         splitter = sentences.Splitter()
@@ -872,12 +891,16 @@ class ClaudeSession:
                     line = await asyncio.wait_for(self.proc.stdout.readline(), FED_WAIT_S)
                 except asyncio.TimeoutError:
                     logger.warning("%s: claude never read the line fed to its turn", self.key)
+                    if on_text is not None:
+                        on_text.stands()
                     return
             else:
                 line = await self.proc.stdout.readline()
             if not line:
                 await self.proc.wait()
                 if early:
+                    if on_text is not None:
+                        on_text.stands()
                     return
                 result.error = result.error or f"claude exited with code {self.proc.returncode}"
                 return
@@ -918,11 +941,17 @@ class ClaudeSession:
                     if delta.get("type") == "text_delta" and delta.get("text"):
                         result.mark("first_text_token")
                         hold(splitter.feed(delta["text"]))
+                        if on_text is not None:
+                            on_text.add(delta["text"])
                 elif step == "content_block_start" and (inner.get("content_block") or {}).get("type") == "tool_use":
                     # Words written before a tool call were said before the work: never spoken.
                     drop()
+                    if on_text is not None:
+                        on_text.aside()
                 elif step == "content_block_start" or step == "content_block_stop":
                     hold(splitter.flush())
+                    if on_text is not None:
+                        on_text.block()
                 elif step == "message_delta" and ((inner.get("delta") or {}).get("stop_reason") or "tool_use") != "tool_use":
                     # The message ends the turn: its words are the answer, said now.
                     await release()
@@ -961,11 +990,15 @@ class ClaudeSession:
                 failed = event.get("is_error") or str(event.get("subtype", "")).startswith("error")
                 written = final or (texts[-1].strip() if texts else "")
                 if early and (failed or not written):
+                    if on_text is not None:
+                        on_text.stands()
                     return
                 if self.unread() and not failed:
                     written = await check.text(written)
                     result.text, early = written or result.text, bool(written or result.text)
                     texts.clear()
+                    if on_text is not None:
+                        on_text.answered()
                     continue
                 if failed:
                     result.error = final or str(event.get("subtype") or "error")
@@ -1248,7 +1281,7 @@ def side_key():
 
 
 async def run_side(conv, text, images, on_step, decision=None, on_say=None, origin="", message_id=None, persona=None,
-                   guard=None, key=None, under=None, recap=None):
+                   guard=None, key=None, under=None, recap=None, on_text=None):
     """A request answered at once beside the busy turn: one that has nothing to do with it, or one for the
     other persona. A fork of the persona's own session answers it and is closed after the one turn. It has
     a turn file and a guard of its own, so neither its origin nor its lock ever replaces the busy turn's. Without a guard it takes over the limits of
@@ -1274,7 +1307,7 @@ async def run_side(conv, text, images, on_step, decision=None, on_say=None, orig
         _side[conv].add(session)
         try:
             whole = with_conversation(text, recap, persona) if recap is not None and not fork_from else text
-            turn = await session.turn(build_content(whole, images), model, effort_level, on_step, on_say)
+            turn = await session.turn(build_content(whole, images), model, effort_level, on_step, on_say, on_text)
             lost = bool(fork_from and turn.error and not turn.steps and "No conversation found" in " ".join(session.stderr) + turn.error)
             if session.tasks and session.alive() and not lost and not session.stopping:
                 lingering.append(session)
@@ -1535,7 +1568,7 @@ def with_conversation(text, skip=None, persona=None):
     return f"{whole}\n{text}" if whole else text
 
 
-async def run_claude(conv, text, images, on_step, decision=None, session=None, on_say=None, persona=None):
+async def run_claude(conv, text, images, on_step, decision=None, session=None, on_say=None, persona=None, on_text=None):
     key = personas.brain_key(conv, persona)
     if session is None:
         session = _sessions.get(key)
@@ -1544,7 +1577,7 @@ async def run_claude(conv, text, images, on_step, decision=None, session=None, o
         _sessions[key] = session
     content = build_content(text, images)
     model, effort_level = (decision.model, decision.effort) if decision else (model_for("claude"), effort())
-    result = await session.turn(content, model, effort_level, on_step, on_say)
+    result = await session.turn(content, model, effort_level, on_step, on_say, on_text)
     if result.error and not result.steps and "No conversation found" in " ".join(session.stderr) + result.error:
         logger.warning("stored claude session for %s is gone, starting fresh", key)
         settings.set_setting(session_key("claude", key), "")
@@ -1559,7 +1592,7 @@ async def run_claude(conv, text, images, on_step, decision=None, session=None, o
         if held:
             content = build_content(f"{rules}\n{text}" if rules else text, images)
         said = result
-        result = await session.turn(content, model, effort_level, on_step, None if said.said else on_say)
+        result = await session.turn(content, model, effort_level, on_step, None if said.said else on_say, on_text)
         if said.first_text:
             result.first_text, result.first_text_at = said.first_text, said.first_text_at
         if said.said:
@@ -1569,7 +1602,19 @@ async def run_claude(conv, text, images, on_step, decision=None, session=None, o
     return result
 
 
+async def run_picked(conv, text, origin, **mine):
+    """A turn on the provider and model he picked for the api brain."""
+    if llm.provider() == llm.DEFAULT_PROVIDER:
+        return await run_api(conv, text, origin, **mine)
+    try:
+        brain = llm.chosen()
+    except llm.LLMError as error:
+        return Turn(backend="api", model=model_for("api"), error=str(error)[:300])
+    return await run_api(conv, text, origin, brain=brain, label=brain[2], **mine)
+
+
 async def run_api(conv, text, origin, brain=None, label="", persona=None, turn_key="main"):
+    """One turn on the api brain: the one given, else the default provider."""
     result = Turn(backend="api", model=label or model_for("api"))
     ctx = {"origin": origin, "host_line": host_line(), "chat": None if conv in (MAIN,) else conv, "conv": conv,
            "guard_conv": lockguard.guard_key(conv, turn_key), "turn": None if turn_key == "main" else turn_key,
@@ -1585,43 +1630,79 @@ async def run_api(conv, text, origin, brain=None, label="", persona=None, turn_k
     return result
 
 
-def fallback_allowed():
-    return str(settings.get("brain.fallback") or "api").strip().lower() in BACKENDS and bool(settings.get("llm_api_key"))
+def fallback_name():
+    """Who answers when a claude turn fails, as "provider|model": brain.fallback, where "api" is the default
+    provider with its own model and off is nobody. Empty for nobody, and for a provider with no key."""
+    name = str(settings.get("brain.fallback") or "api").strip()
+    if name.lower() in BACKENDS:
+        name = f"{llm.DEFAULT_PROVIDER}|{llm.model_of(llm.DEFAULT_PROVIDER)}" if settings.get("llm_api_key") else ""
+    return name if _brain(name) else ""
 
 
-def gemini_brain():
-    """The brain that answers while Claude waits for a sign-in: Gemini through OpenRouter. None without a key."""
-    name = str(settings.get("brain.fallback.gemini") or "")
-    provider, _, model_id = name.partition("|")
-    key = settings.get(f"provider.{provider}.api_key")
-    base = settings.get(f"provider.{provider}.base_url") or (OPENROUTER if provider == "openrouter" else "")
-    if not (model_id and key and base):
+def signed_out_nobody():
+    """Whether he said nobody answers while Claude waits for a sign-in."""
+    return str(settings.get("brain.fallback.gemini")).strip().lower() in ("off", "0", "false", "no")
+
+
+def signed_out_name():
+    """Who answers while Claude waits for a sign-in, as "provider|model": the one set for it, or when that has no key
+    the same as for any other failure. Empty for nobody."""
+    if signed_out_nobody():
+        return ""
+    name = str(settings.get("brain.fallback.gemini") or "").strip()
+    return name if _brain(name) else fallback_name()
+
+
+def _brain(name):
+    """base, key and model of a "provider|model", or None when it is off, unknown or has no key."""
+    if not name.partition("|")[2]:
         return None
-    return (base.rstrip("/"), key, model_id)
+    try:
+        return llm.resolve_brain(name)
+    except llm.LLMError:
+        return None
 
 
-OPENROUTER = "https://openrouter.ai/api/v1"
-SIGN_IN_NOTE = "Claude needs signing in again from the app, sir. Gemini is answering for now."
+def fallback_allowed():
+    return bool(fallback_name())
+
+
+def fallback_brain():
+    """The brain for fallback_name(), None for the default provider as it is set up."""
+    name = fallback_name()
+    plain = f"{llm.DEFAULT_PROVIDER}|{llm.model_of(llm.DEFAULT_PROVIDER)}"
+    return None if name in ("", plain) else _brain(name)
+
+
+SIGN_IN_ALONE = "Claude needs signing in again from the app, sir."
+SIGN_IN_NOTE = SIGN_IN_ALONE + " Gemini is answering for now."
+
+
+def sign_in_note(model=""):
+    return SIGN_IN_NOTE if not model or "gemini" in model else SIGN_IN_NOTE.replace("Gemini", model.rsplit("/", 1)[-1])
 
 
 async def run_fallback(conv, text, origin, failed, **mine):
-    """Claude could not answer. A spent login goes to Gemini and says so once in a while; any other failure
-    goes to the api brain as before. None when no fallback is set up."""
+    """Claude could not answer. A spent login goes to the model set for that, Gemini unless he picked another, and
+    says so once in a while; any other failure goes to the api brain set in brain.fallback. None when no fallback is
+    set up."""
     if failed.auth:
-        brain = gemini_brain()
+        if signed_out_nobody():
+            return Turn(backend="claude", model=failed.model, text=SIGN_IN_ALONE)
+        brain = _brain(str(settings.get("brain.fallback.gemini") or "").strip())
         if brain is not None:
             turn = await run_api(conv, text, origin, brain=brain, label=brain[2], **mine)
             if turn.text and turn.text != agent.FALLBACK:
                 if claudeauth.should_tell():
-                    turn.text = SIGN_IN_NOTE + "\n\n" + turn.text
+                    turn.text = sign_in_note(brain[2]) + "\n\n" + turn.text
                 return turn
-            logger.warning("gemini could not answer either (%s)", turn.error)
+            logger.warning("%s could not answer either (%s)", brain[2], turn.error)
         if not fallback_allowed():
-            turn = Turn(backend="claude", model=failed.model, text=SIGN_IN_NOTE)
-            return turn
+            return Turn(backend="claude", model=failed.model, text=SIGN_IN_ALONE)
     if not fallback_allowed():
         return None
-    turn = await run_api(conv, text, origin, **mine)
+    other = fallback_brain()
+    turn = await run_api(conv, text, origin, **({"brain": other, "label": other[2]} if other else {}), **mine)
     if failed.auth and turn.text and claudeauth.should_tell():
         turn.text = SIGN_IN_NOTE + "\n\n" + turn.text
     return turn
@@ -1987,8 +2068,10 @@ def handoff_note(handoff):
 
 def pick_tier(conv, text, images, origin, answer=None, recent_light=False, needs_context=False, machine=False,
               pick=None):
-    """The router's decision for a claude turn, or None when it is off or broken. pick is the (model, effort) he
-    chose for this one piece of work, "" for the part that follows the hub; it holds with the router off too."""
+    """The router's decision for a claude turn, or None when it is broken. With the router off the picked model
+    answers every line; what the router says about plain commands and work for T3 still counts. pick is the
+    (model, effort) he chose for this one piece of work, "" for the part that follows the hub: such work is done
+    here by that model, with the router on or off."""
     try:
         decision = route.route(text, conv=conv, images=bool(images), jev=answer,
                                recent_light=recent_light, needs_context=needs_context, handoff=not machine)
@@ -2005,19 +2088,23 @@ def pick_tier(conv, text, images, origin, answer=None, recent_light=False, needs
                                      + (" with the asked-for brain in the background" if decision.background else ""))
             decision.model, decision.effort = brain
         decision.applied = route.enabled()
+        own = scheduled_brain() if origin == SCHEDULED_ORIGIN else None
+        if pick or not decision.applied:
+            decision.background = ()
+            own = own or (None if decision.applied else (model_for("claude"), effort()))
         if pick:
             if not decision.applied:
-                decision.model, decision.effort = model_for("claude"), effort()
                 decision.handoff = decision.direct = None
-            asked = (pick[0] or decision.model, pick[1] or decision.effort)
-            decision.adjusted.append(f"picked by him: {decision.model} {decision.effort} -> {asked[0]} {asked[1]}")
-            decision.model, decision.effort = asked
-            decision.background, decision.applied = (), True
+            model, level = own or (decision.model, decision.effort)
+            own = (pick[0] or model, pick[1] or level)
+        if own:
+            decision.adjusted.append(f"picked by him: {decision.model} {decision.effort} -> {own[0]} {own[1]}")
+            decision.model, decision.effort = own
     except Exception:
         logger.exception("router failed, the turn runs on the default model")
         return None
     route.log(decision, conv=conv, origin=origin, text=text[:160])
-    return decision if decision.applied else None
+    return decision
 
 
 async def ask(conv, text, origin="telegram", images=None, on_step=None, **kwargs):
@@ -2152,7 +2239,7 @@ _background = set()
 
 async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=None, machine=False, message_id=None,
                thread_hint=None, desktop=None, on_say=None, on_brain=None, arrived=None, persona=None, intro_gate=None,
-               answers=None, shown_origin="", line=None, unsaid=None, on_cover=None, continues=None, pick=None, needs=()):
+               answers=None, shown_origin="", line=None, unsaid=None, on_cover=None, continues=None, on_text=None, pick=None, needs=()):
     """shown_origin: the origin as the brain reads it, when it says more than the one the rules read
     (hub/origin.py, bracket). answers: the line answers a question (an ask_user pick, or an
     answerwindow.Asked for a line heard in the window the ears reopen after a question asked aloud).
@@ -2186,7 +2273,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     mine = {"persona": persona} if persona != personas.DIABLO else {}
     pre = {}
     looking = asyncio.create_task(asyncio.to_thread(lockguard.for_turn, origin))
-    chosen = backend()
+    chosen = turn_backend(origin, pick)
     said = text
     decision = None
     event = None
@@ -2462,16 +2549,18 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                 text = "\n".join([note for note in notes if note != rules] + [text])
             if beside:
                 turn = await run_side(conv, message, images, on_step, decision, origin=origin, message_id=message_id,
-                                      guard=guard, key=asking, **({"on_say": on_say} if on_say else {}), **mine)
+                                      guard=guard, key=asking, **({"on_say": on_say} if on_say else {}),
+                                      **({"on_text": on_text} if on_text is not None else {}), **mine)
             elif chosen == "claude":
                 if session is not None:
                     session.said = said
                     session.needed = needed
                 turn = await run_claude(conv, message, images, on_step, decision,
                                         **({"session": session} if session and (laned(conv) or mine) else {}),
-                                        **({"on_say": on_say} if on_say else {}), **mine)
+                                        **({"on_say": on_say} if on_say else {}),
+                                        **({"on_text": on_text} if on_text is not None else {}), **mine)
             else:
-                turn = await run_api(conv, text, shown_origin or origin, **mine)
+                turn = await run_picked(conv, text, shown_origin or origin, **mine)
             fallback = None
             if turn.error and not turn.text and chosen != "api" and turn.error != "stopped":
                 if beside:
@@ -2589,7 +2678,7 @@ def describe():
     chosen = backend()
     lines = [f"brain: {chosen} ({model_for(chosen)}{', effort ' + effort() if chosen == 'claude' else ''})"]
     if chosen == "claude":
-        lines.append(f"router: {'on' if route.enabled() else 'off (shadow log only)'}, ceiling {route._setting_tier('route.max_tier', 'chat')}")
+        lines.append(f"router: {'on' if route.enabled() else 'off, every line runs on the model above'}, ceiling {route._setting_tier('route.max_tier', 'chat')}")
     lines.append(f"claude: {'installed' if executable('claude') else 'not installed'}")
-    lines.append(f"fallback: {'api' if fallback_allowed() else 'off'}")
+    lines.append(f"fallback: {fallback_name().partition('|')[2] or 'off'}")
     return "\n".join(lines)

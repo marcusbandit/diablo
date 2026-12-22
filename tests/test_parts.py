@@ -20,20 +20,20 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import partmap
-from hub import components, coretools, db, parts, toolcall, tools
+from hub import components, coretools, db, parts, standby, toolcall, tools
 from hub.part import Loop, Part, Tool
 
 HUB = ROOT / "hub"
 LEFT = {
-    "core imports a part": 134,
+    "core imports a part": 124,
     "a part imports one it does not need": 67,
-    "modules in an import cycle": 109,
+    "modules in an import cycle": 108,
     "files outside their part": 89,
-    "tool names in the core": 165,
-    "setting keys in the core": 38,
+    "tool names in the core": 164,
+    "setting keys in the core": 28,
     "tables in the core": 21,
     "routes in the core": 23,
-    "rooms and panels in the core": 59,
+    "rooms and panels in the core": 56,
 }
 
 DUMMY = {
@@ -41,7 +41,7 @@ DUMMY = {
 from ...part import Loop, Part, Tool
 
 TOOLS = (Tool(name="kettle_boil", run=".tool:boil", label="the kettle", private=False, locked=True, loaded=0),)
-PART = Part(id="kettle", title="Kettle", tools=TOOLS, settings={"kettle.cups": "2"}, tables=".store:TABLES", upgrade=".store:upgrade",
+PART = Part(id="kettle", title="Kettle", tools=TOOLS, settings={"kettle.cups": lambda: "2"}, tables=".store:TABLES", upgrade=".store:upgrade", hooks={"notice": ".watch:notice"},
             routes=".routes:router", open_routes=".routes:opened",
             loops=(Loop("kettle watch", ".watch:run"), Loop("kettle mirror", ".watch:mirror", where="standby")))
 ''',
@@ -87,12 +87,16 @@ async def run():
 
 async def mirror():
     return "mirroring"
+
+
+async def notice(told):
+    return {"skipped": "the kettle is on"} if told.text == "Boil water." else None
 ''',
 }
 ASK = '''
 import asyncio, json, os, sqlite3, sys
 from fastapi.testclient import TestClient
-from hub import agent, components, db, devices, events, lockguard, mcp_server, parts, server, settings
+from hub import agent, components, db, devices, events, lockguard, mcp_server, notices, parts, server, settings
 
 os.environ["DIABLO_MAIL"] = "0"
 older = sqlite3.connect(sys.argv[1])
@@ -105,8 +109,9 @@ found = {"on": components.on("kettle"), "cups": settings.get("kettle.cups"), "ta
          "closed": client.get("/v1/kettle").status_code, "open": client.get("/v1/kettle/steam").json()}
 server.app.dependency_overrides[server.require_token] = lambda: {}
 found["route"] = client.get("/v1/kettle").json()
-found["main"] = [asyncio.run(run()) for run in parts.loops(False, components.on)]
-found["standby"] = [asyncio.run(run()) for run in parts.loops(True, components.on)]
+for hub, standby in (("main", False), ("standby", True)):
+    found[hub] = [asyncio.run(run()) for run in parts.loops(standby, components.on) if ".kettle." in run.__module__]
+found["notice"] = asyncio.run(notices.send(notices.Notice("Boil water.")))["skipped"]
 found["offered"] = ["kettle_boil" in [spec["name"] for spec in mcp_server.tools()],
                     "kettle_boil" in [entry["function"]["name"] for entry in agent.tools()]]
 found["ran"] = [mcp_server.call("kettle_boil", {}), agent._call_tool("kettle_boil", {})]
@@ -277,6 +282,10 @@ class TestParts(unittest.TestCase):
             for flag in (tool.private, tool.locked):
                 self.assertTrue(isinstance(flag, bool) or callable(flag), tool.name)
 
+    def test_a_standby_mirrors_whatever_is_switched_off(self):
+        self.assertEqual(parts.loops(True, lambda part: False), [standby.run])
+        self.assertEqual(parts.loops(False, lambda part: False), [])
+
     def test_a_tool_has_one_owner(self):
         kettle = Part("kettle", "Kettle", tools=(coretools.TOOLS[0],))
         with mock.patch.object(parts, "PARTS", (kettle,)), self.assertRaises(ValueError):
@@ -311,7 +320,7 @@ class TestParts(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
         self.assertEqual(json.loads(done.stdout.strip().splitlines()[-1]),
                          {"on": True, "cups": "2", "table": True, "closed": 403, "open": {"steam": True}, "route": {"cups": 2},
-                          "main": ["watching"], "standby": ["mirroring"], "offered": [True, True],
+                          "main": ["watching"], "standby": ["mirroring"], "notice": "the kettle is on", "offered": [True, True],
                           "ran": ["kettle_boil for session", "kettle_boil for api"], "said": ["the kettle", True]})
 
 

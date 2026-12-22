@@ -1,4 +1,5 @@
 from ...part import Part, any_of, component, env
+from .settings import SETTINGS
 from .tools import TOOLS
 
 PART = Part(
@@ -10,5 +11,7 @@ PART = Part(
     ),
     modules=("food",),
     tools=TOOLS,
+    settings=SETTINGS,
     doc="docs/meals.md",
+    keys=("food",),
 )

@@ -24,6 +24,7 @@ conversation, or "history", only the run), notify (a phone notification when it 
 """
 
 import asyncio
+import datetime as dt
 import json
 import logging
 import re
@@ -34,6 +35,8 @@ import time
 from ... import agent, brains, closing, components, db, events, models, owner, questions, sections
 from ... import deliver as delivery
 from ...modules import reminders
+from .words import IDEAS as IDEA_WORDS
+from .words import WHY
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +54,15 @@ TEXT_CHARS = 8000
 LEVELS = ("low", "medium", "high", "xhigh", "max")
 LANDS = ("room", "history")
 KINDS = ("message", "task")
-ORIGIN = "scheduled task"
+FEW = 3
+IDEAS = (
+    {"id": "brief", "part": None, "at": "07:30", "repeat": "weekdays", "day": None},
+    {"id": "mail", "part": "mail", "at": "08:00", "repeat": "weekdays", "day": None},
+    {"id": "workout", "part": "workout", "at": "18:00", "repeat": "weekly", "day": 2},
+    {"id": "groceries", "part": "groceries", "at": "10:00", "repeat": "weekly", "day": 5},
+    {"id": "week", "part": None, "at": "17:00", "repeat": "weekly", "day": 6},
+)
+ORIGIN = brains.SCHEDULED_ORIGIN
 LIVE = ("running", "waiting", "retry")
 MODEL_RE = re.compile(r"^[\w.:/\[\]-]{1,80}$")
 CLIENT_RE = re.compile(r"^task-(\d+)-")
@@ -61,10 +72,10 @@ UNREACHED_RE = re.compile(
     r"|unreachable|temporarily unavailable|service unavailable|bad gateway|gateway timeout|internal server error|dns"
     r"|name resolution|\b(?:429|500|502|503|504|529)\b", re.I)
 RESUMED = "The hub stopped while you were on this. Look at what is already done before you do any of it again."
-OVERTAKEN = "a later run took its place"
-STILL_GOING = "the run before it was still going"
-CUT_OFF = "the hub stopped before it was done"
-UNREACHED = "the model could not be reached"
+OVERTAKEN = WHY["overtaken"]
+STILL_GOING = WHY["still_going"]
+CUT_OFF = WHY["cut_off"]
+UNREACHED = WHY["unreached"]
 OUTDATED = "the reminder service on the hub is too old for this; update it first"
 
 active = set()
@@ -365,7 +376,7 @@ async def _finish(row, turn, error):
     client_id = row["client_id"]
     reply = _answer(turn) if not error else ""
     if not error and not reply:
-        error = _text(turn.error) or "he gave no answer"
+        error = _text(turn.error) or WHY["no_answer"]
     state = "failed" if error else "done"
     shown = reply or (agent.FALLBACK if turn is not None and not _text(turn.error) else f"That failed: {error[:ERROR_CHARS]}")
     objects, did = _list(getattr(turn, "objects", None)), _text(getattr(turn, "did", ""))
@@ -391,7 +402,7 @@ async def _finish(row, turn, error):
 
 async def ping(row, text):
     """The phone notification a schedule asks for when a run ends."""
-    if delivery.phone is None or not components.main_hub():
+    if not components.main_hub():
         return
     try:
         await delivery.phone({"op": "notify", "title": row["title"], "text": " ".join(text.split())[:PING_CHARS], "label": "schedule"})
@@ -423,7 +434,7 @@ def take_up(now=None):
             _set_run(client_id, state="failed" if row["attempt"] else "did_not_run", error=CUT_OFF, finished=now, next_try=None)
         elif row["state"] == "retry":
             if not wanted(row):
-                _move(client_id, ("retry",), state="did_not_run", error="it was paused or deleted", finished=now, next_try=None)
+                _move(client_id, ("retry",), state="did_not_run", error=WHY["paused"], finished=now, next_try=None)
             elif (row["next_try"] or 0) <= now and _move(client_id, ("retry",), state="running", next_try=None):
                 launch(client_id)
         elif row["state"] == "running":
@@ -515,7 +526,7 @@ def _sync():
         if not row["own"] and row["state"] == "retry" and client_id not in seen:
             # The service was still trying it when its schedule was deleted, and speaks of it no more.
             moved = _write("UPDATE schedule_runs SET state = 'did_not_run', error = ?, next_try = NULL, finished = ?"
-                           " WHERE client_id = ? AND own = 0", ("it was deleted", time.time(), client_id)) == 1 or moved
+                           " WHERE client_id = ? AND own = 0", (WHY["deleted"], time.time(), client_id)) == 1 or moved
     _read.update(at=time.time(), ok=True, error="")
     if moved:
         changed()
@@ -531,7 +542,7 @@ def _import(each, held):
         state = "retry"
     if state is None or held is not None and held["own"]:
         return False
-    error = "it came too late to run" if each.get("stale") else "it was cancelled" if each["status"] == "cancelled" else each["error"] or ""
+    error = WHY["too_late"] if each.get("stale") else "it was cancelled" if each["status"] == "cancelled" else each["error"] or ""
     next_try = each["next_attempt_at"] if state == "retry" else None
     if held is not None:
         if (held["state"], held["error"] or "", held["next_try"]) == (state, error[:ERROR_CHARS], next_try):
@@ -567,7 +578,8 @@ def public_run(row, whole=False):
            "missed": row["missed"], "lands": row["options"].get("lands") or "room", "message": row["reply_id"]}
     reply = str(row["reply"] or "")
     if whole:
-        return {**out, "text": row["text"], "reply": reply, "steps": row["steps"], "model": row["model"] or ""}
+        return {**out, "text": row["text"], "reply": reply, "model": row["model"] or "",
+                "steps": [{"step": step, "tool": events.plain_step(step)} for step in row["steps"]]}
     return {**out, "reply": " ".join(reply.split())[:200]}
 
 
@@ -592,8 +604,45 @@ def listing():
     rows.sort(key=lambda row: (row["status"] == "paused", row.get("next_due_utc") is None, row.get("next_due_utc") or "", row["id"]))
     here = components.main_hub()
     return {"schedules": [public(row, last.get(row["id"])) for row in rows], "runs": history(),
-            "timezone": owner.zone_name(), "writable": here and _read["ok"], "error": _read["error"] if here else "",
+            "ideas": ideas(rows), "timezone": owner.zone_name(), "writable": here and _read["ok"], "error": _read["error"] if here else "",
             "now": time.time()}
+
+
+def ideas(rows, now=None):
+    """Ready-made schedules for someone with few of his own, from the parts of the hub that are on."""
+    if sum(row["kind"] in KINDS and row["recurrence"] != "none" for row in rows) >= FEW:
+        return []
+    taken = {title_of(options_of(row.get("options")), row["text"]).lower() for row in rows}
+    today = (now or dt.datetime.now(owner.zone())).date()
+    found = []
+    for idea in IDEAS:
+        said = IDEA_WORDS[idea["id"]]
+        if said["title"].lower() in taken or idea["part"] and not components.on(idea["part"]):
+            continue
+        due = idea["at"]
+        if idea["day"] is not None:
+            due = f"{today + dt.timedelta(days=(idea['day'] - today.weekday() - 1) % 7 + 1)}T{idea['at']}"
+        found.append({"id": idea["id"], "kind": "task", **said, "due": due, "repeat": idea["repeat"]})
+    return found
+
+
+def _time(due, repeat):
+    """The time to hand the service. Only a cron or manual one comes without."""
+    due = _plain(str(due or "").strip())
+    if not due and repeat != "manual" and not repeat.startswith("cron"):
+        raise Problem(400, "it needs a time")
+    return due or "now"
+
+
+def coming(due, repeat="none", count=3, number=None):
+    """The next times a time and a cadence come to, before anything is set, or what a change of schedule number would
+    come to. Raises Problem."""
+    repeat = _plain(str(repeat or "none").strip())
+    argv = ["when", f"--repeat={repeat}", f"--count={int(count)}"]
+    if number is None:
+        return _tell([*argv, "--", _time(due, repeat)])["result"]
+    due = _plain(str(due or "").strip())
+    return _tell([*argv, f"--id={int(number)}", *(["--", due] if due else [])])["result"]
 
 
 def history(schedule=None, before=None, limit=50):
@@ -668,9 +717,7 @@ def create(kind, text, due="", repeat="none", source="app", **options):
     if kind not in KINDS:
         raise Problem(400, "kind must be message or task")
     repeat = _plain(str(repeat or "none").strip())
-    due = _plain(str(due or "").strip()) or ("now" if repeat == "manual" or repeat.startswith("cron") else "")
-    if not due:
-        raise Problem(400, "it needs a time")
+    due = _time(due, repeat)
     kept = {name: value for name, value in _checked(options).items() if value not in ("", None)}
     return _after(_tell(["add", f"--{kind}", f"--repeat={repeat}", f"--options={json.dumps(kept)}", f"--source={source}",
                          "--", due, _words(text)]))
@@ -719,5 +766,5 @@ def act(number, verb):
     if verb in ("pause", "delete"):
         for row in _runs("schedule = ? AND own = 1 AND state IN ('waiting', 'retry')", (number,)):
             _move(row["client_id"], ("waiting", "retry"), state="did_not_run", finished=time.time(), next_try=None,
-                     error="it was paused" if verb == "pause" else "it was deleted")
+                  error=WHY["paused" if verb == "pause" else "deleted"])
     return done

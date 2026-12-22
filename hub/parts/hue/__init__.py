@@ -12,4 +12,5 @@ PART = Part(
     modules=("lights",),
     tools=TOOLS,
     doc="docs/setup.md",
+    keys=("hue_bridge_ip", "hue_app_key"),
 )

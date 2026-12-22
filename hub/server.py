@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field, StrictBool, ValidationError
 from starlette.background import BackgroundTask
 
 from . import deliver as delivery
+from . import brainroutes, settingsroutes
 from . import offline
 from . import answering as answering_mod
 from . import replies
@@ -25,8 +26,9 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, changes, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, textplace, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wakeup, watch, wordtap
-from . import artifacts, backup, confirmwords, cues, fleet, transcripts
+from . import accent, agent, answers, answerwindow, autoship, brains, busy, camera, cardwords, character, checkins, choices, claudeauth, closing, coach, components, cutoffs, db, devices, events, feelings, files, fleetview, flights, furigana, grams, hearing, hooknames, hue, interview, intro, jev, llm, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standby, standing, stt, sumup, t3link, t3settle, t3threads, tasks, textplace, threads, tts, usage, voicetimes, waiting, wakepack, wordtap
+from . import backup, confirmwords, cues, fleet, transcripts
+from . import artifacts, notices
 from . import owner
 from . import parts
 from . import streamer
@@ -35,9 +37,9 @@ from . import heard as heard_place
 from . import followup
 from . import voiced as voiced_lines
 from . import green
-from . import livewords
+from . import liveturns, livewords
 from . import origin as origin_mod
-from .modules import purchase
+from . import turnroutes
 from . import settings as app_settings
 from . import context as history_context
 from .config import get_config
@@ -46,7 +48,6 @@ from .web import desk_caller, for_desk, require_api_token, require_token
 logger = logging.getLogger(__name__)
 
 DB_PATH = os.environ.get("DIABLO_HUB_DB", os.path.expanduser("~/diablo-hub/diablo.db"))
-PLACEHOLDER_TOKENS = {"", "CHANGE_ME", "..."}
 MAIN_SOURCES = db.MAIN_SOURCES
 
 app = FastAPI(title="Diablo hub")
@@ -59,6 +60,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.include_router(brainroutes.router)
+app.include_router(settingsroutes.router)
+app.add_exception_handler(settingsroutes.RequestValidationError, settingsroutes.refused_body)
 
 
 @app.middleware("http")
@@ -505,7 +509,7 @@ def ping_interval(value: Optional[int]) -> int:
 
 
 @app.get("/v1/events")
-async def event_stream(token: Optional[str] = None, ping: Optional[int] = None, x_diablo_token: Optional[str] = Header(default=None)):
+async def event_stream(token: Optional[str] = None, ping: Optional[int] = None, text: bool = False, x_diablo_token: Optional[str] = Header(default=None)):
     token = x_diablo_token or token
     caller = devices.authorized(token)
     if caller is None:
@@ -513,6 +517,8 @@ async def event_stream(token: Optional[str] = None, ping: Optional[int] = None, 
     desk = desk_caller(caller)
     q: asyncio.Queue = asyncio.Queue()
     _subs.add(q)
+    if text:
+        events.readers.add(q)
     every = ping_interval(ping)
 
     async def gen():
@@ -538,8 +544,12 @@ async def event_stream(token: Optional[str] = None, ping: Optional[int] = None, 
                     yield ": ping\n\n"
         finally:
             _subs.discard(q)
+            events.readers.discard(q)
 
     return StreamingResponse(closing.cut(gen()), media_type="text/event-stream")
+
+
+app.include_router(turnroutes.router(require_token, lambda caller, value: for_desk(caller, value)))
 
 
 @app.get("/v1/health")
@@ -830,7 +840,7 @@ def standby_changes(after: int, mark: int, caller: dict = Depends(require_token)
     if closing.closing():
         return JSONResponse({"detail": "restarting"}, status_code=503,
                             headers={"Retry-After": "60", standby.RESTARTING_HEADER: "1"})
-    found = changes.delta(after, mark)
+    found = db.changes_since(after, mark)
     if found is None:
         return JSONResponse({"detail": "take a whole copy"}, status_code=409)
     return Response(json.dumps(found), media_type="application/json")
@@ -1192,6 +1202,7 @@ def desk_is_shut(origin):
     return bool(lockguard.kind_of(origin)) and streamer.on() or lockguard.for_turn(origin).restricted
 
 
+@liveturns.closing
 async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, *, arrived, text, attached,
                     section, source, edited, again, question, replied=None, beside=None, on_intro=None, on_cover=None):
     """The turn itself, once run_chat knows the request is good and holds its client id."""
@@ -1229,6 +1240,9 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         offered = await proactive_turn(text, body, source, caller, to)
         if offered is not None:
             return offered
+        confirmed = await card_turn(text, body, source, caller, to)
+        if confirmed is not None:
+            return confirmed
         if to is None or questions.theirs(proactive.pending_offer(), to):
             proactive.withdraw()
     if picking is None and question is None and edited is None and not attached and replied is None and not body.continues and not body.caught and beside is None:
@@ -1282,7 +1296,9 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         user_id = db.add_message(source, "user", text, with_origin(meta_in))
     withdrawn = []
     if edited is not None:
-        withdrawn = [m["id"] for m in db.section_messages(section["id"], edited["id"] - 1, 500, MAIN_SOURCES) if m["id"] < user_id]
+        # An answer given again is newer than the lines after its question, and goes only with its question.
+        withdrawn = [m["id"] for m in db.section_messages(section["id"], edited["id"] - 1, 500, MAIN_SOURCES)
+                     if m["id"] < user_id and not (isinstance((m["meta"] or {}).get("question"), int) and m["meta"]["question"] < edited["id"])]
     origin, notes = devices.origin_for(caller, source, voice_host(caller, body.host), body.client), None
     shown = origin_mod.bracket(origin, came)
     back_line = origin_mod.reply_line(came)
@@ -1322,11 +1338,10 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         file_notes, file_images = files.for_turn(attached, text)
         notes = list(notes or []) + file_notes
         images = images + file_images
-    where = {"kind": "turn", "section": section["id"], "source": source}
-    publish(dict(where, state="thinking"))
+    live = liveturns.Live(section["id"], source, body.client_id, user_id, persona)
 
     async def on_step(label):
-        publish(dict(where, state="doing", step=label, tool=events.plain_step(label)))
+        live.step(label)
         if on_work is not None and source == "voice":
             await on_work(label)
 
@@ -1352,6 +1367,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
                                 **({"needs": ("artifacts",)} if beside is not None else {}),
                                 **({"answers": answering or aloud} if answering is not None or aloud is not None else {}),
                                 **({"on_say": early} if early else {}),
+                                **({"on_text": live.writer} if live.writer is not None else {}),
                                 **({"on_brain": beat} if beat else {}),
                                 **({"desktop": await with_threads(said, body.desktop)} if body.desktop and source == "voice" else {}))
     except Exception:
@@ -1360,23 +1376,21 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
             db.delete_message(user_id)
         if answering is not None:
             questions.reopen(answering)
-        publish(dict(where, state="failed"))
         raise HTTPException(status_code=502, detail="the agent failed")
     except BaseException:
         if answering is not None:
             questions.reopen(answering)
-        publish(dict(where, state="failed"))
         raise
     if turn.folded is not None:
         reply_id = await turn.folded.reply()
         turn.line.stored(reply_id)
-        publish(dict(where, state="done", id=reply_id))
+        live.end("done", id=reply_id)
         return folded_out(db.get_message(user_id), section, reply_id)
     if answering is not None and turn.error and not turn.text.strip():
         questions.reopen(answering)
     if again is not None and turn.error and not turn.text.strip():
-        publish(dict(where, state="failed"))
         raise HTTPException(status_code=502, detail=f"the agent failed: {turn.error[:200]}")
+    keep_cut_off(turn, live)
     reply = turn.text.strip() or (f"That failed: {turn.error[:400]}" if turn.error else agent.FALLBACK)
     intro_said = gate.said if gate is not None else ""
     said_early = list(turn.said) if early else []
@@ -1392,8 +1406,12 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         meta["act"] = turn.act
     if turn.error == "stopped":
         meta["stopped"] = True
+    elif turn.error and not turn.text.strip():
+        meta["failed"] = True
     if turn.steps:
         meta["steps"] = [{"step": step, "tool": events.plain_step(step)} for step in turn.steps[:STEPS_KEPT]]
+    if live.notes:
+        meta["notes"] = list(live.notes)
     if turn.threads:
         meta["threads"] = turn.threads
     if again is not None:
@@ -1410,7 +1428,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     if again is not None:
         db.supersede([again["id"]], reply_id)
     db.supersede(withdrawn, user_id)
-    publish(dict(where, state="failed" if turn.error and not turn.text.strip() else "done", id=reply_id))
+    live.end("failed" if turn.error and not turn.text.strip() else "done", id=reply_id)
     out = {
         "reply": reply,
         **cued("expressive", reply),
@@ -1445,6 +1463,17 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     if answering is not None:
         out["answered"] = answering["id"]
     return out
+
+
+def keep_cut_off(turn, live):
+    """What he had written of a typed reply that was cut off: his Stop makes it the reply, and a reply that
+    broke off keeps it beside its steps."""
+    if live.writer is None or not turn.error or turn.text.strip():
+        return
+    if turn.error == "stopped":
+        turn.text = live.writer.left()
+    else:
+        live.writer.aside()
 
 
 def intro_gate(on_intro, on_brain, source, persona_asked, answering, question, text, persona, aloud=None, before=None):
@@ -1705,8 +1734,8 @@ async def interview_turn(text, body, source, section, found=None):
         out["say"] = found["say"]
     if found["done"]:
         task = asyncio.create_task(interview.finish(item["id"]))
-        _pushes.add(task)
-        task.add_done_callback(_pushes.discard)
+        _loops.add(task)
+        task.add_done_callback(_loops.discard)
     return out
 
 
@@ -1798,7 +1827,8 @@ async def proactive_turn(text, body, source, caller=None, to=None):
     persona he said the line to: a yes to one of them never takes the other one's offer."""
     found = proactive.pending_offer()
     if found is None or not questions.theirs(found, to) or \
-            any(questions.stamp(q) > questions.stamp(found) for q in answering_mod.open_in(brains.MAIN) if questions.theirs(q, to)):
+            any(questions.stamp(q) > questions.stamp(found) for q in answering_mod.open_in(brains.MAIN) if questions.theirs(q, to)) or \
+            answering_mod.newer_card(found, to):
         return None
     choice = proactive.reply_for(found, text)
     if choice is None:
@@ -1811,6 +1841,18 @@ async def proactive_turn(text, body, source, caller=None, to=None):
         return None
     persona = personas.spoke(checkins.persona_of(found))
     return dict(out, backend="proactive", threads=[], persona=persona)
+
+
+async def card_turn(text, body, source, caller=None, to=None):
+    """A short yes or no to a card the hub acts on itself (questions.TAKERS), the way a tap on it is. None for any other line."""
+    found, choice = await asyncio.to_thread(answering_mod.card_said, text, to)
+    if found is None or not await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
+        return None
+    try:
+        out = await delivery.answer_action(found, [choice], "", source, body.client_id, origin=LINE_ORIGIN.get())
+    except questions.Problem as problem:
+        raise HTTPException(status_code=problem.status, detail=problem.detail)
+    return dict(out, backend=found["action"]["kind"], threads=[], persona=personas.spoke(found.get("persona")))
 
 
 async def reminder_turn(text, body, source, caller=None):
@@ -2173,14 +2215,29 @@ def in_section(message, section_id):
 
 
 def joined_lines(reply, section_id):
-    """What he said while a reply was being worked on that the reply answers too (hub/followup.py)."""
+    """What he said while a reply was being worked on that the reply answers too (hub/followup.py). A reply
+    that is an answer again covers what the first one did."""
+    ids = {reply["id"]}
+    while isinstance((reply["meta"] or {}).get("regenerates"), int) and reply["meta"]["regenerates"] not in ids:
+        earlier = db.get_message(reply["meta"]["regenerates"])
+        if earlier is None:
+            break
+        reply = earlier
+        ids.add(reply["id"])
     rows = db.section_messages(section_id, 0, 50, MAIN_SOURCES, before=reply["id"])
-    return [m for m in rows if m["role"] == "user" and (m["meta"] or {}).get("answered_by") == reply["id"]]
+    return [m for m in rows if m["role"] == "user" and (m["meta"] or {}).get("answered_by") in ids]
 
 
 def asked_before(reply, section_id):
-    """The question a reply answered: his newest message in the section before it, or the one before the
-    lines that joined it."""
+    """The question a reply answered: the line it was sent for, else his newest message in the section
+    before it, or the one before the lines that joined it."""
+    meta = reply["meta"] or {}
+    sent_for = db.get_message(meta["question"]) if isinstance(meta.get("question"), int) else None
+    if sent_for is None and meta.get("client_id") is not None:
+        # A line he sent while this one was worked on is newer, and is not the question.
+        sent_for = db.by_client_id(meta["client_id"], section_id)[0]
+    if sent_for is not None and sent_for["role"] == "user" and in_section(sent_for, section_id):
+        return sent_for
     joined = {m["id"] for m in joined_lines(reply, section_id)}
     rows = db.section_messages(section_id, 0, 50, MAIN_SOURCES, before=reply["id"])
     return next((m for m in reversed(rows) if m["role"] == "user" and m["id"] not in joined), None)
@@ -2339,16 +2396,16 @@ def history_out(m):
 
 @app.get("/v1/history")
 def history(before: int = 0, after: int = 0, limit: int = HISTORY_PAGE, q: str = "", channel: str = "",
-            persona: str = "", caller: dict = Depends(require_token)):
+            persona: str = "", section: str = "", caller: dict = Depends(require_token)):
     """Everything he said on every channel and every reply, one page at a time, oldest first
     within the page. `before` is the oldest id already shown, `more` says older ones remain.
     `after` is the newest id shown: only newer lines come back, and no channel counts. `persona`
-    keeps one persona's turns; every line says whose it is."""
+    keeps one persona's turns; every line says whose it is. `section` keeps one section's lines."""
     limit = max(1, min(limit, 200))
     sources = tuple(dict.fromkeys(x.strip() for x in channel.split(",") if x.strip()))[:12]
     hidden = tuple(s["id"] for s in sections.all_sections() if s.get("deleted"))
     rows = db.history(max(0, before), limit + 1, q.split()[:12], sources, after=max(0, after), hidden_sections=hidden,
-                      persona=personas.valid(persona))
+                      persona=personas.valid(persona), section=section)
     more = len(rows) > limit
     rows = rows[1:] if more and after > 0 else rows[:limit]
     body = {"messages": [history_out(m) for m in reversed(rows)], "more": more, "now": time.time()}
@@ -2623,16 +2680,7 @@ async def phone_command_send(request: Request, _: dict = Depends(require_token))
         spec, wait = modules.phone.parse_request(body)
     except modules.phone.CommandError as error:
         raise HTTPException(status_code=400, detail=str(error))
-    return await phone_send(spec, wait, checked=True)
-
-
-async def phone_send(spec, wait=bedtime.WAIT_S, checked=False):
-    """Queues a spec for the phone, tells it over the event stream, and waits for its answer."""
-    queue = modules.phone.queue
-    record = queue.add(spec if checked else modules.phone.validate_spec(spec))
-    publish({"kind": "phone_command", "id": record["id"], "spec": record["spec"], "expires": record["expires"]})
-    record = await queue.wait(record["id"], wait)
-    return queue.answer(record)
+    return await modules.phone.send(spec, wait, checked=True)
 
 
 @app.get("/v1/phone/commands")
@@ -2836,7 +2884,7 @@ async def chat_completions(request: Request, caller: dict = Depends(require_api_
         raise HTTPException(status_code=400, detail="messages must be a non-empty list")
     requested = str(body.get("rank") or "").strip() or str(body.get("model") or "").strip()
     try:
-        brain = llm.resolve_brain(requested)
+        brain = llm.resolve_brain(requested) if requested or brains.backend() != "api" else llm.chosen()
     except llm.LLMError as error:
         raise HTTPException(status_code=400, detail=str(error))
     if body.get("stream"):
@@ -3125,52 +3173,8 @@ async def notify(body: NotifyIn, _: None = Depends(require_token)):
     if not text:
         raise HTTPException(status_code=400, detail="empty text")
     kind = " ".join(body.kind.split())[:24] or "report"
-    if kind == "reminder" and not body.passed and duereminders.parse_client(body.client_id) and not standby.is_standby() \
-            and duereminders.entry(body.client_id) is None:
-        what = await asyncio.to_thread(wakeup.intercept, body.client_id, text, body.home_only, body.origin)
-        if what == "drop":
-            return {"ok": True, "id": None, "telegram": False, "repeat": False, "skipped": "he was already up"}
-        if what == "hold":
-            return {"ok": True, "id": None, "telegram": False, "repeat": False, "asleep": True}
-    return await _notify(body, text, kind)
-
-
-async def _release_held(item):
-    """A reminder the wake routine held while he slept goes out the way it would have when it came due. An answer
-    of held (only for when he is home, and he is out) keeps it with the routine for later."""
-    body = NotifyIn(text=item["text"], kind="reminder", origin=item.get("origin") or "", client_id=item["client_id"],
-                    home_only=bool(item.get("home_only")))
-    return await _notify(body, body.text.strip(), "reminder")
-
-
-async def _notify(body, text, kind):
-    if kind == "reminder" and checkins.creatine_reminder(text) and await asyncio.to_thread(checkins.creatine_done):
-        logger.info("a creatine reminder stayed quiet: he took it today")
-        return {"ok": True, "id": None, "telegram": False, "repeat": False, "skipped": checkins.TAKEN_WHY}
-    due = None
-    if kind == "reminder" and duereminders.parse_client(body.client_id):
-        if body.home_only and not body.passed and duereminders.entry(body.client_id) is None:
-            found = await asyncio.to_thread(athome.look)
-            changed = await asyncio.to_thread(duereminders.called_off, body.client_id)
-            if changed == "cancelled" or (found["state"] != athome.HOME and changed != "anywhere"):
-                return {"ok": True, "id": None, "telegram": False, "repeat": False, "held": True, "why": found["why"],
-                        "retry_s": athome.RETRY_S.get(found["state"], athome.RETRY_S[athome.UNKNOWN])}
-        due = await asyncio.to_thread(duereminders.arrive, body.client_id, text, at_home=body.home_only,
-                                      late=body.passed)
-        if duereminders.skipped(due):
-            return {"ok": True, "id": None, "telegram": False, "repeat": False, "skipped": due["why"]}
-        text = duereminders.as_now(due, text) if due else text
-    block = (await asyncio.to_thread(duereminders.question_block, due)) if due else None
-    done = await delivery.deliver(text, kind, objects=[block] if block else None, origin=body.origin,
-                                  client_id=body.client_id)
-    if due is not None and not standby.is_standby():
-        pushing = asyncio.create_task(duereminders.push(body.client_id, phone_send))
-        _pushes.add(pushing)
-        pushing.add_done_callback(_pushes.discard)
-    return {"ok": True, "id": done["id"], "telegram": done["telegram"], "repeat": done["repeat"]}
-
-
-_pushes = set()
+    return await notices.send(notices.Notice(text=text, kind=kind, origin=body.origin, client_id=body.client_id,
+                                             home_only=body.home_only, passed=body.passed, mirror=standby.is_standby()))
 
 
 @app.get("/v1/facts")
@@ -3291,37 +3295,6 @@ def read_profile(_: None = Depends(require_token)):
     if profile is None:
         raise HTTPException(status_code=404, detail="no profile")
     return profile
-
-
-class BrainIn(BaseModel):
-    backend: Optional[str] = None
-    model: Optional[str] = None
-    effort: Optional[str] = None
-
-
-@app.get("/v1/brain")
-def read_brain(_: None = Depends(require_token)):
-    return {
-        "backend": brains.backend(),
-        "model": brains.model_for(brains.backend()),
-        "effort": brains.effort(),
-        "router": brains.backend() == "claude" and brains.route.enabled(),
-        "describe": brains.describe(),
-    }
-
-
-@app.put("/v1/brain")
-async def write_brain(body: BrainIn, _: None = Depends(require_token)):
-    if body.backend:
-        if body.backend not in brains.BACKENDS:
-            raise HTTPException(status_code=400, detail=f"backend must be one of {', '.join(brains.BACKENDS)}")
-        app_settings.set_setting("brain.backend", body.backend)
-    if body.model:
-        key = "brain.claude.model" if brains.backend() == "claude" else "llm_model"
-        app_settings.set_setting(key, body.model)
-    if body.effort:
-        app_settings.set_setting("brain.claude.effort", body.effort)
-    return read_brain(None)
 
 
 class StopIn(BaseModel):
@@ -3940,27 +3913,6 @@ async def ears_duck(body: EarsDuckIn, caller: dict = Depends(require_token)):
     return {"ok": True, "keep_up": body.keep_up}
 
 
-EVENT_KINDS = {"wake": "wake", "autoship": "autoship", "restart": "restart"}
-
-
-async def deliver(text, watched):
-    """A turn the hub started itself, like a T3 event: delivered to the app (hub/deliver.py), with any
-    question it asked hung under the stored message, so every app draws its card. A web chat's event
-    also stays in that chat."""
-    conv = watched.get("conv") or brains.MAIN
-    kind = EVENT_KINDS.get(watched.get("thread_id"), "t3")
-    asked = [block for q in reversed(questions.unlinked(conv)) for block in questions.blocks_of(q)]
-    text = questions.put(text, asked)
-    if conv.startswith("web-"):
-        chat_id = conv[4:]
-        db.add_message("api", "assistant", text, {"chat": chat_id, "t3_event": watched["thread_id"],
-                                                  **({"objects": asked} if asked else {})})
-        publish({"kind": "message", "chat": chat_id, "role": "assistant"})
-        await delivery.deliver(text, kind)
-        return
-    await delivery.deliver(text, kind, objects=asked or None)
-
-
 # The fleet phone app posts its reports here and listens on /api/events for {"cmd":"report"}.
 # Open on the tailnet like the old viewer was, since the app sends no token; nothing here reads location back out.
 _phone_streams = set()
@@ -4041,6 +3993,9 @@ parts.mount(app, [Depends(require_token)])
 parts.check()
 
 
+_loops = set()
+
+
 @app.on_event("startup")
 async def on_startup():
     db.init(DB_PATH)
@@ -4066,76 +4021,26 @@ async def on_startup():
         app.mount("/app", StaticFiles(directory=web_dir, html=True), name="app")
     if devices.weak_master():
         logger.warning("hub_token is shorter than 32 characters; replace it with a long random value")
-    on = components.on
     logger.info("components on: %s", ", ".join(components.active()))
     if not os.environ.get("DIABLO_FLEET") and fleet.hosts():
         logger.warning("DIABLO_FLEET is not set: the fleet is only what the older keys name (docs/components.md)")
-    if selfrestart.under_systemd() and on("autoship"):
-        asyncio.create_task(autoship.run(deliver))
     if waiting.on_question not in questions.listeners:
         questions.listeners.append(waiting.on_question)
-    delivery.phone = phone_send
-    for run in parts.loops(standby.is_standby(), on):
-        asyncio.create_task(run())
-    if standby.is_standby():
-        standby.load()
-        asyncio.create_task(standby.run(MAIN_SOURCES))
+    mirror = standby.is_standby()
+    keep = [run() for run in parts.loops(mirror, components.on)]
+    if mirror:
         logger.warning("standby hub for %s: no Telegram bot, no T3 watchers", standby.primary_url())
-        return
-    if choices.on_question not in questions.listeners:
-        questions.listeners.append(choices.on_question)
-    if duereminders.on_question not in questions.listeners:
-        questions.listeners.append(duereminders.on_question)
-    threads.busy = lambda: brains.any_busy() or selfrestart.ears_view()["state"] in EARS_BUSY or bool(selfrestart.ears_elsewhere(busy=EARS_BUSY))
-    asyncio.create_task(threads.migrate())
-    asyncio.create_task(transcripts.run())
-    asyncio.create_task(backup.run())
-    asyncio.create_task(watch.run(deliver))
-    if on("t3"):
-        asyncio.create_task(watch.keep_links())
-        asyncio.create_task(t3threads.run())
-    asyncio.create_task(selfrestart.announce(deliver))
-    asyncio.create_task(sweep_questions())
-    if on("desktop"):
-        asyncio.create_task(proactive.run())
-        asyncio.create_task(interview.run())
-        asyncio.create_task(checkins.run())
-    if on("meals"):
-        asyncio.create_task(modules.meals.sorter())
-    if on("health"):
-        asyncio.create_task(modules.mealsync.run())
-    if on("reminders"):
-        asyncio.create_task(duereminders.run(phone_send))
-    if on("phone"):
-        asyncio.create_task(bedtime.run(phone_send))
-        asyncio.create_task(wakeup.run(phone_send, _release_held))
-    if on("practice"):
-        asyncio.create_task(practice.run())
-    if on("purchases"):
-        asyncio.create_task(purchase.run())
-    if on("selftest"):
-        from . import selftest
-
-        asyncio.create_task(selftest.run(delivery.deliver))
-    if on("spendwatch"):
-        from . import spendwatch
-
-        asyncio.create_task(spendwatch.run(delivery.deliver))
-    if on("mail"):
-        from . import mailbox, mailnews
-
-        mailbox.start()
-        asyncio.create_task(mailnews.run())
-    if on("mailcodes"):
-        from . import mailcodes
-
-        asyncio.create_task(mailcodes.run())
-    cfg = get_config()
-    token = app_settings.get("telegram_bot_token") or str(cfg.get("telegram_bot_token") or "")
-    if token in PLACEHOLDER_TOKENS or not on("telegram"):
-        logger.warning("no telegram bot, running api only")
-        return
-    asyncio.create_task(_run_bot(cfg, token))
+    else:
+        if choices.on_question not in questions.listeners:
+            questions.listeners.append(choices.on_question)
+        if duereminders.on_question not in questions.listeners:
+            questions.listeners.append(duereminders.on_question)
+        threads.busy = lambda: brains.any_busy() or selfrestart.ears_view()["state"] in EARS_BUSY or bool(selfrestart.ears_elsewhere(busy=EARS_BUSY))
+        keep += [threads.migrate(), threads.link_all(), transcripts.run(), grams.run(db._reading), backup.run(), tasks.run(), selfrestart.announce(delivery.event), sweep_questions()]
+    for loop in keep:
+        task = asyncio.create_task(loop)
+        _loops.add(task)
+        task.add_done_callback(_loops.discard)
 
 
 async def sweep_questions(every=30):
@@ -4145,12 +4050,3 @@ async def sweep_questions(every=30):
         except Exception:
             logger.exception("question sweep failed")
         await asyncio.sleep(every)
-
-
-async def _run_bot(cfg, token):
-    try:
-        from . import bot
-
-        await bot.start_bot(cfg, token)
-    except Exception:
-        logger.exception("telegram bot failed, api keeps running")

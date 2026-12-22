@@ -1,4 +1,5 @@
-from ...part import Loop, Part, setting
+from ...part import Loop, Part, Row, setting
+from .settings import SETTINGS
 from .tools import TOOLS
 
 PART = Part(
@@ -11,6 +12,13 @@ PART = Part(
     modules=("phone",),
     tools=TOOLS,
     packs=("phone",),
-    loops=(Loop("bedtime"), Loop("wake-up")),
+    loops=(Loop("bedtime", "...bedtime:run"), Loop("wake-up", "...wakeup:run")),
+    hooks={"reminder": "...wakeup:due", "phone command": "...modules.phone:send"},
+    settings=SETTINGS,
     doc="docs/phone.md",
+    page=(
+        Row("bedtime.reading", "speaks", "Bedtime reminder"),
+        Row("wake.routine", "speaks", "Wakes you up"),
+    ),
+    keys=("bedtime", "wake", "phone"),
 )

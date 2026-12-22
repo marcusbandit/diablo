@@ -1248,12 +1248,64 @@ def status():
 _loop = Loop()
 
 
-async def run(send):
+_pushes = set()
+
+
+async def notice(told):
+    """What the hub asks before it tells him something (hub/notices.py). A reminder may be held while he sleeps,
+    be done already, wait until he is home or be past its moment. One that goes out gets its card and pings the phone."""
+    from . import checkins, parts
+
+    if told.kind != "reminder":
+        return None
+    ours = parse_client(told.client_id)
+    first = bool(ours) and not told.passed and entry(told.client_id) is None
+    if first and not told.mirror and not told.again:
+        for hook in parts.hooks("reminder"):
+            answer = await hook(told)
+            if answer is not None:
+                return answer
+    if checkins.creatine_reminder(told.text) and await asyncio.to_thread(checkins.creatine_done):
+        logger.info("a creatine reminder stayed quiet: he took it today")
+        return {"skipped": checkins.TAKEN_WHY}
+    if not ours:
+        return None
+    if told.home_only and first:
+        from . import athome
+
+        found = await asyncio.to_thread(athome.look)
+        changed = await asyncio.to_thread(called_off, told.client_id)
+        if changed == "cancelled" or (found["state"] != athome.HOME and changed != "anywhere"):
+            return {"held": True, "why": found["why"], "retry_s": athome.RETRY_S.get(found["state"], athome.RETRY_S[athome.UNKNOWN])}
+    due = await asyncio.to_thread(arrive, told.client_id, told.text, at_home=told.home_only, late=told.passed)
+    if skipped(due):
+        return {"skipped": due["why"]}
+    if due:
+        told.text = as_now(due, told.text)
+        block = await asyncio.to_thread(question_block, due)
+        if block:
+            told.objects.append(block)
+    if due is not None and not told.mirror:
+        told.then.append(lambda: _ping_soon(told.client_id))
+    return None
+
+
+def _ping_soon(client_id):
+    from .modules import phone
+
+    pushing = asyncio.create_task(push(client_id, phone.send))
+    _pushes.add(pushing)
+    pushing.add_done_callback(_pushes.discard)
+
+
+async def run():
     """What the hub starts: the desk look and the phone's second tries side by side, so a ping that waits
-    on the phone never holds up a line. send queues a command for the phone."""
+    on the phone never holds up a line."""
+    from .modules import phone
+
     await asyncio.gather(
         every_tick(lambda: asyncio.to_thread(_loop.tick), "due reminder look failed"),
-        every_tick(lambda: ping_again(send), "could not ping the phone again"))
+        every_tick(lambda: ping_again(phone.send), "could not ping the phone again"))
 
 
 async def every_tick(look, failed):
