@@ -15,7 +15,7 @@ import html
 import logging
 import re
 
-from . import cues, db, doors, events, parts, questions, sections, standing, tasks
+from . import cues, db, events, parts, questions, sections, standing, tasks
 
 logger = logging.getLogger(__name__)
 
@@ -79,11 +79,10 @@ def store(text, kind, objects=None, client_id=None, source=SOURCE, meta=None):
 
 async def event(text, watched):
     """A turn the hub started itself, of the kind `watched` names: delivered to the app, with any question it asked hung
-    under the stored message, so every app draws its card. A web chat's event also stays in that chat. The cards of a room with
-    several assistants stay there."""
+    under the stored message, so every app draws its card. A web chat's event also stays in that chat."""
     conv = watched.get("conv") or questions.MAIN
     kind = watched.get("kind") or "report"
-    asked = [] if doors.room(conv) else [block for q in reversed(questions.unlinked(conv)) for block in questions.blocks_of(q)]
+    asked = [block for q in reversed(questions.unlinked(conv)) for block in questions.blocks_of(q)]
     text = questions.put(text, asked)
     if conv.startswith("web-"):
         chat_id = conv[4:]

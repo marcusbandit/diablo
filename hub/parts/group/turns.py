@@ -58,15 +58,16 @@ async def say(text, origin, source="web", client=""):
 
 
 async def answers(line, named):
-    """Records his line as the answer when it answers a card of an assistant here. A name in it leaves only the cards of that one,
-    and with cards of several open a line that names none of them answers none. A locked desk answers nothing that matters."""
-    waiting = questions.pending(CONV)
+    """Records his line as the answer when it answers a card he could see here when he wrote it. A name in it leaves only the cards of
+    that one, and with cards of several open a line that names none of them answers none. A locked desk answers nothing that matters."""
+    shown = {which for which, at in lines.cards().items() if at <= line.at}
+    waiting = [each for each in questions.pending(CONV) if each["id"] in shown]
     asked = {questions.whose(each) for each in waiting} & {each.id for each in named or members.listed()}
     if len(asked) != 1:
         return
     said = members.said(line.text, members.listed())
-    found, verdict = await answering.match(CONV, said, window=asked.pop(), before=line.at)
-    if found is None:
+    found, verdict = await answering.match(CONV, said, window=asked.pop())
+    if found is None or found["id"] not in shown:
         return
     if verdict.answers and await hisline.may_answer(found, line.origin):
         done = await asyncio.to_thread(answering.record, found, verdict, said, line.source)
@@ -97,33 +98,37 @@ async def answered(question, choices, text, source, always, origin):
 
 def begin(line):
     _waiting.append(line)
-    if now["task"] is None or now["task"].done():
-        now["task"] = brains.background(work())
+    go()
     tell()
+
+
+def go():
+    if _waiting and (now["task"] is None or now["task"].done()):
+        now["task"] = brains.background(work())
 
 
 async def stop():
     """Ends what they are writing and all that waits. A line he wrote while it ended is answered."""
     await halt()
-    if _waiting:
-        now["task"] = brains.background(work())
+    go()
     tell()
 
 
 async def clear():
     """Empties the room, with the cards nobody would see any more."""
     await halt()
+    while now["task"] is not None:
+        await halt()
     _waiting.clear()
     withdraw()
     lines.clear()
     tell()
 
 
-def withdraw(who=None, unseen=None):
-    """Takes back the open cards of the room, or those of one assistant. unseen keeps it to what was asked since then and no line of
-    the room shows, as after an answer that was stopped."""
+def withdraw(who=None, turn=None):
+    """Takes back the open cards of the room, those of one assistant, or those a turn asked and no line shows, as when it was stopped."""
     for question in questions.pending(CONV):
-        if (who is None or questions.whose(question) == who) and (unseen is None or not question.get("claimed") and question["created"] >= unseen):
+        if (who is None or questions.whose(question) == who) and (turn is None or question.get("turn") == turn and not question.get("claimed")):
             questions.cancel(CONV, question["id"])
 
 
@@ -135,7 +140,8 @@ async def halt():
     await brains.stop(CONV)
     if task is not None and not task.done():
         await asyncio.wait([task], timeout=10)
-    now["task"] = None
+    if now["task"] is task:
+        now["task"] = None
 
 
 async def work():
@@ -178,7 +184,6 @@ def last_to_answer():
 async def reply(member, asked):
     """One assistant's answer to a line, kept in the room. The Line it is, or None when nothing came."""
     now.update(who=member, words="")
-    began = time.time()
     tell()
     text, objects, problem = "", [], ""
     try:
@@ -191,7 +196,8 @@ async def reply(member, asked):
         problem = f"{PROBLEMS['silent']} {str(error)[:200]}".strip()
     finally:
         now.update(who=None, words="")
-        withdraw(member.id, unseen=began if member.id in {each.id for each in members.listed()} else None)
+        if member.id not in {each.id for each in members.listed()}:
+            withdraw(member.id)
         tell()
     if not text and not objects:
         problem = problem or PROBLEMS["silent"]
@@ -207,7 +213,7 @@ def read_by(member, asked, note=""):
     name = asked.by.name if asked.by else owner.called()
     said = book.written(before)
     parts = [ROOM.format(owner=owner.called(), others=others), RELAYED.format(name=name, owner=owner.called()) if asked.by else "",
-             f"{SAID}\n{said}" if said else "", note, f"{ASKED.format(name=name)}\n{book.set_in(asked.text) if asked.by else asked.text}"]
+             f"{SAID}\n{said}" if said else "", note, f"{ASKED.format(name=name)}\n{f'{name}: {book.set_in(asked.text)}' if asked.by else asked.text}"]
     return "\n\n".join(each for each in parts if each)
 
 
@@ -239,6 +245,9 @@ async def from_session(member, asked):
     try:
         turn = await brains.run_side(CONV, brains.prefix(origin, notes) + "\n" + read_by(member, asked, asked.note if member.id == asked.asker else ""), None, step, origin=origin,
                                      persona=member.id, guard=guard, key=key, recap=asked.text, out_of=brains.MAIN)
+    except BaseException:
+        withdraw(turn=key)
+        raise
     finally:
         busy.end(shown)
         brains.inflight[CONV] -= 1

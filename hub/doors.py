@@ -31,6 +31,11 @@ def room(conv):
     return str(conv or "").startswith(ROOM)
 
 
+def apart(conv):
+    """Whether what is asked there has nothing to do with what he says in the main conversation: a room, or another chat of the web app."""
+    return room(conv) or str(conv or "").startswith("web-")
+
+
 CHAT_APP = re.compile(r"(?:(telegram)|chat app ([a-z]+))\b", re.I)
 
 

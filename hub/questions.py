@@ -648,6 +648,8 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
     and one that shows everything as it is. gate names the tool whose call this is about (hub/gate.py): it shows everything
     too, and its yes covers that call and nothing else.
 
+    In a room with several assistants no card offers Always, since that holds for all of them.
+
     An approval with no action that a standing rule covers is not asked: it comes back answered by the
     rule (answered_by_rule()), and nothing pending is touched."""
     now = time.time() if now is None else now
@@ -663,6 +665,8 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
             return record(conv, body, rule, now=now, turn=turn, origin=origin)
     if paired or gate:
         body = clean(arguments, kinds, exact=True)
+    if doors.room(conv) and body.get("approval"):
+        body["approval"]["always"] = False
     persona = personas.valid(persona)
     for old in pending(conv, now):
         if not (persona and old.get("persona") and old["persona"] != persona):

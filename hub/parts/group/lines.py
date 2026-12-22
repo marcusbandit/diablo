@@ -42,6 +42,14 @@ def last(most=SHOWN, before=None):
     return [dict(row, objects=[now(each) for each in json.loads(row["objects"])]) for row in reversed(rows)]
 
 
+def cards():
+    """The questions that stand under a line here, each with when that line came."""
+    with db.read() as conn:
+        rows = conn.execute("SELECT at, objects FROM group_lines ORDER BY id DESC LIMIT ?", (SHOWN,)).fetchall()
+    return {block.get("question_id") or block.get("id"): row["at"] for row in rows for block in json.loads(row["objects"])
+            if isinstance(block, dict) and block.get("kind") == "question"}
+
+
 def now(block):
     """A block as it stands now: the card of a question changes when he answers it anywhere."""
     if isinstance(block, dict) and block.get("kind") == "question":

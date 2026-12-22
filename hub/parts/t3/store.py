@@ -2,7 +2,7 @@
 
 import time
 
-from ... import db
+from ... import db, doors, questions
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS t3_watches (
@@ -18,6 +18,9 @@ CREATE TABLE IF NOT EXISTS t3_watches (
 
 
 def add_watch(thread_id, env, title, conv):
+    """What comes of it is told in the conversation it was started from. One started in a room with several assistants reports in the
+    main conversation, where whoever hears of it has the whole of it."""
+    conv = questions.MAIN if doors.room(conv) else conv
     with db.write() as conn:
         conn.execute(
             "INSERT INTO t3_watches (thread_id, env, title, conv, state, created, checked)"

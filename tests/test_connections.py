@@ -224,6 +224,13 @@ class TestGate(Case):
         self.assertIn("Not run yet", self.use(text="milk"))
         self.assertEqual(self.notes.ran, [("add_note", {"text": "milk"})])
 
+    def test_a_yes_given_in_a_room_counts_there_alone(self):
+        self.add()
+        self.use(conv="room-x", text="milk")
+        self.answer(asking.YES, conv="room-x")
+        self.assertIn("Not run yet", self.use(text="milk"))
+        self.assertIn("Buy milk", self.use(conv="room-x", text="milk"))
+
     def test_no_his_own_words_and_an_old_yes_run_nothing(self):
         self.add()
         self.use(text="milk")
