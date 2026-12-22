@@ -50,6 +50,7 @@ if args.core:
 os.environ.setdefault("DIABLO_WEB", str(REPO / "web" / "dist"))
 sys.path.insert(0, str(REPO))
 
+import fakeartifacts  # noqa: E402
 from hub import agent, brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, t3threads, tasks, threads, usage, watch  # noqa: E402
 
 
@@ -104,6 +105,9 @@ async def fake_ask(conv, text, origin="web", images=None, on_step=None, **kwargs
     if text.startswith("[answer to question"):
         reply = "Good, then I book the **morning** train and tell Alex Example."
         return brains.Turn(text=reply, backend="fake", steps=[])
+    made = fakeartifacts.answer(text)
+    if made:
+        return brains.Turn(text=made[0], backend="fake", steps=steps, objects=made[1])
     reply = (
         f"You said: *{text.strip()[:120]}*\n\n"
         "Here is what I found:\n\n"
@@ -396,6 +400,9 @@ def seed():
         {"kind": "artifact", "title": "Sample app", "version": "1.4.0", "facts": ["Signed, 24 MB", "Built in 6 min"]},
         {"kind": "converter", "title": "", "a": "US dollars", "b": "Danish kroner", "rate": "6.91"},
     ]})
+    made = fakeartifacts.seed(now)
+    add("diablo", "user", "Make the tea timer start by itself, and put the day in a chart", now - 1720)
+    add("diablo", "assistant", "Both are done.", now - 1715, {"objects": [made["timer"], made["costs"]]})
     question = questions.ask("main", {
         "header": "Which train", "question": "Morning or afternoon train on Saturday?",
         "options": [{"label": "Morning", "description": "09:12, back by 18:00"}, {"label": "Afternoon", "description": "13:40, back late"}],

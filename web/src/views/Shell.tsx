@@ -9,6 +9,7 @@ import { useToast } from "../lib/toast";
 import { Brand } from "../ui/Brand";
 import { Icon } from "../ui/Icon";
 import { Approvals } from "./Approvals";
+import { ArtifactAlone, BesideChat } from "./artifacts/Host";
 import { Character } from "./Character";
 import { Devices } from "./Devices";
 import { Japanese } from "./Japanese";
@@ -198,6 +199,8 @@ export function Shell() {
       />
     );
 
+  if (route.view === "artifact") return <ArtifactAlone key={route.id} id={route.id} onLeave={() => goSection(MAIN)} />;
+
   const palette = { hub, go, route, rooms, sections: sections ?? [], parts, toast, theme, toggleTheme, toggleSidebar: toggleCollapse };
 
   return (
@@ -332,7 +335,9 @@ export function Shell() {
           </div>
         </div>
       </nav>
-      <main className="main">{main}</main>
+      <main className="main">
+        <BesideChat place={routeHash(route)}>{main}</BesideChat>
+      </main>
       <PaletteHost context={palette} />
     </div>
   );
