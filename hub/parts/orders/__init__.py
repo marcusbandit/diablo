@@ -1,5 +1,5 @@
 from ...models import EFFORT, OPUS
-from ...part import Loop, Part, Uses, component
+from ...part import Field, Loop, Part, Trigger, Uses, component
 from .tools import TOOLS
 
 PART = Part(
@@ -10,7 +10,11 @@ PART = Part(
         component("reminders"),
     ),
     tools=TOOLS,
-    loops=(Loop("standing orders", ".later:run"),),
+    loops=(Loop("standing orders", ".later:run"), Loop("connection looks", ".polling:run")),
+    triggers=(
+        Trigger("connection.poll", "A connection has something new", "A tool of one of his connections, called every so often as look says, lists something it did not before.",
+                fields=(Field("text", "Contains"),), order=60),
+    ),
     hooks={
         "happened": ".taking:happened",
         "waited for": ".taking:waited_for",
