@@ -16,7 +16,7 @@ from pathlib import Path
 
 import httpx
 
-from . import presence
+from . import platform, presence
 
 log = logging.getLogger("diablo.tour")
 
@@ -127,8 +127,10 @@ def heading_target():
     try:
         client, monitors = hands.resolve("front")
         region = hands.ocr_region(client, monitors)
-        words, size = hands.ocr(region)
+        words, size = platform.standing().ocr.ocr(region) or (None, None)
     except Exception:
+        return None
+    if words is None:
         return None
     best = None
     for segment in hands.rows_of(words):

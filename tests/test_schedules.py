@@ -928,7 +928,7 @@ class TestFromChat(Service):
             self.assertEqual(self.client.get("/v1/schedules/when", params={"due": "", "repeat": repeat}).status_code, 400, repeat)
 
     def test_ideas_come_from_what_is_on_and_go_as_he_adds_them(self):
-        with mock.patch.object(schedules.components, "on", side_effect=lambda part: part == "mail"):
+        with mock.patch.object(schedules.components, "on", side_effect=lambda part: part in ("reminders", "mail")):
             ideas = self.client.get("/v1/schedules").json()["ideas"]
             self.assertEqual([idea["id"] for idea in ideas], ["brief", "mail", "week"])
             for idea in ideas:

@@ -2,6 +2,7 @@
 activation recordings and training takes."""
 
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -111,7 +112,7 @@ class TestApi(Case):
         wake.keep_live(CLIP, "pos", at=1000, word="milim")
         self.take("milim", 4)
         control = self.controller()
-        with mock.patch.object(ears_api.subprocess, "Popen") as popen:
+        with mock.patch.object(subprocess, "Popen") as popen:
             popen.return_value.wait.return_value = 0
             self.assertEqual(control.play({"kind": "activation", "word": "milim", "id": "1000000"})[0], 200)
             self.assertEqual(control.play({"kind": "training", "word": "milim", "id": "004"})[0], 200)

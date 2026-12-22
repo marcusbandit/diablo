@@ -1,0 +1,1242 @@
+{
+ "the picture of a turn, all well": {
+  "gave": [
+   300,
+   100
+  ],
+  "ran": [
+   "run grim -o DP-1 -s 0.5333 -t jpeg -q 70 - timeout=5"
+  ]
+ },
+ "the picture, nobody said which screen, all well": {
+  "gave": [
+   300,
+   100
+  ],
+  "ran": [
+   "run hyprctl -j monitors env=WAYLAND_DISPLAY timeout=3",
+   "run grim -o DP-1 -s 0.5333 -t jpeg -q 70 - timeout=5"
+  ]
+ },
+ "the picture, no screens, all well": {
+  "gave": null,
+  "ran": []
+ },
+ "the pixels of a window, all well": {
+  "gave": [
+   30,
+   40,
+   3
+  ],
+  "ran": [
+   "run grim -g '0,0 40x30' -t ppm - env=own timeout=10"
+  ]
+ },
+ "the words of a frame, all well": {
+  "gave": [
+   [
+    {
+     "text": "Saved drafts folder",
+     "box": [
+      100,
+      20,
+      550,
+      44
+     ]
+    }
+   ],
+   {
+    "whole": true
+   }
+  ],
+  "ran": [
+   "run tesseract --list-langs env=own timeout=5",
+   "run tesseract stdin stdout --psm 11 -l eng+dan tsv env=own timeout=30 input='3613 bytes'"
+  ]
+ },
+ "the words on screen, all well": {
+  "gave": [
+   [
+    {
+     "text": "Saved",
+     "left": 100,
+     "top": 20,
+     "width": 120,
+     "height": 24,
+     "conf": 96.0
+    },
+    {
+     "text": "drafts",
+     "left": 260,
+     "top": 20,
+     "width": 120,
+     "height": 24,
+     "conf": 96.0
+    },
+    {
+     "text": "folder",
+     "left": 430,
+     "top": 20,
+     "width": 120,
+     "height": 24,
+     "conf": 96.0
+    }
+   ],
+   [
+    40,
+    30
+   ]
+  ],
+  "ran": [
+   "run grim -g '0,0 40x30' -t ppm - env=own timeout=10",
+   "run tesseract --list-langs env=own timeout=5",
+   "run tesseract stdin stdout --psm 11 -l eng+dan tsv env=own timeout=30 input='3613 bytes'"
+  ]
+ },
+ "the window to point at, all well": {
+  "gave": {
+   "name": "Editor",
+   "role": "window",
+   "box": {
+    "x": 0,
+    "y": 0,
+    "w": 1000,
+    "h": 1000
+   }
+  },
+  "ran": [
+   "run hyprctl -j activewindow timeout=2"
+  ]
+ },
+ "the heading to point at, all well": {
+  "gave": {
+   "name": "Saved drafts folder",
+   "role": "heading",
+   "box": {
+    "x": 100,
+    "y": 20,
+    "w": 450,
+    "h": 24
+   }
+  },
+  "ran": [
+   "run hyprctl -j monitors env=own timeout=5",
+   "run hyprctl -j activewindow env=own timeout=5",
+   "run grim -g '0,0 1000x1000' -t ppm - env=own timeout=10",
+   "run tesseract --list-langs env=own timeout=5",
+   "run tesseract stdin stdout --psm 11 -l eng+dan tsv env=own timeout=30 input='3000017 bytes'"
+  ]
+ },
+ "asking apps to list their controls, all well": {
+  "gave": [
+   true,
+   true,
+   false,
+   false
+  ],
+  "ran": [
+   "run busctl --user get-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled env=own timeout=3",
+   "run busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true env=own timeout=3",
+   "run busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b false env=own timeout=3"
+  ]
+ },
+ "the picture of a turn, a card in the way": {
+  "gave": [
+   300,
+   100
+  ],
+  "ran": [
+   "run hyprctl -j monitors timeout=5",
+   "run hyprctl -j locked timeout=5",
+   "run grim -o DP-1 -s 0.5333 -t ppm - timeout=5",
+   "run hyprctl -j clients timeout=5",
+   "run hyprctl -j locked timeout=5"
+  ]
+ },
+ "the picture, nobody said which screen, a card in the way": {
+  "gave": [
+   300,
+   100
+  ],
+  "ran": [
+   "run hyprctl -j monitors env=WAYLAND_DISPLAY timeout=3",
+   "run hyprctl -j monitors timeout=5",
+   "run hyprctl -j locked timeout=5",
+   "run grim -o DP-1 -s 0.5333 -t ppm - timeout=5",
+   "run hyprctl -j clients timeout=5",
+   "run hyprctl -j locked timeout=5"
+  ]
+ },
+ "the picture, no screens, a card in the way": {
+  "gave": null,
+  "ran": []
+ },
+ "the pixels of a window, a card in the way": {
+  "gave": [
+   30,
+   40,
+   3
+  ],
+  "ran": [
+   "run hyprctl -j monitors timeout=5",
+   "run hyprctl -j locked timeout=5",
+   "run grim -g '0,0 40x30' -t ppm - env=own timeout=10",
+   "run hyprctl -j clients timeout=5",
+   "run hyprctl -j locked timeout=5"
+  ]
+ },
+ "the words of a frame, a card in the way": {
+  "gave": [
+   [
+    {
+     "text": "Saved drafts folder",
+     "box": [
+      100,
+      20,
+      550,
+      44
+     ]
+    }
+   ],
+   {
+    "whole": true
+   }
+  ],
+  "ran": [
+   "run tesseract --list-langs env=own timeout=5",
+   "run tesseract stdin stdout --psm 11 -l eng+dan tsv env=own timeout=30 input='3613 bytes'"
+  ]
+ },
+ "the words on screen, a card in the way": {
+  "gave": [
+   [
+    {
+     "text": "Saved",
+     "left": 100,
+     "top": 20,
+     "width": 120,
+     "height": 24,
+     "conf": 96.0
+    },
+    {
+     "text": "drafts",
+     "left": 260,
+     "top": 20,
+     "width": 120,
+     "height": 24,
+     "conf": 96.0
+    },
+    {
+     "text": "folder",
+     "left": 430,
+     "top": 20,
+     "width": 120,
+     "height": 24,
+     "conf": 96.0
+    }
+   ],
+   [
+    40,
+    30
+   ]
+  ],
+  "ran": [
+   "run hyprctl -j monitors timeout=5",
+   "run hyprctl -j locked timeout=5",
+   "run grim -g '0,0 40x30' -t ppm - env=own timeout=10",
+   "run hyprctl -j clients timeout=5",
+   "run hyprctl -j locked timeout=5",
+   "run tesseract --list-langs env=own timeout=5",
+   "run tesseract stdin stdout --psm 11 -l eng+dan tsv env=own timeout=30 input='3613 bytes'"
+  ]
+ },
+ "the window to point at, a card in the way": {
+  "gave": {
+   "name": "Editor",
+   "role": "window",
+   "box": {
+    "x": 0,
+    "y": 0,
+    "w": 1000,
+    "h": 1000
+   }
+  },
+  "ran": [
+   "run hyprctl -j activewindow timeout=2"
+  ]
+ },
+ "the heading to point at, a card in the way": {
+  "gave": {
+   "name": "Saved drafts folder",
+   "role": "heading",
+   "box": {
+    "x": 100,
+    "y": 20,
+    "w": 450,
+    "h": 24
+   }
+  },
+  "ran": [
+   "run hyprctl -j monitors env=own timeout=5",
+   "run hyprctl -j activewindow env=own timeout=5",
+   "run hyprctl -j monitors timeout=5",
+   "run hyprctl -j locked timeout=5",
+   "run grim -g '0,0 1000x1000' -t ppm - env=own timeout=10",
+   "run hyprctl -j clients timeout=5",
+   "run hyprctl -j locked timeout=5",
+   "run tesseract --list-langs env=own timeout=5",
+   "run tesseract stdin stdout --psm 11 -l eng+dan tsv env=own timeout=30 input='3000017 bytes'"
+  ]
+ },
+ "asking apps to list their controls, a card in the way": {
+  "gave": [
+   true,
+   true,
+   false,
+   false
+  ],
+  "ran": [
+   "run busctl --user get-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled env=own timeout=3",
+   "run busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true env=own timeout=3",
+   "run busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b false env=own timeout=3"
+  ]
+ },
+ "the picture of a turn, no grim": {
+  "gave": null,
+  "ran": [
+   "run grim -o DP-1 -s 0.5333 -t jpeg -q 70 - timeout=5"
+  ]
+ },
+ "the picture, nobody said which screen, no grim": {
+  "gave": null,
+  "ran": [
+   "run hyprctl -j monitors env=WAYLAND_DISPLAY timeout=3",
+   "run grim -o DP-1 -s 0.5333 -t jpeg -q 70 - timeout=5"
+  ]
+ },
+ "the picture, no screens, no grim": {
+  "gave": null,
+  "ran": []
+ },
+ "the pixels of a window, no grim": {
+  "gave": "HandsError: grim failed: [Errno 2] No such file or directory: 'grim'",
+  "ran": [
+   "run grim -g '0,0 40x30' -t ppm - env=own timeout=10"
+  ]
+ },
+ "the words of a frame, no grim": {
+  "gave": [
+   [
+    {
+     "text": "Saved drafts folder",
+     "box": [
+      100,
+      20,
+      550,
+      44
+     ]
+    }
+   ],
+   {
+    "whole": true
+   }
+  ],
+  "ran": [
+   "run tesseract --list-langs env=own timeout=5",
+   "run tesseract stdin stdout --psm 11 -l eng+dan tsv env=own timeout=30 input='3613 bytes'"
+  ]
+ },
+ "the words on screen, no grim": {
+  "gave": "HandsError: grim failed: [Errno 2] No such file or directory: 'grim'",
+  "ran": [
+   "run grim -g '0,0 40x30' -t ppm - env=own timeout=10"
+  ]
+ },
+ "the window to point at, no grim": {
+  "gave": {
+   "name": "Editor",
+   "role": "window",
+   "box": {
+    "x": 0,
+    "y": 0,
+    "w": 1000,
+    "h": 1000
+   }
+  },
+  "ran": [
+   "run hyprctl -j activewindow timeout=2"
+  ]
+ },
+ "the heading to point at, no grim": {
+  "gave": null,
+  "ran": [
+   "run hyprctl -j monitors env=own timeout=5",
+   "run hyprctl -j activewindow env=own timeout=5",
+   "run grim -g '0,0 1000x1000' -t ppm - env=own timeout=10"
+  ]
+ },
+ "asking apps to list their controls, no grim": {
+  "gave": [
+   true,
+   true,
+   false,
+   false
+  ],
+  "ran": [
+   "run busctl --user get-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled env=own timeout=3",
+   "run busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true env=own timeout=3",
+   "run busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b false env=own timeout=3"
+  ]
+ },
+ "the picture of a turn, grim fails": {
+  "gave": null,
+  "ran": [
+   "run grim -o DP-1 -s 0.5333 -t jpeg -q 70 - timeout=5"
+  ]
+ },
+ "the picture, nobody said which screen, grim fails": {
+  "gave": null,
+  "ran": [
+   "run hyprctl -j monitors env=WAYLAND_DISPLAY timeout=3",
+   "run grim -o DP-1 -s 0.5333 -t jpeg -q 70 - timeout=5"
+  ]
+ },
+ "the picture, no screens, grim fails": {
+  "gave": null,
+  "ran": []
+ },
+ "the pixels of a window, grim fails": {
+  "gave": "HandBack: the screen could not be captured",
+  "ran": [
+   "run grim -g '0,0 40x30' -t ppm - env=own timeout=10"
+  ]
+ },
+ "the words of a frame, grim fails": {
+  "gave": [
+   [
+    {
+     "text": "Saved drafts folder",
+     "box": [
+      100,
+      20,
+      550,
+      44
+     ]
+    }
+   ],
+   {
+    "whole": true
+   }
+  ],
+  "ran": [
+   "run tesseract --list-langs env=own timeout=5",
+   "run tesseract stdin stdout --psm 11 -l eng+dan tsv env=own timeout=30 input='3613 bytes'"
+  ]
+ },
+ "the words on screen, grim fails": {
+  "gave": "HandsError: grim failed: grim said no",
+  "ran": [
+   "run grim -g '0,0 40x30' -t ppm - env=own timeout=10"
+  ]
+ },
+ "the window to point at, grim fails": {
+  "gave": {
+   "name": "Editor",
+   "role": "window",
+   "box": {
+    "x": 0,
+    "y": 0,
+    "w": 1000,
+    "h": 1000
+   }
+  },
+  "ran": [
+   "run hyprctl -j activewindow timeout=2"
+  ]
+ },
+ "the heading to point at, grim fails": {
+  "gave": null,
+  "ran": [
+   "run hyprctl -j monitors env=own timeout=5",
+   "run hyprctl -j activewindow env=own timeout=5",
+   "run grim -g '0,0 1000x1000' -t ppm - env=own timeout=10"
+  ]
+ },
+ "asking apps to list their controls, grim fails": {
+  "gave": [
+   true,
+   true,
+   false,
+   false
+  ],
+  "ran": [
+   "run busctl --user get-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled env=own timeout=3",
+   "run busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true env=own timeout=3",
+   "run busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b false env=own timeout=3"
+  ]
+ },
+ "the picture of a turn, grim hangs": {
+  "gave": null,
+  "ran": [
+   "run grim -o DP-1 -s 0.5333 -t jpeg -q 70 - timeout=5"
+  ]
+ },
+ "the picture, nobody said which screen, grim hangs": {
+  "gave": null,
+  "ran": [
+   "run hyprctl -j monitors env=WAYLAND_DISPLAY timeout=3",
+   "run grim -o DP-1 -s 0.5333 -t jpeg -q 70 - timeout=5"
+  ]
+ },
+ "the picture, no screens, grim hangs": {
+  "gave": null,
+  "ran": []
+ },
+ "the pixels of a window, grim hangs": {
+  "gave": "HandsError: grim failed: Command '['grim', '-g', '0,0 40x30', '-t', 'ppm', '-']' timed out after 10 seconds",
+  "ran": [
+   "run grim -g '0,0 40x30' -t ppm - env=own timeout=10"
+  ]
+ },
+ "the words of a frame, grim hangs": {
+  "gave": [
+   [
+    {
+     "text": "Saved drafts folder",
+     "box": [
+      100,
+      20,
+      550,
+      44
+     ]
+    }
+   ],
+   {
+    "whole": true
+   }
+  ],
+  "ran": [
+   "run tesseract --list-langs env=own timeout=5",
+   "run tesseract stdin stdout --psm 11 -l eng+dan tsv env=own timeout=30 input='3613 bytes'"
+  ]
+ },
+ "the words on screen, grim hangs": {
+  "gave": "HandsError: grim failed: Command '['grim', '-g', '0,0 40x30', '-t', 'ppm', '-']' timed out after 10 seconds",
+  "ran": [
+   "run grim -g '0,0 40x30' -t ppm - env=own timeout=10"
+  ]
+ },
+ "the window to point at, grim hangs": {
+  "gave": {
+   "name": "Editor",
+   "role": "window",
+   "box": {
+    "x": 0,
+    "y": 0,
+    "w": 1000,
+    "h": 1000
+   }
+  },
+  "ran": [
+   "run hyprctl -j activewindow timeout=2"
+  ]
+ },
+ "the heading to point at, grim hangs": {
+  "gave": null,
+  "ran": [
+   "run hyprctl -j monitors env=own timeout=5",
+   "run hyprctl -j activewindow env=own timeout=5",
+   "run grim -g '0,0 1000x1000' -t ppm - env=own timeout=10"
+  ]
+ },
+ "asking apps to list their controls, grim hangs": {
+  "gave": [
+   true,
+   true,
+   false,
+   false
+  ],
+  "ran": [
+   "run busctl --user get-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled env=own timeout=3",
+   "run busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true env=own timeout=3",
+   "run busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b false env=own timeout=3"
+  ]
+ },
+ "the picture of a turn, no tesseract": {
+  "gave": [
+   300,
+   100
+  ],
+  "ran": [
+   "run grim -o DP-1 -s 0.5333 -t jpeg -q 70 - timeout=5"
+  ]
+ },
+ "the picture, nobody said which screen, no tesseract": {
+  "gave": [
+   300,
+   100
+  ],
+  "ran": [
+   "run hyprctl -j monitors env=WAYLAND_DISPLAY timeout=3",
+   "run grim -o DP-1 -s 0.5333 -t jpeg -q 70 - timeout=5"
+  ]
+ },
+ "the picture, no screens, no tesseract": {
+  "gave": null,
+  "ran": []
+ },
+ "the pixels of a window, no tesseract": {
+  "gave": [
+   30,
+   40,
+   3
+  ],
+  "ran": [
+   "run grim -g '0,0 40x30' -t ppm - env=own timeout=10"
+  ]
+ },
+ "the words of a frame, no tesseract": {
+  "gave": "HandsError: tesseract failed: [Errno 2] No such file or directory: 'tesseract'",
+  "ran": [
+   "run tesseract --list-langs env=own timeout=5"
+  ]
+ },
+ "the words on screen, no tesseract": {
+  "gave": "HandsError: tesseract failed: [Errno 2] No such file or directory: 'tesseract'",
+  "ran": [
+   "run grim -g '0,0 40x30' -t ppm - env=own timeout=10",
+   "run tesseract --list-langs env=own timeout=5"
+  ]
+ },
+ "the window to point at, no tesseract": {
+  "gave": {
+   "name": "Editor",
+   "role": "window",
+   "box": {
+    "x": 0,
+    "y": 0,
+    "w": 1000,
+    "h": 1000
+   }
+  },
+  "ran": [
+   "run hyprctl -j activewindow timeout=2"
+  ]
+ },
+ "the heading to point at, no tesseract": {
+  "gave": null,
+  "ran": [
+   "run hyprctl -j monitors env=own timeout=5",
+   "run hyprctl -j activewindow env=own timeout=5",
+   "run grim -g '0,0 1000x1000' -t ppm - env=own timeout=10",
+   "run tesseract --list-langs env=own timeout=5"
+  ]
+ },
+ "asking apps to list their controls, no tesseract": {
+  "gave": [
+   true,
+   true,
+   false,
+   false
+  ],
+  "ran": [
+   "run busctl --user get-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled env=own timeout=3",
+   "run busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true env=own timeout=3",
+   "run busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b false env=own timeout=3"
+  ]
+ },
+ "the picture of a turn, tesseract fails": {
+  "gave": [
+   300,
+   100
+  ],
+  "ran": [
+   "run grim -o DP-1 -s 0.5333 -t jpeg -q 70 - timeout=5"
+  ]
+ },
+ "the picture, nobody said which screen, tesseract fails": {
+  "gave": [
+   300,
+   100
+  ],
+  "ran": [
+   "run hyprctl -j monitors env=WAYLAND_DISPLAY timeout=3",
+   "run grim -o DP-1 -s 0.5333 -t jpeg -q 70 - timeout=5"
+  ]
+ },
+ "the picture, no screens, tesseract fails": {
+  "gave": null,
+  "ran": []
+ },
+ "the pixels of a window, tesseract fails": {
+  "gave": [
+   30,
+   40,
+   3
+  ],
+  "ran": [
+   "run grim -g '0,0 40x30' -t ppm - env=own timeout=10"
+  ]
+ },
+ "the words of a frame, tesseract fails": {
+  "gave": "HandBack: the window could not be read",
+  "ran": [
+   "run tesseract --list-langs env=own timeout=5",
+   "run tesseract stdin stdout --psm 11 -l eng tsv env=own timeout=30 input='3613 bytes'"
+  ]
+ },
+ "the words on screen, tesseract fails": {
+  "gave": "HandsError: tesseract failed: tesseract said no",
+  "ran": [
+   "run grim -g '0,0 40x30' -t ppm - env=own timeout=10",
+   "run tesseract --list-langs env=own timeout=5",
+   "run tesseract stdin stdout --psm 11 -l eng tsv env=own timeout=30 input='3613 bytes'"
+  ]
+ },
+ "the window to point at, tesseract fails": {
+  "gave": {
+   "name": "Editor",
+   "role": "window",
+   "box": {
+    "x": 0,
+    "y": 0,
+    "w": 1000,
+    "h": 1000
+   }
+  },
+  "ran": [
+   "run hyprctl -j activewindow timeout=2"
+  ]
+ },
+ "the heading to point at, tesseract fails": {
+  "gave": null,
+  "ran": [
+   "run hyprctl -j monitors env=own timeout=5",
+   "run hyprctl -j activewindow env=own timeout=5",
+   "run grim -g '0,0 1000x1000' -t ppm - env=own timeout=10",
+   "run tesseract --list-langs env=own timeout=5",
+   "run tesseract stdin stdout --psm 11 -l eng tsv env=own timeout=30 input='3000017 bytes'"
+  ]
+ },
+ "asking apps to list their controls, tesseract fails": {
+  "gave": [
+   true,
+   true,
+   false,
+   false
+  ],
+  "ran": [
+   "run busctl --user get-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled env=own timeout=3",
+   "run busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true env=own timeout=3",
+   "run busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b false env=own timeout=3"
+  ]
+ },
+ "the picture of a turn, no compositor": {
+  "gave": [
+   300,
+   100
+  ],
+  "ran": [
+   "run grim -o DP-1 -s 0.5333 -t jpeg -q 70 - timeout=5"
+  ]
+ },
+ "the picture, nobody said which screen, no compositor": {
+  "gave": null,
+  "ran": [
+   "run hyprctl -j monitors env=WAYLAND_DISPLAY timeout=3"
+  ]
+ },
+ "the picture, no screens, no compositor": {
+  "gave": null,
+  "ran": []
+ },
+ "the pixels of a window, no compositor": {
+  "gave": [
+   30,
+   40,
+   3
+  ],
+  "ran": [
+   "run grim -g '0,0 40x30' -t ppm - env=own timeout=10"
+  ]
+ },
+ "the words of a frame, no compositor": {
+  "gave": [
+   [
+    {
+     "text": "Saved drafts folder",
+     "box": [
+      100,
+      20,
+      550,
+      44
+     ]
+    }
+   ],
+   {
+    "whole": true
+   }
+  ],
+  "ran": [
+   "run tesseract --list-langs env=own timeout=5",
+   "run tesseract stdin stdout --psm 11 -l eng+dan tsv env=own timeout=30 input='3613 bytes'"
+  ]
+ },
+ "the words on screen, no compositor": {
+  "gave": [
+   [
+    {
+     "text": "Saved",
+     "left": 100,
+     "top": 20,
+     "width": 120,
+     "height": 24,
+     "conf": 96.0
+    },
+    {
+     "text": "drafts",
+     "left": 260,
+     "top": 20,
+     "width": 120,
+     "height": 24,
+     "conf": 96.0
+    },
+    {
+     "text": "folder",
+     "left": 430,
+     "top": 20,
+     "width": 120,
+     "height": 24,
+     "conf": 96.0
+    }
+   ],
+   [
+    40,
+    30
+   ]
+  ],
+  "ran": [
+   "run grim -g '0,0 40x30' -t ppm - env=own timeout=10",
+   "run tesseract --list-langs env=own timeout=5",
+   "run tesseract stdin stdout --psm 11 -l eng+dan tsv env=own timeout=30 input='3613 bytes'"
+  ]
+ },
+ "the window to point at, no compositor": {
+  "gave": null,
+  "ran": [
+   "run hyprctl -j activewindow timeout=2"
+  ]
+ },
+ "the heading to point at, no compositor": {
+  "gave": null,
+  "ran": [
+   "run hyprctl -j monitors env=own timeout=5"
+  ]
+ },
+ "asking apps to list their controls, no compositor": {
+  "gave": [
+   true,
+   true,
+   false,
+   false
+  ],
+  "ran": [
+   "run busctl --user get-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled env=own timeout=3",
+   "run busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true env=own timeout=3",
+   "run busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b false env=own timeout=3"
+  ]
+ },
+ "the picture of a turn, no hyprctl": {
+  "gave": [
+   300,
+   100
+  ],
+  "ran": [
+   "run grim -o DP-1 -s 0.5333 -t jpeg -q 70 - timeout=5"
+  ]
+ },
+ "the picture, nobody said which screen, no hyprctl": {
+  "gave": null,
+  "ran": [
+   "run hyprctl -j monitors env=WAYLAND_DISPLAY timeout=3"
+  ]
+ },
+ "the picture, no screens, no hyprctl": {
+  "gave": null,
+  "ran": []
+ },
+ "the pixels of a window, no hyprctl": {
+  "gave": [
+   30,
+   40,
+   3
+  ],
+  "ran": [
+   "run grim -g '0,0 40x30' -t ppm - env=own timeout=10"
+  ]
+ },
+ "the words of a frame, no hyprctl": {
+  "gave": [
+   [
+    {
+     "text": "Saved drafts folder",
+     "box": [
+      100,
+      20,
+      550,
+      44
+     ]
+    }
+   ],
+   {
+    "whole": true
+   }
+  ],
+  "ran": [
+   "run tesseract --list-langs env=own timeout=5",
+   "run tesseract stdin stdout --psm 11 -l eng+dan tsv env=own timeout=30 input='3613 bytes'"
+  ]
+ },
+ "the words on screen, no hyprctl": {
+  "gave": [
+   [
+    {
+     "text": "Saved",
+     "left": 100,
+     "top": 20,
+     "width": 120,
+     "height": 24,
+     "conf": 96.0
+    },
+    {
+     "text": "drafts",
+     "left": 260,
+     "top": 20,
+     "width": 120,
+     "height": 24,
+     "conf": 96.0
+    },
+    {
+     "text": "folder",
+     "left": 430,
+     "top": 20,
+     "width": 120,
+     "height": 24,
+     "conf": 96.0
+    }
+   ],
+   [
+    40,
+    30
+   ]
+  ],
+  "ran": [
+   "run grim -g '0,0 40x30' -t ppm - env=own timeout=10",
+   "run tesseract --list-langs env=own timeout=5",
+   "run tesseract stdin stdout --psm 11 -l eng+dan tsv env=own timeout=30 input='3613 bytes'"
+  ]
+ },
+ "the window to point at, no hyprctl": {
+  "gave": null,
+  "ran": [
+   "run hyprctl -j activewindow timeout=2"
+  ]
+ },
+ "the heading to point at, no hyprctl": {
+  "gave": null,
+  "ran": [
+   "run hyprctl -j monitors env=own timeout=5"
+  ]
+ },
+ "asking apps to list their controls, no hyprctl": {
+  "gave": [
+   true,
+   true,
+   false,
+   false
+  ],
+  "ran": [
+   "run busctl --user get-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled env=own timeout=3",
+   "run busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b true env=own timeout=3",
+   "run busctl --user set-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled b false env=own timeout=3"
+  ]
+ },
+ "the picture of a turn, no session bus": {
+  "gave": [
+   300,
+   100
+  ],
+  "ran": [
+   "run grim -o DP-1 -s 0.5333 -t jpeg -q 70 - timeout=5"
+  ]
+ },
+ "the picture, nobody said which screen, no session bus": {
+  "gave": [
+   300,
+   100
+  ],
+  "ran": [
+   "run hyprctl -j monitors env=WAYLAND_DISPLAY timeout=3",
+   "run grim -o DP-1 -s 0.5333 -t jpeg -q 70 - timeout=5"
+  ]
+ },
+ "the picture, no screens, no session bus": {
+  "gave": null,
+  "ran": []
+ },
+ "the pixels of a window, no session bus": {
+  "gave": [
+   30,
+   40,
+   3
+  ],
+  "ran": [
+   "run grim -g '0,0 40x30' -t ppm - env=own timeout=10"
+  ]
+ },
+ "the words of a frame, no session bus": {
+  "gave": [
+   [
+    {
+     "text": "Saved drafts folder",
+     "box": [
+      100,
+      20,
+      550,
+      44
+     ]
+    }
+   ],
+   {
+    "whole": true
+   }
+  ],
+  "ran": [
+   "run tesseract --list-langs env=own timeout=5",
+   "run tesseract stdin stdout --psm 11 -l eng+dan tsv env=own timeout=30 input='3613 bytes'"
+  ]
+ },
+ "the words on screen, no session bus": {
+  "gave": [
+   [
+    {
+     "text": "Saved",
+     "left": 100,
+     "top": 20,
+     "width": 120,
+     "height": 24,
+     "conf": 96.0
+    },
+    {
+     "text": "drafts",
+     "left": 260,
+     "top": 20,
+     "width": 120,
+     "height": 24,
+     "conf": 96.0
+    },
+    {
+     "text": "folder",
+     "left": 430,
+     "top": 20,
+     "width": 120,
+     "height": 24,
+     "conf": 96.0
+    }
+   ],
+   [
+    40,
+    30
+   ]
+  ],
+  "ran": [
+   "run grim -g '0,0 40x30' -t ppm - env=own timeout=10",
+   "run tesseract --list-langs env=own timeout=5",
+   "run tesseract stdin stdout --psm 11 -l eng+dan tsv env=own timeout=30 input='3613 bytes'"
+  ]
+ },
+ "the window to point at, no session bus": {
+  "gave": {
+   "name": "Editor",
+   "role": "window",
+   "box": {
+    "x": 0,
+    "y": 0,
+    "w": 1000,
+    "h": 1000
+   }
+  },
+  "ran": [
+   "run hyprctl -j activewindow timeout=2"
+  ]
+ },
+ "the heading to point at, no session bus": {
+  "gave": {
+   "name": "Saved drafts folder",
+   "role": "heading",
+   "box": {
+    "x": 100,
+    "y": 20,
+    "w": 450,
+    "h": 24
+   }
+  },
+  "ran": [
+   "run hyprctl -j monitors env=own timeout=5",
+   "run hyprctl -j activewindow env=own timeout=5",
+   "run grim -g '0,0 1000x1000' -t ppm - env=own timeout=10",
+   "run tesseract --list-langs env=own timeout=5",
+   "run tesseract stdin stdout --psm 11 -l eng+dan tsv env=own timeout=30 input='3000017 bytes'"
+  ]
+ },
+ "asking apps to list their controls, no session bus": {
+  "gave": [
+   false,
+   false,
+   false,
+   false
+  ],
+  "ran": [
+   "run busctl --user get-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled env=own timeout=3"
+  ]
+ },
+ "the picture of a turn, the session bus says no": {
+  "gave": [
+   300,
+   100
+  ],
+  "ran": [
+   "run grim -o DP-1 -s 0.5333 -t jpeg -q 70 - timeout=5"
+  ]
+ },
+ "the picture, nobody said which screen, the session bus says no": {
+  "gave": [
+   300,
+   100
+  ],
+  "ran": [
+   "run hyprctl -j monitors env=WAYLAND_DISPLAY timeout=3",
+   "run grim -o DP-1 -s 0.5333 -t jpeg -q 70 - timeout=5"
+  ]
+ },
+ "the picture, no screens, the session bus says no": {
+  "gave": null,
+  "ran": []
+ },
+ "the pixels of a window, the session bus says no": {
+  "gave": [
+   30,
+   40,
+   3
+  ],
+  "ran": [
+   "run grim -g '0,0 40x30' -t ppm - env=own timeout=10"
+  ]
+ },
+ "the words of a frame, the session bus says no": {
+  "gave": [
+   [
+    {
+     "text": "Saved drafts folder",
+     "box": [
+      100,
+      20,
+      550,
+      44
+     ]
+    }
+   ],
+   {
+    "whole": true
+   }
+  ],
+  "ran": [
+   "run tesseract --list-langs env=own timeout=5",
+   "run tesseract stdin stdout --psm 11 -l eng+dan tsv env=own timeout=30 input='3613 bytes'"
+  ]
+ },
+ "the words on screen, the session bus says no": {
+  "gave": [
+   [
+    {
+     "text": "Saved",
+     "left": 100,
+     "top": 20,
+     "width": 120,
+     "height": 24,
+     "conf": 96.0
+    },
+    {
+     "text": "drafts",
+     "left": 260,
+     "top": 20,
+     "width": 120,
+     "height": 24,
+     "conf": 96.0
+    },
+    {
+     "text": "folder",
+     "left": 430,
+     "top": 20,
+     "width": 120,
+     "height": 24,
+     "conf": 96.0
+    }
+   ],
+   [
+    40,
+    30
+   ]
+  ],
+  "ran": [
+   "run grim -g '0,0 40x30' -t ppm - env=own timeout=10",
+   "run tesseract --list-langs env=own timeout=5",
+   "run tesseract stdin stdout --psm 11 -l eng+dan tsv env=own timeout=30 input='3613 bytes'"
+  ]
+ },
+ "the window to point at, the session bus says no": {
+  "gave": {
+   "name": "Editor",
+   "role": "window",
+   "box": {
+    "x": 0,
+    "y": 0,
+    "w": 1000,
+    "h": 1000
+   }
+  },
+  "ran": [
+   "run hyprctl -j activewindow timeout=2"
+  ]
+ },
+ "the heading to point at, the session bus says no": {
+  "gave": {
+   "name": "Saved drafts folder",
+   "role": "heading",
+   "box": {
+    "x": 100,
+    "y": 20,
+    "w": 450,
+    "h": 24
+   }
+  },
+  "ran": [
+   "run hyprctl -j monitors env=own timeout=5",
+   "run hyprctl -j activewindow env=own timeout=5",
+   "run grim -g '0,0 1000x1000' -t ppm - env=own timeout=10",
+   "run tesseract --list-langs env=own timeout=5",
+   "run tesseract stdin stdout --psm 11 -l eng+dan tsv env=own timeout=30 input='3000017 bytes'"
+  ]
+ },
+ "asking apps to list their controls, the session bus says no": {
+  "gave": [
+   false,
+   false,
+   false,
+   false
+  ],
+  "ran": [
+   "run busctl --user get-property org.a11y.Bus /org/a11y/bus org.a11y.Status IsEnabled env=own timeout=3"
+  ]
+ }
+}

@@ -362,20 +362,22 @@ class Bus:
         return SimpleNamespace(returncode=0, stdout=f"b {'true' if self.on else 'false'}\n")
 
 
-def test_apps_list_their_controls_only_while_a_session_lasts(tmp_path):
+def test_apps_list_their_controls_only_while_a_session_lasts(tmp_path, monkeypatch):
     bus = Bus()
-    live.Listing(tmp_path / "on", bus).on()
+    monkeypatch.setattr(hands, "_run", bus)
+    live.Listing(tmp_path / "on").on()
     assert bus.on is True
     # That session broke off. The next one puts it right.
-    again = live.Listing(tmp_path / "on", bus)
+    again = live.Listing(tmp_path / "on")
     again.on()
     again.off()
     assert bus.on is False and not (tmp_path / "on").exists()
 
 
-def test_somebody_who_has_it_on_all_day_keeps_it(tmp_path):
+def test_somebody_who_has_it_on_all_day_keeps_it(tmp_path, monkeypatch):
     bus = Bus(on=True)
-    listing = live.Listing(tmp_path / "on", bus)
+    monkeypatch.setattr(hands, "_run", bus)
+    listing = live.Listing(tmp_path / "on")
     listing.on()
     listing.off()
     assert bus.on is True and bus.set == []

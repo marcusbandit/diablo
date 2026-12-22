@@ -1,0 +1,241 @@
+{
+ "streams, all well": {
+  "gave": [
+   {
+    "kind": "output",
+    "state": "running",
+    "app": "firefox firefox",
+    "name": "Firefox"
+   },
+   {
+    "kind": "output",
+    "state": "idle",
+    "app": "spotify spotify",
+    "name": "Spotify"
+   },
+   {
+    "kind": "output",
+    "state": "running",
+    "app": "diablo diablo",
+    "name": "Diablo"
+   },
+   {
+    "kind": "input",
+    "state": "running",
+    "app": "vesktop vesktop",
+    "name": "Vesktop"
+   }
+  ],
+  "ran": [
+   "run pw-dump timeout=8"
+  ]
+ },
+ "probe, all well": {
+  "gave": {
+   "sound": [
+    "Firefox",
+    "spotify"
+   ],
+   "call": "Vesktop"
+  },
+  "ran": [
+   "run hyprctl -i 0 -j activewindow env=WAYLAND_DISPLAY timeout=5",
+   "run hyprctl -i 0 -j clients env=WAYLAND_DISPLAY timeout=5",
+   "run hyprctl -i 0 -j monitors env=WAYLAND_DISPLAY timeout=5",
+   "run pw-dump timeout=8",
+   "run playerctl -a metadata --format '{{playerName}}|{{status}}' timeout=5",
+   "run hyprctl -i 0 cursorpos timeout=5",
+   "run hyprctl -i 0 -j activewindow env=WAYLAND_DISPLAY timeout=5",
+   "run hyprctl -i 0 -j clients env=WAYLAND_DISPLAY timeout=5",
+   "run hyprctl -i 0 -j monitors env=WAYLAND_DISPLAY timeout=5",
+   "run pw-dump timeout=8",
+   "run playerctl -a metadata --format '{{playerName}}|{{status}}' timeout=5",
+   "run hyprctl -i 0 cursorpos timeout=5"
+  ]
+ },
+ "streams, no PipeWire tools": {
+  "gave": null,
+  "ran": [
+   "run pw-dump timeout=8"
+  ]
+ },
+ "probe, no PipeWire tools": {
+  "gave": {
+   "sound": null,
+   "call": null
+  },
+  "ran": [
+   "run hyprctl -i 0 -j activewindow env=WAYLAND_DISPLAY timeout=5",
+   "run hyprctl -i 0 -j clients env=WAYLAND_DISPLAY timeout=5",
+   "run hyprctl -i 0 -j monitors env=WAYLAND_DISPLAY timeout=5",
+   "run pw-dump timeout=8",
+   "run playerctl -a metadata --format '{{playerName}}|{{status}}' timeout=5",
+   "run hyprctl -i 0 cursorpos timeout=5",
+   "run hyprctl -i 0 -j activewindow env=WAYLAND_DISPLAY timeout=5",
+   "run hyprctl -i 0 -j clients env=WAYLAND_DISPLAY timeout=5",
+   "run hyprctl -i 0 -j monitors env=WAYLAND_DISPLAY timeout=5",
+   "run pw-dump timeout=8",
+   "run playerctl -a metadata --format '{{playerName}}|{{status}}' timeout=5",
+   "run hyprctl -i 0 cursorpos timeout=5"
+  ]
+ },
+ "streams, nothing answers": {
+  "gave": null,
+  "ran": [
+   "run pw-dump timeout=8"
+  ]
+ },
+ "probe, nothing answers": {
+  "gave": {
+   "sound": null,
+   "call": null
+  },
+  "ran": [
+   "run hyprctl -i 0 -j activewindow env=WAYLAND_DISPLAY timeout=5",
+   "run hyprctl -i 0 -j clients env=WAYLAND_DISPLAY timeout=5",
+   "run hyprctl -i 0 -j monitors env=WAYLAND_DISPLAY timeout=5",
+   "run pw-dump timeout=8",
+   "run playerctl -a metadata --format '{{playerName}}|{{status}}' timeout=5",
+   "run hyprctl -i 0 cursorpos timeout=5",
+   "run hyprctl -i 0 -j activewindow env=WAYLAND_DISPLAY timeout=5",
+   "run hyprctl -i 0 -j clients env=WAYLAND_DISPLAY timeout=5",
+   "run hyprctl -i 0 -j monitors env=WAYLAND_DISPLAY timeout=5",
+   "run pw-dump timeout=8",
+   "run playerctl -a metadata --format '{{playerName}}|{{status}}' timeout=5",
+   "run hyprctl -i 0 cursorpos timeout=5"
+  ]
+ },
+ "streams, everything hangs": {
+  "gave": null,
+  "ran": [
+   "run pw-dump timeout=8"
+  ]
+ },
+ "probe, everything hangs": {
+  "gave": {
+   "sound": null,
+   "call": null
+  },
+  "ran": [
+   "run hyprctl -i 0 -j activewindow env=WAYLAND_DISPLAY timeout=5",
+   "run hyprctl -i 0 -j clients env=WAYLAND_DISPLAY timeout=5",
+   "run hyprctl -i 0 -j monitors env=WAYLAND_DISPLAY timeout=5",
+   "run pw-dump timeout=8",
+   "run playerctl -a metadata --format '{{playerName}}|{{status}}' timeout=5",
+   "run hyprctl -i 0 cursorpos timeout=5",
+   "run hyprctl -i 0 -j activewindow env=WAYLAND_DISPLAY timeout=5",
+   "run hyprctl -i 0 -j clients env=WAYLAND_DISPLAY timeout=5",
+   "run hyprctl -i 0 -j monitors env=WAYLAND_DISPLAY timeout=5",
+   "run pw-dump timeout=8",
+   "run playerctl -a metadata --format '{{playerName}}|{{status}}' timeout=5",
+   "run hyprctl -i 0 cursorpos timeout=5"
+  ]
+ },
+ "streams, volumes cannot be set": {
+  "gave": [
+   {
+    "kind": "output",
+    "state": "running",
+    "app": "firefox firefox",
+    "name": "Firefox"
+   },
+   {
+    "kind": "output",
+    "state": "idle",
+    "app": "spotify spotify",
+    "name": "Spotify"
+   },
+   {
+    "kind": "output",
+    "state": "running",
+    "app": "diablo diablo",
+    "name": "Diablo"
+   },
+   {
+    "kind": "input",
+    "state": "running",
+    "app": "vesktop vesktop",
+    "name": "Vesktop"
+   }
+  ],
+  "ran": [
+   "run pw-dump timeout=8"
+  ]
+ },
+ "probe, volumes cannot be set": {
+  "gave": {
+   "sound": [
+    "Firefox",
+    "spotify"
+   ],
+   "call": "Vesktop"
+  },
+  "ran": [
+   "run hyprctl -i 0 -j activewindow env=WAYLAND_DISPLAY timeout=5",
+   "run hyprctl -i 0 -j clients env=WAYLAND_DISPLAY timeout=5",
+   "run hyprctl -i 0 -j monitors env=WAYLAND_DISPLAY timeout=5",
+   "run pw-dump timeout=8",
+   "run playerctl -a metadata --format '{{playerName}}|{{status}}' timeout=5",
+   "run hyprctl -i 0 cursorpos timeout=5",
+   "run hyprctl -i 0 -j activewindow env=WAYLAND_DISPLAY timeout=5",
+   "run hyprctl -i 0 -j clients env=WAYLAND_DISPLAY timeout=5",
+   "run hyprctl -i 0 -j monitors env=WAYLAND_DISPLAY timeout=5",
+   "run pw-dump timeout=8",
+   "run playerctl -a metadata --format '{{playerName}}|{{status}}' timeout=5",
+   "run hyprctl -i 0 cursorpos timeout=5"
+  ]
+ },
+ "streams, no players": {
+  "gave": [
+   {
+    "kind": "output",
+    "state": "running",
+    "app": "firefox firefox",
+    "name": "Firefox"
+   },
+   {
+    "kind": "output",
+    "state": "idle",
+    "app": "spotify spotify",
+    "name": "Spotify"
+   },
+   {
+    "kind": "output",
+    "state": "running",
+    "app": "diablo diablo",
+    "name": "Diablo"
+   },
+   {
+    "kind": "input",
+    "state": "running",
+    "app": "vesktop vesktop",
+    "name": "Vesktop"
+   }
+  ],
+  "ran": [
+   "run pw-dump timeout=8"
+  ]
+ },
+ "probe, no players": {
+  "gave": {
+   "sound": [
+    "Firefox"
+   ],
+   "call": "Vesktop"
+  },
+  "ran": [
+   "run hyprctl -i 0 -j activewindow env=WAYLAND_DISPLAY timeout=5",
+   "run hyprctl -i 0 -j clients env=WAYLAND_DISPLAY timeout=5",
+   "run hyprctl -i 0 -j monitors env=WAYLAND_DISPLAY timeout=5",
+   "run pw-dump timeout=8",
+   "run playerctl -a metadata --format '{{playerName}}|{{status}}' timeout=5",
+   "run hyprctl -i 0 cursorpos timeout=5",
+   "run hyprctl -i 0 -j activewindow env=WAYLAND_DISPLAY timeout=5",
+   "run hyprctl -i 0 -j clients env=WAYLAND_DISPLAY timeout=5",
+   "run hyprctl -i 0 -j monitors env=WAYLAND_DISPLAY timeout=5",
+   "run pw-dump timeout=8",
+   "run playerctl -a metadata --format '{{playerName}}|{{status}}' timeout=5",
+   "run hyprctl -i 0 cursorpos timeout=5"
+  ]
+ }
+}

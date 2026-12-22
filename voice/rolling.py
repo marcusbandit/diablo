@@ -168,10 +168,6 @@ class Roll:
         """AT-SPI scroll_to is disabled under real-user-input-only mode."""
         return False
 
-    @staticmethod
-    def hand_screen_scroll():
-        return hands._atspi().ScrollType.ANYWHERE
-
     def still(self, words, out, pixels):
         """A list glides to its place. What counts is where the thing is when it lies there."""
         while self.clock() < self.until:

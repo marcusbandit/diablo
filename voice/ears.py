@@ -38,7 +38,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 
-from . import burst, captions, caught, chime, clap, clips, commands, deskmode, duck, echo, tour, ears_api, endturn, feedback, floor, goeson, hubaway, hubclient, jevfast, kokoro, livedesk, mouth, nearmiss, ownsound, ownvoice, panel, phrases, practice, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, tls, voiceid, wake, window
+from . import burst, captions, caught, chime, clap, clips, commands, deskmode, duck, echo, tour, ears_api, endturn, feedback, floor, goeson, hubaway, hubclient, jevfast, kokoro, livedesk, mouth, nearmiss, ownsound, ownvoice, panel, phrases, platform, practice, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, tls, voiceid, wake, window
 from . import spoken as kept
 from . import livewords, visuals, whole
 from . import state as vstate
@@ -2574,11 +2574,11 @@ def notify_untrained():
         pass
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     NOTIFIED.write_text(boot)
-    subprocess.run(
-        ["notify-send", "-a", "Diablo", "-i", "diablo", "Diablo can learn his name",
-         "Open Diablo, then Settings, then Voice. About three minutes, and he answers when you say Diablo."],
-        check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
+    ok, why = platform.act("notify", "send", "Diablo can learn his name",
+                           "Open Diablo, then Settings, then Voice. About three minutes, and he answers when you say Diablo.",
+                           app="Diablo", icon="diablo")
+    if not ok:
+        log.info("no note that he can learn the name: %s", why)
 
 
 def dismissed(text, early=None):
