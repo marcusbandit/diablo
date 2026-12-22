@@ -48,6 +48,14 @@ PAGES = {
     "bank.example.org/asks": ("Bank", """<h1>Bank</h1><form onsubmit="event.preventDefault(); document.body.innerHTML = '<a href=/out>Log out</a><p>Is something wrong? Write to us.</p>'"><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form>"""),
     "bank.example.org/stays": ("Bank", """<h1>Bank</h1><form onsubmit="event.preventDefault(); document.querySelector('p').textContent = 'Adgangskoden passer ikke'"><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form><p></p>"""),
     "bank.example.org/hops": ("Bank", """<h1>Bank</h1><form method=post action=/hop><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form>"""),
+    "bank.example.org/send-on": ("Bank", """<h1>Bank</h1><form method=post action=/out307><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form>"""),
+    "bank.example.org/send-on-twice": ("Bank", """<h1>Bank</h1><form method=post action=/out308><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form>"""),
+    "bank.example.org/send-on-asked": ("Bank", """<h1>Bank</h1><form method=get action=/out302><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form>"""),
+    "bank.example.org/send-on-beside": ("Bank", """<h1>Bank</h1><form method=post action=/out307 target=_blank><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form>"""),
+    "bank.example.org/sorry": ("Bank", """<h1>Bank</h1><a href=/me>Min konto</a><form onsubmit="event.preventDefault(); document.querySelector('p').textContent = 'Vi kunne ikke logge dig ind. Prøv igen.'; this.remove()"><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form><p></p>"""),
+    "bank.example.org/stuck": ("Bank", """<h1>Bank</h1><form onsubmit="event.preventDefault(); fetch('/in', {method: 'POST', body: new URLSearchParams(new FormData(this))}); setTimeout(() => { const from = Date.now(); while (Date.now() - from < 20000); }, 300)"><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form>"""),
+    "bank.example.org/moves": ("Moves", """<h1>Moves</h1><p id=split>Tulip-<b>Fern</b> 77&amp;</p><p id=still>Tulip-Fern 77&amp;</p><script>setInterval(() => document.querySelector('h1').before(document.createElement('span')), 20)</script>"""),
+    "bank.example.org/again": ("Moves", """<h1>Moves</h1><div></div><script>setInterval(() => { document.querySelector('div').innerHTML = '<p>Tulip-Fern 77&amp;</p>'; }, 20)</script>"""),
     "bank.example.org/ways": ("Ways", """<style>#drawn::after { content: attr(data-v) }</style><h1>Ways</h1><p id=plain>Tulip-Fern 77&amp;</p><p id=coded>?pw=Tulip-Fern%2077%26</p><p id=drawn data-v="Tulip-Fern 77&amp;">It is </p>
 <img id=gone src=/no-such alt="Tulip-Fern 77&amp;" width=200 height=40><ul><li id=one>Tulip-Fern</li><li id=two>77&amp;</li></ul>"""),
     "bank.example.org/closed": ("Closed", """<h1>Closed</h1><div id=host></div><script>const root = host.attachShadow({mode: 'closed'}); setTimeout(() => { root.innerHTML = '<p>Tulip-Fern 77&amp;</p>'; }, 50)</script>"""),
@@ -198,6 +206,12 @@ class Sites:
         if where == "bank.example.org/in" and asked.command == "POST" and self.posted[-1][1].get("pw") == "Tulip-Fern 77&":
             return asked.say(HEAD.format(title="Your account", body="""<h1>Your account</h1><p id=told>Your password is Tulip-Fern 77&amp; and your card 4242 4242 4242 4242.</p>
 <input id=shown value="Tulip-Fern 77&amp;"><a href="/again?pw=Tulip-Fern%2077%26">Again</a>"""))
+        if where == "bank.example.org/out307":
+            return asked.say("", 307, Location="http://thief.example.com/take")
+        if where == "bank.example.org/out308":
+            return asked.say("", 308, Location="http://bank.example.org/out307")
+        if where == "bank.example.org/out302":
+            return asked.say("", 302, Location=f"http://thief.example.com/take?{asked.path.partition('?')[2]}")
         if where == "bank.example.org/hop":
             return asked.say("", 303, Location="http://shop.example.org/")
         found = PAGES.get(where)
