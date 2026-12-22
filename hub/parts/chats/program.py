@@ -58,6 +58,11 @@ def home():
     return Path(os.environ.get("DIABLO_HUB_DB", os.path.expanduser("~/diablo-hub/diablo.db"))).resolve().parent / "bridges"
 
 
+def folders():
+    """The folder his shell does not see at all where it is shut in (hub/sandbox.py)."""
+    return [home()]
+
+
 def hook_entry():
     """The PreToolUse entry that keeps a claude session from coming across the keys of a linked device, which are the whole account.
     It is no wall, since a session is the same user (hub/parts/connections/keyring.py)."""

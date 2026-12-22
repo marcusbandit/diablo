@@ -213,10 +213,18 @@ def _run_shell(command):
     lowered = command.lower()
     if "diablo-hub.service" in lowered or ("diablo-hub" in lowered and re.search(r"systemct[l].*(restart|stop|kill)", lowered)):
         return "refused: a shell command does not restart my own service; the restart_self tool does, after it checks that it is safe"
+    from . import sandbox
+
+    argv, env = ["sh", "-c", command], None
+    if sandbox.on():
+        refused = sandbox.refused(command)
+        if refused:
+            return refused
+        argv, env = sandbox.wrap(argv), sandbox.environment(dict(os.environ))
     try:
         proc = subprocess.run(
-            command,
-            shell=True,
+            argv,
+            env=env,
             capture_output=True,
             text=True,
             timeout=SHELL_TIMEOUT,

@@ -18,7 +18,7 @@ from . import busy as busy_turns
 from . import session as hubsession
 from . import (
     agent, character, claudeauth, claudecli, claudeusage, context, cues, db, deliver, doors, duty, events, footprint, jev, llm, lockguard, models, outside,
-    packs, parts, personas, questions, replycheck, rolling, route, sentences, settings, streamer, talk, threads, turnnotes, usage,
+    packs, parts, personas, questions, replycheck, rolling, route, sandbox, sentences, settings, streamer, talk, threads, turnnotes, usage,
 )
 from . import followup, intro, learn, quick, skillbook, tools
 from .claudecli import effort, executable, identity, mcp_config, part_servers, write_private
@@ -407,6 +407,7 @@ class ClaudeSession:
         # until the first word of its answer is said.
         self.open = False
         self.fed = []
+        self.shut = False
 
     def alive(self):
         return self.proc is not None and self.proc.returncode is None
@@ -428,6 +429,7 @@ class ClaudeSession:
         binary = executable("claude")
         if not binary:
             raise RuntimeError("claude is not installed on this machine")
+        self.shut = await asyncio.to_thread(sandbox.on)
         config_path = self.config_path()
         config = mcp_config(self.conv, self.turn_key, self.persona, self.asks)
         write_private(config_path, json.dumps(config))
@@ -459,6 +461,8 @@ class ClaudeSession:
         env["PATH"] = f"{Path.home() / '.local' / 'bin'}:{env.get('PATH', '/usr/bin:/bin')}"
         env.pop("CLAUDECODE", None)
         env.update(hubsession.environment(identity(self.conv, self.turn_key, self.persona, self.asks)))
+        if self.shut:
+            argv, env = await asyncio.to_thread(lambda: (sandbox.wrap(argv), sandbox.environment(env)))
         self.stderr.clear()
         self.spent = {}
         self.stray_texts = []
@@ -509,7 +513,7 @@ class ClaudeSession:
     def current(self):
         config = mcp_config(self.conv, self.turn_key, self.persona)
         flags = footprint.arguments(lockguard.guard_key(self.conv, self.turn_key), self.persona)
-        signature = hashlib.sha1(json.dumps([config, flags], sort_keys=True).encode()).hexdigest()
+        signature = hashlib.sha1(json.dumps([config, flags, sandbox.on()], sort_keys=True).encode()).hexdigest()
         return self.alive() and self.signature == signature, signature
 
     async def control(self, request):

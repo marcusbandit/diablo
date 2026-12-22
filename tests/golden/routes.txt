@@ -242,6 +242,7 @@ POST /v1/screen/items/{item_id} screen_item_change require_token
 POST /v1/screen/marks screen_marks require_token
 POST /v1/screen/open screen_open require_token
 POST /v1/screen/text screen_text require_token
+POST /v1/session/hook/{which} hook open
 POST /v1/session/tools tools open
 POST /v1/skills write require_token
 POST /v1/skills/install install require_token

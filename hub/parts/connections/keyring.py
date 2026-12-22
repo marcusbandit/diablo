@@ -31,6 +31,11 @@ def home_of(connection_id):
     return path().parent.parent / PROGRAMS / connection_id
 
 
+def folders():
+    """The folders with keys, which his shell does not see at all where it is shut in (hub/sandbox.py)."""
+    return [path().parent, home_of("x").parent]
+
+
 def _load():
     try:
         data = json.loads(path().read_text())

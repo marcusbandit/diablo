@@ -196,6 +196,15 @@ def check(name, arguments, ctx, cwd=""):
     return clear(Tool(name=name, run="", label=label, private=False, locked=False, loaded=0, does=kind), arguments, ctx)
 
 
+def said_of(name, arguments, ctx, cwd=""):
+    """What the brain hears of a call in a session that may not run, or nothing when it may."""
+    from . import tools
+
+    own = tools.BY_NAME.get(name)
+    verdict = clear(own, arguments, ctx) if own else check(name, arguments, ctx, cwd)
+    return "" if verdict.run else verdict.said or "refused"
+
+
 def said_yes(mark):
     """The question he said yes to exactly this call on, which no run has had yet, or nothing. Asking uses it up."""
     with db.read() as conn:

@@ -18,8 +18,28 @@ elif [ "$kind" = "a web search" ]; then
     touch "$marks"
     exit 0
 fi
-printf '%s' "$p" | timeout 25 env PYTHONPATH="$4" "$3" -P -S -m hub.outside hook "$5" "$marks"
-r=$?
+if [ -n "$DIABLO_SESSION_KEY" ] && command -v curl >/dev/null; then
+    said=$(printf '%s' "$p" | curl -sf -m 25 -H "X-Diablo-Session: $DIABLO_SESSION_KEY" -H "Content-Type: application/json" --data-binary @- "$DIABLO_HUB_URL/v1/session/hook/outside")
+    r=$?
+    if [ $r = 0 ]; then
+        case ${said%%"
+"*} in
+            0) r=0 ;;
+            2) r=2 ;;
+            *) r=1 ;;
+        esac
+        said=${said#*"
+"}
+        [ "$said" = "$r" ] && said=
+        [ $r = 0 ] && printf '%s' "$said"
+        [ $r = 2 ] && printf '%s\n' "$said" >&2
+    else
+        r=1
+    fi
+else
+    printf '%s' "$p" | timeout 25 env PYTHONPATH="$4" "$3" -P -S -m hub.outside hook "$5" "$marks"
+    r=$?
+fi
 case $r in
     0 | 2) exit $r ;;
 esac
