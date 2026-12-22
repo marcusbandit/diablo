@@ -467,22 +467,24 @@ class Mic:
             if self.echo is not None:
                 self.echo.lost()
         piece = data[:, 0].copy()
-        cleaned = False
+        now = time.monotonic()
+        done = [(piece, False, now)]
         if self.echo is not None:
-            now = time.monotonic()
             try:
                 lag = when.currentTime - when.inputBufferAdcTime
             except AttributeError:
                 lag = 0.0
             captured = now - (lag if 0.0 <= lag < 1.0 else 0.0)
             try:
-                clean = self.echo.clean(piece, captured, active=ownsound.GATE.busy(now))
+                done = self.echo.feed(piece, captured, active=ownsound.GATE.busy(now), came=now)
             except Exception:
                 log.exception("echo cancelling failed, hearing the raw mic")
                 self.echo = None
-                clean = None
-            if clean is not None:
-                piece, cleaned = clean, True
+        for piece, cleaned, came in done:
+            self._hear(piece, cleaned, came)
+
+    def _hear(self, piece, cleaned, stamp):
+        """One piece of the mic, in order, into the block it belongs to. stamp is when it arrived."""
         if hasattr(self, "_pieces"):
             self._pieces.append(cleaned)
         if self.denoiser is not None:
@@ -496,7 +498,6 @@ class Mic:
             return
         block = np.concatenate(self._parts)
         self._parts = [block[wake.CHUNK:]] if len(block) > wake.CHUNK else []
-        stamp = time.monotonic()
         if hasattr(self, "_cleaned"):
             self._cleaned[stamp] = len(self._pieces) == self._pieces.maxlen and all(self._pieces)
             while len(self._cleaned) > 600:
@@ -535,8 +536,11 @@ class Mic:
             return list(self.queue.queue)
 
     def drain(self):
-        # The part block in the callback goes too, so nothing from before the drain leaks in.
+        # The part block in the callback goes too, and what waits for the canceller, so nothing from before the drain
+        # leaks in.
         self._parts = []
+        if self.echo is not None:
+            self.echo.drop()
         while True:
             try:
                 self.queue.get_nowait()
