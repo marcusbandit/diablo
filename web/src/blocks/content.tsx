@@ -3,7 +3,7 @@ import { Icon } from "../ui/Icon";
 import { CodeBlock } from "../ui/Markdown";
 import { str } from "../lib/format";
 import { arr, Card, useBlockCtx, type BlockProps, type Rec } from "./core";
-import { diffLines, sandboxDoc } from "./pure";
+import { diffLines, sandboxDoc, tabDoc } from "./pure";
 
 export function Code({ block }: BlockProps) {
   return (
@@ -79,7 +79,7 @@ export function Html({ block }: BlockProps) {
   const height = Math.max(80, Math.min(4000, Number(block.height) || 420));
   const doc = sandboxDoc(str(block.html), getComputedStyle(document.documentElement));
   const openTab = () => {
-    const url = URL.createObjectURL(new Blob([doc], { type: "text/html" }));
+    const url = URL.createObjectURL(new Blob([tabDoc(doc, str(block.title) || "Page")], { type: "text/html" }));
     window.open(url, "_blank", "noopener");
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   };
