@@ -202,7 +202,7 @@ class Case(unittest.TestCase):
                       mock.patch.object(devices, "get_config", return_value={"hub_token": "test-token"}),
                       mock.patch.object(keyring, "get_config", return_value={"hub_token": "test-token"}),
                       mock.patch.object(net, "transport", httpx.MockTransport(lambda request: self.services(request))),
-                      mock.patch.object(net, "BESIDE", ("caldav.example.com", "p01-caldav.example.com")),
+                      mock.patch.object(net, "BESIDE", ("example.com",)),
                       mock.patch.object(accounts.events, "publish", self.said.append),
                       mock.patch.object(accounts, "window", return_value=(day("2026-11-18"), day("2027-11-18"))),
                       mock.patch.object(lockguard, "STATE", folder / "state"),
@@ -416,11 +416,10 @@ class TestCopy(Case):
     def test_a_look_that_finds_nothing_new_writes_next_to_nothing(self):
         self.dav.add("Busy", *(["UID:%d" % at, "DTSTART:20261118T090000Z", "RRULE:FREQ=DAILY", "SUMMARY:Standup"] for at in range(3)))
         accounts.look(self.account)
-        with db.read() as conn:
-            before = conn.execute("SELECT MAX(seq) FROM changes").fetchone()[0]
+        self.assertGreater(len(store.events("2026-01-01", "2028-01-01")), 1000)
+        before = db._conn.total_changes
         accounts.look(self.account)
-        with db.read() as conn:
-            self.assertLess(conn.execute("SELECT MAX(seq) FROM changes").fetchone()[0] - before, 10)
+        self.assertLess(db._conn.total_changes - before, 10)
         self.dav.calendars["/8/calendars/busy/"]["files"]["/8/calendars/busy/0.ics"] = feed(["UID:0", "DTSTART;TZID=Europe/Berlin:20261220T080000", "SUMMARY:Standup, once"])
         accounts.look(self.account)
         self.assertEqual(sorted(self.titles()), ["Dentist", "Standup", "Standup", "Standup, once"])
