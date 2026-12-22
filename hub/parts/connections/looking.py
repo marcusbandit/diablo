@@ -13,12 +13,23 @@ class Unread(Exception):
 
 def tools():
     """The tools he always allows, by the name his brain calls them: {connection, name, title, schema}."""
-    return {called: {"connection": connection["id"], "name": connection["name"], "title": tool["title"], "schema": tool["schema"]}
+    return {called: {"connection": connection["id"], "name": connection["name"], "title": tool["title"], "schema": shape(tool["schema"]),
+                     "since": f"{connection['address']} {connection['created']}"}
             for called, (connection, tool) in gateway.offered().items() if tool["gate"] == store.ALLOW}
 
 
-def read(called, arguments):
-    """What a tool answers, without any key of his in it. Raises Unread. Never on the hub's own loop, since it waits."""
+def shape(schema):
+    """What a tool takes, as far as it is said the way it should be."""
+    schema = schema if isinstance(schema, dict) else {}
+    takes, needs = schema.get("properties"), schema.get("required")
+    return {**{name: value for name, value in schema.items() if name not in ("properties", "required")},
+            **({"properties": takes} if isinstance(takes, dict) else {}),
+            "required": [name for name in needs if isinstance(name, str)] if isinstance(needs, list) else []}
+
+
+def read(called, arguments, made):
+    """What made() makes of a tool's answer, without any key of his in it: neither as the server wrote it nor once it is decoded.
+    Raises Unread. Never on the hub's own loop, since it waits."""
     connection, tool = gateway.offered().get(called) or (None, None)
     if tool is None:
         raise Unread(PROBLEMS["off"])
@@ -35,4 +46,4 @@ def read(called, arguments):
         raise Unread(PROBLEMS[problem.code]) from None
     if result.get("isError"):
         raise Unread(PROBLEMS["refused"])
-    return result
+    return keyring.scrub(made(result), connection["id"])

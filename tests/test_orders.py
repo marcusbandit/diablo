@@ -615,6 +615,12 @@ class Routes(Case):
         asyncio.run(go())
         self.assertEqual([run["manual"] for run in self.runs()], [True, False])
 
+    def test_a_card_asked_for_in_a_chat_app_goes_there_too(self):
+        with mock.patch.object(deliver, "card_out", mock.AsyncMock()) as out:
+            asked = self.call("POST", "/v1/orders/propose", {"text": "Put it on my list", "kind": "mail", "origin": "telegram"})
+        self.assertEqual(asked.status_code, 200)
+        self.assertEqual(out.await_args.args[1], "telegram")
+
     def test_from_chat(self):
         def request(method, url, json=None, timeout=None, headers=None):
             return self.call(method, "/v1/" + url.partition("/v1/")[2], json)

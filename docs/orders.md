@@ -19,7 +19,6 @@ stops, a device that goes or comes back, something new in a connection, and a ca
 | `may` | what it does without asking: `[{"do", "to"}]` |
 | `cap` | most runs a day, 10 by default |
 | `model`, `effort`, `lands`, `notify` | as in scheduled work |
-
 | `look` | for `connection.poll` alone: which tool of a connection, with what, how often |
 
 A login code, his own mail and Spam never start one.
@@ -32,14 +31,15 @@ list before. No model is called until something is new. `look` is
     {"tool": "calendar-list_events", "arguments": {"calendar": "work"}, "every": 15, "key": "", "changed": false}
 
 - Only a tool he always allows is called, and that is checked again before every call. A key of his never leaves the connection.
-- `every` is from 5 minutes to a day. The checks of a day are counted against what that makes of a day, so an edit, a pause or a
+- `every` is from 5 minutes to a day, and two checks are never closer than 5 minutes, whatever he changes. The checks of a day are counted against what that makes of a day, so an edit, a pause or a
   restart adds none. The page shows both numbers.
-- The first look only learns what is there, and so does the first after a pause or after `look` changed.
-- `finding.py` finds the list in the answer: structured, JSON as text, or points in words. A thing is told from the others by `key`, a field of
+- The first look only learns what is there, and so does the first after a pause, with another tool, inputs or `key`, or on another server
+  of that name. Plain words may be an error, so they count from the second look in a row, and never where things were listed before.
+- `finding.py` finds the list in the answer: structured, JSON as text, or points in words; more than 5000 things are too many. A thing is told from the others by `key`, a field of
   it or names with dots between them, else by its id, number or link, else by all of it. With `changed` a thing that reads differently
-  starts it too.
+  starts it too, each time. One that was away for 30 days is new again.
 - One look starts at most 50; the rest come with the next. The order's `cap` counts as always.
-- While a check fails it looks up to four times less often. After three in a row he is told once in the conversation, and the page says why.
+- While a check fails it looks up to four times less often. After three in a row he is told in the conversation, once a day, and the page says why.
 - What a connection lists has no proven sender, so work in a project always asks first here.
 
 A server that can tell of a change by itself (`resources/subscribe`) is looked at the same way: the hub keeps no line open to a server.

@@ -99,8 +99,7 @@ async def propose_schedule(body: ProposeIn, caller: dict = Depends(require_token
     done = await _told(cards.propose, body.model_dump(include=set(cards.FIELDS) | {"kind"}), body.id,
                        body.origin[:160], body.persona)
     if "question" in done:
-        if delivery.from_telegram(body.origin):
-            await delivery.card_to_telegram(done["question"])
+        await delivery.card_out(done["question"], body.origin)
         return {"question": questions.public(done["question"]), "said": cards.told(done["question"])}
     return done
 
