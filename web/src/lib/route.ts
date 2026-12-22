@@ -6,6 +6,7 @@ export type Route =
   | { view: "approvals"; always?: boolean }
   | { view: "tasks" }
   | { view: "schedules" }
+  | { view: "skills" }
   | { view: "memory" }
   | { view: "japanese" }
   | { view: "usage" }
@@ -20,6 +21,7 @@ export function parseRoute(hash: string, main = "diablo"): Route {
   if (head === "approvals") return rest[0] === "always" ? { view: "approvals", always: true } : { view: "approvals" };
   if (head === "tasks") return { view: "tasks" };
   if (head === "schedules") return { view: "schedules" };
+  if (head === "skills") return { view: "skills" };
   if (head === "memory") return { view: "memory" };
   if (head === "japanese") return { view: "japanese" };
   if (head === "usage") return { view: "usage" };
@@ -52,6 +54,7 @@ export function routeHash(route: Route): string {
   if (route.view === "approvals") return route.always ? "#/approvals/always" : "#/approvals";
   if (route.view === "tasks") return "#/tasks";
   if (route.view === "schedules") return "#/schedules";
+  if (route.view === "skills") return "#/skills";
   if (route.view === "memory") return "#/memory";
   if (route.view === "japanese") return "#/japanese";
   if (route.view === "usage") return "#/usage";

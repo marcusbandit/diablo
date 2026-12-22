@@ -292,7 +292,12 @@ async def pull(client, force=False):
     except (sqlite3.Error, ValueError):
         os.unlink(incoming)
         raise
-    await asyncio.to_thread(db.swap_in, incoming)
+    try:
+        await asyncio.to_thread(db.swap_in, incoming)
+    except (sqlite3.Error, OSError):
+        if os.path.exists(incoming):
+            os.unlink(incoming)
+        raise
     _state.update(etag=etag, snapshot_at=time.time(), whole_at=time.time())
     _save()
     return True
