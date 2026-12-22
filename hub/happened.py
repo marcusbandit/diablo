@@ -29,7 +29,8 @@ class Event:
     fields  a value for each field of its Trigger that it has
     about   what it is on, such as a mail thread or a chat: events with the same one belong together, "" for one alone
     proven  whether the part knows for sure who it is from, such as a mail whose sender was checked
-    at      when it happened, in epoch seconds, 0 for now: one that is hours old is known to be so"""
+    at      when it happened, in epoch seconds, 0 for now: one that is hours old is known to be so
+    once    whether nobody will tell of it again, so one that starts nothing need not be remembered"""
 
     kind: str
     key: str
@@ -39,6 +40,7 @@ class Event:
     about: str = ""
     proven: bool = False
     at: float = 0
+    once: bool = False
 
 
 def triggers():
@@ -60,17 +62,22 @@ def waited_for(kind):
         return True
 
 
+def plain(text):
+    """A text that can be kept: half of a letter that takes two, as a cut emoji leaves, becomes a question mark."""
+    return str(text or "").encode("utf-8", "replace").decode()
+
+
 def line(value, limit):
     """A value on one line, "" for None."""
-    return "" if value is None else " ".join(str(value).split())[:limit]
+    return "" if value is None else plain(" ".join(str(value).split()))[:limit]
 
 
 def tidy(event, known):
     """The event cut to size, with only the fields its trigger has."""
     names = {each.name for each in known.fields}
     fields = {name: line(value, VALUE_CHARS) for name, value in event.fields.items() if name in names and line(value, VALUE_CHARS)}
-    return Event(event.kind, line(event.key, KEY_CHARS), line(event.title, TITLE_CHARS), str(event.text or "")[:TEXT_CHARS], fields,
-                 line(event.about, KEY_CHARS), bool(event.proven), float(event.at or time.time()))
+    return Event(event.kind, line(event.key, KEY_CHARS), line(event.title, TITLE_CHARS), plain(event.text)[:TEXT_CHARS], fields,
+                 line(event.about, KEY_CHARS), bool(event.proven), float(event.at or time.time()), bool(event.once))
 
 
 async def tell(event):
