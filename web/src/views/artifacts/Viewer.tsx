@@ -194,12 +194,16 @@ function save(found: Artifact) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+/** The last line about an artifact that failed, and the id it went under. It outlives the viewer, as his words do. */
+const failed = new Map<string, { what: string; as: string }>();
+
 /** One artifact with everything he can do to it. `alone` is a window that holds nothing else. */
 export function Viewer({
   id,
   version,
   ask,
   section,
+  chat = false,
   alone = false,
   full = false,
   onFull,
@@ -212,6 +216,8 @@ export function Viewer({
   ask?: unknown;
   /** The conversation his words about it go to. */
   section: string;
+  /** Whether that conversation is beside it. If not, the viewer shows the answer itself. */
+  chat?: boolean;
   alone?: boolean;
   full?: boolean;
   onFull?: () => void;
@@ -231,7 +237,6 @@ export function Viewer({
   const [asking, setAsking] = useState(false);
   const [answer, setAnswer] = useState("");
   const shown = found?.shown;
-  const failed = useRef({ what: "", as: "" });
   const box = useRef<HTMLDivElement>(null);
   const inside = useRef(false);
 
@@ -302,13 +307,14 @@ export function Viewer({
     const artifact = { id, version: found.shown, ...about };
     // The same words again after a failure go under the same id: the hub then answers with what it did the first time.
     const what = JSON.stringify([text, artifact]);
-    const as = failed.current.what === what ? failed.current.as : newClientId();
-    failed.current = { what, as };
+    const last = failed.get(id);
+    const as = last?.what === what ? last.as : newClientId();
+    failed.set(id, { what, as });
     try {
       const out = await whenDone(() => hub.chat(section, text, as, "web", { artifact }));
-      failed.current = { what: "", as: "" };
+      failed.delete(id);
       setMarked("");
-      if (alone) setAnswer(out.reply);
+      if (!chat) setAnswer(out.reply);
       return true;
     } catch (e) {
       toast(e instanceof HubError ? errorText(e) : W.send_failed, "fail");
