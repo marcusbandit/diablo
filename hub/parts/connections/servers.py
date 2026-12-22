@@ -33,6 +33,8 @@ def command_print(command):
 def headers(auth, header, secret):
     if auth == signin.OAUTH:
         secret = secret["access"]
+    if auth != "none" and not isinstance(secret, str):
+        raise Problem("key")
     if auth in ("bearer", signin.OAUTH):
         return {"Authorization": f"Bearer {secret}"}
     return {header: secret} if auth == "header" else {}
@@ -48,7 +50,7 @@ def link(connection, secret):
 
 
 def _of(connection, deadline):
-    """The link that is open for it, or a new one when anything about it changed."""
+    """The link that is open for it, or a new one when its key changed. Raises Problem when he switched it off or changed it meanwhile."""
     secret = keyring.get(connection["id"], connection["address"]) if connection["auth"] != "none" else ""
     if secret and connection["auth"] == signin.OAUTH:
         secret = {"access": signin.access(connection, deadline, transport)}
@@ -56,6 +58,9 @@ def _of(connection, deadline):
         raise Problem("key")
     state = hashlib.sha256(json.dumps([connection["kind"], connection["address"], connection["auth"], connection["header"], secret]).encode()).hexdigest()
     with _lock:
+        now = store.get(connection["id"])
+        if now is None or not now["enabled"] or any(now[key] != connection[key] for key in ("kind", "address", "auth", "header")):
+            raise Problem("off")
         had, found = _open.get(connection["id"], (None, None))
         if had == state:
             return found
@@ -112,17 +117,23 @@ def _went(connection_id, code):
             _rest.pop(connection_id, None)
 
 
-def run(connection, tool, arguments, seconds):
-    """The answer of one call. Raises Problem."""
+def run(connection, tool, arguments, seconds, still=lambda: True):
+    """The answer of one call. still says, right before it goes, whether he lets the tool do it. Raises Problem."""
     if resting(connection["id"]):
         raise Problem("resting")
     with _lock:
         slot = _slots.setdefault(connection["id"], threading.BoundedSemaphore(AT_ONCE))
     if not slot.acquire(blocking=False):
         raise Problem("busy")
+    deadline = wire.Deadline(seconds)
+
+    def call(link):
+        if not still():
+            raise Problem("other_tool")
+        return link.call("tools/call", {"name": tool, "arguments": arguments}, deadline)
+
     try:
-        deadline = wire.Deadline(seconds)
-        found = _asked(connection, lambda link: link.call("tools/call", {"name": tool, "arguments": arguments}, deadline), deadline)
+        found = _asked(connection, call, deadline)
     except Problem as problem:
         _went(connection["id"], problem.code)
         raise

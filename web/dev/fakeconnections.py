@@ -31,7 +31,7 @@ class Calendar(fakesignin.Service):
 
     def tokens(self, form):
         if form["grant_type"] == "authorization_code":
-            form = {"grant_type": "refresh_token", "refresh_token": f"refresh-token-{self.number}"}
+            form = {"grant_type": "refresh_token", "refresh_token": f"refresh-token-number-{self.number}"}
         return super().tokens(form)
 
 
@@ -50,7 +50,7 @@ def answer(request):
 def ready():
     from hub.parts.connections import addresses, servers as links
 
-    addresses.resolved = lambda host: []
+    addresses.resolved = lambda host, deadline: []
     links.transport = fakemcp.transport(answer)
 
 

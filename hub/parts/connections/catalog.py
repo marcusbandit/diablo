@@ -102,10 +102,10 @@ def of(connection, listed, secret=""):
     found, names = {}, set()
     for tool in listed[:TOOLS_MOST]:
         name = tool["name"]
-        if len(name) > TOOL_CHARS or name in found or called(connection["id"], name) in names or keyring.scrub(name, secret) != name:
+        if len(name) > TOOL_CHARS or name in found or called(connection["id"], name) in names or keyring.scrub(name, connection["id"], secret) != name:
             continue
         names.add(called(connection["id"], name))
-        tool = keyring.scrub(tool, secret)
+        tool = keyring.scrub(tool, connection["id"], secret)
         raw = json.dumps([tool.get("title"), tool.get("description"), tool.get("inputSchema"), tool.get("annotations")], sort_keys=True)
         found[name] = {
             "tool": name,

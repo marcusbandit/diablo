@@ -242,7 +242,7 @@ class Http(Link):
     def _check(self, reply):
         status = reply.status_code
         if status in (401, 403):
-            raise Problem("key", reply.headers.get("www-authenticate", ""))
+            raise Problem("key" if status == 401 else "not_allowed", reply.headers.get("www-authenticate", ""))
         if 300 <= status < 400:
             raise Problem("moved")
         if status == 404 and self.session.get("Mcp-Session-Id"):

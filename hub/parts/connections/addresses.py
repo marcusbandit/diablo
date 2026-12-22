@@ -5,6 +5,9 @@ import re
 import socket
 from urllib.parse import parse_qsl, urlsplit
 
+import httpcore
+
+from . import lines
 from .wire import Problem
 
 SHARED = ipaddress.ip_network("100.64.0.0/10")
@@ -57,28 +60,36 @@ def address(text, his=True):
     return found._replace(netloc=f"{netloc}:{port}" if port else netloc, fragment="").geturl()
 
 
-def resolved(host):
+def resolved(host, deadline):
     """Every address a name stands for now."""
     try:
-        return [ipaddress.ip_address(found[4][0].partition("%")[0]) for found in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)]
-    except (OSError, ValueError):
+        return [ipaddress.ip_address(found.partition("%")[0]) for found in lines.found(host, None, deadline.left())]
+    except httpcore.ConnectTimeout:
+        raise Problem("slow") from None
+    except (httpcore.ConnectError, ValueError):
         raise Problem("away") from None
 
 
-def named_by(server, text):
-    """An address that a server named, not he. It is https, and one on his own network only when the server is there too. Raises Problem."""
+def at_home(server, deadline):
+    """Whether a server is on his own network by its name and by where that leads. A name of his tailnet's kind can be anybody's."""
+    host = urlsplit(server).hostname
+    return private_host(host) and all(private_host(str(each)) for each in resolved(host, deadline))
+
+
+def named_by(text, home, deadline):
+    """An address that a server named, not he. It is https, and one on his own network only when the server is at home too. Raises Problem."""
     try:
         text = address(text, his=False)
     except Problem:
         raise Problem("strange") from None
-    found, home = urlsplit(text), private_host(urlsplit(server).hostname)
+    found = urlsplit(text)
     if home:
         return text
-    if found.scheme != "https" or private_host(found.hostname) or any(not each.is_global for each in resolved(found.hostname)):
+    if found.scheme != "https" or private_host(found.hostname) or any(not each.is_global for each in resolved(found.hostname, deadline)):
         raise Problem("strange")
     return text
 
 
 def origin(text):
     found = urlsplit(text)
-    return f"{found.scheme}://{found.netloc}".lower()
+    return f"{found.scheme}://{found.netloc}".lower().removesuffix({"https": ":443", "http": ":80"}.get(found.scheme, " "))

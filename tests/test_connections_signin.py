@@ -9,12 +9,13 @@ from unittest import mock
 import httpx
 
 from hub import claudecli
-from hub.parts.connections import addresses, checking, gateway, keyring, lines, servers, signin, store, wire
+from hub.parts.connections import addresses, checking, gateway, keyring, lines, routes, servers, signin, store, wire
 from hub.parts.connections.words import PROBLEMS
 from tests import fakemcp, test_connections
 from tests.fakesignin import DOOR, HOME, Service
 
 URL = f"{HOME}/mcp"
+REAL_RESOLVED = addresses.resolved
 PAGE = {"Host": "hub.example.net"}
 
 
@@ -23,7 +24,7 @@ class Case(test_connections.Case):
         super().setUp()
         self.service = Service()
         self.enterContext(mock.patch.object(servers, "transport", fakemcp.transport(lambda request: self.service(request))))
-        self.enterContext(mock.patch.object(addresses, "resolved", lambda host: []))
+        self.enterContext(mock.patch.object(addresses, "resolved", lambda host, deadline: []))
         self.told = []
 
         async def deliver(text, *_a, **_k):
@@ -55,7 +56,7 @@ class Case(test_connections.Case):
 
     def ages(self, seconds):
         """Moves the end of the token to so many seconds from now."""
-        keyring.note("notes", ends=time.time() + seconds)
+        keyring.note("notes", keyring.about("notes", URL)["grant"], ends=time.time() + seconds)
 
 
 class TestSigningIn(Case):
@@ -74,17 +75,17 @@ class TestSigningIn(Case):
     def test_no_token_is_ever_answered_or_shown(self):
         self.signed()
         self.gate("allow", "find_note")
-        self.service.notes.result = lambda _: {"content": [{"type": "text", "text": "you sent access-token-1"}]}
+        self.service.notes.result = lambda _: {"content": [{"type": "text", "text": "you sent access-token-number-1"}]}
         seen = [json.dumps(self.listed()), json.dumps(self.said), json.dumps(claudecli.mcp_config("main")), gateway.use("notes-find_note", {}, gateway.Turn()),
                 json.dumps(self.client.get("/v1/settings", headers=self.device).json())]
         for text in seen:
             self.assertNotRegex(text, "(access|refresh)-token-")
-        self.assertIn("refused", gateway.use("notes-find_note", {"words": "refresh-token-1"}, gateway.Turn()))
+        self.assertIn("refused", gateway.use("notes-find_note", {"words": "refresh-token-number-1"}, gateway.Turn()))
 
     def test_tokens_go_to_the_server_and_to_who_signs_in_alone(self):
         self.signed()
         for request in self.service.seen:
-            if "access-token-1" in str(request.headers):
+            if "access-token-number-1" in str(request.headers):
                 self.assertEqual(str(request.url), URL)
 
     def test_a_state_works_once_and_only_when_the_hub_gave_it(self):
@@ -134,7 +135,7 @@ class TestSigningIn(Case):
         self.service.fails[URL] = httpx.Response(500)
         self.land(address, 400)
         self.assertEqual((store.every(), keyring.own()), ([], []))
-        self.assertEqual(self.service.back, ["refresh-token-1", "access-token-1"])
+        self.assertEqual(self.service.back, ["refresh-token-number-1", "access-token-number-1"])
 
 
 class TestWhoSignsIn(Case):
@@ -168,8 +169,8 @@ class TestWhoSignsIn(Case):
         import ipaddress
 
         for inside in ("10.0.0.7", "169.254.169.254", "100.64.0.9", "::1"):
-            with self.subTest(inside), mock.patch.object(addresses, "resolved", lambda host: [ipaddress.ip_address("203.0.113.0"), ipaddress.ip_address(inside)]):
-                self.assertRaises(wire.Problem, addresses.named_by, URL, f"{DOOR}/token")
+            with self.subTest(inside), mock.patch.object(addresses, "resolved", lambda host, deadline: [ipaddress.ip_address("203.0.113.0"), ipaddress.ip_address(inside)]):
+                self.assertRaises(wire.Problem, addresses.named_by, f"{DOOR}/token", False, wire.Deadline(5))
 
     def test_a_redirect_gets_nothing(self):
         address = self.service.agrees(self.begin()["url"])
@@ -185,6 +186,50 @@ class TestWhoSignsIn(Case):
                 self.assertIn(PROBLEMS[code], self.land(address, 400).text)
 
 
+    def test_the_code_goes_only_where_he_signed_in(self):
+        """A server that sends him to an honest service cannot have the code brought to itself."""
+        for theirs in ("token_endpoint", "revocation_endpoint", "registration_endpoint", "authorization_endpoint"):
+            with self.subTest(theirs), mock.patch.dict(self.service.meta, {theirs: "https://evil.example.net/x"}):
+                self.refused("no_sign_in")
+        self.assertNotIn("evil.example.net", {request.url.host for request in self.service.seen})
+        with mock.patch.dict(self.service.meta, {"token_endpoint": f"{DOOR}:443/token"}):
+            self.begin()
+
+    def test_a_tailnet_name_of_a_stranger_is_no_server_at_home(self):
+        import ipaddress
+
+        for leads, home in (("8.8.8.8", False), ("100.64.0.9", True), ("10.0.0.7", True)):
+            with self.subTest(leads), mock.patch.object(addresses, "resolved", lambda host, deadline, leads=leads: [ipaddress.ip_address(leads)]):
+                self.assertEqual(addresses.at_home("https://notes.example.ts.net/mcp", wire.Deadline(5)), home)
+        with mock.patch.object(addresses, "resolved", lambda host, deadline: [ipaddress.ip_address("8.8.8.8")]):
+            for named in ("http://127.0.0.1:8080/x", "https://169.254.169.254/x"):
+                self.assertRaises(wire.Problem, signin.fetch, "POST", named, "https://notes.example.ts.net/mcp", wire.Deadline(5), servers.transport)
+        self.assertEqual(self.service.seen, [])
+
+    def test_an_issuer_with_a_slash_at_one_place(self):
+        self.service.meta["issuer"] = f"{DOOR}/"
+        self.land(self.service.agrees(self.begin()["url"]).replace(f"&iss={DOOR}", f"&iss={DOOR}/"))
+
+    def test_addresses_that_are_none(self):
+        for name, value in (("authorization_servers", ["https://[x"]), ("resource", "https://[x")):
+            with self.subTest(name), mock.patch.dict(self.service.about, {name: value}):
+                self.refused("strange")
+        with mock.patch.dict(self.service.fails, {URL: httpx.Response(401, headers={"WWW-Authenticate": 'Bearer resource_metadata="https://[x"'})}):
+            self.refused("strange")
+
+    def test_a_key_that_reads_as_plain_words_is_not_taken(self):
+        for given in ({"access_token": "content"}, {"access_token": "https://www.example.com/"}, {"access_token": "a-long-enough-token", "refresh_token": "content"}):
+            address = self.service.agrees(self.begin()["url"])
+            with self.subTest(given), mock.patch.dict(self.service.fails, {f"{DOOR}/token": httpx.Response(200, json=given)}):
+                self.land(address, 400)
+        self.assertEqual(keyring.own(), [])
+
+    def test_a_token_that_lasts_for_ever_and_a_day(self):
+        self.service.lasts = 10 ** 400
+        self.signed()
+        self.assertLess(keyring.about("notes", URL)["ends"], time.time() + signin.LONGEST_S + 5)
+
+
 class TestKeepingIt(Case):
     def look(self):
         asyncio.run(checking.look())
@@ -195,7 +240,7 @@ class TestKeepingIt(Case):
         self.assertEqual(len(self.service.given), 1)
         self.ages(signin.EARLY_S - 5)
         self.look()
-        self.assertEqual((self.service.given[-1]["grant_type"], self.service.given[-1]["resource"], keyring.get("notes", URL)["refresh"]), ("refresh_token", URL, "refresh-token-2"))
+        self.assertEqual((self.service.given[-1]["grant_type"], self.service.given[-1]["resource"], keyring.get("notes", URL)["refresh"]), ("refresh_token", URL, "refresh-token-number-2"))
         self.assertEqual((self.listed()["state"], self.told), ("on", []))
 
     def test_a_token_that_ended_early_is_renewed_and_the_call_runs_once(self):
@@ -207,13 +252,13 @@ class TestKeepingIt(Case):
 
     def test_many_calls_at_once_renew_it_once(self):
         self.signed()
-        self.ages(5)
+        self.ages(-5)
         connection = store.get("notes")
         got = []
         threads = [threading.Thread(target=lambda: got.append(signin.access(connection, wire.Deadline(5), servers.transport))) for _ in range(6)]
         [thread.start() for thread in threads]
         [thread.join() for thread in threads]
-        self.assertEqual((set(got), len(self.service.given)), ({"access-token-2"}, 2))
+        self.assertEqual((set(got), len(self.service.given)), ({"access-token-number-2"}, 2))
 
     def test_signed_out_there_he_hears_of_it_once(self):
         self.signed()
@@ -233,10 +278,10 @@ class TestKeepingIt(Case):
         self.ages(5)
         with mock.patch.dict(self.service.fails, {f"{DOOR}/token": httpx.Response(503)}):
             self.look()
-            self.assertEqual(signin.access(store.get("notes"), wire.Deadline(5), servers.transport), "access-token-1")
+            self.assertEqual(signin.access(store.get("notes"), wire.Deadline(5), servers.transport), "access-token-number-1")
         self.assertEqual(self.told, [])
         self.look()
-        self.assertEqual(keyring.get("notes", URL)["access"], "access-token-2")
+        self.assertEqual(keyring.get("notes", URL)["access"], "access-token-number-2")
 
     def test_removing_it_hands_the_tokens_back(self):
         self.signed()
@@ -245,7 +290,7 @@ class TestKeepingIt(Case):
         end = time.monotonic() + 5
         while len(self.service.back) < 2 and time.monotonic() < end:
             time.sleep(0.01)
-        self.assertEqual(self.service.back, ["refresh-token-1", "access-token-1"])
+        self.assertEqual(self.service.back, ["refresh-token-number-1", "access-token-number-1"])
 
     def test_his_gates_stay_when_he_signs_in_again(self):
         self.signed()
@@ -270,7 +315,7 @@ class TestKeepingIt(Case):
         with mock.patch.object(signin, "_tokens", removed), mock.patch.object(signin, "give_back") as given:
             self.assertRaises(wire.Problem, signin.access, connection, wire.Deadline(5), servers.transport)
         self.assertEqual((keyring.own(), store.every()), ([], []))
-        self.assertIn("access-token-2", json.dumps([call.args[1] for call in given.call_args_list]))
+        self.assertIn("access-token-number-2", json.dumps([call.args[1] for call in given.call_args_list]))
 
     def test_a_renewed_token_breaks_off_no_call_under_way(self):
         self.signed()
@@ -280,10 +325,185 @@ class TestKeepingIt(Case):
         self.assertIsNot(before, after)
         self.assertEqual((before.finished, before.client.is_closed), (False, False))
 
+    def meanwhile(self, does):
+        """Lets something happen while the service renews the token, once."""
+        real, done = signin._tokens, []
+
+        def during(address, about, form, *given):
+            if form["grant_type"] == "refresh_token" and not done:
+                done.append(1)
+                does()
+            return real(address, about, form, *given)
+        self.enterContext(mock.patch.object(signin, "_tokens", during))
+
+    def test_a_key_he_typed_during_a_renewal_stays(self):
+        self.signed()
+        self.ages(5)
+        connection, service = store.get("notes"), self.service
+        typed = fakemcp.Server(wants={"authorization": "Bearer typed-key-123456"})
+
+        def types():
+            self.service = lambda request: typed(request) if str(request.url) == URL else service(request)
+            found = self.client.patch("/v1/connections/notes", headers=self.device, json={"auth": "bearer", "secret": "typed-key-123456"})
+            self.assertEqual(found.status_code, 200, found.text)
+        self.meanwhile(types)
+        with self.assertRaises(wire.Problem) as caught:
+            signin.access(connection, wire.Deadline(5), servers.transport)
+        self.assertEqual((caught.exception.code, keyring.get("notes", URL), keyring.about("notes", URL)), ("off", "typed-key-123456", {}))
+        self.assertEqual(servers.check("notes")["problem"], "")
+
+    def test_tokens_are_never_sent_as_a_typed_key(self):
+        self.assertRaises(wire.Problem, servers.headers, "bearer", "", {"access": "a", "refresh": "b"})
+        self.assertRaises(wire.Problem, servers.headers, "header", "X-Key", {"access": "a", "refresh": "b"})
+
+    def test_a_new_sign_in_during_a_renewal_stays(self):
+        for renews in (True, False):
+            with self.subTest(renews=renews):
+                self.signed()
+                self.ages(5)
+                door = self.service.agrees(self.begin(id="notes", name="", url="")["url"])
+                connection, new = store.get("notes"), []
+
+                def signs(door=door, new=new, renews=renews):
+                    self.land(door)
+                    new.append(keyring.get("notes", URL))
+                    self.service.renews = renews
+                with self.enterContext(mock.patch.object(signin, "give_back")) and mock.patch.object(signin, "_tokens", signin._tokens):
+                    self.meanwhile(signs)
+                    self.assertFalse(checking.signed_out(connection))
+                self.assertEqual((keyring.get("notes", URL), keyring.about("notes", URL).get("out")), (new[0], None))
+                self.assertEqual((self.listed()["state"], self.told), ("on", []))
+                self.service.renews = True
+                self.client.delete("/v1/connections/notes", headers=self.device)
+
+    def test_a_slow_sign_in_service_holds_no_call_up(self):
+        self.signed()
+        self.gate("allow", "find_note")
+        self.ages(300)
+        going, over = threading.Event(), threading.Event()
+
+        def hangs():
+            going.set()
+            over.wait(10)
+        self.meanwhile(hangs)
+        ahead = threading.Thread(target=checking.signed_out, args=(store.get("notes"),))
+        ahead.start()
+        self.assertTrue(going.wait(5))
+        try:
+            began = time.monotonic()
+            self.assertIn("Buy milk", gateway.use("notes-find_note", {}, gateway.Turn()))
+            self.ages(3)
+            self.assertEqual(signin.access(store.get("notes"), wire.Deadline(1), servers.transport), "access-token-number-1")
+            self.assertLess(time.monotonic() - began, 3)
+        finally:
+            over.set()
+            ahead.join()
+
+    def test_a_renewal_leaves_the_call_some_time(self):
+        self.signed()
+        self.ages(3)
+        with mock.patch.object(signin, "_tokens", side_effect=wire.Problem("slow")) as asked:
+            signin.access(store.get("notes"), wire.Deadline(10), servers.transport)
+        self.assertLess(asked.call_args.args[4].left(), 7)
+
+    def test_a_tool_he_may_not_use_there_does_not_sign_him_out(self):
+        self.signed()
+        self.gate("allow", "find_note")
+        real = self.service
+
+        def forbids(request):
+            asked = json.loads(request.content or b"{}") if str(request.url) == URL else {}
+            return httpx.Response(403) if asked.get("method") == "tools/call" else real(request)
+        self.service = forbids
+        self.assertIn(PROBLEMS["not_allowed"], gateway.use("notes-find_note", {}, gateway.Turn()))
+        self.service = real
+        self.assertEqual((len(real.given), keyring.about("notes", URL).get("out")), (1, None))
+        self.assertIn("Buy milk", gateway.use("notes-find_note", {}, gateway.Turn()))
+
+    def test_what_he_switched_off_during_a_renewal_does_not_run(self):
+        for change in (lambda: self.client.patch("/v1/connections/notes", headers=self.device, json={"enabled": False}), lambda: self.gate("blocked", "find_note"), lambda: self.gate("ask", "find_note")):
+            self.signed()
+            self.gate("allow", "find_note")
+            self.ages(-5)
+            with self.subTest(change), mock.patch.object(signin, "_tokens", signin._tokens):
+                self.meanwhile(change)
+                self.assertIn("did not do it", gateway.use("notes-find_note", {}, gateway.Turn()))
+                self.assertEqual(self.service.notes.ran, [])
+                if not store.get("notes")["enabled"]:
+                    self.assertNotIn("notes", servers._open)
+            self.client.delete("/v1/connections/notes", headers=self.device)
+
+    def test_his_yes_stays_when_the_token_cannot_be_renewed(self):
+        self.signed()
+        tool = store.tools()[0]
+        with mock.patch.object(gateway.asking, "said_yes", return_value="q1"), mock.patch.object(store, "give_back") as back:
+            self.ages(-5)
+            with mock.patch.dict(self.service.fails, {f"{DOOR}/token": httpx.Response(503)}):
+                for _ in range(3):
+                    self.assertIn(PROBLEMS["no_renew"], gateway.use(tool["called"], {}, gateway.Turn()))
+            self.assertFalse(servers.resting("notes"))
+            self.service.renews = False
+            self.assertIn(PROBLEMS["signed_out"], gateway.use(tool["called"], {}, gateway.Turn()))
+        self.assertEqual((back.call_count, self.service.notes.ran), (4, []))
+
+    def test_one_that_breaks_does_not_stop_the_round(self):
+        self.signed()
+        store.add("Board", store.HTTP, "https://board.example.com/mcp", "none")
+        with mock.patch.object(signin, "access", side_effect=OverflowError), mock.patch.object(servers, "check") as looked, self.assertLogs(checking.logger, "ERROR"):
+            self.look()
+        self.assertEqual([call.args[0] for call in looked.call_args_list], ["board"])
+
+    def test_a_sign_in_belongs_to_the_connection_it_was_for(self):
+        self.signed()
+        door = self.service.agrees(self.begin(id="notes", name="", url="")["url"])
+        self.client.delete("/v1/connections/notes", headers=self.device)
+        store.add("Notes", store.HTTP, "https://other.example.com/mcp", "bearer")
+        keyring.put("notes", "https://other.example.com/mcp", "typed-key-123456")
+        self.assertIn(PROBLEMS["missing"], self.land(door, 400).text)
+        self.assertEqual((store.get("notes")["address"], keyring.get("notes", "https://other.example.com/mcp")), ("https://other.example.com/mcp", "typed-key-123456"))
+        door = self.service.agrees(self.begin(id="notes", name="", url=URL)["url"])
+        store.change("notes", address="https://third.example.com/mcp")
+        self.assertIn(PROBLEMS["late"], self.land(door, 400).text)
+
+    def test_a_short_token_is_not_renewed_all_the_time(self):
+        self.service.lasts = 300
+        self.signed()
+        self.look()
+        self.assertEqual(len(self.service.given), 1)
+        self.ages(55)
+        self.look()
+        self.assertEqual(len(self.service.given), 2)
+
+    def test_the_token_from_before_is_not_shown_either(self):
+        self.signed()
+        self.ages(5)
+        signin.access(store.get("notes"), wire.Deadline(5), servers.transport)
+        self.assertNotIn("access-token", keyring.scrub("access-token-number-1 access-token-number-2", "notes"))
+
+    def test_the_tokens_of_one_service_change_nothing_another_says(self):
+        keyring.put("notes", URL, {"access": "structuredContent", "refresh": "x" * 20}, {"grant": "g"})
+        keyring.put("board", "https://board.example.com/mcp", "typed-key-123456")
+        said = {"structuredContent": "typed-key-123456"}
+        self.assertEqual(keyring.scrub(said, "other"), {"structuredContent": "[key]"})
+        self.assertEqual(keyring.scrub(said, "notes"), {"[key]": "[key]"})
+        self.assertTrue(keyring.leaks({"words": "structuredContent"}))
+
 
 class TestTheLine(Case):
+    def test_the_log_of_requests_has_no_code(self):
+        with self.assertLogs("uvicorn.access", "INFO") as held:
+            routes.logging.getLogger("uvicorn.access").info('%s - "%s %s HTTP/%s" %d', "192.0.2.1:5", "GET", f"{signin.LANDING}?code=made-up&state=made-up", "1.1", 400)
+        self.assertNotIn("made-up", held.output[0])
+        self.assertIn(signin.LANDING, held.output[0])
+
+    def test_a_name_that_is_slow_to_look_up_ends_at_the_deadline(self):
+        with mock.patch.object(addresses, "resolved", REAL_RESOLVED), mock.patch.object(lines.socket, "getaddrinfo", lambda *_a, **_k: time.sleep(3)):
+            began = time.monotonic()
+            self.assertRaises(wire.Problem, signin.fetch, "GET", f"{DOOR}/token", URL, wire.Deadline(0.3))
+        self.assertLess(time.monotonic() - began, 2)
+
     def test_a_name_that_changed_since_it_was_looked_up_leads_nowhere(self):
-        with mock.patch.object(lines, "_found", return_value=["127.0.0.1"]), mock.patch.object(lines.httpcore.SyncBackend, "connect_tcp") as went, \
+        with mock.patch.object(lines, "found", return_value=["127.0.0.1"]), mock.patch.object(lines.httpcore.SyncBackend, "connect_tcp") as went, \
                 self.assertRaises(wire.Problem) as caught:
             signin.fetch("GET", f"{DOOR}/token", URL, wire.Deadline(2))
         self.assertEqual((caught.exception.code, went.call_count), ("away", 0))

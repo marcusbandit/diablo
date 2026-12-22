@@ -26,8 +26,11 @@ OAUTH = "oauth"
 BODY_BYTES = 256 * 1024
 OPEN_S = 600
 OPEN_MOST = 20
-SOON_S = 60
+SOON_S = 5
 EARLY_S = 10 * 60
+PART = 0.6
+LONGEST_S = 10 * 365 * 86400
+SHORTEST = 16
 LOOPBACK = "http://127.0.0.1:8755"
 LANDING = "/v1/connections/signed-in"
 _lock = threading.Lock()
@@ -37,10 +40,11 @@ _renewing = {}
 
 def fetch(method, url, server, deadline, transport=None, **given):
     """(status, headers, the JSON object or {}) of one request to an address the server named."""
-    url = addresses.named_by(server, url)
+    home = addresses.at_home(server, deadline)
+    url = addresses.named_by(url, home, deadline)
     left = deadline.left()
     try:
-        with lines.within(deadline, public=not addresses.private_host(urlsplit(server).hostname)), \
+        with lines.within(deadline, public=not home), \
                 httpx.Client(follow_redirects=False, trust_env=False, transport=transport or lines.Transport()) as client:
             with client.stream(method, url, headers={"Accept": "application/json", "Accept-Encoding": "identity"}, timeout=httpx.Timeout(left, connect=min(left, 6)), **given) as reply:
                 body = b""
@@ -90,7 +94,8 @@ def _words(value):
 
 
 def discover(address, deadline, transport=None):
-    """Who signs him in for a server, and where. Raises Problem when it has no sign in that works here."""
+    """Who signs him in for a server, and where. All of it is at one place, or a server could have him sign in at an honest
+    service and take the code itself. Raises Problem when it has no sign in that works here."""
     parts = urlsplit(address)
     root, path = addresses.origin(address), parts.path.rstrip("/")
     said = _challenge(address, deadline, transport)
@@ -108,12 +113,20 @@ def discover(address, deadline, transport=None):
         raise Problem("no_sign_in")
     if _text(meta, "issuer").rstrip("/") != issuer.rstrip("/"):
         raise Problem("strange")
-    where = {name: addresses.named_by(address, _text(meta, name)) for name in ("authorization_endpoint", "token_endpoint")}
+    home = addresses.at_home(address, deadline)
+    where = {name: addresses.named_by(_text(meta, name), home, deadline) for name in ("authorization_endpoint", "token_endpoint")}
     for name in ("registration_endpoint", "revocation_endpoint"):
-        where[name] = addresses.named_by(address, _text(meta, name)) if _text(meta, name) else ""
-    return {**where, "issuer": issuer, "resource": resource, "scope": said.get("scope") or " ".join(_words(about.get("scopes_supported"))),
+        where[name] = addresses.named_by(_text(meta, name), home, deadline) if _text(meta, name) else ""
+    if any(each and addresses.origin(each) != addresses.origin(base) for each in where.values()):
+        raise Problem("no_sign_in")
+    return {**where, "issuer": meta["issuer"], "resource": resource, "scope": said.get("scope") or " ".join(_words(about.get("scopes_supported"))),
             "names_issuer": meta.get("authorization_response_iss_parameter_supported") is True,
             "methods": _words(meta.get("token_endpoint_auth_methods_supported"))}
+
+
+def _fit(secret):
+    """Whether a key a service made up, if there is one, can be told from plain words. The hub refuses to send on what holds one."""
+    return not secret or (len(secret) >= SHORTEST and secret.isascii() and secret.isprintable() and "://" not in secret)
 
 
 def register(address, found, back, deadline, transport=None):
@@ -128,6 +141,8 @@ def register(address, found, back, deadline, transport=None):
         "token_endpoint_auth_method": how, **({"scope": found["scope"]} if found["scope"] else {})})
     if status not in (200, 201) or not _text(made, "client_id"):
         raise Problem("no_register")
+    if not _fit(_text(made, "client_secret")):
+        raise Problem("strange")
     return {"client": made["client_id"], "client_secret": _text(made, "client_secret"), "how": _text(made, "token_endpoint_auth_method") or how}
 
 
@@ -143,7 +158,10 @@ def back_to(page, host):
 def begin(draft, page, host, transport=None, seconds=20):
     """Starts a sign in for a connection that is not kept before it is done. The page he is to open."""
     deadline = Deadline(seconds)
-    found = discover(draft["address"], deadline, transport)
+    try:
+        found = discover(draft["address"], deadline, transport)
+    except ValueError:
+        raise Problem("strange") from None
     back, paste = back_to(page, host)
     app = register(draft["address"], found, back, deadline, transport)
     state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(64)
@@ -183,7 +201,7 @@ def finish(said, transport=None, seconds=20):
     tokens, times = _tokens(held["draft"]["address"], about, {"grant_type": "authorization_code", "code": said["code"], "redirect_uri": held["back"],
                                                              "code_verifier": held["verifier"]}, about["client_secret"], Deadline(seconds), transport)
     known = {name: about[name] for name in ("issuer", "resource", "scope", "token_endpoint", "revocation_endpoint", "client", "how")}
-    return held["draft"], {**tokens, "client_secret": about["client_secret"]}, {**known, **times}
+    return held["draft"], {**tokens, "client_secret": about["client_secret"]}, {**known, **times, "grant": secrets.token_hex(8)}
 
 
 def _signed(about, client_secret):
@@ -201,48 +219,63 @@ def _tokens(address, about, form, client_secret, deadline, transport):
     access = _text(found, "access_token")
     if status >= 500 or status == 429:
         raise Problem("away")
-    if status != 200 or not access or not access.isascii() or not access.isprintable() or (_text(found, "token_type") or "bearer").lower() != "bearer":
+    if status != 200 or not access or not _fit(access) or not _fit(_text(found, "refresh_token")) or (_text(found, "token_type") or "bearer").lower() != "bearer":
         raise Problem("strange")
     lasts = found.get("expires_in")
-    lasts = float(lasts) if isinstance(lasts, (int, float)) and not isinstance(lasts, bool) and lasts > 0 else None
-    return {"access": access, "refresh": _text(found, "refresh_token")}, {"ends": time.time() + lasts if lasts else None}
+    lasts = float(min(lasts, LONGEST_S)) if isinstance(lasts, (int, float)) and not isinstance(lasts, bool) and lasts > 0 else None
+    return {"access": access, "refresh": _text(found, "refresh_token")}, {"lasts": lasts, "ends": time.time() + lasts if lasts else None}
 
 
-def access(connection, deadline, transport=None, refused="", early=SOON_S):
-    """The token to use now, renewed when it is about to end or when the server refused it. Raises Problem."""
-    address = connection["address"]
+def _held(connection, refused, ahead):
+    """(the tokens, what is known about them, whether the token still works, whether it may stay as it is). Raises Problem."""
+    held, about = keyring.get(connection["id"], connection["address"]), keyring.about(connection["id"], connection["address"])
+    if not isinstance(held, dict) or about.get("out"):
+        raise Problem("signed_out")
+    left = about["ends"] - time.time() if about.get("ends") else float("inf")
+    good = held["access"] != refused and left > 0
+    return held, about, good, good and left > (min(EARLY_S, (about.get("lasts") or EARLY_S * 5) / 5) if ahead else SOON_S)
+
+
+def access(connection, deadline, transport=None, refused="", ahead=False):
+    """The token to use now. It is renewed when it ends or the server refused it, and with ahead a while before that.
+    A renewal never takes all the time of a call, and one that works is used when it cannot be renewed. Raises Problem."""
+    held, about, good, stays = _held(connection, refused, ahead)
+    if stays:
+        return held["access"]
+    part = deadline if ahead else Deadline(deadline.left() * PART)
     with _lock:
         turn = _renewing.setdefault(connection["id"], threading.Lock())
-    if not turn.acquire(timeout=deadline.left()):
-        raise Problem("slow")
-    try:
-        held, about = keyring.get(connection["id"], address), keyring.about(connection["id"], address)
-        if not held or about.get("out"):
-            raise Problem("signed_out")
-        left = about["ends"] - time.time() if about.get("ends") else float("inf")
-        good = held["access"] != refused and left > 0
-        if good and left > early:
+    if not turn.acquire(timeout=part.left()):
+        if good:
             return held["access"]
-        if not held.get("refresh"):
-            if good:
-                return held["access"]
-            keyring.note(connection["id"], out=True)
-            raise Problem("signed_out")
-        try:
-            tokens, times = _tokens(address, about, {"grant_type": "refresh_token", "refresh_token": held["refresh"]}, held.get("client_secret", ""), deadline, transport)
-        except Problem as problem:
-            if problem.code == "signed_out":
-                keyring.note(connection["id"], out=True)
-            elif good:
-                return held["access"]
+        raise Problem("no_renew")
+    try:
+        held, about, good, stays = _held(connection, refused, ahead)
+        if stays or (good and not held.get("refresh")):
+            return held["access"]
+        return _renewed(connection, held, about, part, transport)
+    except Problem as problem:
+        if problem.code == "signed_out" and not about.get("out"):
+            raise Problem("signed_out" if keyring.note(connection["id"], about.get("grant"), out=True) else "off") from None
+        if problem.code in ("signed_out", "off"):
             raise
-        tokens = {**held, **tokens, "refresh": tokens["refresh"] or held["refresh"]}
-        if not keyring.renew(connection["id"], address, tokens, {**about, **times}):
-            give_back(address, tokens, about, transport)
-            raise Problem("off")
-        return tokens["access"]
+        if good:
+            return held["access"]
+        raise Problem("no_renew") from None
     finally:
         turn.release()
+
+
+def _renewed(connection, held, about, deadline, transport):
+    if not held.get("refresh"):
+        raise Problem("signed_out")
+    address = connection["address"]
+    tokens, times = _tokens(address, about, {"grant_type": "refresh_token", "refresh_token": held["refresh"]}, held.get("client_secret", ""), deadline, transport)
+    tokens = {**held, **tokens, "refresh": tokens["refresh"] or held["refresh"], "before": held["access"]}
+    if not keyring.note(connection["id"], about.get("grant"), tokens, **times):
+        give_back(address, tokens, about, transport)
+        raise Problem("off")
+    return tokens["access"]
 
 
 def give_back(address, held, about, transport=None, seconds=10):
