@@ -62,6 +62,15 @@ class InAWebShop(Case):
         self.assertEqual(flow.open_orders(), [])
         self.assertIn("141 kr", self.tool("purchase_status"))
 
+    def test_a_turn_that_read_the_shop_is_asked_once_and_with_the_order_itself(self):
+        from hub import gate, tools
+
+        quote = tools.BY_NAME["purchase_quote"]
+        self.assertEqual((gate.does(quote, {"provider": "web"}), gate.does(quote, {"provider": "ubereats"}), gate.does(quote, {})), ("read", "act", "act"))
+        self.assertTrue(quote.brings)
+        self.quote()
+        self.assertEqual([each["header"] for each in (self.quote()[1], *questions.pending("main"))], ["Buy it?"] * (1 + len(questions.pending("main"))))
+
     def test_a_no_pays_nothing(self):
         self.assertIn("he did not say yes", self.buy(1)[1])
         self.assertNotIn("pay", self.how())
