@@ -321,20 +321,31 @@ def cards(now=None):
     return [each for each in questions.pending(now=now) if parts.ask("own card", each)]
 
 
-def asked_since(question, room=sections.MAIN_ID, to=None, now=None):
-    """Whether he was asked anything else after this question the hub put to him itself, a card or an offer, so a short yes
-    may be for that: another question that waits, counted from when he could read it, or a line with one in the main
-    conversation, where these go up, or in the room he answers from. to: only what that persona asked counts."""
-    moment = questions.stamp(question)
-    if any(questions.seen_at(each) > moment and questions.theirs(each, to) for each in questions.live(None, now)):
-        return True
-    for line in db.messages_since(moment):
+ASKS_RE = re.compile(r"[?\uff1f](?![A-Za-z0-9_])")
+
+
+def _since(question, room):
+    """Every line since this question went up in the main conversation and in the room he answers from. Another chat of the
+    web app is a conversation of its own."""
+    for line in db.messages_since(questions.stamp(question)):
         meta = line["meta"] or {}
-        blocks = [each for each in meta.get("objects") or [] if questions.asks(each)]
-        if line["role"] == "user" or meta.get("section", sections.MAIN_ID) not in (sections.MAIN_ID, room) \
-                or any(each.get("id") == question["id"] for each in blocks) or to and personas.of_message(line) != to:
+        if meta.get("section", sections.MAIN_ID) in (sections.MAIN_ID, room) and meta.get("chat") in (None, "", "scratch", questions.MAIN):
+            yield line
+
+
+def asked_since(question, room=sections.MAIN_ID, to=None, now=None, lines=True):
+    """Whether he was asked anything else after this question the hub put to him itself, a card or an offer, so his answer
+    may be for that: another question that waits, counted from when he could read it, or, as lines says, a line with one
+    where he can see it (_since). to: only what that persona asked counts."""
+    moment = questions.stamp(question)
+    if any(questions.seen_at(each) > moment and questions.theirs(each, to) and not each["conv"].startswith("web-")
+           for each in questions.live(None, now)):
+        return True
+    for line in _since(question, room) if lines else ():
+        blocks = [each for each in (line["meta"] or {}).get("objects") or [] if questions.asks(each)]
+        if line["role"] == "user" or any(each.get("id") == question["id"] for each in blocks) or to and personas.of_message(line) != to:
             continue
-        if blocks or "?" in line["text"]:
+        if blocks or ASKS_RE.search(line["text"]):
             return True
     return False
 
@@ -366,9 +377,8 @@ def _left_at(card, room):
     """Whether he said nothing since the card went up in the main conversation, or in the room he answers from. Any other
     room must also hold the reply to the turn that put the card up, or what he reads there last is older than the card."""
     replied = room == sections.MAIN_ID
-    for line in db.messages_since(questions.stamp(card)):
-        place = (line["meta"] or {}).get("section", sections.MAIN_ID)
-        if line["role"] == "user" and place in (sections.MAIN_ID, room):
+    for line in _since(card, room):
+        if line["role"] == "user":
             return False
-        replied = replied or place == room
+        replied = replied or (line["meta"] or {}).get("section") == room
     return replied
