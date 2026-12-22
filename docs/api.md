@@ -1117,6 +1117,9 @@ moment the hub gave out that stamp, so a report that was long on its way is neve
 two boxes do not matter. No `lock`, any other word, a stamp the hub did not give, or a report from another box:
 the box is asked over ssh.
 
+`can`, `{capability: true or false}`, is what that box's platform has got (docs/platform.md). The hub keeps the
+desktop's, and a tool that needs something it said it has not got is off (hub/deskcan.py, docs/components.md).
+
 `POST /v1/ears/words {"id", "text", "seq", "persona", "section", "over", "noise"}` (hub token only) is how the
 ears send what he has said so far while he is still speaking; it goes out as `live_words` events. `seq` goes up with
 each post, so an older one arriving late is ignored. `over` says no request comes of them: they end in a `final` event and are kept in the

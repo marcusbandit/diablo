@@ -32,8 +32,8 @@ def post_message(cfg, source, role, text, meta=None):
 
 def report_ears(cfg, state, detail="", **more):
     """Tells the hub the ears' state, and what else is given: `lock`, the screen here, with the `stamp` the hub
-    answered before it was read. What the hub answered, which says whether guests are over, or None when it did
-    not take the report."""
+    answered before it was read, and `can`, what this desk can do. What the hub answered, which says whether guests
+    are over, or None when it did not take the report."""
     try:
         response = httpx.post(
             f"{cfg['hub_url'].rstrip('/')}/v1/ears/report",

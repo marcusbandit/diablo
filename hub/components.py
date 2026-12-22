@@ -3,7 +3,8 @@
 Each one but the core is a folder in hub/parts that declares it (hub/part.py). A component brings its
 own feature modules (panels and their tools), tools, packs, background loops and charter text. It is
 on when it is enabled and everything it needs is there: an env key in local.env, a hub setting, a
-program on this box, a machine with a role in DIABLO_FLEET, or another component. A hub with nothing set up has only the core: no tool reaches a machine it does not have.
+program on this box, a machine with a role in DIABLO_FLEET, something his desktop can do, or another component. A hub with nothing set up has only the core: no tool reaches a machine it does not have.
+A tool of a component that is on is off by itself when his desktop said it lacks what that tool needs (hub/deskcan.py).
 
 Enabled is the setting `components.<id>`, on unless it says off; the older switches DIABLO_MAIL,
 DIABLO_SELFTEST, DIABLO_SPENDWATCH and DIABLO_AUTOSHIP set to 0 still turn theirs off. Tools, panels
@@ -22,8 +23,8 @@ from dataclasses import asdict
 from functools import lru_cache
 from pathlib import Path
 
-from . import coretools, db, fleet, localenv, parts, tools
-from .part import Module, Part, check
+from . import coretools, db, deskcan, fleet, localenv, parts, tools
+from .part import Module, Pack, Part, check
 
 OFF = ("0", "off", "false", "no")
 ON = ("1", "on", "true", "yes")
@@ -62,6 +63,7 @@ BY_ID = {c.id: c for c in COMPONENTS}
 
 _lock = threading.Lock()
 _cache = {"at": 0.0, "states": None}
+_desk = {"at": 0.0, "lacks": None}
 
 
 def _path(raw):
@@ -97,6 +99,8 @@ def _met(need, seen):
         return bool(str(get_config().get(need.name) or "").strip())
     if kind == "component":
         return need.name not in seen and need.name in BY_ID and _state(BY_ID[need.name], seen)["on"]
+    if kind == "desk":
+        return need.name not in desk_lacks()
     if kind == "any":
         return any(_met(option, seen) for option in need.options)
     if kind == "check":
@@ -126,6 +130,8 @@ def says(need):
         return f"{need.name} in config.toml"
     if need.kind == "component":
         return f"{BY_ID[need.name].title if need.name in BY_ID else need.name} on"
+    if need.kind == "desk":
+        return deskcan.says(need.name)
     if need.kind == "any":
         return " or ".join(says(option) for option in need.options)
     return need.name
@@ -146,7 +152,7 @@ def _state(comp, seen=()):
     switched_on = enabled(comp)
     return {"id": comp.id, "title": comp.title, "core": comp.core, "enabled": switched_on, "configured": configured,
             "on": comp.core or (switched_on and configured), "needs": needs, "modules": list(comp.module_ids),
-            "tools": [tool.name for tool in comp.tools], "packs": list(comp.pack_names), "loops": [loop.name for loop in comp.loops], "doc": comp.doc}
+            "tools": [tool.name for tool in comp.tools], "lacks": {tool.name: lacked(tool) for tool in comp.tools if lacked(tool)}, "packs": list(comp.pack_names), "loops": [loop.name for loop in comp.loops], "doc": comp.doc}
 
 
 def states(fresh=False):
@@ -164,6 +170,24 @@ def states(fresh=False):
 def forget():
     with _lock:
         _cache.update(at=0.0, states=None)
+        _desk.update(at=0.0, lacks=None)
+
+
+def desk_lacks():
+    """What his desktop said it cannot do, read again as seldom as the states are."""
+    now = time.monotonic()
+    with _lock:
+        if _desk["lacks"] is not None and now - _desk["at"] < TTL_S:
+            return _desk["lacks"]
+    found = deskcan.lacks()
+    with _lock:
+        _desk.update(at=now, lacks=found)
+    return found
+
+
+def lacked(tool):
+    """What a tool needs of his desktop that it has not got, in words."""
+    return [deskcan.says(name) for name in tool.desk if name in desk_lacks()]
 
 
 def on(cid):
@@ -234,9 +258,9 @@ def _owners(kind, name):
 
 
 def tool_on(name, is_on=None):
-    """False only for a tool that belongs to a component that is off."""
+    """False only for a tool that belongs to a component that is off, or needs what his desktop has not got."""
     owner = tools.part_of(name)
-    return not owner or (is_on or on)(owner)
+    return not owner or (is_on or on)(owner) and not lacked(tools.get(name))
 
 
 def module_on(module_id, is_on=None):
@@ -244,14 +268,24 @@ def module_on(module_id, is_on=None):
     return not owners or any((is_on or on)(comp.id) for comp in owners)
 
 
+@lru_cache(maxsize=256)
+def _pack_tools(name):
+    """The hub's own tools a pack names."""
+    patterns = [pattern for comp in COMPONENTS for pack in comp.packs if isinstance(pack, Pack) and pack.name == name for pattern in pack.tools]
+    return tuple(tool for tool in tools.LISTED if any(fnmatch.fnmatch(tool.name, pattern) for pattern in patterns))
+
+
 def pack_on(name, is_on=None):
-    owners = _owners("pack_names", name)
-    return not owners or any((is_on or on)(comp.id) for comp in owners)
+    """A pack is off with its components, and when his desktop can run none of the tools it is about."""
+    owners, named = _owners("pack_names", name), _pack_tools(name)
+    return (not owners or any((is_on or on)(comp.id) for comp in owners)) and (not named or not all(map(lacked, named)))
 
 
 def why_off(tool):
     """One line for a tool that is off: which component, and what it lacks."""
     short, owner = tools.short(tool), tools.part_of(tool)
+    if owner and on(owner) and lacked(tools.get(tool)):
+        return f"{short} is off: {BY_ID[owner].title} is set up, but this needs {'; '.join(lacked(tools.get(tool)))}, which it has not got."
     if not owner or on(owner):
         return ""
     return f"{short} is off: {off_reason(owner)}"
@@ -278,6 +312,8 @@ def report(rows=None):
         missing = [need["needs"] for need in row["needs"] if not need["met"]]
         tail = f"  needs {'; '.join(missing)}" if missing and (row["enabled"] or row["core"]) else ""
         lines.append(f"{mark} {row['id']:<11} {row['title']}{tail}")
+        if row["on"]:
+            lines += [f"    {tool} needs {'; '.join(lacks)}" for tool, lacks in row["lacks"].items()]
     return "\n".join(lines)
 
 

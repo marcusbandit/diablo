@@ -184,8 +184,10 @@ def test_linux_hyprland_reports_what_it_implements():
     adapter = linux_hyprland.LinuxHyprland()
     caps = adapter.capabilities()
     assert caps == {"audio", "mixer", "windows", "input", "capture", "ocr", "accessibility", "clipboard", "media",
-                    "lock", "notify", "launch"}
-    assert caps <= set(base.SEAMS)
+                    "lock", "notify", "launch", "overlay"}
+    assert caps <= set(base.REPORTED)
+    assert adapter.report() == {**dict.fromkeys(caps, True), "idle": False}
+    assert set(null.NullPlatform().report().values()) == {False}
     for seam in base.SEAMS:
         part = type(getattr(adapter, seam))
         own = {name for name, value in vars(part).items() if callable(value) and not name.startswith("_")}

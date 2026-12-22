@@ -85,6 +85,7 @@ def screen_unlocked(monkeypatch):
         return
     monkeypatch.setattr(ears, "locked", lambda: False)
     monkeypatch.setattr(ears, "screen_lock", lambda: "")
+    monkeypatch.setattr(ears, "desk_can", dict)
 
 
 @pytest.fixture(autouse=True)

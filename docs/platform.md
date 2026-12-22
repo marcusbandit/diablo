@@ -96,7 +96,9 @@ checkout on it, and the lock guard its probe. Nothing else in the hub calls ssh 
   "unlocked".
 - Actions return `(ok, why)`, the shape the voice skills already use, and raise `Unsupported`
   on an adapter without the seam.
-- `capabilities()` lists exactly the seams the adapter implements, never the ones it stubs.
+- `capabilities()` lists exactly the seams the adapter implements, never the ones it stubs, and `overlay`
+  where presence/ can draw. `report()` is the same as `{capability: true or false}`, what the ears send the hub
+  with their reports. The hub turns its desk tools off by it, one by one (docs/components.md, On and off).
   linux_hyprland leaves `idle` to the null seam and does not report it.
 
 ## Desk modules
@@ -121,6 +123,5 @@ On and off live under `[modules]` in `~/.config/diablo/config.toml`:
     pushup = false
     room = true
 
-A module is on when it is not switched off and every need is met. The desk reports its platform
-name, its capabilities and each module with `on` and its unmet needs to the hub, which turns the
-desk tools on per capability instead of all at once (#882, step 8).
+A module is on when it is not switched off and every need is met. The desk will report each module with
+`on` and its unmet needs to the hub, beside its capabilities.

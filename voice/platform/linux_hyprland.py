@@ -289,7 +289,7 @@ class LinuxHyprland(null.NullPlatform):
     name = "linux_hyprland"
     CAPABILITIES = frozenset({
         base.AUDIO, base.MIXER, base.WINDOWS, base.INPUT, base.CAPTURE, base.OCR, base.ACCESSIBILITY,
-        base.CLIPBOARD, base.MEDIA, base.LOCK, base.NOTIFY, base.LAUNCH,
+        base.CLIPBOARD, base.MEDIA, base.LOCK, base.NOTIFY, base.LAUNCH, base.OVERLAY,
     })
 
     def __init__(self):

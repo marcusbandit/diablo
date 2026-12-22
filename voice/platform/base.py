@@ -20,8 +20,11 @@ LOCK = "lock"
 IDLE = "idle"
 NOTIFY = "notify"
 LAUNCH = "launch"
+OVERLAY = "overlay"
 
 SEAMS = (AUDIO, MIXER, WINDOWS, INPUT, CAPTURE, OCR, ACCESSIBILITY, CLIPBOARD, MEDIA, LOCK, IDLE, NOTIFY, LAUNCH)
+# What the hub is told of: the seams, and the overlay, which presence/ draws without one.
+REPORTED = (*SEAMS, OVERLAY)
 
 
 class Unsupported(RuntimeError):
@@ -187,6 +190,10 @@ class Platform:
 
     def has(self, seam):
         return seam in self.CAPABILITIES
+
+    def report(self):
+        """Every capability the hub is told of, and whether this platform has it (hub/deskcan.py)."""
+        return {name: self.has(name) for name in REPORTED}
 
     def __repr__(self):
         return f"<platform {self.name}: {', '.join(sorted(self.CAPABILITIES)) or 'nothing'}>"

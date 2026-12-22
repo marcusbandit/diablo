@@ -22,7 +22,7 @@ from . import answering as answering_mod
 from . import replies
 from . import pairask
 from . import talk
-from . import agent, answerwindow, approval, artifacts, brains, busy, character, claudeauth, closing, components, cutoffs, db, devices, duty, events, feelings, files, flights, furigana, grams, hearing, hisline, intro, jev, llm, load, lockguard, memory, modules, needs, personas, questions, readmarks, releases, revision, route, sections, selfrestart, sentences, standing, stt, sumup, tasks, threads, tts, usage, voicetimes
+from . import agent, answerwindow, approval, artifacts, brains, busy, character, claudeauth, closing, components, cutoffs, db, deskcan, devices, duty, events, feelings, files, flights, furigana, grams, hearing, hisline, intro, jev, llm, load, lockguard, memory, modules, needs, personas, questions, readmarks, releases, revision, route, sections, selfrestart, sentences, standing, stt, sumup, tasks, threads, tts, usage, voicetimes
 from . import backup, cues, fleet, transcripts
 from . import notices
 from . import owner
@@ -333,6 +333,8 @@ class EarsReportIn(BaseModel):
     # The screen of that box as its ears read it, and the stamp they had before they looked (hub/lockguard.py).
     lock: Any = None
     stamp: Any = None
+    # What that box can do, {capability: true or false} (hub/deskcan.py).
+    can: Any = None
 
 
 class StreamerIn(BaseModel):
@@ -2508,6 +2510,8 @@ def ears_report(body: EarsReportIn, caller: dict = Depends(require_token)):
             hook()
     selfrestart.report_ears(body.state, body.detail, body.host)
     lockguard.hear(body.host, body.lock, body.stamp)
+    if deskcan.hear(body.host, body.can):
+        components.forget()
     return {"ok": True, "guests": character.guests(), "streamer": streamer.on(), "stamp": lockguard.stamp()}
 
 
