@@ -5,7 +5,7 @@ import * as SecureStore from "expo-secure-store";
 import { Directory, File, Paths } from "expo-file-system";
 import { openDatabaseAsync, type SQLiteDatabase } from "expo-sqlite";
 import { fetch as expoFetch } from "expo/fetch";
-import { Share } from "react-native";
+import { Platform, Share } from "react-native";
 
 import type { Disk, Secrets } from "./engine/disk";
 import type { EngineOptions } from "./engine/engine";
@@ -86,6 +86,7 @@ function devHubs(): string[] {
 }
 
 function deviceName(): string {
+  if (Platform.OS === "ios") return Device.modelName ?? "iPhone";
   const maker = Device.manufacturer ?? "";
   const model = Device.modelName ?? "Android phone";
   return maker && !model.toLowerCase().startsWith(maker.toLowerCase()) ? `${maker} ${model}` : model;

@@ -176,6 +176,9 @@ when it is a GitHub release with the APK attached. Make every release the same w
    cannot start: `adb install -r` over the tailnet, Taildrop only if adb fails. Never send an APK
    older than the phone's build.
 
+The iPhone build of app/ is made and used in the simulator by `.github/workflows/iphone.yml` and reaches a
+real iPhone through TestFlight (docs/iphone.md). It takes its version from app/app.config.ts.
+
 ## Working on the code
 
 - Python 3.12. The voice venv is .venv-voice. Tests: `.venv-voice/bin/python -m pytest tests/ -q` from the repo root, or `python3 -m pytest tests/ -q`.

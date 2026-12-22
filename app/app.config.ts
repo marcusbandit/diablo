@@ -58,9 +58,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     infoPlist: {
       CFBundleDisplayName: "Diablo",
       NSAppTransportSecurity: { NSAllowsArbitraryLoads: true },
-      NSLocalNetworkUsageDescription: "Diablo reaches your hub on this network.",
-      NSCameraUsageDescription: "Diablo sends the photos you take in a message.",
-      NSPhotoLibraryUsageDescription: "Diablo sends the photos you pick in a message.",
+      NSLocalNetworkUsageDescription: "Diablo connects to your hub on this network.",
+      NSCameraUsageDescription: "Diablo attaches photos you take to your messages.",
+      NSPhotoLibraryUsageDescription: "Diablo attaches photos you pick to your messages.",
     },
   },
   web: { bundler: "metro", output: "single" },

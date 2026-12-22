@@ -12,13 +12,22 @@ on:
     branches: [main]
     paths: ["app/**", ".github/workflows/iphone.yml"]
   workflow_dispatch:
+    inputs:
+      device:
+        description: "Build for a real iPhone, and send it to TestFlight once Apple's keys are in the secrets"
+        type: boolean
+        default: false
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ inputs.device && '-device' || '' }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   simulator:
+    if: ${{ !inputs.device }}
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -40,12 +49,18 @@ jobs:
           xcode=$(xcodebuild -version | tr -dc '0-9A-Za-z.')
           print=$(bunx @expo/fingerprint fingerprint:generate --platform ios | python3 -c 'import json, sys; print(json.load(sys.stdin)["hash"])')
           echo "key=ios-app-$xcode-$print-${{ hashFiles('app/scripts/ios-build.sh') }}" | tee -a "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: built
         with:
           path: app/ios-build
           key: ${{ steps.native.outputs.key }}
       - name: build
         run: app/scripts/ios-build.sh
+      - uses: actions/cache/save@v4
+        if: steps.built.outputs.cache-hit != 'true'
+        with:
+          path: app/ios-build
+          key: ${{ steps.native.outputs.key }}
       - name: maestro
         run: |
           curl -sfL -o "$RUNNER_TEMP/maestro.zip" https://github.com/mobile-dev-inc/maestro/releases/download/cli-2.14.0/maestro.zip
@@ -62,3 +77,21 @@ jobs:
           name: iphone-screens
           path: app/captures/ios
           retention-days: 7
+
+  device:
+    if: ${{ inputs.device }}
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+      APPLE_ISSUER_ID: ${{ secrets.APPLE_ISSUER_ID }}
+      APPLE_KEY_P8: ${{ secrets.APPLE_KEY_P8 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: app/scripts/ios-device.sh

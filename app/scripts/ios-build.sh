@@ -15,8 +15,8 @@ if [ ! -d "$out" ]; then
   scheme=$(basename "$workspace" .xcworkspace)
   xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release -sdk iphonesimulator \
     -destination "generic/platform=iOS Simulator" -derivedDataPath ios/build \
-    ONLY_ACTIVE_ARCH=YES ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO build > ios-build.log 2>&1 \
-    || { grep -E "error:|\*\* BUILD" ios-build.log | head -40; tail -60 ios-build.log; exit 1; }
+    ONLY_ACTIVE_ARCH=YES ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO build > ios/build.log 2>&1 \
+    || { grep -E "error:|\*\* BUILD" ios/build.log | head -40; tail -60 ios/build.log; exit 1; }
   mkdir -p ios-build
   cp -R "$(ls -d ios/build/Build/Products/Release-iphonesimulator/*.app)" "$out"
   exit 0

@@ -4,6 +4,10 @@ Every screen in Diablo's app (phone and browser, one Expo codebase in `app/`) an
 A new feature gets a place here in the same PR that builds it. Adding a room is one line. The
 map describes the app; it never blocks an idea, and when it gets crowded we sort it on purpose.
 
+The same screens run on an iPhone, without the ones about what only Android lets an app do: Voice,
+Assistant setup, Over any app, Health, Google Health, Trips, Bedtime, Hooks and Update. docs/iphone.md has
+the list, the build and the way onto a real iPhone.
+
 The approved pictures live in `docs/app/design/`. Plan and history: #91.
 
 ## The three jobs
