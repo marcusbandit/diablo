@@ -187,7 +187,7 @@ export class Hub {
     text: string,
     clientId: string,
     source: string,
-    extra: { edits?: number; regenerates?: number; attachments?: string[] } = {},
+    extra: { edits?: number; regenerates?: number; reply_to?: number; attachments?: string[] } = {},
   ): Promise<ChatReply> {
     const out = await this.request<{
       reply?: string;
@@ -344,6 +344,20 @@ export class Hub {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** A piece of a reply as audio, in the voice of the persona who gave it. */
+  async speech(text: string, extra: { message?: number; persona?: string } = {}): Promise<Blob> {
+    const response = await this.fetchFn(`${this.base}/v1/speech`, {
+      method: "POST",
+      headers: this.headers(true, true),
+      body: JSON.stringify({ text, ...extra }),
+    });
+    if (!response.ok) {
+      const detail = await response.json().then((x: { detail?: unknown }) => x.detail, () => null);
+      throw new HubError(response.status, typeof detail === "string" ? detail : `${response.status}`);
+    }
+    return response.blob();
   }
 
   /** One hub setting, like `speaking_mode`, or null when it was never set. */
