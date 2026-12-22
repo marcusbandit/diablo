@@ -5,7 +5,7 @@ import { errorText, useHub, useHubEvents } from "../../lib/hub";
 import { clientIdOf, hearWords, mergeMessages, newClientId, patchQuestion, type Spoken } from "../../lib/messages";
 import { readOutbox, stillOpen, writeOutbox, type Outgoing } from "../../lib/outbox";
 import { useToast } from "../../lib/toast";
-import { standing, unread } from "../../lib/versions";
+import { replaces, standing, unread, unreadAgain, withAgain } from "../../lib/versions";
 
 const PAGE = 60;
 const OLDER = 40;
@@ -25,6 +25,7 @@ export function useConversation(id: string, at?: number) {
   const [pending, setPending] = useState<Outgoing[]>(() => readOutbox(id));
   const [again, setAgain] = useState<number | null>(null);
   const [old, setOld] = useState<Message[]>([]);
+  const [beyond, setBeyond] = useState<Message[]>([]);
   const [spoken, setSpoken] = useState<Spoken[]>([]);
   const [asks, setAsks] = useState<PendingAsk[]>([]);
   const current = useRef(id);
@@ -78,6 +79,7 @@ export function useConversation(id: string, at?: number) {
   useEffect(() => {
     setMessages([]);
     setOld([]);
+    setBeyond([]);
     setAgain(null);
     setSpoken([]);
     setAsks([]);
@@ -102,6 +104,22 @@ export function useConversation(id: string, at?: number) {
       );
     }
   }, [hub, id, messages, old]);
+
+  // Back at an old message, an answer given again belongs on the page though it was stored after its end.
+  // It stays apart too, since the page is read on from its last message.
+  const page = useMemo(() => (newer ? withAgain(messages, beyond) : messages), [newer, messages, beyond]);
+  const sought = useRef(new Set<number>());
+  useEffect(() => {
+    if (!newer) return;
+    for (const by of unreadAgain(page)) {
+      if (sought.current.has(by)) continue;
+      sought.current.add(by);
+      hub.messages(id, { after: by - 1, limit: 1 }).then(
+        (rows) => current.current === id && setBeyond((have) => mergeMessages(have, rows)),
+        () => sought.current.delete(by),
+      );
+    }
+  }, [hub, id, newer, page]);
 
   const loadAsks = useCallback(() => {
     hub.questions().then((list) => current.current === id && setAsks(asksIn(list, id)), () => {});
@@ -259,10 +277,13 @@ export function useConversation(id: string, at?: number) {
   const retry = useCallback(
     async (reply: Message) => {
       setAgain(reply.id);
-      if (behind.current) await open();
       try {
         await hub.chat(id, "again", newClientId(), SOURCE, { regenerates: reply.id });
         await refresh();
+        if (behind.current) {
+          const rows = await hub.messages(id, { limit: PAGE });
+          if (current.current === id) setBeyond((have) => mergeMessages(have, rows.filter((m) => replaces(m) === reply.id)));
+        }
       } catch (e) {
         // His own Stop is no failure: the earlier reply just stays.
         if (!errorText(e).endsWith(": stopped")) toast(errorText(e), "fail");
@@ -270,7 +291,7 @@ export function useConversation(id: string, at?: number) {
         setAgain(null);
       }
     },
-    [hub, id, open, refresh, toast],
+    [hub, id, refresh, toast],
   );
 
   const drop = useCallback((clientId: string) => setPending((all) => all.filter((x) => x.clientId !== clientId)), []);
@@ -281,7 +302,7 @@ export function useConversation(id: string, at?: number) {
   }, [messages, pending]);
   const sent = new Set(messages.map(clientIdOf).filter(Boolean));
   return {
-    messages,
+    messages: page,
     old,
     again,
     loaded,

@@ -111,12 +111,11 @@ export function SectionView({
       },
       retry: (message: Message) => {
         setPicks({});
-        if (behind.current) follow();
         retry(message);
       },
       version: (root, version) => setPicks((p) => ({ ...p, [root]: version })),
     }),
-    [follow, retry, write],
+    [retry, write],
   );
 
   const stop = useCallback(() => {
@@ -167,8 +166,9 @@ export function SectionView({
   // What a line on its way replaces is out of sight from the moment he sends it.
   const visible = useMemo(() => {
     const leaving = waiting.filter((p) => p.state === "sending" && p.edits != null).map((p) => p.edits as number);
-    return standing(messages, leaving).filter((m) => m.id !== again);
-  }, [messages, waiting, again]);
+    // Back at an old message the working card is not in sight, so the reply stays until the new one is there.
+    return standing(messages, leaving).filter((m) => chat.newer || m.id !== again);
+  }, [messages, waiting, again, chat.newer]);
   // Back at an old message, the page does not reach the end, and what stands there waits too.
   const ending = chat.newer ? { waiting: [], saying: [], turn: undefined } : { waiting, saying, turn };
   const busy = !!turn || again !== null || chat.pending.some((p) => p.state === "sending");
