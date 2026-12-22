@@ -464,7 +464,9 @@ app.include_router(turnroutes.router(require_token, lambda caller, value: for_de
 
 
 @app.get("/v1/health")
-def health():
+def health(response: Response):
+    """Any page may read this one: the web app on plain http asks the https address whether it answers."""
+    response.headers["Access-Control-Allow-Origin"] = "*"
     return {"ok": True, "role": duty.role(), "stt": stt.active(), "revision": revision.revision()}
 
 
@@ -713,7 +715,7 @@ def root():
 @app.get("/v1/whoami")
 def whoami(caller: dict = Depends(require_token)):
     device = caller.get("device")
-    return {"master": caller["master"], "device": {"id": device["id"], "name": device["name"]} if device else None, "hub": devices.hub_name(), "hubs": devices.hubs()}
+    return {"master": caller["master"], "device": {"id": device["id"], "name": device["name"]} if device else None, "hub": devices.hub_name(), "hubs": devices.hubs(), "https": devices.https_url()}
 
 
 @app.get("/v1/devices")

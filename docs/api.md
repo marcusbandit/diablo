@@ -20,7 +20,10 @@ Send `X-Diablo-Token: <token>` on every call. A client gets its own token by pai
 (`DIABLO_HUB_URL` in local.env or `hub_url` in config.toml, on the standby its `[standby] primary`),
 then the standby (`DIABLO_STANDBY_URL`). An app keeps them, so no build has to carry an address.
 `GET /v1/whoami` says which device a token belongs to and carries the same `hubs`, so a client
-paired before the list existed learns it. `POST /v1/pair/tailnet` answers `hubs` too.
+paired before the list existed learns it. `https` there is the hub's https address (`DIABLO_HTTPS_URL`
+in local.env, printed by `deploy/door-up.sh`), or empty when it has none. The web app opened on plain
+http asks `GET /v1/health` there, and once it answers offers the same page at that address; it never
+redirects. `POST /v1/pair/tailnet` answers `hubs` too.
 
 A watch pairs with no typing, by one of two paths:
 
@@ -47,7 +50,7 @@ A watch pairs with no typing, by one of two paths:
 
 ## Health
 
-`GET /v1/health` needs no token and answers `{"ok", "role", "stt", "revision"}`. `revision` is the short commit in hub/REVISION, and, where `stt` names the speech to
+`GET /v1/health` needs no token, may be read by a page of any origin and answers `{"ok", "role", "stt", "revision"}`. `revision` is the short commit in hub/REVISION, and, where `stt` names the speech to
 text backend that takes the next voice note (`local`, `cloud`, or empty when none is set up).
 `GET /v1/stt?wait=false` with a token gives the detail:
 `{"order", "active", "backends": [{"name", "model", "healthy", "checked"}], "last": {"backend", "at"}}`.

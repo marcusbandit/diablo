@@ -49,6 +49,7 @@ const PATHS: Record<string, string> = {
   bell: "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4",
   pin: "M9 3h6l-1 7 4 4H6l4-4zM12 14v7",
   chat: "M4 5h16v11H8l-4 4V5z",
+  lock: "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4",
   shield: "M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z",
   tasks: "M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01",
   memory: "M12 4a5 5 0 0 0-5 5v1a3 3 0 0 0 0 6h10a3 3 0 0 0 0-6V9a5 5 0 0 0-5-5zM9 10h6M9 14h4",

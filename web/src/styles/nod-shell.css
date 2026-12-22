@@ -209,6 +209,10 @@ body {
   color: var(--nod-ink);
 }
 
+.sidelink.offer {
+  color: var(--nod-accent);
+}
+
 .nav-link.on,
 .sectionlink.on,
 .sidelink.on {
