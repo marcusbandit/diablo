@@ -16,7 +16,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import db, desktop, devices, files, modules, packs, server, streamer, visuals
+from hub import db, desktop, devices, files, modules, packs, server, streamer, toolcall, tools, visuals
 from hub.modules import people
 
 TOKEN = "test-token"
@@ -52,13 +52,13 @@ def box(tmp_path, monkeypatch):
 def test_the_tools_belong_to_the_people_module_and_pack():
     names = {tool["name"] for tool in people.TOOLS}
     assert names == {"people_show", "people_list", "people_unnamed", "people_name", "people_forget"}
-    assert all(modules.owner(name) is people for name in names)
+    assert all(tools.part_of(name) == "people" for name in names)
     assert "people" in packs.INDEX and "people" in packs.WHEN
     assert set(packs.house_tools("people")) == {f"mcp__diablo__{name}" for name in names}
 
 
 def test_photos_of_people_stay_off_stream():
-    assert {"people_show", "people_unnamed", "people_list", "people_name"} <= streamer.PRIVATE_TOOLS
+    assert {"people_show", "people_unnamed", "people_list", "people_name"} <= tools.private()
 
 
 def test_showing_a_person_keeps_the_photos_for_the_turn(box):
@@ -66,7 +66,7 @@ def test_showing_a_person_keeps_the_photos_for_the_turn(box):
                            "photos": [{"id": "p1", "source": "pictures", "taken": 0, "jpeg": base64.b64encode(jpeg()).decode()},
                                       {"id": "p2", "source": "chat", "taken": 0, "jpeg": base64.b64encode(jpeg((9, 9, 9))).decode()}]})
     started = time.time()
-    said = modules.call("people_show", {"name": "alex", "count": 40})
+    said = toolcall.run("people_show", {"name": "alex", "count": 40})
     assert box["asked"][0] == ["deploy/diablo-people", "show", "alex", "--count", "6"]
     assert "2 photos of Alex Example" in said and "p1, p2" in said
     shown = people.claim("main", started)
@@ -94,14 +94,14 @@ def test_old_pictures_are_dropped_unclaimed(box):
 
 def test_an_unknown_name_says_who_comes_close(box):
     box["answers"].append({"error": "nobody called Robyn", "unknown": "Robyn", "close": ["Robin Sample"]})
-    said = modules.call("people_show", {"name": "Robyn"})
+    said = toolcall.run("people_show", {"name": "Robyn"})
     assert said == "Nobody called Robyn in his photos. Close names: Robin Sample."
 
 
 def test_unnamed_groups_are_shown_as_sheets(box):
     box["answers"].append({"groups": [{"id": 12, "faces": 9, "photos": 8, "sheet": base64.b64encode(jpeg()).decode()}], "unnamed": 4})
     started = time.time()
-    said = modules.call("people_unnamed", {})
+    said = toolcall.run("people_unnamed", {})
     assert box["asked"][0] == ["deploy/diablo-people", "unnamed", "--count", "1"]
     assert "group 12: in 8 photos" in said
     assert people.claim("main", started)[0]["caption"] == "Group 12, in 8 photos"
@@ -109,7 +109,7 @@ def test_unnamed_groups_are_shown_as_sheets(box):
 
 def test_naming_a_group_with_other_names(box):
     box["answers"].append({"person": {"id": 12, "name": "Tobias Example", "aliases": ["Toby"], "faces": 9, "photos": 8}})
-    said = modules.call("people_name", {"name": "Tobias Example", "group": 12, "aliases": ["Toby"]})
+    said = toolcall.run("people_name", {"name": "Tobias Example", "group": 12, "aliases": ["Toby"]})
     assert box["asked"][0] == ["deploy/diablo-people", "name", "12", "Tobias Example", "--alias", "Toby"]
     assert said == "Named. Tobias Example (also Toby): 8 photos"
 
@@ -126,7 +126,7 @@ def test_this_photo_is_someone_sends_the_picture_he_attached(box, monkeypatch):
     monkeypatch.setattr(people, "ask", ask)
     box["answers"].append({"photo": "p9", "faces": 3, "ask": True, "sheet": base64.b64encode(jpeg()).decode()})
     started = time.time()
-    said = modules.call("people_name", {"name": "Sam Sample", "file": record["id"]})
+    said = toolcall.run("people_name", {"name": "Sam Sample", "file": record["id"]})
     assert box["asked"][0][:5] == ["deploy/diablo-people", "photo-is", "Sam Sample", "--base64", "--ref"]
     assert box["asked"][0][5] == f"chat:{record['id']}"
     assert box["asked"][0][6:8] == ["--taken", f"{record['created']:.0f}"]
@@ -134,28 +134,28 @@ def test_this_photo_is_someone_sends_the_picture_he_attached(box, monkeypatch):
     assert "3 faces" in said and "face" in said
     assert people.claim("main", started)[0]["caption"] == "Which one is Sam Sample?"
     box["answers"].append({"photo": "p9", "faces": 3, "person": {"id": 2, "name": "Sam Sample", "aliases": [], "faces": 1, "photos": 1}})
-    assert modules.call("people_name", {"name": "Sam Sample", "file": record["id"], "face": 2}).startswith("Named.")
+    assert toolcall.run("people_name", {"name": "Sam Sample", "file": record["id"], "face": 2}).startswith("Named.")
     assert box["asked"][1][-2:] == ["--face", "2"]
 
 
 def test_a_file_that_is_not_a_picture_is_refused(box):
     record = files.save(b"notes", "notes.txt", "text/plain")
-    assert modules.call("people_name", {"name": "Sam Sample", "file": record["id"]}) == "notes.txt is not a picture"
+    assert toolcall.run("people_name", {"name": "Sam Sample", "file": record["id"]}) == "notes.txt is not a picture"
     assert box["asked"] == []
 
 
 def test_forgetting_a_person_or_a_photo(box):
     box["answers"].append({"forgot": {"id": 3, "name": "Alex Example", "aliases": [], "faces": 9, "photos": 7}})
-    assert "Alex Example" in modules.call("people_forget", {"name": "Alex Example"})
+    assert "Alex Example" in toolcall.run("people_forget", {"name": "Alex Example"})
     box["answers"].append({"forgot": "p1"})
-    assert "untouched" in modules.call("people_forget", {"photo": "chat:" + "f" * 24})
+    assert "untouched" in toolcall.run("people_forget", {"photo": "chat:" + "f" * 24})
     assert box["asked"] == [["deploy/diablo-people", "forget-person", "Alex Example"],
                             ["deploy/diablo-people", "forget-photo", "f" * 24]]
 
 
 def test_an_unreachable_photo_box_is_said_plainly(box):
     box["answers"].append(desktop.Unreachable("could not reach photobox: timed out"))
-    said = modules.call("people_list", {})
+    said = toolcall.run("people_list", {})
     assert said.startswith("The people index is out of reach") and "photobox" in said
 
 
@@ -198,7 +198,7 @@ def test_people_pictures_stay_off_the_desk_while_streaming(box, monkeypatch):
     box["answers"].append({"person": {"id": 3, "name": "Alex Example", "aliases": [], "faces": 1, "photos": 1},
                            "photos": [{"id": "p1", "source": "pictures", "taken": 0, "jpeg": base64.b64encode(jpeg()).decode()}]})
     started = time.time()
-    modules.call("people_show", {"name": "Alex Example"})
+    toolcall.run("people_show", {"name": "Alex Example"})
     shown = people.claim("main", started)
     reply = {"reply": "Here.", "objects": shown, "visuals": visuals.of_reply("Here.", shown)}
     monkeypatch.setattr(streamer, "on", lambda: True)

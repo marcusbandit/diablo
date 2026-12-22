@@ -8,7 +8,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import agent, bot, brains, db, mcp_server, places
+from hub import agent, bot, brains, db, mcp_server, places, tools
 
 
 def trip(**extra):
@@ -120,11 +120,11 @@ class TestPlacesReachTheApp(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_the_tool_schema_describes_the_new_fields(self):
-        tool = next(t["function"] for t in agent.TOOLS if t["function"]["name"] == "emit_object")
-        item = tool["parameters"]["properties"]["places"]["items"]["properties"]
+        tool = tools.spec("emit_object")
+        item = tool["inputSchema"]["properties"]["places"]["items"]["properties"]
         for key in ("name", "lat", "lon", "address", "kind_label", "note", "price", "hours", "url"):
             self.assertIn(key, item)
-        self.assertIn("origin", tool["parameters"]["properties"])
+        self.assertIn("origin", tool["inputSchema"]["properties"])
         self.assertIn("never list them again in prose", tool["description"])
 
     def test_a_cli_turn_keeps_the_cleaned_object(self):

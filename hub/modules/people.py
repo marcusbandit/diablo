@@ -18,7 +18,6 @@ from .. import desktop, files, settings
 
 ID = "people"
 TITLE = "People"
-WRITES = ()
 CACHES = ()
 
 SHOWN = Path(os.environ.get("DIABLO_PEOPLE_SHOWN") or Path.home() / ".local" / "state" / "diablo" / "people-shown.json")
@@ -318,9 +317,9 @@ def forget(arguments):
 CALLS = {"people_show": show, "people_list": listing, "people_unnamed": unnamed, "people_name": name, "people_forget": forget}
 
 
-def call(tool, arguments):
+def call(name, arguments):
     try:
-        return CALLS[tool](arguments or {})
+        return CALLS[name](arguments or {})
     except desktop.Unreachable as error:
         return f"The people index is out of reach: {error}. It lives on {host()}; try again once that box is up."
     except (ValueError, OSError) as error:

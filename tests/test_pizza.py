@@ -11,7 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import db, lockguard, modules
+from hub import db, lockguard, modules, tools
 from hub.modules import food, pizza
 
 try:
@@ -419,8 +419,8 @@ class ToolTest(unittest.TestCase):
         self.assertNotIn("cm²", bowl)
 
     def test_the_tool_is_a_house_tool_safe_while_locked(self):
-        self.assertIs(modules.owner("pizza_size"), food)
-        self.assertIn("pizza_size", lockguard.SAFE_HOUSE)
+        self.assertEqual(tools.part_of("pizza_size"), "food")
+        self.assertTrue(lockguard.allowed("pizza_size"))
 
 
 if __name__ == "__main__":

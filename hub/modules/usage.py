@@ -35,7 +35,6 @@ TOOLS = owner.fill_all([
         },
     },
 ])
-WRITES = ("usage_set_left",)
 STATUS = {"ok": "fine", "near": "near the limit", "out": "out", "off": "not set up"}
 
 

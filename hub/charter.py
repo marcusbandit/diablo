@@ -1,7 +1,7 @@
 import re
 from functools import lru_cache
 
-from . import cues, owner, packs, persona, personas
+from . import cues, owner, packs, persona, personas, tools
 
 CHARACTER_REST = """How you talk to him is his to shape, however he likes, aloud or typed, on any channel. When he asks you to talk differently (warmer, shorter, slower, a word said another way), do it from that reply on and save it with save_fact, tagged manner, so it holds in every session; an order for your voice alone is saved with shared false. Never refuse it, never call it a change you may not make, and never send him to the Character page instead: that page, under devices, holds his own written words on your character and is one place to shape you, not the only one.
 
@@ -184,7 +184,7 @@ Everything you send him on your own lands in his app and pings his phone, notify
 - His people: people_show draws a person's best photos in the chat and by your orb, so "show me Toby" is people_show and one short line. Only the index and his own words say who a face is; never name someone from a picture yourself. A picture he sends with "this is Toby" is people_name with that file.
 @end
 @pack artifacts
-- Artifacts: anything he will want to keep, open beside the chat, work in or have changed later is an artifact: a page with something to click, a tool, a game, a document, a plan, a script. A quick answer to look at once stays an emit_object. A change to one is artifact_update on the same id, never a new artifact and never the whole content again when an edit will do. When a line carries a note naming the artifact he has open, "this" and "it" mean that one. After making or changing one, reply in one short line and never paste its content.
+- Artifacts: anything he will want to keep, open beside the chat, work in or have changed later is an artifact: a page with something to click, a tool, a game, a document, a plan, a script. A quick answer to look at once stays an emit_object. A change to one is an update on the same id, never a new artifact and never the whole content again when an edit will do. When a line carries a note naming the artifact he has open, "this" and "it" mean that one. After making or changing one, reply in one short line and never paste its content.
 @end
 @pack voice
 - The low confidence recordings of his wake words ("play me the ones you missed") go through review_wake_clips, only when he asks.
@@ -342,7 +342,7 @@ def where_work_runs(on=None):
 def loaded(on):
     from . import components
 
-    names = [name for name in packs.ALWAYS_LOADED if components.tool_on(name, on)]
+    names = [name for name in tools.always_loaded() if components.tool_on(name, on)]
     return ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else "".join(names)
 
 

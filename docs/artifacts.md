@@ -37,7 +37,7 @@ newest change. The standby takes a fresh copy only after the primary took every 
 ## The brain's side
 
 The tools are `artifact_create`, `artifact_update`, `artifact_read`, `artifact_find`, `artifact_show` and
-`artifact_change` (hub/artifacts.py). They load with the `artifacts` pack. A call from a Claude session goes through
+`artifact_change` (hub/parts/artifacts). They load with the `artifacts` pack. A call from a Claude session goes through
 `POST /v1/artifacts/tool`, so the hub makes the change and tells the apps; with the hub away it goes straight
 to the database.
 

@@ -14,7 +14,7 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 
-from . import localenv, settings
+from . import localenv, owner, settings
 
 logger = logging.getLogger(__name__)
 
@@ -400,3 +400,16 @@ def where(max_age=60):
     text = "\n".join(lines)
     _where_cache[:] = [time.time(), text]
     return text
+
+
+TOOLS = owner.fill_all([
+    {
+        "name": "t3_where",
+        "description": "Where T3 Code work can run right now: which machines are up and which projects (title, id, GitHub repo) each one has. Call it before you launch project work, to pick the machine and the projectId.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+])
+
+
+def where_tool():
+    return where()

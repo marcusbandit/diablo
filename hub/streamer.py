@@ -23,6 +23,9 @@ import threading
 import time
 from pathlib import Path
 
+from . import owner, tools
+from .coretools import PRIVATE_OBJECTS
+
 STATE = Path.home() / ".local" / "state" / "diablo"
 PATH = STATE / "streamer.json"
 LOG = STATE / "streamer.jsonl"
@@ -34,17 +37,7 @@ DETAILS_S = 120.0
 DETAILS_THREAD = "streamer-details"
 SCRUB_MAX = 400_000
 
-PRIVATE_TOOLS = {
-    "mail_recent", "mail_search", "mail_read", "mail_send", "mail_agent", "mail_acknowledge", "mail_approvals",
-    "health_status", "health_query", "calendar_list", "calendar_show", "phone_trip", "phone_status",
-    "phone_command", "phone_recipes", "fleet_where", "fleet_run", "fleet_fetch", "run_shell", "room_camera",
-    "parcels", "parcels_show", "brain_search", "brain_read", "thread_history", "recall_facts", "list_reminders",
-    "meal_status", "purchase_status", "purchase_search", "purchase_quote", "taste_list", "workout_stats",
-    "workout_exercises", "people_show", "people_list", "people_unnamed", "people_name",
-    "artifact_read", "artifact_find", "artifact_show",
-}
 BUILTIN_TOOLS = {"Bash", "Read", "Grep", "Glob"}
-PRIVATE_OBJECTS = {"places", "place", "map", "flight", "mail", "parcel"}
 DROPPED_CARDS = {"mail", "parcel", "reminder"}
 DESK_VERBS = {"say", "tell", "ask"}
 QUICK_EVENTS = {"live_words"}
@@ -210,10 +203,8 @@ def line(kind):
 
 def refusal(name, conv, arguments=None, where="hub"):
     """The refusal text for a private tool on a desk turn while the mode is on, else None."""
-    short = str(name or "").split("__")[-1]
-    private = short in PRIVATE_TOOLS or str(name or "") in BUILTIN_TOOLS or (
-        short == "emit_object" and isinstance(arguments, dict) and str(arguments.get("kind") or "") in PRIVATE_OBJECTS)
-    if not private or not on():
+    short = tools.short(name)
+    if not (str(name or "") in BUILTIN_TOOLS or tools.marked("private", short, arguments)) or not on():
         return None
     from . import lockguard
 
@@ -379,7 +370,7 @@ def hook_command(conv, root=None, python=None):
 
 
 def hook_entry(conv):
-    return {"matcher": "|".join(sorted(BUILTIN_TOOLS) + [f"mcp__diablo__{name}" for name in sorted(PRIVATE_TOOLS | {"emit_object"})]),
+    return {"matcher": "|".join(sorted(BUILTIN_TOOLS) + [f"mcp__diablo__{name}" for name in sorted(tools.private())]),
             "hooks": [{"type": "command", "command": hook_command(conv)}]}
 
 
@@ -394,6 +385,23 @@ def hook(conv, stdin=sys.stdin, stderr=sys.stderr):
         print(text, file=stderr)
         return 2
     return 0
+
+
+TOOLS = owner.fill_all([
+    {
+        "name": "streamer_mode",
+        "description": "Streamer mode. While it is on, viewers of his stream see his screen and hear your voice, so nothing personal is said or shown at the desk and private tools are refused there. state on when {owner} says he is streaming, recording or going live, or asks for streamer mode; off when he says he has stopped; auto lets it follow OBS, on while it streams or records. A voice in the room can turn it on but never off.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"state": {"type": "string", "enum": ["on", "off", "auto"]}},
+            "required": ["state"],
+        },
+    },
+])
+
+
+def mode_tool(arguments, ctx):
+    return order(arguments.get("state"), ctx.guard)
 
 
 if __name__ == "__main__":

@@ -5,12 +5,13 @@ cards, the web app and pairing; it runs on any box with a brain. Everything else
 says what it needs, and only once it has that and is not switched off does it bring its parts:
 
 - its panels in the app (feature modules in `hub/modules/`)
-- its tools, for the claude sessions (hub/mcp_server.py) and the api brain (hub/agent.py)
+- its tools (hub/tools.py), for the claude sessions and the api brain
 - its packs and its text in the charter (hub/charter.py, hub/packs.py)
 - its background loops, started in `on_startup` (hub/server.py)
 
 So a hub with only the core set up starts without errors and offers no tool that reaches a machine,
-a bridge or a service it does not have. The list is `COMPONENTS` in hub/components.py.
+a bridge or a service it does not have. Each one is a folder
+in `hub/parts`.
 
 ## Where to see them
 
@@ -98,9 +99,63 @@ lines all come from it. Without `DIABLO_FLEET` the fleet is what the older keys 
 
 ## Adding a component
 
-1. Add a `Component` to `COMPONENTS` in hub/components.py: an id, a title, what it needs, and the
-   modules, tools, packs and loops it brings.
-2. Start its background loop in `on_startup` behind `on("<id>")`.
-3. Put its charter text between `@if <id>` and `@endif` in hub/charter.py (`@if !<id>` for text
-   only while it is off).
-4. Add its keys to deploy/local.env.example, so `diablo setup values` offers them, and a row here.
+A component is a part: one folder, `hub/parts/<id>/`, that holds everything it is made of. The hub
+finds the folder by looking, so no other file names it, and deleting the folder takes the part out.
+Its `__init__.py` declares it (hub/part.py) and imports nothing heavy; the rest is named by
+reference, `".file:name"` in the same folder:
+
+    from ...part import Loop, Part, setting
+    from .tools import TOOLS
+
+    PART = Part(
+        id="kettle",
+        title="Kettle",
+        needs=(setting("kettle.address"),),
+        settings={"kettle.address": "", "kettle.cups": "2"},
+        tables=".store:TABLES",
+        routes=".routes:router",
+        tools=TOOLS,
+        loops=(Loop("kettle watch", ".watch:run"),),
+        doc="docs/kettle.md",
+    )
+
+- `settings` are its keys with their defaults, read with `settings.get`.
+- `tables` is its `CREATE TABLE IF NOT EXISTS` SQL. They are made on every hub, also while the part
+  is off, so nothing it stored is lost.
+- `upgrade` names a function that gets the open database before that SQL runs, for a table that has
+  changed since it was made: `db.add_columns(conn, "kettle_boils", {"cups": "INTEGER"})`.
+- `routes` is a FastAPI `APIRouter` with full paths such as `/v1/kettle`. The hub's token is asked
+  for on every one. A route that answers without it goes in a second router, `open_routes`. A
+  handler that wants to know who called takes `Depends(require_token)` from hub/web.py.
+- `loops` are coroutine functions without arguments, started with the hub while the part is on. They
+  run on the main hub; `where="standby"` or `where="both"` says otherwise. What one needs from the
+  hub it imports from the core, such as hub/deliver.py to reach the owner.
+- `needs` may name another part with `component("<id>")`. A part imports the core and the parts it
+  needs, nothing else, and the core imports no part.
+
+`tools` are its tools, declared in the folder's `tools.py`, which imports nothing heavy either:
+
+    from ...part import Tool
+
+    TOOLS = (
+        Tool(name="kettle_boil", run=".boil:tool", label="the kettle", private=False, locked=True, loaded=0),
+    )
+
+- `run` names the handler. Its file has a list `TOOLS` with what the model reads: `name`,
+  `description` and `inputSchema`. The handler is given what it names of `name`, `arguments` and
+  `ctx`, the turn it is called from (`Call` in hub/toolcall.py), and answers in text.
+- `label` is what a step of it is called on the screen, `private` keeps it off a stream, `locked`
+  lets a turn from the desk run it while the screen is locked, and `loaded` is 0 unless every
+  session needs it from the start. Each has to be said. `private` and `locked` may be a function of
+  the arguments.
+- `refreshes` names the panel that shows what it changes, `busy` says what the hub is doing
+  meanwhile, and `brain` is `session` or `api` for a tool only one of the two has. The rest stands
+  in hub/part.py.
+
+Panels and packs are still named in `modules` and `packs` and written in the core
+files, and charter text still stands between `@if <id>` and `@endif` in hub/charter.py; #915 moves
+them into the folder too. Add the part's keys to deploy/local.env.example, so `diablo setup values`
+offers them, and a row to the table above.
+
+tests/test_parts.py counts what still ties the parts to the core and to each other. The counts only
+go down: a change that brings one down lowers it there.

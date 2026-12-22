@@ -20,7 +20,6 @@ from .common import ActFailed
 
 ID = "taste"
 TITLE = "Taste"
-WRITES = ("taste_add", "taste_update", "taste_remove")
 CACHES = ()
 
 OWNER = owner.called()

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import sqlite3
 import sys
 import tempfile
@@ -15,7 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import httpx
 from fastapi.testclient import TestClient
 
-from hub import agent, artifacts, brains, db, devices, events, files, lockguard, mcp_server, packs, questions, server, standby, streamer
+from hub import agent, artifacts, brains, db, devices, events, files, lockguard, mcp_server, packs, questions, server, standby, streamer, tools, web
+from hub.parts.artifacts import tool
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -29,7 +31,7 @@ class Case(unittest.TestCase):
         self.path = str(Path(self.tmp.name) / "diablo.db")
         db.init(self.path)
         self.config = {"hub_token": TOKEN}
-        for module in (server, standby, devices, mcp_server):
+        for module in (server, standby, devices, mcp_server, tool):
             patch = mock.patch.object(module, "get_config", side_effect=lambda: self.config)
             patch.start()
             self.addCleanup(patch.stop)
@@ -44,7 +46,7 @@ class Case(unittest.TestCase):
         return artifacts.create(kind, title, content, **more)
 
     def call(self, name, conv="main", turn="", **arguments):
-        return artifacts.call(name, arguments, conv, turn, "diablo")
+        return tool.call(name, arguments, conv, turn, "diablo")
 
 
 class TestVersions(Case):
@@ -185,11 +187,11 @@ class TestTools(Case):
         self.assertEqual([e["version"] for e in self.said if e["kind"] == "artifact"], [1, 2])
 
     def test_a_long_one_is_read_in_parts(self):
-        made = self.make(content="a" * artifacts.READ_CHARS + "tail")
+        made = self.make(content="a" * tool.READ_CHARS + "tail")
         first = self.call("artifact_read", id=made["id"])
-        self.assertIn(f"go on with from_char {artifacts.READ_CHARS}", first)
+        self.assertIn(f"go on with from_char {tool.READ_CHARS}", first)
         self.assertNotIn("tail", first)
-        self.assertTrue(self.call("artifact_read", id=made["id"], from_char=artifacts.READ_CHARS).endswith("\n\ntail"))
+        self.assertTrue(self.call("artifact_read", id=made["id"], from_char=tool.READ_CHARS).endswith("\n\ntail"))
 
     def test_every_action_of_artifact_change(self):
         made = self.make(content="one")
@@ -203,9 +205,9 @@ class TestTools(Case):
             self.assertTrue(self.call("artifact_change", id=made["id"], **wrong).startswith("not done"), wrong)
 
     def test_a_wrong_call_is_an_answer_and_never_an_error(self):
-        for name in artifacts.TOOL_NAMES - {"artifact_find"}:
+        for name in tool.TOOL_NAMES - {"artifact_find"}:
             for arguments in ({}, {"id": "nope"}, {"id": 4, "base_version": True}, None):
-                self.assertTrue(artifacts.call(name, arguments).startswith("not done"), (name, arguments))
+                self.assertTrue(tool.call(name, arguments).startswith("not done"), (name, arguments))
 
     def test_a_strange_number_or_half_an_emoji_is_refused_or_mended(self):
         made = self.make()
@@ -222,16 +224,15 @@ class TestTools(Case):
     def test_both_brains_have_them_behind_tool_search(self):
         api = {entry["function"]["name"] for entry in agent.tools()}
         listed = {tool["name"]: tool for tool in mcp_server.tools()}
-        for name in artifacts.TOOL_NAMES:
+        for name in tool.TOOL_NAMES:
             self.assertIn(name, api)
             self.assertNotIn("_meta", listed[name])
         self.assertIn("mcp__diablo__artifact_update", packs.render("artifacts"))
         self.assertIn("Dice", agent._call_tool("artifact_create", {"kind": "html", "title": "Dice", "content": "<p>1</p>"}, {"conv": "main"}))
 
     def test_the_locked_desk_and_a_stream_read_none(self):
-        self.assertIn("artifact_create", lockguard.SAFE_HOUSE)
-        self.assertFalse((artifacts.TOOL_NAMES - {"artifact_create"}) & lockguard.SAFE_HOUSE)
-        self.assertLessEqual({"artifact_read", "artifact_find", "artifact_show"}, streamer.PRIVATE_TOOLS)
+        self.assertEqual({name for name in tool.TOOL_NAMES if lockguard.allowed(f"mcp__diablo__{name}")}, {"artifact_create"})
+        self.assertLessEqual({"artifact_read", "artifact_find", "artifact_show"}, tools.private())
 
     def test_a_claude_session_goes_through_the_hub_and_falls_back_to_the_database(self):
         def through(url, headers, json, timeout):
@@ -244,12 +245,15 @@ class TestTools(Case):
             raise httpx.ReadTimeout("slow")
 
         arguments = {"kind": "code", "title": "Script", "content": "print(1)", "lang": "Python"}
-        self.assertIn("made artifact", mcp_server.artifact_through_hub("artifact_create", arguments, "main", post=through))
+        self.assertIn("made artifact", tool.through_hub("artifact_create", arguments, "main", "", "", post=through))
         self.assertEqual(artifacts.listing()[0]["label"], "python")
-        self.assertIn("made artifact", mcp_server.artifact_through_hub("artifact_create", arguments, "main", post=away))
+        self.assertIn("made artifact", tool.through_hub("artifact_create", arguments, "main", "", "", post=away))
         self.assertEqual(len(artifacts.listing()), 2)
-        self.assertIn("did not confirm", mcp_server.artifact_through_hub("artifact_create", arguments, "main", post=slow))
+        self.assertIn("did not confirm", tool.through_hub("artifact_create", arguments, "main", "", "", post=slow))
         self.assertEqual(len(artifacts.listing()), 2)
+        with mock.patch.dict(os.environ, {"DIABLO_CONVERSATION": "main", "DIABLO_TURN": "side-1"}), mock.patch.object(tool.httpx, "post", through):
+            self.assertIn("made artifact", mcp_server.call("artifact_create", arguments))
+        self.assertEqual(db._conn.execute("SELECT turn FROM artifact_touched ORDER BY id").fetchall()[-1][0], "side-1")
 
 
 class TestReplies(Case):
@@ -316,7 +320,7 @@ class TestRoutes(Case):
             made = self.make(content=content)
             with mock.patch.object(streamer, "on", return_value=False):
                 self.assertEqual(self.client.get(f"/v1/artifacts/{made['id']}", headers=HEADERS).json()["content"], content)
-            with mock.patch.object(streamer, "on", return_value=True), mock.patch.object(server, "desk_caller", return_value=True):
+            with mock.patch.object(streamer, "on", return_value=True), mock.patch.object(web, "desk_caller", return_value=True):
                 shown = self.client.get(f"/v1/artifacts/{made['id']}", headers=HEADERS).json()["content"]
             self.assertNotIn("12.34567", shown)
             self.assertIn(streamer.HIDDEN, shown)
