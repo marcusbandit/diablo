@@ -72,6 +72,7 @@ const PATHS: Record<string, string> = {
   page: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
   picture: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01",
   table: "M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14",
+  connections: "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4",
   skills: "M2 9l10-5 10 5-10 5zM6 11.5V16c1.6 1.7 3.6 2.5 6 2.5s4.4-.8 6-2.5v-4.5M22 9v6",
   artifacts: "M4 4h7v7H4zM13 13h7v7h-7zM13 7.5a3.5 3.5 0 1 0 7 0 3.5 3.5 0 0 0-7 0zM7.5 13l3.5 7H4z",
 };

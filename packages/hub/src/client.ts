@@ -2,6 +2,7 @@ import type { ComingTimes, NewSchedule, Schedule, ScheduleChange, ScheduleList, 
 import { sseParser } from "./sse";
 import type { Artifact, ArtifactAbout, ArtifactHead, ArtifactListed } from "./artifacts";
 import type { BrainChoices, BrainPart, BrainPatch, FallbackCase, Fallbacks, KeyRow, ModelInfo, SettingRow, SettingsInfo } from "./settings";
+import type { Connection, ConnectionChange, Gate, NewConnection } from "./connections";
 import type { SkillList, SkillText, WholeSkill } from "./skills";
 import type {
   Block,
@@ -406,6 +407,39 @@ export class Hub {
 
   async removeKey(id: string): Promise<KeyRow[]> {
     return (await this.request<{ keys: KeyRow[] }>("DELETE", `/v1/keys/${encodeURIComponent(id)}`)).keys;
+  }
+
+  connections(): Promise<Connection[]> {
+    return this.connected("GET", "");
+  }
+
+  private async connected(method: string, path: string, body?: unknown): Promise<Connection[]> {
+    return (await this.request<{ connections: Connection[] }>(method, `/v1/connections${path}`, body)).connections;
+  }
+
+  /** The hub looks at the server before it keeps anything. A program waits for a yes first. */
+  addConnection(connection: NewConnection): Promise<Connection[]> {
+    return this.connected("POST", "", connection);
+  }
+
+  changeConnection(id: string, change: ConnectionChange): Promise<Connection[]> {
+    return this.connected("PATCH", `/${encodeURIComponent(id)}`, change);
+  }
+
+  removeConnection(id: string): Promise<Connection[]> {
+    return this.connected("DELETE", `/${encodeURIComponent(id)}`);
+  }
+
+  checkConnection(id: string): Promise<Connection[]> {
+    return this.connected("POST", `/${encodeURIComponent(id)}/check`);
+  }
+
+  askConnection(id: string): Promise<Connection[]> {
+    return this.connected("POST", `/${encodeURIComponent(id)}/ask`);
+  }
+
+  gateTools(id: string, tools: string[], gate: Gate): Promise<Connection[]> {
+    return this.connected("PUT", `/${encodeURIComponent(id)}/tools`, { tools, gate });
   }
 
   skills(): Promise<SkillList> {

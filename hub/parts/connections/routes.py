@@ -80,6 +80,7 @@ def public(connection, tools):
         "id": connection["id"], "name": connection["name"], "kind": connection["kind"],
         **({"command": connection["command"]} if connection["kind"] == store.STDIO else {"url": connection["address"]}),
         "auth": connection["auth"], "header": connection["header"], "enabled": connection["enabled"], "state": state,
+        "question": connection["question"] if state == "waiting" else "",
         "problem": PROBLEMS.get(connection["problem"], ""), "checked": connection["checked"],
         "has_key": bool(connection["auth"] != "none" and keyring.get(connection["id"], connection["address"])),
         "tools": [{key: tool[key] for key in ("tool", "title", "description", "gate", "changed")} for tool in tools],

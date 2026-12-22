@@ -918,10 +918,10 @@ MCP servers the owner added (docs/connections.md, hub/parts/connections). Every 
 `{"kind": "connections"}`. A refusal is a 400 with the reason in plain words, and 403 when only a paired device may do it.
 No answer holds a key.
 
-- `GET /v1/connections` answers `{"connections": [{id, name, kind, url | command, auth, header, enabled, state, problem,
-  checked, has_key, tools}]}`. `kind` is `http` or `stdio`; `auth` is `none`, `bearer` or `header`. `state` is `on`, `off`,
+- `GET /v1/connections` answers `{"connections": [{id, name, kind, url | command, auth, header, enabled, state, question,
+  problem, checked, has_key, tools}]}`. `kind` is `http` or `stdio`; `auth` is `none`, `bearer` or `header`. `state` is `on`, `off`,
   `problem` (with the words in `problem`), `new` (not looked at yet), `waiting` (a card asks for his yes) or `unanswered` (that
-  card is gone). A tool is `{tool, title, description, gate, changed}` with `gate` `allow`, `ask` or `blocked`.
+  card is gone). `question` is the card that waits: its first choice connects, its second removes. A tool is `{tool, title, description, gate, changed}` with `gate` `allow`, `ask` or `blocked`.
 - `POST /v1/connections` with `{name, url, auth, header?, secret?}` looks at the server and keeps it with its tools at
   `ask`. With `{name, command: [program, argument]}` it waits for his yes. Paired devices only.
 - `PATCH /v1/connections/{id}` with any of `{name, enabled, url, auth, header, secret}`. A new address needs the key again.

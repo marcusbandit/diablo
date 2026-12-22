@@ -466,6 +466,7 @@ class TestPrograms(Case):
         with mock.patch.object(wire.subprocess, "Popen") as started:
             found = self.add(url="", command=self.COMMAND, auth="header", header="NOTES_KEY")
             self.assertEqual((found["state"], found["enabled"], found["tools"]), ("waiting", False, []))
+            self.assertEqual(found["question"], store.get("notes")["question"])
             servers.check("notes")
             self.ask("POST", "/notes/check", 400)
             self.ask("PATCH", "/notes", 400, enabled=True)

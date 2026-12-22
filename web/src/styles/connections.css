@@ -1,0 +1,106 @@
+/* The services he uses: the cards share the look of the schedules and the skills. */
+
+.link-where {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.link-tools {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.link-tool {
+  padding: 6px 0;
+}
+
+.link-tool + .link-tool {
+  border-top: 1px solid var(--line);
+}
+
+.link-tool > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.link-tool > .plan-text {
+  padding: 2px 0 8px;
+  color: var(--muted);
+}
+
+.link-tool-name {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 14.5px;
+  text-align: left;
+}
+
+.link-tool-name > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.link-tool-name > .icon {
+  color: var(--muted);
+  transition: transform var(--sweep-fast) ease-out;
+}
+
+.link-tool-name[aria-expanded="true"] > .icon {
+  transform: rotate(90deg);
+}
+
+.link-tool.all .link-tool-name {
+  color: var(--muted);
+}
+
+.link-gate {
+  flex: none;
+  width: 164px;
+}
+
+.link-gate .input {
+  width: 100%;
+  height: 36px;
+  padding: 0 32px 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--nod-radius-md);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 13.5px;
+}
+
+.link-gate > .icon {
+  top: 11px;
+}
+
+.link-gate[data-gate="blocked"] .input {
+  color: var(--muted);
+}
+
+.plan-idea .link-ask::before {
+  content: "\201c";
+}
+
+.plan-idea .link-ask::after {
+  content: "\201d";
+}
+
+@media (max-width: 560px) {
+  .link-gate {
+    width: 146px;
+  }
+}

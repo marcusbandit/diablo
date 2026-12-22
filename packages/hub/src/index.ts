@@ -1,5 +1,6 @@
 export * from "./types";
 export * from "./artifacts";
+export * from "./connections";
 export * from "./schedules";
 export * from "./settings";
 export * from "./skills";

@@ -43,6 +43,7 @@ os.environ.update({
     "DIABLO_HUB_CONFIG": str(data / "config.toml"),
     "DIABLO_HUB_FILES": str(data / "files"),
     "DIABLO_HOME": str(data / "home"),
+    "DIABLO_CONNECTION_KEYS": str(data / "keys" / "connection-keys.json"),
     "DIABLO_LOCAL_ENV": "/nonexistent/diablo-local.env",
     "DIABLO_AUTOSHIP": "0",
     "DIABLO_MAIL": "0",
@@ -61,6 +62,7 @@ import fakeschedules  # noqa: E402
 fakeschedules.begin(data, f"http://{args.host}:{args.port}", TOKEN)
 
 import fakeartifacts  # noqa: E402
+import fakeconnections  # noqa: E402
 import fakeskills  # noqa: E402
 from hub import agent, brainlist, brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, settingsinfo, standing, tasks, threads, usage  # noqa: E402
 from hub.parts.t3 import t3threads, watch  # noqa: E402
@@ -577,10 +579,12 @@ def seed():
 
 @server.app.on_event("startup")
 async def seeded():
+    fakeconnections.ready()
     if not args.core and not db.section_messages("diablo", 0, 1, server.MAIN_SOURCES):
         await asyncio.to_thread(seed)
         await asyncio.to_thread(fakeschedules.seed)
         await asyncio.to_thread(fakeskills.seed)
+        await asyncio.to_thread(fakeconnections.seed)
     print(f"fake hub on http://{args.host}:{args.port}/app/?token={TOKEN}", flush=True)
     print(f"data in {data}", flush=True)
 
