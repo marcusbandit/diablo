@@ -27,7 +27,7 @@ PART = Part(
     routes=".routes:router",
     setup=("/v1/pictures",),
     his=("pictures.*",),
-    loops=(Loop("pictures", ".making:keep"),),
+    loops=(Loop("pictures", ".making:keep", unfinished=".making:unfinished"),),
     packs=(
         Pack(
             name="pictures",

@@ -14,8 +14,8 @@ const KINDS: Record<string, string> = {
   html: W.kind_html, markdown: W.kind_markdown, svg: W.kind_svg, chart: W.kind_chart, table: W.kind_table, code: W.kind_code, image: W.kind_image, video: W.kind_video,
 };
 
-/** The picture itself, or how a video starts, fetched once its row comes near. */
-function Thumb({ file, video }: { file: string; video: boolean }) {
+/** The picture itself, or the still of a video, fetched once its row comes near. */
+function Thumb({ file }: { file: string }) {
   const box = useRef<HTMLSpanElement>(null);
   const [near, setNear] = useState(false);
   const { url } = useFileUrl(near ? file : null);
@@ -27,12 +27,13 @@ function Thumb({ file, video }: { file: string; video: boolean }) {
   }, [near]);
   return (
     <span className="artthumb" ref={box}>
-      {!url ? null : video ? <video src={url} muted playsInline preload="metadata" tabIndex={-1} aria-hidden /> : <img src={url} alt="" />}
+      {url ? <img src={url} alt="" /> : null}
     </span>
   );
 }
 
 function Entry({ found, on, now, onMark }: { found: ArtifactListed; on: boolean; now: number; onMark: () => void }) {
+  const thumb = found.kind === "video" ? found.poster : found.file;
   const mark = found.deleted ? W.bring_back : found.pinned ? W.unpin : W.pin;
   return (
     <li className={`artentry ${on ? "on" : ""}`}>
@@ -53,7 +54,7 @@ function Entry({ found, on, now, onMark }: { found: ArtifactListed; on: boolean;
             <span className="artcardfacts" title={fullDate(found.written)}>{`${found.label}, ${ago(found.written, now)}`}</span>
           </span>
         </span>
-        {found.file ? <Thumb file={found.file} video={found.kind === "video"} /> : null}
+        {thumb ? <Thumb file={thumb} /> : null}
         <span className={`artsnippet ${found.kind === "code" ? "mono" : ""}`}>{found.snippet}</span>
       </a>
       <button type="button" className={`ghost arttool ${found.pinned ? "on" : ""}`} aria-label={`${mark} ${found.title}`} title={mark} data-mark={found.id} onClick={onMark}>

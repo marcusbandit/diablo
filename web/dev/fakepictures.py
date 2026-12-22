@@ -5,12 +5,14 @@ import base64
 import json
 import math
 import re
+import struct
 import subprocess
 import time
+import zlib
 
 import httpx
 
-SIDE = 1152
+SIDE = 768
 SKY, SNOW, FAR, FUR, WHITE, DARK = (196, 214, 226), (244, 247, 250), (222, 231, 238), (206, 98, 48), (250, 244, 236), (52, 40, 38)
 started = {}
 last = {}
@@ -48,6 +50,14 @@ def _raw(wide=SIDE, high=SIDE, size=1.0, along=0.0):
     return b"".join(rows)
 
 
+def _png(data, side):
+    def chunk(name, body):
+        return struct.pack(">I", len(body)) + name + body + struct.pack(">I", zlib.crc32(name + body))
+
+    rows = b"".join(b"\0" + data[y * side * 3:(y + 1) * side * 3] for y in range(side))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows, 6)) + chunk(b"IEND", b"")
+
+
 def _ffmpeg(data, *more):
     import imageio_ffmpeg
 
@@ -55,12 +65,17 @@ def _ffmpeg(data, *more):
 
 
 def picture(size=1.0):
-    return _ffmpeg(_raw(size=size), "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{SIDE}x{SIDE}", "-i", "pipe:0", "-vf", "scale=768:768", "-f", "image2", "-c:v", "png", "pipe:1")
+    return _png(_raw(size=size), SIDE)
 
 
 def video(folder):
+    """The fox walking, or only the first bytes of a video where there is no ffmpeg to make one, as in CI."""
     path = folder / "fox.mp4"
     if not path.exists():
+        try:
+            import imageio_ffmpeg  # noqa: F401
+        except ImportError:
+            return b"\x00\x00\x00\x18ftypmp42" + bytes(64)
         frames = b"".join(_raw(640, 360, 0.8, -60 + each * 2) for each in range(60))
         _ffmpeg(frames, "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", "640x360", "-r", "12", "-i", "pipe:0", "-pix_fmt", "yuv420p", "-c:v", "libx264", "-movflags", "+faststart", "-y", str(path))
     return path.read_bytes()

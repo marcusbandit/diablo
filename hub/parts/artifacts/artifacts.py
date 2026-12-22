@@ -334,9 +334,13 @@ def listing(query="", deleted=False, limit=500, kind=""):
 
 
 def shown_by(kind, content):
-    """The file that shows a picture or a video, for a list and a block: file and media_type, nothing for another kind."""
+    """The file that shows a picture or a video, for a list and a block: file and media_type, and the still of a video as
+    poster. Nothing for another kind."""
     found = media.spec(content) if kind in media.KINDS else {}
-    return {"file": found["media"], "media_type": found.get("type") or "", **({"photo": True} if found.get("photo") else {})} if found.get("media") else {}
+    if not found.get("media"):
+        return {}
+    return {"file": found["media"], "media_type": found.get("type") or "", **({"poster": found["poster"]} if found.get("poster") else {}),
+            **({"photo": True} if found.get("photo") else {})}
 
 
 def snippet(kind, start):

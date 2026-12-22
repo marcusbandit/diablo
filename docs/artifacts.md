@@ -15,8 +15,8 @@ stays an `emit_object` card in the reply.
 | `chart` | JSON: `type` (`line`, `area`, `bar`, `pie`), `labels`, `series` of `{name, values}` with a number or null for each label, and an optional `unit` |
 | `table` | CSV with a header row |
 | `code` | one file, with its language in `lang` |
-| `image` | JSON: `media`, `type`, `size`, `width`, `height`, `model`, `prompt` and `photo` when it came from a photo of his |
-| `video` | the same, with `seconds` |
+| `image` | JSON: `media`, `type`, `size`, `width`, `height`, `model`, `prompt`, `photo` when it came from a photo of his and `person` when a person was seen in that |
+| `video` | the same, with `seconds`, and `poster`, the file of a small still for the lists |
 
 The last two are made by the pictures part (docs/pictures.md) and never written by the brain's artifact tools. Their bytes are in
 `artifact_media` under the hash of what they are, so two versions with the same picture hold it once, and

@@ -1,12 +1,13 @@
 """The routes of his calendars (docs/calendar.md). No answer ever holds a password, a secret address or a token."""
 
+import datetime as dt
 import threading
 from typing import Annotated, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, StrictBool
 
-from ... import components, duty
+from ... import components, duty, owner, upcoming
 from ...web import for_desk, require_token
 from ..connections import signin
 from ..connections.routes import his, landed
@@ -107,6 +108,15 @@ def on_now():
 @router.get("/v1/calendars")
 def listing(caller: dict = Depends(require_token)):
     return everything(caller)
+
+
+@router.get("/v1/calendars/agenda")
+def coming(days: int = Query(7, ge=1, le=62), caller: dict = Depends(require_token)):
+    """What is planned from today on, his calendars and what the hub keeps itself in one."""
+    today = dt.datetime.now(owner.zone()).date()
+    shown = ("kind", "title", "day", "until", "at", "end", "source", "color", "note", "unconfirmed")
+    return for_desk(caller, {"today": today.isoformat(), "entries": [{name: entry.get(name) or "" for name in shown} | {"unconfirmed": bool(entry.get("unconfirmed"))}
+                                                                    for entry in upcoming.dated(today, today + dt.timedelta(days=days - 1))]})
 
 
 @router.post("/v1/calendars")

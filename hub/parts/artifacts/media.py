@@ -27,6 +27,7 @@ MOST = {"image": 12 * 1024 * 1024, "video": 30 * 1024 * 1024}
 ENDS = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "video/mp4": "mp4", "video/webm": "webm"}
 SMALL_ENOUGH = 700_000
 WORDS_MOST = 3000
+STILL_WIDE = 640
 ID = re.compile(r"[0-9a-f]{24}")
 
 
@@ -59,8 +60,26 @@ def smaller(data):
     return done.stdout if done.returncode == 0 and done.stdout[:2] == b"\xff\xd8" else data
 
 
+def still(data):
+    """How a video starts, as a small JPEG for a list, or empty bytes where that cannot be made."""
+    try:
+        import imageio_ffmpeg
+
+        # Some videos keep their table of contents at the end, so it is read from a file and not from a pipe.
+        with tempfile.NamedTemporaryFile() as handle:
+            handle.write(data)
+            handle.flush()
+            done = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-i", handle.name, "-frames:v", "1", "-vf", f"scale='min({STILL_WIDE},iw)':-2",
+                                   "-q:v", "4", "-f", "image2", "-c:v", "mjpeg", "pipe:1"], capture_output=True, timeout=30)
+    except (ImportError, OSError, RuntimeError, subprocess.SubprocessError) as error:
+        logger.info("a video has no still: %s", type(error).__name__)
+        return b""
+    return done.stdout if done.returncode == 0 and images.media_type(done.stdout) == "image/jpeg" else b""
+
+
 def keep(kind, data, now=None):
-    """Stores the bytes and returns what a version says of them: media, type, width, height and bytes. Raises MediaProblem."""
+    """Stores the bytes and returns what a version says of them: media, type, width, height and bytes, and for a video the
+    file of its still. Raises MediaProblem."""
     data = smaller(bytes(data or b"")) if kind == "image" else bytes(data or b"")
     found = media_type(data)
     if found not in ENDS or not found.startswith(kind):
@@ -71,7 +90,9 @@ def keep(kind, data, now=None):
     row = {"id": hashlib.sha256(data).hexdigest()[:24], "type": found, "width": width, "height": height, "size": len(data),
            "data": base64.b64encode(data).decode(), "created": time.time() if now is None else now}
     put(row)
-    return {"media": row["id"], "type": found, "width": width, "height": height, "bytes": len(data)}
+    poster = still(data) if kind == "video" else b""
+    return {"media": row["id"], "type": found, "width": width, "height": height, "bytes": len(data),
+            **({"poster": keep("image", poster, now)["media"]} if poster else {})}
 
 
 def put(row):
@@ -112,6 +133,8 @@ def problem(kind, content):
     found = spec(content)
     if not ID.fullmatch(str(found.get("media") or "")) or not (held(found["media"]) or "").startswith(kind):
         return f"a new version of {'a picture' if kind == 'image' else 'a video'} comes from the tool that makes it"
+    if found.get("poster") and not (ID.fullmatch(str(found["poster"])) and (held(found["poster"]) or "").startswith("image")):
+        return "the still of that video is missing"
     if len(str(found.get("prompt") or "")) > WORDS_MOST:
         return "the description is too long"
     return ""
@@ -147,7 +170,7 @@ def stored(file_id):
 
 def of_versions(versions):
     """The files the versions name, each once."""
-    wanted = dict.fromkeys(str(spec(version["content"]).get("media") or "") for version in versions)
+    wanted = dict.fromkeys(str(spec(version["content"]).get(name) or "") for version in versions for name in ("media", "poster"))
     return [found for found in map(row, wanted) if found]
 
 
