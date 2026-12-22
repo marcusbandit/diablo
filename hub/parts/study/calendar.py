@@ -433,7 +433,7 @@ def shown_plan(row):
 
 def beside():
     """What his own calendars have in the days ahead, as entries: a number below zero for an id, and where each is from."""
-    found = [entry for entry in upcoming.dated(today(), today() + datetime.timedelta(days=NEAR_DAYS)) if entry.get("source")]
+    found = [entry for entry in upcoming.dated(today(), today() + datetime.timedelta(days=NEAR_DAYS - 1)) if entry.get("source")]
     return [{"id": -at, "ref": "", **{name: entry.get(name) or "" for name in ("kind", "title", "day", "until", "at", "note", "source")}, "unconfirmed": bool(entry.get("unconfirmed"))}
             for at, entry in enumerate(found, 1)]
 
@@ -459,7 +459,7 @@ def panel(section):
     """The calendar block for app/, then plain lists of the real plan for a client that cannot draw it."""
     whole = block()
     blocks = [whole]
-    soon = [e for e in whole["entries"] if (e["until"] or e["day"]) >= whole["today"]][:SOON]
+    soon = calendarpage.coming(whole, SOON)
     if soon:
         blocks.append({"kind": "list", "title": "Coming up", "icon": "calendar", "items": [
             {"title": e["title"], "detail": e.get("source") or KINDS.get(e["kind"], e["kind"]), "trailing": f"{e['day']} {e['at']}".strip()} for e in soon]})

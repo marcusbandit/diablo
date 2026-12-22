@@ -14,8 +14,13 @@ DAYS, ROWS = 7, 12
 
 def when(entry, today):
     """The day and the time of an entry, as one looks for it."""
-    day = max(dt.date.fromisoformat(entry["day"]), today)
+    began = dt.date.fromisoformat(entry["day"])
+    day = max(began, today)
     word = {0: PANEL["today"], 1: PANEL["tomorrow"]}.get((day - today).days, f"{day:%A}")
+    if entry.get("at") and began < today:
+        return word, SPAN.format(first="00:00", last=entry["end"]) if entry.get("until") == today.isoformat() and entry.get("end") else PANEL["day"]
+    if entry.get("at") and entry.get("until", "") > (began + dt.timedelta(days=1)).isoformat():
+        return word, entry["at"]
     return word, SPAN.format(first=entry["at"], last=entry["end"]) if entry.get("at") and entry.get("end") else entry.get("at") or PANEL["day"]
 
 
@@ -34,7 +39,7 @@ def panel(section):
 def summary():
     """The next thing with a time today or tomorrow."""
     today, found = coming()
-    entry = next((entry for entry in found if entry.get("at") and (dt.date.fromisoformat(entry["day"]) - today).days < 2), None)
+    entry = next((entry for entry in found if entry.get("at") and 0 <= (dt.date.fromisoformat(entry["day"]) - today).days < 2), None)
     if entry is None:
         return None
     return {"label": entry["title"] if entry["day"] == today.isoformat() else f"{PANEL['tomorrow']}: {entry['title']}", "value": entry["at"], "icon": "calendar"}

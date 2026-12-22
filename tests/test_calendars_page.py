@@ -75,6 +75,22 @@ class TestTiles(Page):
         with self.at("2027-02-01T10:00"):
             self.assertEqual(panel.panel("calendars"), [])
 
+    def test_something_over_several_days(self):
+        self.google.events[MAIL].append(timed("c", "Conference", "2026-12-17T09:00:00+01:00", "2026-12-20T17:00:00+01:00"))
+        self.signed()
+        for clock, said, tile in (("2026-12-17T08:00", "09:00", "Conference"), ("2026-12-18T10:00", "All day", "Tomorrow: Dentist"), ("2026-12-20T10:00", "00:00 to 17:00", None)):
+            with self.at(clock):
+                self.assertEqual(panel.panel("calendars")[0]["items"][0]["trailing"], said, clock)
+                self.assertEqual((panel.summary() or {}).get("label"), tile, clock)
+
+    def test_a_full_week_does_not_push_an_exam_out(self):
+        study.put_entry({"kind": "exam", "title": "Algebra", "day": "2027-01-05", "time": "09:00"})
+        self.google.events[MAIL] += [timed(f"m{at}", f"Meeting {at}", f"2026-12-{19 + at % 5}T{10 + at // 5:02d}:00:00+01:00", f"2026-12-{19 + at % 5}T{10 + at // 5:02d}:30:00+01:00") for at in range(14)]
+        self.google.page = 50
+        self.signed()
+        self.assertIn("Algebra", [each["title"] for each in study.panel("calendar")[1]["items"]])
+        self.assertIn("Algebra", study.screen()["html"])
+
     def test_the_study_calendar_has_them_beside_his_own(self):
         study.put_entry({"kind": "exam", "title": "Algebra", "day": "2026-12-19", "time": "09:00"})
         self.signed()

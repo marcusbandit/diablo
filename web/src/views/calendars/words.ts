@@ -16,6 +16,7 @@ export const WORDS = {
   not_read: "Not up to date",
   show: "Show {name}",
   color: "{name} color",
+  colors: { "#7fb3d4": "Blue", "#6fc49a": "Green", "#e0915a": "Orange", "#a98fe0": "Purple", "#d8c48c": "Sand", "#f29ba8": "Pink", "#6fc4c4": "Teal", "#c48cc4": "Violet" } as Record<string, string>,
   sign_in: "Sign in again",
   check: "Check now",
   works: "Up to date",

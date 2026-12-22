@@ -32,7 +32,7 @@ def window():
 
 
 def changed_now():
-    events.publish({"kind": "panel", "modules": ["calendar", "today"]})
+    events.publish({"kind": "panel", "modules": ["calendar", "calendars", "today"]})
     events.publish({"kind": "calendars"})
 
 
@@ -172,6 +172,7 @@ def signed_in(said):
         raise Problem({"not_allowed": "unticked", "api_off": "api_off_new"}.get(problem.code, problem.code)) from None
     look(account["id"])
     changed_now()
+    events.publish({"kind": "calendars", "signed_in": account["id"]})
     return account["name"]
 
 

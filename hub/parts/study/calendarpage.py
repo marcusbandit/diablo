@@ -70,9 +70,16 @@ def _bar(sums):
     return "".join(f'<div style="width:{100 * value / full:.2f}%;background:{colour}"></div>' for colour, value in parts if value)
 
 
+def coming(calendar, most):
+    """What has not ended yet, soonest first: the first of what is kept here, and all of his own calendars in the days ahead."""
+    ahead = [entry for entry in calendar["entries"] if (entry["until"] or entry["day"]) >= calendar["today"]]
+    own = [entry for entry in ahead if not entry.get("source")][:most]
+    return [entry for entry in ahead if entry.get("source") or entry in own]
+
+
 def page(calendar, plan):
     """The whole page for one plan, the real one or a what-if; plan may be None when there are only dates."""
-    coming = [e for e in calendar["entries"] if max(e["day"], e["until"]) >= calendar["today"]][:8]
+    ahead = coming(calendar, 8)
     body = []
     if plan:
         sums = plan["totals"]
@@ -86,8 +93,8 @@ def page(calendar, plan):
         body.append(f'<div class="key">{"".join(shown)}</div>')
         body += [f'<div class="warn">{escape(line)}</div>' for line in plan["warnings"]]
     blocks = []
-    if coming:
-        blocks.append(_block("Coming up", map(_date, coming)))
+    if ahead:
+        blocks.append(_block("Coming up", map(_date, ahead)))
     if plan:
         if plan["loose"]:
             blocks.append(_block("Passed", map(_course, plan["loose"]), f"{sum(c['ects'] for c in plan['loose']):g} ECTS"))

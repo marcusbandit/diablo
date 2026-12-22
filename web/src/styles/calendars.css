@@ -294,7 +294,7 @@
   font-size: 13px;
 }
 
-@media (max-width: 960px) {
+@media (max-width: 1180px) {
   .cal-split {
     grid-template-columns: minmax(0, 1fr);
   }
