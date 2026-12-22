@@ -2,7 +2,6 @@
 
 from ..connections.words import PROBLEMS as LINK_PROBLEMS
 
-SETTINGS = {"calendar.connector": "off"}
 PROBLEMS = {
     **LINK_PROBLEMS,
     "missing": "That account was not found.",
@@ -44,6 +43,7 @@ CARD = {
     "all": "All of them",
     "every": {"day": "Every day", "weekday": "Every weekday", "week": "Every week", "two weeks": "Every two weeks", "month": "Every month", "year": "Every year"},
     "people": "They will get an email: {people}",
+    "apart": "These were moved before and may move too: {times}",
     "more": "{people} and {count} more",
     "no": "Leave it",
     "ask": {
@@ -69,10 +69,5 @@ CARD = {
 }
 PANEL = {"title": "Coming up", "today": "Today", "tomorrow": "Tomorrow", "day": "All day"}
 SPAN = "{first} to {last}"
-TRIGGERS = {
-    "new": {"title": "A new event", "who": "Who created it", "calendar": "Calendar"},
-    "changed": {"title": "A changed event", "who": "Who created it", "calendar": "Calendar", "change": "What changed", "options": {"moved": "Moved", "cancelled": "Canceled", "other": "Something else"}},
-    "soon": {"title": "An event starts soon", "who": "Who created it", "calendar": "Calendar"},
-}
 NAMES = {"ics": "Calendar", "feed": "Google Calendar", "google": "Google", "outlook": "Outlook"}
 OUT = "{name} signed me out of your calendar. Sign in again under Calendars so I can keep it up to date."

@@ -1,7 +1,6 @@
 from ...part import Loop, Module, Pack, Part, Row, Screen, any_of, check, component, env
 from .tools import TOOLS
 from .triggers import DECLARED
-from .words import SETTINGS
 
 
 def connected():
@@ -28,7 +27,7 @@ PART = Part(
     hooks={"calendar": ".agenda:entries", "calendars read": ".agenda:state", "own card": ".doing:own", "action calendar": ".doing:settled",
            "connectors left out": ".leaving:connectors"},
     triggers=DECLARED,
-    settings=SETTINGS,
+    settings={"calendar.connector": "off"},
     page=(Row("calendar.connector", "himself", "Uses Google Calendar through Claude too"),),
     doc="docs/calendar.md",
 )

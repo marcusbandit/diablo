@@ -1,6 +1,7 @@
 """Google Calendar and Microsoft Graph, as far as the hub needs them: who signs in, the calendars, the events."""
 
 import base64
+import datetime as dt
 import hashlib
 import json
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -163,7 +164,8 @@ class Graph(Service):
         if event is None:
             return httpx.Response(404, json={"error": {"code": "ErrorItemNotFound"}})
         if path[4:] == ["instances"]:
-            assert asked["startDateTime"] < asked["endDateTime"]
+            first, last = (dt.date.fromisoformat(asked[name][:10]) for name in ("startDateTime", "endDateTime"))
+            assert first < last and (last - first).days <= 1825 and "originalStart" in asked["$select"]
             return httpx.Response(200, json={"value": [each for events in self.events.values() for each in events if each.get("seriesMasterId") == path[3]]})
         if request.method == "GET":
             return httpx.Response(200, json=event)
