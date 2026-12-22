@@ -23,6 +23,8 @@ tie mapped, is docs/plans/agent-body.md. Build toward that:
 - Past the core, a new feature or a change to one is a self-contained module that can be switched
   on or off, with its own config and a clear boundary to the core. On the hub that is a component
   (docs/components.md); elsewhere follow the same shape.
+- New desktop code reaches the operating system through the platform seams, and desk modules
+  follow the desk module contract: docs/platform.md.
 - Nothing about the owner's life, machines, accounts, devices or habits is hard-coded. It is user
   config or data the module reads, with a default that works on a fresh install.
 - Touching code that is tangled with personal specifics or one backend? Move that piece behind a

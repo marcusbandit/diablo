@@ -43,6 +43,7 @@ DEFAULTS = {
     "camera_device": "/dev/video0",
     "reflex_enabled": False,
     "search_url": "https://duckduckgo.com/?q={q}",
+    "platform": "auto",
 }
 
 

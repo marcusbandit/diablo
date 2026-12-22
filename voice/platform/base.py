@@ -1,0 +1,181 @@
+"""The platform seams: one protocol per way the desk reaches the operating system (docs/platform.md).
+
+Reads give back an empty answer (None, an empty list or dict) when the seam cannot answer. Actions
+give back (ok, why), the shape the voice skills already use, and raise Unsupported on an adapter
+that does not have the seam. capabilities() names exactly the seams an adapter implements.
+"""
+
+from typing import Protocol
+
+AUDIO = "audio"
+MIXER = "mixer"
+WINDOWS = "windows"
+INPUT = "input"
+CAPTURE = "capture"
+OCR = "ocr"
+ACCESSIBILITY = "accessibility"
+CLIPBOARD = "clipboard"
+MEDIA = "media"
+LOCK = "lock"
+IDLE = "idle"
+NOTIFY = "notify"
+LAUNCH = "launch"
+
+SEAMS = (AUDIO, MIXER, WINDOWS, INPUT, CAPTURE, OCR, ACCESSIBILITY, CLIPBOARD, MEDIA, LOCK, IDLE, NOTIFY, LAUNCH)
+
+
+class Unsupported(RuntimeError):
+    """This platform has no way to do that."""
+
+    def __init__(self, seam, what=""):
+        self.seam = seam
+        super().__init__(f"{what or seam} is not supported on this platform")
+
+
+class Audio(Protocol):
+    def default_output(self) -> str:
+        """The name of the output sound plays to by default, or ""."""
+
+    def monitor(self, rate: int):
+        """A process whose stdout is what the speakers play: mono float32 at rate."""
+
+    def play_file(self, path: str):
+        """A process playing one sound file."""
+
+
+class Mixer(Protocol):
+    def volume(self) -> tuple | None:
+        """(level, muted) of the default output."""
+
+    def streams(self) -> list | None:
+        """The playback streams with their volumes; None when they could not be read."""
+
+    def set_soft(self, index: int, values: list) -> tuple:
+        """Sets a stream's own gain without touching the volume its app saved."""
+
+
+class Windows(Protocol):
+    def windows(self) -> list | None:
+        """The open windows."""
+
+    def active(self) -> dict:
+        """The focused window, {} when none has focus."""
+
+    def monitors(self) -> list:
+        """The screens."""
+
+    def find(self, target: str) -> tuple:
+        """(window, why) for the window whose class or title holds the words."""
+
+    def focus(self, address: str) -> tuple:
+        """Brings a window forward."""
+
+    def cursor(self) -> tuple | None:
+        """(x, y) of the pointer."""
+
+
+class Input(Protocol):
+    def move(self, x: int, y: int) -> tuple: ...
+
+    def click(self, button: str = "left", times: int = 1) -> tuple: ...
+
+    def scroll(self, clicks: int) -> tuple: ...
+
+    def key(self, combo: str) -> tuple: ...
+
+    def type(self, text: str) -> tuple: ...
+
+    def paste(self, text: str) -> tuple:
+        """Puts text into the focused window in one paste and gives the clipboard back."""
+
+
+class Capture(Protocol):
+    def screenshot(self, region: tuple | None = None) -> bytes | None:
+        """A ppm of the region (x, y, w, h), or of every screen, without Diablo's own cards."""
+
+
+class Ocr(Protocol):
+    def ocr(self, region: tuple) -> tuple | None:
+        """(words, size): every word in the region with its box, and the image size."""
+
+
+class Accessibility(Protocol):
+    def available(self) -> bool: ...
+
+    def read(self, window: dict, monitors: list):
+        """One walk of the window's accessibility tree: its controls, texts and a hint."""
+
+
+class Clipboard(Protocol):
+    def read(self) -> tuple | None:
+        """(mime, data) on the clipboard now."""
+
+    def write(self, text: str) -> tuple: ...
+
+    def clear(self) -> tuple: ...
+
+
+class Media(Protocol):
+    def players(self) -> dict:
+        """{player: status}."""
+
+    def control(self, action: str, player: str = "") -> tuple:
+        """play, pause, toggle, next, previous or stop."""
+
+
+class Lock(Protocol):
+    def locked(self) -> bool | None:
+        """True or False when the screen lock is known, None when it is not."""
+
+    def lock(self) -> tuple: ...
+
+
+class Idle(Protocol):
+    def idle_s(self) -> float | None:
+        """Seconds since the last input, None when unknown."""
+
+
+class Notify(Protocol):
+    def send(self, title: str, body: str = "") -> tuple: ...
+
+
+class Launch(Protocol):
+    def apps(self) -> list:
+        """The installed apps a person can open."""
+
+    def find_app(self, query: str) -> dict | None: ...
+
+    def open_app(self, name: str) -> tuple: ...
+
+    def open(self, target: str) -> tuple:
+        """Opens a link or a file with its default app."""
+
+
+class Platform:
+    """An adapter: one object per seam, and the seams it implements."""
+
+    name = "base"
+    CAPABILITIES = frozenset()
+
+    audio: Audio
+    mixer: Mixer
+    windows: Windows
+    input: Input
+    capture: Capture
+    ocr: Ocr
+    accessibility: Accessibility
+    clipboard: Clipboard
+    media: Media
+    lock: Lock
+    idle: Idle
+    notify: Notify
+    launch: Launch
+
+    def capabilities(self):
+        return set(self.CAPABILITIES)
+
+    def has(self, seam):
+        return seam in self.CAPABILITIES
+
+    def __repr__(self):
+        return f"<platform {self.name}: {', '.join(sorted(self.CAPABILITIES)) or 'nothing'}>"

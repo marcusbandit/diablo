@@ -168,11 +168,12 @@ class PipeWire:
         self._run(["pactl", "set-sink-input-volume", str(index), *[str(int(round(v))) for v in values]])
 
     def set_soft(self, index, values):
+        """Whether the stream took it: False for one streams() did not list, or when pw-cli failed."""
         node = self.ids.get(index)
         if node is None or not values:
-            return
+            return False
         gains = ", ".join(f"{linear(v):.10f}" for v in values)
-        self._run(["pw-cli", "set-param", str(node), "Props", f"{{ softVolumes: [ {gains} ] }}"])
+        return self._run(["pw-cli", "set-param", str(node), "Props", f"{{ softVolumes: [ {gains} ] }}"]) is not None
 
 
 def discord(props):

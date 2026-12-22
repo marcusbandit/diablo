@@ -1,0 +1,64 @@
+"""The desk's platform adapters (docs/platform.md).
+
+current() picks one from the voice config key `platform`: "auto" (the default), "linux_hyprland",
+"null", "macos" or "windows". Auto takes linux_hyprland on Linux under Hyprland and null anywhere
+else. Nothing in voice/ calls this yet.
+"""
+
+import logging
+import sys
+
+from .base import SEAMS, Platform, Unsupported
+
+log = logging.getLogger("diablo.platform")
+
+AUTO = "auto"
+NAMES = ("linux_hyprland", "null", "macos", "windows")
+
+__all__ = ["AUTO", "NAMES", "SEAMS", "Platform", "Unsupported", "build", "current", "pick"]
+
+
+def pick(wanted=AUTO, environ=None, system=None):
+    """The adapter name for a config value, on this system with this environment."""
+    system = sys.platform if system is None else system
+    name = str(wanted or AUTO).strip().lower().replace("-", "_")
+    if name == AUTO:
+        if not system.startswith("linux"):
+            return "null"
+        if environ is None:
+            # Over ssh, or in a unit started before the compositor, only the session has the signature.
+            from ..window import session_env
+
+            environ = session_env()
+        return "linux_hyprland" if environ.get("HYPRLAND_INSTANCE_SIGNATURE") else "null"
+    if name not in NAMES:
+        log.warning("unknown platform %r in the config, running without one", wanted)
+        return "null"
+    return name
+
+
+def build(name):
+    if name == "linux_hyprland":
+        from .linux_hyprland import LinuxHyprland
+
+        return LinuxHyprland()
+    if name == "macos":
+        from .macos import MacOS
+
+        return MacOS()
+    if name == "windows":
+        from .windows import Windows
+
+        return Windows()
+    from .null import NullPlatform
+
+    return NullPlatform()
+
+
+def current(cfg=None, environ=None, system=None):
+    """The adapter the voice config asks for."""
+    if cfg is None:
+        from ..config import load_config
+
+        cfg = load_config()
+    return build(pick(cfg.get("platform", AUTO), environ, system))
