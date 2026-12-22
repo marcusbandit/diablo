@@ -2,6 +2,7 @@
 on CHECKED, in euros with Danish VAT, for the dearest ordinary number, so what a card says is the most a call can cost."""
 
 import json
+import math
 from dataclasses import dataclass
 
 from ... import settings
@@ -28,12 +29,13 @@ class Provider:
     begin: float = 0.0
     month: float = 0.0
     page: str = ""
+    whole: bool = False
 
 
 PROVIDERS = (
     Provider("zadarma", "Zadarma", "sip.zadarma.com", minute=0.03, service=0.49, month=4.0, page="https://zadarma.com/en/tariffs/numbers/denmark/"),
     Provider("mifon", "Mifon", "proxy.mifon.dk", port=5060, transport="udp", srtp=False, minute=0.092, service=0.092, begin=0.034, month=2.7, page="https://mifon.dk/priser/"),
-    Provider("other", "Another SIP account"),
+    Provider("other", "Another SIP account", whole=True),
 )
 BY_ID = {provider.id: provider for provider in PROVIDERS}
 
@@ -84,15 +86,22 @@ def minute(number):
     return number_of("calls.price", 0.0, CAP_MOST) or None
 
 
-def most(number, minutes):
-    """The highest price of a call, the voice counted in."""
-    each = minute(number)
-    return None if each is None else round(chosen().begin + minutes * (each + SPEECH_MINUTE), 2)
+def price(number):
+    """What a call to this number costs now, as it is kept with the call, or None while nobody said. `whole` counts begun minutes, as a company of his own
+    choice may."""
+    each, provider = minute(number), chosen()
+    return None if each is None else {"begin": provider.begin, "minute": each, "whole": provider.whole}
 
 
-def cost(number, seconds, characters):
-    """What a call came to: the seconds somebody was on it, and what was said."""
-    return round((chosen().begin if chosen() else 0.0) + seconds / 60 * (minute(number) or 0.0) + characters * SPEECH_CHAR, 4)
+def most(price, minutes):
+    """The highest price of a call, the voice counted in. The goodbye comes after the last minute, so begun minutes are one more."""
+    return round(price["begin"] + (minutes + price["whole"]) * price["minute"] + minutes * SPEECH_MINUTE, 2)
+
+
+def cost(price, seconds, characters):
+    """What a call came to: the time somebody was on it, and what was said."""
+    lasted = seconds / 60
+    return round(price["begin"] + (math.ceil(lasted) if price["whole"] else lasted) * price["minute"] + characters * SPEECH_CHAR, 4)
 
 
 def keyed():

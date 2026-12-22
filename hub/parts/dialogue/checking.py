@@ -80,6 +80,11 @@ BACK = re.compile(r"\b(er|var|lyder|passer|is|does|would) (det|that|this|it)\b[^
 EACH = re.compile(r"\b(pr\.?|per|om|hver|each|a|an|every) (person|kuvert|måned\w*|år\w*|uge\w*|dag\w*|time\w*|gang\w*|month\w*|year\w*|week\w*|day\w*|hour\w*|head|styk\w*)\b|"
                   r"\b(hver|each|stykket|månedligt|årligt|monthly|yearly)\b", re.I)
 
+TAKES_IT = re.compile(r"\b(accepter\w*|godkend\w*|bekræft\w*|tilmeld\w*|køb(e|er)?|bestil(le|ler)?|betal\w*|abonne\w*|tilbud\w*|aftale\w*|accept\w*|approv\w*|confirm\w*|agree\w*|subscri\w*|buy\w*|order\w*|pay\w*|offer\w*|sign)\b", re.I)
+GOES_ALONG = re.compile(r"\b(ja|jo|fortsæt\w*|videre|yes|continue|proceed)\b", re.I)
+ELSEWHERE = re.compile(r"\b(tale|medarbejder\w*|omstill\w*|kundeservice|reception\w*|nej|afvis\w*|afslut\w*|gentag\w*|igen|åbningstid\w*|speak|talk|somebody|someone|agent|operator|representative|no|decline|repeat|again|opening hours|andet|other)\b", re.I)
+KEYS_KNOWN = 4
+
 TOP = r"(com|dk|net|org|io|eu|nu|info|app|dev|biz|se|no|de|uk|co|me)"
 AT = r"(snabel-?a|snabel a|krøllet a)"
 LINK = re.compile(
@@ -184,6 +189,18 @@ class Check:
     def may_say(self, number):
         """Whether the brief or they named this number, with or without its country. They may have said it in halves."""
         return any(each in all_of for each in (number, number[2:] if len(number) >= 10 else number) for all_of in (self.digits, self.theirs))
+
+    def presses(self, keys):
+        """Whether these keys would say yes to something beyond what he may agree to, or give out a number that is not his to give. When a price or a yes that binds is on
+        the table, only a key they named for something else is none."""
+        digits = digits_in(keys)
+        if len(digits) >= KEYS_KNOWN:
+            return not self.may_say(digits)
+        heard = f"{self.before} {self.last}"
+        if not (self.beyond(heard) or not self.agree and TAKES_IT.search(heard)):
+            return False
+        named = [part for part in sentences(heard) if re.search(rf"(?<!\d){re.escape(keys)}(?!\d)", plain(part))]
+        return not named or any(TAKES_IT.search(part) or GOES_ALONG.search(part) or amounts(part) or not ELSEWHERE.search(part) for part in named)
 
     def binds(self, sentence, before=""):
         """Whether this says yes to something beyond what he may agree to. While a price beyond it is on the table, only a question, a no and leaving it to the

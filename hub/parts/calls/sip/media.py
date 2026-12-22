@@ -55,6 +55,7 @@ class Media:
         self.theirs = None
         self.where = None
         self.moved = 0.0
+        self.named = False
         self.locks = {}
         self.lock = None
         self.unlock = None
@@ -89,7 +90,7 @@ class Media:
         """Takes up what they agreed to now: the address, the code, the key and who is on hold."""
         before, self.theirs = self.theirs, theirs
         if before is None or (before.host, before.port) != (theirs.host, theirs.port):
-            self.where, self.moved = (theirs.host, theirs.port), 0.0
+            self.where, self.moved, self.named = (theirs.host, theirs.port), 0.0, False
         if theirs.crypto is not None and (before is None or before.crypto != theirs.crypto):
             suite = theirs.crypto.suite
             if suite not in self.locks:
@@ -200,14 +201,15 @@ class Media:
                 self._take(raw, where)
 
     def _take(self, raw, where):
-        if self.lock is None and where != self.where and self.moved and self.loop.time() - self.moved < MOVED_S:
+        named = where == (self.theirs.host, self.theirs.port)
+        if self.lock is None and not named and (self.named or where != self.where and self.moved and self.loop.time() - self.moved < MOVED_S):
             return
         if self.unlock is not None:
             raw = self.unlock(raw)
         packet = sound.read(raw) if raw is not None else None
         if packet is None or packet.kind not in (sound.A_LAW, sound.U_LAW, sound.COMFORT, self.theirs.kind, self.theirs.keys):
             return
-        self.where = where
+        self.where, self.named = where, self.named or named
         self.moved = self.heard_at = self.loop.time()
         law = self.theirs.law if packet.kind == self.theirs.kind else packet.kind
         if law in (sound.A_LAW, sound.U_LAW) and packet.kind != self.theirs.keys and packet.data:

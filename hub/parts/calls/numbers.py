@@ -5,10 +5,10 @@ import re
 from dataclasses import dataclass
 
 HOME = "+45"
-ORDINARY = re.compile(r"(?!37|90)[2-9]\d{7}")
-SHARED = re.compile(r"70\d{6}")
-WRITTEN = re.compile(r"[\d\s().\-/+]+")
-FULL = re.compile(r"\+[1-9]\d{6,14}")
+ORDINARY = re.compile(r"(?!37|90)[2-9]\d{7}", re.ASCII)
+SHARED = re.compile(r"70\d{6}", re.ASCII)
+WRITTEN = re.compile(r"[\d\s().\-/+]+", re.ASCII)
+FULL = re.compile(r"\+[1-9]\d{6,14}", re.ASCII)
 EMERGENCY = {"112", "911", "999", "114", "1813"}
 
 DANISH, SERVICE, ABROAD = "danish", "service", "abroad"
@@ -33,10 +33,10 @@ class Number:
 
 def plain(text):
     """A number as + and digits, or as the digits he wrote when it names no country."""
-    text = str(text or "").strip()
+    text = " ".join(str(text or "").split())
     if not WRITTEN.fullmatch(text) or "+" in text[1:]:
         raise Refused("that is no phone number")
-    digits = re.sub(r"\D", "", text)
+    digits = re.sub(r"[^0-9]", "", text)
     if text.startswith("+"):
         return f"+{digits}"
     return f"+{digits[2:]}" if digits.startswith("00") else digits

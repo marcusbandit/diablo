@@ -48,7 +48,7 @@ export const WORDS = {
   remove: "Remove {number}",
   recent: "Recent",
   none: "No calls yet",
-  failed: "No answer",
+  failed: "Not made",
   running: "Going on",
   about: "up to {price}",
   same: "Signed in as {user}",
