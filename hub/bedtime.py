@@ -90,8 +90,8 @@ def _number(key, low=0.0):
 
 def config():
     return {
-        "enabled": proactive.on(settings.get("bedtime.reading")),
-        "browsers": proactive.on(settings.get("bedtime.browsers")),
+        "enabled": settings.is_on(settings.get("bedtime.reading")),
+        "browsers": settings.is_on(settings.get("bedtime.browsers")),
         "after_min": _number("bedtime.after_min", 1.0),
         "again_min": _number("bedtime.again_min", 1.0),
         "poll_min": _number("bedtime.poll_min", 0.5),

@@ -208,8 +208,13 @@ class Part:
 
     @property
     def references(self):
-        return tuple(ref for ref in (self.tables, self.upgrade, self.routes, self.open_routes, self.charter, *(loop.run for loop in self.loops), *self.hooks.values(),
+        return tuple(ref for ref in (self.tables, self.upgrade, self.routes, self.open_routes, self.charter, *(loop.run for loop in self.loops), *(ref for name in self.hooks for ref in self.answers(name)),
                                  *(ref for pack in self.packs if isinstance(pack, Pack) for ref in (pack.text, pack.render))) if ref)
+
+    def answers(self, name):
+        """The references of its functions for a named moment, one or a tuple of them."""
+        listed = self.hooks.get(name, ())
+        return (listed,) if isinstance(listed, str) else tuple(listed)
 
     @property
     def pack_names(self):

@@ -14,7 +14,7 @@ import re
 import threading
 
 from . import db, rules, tasks
-from .parts.t3 import store
+from .parts.t3 import cards, store
 
 logger = logging.getLogger("diablo.autowatch")
 
@@ -94,7 +94,7 @@ def watch(thread_id, env, title="", conv="main", tool=""):
         known = db.get_task(thread_id)
         fields = {"machine": env, "state": "working", "step": "Starting", "source": f"t3:{thread_id}"}
         if not known or known.get("kind_source") not in ("arg", "project"):
-            kind, source = tasks.kind_at_watch(env, thread_id)
+            kind, source = cards.kind_at_watch(env, thread_id)
             known = db.get_task(thread_id)
             if not known or known.get("kind_source") not in ("arg", "project"):
                 fields.update(kind=kind, kind_source=source)

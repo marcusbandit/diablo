@@ -40,7 +40,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import settings
+from . import origin as origins, settings
 
 logger = logging.getLogger(__name__)
 
@@ -121,14 +121,10 @@ def _number(key, low=0.0):
         return float(settings.DEFAULTS[key])
 
 
-def on(value):
-    return str(value or "").strip().lower() not in ("0", "off", "false", "no", "")
-
-
 def config():
     """The proactive.* settings as numbers, with their defaults."""
     return {
-        "enabled": on(settings.get("proactive.enabled")),
+        "enabled": settings.is_on(settings.get("proactive.enabled")),
         "quiet_min": _number("proactive.quiet_min", 1.0),
         "active_min": _number("proactive.active_min", 1.0),
         "cooldown_min": _number("proactive.cooldown_min"),
@@ -154,21 +150,6 @@ TOPICS = {
         "speakers": ("user",),
     },
 }
-
-
-MACHINE_SOURCES = ("schedule",)
-
-
-def is_turn(message):
-    """A line of real conversation: something he said, or a reply to it. Lines either persona said on
-    her own (check-ins, offers, mail news, T3 events) carry a kind or a t3_event and do not count, and
-    neither does a scheduled task's prompt."""
-    meta = message.get("meta") or {}
-    if message.get("source") in MACHINE_SOURCES or meta.get("t3_event"):
-        return False
-    if message.get("role") == "user":
-        return True
-    return message.get("role") == "assistant" and not meta.get("kind")
 
 
 def step_tool(step):
@@ -203,7 +184,7 @@ def talk(now, window_s, topics=()):
     except Exception:
         logger.exception("could not read the recent conversation")
         return {"last_turn_s": 0.0, "topics": set(topics), "unread": True}
-    turns = [m for m in rows if is_turn(m)]
+    turns = [m for m in rows if origins.is_turn(m)]
     last = max((float(m["ts"]) for m in turns if m.get("ts") is not None), default=None)
     if now - window_s <= practised <= now:
         last = max(last or 0.0, practised)

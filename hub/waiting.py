@@ -37,6 +37,8 @@ import threading
 import time
 from pathlib import Path
 
+from . import origin as origins
+
 logger = logging.getLogger(__name__)
 
 STATE = Path(os.environ.get("DIABLO_WAITING_STATE") or Path.home() / ".local" / "state" / "diablo" / "waiting.json")
@@ -102,9 +104,9 @@ _shown = {"needs": None}
 
 
 def enabled():
-    from . import proactive, settings
+    from . import settings
 
-    return proactive.on(settings.get(ENABLED_KEY) or settings.DEFAULTS[ENABLED_KEY])
+    return settings.is_on(settings.get(ENABLED_KEY) or settings.DEFAULTS[ENABLED_KEY])
 
 
 def change(on):
@@ -280,10 +282,10 @@ def desk_lines(now):
 
 def moved_on(question):
     """Whether anything else was said since he was asked this, so a bare yes may be meant for that."""
-    from . import db, proactive, questions
+    from . import db, questions
 
     at = questions.stamp(question)
-    return any(float(message.get("ts") or 0) > at and proactive.is_turn(message) for message in db.messages_since(at))
+    return any(float(message.get("ts") or 0) > at and origins.is_turn(message) for message in db.messages_since(at))
 
 
 def rest(record, until):
@@ -468,12 +470,12 @@ def significant(text):
 def just_talked(item, now, within=TOPIC_S):
     """Whether a turn in the last TOPIC_S, or within, was about this very thing: it carried the question, or most of the
     words that name it."""
-    from . import db, proactive
+    from . import db
 
     named = significant(item["title"] if item.get("card") else item["text"])
     enough = max(min(2, len(named)), -(-len(named) // 2))
     for message in db.messages_since(now - within):
-        if message.get("ts") is None or message["ts"] > now or not proactive.is_turn(message):
+        if message.get("ts") is None or message["ts"] > now or not origins.is_turn(message):
             continue
         carried = (message.get("meta") or {}).get("objects") or []
         if any(isinstance(o, dict) and o.get("id") == item["id"] for o in carried):

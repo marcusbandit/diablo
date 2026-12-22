@@ -20,6 +20,10 @@ PART = Part(
     ),
     tools=TOOLS,
     loops=(Loop("telegram bot", ".loops:bot"),),
+    hooks={
+        "copy out": "...bot:copy",
+        "question": "...bot:on_question",
+    },
     settings=SETTINGS,
     doc="docs/setup.md",
 )

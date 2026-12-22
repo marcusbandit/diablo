@@ -394,6 +394,19 @@ async def refresh_card(question):
             logger.warning("could not edit question %s: %s", question.get("id"), error)
 
 
+async def copy(text, markup, buttons, objects):
+    """A copy of a message of the hub's, with its cards and questions. Whether it went out."""
+    if markup == "html" or buttons:
+        sent = await push_card(text, buttons)
+    else:
+        sent = await push(text)
+    for card in command_cards(objects) + place_cards(objects) if sent else ():
+        await push_card(card)
+    if sent and not buttons and any(isinstance(o, dict) and o.get("kind") == "question" for o in objects or []):
+        await push_questions()
+    return sent
+
+
 def on_question(question):
     """questions listener: a question that closed anywhere gets its Telegram card edited."""
     if _loop is None or question.get("state") == "pending" or not question.get("telegram"):
@@ -777,8 +790,6 @@ async def start_bot(cfg, token):
     app = Application.builder().token(token).get_updates_request(poll).concurrent_updates(True).build()
     _app = app
     _loop = asyncio.get_running_loop()
-    if on_question not in questions.listeners:
-        questions.listeners.append(on_question)
     app.add_handler(CommandHandler("start", _on_start))
     app.add_handler(CommandHandler("help", _on_help))
     app.add_handler(CommandHandler("status", _on_status))

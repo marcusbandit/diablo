@@ -18,4 +18,7 @@ PART = Part(
         component("t3"),
     ),
     tools=TOOLS,
+    hooks={
+        "desktop name": "...boot:host",
+    },
 )

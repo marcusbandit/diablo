@@ -4,7 +4,7 @@ import os
 import re
 
 from ... import db, fleet, mcp_server, owner, t3link, tasks
-from . import store
+from . import cards, store
 
 TOOLS = owner.fill_all([
     {
@@ -53,7 +53,7 @@ def watch(arguments):
     if kind not in tasks.KINDS and known and known.get("kind_source") in ("arg", "project"):
         kind, source = known["kind"], known["kind_source"]
     elif kind not in tasks.KINDS:
-        kind, source = tasks.kind_at_watch(env, thread_id)
+        kind, source = cards.kind_at_watch(env, thread_id)
     fields = {"kind": kind, "kind_source": source, "machine": env, "state": "working", "step": "Starting",
               "source": f"t3:{thread_id}"}
     if title:

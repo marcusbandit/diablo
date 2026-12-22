@@ -23,7 +23,7 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import accent, agent, answers, answerwindow, autoship, closing, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, flights, furigana, hearing, interview, intro, jev, llm, load, lockguard, memory, modules, newthread, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, duty, stt, sumup, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting
+from . import accent, agent, answers, answerwindow, autoship, closing, cardwords, brains, busy, character, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, flights, furigana, hearing, interview, intro, jev, llm, load, lockguard, memory, modules, newthread, personas, plainwords, practice, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, duty, stt, sumup, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting
 from . import backup, cues, fleet, transcripts
 from . import notices
 from . import owner
@@ -1290,7 +1290,7 @@ async def proactive_turn(text, body, source, caller=None, to=None):
         out = await delivery.answer_action(found, [choice], "", source, body.client_id, origin=LINE_ORIGIN.get())
     except questions.Problem:
         return None
-    persona = personas.spoke(checkins.persona_of(found))
+    persona = personas.spoke(parts.ask("persona asking", found) or personas.DIABLO)
     return dict(out, backend="proactive", threads=[], persona=persona)
 
 
@@ -2774,17 +2774,12 @@ async def on_startup():
     logger.info("components on: %s", ", ".join(components.active()))
     if not os.environ.get("DIABLO_FLEET") and fleet.hosts():
         logger.warning("DIABLO_FLEET is not set: the fleet is only what the older keys name (docs/components.md)")
-    if waiting.on_question not in questions.listeners:
-        questions.listeners.append(waiting.on_question)
+    questions.listeners += [hook for hook in parts.hooks("question") if hook not in questions.listeners]
     mirror = duty.is_standby()
     keep = [run() for run in parts.loops(mirror, components.on)]
     if mirror:
         logger.warning("standby hub for %s: no Telegram bot, no T3 watchers", duty.primary_url())
     else:
-        if choices.on_question not in questions.listeners:
-            questions.listeners.append(choices.on_question)
-        if duereminders.on_question not in questions.listeners:
-            questions.listeners.append(duereminders.on_question)
         threads.busy = lambda: brains.any_busy() or selfrestart.ears_view()["state"] in EARS_BUSY or bool(selfrestart.ears_elsewhere(busy=EARS_BUSY))
         keep += [threads.migrate(), transcripts.run(), backup.run(), tasks.run(), selfrestart.announce(delivery.event), sweep_questions()]
     for loop in keep:

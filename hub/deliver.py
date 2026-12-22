@@ -11,7 +11,6 @@ a question card, and an answer runs the question's action (answer_action()) inst
 """
 
 import asyncio
-import functools
 import html
 import logging
 import re
@@ -130,24 +129,11 @@ async def deliver(text, kind="report", objects=None, origin="", client_id=None, 
     sent = False
     if to_telegram(origin):
         try:
-            sent = await _telegram(telegram_text or text, markup, buttons, objects)
+            for copy in parts.hooks("copy out"):
+                sent = await copy(telegram_text or text, markup, buttons, objects) or sent
         except Exception:
             logger.exception("telegram copy of a %s message failed", kind)
     return {"id": message_id, "telegram": sent, "repeat": False}
-
-
-async def _telegram(text, markup, buttons, objects):
-    from . import bot
-
-    if markup == "html" or buttons:
-        sent = await bot.push_card(text, buttons)
-    else:
-        sent = await bot.push(text)
-    for card in bot.command_cards(objects) + bot.place_cards(objects) if sent else ():
-        await bot.push_card(card)
-    if sent and not buttons and any(isinstance(o, dict) and o.get("kind") == "question" for o in objects or []):
-        await bot.push_questions()
-    return sent
 
 
 def choice(conv, header, question, labels, action, approval=None):
@@ -163,49 +149,21 @@ def choice(conv, header, question, labels, action, approval=None):
     return questions.public(asked)
 
 
-class Refused(Exception):
-    """The action would not take the answer, and nothing was written: the line to show him."""
-
-
 async def run_action(question):
-    """Hand an answered action question to what it was for. The line to show the owner, or (line, question
-    block) when the answer asks a further question, like the next page of a new thread's projects. A mail card goes
-    through mailbox.queue_decision, the Mail panel's own path, so the two can never contradict each other;
-    the mail loop carries it out within seconds and says so in the app if it fails."""
-    action = question.get("action") or {}
-    if action.get("kind") == "new_thread":
-        from . import newthread
-
-        rows = await asyncio.to_thread(newthread.projects)
-        return await asyncio.to_thread(newthread.answer, question, rows, question.get("conv") or "main",
-                                       ask_fn=functools.partial(questions.ask, persona=questions.asked_by(question)))
-    if action.get("kind") == "proactive":
-        from . import proactive
-
-        return await asyncio.to_thread(proactive.answer, question)
-    if action.get("kind") == "reminder":
-        from . import duereminders
-
-        return await asyncio.to_thread(duereminders.answer, question)
-    picked = (question.get("answer") or {}).get("choices") or []
-    decisions = action.get("decisions") or []
-    if not picked or not 0 <= picked[0] < len(decisions):
-        raise Refused("That did nothing.")
-    if action.get("kind") == "mail":
-        from . import mailbox
-
-        try:
-            return await asyncio.to_thread(mailbox.queue_decision, int(action["id"]), decisions[picked[0]])
-        except (LookupError, ValueError) as error:
-            raise Refused(str(error)) from None
-    if action.get("kind") == "pair_ask":
+    """Hand an answered action question to what it was for: the part that answers "action <kind>". The line to show
+    the owner, or (line, question block) when the answer asks a further question, like the next page of a new
+    thread's projects."""
+    kind = (question.get("action") or {}).get("kind")
+    if kind == "pair_ask":
         from . import pairask
 
         try:
-            return await asyncio.to_thread(pairask.decide, action.get("ask"), decisions[picked[0]])
+            return await asyncio.to_thread(pairask.decide, question["action"].get("ask"), questions.decision(question))
         except LookupError as error:
-            raise Refused(str(error)) from None
-    raise Refused("That did nothing.")
+            raise questions.Refused(str(error)) from None
+    for act in parts.hooks(f"action {kind}"):
+        return await asyncio.to_thread(act, question)
+    raise questions.Refused("That did nothing.")
 
 
 def answered_before(question, client_id):
@@ -239,7 +197,7 @@ async def act_quietly(question, choices, source="fleet", client_id=None):
             await run_action(answered)
         else:
             await asyncio.to_thread(_clear_card, answered)
-    except Refused as refused:
+    except questions.Refused as refused:
         questions.reopen(answered)
         raise questions.Problem(409, str(refused)) from None
     except Exception:
@@ -275,7 +233,7 @@ async def answer_action(question, choices, text="", source="fleet", client_id=No
     objects = []
     try:
         said = await run_action(answered)
-    except Refused as refused:
+    except questions.Refused as refused:
         said = str(refused)
     except Exception:
         questions.reopen(answered)

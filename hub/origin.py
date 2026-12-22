@@ -319,3 +319,18 @@ def with_origin(meta):
     """meta for his stored line, with the turn's origin record when chat_turn made one."""
     came = LINE_ORIGIN.get()
     return dict(meta, origin=came) if came else meta
+
+
+MACHINE_SOURCES = ("schedule",)
+
+
+def is_turn(message):
+    """A line of real conversation: something he said, or a reply to it. Lines either persona said on
+    her own (check-ins, offers, mail news, T3 events) carry a kind or a t3_event and do not count, and
+    neither does a scheduled task's prompt."""
+    meta = message.get("meta") or {}
+    if message.get("source") in MACHINE_SOURCES or meta.get("t3_event"):
+        return False
+    if message.get("role") == "user":
+        return True
+    return message.get("role") == "assistant" and not meta.get("kind")

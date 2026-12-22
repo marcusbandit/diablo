@@ -80,7 +80,7 @@ def loops(standby, on):
 def hooks(name):
     """What the parts do at a named moment, in the order they are listed: a part's `hooks` says which function
     answers which moment, and the code that has the moment calls them."""
-    return [part.load(part.hooks[name]) for part in PARTS if name in part.hooks]
+    return [part.load(ref) for part in PARTS for ref in part.answers(name)]
 
 
 def ask(name, *args):

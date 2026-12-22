@@ -13,5 +13,8 @@ PART = Part(
     tools=TOOLS,
     packs=("fleet",),
     panels=(Panel("home", "machines", order=30),),
+    hooks={
+        "phone report": "...fleetview:ask_phone",
+    },
     settings=SETTINGS,
 )

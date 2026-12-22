@@ -39,7 +39,7 @@ import re
 import threading
 import time
 
-from . import proactive, settings, upcoming
+from . import settings, upcoming
 
 logger = logging.getLogger(__name__)
 
@@ -107,7 +107,7 @@ _quick = None
 
 
 def on():
-    return proactive.on(settings.get("reminders.fit") or settings.DEFAULTS.get("reminders.fit", "on"))
+    return settings.is_on(settings.get("reminders.fit") or settings.DEFAULTS.get("reminders.fit", "on"))
 
 
 def cues(text):

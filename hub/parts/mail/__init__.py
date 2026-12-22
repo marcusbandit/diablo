@@ -46,6 +46,11 @@ PART = Part(
             ),
         ),
     ),
+    hooks={
+        "action mail": ".asked:decide",
+        "restart reasons": ".asked:restart_reasons",
+        "mail fields": "...mailtools:card_fields",
+    },
     settings=SETTINGS,
     doc="docs/mail.md",
 )
