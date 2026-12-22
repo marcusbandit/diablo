@@ -1,9 +1,10 @@
 # Sourced by the deploy scripts: values from this box's local.env (deploy/local.env.example).
-# A value set in the environment wins over the file, as in hub/localenv.py.
+# A value in the environment, or one the calling script already sourced, wins over the file.
 DIABLO_LOCAL_ENV="${DIABLO_LOCAL_ENV:-${XDG_CONFIG_HOME:-$HOME/.config}/diablo/local.env}"
 
 diablo_setting() {
-  _value="$(printenv "$1" 2>/dev/null || true)"
+  case "$1" in "" | [0-9]* | *[!A-Za-z0-9_]*) return 1 ;; esac
+  eval "_value=\"\${$1:-}\""
   if [ -z "$_value" ] && [ -f "$DIABLO_LOCAL_ENV" ]; then
     _value="$(sed -n "s/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}$1=//p" "$DIABLO_LOCAL_ENV" | tail -n 1)"
     _value="$(printf '%s' "$_value" | sed -e "s/^\"\(.*\)\"$/\1/" -e "s/^'\(.*\)'$/\1/")"

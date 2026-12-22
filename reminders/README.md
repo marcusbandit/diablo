@@ -27,7 +27,7 @@ diablo-reminders.service (systemd user unit, own process)
 - Store: `~/.local/state/diablo/reminders.db`, overridden by `REMIND_DB`.
 - The app: each reminder goes to the hub's `POST /v1/notify` with kind `reminder`
   and the delivery's own client id, using the hub's `hub_token` from
-  `config.toml` and `REMIND_HUB_URL`, else `DIABLO_HUB_URL`, from the box's local.env. The hub stores it in the main
+  `config.toml` and `REMIND_HUB_URL`, else `DIABLO_HUB_URL`, else `DIABLO_HUB_BIND` on port 8755, from the box's local.env. The hub stores it in the main
   conversation, pings the phone, shows it as a card on the desktop and says it
   there (hub/duereminders.py, Due reminders in docs/proactive.md). A repeat of
   the same client id is stored, pinged and said once. "sent" here means the hub

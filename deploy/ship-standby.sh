@@ -10,8 +10,6 @@ cd "$(dirname "$0")/.."
 . deploy/env.sh
 
 HOST=$(diablo_host DIABLO_STANDBY standby)
-PI=$(diablo_host DIABLO_PI hub)
-PRIMARY=${DIABLO_HUB_URL:-http://$PI:8755}
 URL=${DIABLO_STANDBY_URL:-http://$HOST:8755}
 DEST=diablo-hub
 DRY=()
@@ -35,6 +33,8 @@ rsync -a "${DRY[@]}" -i web/dist/fonts/ "$HOST:$DEST/web/fonts/"
 [[ ${#DRY[@]} -gt 0 ]] && exit 0
 
 if ! ssh "$HOST" "test -f $DEST/config.toml"; then
+  PI=$(diablo_host DIABLO_PI hub)
+  PRIMARY=${DIABLO_HUB_URL:-http://$PI:8755}
   ssh "$PI" "cat $DEST/config.toml" | ssh "$HOST" "umask 077 && cat > $DEST/config.toml.new \
     && printf '\n[standby]\nprimary = \"%s\"\n' '$PRIMARY' >> $DEST/config.toml.new \
     && mv $DEST/config.toml.new $DEST/config.toml"

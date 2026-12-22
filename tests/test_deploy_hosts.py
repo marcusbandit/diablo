@@ -26,10 +26,10 @@ class DeployHostsTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def host(self, key, role, **env):
+    def host(self, key, role, before="", **env):
         base = {"HOME": str(self.home), "PATH": "/usr/bin:/bin", "DIABLO_LOCAL_ENV": str(self.local_env)}
         return subprocess.run(
-            ["sh", "-c", f'. "{ENV_SH}"; diablo_host {key} {role}'],
+            ["sh", "-c", f'{before}. "{ENV_SH}"; diablo_host {key} {role}'],
             capture_output=True, text=True, env={**base, **env}, timeout=20,
         )
 
@@ -46,6 +46,12 @@ class DeployHostsTest(unittest.TestCase):
         self.local_env.write_text(f'DIABLO_FLEET="{FLEET}"\nDIABLO_PI=otherhub\n')
         self.assertEqual(self.host("DIABLO_PI", "hub").stdout, "otherhub")
         self.assertEqual(self.host("DIABLO_PI", "hub", DIABLO_PI="envhub").stdout, "envhub")
+
+    def test_a_value_the_script_sourced_counts_without_export(self):
+        other = self.home / "elsewhere.env"
+        other.write_text("DIABLO_STANDBY=sourcedbox\n")
+        done = self.host("DIABLO_STANDBY", "standby", before=f'. "{other}"; ')
+        self.assertEqual(done.stdout, "sourcedbox", done.stderr)
 
     def test_no_box_is_an_error_that_names_the_key(self):
         done = self.host("DIABLO_STANDBY", "standby")

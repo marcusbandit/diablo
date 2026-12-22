@@ -69,5 +69,5 @@ name from `DIABLO_PI` and `DIABLO_STANDBY` in the environment or local.env, else
 standby's `DIABLO_STANDBY_URL`), else that box's name on port 8755. `deploy/door-up.sh` points the
 door at `DIABLO_HUB_URL`, else at `DIABLO_HUB_BIND` on port 8755.
 
-The reminders scheduler posts to `REMIND_HUB_URL`, else `DIABLO_HUB_URL`, both from its box's
-local.env.
+The reminders scheduler posts to `REMIND_HUB_URL`, else `DIABLO_HUB_URL`, else `DIABLO_HUB_BIND` on
+port 8755, all from its box's local.env.
