@@ -11,4 +11,5 @@ PART = Part(
     modules=("people",),
     packs=("people",),
     doc="docs/people.md",
+    keys=("people",),
 )

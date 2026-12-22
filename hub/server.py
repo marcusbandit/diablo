@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field, StrictBool, ValidationError
 from starlette.background import BackgroundTask
 
 from . import deliver as delivery
-from . import brainroutes
+from . import brainroutes, settingsroutes
 from . import offline
 from . import answering as answering_mod
 from . import replies
@@ -26,7 +26,7 @@ from . import pairask
 from . import voicebook
 from . import talk
 from . import duereminders
-from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, textplace, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wakeup, watch, wordtap
+from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, grams, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, textplace, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wakeup, watch, wordtap
 from . import backup, confirmwords, cues, fleet, transcripts
 from . import owner
 from . import parts, pins
@@ -62,6 +62,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(brainroutes.router)
+app.include_router(settingsroutes.router)
+app.add_exception_handler(settingsroutes.RequestValidationError, settingsroutes.refused_body)
 
 
 @app.middleware("http")
@@ -4081,7 +4083,9 @@ async def on_startup():
         questions.listeners.append(duereminders.on_question)
     threads.busy = lambda: brains.any_busy() or selfrestart.ears_view()["state"] in EARS_BUSY or bool(selfrestart.ears_elsewhere(busy=EARS_BUSY))
     asyncio.create_task(threads.migrate())
+    asyncio.create_task(threads.link_all())
     asyncio.create_task(transcripts.run())
+    asyncio.create_task(grams.run(db._reading))
     asyncio.create_task(backup.run())
     asyncio.create_task(watch.run(deliver))
     if on("t3"):

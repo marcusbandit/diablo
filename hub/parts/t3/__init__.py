@@ -1,4 +1,4 @@
-from ...part import Loop, Part, any_of, setting, t3
+from ...part import Loop, Part, Row, any_of, setting, t3
 
 PART = Part(
     id="t3",
@@ -12,4 +12,8 @@ PART = Part(
     loops=(Loop("T3 links"), Loop("T3 watches"), Loop("T3 threads")),
     rooms=("projects",),
     doc="docs/components.md",
+    page=(
+        Row("checkins.t3", "speaks", "Tells you when T3 Code needs you"),
+    ),
+    keys=("t3",),
 )

@@ -14,4 +14,5 @@ PART = Part(
     modules=("workout",),
     packs=("health",),
     used=trained,
+    keys=("workout",),
 )
