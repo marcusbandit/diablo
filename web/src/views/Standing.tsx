@@ -27,18 +27,27 @@ export function Standing() {
   const { hub } = useHub();
   const toast = useToast();
   const [rules, setRules] = useState<StandingRule[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const [asked, setAsked] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => {
-    hub.standingRules().then(setRules, (e) => {
-      setRules((have) => have ?? []);
-      toast(errorText(e), "fail");
-    });
+    hub.standingRules().then(
+      (found) => {
+        setRules(found);
+        setFailed(false);
+      },
+      (e) => {
+        setFailed(true);
+        toast(errorText(e), "fail");
+      },
+    );
   }, [hub, toast]);
   useEffect(load, [load]);
   useHubEvents((e) => {
-    if (e.kind === "approval_rules" || e.kind === "question") load();
+    // A rule changed from mail tells only the mail panel.
+    const fromMail = e.kind === "panel" && Array.isArray(e.modules) && e.modules.includes("mail");
+    if (e.kind === "approval_rules" || e.kind === "question" || fromMail) load();
   });
 
   const stop = async (rule: StandingRule) => {
@@ -62,7 +71,17 @@ export function Standing() {
         <h1>Approvals and asks</h1>
       </header>
       <ApprovalTabs always />
-      {rules === null ? null : !rules.length ? (
+      {rules === null ? (
+        failed ? (
+          <div className="empty-card">
+            <Icon name="shield" size={24} />
+            <strong>{W.failed}</strong>
+            <button type="button" className="button" onClick={load}>
+              {W.retry}
+            </button>
+          </div>
+        ) : null
+      ) : !rules.length ? (
         <div className="empty-card">
           <Icon name="shield" size={24} />
           <strong>{W.none}</strong>

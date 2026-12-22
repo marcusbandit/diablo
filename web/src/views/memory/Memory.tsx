@@ -1,4 +1,4 @@
-import type { MemoryPage } from "@diablo/hub";
+import type { MemoryFact, MemoryPage } from "@diablo/hub";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ago } from "../../lib/format";
 import { errorText, useHub, useHubEvents } from "../../lib/hub";
@@ -25,6 +25,10 @@ export function Memory() {
   const [tab, setTab] = useState<Tab>("all");
   const [tag, setTag] = useState("");
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  /** The fact he is changing. It stays open whatever the list does. */
+  const [held, setHeld] = useState<MemoryFact | null>(null);
+  /** One he followed a link to, which the list may not hold. */
+  const [linked, setLinked] = useState<MemoryFact | null>(null);
   const [adding, setAdding] = useState(false);
   const [newText, setNewText] = useState("");
   const [newTags, setNewTags] = useState("");
@@ -48,26 +52,55 @@ export function Memory() {
   );
 
   const term = query.trim();
+  const now = useRef(term);
+  now.current = term;
+  const reload = useCallback(() => load(now.current), [load]);
   useEffect(() => {
     const timer = setTimeout(() => load(term), term ? 250 : 0);
     return () => clearTimeout(timer);
   }, [load, term]);
 
   useHubEvents((e) => {
-    if (e.kind === "memory") load(term);
+    // What he tells the hub to keep, and what Diablo picks up on his own.
+    if (e.kind === "memory" || (e.kind === "learned" && e.what === "fact")) reload();
   });
 
   const tags = useMemo(() => (page ? tagsOf(page) : []), [page]);
   const wanted = tags.includes(tag) ? tag : "";
   const visible = useMemo(() => (page ? factsOf(page, tab, wanted) : []), [page, tab, wanted]);
-  const selected = visible.find((f) => f.id === selectedId) ?? visible[0] ?? null;
+  const inPage = (id: number) => page?.groups.flatMap((g) => g.facts).find((f) => f.id === id);
+  // With nothing picked the first one shows, and stays when a newer one takes its place in the list.
+  const resting = useRef<number | null>(null);
+  const selected =
+    (held && (inPage(held.id) ?? held)) ??
+    visible.find((f) => f.id === selectedId) ??
+    (linked?.id === selectedId ? linked : null) ??
+    visible.find((f) => f.id === resting.current) ??
+    visible[0] ??
+    null;
+  resting.current = selected?.id ?? null;
 
-  const open = (id: number) => {
-    const fact = page?.groups.flatMap((g) => g.facts).find((f) => f.id === id);
-    if (!fact) return;
+  const pick = (id: number | null) => {
+    setHeld(null);
+    setLinked(null);
+    setSelectedId(id);
+  };
+
+  const open = async (id: number) => {
+    let fact = inPage(id);
+    if (!fact) {
+      try {
+        fact = (await hub.fact(id)).fact;
+      } catch (e) {
+        toast(errorText(e), "fail");
+        return;
+      }
+      setQuery("");
+    }
     setTag("");
     setTab(fact.stage);
-    setSelectedId(id);
+    pick(id);
+    setLinked(fact);
   };
 
   const add = async (e: React.FormEvent) => {
@@ -81,8 +114,8 @@ export function Memory() {
       setNewTags("");
       setAdding(false);
       toast("Memory saved");
-      load(term);
-      setSelectedId(out.id);
+      reload();
+      pick(out.id);
     } catch (err) {
       toast(errorText(err), "fail");
     } finally {
@@ -149,7 +182,16 @@ export function Memory() {
       <div className="filter-toolbar">
         <div className="pill-tabs">
           {TABS.map((t) => (
-            <button key={t.id} type="button" className={`pill-tab ${tab === t.id ? "on" : ""}`} aria-pressed={tab === t.id} onClick={() => setTab(t.id)}>
+            <button
+              key={t.id}
+              type="button"
+              className={`pill-tab ${tab === t.id ? "on" : ""}`}
+              aria-pressed={tab === t.id}
+              onClick={() => {
+                setLinked(null);
+                setTab(t.id);
+              }}
+            >
               <span>{t.name}</span>
               <span className="pill-count">{page ? countOf(page, t.id) : 0}</span>
             </button>
@@ -170,30 +212,33 @@ export function Memory() {
             type="search"
             value={query}
             placeholder="Search memory"
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setLinked(null);
+              setQuery(e.target.value);
+            }}
           />
         </div>
       </div>
 
       {page === null ? (
         <div className="empty-card">Loading memory</div>
-      ) : visible.length === 0 ? (
+      ) : !selected ? (
         <div className="empty-card">
           <Icon name="memory" size={24} />
           <strong>{term || wanted || tab !== "all" ? "No memories match" : "No memories yet"}</strong>
         </div>
       ) : (
-        <div className={`memory-grid ${selected?.id === selectedId ? "picked" : ""}`}>
+        <div className={`memory-grid ${selected.id === selectedId ? "picked" : ""}`}>
           <div className="memory-list">
             {visible.map((f) => {
-              const on = selected?.id === f.id;
+              const on = selected.id === f.id;
               return (
                 <button
                   key={f.id}
                   type="button"
                   className={`memory-row ${on ? "on" : ""}`}
                   aria-current={on ? "true" : undefined}
-                  onClick={() => setSelectedId(f.id)}
+                  onClick={() => pick(f.id)}
                 >
                   <span className="memory-row-text">{f.text}</span>
                   <span className="memory-row-meta">{ago(f.ts, Date.now() / 1000)}</span>
@@ -201,9 +246,7 @@ export function Memory() {
               );
             })}
           </div>
-          {selected ? (
-            <FactCard key={selected.id} fact={selected} onChanged={() => load(term)} onOpen={open} onBack={() => setSelectedId(null)} />
-          ) : null}
+          <FactCard key={selected.id} fact={selected} reasons={page.reasons} onHold={setHeld} onChanged={reload} onOpen={open} onBack={() => pick(null)} />
         </div>
       )}
     </div>

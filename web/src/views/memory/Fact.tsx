@@ -14,11 +14,17 @@ const W = WORDS.memory;
 /** One fact: how he came to hold it, the lines it came from, and what can be done with it. */
 export function FactCard({
   fact,
+  reasons,
+  onHold,
   onChanged,
   onOpen,
   onBack,
 }: {
   fact: MemoryFact;
+  /** Why a fact may be forgotten, as the hub has them. */
+  reasons: MemoryReason[];
+  /** Told which fact is being changed, and null when that ends. */
+  onHold: (fact: MemoryFact | null) => void;
   onChanged: () => void;
   onOpen: (id: number) => void;
   onBack: () => void;
@@ -26,8 +32,9 @@ export function FactCard({
   const { hub } = useHub();
   const toast = useToast();
   const [detail, setDetail] = useState<MemoryDetail | null>(null);
-  const [reasons, setReasons] = useState<MemoryReason[]>([]);
   const [mode, setMode] = useState<"view" | "edit" | "forget">("view");
+  /** What he just left, so the focus goes back to its button. */
+  const [left, setLeft] = useState<"edit" | "forget" | null>(null);
   const [text, setText] = useState("");
   const [tags, setTags] = useState("");
   const [busy, setBusy] = useState(false);
@@ -37,22 +44,31 @@ export function FactCard({
     let gone = false;
     hub.fact(fact.id).then(
       (out) => {
-        if (gone) return;
-        setDetail(out.fact);
-        setReasons(out.reasons);
+        if (!gone) setDetail(out.fact);
       },
-      () => {},
+      (e) => !gone && toast(errorText(e), "fail"),
     );
     return () => {
       gone = true;
     };
-  }, [hub, fact]);
+  }, [hub, fact, toast]);
+
+  const change = (next: "edit" | "forget") => {
+    setMode(next);
+    onHold(fact);
+  };
+  const leave = () => {
+    setLeft(mode === "view" ? null : mode);
+    setMode("view");
+    onHold(null);
+  };
 
   const run = async (work: () => Promise<unknown>, done: string, undo?: () => Promise<unknown>) => {
     setBusy(true);
     try {
       await work();
       setMode("view");
+      onHold(null);
       onChanged();
       toast(done, "ok", undo && { label: W.undo, run: () => void undo().then(onChanged, (e) => toast(errorText(e), "fail")) });
     } catch (e) {
@@ -84,7 +100,7 @@ export function FactCard({
             e.preventDefault();
             if (text.trim()) run(() => hub.editFact(fact.id, text, tagsIn(tags)), W.toast_saved);
           }}
-          onKeyDown={(e) => e.key === "Escape" && setMode("view")}
+          onKeyDown={(e) => e.key === "Escape" && leave()}
         >
           <textarea className="input" rows={5} value={text} aria-label={W.text_label} onChange={(e) => setText(e.target.value)} autoFocus />
           <input className="input" type="text" value={tags} aria-label={W.tags_label} placeholder={W.tags_label} onChange={(e) => setTags(e.target.value)} />
@@ -92,7 +108,7 @@ export function FactCard({
             <button type="submit" className="button primary" disabled={busy || !text.trim()}>
               {busy ? W.saving : W.save}
             </button>
-            <button type="button" className="button" disabled={busy} onClick={() => setMode("view")}>
+            <button type="button" className="button" disabled={busy} onClick={leave}>
               {W.cancel}
             </button>
           </div>
@@ -110,21 +126,22 @@ export function FactCard({
             </div>
           ) : null}
           {mode === "forget" ? (
-            <div className="memory-why" role="group" aria-label={W.forget_why}>
+            <div className="memory-why" role="group" aria-label={W.forget_why} onKeyDown={(e) => e.key === "Escape" && leave()}>
               <strong>{W.forget_why}</strong>
               <div className="buttons">
-                {reasons.map((r) => (
+                {reasons.map((r, i) => (
                   <button
                     key={r.id}
                     type="button"
                     className="button"
                     disabled={busy}
+                    autoFocus={i === 0}
                     onClick={() => run(() => hub.changeFact(fact.id, "forget", r.id), W.toast_forgotten, () => hub.changeFact(fact.id, "restore"))}
                   >
                     {r.label}
                   </button>
                 ))}
-                <button type="button" className="button ghost" disabled={busy} onClick={() => setMode("view")}>
+                <button type="button" className="button ghost" disabled={busy} onClick={leave}>
                   {W.cancel}
                 </button>
               </div>
@@ -146,15 +163,16 @@ export function FactCard({
                     type="button"
                     className="button"
                     disabled={busy}
+                    autoFocus={left === "edit"}
                     onClick={() => {
                       setText(fact.text);
                       setTags(fact.tags.join(", "));
-                      setMode("edit");
+                      change("edit");
                     }}
                   >
                     {W.edit}
                   </button>
-                  <button type="button" className="button" disabled={busy || !reasons.length} onClick={() => setMode("forget")}>
+                  <button type="button" className="button" disabled={busy || !reasons.length} autoFocus={left === "forget"} onClick={() => change("forget")}>
                     {W.forget}
                   </button>
                 </>

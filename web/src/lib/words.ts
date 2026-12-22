@@ -84,6 +84,8 @@ export const WORDS = {
     used_once: "Used once",
     used_many: "Used {n} times",
     last: "Last used {ago}",
+    failed: "Approvals did not load",
+    retry: "Try again",
   },
 };
 
