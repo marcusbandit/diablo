@@ -518,6 +518,8 @@ class ClaudeSession:
     def current(self):
         config = mcp_config(self.conv, self.turn_key, self.persona, key="")
         flags = footprint.arguments(lockguard.guard_key(self.conv, self.turn_key), self.persona)
+        if self.shut:
+            sandbox.login()
         signature = hashlib.sha1(json.dumps([config, flags, sandbox.on()], sort_keys=True).encode()).hexdigest()
         return self.alive() and self.signature == signature, signature
 

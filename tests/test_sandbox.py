@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 
 from hub import agent, claudecli, db, devices, guards, lockguard, looking, outside, private, sandbox, server, session, settings, shelldoors, skillbook, toolroutes, tools
 from hub.parts.connections import keyring
+from hub.parts.vault import brain
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "diablo-tests"
@@ -93,11 +94,51 @@ class TestInside(Case):
         self.assertFalse((self.home / ".local/state/diablo/x").exists())
 
     def test_what_a_session_writes_for_itself_stays(self):
-        self.assertEqual(self.inside("echo more >> ~/.claude/projects/a.jsonl; echo x > ~/.claude/.credentials.json; echo more >> ~/Obsidian/Vault/note.md; echo kept > /tmp/a; echo k > ~/.cache/y")[0], 0)
+        self.assertEqual(self.inside("echo more >> ~/.claude/projects/a.jsonl; echo more >> ~/Obsidian/Vault/note.md; echo kept > /tmp/a; echo k > ~/.cache/y")[0], 0)
         self.assertIn("more", (self.home / "Obsidian/Vault/note.md").read_text() + (self.home / ".claude/projects/a.jsonl").read_text())
         self.assertEqual(self.inside("cat /tmp/a ~/.cache/y ~/.local/state/diablo/guard/locked-x.json ~/.claude.json")[1], 'kept\nk\n{}{"mine": 1}')
         settings.set_setting("brain.writes", "~, /, ~/Obsidian/Vault")
         self.assertEqual(sandbox.writable(), [(self.home / "Obsidian/Vault").resolve()])
+
+    def test_the_folder_of_the_cli_is_its_own_but_for_the_transcripts(self):
+        self.assertEqual(self.inside("mkdir -p ~/.claude/shell-snapshots; echo x > ~/.claude/shell-snapshots/a.sh; echo x > ~/.claude/settings.local.json; echo x > ~/.claude/new; echo x > ~/.claude/projects/b")[0], 0)
+        self.assertEqual(sorted(path.name for path in (self.home / ".claude").iterdir()), ["projects", "settings.json"])
+        self.assertEqual(self.inside("cat ~/.claude/new ~/.claude/projects/b")[1], "x\nx\n")
+
+    def test_a_login_that_was_renewed_on_one_side_goes_to_the_other(self):
+        outer = self.home / ".claude/.credentials.json"
+        outer.write_text('{"claudeAiOauth": {"accessToken": "one"}}')
+        self.assertIn("one", self.inside("cat ~/.claude/.credentials.json")[1])
+        self.inside("""sleep 0.02; echo '{"claudeAiOauth": {"accessToken": "two"}}' > ~/.claude/n; mv ~/.claude/n ~/.claude/.credentials.json""")
+        sandbox.login()
+        self.assertIn("two", outer.read_text())
+        self.assertEqual(outer.stat().st_mode & 0o777, 0o600)
+        for broken in ("echo tea > ~/.claude/.credentials.json", "rm ~/.claude/.credentials.json; ln -s ~/diablo-hub/config.toml ~/.claude/.credentials.json"):
+            self.inside(broken)
+            sandbox.login()
+            self.assertIn("two", outer.read_text())
+
+    def test_the_tools_of_the_vault_follow_no_link_out_of_it(self):
+        with mock.patch.dict(os.environ, {"DIABLO_BRAIN": str(self.home / "Obsidian/Vault")}):
+            self.inside("cd ~/Obsidian/Vault; ln -s ~/diablo-hub/config.toml peek.md; ln -s ~/.bash_profile Log")
+            self.assertEqual((brain.read("peek"), brain.search("hub-secret")), ("", brain.NOTHING))
+            self.inside("rm ~/Obsidian/Vault/Log; mkdir ~/Obsidian/Vault/Log; ln -s ~/.bash_profile ~/Obsidian/Vault/Log/$(date +%F).md")
+            self.assertIn("not logged", brain.log("echo tea"))
+            self.inside("rm -r ~/Obsidian/Vault/Log; ln -s ~/.config ~/Obsidian/Vault/Log")
+            self.assertIn("not logged", brain.log("echo tea"))
+            self.assertEqual((self.home / ".bash_profile").read_text(), "x")
+            self.inside("rm ~/Obsidian/Vault/Log")
+            self.assertEqual([brain.log("one"), brain.log("two")], ["logged"] * 2)
+            self.assertIn("one", brain.search("hub: one"))
+            self.assertRegex(next((self.home / "Obsidian/Vault/Log").iterdir()).read_text(), r"(?s)^---\n.*---\n- \S+ hub: one\n- \S+ hub: two\n$")
+
+    def test_a_vault_and_a_repository_stay_where_they_are(self):
+        (self.home / "Obsidian/a/b/.obsidian").mkdir(parents=True)
+        subprocess.run(["git", "init", "-q", str(self.home / "Obsidian/pot")], check=True)
+        for change in ("mv ~/Obsidian/Vault ~/Obsidian/x", "mv ~/Obsidian/a ~/Obsidian/x", "echo x > ~/Obsidian/a/b/.obsidian/app.json", "echo x > ~/Obsidian/pot/.git/hooks/pre-commit",
+                       "cd ~/Obsidian/pot && git config core.fsmonitor x", "mv ~/Obsidian/pot/.git ~/Obsidian/pot/x"):
+            self.assertNotEqual(self.inside(change)[0], 0, change)
+        self.assertEqual(self.inside("cd ~/Obsidian/pot && echo tea > a && git add a && git -c user.name=a -c user.email=a@example.com commit -qm a")[0], 0)
 
     def test_it_has_its_own_file_of_the_hub_and_no_other_sessions(self):
         for name in ("mcp-a.json", "mcp-b.json"):
@@ -193,6 +234,9 @@ class TestTheDoors(Case):
         bind(signer, b"a box that lied", b"three", shelldoors.FAILURE)
         self.assertEqual([signer.passes(login(each)) for each in (b"one", b"two", b"three")], [True, False, False])
         self.assertTrue(signer.passes(bytes([shelldoors.LIST])))
+        blind = shelldoors.Signer(set())
+        bind(blind, b"another box", b"one")
+        self.assertFalse(blind.passes(login(b"one")), "it cannot tell its own box from another")
         self.assertTrue(signer.passes(sign(b"SSHSIG" + text(b"file"))))
         self.assertFalse(signer.passes(sign(b"anything")))
         for kind in (17, 18, 19, 22, 25):
@@ -244,7 +288,8 @@ class TestTheDoors(Case):
         self.assertIn(b"200", ask(b"GET /localapi/v0/status?peers=false HTTP/1.1\r\nHost: x\r\nConnection: keep-alive\r\n\r\n"))
         self.assertIn(b"200", ask(b"POST /localapi/v0/ping?ip=198.51.100.7 HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n"))
         self.assertTrue(asked[0].endswith(b"\r\nConnection: close\r\n\r\n") and b"keep-alive" not in asked[0])
-        for raw in (b"PATCH /localapi/v0/prefs HTTP/1.1\r\nHost: x\r\n\r\n", b"POST /localapi/v0/serve-config HTTP/1.1\r\n\r\n", b"GET /localapi/v0/files/ HTTP/1.1\r\n\r\n",
+        for raw in (b"PATCH /localapi/v0/prefs HTTP/1.1\r\nHost: x\r\n\r\n", b"POST /localapi/v0/ping HTTP/1.1\r\nContent-Length: 0\r\nContent-Length: 9\r\n\r\nPOST /all",
+                    b"POST /localapi/v0/serve-config HTTP/1.1\r\n\r\n", b"GET /localapi/v0/files/ HTTP/1.1\r\n\r\n",
                     b"GET /localapi/v0/status HTTP/1.1\r\nHost: x\n\nPOST /localapi/v0/logout HTTP/1.1\r\n\r\n",
                     b"GET /localapi/v0/status HTTP/1.1\r\nHost: x\r\n\r\nPOST /localapi/v0/logout HTTP/1.1\r\n\r\n"):
             self.assertIn(b"403", ask(raw), raw)

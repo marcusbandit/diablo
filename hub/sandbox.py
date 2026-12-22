@@ -14,6 +14,7 @@ It is on where bubblewrap works and brain.sandbox is not "off".
 """
 
 import functools
+import json
 import logging
 import os
 import re
@@ -36,8 +37,10 @@ SHOWN = ("hub", "venv", ".venv", "web", "docs", "README.md", "AGENTS.md", "requi
 WORDS = {"voices.json", "hearing.txt", "pronunciation.toml"}
 HELD = (".gnupg", ".password-store", ".aws", ".kube", ".docker", ".netrc", ".pki", ".bash_history", ".zsh_history", ".config/himalaya", ".config/syncthing", ".local/state/syncthing",
         ".local/state/diablo-*", ".local/share/keyrings", ".t3/userdata", ".config/*secret*", ".local/share/*secret*", ".local/state/*secret*")
-RUNS_OUTSIDE = ("agents", "commands", "skills", "rules", "plugins", "output-styles", "portable", "opt-in", "hooks")
-SETS_OUTSIDE = {"settings.json": "{}\n", "CLAUDE.md": ""}
+CLI_OWN = {".credentials.json", "projects", "sessions", "session-env", "shell-snapshots", "todos", "tasks", "file-history", "debug", "cache", "backups", "plans", "telemetry", "statsig", "state",
+           "downloads", "history.jsonl", "paste-cache", "jobs", ".last-cleanup"}
+GUARDED = {".obsidian": ("",), ".git": ("hooks", "config")}
+DEEP, WALK_S = 4, 60
 CACHES = ("ms-playwright",)
 LEFT = re.compile(r"^(?:DBUS_SESSION_BUS_ADDRESS|DIABLO_HUB_DB|DIABLO_HUB_CONFIG|NOTIFY_SOCKET|LISTEN_\w+|INVOCATION_ID|TMPDIR|SSH_AUTH_SOCK)$")
 NEEDED = ("CLAUDE_", "ANTHROPIC_", "GH_")
@@ -52,6 +55,7 @@ TMP_DAYS = 3
 KEY_S = 10
 _doors = {"proc": None, "keys": None, "agent": None, "tailscale": None}
 _swept = {"next": 0.0}
+_walked = {"of": None, "found": [], "until": 0.0}
 _lock = threading.Lock()
 
 
@@ -148,40 +152,79 @@ def shown():
 
 
 def runs_outside(places):
-    """What lies in a folder a shell may write and yet runs outside it: the programs his ~/.local/bin points at, and what a vault
-    loads into Obsidian."""
+    """What lies in a folder a shell may write and yet runs outside it: the programs his ~/.local/bin points at, what a vault loads
+    into Obsidian, and what git runs in a repository. With each the folder above it, down from the one that may be written."""
+    key = tuple(map(str, places))
+    if _walked["of"] != key or time.monotonic() > _walked["until"]:
+        _walked.update(of=key, found=walked(places), until=time.monotonic() + WALK_S)
+    found = list(_walked["found"])
+    for link in (Path.home() / ".local" / "bin").glob("*"):
+        real = Path(os.path.realpath(link))
+        found += [(place, place / real.relative_to(place).parts[0]) for place in places if link.is_symlink() and place in real.parents]
+    return list(dict.fromkeys(found))
+
+
+def walked(places):
     found = []
     for place in places:
-        found += [*place.glob(".obsidian"), *place.glob("*/.obsidian")]
-        for link in (Path.home() / ".local" / "bin").glob("*"):
-            real = Path(os.path.realpath(link))
-            if link.is_symlink() and place in real.parents:
-                found.append(place / real.relative_to(place).parts[0])
-    return list(dict.fromkeys(path for path in found if path.exists()))
+        for at, folders, _ in os.walk(place):
+            at = Path(at)
+            for name in GUARDED.keys() & set(folders):
+                found += [(place, at / name / part) for part in GUARDED[name] if (at / name / part).exists()]
+            folders[:] = [] if len(at.relative_to(place).parts) >= DEEP else [name for name in folders if not name.startswith(".") and name != "node_modules"]
+    return found
+
+
+def guard_binds(places):
+    """A folder that is mounted cannot be moved out of the way, so each one down to what is guarded is mounted on itself."""
+    out, done = [], set()
+    for place, path in sorted(runs_outside(places)):
+        for above in reversed(path.relative_to(place).parents[:-1]):
+            if place / above not in done:
+                done.add(place / above)
+                out += ["--bind-try", str(place / above), str(place / above)]
+    for _, path in runs_outside(places):
+        out += ["--ro-bind-try", str(path), str(path)]
+    return out
 
 
 def claude_binds():
-    """The CLI keeps its sessions and its login in its folder. What other sessions on the box go by there stays as it is, and its
-    settings file is a copy, since that one can name programs too."""
+    """The CLI has a folder of its own for what it keeps, with his login and the transcripts of the sessions in it. The rest is what
+    his other sessions on the box have, to be read: they run what stands there, so nothing of it changes and nothing is added."""
     kept = os.environ.get("CLAUDE_CONFIG_DIR")
     place = Path(kept).expanduser() if kept else Path.home() / ".claude"
     if not place.is_dir():
         return []
-    out = ["--bind", str(place), str(place)]
-    for name in RUNS_OUTSIDE:
-        (place / name).mkdir(exist_ok=True)
-        out += ["--ro-bind-try", str(place / name), str(place / name)]
-    for name, empty in SETS_OUTSIDE.items():
-        if not (place / name).exists():
-            (place / name).write_text(empty)
-        out += ["--ro-bind-try", str(place / name), str(place / name)]
+    login()
+    (place / "projects").mkdir(exist_ok=True)
+    out = ["--bind", str(own("cli")), str(place), "--bind", str(place / "projects"), str(place / "projects")]
+    for path in sorted(place.iterdir()):
+        if path.name not in CLI_OWN:
+            out += ["--ro-bind-try", str(path), str(path)]
     said = place / ".claude.json" if kept else Path.home() / ".claude.json"
     if said.exists():
-        copy = own("claude") / f"{uuid.uuid4().hex}.json"
-        copy.touch(mode=0o600)
-        copy.write_bytes(said.read_bytes())
+        copy = own("cli-settings") / "claude.json"
+        if not copy.exists() or copy.stat().st_mtime < said.stat().st_mtime:
+            put(copy, said.read_bytes())
         out += ["--bind-try", str(copy), str(said)]
     return out
+
+
+def login():
+    """Keeps the login of the CLI the same inside and outside: whichever was renewed last goes to the other."""
+    there = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude").expanduser() / ".credentials.json"
+    here = own("cli") / there.name
+    try:
+        outer, inner = (path.lstat().st_mtime_ns if path.is_file() and not path.is_symlink() else 0 for path in (there, here))
+        if outer == inner:
+            return
+        newer, older = (there, here) if outer > inner else (here, there)
+        data = newer.read_bytes()
+        if newer is here and not isinstance(json.loads(data).get("claudeAiOauth"), dict):
+            return
+        put(older, data, max(outer, inner))
+    except (OSError, ValueError, AttributeError) as error:
+        logger.warning("the login of the brain was not brought along: %s", type(error).__name__)
 
 
 def is_key(path):
@@ -208,10 +251,13 @@ def public_of(key):
     return made
 
 
-def put(path, data):
+def put(path, data, changed=None):
     """Writes a file at once, for the sessions that start at the same moment."""
     fresh = path.with_name(f".{path.name}.{uuid.uuid4().hex}")
+    fresh.touch(mode=0o600)
     fresh.write_bytes(data)
+    if changed:
+        os.utime(fresh, ns=(changed, changed))
     fresh.replace(path)
 
 
@@ -327,8 +373,7 @@ def binds(mine=(), brain=False):
             out += ["--ro-bind-try", str(Path.home() / ".cache" / name), str(Path.home() / ".cache" / name)]
     if brain:
         out += claude_binds()
-    for path in runs_outside(writes):
-        out += ["--ro-bind-try", str(path), str(path)]
+    out += guard_binds(writes)
     for path in sockets():
         out += ["--ro-bind-try", "/dev/null", path]
     for path in held():
@@ -361,12 +406,12 @@ def shut_in(argv, env, *mine):
 
 
 def sweep():
-    """Throws out what shells left in their /tmp days ago, and the copies of the CLI's settings."""
+    """Throws out what shells left in their /tmp days ago."""
     if time.monotonic() < _swept["next"]:
         return
     _swept["next"] = time.monotonic() + 3600
     until = time.time() - TMP_DAYS * 86400
-    for name in ("tmp", "var-tmp", "claude"):
+    for name in ("tmp", "var-tmp"):
         for path in own(name).iterdir():
             try:
                 if newest(path) < until:
@@ -404,12 +449,9 @@ def outside(path):
 def seen(real):
     """Whether a session can see what lies there. real: a path with every link followed, as the hub has it."""
     real = Path(real)
-
-    def under(places):
-        return any(real == place or place in real.parents for place in (Path(os.path.realpath(each)) for each in places))
-    if under([own("tmp"), own("var-tmp"), skillbook.home(), *shown()]):
+    if under(real, [own("tmp"), own("var-tmp"), skillbook.home(), *shown()]):
         return True
-    return not under([*held(), *OWN_TMP, "/run", "/proc", "/dev"]) and not is_key(real)
+    return not under(real, [*held(), *OWN_TMP, "/run", "/proc", "/dev"]) and not is_key(real)
 
 
 def opened(path):
@@ -424,6 +466,30 @@ def opened(path):
     except BaseException:
         os.close(handle)
         raise
+
+
+def under(real, places):
+    return any(real == place or place in real.parents for place in (Path(os.path.realpath(each)) for each in places))
+
+
+def appended(path, text, first=""):
+    """Adds to a file in a folder a session may write too. first: what a new file starts with. A link made inside leads it to no
+    place the session could not change itself."""
+    path = Path(outside(path))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    folder = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        open_to = [*writable(), own("tmp"), own("var-tmp"), skillbook.home()]
+        real = Path(os.readlink(f"/proc/self/fd/{folder}")) / path.name
+        if on() and under(path, open_to) and (not under(real, open_to) or under(real, [each for _, each in runs_outside(writable())])):
+            raise Hidden(f"{path} is not for his shell")
+        with os.fdopen(os.open(path.name, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o644, dir_fd=folder), "r+b", buffering=0) as handle:
+            size = os.fstat(handle.fileno()).st_size
+            if size:
+                handle.seek(size - 1)
+            handle.write(((first if not size else "" if handle.read(1) == b"\n" else "\n") + text).encode())
+    finally:
+        os.close(folder)
 
 
 def own_name(host):

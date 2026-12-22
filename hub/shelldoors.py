@@ -100,7 +100,7 @@ class Signer:
         if data.startswith(b"SSHSIG"):
             return True
         login, at = string(data, 0)
-        return data[at:at + 1] == bytes([LOGIN]) and login in self.boxes and self.boxes[login] not in self.own
+        return bool(self.own) and data[at:at + 1] == bytes([LOGIN]) and login in self.boxes and self.boxes[login] not in self.own
 
     def heard(self, body, answer):
         """The agent has checked a binding against the box's own signature, so only one it took counts."""
@@ -135,7 +135,8 @@ def look_for(client, real):
             head += more
         head, _, rest = head.partition(b"\r\n\r\n")
         said = re.search(rb"\r\ncontent-length[ \t]*:[ \t]*(\d{1,5})[ \t]*(?:\r\n|$)", head, re.I)
-        if not LOOKS.match(head + b"\r\n") or ODD.search(head) or len(rest) > int(said.group(1) if said else 0):
+        twice = len(re.findall(rb"\r\ncontent-length", head, re.I)) > 1
+        if not LOOKS.match(head + b"\r\n") or ODD.search(head) or twice or len(rest) > int(said.group(1) if said else 0):
             client.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: %d\r\nConnection: close\r\n\r\n%s" % (len(REFUSED), REFUSED))
             return
         head = re.sub(rb"\r\nconnection[ \t]*:[^\r\n]*", b"", head, flags=re.I) + b"\r\nConnection: close"

@@ -23,12 +23,13 @@ read and nothing of it changed, but for this:
 | the hub's `home`, but for its `.claude` | the hub's folder, but for its code, `home`, `files`, the web build and the docs |
 | the folders the setting `brain.writes` names, such as `~/Pictures` | `~/.config/diablo` but for the word lists, and `~/.local/state/diablo` but for `guard` |
 | a `/tmp`, `/var/tmp` and `~/.cache` of its own, which its sessions share | the private keys of ssh |
-| what the claude CLI keeps in `~/.claude` | the folders a part names with the hook `kept from his shell`, and the usual places for keys |
+| a `~/.claude` of its own, with the box's settings and skills to read and its transcripts to write | the folders a part names with the hook `kept from his shell`, and the usual places for keys |
 | | the processes outside, and every socket in `/run` and in his home but the two below |
 | | keys in the environment, but for those the claude CLI and `gh` need |
 
 So nothing that later runs outside can be changed from inside: his programs, the start files of his shell, his services, the
-skills and settings of other sessions, a program `~/.local/bin` points at, the plugins of a vault.
+skills and settings of other sessions, a program `~/.local/bin` points at, the plugins of a vault, the hooks and settings of a
+repository. A folder in `brain.writes` is for data: a vault or a repository a session makes there itself is not kept from it.
 
 Two sockets are doors of the hub's own (hub/shelldoors.py):
 
