@@ -14,6 +14,8 @@ WHY = {
 SAID = {
     "cap": "The standing order {title} has reached {cap} runs today, so I will leave the rest until tomorrow.",
     "nothing": "There was nothing to do.",
+    "missed": {"call_make": "I have not called {to}: {why}.", "meeting_join": "I am not joining {to}: {why}."},
+    "waits": "I will call {to} on {time}, since {why}.",
     "blind": "I cannot check {tool} for the standing order {title}. {why}",
 }
 LOOK = {
@@ -73,6 +75,17 @@ READ = {
     "phone_status": "Read your phone's status",
     "fleet_where": "Read which computers are on",
 }
+OFF = {"call_make": "phone calls are off", "meeting_join": "online meetings are off"}
+NEVER = {
+    "calendar": "on an event in his calendar it only calls when he made the event himself, so leave out who made it",
+    "anybody": "anybody could have written what this starts on, so it cannot start a call or a meeting",
+    "who": "a call or a meeting needs to know whose word counts, so fill in {who}",
+    "unsigned": "anybody who knows a web address can call it, so for a call or a meeting he gives that address a signature key first, on the Schedules page",
+}
+FILLER = frozenset("""a about after again all an and any are as at be but by call can do for from get go has have he her him his how i if in into is it its join just make me mine my no not of
+off ok on one or our out please ring she so some that the their them then there they this to up us use want we when whenever who will with yes you your
+af alle alt at bare da de deltag dem den der det dig din du eller en er et for fra gerne gå han hans har hende hvad hvem hver hvis hvor hvordan hun i ikke ind ja jeg kan kom lav med mig min mit
+mod når nej nok nu og også om op os over på ring sig sin sit skal som så til ud vi vil være""".split())
 CARD = {
     "header": "Standing order",
     "question_new": "Shall I do this from now on?",
@@ -143,6 +156,8 @@ TOLD = {
     "enough": "Not done: this run has used its calls. End now.",
     "no_tool": "There is no such tool.",
     "undone": "Not done: {why}",
+    "missed": "Not done: {why}. He is told so already, so leave that out of your line.",
+    "stranger": "nobody proved who it came from",
     "one": "Not done: this order already did that once for this. It does so once each time.",
     "asked": "Not done yet: it waits on a card for him, and is done when he says yes. Go on without it and do not try again.",
     "enough_asked": "Not done, and he is not asked: enough already waits on him from this run. Say in your last line what is left.",
@@ -156,10 +171,11 @@ TOLD = {
 DOING = {
     "blocked": "{tool} is set to Blocked in Permissions",
     "again": "This was tried already in this run and is not tried twice. If the first try did not say it was done, do not say it is.",
+    "waits": "{why}, so it is made by itself on {time}. He is told so already, so leave that out of your line.",
+    "today": "this order made its call of today already",
     "no_mail": "mail is switched off",
     "sent": "Sent to {to}.",
     "started": "Work has started in {project}.",
-    "off": "{tool} is switched off or not set up",
     "call_make": "{to} is being called.",
     "meeting_join": "Joining {to}.",
     "no_project": "no computer that is on has a project called {project}",

@@ -3,7 +3,7 @@
 Each order takes an event once, by its key, across a restart too. It leaves out what any order made itself, and what comes
 back within COOL_S on something it already acted on where others see it, such as a machine's answer to its mail or the next
 failed build of the work it started. It runs at most `cap` times a day, and one with a condition looks at no more than
-LOOKS_MOST things a day.
+LOOKS_MOST things a day. A run in which nothing came of a call or a meeting does not count, and there are TRIES_MOST a day of these.
 """
 
 import datetime as dt
@@ -21,6 +21,7 @@ from .words import SAID, WHY
 KIND = "order"
 COOL_S = 6 * 3600
 LOOKS_MOST = 200
+TRIES_MOST = 10
 
 
 def waited_for(kind):
@@ -63,6 +64,8 @@ def take(order, event):
             return over(order, event, client_id, LOOKS_MOST)
     elif today(order) >= order["cap"]:
         return over(order, event, client_id, order["cap"])
+    elif len(started(order)) >= max(TRIES_MOST, order["cap"]):
+        return over(order, event, client_id, max(TRIES_MOST, order["cap"]))
     return start(order, event, client_id)
 
 

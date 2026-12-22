@@ -125,6 +125,8 @@ async def hold(row):
     asked = Asked(**{key: value for key, value in row["asked"].items() if key != "where"})
     if not seats.ready():
         return store.FAILED, WHY_NOT["off"], ""
+    if not await asyncio.to_thread(asking.stands, row["asked"].get("where") or {}):
+        return store.FAILED, WHY_NOT["gone"], ""
     await asyncio.to_thread(setup.settled)
     if time.time() - asked.at > LATE_S and row["created"] < asked.at:
         return store.FAILED, WHY_NOT["late"], ""

@@ -93,10 +93,15 @@ async def worked(row, order, event, resumed):
         gateway.end(key)
     source = doing.of(order) if outside.marks(doing.room(order)) else ""
     outside.end(doing.room(order))
+    lines, options = [line for line in run.lines.values() if line], row["options"]
+    if lines and not store.made_by(run.id):
+        options = {name: value for name, value in options.items() if name != "met"}
     if text.strip(" .\n*`").upper() == NOTHING:
-        text = SAID["nothing"]
-        schedules._set_run(run.id, options={**row["options"], "lands": "history", "notify": False})
-    return brains.Turn(text=text[:REPLY_CHARS], steps=run.steps, model=model, error=error, acted=run.acted, brought=source)
+        text = "" if lines else SAID["nothing"]
+        options = options if lines else {**options, "lands": "history", "notify": False}
+    if options is not row["options"]:
+        schedules._set_run(run.id, options=options)
+    return brains.Turn(text="\n".join([*filter(None, [text[:REPLY_CHARS]]), *lines]), steps=run.steps, model=model, error=error, acted=run.acted, brought=source)
 
 
 def prompt(order, event, may=(), done=()):

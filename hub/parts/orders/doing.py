@@ -1,18 +1,28 @@
 """Does what a standing order does: a tool of the hub, a mail, work in a project. Each is written down before it is done, so a
 run taken up again after a restart does none of them twice."""
 
+import datetime as dt
 import hashlib
 import json
 
-from ... import components, gate, models, parts, permissions, toolcall, tools
-from . import authority, store
-from .words import DOING, SOURCE
+from ... import components, gate, models, owner, parts, permissions, toolcall, tools
+from . import authority, store, taking
+from .words import DOING, OFF, SAID, SOURCE
 
 TITLE_CHARS = 80
+WAIT_S = 24 * 3600
 
 
 class Undone(Exception):
     """It was not done, in words for the one who asked."""
+
+
+class Missed(Undone):
+    """A call or a meeting that will not be. `line` tells him so."""
+
+    def __init__(self, do, order, why):
+        super().__init__(why)
+        self.line = SAID["missed"][do].format(to=authority.whole_name(order, do), why=why)
 
 
 def digest(do, arguments):
@@ -101,18 +111,32 @@ def send(draft, order, event, run, yes):
 
 
 def whole(do, order, event, run):
-    """One of authority.WHOLE, exactly as his yes to the order fixed it."""
-    allowed(do)
-    part = authority.whole(do)
-    if part is None:
-        raise Undone(DOING["off"].format(tool=permissions.title(do)))
+    """Does one of authority.WHOLE, exactly as his yes to the order fixed it: what the run hears, and what he is told beyond it. A call that has to wait, for the
+    morning or for the line, is put by for later.py. Raises Missed when it will not be, and then it counts as never tried."""
     if not store.claim(order, run, do, event, do):
         raise Undone(DOING["again"])
+    return begin(do, order, event, run)
+
+
+def begin(do, order, event, run):
+    part, to = authority.whole(do), authority.whole_name(order, do)
     try:
-        part.start(authority.given(order, do), {"conv": room(order), "origin": ""}, event.get("begins") or 0)
-    except ValueError as error:
-        raise Undone(str(error)) from None
-    return DOING[do].format(to=part.name(authority.given(order, do)))
+        allowed(do)
+        if part is None:
+            raise Undone(OFF[do])
+        if do == authority.CALL and store.did(order["id"], do, taking.midnight(), run):
+            raise Undone(DOING["today"])
+        part.start(authority.given(order, do), {"conv": room(order), "origin": ""}, event)
+    except (Undone, ValueError) as error:
+        at = getattr(error, "again_at", 0)
+        if at and at < event["at"] + WAIT_S:
+            store.hold(order["id"], run, "whole", {"do": do, "event": event}, at)
+            time = f"{dt.datetime.fromtimestamp(at, owner.zone()):%A at %H:%M}"
+            return DOING["waits"].format(why=error, time=time), SAID["waits"].format(to=to, why=error, time=time)
+        store.release(run, do, do)
+        raise Missed(do, order, error) from None
+    store.reclaim(run, do, do)
+    return DOING[do].format(to=to), ""
 
 
 def start(project, title, order, event, run, yes):

@@ -77,7 +77,8 @@ def _made(kind, item, key, at, begins=0, **fields):
 def event(item):
     """The event for one change that news.py found."""
     change, key = item["change"], (*_state(item), item["at"])
-    return _made(NEW, item, key, item["at"]) if change == news.NEW else _made(CHANGED, item, key, item["at"], change=change)
+    begins = item["event"]["start"] or 0
+    return _made(NEW, item, key, item["at"], begins) if change == news.NEW else _made(CHANGED, item, key, item["at"], begins, change=change)
 
 
 def _state(item):

@@ -1,5 +1,5 @@
-"""What a run left for after it: the cards of what it may not do on its own, and the ring of his phone. None goes out in his
-quiet hours, and no card before the run has said what it did."""
+"""What a run left for after it: the cards of what it may not do on its own, the ring of his phone, and a call that had to wait for the morning or
+for the line. None goes out in his quiet hours, and no card before the run has said what it did."""
 
 import asyncio
 import logging
@@ -7,7 +7,7 @@ import time
 
 from ... import closing, components, deliver, loops, questions
 from ..reminders import schedules
-from . import authority, cards, doing, gateway, quiet, store
+from . import authority, cards, doing, gateway, quiet, store, taking
 from .words import STEP
 
 logger = logging.getLogger(__name__)
@@ -42,8 +42,22 @@ async def due(now):
         if row["what"] == "ping":
             if store.move(row["id"], "held", "done") and held_by:
                 await schedules.ping(held_by, row["data"]["text"])
+        elif row["what"] == "whole":
+            if store.move(row["id"], "held", "done"):
+                await whole(row)
         elif store.move(row["id"], "held", "asked"):
             await put_up(row, held_by)
+
+
+async def whole(row):
+    """Makes the call that had to wait, or tells him that none will come. When it has to wait once more, that is put by anew."""
+    order, do = store.get(row["order_id"]), row["data"]["do"]
+    if order is None or not authority.given(order, do):
+        return
+    try:
+        await asyncio.to_thread(doing.begin, do, order, row["data"]["event"], row["run"])
+    except doing.Missed as missed:
+        await deliver.deliver(missed.line, taking.KIND, client_id=f"order-whole-{row['id']}", meta={"schedule": {"id": -order["id"], "title": order["title"]}})
 
 
 async def put_up(row, held_by):

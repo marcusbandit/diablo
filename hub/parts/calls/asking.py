@@ -1,5 +1,6 @@
 """What a call is asked to be, checked, and the card he says yes to. The card holds everything the one on the line is told, so what is not on it, he cannot say."""
 
+import time
 from dataclasses import asdict, dataclass
 
 from ... import owner
@@ -8,6 +9,7 @@ from ..dialogue.words import DANISH, ENGLISH, LANGUAGES
 from . import numbers, providers, store
 
 HIGHEST = "Highest price"
+LINE_S = 300
 WHO_CHARS, WHY_CHARS, TEXT_CHARS = 80, 120, 1200
 OPENING = {
     DANISH: "Hej, jeg er en AI-assistent, der ringer for {name} om {why}. Jeg skriver samtalen ned til {name}, men gemmer ingen lyd, så sig endelig til, hvis du ikke vil have det.",
@@ -24,6 +26,14 @@ On the phone
 
 class Problem(ValueError):
     """Why there is no such call, in words for the one who asked."""
+
+
+class Later(Problem):
+    """Not now, but at `again_at` it may be tried again."""
+
+    def __init__(self, why, again_at):
+        super().__init__(why)
+        self.again_at = again_at
 
 
 @dataclass(frozen=True)
@@ -72,8 +82,9 @@ def line(arguments, key, most):
     return " ".join(text(arguments, key, most).split())
 
 
-def wanted(arguments):
-    """The call and what it costs. The card and the run both start here, so what he said yes to is what happens. Raises Problem."""
+def wanted(arguments, minutes=None):
+    """The call and what it costs. The card and the run both start here, so what he said yes to is what happens. It never takes longer than `minutes`, which
+    only a standing order gives. Raises Problem."""
     try:
         number = numbers.checked(arguments.get("number"), providers.abroad())
     except numbers.Refused as refused:
@@ -82,10 +93,10 @@ def wanted(arguments):
     if language not in LANGUAGES:
         raise Problem("language is da or en")
     asked = Asked(number.full, number.kind, line(arguments, "who", WHO_CHARS), line(arguments, "why", WHY_CHARS), text(arguments, "task", TEXT_CHARS),
-                  text(arguments, "may_say", TEXT_CHARS, needed=False), text(arguments, "may_agree", TEXT_CHARS, needed=False), language, providers.most_minutes())
+                  text(arguments, "may_say", TEXT_CHARS, needed=False), text(arguments, "may_agree", TEXT_CHARS, needed=False), language, min(minutes or providers.most_minutes(), providers.most_minutes()))
     price = providers.price(number)
     if price is None:
-        raise Problem("nobody knows what a minute to that number costs, he sets it on the Calls page")
+        raise Problem("nobody knows what a minute to that number costs, it is set on the Calls page")
     return asked, price
 
 
@@ -93,8 +104,8 @@ def money(euros):
     return f"€{euros:.2f}"
 
 
-def card(arguments):
-    asked, price = wanted(arguments)
+def card(arguments, minutes=None):
+    asked, price = wanted(arguments, minutes)
     most = providers.most(price, asked.minutes)
     parts = [("Task", asked.task), ("May tell", asked.may_say or "Nothing else"), ("May agree to", asked.may_agree or "Nothing"), ("First words", asked.opening)]
     return {
@@ -109,9 +120,9 @@ def card(arguments):
     }
 
 
-def reserve(arguments, where):
+def reserve(arguments, where, minutes=None):
     """Sets the money aside and gives the row of a call that is about to be made. Raises Problem."""
-    asked, price = wanted(arguments)
+    asked, price = wanted(arguments, minutes)
     most = providers.most(price, asked.minutes)
     missing = holding.lacks()
     if missing:
@@ -119,6 +130,6 @@ def reserve(arguments, where):
     try:
         return store.begin(asked.number, asked.who, {**asked.kept(), "where": where}, most, price, providers.cap())
     except store.Busy:
-        raise Problem("another call is still going on, and there is one at a time") from None
+        raise Later("another call is still going on, and there is one at a time", time.time() + LINE_S) from None
     except store.OverCap as over:
-        raise Problem(f"it can cost {money(most)}, and {money(over.spent)} of this month's {money(providers.cap())} is used. Only he can raise the limit, on the Calls page") from None
+        raise Problem(f"it can cost {money(most)}, and {money(over.spent)} of this month's {money(providers.cap())} is used. The limit is set on the Calls page") from None

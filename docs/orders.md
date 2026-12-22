@@ -79,6 +79,9 @@ worth nothing once it ends. For each call the gateway decides (`authority.py`):
   An order that sends something out does not hear what such a tool answered.
 - **A phone call and a seat in an online meeting** are fixed down to the last word on the card of the order, and his own sentence has to name
   the person and the reason, or the meeting. A run has nothing to fill in, so what set it off never gets into them (docs/calls.md, docs/meetings.md).
+  What sets one off has to be an event nobody else can write, or a filter says whose word counts and that sender is proven. An event in his calendar
+  proves nothing about who made it, so only one he made himself sets off a call. An order that could never pass this is refused when it is made. What did not
+  come of a call or a meeting the hub tells him itself, whatever the run says.
 - **What others see**, a mail or work in a project, goes only to whom `may` names, once in each run. `sender` is the address
   the mail came from, and only when the mail's sender was checked and the answer goes to that very address. Work starts only for
   an event nobody else can write, or when a filter says whose word counts and that sender is proven. The thread is given his

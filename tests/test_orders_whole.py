@@ -1,21 +1,26 @@
 """A phone call and a seat in a meeting from a standing order: fixed down to the last word on the order's own card, named in his sentence, and nothing of what set it off in it."""
 
+import asyncio
 import datetime as dt
 import json
 import time
 
 import pytest
-from test_orders import Case, build, mail
+from test_orders import HEADERS, SHOP, CALLERS, Case, build, mail
+from fastapi.testclient import TestClient
 
-from hub import owner, permissions, questions, settings
+from hub import devices, happened, owner, permissions, questions, server, settings
+from hub.parts.calendar import agenda, news, telling
+from hub.parts.calls import asking as call_asking
 from hub.parts.calls import calling, providers
 from hub.parts.calls import ordered as call
 from hub.parts.calls import store as made_calls
-from hub.parts.connections import keyring
 from hub.parts.dialogue import holding
+from hub.parts.meetings import asking as meeting_asking
 from hub.parts.meetings import ordered as meeting
+from hub.parts.meetings import sitting
 from hub.parts.meetings import store as meetings
-from hub.parts.orders import authority, cards, gateway, orders
+from hub.parts.orders import authority, cards, gateway, hooks, orders, store
 
 TEXT = "When a mail from the shop says the bike is ready, call Example Bikes about picking up the bike."
 CALL = {"who": "Example Bikes", "number": "20 12 34 56", "why": "en cykel, der er klar", "reason": "picking up the bike", "task": "Ask how late the shop is open.", "may_say": "The name is Alex Example."}
@@ -23,7 +28,7 @@ LINK = "https://meet.google.com/abc-defg-hij"
 JOIN = {"title": "Weekly plan", "link": LINK, "language": "en"}
 
 
-class Whole(Case):
+class Fixed(Case):
     def setUp(self):
         super().setUp()
         self.patch(holding, "lacks", lambda: [])
@@ -32,8 +37,15 @@ class Whole(Case):
         self.patch(call, "HOURS", range(0, 24))
         settings.set_setting("calls.provider", "zadarma")
 
+    def refused(self, words, may, text=TEXT):
+        with pytest.raises(orders.Problem) as problem:
+            self.order(text=text, may=may, filters={"from": SHOP})
+        assert words in problem.value.detail
+
+
+class Whole(Fixed):
     def calls_them(self, **more):
-        return self.order(**{"text": TEXT, "may": [{"do": "call_make", "given": {**CALL, **more}}]})
+        return self.order(**{"text": TEXT, "filters": {"from": SHOP}, "may": [{"do": "call_make", "given": {**CALL, **more}}]})
 
     def test_it_calls_whom_he_named_and_says_only_what_he_fixed(self):
         order = self.calls_them()
@@ -56,13 +68,14 @@ class Whole(Case):
         self.tell(mail())
         assert "call_make" not in self.listed and "meeting_join" not in self.listed and all("no such tool" in each for each in self.answers) and not made_calls.recent()
 
-    def refused(self, words, may, text=TEXT):
-        with pytest.raises(orders.Problem) as problem:
-            self.order(text=text, may=may)
-        assert words in problem.value.detail
-
     def test_his_sentence_has_to_name_the_person_and_the_reason(self):
         self.refused("name who", [{"do": "call_make", "given": CALL}], "Call them about picking up the bike.")
+        self.refused("name who", [{"do": "call_make", "given": {**CALL, "who": "ike"}}])
+        self.refused("name who", [{"do": "call_make", "given": {**CALL, "who": "the"}}])
+        for reason in ("a", "n", "about", "the bike is rea"):
+            self.refused("reason", [{"do": "call_make", "given": {**CALL, "reason": reason}}])
+        self.refused("why has to stand", [{"do": "call_make", "given": {**CALL, "language": "en", "why": "a new yearly subscription"}}])
+        self.refused("name the meeting", [{"do": "meeting_join", "given": {**JOIN, "title": "e"}}], "Take notes in Weekly plan when it begins.")
         self.refused("reason", [{"do": "call_make", "given": {**CALL, "reason": "a new subscription"}}])
         self.refused("reason", [{"do": "call_make", "given": {**CALL, "reason": ""}}])
         self.refused("name the meeting", [{"do": "meeting_join", "given": JOIN}], "Sit in my meetings.")
@@ -77,9 +90,9 @@ class Whole(Case):
         assert orders.edit(order["id"], title="The bike", may=order["may"])["may"] == order["may"]
 
     def test_the_card_of_the_order_holds_all_of_it_and_takes_a_yes_from_his_device_only(self):
-        asked = cards.propose({"text": TEXT, "kind": "mail", "may": [{"do": "call_make", "given": CALL}, {"do": "meeting_join", "given": {**JOIN, "title": "the bike"}}]})
+        asked = cards.propose({"text": TEXT, "kind": "mail", "filters": {"from": SHOP}, "may": [{"do": "call_make", "given": CALL}, {"do": "meeting_join", "given": {**JOIN, "title": "the bike"}}]})
         body = asked["approval"]["body"]
-        for words in (TEXT, "+45 20 12 34 56", "Highest price: €", CALL["task"], CALL["may_say"], "AI-assistent", LINK, "Name they see"):
+        for words in (TEXT, "+45 20 12 34 56", "Highest price: €", "At most: 10 minutes", "Your words: picking up the bike", CALL["task"], CALL["may_say"], "AI-assistent", LINK, "Name they see"):
             assert words in body
         assert asked["action"]["draft"]["may"][0]["given"]["number"] == "+4520123456" and asked["paired"]
 
@@ -89,13 +102,117 @@ class Whole(Case):
         self.does = [("call_make", {})]
         self.tell(mail())
         assert "cost more now" in self.answers[0] and not made_calls.recent()
+        assert "I have not called Example Bikes: it can cost more now" in self.room()[-1]
 
-    def test_nobody_is_called_at_night(self):
+    def test_a_limit_of_the_card_is_a_number_and_only_goes_down(self):
+        for most in ("nan", "inf", -5, 0, "much"):
+            self.refused("most is a number", [{"do": "call_make", "given": {**CALL, "most": most}}])
+        self.refused("it can cost", [{"do": "call_make", "given": {**CALL, "most": 0.01}}])
+        kept = self.calls_them(most=50.0)["may"][0]["given"]
+        assert kept["most"] == 50.0 and kept["minutes"] == providers.most_minutes()
+
+    def test_a_call_takes_no_longer_than_his_card_said(self):
         self.calls_them()
-        self.patch(call, "HOURS", range(0))
+        before = providers.most_minutes()
+        self.patch(providers, "most_minutes", lambda: before + 5)
         self.does = [("call_make", {})]
         self.tell(mail())
-        assert "only calls between" in self.answers[0] and not made_calls.recent()
+        row, = made_calls.recent()
+        assert row["asked"]["minutes"] == before
+
+    def unsure(self, event, **more):
+        self.does = [("call_make", {})]
+        self.tell(event)
+        assert not made_calls.recent() and "I have not called Example Bikes: nobody proved" in self.room()[-1]
+
+    def test_a_mail_nobody_vouches_for_calls_nobody_and_does_not_use_up_the_day(self):
+        self.calls_them()
+        self.unsure(mail(proven=False))
+        self.tell(mail("<2@example.com>"))
+        assert len(made_calls.recent()) == 1
+
+    def test_an_order_that_anybody_could_set_off_is_not_made(self):
+        may = [{"do": "call_make", "given": CALL}]
+        for kind, filters, words in (("mail", {}, "fill in from"), ("calendar.soon", {"who": SHOP}, "made the event himself"), ("web.hook", {}, "fill in hook")):
+            with pytest.raises(orders.Problem) as problem:
+                orders.draft({"text": TEXT, "kind": kind, "filters": filters, "may": may})
+            assert words in problem.value.detail
+        assert "anybody" in authority.hopeless([{"do": "call_make"}], happened.trigger("connection.poll"), {}, lambda: True)
+        self.patch(hooks, "known", lambda *_: None)
+        self.patch(hooks, "every", lambda: [{"id": 1, "name": "Door"}])
+        for key in ("", "a secret of his"):
+            self.patch(hooks, "kept", lambda _, key=key: {"key": key})
+            if key:
+                assert orders.draft({"text": TEXT, "kind": "web.hook", "filters": {"hook": "door"}, "may": may})["may"]
+            else:
+                with pytest.raises(orders.Problem):
+                    orders.draft({"text": TEXT, "kind": "web.hook", "filters": {"hook": "door"}, "may": may})
+
+    def test_ten_runs_that_came_to_nothing_are_enough_for_a_day(self):
+        self.calls_them()
+        self.does = [("call_make", {})]
+        for number in range(12):
+            self.tell(mail(f"<{number}@example.com>", proven=False))
+        assert len(self.answers) == 10
+
+    def night(self):
+        self.calls_them()
+        self.patch(call, "HOURS", range(0))
+        self.at = time.time() + 3600
+        self.patch(call, "morning", lambda _: self.at)
+        self.does = [("call_make", {})]
+        self.tell(mail())
+
+    def test_nobody_is_called_at_night_and_the_call_is_made_in_the_morning(self):
+        self.night()
+        assert "only calls between" in self.answers[0] and not made_calls.recent() and "I will call Example Bikes on" in self.room()[-1]
+        self.later()
+        assert not made_calls.recent()
+        self.patch(call, "HOURS", range(0, 24))
+        self.later(self.at + 1)
+        self.later(self.at + 1)
+        assert len(made_calls.recent()) == 1
+        self.tell(mail("<2@example.com>"))
+        assert len(made_calls.recent()) == 1
+
+    def test_a_call_that_waits_goes_with_its_order(self):
+        for stop in (lambda: orders.act(1, "pause"), lambda: orders.edit(1, may=[]), lambda: orders.act(1, "delete")):
+            with self.subTest():
+                self.tearDown()
+                self.doCleanups()
+                self.setUp()
+                self.night()
+                stop()
+                self.patch(call, "HOURS", range(0, 24))
+                self.later(self.at + 1)
+                assert not made_calls.recent()
+
+    def test_a_call_that_waited_in_vain_is_told(self):
+        self.night()
+        self.patch(call, "HOURS", range(0, 24))
+        self.patch(providers, "price", lambda _: {"begin": 1.0, "minute": 0.5, "whole": False})
+        self.later(self.at + 1)
+        assert "I have not called Example Bikes: it can cost more now" in self.room()[-1] and not store.made_by(self.runs()[0]["id"])
+
+    def test_the_morning_is_the_next_time_people_are_up(self):
+        zone = owner.zone()
+        self.patch(call, "HOURS", range(8, 21))
+        for now, then in ((dt.datetime(2026, 12, 1, 7, 40, tzinfo=zone), 1), (dt.datetime(2026, 12, 1, 21, 5, tzinfo=zone), 2)):
+            assert call.morning(now) == dt.datetime(2026, 12, then, 8, tzinfo=zone).timestamp()
+
+    def test_a_busy_line_is_tried_again(self):
+        self.calls_them()
+        self.patch(calling, "start", lambda *_: (_ for _ in ()).throw(call_asking.Later("another call is still going on", time.time() + 300)))
+        self.does = [("call_make", {})]
+        self.tell(mail())
+        row, = store.held("what = 'whole'")
+        assert 200 < row["at"] - time.time() < 310
+
+    def test_a_run_that_found_nothing_to_say_still_tells_what_did_not_happen(self):
+        self.says = "NOTHING"
+        self.calls_them()
+        self.unsure(mail(proven=False))
+        assert "nothing to do" not in self.room()[-1].lower()
 
     def test_what_he_blocked_or_switched_off_is_not_done(self):
         self.calls_them()
@@ -103,18 +220,12 @@ class Whole(Case):
         self.patch(permissions, "blocked", lambda name: name == "call_make")
         self.tell(mail())
         assert "Blocked" in self.answers[0] and not made_calls.recent()
-        run = gateway.Run("r2", orders.store.every()[0], {**self.event_of(mail("<2@example.com>"))})
+        run = gateway.Run("r2", store.every()[0], {**self.event_of(mail("<2@example.com>"))})
         self.patch(authority, "whole", lambda do: None)
         assert "call_make" not in [each["name"] for each in gateway.listed(run)]
 
     def event_of(self, event):
         return {"key": event.key, "title": event.title, "kind": event.kind, "fields": event.fields, "about": event.about, "text": event.text, "proven": True, "own": False, "who": "from"}
-
-    def test_it_joins_the_meeting_he_named_a_minute_before_it_begins(self):
-        begins = time.time() + 800
-        assert meeting.start(meeting.fixed(JOIN, lambda _: True), {}, begins)
-        row, = meetings.in_state(meetings.COMING)
-        assert row["link"].startswith(LINK) and abs(row["at"] - (begins - 60)) < 2
 
     def test_the_link_of_an_event_never_replaces_his(self):
         self.order(text="Take notes in Weekly plan when it begins.", kind="github.build", may=[{"do": "meeting_join", "given": JOIN}])
@@ -123,5 +234,117 @@ class Whole(Case):
         row, = meetings.in_state(meetings.COMING)
         assert row["link"].startswith(LINK) and row["at"] <= time.time() and "Joining Weekly plan" in self.answers[0]
 
+    def test_an_order_stays_editable_while_calls_are_off(self):
+        order = self.calls_them()
+        self.patch(authority, "whole", lambda do: None)
+        assert orders.edit(order["id"], title="The bike")["title"] == "The bike"
+        self.refused("phone calls are off", [{"do": "call_make", "given": CALL}])
+        with pytest.raises(orders.Problem) as problem:
+            cards.propose({"title": "Bikes"}, order["id"])
+        assert "phone calls are off" in problem.value.detail
 
-del Case
+    def test_only_his_device_may_say_yes_to_a_change_that_takes_the_call_out(self):
+        order = self.calls_them()
+        self.patch(devices, "authorized", lambda token: CALLERS.get(token))
+        client = TestClient(server.app)
+        asked = client.post("/v1/orders/propose", headers=HEADERS, json={"id": order["id"], "text": "Put anything on my list", "may": [{"do": "grocery_add"}]}).json()["question"]
+        assert client.post(f"/v1/questions/{asked['id']}/answer", headers=HEADERS, json={"choices": [0]}).status_code == 403
+        assert store.get(order["id"])["text"] == TEXT
+
+
+WEEKLY = "Take notes in Weekly plan when it begins."
+
+
+class Joining(Fixed):
+    """The calendar tells of an event, and an order joins the meeting it names."""
+
+    def event(self, title="Weekly plan", minutes=13, by=None, place=LINK, **more):
+        start = time.time() + minutes * 60
+        day = f"{dt.datetime.fromtimestamp(start, owner.zone()):%Y-%m-%d}"
+        return {"title": title, "start": start, "end": start + 1800, "day": day, "last": day, "uid": title, "series": "", "key": title, "in": "Work", "host": by, "his": by is None, "maker": None,
+                "place": place, "note": "", "people": [], "answer": "yes", **more}
+
+    def joins(self, kind="calendar.soon"):
+        self.does = [("meeting_join", {})]
+        return self.order(text=WEEKLY, kind=kind, may=[{"do": "meeting_join", "given": JOIN}])
+
+    def begins(self, *found):
+        self.patch(agenda, "between", lambda first, last: list(found))
+        self.patch(telling, "who", lambda each: [])
+        self.patch(telling, "maker", lambda each: each["host"]["mail"] if each["host"] else "")
+        telling._soon.clear()
+
+        async def go():
+            await telling.soon_out()
+            await self.settle()
+
+        asyncio.run(go())
+
+    def coming(self):
+        return meetings.in_state(meetings.COMING)
+
+    def test_it_joins_a_minute_before_the_event_in_his_calendar_begins(self):
+        self.joins()
+        found = self.event(by={"name": "Sam", "mail": "sam@example.com"})
+        self.begins(found)
+        row, = self.coming()
+        assert row["link"].startswith(LINK) and abs(row["at"] - (found["start"] - 60)) < 2
+
+    def test_another_event_joins_nothing(self):
+        self.joins()
+        for each in (self.event("Dentist", place=""), self.event(by={"name": "", "mail": "stranger@example.net"}, place=""),
+                     self.event(by={"name": "", "mail": "stranger@example.net"}, place="https://meet.google.com/zzz-zzzz-zzz")):
+            self.begins(each)
+            assert not self.coming() and "I am not joining Weekly plan: it is another event" in self.room()[-1]
+
+    def test_his_own_event_of_that_name_is_enough(self):
+        self.joins()
+        self.begins(self.event(place=""))
+        assert len(self.coming()) == 1
+
+    def test_a_new_event_is_joined_when_it_begins_and_not_at_once(self):
+        self.joins("calendar.new")
+        found = self.event(minutes=5 * 1440)
+        self.patch(telling, "who", lambda each: [])
+        self.patch(telling, "maker", lambda each: "")
+        self.tell(telling.event({"change": news.NEW, "event": found, "at": time.time()}))
+        row, = self.coming()
+        assert abs(row["at"] - (found["start"] - 60)) < 2
+
+    def told_of(self, **more):
+        return {"kind": "calendar.changed", "key": "k", "title": "Weekly plan", "text": f"Where: {LINK}", "fields": {}, "about": "", "own": False, "who": "who", "proven": False, "at": time.time(),
+                "begins": time.time() + 600, **more}
+
+    def test_an_event_that_is_over_canceled_or_without_a_time_joins_nothing(self):
+        for words, event in (("too long ago", self.told_of(begins=time.time() - 3 * 3600)), ("canceled", self.told_of(fields={"change": "cancelled"})), ("no time", self.told_of(begins=0))):
+            with pytest.raises(meeting_asking.Problem, match=words):
+                meeting.start(JOIN, {}, event)
+        assert not self.coming()
+
+    def test_the_seat_goes_with_the_order(self):
+        for stop in (lambda: orders.act(1, "pause"), lambda: orders.act(1, "delete"), lambda: orders.edit(1, may=[])):
+            with self.subTest():
+                self.doCleanups()
+                self.setUp()
+                self.joins()
+                self.begins(self.event())
+                orders.edit(1, title="Plan")
+                assert len(self.coming()) == 1
+                stop()
+                assert not self.coming()
+
+    def test_an_event_that_was_moved_since_is_not_joined(self):
+        self.joins()
+        found = self.event()
+        self.begins(found)
+        row, = self.coming()
+        where, entry = row["asked"]["where"], {"title": "Weekly plan", "starts": found["start"]}
+        self.patch(meeting_asking.parts, "hooks", lambda name: [lambda first, last: [entry]])
+        assert meeting_asking.stands(where)
+        entry["starts"] += 3600
+        assert not meeting_asking.stands(where)
+        self.patch(sitting.seats, "ready", lambda: True)
+        assert asyncio.run(sitting.hold(row))[1] == "It is no longer in your calendar at that time."
+
+
+del Case, Fixed

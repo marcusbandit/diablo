@@ -181,6 +181,18 @@ def claim(order, run, tool, event, ref):
             (order["id"], run, tool, str(ref or ""), event["kind"], event["about"], time.time(), run, tool, str(ref or ""))).rowcount == 1
 
 
+def reclaim(run, tool, ref):
+    """Moves a claim() to now, since only now it was done."""
+    with db.write() as conn:
+        conn.execute("UPDATE order_made SET at = ? WHERE run = ? AND tool = ? AND ref = ?", (time.time(), run, tool, ref))
+
+
+def did(number, tool, since, but):
+    """Whether another run of an order did this since then, one he tried by hand left out."""
+    with db.read() as conn:
+        return conn.execute("SELECT 1 FROM order_made WHERE order_id = ? AND tool = ? AND at >= ? AND run != ? AND run NOT LIKE '%-try-%'", (number, tool, since, but)).fetchone() is not None
+
+
 def release(run, tool, ref):
     """Takes a claim() back when nothing came of it."""
     with db.write() as conn:

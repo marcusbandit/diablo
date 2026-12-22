@@ -15,7 +15,7 @@ GIVEN = ("title", "text", "kind", "filters", "only_if", "look", "may", "cap", "l
 def TOOLS():
     known = "; ".join(f"{each.kind} ({', '.join(field.name for field in each.fields) or 'no filters'})" for each in happened.triggers())
     may = (f"What {{owner}}'s sentence lets it do without asking, nothing more: {', '.join(authority.ACTS)}, send_mail with to as one address or "
-           "\"sender\", start_work with to as the project or left out for the one it is about, call_make with given holding all call_make takes and reason, his own words for what the call is for, "
+           "\"sender\", start_work with to as the project or left out for the one it is about, call_make with given holding all call_make takes and reason, the words of his sentence for what the call is for, which why is too when both are in one language, "
            "meeting_join with given holding all meeting_join takes but at. For these two his sentence itself has to name the person or the meeting, and each time is exactly the same. All else it does is asked first. Reading and telling him need nothing.")
     fields = {
         "text": {"type": "string", "description": "what to do each time, in {owner}'s own words with every name and detail"},

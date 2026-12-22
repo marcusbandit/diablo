@@ -4,7 +4,7 @@ import datetime as dt
 import time
 from dataclasses import asdict, dataclass
 
-from ... import owner
+from ... import owner, parts, upcoming
 from ..dialogue import holding
 from ..dialogue.words import DANISH, LANGUAGES
 from . import store
@@ -108,6 +108,15 @@ def card(arguments):
     }
 
 
+def stands(where):
+    """Whether the event he joins for still begins then. Yes when nobody can tell."""
+    if not where.get("begins"):
+        return True
+    day = f"{dt.datetime.fromtimestamp(where['begins'], owner.zone()):%Y-%m-%d}"
+    calendars = parts.hooks("calendar")
+    return not calendars or any(each.get("starts") == where["begins"] and upcoming.bare(each["title"]) == upcoming.bare(where["event"]) for hook in calendars for each in hook(day, day))
+
+
 def reserve(arguments, where):
     """Writes down a meeting he joins. Raises Problem."""
     asked = wanted(arguments)
@@ -117,6 +126,6 @@ def reserve(arguments, where):
     try:
         return store.begin(asked.link, asked.service, asked.title, {**asked.kept(), "where": where}, asked.at)
     except store.Twice:
-        raise Problem("he already joins that one") from None
+        raise Problem("that one is joined or planned already") from None
     except store.Full:
         raise Problem("too many meetings are waiting already") from None

@@ -2,7 +2,7 @@
 yes, with everything it may do on it. And one for each thing a run could not do on his sentence alone, exactly as it would
 be done. Each is a question in a conversation of its own.
 
-An order that may send something out or start work takes a yes from a device that counts as his, and so does such a step: the hub's
+An order that may send something out or start work takes a yes from a device that counts as his, also for a change that takes that away, and so does such a step: the hub's
 own token, which his brain can reach, cannot give it."""
 
 import uuid
@@ -29,7 +29,10 @@ def propose(given, number=None, origin="", persona=None):
     draft = orders.draft(given, old)
     may = "; ".join(authority.words(draft["may"]))
     options, trigger = draft["options"], happened.trigger(draft["kind"])
-    whole = authority.details(draft["may"])
+    try:
+        whole = authority.details(draft["may"])
+    except authority.Unfit as error:
+        raise Problem(400, str(error)) from None
     fields = [(CARD["field_when"], orders.when_words(draft)), (CARD["field_inputs"], polling.inputs(draft["look"]) if draft["look"] else ""), (CARD["field_only_if"], draft["only_if"]), (CARD["field_may"], may),
               (CARD["field_cap"], CARD["cap"].format(cap=draft["cap"]) if draft["cap"] > 1 else CARD["once"]),
               (CARD["field_answer"], HISTORY if options["lands"] == "history" else ""), (CARD["field_notify"], CARD["notify"] if options["notify"] else "")]
@@ -45,7 +48,7 @@ def propose(given, number=None, origin="", persona=None):
             "options": [{"label": CARD["yes_new" if new else "yes_change"]}, {"label": CARD["no"]}], "allow_text": False,
             "approval": {"fields": [{"label": label, "value": value} for label, value in fields if value], "body": "\n\n".join([draft["text"], *(spelled(card) for card in whole)]), "approve": 0},
         }, ttl_s=CARD_S, action={"kind": KIND, "id": number, "draft": draft, "was": shape(old), "trigger": trigger.kind}, origin=origin, turn="",
-            persona=persona or None, paired=authority.outward(draft["may"]), exact=True)
+            persona=persona or None, paired=authority.outward(draft["may"]) or old is not None and authority.outward(old["may"]), exact=True)
     except ValueError as error:
         raise Problem(400, str(error)) from None
     deliver.store(asked["question"], KIND, [questions.public(asked)], meta={"pushed": False, "persona": personas.of(persona)})

@@ -7,7 +7,7 @@ import uuid
 from ... import components, happened, questions
 from ..reminders import schedules
 from ..reminders.schedules import Problem
-from . import authority, hooks, polling, store, taking
+from . import authority, doing, hooks, polling, store, taking
 from .words import READ, WHY
 
 CAP, CAP_MOST, CALLS_MOST = 10, 100, 1
@@ -43,17 +43,21 @@ def draft(given, old=None):
     if not 1 <= cap <= CAP_MOST:
         raise Problem(400, f"cap is from 1 to {CAP_MOST} runs a day")
     try:
-        may = authority.clean(whole.get("may"), trigger, text)
+        may = authority.clean(whole.get("may"), trigger, text, old)
     except authority.Unfit as error:
         raise Problem(400, str(error)) from None
     if any(each["do"] == authority.CALL for each in may):
         cap = min(cap, CALLS_MOST)
+    narrowed = filters(whole.get("filters"), trigger)
+    never = authority.hopeless(may, trigger, narrowed, lambda: trigger.kind != hooks.KIND or hooks.vouched(narrowed["hook"]))
+    if never:
+        raise Problem(400, never)
     options = schedules.options_of({**((old or {}).get("options") or {}), **schedules._checked({name: given.get(name) for name in OPTIONS})})
     if trigger.kind == hooks.KIND:
         hooks.known((whole.get("filters") or {}).get("hook"), ((old or {}).get("filters") or {}).get("hook"))
     look = polling.clean(given.get("look"), (old or {}).get("look")) if trigger.kind == polling.KIND else {}
     title = one_line(whole.get("title"), TITLE_CHARS, "the name") or schedules.title_of({}, text)
-    return {"title": title, "text": schedules._plain(text), "kind": trigger.kind, "filters": filters(whole.get("filters"), trigger),
+    return {"title": title, "text": schedules._plain(text), "kind": trigger.kind, "filters": narrowed,
             "only_if": one_line(whole.get("only_if"), IF_CHARS, "the condition"), "look": look, "may": may, "cap": cap,
             "options": {name: options[name] for name in OPTIONS}}
 
@@ -113,6 +117,9 @@ def edit(number, **given):
         store.keep_look(number, next=0)
     if any(old[name] != changed[name] for name in WHAT_A_CARD_SAYS):
         let_go("order_id = ? AND what = 'step' AND state IN ('held', 'asked')", number)
+    if any(authority.given(old, do) != authority.given(changed, do) for do in authority.WHOLE):
+        let_go("order_id = ? AND what = 'whole' AND state = 'held'", number)
+        authority.taken_out(old, changed, doing.room(old))
     schedules.changed()
     return public(changed)
 
@@ -136,6 +143,7 @@ def act(number, verb):
         for run in schedules._runs("schedule = ? AND state IN ('waiting', 'retry')", (-number,)):
             schedules._move(run["client_id"], ("waiting", "retry"), state="did_not_run", error=why, finished=time.time(), next_try=None)
         let_go("order_id = ? AND state IN ('held', 'asked')", number)
+        authority.taken_out(order, None, doing.room(order))
         if verb == "delete":
             store.remove(number)
     schedules.changed()

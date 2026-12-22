@@ -39,6 +39,7 @@ class Run:
     steps: list = field(default_factory=list)
     acted: bool = False
     calls: int = 0
+    lines: dict = field(default_factory=dict)
     one: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
@@ -102,8 +103,7 @@ def use(run, name, arguments):
         elif name == authority.START and components.on("t3"):
             said = started(run, arguments)
         elif authority.given(run.order, name):
-            run.acted = True
-            said = doing.whole(name, run.order, run.event, run.id)
+            said = wholly(run, name)
         else:
             return TOLD["no_tool"]
     except doing.Undone as error:
@@ -145,6 +145,19 @@ def started(run, arguments):
         return TOLD["one"]
     run.acted = True
     return doing.start(project, title, run.order, run.event, run.id, f"{run.id}-work")
+
+
+def wholly(run, do):
+    """One of authority.WHOLE. What did not come of it he hears from the hub itself, whatever the run makes of it."""
+    before, run.acted = run.acted, True
+    try:
+        if not authority.may_whole(run.order, run.event, do):
+            raise doing.Missed(do, run.order, TOLD["stranger"])
+        said, run.lines[do] = doing.whole(do, run.order, run.event, run.id)
+        return said
+    except doing.Missed as missed:
+        run.acted, run.lines[do] = before, missed.line
+        return TOLD["missed"].format(why=missed)
 
 
 def held(run, do, arguments):
