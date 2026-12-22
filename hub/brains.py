@@ -2130,7 +2130,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             raise
         into = mine_too.into or (earlier.working() if joins is not None else None)
         if joins is not None and (joined is None or joined == "stopped" and not mine_too.started):
-            mail_heard(mail_ids, False)
+            news.heard(False)
             if handover:
                 give_back_handover(conv, handover)
             raise Unjoined(started=mine_too.started, alone=earlier.guard is not None and not followup.same_limits(earlier.guard, guard))
