@@ -5,6 +5,7 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -244,6 +245,73 @@ class TestDelta(TwoHubs):
                 db.set_setting("state", str(n))
             self.assertIsNone(self.asked())
 
+    def test_a_great_deal_of_text_is_a_whole_copy(self):
+        self.copy()
+        db.add_message("voice", "user", "a" * 400, None)
+        with mock.patch.object(changes, "MAX_CHARS", 500):
+            self.assertIsNotNone(self.asked())
+            db.add_message("voice", "user", "b" * 400, None)
+            self.assertIsNone(self.asked())
+
+    def test_a_table_made_while_the_triggers_wait_for_their_turn_is_logged(self):
+        other = sqlite3.connect(self.main, isolation_level=None)
+        self.addCleanup(other.close)
+        other.execute("BEGIN IMMEDIATE")
+        waiting = threading.Thread(target=changes.ensure)
+        waiting.start()
+        waiting.join(0.2)
+        self.assertTrue(waiting.is_alive())
+        other.execute("CREATE TABLE later (id TEXT PRIMARY KEY, what TEXT)")
+        other.execute("COMMIT")
+        waiting.join(10)
+        self.assertTrue(changes.ensure())
+        before = changes.cursor()
+        other.execute("INSERT INTO later VALUES ('a', 'seen')")
+        self.assertEqual(len(changes.delta(*before)["lines"]), 1)
+
+    def test_a_write_while_the_delta_is_read_waits_for_the_next_one(self):
+        self.copy()
+        db.set_setting("first", "1")
+        self.on(self.spare)
+        last = changes.cursor()
+        self.on(self.main)
+        self.assertTrue(changes.ensure())
+        tables = changes._tables
+
+        def meanwhile(conn):
+            db.set_setting("second", "1")
+            db.add_fact("likes tea", [])
+            return tables(conn)
+        with mock.patch.object(changes, "_tables", side_effect=meanwhile):
+            found = changes.delta(*last)
+        self.assertEqual(len(found["lines"]), 1)
+        self.on(self.spare)
+        changes.apply(json.loads(json.dumps(found)))
+        self.assertEqual((db.get_setting("first"), db.get_setting("second")), ("1", None))
+        self.on(self.main)
+        self.pull()
+        self.assertEqual(everything(self.spare), everything(self.main))
+
+    def test_a_write_on_the_mirror_waits_until_its_triggers_are_back(self):
+        kept = db.add_message("voice", "user", "the green parrot", None)
+        self.copy()
+        db.set_setting("first", "1")
+        found = self.asked()
+        self.on(self.spare)
+        write, waited = changes._write, []
+
+        def slowly(conn, delta):
+            taking = threading.Thread(target=db.delete_message, args=(kept,))
+            taking.start()
+            taking.join(0.2)
+            waited.append((taking, taking.is_alive()))
+            write(conn, delta)
+        with mock.patch.object(changes, "_write", side_effect=slowly):
+            changes.apply(found)
+        waited[0][0].join(10)
+        self.assertTrue(waited[0][1])
+        self.assertEqual(len(history.search("parrot")["gone"]), 1)
+
     def test_a_hub_no_standby_asks_keeps_no_log(self):
         db.set_setting("state", "1")
         self.assertIsNone(changes.cursor())
@@ -313,9 +381,26 @@ class TestPull(TwoHubs):
         self.pulled()
         standby._state["whole_at"] -= standby.WHOLE_EVERY_S
         self.assertTrue(self.pulled())
-        self.assertEqual(self.asked_for, ["snapshot"])
+        self.assertEqual(self.asked_for, ["changes", "snapshot"])
         self.assertTrue(self.pulled(force=True))
         self.assertEqual(self.asked_for, ["snapshot"])
+
+    def test_a_failing_whole_copy_does_not_hold_up_the_changes(self):
+        self.pulled()
+        standby._state["whole_at"] -= standby.WHOLE_EVERY_S
+        self.missing = ("/v1/standby/snapshot",)
+        for text in ("the lamp", "the kettle"):
+            self.write(text)
+            with self.assertRaises(httpx.HTTPStatusError):
+                self.pulled()
+            self.assertEqual(self.texts()[-1], text)
+
+    def test_a_local_write_goes_even_when_the_main_hub_did_not_change(self):
+        self.pulled()
+        db.set_setting("local", "1")
+        self.assertTrue(self.pulled())
+        self.assertEqual(self.asked_for, ["changes", "snapshot"])
+        self.assertIsNone(db.get_setting("local"))
 
     def test_a_local_write_is_replaced_by_a_whole_copy(self):
         self.pulled()

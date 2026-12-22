@@ -288,7 +288,8 @@ def _verify(path):
 
 async def pull_changes(client):
     """Brings the mirror up to date with the rows that changed: True when it wrote some, False when there
-    was nothing to write, None when it takes a whole copy, as from a hub that keeps no log."""
+    was nothing to write, None when it takes a whole copy, as from a hub that keeps no log. When the two
+    went apart the tag of the last copy goes too: the main hub may still hold exactly that, and say so."""
     last = await asyncio.to_thread(changes.cursor)
     if last is None:
         return None
@@ -297,6 +298,8 @@ async def pull_changes(client):
     if response.status_code == 503 and response.headers.get(RESTARTING_HEADER):
         return False
     if response.status_code != 200:
+        if response.status_code == 409:
+            _state["etag"] = None
         return None
     found = response.json()
     if not found["lines"]:
@@ -305,6 +308,7 @@ async def pull_changes(client):
         await asyncio.to_thread(changes.apply, found)
     except changes.Apart as why:
         logger.warning("the changes do not fit this copy, taking a whole one: %s", why)
+        _state["etag"] = None
         return None
     _state.update(etag=None, snapshot_at=time.time())
     _save()
@@ -312,9 +316,9 @@ async def pull_changes(client):
 
 
 async def pull(client, force=False):
-    if not force and time.time() - (_state.get("whole_at") or 0) < WHOLE_EVERY_S:
+    if not force:
         pulled = await pull_changes(client)
-        if pulled is not None:
+        if pulled is not None and time.time() - (_state.get("whole_at") or 0) < WHOLE_EVERY_S:
             return pulled
     headers = _headers()
     if _state.get("etag") and not force:
@@ -323,6 +327,7 @@ async def pull(client, force=False):
     written = 0
     async with client.stream("GET", primary_url() + "/v1/standby/snapshot", headers=headers, timeout=60) as response:
         if response.status_code == 304:
+            _state["whole_at"] = time.time()
             return False
         if response.status_code == 503 and response.headers.get(RESTARTING_HEADER):
             logger.info("the primary is restarting, the snapshot waits for the next pull")
