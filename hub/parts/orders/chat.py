@@ -64,11 +64,11 @@ def call(name, arguments, conv, origin="", persona="", request=None):
         return why or "\n".join(line(row, SHOWN) for row in data["orders"]) or "there are no standing orders"
     if action == "runs":
         return runs(number, request)
+    if action in ("add", "edit", "try") and doors.room(conv):
+        return f"not done: {doors.ELSEWHERE}."
     if action in ("add", "edit"):
         if action == "edit" and not number:
             return "not done: name the id"
-        if doors.room(conv):
-            return f"not done: {doors.ELSEWHERE}."
         given = {key: arguments[key] for key in GIVEN if arguments.get(key) is not None}
         data, why = _ask("POST", "/v1/orders/propose", {**given, "origin": origin, "persona": persona, **({"id": number} if action == "edit" else {})}, request)
         return f"not done: {why}" if why else TOLD["card_up"].format(id=data["question"]["id"])

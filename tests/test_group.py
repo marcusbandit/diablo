@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from hub import answering, approval, brains, busy, db, deliver, doors, hisline, jev, lockguard, mcp_server, owner, personas, questions, rules, selfrestart, server, settings, streamer, talk, think, toolcall, tools
 from hub.part import ACT, READ, SPEAK, Tool
 from hub.parts.browser import acting
-from hub.parts.connections import asking, gateway
+from hub.parts.connections import asking, gateway, proposing
 from hub.parts.group import book, lines, members, placing, routes, turns
 from hub.parts.group import tools as looked
 from hub.parts.orders import chat as orders
@@ -434,9 +434,11 @@ class TestRights(Case):
         for call, name, given, puts_one_up in (
                 (orders.call, "order_add", {"text": "put it on my list", "kind": "mail"}, True),
                 (orders.call, "order_change", {"action": "edit", "id": 4, "text": "leave it"}, True),
+                (orders.call, "order_change", {"action": "try", "id": 4}, True),
                 (scheduling.call, "schedule_work", {"kind": "task", "text": "read the news", "due": "08:00"}, True),
                 (scheduling.call, "change_schedule", {"action": "edit", "id": 4, "repeat": "daily"}, True),
                 (scheduling.call, "change_schedule", {"action": "edit", "id": 4, "name": "News"}, False),
+                (scheduling.call, "change_schedule", {"action": "edit", "id": 4, "due": "08:00"}, False),
                 (scheduling.call, "change_schedule", {"action": "delete", "id": 4}, False)):
             for conv in ("main", turns.CONV):
                 sent = mock.Mock(return_value=reply)
@@ -445,10 +447,19 @@ class TestRights(Case):
                 self.assertEqual((sent.called, doors.ELSEWHERE in said), (not here, here), (name, given, conv))
 
     def test_a_step_on_a_web_page_that_takes_his_yes_is_not_asked_for_here(self):
-        self.assertIn(doors.ELSEWHERE, toolcall.held("browser_act", ROOM_SIDE, {}, "mcp"))
+        lockguard.arm(ROOM_SIDE, lockguard.Guard())
+        self.assertIsNone(toolcall.held("browser_act", ROOM_SIDE, {}, "mcp"))
+        lockguard.arm(ROOM_SIDE, lockguard.Guard(kind=lockguard.RELAYED, restricted=True, origin="web app"))
+        self.assertIn("another assistant asked", toolcall.held("browser_act", ROOM_SIDE, {}, "mcp"))
         turn = mock.Mock(conv=turns.CONV, key="side-1", origin="web app", persona=D)
         self.assertIn(doors.ELSEWHERE, acting.ask({"card": {"site": "shop.example.com"}, "digest": "d"}, turn))
         self.assertEqual(questions.pending(turns.CONV), [])
+
+    def test_a_new_connection_is_not_suggested_here(self):
+        with mock.patch.object(proposing.httpx, "post", return_value=mock.Mock(status_code=200, json=dict)) as sent:
+            for conv, times in ((turns.CONV, 0), ("main", 1)):
+                said = proposing.propose({"name": "Notes", "why": "notes"}, toolcall.Call(conv=conv, turn="t"))
+                self.assertEqual((doors.ELSEWHERE in said, sent.call_count), (not times, times))
 
     def test_one_that_was_asked_by_another_takes_no_card_away_and_puts_none_up(self):
         lockguard.arm(ROOM_SIDE, lockguard.Guard(kind=lockguard.RELAYED, restricted=True, origin="web app"))

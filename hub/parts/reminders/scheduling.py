@@ -122,7 +122,7 @@ def call(name, arguments, conv, origin="", persona="", request=None):
         return f"not done: a turn started by a mail cannot change what is scheduled; ask {owner.called()}"
     asked = {key: arguments[key] for key in ("kind", "text", "due", "repeat", *_OPTIONS) if arguments.get(key) is not None}
     who = {"origin": origin, "persona": persona}
-    if doors.room(conv) and (name == "schedule_work" or arguments.get("action") == "edit" and any(each in asked for each in ("text", "due", "repeat"))):
+    if doors.room(conv) and (name == "schedule_work" or arguments.get("action") == "edit" and any(each in asked for each in ("text", "repeat"))):
         return f"not done: {doors.ELSEWHERE}."
     if name == "schedule_work":
         data, why = _ask("POST", "/v1/schedules/propose", {**asked, **who}, request)

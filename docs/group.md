@@ -35,8 +35,9 @@ everything.
   Always, since that is for all of them everywhere. One he gave before holds in the room as it does anywhere.
 - Some yeses are kept elsewhere and do not know who asked: to a mail, an order in a shop, a merge, a delete, a command as root or a
   step on a web page. Others are given on a card that goes up in the main conversation, where it would take his next yes: to a standing
-  order, a schedule or an event with other people in it. None of these is asked for or done in the room (`doors.ELSEWHERE`), and the
-  assistant sends him to the main conversation. An event with nobody else in it takes no yes, so it is made there as anywhere.
+  order, a schedule, a new connection or an event with other people in it. None of these is asked for or done in the room (`doors.ELSEWHERE`), and the
+  assistant sends him to the main conversation. What takes no yes is done there as anywhere, such as an event with
+  nobody else in it or a scroll on a web page.
 - What an assistant writes is never an answer to a card. Only his own line or tap is, and it goes to whoever asked. A line answers
   only a card the room showed when he wrote it. With cards of both open it has to name one of them. From a locked desktop it answers no
   more than a tap does.
