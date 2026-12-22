@@ -819,7 +819,9 @@ def standby_status():
 
 
 @app.get("/v1/standby/snapshot")
-async def standby_snapshot(request: Request, _: None = Depends(require_token)):
+async def standby_snapshot(request: Request, caller: dict = Depends(require_token)):
+    if not caller.get("master"):
+        raise HTTPException(status_code=403, detail="only the machine token reads the snapshot")
     tag = standby.etag()
     if request.headers.get("if-none-match") == tag:
         return Response(status_code=304, headers={"ETag": tag})
@@ -3257,27 +3259,39 @@ def japanese_word_card(body: JapaneseWordIn, _: None = Depends(require_token)):
 
 
 @app.get("/v1/settings")
-def all_settings(_: None = Depends(require_token)):
-    return {"settings": app_settings.get_all()}
+def all_settings(caller: dict = Depends(require_token)):
+    """The hub's own boxes speak and transcribe with these keys, so only the machine token reads them."""
+    shown, secrets = app_settings.readable()
+    return {"settings": app_settings.get_all() if caller.get("master") else shown, "secrets": secrets}
 
 
 @app.get("/v1/settings/{key}")
-def read_setting(key: str, _: None = Depends(require_token)):
-    return {"key": key, "value": db.get_setting(key)}
+def read_setting(key: str, caller: dict = Depends(require_token)):
+    value = db.get_setting(key)
+    if not app_settings.secret(key):
+        return {"key": key, "value": value}
+    return {"key": key, "value": value if caller.get("master") else None, "secret": True, "set": bool(value)}
 
 
 @app.put("/v1/settings/{key}")
-def write_setting(key: str, body: SettingIn, _: None = Depends(require_token)):
+def write_setting(key: str, body: SettingIn, caller: dict = Depends(require_token)):
     if character.protected(key):
         raise HTTPException(status_code=403, detail="his character changes only on the Character page")
+    master = bool(caller.get("master"))
+    if not master and app_settings.machine_only(key):
+        raise HTTPException(status_code=403, detail="only the machine token changes this address")
     before = components.showing()
-    db.set_setting(key, body.value)
+    dropped = []
+    if master:
+        db.set_setting(key, body.value)
+    else:
+        dropped = app_settings.moved_by_device(key, body.value)
     components.forget()
     if components.showing() != before:
         publish({"kind": "sections"})
     if key == "japanese.coach":
         practice.start() if coach.coaching() else practice.stop(say=False)
-    return {"ok": True}
+    return {"ok": True, "dropped": dropped} if dropped else {"ok": True}
 
 
 @app.get("/v1/offline")
@@ -3330,6 +3344,7 @@ def read_brain(_: None = Depends(require_token)):
         "backend": brains.backend(),
         "model": brains.model_for(brains.backend()),
         "effort": brains.effort(),
+        "router": brains.backend() == "claude" and brains.route.enabled(),
         "describe": brains.describe(),
     }
 
