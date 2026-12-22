@@ -13,14 +13,14 @@ Scope {
     property bool known: false
     property var heard: null
     property int sending: 0
-    property bool unsent: false
     readonly property bool fixed: place.kept.mode === "panel"
     readonly property string corner: place.kept.corner
     readonly property alias file: textFile
     signal changed()
+    onHubUrlChanged: if (place.known && place.kept.unsent) place.tell()
 
     function keep(next: var) {
-        const moved = !!Text.change(place.kept, next);
+        const moved = next.mode !== place.kept.mode || next.corner !== place.kept.corner;
         place.kept = next;
         textFile.setText(JSON.stringify(next));
         if (moved)
@@ -44,12 +44,10 @@ Scope {
             if (xhr.readyState !== XMLHttpRequest.DONE)
                 return;
             place.sending -= 1;
-            place.unsent = xhr.status !== 200 && place.sending === 0;
             if (xhr.status !== 200)
                 return;
             const at = Text.read(JSON.parse(xhr.responseText)).at;
-            if (at > place.kept.at)
-                place.keep(Object.assign({}, place.kept, { at: at }));
+            place.keep(Object.assign({}, place.kept, { at: Math.max(at, place.kept.at), unsent: place.sending > 0 }));
         };
         xhr.open("POST", place.hubUrl.replace(/\/$/, "") + "/v1/screen/text");
         xhr.setRequestHeader("X-Diablo-Token", place.hubToken);
@@ -61,7 +59,7 @@ Scope {
         place.heard = hub;
         if (!place.known || place.sending > 0)
             return;
-        if (place.unsent) {
+        if (place.kept.unsent) {
             place.tell();
             return;
         }
@@ -94,6 +92,10 @@ Scope {
             if (!place.known)
                 place.start(saved);
         }
-        onLoadFailed: if (!place.known) place.start(null)
+        onLoadFailed: {
+            textFile.seen = true;
+            if (!place.known)
+                place.start(null);
+        }
     }
 }

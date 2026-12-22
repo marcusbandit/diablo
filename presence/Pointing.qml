@@ -51,6 +51,7 @@ Scope {
     readonly property int closeSize: 30
     property var kept: []
     property int owed: 0
+    property bool paying: false
     onLastingChanged: pointing.relast()
     onStayingChanged: pointing.settleOwed()
     onHubUrlChanged: pointing.settleOwed()
@@ -64,7 +65,7 @@ Scope {
     }
 
     function closeAt(area: var): var {
-        return pointing.kept.length ? Mk.closeSpot(Mk.toLocal(pointing.kept, area), pointing.closeSize, area) : null;
+        return pointing.kept.length ? Mk.closeSpot(Mk.toLocal(Mk.marksOn(pointing.kept, area, pointing.screens()), area), pointing.closeSize, area) : null;
     }
 
     function dismiss() {
@@ -79,14 +80,25 @@ Scope {
     }
 
     function settleOwed() {
-        if (pointing.owed <= 0 || !pointing.staying || pointing.hubUrl === "")
+        if (pointing.owed <= 0 || pointing.paying || !pointing.staying || pointing.hubUrl === "")
             return;
+        const id = pointing.owed;
         const xhr = new XMLHttpRequest();
-        xhr.open("POST", `${pointing.hubUrl.replace(/\/$/, "")}/v1/screen/items/${pointing.owed}`);
+        pointing.paying = true;
+        xhr.onreadystatechange = () => {
+            if (xhr.readyState !== XMLHttpRequest.DONE)
+                return;
+            pointing.paying = false;
+            const settled = (xhr.status >= 200 && xhr.status < 300) || xhr.status === 404;
+            if (settled && pointing.owed === id)
+                pointing.owed = 0;
+            else if (settled)
+                pointing.settleOwed();
+        };
+        xhr.open("POST", `${pointing.hubUrl.replace(/\/$/, "")}/v1/screen/items/${id}`);
         xhr.setRequestHeader("X-Diablo-Token", pointing.hubToken);
         xhr.setRequestHeader("Content-Type", "application/json");
         xhr.send(JSON.stringify({ action: "hide" }));
-        pointing.owed = 0;
     }
 
     // Where its marks are drawn, in Hyprland's global coordinates.
@@ -199,7 +211,10 @@ Scope {
             }
         }
         if (next.over) {
-            pointing.retire();
+            if (pointing.lasting)
+                pointing.dismiss();
+            else
+                pointing.retire();
             return;
         }
         if (next.index !== before.index || next.show !== before.show)

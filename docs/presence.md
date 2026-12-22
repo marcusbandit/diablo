@@ -186,8 +186,8 @@ glides to the nearest of the three. Both apply at once, and a change shows the b
 nothing to say. With the switch off nothing here is drawn and every card is laid out as before.
 
 The feature is three files. `textpanel.js` is the arithmetic, run in node by `tests/presence/textpanel.test.mjs`.
-`TextPlace.qml` holds the choice, `{mode: beside | panel, corner: top-left | top | top-right, at}`, in its own
-state file and in step with the hub. `TextPanel.qml` is the window. `shell.qml` gives it the conversation by moving
+`TextPlace.qml` holds the choice, `{mode: beside | panel, corner: top-left | top | top-right, at, unsent}`, in its own
+state file and in step with the hub; `unsent` marks one the hub has not taken yet, also across a restart. `TextPanel.qml` is the window. `shell.qml` gives it the conversation by moving
 the one `Roll` into `textPanel.home` (`housed`), so captions, questions, calls, pictures and pages in cards work
 the same in both places; there it is as wide as the bar, holds three cards and at most half the height.
 
@@ -381,7 +381,7 @@ conversation or turn it down again (docs/ears.md, "Other sound goes quiet while 
 |---|---|---|
 | `~/.local/state/diablo/ears.json` | the ears (`set_state`) | `state` plus the modes that outlast it: `loop`, `dictation`, `thinking` |
 | `~/.local/state/diablo/presence.json` | `voice/presence.py` | `{"cards": [{id, kind, title, big, lines, at, ttl}], "away": {persona: time}}`, the newest three cards and every due reminder, and when each persona's replies were last sent away; a reply adds `persona` (diablo or milim) and is titled with that name, a spoken one `voiced`, `said`, `spoken` and `until` (voice/captions.py), and one whose turn shows something `turn` and `visuals` (Pictures and objects in the bubbles) |
-| `~/.local/state/diablo/text-place.json` | `TextPlace.qml` | `{mode, corner, at}`, where his text goes (The text panel, above) |
+| `~/.local/state/diablo/text-place.json` | `TextPlace.qml` | `{mode, corner, at, unsent}`, where his text goes (The text panel, above) |
 | `~/.local/state/diablo/mouth.json` | `voice/mouth.py` | `{start, duration, cues: [[seconds, shape]]}` for the clip playing now, `start` on the wall clock; a rest before a pause has a third value, when the voice is gone |
 | `~/.local/state/diablo/onscreen.json` | `presence/busy.py` | `{indicator, items, at}`: what he has up, from the hub's on-screen store, and whether to label it |
 | `~/.local/state/diablo/hub-load.json` | `presence/busy.py` | `{snapshot, checked_at, ok_at, down_since, restarting, outages, line, cause, at}`: the hub's last `GET /v1/load`, when it last answered, the restart it announced, the last ten outages and the line that explains the current one. Settings shows it under Hub status, and the ears speak `voice/hubaway.py`'s line from it when the hub can't be reached |

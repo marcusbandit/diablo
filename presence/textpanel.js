@@ -5,12 +5,12 @@ var CORNERS = ["top-left", "top", "top-right"];
 function read(saved) {
     const s = saved && typeof saved === "object" ? saved : {};
     return { mode: s.mode === "panel" ? "panel" : "beside", corner: CORNERS.includes(s.corner) ? s.corner : "top",
-        at: typeof s.at === "number" && isFinite(s.at) ? s.at : 0 };
+        at: typeof s.at === "number" && isFinite(s.at) ? s.at : 0, unsent: s.unsent === true };
 }
 
 function change(kept, asked) {
     const next = read(Object.assign({}, kept, asked));
-    return next.mode === kept.mode && next.corner === kept.corner ? null : next;
+    return next.mode === kept.mode && next.corner === kept.corner ? null : Object.assign(next, { unsent: true });
 }
 
 function news(hub, kept) {

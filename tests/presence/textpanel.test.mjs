@@ -9,13 +9,13 @@ const room = { w: 1920, h: 1040 };
 
 test("beside the orb is the default, whatever the file holds", () => {
     for (const saved of [null, undefined, "x", [], {}, { mode: "float", corner: "bottom", at: "now" }])
-        assert.deepEqual(tp.read(saved), { mode: "beside", corner: "top", at: 0 });
-    assert.deepEqual(tp.read({ mode: "panel", corner: "top-left", at: 4 }), { mode: "panel", corner: "top-left", at: 4 });
+        assert.deepEqual(tp.read(saved), { mode: "beside", corner: "top", at: 0, unsent: false });
+    assert.deepEqual(tp.read({ mode: "panel", corner: "top-left", at: 4, unsent: true }), { mode: "panel", corner: "top-left", at: 4, unsent: true });
 });
 
-test("a choice keeps the rest, and the same choice again is no change", () => {
+test("a choice keeps the rest, and the same choice again is no change, and a new one waits for the hub", () => {
     const kept = { mode: "panel", corner: "top-right", at: 7 };
-    assert.deepEqual(tp.change(kept, { mode: "beside" }), { mode: "beside", corner: "top-right", at: 7 });
+    assert.deepEqual(tp.change(kept, { mode: "beside" }), { mode: "beside", corner: "top-right", at: 7, unsent: true });
     assert.equal(tp.change(kept, { corner: "top-right" }), null);
 });
 
@@ -24,7 +24,7 @@ test("only a newer word from the hub is taken in", () => {
     assert.equal(tp.news(null, kept), null);
     assert.equal(tp.news({ mode: "panel", corner: "top", at: 7 }, kept), null);
     assert.equal(tp.news({ mode: "float", corner: "top", at: 9 }, kept), null);
-    assert.deepEqual(tp.news({ mode: "panel", corner: "top-left", at: 9 }, kept), { mode: "panel", corner: "top-left", at: 9 });
+    assert.deepEqual(tp.news({ mode: "panel", corner: "top-left", at: 9 }, kept), { mode: "panel", corner: "top-left", at: 9, unsent: false });
 });
 
 test("the three places are inside the room at every width, and each snaps to itself", () => {

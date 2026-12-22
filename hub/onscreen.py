@@ -120,12 +120,23 @@ def duration(beats, linger):
     return total / 1000 + (linger if linger and linger > 0 else 12)
 
 
+def _captioned(beat):
+    """Whether the desktop writes the beat's line under its marks (presence/marks.js withCaption)."""
+    return bool(beat.get("caption") and str(beat.get("say") or "").strip() and beat.get("marks"))
+
+
 def stays(item):
     """Whether what he points at waits to be closed while his text has its panel: not a spotlight alone, which dims the whole screen,
     and not a step of a walkthrough that a click finishes (presence/marks.js lasting)."""
     return item["kind"] == "pointing" and any(
-        beat.get("wait") != "click" and (beat.get("lazy") or any(mark.get("kind") != "spotlight" for mark in beat.get("marks") or [] if isinstance(mark, dict)))
+        beat.get("wait") != "click" and (beat.get("lazy") or _captioned(beat) or any(mark.get("kind") != "spotlight" for mark in beat.get("marks") or [] if isinstance(mark, dict)))
         for beat in item["data"].get("shown") or [])
+
+
+def _ends(item):
+    """When the overlay lets a marks item fade on its own."""
+    beats = item["data"].get("shown") or []
+    return (item["shown"] or item["updated"]) + duration(beats, max([b.get("linger") or 0 for b in beats] or [0]))
 
 
 def guess_kind(beat):
@@ -224,9 +235,7 @@ def _beat(conn, beat, now):
         if meta.get("title") and not item["title"]:
             item["title"] = words(meta["title"])
     data["shown"] = sorted([b for b in data.get("shown") or [] if b.get("n") != kept.get("n")] + [kept], key=lambda b: b.get("n", 0))
-    linger = max([b.get("linger") or 0 for b in data["shown"]] or [0])
-    until = None if textplace.fixed(conn) and stays(item) else (item["shown"] or now) + duration(data["shown"], linger)
-    item.update(show=show, visible=True, updated=now, until=until)
+    item.update(show=show, visible=True, updated=now, until=None if textplace.fixed(conn) and stays(item) else _ends(item))
     _save(conn, item)
     _hide_where(conn, f"id != ? AND kind IN ({','.join('?' * len(MARKS_KINDS))})", (item["id"], *MARKS_KINDS), now)
     beat["item"] = tag(item)
@@ -497,7 +506,7 @@ def set_text(mode=None, corner=None, now=None):
                 if fixed and stays(item):
                     item["until"] = None
                 elif item["until"] is None:
-                    item["until"] = now
+                    item["until"] = max(now, _ends(item))
                 _save(conn, item)
             conn.commit()
     announce()

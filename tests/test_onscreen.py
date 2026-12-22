@@ -1,5 +1,6 @@
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -266,6 +267,16 @@ class Store(unittest.TestCase):
         self.assertEqual(onscreen.items(now=5000), [])
         self.point(show="d", now=1000, lazy=True, marks=[])
         self.assertEqual(len(onscreen.items(now=5000)), 1)
+        self.point(show="e", now=1000, caption=True, marks=[{"kind": "spotlight", "box": {"x": 1, "y": 1, "w": 9, "h": 9}}])
+        self.assertEqual(len(onscreen.items(now=5000)), 1)
+
+    def test_the_panel_off_mid_show_keeps_the_marks_until_the_desktop_lets_them_go(self):
+        now = time.time()
+        onscreen.set_text(mode="panel")
+        self.point(now=now)
+        onscreen.set_text(mode="beside", now=now + 1)
+        self.assertEqual(len(onscreen.items(now=now + 5)), 1)
+        self.assertEqual(onscreen.items(now=now + 100), [])
 
     def test_an_event_with_no_database_still_goes_out(self):
         with mock.patch.object(db, "_conn", None):

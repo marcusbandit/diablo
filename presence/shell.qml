@@ -1388,6 +1388,7 @@ ShellRoot {
             root.hubDock = kept.dock ?? null;
             root.judgeHubDock();
             textPlace.hear(kept.text ?? null);
+            pointing.settleOwed();
         }
     }
 

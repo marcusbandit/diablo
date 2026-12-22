@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const source = readFileSync(new URL("../../presence/marks.js", import.meta.url), "utf8").replace(/^\.pragma library\s*$/m, "");
-const mk = new Function(`${source}; return { clearOf, cleanMarks, withCaption, toLocal, ringFor, underlineFor, arrowFrom, arrowPath, labelSpot, badgeSpot, sayMs, advance, stage, waitBox, nodePath, edgePath, keepsEarlier, bounds, tagText, lasting, labelBox, closeSpot };`)();
+const mk = new Function(`${source}; return { clearOf, cleanMarks, withCaption, toLocal, ringFor, underlineFor, arrowFrom, arrowPath, labelSpot, badgeSpot, sayMs, advance, stage, waitBox, nodePath, edgePath, keepsEarlier, bounds, tagText, lasting, labelBox, closeSpot, marksOn };`)();
 
 const screen = { x: 0, y: 0, w: 2560, h: 1440 };
 const exportBox = { x: 1200, y: 300, w: 80, h: 30 };
@@ -350,5 +350,24 @@ test("the close button sits beside the marks, clear of every ring and label, on 
 
 test("a monitor without marks has no close button", () => {
     assert.equal(mk.closeSpot([], 30, { w: 1920, h: 1080 }), null);
-    assert.equal(mk.closeSpot([{ kind: "ring", box: { x: -300, y: 10, w: 40, h: 40 } }], 30, { w: 1920, h: 1080 }), null);
+    const two = [{ x: 0, y: 0, w: 1920, h: 1080 }, { x: 1920, y: 0, w: 1920, h: 1080 }];
+    const marks = [{ kind: "ring", box: { x: 1900, y: 500, w: 100, h: 40 } }, { kind: "ring", box: { x: 3800, y: 500, w: 120, h: 40 } }];
+    assert.deepEqual(two.map(screen => mk.marksOn(marks, screen, two).length), [0, 2]);
+});
+
+test("a mark whose middle is off the screen still gets its close button", () => {
+    const one = { x: 0, y: 0, w: 1920, h: 1080 };
+    const marks = [{ kind: "ring", box: { x: 1890, y: 500, w: 120, h: 40 } }];
+    const at = mk.closeSpot(mk.marksOn(marks, one, [one]), 30, one);
+    assert.ok(at && at.x >= 8 && at.x + at.w <= 1912, JSON.stringify(at));
+});
+
+test("pointing that stays is not over when a later beat never comes", () => {
+    const show = { show: "s", count: 3, beats: [{ n: 0, say: "Here.", marks: [] }] };
+    let p = mk.advance(show, null, 0, null, {}, { stay: true });
+    p = mk.advance(show, p, 2000, null, {}, { stay: true });
+    p = mk.advance(show, p, 23000, null, {}, { stay: true });
+    assert.ok(p.spent && !p.over);
+    const late = { ...show, beats: [...show.beats, { n: 1, say: "And here.", marks: [] }] };
+    assert.equal(mk.advance(late, p, 24000, null, {}, { stay: true }).index, 1);
 });

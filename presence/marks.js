@@ -310,8 +310,12 @@ function advance(show, play, now, pointer, resolved, opts) {
         return Object.assign(p, { index: p.index + 1, since: now, entered: false, doneAt: 0, spent: false });
     if (beatAt(show, p.index + 1) && beatAt(show, p.index + 1).lazy)
         p.need = p.index + 1;
-    if (now - p.doneAt >= stall)
-        p.over = true;
+    if (now - p.doneAt >= stall) {
+        if (opts.stay)
+            p.spent = true;
+        else
+            p.over = true;
+    }
     return p;
 }
 
@@ -401,8 +405,15 @@ function labelBox(mark, screen) {
     return { x: at.x, y: at.y, w: w, h: h };
 }
 
+function marksOn(marks, screen, screens) {
+    return (marks || []).filter(m => {
+        const at = screenOf(centre(m.box), screens);
+        return !!at && at.x === screen.x && at.y === screen.y;
+    });
+}
+
 function closeSpot(marks, size, screen) {
-    const on = (marks || []).filter(m => m.box && inside(centre(m.box), { x: 0, y: 0, w: screen.w, h: screen.h }));
+    const on = (marks || []).filter(m => !!m.box);
     if (!on.length)
         return null;
     const taken = on.map(m => m.kind === "label" ? labelBox(m, screen) : clearOf(m.box));
