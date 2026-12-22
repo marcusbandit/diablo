@@ -216,9 +216,9 @@ def main(argv=None):
             results.append(row(name, rows))
             print(json.dumps(results[-1]), flush=True)
     theirs, lent = spoken_by(voices.STRANGERS, voices.LEARNED + voices.SAYS), []
-    for at, clip in enumerate((backs or stops) * 4):
+    for at, clip in enumerate((backs or stops) * 8):
         his, other = (room.at_level(sound, rng.uniform(*LEVEL_DB)) for sound in (clip if args.kept else walls(rng)(clip), walls(rng)(theirs(rng))))
-        lent.append(run.and_then(rng, voices.replies(rng, (voices.HIM, voices.HER)[at % 2]), his, other, *tools, wary=at % 4 > 1))
+        lent.append(run.and_then(rng, voices.replies(rng, (voices.HIM, voices.HER)[at % 2]), his, other, *tools, wary=at % 4 > 1, theirs_first=at % 8 > 3))
     results.append({"kind": "a word of his, then somebody else", "tries": len(lent), "stops": sum(each["stops"] for each in lent)})
     wrong += results[-1]["stops"]
     print(json.dumps(results[-1]), flush=True)

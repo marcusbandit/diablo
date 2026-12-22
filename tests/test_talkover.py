@@ -177,6 +177,35 @@ class TestWatch(unittest.TestCase):
                                 whats = self.whats([(1.0, 0), (0.64, HIM), (gap, 0), (3.0, THEM), (2.0, 0)], said=said, voice=self.mixed(his, theirs), lately=lately and dict(lately))
                                 self.assertNotIn(talkover.CUT, whats)
 
+    def test_words_of_somebody_else_before_a_yeah_of_his_are_not_his(self):
+        def said(clip):
+            theirs, his = np.any(np.isclose(clip, THEM)), np.any(clip > 0.4)
+            return "Close the bridge. Yeah." if theirs and his else "Close the bridge." if theirs else "Yeah."
+
+        for lately in (None, {"others": 0.0}):
+            for his in (0.36, 0.5, 0.62):
+                for theirs in (0.0, 0.05, 0.12, 0.17):
+                    for spoken in (0.48, 0.64, 0.8):
+                        for gap in (0.24, 0.32, 0.4, 0.48, 0.6, 1.0):
+                            with self.subTest(his=his, theirs=theirs, spoken=spoken, gap=gap, lately=lately):
+                                whats = self.whats([(1.0, 0), (spoken, THEM), (gap, 0), (0.64, HIM), (3.0, 0)], said=said, voice=self.mixed(his, theirs), lately=lately and dict(lately))
+                                self.assertNotIn(talkover.CUT, whats)
+
+    def test_his_words_count_after_somebody_else_said_theirs(self):
+        said = lambda clip: "Close the bridge. Turn the lamp off." if np.any(np.isclose(clip, THEM)) else "Turn the lamp off."
+        for lately in (None, {"others": 0.0}):
+            with self.subTest(lately=lately):
+                self.assertEqual(self.whats([(1.0, 0), (0.64, THEM), (0.32, 0), (3.0, HIM)], said=said, voice=self.mixed(0.62, 0.05), lately=lately and dict(lately))[-1], talkover.CUT)
+
+    def test_a_dip_is_judged_in_parts_from_pause_to_pause(self):
+        chunk = lambda n: np.full(talkover.FRAME, float(n), dtype=np.float32)
+        said = [(chunk(n), speech) for n, speech in enumerate([False] * 3 + [True] * 10 + [False] * 5 + [True] * 4 + [False] * 8 + [True] * 6 + [False])]
+        found = talkover.parts(said)
+        self.assertEqual([part.begin for part in found], [2, 29])
+        self.assertEqual([round(part.spoken_s / talkover.STEP_S) for part in found], [14, 6])
+        self.assertEqual(sorted(set(found[0].voiced)), [2.0, *map(float, range(3, 14)), *map(float, range(17, 23))])
+        self.assertEqual(sorted(set(found[1].voiced)), [float(n) for n in range(29, 37)])
+
     def test_his_own_line_with_a_pause_in_it_still_stops_him(self):
         for lately in (None, {"others": 0.0}):
             for gap in (0.24, 0.32, 0.4):

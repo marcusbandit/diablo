@@ -16,6 +16,7 @@ REPLY_S = 15.0
 AFTER_S = 4.0
 TAIL_S = 0.35
 ANSWER = "answer"
+VOICE_S = 0.05
 
 
 class Clock:
@@ -39,20 +40,25 @@ class NoGate:
 
 class Looks:
     """The looks of a watch, each due after as long as it took on the desk box: the work is done at once, and the
-    answer handed over late. delay(read) is how long, by whether the words were read or only the voice was heard."""
+    answer handed over late. delay(read) is how long, by whether the words were read or only the voice was heard, and each
+    time a voice was heard after the first takes VOICE_S more."""
 
-    def __init__(self, delay, read):
-        self.delay, self._read, self.answer, self.due = delay, read, None, 0.0
-        self.count = self.reads = 0
+    def __init__(self, delay, read, voice):
+        self.delay, self._read, self._voice, self.answer, self.due = delay, read, voice, None, 0.0
+        self.count = self.reads = self.heard = 0
+
+    def voice(self, clip):
+        self.heard += 1
+        return self._voice(clip)
 
     def read(self, clip):
         self.reads += 1
         return self._read(clip)
 
     def start(self, look, stamp):
-        self.count, before = self.count + 1, self.reads
+        self.count, before, self.heard = self.count + 1, self.reads, 0
         self.answer = look()
-        self.due = stamp + self.delay(self.reads > before)
+        self.due = stamp + self.delay(self.reads > before) + VOICE_S * max(0, self.heard - 1)
 
     def take(self, stamp):
         if self.answer is None or stamp < self.due:
@@ -115,7 +121,7 @@ def play(replies, near, vad, voice, read, ir, delay, seconds=None, media=None, m
     clock = Clock()
     player, path = Player(clock, replies), MicPath(ir, floor_db=floor_db, seed=seed, bend=bend)
     path.learn(np.concatenate([line["audio"] for line in reversed(earlier or replies)]))
-    looks = Looks(delay, read)
+    looks = Looks(delay, read, voice)
     events, leads, heard, spoke = [], [], {"over": 0.0, "off_guard": 0.0, "after": 0.0}, -1.0
     device = np.zeros(int(DEVICE_S * RATE), dtype=np.float32)
     watch, since, watches, over = None, 0.0, 0, None
@@ -149,7 +155,7 @@ def play(replies, near, vad, voice, read, ir, delay, seconds=None, media=None, m
             watch = over = None
         if talking and watch is None:
             looks.take(float("inf"))
-            watch, since, watches = make(vad, voice, looks.read, line=player.line, looks=looks, lately={"others": stamp} if wary else {}), stamp, watches + 1
+            watch, since, watches = make(vad, looks.voice, looks.read, line=player.line, looks=looks, lately={"others": stamp} if wary else {}), stamp, watches + 1
         if watch is None:
             continue
         usable = cleaned or not gated

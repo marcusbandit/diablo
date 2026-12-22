@@ -82,11 +82,30 @@ def level_db(audio):
 
 
 class Answer:
-    """What a look at the speech so far came to. voice is HIS, OTHER or None when it cannot be told, both the score of
-    a stop together with the one just before."""
+    """What a look at the speech so far came to. voice is HIS, OTHER or None when it cannot be told, spoken_s how much
+    speech that was told from, both the score of a stop together with the one just before."""
 
-    def __init__(self, voice=None, score=None, text="", upto=0.0, both=None):
-        self.voice, self.score, self.text, self.upto, self.both = voice, score, text, upto, both
+    def __init__(self, voice=None, score=None, text="", upto=0.0, spoken_s=0.0, both=None):
+        self.voice, self.score, self.text, self.upto, self.spoken_s, self.both = voice, score, text, upto, spoken_s, both
+
+
+class Part:
+    """What was said between two pauses: from which chunk of the dip, how much of it is speech, and the speech itself."""
+
+    def __init__(self, begin, spoken_s, voiced):
+        self.begin, self.spoken_s, self.voiced = begin, spoken_s, voiced
+
+
+def parts(said):
+    """The parts of a dip, given as chunks each with whether it is speech. A moment on either side of speech belongs to it."""
+    begins, quiet = [], None
+    for n, (_, speech) in enumerate(said):
+        if speech and (quiet is None or quiet * STEP_S >= PAUSE_S):
+            begins.append(max(0, n - 1))
+        quiet = 0 if speech else None if quiet is None else quiet + 1
+    near = [any(speech for _, speech in said[max(0, n - 1):n + 2]) for n in range(len(said))]
+    return [Part(begin, sum(speech for _, speech in said[begin:end]) * STEP_S, np.concatenate([said[n][0] for n in range(begin, end) if near[n]]))
+            for begin, end in zip(begins, [*begins[1:], len(said)])]
 
 
 class Before:
@@ -271,37 +290,39 @@ class Watch:
 
     def _ask(self, at):
         said = self.clip[self.first:]
-        clip = np.concatenate([chunk for chunk, _ in said])
-        voiced, since, quiet = [], 0, 0
-        for n, (chunk, speech) in enumerate(said):
-            if speech and quiet * STEP_S >= PAUSE_S:
-                since = max(0, len(voiced) - 1)
-            quiet = 0 if speech else quiet + 1
-            if any(speech for _, speech in said[max(0, n - 1):n + 2]):
-                voiced.append(chunk)
-        since = max(since, len(voiced) - int(TAIL_S / STEP_S))
-        tail = np.concatenate(voiced[since:]) if since else None
-        self.voiced = voiced = np.concatenate(voiced)
-        spoken = self.spoken * STEP_S
+        clip, heard = np.concatenate([chunk for chunk, _ in said]), parts(said)
+        self.voiced = np.concatenate([part.voiced for part in heard])
         before = self.before if self.before is not None and at - self.before.at <= AGAIN_S else None
         self.asked, self.covered, self.busy = at, self.spoken, True
-        self.heard_s, self.near = spoken, self.line()
-        self.looks.start(lambda: self._look(clip, voiced, spoken, at, before, tail), at)
+        self.heard_s, self.near = self.spoken * STEP_S, self.line()
+        self.looks.start(lambda: self._look(clip, heard, at, before), at)
 
-    def _look(self, clip, voiced, spoken_s, at, before=None, tail=None):
+    def _look(self, clip, heard, at, before=None):
         """Whose voice is told from the speech alone: the silence round a word makes anybody's voice less their own. Two may
-        talk in one dip, a "yeah" of his and then somebody's answer, so the tail, what came since the last pause and no more
-        than the last TAIL_S, has to sound like him by itself too, or nothing counts yet."""
+        talk in one dip, a "yeah" of his and somebody's answer or the other way round, and the two together sound enough like
+        him. So the last part has to sound like him by itself, and what counts begins after the last part that does not."""
         if self.away():
             return Answer(OTHER, None, "", at)
-        score = self.voice(voiced[-int(VOICE_S * RATE):])
+        score, spoken_s = self._score(heard), sum(part.spoken_s for part in heard)
         voice = whose(score, spoken_s, sure=self.wary)
-        if tail is not None and voice != OTHER:
-            own = self.voice(tail)
-            if own is None or own < STOP_BAR:
-                return Answer(None, own, "", at)
-        both = self.voice(np.concatenate([before.voiced, voiced])[-int(VOICE_S * RATE):]) if before is not None and voice is None else None
-        return Answer(voice, score, self.read(clip) if voice != OTHER else "", at, both)
+        if voice == OTHER:
+            return Answer(OTHER, score, "", at, spoken_s)
+        tail = heard[-1].voiced[-int(TAIL_S * RATE):]
+        if (len(heard) > 1 or len(tail) < len(heard[-1].voiced)) and not self._like_him(tail):
+            return Answer(None, score, "", at, spoken_s)
+        since = next((n for n in range(len(heard) - 1, 0, -1) if not self._like_him(heard[n - 1].voiced)), 0)
+        if since:
+            score, spoken_s, clip, before = self._score(heard[since:]), sum(part.spoken_s for part in heard[since:]), clip[heard[since].begin * FRAME:], None
+            voice = whose(score, spoken_s, sure=self.wary)
+        both = self._score([before, *heard]) if before is not None and voice is None else None
+        return Answer(voice, score, self.read(clip) if voice != OTHER else "", at, spoken_s, both)
+
+    def _score(self, heard):
+        return self.voice(np.concatenate([part.voiced for part in heard])[-int(VOICE_S * RATE):])
+
+    def _like_him(self, voiced):
+        score = self.voice(voiced[-int(VOICE_S * RATE):])
+        return score is not None and score >= STOP_BAR
 
     def _judge(self, answer):
         if answer.voice == OTHER:
@@ -312,7 +333,7 @@ class Watch:
         said = words.kind(answer.text, self.near)
         if answer.voice != HIS or said not in (words.STOP, words.WORDS):
             return self._stops(answer)
-        if said == words.WORDS and self.heard_s < SPOKEN_S:
+        if said == words.WORDS and answer.spoken_s < SPOKEN_S:
             return None
         self.why = said
         return CUT
