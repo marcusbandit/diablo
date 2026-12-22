@@ -2,7 +2,6 @@
 
 from ..connections.words import PROBLEMS as LINK_PROBLEMS
 
-SETTINGS = {"calendar.connector": "off"}
 PROBLEMS = {
     **LINK_PROBLEMS,
     "missing": "That account is gone.",
