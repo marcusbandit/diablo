@@ -20,6 +20,8 @@ PART = Part(
         "card question": "...duereminders:card_question",
         "question": "...duereminders:on_question",
         "action reminder": "...duereminders:answer",
+        "action schedule": ".cards:take",
+        "own card": ".cards:own",
         "reminders ahead": "...modules.reminders:_upcoming",
         "reply awaited": "...duereminders:waits_for_reply",
     },
@@ -34,5 +36,5 @@ PART = Part(
         Row("upcoming.enabled", "speaks", "Mentions what is coming up"),
     ),
     keys=("reminders",),
-    replies=(Reply(".said:reminded", 30),),
+    replies=(Reply(".said:reminded", 30), Reply(".said:carded", 55)),
 )

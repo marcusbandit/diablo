@@ -37,7 +37,8 @@ async def offered(line):
 async def _offered(line):
     found = proactive.pending_offer()
     if found is None or not questions.theirs(found, line.to) or \
-            any(questions.stamp(q) > questions.stamp(found) for q in answering.open_in(brains.MAIN) if questions.theirs(q, line.to)):
+            any(questions.stamp(q) > questions.stamp(found) for q in answering.open_in(brains.MAIN) if questions.theirs(q, line.to)) or \
+            answering.newer_card(found, line.to):
         return None
     out = await line.settle(found, proactive.reply_for(found, line.text))
     if out is None:

@@ -15,4 +15,10 @@ TOOLS = (
          busy="changing a reminder", refreshes="reminders", order=690),
     Tool(name="cancel_reminder", run="...modules.reminders:call", label="reminders", private=False, locked=False, loaded=0,
          busy="cancelling a reminder", refreshes="reminders", order=700),
+    Tool(name="schedule_work", run=".scheduling:tool", label="schedules", private=False, locked=False, loaded=0,
+         busy="scheduling", order=701),
+    Tool(name="list_schedules", run=".scheduling:tool", label="schedules", private=True, locked=True, loaded=0,
+         busy="checking schedules", order=702),
+    Tool(name="change_schedule", run=".scheduling:tool", label="schedules", private=False, locked=False, loaded=0,
+         busy="changing a schedule", order=703),
 )
