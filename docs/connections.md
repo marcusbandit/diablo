@@ -93,6 +93,7 @@ server, registers itself there, and gives him the page to open. Nothing is kept 
 - A call has 25 seconds, or 8 in a spoken turn, for everything together: the lookup of the name, the handshake, each header
   and the answer (`hub/webline.py`).
 - After two failures in a row a server rests for a minute, and calls end at once.
+- A standing order can look at a tool he always allows every so often, with no turn (docs/orders.md, `looking.py`).
 - A loop looks at every server each half hour, and every five minutes while one is down.
 - A program starts with its first call and ends after ten idle minutes. One that stops reading, or says
   nothing until a call runs out of time, is ended and starts again with the next call. One that is

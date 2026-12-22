@@ -35,3 +35,5 @@ def seed():
     for before, address, title in ((93000, "https://garden.example.com/", "Garden club"), (7600, "https://swim.example.com/opening-hours", "Opening hours"),
                                    (420, "https://trains.example.com/times", "Departures from the central station, platforms and delays")):
         store.opened("main", address, title, now - before)
+    store.add_yes("q-fake-yes", "main", "a-sum", "garden.example.com", "Cancel plan")
+    store.use("q-fake-yes")

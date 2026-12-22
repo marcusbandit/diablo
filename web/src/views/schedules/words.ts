@@ -105,6 +105,17 @@ export const WORDS = {
     try: "Run on {what}",
     off: "Switched off",
   },
+  look: {
+    tool: "Tool",
+    every: "Check every",
+    minutes: "{count} minutes",
+    hour: "Hour",
+    hours: "{count} hours",
+    day: "Day",
+    changed: "Also when something changes",
+    today: "{count} of {cap} checks today",
+    failed: "Check failed: {why}",
+  },
   repeats: {
     none: "Once",
     hourly: "Every hour",
