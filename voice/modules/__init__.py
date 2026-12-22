@@ -1,7 +1,7 @@
 """The desk's modules: what each one needs, and whether it is on (docs/platform.md, Desk modules).
 
-Each one is a file in this folder that says ID, TITLE and NEEDS, and start(ctx) and stop() when it has something to
-run; adding the file adds the module. It is on when [modules] in config.toml does not switch it off and everything it
+Each one is a file in this folder, or the desk.py of a folder at the top of the checkout, that says ID, TITLE and NEEDS,
+and start(ctx) and stop() when it has something to run; adding the file adds the module, and deleting the folder takes it out. It is on when [modules] in config.toml does not switch it off and everything it
 needs is there. The file is light: what it stands for is loaded when it starts or is first used, so a module that is
 off is never imported and starts no thread. The state is read once, when a program starts.
 
@@ -10,15 +10,19 @@ off is never imported and starts no thread. The state is read once, when a progr
 
 import functools
 import importlib
+import importlib.util
 import logging
 import pkgutil
 import threading
 import types
+from pathlib import Path
 
 from .. import need as needs
 
 log = logging.getLogger("diablo.modules")
 
+ROOT = Path(__file__).resolve().parents[2]
+MANIFEST = "desk.py"
 OFF = ("0", "off", "false", "no")
 _lock = threading.Lock()
 
@@ -33,14 +37,29 @@ class Later:
         return getattr(importlib.import_module(f"voice.{self._name}"), name)
 
 
+def _load(path):
+    """A folder's manifest, by its place: the folder itself need not be a package."""
+    spec = importlib.util.spec_from_file_location(f"diablo_desk_{path.parent.name}", path)
+    manifest = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(manifest)
+    return manifest
+
+
 @functools.cache
 def found():
-    """Every module by its id, in the order of their titles."""
+    """Every module by its id, in the order of their titles. A folder whose desk.py does not load is left out."""
     seen = {}
     for entry in pkgutil.iter_modules(__path__):
         if entry.name.startswith("_"):
             continue
         manifest = importlib.import_module(f"{__name__}.{entry.name}")
+        seen[manifest.ID] = manifest
+    for path in sorted(ROOT.glob(f"*/{MANIFEST}")):
+        try:
+            manifest = _load(path)
+        except Exception:
+            log.exception("%s/%s does not load", path.parent.name, MANIFEST)
+            continue
         seen[manifest.ID] = manifest
     return dict(sorted(seen.items(), key=lambda pair: pair[1].TITLE))
 
@@ -97,6 +116,23 @@ def on(mid):
 def switched_off(mid):
     """Whether he turned it off himself, whatever it needs."""
     return not enabled(mid, _config())
+
+
+def units(mid):
+    """The names of the services a module brings."""
+    return tuple(one if isinstance(one, str) else one.name for one in getattr(found()[mid], "UNITS", ()))
+
+
+def line(text):
+    """What the first module that takes a spoken line for itself made of it (its LINE, "file:function" in voice/), or None."""
+    for mid, manifest in found().items():
+        ref = getattr(manifest, "LINE", "")
+        if ref and on(mid):
+            name, _, function = ref.partition(":")
+            answer = getattr(Later(name), function)(text)
+            if answer is not None:
+                return answer
+    return None
 
 
 def start(cfg):

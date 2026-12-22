@@ -1,6 +1,8 @@
 """The desk's modules: found by looking, on when nothing is missing and he has not switched them off."""
 
 import io
+import json
+import shutil
 import subprocess
 import sys
 import textwrap
@@ -34,6 +36,91 @@ def test_every_module_says_what_it_is():
         assert manifest.ID == mid and manifest.TITLE and isinstance(manifest.NEEDS, tuple)
         assert all(need.says(one) for one in manifest.NEEDS), mid
     assert {"live", "hands", "dictation", "nearmiss"} <= set(modules.found())
+
+
+FOLDERS = ("accent", "camera", "people", "presence", "pushup", "room", "vision")
+
+
+def test_a_folder_brings_its_module_and_its_services():
+    from deploy import services
+
+    assert {path.parent.name for path in ROOT.glob("*/desk.py")} == set(FOLDERS) <= set(modules.found())
+    assert modules.units("people") == ("diablo-people-scan",) and modules.units("pushup") == ("pushup",)
+    assert {"diablo-camera", "diablo-vision", "diablo-accent", "diablo-presence", "diablo-ears"} <= {one.name for one in services.every()}
+
+
+@pytest.fixture(scope="module")
+def checkout(tmp_path_factory):
+    where = tmp_path_factory.mktemp("checkout")
+    for name in ("deploy", "hub", "voice", *FOLDERS):
+        shutil.copytree(ROOT / name, where / name, ignore=shutil.ignore_patterns("__pycache__", "node_modules", "*.png", "*.ttf", "*.onnx"))
+    return where
+
+
+WITHOUT = """
+    import json
+    from deploy import services
+    from deploy.setup import steps, wizard
+    from voice import ears, modules, presence, snapshot, tour
+    from types import SimpleNamespace
+    ctx = SimpleNamespace(voice_settings=lambda: {})
+    print(json.dumps({"modules": sorted(modules.found()), "on": sorted(mid for mid in modules.found() if modules.on(mid)),
+                      "units": sorted(services.units()), "offered": sorted(mid for mid in modules.found() if steps.offers(ctx, mid)),
+                      "line": ears.modules.line("pause"), "card": bool(presence.show("Hello"))}))
+"""
+
+
+@pytest.mark.parametrize("gone", FOLDERS)
+def test_any_folder_can_go(checkout, tmp_path, gone):
+    away = tmp_path / gone
+    shutil.move(checkout / gone, away)
+    try:
+        ran = python(tmp_path, "", WITHOUT, checkout)
+    finally:
+        shutil.move(away, checkout / gone)
+    assert "Traceback" not in ran.stderr, ran.stderr
+    found = json.loads(ran.stdout.strip().splitlines()[-1])
+    assert set(modules.found()) - set(found["modules"]) == {gone} and gone not in found["offered"]
+    assert {"diablo-ears.service", "diablo-pool.service"} <= set(found["units"])
+    assert not {f"{name}.service" for name in modules.units(gone)} & set(found["units"])
+    assert found["line"] is None and found["card"]
+
+
+def test_a_new_folder_is_all_it_takes(checkout, tmp_path):
+    made = checkout / "kettle"
+    made.mkdir()
+    (made / "desk.py").write_text('ID = "kettle"\nTITLE = "Kettle"\nNEEDS = ()\nUNITS = ("kettle",)\n')
+    broken = checkout / "teapot"
+    broken.mkdir()
+    (broken / "desk.py").write_text("import no_such_module\n")
+    try:
+        ran = python(tmp_path, "", WITHOUT, checkout)
+    finally:
+        shutil.rmtree(made)
+        shutil.rmtree(broken)
+    found = json.loads(ran.stdout.strip().splitlines()[-1])
+    assert "kettle" in found["on"] and "teapot" not in found["modules"] and "live" in found["modules"]
+
+
+def test_the_null_overlay_keeps_no_cards(monkeypatch, tmp_path):
+    from voice import presence
+
+    monkeypatch.setattr(presence, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(presence, "FILE", tmp_path / "presence.json")
+    monkeypatch.setattr(modules, "on", lambda mid: mid != "presence")
+    assert presence.show("Hello") and not presence.FILE.exists()
+    monkeypatch.setattr(modules, "on", lambda mid: True)
+    assert presence.show("Hello") and presence.FILE.exists()
+
+
+def test_the_card_takes_a_line_only_while_push_ups_are_on(monkeypatch):
+    from voice import workcard
+
+    monkeypatch.setattr(workcard, "handle", lambda text: ("Paused.", {"cmd": text}))
+    monkeypatch.setattr(modules, "on", lambda mid: mid == "pushup")
+    assert modules.line("pause") == ("Paused.", {"cmd": "pause"})
+    monkeypatch.setattr(modules, "on", lambda mid: mid != "pushup")
+    assert modules.line("pause") is None
 
 
 def test_a_full_desk_has_the_ears_modules_on(desk):
@@ -112,18 +199,22 @@ def test_a_module_that_fails_leaves_the_rest_alone(monkeypatch):
     assert modules.start({"n": 3}) == {"works": 3}
 
 
-def ears_with(tmp_path, config, code):
-    """What code prints in a fresh python whose config.toml is config."""
+def python(tmp_path, config, code, folder=ROOT):
+    """A fresh python in folder that ran code, with config as its config.toml."""
     pytest.importorskip("httpx")
     (tmp_path / ".config/diablo").mkdir(parents=True)
     (tmp_path / ".config/diablo/config.toml").write_text(config)
-    ran = subprocess.run([sys.executable, "-c", textwrap.dedent(code)], cwd=ROOT, capture_output=True, text=True, timeout=120,
+    ran = subprocess.run([sys.executable, "-c", textwrap.dedent(code)], cwd=folder, capture_output=True, text=True, timeout=120,
                          env={"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "DIABLO_LOCAL_ENV": "/nonexistent",
                               "HYPRLAND_INSTANCE_SIGNATURE": "x"})
     if ran.returncode and "ModuleNotFoundError" in ran.stderr:
         pytest.skip(ran.stderr.strip().splitlines()[-1])
     assert ran.returncode == 0, ran.stderr
-    return ran.stdout.split()
+    return ran
+
+
+def ears_with(tmp_path, config, code):
+    return python(tmp_path, config, code).stdout.split()
 
 
 ASK = """
@@ -172,9 +263,12 @@ def test_setup_lists_the_desk_below_the_hub(monkeypatch, tmp_path):
         out = io.StringIO()
         ctx = types.SimpleNamespace(ui=Console(out=out, inp=io.StringIO(), answers={}, color=False), api=lambda *a: None,
                                     plays=lambda *roles: role in roles,
-                                    voice_config=lambda: types.SimpleNamespace(data={"modules": {"nearmiss": False}}))
+                                    voice_settings=lambda: {"modules": {"nearmiss": False, "room": False, "people": False}},
+                                    sys=types.SimpleNamespace(run=lambda argv, **_: types.SimpleNamespace(
+                                        out="active" if argv[-1] in ("room", "diablo-people-scan.timer", "diablo-camera") else "inactive")))
         return wizard.components(ctx), out.getvalue()
 
     code, said = listed("desktop")
     assert code == 1 and "What this desk runs" in said and "Near misses of the name: switched off" in said
+    assert "disable --now room`" in said and "disable --now diablo-people-scan.timer`" in said and "diablo-camera" not in said
     assert "What this desk runs" not in listed("hub")[1]

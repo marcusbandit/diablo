@@ -28,7 +28,8 @@ Set `DIABLO_REPO_DIR` on a box where agents also work in other checkouts, so an 
 worktree still points the units at the checkout that stays.
 
 The unit files are written from one table, `deploy/services/table.py`: what each service is, the
-command it runs, what it needs, the box it belongs on and the script that installs it.
+command it runs, what it needs, the box it belongs on and the script that installs it. The rows of a folder
+that is a module of the desk, such as `camera/`, are in its `desk.py` (docs/platform.md, Desk modules).
 `python3 -m deploy.services` prints it. After a change to the table, `python3 -m deploy.services --write`
 writes the files in `deploy/` again, and tests/test_service_units.py holds the two together.
 `deploy/services/systemd.py` is how Linux keeps a service running; `launchd.py` and `windows.py` have

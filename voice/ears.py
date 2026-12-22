@@ -38,7 +38,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 
-from . import burst, captions, caught, chime, clips, commands, deskmode, duck, echo, tour, ears_api, endturn, feedback, floor, goeson, hubaway, hubclient, jevfast, kokoro, modules, mouth, ownsound, ownvoice, panel, phrases, platform, practice, presence, quick, recordings, workcard, speakers, stt, surroundings, timeline, tls, voiceid, wake, window
+from . import burst, captions, caught, chime, clips, commands, deskmode, duck, echo, tour, ears_api, endturn, feedback, floor, goeson, hubaway, hubclient, jevfast, kokoro, modules, mouth, ownsound, ownvoice, panel, phrases, platform, practice, presence, quick, recordings, speakers, stt, surroundings, timeline, tls, voiceid, wake, window
 from . import spoken as kept
 from . import livewords, visuals, whole
 from . import state as vstate
@@ -1653,7 +1653,7 @@ def keep_unpasted(cfg, text, what):
 def card_line(text, tl):
     """A command for the workout card on screen ("start the timer", "snooze this"): carried out at
     once, with the words to say, or None when no card is up or the line is not one."""
-    card = workcard.handle(text)
+    card = modules.line(text)
     if card is None:
         return None
     words, answer = card

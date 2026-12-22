@@ -27,6 +27,7 @@ TEXT = {
     "components.on": "{title}",
     "components.off": "{title}: switched off",
     "components.needs": "{title}: needs {needs}",
+    "components.still_runs": "{unit} still runs. Stop it with `systemctl --user disable --now {unit}`.",
     "components.unreachable": "The hub did not answer, so its parts cannot be listed. Check that it runs with `diablo setup hub`.",
     "stopped": "Setup paused. Everything finished so far is saved.",
     "saved_env": "Saved {keys} to {path}.",

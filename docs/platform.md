@@ -138,13 +138,16 @@ themselves. A file that only asks the seam is not listed.
 | Notifications | `notify` | `notify-send`; room asks the session bus itself with `gdbus` | voice/platform/linux_hyprland.py, room/room/daemon.py |
 | Launching apps and links | `launch` | `.desktop` entries for the app index, `xdg-open` for links and files, the launcher key for apps | voice/apps.py, voice/hands.py, voice/window.py, voice/platform/linux_hyprland.py, deploy/setup/steps.py, presence/CardActions.qml and the other cards that open a link |
 | Overlay | `overlay` | Quickshell (presence/), Gtk4LayerShell (presence/webcard.py, pushup/pushup_ui.py) | presence/, pushup/pushup_ui.py |
-| Services | `services` | systemd user units written from deploy/services/table.py by deploy/services/systemd.py, with launchd and Windows as stubs beside it; `systemctl --user` | deploy/services/, deploy/*.service, deploy/*.timer, deploy/*-install.sh, voice/ears.py, voice/apps.py, pushup/install.sh, room/install.sh |
+| Services | `services` | systemd user units written from deploy/services/table.py and the modules' desk.py by deploy/services/systemd.py, with launchd and Windows as stubs beside it; `systemctl --user` | deploy/services/, deploy/*.service, deploy/*.timer, deploy/*-install.sh, voice/ears.py, voice/apps.py, pushup/install.sh, room/install.sh |
 | Terminal | `terminal` | `tmux` for the pool panel, `kitty` and `foot` for windows he opens | pool/panel.py, voice/apps.py, presence/terminal.py, deploy/tmux-start.sh, deploy/stagehand.sh |
 | Local IPC | `ipc` | one mailbox per path in ~/.local/state/diablo: a unix socket at `<path>.sock` and the named pipe at the path (voice/platform/mailbox.py) | hub/agent.py over ssh, deploy/oc-fast.sh, deploy/oc-think.sh, deploy/diablos.sh, all four still on the pipe |
 | Camera | `camera` | V4L2, one process that owns the webcam | camera/server.py |
 
+The overlay is `presence/`, with a null overlay beside it: `overlay.draws()` says whether anything shows the cards that
+voice/presence.py keeps, and `overlay.boxes()` where it draws. The orb's program reads its files and its socket itself.
+
 The voice side's protocols in voice/platform/base.py cover audio, mixer, windows, input, capture,
-OCR, accessibility, clipboard, media, lock, idle, notify, launch and IPC. Overlay, services, terminal
+OCR, accessibility, clipboard, media, lock, idle, notify, launch, IPC and overlay. Services, terminal
 and camera get theirs when their step in #882 moves them.
 
 ## Adapter rules
@@ -161,9 +164,10 @@ and camera get theirs when their step in #882 moves them.
 
 ## Desk modules
 
-The hub's components (docs/components.md) are the model. A desk module is a light file in `voice/modules/`
-that can be switched off; the registry (`voice/modules/__init__.py`) finds the files by looking, so adding one adds
-the module:
+The hub's components (docs/components.md) are the model. A desk module can be switched off, and it says what it
+is in one light file: a file of `voice/modules/` for a part of the ears, or `desk.py` in a folder at the top of the
+checkout. The registry (`voice/modules/__init__.py`) finds them by looking, so adding the file adds the module and
+deleting the folder takes it out:
 
 - `ID`: short name, used in config and in reports.
 - `TITLE`: shown in `diablo setup components` and the app.
@@ -174,10 +178,13 @@ the module:
 - `SKILLS`: the voice skills it adds, each a name, a schema and a `run(args, ctx)` that returns
   `(ok, why)`, the shape the functions in voice/apps.py have.
 - `VERBS`: the calls the hub may make into it over the desk entry point, each with its arguments.
-- `UNITS`: the service units it brings (deploy/*.service), installed only while it is on.
+- `UNITS`: the services it brings, each a `Service` that deploy/services writes its unit from, or only the name of one
+  the folder installs itself. `diablo setup` offers them only while the module is not switched off.
+- `LINE`: `file:function` in voice/ that takes a spoken line for itself and answers None to the rest, as the workout
+  card does.
 - `start(ctx)` and `stop()`: begin and end its loops; both safe to call twice. `ctx.cfg` is the voice config.
 
-`SKILLS`, `VERBS` and `UNITS` have no reader yet; a module that needs none of them leaves them out.
+`SKILLS` and `VERBS` have no reader yet. A module leaves out what it does not use.
 
 On and off live under `[modules]` in `~/.config/diablo/config.toml`:
 
@@ -194,6 +201,13 @@ module stands for is loaded when it starts or is first used, so one that is off 
 | `hands` | windows, input | `diablo-hands` refuses, whatever the needs say; it reads the switch on every call |
 | `dictation` | gvoice's token | nobody watches gvoice, so a name in a dictated sentence can wake him |
 | `nearmiss` | nothing | no clip is kept and none is offered for judging; those already kept stay until it is on again |
+| `presence` | windows, Quickshell | the null overlay: no card is kept for anybody to draw |
+| `pushup` | its command installed | the workout card takes no spoken line |
+| `room` | windows, its command installed | setup does not offer it |
+| `people`, `camera`, `vision`, `accent` | their install script run here | setup does not offer it |
+
+Switching a module off never stops a service that already runs. `diablo setup components` names it, with the command
+that does. After deleting a folder that brings `Service` rows, delete its files in deploy/ too.
 
 Streamer mode's watch on OBS (`voice/onair.py`) and the look the goals take (`voice/quiet.py probe`) are not modules:
 the first keeps private things off a stream, and the second carries whether he is on a call or dictating.

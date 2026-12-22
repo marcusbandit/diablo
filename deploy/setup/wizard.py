@@ -6,6 +6,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from .. import services
 from . import steps
 from .context import Context, Paths
 from .state import DONE, ELSEWHERE, FAILED, OPEN, PARTIAL, SKIPPED
@@ -122,17 +123,20 @@ def components(ctx):
         return hub_components(ctx)
     found = hub_components(ctx)
     ctx.ui.title(t("components.desk_title"))
-    for row in desk_modules(ctx).values():
-        component_line(ctx.ui, row)
-    return found
-
-
-def desk_modules(ctx):
     from voice import modules
     from voice.config import DEFAULTS
 
-    mine = ctx.voice_config()
-    return modules.states({**DEFAULTS, **(mine.data if mine else {})})
+    for row in modules.states({**DEFAULTS, **ctx.voice_settings()}).values():
+        component_line(ctx.ui, row)
+        for unit in () if row["enabled"] else running(ctx, modules.units(row["id"])):
+            ctx.ui.warn(t("components.still_runs", unit=unit))
+    return found
+
+
+def running(ctx, names):
+    """Those services, or their timers, that this box still runs."""
+    keeper = services.manager()
+    return [unit for name in names for unit in (name, f"{name}.timer") if keeper.active(ctx.sys.run, unit)]
 
 
 def component_line(ui, row):

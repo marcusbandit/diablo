@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 
 DESKTOP, HUB, STANDBY, ANY = "desktop", "hub", "standby", "any"
 SETTINGS = "%h/.config/diablo/local.env"
+SHARE = "%h/.local/share"
 
 
 @dataclass(frozen=True, kw_only=True)

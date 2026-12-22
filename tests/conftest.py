@@ -253,6 +253,8 @@ def workout_card_off_the_desk(tmp_path, monkeypatch):
     and the test failed on the card's answer."""
     from voice import workcard
 
+    if not workcard.CARDCTL.exists():
+        return
     monkeypatch.setattr(workcard.ctl(), "CARD", tmp_path / "workout-card.json")
     monkeypatch.setattr(workcard.ctl(), "CONTROL", tmp_path / "workout-control")
 
