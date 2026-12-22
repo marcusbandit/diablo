@@ -1210,7 +1210,7 @@
   },
   {
    "name": "now",
-   "description": "Current date and time. With no place it is home time; with place it is the local time there, with weekday, date and zone. Use it for the time anywhere instead of working out an offset yourself.",
+   "description": "Current date and time. With no place it is home time; with place it is the local time there, with weekday, date and zone. Use it for the time anywhere instead of working out an offset.",
    "inputSchema": {
     "type": "object",
     "properties": {

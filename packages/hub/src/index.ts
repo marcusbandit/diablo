@@ -2,6 +2,7 @@ export * from "./types";
 export * from "./camera";
 export * from "./practice";
 export * from "./artifacts";
+export * from "./chats";
 export * from "./browser";
 export * from "./calendars";
 export * from "./connections";
