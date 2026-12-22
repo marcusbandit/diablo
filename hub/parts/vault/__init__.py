@@ -9,4 +9,5 @@ PART = Part(
         folder("DIABLO_BRAIN", "~/Obsidian/Agent"),
     ),
     tools=TOOLS,
+    charter=".charter:CHARTER",
 )

@@ -1,5 +1,5 @@
 from ... import fleet
-from ...part import Part, check, program
+from ...part import Pack, Part, check, program
 from .tools import TOOLS
 
 PART = Part(
@@ -11,6 +11,15 @@ PART = Part(
         program("ssh"),
     ),
     tools=TOOLS,
-    packs=("fleet",),
+    packs=(
+        Pack(
+            name="fleet",
+            what="his machines, shells, waking and shutting down, restarting yourself",
+            when="the line is about his computers or servers: whether one is up, waking, shutting down, running a command, or restarting Diablo",
+            tools=("fleet_power", "restart_self", "wake_*", "focus_window", "stage_window"),
+            text=".charter:FLEET",
+            order=100,
+        ),
+    ),
     doc="docs/components.md",
 )

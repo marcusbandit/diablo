@@ -5,7 +5,7 @@ import unittest
 import numpy as np
 from unittest import mock
 
-from hub import brains, jev, route
+from hub import brains, charter, jev, route
 from voice import commands, ears
 
 DESKTOP = {
@@ -351,7 +351,7 @@ class TestQueueOrBeside(unittest.TestCase):
         with mock.patch.object(brains, "executable", return_value="/bin/claude"), \
                 mock.patch.object(brains, "write_private"), mock.patch.object(brains, "mcp_config", return_value={}), \
                 mock.patch.object(brains.lockguard, "hook_settings", return_value="{}"), \
-                mock.patch.object(brains.charter, "charter", return_value=""), \
+                mock.patch.object(charter, "charter", return_value=""), \
                 mock.patch.object(brains.asyncio, "create_subprocess_exec", side_effect=spawn_proc):
             with self.assertRaises(RuntimeError):
                 asyncio.run(session.spawn("m", "low", "abc", fork=True))

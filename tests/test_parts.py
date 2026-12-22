@@ -21,27 +21,29 @@ sys.path.insert(0, str(ROOT))
 
 import partmap
 from hub import components, coretools, db, parts, standby, toolcall, tools
-from hub.part import Loop, Part, Tool
+from hub.part import Loop, Pack, Part, Tool
 
 HUB = ROOT / "hub"
 LEFT = {
-    "core imports a part": 124,
+    "core imports a part": 123,
     "a part imports one it does not need": 67,
     "modules in an import cycle": 108,
     "files outside their part": 89,
-    "tool names in the core": 164,
-    "setting keys in the core": 28,
+    "tool names in the core": 55,
+    "setting keys in the core": 26,
     "tables in the core": 21,
     "routes in the core": 23,
-    "rooms and panels in the core": 56,
+    "rooms and panels in the core": 51,
 }
 
 DUMMY = {
     "__init__.py": '''
-from ...part import Loop, Part, Tool
+from ...part import Loop, Pack, Panel, Part, Passage, Room, Tool
 
 TOOLS = (Tool(name="kettle_boil", run=".tool:boil", label="the kettle", private=False, locked=True, loaded=0),)
 PART = Part(id="kettle", title="Kettle", tools=TOOLS, settings={"kettle.cups": lambda: "2"}, tables=".store:TABLES", upgrade=".store:upgrade", hooks={"notice": ".watch:notice"},
+            charter=".words:CHARTER", packs=(Pack(name="tea", what="making tea", when="he wants tea", text=".words:TEA", tools=("kettle_*",)),),
+            rooms=(Room(id="kitchen", name="Kitchen", icon="cup", accent="#112233", position=99),), panels=(Panel("home", "steam", order=99),),
             routes=".routes:router", open_routes=".routes:opened",
             loops=(Loop("kettle watch", ".watch:run"), Loop("kettle mirror", ".watch:mirror", where="standby")))
 ''',
@@ -80,6 +82,12 @@ TOOLS = [{"name": "kettle_boil", "description": "Boils water.", "inputSchema": {
 def boil(name, ctx):
     return f"{name} for {ctx.brain}"
 ''',
+    "words.py": '''
+from ...part import Passage
+
+CHARTER = (Passage("tools", "- The kettle is his.", order=99),)
+TEA = "Water first, then the leaves."
+''',
     "watch.py": '''
 async def run():
     return "watching"
@@ -96,7 +104,7 @@ async def notice(told):
 ASK = '''
 import asyncio, json, os, sqlite3, sys
 from fastapi.testclient import TestClient
-from hub import agent, components, db, devices, events, lockguard, mcp_server, notices, parts, server, settings
+from hub import agent, charter, components, db, devices, events, lockguard, mcp_server, notices, packs, parts, sections, server, settings
 
 os.environ["DIABLO_MAIL"] = "0"
 older = sqlite3.connect(sys.argv[1])
@@ -112,6 +120,10 @@ found["route"] = client.get("/v1/kettle").json()
 for hub, standby in (("main", False), ("standby", True)):
     found[hub] = [asyncio.run(run()) for run in parts.loops(standby, components.on) if ".kettle." in run.__module__]
 found["notice"] = asyncio.run(notices.send(notices.Notice("Boil water.")))["skipped"]
+diablo, _, packed = charter.built()
+found["charter"] = ["- The kettle is his." in diablo, "- tea: making tea" in diablo, packed["tea"], "pack_tea" in packs.questions({}),
+                    "mcp__diablo__kettle_boil" in packs.render("tea")]
+found["rooms"] = [sections.find("kitchen")["name"], sections.find("home")["panels"][-1]]
 found["offered"] = ["kettle_boil" in [spec["name"] for spec in mcp_server.tools()],
                     "kettle_boil" in [entry["function"]["name"] for entry in agent.tools()]]
 found["ran"] = [mcp_server.call("kettle_boil", {}), agent._call_tool("kettle_boil", {})]
@@ -242,7 +254,7 @@ def left():
         "setting keys in the core": held(word(key) for key in prefixes),
         "tables in the core": held(rf"(?i:from|into|update|join|table|exists|on) {table}\b" for listed in partmap.TABLES.values() for table in listed.split()),
         "routes in the core": held(re.escape(route) + r"(?![\w-])" for listed in partmap.ROUTES.values() for route in listed.split()),
-        "rooms and panels in the core": held(rf"^{name}$" for part in parts.PARTS for name in (*part.rooms, *part.modules)),
+        "rooms and panels in the core": held(rf"^{name}$" for part in parts.PARTS for name in (*part.room_ids, *part.modules)),
     }
 
 
@@ -268,9 +280,11 @@ class TestParts(unittest.TestCase):
                 parts.settings(core)
 
     def test_a_part_that_cannot_load_never_ships(self):
-        broken = Part("autoship", "Broken", loops=(Loop("gone", ".gone:run"),))
-        with mock.patch.object(parts, "PARTS", (broken,)), self.assertRaises(ModuleNotFoundError):
-            parts.check()
+        for broken in (Part("autoship", "Broken", loops=(Loop("gone", ".gone:run"),)),
+                       Part("autoship", "Broken", packs=(Pack(name="gone", what="", text=".gone:TEXT"),)),
+                       Part("autoship", "Broken", packs=(Pack(name="gone", what="", render=".gone:render"),))):
+            with mock.patch.object(parts, "PARTS", (broken,)), self.assertRaises(ModuleNotFoundError):
+                parts.check()
 
     def test_every_tool_says_what_it_is_and_who_may_run_it(self):
         self.assertEqual({field.name for field in dataclasses.fields(Tool) if field.default is dataclasses.MISSING},
@@ -320,7 +334,8 @@ class TestParts(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
         self.assertEqual(json.loads(done.stdout.strip().splitlines()[-1]),
                          {"on": True, "cups": "2", "table": True, "closed": 403, "open": {"steam": True}, "route": {"cups": 2},
-                          "main": ["watching"], "standby": ["mirroring"], "notice": "the kettle is on", "offered": [True, True],
+                          "main": ["watching"], "standby": ["mirroring"], "notice": "the kettle is on",
+                          "charter": [True, True, "Water first, then the leaves.", True, True], "rooms": ["Kitchen", "steam"], "offered": [True, True],
                           "ran": ["kettle_boil for session", "kettle_boil for api"], "said": ["the kettle", True]})
 
 

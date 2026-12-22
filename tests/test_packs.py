@@ -13,16 +13,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import brains, charter, coach, db, jev, lockguard, mcp_server, packs, personas, rolling, t3link, tools
 from hub.modules import workout
+from hub.parts.t3 import packs as t3_packs
 
 from test_rolling import RollingCase
 
-LIVE = {tool: "" for tools in packs.T3_GROUPS.values() for tool in tools} | {tool: "" for tool in packs.T3_ALWAYS}
+LIVE = {tool: "" for tools in t3_packs.GROUPS.values() for tool in tools} | {tool: "" for tool in t3_packs.ALWAYS}
 
 
-def yes(*names, group=packs.NONE, sure=0.9):
+def yes(*names, group=t3_packs.NONE, sure=0.9):
     answer = {packs.PREFIX + name: packs.YES if name in names else "no" for name in packs.WHEN}
     answer.update({f"{packs.PREFIX}{name}_confidence": sure for name in packs.WHEN})
-    return {**answer, packs.T3_QUESTION: group, f"{packs.T3_QUESTION}_confidence": sure}
+    return {**answer, t3_packs.QUESTION: group, f"{t3_packs.QUESTION}_confidence": sure}
 
 
 class TestThePick(unittest.TestCase):
@@ -65,7 +66,7 @@ class TestWhatAPackHolds(unittest.TestCase):
 
     def test_its_tools_exist_and_are_named_for_one_search(self):
         listed = {f"mcp__diablo__{tool['name']}" for tool in mcp_server.tools()}
-        for name, patterns in packs.HOUSE.items():
+        for name, patterns in ((name, pack.tools) for name, pack in packs.PACKS.items() if pack.tools):
             named = packs.house_tools(name)
             self.assertTrue(named, name)
             self.assertLessEqual(set(named), listed)
@@ -92,24 +93,24 @@ class TestWhatAPackHolds(unittest.TestCase):
 
 class TestT3(unittest.TestCase):
     def test_the_ten_he_needs_most_are_always_named(self):
-        self.assertEqual(len(packs.T3_ALWAYS), 10)
+        self.assertEqual(len(t3_packs.ALWAYS), 10)
         for text in (charter.CHARTER, charter.MILIM_CHARTER):
-            for name in packs.T3_ALWAYS:
+            for name in t3_packs.ALWAYS:
                 self.assertIn(name, text)
 
     def test_a_tool_t3_adds_later_shows_up_by_itself(self):
         live = {**LIVE, "t3_dream_weave": "Weave a dream into a thread."}
-        groups = packs.grouped(live)
-        self.assertEqual(groups[packs.T3_OTHER], ["t3_dream_weave"])
-        self.assertIn("Weave a dream into a thread.", packs.render(packs.T3_OTHER, live))
-        self.assertIn("mcp__t3-<machine>__t3_dream_weave", packs.render(packs.T3_OTHER, live))
-        self.assertIn("t3_dream_weave: Weave a dream", packs.questions(live)[packs.T3_QUESTION]["criteria"][packs.T3_OTHER])
-        self.assertNotIn(packs.T3_OTHER, packs.questions(LIVE)[packs.T3_QUESTION]["criteria"])
-        self.assertEqual(packs.picked(yes(group=packs.T3_OTHER)), [packs.T3_OTHER])
+        groups = t3_packs.grouped(live)
+        self.assertEqual(groups[t3_packs.OTHER], ["t3_dream_weave"])
+        self.assertIn("Weave a dream into a thread.", packs.render(t3_packs.OTHER, live))
+        self.assertIn("mcp__t3-<machine>__t3_dream_weave", packs.render(t3_packs.OTHER, live))
+        self.assertIn("t3_dream_weave: Weave a dream", packs.questions(live)[t3_packs.QUESTION]["criteria"][t3_packs.OTHER])
+        self.assertNotIn(t3_packs.OTHER, packs.questions(LIVE)[t3_packs.QUESTION]["criteria"])
+        self.assertEqual(packs.picked(yes(group=t3_packs.OTHER)), [t3_packs.OTHER])
 
     def test_no_live_tool_is_without_a_place(self):
         live = {**LIVE, "t3_dream_weave": ""}
-        placed = {tool for tools in packs.grouped(live).values() for tool in tools} | set(packs.T3_ALWAYS)
+        placed = {tool for tools in t3_packs.grouped(live).values() for tool in tools} | set(t3_packs.ALWAYS)
         self.assertEqual(placed, set(live))
 
     def test_a_tool_t3_dropped_is_not_offered(self):
@@ -118,7 +119,7 @@ class TestT3(unittest.TestCase):
 
     def test_with_no_list_the_known_ones_stand(self):
         self.assertIn("ci_rerun", packs.render("t3-pulls", {}))
-        self.assertIn("no such tool", packs.render(packs.T3_OTHER, {}))
+        self.assertIn("no such tool", packs.render(t3_packs.OTHER, {}))
 
     def test_the_list_is_read_from_every_server_that_is_up(self):
         with tempfile.TemporaryDirectory() as folder, \

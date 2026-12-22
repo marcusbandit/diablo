@@ -1,4 +1,5 @@
-from ...part import Loop, Part, Row, any_of, setting, t3
+from ...part import Loop, Part, Room, Row, any_of, setting, t3
+from .packs import PACKS
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -10,9 +11,17 @@ PART = Part(
         any_of(t3(), setting("t3.environments"), label="a machine with t3 in DIABLO_FLEET"),
     ),
     tools=TOOLS,
-    packs=("t3", "t3-*"),
+    charter=".charter:CHARTER",
+    packs=PACKS,
+    hooks={"pack questions": ".packs:ask", "pack picks": ".packs:pick", "packs needed": ".packs:needed",
+           "handoff": ".charter:handoff_note"},
     loops=(Loop("T3 links", "...watch:keep_links"), Loop("T3 watches", "...watch:run"), Loop("T3 threads", "...t3threads:run")),
-    rooms=("projects",),
+    rooms=(
+        Room(
+            id="projects", name="Projects", icon="folder", accent="#f2a516", position=2,
+            brief="Code and projects across the machines. Hand real work to T3 Code threads.",
+        ),
+    ),
     settings=SETTINGS,
     doc="docs/components.md",
     page=(

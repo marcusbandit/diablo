@@ -1,4 +1,4 @@
-from ...part import Loop, Part, Row, setting
+from ...part import Loop, Pack, Part, Row, setting
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -11,7 +11,16 @@ PART = Part(
     ),
     modules=("phone",),
     tools=TOOLS,
-    packs=("phone",),
+    packs=(
+        Pack(
+            name="phone",
+            what="making his phone act, calls, alarms, navigation, the running trip, the camera in his room",
+            when="the line wants his phone to do something: call or text someone, navigate, set an alarm or timer, open an app, asks how long the drive or ride he is on right now takes, or wants the camera in his room off or on",
+            tools=("phone_trip", "phone_command", "phone_recipe*", "phone_hooks", "desk_call", "room_camera"),
+            text=".charter:PHONE",
+            order=30,
+        ),
+    ),
     loops=(Loop("bedtime", "...bedtime:run"), Loop("wake-up", "...wakeup:run")),
     hooks={"reminder": "...wakeup:due", "phone command": "...modules.phone:send"},
     settings=SETTINGS,

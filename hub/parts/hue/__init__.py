@@ -1,4 +1,4 @@
-from ...part import Part, setting
+from ...part import Panel, Part, setting
 from .tools import TOOLS
 
 PART = Part(
@@ -11,6 +11,7 @@ PART = Part(
     ),
     modules=("lights",),
     tools=TOOLS,
+    panels=(Panel("home", "lights", order=20),),
     doc="docs/setup.md",
     keys=("hue_bridge_ip", "hue_app_key"),
 )
