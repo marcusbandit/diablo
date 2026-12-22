@@ -6,7 +6,7 @@ says what it needs, and only once it has that and is not switched off does it br
 
 - its panels in the app (feature modules in `hub/modules/`)
 - its tools (hub/tools.py), for the claude sessions and the api brain
-- its packs and its text in the charter (hub/charter.py, hub/packs.py)
+- its packs, its rooms and its text in the charter
 - its background loops, started with the hub
 
 So a hub with only the core set up starts without errors and offers no tool that reaches a machine,
@@ -135,6 +135,7 @@ reference, `".file:name"` in the same folder:
   to be asked says so here, and whoever has the moment calls `parts.hooks("<moment>")`:
   - `notice`, `async (Notice)`: before a message for the owner goes out (hub/notices.py). It may change
     the notice, add to it, or answer itself, and then nothing is sent.
+  - `packs needed`, `(text, machine, state)`: the names of the packs a line needs for sure.
   - `reminder`, `async (Notice)`: before a reminder that comes due goes out (hub/duereminders.py).
 - `needs` may name another part with `component("<id>")`. A part imports the core and the parts it
   needs, nothing else, and the core imports no part.
@@ -158,9 +159,21 @@ reference, `".file:name"` in the same folder:
   meanwhile, and `brain` is `session` or `api` for a tool only one of the two has. The rest stands
   in hub/part.py.
 
-Panels and packs are still named in `modules` and `packs` and written in the core
-files, and charter text still stands between `@if <id>` and `@endif` in hub/charter.py; #915 moves
-them into the folder too. Add the part's keys to deploy/local.env.example, so `diablo setup values`
+What the brain reads about it stands in the folder's `charter.py`:
+
+- `charter=".charter:CHARTER"` names its passages, `(Passage("tools", "- The kettle is his."),)`. Each
+  goes in the place its slot has in the body in hub/charter.py, `@slot tools`, and is there only while
+  the part is on. The text may be a function of the parts that are on. `@if <slot>` around core text
+  keeps it only when some part fills that slot.
+- `packs` are its packs (hub/packs.py): `Pack(name="tea", what="making tea", when="he wants tea",
+  text=".charter:TEA", tools=("kettle_*",))`. `what` is its line in the index, `when` is what Jev looks
+  for. A part joins another part's pack by naming it, `packs=("food",)`, and the pack is there while
+  one of them is on. The hook `packs needed` brings one whatever Jev picks.
+- `rooms` are its sections of the app, `Room(id=..., name=..., icon=..., accent=..., brief=...)`, and
+  `panels=(Panel("home", "kettle"),)` puts a panel in a room of the core or of another part.
+
+Panels are still written in hub/modules and named in `modules`; #915 moves them into the folder too.
+Add the part's keys to deploy/local.env.example, so `diablo setup values`
 offers them, and a row to the table above.
 
 tests/test_parts.py counts what still ties the parts to the core and to each other. The counts only

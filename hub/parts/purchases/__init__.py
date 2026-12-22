@@ -10,6 +10,7 @@ PART = Part(
     ),
     modules=("purchase",),
     tools=TOOLS,
+    charter=".charter:CHARTER",
     loops=(Loop("order tracking", "...modules.purchase:run"),),
     doc="docs/purchases.md",
 )

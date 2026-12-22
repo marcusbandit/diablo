@@ -2,8 +2,9 @@
 
 import importlib
 import pkgutil
+from dataclasses import replace
 
-from ..part import Part
+from ..part import Pack, Part
 
 
 def found():
@@ -27,6 +28,15 @@ def settings(core):
             raise ValueError(f"{part.id} declares {', '.join(sorted(twice))}, which the core or another part already has")
         merged.update({key: value() if callable(value) else value for key, value in part.settings.items()})
     return merged
+
+
+def packs():
+    """Every part's packs, in the order of the index. A pack has one owner."""
+    listed = [replace(pack, package=part.folder) for part in PARTS for pack in part.packs if isinstance(pack, Pack)]
+    names = [pack.name for pack in listed]
+    if len(names) != len(set(names)):
+        raise ValueError(f"two parts declare the same pack: {', '.join(sorted(names))}")
+    return sorted(listed, key=lambda pack: pack.order)
 
 
 def upgrade(conn):

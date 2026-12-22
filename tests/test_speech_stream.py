@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, context, db, devices, intro, route, sentences, server, standby
+from hub import brains, charter, context, db, devices, intro, route, sentences, server, standby
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -159,7 +159,7 @@ class TestPartialEvents(unittest.TestCase):
                 mock.patch.object(brains, "write_private"), \
                 mock.patch.object(brains, "mcp_config", return_value={}), \
                 mock.patch.object(brains.lockguard, "hook_settings", return_value="{}"), \
-                mock.patch.object(brains.charter, "charter", return_value=""), \
+                mock.patch.object(charter, "charter", return_value=""), \
                 mock.patch.object(brains.asyncio, "create_subprocess_exec", side_effect=spawn):
             asyncio.run(session.spawn("opus", "high", None))
         self.assertIn("--include-partial-messages", captured["argv"])

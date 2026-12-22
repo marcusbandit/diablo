@@ -1,4 +1,4 @@
-from ...part import Loop, Part, program
+from ...part import Loop, Panel, Part, program
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -11,8 +11,10 @@ PART = Part(
     ),
     modules=("reminders",),
     tools=TOOLS,
+    charter=".charter:CHARTER",
     loops=(Loop("due reminders", "...duereminders:run"),),
     hooks={"notice": "...duereminders:notice"},
+    panels=(Panel("home", "reminders", order=40),),
     settings=SETTINGS,
     doc="reminders/README.md",
 )

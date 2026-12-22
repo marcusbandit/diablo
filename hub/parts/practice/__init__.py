@@ -1,4 +1,4 @@
-from ...part import Loop, Part, setting
+from ...part import Loop, Pack, Part, Room, setting
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -10,9 +10,29 @@ PART = Part(
         setting("practice.language"),
     ),
     tools=TOOLS,
-    packs=("japanese",),
+    charter=".charter:CHARTER",
+    hooks={"packs needed": ".packs:needed"},
+    packs=(
+        Pack(
+            name="japanese",
+            what="Japanese words, how much of it you use, his practice",
+            when="the line is about Japanese, words he is learning, or his practice, which is called coach mode",
+            tools=("japanese_level",),
+            text=".charter:JAPANESE",
+            order=80,
+        ),
+    ),
     loops=(Loop("practice", "...practice:run"),),
-    rooms=("japanese",),
+    rooms=(
+        Room(
+            id="japanese", name="Japanese questions", icon="japanese", accent="#d8737f", position=11,
+            brief=(
+                "His questions about Japanese, asked on the practice page: what a word or a sentence means, grammar, kanji,"
+                " how to say something. Answer in English with the Japanese written out. A lamp or a song inside such a question"
+                " is a word he asks about. A plain order, like turn off the lights, is still an order here: carry it out."
+            ),
+        ),
+    ),
     used=("coach_sessions", "japanese_tries", "japanese_said"),
     settings=SETTINGS,
     doc="docs/learning.md",

@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, db, devices, server, standby
+from hub import brains, charter, db, devices, server, standby
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -87,10 +87,10 @@ class TestHostLine(unittest.TestCase):
             self.assertEqual(brains.host_line(), "[running on sparebox, standby]")
 
     def test_charter_is_untouched_by_the_host(self):
-        first = brains.charter.charter()
+        first = charter.charter()
         with mock.patch.object(brains.socket, "gethostname", return_value="elsewhere"):
             brains.prefix("telegram")
-        self.assertEqual(brains.charter.charter(), first)
+        self.assertEqual(charter.charter(), first)
 
 
 class TestMachineTurns(unittest.TestCase):

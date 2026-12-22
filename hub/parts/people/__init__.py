@@ -1,4 +1,4 @@
-from ...part import Part, any_of, program, role, setting
+from ...part import Pack, Part, any_of, program, role, setting
 from .tools import TOOLS
 
 PART = Part(
@@ -11,6 +11,15 @@ PART = Part(
     ),
     modules=("people",),
     tools=TOOLS,
-    packs=("people",),
+    packs=(
+        Pack(
+            name="people",
+            what="photos of people he knows",
+            when="the line asks to see a photo or picture of someone, asks who is in a picture, or names, renames or forgets a person in his photos",
+            tools=("people_*",),
+            text=".charter:PEOPLE",
+            order=110,
+        ),
+    ),
     doc="docs/people.md",
 )

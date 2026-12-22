@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import busy as busy_turns
-from . import agent, autowatch, character, charter, claudeauth, claudeusage, coach, context, cues, db, duereminders, events, footprint, hue, japanese, jev, lockguard, models, modules, onscreen, packs, personas, questions, replycheck, rolling, route, sentences, settings, standby, streamer, t3link, threads, upcoming, usage, voicebook
+from . import agent, autowatch, character, claudeauth, claudeusage, coach, context, cues, db, duereminders, events, footprint, hue, japanese, jev, lockguard, models, modules, onscreen, packs, parts, personas, questions, replycheck, rolling, route, sentences, settings, standby, streamer, t3link, threads, upcoming, usage, voicebook
 from . import boot, diagram, followup, intro, learn, showcase, skillbook, tools
 
 logger = logging.getLogger(__name__)
@@ -1965,21 +1965,9 @@ def recap_for(said):
         return None
 
 
-WORK_WORDS = {
-    "small_change": "a small change to an existing project", "app_update": "an app update",
-    "big_work": "bigger work in an existing project", "new_project": "a new project",
-    "no_project": "a task with no project",
-}
-
-
 def handoff_note(handoff):
-    """Tell claude to orchestrate: brief a T3 thread instead of doing the work."""
-    return (
-        f"(Orchestrate this, do not do the work yourself. The router reads it as {WORK_WORDS.get(handoff['work'], 'project work')}. "
-        f"Call t3_where, then decide where it runs: {charter.where_work_runs()} "
-        f"Launch with modelSelection {{instanceId: claudeAgent, model: {handoff['model']}, options: [{{id: effort, value: {handoff['effort']}}}]}} "
-        "unless he named a model, then call watch_t3_thread and reply in a line.)"
-    )
+    """What the brain is told when the router hands the line over: brief a thread instead of doing the work."""
+    return "\n".join(hook(handoff) for hook in parts.hooks("handoff"))
 
 
 def pick_tier(conv, text, images, origin, answer=None, recent_light=False, needs_context=False, machine=False):
@@ -2303,8 +2291,9 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         notes = list(notes or []) + [nihongo]
     needed = []
     if chosen == "claude" and packs.enabled():
-        needed = packs.forced(text, nihongo, *await asyncio.to_thread(practice_now),
-                              bool(decision is not None and decision.handoff and not tour), machine) + packs.picked(answer)
+        coaching, training = await asyncio.to_thread(practice_now)
+        needed = packs.forced(text, machine, nihongo=nihongo, coaching=coaching, training=training,
+                              handoff=bool(decision is not None and decision.handoff and not tour)) + packs.picked(answer)
         own = personas.brain_key(conv, persona)
         if quiet:
             needed = list(dict.fromkeys(needed + last_needed[own]))
