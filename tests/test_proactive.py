@@ -336,7 +336,7 @@ class ServerCase(LoopBase):
     def test_a_yes_while_diablo_asked_himself_is_his(self):
         self.run_ticks(self.quiet(21))
         offer = proactive.pending_offer()
-        questions.ask(brains.MAIN, {"question": "Send it?", "options": [{"label": "Send"}, {"label": "Hold"}]})
+        questions.ask(brains.MAIN, {"question": "Shall I send the mail to Alex?", "options": [{"label": "Send"}, {"label": "Hold"}]})
         turn = brains.Turn(text="Sent.", backend="claude")
         ask = mock.AsyncMock(return_value=turn)
         with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"), \
@@ -391,7 +391,7 @@ class ServerCase(LoopBase):
         self.run_ticks(self.quiet(21))
         offer = proactive.pending_offer()
         for conv, asked in (("web-c1", False), (brains.MAIN, True)):
-            questions.ask(conv, {"question": "Send it?", "options": [{"label": "Send"}, {"label": "Hold"}]}, persona="milim")
+            questions.ask(conv, {"question": "Shall I send the mail to Alex?", "options": [{"label": "Send"}, {"label": "Hold"}]}, persona="milim")
             self.assertEqual((answering.asked_since(offer), answering.asked_since(offer, to="milim"), answering.asked_since(offer, to="diablo")),
                              (asked, asked, False))
 
@@ -402,7 +402,7 @@ class ServerCase(LoopBase):
             self.assertEqual(self.yes_after(notice, source="voice", heard=heard), state)
 
     def test_an_option_he_names_is_for_the_card_that_has_it(self):
-        card = questions.ask(proactive.CONV, {"question": "Which colour?", "options": [{"label": "Blue"}, {"label": "Green"}]},
+        card = questions.ask(proactive.CONV, {"question": "Which colour shall the lamp be?", "options": [{"label": "Blue"}, {"label": "Green"}]},
                              action={"kind": proactive.KIND, "checkin": "t3_pick"})
         time.sleep(0.01)
         db.add_message("fleet", "assistant", "It is sunny. Shall I open the blinds?", {"section": "diablo"})
@@ -411,7 +411,7 @@ class ServerCase(LoopBase):
             return said.asked_else(card, mock.Mock(text=text, asked=None, to=None, section={"id": "diablo"}))
 
         self.assertEqual((in_doubt("yes"), in_doubt("option two")), (True, False))
-        questions.ask(brains.MAIN, {"question": "Which lamp?", "options": [{"label": "Left"}, {"label": "Right"}]})
+        questions.ask(brains.MAIN, {"question": "Which lamp shall I turn on?", "options": [{"label": "Left"}, {"label": "Right"}]})
         self.assertTrue(in_doubt("option two"))
 
     def test_a_command_question_read_after_the_offer_counts_as_asked_after_it(self):

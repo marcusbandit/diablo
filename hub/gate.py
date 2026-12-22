@@ -4,14 +4,16 @@ Every tool says what a call of it does (Tool.does in hub/part.py). Looking somet
 run as they always did. Speaking to somebody else, spending money, publishing and signing in wait for his yes on a
 card that shows all of it, unless he said Always to exactly that tool and that one it reaches. Money has no Always.
 
-His yes is bound to the call: the tool, every argument and everything the card showed. It is good for an hour after he
-gave it, and for one run. Any other arguments, or a card that would read differently by now, ask him again. Such a call
-runs in the hub itself, also when a session made it (toolcall.run), so nothing beside the hub can spend a yes or give
-one back.
+His yes is bound to the call: the tool, every argument and everything the card showed, but for a command's description,
+which only words the question. It is good for an hour after he gave it, and for one run. Any other arguments, or a card
+that would read differently by now, ask him again. Such a call runs in the hub itself, also when a session made it
+(toolcall.run), so nothing beside the hub can spend a yes or give one back.
 
 A turn that read text from outside is held closer (hub/outside.py): a change waits for his yes too, unless his own words
 ask for it, and the card says where the text came from. What goes out with a key, a card number or a code in it is asked
 about whatever he said Always to.
+
+Every question says what is about to happen, to what and where (asked()), never a bare "Do this?".
 """
 
 import hashlib
@@ -22,7 +24,7 @@ import struct
 import time
 from dataclasses import dataclass
 
-from . import db, lockguard, outside, permissions, questions, reading, rules, standing
+from . import db, fleet, lockguard, outside, permissions, questions, reading, rules, shellread, standing
 from .part import ACT, DOES, MONEY, PUBLISH, READ, SIGN_IN, SPEAK, Tool
 
 logger = logging.getLogger(__name__)
@@ -36,12 +38,44 @@ LONG = ("text", "body", "message", "content", "command")
 UNSEEN = re.compile(r"[\x00-\x1f\x7f-\xa0\xad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2000-\u200f\u2028-\u202f\u205f-\u206f\u2800\u3000\u3164\ufe00-\ufe0f\ufeff\uffa0"
                     r"\ufff0-\ufffb\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]")
 WORDS = {
-    ACT: {"to": "Do this with {to}?", "question": "Do this?", "yes": "Do it", "no": "Don't do it"},
-    SPEAK: {"to": "Send this to {to}?", "question": "Send this?", "yes": "Send it", "no": "Don't send"},
-    MONEY: {"to": "Pay {to}?", "question": "Pay for this?", "yes": "Pay", "no": "Don't pay"},
-    PUBLISH: {"to": "Publish this on {to}?", "question": "Publish this?", "yes": "Publish it", "no": "Don't publish"},
-    SIGN_IN: {"to": "Sign in to {to}?", "question": "Sign in?", "yes": "Sign in", "no": "Don't sign in"},
+    ACT: {"yes": "Do it", "no": "Don't do it"},
+    SPEAK: {"yes": "Send it", "no": "Don't send"},
+    MONEY: {"yes": "Pay", "no": "Don't pay"},
+    PUBLISH: {"yes": "Publish it", "no": "Don't publish"},
+    SIGN_IN: {"yes": "Sign in", "no": "Don't sign in"},
 }
+ASKS = {
+    ACT: "Shall I {doing}{details}?",
+    SPEAK: "Shall I send this with {what}{details}?",
+    MONEY: "Shall I spend money with {what}{details}?",
+    PUBLISH: "Shall I publish this with {what}{details}?",
+    SIGN_IN: "Shall I sign in with {what}{details}?",
+}
+ASKS_TO = {
+    ACT: "Shall I {doing} for {to}?",
+    SPEAK: "Shall I send this to {to} with {what}?",
+    MONEY: "Shall I pay {to} with {what}?",
+    PUBLISH: "Shall I publish this on {to} with {what}?",
+    SIGN_IN: "Shall I sign in to {to} with {what}?",
+}
+OWN_ASKS = "Shall I {what}{details}?"
+OWN_ASKS_TO = "Shall I {what} for {to}?"
+SHELL_ASKS = "Shall I {said} on {where}?"
+SHELL_ASKS_THERE = "Shall I {said}?"
+COMMAND_ASKS = 'Shall I run the command "{command}" on {where}?'
+FILE_ASKS = {"Write": "Shall I write the file {path} on {where}?", "Edit": "Shall I edit the file {path} on {where}?",
+             "MultiEdit": "Shall I edit the file {path} on {where}?", "NotebookEdit": "Shall I edit the notebook {path} on {where}?"}
+PAGE_ASKS = "Shall I open the web page {address}?"
+USE = "use {what}"
+DETAILS = ", with {pairs}"
+AND = " and "
+UNDESCRIBED = ("say in its description what this command does, to what and where, in a few plain words such as \"Uninstall Blender and Steam\", "
+               "and call it again: he is never asked a bare question")
+SAID_CHARS = 160
+COMMAND_SAID = 100
+PATH_SAID = 120
+VALUE_SAID = 60
+PAIRS_MOST = 2
 
 
 class NotDone(Exception):
@@ -131,12 +165,81 @@ def laid_out(arguments):
     return fields, spelled(json.dumps(rest, indent=1, ensure_ascii=False)) if rest else ""
 
 
+def here():
+    """The machine the hub and its sessions run on."""
+    return sorted(fleet.LOCAL)[0] if fleet.LOCAL else "this machine"
+
+
+def machines(tool, arguments):
+    """Where a shell call runs: the machines its ssh reaches, and this one when anything runs here."""
+    command = str(arguments.get("command") or "")
+    if tool.shell == "host":
+        return [str(arguments.get("host") or "").strip() or here()]
+    try:
+        hosts = [each.host for each in shellread.read(command)]
+    except Exception:
+        hosts = re.findall(r"\bssh\s+(?:-\w+\s+)*(?:[\w.-]+@)?([\w-]+)", command) or [""]
+    return list(dict.fromkeys(host.rpartition("@")[2].split(".")[0] or here() for host in hosts or [""]))
+
+
+def said_by(text):
+    """What a call says it does in its own description, as the middle of a question, or nothing when it does not say."""
+    text = " ".join(str(text or "").split()).rstrip(" .!?;:,")
+    first, _, rest = text.partition(" ")
+    if first[:1].isupper() and first[1:] == first[1:].lower():
+        text = " ".join(filter(None, (first.lower(), rest)))
+    return text if len(text) <= SAID_CHARS and questions.describes(text) else ""
+
+
+def named_as(tool):
+    """A tool's name as the question says it."""
+    if tool.name.startswith("mcp__"):
+        server, _, short = tool.name.removeprefix("mcp__").rpartition("__")
+        server, short = ("T3", short.removeprefix("t3_")) if server.startswith("t3-") else (server.removeprefix("claude_ai_"), short)
+        return f"{short.replace('_', ' ')} in {server.replace('_', ' ')}".strip()
+    words = tool.name.replace("_", " ")
+    return words if not tool.label or tool.label.lower() in words.lower() else f"{words} ({tool.label})"
+
+
+def details(arguments):
+    """The first few short arguments of a call, as the end of a question."""
+    pairs = [f"{name.replace('_', ' ')} {value}" for name, value in arguments.items()
+             if name not in LONG and isinstance(value, (str, int, float)) and not isinstance(value, bool) and simple(str(value), VALUE_SAID)][:PAIRS_MOST]
+    return DETAILS.format(pairs=AND.join(pairs)) if pairs else ""
+
+
+def asked(tool, arguments, kind, named):
+    """The question about one call: one sentence that says what is about to happen, to what and where, never a bare "Do this?"."""
+    if shell_act(tool, kind):
+        where = machines(tool, arguments)
+        said = said_by(arguments.get("description"))
+        if said:
+            left = [box for box in where if not re.search(rf"\b{re.escape(box)}\b", said, re.I)]
+            return (SHELL_ASKS if left else SHELL_ASKS_THERE).format(said=said, where=AND.join(left))
+        command = str(arguments.get("command") or "").strip()
+        if "\n" in command or len(command) > COMMAND_SAID or not simple(command, COMMAND_SAID):
+            raise NotDone(UNDESCRIBED)
+        return COMMAND_ASKS.format(command=command, where=AND.join(where))
+    path = str(arguments.get("file_path") or arguments.get("notebook_path") or "")
+    if kind == ACT and tool.name in FILE_ASKS and simple(path, PATH_SAID):
+        return FILE_ASKS[tool.name].format(path=path, where=here())
+    address = str(arguments.get("url") or "")
+    if kind == ACT and tool.name == "WebFetch" and simple(address, PATH_SAID):
+        return PAGE_ASKS.format(address=address)
+    what = named_as(tool)
+    if tool.name.startswith("mcp__"):
+        return (OWN_ASKS_TO if named else OWN_ASKS).format(what=what, to=named, details=details(arguments))
+    if named:
+        return ASKS_TO[kind].format(doing=USE.format(what=what), what=what, to=named)
+    return ASKS[kind].format(doing=USE.format(what=what), what=what, details=details(arguments))
+
+
 def card(tool, arguments, kind):
     """The question about one call, as questions.ask takes it."""
     words, to = WORDS[kind], reaches(tool, arguments)
     named = to if simple(to, standing.NAME_CHARS) else ""
     secret = "" if kind == ACT else outside.carries(arguments)
-    fields, body = laid_out(arguments)
+    fields, body = laid_out(bound(tool, kind, arguments, {})[0])
     own = tool.card_of(arguments) if tool.card else {}
     if not (own.get("fields") or own.get("body") if own else fields or body):
         own = dict(own, fields=[{"label": "Tool", "value": tool.name}])
@@ -147,14 +250,26 @@ def card(tool, arguments, kind):
         approval["fields"].append({"label": outside.HOLDS, "value": secret[:1].upper() + secret[1:]})
     if named and kind not in (ACT, MONEY) and not secret:
         approval.update(kind=kind, target=tool.name, detail=named, name=named)
+    question = spelled(own.get("question") or "")
     return {
         "header": spelled(own.get("header") or tool.label[:1].upper() + tool.label[1:]),
-        "question": spelled(own.get("question") or "") or (words["to"].format(to=named) if named else words["question"]),
+        "question": question if questions.describes(question) else spelled(asked(tool, arguments, kind, named))[:questions.QUESTION_CHARS],
         "options": [{"label": own.get("yes") or words["yes"]}, {"label": own.get("no") or words["no"]}],
         "allow_text": True,
         "approval": approval,
         **({"money": True} if kind == MONEY else {}),
     }
+
+
+def shell_act(tool, kind):
+    return kind == ACT and bool(tool.shell or tool.name == "Bash")
+
+
+def bound(tool, kind, arguments, shown):
+    """What his yes is bound to. A command's description only words its question: the yes holds for the command itself, as the card shows it."""
+    if not shell_act(tool, kind):
+        return arguments, shown
+    return {name: value for name, value in arguments.items() if name != "description"}, dict(shown, question="")
 
 
 def digest(tool, arguments, shown):
@@ -172,7 +287,7 @@ def clear(tool, arguments, ctx):
         if kind == ACT and not always and tool.locked_for(arguments):
             return Verdict(True)
         shown = card(tool, arguments, kind)
-        mark = digest(tool, arguments, shown)
+        mark = digest(tool, *bound(tool, kind, arguments, shown))
     except NotDone as why:
         return Verdict(False, said=f"Not run: {why}")
     except Exception as error:
@@ -202,7 +317,8 @@ def check(name, arguments, ctx, cwd=""):
     kind, _ = outside.of_call(name, arguments, cwd)
     label = LABELS.get(name) or name.removeprefix("mcp__").replace("__", " ").replace("_", " ").strip()
     if name == "Bash":
-        arguments = {"command": str(arguments.get("command") or ""), **({"folder": cwd} if cwd else {})}
+        said = " ".join(str(arguments.get("description") or "").split())
+        arguments = {"command": str(arguments.get("command") or ""), **({"description": said} if said else {}), **({"folder": cwd} if cwd else {})}
     return clear(Tool(name=name, run="", label=label, private=False, locked=False, loaded=0, does=kind), arguments, ctx)
 
 
@@ -256,7 +372,7 @@ def ask(tool, kind, shown, mark, ctx):
         asked = questions.ask(ctx.conv, shown, turn=ctx.turn or None, origin=str(lockguard.armed(ctx.guard).get("origin") or ""),
                               persona=ctx.persona, kinds=standing.CALLS, paired=kind in PAIRED, gate=tool.name)
     except ValueError as error:
-        return Verdict(False, said=f"Not run, and he cannot be asked about it: {error}. Send less at once.")
+        return Verdict(False, said=f"Not run, and he cannot be asked about it: {error}." + ("" if str(error) == questions.BARE else " Send less at once."))
     if questions.answered_by_rule(asked):
         return Verdict(True)
     with db.write() as conn:

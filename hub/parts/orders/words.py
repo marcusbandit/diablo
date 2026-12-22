@@ -73,8 +73,8 @@ READ = {
 }
 CARD = {
     "header": "Standing order",
-    "question_new": "Shall I do this from now on?",
-    "question_change": "Shall I change this standing order?",
+    "question_new": "Shall I carry out the standing order \"{title}\" from now on?",
+    "question_change": "Shall I change the standing order \"{title}\"?",
     "yes_new": "Yes, from now on",
     "yes_change": "Change it",
     "no": "Leave it",

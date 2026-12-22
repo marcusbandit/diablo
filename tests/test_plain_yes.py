@@ -352,7 +352,7 @@ class TestAsking(PlainCase):
         for command, reason in (("ls /srv", "nothing in this command runs as root"), ("sudo rm -r logs", "write the whole path"),
                                 ("echo \"half; sudo id", "cannot be followed"), ("sudo id; gh pr merge 12 -R acme/lamp", "merges a pull request"),
                                 ("sudo rm -rf ~/.t3/worktrees/lamp/feat-x", "deletes a T3 project"), ("sudo id " + "x" * 9000, "at most 8000")):
-            said = questions.call("ask_user", {"question": "Shall I?", "command": command}, "main")
+            said = questions.call("ask_user", {"question": "Shall I run this on the hub?", "command": command}, "main")
             self.assertTrue(said.startswith("not asked: "), command)
             self.assertIn(reason, said)
         self.assertIn("leave options", questions.call("ask_user", {**ASK, "options": ["Yes", "No"]}, "main"))
@@ -360,7 +360,7 @@ class TestAsking(PlainCase):
 
     def test_a_card_that_could_never_be_approved_is_said_at_once(self):
         def ask(block):
-            return questions.call("ask_user", {"question": "Shall I?", "options": ["Yes", "No"], "approval": block}, "main")
+            return questions.call("ask_user", {"question": "Shall I run this on the hub?", "options": ["Yes", "No"], "approval": block}, "main")
 
         self.assertIn("write the whole path", ask({"fields": [{"label": "Command", "value": "sudo rm -r logs"}]}))
         self.assertIn("cannot be followed", ask({"fields": [{"label": "Command", "value": "sudo sh -c \"half"}]}))

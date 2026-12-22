@@ -390,7 +390,7 @@ class TestOthers(Tools):
         self.tap()
         self.assertEqual([each["responseStatus"] for each in self.google.wrote[-1][3]["attendees"]], ["tentative", "accepted"])
         self.do("cancel", event=event)
-        self.assertEqual(self.card()["question"], "Decline Review?")
+        self.assertEqual(self.card()["question"], "Shall I decline the invitation to Review?")
         self.tap()
         self.assertEqual(self.google.wrote[-1][3]["attendees"][0]["responseStatus"], "declined")
         self.assertIn("Nothing by", self.do("find", words="review"))

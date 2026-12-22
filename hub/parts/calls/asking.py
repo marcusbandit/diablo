@@ -98,7 +98,7 @@ def card(arguments):
     parts = [("Task", asked.task), ("May tell", asked.may_say or "Nothing else"), ("May agree to", asked.may_agree or "Nothing"), ("First words", asked.opening)]
     return {
         "header": "Phone call",
-        "question": f"Call {asked.who}?",
+        "question": f"Shall I call {asked.who}?",
         "yes": "Call",
         "no": "Don't call",
         "fields": [{"label": "Who", "value": asked.who}, {"label": "Number", "value": asked.phone.shown}, {"label": "Why", "value": asked.why},

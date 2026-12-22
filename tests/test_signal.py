@@ -92,7 +92,7 @@ class TestSpareNumber(Case):
         self.assertEqual((self.ask.await_count, self.bridge.sent), (0, []))
 
     def test_a_question_is_answered_with_its_number(self):
-        q = questions.ask("main", {"header": "Lamp", "question": "Which __lamp__?", "options": ["Desk", "Shelf"]})
+        q = questions.ask("main", {"header": "Lamp", "question": "Which __lamp__ shall I turn on?", "options": ["Desk", "Shelf"]})
 
         async def then():
             await chatapps.show(line.own(fake.HIM), q)
@@ -100,14 +100,14 @@ class TestSpareNumber(Case):
             await self.bridge.until(lambda: questions.get(q["id"])["state"] == "answered")
 
         self.on_the_line(then)
-        self.assertTrue(self.bridge.sent[0]["message"].startswith("Lamp\nWhich __lamp__?\n"))
+        self.assertTrue(self.bridge.sent[0]["message"].startswith("Lamp\nWhich __lamp__ shall I turn on?\n"))
         self.assertIn("2. Shelf", self.bridge.sent[0]["message"])
         self.assertEqual(questions.get(q["id"])["answer"]["labels"], ["Shelf"])
 
     def test_a_reply_says_which_message_it_is_to(self):
         with mock.patch.dict(line.now, {"me": fake.ME}):
-            given = line.read(fake.message("yes", quote={"id": 1700000000000, "text": "Send it?"}))
-        self.assertEqual((given.said.replies_to, given.said.replied), ("1700000000000", "Send it?"))
+            given = line.read(fake.message("yes", quote={"id": 1700000000000, "text": "Shall I send the mail to Alex?"}))
+        self.assertEqual((given.said.replies_to, given.said.replied), ("1700000000000", "Shall I send the mail to Alex?"))
 
     def test_a_picture_comes_in_and_leaves_nothing_on_disk(self):
         async def then():

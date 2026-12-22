@@ -692,6 +692,11 @@ option he `recommended` (an index from 0, or null), whether more than one may be
 whether the owner may answer in his own words (`allow_text`), and whether it is `harmless` enough to
 answer from a locked desktop. The hub keeps it with an `id` (`q` and eight hex digits).
 
+Every question says what it is about (`questions.describes`): three words or more, one of them naming something,
+so "Do this?", "Go ahead?" or "Shall I?" is refused with a 400 that says to write one full sentence on what will
+happen, to what and where. That holds for every card the hub puts up, its own included; a question somebody
+else wrote, such as one from a T3 thread, gets what it comes from in front (`questions.framed`).
+
 The reply that asked carries it in `objects` as a block of kind `question` (see Block kinds), with
 its `state`: `pending`, then `answered` (with `answer: {choices, labels, text, source, at}`),
 `expired` (an `ask_user` question after 36 hours, any other after `questions.ttl_s`, an hour by default,

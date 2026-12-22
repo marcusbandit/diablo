@@ -24,7 +24,7 @@ from hub import brains, chatapps, db, files, outside, questions, stt, tts
 from hub.parts.chats import keeping, keys, marks, pairing, program, store, talk
 from hub.parts.whatsapp import app, bridge, line
 
-PICK = {"header": "Lamp", "question": "Which lamp?", "options": ["Desk", "Shelf"]}
+PICK = {"header": "Lamp", "question": "Which lamp shall I turn on?", "options": ["Desk", "Shelf"]}
 
 
 class Case(unittest.TestCase):

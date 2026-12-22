@@ -471,7 +471,7 @@ class SavedForHim(Case):
         self.assertEqual(self.asked, [])
         question = questions.pending("main")[0]
         self.assertTrue(question["paired"])
-        self.assertEqual(question["question"], "Sign in to bank.example.org?")
+        self.assertEqual(question["question"], "Shall I sign in to bank.example.org with browser fill login (signing in)?")
         questions.choose(question, [0], source="app")
         self.assertIn("Signed in as al…", self.tool("browser_fill_login", site="bank.example.org"))
         self.assertEqual(self.asked, [("/sign-in", {"who": "main", "site": "bank.example.org", "sites": ANY})])

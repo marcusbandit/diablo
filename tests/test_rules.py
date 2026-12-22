@@ -53,7 +53,7 @@ class Case(unittest.TestCase):
         lockguard.note_turn(lockguard.turn_path(conv), "", said)
         return said
 
-    def asks(self, approval_block, pick=0, options=("Yes, do it", "No"), text="", question="Shall I?", source="phone", conv="main"):
+    def asks(self, approval_block, pick=0, options=("Yes, do it", "No"), text="", question="Shall I run this on the hub?", source="phone", conv="main"):
         card = questions.ask(conv, {"question": question, "options": [{"label": label} for label in options], "approval": approval_block})
         return questions.choose(questions.get(card["id"]), None if pick is None else [pick], text, source)
 
