@@ -8,8 +8,8 @@ from unittest import mock
 
 import httpx
 
-from hub import answering, connectors, footprint, guards, packs, parts, questions
-from hub.parts.calendar import accounts, asking, doing, ics, icswrite, store, writing
+from hub import answering, connectors, footprint, guards, packs, parts, questions, settings
+from hub.parts.calendar import accounts, asking, doing, ics, icswrite, leaving, store, writing
 from tests.test_calendars import BERLIN, HUB
 from tests.test_calendars_signin import MAIL, SignIn, timed
 
@@ -60,7 +60,7 @@ class TestReading(Tools):
         self.signed()
         said = self.do("agenda", day="2026-12-19").split("\n")
         self.assertEqual(said[:2], ["tomorrow, Saturday 2026-12-19", "- 09:00: exam: Algebra (kept by the hub, calendar_list)"])
-        self.assertRegex(said[2], rf"^- 13:00 to 14:00: Dentist \({MAIL}; at Example Street 12\) \[\d+-[0-9a-f]{{10}}\]$")
+        self.assertRegex(said[2], rf"^- 13:00 to 14:00: Dentist \({MAIL}; at Example Street 12; has a note\) \[\d+-[0-9a-f]{{10}}\]$")
         self.assertRegex(said[3], r"^- 16:00 to 17:00: Review \(.*; with Sam; called by Sam; he has not answered yet\) \[")
         self.assertEqual(len(said), 4)
         self.assertIn("- nothing", self.do("agenda", day="2026-12-24"))
@@ -70,6 +70,22 @@ class TestReading(Tools):
         self.assertIn("not connected to the hub", self.do("agenda"))
         self.signed()
         self.assertNotIn("not connected", self.do("agenda"))
+
+    def test_a_day_the_copy_does_not_hold_is_not_empty(self):
+        self.signed()
+        for day in ("2026-09-01", "2028-09-01"):
+            said = self.do("agenda", day=day)
+            self.assertIn("- not known", said)
+            self.assertIn("copy of his calendars goes from 2026-11-", said)
+        self.assertIn("goes from", self.do("find", words="plumber", until="2029-01-01"))
+        self.assertNotIn("goes from", self.do("agenda", day="2026-12-24") + self.do("find", words="plumber"))
+
+    def test_the_note_is_read_before_it_is_replaced(self):
+        self.google.events[MAIL][0]["description"] = "Bring the papers\n\n" + "x" * 600
+        self.signed()
+        said = self.do("find", words="dentist")
+        self.assertIn("note: Bring the papers / xxx", said)
+        self.assertIn("there is more of it", said)
 
     def test_finding_by_any_word(self):
         self.signed()
@@ -111,29 +127,58 @@ class TestHisOwn(Tools):
         self.do("create", title="Football", day="2026-12-22", time="18:00", repeats="week", until="2027-03-30")
         self.assertEqual(self.google.wrote[-1][3]["recurrence"], ["RRULE:FREQ=WEEKLY;UNTIL=20270330T215959Z"])
 
-    def test_one_of_a_repeat_or_all_of_them(self):
-        self.google.events[MAIL] = [timed("r_1", "Lecture", "2026-12-21T09:00:00+01:00", "2026-12-21T10:00:00+01:00", recurringEventId="r")]
+    def lectures(self, zone="Europe/Berlin", **more):
+        """A repeat at Google, its first one on 21 December."""
+        self.google.events[MAIL] = [timed("r_1", "Lecture", "2026-12-21T09:00:00+01:00", "2026-12-21T10:00:00+01:00", recurringEventId="r"),
+                                    timed("r_2", "Lecture", "2026-12-28T09:00:00+01:00", "2026-12-28T10:00:00+01:00", recurringEventId="r", **more)]
+        master = self.google.repeats["r"] = timed("r", "Lecture", "2026-06-01T09:00:00+02:00", "2026-06-01T10:00:00+02:00", etag='"r"')
+        master["start"]["timeZone"] = zone
         self.signed()
-        master = timed("r", "Lecture", "2026-06-01T09:00:00+02:00", "2026-06-01T10:00:00+02:00")
-        master["start"]["timeZone"] = "Europe/Berlin"
-        real = self.google.writes
 
-        def writes(request, calendar, key, asked):
-            if key != "r":
-                return real(request, calendar, key, asked)
-            if request.method != "GET":
-                self.google.wrote.append((request.method, key, asked["sendUpdates"], json.loads(request.content) if request.content else None))
-            return httpx.Response(200, json=master)
-
-        self.google.writes = writes
-        event = self.id("lecture")
+    def test_one_of_a_repeat_or_all_of_them(self):
+        self.lectures()
+        event = self.id("lecture", until="2026-12-22")
         self.do("move", event=event, time="11:00")
         self.assertEqual(self.google.wrote[-1][1], "r_1")
-        self.do("move", event=event, which="all", time="13:30", minutes=30)
-        self.assertEqual((self.google.wrote[-1][1], self.google.wrote[-1][3]["start"]["dateTime"], self.google.wrote[-1][3]["end"]["dateTime"]), ("r", "2026-06-01T11:30:00+02:00", "2026-06-01T12:00:00+02:00"))
+        self.google.events[MAIL][0]["originalStartTime"] = {"dateTime": "2026-12-21T09:00:00+01:00"}
+        self.assertEqual(self.do("move", event=event, which="all", time="13:30", minutes=30), "Lecture is now Monday 21 December, 13:30 to 14:00.")
+        self.assertEqual((self.google.wrote[-1][1:3], self.google.wrote[-1][3]["start"]["dateTime"], self.google.wrote[-1][3]["end"]["dateTime"]),
+                         (("r", "none"), "2026-06-01T13:30:00+02:00", "2026-06-01T14:00:00+02:00"))
         self.assertIn("only get another time of day", self.do("move", event=event, which="all", day="2026-12-22"))
         self.do("cancel", event=event, which="all")
         self.assertEqual(self.google.wrote[-1][:2], ("DELETE", "r"))
+
+    def test_all_of_a_repeat_ask_when_somebody_is_in_any_of_them(self):
+        self.lectures(attendees=[{"email": MAIL, "self": True}, SAM])
+        event = self.id("lecture", until="2026-12-22")
+        self.assertIn("A card", self.do("cancel", event=event, which="all"))
+        self.assertIn("A card", self.do("move", event=event, which="all", time="11:00"))
+        self.assertEqual(self.google.wrote, [])
+        self.assertIn("sam@example.com", self.card()["approval"]["body"])
+        self.tap(card=next(each for each in questions.pending() if each["question"].startswith("Cancel")))
+        self.assertEqual(self.google.wrote[-1][:3], ("DELETE", "r", "all"))
+
+    def test_a_repeat_kept_in_another_zone_stays_on_its_days(self):
+        self.lectures(zone="America/Los_Angeles")
+        event = self.id("lecture", until="2026-12-22")
+        self.assertIn("only get another time of day", self.do("move", event=event, which="all", time="08:00"))
+        self.google.repeats["r"]["start"].pop("timeZone")
+        self.assertIn("in which time zone", self.do("move", event=event, which="all", time="10:00"))
+        self.assertEqual(self.google.wrote, [])
+
+    def test_no_answer_to_a_write_is_not_said_to_be_a_no(self):
+        self.signed()
+        self.google.silent = True
+        self.assertIn("Lunch is in", self.do("create", title="Lunch", day="2026-12-20", time="12:30"))
+        self.google.silent = True
+        self.assertIn("I do not know if it went through", self.do("move", event=self.id("lunch"), time="13:30"))
+        self.google.silent = True
+        self.assertEqual(self.do("cancel", event=self.id("lunch")), "Lunch is cancelled.")
+
+    def test_what_fails_after_a_write_does_not_undo_it(self):
+        self.signed()
+        with mock.patch.object(accounts.store, "replace", side_effect=RuntimeError("locked")):
+            self.assertIn("Lunch is in", self.do("create", title="Lunch", day="2026-12-20", time="12:30"))
 
     def test_what_cannot_be_is_said_and_nothing_is_written(self):
         self.signed()
@@ -141,7 +186,7 @@ class TestHisOwn(Tools):
         for said, tool, arguments in (("must be a date", "create", {"title": "x", "day": "Friday"}), ("must be a time", "create", {"title": "x", "day": "2026-12-20", "time": "25:00"}), ("needs a title", "create", {"title": " ", "day": "2026-12-20"}),
                                       ("before the day", "create", {"title": "x", "day": "2026-12-20", "last_day": "2026-12-19"}), ("no mail address", "create", {"title": "x", "day": "2026-12-20", "people": ["Sam"]}),
                                       ("no calendar", "create", {"title": "x", "day": "2026-12-20", "calendar": "Team"}), ("repeats must be", "create", {"title": "x", "day": "2026-12-20", "repeats": "hour"}),
-                                      ("starts on a weekday", "create", {"title": "x", "day": "2026-12-20", "repeats": "weekday"}), ("no such event", "move", {"event": "9-0000000000", "day": "2026-12-20"}), ("no such event", "cancel", {"event": "1; drop"}),
+                                      ("until is before", "create", {"title": "x", "day": "2026-12-20", "repeats": "week", "until": "2026-12-01"}), ("starts on a weekday", "create", {"title": "x", "day": "2026-12-20", "repeats": "weekday"}), ("no such event", "move", {"event": "9-0000000000", "day": "2026-12-20"}), ("no such event", "cancel", {"event": "1; drop"}),
                                       ("nobody invited him", "answer", {"event": event, "answer": "yes"}), ("right kind", "create", {"title": "x", "day": "2026-12-20", "minutes": "long"})):
             self.assertIn(said, self.do(tool, **arguments), arguments)
         self.assertEqual(self.google.wrote, [])
@@ -153,12 +198,14 @@ class TestHisOwn(Tools):
         real = self.google.writes
 
         def writes(request, calendar, key, asked):
-            if request.method == "PATCH":
+            if request.method != "GET":
                 self.google.events[MAIL][0]["etag"] = '"2"'
             return real(request, calendar, key, asked)
 
         self.google.writes = writes
         self.assertIn("changed in the meantime", self.do("move", event=event, time="15:00"))
+        self.google.events[MAIL][0]["etag"] = '"1"'
+        self.assertIn("changed in the meantime", self.do("cancel", event=event))
         self.google.events[MAIL].clear()
         self.assertIn("Not done", self.do("move", event=event, time="15:00"))
 
@@ -183,6 +230,51 @@ class TestOthers(Tools):
         self.assertTrue(card["paired"])
         self.assertEqual(self.tap(), "Planning is now Monday 21 December, 14:00 to 15:00.")
         self.assertEqual([wrote[:3] for wrote in self.google.wrote], [("PATCH", "m", "all")])
+
+    def test_the_card_says_all_that_goes(self):
+        self.google.events[MAIL][1].update(location="Room 4", description="Dial 1234")
+        self.do("move", event=self.id("planning"), title="Dinner", place="", note="", time="14:00")
+        card = self.card()
+        fields = {each["label"]: each["value"] for each in card["approval"]["fields"]}
+        self.assertEqual((card["question"], fields["Event"], fields["New title"], fields["Removed"]), ("Change Planning for everybody?", "Planning", "Dinner", "Where, Note"))
+        self.assertEqual(self.tap(), "Dinner is now Monday 21 December, 14:00 to 15:00.")
+
+    def test_what_does_not_fit_above_stands_below(self):
+        self.do("create", title="Yoga", day="2026-12-21", time="18:00", repeats="week", until="2027-03-01", place="Hall", people=["kim@example.com"], calendar=MAIL)
+        card = self.card()
+        told = card["approval"]["body"] + "".join(each["value"] for each in card["approval"]["fields"])
+        for each in ("Yoga", "Every week", "1 March 2027", "Hall", MAIL, "kim@example.com"):
+            self.assertIn(each, told)
+
+    def test_a_title_he_cannot_change_never_keeps_him_from_answering(self):
+        self.google.events[MAIL][2].update(summary="Long  " + "a" * 250 + "\u3164\u202e", attendees=[{"email": MAIL, "self": True}, *({"email": f"guest-number-{at}@example.com"} for at in range(110))])
+        next(each for each in self.google.calendars if each.get("primary"))["summary"] = "Team  A"
+        accounts.look(store.accounts()[0]["id"])
+        self.do("answer", event=self.id("long"), answer="no")
+        self.assertEqual(self.card()["approval"]["body"], "They get a mail: sam@example.com")
+        self.tap()
+        self.do("move", event=self.id("planning"), time="14:00")
+        self.assertIn("Team A", [each["value"] for each in self.card()["approval"]["fields"]])
+
+    def test_many_guests_are_counted(self):
+        self.google.events[MAIL][1]["attendees"] = [{"email": f"guest-number-{at}@example.com"} for at in range(110)]
+        self.do("cancel", event=self.id("planning"))
+        self.assertIn("and 90 more", self.card()["approval"]["body"])
+
+    def test_unseen_signs_are_written_out(self):
+        self.google.events[MAIL][1]["summary"] = "\u3164"
+        self.do("cancel", event=doing.id_of(store.calendars()[0]["id"], "m"))
+        self.assertEqual(self.card()["question"], "Cancel \\u3164 for everybody?")
+
+    def test_a_yes_twice_is_one_mail(self):
+        self.do("create", title="Dinner", day="2026-12-20", time="19:00", people=["kim@example.com"])
+        with mock.patch.object(accounts.store, "replace", side_effect=RuntimeError("locked")):
+            self.assertIn("Dinner is in", self.tap())
+
+    def test_a_card_outlives_the_year(self):
+        self.do("move", event=self.id("planning"), day="2027-01-05")
+        with mock.patch.object(doing, "_day", lambda at: f"{at.isoformat()} written otherwise"):
+            self.assertIn("Planning is now", self.tap())
 
     def test_a_no_does_nothing(self):
         self.do("cancel", event=self.id("planning"))
@@ -259,6 +351,43 @@ class TestOutlookWrites(Tools):
         self.assertEqual(self.graph.wrote[-1][:2], ("POST", "b/cancel"))
 
 
+    def test_all_of_a_repeat(self):
+        def at(day, start, end, **more):
+            return {"iCalUId": "r", "subject": "Lecture", "start": {"dateTime": f"{day}T{start}:00.0000000", "timeZone": "UTC"}, "end": {"dateTime": f"{day}T{end}:00.0000000", "timeZone": "UTC"}, "isOrganizer": True, "attendees": [], **more}
+
+        self.graph.events["AAA=/1"] = [at("2026-12-21", "19:00", "20:00", id="r1", seriesMasterId="r", originalStart="2026-12-21T17:00:00Z"), at("2026-12-28", "17:00", "18:00", id="r2", seriesMasterId="r")]
+        master = self.graph.repeats["r"] = at("2026-06-01", "16:00", "17:00", id="r", originalStartTimeZone="Pacific Standard Time", **{"@odata.etag": 'W/"r"'})
+        self.signed("outlook")
+        event = self.id("lecture", until="2026-12-22")
+        self.do("move", event=event, which="all", time="19:00")
+        self.assertEqual(self.graph.wrote[-1], ("PATCH", "r", {"isAllDay": False, "start": {"dateTime": "2026-06-01T10:00:00", "timeZone": "Pacific Standard Time"}, "end": {"dateTime": "2026-06-01T11:00:00", "timeZone": "Pacific Standard Time"}}))
+        master["originalStartTimeZone"] = "tzone://Microsoft/Custom"
+        self.assertIn("in which time zone", self.do("move", event=event, which="all", time="19:00"))
+        self.graph.events["AAA=/1"][1]["attendees"] = [{"type": "required", "emailAddress": {"address": "sam@example.com"}}]
+        self.assertIn("A card", self.do("cancel", event=event, which="all"))
+        self.tap()
+        self.assertEqual(self.graph.wrote[-1][:2], ("POST", "r/cancel"))
+
+    def test_a_change_there_meanwhile_and_an_online_meeting(self):
+        event = {"id": "a", "iCalUId": "a", "subject": "Dentist", "start": {"dateTime": "2026-12-19T12:00:00.0000000", "timeZone": "UTC"}, "end": {"dateTime": "2026-12-19T13:00:00.0000000", "timeZone": "UTC"}, "isOrganizer": True, "attendees": [],
+                 "@odata.etag": 'W/"1"', "isOnlineMeeting": True}
+        self.graph.events["AAA=/1"] = [event]
+        self.signed("outlook")
+        self.assertIn("online meeting", self.do("move", event=self.id("dentist"), note="Bring papers"))
+        real = self.graph.writes
+
+        def writes(request, path, asked):
+            if request.method != "GET":
+                event["@odata.etag"] = 'W/"2"'
+            return real(request, path, asked)
+
+        self.graph.writes = writes
+        for tool, more in (("move", {"time": "15:00"}), ("cancel", {})):
+            event["@odata.etag"] = 'W/"1"'
+            self.assertIn("changed in the meantime", self.do(tool, event=self.id("dentist"), **more))
+        self.assertEqual(len(self.graph.events["AAA=/1"]), 1)
+
+
 class TestCaldavWrites(Tools):
     REPEAT = ["UID:r", "DTSTART;TZID=Europe/Berlin:20261207T090000", "DTEND;TZID=Europe/Berlin:20261207T100000", "RRULE:FREQ=WEEKLY", "SUMMARY:Lecture", "X-OWN:kept", "BEGIN:VALARM", "TRIGGER:-PT10M", "DESCRIPTION:Alarm", "END:VALARM"]
 
@@ -315,18 +444,66 @@ class TestCaldavWrites(Tools):
         self.assertEqual(self.when("football"), ["18:00 to 19:00"] * 3)
 
     def test_a_change_there_meanwhile_is_not_overwritten(self):
-        event = self.id("dentist")
-        real = self.dav.file
+        event, name = self.id("dentist"), next(iter(self.dav.calendars[self.path]["files"]))
+        real, before = self.dav.file, self.files()[0]
 
         def file(request, files, path):
             answer = real(request, files, path)
-            if request.method == "GET":
-                self.dav.tags[path] = 7
+            if request.method == "GET" and path == name:
+                self.dav.tags[path] = self.dav.tags.get(path, 1) + 1
+                files[path] = before.replace("SUMMARY:Dentist", "ATTENDEE:mailto:sam@example.com\r\nSUMMARY:Dentist")
             return answer
 
         self.dav.file = file
-        with mock.patch.object(writing.Caldav, "fresh", lambda writer, account, calendar, event: event):
-            self.assertIn("changed in the meantime", self.do("move", event=event, time="15:00"))
+        for tool, more in (("move", {"time": "15:00"}), ("cancel", {})):
+            self.dav.calendars[self.path]["files"][name] = before
+            self.assertIn("changed in the meantime", self.do(tool, event=event, **more))
+            self.assertIn("ATTENDEE", self.dav.calendars[self.path]["files"][name])
+
+    def test_a_server_without_firm_tags_is_asked_again(self):
+        event = self.id("dentist")
+        texts = iter(["one", "two"])
+        writer = writing.Caldav()
+        with mock.patch.object(writer, "file", lambda account, each: ('W/"1"', next(texts))):
+            self.assertEqual(writer.match({}, {"tag": "", "file": "one"}), {})
+            with self.assertRaises(writing.Problem):
+                writer.match({}, {"tag": 'W/"1"', "file": "one"})
+        self.assertIn("Dentist is now", self.do("move", event=event, time="15:00"))
+
+    def test_all_of_a_repeat_with_a_guest_in_one(self):
+        name = list(self.dav.calendars[self.path]["files"])[1]
+        files = self.dav.calendars[self.path]["files"]
+        files[name] = files[name].replace("END:VCALENDAR", "\r\n".join(["BEGIN:VEVENT", "UID:r", "RECURRENCE-ID;TZID=Europe/Berlin:20261228T090000", "DTSTART;TZID=Europe/Berlin:20261228T090000", "DTEND;TZID=Europe/Berlin:20261228T100000",
+                                                                          "SUMMARY:Lecture", "ATTENDEE:mailto:sam@example.com", "END:VEVENT", "END:VCALENDAR"]))
+        event = self.id("lecture", until="2026-12-22")
+        self.assertIn("A card", self.do("cancel", event=event, which="all"))
+        self.assertIn("sam@example.com", self.card()["approval"]["body"])
+        self.assertIn(name, files)
+        self.assertIn("Lecture is now", self.do("move", event=event, time="11:00"))
+
+    def test_all_of_them_from_one_that_was_moved_before(self):
+        self.do("move", event=self.id("lecture", until="2026-12-22"), time="11:00", minutes=30)
+        self.assertEqual(self.do("move", event=self.id("lecture", until="2026-12-22"), which="all", time="14:00"), "Lecture is now Monday 21 December, 14:00 to 15:00.")
+        self.assertEqual(self.when("lecture"), ["14:00 to 14:30", "14:00 to 15:00", "14:00 to 15:00"])
+
+    def test_a_repeat_from_another_zone_stays_on_its_days(self):
+        self.path = self.dav.add("Work", ["UID:n", "DTSTART;TZID=America/New_York:20261207T200000", "DTEND;TZID=America/New_York:20261207T210000", "RRULE:FREQ=WEEKLY;BYDAY=MO", "SUMMARY:Night call"])
+        accounts.look(store.accounts()[0]["id"])
+        event = self.id("night", until="2026-12-23")
+        self.assertIn("only get another time of day", self.do("move", event=event, which="all", time="08:00"))
+        self.assertIn("03:00 to 04:00", self.do("move", event=event, which="all", time="03:00"))
+        self.assertIn("DTSTART;TZID=America/New_York:20261207T210000", self.files()[0])
+
+    def test_one_of_a_repeat_is_answered_alone(self):
+        self.dav.calendars[self.path]["files"][f"{self.path}i.ics"] = "\r\n".join(["BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:i", "DTSTART:20261221T160000Z", "DTEND:20261221T170000Z", "RRULE:FREQ=WEEKLY", "SUMMARY:Review",
+                                                                                  "ORGANIZER:mailto:sam@example.com", "ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:alex@example.com", "END:VEVENT", "END:VCALENDAR"])
+        accounts.look(store.accounts()[0]["id"])
+        self.do("cancel", event=self.id("review", until="2026-12-29", since="2026-12-28"))
+        self.tap()
+        text = self.files()[-1].replace("\r\n ", "")
+        self.assertEqual((text.count("PARTSTAT=DECLINED"), text.count("PARTSTAT=NEEDS-ACTION"), text.count("RECURRENCE-ID:20261228T160000Z")), (1, 1, 1))
+        self.assertIn("DTSTART:20261228T160000Z", text)
+        self.assertEqual(self.when("review"), ["17:00 to 18:00"] * 2)
 
     def test_an_invitation_is_answered(self):
         self.dav.calendars[self.path]["files"][f"{self.path}i.ics"] = "\r\n".join(["BEGIN:VCALENDAR", "BEGIN:VEVENT", "UID:i", "DTSTART:20261223T100000Z", "SUMMARY:Review", "ORGANIZER;CN=Sam:mailto:sam@example.com",
@@ -365,6 +542,15 @@ class TestConnector(Tools):
         self.assertNotIn("Google_Calendar", packs.render("mail"))
         self.assertIn("mcp__claude_ai_Google_Drive__search_files", packs.render("mail"))
         store.change_account(account["id"], problem="signed_out")
+        self.assertNotIn(self.CALENDAR, connectors.left_out())
+
+    def test_it_stays_on_the_standby_and_when_he_keeps_it(self):
+        self.signed()
+        self.assertIn(self.CALENDAR, connectors.left_out())
+        with mock.patch.object(leaving.duty, "is_standby", return_value=True):
+            self.assertNotIn(self.CALENDAR, connectors.left_out())
+        settings.set_setting("calendar.connector", "on")
+        self.addCleanup(settings.set_setting, "calendar.connector", "off")
         self.assertNotIn(self.CALENDAR, connectors.left_out())
 
     def test_a_part_that_cannot_tell_takes_nothing_away(self):

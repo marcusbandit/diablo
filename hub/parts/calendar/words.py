@@ -2,6 +2,7 @@
 
 from ..connections.words import PROBLEMS as LINK_PROBLEMS
 
+SETTINGS = {"calendar.connector": "off"}
 PROBLEMS = {
     **LINK_PROBLEMS,
     "missing": "That account is gone.",
@@ -22,11 +23,15 @@ PROBLEMS = {
     "api_off_new": "The Google Calendar API is off in your Google project. Turn it on there and sign in again.",
     "unticked": "I was not allowed to see and change your calendars. Sign in again and tick every box.",
     "other_account": "You signed in with another account than this one.",
+    "large": "It repeats too often for me to see everybody in it.",
     "standby": "The main hub is away. Try again when it is back.",
 }
 CARD = {
     "header": "Calendar",
     "what": "Event",
+    "new": "New title",
+    "removed": "Removed",
+    "note": "Note",
     "was": "Was",
     "when": "When",
     "where": "Where",
@@ -39,6 +44,7 @@ CARD = {
     "all": "Every one of them",
     "every": {"day": "Every day", "weekday": "Every weekday", "week": "Every week", "two weeks": "Every two weeks", "month": "Every month", "year": "Every year"},
     "people": "They get a mail: {people}",
+    "more": "{people} and {count} more",
     "no": "Leave it",
     "ask": {
         "make": {"question": "Invite them to {title}?", "yes": "Invite"},
@@ -58,6 +64,7 @@ CARD = {
     },
     "left": "I left it as it was.",
     "other": "It changed in the meantime, so I did nothing. Ask me again.",
+    "unsure": "I got no answer about {title}, so I do not know if it went through. Look in your calendar before you ask me again.",
     "failed": "I could not do it. {why}",
 }
 NAMES = {"ics": "Calendar", "feed": "Google Calendar", "google": "Google", "outlook": "Outlook"}

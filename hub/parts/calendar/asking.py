@@ -8,10 +8,11 @@ from ... import devices, owner
 from ...config import get_config
 from . import agenda as book
 from . import store
+from .accounts import window
 from .doing import id_of, who
 from .rules import EVERY
 
-DAYS_MOST, FOUND_MOST, SHOWN_MOST = 62, 25, 120
+DAYS_MOST, FOUND_MOST, SHOWN_MOST, NOTE_SHOWN = 62, 25, 120, 500
 WAIT_S = 90
 _WHEN = {
     "day": {"type": "string", "description": "YYYY-MM-DD"},
@@ -20,7 +21,7 @@ _WHEN = {
     "minutes": {"type": "integer", "minimum": 1, "maximum": 20160, "description": "how long it takes, instead of end; an hour when neither is given"},
     "last_day": {"type": "string", "description": "the last day of something that takes whole days, YYYY-MM-DD"},
     "place": {"type": "string"},
-    "note": {"type": "string"},
+    "note": {"type": "string", "description": "for an event that has a note this takes the place of all of it: read it with calendar_find first, and give the old words too when he only adds some"},
     "people": {"type": "array", "items": {"type": "string"}, "description": "mail addresses of who to invite, only when he named them. They get a mail, so he is asked first"},
 }
 _EVENT = {"type": "string", "description": "the id from calendar_agenda or calendar_find"}
@@ -71,7 +72,7 @@ def _heading(day, today):
     return f"{word}{day:%A} {day.isoformat()}"
 
 
-def _said(each, day):
+def _said(each, day, note=False):
     zone = owner.zone()
     if each["start"] is None:
         when = "all day" + (f" until {each['last']}" if each["last"] > day.isoformat() else "")
@@ -80,14 +81,20 @@ def _said(each, day):
         when = " to ".join(f"{at:%H:%M}" if at.date() == day else f"{at:%Y-%m-%d %H:%M}" for at in (start, end))
     others = [person["name"] or person["mail"] for person in who(each)]
     more = [each["place"] and f"at {each['place']}", others and f"with {', '.join(others[:8])}{f' and {len(others) - 8} more' if len(others) > 8 else ''}", each["series"] and "repeats",
-            not each["his"] and each["host"] and f"called by {each['host']['name'] or each['host']['mail']}", {"open": "he has not answered yet", "maybe": "he said maybe"}.get(each["answer"]), each["free"] and "leaves him free"]
-    return f"- {when}: {each['title']} ({each['in']}{'' if each['writes'] else ', read only'}{''.join(f'; {part}' for part in more if part)}) [{id_of(each['calendar'], each['key'])}]"
+            not each["his"] and each["host"] and f"called by {each['host']['name'] or each['host']['mail']}", {"open": "he has not answered yet", "maybe": "he said maybe"}.get(each["answer"]), each["free"] and "leaves him free", each["note"] and not note and "has a note"]
+    return f"- {when}: {each['title']} ({each['in']}{'' if each['writes'] else ', read only'}{''.join(f'; {part}' for part in more if part)}) [{id_of(each['calendar'], each['key'])}]" + (f"\n  note: {_cut(each['note'])}" if note and each["note"] else "")
 
 
-def _note():
+def _cut(note):
+    note = " / ".join(line.strip() for line in note.splitlines() if line.strip())
+    return note if len(note) <= NOTE_SHOWN else f"{note[:NOTE_SHOWN]}... (there is more of it)"
+
+
+def _note(first, last):
     """What the copy does not hold."""
-    state = book.state()
-    missing = [not state["google"] and "His Google Calendar is not connected to the hub, so it is not in here: look with your Google Calendar connector when you have it.",
+    state, (low, high) = book.state(), window()
+    missing = [(first < low or last > high) and f"The hub's copy of his calendars goes from {low} to {high}. What he has before or after that is not known here: say so, not that there is nothing.",
+               not state["google"] and "His Google Calendar is not connected to the hub, so it is not in here: look with your Google Calendar connector when you have it.",
                not state["whole"] and "Not every event could be read.", state["late"] and f"Not reached for over an hour: {', '.join(state['late'])}. This is how it was then."]
     return "".join(f"\n{each}" for each in missing if each)
 
@@ -107,7 +114,7 @@ def agenda(arguments, ctx):
         days = min(DAYS_MOST, max(1, int(arguments.get("days") or 1)))
     except (TypeError, ValueError) as error:
         return f"Not looked: {error}."
-    last = first + dt.timedelta(days=days - 1)
+    last, (low, high) = first + dt.timedelta(days=days - 1), window()
     found, own, lines, shown = book.between(first.isoformat(), last.isoformat()), _own(first, last), [], 0
     for day in (first + dt.timedelta(days=at) for at in range(days)):
         iso = day.isoformat()
@@ -119,8 +126,8 @@ def agenda(arguments, ctx):
             lines.append(f"There is more from {iso} on. Ask for fewer days.")
             break
         if rows or days == 1:
-            lines += [_heading(day, today), *(text for _, text in sorted(rows, key=lambda row: row[0]))] + ([] if rows else ["- nothing"])
-    return ("\n".join(lines) or f"Nothing from {first} to {last}.") + _note()
+            lines += [_heading(day, today), *(text for _, text in sorted(rows, key=lambda row: row[0]))] + ([] if rows else ["- nothing" if low <= day <= high else "- not known"])
+    return ("\n".join(lines) or f"Nothing from {first} to {last}.") + _note(first, last)
 
 
 def _moment(day, at):
@@ -138,9 +145,9 @@ def find(arguments, ctx):
         return "Say what to look for."
     hits = [each for each in book.between(first.isoformat(), last.isoformat())
             if all(word in " ".join([each["title"], each["place"], each["note"], *(f"{person['name']} {person['mail']}" for person in who(each))]).lower() for word in words)]
-    lines = [f"{_heading(day, today)}\n{_said(each, day)}" for each in hits[:FOUND_MOST] for day in [dt.date.fromisoformat(each["day"])]]
+    lines = [f"{_heading(day, today)}\n{_said(each, day, note=True)}" for each in hits[:FOUND_MOST] for day in [dt.date.fromisoformat(each["day"])]]
     more = f"\nAnd {len(hits) - FOUND_MOST} more." if len(hits) > FOUND_MOST else ""
-    return ("\n".join(lines) or "Nothing by those words.") + more + _note()
+    return ("\n".join(lines) or "Nothing by those words.") + more + _note(first, last)
 
 
 def _do(do, arguments, ctx):

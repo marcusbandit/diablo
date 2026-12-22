@@ -21,6 +21,7 @@ class Service:
         self.mail, self.codes, self.live, self.given, self.back, self.asked = mail, {}, set(), [], [], []
         self.number, self.renews, self.lasts, self.status, self.grants = 0, True, 3600, None, set()
         self.calendars, self.events, self.page, self.wrote = [], {}, 2, []
+        self.repeats, self.silent = {}, False
 
     def agrees(self, url, answer="yes"):
         """He signs in on the page: where the service sends him then."""
@@ -58,7 +59,9 @@ class Service:
         return {"refresh_token": f"refresh-token-number-{self.number}"}
 
     def held(self, key):
-        """(the calendar, the event) an id stands for."""
+        """(the calendar, the event) an id stands for. `repeats` holds what the events of a repeat come from."""
+        if key in self.repeats:
+            return None, self.repeats[key]
         return next(((name, each) for name, events in self.events.items() for each in events if each["id"] == key), (None, None))
 
     def __call__(self, request):
@@ -74,8 +77,15 @@ class Service:
         self.asked.append(request)
         if self.status:
             return self.status
+        if self.silent and request.method != "GET":
+            self.silent = False
+            self.answered(request)
+            raise httpx.ReadTimeout("no answer came")
         if request.headers.get("authorization", "").removeprefix("Bearer ") not in self.live:
             return httpx.Response(401, json={"error": {"code": 401}})
+        return self.answered(request)
+
+    def answered(self, request):
         return self.answer(request, [unquote(each) for each in request.url.raw_path.decode().partition("?")[0].split("/")[1:]], dict(request.url.params))
 
 
@@ -101,7 +111,9 @@ class Google(Service):
         return httpx.Response(404, json={"error": {"code": 404}})
 
     def writes(self, request, calendar, key, asked):
-        event = next((each for each in self.events[calendar] if each["id"] == key), None)
+        if request.url.path.endswith("/instances"):
+            return httpx.Response(200, json={"items": [each for each in self.events[calendar] if each.get("recurringEventId") == key]})
+        event = self.repeats.get(key) or next((each for each in self.events[calendar] if each["id"] == key), None)
         if key and event is None:
             return httpx.Response(404, json={"error": {"code": 404}})
         if request.method == "GET":
@@ -111,7 +123,8 @@ class Google(Service):
         if request.headers.get("if-match") not in (None, "*", (event or {}).get("etag")):
             return httpx.Response(412, json={"error": {"code": 412}})
         if request.method == "DELETE":
-            self.events[calendar].remove(event)
+            self.repeats.pop(key, None)
+            self.events[calendar] = [each for each in self.events[calendar] if key not in (each["id"], each.get("recurringEventId"))]
             return httpx.Response(204)
         if request.method == "POST":
             event = {"id": f"new-{len(self.wrote)}", "status": "confirmed", "organizer": {"email": self.mail, "self": True}}
@@ -137,10 +150,10 @@ class Graph(Service):
             more = str(request.url.copy_merge_params({"$skip": str(at + self.page)}))
             return httpx.Response(200, json={"value": held[at:at + self.page], **({"@odata.nextLink": more} if at + self.page < len(held) else {})})
         if path[:3] == ["v1.0", "me", "calendars"] and path[4:] == ["events"] or path[:3] == ["v1.0", "me", "events"]:
-            return self.writes(request, path)
+            return self.writes(request, path, asked)
         return httpx.Response(404, json={"error": {"code": "ErrorItemNotFound"}})
 
-    def writes(self, request, path):
+    def writes(self, request, path, asked):
         body = json.loads(request.content) if request.content else None
         if path[2] == "calendars":
             self.wrote.append(("POST", "", body))
@@ -149,9 +162,16 @@ class Graph(Service):
         calendar, event = self.held(path[3])
         if event is None:
             return httpx.Response(404, json={"error": {"code": "ErrorItemNotFound"}})
+        if path[4:] == ["instances"]:
+            assert asked["startDateTime"] < asked["endDateTime"]
+            return httpx.Response(200, json={"value": [each for events in self.events.values() for each in events if each.get("seriesMasterId") == path[3]]})
         if request.method == "GET":
             return httpx.Response(200, json=event)
         self.wrote.append((request.method, "/".join(path[3:]), body))
+        if request.headers.get("if-match") not in (None, event.get("@odata.etag")):
+            return httpx.Response(412, json={"error": {"code": "ErrorIrresolvableConflict"}})
+        if path[3] in self.repeats:
+            return httpx.Response(200, json=event)
         if request.method == "DELETE" or path[4:] == ["cancel"]:
             self.events[calendar].remove(event)
             return httpx.Response(202)
