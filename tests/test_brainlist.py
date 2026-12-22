@@ -301,6 +301,21 @@ class TestParts(Case):
         self.assertEqual((due.model, due.effort), ("claude-fable-5-2", "high"))
         self.assertEqual(typed.model, "claude-opus-5-6")
 
+    def test_a_schedule_with_its_own_pick_comes_before_the_model_for_all_of_them(self):
+        self.put("/v1/brain/parts/scheduled", model="claude-fable-5-2", effort="high")
+        with mock.patch.object(brains.route, "log"):
+            for on in (True, False):
+                with mock.patch.object(brains.route, "enabled", return_value=on):
+                    for pick, runs in ((("claude-opus-5-6", "xhigh"), ("claude-opus-5-6", "xhigh")),
+                                       (("claude-opus-5-6", ""), ("claude-opus-5-6", "high")),
+                                       (("", "low"), ("claude-fable-5-2", "low"))):
+                        due = brains.pick_tier("main", "sum up the week", None, brains.SCHEDULED_ORIGIN, pick=pick)
+                        self.assertEqual((due.model, due.effort), runs)
+        self.put("/v1/brain/parts/scheduled")
+        settings.set_setting("brain.backend", "api")
+        self.assertEqual([brains.turn_backend(brains.SCHEDULED_ORIGIN, pick) for pick in (None, ("", "high"), ("claude-opus-5-6", ""))],
+                         ["api", "api", "claude"])
+
     def test_a_scheduled_task_with_its_own_model_runs_on_claude_code(self):
         settings.set_setting("brain.backend", "api")
         self.assertEqual(brains.turn_backend(brains.SCHEDULED_ORIGIN), "api")
