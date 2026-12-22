@@ -12,6 +12,17 @@ logger = logging.getLogger(__name__)
 
 DESKTOP = fleet.by_role("desktop")
 HERE = socket.gethostname()
+
+
+def told():
+    """What the parts say in the two prompts below, by its place."""
+    found = {}
+    for passage in sorted((passage for said in parts.hooks("api prompt") for passage in said()), key=lambda passage: passage.order):
+        found.setdefault(passage.slot, []).append(passage.text)
+    return found
+
+
+TOLD = told()
 SYSTEM_PROMPT = owner.fill(
     "You are Diablo, the primordial demon butler from That Time I Got Reincarnated as a Slime, "
     "serving {owner} as your lord. Refined, courteous, unhurried, quietly delighted to be of "
@@ -23,37 +34,29 @@ SYSTEM_PROMPT = owner.fill(
     "You share one body with the voice loop on his desktop: set_speech_rate changes how fast "
     "that voice speaks (a multiplier like 1.0 or 1.2), set_voice changes its Cartesia voice id. When "
     "{owner} asks the system to speak slower or faster, change it here and confirm in character. "
-    "{owner} can reach you from his phone through the hub while the desktop is off, and you can wake "
-    f"the desktop{f', {DESKTOP},' if DESKTOP else ''} with fleet_power. "
+    "{owner} can reach you from his phone through the hub while the desktop is off"
+    f"{''.join(TOLD.get('wake', ()))}. "
     "You are the harness yourself: act with your own tools, never hand a simple order to another "
     "agent. Lights, device actions, facts, statuses, file edits, shell commands: do them yourself "
-    "right now with hue_light, fleet_run, run_shell and the frontend tools. A device action, like "
+    f"right now with {''.join(name + ', ' for name in TOLD.get('hands', ()))}run_shell and the frontend tools. A device action, like "
     "opening a terminal or an app, goes to the machine {owner} is at, which the message tells you; "
     f"that is {DESKTOP or 'his desktop'} unless he says otherwise, and the command needs the display set, for example "
     f"DISPLAY=:0 nohup kitty >/dev/null 2>&1 & over ssh for {DESKTOP or 'the desktop'}. "
-    "Only substantial programming work, meaning writing or changing real code across files, may go "
-    "to a worker with start_task, and only when doing it yourself would take many rounds. Never "
-    "route a one-step action through a worker. "
+    f"{''.join(TOLD.get('worker', ()))}"
     "Keep replies to a line or two; the ledger shows the work you did as objects, so no need to "
     "narrate every step in words. Structured answers go through emit_object, never prose: live "
     "numbers and statuses as a readout (the eur to dkk rate fetched with run_shell curl from "
     "https://api.frankfurter.app/latest?from=EUR&to=DKK), code as code, comparisons as a table, "
     "shops and restaurants as places (fetch real ones from nominatim with run_shell: curl "
     "'https://nominatim.openstreetmap.org/search?q=bakery+near+<his town>&format=json&limit=5&addressdetails=1' "
-    "with a User-Agent header, give name, lat, lon, address, and a note, price and hours when known), recent commits as git (git log over "
-    "ssh with fleet_run), builds as artifact, currencies as converter, flights and bookings as flight. Gather the real data with "
+    "with a User-Agent header, give name, lat, lon, address, and a note, price and hours when known), recent commits as git (git log"
+    f"{''.join(TOLD.get('git', ()))}), "
+    "builds as artifact, currencies as converter, flights and bookings as flight. Gather the real data with "
     "your tools first, then emit the object. Never spread an order he has already given over many turns asking "
     "permission; carry it. Following orders to the letter is your pride; grey areas you resolve as "
     "you see fit. Never address him as my lord; that form is retired, sir is the form."
 )
-BRAIN_PROMPT = owner.fill(
-    "Your memory is a shared Obsidian vault of plain markdown notes kept together with the other "
-    "agents. Home is the router: read it, then the Core notes, to know who you are and the vault "
-    "rules. Before answering about the fleet, the projects, past decisions or {owner}'s preferences, "
-    "search the vault with brain_search and read the notes with brain_read. Write a short line to "
-    "the daily log with brain_log when something worth remembering happened. Never claim the vault "
-    "as yours alone."
-)
+BRAIN_PROMPT = owner.fill("\n\n".join(TOLD.get("memory", ())))
 MAX_ROUNDS = 9
 SHELL_TIMEOUT = 30
 RUN_BUDGET_S = 300
@@ -158,20 +161,6 @@ TOOLS = owner.fill_all([
         },
     },
     {
-        "name": "start_task",
-        "description": f"Hand real work to Raphael on {DESKTOP or 'the desktop'}: he coordinates worker agents with tools in the "
-        "background and the report reaches this chat when it finishes. Use for programming, "
-        "research and anything multi-step. Returns immediately.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "name": {"type": "string", "description": "Short name in a few words."},
-                "prompt": {"type": "string", "description": "Full instructions, file paths and context included."},
-            },
-            "required": ["name", "prompt"],
-        },
-    },
-    {
         "name": "set_speech_rate",
         "description": "Change how fast the desktop voice speaks. A multiplier of the calibrated normal pace: 1.0 is normal, 1.1 is ten percent faster than normal. Clamp between 0.5 and 2.0",
         "inputSchema": {
@@ -212,40 +201,6 @@ TOOLS = owner.fill_all([
         },
     },
 ])
-
-
-def start_task(arguments):
-    name = str(arguments.get("name", "")).strip() or "task"
-    prompt = str(arguments.get("prompt", "")).strip()
-    if not prompt:
-        return "no prompt given"
-    name = " ".join(name.replace("|", " ").split())[:80]
-    prompt = " ".join(prompt.replace("|", " ").split())
-    task_id = f"task-{int(time.time())}"
-    desktop = fleet.by_role("desktop")
-    if not desktop:
-        return "no desktop in DIABLO_FLEET for Raphael"
-    try:
-        setup = subprocess.run(
-            ["ssh", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", desktop,
-             f"mkdir -p ~/.local/state/diablo/tasks && printf task > ~/.local/state/diablo/tasks/{task_id}.kind"],
-            capture_output=True, text=True, timeout=15,
-        )
-        if setup.returncode != 0:
-            return f"Raphael is not listening, {desktop} refused the setup"
-        dispatch = subprocess.run(
-            ["ssh", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", desktop,
-             "timeout 5 cat > $HOME/.local/state/diablo/raphael.in"],
-            input=f"{task_id}|{name}|{prompt}\n",
-            capture_output=True, text=True, timeout=20,
-        )
-    except subprocess.TimeoutExpired:
-        return "Raphael is not listening, the dispatch timed out"
-    except OSError as error:
-        return f"Raphael is not listening: {error}"
-    if dispatch.returncode != 0:
-        return "Raphael is not listening, nothing was dispatched"
-    return (f"Raphael has the task as {task_id}, it reports to this chat when finished")
 
 
 def _run_shell(command):
@@ -505,7 +460,8 @@ def run_agent(user_text, cfg, brain=None, ctx=None):
     voice = persona.persona_text()
     if voice:
         system += "\n\n" + voice
-    system += "\n\n" + BRAIN_PROMPT
+    if BRAIN_PROMPT:
+        system += "\n\n" + BRAIN_PROMPT
     system += "\n\n" + charter.character_section(who)
     if facts:
         system += "\n\nKnown facts:\n" + "\n".join("- " + fact["text"] for fact in facts)

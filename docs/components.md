@@ -176,6 +176,8 @@ reference, `".file:name"` in the same folder:
     chat counts as a tap on it (hub/answering.py). It comes with an `action <kind>`.
   - `screen event`, `(event)`: reads each event before it goes out and gives it back, with what is on his desktop now.
   - `mail goes out with`, `()`: the tool that sends a mail he said yes to, as ask_user names it.
+  - `api prompt`, `()`: a tuple of `Passage`s for the prompt of the API brain, by the place hub/agent.py gives them:
+    `wake`, `hands` (tool names), `worker`, `git` and `memory`.
   - `at desk`, `(now)`, and `phone report`, `(wait)`: whether he is at his desk, and where his phone is.
   - `room now`, `(read)`: the room in a line, as it is when `read` is true and else only as it was read just before.
   - `step <tool>`, `(arguments)`: what a call of that tool does, for its step on his screen.

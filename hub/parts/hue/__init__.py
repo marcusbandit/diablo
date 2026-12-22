@@ -14,6 +14,7 @@ PART = Part(
     panels=(Panel("home", "lights", order=20),),
     quick=".quick:QUICK",
     hooks={
+        "api prompt": ".charter:api",
         "room now": ".quick:room",
         "step hue_light": ".quick:step",
         "touched hue_light": ".quick:slot",

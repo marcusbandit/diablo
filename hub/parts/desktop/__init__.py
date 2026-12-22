@@ -27,6 +27,7 @@ PART = Part(
         "voice",
     ),
     hooks={
+        "api prompt": ".charter:api",
         "meal asks": "...checkins:meal_asks",
         "creatine answers": "...checkins:creatine_log",
         "question": "...choices:on_question",
