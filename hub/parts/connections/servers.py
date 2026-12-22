@@ -24,8 +24,9 @@ IDLE_S = 600
 DOWN = ("away", "slow", "stopped", "no_program", "busy")
 
 NUMBERS = re.compile(r"^(0x[0-9a-f]*|\d+)(\.(0x[0-9a-f]*|\d+)){0,3}$")
-KEYS = {"pass", "passwd", "pwd", "auth", "authorization", "credential", "credentials", "signature", "sig", "code", "pat", "jwt", "bearer"}
+KEYS = {"pass", "passwd", "pwd", "auth", "authorization", "credential", "credentials", "signature", "sig", "pat", "jwt", "bearer"}
 KEY_END = re.compile(r"(?:key|token|secret|password)s?$", re.I)
+UUID = re.compile(r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$", re.I)
 WORD = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])")
 
 transport = None
@@ -173,9 +174,9 @@ def keyed(query):
     """Whether an address carries what looks like a key behind its question mark, also one without a name."""
     for name, value in parse_qsl(query, keep_blank_values=True):
         words = [name.lower(), *(word.lower() for word in WORD.findall(name))]
-        if value and any(word in KEYS or KEY_END.search(word) for word in words):
+        if value and (name.lower() == "code" or any(word in KEYS or KEY_END.search(word) for word in words)):
             return True
-        if any(len(each) >= 32 and re.fullmatch(r"[A-Za-z0-9_.~+/=-]+", each) and re.search(r"\d", each) for each in (name, value)):
+        if any(len(each) >= 32 and re.fullmatch(r"[A-Za-z0-9_.~+/=-]+", each) and re.search(r"\d", each) and not UUID.match(each) for each in (name, value)):
             return True
     return False
 

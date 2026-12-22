@@ -513,9 +513,9 @@ class TestKept(Case):
             servers.address(f"http://{host}/mcp")
 
     def test_a_key_in_an_address_is_refused(self):
-        for query in ("api_key=abc", "notesApiKey=abc", "token=x", "s=0123456789abcdef0123456789abcdef", "sk_example_0123456789abcdef0123456789", "X-Auth=a", "accessToken=a"):
+        for query in ("api_key=abc", "notesApiKey=abc", "token=x", "s=0123456789abcdef0123456789abcdef", "sk_example_0123456789abcdef0123456789", "X-Auth=a", "accessToken=a", "code=abc"):
             self.assertEqual(self.ask("POST", "", 400, name="Notes", url=f"{URL}?{query}")["detail"], PROBLEMS["address_key"])
-        for query in ("team=blue", "author=alex", "keywords=a", "project=my-very-long-project-name-number", "v2"):
+        for query in ("team=blue", "author=alex", "keywords=a", "country_code=DK", "project_id=11111111-2222-3333-4444-555555555555", "project=my-very-long-project-name-number", "v2"):
             self.assertEqual(servers.address(f"{URL}?{query}"), f"{URL}?{query}")
         self.assertRaises(wire.Problem, servers.address, "https://n\u043etes.example.com/mcp")
 

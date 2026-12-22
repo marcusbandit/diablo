@@ -6,7 +6,7 @@ import { errorText, useHub, useHubEvents } from "../lib/hub";
 import { newClientId } from "../lib/messages";
 import { useToast } from "../lib/toast";
 import { Icon } from "../ui/Icon";
-import { ApprovalDetail } from "./ApprovalDetail";
+import { ApprovalDetail } from "../ui/ApprovalDetail";
 import { AskChoices } from "./AskChoices";
 import { ApprovalTabs } from "./Standing";
 

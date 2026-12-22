@@ -1,5 +1,6 @@
 import type { ConnectionTool, Gate } from "@diablo/hub";
 import { describe, expect, test } from "bun:test";
+import { typedFirst } from "../src/lib/asks";
 import { parseRoute, routeHash } from "../src/lib/route";
 import { named, parted, shared } from "../src/views/connections/lists";
 
@@ -23,5 +24,10 @@ describe("connections", () => {
   test("the page has its own address", () => {
     expect(parseRoute("#/connections")).toEqual({ view: "part", id: "connections" });
     expect(routeHash({ view: "part", id: "connections" })).toBe("#/connections");
+  });
+
+  test("the card a typed yes may answer is shown before one that takes a tap", () => {
+    const ask = (id: string, allow_text: boolean) => ({ kind: "question", id, allow_text });
+    expect(typedFirst([ask("proposal", false), ask("call", true)]).map((q) => q.id)).toEqual(["call", "proposal"]);
   });
 });
