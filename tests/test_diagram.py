@@ -8,7 +8,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest import mock
 
-from hub import diagram, pointing
+from hub import diagram, pointing, tools
 
 SCREEN = {"x": 2560, "y": 0, "w": 1920, "h": 1080}
 
@@ -259,7 +259,7 @@ class Tool(unittest.TestCase):
         self.mcp = mcp_server
 
     def test_it_is_listed_and_teaches_fast_use(self):
-        tool = next(t for t in self.mcp.EXTRA if t["name"] == "draw_diagram")
+        tool = tools.spec("draw_diagram")
         for words in ("One call per answer", "3 to 6 beats", "Never write an HTML page", "flow", "architecture", "hierarchy"):
             self.assertIn(words, tool["description"])
         self.assertEqual(tool["inputSchema"]["required"], ["title", "beats"])

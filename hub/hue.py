@@ -6,7 +6,7 @@ import time
 
 import httpx
 
-from . import localenv, settings
+from . import localenv, owner, settings
 
 log = logging.getLogger("diablo.hue")
 GENERIC = {"lamp", "light", "bulb", "panel", "the"}
@@ -488,3 +488,27 @@ def recall_scene(scene_id, group=None, name=None):
     if any(isinstance(item, dict) and "error" in item for item in body):
         return f"{name}: refused"
     return f"{name}: scene on"
+
+
+TOOLS = owner.fill_all([
+    {
+        "name": "hue_light",
+        "description": f"Control the Philips Hue lights in {{owner}}'s room. action is on, off or toggle; target is {' or '.join(filter(None, (', '.join(NAMES.values()), 'all')))}. Optional extras: brightness percent 1 to 100, color name or hex, temperature as kelvin (2000-6500), warm/neutral/cool, or mireds. Dim means on with a lower brightness, about 25 percent when the lights are off; dim is never off or toggle. Use toggle only when he asks to toggle or flip them",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["on", "off", "toggle"]},
+                "target": {"type": "string", "default": "all"},
+                "brightness": {"type": "number", "description": "brightness percent, 1 to 100"},
+                "color": {"type": "string", "description": "color name like blue or hex like #ff8800"},
+                "temperature": {"type": "string", "description": "kelvin like 3000k, warm/neutral/cool, or mireds 153-500"},
+            },
+            "required": ["action"],
+        },
+    },
+])
+
+
+def tool(arguments):
+    return hue_light(arguments.get("action", "on"), arguments.get("target", "all"), arguments.get("brightness"),
+                     arguments.get("color"), arguments.get("temperature"))

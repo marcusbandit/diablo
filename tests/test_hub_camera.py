@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import httpx
 
-from hub import camera
+from hub import camera, tools
 from tests.test_hub_api import HEADERS, ApiCase
 
 JPEG = b"\xff\xd8fake\xff\xd9"
@@ -246,7 +246,7 @@ class RoomCameraTool(unittest.TestCase):
 
     def test_it_is_a_house_tool(self):
         from hub import agent, mcp_server
-        self.assertIn("room_camera", [t["function"]["name"] for t in agent.TOOLS])
+        self.assertIn("room_camera", tools.names("api"))
         self.assertIn("room_camera", [t["name"] for t in mcp_server.tools()])
 
 

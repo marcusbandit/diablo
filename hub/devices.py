@@ -7,7 +7,7 @@ import socket
 import time
 import urllib.parse
 
-from . import db
+from . import db, owner
 from .config import get_config
 
 logger = logging.getLogger(__name__)
@@ -266,3 +266,40 @@ def revoked_text(ids):
     if rest:
         text += " So are the devices it paired: " + ", ".join(str(i) for i in rest) + "."
     return text
+
+
+TOOLS = owner.fill_all([
+    {
+        "name": "pair_device",
+        "description": "Make a one-time pairing code for a new phone or browser to reach the hub, when {owner} asks to pair, connect or log in a device. Give him the text it returns as is; the code lasts ten minutes and works once.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "list_devices",
+        "description": "The phones and browsers paired with the hub, with their numbers and when each was last seen.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "revoke_device",
+        "description": "Lock one paired device out of the hub by its number from list_devices, when {owner} asks to unpair or revoke it or says it is lost.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"id": {"type": "integer"}},
+            "required": ["id"],
+        },
+    },
+])
+
+
+def pair_tool():
+    return pair_text(mint())
+
+
+def list_tool():
+    return devices_text()
+
+
+def revoke_tool(arguments):
+    device_id = int(arguments.get("id") or 0)
+    done = revoke(device_id)
+    return revoked_text(done) if done else f"no device {device_id}"

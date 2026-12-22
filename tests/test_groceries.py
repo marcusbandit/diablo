@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import db, devices, lockguard, modules, sections, server, standby
+from hub import db, devices, lockguard, modules, sections, server, standby, toolcall, tools
 from hub.modules import groceries
 
 TOKEN = "test-token"
@@ -96,20 +96,20 @@ class GroceryCase(unittest.TestCase):
         self.assertEqual(groceries.often(now), [])
 
     def test_tools(self):
-        said = modules.call("grocery_add", {"items": ["milk", "eggs"]})
+        said = toolcall.run("grocery_add", {"items": ["milk", "eggs"]})
         self.assertEqual(said, "Added Milk and Eggs to the shopping list.")
-        self.assertIn("already", modules.call("grocery_add", {"items": ["milk"]}))
-        self.assertIn("Milk", modules.call("grocery_list", {}))
-        self.assertEqual(modules.call("grocery_mark", {"item": "milk", "action": "bought"}), "Milk: bought.")
-        self.assertEqual(modules.call("grocery_mark", {"action": "clear"}), "Moved Milk off the list.")
-        self.assertTrue(modules.call("grocery_mark", {"item": "bread", "action": "bought"}).startswith("not done"))
-        self.assertEqual(modules.writer("grocery_add"), "groceries")
-        self.assertIsNone(modules.writer("grocery_list"))
+        self.assertIn("already", toolcall.run("grocery_add", {"items": ["milk"]}))
+        self.assertIn("Milk", toolcall.run("grocery_list", {}))
+        self.assertEqual(toolcall.run("grocery_mark", {"item": "milk", "action": "bought"}), "Milk: bought.")
+        self.assertEqual(toolcall.run("grocery_mark", {"action": "clear"}), "Moved Milk off the list.")
+        self.assertTrue(toolcall.run("grocery_mark", {"item": "bread", "action": "bought"}).startswith("not done"))
+        self.assertEqual(tools.refreshes("grocery_add"), "groceries")
+        self.assertEqual(tools.refreshes("grocery_list"), "")
 
     def test_adding_and_reading_are_allowed_while_locked_but_changing_is_not(self):
         for name in ("grocery_add", "grocery_list"):
-            self.assertIn(name, lockguard.SAFE_HOUSE)
-        self.assertNotIn("grocery_mark", lockguard.SAFE_HOUSE)
+            self.assertTrue(lockguard.allowed(name))
+        self.assertFalse(lockguard.allowed("grocery_mark"))
 
     def test_a_stale_id_never_falls_back_to_a_name(self):
         groceries.add(["milk", "10 eggs"])

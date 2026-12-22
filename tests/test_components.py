@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 import asyncio
 
-from hub import agent, charter, components, db, devices, fleet, lockguard, mailbox, mcp_server, modules, packs, sections, server, settings, skillbook, watch
+from hub import agent, charter, components, db, devices, fleet, lockguard, mailbox, mcp_server, modules, packs, sections, server, settings, skillbook, toolcall, tools, watch
 from hub.parts import mail as mail_part, peer as peer_part
 
 REAL_COMPONENTS = True
@@ -149,11 +149,10 @@ class TestStates(Case):
         self.assertEqual(components.why_off("save_fact"), "")
 
     def test_every_tool_and_module_named_exists(self):
-        names = {entry["function"]["name"] for entry in agent.TOOLS} | {tool["name"] for tool in mcp_server.EXTRA}
-        names |= {tool["name"] for tool in (*modules.tools(), *mcp_server.TALK.values(), *skillbook.TOOLS)} | {packs.TOOL["name"]}
+        names = set(tools.BY_NAME)
         for comp in components.COMPONENTS:
             for tool in comp.tools:
-                self.assertIn(tool, names, comp.id)
+                self.assertIn(tool.name, names, comp.id)
             for module in comp.modules:
                 self.assertIn(module, modules.BY_ID, comp.id)
             for pack in comp.packs:
@@ -210,16 +209,16 @@ class TestWhatTheBrainGets(Case):
     def test_a_module_tool_that_is_off_is_answered_with_why(self):
         settings.set_setting("components.people", "off")
         components.forget()
-        self.assertIn("components.people", modules.call("people_list", {}))
+        self.assertIn("components.people", toolcall.run("people_list", {}))
         self.assertNotIn("people_list", {tool["name"] for tool in mcp_server.tools()})
 
     def test_load_pack_offers_only_the_packs_that_are_on(self):
         components.forget()
-        offered = packs.tool_spec()["inputSchema"]["properties"]["names"]["items"]["enum"]
+        offered = tools.spec("load_pack")["inputSchema"]["properties"]["names"]["items"]["enum"]
         self.assertIn("t3", offered)
         self.assertNotIn("phone", offered)
         with mock.patch.object(components, "on", lambda cid: cid != "t3"):
-            offered = packs.tool_spec()["inputSchema"]["properties"]["names"]["items"]["enum"]
+            offered = tools.spec("load_pack")["inputSchema"]["properties"]["names"]["items"]["enum"]
         self.assertNotIn("t3", offered)
 
 

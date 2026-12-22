@@ -11,8 +11,7 @@ import uuid
 
 import httpx
 
-from . import agent, character, components, db, deliver, devices, fleet, lockguard, memory, modules, onscreen, owner, packs, personas, questions, settings, skillbook, streamer, t3link, talk, tasks, tts, voicebook
-from .modules import purchase
+from . import character, db, deliver, devices, fleet, lockguard, memory, modules, onscreen, owner, personas, questions, settings, streamer, t3link, talk, tasks, toolcall, tts
 from .config import get_config
 
 logger = logging.getLogger("diablo.mcp")
@@ -20,18 +19,8 @@ logger = logging.getLogger("diablo.mcp")
 DB_PATH = os.environ.get("DIABLO_HUB_DB", os.path.expanduser("~/diablo-hub/diablo.db"))
 SERVER_INFO = {"name": "diablo", "version": "2.0"}
 DESKTOP = fleet.by_role("desktop") or "the desktop"
-SHARED = (
-    "save_fact", "recall_facts", "forget_fact", "confirm_fact", "emit_object", "workspace_todo", "hue_light",
-    "phone_status", "fleet_power", "fleet_where", "brain_search", "brain_read", "brain_log", "update_task", "list_tasks",
-    "ask_user", "cancel_question", "now", "room_camera", "choose_voice", "catalogue_voice", "japanese_level",
-    "japanese_coach",
-)
-# Loaded into the prompt up front instead of behind the claude CLI's tool search, so a quick turn
-# answers without a round trip to load them: what quick questions, small errands and handing work
-# to T3 reach for first. Each costs prompt tokens on every turn, so the long tail stays deferred.
-ALWAYS_LOADED = packs.ALWAYS_LOADED
 LOADED_META = {"anthropic/alwaysLoad": True}
-EXTRA = owner.fill_all([
+TOOLS = owner.fill_all([
     {
         "name": "show_on_screen",
         "description": "Show something on {owner}'s desktop, beside your orb, whichever channel he asked on. size small: a card that grows out of the orb and fades after a while, for a quick fact, a figure, a short list. size large: the big central card, for anything worth looking at properly; he can also say \"enlarge this\" to make a small one big. A whole HTML page (html) renders in the card, scripts and https resources allowed, no local files: use it for interactive explanations, charts and 3D. Plain facts go in title, big (one short figure) and lines. A list or checklist with more than a few items (packing, shopping, steps, todos) goes in sections, never in html: it always opens in the central card, laid out in columns so all of it shows at once, and he can tick items off there. Show things in colour: every section, list and figure takes an accent on its own, and color picks one that means something, such as green for done or bought, orange for soon, pink for urgent; an HTML page gets strong colours of its own, never grey on black. Code and commands go in code, never in lines or html. Run commands yourself whenever you can; every command {owner} has to run himself goes in code with run true, which gives it two buttons: Execute runs exactly that text on his desktop and shows the output in the card, and the one beside it runs it in a terminal window, for a command that asks for a password or takes the whole screen. Never click them for him. The central card floats or is a window on his grid, his choice with the button in its bar, and he can drag the floating one anywhere; your words stay beside it.",
@@ -98,27 +87,6 @@ EXTRA = owner.fill_all([
         "inputSchema": {
             "type": "object",
             "properties": {"on": {"type": "boolean", "description": "true keeps the sound up (the default), false turns it down again"}},
-        },
-    },
-    {
-        "name": "guests",
-        "description": "Guest mode. Call it with present true when {owner} says guests or friends are over, or that someone else is in the room, and with present false when he says they have left. While guests are over, a spoken order to change how you speak or who you are waits; everything else works as usual. It ends by itself after hours (12 by default).",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "present": {"type": "boolean", "description": "true: guests are over; false: they have left"},
-                "hours": {"type": "number", "description": "how long guest mode lasts, when he says (default 12)"},
-            },
-            "required": ["present"],
-        },
-    },
-    {
-        "name": "streamer_mode",
-        "description": "Streamer mode. While it is on, viewers of his stream see his screen and hear your voice, so nothing personal is said or shown at the desk and private tools are refused there. state on when {owner} says he is streaming, recording or going live, or asks for streamer mode; off when he says he has stopped; auto lets it follow OBS, on while it streams or records. A voice in the room can turn it on but never off.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {"state": {"type": "string", "enum": ["on", "off", "auto"]}},
-            "required": ["state"],
         },
     },
     {
@@ -189,30 +157,6 @@ EXTRA = owner.fill_all([
         },
     },
     {
-        "name": "pair_device",
-        "description": "Make a one-time pairing code for a new phone or browser to reach the hub, when {owner} asks to pair, connect or log in a device. Give him the text it returns as is; the code lasts ten minutes and works once.",
-        "inputSchema": {"type": "object", "properties": {}},
-    },
-    {
-        "name": "list_devices",
-        "description": "The phones and browsers paired with the hub, with their numbers and when each was last seen.",
-        "inputSchema": {"type": "object", "properties": {}},
-    },
-    {
-        "name": "revoke_device",
-        "description": "Lock one paired device out of the hub by its number from list_devices, when {owner} asks to unpair or revoke it or says it is lost.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {"id": {"type": "integer"}},
-            "required": ["id"],
-        },
-    },
-    {
-        "name": "t3_where",
-        "description": "Where T3 Code work can run right now: which machines are up and which projects (title, id, GitHub repo) each one has. Call it before you launch project work, to pick the machine and the projectId.",
-        "inputSchema": {"type": "object", "properties": {}},
-    },
-    {
         "name": "wake_desktop",
         "description": f"Wake {DESKTOP}, his desktop, when project work needs a project that only exists there and t3_where says it is down. The hub sends wake-on-LAN, waits for its T3 to come up, then gives you a new turn with the order in then, where the t3-{DESKTOP} tools are loaded. Tell {{owner}} you are waking it and end your turn.",
         "inputSchema": {
@@ -247,15 +191,6 @@ EXTRA = owner.fill_all([
             "required": ["environment", "thread_id"],
         },
     },
-    {
-        "name": "thread_history",
-        "description": "Search everything ever said with {owner} since the first day: both personas, every client and section, tool calls and their results, and the talks between Diablo and Milim. When he points at something you were not given, search a word or two here before saying it is not there.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {"query": {"type": "string", "description": "a few words naming what he means"}},
-            "required": ["query"],
-        },
-    },
 ])
 
 
@@ -280,6 +215,7 @@ TALK = owner.fill_all({
     },
 })
 TALK_NAMES = {spec["name"]: who for who, spec in TALK.items()}
+TOOLS += TALK.values()
 
 
 def me():
@@ -328,20 +264,8 @@ def talk_to(name, arguments, post=None):
 
 
 def tools():
-    """The tools this server offers: the shared house tools and its own, without those of components
-    that are off (hub/components.py)."""
-    listed = []
-    for entry in agent.TOOLS:
-        function = entry.get("function") or {}
-        if function.get("name") in SHARED or modules.owner(function.get("name") or "") is not None:
-            listed.append({
-                "name": function["name"],
-                "description": function.get("description", ""),
-                "inputSchema": function.get("parameters") or {"type": "object", "properties": {}},
-            })
-    offered = [tool for tool in listed + EXTRA + [packs.tool_spec(), TALK[me()]] + skillbook.TOOLS
-               if components.tool_on(tool["name"]) and modules.module_enabled(tool["name"])]
-    return [dict(tool, _meta=LOADED_META) if tool["name"] in ALWAYS_LOADED else tool for tool in offered]
+    """The tools this server offers its session, without those of components that are off (hub/components.py)."""
+    return [dict(tool.spec(), _meta=LOADED_META) if tool.loaded else tool.spec() for tool in toolcall.offered("session", me())]
 
 
 def turn_origin():
@@ -512,44 +436,6 @@ def watch(arguments):
         return f"watching {thread_id} on {env}, but {error}"
     when = "when it waits on him or fails" if kind == "self_improvement" else "when it finishes, fails or waits on him"
     return f"watching {thread_id} on {env}; its task card ({task['kind']}) shows him the progress, you get a turn {when}"
-
-
-def update_task(arguments, writer=None):
-    writer = writer or save_task
-    task_id = str(arguments.get("id") or "").strip()
-    if not task_id and not str(arguments.get("title") or "").strip():
-        return "a new task needs a title"
-    if task_id and db.get_task(task_id) is None and not str(arguments.get("title") or "").strip():
-        return f"no task {task_id}; give a title to create one"
-    if arguments.get("kind") and arguments["kind"] not in tasks.KINDS:
-        return f"kind is one of {', '.join(tasks.KINDS)}"
-    if arguments.get("state") and arguments["state"] not in tasks.STATES:
-        return f"state is one of {', '.join(tasks.STATES)}"
-    fields = {key: arguments[key] for key in ("title", "kind", "state", "step", "result", "machine") if arguments.get(key) is not None}
-    links = {key: arguments[key] for key in ("pr", "issue", "thread") if arguments.get(key)}
-    if links:
-        fields["links"] = links
-    if arguments.get("question"):
-        options = arguments.get("options")
-        if not isinstance(options, list) or not 2 <= len(options) <= tasks.OPTIONS_MAX:
-            return "a question needs a list of two to four options"
-        if fields.get("state", "waiting") != "waiting":
-            return "a question goes on a waiting card; leave state out or give waiting"
-        ask = tasks.clean_ask({"question": arguments["question"], "options": options,
-                               "recommended": arguments.get("recommended")})
-        if not ask or len(ask["options"]) != len(options):
-            return "a question needs two to four options, each a short label"
-        fields["ask"] = ask
-        fields["state"] = "waiting"
-    known = db.get_task(task_id) if task_id else None
-    state = fields.get("state") or (known or {}).get("state")
-    if state == "waiting" and not fields.get("ask") and not (known or {}).get("ask"):
-        return "a waiting card needs the question it waits on: give question, options and recommended"
-    if not task_id:
-        fields.setdefault("kind", "partner")
-        fields.setdefault("source", "tool")
-    task = writer(task_id or tasks.new_id(), fields)
-    return f"task {task['id']} saved: {task['state']}, {task['kind']}. Its card shows it; no need to tell him"
 
 
 def ask_through_hub(name, arguments, conv, post=None):
@@ -978,7 +864,7 @@ HANDS = owner.fill_all([
         },
     },
 ])
-EXTRA += HANDS
+TOOLS += HANDS
 HANDS_COMMANDS = {"desktop_front": "front", "read_window": "ui", "find_on_screen": "find-text", "act_on_desktop": "act", "computer_audit": "audit"}
 
 
@@ -1084,7 +970,7 @@ POINT_TOOL = owner.fill_all({
         },
     },
 })
-EXTRA.append(POINT_TOOL)
+TOOLS.append(POINT_TOOL)
 
 
 def point_on_screen(arguments, find=None, send=None):
@@ -1175,7 +1061,7 @@ DIAGRAM_TOOL = owner.fill_all({
         "required": ["title", "beats"],
     },
 })
-EXTRA.append(DIAGRAM_TOOL)
+TOOLS.append(DIAGRAM_TOOL)
 
 TIMELINE_TOOL = owner.fill_all({
     "name": "show_timeline",
@@ -1224,7 +1110,7 @@ TIMELINE_TOOL = owner.fill_all({
         "required": ["items"],
     },
 })
-EXTRA.append(TIMELINE_TOOL)
+TOOLS.append(TIMELINE_TOOL)
 
 
 def desktop_screen(run=None):
@@ -1318,7 +1204,7 @@ ON_SCREEN_TOOL = owner.fill_all({
         "required": ["action"],
     },
 })
-EXTRA.append(ON_SCREEN_TOOL)
+TOOLS.append(ON_SCREEN_TOOL)
 
 
 def item_line(row):
@@ -1482,94 +1368,32 @@ def wake(arguments):
     return f"wake packet sent; you get a new turn when {desktop}'s T3 is up (usually 1 to 2 minutes). Tell {owner.called()} and end your turn."
 
 
+def notify_tool(arguments):
+    return notify(arguments.get("text"))
+
+
+def voice_tool(arguments):
+    return send_voice(arguments.get("text"), arguments.get("language"))
+
+
+def window_tool(name, arguments):
+    return window_verb(name.split("_")[0], arguments)
+
+
+def caller():
+    """This session's turn, and its ways to the hub it runs beside."""
+    conv, guard = os.environ.get("DIABLO_CONVERSATION") or "main", guard_conv()
+    return toolcall.Call(brain="session", conv=conv, guard=guard, persona=os.environ.get("DIABLO_PERSONA"), message=turn_message(),
+                         workspace=os.environ.get("DIABLO_WORKSPACE") or "", spoken=bool(lockguard.armed(guard).get("spoken")),
+                         ask=ask_through_hub, ask_card=lambda card, ttl_s: hub_question(card, conv, ttl_s),
+                         save_task=save_task, write_fact=write_fact)
+
+
 def call(name, arguments):
-    conv = os.environ.get("DIABLO_CONVERSATION") or "main"
-    off = components.why_off(name) if not (components.tool_on(name) and modules.module_enabled(name)) else ""
-    if off:
-        return off
-    refused = (lockguard.refusal(name, guard_conv(), "mcp", arguments) or character.refusal(name, guard_conv(), arguments, "mcp")
-               or streamer.refusal(name, guard_conv(), arguments, "mcp"))
-    if refused:
-        return refused
-    if name == "t3_where":
-        return t3link.where()
-    if name == "load_pack":
-        return packs.tool(arguments)
-    if name == "pair_device":
-        return devices.pair_text(devices.mint())
-    if name == "list_devices":
-        return devices.devices_text()
-    if name == "revoke_device":
-        device_id = int(arguments.get("id") or 0)
-        done = devices.revoke(device_id)
-        return devices.revoked_text(done) if done else f"no device {device_id}"
-    if name == "wake_desktop":
-        return wake(arguments)
-    if name == "notify":
-        return notify(arguments.get("text"))
-    if name == "show_on_screen":
-        return show_on_screen(arguments)
-    if name == "calendar_show":
-        return calendar_show(arguments)
-    if name == "open_settings":
-        return open_settings(arguments)
-    if name == "keep_sound_up":
-        return keep_sound_up(arguments)
-    if name == "guests":
-        return character.guest_order(arguments.get("present", True), arguments.get("hours"),
-                                     guard_conv())
-    if name == "streamer_mode":
-        return streamer.order(arguments.get("state"), guard_conv())
-    if name == "desk_call":
-        return desk_call(arguments)
-    if name == "play_at_desk":
-        return play_at_desk(arguments)
-    if name == "review_wake_clips":
-        return review_wake_clips(arguments)
-    if name in ("focus_window", "stage_window"):
-        return window_verb(name.split("_")[0], arguments)
-    if name in HANDS_COMMANDS:
-        return hands(name, arguments)
-    if name == "point_on_screen":
-        return point_on_screen(arguments)
-    if name == "draw_diagram":
-        return draw_diagram(arguments)
-    if name == "show_timeline":
-        return show_timeline(arguments)
-    if name == "on_screen":
-        return on_screen(arguments)
-    if name == "send_voice":
-        return send_voice(arguments.get("text"), arguments.get("language"))
-    if name == "watch_t3_thread":
-        return watch(arguments)
-    if name == "update_task":
-        return update_task(arguments)
-    if name == "thread_history":
-        from . import threads
-        return threads.history(arguments.get("query"), persona=os.environ.get("DIABLO_PERSONA"))
-    if name == "restart_self":
-        return restart(arguments)
-    if name in TALK_NAMES:
-        return talk_to(name, arguments)
-    if name in skillbook.TOOL_NAMES:
-        return skillbook.call(name, arguments)
-    if name in ("ask_user", "cancel_question"):
-        return ask_through_hub(name, arguments, os.environ.get("DIABLO_CONVERSATION") or "main")
-    if name in purchase.TOOL_NAMES:
-        return purchase.call(name, arguments, ask=lambda card, ttl_s: hub_question(card, conv, ttl_s),
-                             look=questions.get, save_task=save_task, conv=conv)
-    if modules.owner(name) is not None:
-        return modules.call(name, arguments)
-    if name in memory.TOOLS:
-        return memory.tool(name, arguments, source=turn_message(), write=write_fact, persona=os.environ.get("DIABLO_PERSONA"))
-    if name == "choose_voice":
-        spoken = bool(lockguard.armed(guard_conv()).get("spoken"))
-        return voicebook.choose(arguments, os.environ.get("DIABLO_PERSONA"), turn=turn_message() if spoken else None)
-    if name == "catalogue_voice":
-        return voicebook.add(arguments, os.environ.get("DIABLO_PERSONA"))
-    if name in SHARED:
-        return agent._call_tool(name, arguments, {"workspace": os.environ.get("DIABLO_WORKSPACE") or "scratch"})
-    return f"unknown tool {name}"
+    refused = toolcall.off(name) or (
+        lockguard.refusal(name, guard_conv(), "mcp", arguments) or character.refusal(name, guard_conv(), arguments, "mcp")
+        or streamer.refusal(name, guard_conv(), arguments, "mcp"))
+    return refused or toolcall.run(name, arguments, caller())
 
 
 def handle(request):
@@ -1627,4 +1451,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    from hub import mcp_server
+
+    mcp_server.main()

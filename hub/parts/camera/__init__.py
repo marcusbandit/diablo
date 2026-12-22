@@ -1,4 +1,5 @@
 from ...part import Part, any_of, env
+from .tools import TOOLS
 
 PART = Part(
     id="camera",
@@ -7,6 +8,6 @@ PART = Part(
     needs=(
         any_of(env("DIABLO_CAMERA_URL"), env("DIABLO_STANDBY_URL"), label="DIABLO_CAMERA_URL"),
     ),
-    tools=("room_camera",),
+    tools=TOOLS,
     doc="docs/camera.md",
 )
