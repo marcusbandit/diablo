@@ -59,5 +59,7 @@ CARD = {
     "other": "It changed in the meantime, so I did nothing. Ask me again.",
     "failed": "I could not do it. {why}",
 }
+PANEL = {"title": "Coming up", "today": "Today", "tomorrow": "Tomorrow", "day": "All day"}
+SPAN = "{first} to {last}"
 NAMES = {"ics": "Calendar", "feed": "Google Calendar", "google": "Google", "outlook": "Outlook"}
 OUT = "{name} signed me out of your calendar. Sign in again under Calendars so I can keep it up to date."

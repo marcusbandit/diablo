@@ -278,9 +278,14 @@ def showing():
 
 
 def screens(ids):
-    """The pages the parts in ids add to the app's menu, in its order."""
-    found = [screen for comp in COMPONENTS if comp.id in ids for screen in comp.screens]
-    return [asdict(screen) for screen in sorted(found, key=lambda screen: screen.place)]
+    """The pages the parts in ids add to the app's menu, in its order, with those another part is set up on."""
+    found = [screen for comp in COMPONENTS for screen in comp.screens if comp.id in ids or screen.setup and settable(comp, ids)]
+    return [{name: value for name, value in asdict(screen).items() if name != "setup"} for screen in sorted(found, key=lambda screen: screen.place)]
+
+
+def settable(comp, ids):
+    """Whether a part only waits for him to set it up: he left it on, and the parts it needs are in ids."""
+    return enabled(comp) and all(need.name in ids for need in comp.needs if need.kind == "component")
 
 
 def room_shown(section, ids):

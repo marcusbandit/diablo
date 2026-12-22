@@ -92,7 +92,7 @@ def page(calendar, plan):
         if plan["loose"]:
             blocks.append(_block("Passed", map(_course, plan["loose"]), f"{sum(c['ects'] for c in plan['loose']):g} ECTS"))
         for term in plan["terms"]:
-            dates = [e for e in calendar["entries"] if term["first"] <= e["day"] <= term["last"]]
+            dates = [e for e in calendar["entries"] if term["first"] <= e["day"] <= term["last"] and not e.get("source")]
             blocks.append(_block(term["name"], [*map(_course, term["courses"]), *map(_date, dates)], f"{term['ects']} ECTS", term["now"]))
         if plan["owed"]:
             blocks.append(_block("Still to place", map(_course, plan["owed"]), f"{plan['totals']['unplaced']} ECTS"))

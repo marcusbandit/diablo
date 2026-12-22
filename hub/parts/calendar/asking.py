@@ -4,7 +4,7 @@ import datetime as dt
 
 import httpx
 
-from ... import devices, owner
+from ... import devices, owner, upcoming
 from ...config import get_config
 from . import agenda as book
 from . import store
@@ -94,10 +94,7 @@ def _note():
 
 def _own(first, last):
     """His exams and deadlines, which the hub keeps itself."""
-    from ... import parts
-
-    ours = [entry for hook in parts.hooks("calendar") if hook is not book.entries for entry in hook(first.isoformat(), last.isoformat())]
-    return [entry for entry in ours if entry.get("day")]
+    return [entry for entry in upcoming.dated(first, last) if not entry.get("source")]
 
 
 def agenda(arguments, ctx):

@@ -1,4 +1,4 @@
-from ...part import Loop, Pack, Part, any_of, check, component, env
+from ...part import Loop, Module, Pack, Part, Screen, any_of, check, component, env
 from .tools import TOOLS
 
 
@@ -19,7 +19,9 @@ PART = Part(
     tables=".store:TABLES",
     routes=".routes:router",
     open_routes=".routes:landing",
-    setup=("/v1/calendars", "/v1/calendars/doors", "/v1/calendars/sign-in", "/v1/calendars/signed-in", "/v1/calendars/{account_id}", "/v1/calendars/{account_id}/check", "/v1/calendars/{account_id}/{calendar_id}"),
+    setup=("/v1/calendars", "/v1/calendars/agenda", "/v1/calendars/doors", "/v1/calendars/sign-in", "/v1/calendars/signed-in", "/v1/calendars/{account_id}", "/v1/calendars/{account_id}/check", "/v1/calendars/{account_id}/{calendar_id}"),
+    screens=(Screen("calendars", "Calendars", icon="calendar", words="google outlook icloud caldav agenda", place=42, setup=True),),
+    modules=(Module("calendars", ".panel", order=125, today=35),),
     loops=(Loop("calendars", ".syncing:run"),),
     hooks={"calendar": ".agenda:entries", "calendars read": ".agenda:state", "own card": ".doing:own", "action calendar": ".doing:settled",
            "connectors left out": ".leaving:connectors"},
