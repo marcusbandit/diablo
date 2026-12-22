@@ -688,6 +688,20 @@ def test_a_box_without_tailscale_listens_everywhere_and_is_found_on_its_lan(tmp_
     assert state.status("welcome") == DONE and state.status("network") == DONE
 
 
+def test_the_https_address_of_a_door_on_the_hub_is_found(tmp_path, no_real_world):
+    class Door(FakeSystem):
+        def run(self, argv, **kwargs):
+            if argv[0] == "tailscale" and argv[1].endswith("/diablo-door/tailscaled.sock"):
+                return Ran(0, json.dumps({"Self": {"DNSName": "diablo.example.ts.net."}}))
+            return super().run(argv, **kwargs)
+
+    for name, system, found in (("door", Door(), "https://diablo.example.ts.net"), ("none", FakeSystem(), "")):
+        home = tmp_path / name
+        answers = {"welcome.roles": "hub", "welcome.name": "Alex", "network.alias": "boxa"}
+        run_wizard(home, ["welcome", "network"], answers, system)
+        assert (EnvFile(home / ".config/diablo/local.env").get("DIABLO_HTTPS_URL") or "") == found
+
+
 def test_a_hub_listening_everywhere_is_checked_on_this_machine(tmp_path, no_real_world):
     home = tmp_path / "home"
     env = home / ".config/diablo/local.env"
