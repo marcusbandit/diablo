@@ -30,10 +30,10 @@ log = logging.getLogger("diablo.echo")
 RATE = 16000
 FRAME = 160
 FILTER_S = 0.35
-# The mic hears a sample later than the monitor carries it: the device's output latency, the
-# air, the mic's input latency. The reference is taken this much earlier than the mic block's
-# stamp, and the filter's length covers the rest.
-LEAD_S = 0.05
+# The canceller has to be given a sound before the mic brings its echo: it learns what follows the reference and
+# can take out nothing that comes ahead of it. So the reference runs this much ahead of where the echo was
+# measured, enough for a measurement a few samples off, and the filter's length covers the room.
+LEAD_S = 0.01
 # Seconds of the tap kept, enough for a reply's first block to find its reference.
 KEEP_S = 8.0
 ECHO_STATE = 24
@@ -229,7 +229,7 @@ class Echo:
     The two are lined up by measuring, not by the clocks: on the desk box the stamps put the tap
     780 ms off (2026-12-11), which leaves nothing cancelled. While the ears play, a worker
     thread finds the echo of the tap in the mic (GCC-PHAT over ALIGN_S of both, around where the
-    stamps say it should be) and the reference is then taken LEAD_S ahead of it. Both are
+    stamps say it should be) and the reference is then taken LEAD_S ahead of its echo. Both are
     PipeWire streams on one clock, so the line holds by counting samples; it is checked again
     every CHECK_S of playing. Until the first line up, nothing is cleaned and the gate stays
     shut. A mic overflow or a reopened tap starts over."""
@@ -318,7 +318,7 @@ class Echo:
             return False
         guess = int(round((mic_origin - ref_origin) * rate))
         if self.offset is not None:
-            guess = self.offset + int(round(self.lead_s * rate))
+            guess = self.offset - int(round(self.lead_s * rate))
         start = end - span + guess - search
         if start + span + 2 * search > self.reference.count:
             start = self.reference.count - span - 2 * search
@@ -328,7 +328,7 @@ class Echo:
         shift, sharp = lag(near, far, search, rate)
         if sharp < ALIGN_SHARP or epoch != self.reference.epoch:
             return False
-        offset = start + shift - (end - span) - int(round(self.lead_s * rate))
+        offset = start + shift - (end - span) + int(round(self.lead_s * rate))
         # A first line up, or one that moved, must be found twice in a row before it is used.
         seen, self.seen = self.seen, offset
         if (self.offset is None or abs(offset - self.offset) > MOVE) and (seen is None or abs(offset - seen) > MOVE):

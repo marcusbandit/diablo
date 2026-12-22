@@ -101,7 +101,8 @@ class TestEcho(unittest.TestCase):
     def test_lines_up_however_far_off_the_clocks_are(self):
         cleaner, out, mic = self.run_echo(skew=0.78)
         lead = int(round(echo.LEAD_S * 16000))
-        self.assertEqual(cleaner.offset, -700 - lead)
+        self.assertGreater(lead, 0)
+        self.assertEqual(cleaner.offset, -700 + lead)
         self.assertIsNone(out[0])
         last = np.concatenate([o for o in out[-50:]])
         self.assertTrue(all(o is not None for o in out[-50:]))
@@ -133,6 +134,22 @@ class TestEcho(unittest.TestCase):
 
 @unittest.skipUnless(echo.available(), "libspeexdsp is not installed")
 class TestSpeex(unittest.TestCase):
+    def test_lined_up_it_takes_the_speakers_out_of_the_mic(self):
+        n = 16000 * 10
+        far, ref, delay = noise(n), echo.Reference(), 1600
+        mic = np.zeros(n, dtype=np.float32)
+        mic[delay:] = 0.1 * far[:n - delay]
+        mic[delay + 900:] += 0.03 * far[:n - delay - 900]
+        cleaner, out = echo.Echo(reference=ref, worker=False), []
+        for at in range(0, n, 320):
+            ref.feed(far[at:at + 320], (at + 320) / 16000)
+            out.append(cleaner.clean(mic[at:at + 320], (at + 320) / 16000))
+            if cleaner._wake.is_set():
+                cleaner._wake.clear()
+                cleaner.align()
+        last = np.concatenate(out[-100:])
+        self.assertLess(10 * np.log10(np.mean(last ** 2) / np.mean(mic[-32000:] ** 2)), -15)
+
     def test_takes_a_delayed_echo_out(self):
         n = 16000 * 6
         far = noise(n)

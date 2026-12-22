@@ -1,6 +1,8 @@
 /** Where a line he sent came from, as the hub stored it (docs/api.md, "Where a line came from"). */
 export type Origin = {
   client: string;
+  /** What the chat app is called he wrote in, or nothing. */
+  app?: string;
   device: string;
   kind: string;
   input: string;
@@ -17,7 +19,7 @@ export function originOf(meta: Record<string, unknown> | null | undefined): Orig
   const o = meta?.origin as Record<string, unknown> | undefined;
   if (!o || typeof o !== "object" || typeof o.client !== "string" || typeof o.title !== "string") return null;
   const text = (k: string) => (typeof o[k] === "string" ? (o[k] as string) : "");
-  return { client: o.client, device: text("device"), kind: text("kind"), input: text("input"), title: o.title, rows: pairs(o.rows), attached: pairs(o.attached) };
+  return { client: o.client, app: text("app"), device: text("device"), kind: text("kind"), input: text("input"), title: o.title, rows: pairs(o.rows), attached: pairs(o.attached) };
 }
 
 export type Glyph = "phone" | "desktop" | "laptop" | "tablet" | "globe" | "mic" | "search" | "plane" | "dot";
@@ -25,7 +27,7 @@ export type Glyph = "phone" | "desktop" | "laptop" | "tablet" | "globe" | "mic" 
 /** One or two small marks: the device, then how it came (voice, the launcher). */
 export function glyphs(o: Origin): Glyph[] {
   const out: Glyph[] = [];
-  if (o.client === "telegram") out.push("plane");
+  if (o.client === "telegram" || o.app) out.push("plane");
   else if (o.kind === "phone" || o.kind === "desktop" || o.kind === "laptop" || o.kind === "tablet") out.push(o.kind);
   else if (o.client === "web") out.push("globe");
   if (o.input === "voice" || o.input === "voice note") out.push("mic");

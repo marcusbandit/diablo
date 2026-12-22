@@ -804,7 +804,9 @@ to the default sink's monitor, the exact audio going out, through `parec`.
   a worker thread finds the tap's sound in the mic (GCC-PHAT over 1.5 s, 200 to 3500 Hz, within
   1.5 s of where the stamps say), takes it once it has found the same place twice, and checks
   it again every 6 s of playing. Both are PipeWire streams on one clock, so counting samples
-  keeps them lined up; a mic overflow or a reopened tap starts over. Until the first line up,
+  keeps them lined up; a mic overflow or a reopened tap starts over. The canceller is given the tap 10 ms
+  ahead of the echo it measured (`LEAD_S`), since it cannot take out a sound that reaches it before its reference. Until
+  2026-12-22 it was given 50 ms behind, which took out nothing: 0.2 dB in the room. Until the first line up,
   about 3 s into the first reply after a start, nothing is cleaned and the gate above stays
   shut, as it does whenever libspeexdsp is missing (`ears_echo` 0 in config.toml turns the
   canceller off). The mic marks each 80 ms block it cleaned whole; `speak_until_named` feeds
