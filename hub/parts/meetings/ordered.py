@@ -48,9 +48,9 @@ def start(given, where, event):
         raise Problem("the event has no time of day")
     if begins < time.time() - sitting.LATE_S:
         raise Problem("it began too long ago")
-    where = {**where, "event": event["title"], "begins": begins, "uid": event["about"]}
+    where = {**where, "event": event["title"], "begins": begins, "uid": event["about"], "one": event["one"]}
     for row in seats(where["conv"]):
-        if where["uid"] and row["asked"]["where"].get("uid") == where["uid"]:
+        if where["one"] and row["asked"]["where"].get("one") == where["one"]:
             sitting.move(row, begins)
             return row["id"]
     at = max(begins - asking.BEFORE_S, time.time())
@@ -70,7 +70,7 @@ def seats(room):
 
 def began(run):
     """Whether this run of an order took a seat."""
-    return any((row["asked"].get("where") or {}).get("run") == run for row in (*store.in_state(*store.OPEN), *store.recent(RECENT)))
+    return any((row["asked"].get("where") or {}).get("run") == run for row in (*store.in_state(*store.OPEN, store.CALLED_OFF), *store.recent(RECENT)))
 
 
 def let_go(room):

@@ -110,8 +110,8 @@ def card(arguments):
 
 
 def begins_now(where):
-    """When the event he joins for begins, now that it may have been moved. As it was when nobody can tell, None when it is gone. Of a repeat only
-    the same day counts, since the others are other meetings."""
+    """When the event he joins for begins, now that it may have been moved. As it was when nobody can tell, None when it is gone. The others of a
+    repeat are other meetings."""
     was, calendars = where.get("begins"), parts.hooks("calendar")
     if not was or not calendars:
         return was
@@ -121,7 +121,7 @@ def begins_now(where):
         return was
     mine = [each["starts"] for each in found if its(each, where)]
     if not mine:
-        mine = [each["starts"] for each in timed(calendars, dt.datetime.now(owner.zone()).date(), day + dt.timedelta(seconds=AHEAD_S)) if its(each, where) and not each["repeats"]]
+        mine = [each["starts"] for each in timed(calendars, dt.datetime.now(owner.zone()).date(), day + dt.timedelta(seconds=AHEAD_S)) if its(each, where)]
     return min(mine, key=lambda at: abs(at - was), default=None)
 
 
@@ -130,7 +130,8 @@ def timed(calendars, first, last):
 
 
 def its(entry, where):
-    return bool(where.get("uid")) and entry.get("uid") == where["uid"]
+    name = "one" if entry.get("repeats") else "uid"
+    return bool(where.get(name)) and entry.get(name) == where[name]
 
 
 def stands(where):

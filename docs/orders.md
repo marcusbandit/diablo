@@ -108,7 +108,7 @@ that counts as his can say yes, change it or let it run again: the hub's own tok
 - **In a circle.** An order leaves out the thread an order started and the mail an order sent. Something on the same thing it
   acted on in the last six hours, or whose work is still going, is left with a line in the history.
 - **Without end.** After `cap` runs the rest of the day is left, and he is told once. An order that may call has one call a day instead: a run in which
-  nobody was called uses up nothing, a call that waits counts, and there are at most ten runs. An order with a condition looks at no more than
+  nobody was called uses up nothing, a call that waits counts, and there are at most ten runs. Its mail and its work go out once a day too. An order with a condition looks at no more than
   200 things a day.
 - **At night.** A card and a ring of the phone wait until his quiet hours are over (`mail.quiet_hours`, else `proactive.night`). The
   line in the conversation makes no sound.

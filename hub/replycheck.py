@@ -159,9 +159,14 @@ def his_language():
 
 def home(text):
     """Whether a line is English or Danish, as en or da. English when it could be both."""
+    return leans(text) or "en"
+
+
+def leans(text):
+    """The language the small words of a line are in, or "" when they do not tell."""
     spoken = WORDS.findall(str(text).lower())
     english, danish = (sum(word in HOME[name] for word in spoken) for name in ("en", "da"))
-    return "da" if danish > english else "en"
+    return "da" if danish > english else "en" if english > danish else ""
 
 
 async def rewrite(text, language):

@@ -26,7 +26,7 @@ def fixed(given, sentence, before):
         raise Problem("reason has to be the words of his sentence that say what the call is for")
     minutes = limit(given, "minutes")
     asked, price = asking.wanted(given, minutes and max(int(minutes), 1))
-    if sentence.language in (asked.language, replycheck.home(asked.why)) and not sentence.names(asked.why, REASON_LETTERS):
+    if sentence.language in (asked.language, replycheck.leans(asked.why)) and not sentence.names(asked.why, REASON_LETTERS):
         raise Problem("why has to stand in his sentence too, since it is in the same language")
     most, highest = providers.most(price, asked.minutes), limit(given, "most")
     if highest and most > highest + 1e-9:

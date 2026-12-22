@@ -143,21 +143,23 @@ def begin(do, order, event, run):
             logger.exception("a standing order could not do %s", do)
             error = DOING["broke"]
         at = getattr(error, "again_at", 0)
-        if at and at < event["at"] + WAIT_S:
-            store.hold(order["id"], run, "whole", {"do": do, "event": event}, at)
+        waits = at and at < event["at"] + WAIT_S
+        if waits and noted(store.hold, order["id"], run, "whole", {"do": do, "event": event}, at):
             return DOING["waits"].format(why=error, time=clock(at)), SAID["waits"].format(to=to, why=error, time=clock(at))
-        noted(store.release, run, do)
-        raise Missed(do, order, error) from None
-    noted(store.reclaim, run, do)
+        noted(store.release, run, do, do)
+        raise Missed(do, order, DOING["broke"] if waits else error) from None
+    noted(store.reclaim, run, do, do)
     return DOING[do].format(to=to), ""
 
 
-def noted(write, run, do):
-    """Writes down how it went. What he is told does not hang on that."""
+def noted(write, *what):
+    """Writes down how it went. What he is told does not hang on that. False when it could not be written."""
     try:
-        write(run, do, do)
+        write(*what)
+        return True
     except Exception:
-        logger.exception("a standing order could not write down how %s went", do)
+        logger.exception("a standing order could not write down how it went")
+        return False
 
 
 def clock(at):

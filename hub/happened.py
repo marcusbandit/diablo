@@ -31,6 +31,7 @@ class Event:
     proven  whether the part knows for sure who it is from, such as a mail whose sender was checked
     at      when it happened, in epoch seconds, 0 for now: one that is hours old is known to be so
     begins  when what it tells of begins, such as a meeting that starts soon, 0 for nothing of the kind
+    one     which one of a repeating thing it is on, the same after that one was moved, "" where nobody can tell
     once    whether nobody will tell of it again, so one that starts nothing need not be remembered"""
 
     kind: str
@@ -42,6 +43,7 @@ class Event:
     proven: bool = False
     at: float = 0
     begins: float = 0
+    one: str = ""
     once: bool = False
 
 

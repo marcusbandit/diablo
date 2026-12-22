@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from fastapi import APIRouter, HTTPException, Request, Response
 
 from ... import brains, components, devices, owner, questions
-from . import authority, cards, doing, quiet, store
+from . import authority, cards, doing, quiet, store, taking
 from .words import TOLD
 
 logger = logging.getLogger(__name__)
@@ -131,6 +131,8 @@ def mailed(run, arguments):
         return held(run, authority.SEND, draft)
     if authority.SEND in store.made_by(run.id):
         return TOLD["one"]
+    if spent(run, authority.SEND):
+        return TOLD["today"]
     run.acted = True
     return doing.send(draft, run.order, run.event, run.id, f"{run.id}-mail")
 
@@ -143,8 +145,15 @@ def started(run, arguments):
         return held(run, authority.START, {"project": project, "title": title or run.order["title"]})
     if authority.START in store.made_by(run.id):
         return TOLD["one"]
+    if spent(run, authority.START):
+        return TOLD["today"]
     run.acted = True
     return doing.start(project, title, run.order, run.event, run.id, f"{run.id}-work")
+
+
+def spent(run, do):
+    """Whether an order that may call did this today. Its card says once a day, and that holds for all that others see, while its runs are only ended by a call."""
+    return not run.manual and authority.given(run.order, authority.CALL) is not None and store.did(run.order["id"], do, taking.midnight(), run.id)
 
 
 def wholly(run, do):

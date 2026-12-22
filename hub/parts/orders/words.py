@@ -166,6 +166,7 @@ TOLD = {
     "missed": "Not done: {why}. He is told so already, so leave that out of your line.",
     "stranger": "nobody proved who it came from",
     "one": "Not done: this order already did that once for this. It does so once each time.",
+    "today": "Not done: this order did that once today already, and it does so once a day.",
     "asked": "Not done yet: it waits on a card for him, and is done when he says yes. Go on without it and do not try again.",
     "enough_asked": "Not done, and he is not asked: enough already waits on him from this run. Say in your last line what is left.",
     "unfit": "Not done, and he cannot be asked about it: {why}",

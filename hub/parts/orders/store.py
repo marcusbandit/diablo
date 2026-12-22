@@ -203,6 +203,12 @@ def did(number, tool, since, but, waits=False):
         return conn.execute(f"SELECT 1 FROM order_made WHERE order_id = ? AND tool = ? AND run != ? AND run NOT LIKE '%{TRY}%' AND {when}", (number, tool, but, since)).fetchone() is not None
 
 
+def claims(tools, since):
+    """What orders wrote down of these since then, with the runs that did."""
+    with db.read() as conn:
+        return [dict(row) for row in conn.execute(f"SELECT order_id, run, tool FROM order_made WHERE tool IN ({', '.join('?' for _ in tools)}) AND ref = tool AND at >= ? ORDER BY id", (*tools, since))]
+
+
 def release(run, tool, ref):
     """Takes a claim() back when nothing came of it."""
     with db.write() as conn:

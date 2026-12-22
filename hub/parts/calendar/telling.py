@@ -71,7 +71,7 @@ def _begins(each):
 def _made(kind, item, key, at, begins=0, **fields):
     each = item["event"]
     return happened.Event(kind, hashlib.sha256(repr(key).encode()).hexdigest(), each["title"], _text(item), {"who": address(each), "calendar": each["in"], **fields}, about=each["uid"] or each["series"] or each["key"], at=at,
-                          begins=begins)
+                          begins=begins, one=each["key"])
 
 
 def event(item):

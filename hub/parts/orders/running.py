@@ -96,7 +96,8 @@ async def worked(row, order, event, resumed):
         gateway.end(key)
     source = doing.of(order) if outside.marks(doing.room(order)) else ""
     outside.end(doing.room(order))
-    lines, options = [line for line in run.lines.values() if line], row["options"]
+    dropped = store.held("run = ? AND what = 'whole' AND state = 'dropped'", (run.id,))
+    lines, options = [line for do, line in run.lines.items() if line and not any(each["data"]["do"] == do for each in dropped)], row["options"]
     if lines:
         options = {**options, "lands": "room", "vain": not store.made_by(run.id)}
     if text.strip(" .\n*`").upper() == NOTHING:
