@@ -1,4 +1,4 @@
-from ...part import Loop, Pack, Part, setting
+from ...part import Loop, Pack, Part, Row, setting
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -28,4 +28,9 @@ PART = Part(
     routes=".routes:router",
     writable=(("POST", "/v1/phone/report"),),
     open_routes=".routes:opened",
+    page=(
+        Row("bedtime.reading", "speaks", "Bedtime reminder"),
+        Row("wake.routine", "speaks", "Wakes you up"),
+    ),
+    keys=("bedtime", "wake", "phone"),
 )

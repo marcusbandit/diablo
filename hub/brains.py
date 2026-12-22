@@ -681,7 +681,7 @@ class ClaudeSession:
         self.signature = signature
         return True
 
-    async def turn(self, content, model, effort_level, on_step=None, on_say=None):
+    async def turn(self, content, model, effort_level, on_step=None, on_say=None, on_text=None):
         await self.warm(model, effort_level)
         warmed = time.time()
         self.used = True
@@ -701,7 +701,7 @@ class ClaudeSession:
             self.proc.stdin.write((json.dumps(message) + "\n").encode())
             await self.proc.stdin.drain()
             result.mark("sent")
-            await asyncio.wait_for(self._read(result, on_step, on_say, mine), timeout=TURN_SECONDS)
+            await asyncio.wait_for(self._read(result, on_step, on_say, mine, on_text), timeout=TURN_SECONDS)
         except asyncio.TimeoutError:
             broke = not self.stopping
             self.kill()
@@ -829,7 +829,7 @@ class ClaudeSession:
             except ValueError:
                 continue
 
-    async def _read(self, result, on_step, on_say=None, mine=None):
+    async def _read(self, result, on_step, on_say=None, mine=None, on_text=None):
         """Reads the turn for the user message whose uuid is mine. The CLI echoes each message it
         takes from stdin (--replay-user-messages); everything before that echo belongs to a turn
         it ran on its own and is kept apart, so a late result is never read as this turn's.
@@ -840,7 +840,9 @@ class ClaudeSession:
 
         A line fed to the turn (feed) keeps it going until the CLI has read that line and answered:
         a message that ends before then is an answer without it, so it is not said and stands only
-        when no later one comes."""
+        when no later one comes.
+
+        on_text gets the words of a typed turn as they come (liveturns.Writer)."""
         acked = mine is None
         texts = []
         splitter = sentences.Splitter()
@@ -889,12 +891,16 @@ class ClaudeSession:
                     line = await asyncio.wait_for(self.proc.stdout.readline(), FED_WAIT_S)
                 except asyncio.TimeoutError:
                     logger.warning("%s: claude never read the line fed to its turn", self.key)
+                    if on_text is not None:
+                        on_text.stands()
                     return
             else:
                 line = await self.proc.stdout.readline()
             if not line:
                 await self.proc.wait()
                 if early:
+                    if on_text is not None:
+                        on_text.stands()
                     return
                 result.error = result.error or f"claude exited with code {self.proc.returncode}"
                 return
@@ -935,11 +941,17 @@ class ClaudeSession:
                     if delta.get("type") == "text_delta" and delta.get("text"):
                         result.mark("first_text_token")
                         hold(splitter.feed(delta["text"]))
+                        if on_text is not None:
+                            on_text.add(delta["text"])
                 elif step == "content_block_start" and (inner.get("content_block") or {}).get("type") == "tool_use":
                     # Words written before a tool call were said before the work: never spoken.
                     drop()
+                    if on_text is not None:
+                        on_text.aside()
                 elif step == "content_block_start" or step == "content_block_stop":
                     hold(splitter.flush())
+                    if on_text is not None:
+                        on_text.block()
                 elif step == "message_delta" and ((inner.get("delta") or {}).get("stop_reason") or "tool_use") != "tool_use":
                     # The message ends the turn: its words are the answer, said now.
                     await release()
@@ -978,11 +990,15 @@ class ClaudeSession:
                 failed = event.get("is_error") or str(event.get("subtype", "")).startswith("error")
                 written = final or (texts[-1].strip() if texts else "")
                 if early and (failed or not written):
+                    if on_text is not None:
+                        on_text.stands()
                     return
                 if self.unread() and not failed:
                     written = await check.text(written)
                     result.text, early = written or result.text, bool(written or result.text)
                     texts.clear()
+                    if on_text is not None:
+                        on_text.answered()
                     continue
                 if failed:
                     result.error = final or str(event.get("subtype") or "error")
@@ -1265,7 +1281,7 @@ def side_key():
 
 
 async def run_side(conv, text, images, on_step, decision=None, on_say=None, origin="", message_id=None, persona=None,
-                   guard=None, key=None, under=None, recap=None):
+                   guard=None, key=None, under=None, recap=None, on_text=None):
     """A request answered at once beside the busy turn: one that has nothing to do with it, or one for the
     other persona. A fork of the persona's own session answers it and is closed after the one turn. It has
     a turn file and a guard of its own, so neither its origin nor its lock ever replaces the busy turn's. Without a guard it takes over the limits of
@@ -1291,7 +1307,7 @@ async def run_side(conv, text, images, on_step, decision=None, on_say=None, orig
         _side[conv].add(session)
         try:
             whole = with_conversation(text, recap, persona) if recap is not None and not fork_from else text
-            turn = await session.turn(build_content(whole, images), model, effort_level, on_step, on_say)
+            turn = await session.turn(build_content(whole, images), model, effort_level, on_step, on_say, on_text)
             lost = bool(fork_from and turn.error and not turn.steps and "No conversation found" in " ".join(session.stderr) + turn.error)
             if session.tasks and session.alive() and not lost and not session.stopping:
                 lingering.append(session)
@@ -1552,7 +1568,7 @@ def with_conversation(text, skip=None, persona=None):
     return f"{whole}\n{text}" if whole else text
 
 
-async def run_claude(conv, text, images, on_step, decision=None, session=None, on_say=None, persona=None):
+async def run_claude(conv, text, images, on_step, decision=None, session=None, on_say=None, persona=None, on_text=None):
     key = personas.brain_key(conv, persona)
     if session is None:
         session = _sessions.get(key)
@@ -1561,7 +1577,7 @@ async def run_claude(conv, text, images, on_step, decision=None, session=None, o
         _sessions[key] = session
     content = build_content(text, images)
     model, effort_level = (decision.model, decision.effort) if decision else (model_for("claude"), effort())
-    result = await session.turn(content, model, effort_level, on_step, on_say)
+    result = await session.turn(content, model, effort_level, on_step, on_say, on_text)
     if result.error and not result.steps and "No conversation found" in " ".join(session.stderr) + result.error:
         logger.warning("stored claude session for %s is gone, starting fresh", key)
         settings.set_setting(session_key("claude", key), "")
@@ -1576,7 +1592,7 @@ async def run_claude(conv, text, images, on_step, decision=None, session=None, o
         if held:
             content = build_content(f"{rules}\n{text}" if rules else text, images)
         said = result
-        result = await session.turn(content, model, effort_level, on_step, None if said.said else on_say)
+        result = await session.turn(content, model, effort_level, on_step, None if said.said else on_say, on_text)
         if said.first_text:
             result.first_text, result.first_text_at = said.first_text, said.first_text_at
         if said.said:
@@ -2211,7 +2227,7 @@ _background = set()
 
 async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=None, machine=False, message_id=None,
                thread_hint=None, desktop=None, on_say=None, on_brain=None, arrived=None, persona=None, intro_gate=None,
-               answers=None, shown_origin="", line=None, unsaid=None, on_cover=None, continues=None, pick=None):
+               answers=None, shown_origin="", line=None, unsaid=None, on_cover=None, continues=None, on_text=None, pick=None):
     """shown_origin: the origin as the brain reads it, when it says more than the one the rules read
     (hub/origin.py, bracket). answers: the line answers a question (an ask_user pick, or an
     answerwindow.Asked for a line heard in the window the ears reopen after a question asked aloud).
@@ -2517,14 +2533,16 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                 text = "\n".join([note for note in notes if note != rules] + [text])
             if beside:
                 turn = await run_side(conv, message, images, on_step, decision, origin=origin, message_id=message_id,
-                                      guard=guard, key=asking, **({"on_say": on_say} if on_say else {}), **mine)
+                                      guard=guard, key=asking, **({"on_say": on_say} if on_say else {}),
+                                      **({"on_text": on_text} if on_text is not None else {}), **mine)
             elif chosen == "claude":
                 if session is not None:
                     session.said = said
                     session.needed = needed
                 turn = await run_claude(conv, message, images, on_step, decision,
                                         **({"session": session} if session and (laned(conv) or mine) else {}),
-                                        **({"on_say": on_say} if on_say else {}), **mine)
+                                        **({"on_say": on_say} if on_say else {}),
+                                        **({"on_text": on_text} if on_text is not None else {}), **mine)
             else:
                 turn = await run_picked(conv, text, shown_origin or origin, **mine)
             fallback = None

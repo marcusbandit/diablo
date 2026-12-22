@@ -14,4 +14,5 @@ PART = Part(
     packs=("fleet",),
     panels=(Panel("home", "machines", order=30),),
     settings=SETTINGS,
+    keys=("fleet",),
 )
