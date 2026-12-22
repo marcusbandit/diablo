@@ -11,7 +11,7 @@ import uuid
 
 import httpx
 
-from . import changes, db, duty, settings, voiced
+from . import artifacts, changes, db, duty, settings, voiced
 from .config import get_config
 
 logger = logging.getLogger(__name__)
@@ -298,6 +298,19 @@ async def pull(client, force=False):
     return True
 
 
+async def _hand_artifacts(client):
+    """Every artifact changed here while this box served, each with all its versions, and the numbers they got
+    on the hub. pull replaces this database next, so an artifact the hub did not take, for one because it is
+    too old to know them, raises and keeps this box draining."""
+    taken = {}
+    for artifact_id in artifacts.changed_since(_state.get("active_since") or 0):
+        response = await client.post(duty.primary_url() + "/v1/artifacts/take", headers=_headers(),
+                                     json={"artifact": artifacts.whole(artifact_id)}, timeout=60)
+        response.raise_for_status()
+        taken[artifact_id] = {int(old): new for old, new in response.json()["versions"].items()}
+    return taken
+
+
 async def _drain(client):
     from . import brains, sections
 
@@ -311,9 +324,10 @@ async def _drain(client):
         waited += 1
     await brains.close_all()
     messages, facts = db.written_since(_state["first_message"], _state["first_fact"])
+    taken = await _hand_artifacts(client)
     body = {
         "host": socket.gethostname(),
-        "messages": messages,
+        "messages": artifacts.renumbered(messages, taken),
         "facts": facts,
         "sections": sections.all_sections(),
     }
