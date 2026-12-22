@@ -1,4 +1,4 @@
-import type { Block, HubEvent, Message, Pending as PendingAsk } from "@diablo/hub";
+import { HubError, type Hub, type Block, type HubEvent, type Message, type Pending as PendingAsk } from "@diablo/hub";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { asksIn } from "../../lib/asks";
 import { errorText, useHub, useHubEvents } from "../../lib/hub";
@@ -7,11 +7,26 @@ import { offerArtifact } from "../../lib/openArtifact";
 import { readOutbox, stillOpen, writeOutbox, type Outgoing } from "../../lib/outbox";
 import { useToast } from "../../lib/toast";
 import { replaces, standing, unread, unreadAgain, withAgain } from "../../lib/versions";
+import { useQueue } from "./useQueue";
 
 const PAGE = 60;
 const OLDER = 40;
 const AROUND = 30;
 export const SOURCE = "web";
+/** The hub answers a line itself but keeps no queue: the standby while the main one is away. */
+const NO_QUEUE = [404, 405, 503];
+/** How long a stored message may still be on its way out when the queue already has it again. */
+const BACK_MS = 150;
+
+/** Ends the reply he is writing, for such a hub: the line after it would wait for all of it. */
+async function stopFirst(hub: Hub, section: string) {
+  try {
+    if (!(await hub.stopTurn(section))) return;
+    for (let i = 0; i < 20 && (await hub.turns()).some((t) => t.section === section); i++) await new Promise((done) => setTimeout(done, 100));
+  } catch {
+    // The line still goes, after the reply.
+  }
+}
 
 /** One room's conversation: its messages, the lines on their way out and what waits for his answer. */
 export function useConversation(id: string, at?: number) {
@@ -29,6 +44,8 @@ export function useConversation(id: string, at?: number) {
   const [beyond, setBeyond] = useState<Message[]>([]);
   const [spoken, setSpoken] = useState<Spoken[]>([]);
   const [asks, setAsks] = useState<PendingAsk[]>([]);
+  const queue = useQueue(id);
+  const { lines: queued, read: readQueue, setLines, news } = queue;
   const current = useRef(id);
   const lastId = useRef(0);
   const flying = useRef(new Set<string>());
@@ -41,8 +58,8 @@ export function useConversation(id: string, at?: number) {
   const [landed, setLanded] = useState(0);
   const paging = useRef(false);
   behind.current = newer;
-  const now = useRef({ messages, pending });
-  now.current = { messages, pending };
+  const now = useRef({ messages, pending, queued });
+  now.current = { messages, pending, queued };
   current.current = id;
   lastId.current = messages.length ? messages[messages.length - 1].id : 0;
 
@@ -62,10 +79,7 @@ export function useConversation(id: string, at?: number) {
         setMessages([...page, ...after]);
         setMore(page.length >= back);
         setNewer(!last);
-        if (last) {
-          setPending((p) => stillOpen(p, [...page, ...after], flying.current));
-          setLanded((n) => n + 1);
-        }
+        if (last) setLanded((n) => n + 1);
       } catch (e) {
         toast(errorText(e), "fail");
       }
@@ -143,28 +157,29 @@ export function useConversation(id: string, at?: number) {
     }
   }, [hub, id]);
 
-  /** Asks the hub what became of the lines still open. It takes a line out again when its turn crashes, and
-   * may have answered one whose request was cut off. */
+  /** Asks the hub what became of the lines still open. It may have one whose request was cut off, in its
+   * queue or answered already, and it takes a line out of the history again when its turn crashes. */
   const settle = useCallback(async () => {
-    const open = new Set(now.current.pending.map((x) => x.clientId));
+    const open = new Set([...now.current.pending.map((x) => x.clientId), ...now.current.queued.map((x) => x.client_id)]);
     if (!open.size) return;
     if (behind.current) {
       // Back at an old message only the lines are settled; the page keeps its window.
-      const rows = await hub.messages(id, { limit: PAGE });
-      if (current.current === id) setPending((p) => stillOpen(p, rows, flying.current));
+      const [rows, lines] = await Promise.all([hub.messages(id, { limit: PAGE }), readQueue().catch(() => [])]);
+      if (current.current === id) setPending((p) => stillOpen(p, rows, flying.current, new Set(lines.map((x) => x.client_id))));
       return;
     }
     const window = shown.current;
     const mine = now.current.messages.filter((m) => m.role === "user" && open.has(clientIdOf(m) ?? ""));
     const from = Math.min(lastId.current + 1, ...mine.map((m) => m.id));
-    const rows = await hub.messages(id, { after: from - 1, limit: 200 });
+    const [rows, lines] = await Promise.all([hub.messages(id, { after: from - 1, limit: 200 }), readQueue().catch(() => [])]);
     if (current.current !== id) return;
-    if (window !== shown.current) return setPending((p) => stillOpen(p, rows, flying.current));
+    const inQueue = new Set(lines.map((x) => x.client_id));
+    if (window !== shown.current) return setPending((p) => stillOpen(p, rows, flying.current, inQueue));
     const kept = new Set(rows.map((m) => m.id));
     const gone = new Set(mine.filter((m) => !kept.has(m.id)).map((m) => m.id));
     setMessages((have) => mergeMessages(have.filter((m) => !gone.has(m.id)), rows));
-    setPending((p) => stillOpen(p, rows, flying.current));
-  }, [hub, id]);
+    setPending((p) => stillOpen(p, rows, flying.current, inQueue));
+  }, [hub, id, readQueue]);
   const settleSoon = useCallback(() => {
     refresh().then(settle).catch(() => {});
   }, [refresh, settle]);
@@ -173,12 +188,20 @@ export function useConversation(id: string, at?: number) {
     if (landed) settleSoon();
   }, [landed, settleSoon]);
 
+  // A line the hub took out of the history and put back in its queue, such as one a reply could not take in.
+  const back = queued.filter((x) => x.state !== "running" && messages.some((m) => m.role === "user" && clientIdOf(m) === x.client_id)).map((x) => x.client_id).join(" ");
+  useEffect(() => {
+    if (!back) return;
+    const timer = setTimeout(settleSoon, BACK_MS);
+    return () => clearTimeout(timer);
+  }, [back, settleSoon]);
+
   const wasLive = useRef(link === "live");
   useEffect(() => {
     if (link === "live" && !wasLive.current) settleSoon();
     wasLive.current = link === "live";
     if (link !== "live") setSpoken([]);
-  }, [link, settleSoon]);
+  }, [link]);
 
   useEffect(() => {
     if (!spoken.length) return;
@@ -250,21 +273,35 @@ export function useConversation(id: string, at?: number) {
       const text = line.text.trim();
       if (!text) return;
       const { clientId = newClientId(), attachments, files, edits, replyTo } = line;
-      const out: Outgoing = { clientId, text, ts: Date.now() / 1000, state: "sending", attachments, files, edits, replyTo };
+      // An edit takes back everything after the line, so what he is answering now goes with it.
+      const first = line.now || edits != null;
+      const out: Outgoing = { clientId, text, ts: Date.now() / 1000, state: "sending", attachments, files, edits, replyTo, now: first };
+      const extra = {
+        ...(attachments?.length ? { attachments } : {}),
+        ...(edits != null ? { edits } : {}),
+        ...(replyTo != null ? { reply_to: replyTo } : {}),
+      };
       const others = (p: Outgoing[]) => p.filter((x) => x.clientId !== clientId);
       setPending((p) => [...others(p), out]);
       flying.current.add(clientId);
       if (behind.current) await open();
       try {
-        await hub.chat(id, text, clientId, SOURCE, {
-          ...(attachments?.length ? { attachments } : {}),
-          ...(edits != null ? { edits } : {}),
-          ...(replyTo != null ? { reply_to: replyTo } : {}),
-        });
-        await refresh();
+        const before = news.current;
+        try {
+          const kept = await hub.sendQueued(id, text, clientId, SOURCE, { ...extra, ...(first ? { now: true } : {}) });
+          if (current.current !== id) return;
+          // The event with the new queue came first most times; this is for when it did not.
+          if (kept && before === news.current) setLines((have) => [...have.filter((x) => x.client_id !== clientId), kept]);
+          if (!kept) await refresh();
+        } catch (e) {
+          if (!(e instanceof HubError) || !NO_QUEUE.includes(e.status)) throw e;
+          if (first) await stopFirst(hub, id);
+          await hub.chat(id, text, clientId, SOURCE, extra);
+          await refresh();
+        }
         setPending(others);
       } catch (e) {
-        // The turn crashed, or only the connection did and he is still at it: the hub knows which.
+        // The hub refused it, or only the connection broke and the hub has it: it knows which.
         flying.current.delete(clientId);
         setPending((p) => p.map((x) => (x.clientId === clientId ? { ...x, error: errorText(e) } : x)));
         await settle().catch(() => setPending((p) => p.map((x) => (x.clientId === clientId ? { ...x, state: "failed" } : x))));
@@ -272,7 +309,7 @@ export function useConversation(id: string, at?: number) {
         flying.current.delete(clientId);
       }
     },
-    [hub, id, open, refresh, settle],
+    [hub, id, news, open, refresh, setLines, settle],
   );
 
   /** Asks the same thing again. The reply it replaces stays, as an earlier version. */
@@ -299,9 +336,9 @@ export function useConversation(id: string, at?: number) {
   const drop = useCallback((clientId: string) => setPending((all) => all.filter((x) => x.clientId !== clientId)), []);
 
   const waiting = useMemo(() => {
-    const sent = new Set(messages.map(clientIdOf));
+    const sent = new Set([...messages.map(clientIdOf), ...queued.map((x) => x.client_id)]);
     return pending.filter((p) => !sent.has(p.clientId));
-  }, [messages, pending]);
+  }, [messages, pending, queued]);
   const sent = new Set(messages.map(clientIdOf).filter(Boolean));
   const answered = useMemo(() => new Set(messages.filter((m) => m.role === "assistant").map(clientIdOf)), [messages]);
   return {
@@ -328,5 +365,6 @@ export function useConversation(id: string, at?: number) {
     send,
     retry,
     drop,
+    queue,
   };
 }
