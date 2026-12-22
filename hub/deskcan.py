@@ -14,7 +14,7 @@ WORDS = {
     "audio": "sound", "mixer": "volume control", "windows": "window control", "input": "mouse and keyboard input",
     "capture": "screen capture", "ocr": "reading text off the screen", "accessibility": "the accessibility tree",
     "clipboard": "a clipboard", "media": "media controls", "lock": "a screen lock", "idle": "idle time",
-    "notify": "notifications", "launch": "opening apps", "overlay": "a screen overlay",
+    "notify": "notifications", "launch": "opening apps", "ipc": "calls between programs", "overlay": "a screen overlay",
 }
 
 

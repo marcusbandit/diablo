@@ -21,8 +21,9 @@ IDLE = "idle"
 NOTIFY = "notify"
 LAUNCH = "launch"
 OVERLAY = "overlay"
+IPC = "ipc"
 
-SEAMS = (AUDIO, MIXER, WINDOWS, INPUT, CAPTURE, OCR, ACCESSIBILITY, CLIPBOARD, MEDIA, LOCK, IDLE, NOTIFY, LAUNCH)
+SEAMS = (AUDIO, MIXER, WINDOWS, INPUT, CAPTURE, OCR, ACCESSIBILITY, CLIPBOARD, MEDIA, LOCK, IDLE, NOTIFY, LAUNCH, IPC)
 # What the hub is told of: the seams, and the overlay, which presence/ draws without one.
 REPORTED = (*SEAMS, OVERLAY)
 
@@ -224,6 +225,15 @@ class Launch(Protocol):
         """Goes to an address in the browser he has open, or the one that starts, the way he would."""
 
 
+class Ipc(Protocol):
+    def reach(self, path: str):
+        """A way to whoever listens at a path on this box: a context manager whose line(text) sends one line.
+        Raises OSError when nobody listens."""
+
+    def listen(self, path: str, sink, name: str = ""):
+        """Puts every line sent to a path into sink, from a thread of its own, until this process ends."""
+
+
 class Platform:
     """An adapter: one object per seam, and the seams it implements."""
 
@@ -243,6 +253,7 @@ class Platform:
     idle: Idle
     notify: Notify
     launch: Launch
+    ipc: Ipc
 
     def capabilities(self):
         return set(self.CAPABILITIES)

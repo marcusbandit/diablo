@@ -416,11 +416,23 @@ class Launch(null.NullLaunch):
             return False, str(error)
 
 
+class Ipc(null.NullIpc):
+    def reach(self, path):
+        from . import mailbox
+
+        return mailbox.reach(path)
+
+    def listen(self, path, sink, name=""):
+        from . import mailbox
+
+        return mailbox.listen(path, sink, name)
+
+
 class LinuxHyprland(null.NullPlatform):
     name = "linux_hyprland"
     CAPABILITIES = frozenset({
         base.AUDIO, base.MIXER, base.WINDOWS, base.INPUT, base.CAPTURE, base.OCR, base.ACCESSIBILITY,
-        base.CLIPBOARD, base.MEDIA, base.LOCK, base.NOTIFY, base.LAUNCH, base.OVERLAY,
+        base.CLIPBOARD, base.MEDIA, base.LOCK, base.NOTIFY, base.LAUNCH, base.IPC, base.OVERLAY,
     })
 
     def __init__(self):
@@ -437,3 +449,4 @@ class LinuxHyprland(null.NullPlatform):
         self.lock = Lock()
         self.notify = Notify()
         self.launch = Launch()
+        self.ipc = Ipc()
