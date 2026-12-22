@@ -299,6 +299,14 @@
   align-self: flex-start;
 }
 
+.web-recent .plan-trouble {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
 .web-recent li.web-login {
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;

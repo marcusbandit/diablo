@@ -75,6 +75,8 @@ PAGES = {
     "bank.example.org/closed": ("Closed", """<h1>Closed</h1><div id=host></div><script>const root = host.attachShadow({mode: 'closed'}); setTimeout(() => { root.innerHTML = '<p>Tulip-Fern 77&amp;</p>'; }, 50)</script>"""),
     "bank.example.org/long": ("Long", """<h1>Long</h1><a href="/again?from=""" + "m" * 250 + """&amp;pw=Tulip-Fern+77%26">Again</a><form method=post action=/note><p>""" + "m" * 487 + """ Tulip-Fern 77&amp;</p><button>Send</button></form>"""),
     "bank.example.org/choose": ("Bank", """<h1>Your password</h1><form method=post action=/choose><label>Password <input type=password name=pw></label><label>Repeat password <input type=password name=again></label><button>Save</button></form>"""),
+    "bank.example.org/ask": ("Ask", """<link rel=icon href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="><h1>Ask</h1><form method=get action=/asked><input name=number></form>"""),
+    "bank.example.org/asked": ("Asked", """<link rel=icon href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="><h1>Asked</h1>"""),
     "bank.example.org/news": ("Bank", """<h1>Bank</h1><form method=post action=/news><h2>Newsletter</h2><label>Email <input type=email name=mail></label><button>Sign up</button></form>"""),
     "bank.example.org/both": ("Bank", """<h1>Bank</h1><form method=post action=/news><label>Email <input type=email name=mail></label><button>Subscribe</button></form>
 <form method=post action=/in><label>Customer <input name=who></label><label>Password <input type=password name=pw></label><button>Sign in</button></form>"""),
