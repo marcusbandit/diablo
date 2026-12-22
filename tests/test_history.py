@@ -55,6 +55,15 @@ class TestHistory(unittest.TestCase):
         self.assertEqual(got[4]["section"], "diablo")
         self.assertTrue(all(isinstance(m["ts"], float) for m in got))
 
+    def test_one_room_holds_the_lines_said_there(self):
+        db.add_message("telegram", "user", "Water the ferns", None)
+        db.add_message("web", "user", "Water the ferns twice", {"section": "house"})
+        db.add_message("web", "user", "Water the ferns and rest", {"section": "diablo"})
+        db.add_message("api", "user", "Water the ferns by script", {"chat": "c1"})
+        self.assertEqual(self.texts(section="house", q="ferns"), ["Water the ferns twice"])
+        self.assertEqual(self.texts(section="diablo", q="ferns"), ["Water the ferns", "Water the ferns and rest"])
+        self.assertEqual(self.texts(section="diablo", q="ferns", limit=1), ["Water the ferns and rest"])
+
     def test_pages_go_back_in_time_until_nothing_is_left(self):
         for n in range(7):
             db.add_message("voice", "user", f"line {n}", None)
