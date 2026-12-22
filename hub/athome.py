@@ -1,14 +1,14 @@
 """Whether the owner is home, for a reminder that is only for then (hub/parts/reminders/duereminders.py).
 
 Home is DIABLO_HOME_AT=lat,lon in this box's local.env, never in the repo. look() asks the phone for a new
-report, the way phone_status with fresh does, and judges its location:
+report, the way his phone's panel does, and judges its location:
 
     home      within RADIUS_M of home, with the fix's own error allowed for
     away      outside that, however wrong the fix may be
     unknown   no location from the last FRESH_S, one too rough to tell, or no home set
 
 While the phone cannot tell, a sign of him at his desk counts as home: a line he said or typed there, or the
-pointer or the focused window moving, in the last proactive.active_min minutes, with the screen unlocked. The
+pointer or the focused window moving, in the last few minutes, with the screen unlocked. The
 ears being awake is no such sign, since a noise or a line of Diablo's own does that too.
 Nothing here is ever taken for home by default. Coordinates stay out of every answer and every log line.
 

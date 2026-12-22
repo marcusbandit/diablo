@@ -24,7 +24,7 @@ LAUNCH = {"t3_thread_launch", "create_threads", "delegate_task", "t3_thread_send
 WORDS = {
     "WebSearch": "searching the web", "WebFetch": "reading the web", "Read": "reading files",
     "Glob": "looking through files", "Grep": "searching files", "Write": "writing files", "Edit": "editing files",
-    "Task": "asking a helper", "Agent": "asking a helper", "ToolSearch": "finding a tool", "lights": "the lights",
+    "Task": "asking a helper", "Agent": "asking a helper", "ToolSearch": "finding a tool",
 }
 
 
@@ -37,8 +37,9 @@ def words(label):
         return f"launching on {host}" if host else "launching on T3"
     if name.startswith("t3_"):
         return f"T3 on {host}" if host else "checking T3"
-    if "mail" in name or "jorbis" in name:
-        return "checking mail"
+    step = tools.step(name)
+    if step:
+        return step.busy
     tool = tools.BY_NAME.get(name)
     if (tool and tool.busy) or name in WORDS:
         return tool.busy if tool else WORDS[name]

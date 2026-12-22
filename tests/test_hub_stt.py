@@ -109,7 +109,7 @@ class TestOrdering(SttCase):
         self.assertEqual(record.call_args.args[:2], (self.local.url, "large-v3-turbo"))
 
     def test_reads_settings_once_per_list(self):
-        with mock.patch.object(stt.settings, "get_all", wraps=stt.settings.get_all) as read:
+        with mock.patch.object(settings, "get_all", wraps=settings.get_all) as read:
             stt.configured()
         self.assertEqual(read.call_count, 1)
 

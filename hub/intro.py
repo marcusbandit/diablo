@@ -2,7 +2,7 @@
 
 The moment a spoken line reaches the hub, Jev says what kind of line it is and what it is about, in the call he
 already gets for it (hub/jev.py decide, questions()). An order, a question to look up or a pick gets one short
-sentence prepared for that subject (hub/intro_lines.json), such as "Certainly, I will see to the reminder." When he answers a
+sentence prepared for that subject (hub/intro_lines.json, and a part's own beside it), such as "Certainly, I will see to the reminder." When he answers a
 question, chats or thinks aloud there is no work to wait for, and when he asks plain general knowledge the answer
 itself comes next: nothing is said and no beat plays in its place. The lines know the subject and never the details, so
 they cannot promise something he did not ask for. Jev unsure, slow or off means no line, and the cached beat stands in as before.
@@ -33,11 +33,24 @@ import re
 import time
 from pathlib import Path
 
-from . import answerwindow, cues, db, japanese, jev, owner, parts, personas, sentences, settings
+from . import answerwindow, cues, db, jev, owner, parts, personas, sentences, settings
+from .part import Topic
 
 logger = logging.getLogger("diablo.hub.intro")
 
-LINES = json.loads((Path(__file__).parent / "intro_lines.json").read_text())
+
+def prepared():
+    """The prepared lines by persona, kind of line and topic: the core's, with those of every part that has topics."""
+    merged = json.loads((Path(__file__).parent / "intro_lines.json").read_text())
+    for part in parts.PARTS:
+        if part.topics:
+            for persona, kinds in json.loads((Path(parts.__file__).parent / part.id / "intro_lines.json").read_text()).items():
+                for kind, lines in kinds.items():
+                    merged[persona][kind].update(lines)
+    return merged
+
+
+LINES = prepared()
 BUDGET_MS = 2000
 SIR_SHARE = 0.25
 KIND_SURE = 0.4
@@ -67,28 +80,25 @@ KINDS = {
     CHAT: ("anything else: he tells about his day or how he feels, thinks aloud, jokes, thanks, scolds, greets, tests whether he is heard, or "
            "asks what the assistant meant or thinks"),
 }
-TOPICS = {
-    "reminder": "a reminder, an alarm or a timer",
-    "calendar": "his calendar, his plans or an appointment",
-    "list": "a shopping list or a to do list",
-    "note": "writing something down, or something he told the assistant before",
-    "lights": "the lights or lamps",
-    "sound": "music, a song, a video, the volume or the sound",
-    "screen": "a window, an app, a page or something to show on his computer screen",
-    "again": "saying or reading the last thing again, shorter, or in another language",
-    "code": "building, fixing or changing an app, a website, code or a project, or a coding thread",
-    "work": "how a build, a thread, a pull request or a running job is going",
-    "machine": "a computer or a server: its state, restarting it",
-    "mail": "mail or a message to or from someone",
-    "shop": "buying, ordering, a product or a price",
-    "weather": "the weather",
-    "time": "what time or date it is",
-    "food": "a meal, a recipe or what to eat",
-    "health": "training, sleep, steps or his body",
-    "travel": "a route, a train, a bus, a flight or a trip",
-    "research": "finding out or reading up on something on the web",
-    OTHER: "none of these, or several at once",
-}
+TOPICS = {topic.name: topic.what for topic in sorted((
+    Topic("reminder", "a reminder, an alarm or a timer", 0),
+    Topic("calendar", "his calendar, his plans or an appointment", 10),
+    Topic("list", "a shopping list or a to do list", 20),
+    Topic("note", "writing something down, or something he told the assistant before", 30),
+    Topic("sound", "music, a song, a video, the volume or the sound", 50),
+    Topic("screen", "a window, an app, a page or something to show on his computer screen", 60),
+    Topic("again", "saying or reading the last thing again, shorter, or in another language", 70),
+    Topic("code", "building, fixing or changing an app, a website, code or a project, or a coding thread", 80),
+    Topic("work", "how a build, a thread, a pull request or a running job is going", 90),
+    Topic("machine", "a computer or a server: its state, restarting it", 100),
+    Topic("shop", "buying, ordering, a product or a price", 120),
+    Topic("weather", "the weather", 130),
+    Topic("time", "what time or date it is", 140),
+    Topic("travel", "a route, a train, a bus, a flight or a trip", 170),
+    Topic("research", "finding out or reading up on something on the web", 180),
+    Topic(OTHER, "none of these, or several at once", 190),
+    *(topic for part in parts.PARTS for topic in part.topics),
+), key=lambda topic: topic.order)}
 
 ALSO_ASKS = re.compile(r"[.!?]\s+(?:[\w']+[, ]+){0,3}(?:can|could|will|would) you\b", re.I)
 COMPUTER_ORDER = re.compile(
@@ -196,11 +206,11 @@ def sirred(line, persona, rng):
 
 
 def greened(line, text, rng):
-    """The line opening with a Japanese word he has learned, now and then (hub/japanese.py opened)."""
+    """The line as a part would open it, now and then with a word he has learned."""
     try:
-        return japanese.opened(line, text, rng=rng, green=parts.ask("green words") or ())
+        return parts.ask("opening line", line, text, rng) or line
     except Exception:
-        logger.exception("could not read his Japanese words for the intro")
+        logger.exception("could not ask the parts how to open the intro")
         return line
 
 

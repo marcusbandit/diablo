@@ -18,7 +18,7 @@ cards get theirs and answers on one day climb one box. What was there before is 
 beside the database first.
 
 Green words are the only Japanese Diablo and Milim may use outside practice: green_words() gives them to the
-[japanese] note and the intro line (hub/japanese.py), and a green word he misses leaves them until
+[japanese] note and the intro line (hub/parts/practice/japanese.py), and a green word he misses leaves them until
 it is green again. The japanese_level tool sets how much Japanese an ordinary reply carries, never
 which words.
 
@@ -33,7 +33,9 @@ import re
 import threading
 import time
 
-from ... import db, furigana, japanese, lang, owner, romaji, settings
+from ... import db, furigana, owner, romaji, settings
+from . import language as languages
+from . import japanese
 from . import green, practice_words
 from . import store
 
@@ -162,7 +164,7 @@ def _merged(group, kept):
 
 def language():
     """The code of the language practised now (hub/lang): every word, try and card is kept under it."""
-    return lang.active().code
+    return languages.active().code
 
 
 def settle():
@@ -257,7 +259,7 @@ def add_word(word, reading="", meaning="", now=None):
     colour. A word he has met already, or one a line already brings in, stays as it is. A reading left out is read from the
     word by the language's profile. ValueError when it is not written in the language practised now, has no meaning, or its
     reading is not one (kanji or Latin letters where Japanese wants kana)."""
-    profile = lang.active()
+    profile = languages.active()
     word, reading, meaning = (str(value or "").strip() for value in (word, reading, meaning))
     if not word or len(word) > 24 or not profile.written(word) or not meaning:
         raise ValueError("a word in the language practised now, with its meaning")

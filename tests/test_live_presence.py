@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 
 from hub import brains, db, events, server
-from hub.parts.t3 import t3threads
+from hub.parts.t3 import t3threads, threadstate
 from hub.parts.t3 import store as t3store
 
 TOKEN = "test-token"
@@ -141,7 +141,7 @@ class TestSummarize(unittest.TestCase):
             self.assertEqual(row["state"], state, status)
 
     def test_a_missing_link_opens_nothing(self):
-        self.assertEqual(t3threads.open_link({"link": "somewhere"}), "")
+        self.assertEqual(threadstate.open_link({"link": "somewhere"}), "")
 
 
 class TestThreadsEndpoint(Case):

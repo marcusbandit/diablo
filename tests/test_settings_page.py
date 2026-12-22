@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 import httpx
 from fastapi.testclient import TestClient
 
-from hub import brainlist, components, db, devices, keys, llm, server, settings, settingsinfo, stt, usage
+from hub import brainlist, components, db, devices, keys, llm, server, settings, settingsinfo, sttbackends, usage
 
 TOKEN = "test-token"
 KEY = "made-up-key-1"
@@ -172,7 +172,7 @@ class TestKeys(Case):
         self.call("PUT", "/v1/keys/transcription", key=KEY)
         self.assertEqual(self.service.asked[-1][0], "https://stt.example.com/v1/models")
         self.assertEqual(self.key("transcription")["name"], "stt.example.com")
-        self.assertEqual(stt.backend("cloud")["api_key"], KEY)
+        self.assertEqual(sttbackends.backend("cloud")["api_key"], KEY)
 
     def test_a_key_is_not_stored_when_its_address_moved_during_the_check(self):
         real = self.service.get
