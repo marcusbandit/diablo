@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import datetime as dt
 import time
 
-from hub import brains, db, duty, lockguard, mailack, mailbox, mailcodes, questions, settings, standing, tools
+from hub import brains, db, duty, lockguard, mailack, mailbox, mailcodes, parcels, questions, settings, standing, think, tools
 from hub.modules import jorbis, mail
 
 PEER = "robin@example.com"
@@ -94,8 +94,9 @@ class MailCase(unittest.TestCase):
         env = mock.patch.dict("os.environ", {"DIABLO_MAIL_DB": str(root / "mail.db")})
         env.start()
         self.addCleanup(env.stop)
-        mailbox.reset_for_tests()
-        self.addCleanup(mailbox.reset_for_tests)
+        for module in (mailbox, mailcodes, parcels):
+            module.reset_for_tests()
+            self.addCleanup(module.reset_for_tests)
         mailack.set_flag("seeded", 1)
         self.inbox = Inbox()
         self.calls = []
@@ -107,8 +108,8 @@ class MailCase(unittest.TestCase):
         self.replies = {}
         self.check = (True, "fine")
         self.fail_sort = 0
-        for name, fake in (("himalaya", self.inbox), ("think", self.fake_think), ("notify", self.fake_notify)):
-            patch = mock.patch.object(mailbox, name, side_effect=fake)
+        for target, name, fake in ((mailbox, "himalaya", self.inbox), (think, "ask", self.fake_think), (mailbox, "notify", self.fake_notify)):
+            patch = mock.patch.object(target, name, side_effect=fake)
             patch.start()
             self.addCleanup(patch.stop)
         # Whether codes are told depends on himalaya being on this box; tests/test_mailcodes.py turns them on.
@@ -510,7 +511,7 @@ class TestTelling(MailCase):
         self.assertEqual(len(calls), mailbox.LIST_TRIES)
 
     def ticks(self, count=1):
-        with mock.patch.object(mailbox.parcels, "tick", mock.AsyncMock()), \
+        with mock.patch.object(parcels, "tick", mock.AsyncMock()), \
                 mock.patch.object(mailbox, "check_limits", mock.AsyncMock()), \
                 self.assertLogs("hub.mailbox", "INFO") as logged:
             mailbox.log.info("ticking")

@@ -34,8 +34,8 @@ class NewsCase(MailCase):
         age = mock.patch.object(mailnews, "MAX_AGE_S", 10 ** 10)
         age.start()
         self.addCleanup(age.stop)
-        for name, fake in (("push", fake_push), ("say", fake_say), ("desk", lambda now=None: self.desk)):
-            patch = mock.patch.object(mailnews, name, side_effect=fake)
+        for target, name, fake in ((mailnews, "push", fake_push), (mailnews, "say", fake_say), (deskbox, "moment", lambda now=None: self.desk)):
+            patch = mock.patch.object(target, name, side_effect=fake)
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -458,7 +458,7 @@ class TestDesk:
                 mock.patch.object(lockguard, "screen", return_value=state["screen"]), \
                 mock.patch.object(brains, "any_busy", return_value=state["busy"]), \
                 mock.patch.object(proactive, "waiting_on_him", return_value=state["waiting"]), \
-                mock.patch.object(proactive, "talk", return_value=state["talk"]), \
+                mock.patch.object(deskbox, "talk", return_value=state["talk"]), \
                 mock.patch.object(deskbox, "call", return_value=probe):
             return deskbox.moment()[0]
 

@@ -383,9 +383,9 @@ class MealApiCase(unittest.TestCase):
             gate = mock.patch.object(duty, name, return_value=value)
             gate.start()
             self.addCleanup(gate.stop)
-        think = mock.patch.object(think, "ask", return_value=guess(minutes_ago=0))
-        self.thought = think.start()
-        self.addCleanup(think.stop)
+        asked = mock.patch.object(think, "ask", return_value=guess(minutes_ago=0))
+        self.thought = asked.start()
+        self.addCleanup(asked.stop)
         self.client = TestClient(server.app)
 
     def test_state_with_nothing_logged(self):

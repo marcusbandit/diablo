@@ -14,7 +14,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import db, footprint, lockguard, mailbox, mailtools, mcp_server, packs, personas, questions, standing
+from hub import db, footprint, lockguard, mailbox, mailcodes, mailtools, mcp_server, packs, parcels, personas, questions, standing
 from hub.modules import mail
 
 ACCOUNTS = {"home": "you@example.com", "work": "work@example.org"}
@@ -72,8 +72,9 @@ class Case(unittest.TestCase):
                       mock.patch.object(lockguard, "STATE", root), mock.patch.object(lockguard, "LOG", root / "locked.log")):
             patch.start()
             self.addCleanup(patch.stop)
-        mailbox.reset_for_tests()
-        self.addCleanup(mailbox.reset_for_tests)
+        for module in (mailbox, mailcodes, parcels):
+            module.reset_for_tests()
+            self.addCleanup(module.reset_for_tests)
         self.box.add("home", 7, "Alex Example <alex@example.com>", "Friday", "2026-11-10 12:00+01:00", "Are you in on Friday?")
         self.box.add("work", 3, "Sam Example <sam@example.net>", "Invoice", "2026-11-12 09:00+01:00", flags=("Seen",))
 
