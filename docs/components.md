@@ -146,7 +146,6 @@ reference, `".file:name"` in the same folder:
   - `reminder`, `async (Notice)`: before a reminder that comes due goes out (hub/duereminders.py).
   - `start thread`, `(project, title, message, model, envs, key)`: starts work on the owner's code by itself.
   - `watches`, `(*states)`, and `watch`, `(thread_id)`: work outside the hub it keeps an eye on (hub/watchlist.py).
-  hub it imports from the core, such as hub/deliver.py to reach the owner.
 - `uses` is its work that runs on a model of its own, one `Uses` each with the two settings that hold
   the model and the level. The settings page offers a pick for every one (hub/brainlist.py).
 - `needs` may name another part with `component("<id>")`. A part imports the core and the parts it
