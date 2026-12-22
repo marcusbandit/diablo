@@ -12,10 +12,11 @@ PART = Part(
     modules=("reminders",),
     tools=TOOLS,
     charter=".charter:CHARTER",
-    loops=(Loop("due reminders", "...duereminders:run"),),
+    loops=(Loop("due reminders", "...duereminders:run"), Loop("schedules", ".schedules:run")),
     hooks={"notice": "...duereminders:notice", "card question": "...duereminders:card_question"},
     panels=(Panel("home", "reminders", order=40),),
     settings=SETTINGS,
-    doc="reminders/README.md",
+    tables=".tables:TABLES",
     routes=".routes:router",
+    doc="reminders/README.md",
 )

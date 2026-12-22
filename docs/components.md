@@ -56,7 +56,7 @@ saying which component it belongs to and what it lacks.
 | practice | Language practice | the `practice.language` setting, `ja` by default | tools japanese_level, japanese_coach; pack japanese; the practice loop |
 | accent | Pronunciation check | practice; `DIABLO_ACCENT_URL`, or `DIABLO_STANDBY_URL` | the check on practice answers |
 | people | People in his photos | the `people.host` setting or a desktop in `DIABLO_FLEET`; ssh | panel people and its tools; pack people |
-| reminders | Reminders | the `remind` program (`DIABLO_REMIND_BIN`) | panel reminders and its tools; due reminders |
+| reminders | Reminders | the `remind` program (`DIABLO_REMIND_BIN`) | panel reminders and its tools; due reminders, schedules |
 | voices | Fish Audio voices | a Fish Audio key | tools choose_voice, catalogue_voice; pack voice |
 | vault | Notes vault | the folder `DIABLO_BRAIN`, `~/Obsidian/Agent` by default | tools brain_search, brain_read, brain_log |
 | network | Network panel | tailscale | panel network |
@@ -145,6 +145,7 @@ reference, `".file:name"` in the same folder:
   - `last heard`, `()`: when he last spoke in the part's own conversation, or None.
   - `packs needed`, `(text, machine, state)`: the names of the packs a line needs for sure.
   - `rows replaced`, `()`: a standby got rows from the main hub, so what a part keeps in memory of them is old.
+  - `phone command`, `async (spec)`: gives his phone a command and says how it went (hub/deliver.py).
   - `reminder`, `async (Notice)`: before a reminder that comes due goes out (hub/duereminders.py).
   - `start thread`, `(project, title, message, model, envs, key)`: starts work on the owner's code by itself.
   - `watches`, `(*states)`, and `watch`, `(thread_id)`: work outside the hub it keeps an eye on (hub/watchlist.py).

@@ -277,11 +277,6 @@ class NotifyIn(BaseModel):
     passed: bool = False
 
 
-class ScheduledIn(BaseModel):
-    text: str
-    client_id: str
-
-
 class FactIn(BaseModel):
     text: str
     tags: list[str] = []
@@ -2250,52 +2245,6 @@ async def notify(body: NotifyIn, _: None = Depends(require_token)):
     kind = " ".join(body.kind.split())[:24] or "report"
     return await notices.send(notices.Notice(text=text, kind=kind, origin=body.origin, client_id=body.client_id,
                                              home_only=body.home_only, passed=body.passed, mirror=duty.is_standby()))
-
-
-_scheduled = set()
-_scheduled_ids = set()
-
-
-@app.post("/v1/scheduled")
-async def scheduled(body: ScheduledIn, _: None = Depends(require_token)):
-    """A task the owner scheduled with the reminder service comes due. Runs it as a brain turn in the background,
-    once per client_id, and tells the owner the outcome in the app (hub/deliver.py)."""
-    text = body.text.strip()
-    if not text or not body.client_id.strip():
-        raise HTTPException(status_code=400, detail="text and client_id are needed")
-    earlier, answered = db.by_client_id(body.client_id, sections.MAIN_ID)
-    if answered is not None or body.client_id in _scheduled_ids:
-        return {"ok": True, "queued": False}
-    if earlier is not None:
-        logger.warning("scheduled task %s was cut off by a restart; running it again", body.client_id)
-        db.delete_message(earlier["id"])
-    _scheduled_ids.add(body.client_id)
-    said_id = db.add_message("schedule", "user", text, {"section": sections.MAIN_ID, "client_id": body.client_id})
-    task = asyncio.create_task(_run_scheduled(text, body.client_id, said_id))
-    _scheduled.add(task)
-    task.add_done_callback(_scheduled.discard)
-    return {"ok": True, "queued": True}
-
-
-async def _run_scheduled(text, client_id, said_id=None):
-    filed, objects = [], []
-    try:
-        turn = await brains.ask(brains.MAIN, text, origin="scheduled task", message_id=said_id)
-        objects = turn.objects if isinstance(turn.objects, list) else []
-        reply = turn.text.strip() or (f"That failed: {turn.error[:300]}" if turn.error else agent.FALLBACK)
-        did, filed = turn.did, [x for x in (turn.threads if isinstance(turn.threads, list) else []) if isinstance(x, str)]
-    except Exception as error:
-        logger.exception("scheduled task %s failed", client_id)
-        reply, did = f"A scheduled task failed: {str(error)[:300]}", ""
-    asked = [o for o in (objects or []) if questions.asks(o)]
-    try:
-        await delivery.deliver(reply, "scheduled", objects=asked or None, client_id=client_id, source="schedule",
-                               meta={"did": did, "pushed": False, **({"threads": filed} if filed else {})},
-                               telegram_text=f"Scheduled task done. {reply}")
-    except Exception:
-        logger.exception("could not tell the owner about scheduled task %s", client_id)
-    finally:
-        _scheduled_ids.discard(client_id)
 
 
 @app.get("/v1/facts")
