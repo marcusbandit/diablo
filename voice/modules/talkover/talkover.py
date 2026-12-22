@@ -63,7 +63,7 @@ SPOKEN_S = 0.5
 BARS = ((0.0, 0.40, 0.10), (0.7, 0.42, 0.18), (1.1, 0.45, 0.20), (1.5, 0.50, 0.25))
 SURE = 0.45
 STOP_BAR = 0.28
-TAIL_S = 0.8
+PIECE_S = 0.8
 STOP_S = 0.9
 AGAIN_S = 6.0
 
@@ -82,30 +82,38 @@ def level_db(audio):
 
 
 class Answer:
-    """What a look at the speech so far came to. voice is HIS, OTHER or None when it cannot be told, spoken_s how much
-    speech that was told from, both the score of a stop together with the one just before."""
+    """What a look at the speech so far came to. voice is HIS, OTHER or None when it cannot be told, from what was said
+    between since and upto, spoken_s of it speech, both the score of a stop together with the one just before."""
 
-    def __init__(self, voice=None, score=None, text="", upto=0.0, spoken_s=0.0, both=None):
-        self.voice, self.score, self.text, self.upto, self.spoken_s, self.both = voice, score, text, upto, spoken_s, both
+    def __init__(self, voice=None, score=None, text="", upto=0.0, since=0.0, spoken_s=0.0, both=None):
+        self.voice, self.score, self.text, self.upto, self.since, self.spoken_s, self.both = voice, score, text, upto, since, spoken_s, both
 
 
-class Part:
-    """What was said between two pauses: from which chunk of the dip, how much of it is speech, and the speech itself."""
+class Piece:
+    """A piece of a dip: from which chunk on, how much of it is speech, and the speech itself."""
 
     def __init__(self, begin, spoken_s, voiced):
         self.begin, self.spoken_s, self.voiced = begin, spoken_s, voiced
 
 
-def parts(said):
-    """The parts of a dip, given as chunks each with whether it is speech. A moment on either side of speech belongs to it."""
+def pieces(said):
+    """A dip, given as chunks each with whether it is speech, cut at every pause, and what goes on longer than PIECE_S cut
+    into pieces of that from its end back, the first up to half as long again. A moment on either side of speech belongs to it."""
     begins, quiet = [], None
     for n, (_, speech) in enumerate(said):
         if speech and (quiet is None or quiet * STEP_S >= PAUSE_S):
             begins.append(max(0, n - 1))
         quiet = 0 if speech else None if quiet is None else quiet + 1
-    near = [any(speech for _, speech in said[max(0, n - 1):n + 2]) for n in range(len(said))]
-    return [Part(begin, sum(speech for _, speech in said[begin:end]) * STEP_S, np.concatenate([said[n][0] for n in range(begin, end) if near[n]]))
-            for begin, end in zip(begins, [*begins[1:], len(said)])]
+    near, size, found = [any(speech for _, speech in said[max(0, n - 1):n + 2]) for n in range(len(said))], int(PIECE_S / STEP_S), []
+    for begin, end in zip(begins, [*begins[1:], len(said)]):
+        while begin < end and not near[end - 1]:
+            end -= 1
+        cuts = [end]
+        while cuts[0] - begin >= 1.5 * size:
+            cuts.insert(0, cuts[0] - size)
+        for first, last in zip([begin, *cuts], cuts):
+            found.append(Piece(first, sum(speech for _, speech in said[first:last]) * STEP_S, np.concatenate([said[n][0] for n in range(first, last) if near[n]])))
+    return found
 
 
 class Before:
@@ -290,8 +298,8 @@ class Watch:
 
     def _ask(self, at):
         said = self.clip[self.first:]
-        clip, heard = np.concatenate([chunk for chunk, _ in said]), parts(said)
-        self.voiced = np.concatenate([part.voiced for part in heard])
+        clip, heard = np.concatenate([chunk for chunk, _ in said]), pieces(said)
+        self.voiced = np.concatenate([piece.voiced for piece in heard])
         before = self.before if self.before is not None and at - self.before.at <= AGAIN_S else None
         self.asked, self.covered, self.busy = at, self.spoken, True
         self.heard_s, self.near = self.spoken * STEP_S, self.line()
@@ -300,28 +308,29 @@ class Watch:
     def _look(self, clip, heard, at, before=None):
         """Whose voice is told from the speech alone: the silence round a word makes anybody's voice less their own. Two may
         talk in one dip, a "yeah" of his and somebody's answer or the other way round, and the two together sound enough like
-        him. So the last part has to sound like him by itself, and what counts begins after the last part that does not."""
+        him. So the last piece has to sound like him by itself, and what counts begins after the last piece that does not."""
         if self.away():
             return Answer(OTHER, None, "", at)
-        score, spoken_s = self._score(heard), sum(part.spoken_s for part in heard)
-        voice = whose(score, spoken_s, sure=self.wary)
+        score, spoken_s = self._score(heard), sum(piece.spoken_s for piece in heard)
+        voice, since = whose(score, spoken_s, sure=self.wary), 0
         if voice == OTHER:
-            return Answer(OTHER, score, "", at, spoken_s)
-        tail = heard[-1].voiced[-int(TAIL_S * RATE):]
-        if (len(heard) > 1 or len(tail) < len(heard[-1].voiced)) and not self._like_him(tail):
-            return Answer(None, score, "", at, spoken_s)
-        since = next((n for n in range(len(heard) - 1, 0, -1) if not self._like_him(heard[n - 1].voiced)), 0)
+            return Answer(OTHER, score, "", at)
+        if len(heard) > 1:
+            since = next((n for n in range(len(heard), 0, -1) if not self._like_him(heard[n - 1])), 0)
+            if since == len(heard):
+                return Answer(None, score, "", at)
         if since:
-            score, spoken_s, clip, before = self._score(heard[since:]), sum(part.spoken_s for part in heard[since:]), clip[heard[since].begin * FRAME:], None
+            heard, before, clip = heard[since:], None, clip[heard[since].begin * FRAME:]
+            score, spoken_s = self._score(heard), sum(piece.spoken_s for piece in heard)
             voice = whose(score, spoken_s, sure=self.wary)
         both = self._score([before, *heard]) if before is not None and voice is None else None
-        return Answer(voice, score, self.read(clip) if voice != OTHER else "", at, spoken_s, both)
+        return Answer(voice, score, self.read(clip) if voice != OTHER else "", at, at - len(clip) / RATE, spoken_s, both)
 
     def _score(self, heard):
-        return self.voice(np.concatenate([part.voiced for part in heard])[-int(VOICE_S * RATE):])
+        return self.voice(np.concatenate([piece.voiced for piece in heard])[-int(VOICE_S * RATE):])
 
-    def _like_him(self, voiced):
-        score = self.voice(voiced[-int(VOICE_S * RATE):])
+    def _like_him(self, piece):
+        score = self.voice(piece.voiced)
         return score is not None and score >= STOP_BAR
 
     def _judge(self, answer):

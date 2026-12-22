@@ -27,7 +27,8 @@ OVER_HISS_DB = (17.0, 36.0)
 START_S = 0.3
 BEFORE_S = 0.5
 SOON_S = 0.5
-ASIDE_S = 0.6
+ASIDE_S = 0.2
+SAME_S = 0.6
 GAP_EVERY_S = 60.0
 
 
@@ -110,22 +111,28 @@ def _he_talks(rng, replies, clip, onset_s, at, vad, voice, read, delay, response
 def and_then(rng, replies, his, theirs, vad, voice, read, delay, response=None, seconds=12.0, wary=False, theirs_first=False):
     """A word or a "yeah" of the owner's over a reply and somebody else talking after it, or theirs_first, the owner after a few
     words of theirs. Half of the time the second begins within half a second, as an answer comes, and else up to 4 s later. How
-    often he stopped on anything they were part of: theirs are real words, and a stop is only right when the owner's word brings
-    it about with nobody else there too."""
+    often he stopped for what they said: more than ASIDE_S of their talk was judged with the owner's, and the owner's word does
+    not bring it about with nobody else there."""
     at = START_S + rng.uniform(0.4, 4.0)
-    alone, theirs, hiss = np.zeros(int((at + seconds) * RATE), dtype=np.float32), theirs[:int(rng.uniform(0.5, 2.0) * RATE)] if theirs_first else theirs, _hiss(rng, his)
-    first = theirs if theirs_first else his
-    begin = at + np.flatnonzero(np.abs(first) >= 0.1 * np.max(np.abs(first)))[-1] / RATE + (rng.uniform(0.0, SOON_S) if rng.random() < 0.5 else rng.uniform(SOON_S, 4.0))
+    alone, hiss = np.zeros(int((at + seconds) * RATE), dtype=np.float32), _hiss(rng, his)
+    theirs = _until_quiet(theirs[:int(rng.uniform(0.5, 2.0) * RATE)] if theirs_first else theirs)
+    begin = at + len(theirs if theirs_first else _until_quiet(his)) / RATE + (rng.uniform(0.0, SOON_S) if rng.random() < 0.5 else rng.uniform(SOON_S, 4.0))
     _add(alone, his, begin if theirs_first else at)
-    both = alone.copy()
-    _add(both, theirs, at if theirs_first else begin)
+    both, start = alone.copy(), at if theirs_first else begin
+    _add(both, theirs, start)
     scene = dict(seed=int(rng.integers(1 << 31)), bend=rng.uniform(*BEND), floor_db=hiss, gaps=_gaps(rng, len(both) / RATE), wary=wary)
     speakers = speakers_in(rng, replies[0]["audio"], hiss, response)
     played = replay.play(replies, both, vad, voice, read, speakers, delay, **scene)
-    own = [last.upto for _, _, last in replay.play(replies, alone, vad, voice, read, speakers, delay, **scene).leads] if played.leads else []
-    return {"stops": sum(not any(abs(last.upto - each) <= ASIDE_S for each in own) for _, _, last in played.leads),
+    judged = [last for _, _, last in played.leads if min(last.upto, start + len(theirs) / RATE) - max(last.since, start) > ASIDE_S]
+    own = [last.upto for _, _, last in replay.play(replies, alone, vad, voice, read, speakers, delay, **scene).leads] if judged else []
+    return {"stops": sum(not any(abs(last.upto - each) <= SAME_S for each in own) for last in judged),
             "dips": sum(what == talkover.HUSH for _, what, _ in played.events), "begin": begin - at,
             "events": [(round(t - at, 2), what, why) for t, what, why in played.events]}
+
+
+def _until_quiet(clip):
+    """The clip up to the last of what is said in it."""
+    return clip[:np.flatnonzero(np.abs(clip) >= 0.1 * np.max(np.abs(clip)))[-1] + 1]
 
 
 def _add(near, clip, start):

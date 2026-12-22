@@ -197,14 +197,37 @@ class TestWatch(unittest.TestCase):
             with self.subTest(lately=lately):
                 self.assertEqual(self.whats([(1.0, 0), (0.64, THEM), (0.32, 0), (3.0, HIM)], said=said, voice=self.mixed(0.62, 0.05), lately=lately and dict(lately))[-1], talkover.CUT)
 
-    def test_a_dip_is_judged_in_parts_from_pause_to_pause(self):
-        chunk = lambda n: np.full(talkover.FRAME, float(n), dtype=np.float32)
-        said = [(chunk(n), speech) for n, speech in enumerate([False] * 3 + [True] * 10 + [False] * 5 + [True] * 4 + [False] * 8 + [True] * 6 + [False])]
-        found = talkover.parts(said)
-        self.assertEqual([part.begin for part in found], [2, 29])
-        self.assertEqual([round(part.spoken_s / talkover.STEP_S) for part in found], [14, 6])
-        self.assertEqual(sorted(set(found[0].voiced)), [2.0, *map(float, range(3, 14)), *map(float, range(17, 23))])
-        self.assertEqual(sorted(set(found[1].voiced)), [float(n) for n in range(29, 37)])
+    def test_a_dip_is_cut_at_its_pauses_and_what_goes_on_long_into_pieces(self):
+        def cut(*runs):
+            speech = [each for long, each in runs for _ in range(long)]
+            return [(piece.begin, round(piece.spoken_s / talkover.STEP_S), sorted(set(piece.voiced.astype(int).tolist())))
+                    for piece in talkover.pieces([(np.full(talkover.FRAME, n, dtype=np.float32), each) for n, each in enumerate(speech)])]
+
+        self.assertEqual(cut((3, False), (10, True), (5, False), (4, True), (8, False), (6, True), (3, False)),
+                         [(2, 14, [*range(2, 14), *range(17, 23)]), (29, 6, list(range(29, 37)))])
+        size = int(talkover.PIECE_S / talkover.STEP_S)
+        self.assertEqual([piece[:2] for piece in cut((1, False), (size + 5, True))], [(0, size + 5)])
+        self.assertEqual([piece[:2] for piece in cut((1, False), (3 * size, True), (4, False))], [(0, size + 1), (size + 2, size), (2 * size + 2, size - 1)])
+
+    def test_two_voices_with_no_pause_between_them_are_told_apart(self):
+        read = []
+        watch = talkover.Watch(LevelVAD(), self.mixed(0.62, 0.05), lambda clip: read.append(clip) or "turn the lamp off", looks=Looks())
+        size = int(talkover.PIECE_S / talkover.STEP_S)
+        chunks = lambda level, count: [(np.full(talkover.FRAME, level, dtype=np.float32), True)] * count
+
+        def look(*said):
+            said = [each for run in said for each in run]
+            return watch._look(np.concatenate([chunk for chunk, _ in said]), talkover.pieces(said), 20.0)
+
+        self.assertEqual(look(chunks(HIM, 3 * size)).voice, talkover.HIS)
+        read.clear()
+        answered = look(chunks(HIM, 2 * size), chunks(THEM, size))
+        self.assertEqual((answered.voice, answered.text, read), (None, "", []))
+        asked = look(chunks(THEM, size), chunks(HIM, 2 * size))
+        self.assertEqual(asked.voice, talkover.HIS)
+        self.assertEqual(np.count_nonzero(np.isclose(read[-1], THEM)), 0)
+        self.assertAlmostEqual(asked.since, 20.0 - 2 * size * talkover.STEP_S, places=3)
+        self.assertAlmostEqual(asked.spoken_s, 2 * size * talkover.STEP_S, places=3)
 
     def test_his_own_line_with_a_pause_in_it_still_stops_him(self):
         for lately in (None, {"others": 0.0}):
