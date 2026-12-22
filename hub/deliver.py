@@ -156,11 +156,14 @@ async def run_action(question):
 
         return await asyncio.to_thread(proactive.answer, question)
     if action.get("kind") == "schedule":
-        from . import schedules
+        from . import schedulecards, schedules
 
         try:
-            return await asyncio.to_thread(schedules.answer, question)
+            return await asyncio.to_thread(schedulecards.answer, question)
         except schedules.Problem as problem:
+            if problem.status == 503 and "in time" not in problem.detail:
+                # Nothing was set, so the card waits on. After a timeout it may have been.
+                raise questions.Problem(503, problem.detail) from None
             raise Refused(problem.detail) from None
     if action.get("kind") == "reminder":
         from . import duereminders

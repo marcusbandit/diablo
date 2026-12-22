@@ -394,7 +394,22 @@ class TestCli(Base):
         self.assertEqual(told["result"]["repeats"], "every weekday at 08:30")
         self.assertEqual(self.run_cli("when", "now", "--repeat", "manual")[1]["result"]["next"], [])
         self.assertEqual(self.run_cli("when", "2001-01-01T08:00")[0], 2)
+        self.assertEqual(self.run_cli("when", "--repeat", "daily")[0], 2)
         self.assertEqual(self.store.list(), [])
+
+    def test_when_tells_what_a_change_would_come_to(self):
+        now = utc(2026, 11, 10, 12)
+        row = self.run_cli("add", "--task", "--repeat", "weekly", "2026-11-07T09:00", "Sort the notes", now=now)[1]["result"]
+        for change in (["08:00"], ["2026-11-12T10:00"], ["--repeat", "none"], ["--repeat", "weekdays"], ["08:15", "--repeat", "daily"]):
+            told = self.run_cli("when", "--id", str(row["id"]), *change, now=now)[1]["result"]
+            before = self.store.get(row["id"])
+            argv = [f"--due={change[0]}", *change[1:]] if not change[0].startswith("--") else change
+            made = self.run_cli("edit", str(row["id"]), *argv, now=now)[1]["result"]
+            self.assertEqual((told["recurrence"], told["repeats"], told["next"][0]), (made["recurrence"], made["repeats"], made["next_due_utc"]), change)
+            with self.store.transaction() as conn:
+                conn.execute("UPDATE reminders SET anchor_local = ?, recurrence = ?, next_local = ?, next_due = ? WHERE id = ?",
+                             (before["anchor_local"], before["recurrence"], before["next_local"], before["next_due"], row["id"]))
+        self.assertEqual(self.run_cli("when", "--id", "99", "08:00")[0], 2)
 
     def test_by_hand_and_cron_need_no_first_time(self):
         self.assertIn("only when you say so", self.run_cli("add", "--task", "--repeat", "manual", "now", "Sort the notes")[1]["message"])

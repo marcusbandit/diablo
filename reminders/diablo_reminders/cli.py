@@ -115,8 +115,19 @@ def cmd_add(args, store, now):
 
 def cmd_when(args, store, now):
     """What a time and a cadence come to, for the hub to show before anything is set."""
-    recurrence, anchor, walls = store.coming(_first(args.due, args.repeat, now), args.repeat, now, max(1, min(args.count, 20)))
+    row = None if args.id is None else store.get(args.id)
+    if args.id is not None and row is None:
+        raise ValueError(f"no reminder #{args.id}")
+    recurrence = schedule.normalize_recurrence(args.repeat or (row["recurrence"] if row else "none"))
+    if row:
+        wall = store.moved(row, args.due, recurrence, now)
+    elif args.due is None:
+        raise ValueError("it needs a time")
+    else:
+        wall = _first(args.due, recurrence, now)
+    recurrence, anchor, walls = store.coming(wall, recurrence, now, max(1, min(args.count, 20)))
     view = {"recurrence": recurrence, "repeats": schedule.describe_recurrence(recurrence, anchor), "timezone": schedule.TZ_NAME,
+            "time": schedule.format_wall(anchor),
             "next": [schedule.to_utc(wall).strftime("%Y-%m-%dT%H:%M:%SZ") for wall in walls],
             "words": schedule.coming(walls[0], now) if walls else ""}
     return view, "\n".join(schedule.describe(wall, now) for wall in walls) or "Only when you say so."
@@ -207,8 +218,9 @@ def parser():
     listing.add_argument("--all", "-a", action="store_true", help="include done and cancelled ones")
     listing.add_argument("--paused", "-p", action="store_true", help="include paused ones")
     when = sub.add_parser("when", help="the next times a time and a cadence give, without setting anything")
-    when.add_argument("due", help="as for add")
-    when.add_argument("--repeat", "-r", default="none", help=repeats)
+    when.add_argument("due", nargs="?", help="as for add; with --id, as for edit")
+    when.add_argument("--repeat", "-r", help=repeats)
+    when.add_argument("--id", type=int, help="what a change of this one would come to")
     when.add_argument("--count", "-n", type=int, default=3, help="how many times to show")
     edit = sub.add_parser("edit", help="change the text, the time or how it repeats")
     edit.add_argument("id", type=int)

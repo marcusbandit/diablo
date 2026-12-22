@@ -332,16 +332,7 @@ class Store:
             if row["status"] == "done" and due is None and (recurrence is not None or not self.waits(row["id"])):
                 raise ValueError(f"#{row['id']} is already done; give it a new time")
             if due is not None or repeats != row["recurrence"]:
-                anchor = schedule.parse_wall(row["anchor_local"])
-                if due is not None:
-                    wall = schedule.moved(anchor, due, repeats, now)
-                elif repeats == "none":
-                    wall = schedule.next_after(anchor, row["recurrence"], now)
-                    if wall is None:
-                        raise ValueError("a single one needs a time")
-                else:
-                    wall = anchor
-                anchor, following = self._times(wall, repeats, now)
+                anchor, following = self._times(self.moved(row, due, repeats, now), repeats, now)
                 fields.update(anchor_local=schedule.format_wall(anchor), recurrence=repeats, tz=schedule.TZ_NAME)
                 if row["status"] == "done":
                     fields["status"] = "active"
@@ -353,6 +344,19 @@ class Store:
             conn.execute(f"UPDATE reminders SET {', '.join(f'{name} = ?' for name in fields)} WHERE id = ?",
                          (*fields.values(), row["id"]))
         return self.get(reminder_id)
+
+    @staticmethod
+    def moved(row, due, repeats, now):
+        """The first time a stored one gets with another time, another cadence or both. due None keeps its time."""
+        anchor = schedule.parse_wall(row["anchor_local"])
+        if due is not None:
+            return schedule.moved(anchor, due, repeats, now)
+        if repeats == "none" and row["recurrence"] != "none":
+            wall = schedule.next_after(anchor, row["recurrence"], now)
+            if wall is None:
+                raise ValueError("a single one needs a time")
+            return wall
+        return anchor
 
     def rezone(self, now=None):
         """Rows written in another zone than the owner's keep the moment they come next, told in his zone from

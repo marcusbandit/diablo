@@ -1,6 +1,7 @@
 """Scheduled work on the hub: runs, retries, what a restart leaves, the mirror of the reminder service, and the routes."""
 
 import asyncio
+import datetime as dt
 import json
 import os
 import subprocess
@@ -17,8 +18,8 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient
 
-from hub import (agent, brains, closing, db, deliver, devices, lockguard, questions, route, schedules, scheduletools,
-                 server, standby)
+from hub import (agent, brains, closing, db, deliver, devices, lockguard, questions, route, schedulecards, schedules,
+                 scheduletools, server, standby)
 from hub.modules import reminders
 
 TOKEN = "test-token"
@@ -608,21 +609,27 @@ class TestFromChat(Service):
             return scheduletools.call(tool, arguments, conv, "telegram", request=request)
 
     def tap(self, choice):
-        asked = questions.pending("main")[0]
+        asked, = schedulecards.cards()
         reply = self.client.post(f"/v1/questions/{asked['id']}/answer", json={"choices": [choice], "client_id": f"tap-{asked['id']}"})
         self.assertEqual(reply.status_code, 200, reply.text)
         return reply.json()["reply"]
+
+    def shown(self):
+        card, = schedulecards.cards()
+        return {field["label"]: field["value"] for field in card["approval"]["fields"]}
 
     def listed(self):
         return self.client.get("/v1/schedules").json()["schedules"]
 
     def test_nothing_is_set_until_he_confirms_the_card(self):
         said = self.tool("schedule_work", kind="task", text="Sort the notes", due="08:00", repeat="weekdays", name="Notes", effort="high")
-        self.assertIn("Asked as question", said)
+        self.assertIn("no new turn comes", said)
         self.assertEqual(self.listed(), [])
-        card = questions.pending("main")[0]["approval"]
-        self.assertEqual([field["value"] for field in card["fields"]][:2], ["Notes", "every weekday at 08:00"])
-        self.assertEqual(card["body"], "Sort the notes")
+        self.assertEqual((self.shown()["Task"], self.shown()["When"]), ("Notes", "every weekday at 08:00"))
+        self.assertNotIn("Phone", self.shown())
+        self.assertEqual(schedulecards.cards()[0]["approval"]["body"], "Sort the notes")
+        posted = db.get_messages(1)[0]
+        self.assertEqual([block["kind"] for block in posted["meta"]["objects"]], ["question"])
         self.assertIn("Notes", self.tap(0))
         row = self.listed()[0]
         self.assertEqual((row["title"], row["recurrence"], row["effort"], row["source"]), ("Notes", "weekdays", "high", "diablo"))
@@ -634,13 +641,94 @@ class TestFromChat(Service):
 
     def test_two_hours_from_now_counts_from_when_he_asked(self):
         self.tool("schedule_work", kind="message", text="How did it go?", due="+2h")
-        self.assertRegex(questions.pending("main")[0]["action"]["draft"]["due"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d$")
+        self.assertRegex(schedulecards.cards()[0]["action"]["draft"]["due"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d$")
 
     def test_a_time_that_does_not_fit_puts_up_no_card(self):
         self.assertIn("not done", self.tool("schedule_work", kind="task", text="x", due="2001-01-01T08:00"))
         self.assertIn("needs a time", self.tool("schedule_work", kind="task", text="x"))
         self.assertIn("not done", self.tool("schedule_work", kind="task", text="x", repeat="cron nope"))
-        self.assertEqual(questions.pending("main"), [])
+        self.assertEqual(schedulecards.cards(), [])
+
+    def test_the_card_shows_all_that_his_yes_sets(self):
+        tomorrow = (dt.datetime.now(schedules.owner.zone()) + dt.timedelta(days=1)).strftime("%Y-%m-%d")
+        self.tool("schedule_work", kind="message", text="How did it go?", due=f"{tomorrow}T15:00", notify=True, lands="history")
+        shown = self.shown()
+        self.assertEqual((shown["Message"], shown["Phone"], shown["Answer"]), ("How did it go?", "Notify my phone", "History only"))
+        self.assertTrue(shown["When"].endswith("at 15:00"))
+        self.tap(0)
+        self.assertEqual((self.listed()[0]["kind"], self.listed()[0]["time"]), ("message", f"{tomorrow}T15:00"))
+
+    def test_a_clock_time_is_settled_when_the_card_goes_up(self):
+        for repeat in ("none", "weekly", "daily"):
+            self.tool("schedule_work", kind="task", text=f"Sort them, {repeat}", due="08:00", repeat=repeat)
+        self.assertEqual(len(schedulecards.cards()), 3)
+        for card in schedulecards.cards():
+            self.assertRegex(card["action"]["draft"]["due"], r"^\d{4}-\d\d-\d\dT08:00$")
+
+    def test_a_long_task_can_be_read_whole_before_his_yes(self):
+        text = "\n".join(f"Line {n} of what to do" for n in range(30))
+        self.tool("schedule_work", kind="task", text=text, due="08:00")
+        card, whole = db.get_messages(1)[0]["meta"]["objects"]
+        self.assertTrue(card["approval"]["cut"])
+        self.assertEqual(whole["code"], text)
+
+    def test_a_yes_in_the_chat_counts_as_a_tap(self):
+        for line, count in (("yes", 1), ("Schedule it", 2), ("no", 2)):
+            self.tool("schedule_work", kind="task", text=f"Sort the notes {count} {line}", due="08:00", repeat="daily")
+            reply = self.client.post("/v1/chat", json={"text": line, "source": "fleet"})
+            self.assertEqual((reply.status_code, reply.json()["backend"]), (200, "schedules"), reply.text)
+            self.assertEqual((len(self.listed()), schedulecards.cards()), (count, []))
+        self.assertEqual(self.asked, [])
+
+    def test_a_yes_that_can_mean_something_else_leaves_the_card(self):
+        self.tool("schedule_work", kind="task", text="Sort the notes", due="08:00")
+        self.assertEqual(schedulecards.said("yes and put the light on")[0], None)
+        self.assertEqual(schedulecards.said("yes", now=time.time() + schedulecards.SAID_S + 60)[0], None)
+        self.assertEqual(schedulecards.said("yes")[1], 0)
+        self.tool("schedule_work", kind="task", text="Sort the mail", due="08:00")
+        self.assertEqual(schedulecards.said("yes")[0], None)
+        questions.cancel(question_id=schedulecards.cards()[0]["id"])
+        questions.ask("main", {"header": "Lamp", "question": "Shall I turn it off?", "options": ["Yes", "No"]}, now=time.time() + 1)
+        self.assertEqual(schedulecards.said("yes")[0], None)
+
+    def test_the_same_again_takes_the_place_of_its_card(self):
+        for _ in range(2):
+            self.tool("schedule_work", kind="task", text="Sort the notes", due="08:00")
+        self.assertEqual(len(schedulecards.cards()), 1)
+
+    def test_an_edit_shows_the_time_it_will_get(self):
+        saturday = self.add(due="2026-01-03T09:00", repeat="weekly")
+        self.tool("change_schedule", id=saturday["id"], action="edit", due="08:00", text="Sort the mail")
+        self.assertEqual(self.shown()["When"], "every Saturday at 08:00")
+        self.tap(0)
+        self.assertEqual(self.listed()[0]["repeats"], "every Saturday at 08:00")
+        self.tool("change_schedule", id=saturday["id"], action="edit", repeat="none")
+        self.assertTrue(self.shown()["When"].startswith("Saturday "))
+        self.tap(0)
+        self.assertEqual(self.listed()[0]["recurrence"], "none")
+        cron = self.add(due="", repeat="cron 0 9 * * 1")
+        self.assertIn("no clock time", self.tool("change_schedule", id=cron["id"], action="edit", due="08:00", text="Sort the mail"))
+
+    def test_a_card_for_a_schedule_that_changed_since_sets_nothing(self):
+        number = self.add()["id"]
+        self.tool("change_schedule", id=number, action="edit", repeat="weekdays")
+        self.client.patch(f"/v1/schedules/{number}", json={"due": "17:30"})
+        self.assertIn("has changed since", self.tap(0))
+        self.assertEqual((self.listed()[0]["recurrence"], self.listed()[0]["repeats"]), ("daily", "every day at 17:30"))
+
+    def test_a_yes_while_the_service_is_away_keeps_the_card(self):
+        self.tool("schedule_work", kind="task", text="Sort the notes", due="08:00")
+        card, = schedulecards.cards()
+        with mock.patch.object(reminders, "run", return_value={"ok": False, "error": "remind failed: no such file"}):
+            reply = self.client.post(f"/v1/questions/{card['id']}/answer", json={"choices": [0], "client_id": "first"})
+        self.assertEqual(reply.status_code, 503)
+        self.tap(0)
+        self.assertEqual(len(self.listed()), 1)
+
+    def test_a_model_can_be_left_to_the_hub_again(self):
+        number = self.add(model="claude-opus-5-6", effort="high")["id"]
+        self.tool("change_schedule", id=number, action="edit", model="", effort="")
+        self.assertEqual((self.listed()[0]["model"], self.listed()[0]["effort"]), ("", ""))
 
     def test_pause_resume_move_and_delete_are_done_at_once(self):
         number = self.add(name="Brief")["id"]
@@ -667,7 +755,7 @@ class TestFromChat(Service):
         number = self.add()["id"]
         self.tool("change_schedule", id=number, action="edit", text="Sort the mail")
         self.remind(["cancel", str(number)])
-        self.assertIn("already cancelled", self.tap(0))
+        self.assertIn("no such schedule", self.tap(0))
 
     def test_a_mail_changes_nothing(self):
         self.assertIn("not done", self.tool("schedule_work", conv="mail-task-3", kind="task", text="x", due="+1h"))
@@ -685,7 +773,8 @@ class TestFromChat(Service):
     def test_the_next_times_before_anything_is_set(self):
         found = self.client.get("/v1/schedules/when", params={"due": "08:00", "repeat": "daily", "count": 2}).json()
         self.assertEqual((found["repeats"], len(found["next"])), ("every day at 08:00", 2))
-        self.assertEqual(self.client.get("/v1/schedules/when", params={"due": "", "repeat": "cron nope"}).status_code, 400)
+        for repeat in ("cron nope", "daily", "none"):
+            self.assertEqual(self.client.get("/v1/schedules/when", params={"due": "", "repeat": repeat}).status_code, 400, repeat)
 
     def test_ideas_come_from_what_is_on_and_go_as_he_adds_them(self):
         with mock.patch.object(schedules.components, "on", side_effect=lambda part: part == "mail"):
