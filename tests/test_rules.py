@@ -3,6 +3,7 @@ that covers one action once, and what happens when one crashes."""
 
 import io
 import json
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -526,6 +527,31 @@ class TestHook(Case):
         done = self.hook({"tool_name": "mcp__t3-deskbox__pull_request_merge", "tool_input": {"number": 3, "repository": "acme/lamp"}}, entry=1)
         self.assertEqual(done.returncode, 2)
         self.assertIn("acme/lamp#3", done.stderr)
+
+    def test_the_hook_counts_the_use_of_a_standing_yes(self):
+        rule = standing.add("merge_pr", "acme/lamp")
+        self.assertTrue(db.log_changes())
+        for uses in (1, 2):
+            done = self.hook(self.bash("gh pr merge 12 -R Acme/Lamp"))
+            self.assertEqual((done.returncode, done.stderr), (0, ""))
+            now = standing.get(rule["id"])
+            self.assertEqual(now["uses"], uses)
+            self.assertAlmostEqual(now["last_used"], time.time(), delta=60)
+        standing.revoke(rule["id"])
+        self.assertEqual(self.hook(self.bash("gh pr merge 12 -R acme/lamp")).returncode, 2)
+        self.assertEqual(standing.get(rule["id"])["uses"], 2)
+
+    def test_a_count_that_cannot_be_kept_holds_no_merge_up(self):
+        rule = standing.add("merge_pr", "acme/lamp")
+        other = sqlite3.connect(db.path(), isolation_level=None)
+        self.addCleanup(other.close)
+        other.execute("BEGIN IMMEDIATE")
+        started = time.monotonic()
+        for _ in range(2):
+            self.assertEqual(self.hook(self.bash("gh pr merge 12 -R acme/lamp")).returncode, 0)
+        self.assertLess(time.monotonic() - started, 5)
+        other.execute("ROLLBACK")
+        self.assertEqual(standing.get(rule["id"])["uses"], 0)
 
     def test_a_delete_by_folder_or_command_reaches_the_check(self):
         tree = str(self.dir / ".t3" / "worktrees" / "lamp" / "feat-x")
