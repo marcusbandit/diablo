@@ -17,7 +17,7 @@ from dataclasses import dataclass
 
 from fastapi import APIRouter, HTTPException, Request, Response
 
-from ... import components, db, devices, duty, lockguard, streamer
+from ... import components, db, devices, duty, lockguard, outside, streamer
 from . import asking, catalog, keyring, servers, store, wire
 from .words import PROBLEMS
 
@@ -130,13 +130,14 @@ def use(name, arguments, turn):
         return f"not sent: the arguments are over {ARGUMENT_BYTES // 1024} KB"
     if keyring.leaks(arguments):
         return "refused: the arguments hold a key of the hub, and a key goes to no service"
-    yes = None
-    if tool["gate"] == store.ASK:
+    yes, secret = None, outside.carries(arguments, guess=False)
+    if tool["gate"] == store.ASK or secret:
         now = asking.digest(tool, arguments)
-        yes = asking.said_yes(connection, tool, now)
+        yes = asking.said_yes(connection, tool, now, turn)
         if not yes:
-            return asking.ask(connection, tool, arguments, now, turn)
+            return asking.ask(connection, tool, arguments, now, turn, secret)
     spoken = turn.spoken
+    outside.mark(turn.guard, connection["name"])
     try:
         result = servers.run(connection, tool["tool"], arguments, SPOKEN_S if spoken else CALL_S, lambda: may(name, tool))
     except wire.Problem as problem:

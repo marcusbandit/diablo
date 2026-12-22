@@ -22,7 +22,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import db, personas, settings
+from . import db, mailcode, personas, settings
 
 STATE = Path.home() / ".local" / "state" / "diablo" / "context.json"
 KEEP = 20
@@ -250,7 +250,7 @@ def turns(now=None, skip=None, limit=None, rows=None, horizon=None):
             turn = {"ts": message["ts"], "source": message["source"], "section": meta.get("section"),
                     "said": message["text"], "reply": None, "did": str(meta.get("did") or ""), "backend": "",
                     "threads": list(meta.get("threads") or []), "ids": [message["id"]],
-                    "persona": personas.of(meta.get("persona"))}
+                    "persona": personas.of(meta.get("persona")), "forwarded": bool(meta.get("forwarded"))}
             linked = meta.get("reply_to")
             if isinstance(linked, dict) and linked.get("id") is not None:
                 turn["replying"] = linked
@@ -268,7 +268,7 @@ def turns(now=None, skip=None, limit=None, rows=None, horizon=None):
             turn = {"ts": message["ts"], "source": message["source"], "section": meta.get("section"), "said": None,
                     "threads": [], "ids": []}
             found.append(turn)
-        turn.update(reply=message["text"], did=str(meta.get("did") or ""), backend=str(meta.get("backend") or ""),
+        turn.update(reply=mailcode.hidden(message), did=str(meta.get("did") or ""), backend=str(meta.get("backend") or ""),
                     persona=personas.valid(meta.get("persona")) or turn.get("persona") or personas.DIABLO)
         if isinstance(meta.get("cut_off"), dict):
             turn["cut"] = meta["cut_off"]
@@ -351,7 +351,7 @@ def _turn_line(turn, full, limits=None, me=None):
     if turn.get("about") and turn["said"] is not None:
         parts.append(f"beside the artifact {turn['about'].get('id')} \"{_clip(turn['about'].get('title') or '', REPLY_CLIP)}\"")
     if turn["said"] is not None:
-        parts.append(f"he said \"{_clip(turn['said'], said_limit)}\"")
+        parts.append(f"{'he passed on' if turn.get('forwarded') else 'he said'} \"{_clip(turn['said'], said_limit)}\"")
     did = turn.get("did") or ""
     if turn["reply"] is None:
         if not did:

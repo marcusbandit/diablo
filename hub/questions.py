@@ -48,7 +48,7 @@ import shlex
 import time
 from contextvars import ContextVar
 
-from . import db, events, fleet, localenv, money, owner, parts, personas, plainyes, settings, standing, tools
+from . import db, doors, events, fleet, localenv, money, owner, parts, personas, plainyes, settings, standing, tools
 
 logger = logging.getLogger(__name__)
 
@@ -636,7 +636,7 @@ turns = {}
 
 
 def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin="", kinds=standing.ASKED, persona=None,
-        about=None, paired=False, gate="", exact=False, page=""):
+        about=None, paired=False, gate="", notes=(), once=False, exact=False, page=""):
     """Store a new pending question in conv; the pending ones there are superseded, except those the other
     persona asked. Raises ValueError.
 
@@ -648,8 +648,11 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
     standing approval kinds its approval block may name. about, {"task", "title"}, names the task card this
     question stands for (hub/parts/desktop/waiting.py). paired makes it one the hub's own token cannot answer (barred()),
     and one that shows everything as it is. gate names the tool whose call this is about (hub/gate.py): it shows everything
-    too, and its yes covers that call and nothing else. exact alone only shows everything as it is. page is the id of a part's
-    page (hub/part.py Screen) he answers it on, and the card has a button that opens it.
+    too, and its yes covers that call and nothing else. notes are fields the hub itself puts under the approval, and once
+    takes Always off it, for what holds a key or a code (outside.noted). exact alone only shows everything
+    as it is. page is the id of a part's page (hub/part.py Screen) he answers it on, and the card has a button that opens it.
+
+    In a room with several assistants no card offers Always, since that holds for all of them.
 
     An approval with no action that a standing rule covers is not asked: it comes back answered by the
     rule (answered_by_rule()), and nothing pending is touched."""
@@ -657,13 +660,21 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
     body = clean(arguments, kinds)
     conv = str(conv or "main")
     turn = turn if turn is not None else turns.get(conv)
+    if once and body.get("approval"):
+        body["approval"]["always"] = False
     approval = body.get("approval") or {}
+    if doors.room(conv) and not (paired or gate) and (approval or body.get("plain")):
+        raise ValueError(doors.ELSEWHERE)
     if approval.get("always") and not action:
         rule = standing.match(approval["kind"], approval["target"], approval.get("detail") or "")
         if rule is not None:
             return record(conv, body, rule, now=now, turn=turn, origin=origin)
     if paired or gate or exact:
         body = clean(arguments, kinds, exact=True)
+    if notes and body.get("approval"):
+        body["approval"]["fields"] += notes
+    if doors.room(conv) and body.get("approval"):
+        body["approval"]["always"] = False
     persona = personas.valid(persona)
     for old in pending(conv, now):
         if not (persona and old.get("persona") and old["persona"] != persona):
@@ -842,6 +853,14 @@ def whose(question):
     return asked_by(question) or parts.ask("persona asking", question) or personas.DIABLO
 
 
+def counts_for(question, conv, persona):
+    """Whether a yes on this question may be used by this assistant in this conversation. In a room with several assistants it is
+    for the one that asked alone, and a yes from anywhere else is none there."""
+    if not doors.room(conv) and not doors.room(question.get("conv")):
+        return True
+    return question.get("conv") == conv and whose(question) == personas.of(persona)
+
+
 def theirs(question, window):
     """Whether a line heard in the window after a question of window's may answer this one. window None: the
     line came some other way, so it may."""
@@ -932,16 +951,18 @@ def tell_parts(question):
             logger.exception("question listener failed")
 
 
-def cancel(conv=None, question_id=None, now=None):
-    """Withdraw one pending or parked question, or the newest pending one in conv. The question, or None."""
+def cancel(conv=None, question_id=None, now=None, persona=None):
+    """Withdraw one pending or parked question, or the newest pending one in conv. The question, or None. In a room with several
+    assistants persona withdraws only what it asked itself."""
+    mine = (lambda question: whose(question) == persona) if persona and doors.room(conv) else (lambda question: True)
     if question_id:
         question = get(question_id, now)
         if question is None or not (question["state"] == "pending" or question["state"] == "superseded" and question.get("parked")):
             return None
-        if conv and question["conv"] != conv and not goes(question).get("anywhere"):
+        if conv and question["conv"] != conv and not goes(question).get("anywhere") or not mine(question):
             return None
     else:
-        found = pending(conv, now)
+        found = [question for question in pending(conv, now) if mine(question)]
         if not found:
             return None
         question = found[0]
@@ -1135,6 +1156,9 @@ def reopen(question, now=None):
         return _change(current, "cancelled", now, expect="answered", why="the turn that carried his yes failed, so he has to be asked again") or get(question["id"], now)
     state = "expired" if is_stale(current, now) else "pending"
     return _change(current, state, now, expect="answered") or get(question["id"], now)
+
+
+ANSWERS = "[answer to question "
 
 
 def answer_line(question):
@@ -1388,15 +1412,17 @@ def tool_text(question):
             "again once he is back, so never ask it again yourself. Withdraw it with cancel_question when it no longer matters.")
 
 
-def call(name, arguments, conv, turn=None, persona=None):
+def call(name, arguments, conv, turn=None, persona=None, guard=""):
     """ask_user and cancel_question, for the api brain and for the MCP server when the hub is away."""
     if name == "ask_user":
+        from .outside import noted
+
         try:
-            return tool_text(ask(conv, arguments, turn=turn, persona=persona))
+            return tool_text(ask(conv, arguments, turn=turn, persona=persona, **noted(arguments, guard or conv)))
         except ValueError as error:
             return f"not asked: {error}"
     if name == "cancel_question":
-        done = cancel(conv, str(arguments.get("id") or "").strip() or None)
+        done = cancel(conv, str(arguments.get("id") or "").strip() or None, persona=persona)
         return f"question {done['id']} withdrawn" if done else "no pending question to withdraw"
     return f"unknown tool {name}"
 
@@ -1480,4 +1506,4 @@ TOOLS = owner.fill_all([{
 def ask_tool(name, arguments, ctx):
     if ctx.ask is not None:
         return ctx.ask(name, arguments, ctx.conv)
-    return call(name, arguments, ctx.conv, turn=ctx.turn, persona=ctx.persona)
+    return call(name, arguments, ctx.conv, turn=ctx.turn, persona=ctx.persona, guard=ctx.guard)

@@ -81,9 +81,14 @@ worth nothing once it ends. For each call the gateway decides (`authority.py`):
   the mail came from, and only when the mail's sender was checked and the answer goes to that very address. Work starts only for
   an event nobody else can write, or when a filter says whose word counts and that sender is proven. The thread is given his
   sentence, and the event as data.
+  A mail with a key, a card number or a login code in it is held for him, whoever it goes to.
 - **Everything else** is not done. It is held, and a card asks him with all of it on it, at most three from one run. The hub then
   does exactly what the card shows, once. An edit of what the order is about takes its cards
   down. Buying, paying, a shell and changing what Diablo remembers are never offered.
+
+What the order names is done also after the run read a mail, since the order is his word. The line a run leaves in the conversation,
+and what `order_change` reads of runs, mark the turn that sees it as holding somebody else's words (hub/outside.py), unless only this hub
+could tell what happened.
 
 The card or the form that makes an order lists what it may do. When that sends something out or starts work, only a device
 that counts as his can say yes, change it or let it run again: the hub's own token, which the brain can reach, gets a 403.

@@ -8,6 +8,10 @@ His yes is bound to the call: the tool, every argument and everything the card s
 gave it, and for one run. Any other arguments, or a card that would read differently by now, ask him again. Such a call
 runs in the hub itself, also when a session made it (toolcall.run), so nothing beside the hub can spend a yes or give
 one back.
+
+A turn that read text from outside is held closer (hub/outside.py): a change waits for his yes too, unless his own words
+ask for it, and the card says where the text came from. What goes out with a key, a card number or a code in it is asked
+about whatever he said Always to.
 """
 
 import hashlib
@@ -18,8 +22,8 @@ import struct
 import time
 from dataclasses import dataclass
 
-from . import db, lockguard, questions, standing
-from .part import ACT, DOES, MONEY, PUBLISH, READ, SIGN_IN, SPEAK
+from . import db, lockguard, outside, questions, reading, rules, standing
+from .part import ACT, DOES, MONEY, PUBLISH, READ, SIGN_IN, SPEAK, Tool
 
 logger = logging.getLogger(__name__)
 
@@ -27,11 +31,12 @@ ASKED = (SPEAK, MONEY, PUBLISH, SIGN_IN)
 PAIRED = (MONEY, PUBLISH, SIGN_IN)
 GOOD_S = 3600
 KEEP_S = 7 * 24 * 3600
-FIELDS_MOST = questions.FIELDS_MAX
-LONG = ("text", "body", "message", "content")
+FIELDS_MOST = questions.FIELDS_MAX - 2
+LONG = ("text", "body", "message", "content", "command")
 UNSEEN = re.compile(r"[\x00-\x1f\x7f-\xa0\xad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2000-\u200f\u2028-\u202f\u205f-\u206f\u2800\u3000\u3164\ufe00-\ufe0f\ufeff\uffa0"
                     r"\ufff0-\ufffb\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]")
 WORDS = {
+    ACT: {"to": "Do this with {to}?", "question": "Do this?", "yes": "Do it", "no": "Don't do it"},
     SPEAK: {"to": "Send this to {to}?", "question": "Send this?", "yes": "Send it", "no": "Don't send"},
     MONEY: {"to": "Pay {to}?", "question": "Pay for this?", "yes": "Pay", "no": "Don't pay"},
     PUBLISH: {"to": "Publish this on {to}?", "question": "Publish this?", "yes": "Publish it", "no": "Don't publish"},
@@ -56,6 +61,8 @@ class Verdict:
 def does(tool, arguments):
     """What this call does. A tool that has not said so counts as one that changes something."""
     kind = tool.does(arguments) if callable(tool.does) else tool.does
+    if tool.shell and kind == ACT and reading.looks(str(arguments.get("command") or "")):
+        return READ
     if kind and kind not in DOES:
         raise ValueError(f"{tool.name} says it does {kind!r}, which is none of {', '.join(DOES)}")
     return kind or ACT
@@ -65,6 +72,20 @@ def asks(tool, arguments):
     """Whether this call waits for his yes here. A tool that asks him by itself does not, and one that cannot say what it does, does."""
     try:
         return not tool.asks and does(tool, arguments) in ASKED
+    except Exception:
+        return True
+
+
+def waits(tool, arguments, guard):
+    """Whether this call has to go by clear(): it speaks, pays, publishes or signs in, or it changes something in a turn that
+    read text from outside."""
+    if asks(tool, arguments):
+        return True
+    if not outside.marks(guard):
+        return False
+    try:
+        kind = does(tool, arguments)
+        return kind != READ and not (tool.asks and kind in ASKED)
     except Exception:
         return True
 
@@ -96,7 +117,7 @@ def laid_out(arguments):
     labels = {name: name.replace("_", " ").strip().capitalize() for name in texts}
     lines = [name for name, text in texts.items() if simple(labels[name], questions.FIELD_LABEL_CHARS) and simple(text, questions.FIELD_VALUE_CHARS)]
     rest = {name: value for name, value in arguments.items() if name not in lines}
-    if len(lines) > FIELDS_MOST or len({label.lower() for label in labels.values()}) < len(labels):
+    if len(lines) > FIELDS_MOST or len({label.lower() for label in labels.values()} - {outside.HOLDS.lower(), outside.WHY.lower()}) < len(labels):
         lines, rest = [], arguments
     fields = [{"label": labels[name], "value": texts[name]} for name in lines]
     if len(rest) == 1 and next(iter(rest)) in LONG and isinstance(next(iter(rest.values())), str) and next(iter(rest.values())).strip():
@@ -108,13 +129,16 @@ def card(tool, arguments, kind):
     """The question about one call, as questions.ask takes it."""
     words, to = WORDS[kind], reaches(tool, arguments)
     named = to if simple(to, standing.NAME_CHARS) else ""
+    secret = "" if kind == ACT else outside.carries(arguments)
     fields, body = laid_out(arguments)
     own = tool.card_of(arguments) if tool.card else {}
     if not (own.get("fields") or own.get("body") if own else fields or body):
         own = dict(own, fields=[{"label": "Tool", "value": tool.name}])
     approval = {"fields": [{"label": spelled(each["label"]), "value": spelled(each["value"])} for each in own.get("fields", fields)],
                 "body": spelled(own.get("body", "" if own else body)), "approve": 1}
-    if named and kind != MONEY:
+    if secret:
+        approval["fields"].append({"label": outside.HOLDS, "value": secret[:1].upper() + secret[1:]})
+    if named and kind not in (ACT, MONEY) and not secret:
         approval.update(kind=kind, target=tool.name, detail=named, name=named)
     return {
         "header": spelled(own.get("header") or tool.label[:1].upper() + tool.label[1:]),
@@ -134,26 +158,52 @@ def digest(tool, arguments, shown):
 def clear(tool, arguments, ctx):
     """The verdict on one call, and the question to him when it needs one. It uses up the yes it finds."""
     try:
-        if not asks(tool, arguments):
+        if not waits(tool, arguments, ctx.guard):
             return Verdict(True)
-        kind = does(tool, arguments)
+        kind, sources = does(tool, arguments), outside.marks(ctx.guard)
+        if kind == ACT and tool.locked_for(arguments):
+            return Verdict(True)
         shown = card(tool, arguments, kind)
         mark = digest(tool, arguments, shown)
     except Exception as error:
         logger.exception("the gate cannot tell what %s would do", tool.name)
         return Verdict(False, said=f"Not run: the hub cannot tell what this call would do ({type(error).__name__}: {error}).")
-    yes = said_yes(mark)
+    yes = said_yes(mark, ctx)
     if yes:
         return Verdict(True, yes=yes)
+    if kind == ACT:
+        if outside.covers(ctx.guard, outside.told(f"{tool.label} ({tool.name})", arguments), sources):
+            rules.log("outside", "his words", tool.name, "", "gate", ctx.guard)
+            return Verdict(True)
+        if tool.unasked:
+            rules.log("outside", "left", tool.name, "", "gate", ctx.guard)
+            return Verdict(False, said=f"Not done: he did not ask for this, and this turn read text from {' and '.join(sources)}. Leave it, and do not ask him about it.")
+        rules.log("outside", "asked", tool.name, "", "gate", ctx.guard)
+    if sources:
+        shown["approval"]["fields"].append({"label": outside.WHY, "value": outside.because(sources)})
     return ask(tool, kind, shown, mark, ctx)
 
 
-def said_yes(mark):
+LABELS = {"Bash": "a command", "Write": "a file", "Edit": "a file", "MultiEdit": "a file", "NotebookEdit": "a file", "WebFetch": "a web page"}
+
+
+def check(name, arguments, ctx, cwd=""):
+    """clear() for a tool that is not the hub's own: the CLI's, T3's or one of a claude.ai connector (hub/outside.py)."""
+    kind, _ = outside.of_call(name, arguments, cwd)
+    label = LABELS.get(name) or name.removeprefix("mcp__").replace("__", " ").replace("_", " ").strip()
+    if name == "Bash":
+        arguments = {"command": str(arguments.get("command") or ""), **({"folder": cwd} if cwd else {})}
+    return clear(Tool(name=name, run="", label=label, private=False, locked=False, loaded=0, does=kind), arguments, ctx)
+
+
+def said_yes(mark, ctx):
     """The question he said yes to exactly this call on, which no run has had yet, or nothing. Asking uses it up."""
     with db.read() as conn:
-        rows = conn.execute("SELECT question FROM gate_calls WHERE digest = ? AND used IS NULL ORDER BY created DESC LIMIT 5", (mark,)).fetchall()
+        rows = conn.execute("SELECT question FROM gate_calls WHERE digest = ? AND used IS NULL ORDER BY created DESC", (mark,)).fetchall()
     for row in rows:
         question = questions.get(row["question"]) or {}
+        if not questions.counts_for(question, ctx.conv, ctx.persona):
+            continue
         answer = question.get("answer") or {}
         yes = (question.get("approval") or {}).get("approve")
         if question.get("state") == "answered" and answer.get("choices") == [yes] and not answer.get("text") and stands(question) and time.time() - float(answer.get("at") or 0) <= GOOD_S:

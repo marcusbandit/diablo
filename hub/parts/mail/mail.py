@@ -3,7 +3,7 @@
 import datetime as dt
 import time
 
-from ... import owner, parts
+from ... import mailcode, owner, parts
 from ...gate import NotDone
 from . import mailbox, mailstore, mailtools
 from ...modules.common import ActFailed
@@ -142,7 +142,9 @@ def when(ts):
 def line(row):
     flag = " important" if row["important"] else ""
     found = mailtools.mail_id(row["account"], mailbox.box_of(row["uid"]), mailbox.raw_uid(row["uid"]))
-    return f"{when(row['received'])} {row['category']}{flag}: {row['sender_name'] or row['sender']}: {row['summary']} ({found})"
+    coded = row["category"] == "codes" or mailcode.lets_in(row["subject"]) or mailcode.lets_in(row["summary"])
+    said = f"{mailtools.CODE_MAIL} from {row['sender_name'] or row['sender']}" if coded else f"{row['sender_name'] or row['sender']}: {row['summary']}"
+    return f"{when(row['received'])} {row['category']}{flag}: {said} ({found})"
 
 
 SEARCHED = {"mail_search": mailtools.search, "mail_read": mailtools.read}

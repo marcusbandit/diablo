@@ -743,6 +743,9 @@ to date, so a client that fetches the message later sees the current state.
 - `POST /v1/gate/run {"tool", "arguments", "conv", "guard", "turn", "persona", "message", "workspace"}` with the hub token runs a
   session's call of a tool that needs his yes (hub/gate.py, docs/components.md `does`): `{"text", "failed"}`. Without a yes to
   exactly this call it runs nothing, puts up the card and says so in `text`; with one it runs once.
+- `POST /v1/gate/check {"tool", "arguments", "conv", "guard", "turn"?, "persona"?, "cwd"?}` with the hub token says whether a call may run in
+  its session: `{"run", "said"}`. A turn that read text from outside asks it before every change (hub/outside.py), and so does a
+  connector that writes to somebody. `cwd` is on the card of a command, and his yes is for that folder. When it may not, a card is up, or the call is left, and `said` is what the brain hears.
 - `POST /v1/questions` with the hub token is how the MCP server's `ask_user` reaches the hub. An
   optional `ttl_s` (60 to 3600) gives the question its own expiry; a purchase's approval card uses it
   so the question runs out with its quote (docs/purchases.md).
@@ -1007,6 +1010,23 @@ standby. No answer holds a password or a secret address.
   with the hub's own token. It answers `{said}` once it is done, or `{question}`, the id of the card that asks him first.
 - `GET /v1/calendars/signed-in` is where the service sends his browser. It needs no token, only a state the hub gave out.
 
+## Group room
+
+A room with several assistants (docs/group.md, hub/parts/group). Every route answers with the whole room, and a `group` event says
+that something in it changed. Writing takes a device that counts as his; anything else gets a 403.
+
+- `GET /v1/group` answers `{"members", "away", "most", "least", "lines", "writing"}`. A member is `{id, name, brief, own}`, a line
+  `{id, at, who, name, text, objects, problem}` with `who` `"him"` or a member's id. `away` are the hub's own he took out, and `writing`
+  is `{id, name, words}` of who answers now, or null. The newest 200 lines are there, oldest first.
+- `POST /v1/group/lines {"text", "source", "client_id"}` says something and answers at once. The replies come one by one. A line with a
+  `client_id` that is there already is not taken again.
+- `POST /v1/group/stop` ends what they are writing and all that waits.
+- `DELETE /v1/group/lines` empties the room.
+- `POST /v1/group/members {"name", "brief"}` adds one, or brings back one of the hub's own by its name.
+- `DELETE /v1/group/members/{id}` takes one out.
+
+A tap on a card that was asked there goes to `POST /v1/questions/{id}/answer` as any other does.
+
 ## Connections
 
 MCP servers the owner added (docs/connections.md, hub/parts/connections). Every change answers with the whole list and publishes
@@ -1133,7 +1153,8 @@ message, because, reply}`, times in Unix seconds, `reply` cut to one line and `m
 | `done`, `failed` | over |
 | `did_not_run` | it came too late, a later run took its place, the run before it was still going, or it was paused or deleted |
 
-- `POST /v1/schedules {"kind", "text", "due", "repeat"?, "name"?, "model"?, "effort"?, "lands"?, "notify"?}` adds one.
+- `POST /v1/schedules {"kind", "text", "due", "repeat"?, "name"?, "model"?, "effort"?, "lands"?, "notify"?}` adds one. Only a device he
+  approved adds or changes one this way: the hub's token gets 403 and proposes one to him instead.
   `due` is a local wall time (`2026-12-24T09:00`), a clock time (`09:00`) or `+20m`; a cron or manual one needs none.
   `lands` is `room`, the default, or `history`, which keeps the answer on the run alone. `notify` rings the phone when a
   run ends. `model` is a Claude Code model and `effort` its level; left out, they follow the
