@@ -2363,7 +2363,7 @@
   },
   {
    "name": "calendar_create",
-   "description": "Put an event in Alex's calendar. When he asks for it, do it; there is nothing to confirm unless others are invited, and then the hub asks him itself. His exams and deadlines go to calendar_add, a nudge at a time to add_reminder.",
+   "description": "Put an event in Alex's calendar. When he asks for it, do it; there is nothing to confirm unless others are invited, and then the hub asks him itself. His exams and deadlines, and a reminder at a time, are no events: they have tools of their own.",
    "inputSchema": {
     "type": "object",
     "properties": {

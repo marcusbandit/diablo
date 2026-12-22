@@ -41,7 +41,7 @@ TOOLS = owner.fill_all([
      "inputSchema": _schema(("words",), words={"type": "string"}, since={"type": "string", "description": "YYYY-MM-DD, up to a month back; today when left out"}, until={"type": "string", "description": "YYYY-MM-DD"})},
     {"name": "calendar_create",
      "description": "Put an event in {owner}'s calendar. When he asks for it, do it; there is nothing to confirm unless others are invited, and then the hub asks him itself. "
-                    "His exams and deadlines go to calendar_add, a nudge at a time to add_reminder.",
+                    "His exams and deadlines, and a reminder at a time, are no events: they have tools of their own.",
      "inputSchema": _schema(("title", "day"), title={"type": "string"}, **_WHEN, calendar={"type": "string", "description": "the calendar's name, only when he named one"},
                             repeats={"type": "string", "enum": list(EVERY)}, until={"type": "string", "description": "the last day of a repeat, YYYY-MM-DD"})},
     {"name": "calendar_move",
