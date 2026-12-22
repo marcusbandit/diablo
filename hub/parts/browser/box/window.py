@@ -469,6 +469,8 @@ class Window:
                 return await self.vault.picture(page, lambda covers: page.screenshot(type="jpeg", quality=PICTURE_QUALITY, mask=masks + covers, animations="disabled", timeout=SNAPSHOT_S * 1000, **clip))
         except Slow:
             raise Trouble("slow") from None
+        except vault.Refused as refused:
+            raise Trouble(str(refused)) from None
         except Error:
             raise Trouble("stopped" if page.is_closed() else "crashed") from None
 

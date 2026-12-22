@@ -1,6 +1,6 @@
 import type { CameraStatus } from "./camera";
 import type { SaidHistory, SaidStanding } from "./practice";
-import type { NewOrder, Order, OrderList } from "./orders";
+import type { Hook, NewOrder, Order, OrderList } from "./orders";
 import type { ComingTimes, NewSchedule, Schedule, ScheduleChange, ScheduleList, ScheduleRun, WholeRun } from "./schedules";
 import { sseParser } from "./sse";
 import type { Artifact, ArtifactAbout, ArtifactHead, ArtifactListed } from "./artifacts";
@@ -11,6 +11,7 @@ import type { Pictures, PicturesChange } from "./pictures";
 import type { Agenda, CalendarAccount, Door, NewCalendarAccount } from "./calendars";
 import type { Connection, ConnectionChange, ConnectionTool, Gate, NewConnection, SignInStart } from "./connections";
 import type { PickedFile, SkillList, SkillLook, SkillText, WholeSkill } from "./skills";
+import type { GroupRoom } from "./group";
 import type {
   Block,
   BrainInfo,
@@ -196,6 +197,33 @@ export class Hub {
   /** Makes a waiting device his. Only a device that already is may say so. */
   async approveDevice(id: number): Promise<void> {
     await this.request("POST", `/v1/devices/${id}/approve`);
+  }
+
+  /** The web addresses that can start a standing order, with their latest calls. The addresses themselves stay with the hub. */
+  async hooks(): Promise<Hook[]> {
+    return (await this.request<{ hooks: Hook[] }>("GET", "/v1/hooks")).hooks;
+  }
+
+  addHook(name: string): Promise<unknown> {
+    return this.request("POST", "/v1/hooks", { name });
+  }
+
+  /** The whole address, secret and all, for him to copy. */
+  async hookAddress(id: number): Promise<string> {
+    return (await this.request<{ address: string }>("GET", `/v1/hooks/${id}/address`)).address;
+  }
+
+  /** The key its calls are signed with, "" to take any call. */
+  signHook(id: number, key: string): Promise<unknown> {
+    return this.request("PUT", `/v1/hooks/${id}/key`, { key });
+  }
+
+  testHook(id: number): Promise<unknown> {
+    return this.request("POST", `/v1/hooks/${id}/test`);
+  }
+
+  deleteHook(id: number): Promise<unknown> {
+    return this.request("DELETE", `/v1/hooks/${id}`);
   }
 
   async revokeDevice(id: number): Promise<void> {
@@ -752,6 +780,31 @@ export class Hub {
 
   async putSetting(key: string, value: string): Promise<void> {
     await this.request("PUT", `/v1/settings/${encodeURIComponent(key)}`, { value });
+  }
+
+  group(): Promise<GroupRoom> {
+    return this.request("GET", "/v1/group");
+  }
+
+  /** One line of his in the group room. The answers come one by one, each with a `group` event. */
+  sayInGroup(text: string, source: string, clientId: string): Promise<GroupRoom> {
+    return this.request("POST", "/v1/group/lines", { text, source, client_id: clientId }, { timeoutMs: 45_000 });
+  }
+
+  stopGroup(): Promise<GroupRoom> {
+    return this.request("POST", "/v1/group/stop", undefined, { timeoutMs: 30_000 });
+  }
+
+  clearGroup(): Promise<GroupRoom> {
+    return this.request("DELETE", "/v1/group/lines", undefined, { timeoutMs: 30_000 });
+  }
+
+  addToGroup(name: string, brief = ""): Promise<GroupRoom> {
+    return this.request("POST", "/v1/group/members", { name, brief });
+  }
+
+  removeFromGroup(id: string): Promise<GroupRoom> {
+    return this.request("DELETE", `/v1/group/members/${encodeURIComponent(id)}`);
   }
 
   /** The chat turns running now, with what each typed reply says so far. */

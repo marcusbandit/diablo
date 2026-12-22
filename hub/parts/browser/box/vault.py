@@ -443,8 +443,8 @@ class Vault:
 
     async def picture(self, page, take):
         """A picture with every place covered that shows a value. `take` makes it, given what to cover. The elements are marked, so that they
-        stay covered when the page moves them, and are looked for again afterwards. A page that keeps changing them is covered whole. Raises
-        Error for a frame that cannot be asked, since then there is no picture."""
+        stay covered when the page moves them, and are looked for again afterwards. Raises Refused for a page that keeps making new ones or has
+        one where no script can look, and Error for a frame that cannot be asked, since then there is no picture."""
         if not self.values():
             return await take([])
         name = f"data-{secrets.token_hex(8)}"
@@ -463,7 +463,7 @@ class Vault:
                 for frame in frames:
                     with contextlib.suppress(Error):
                         await frame.locator(f"[{name}]").evaluate_all(UNCOVER, name)
-        return await take([page.locator("html")])
+        raise Refused("no_picture")
 
     async def behind(self, page):
         """Whether a part of the page that no script can look into, a closed shadow root, shows a value."""
@@ -503,7 +503,7 @@ class Typist:
     """Types from the vault into a page. `plain` lets sites without https count, for the tests, which have none."""
 
     def __init__(self, vault, tab, settle, plain=False):
-        self.vault, self.tab, self.settle, self.plain = vault, tab, settle, plain
+        self.vault, self.tab, self.settle, self.plain, self.watch_frames = vault, tab, settle, plain, None
 
     def on(self, address, saved):
         return address.startswith(("https://", "http://") if self.plain else "https://") and same(urlsplit(address).hostname, saved)
@@ -552,7 +552,8 @@ class Typist:
         async def watch(page):
             if page in watched:
                 return
-            tool = watched[page] = await context.new_cdp_session(page)
+            tool = await context.new_cdp_session(page)
+            watched[page] = tool
             busy = set()
 
             async def passes(paused):
@@ -572,6 +573,17 @@ class Typist:
             tool.on("Fetch.requestPaused", came)
             await tool.send("Fetch.enable", {"patterns": [{"urlPattern": "*", "resourceType": "Document", "requestStage": "Request"}]})
 
+        async def frames():
+            """Watches the frames that run in a process of their own, which the watch on the page does not see. Anew each time, since a frame may
+            have moved to another process."""
+            for frame in self.tab.page.frames[1:]:
+                old = watched.pop(frame, None)
+                with contextlib.suppress(Error):
+                    if old:
+                        await old.detach()
+                with contextlib.suppress(Error):
+                    await watch(frame)
+
         async def look(route):
             request = route.request
             if request.is_navigation_request():
@@ -589,8 +601,11 @@ class Typist:
         await context.route("**/*", look)
         try:
             await watch(self.tab.page)
+            await frames()
+            self.watch_frames = frames
             yield
         finally:
+            self.watch_frames = None
             for tool in watched.values():
                 with contextlib.suppress(Error):
                     await tool.detach()
@@ -601,6 +616,8 @@ class Typist:
 
     async def send(self, handle, fits):
         await self.goes(handle, fits)
+        if self.watch_frames:
+            await self.watch_frames()
         button = (await handle.evaluate_handle(SEND)).as_element()
         if button and await button.evaluate("(button, field) => button !== field", handle):
             await button.click(timeout=8000)

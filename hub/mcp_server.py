@@ -7,7 +7,7 @@ import uuid
 
 import httpx
 
-from . import db, deliver, devices, lockguard, memory, owner, personas, questions, talk, tasks, toolcall
+from . import db, deliver, devices, gate, lockguard, memory, outside, owner, personas, questions, talk, tasks, toolcall
 from .config import get_config
 
 logger = logging.getLogger("diablo.mcp")
@@ -218,14 +218,14 @@ def ask_through_hub(name, arguments, conv, post=None):
     post = post or httpx.post
     token = str(get_config().get("hub_token") or "")
     if name == "ask_user":
-        url, body = f"{devices.public_url()}/v1/questions", dict(arguments, conv=conv, origin=turn_origin(), **asker())
+        url, body = f"{devices.public_url()}/v1/questions", dict(arguments, conv=conv, origin=turn_origin(), guard=guard_conv(), **asker())
     else:
-        url, body = f"{devices.public_url()}/v1/questions/cancel", {"conv": conv, "id": arguments.get("id")}
+        url, body = f"{devices.public_url()}/v1/questions/cancel", {"conv": conv, "id": arguments.get("id"), "persona": me()}
     try:
         response = post(url, headers={"X-Diablo-Token": token}, json=body, timeout=10)
     except (httpx.ConnectError, httpx.ConnectTimeout) as error:
         logger.info("hub not reachable for %s: %s", name, error)
-        return questions.call(name, arguments, conv)
+        return questions.call(name, arguments, conv, guard=guard_conv())
     except httpx.HTTPError as error:
         logger.info("hub did not confirm %s: %s", name, error)
         return (f"the hub did not confirm it ({type(error).__name__}); it may have the question already. "
@@ -249,13 +249,13 @@ def hub_question(card, conv, ttl_s=None, post=None):
     hear of it at once. The stored question, or None when it may not have been asked."""
     post = post or httpx.post
     token = str(get_config().get("hub_token") or "")
-    body = dict(card, conv=conv, origin=turn_origin(), ttl_s=ttl_s, **asker())
+    body = dict(card, conv=conv, origin=turn_origin(), ttl_s=ttl_s, guard=guard_conv(), **asker())
     try:
         response = post(f"{devices.public_url()}/v1/questions", headers={"X-Diablo-Token": token}, json=body, timeout=10)
     except (httpx.ConnectError, httpx.ConnectTimeout) as error:
         logger.info("hub not reachable for a question: %s", error)
         try:
-            return questions.ask(conv, card, ttl_s=ttl_s, origin=turn_origin())
+            return questions.ask(conv, card, ttl_s=ttl_s, origin=turn_origin(), **outside.noted(card, guard_conv()))
         except ValueError:
             return None
     except httpx.HTTPError as error:
@@ -325,13 +325,26 @@ def run_in_hub(name, arguments, post=None):
     return data.get("text")
 
 
+def check_in_hub(name, arguments, post=None):
+    """Whether a change may run in a turn that read text from outside, as the hub says."""
+    post = post or httpx.post
+    body = {"tool": name, "arguments": arguments, "conv": os.environ.get("DIABLO_CONVERSATION") or "main", "guard": guard_conv(), **asker()}
+    try:
+        response = post(f"{devices.public_url()}/v1/gate/check", headers={"X-Diablo-Token": str(get_config().get("hub_token") or "")}, json=body, timeout=GATE_S)
+        response.raise_for_status()
+        data = response.json()
+    except (httpx.HTTPError, ValueError) as error:
+        return gate.Verdict(False, said=f"not run: the hub could not say whether this may run ({type(error).__name__})")
+    return gate.Verdict(data["run"] is True, said=str(data.get("said") or ""))
+
+
 def caller():
     """This session's turn, and its ways to the hub it runs beside."""
     conv, guard = os.environ.get("DIABLO_CONVERSATION") or "main", guard_conv()
     return toolcall.Call(brain="session", conv=conv, guard=guard, persona=os.environ.get("DIABLO_PERSONA"), message=turn_message(),
                          workspace=os.environ.get("DIABLO_WORKSPACE") or "", spoken=bool(lockguard.armed(guard).get("spoken")),
                          ask=ask_through_hub, ask_card=lambda card, ttl_s: hub_question(card, conv, ttl_s),
-                         save_task=save_task, write_fact=write_fact, hub=run_in_hub)
+                         save_task=save_task, write_fact=write_fact, hub=run_in_hub, check=check_in_hub)
 
 
 def call(name, arguments):

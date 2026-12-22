@@ -104,6 +104,7 @@ export function OrderForm({ row, start, list, kinds, onClose, onSaved }: { row?:
               {field.options.length && !draft.filters[field.name]?.includes(",") ? (
                 <Pick value={draft.filters[field.name] ?? ""} onChange={(value) => set({ filters: { ...draft.filters, [field.name]: value } })}>
                   <option value="">{O.any}</option>
+                  {draft.filters[field.name] && !field.options.some(([value]) => value === draft.filters[field.name]) ? <option value={draft.filters[field.name]}>{draft.filters[field.name]}</option> : null}
                   {field.options.map(([value, label]) => (
                     <option key={value} value={value}>
                       {label}

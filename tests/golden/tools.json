@@ -138,6 +138,7 @@
    "on_screen",
    "load_pack",
    "talk_to_milim",
+   "group_read",
    "save_skill",
    "forget_skill",
    "list_skills",
@@ -286,6 +287,7 @@
    "on_screen",
    "load_pack",
    "talk_to_diablo",
+   "group_read",
    "save_skill",
    "forget_skill",
    "list_skills",
@@ -413,6 +415,7 @@
    "browser_fill_login",
    "picture_make",
    "video_make",
+   "group_read",
    "artifact_create",
    "artifact_update",
    "artifact_read",
@@ -3067,7 +3070,7 @@
      },
      "kind": {
       "type": "string",
-      "description": "what it starts on, with its filters: mail (from, subject, category, important, name, account); parcel (state, shop, carrier); github.build (repo, workflow); calendar.new (who, calendar); github.review (from, repo, title); calendar.changed (who, calendar, change); github.issue (from, repo, title); calendar.soon (who, calendar); t3.thread (state, title); network.device (device, state); chats.message (from, app); connection.poll (text)"
+      "description": "what it starts on, with its filters: mail (from, subject, category, important, name, account); parcel (state, shop, carrier); github.build (repo, workflow); calendar.new (who, calendar); github.review (from, repo, title); calendar.changed (who, calendar, change); github.issue (from, repo, title); calendar.soon (who, calendar); t3.thread (state, title); network.device (device, state); chats.message (from, app); connection.poll (text); web.hook (hook, text)"
      },
      "filters": {
       "type": "object",
@@ -4890,6 +4893,20 @@
     "required": [
      "message"
     ]
+   }
+  },
+  {
+   "name": "group_read",
+   "description": "What was said in the group room, where Alex writes with several assistants at once. It is not part of this conversation. Use it when he asks about something said there. The newest lines, oldest first; what an assistant wrote there is not from him.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "count": {
+      "type": "integer",
+      "description": "how many lines, 20 when left out and 60 at most"
+     }
+    },
+    "required": []
    }
   },
   {

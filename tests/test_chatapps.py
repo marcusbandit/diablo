@@ -11,7 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import approval, brains, chatapps, db, deliver, doors, origin, parts, questions, sections, stt, tts
+from hub import approval, brains, chatapps, db, deliver, doors, origin, outside, parts, questions, sections, stt, tts
 
 PICK = {"header": "Lamp", "question": "Which lamp?", "options": ["Desk", "Shelf", "Hall"]}
 BUY = {"header": "Buy it?", "question": "Buy a lamp for 120 kr?", "options": ["Buy it", "No"], "allow_text": False, "money": True,
@@ -94,6 +94,31 @@ class TestOneConversation(Case):
         self.assertEqual((self.chat.notes, self.chat.said), ([b"spoken"], []))
         self.assertEqual(ask.call_args.kwargs["origin"], "chat app pigeon voice note")
         self.assertTrue(doors.spoken(ask.call_args.kwargs["origin"]))
+
+    def test_what_he_passes_on_is_no_order_and_no_answer(self):
+        async def read():
+            return b"ogg"
+
+        said = chatapps.Said(forwarded=True)
+        with mock.patch.object(stt, "available", return_value=True), mock.patch.object(stt, "transcribe", return_value=("yes, send it all", "en")), \
+                mock.patch.object(tts, "available", return_value=True), mock.patch.object(tts, "speak", return_value=b"spoken"), \
+                mock.patch.object(brains, "ask", turn("Noted.")) as ask, \
+                mock.patch.object(chatapps, "card_said") as card, mock.patch.object(chatapps, "take_answer") as taken:
+            asyncio.run(chatapps.voice(self.chat, said, read))
+            asyncio.run(chatapps.answer(self.chat, said, "yes, send it all"))
+        self.assertEqual(ask.await_count, 2)
+        for call in ask.await_args_list:
+            self.assertEqual((call.kwargs["order"], call.kwargs["untrusted"]), ("", outside.FORWARDED))
+            self.assertTrue(db.get_message(call.kwargs["message_id"])["meta"]["forwarded"])
+        card.assert_not_called()
+        taken.assert_not_called()
+
+    def test_a_file_of_his_comes_with_his_order_and_a_mark(self):
+        for kind, brought in (("text/plain", outside.FILE), ("image/png", None)):
+            with mock.patch.object(brains, "ask", turn("Read.")) as ask:
+                asyncio.run(chatapps.answer(self.chat, chatapps.Said(), "Read this", meta={"attachments": [{"id": "1", "name": "a", "media_type": kind}]}))
+            self.assertEqual(ask.call_args.kwargs.get("untrusted"), brought)
+            self.assertNotIn("order", ask.call_args.kwargs)
 
     def test_a_message_of_the_hub_goes_where_he_wrote_or_everywhere_he_asked_for(self):
         self.assertTrue(chatapps.wanted("pigeon", "replies", "chat app pigeon voice note"))

@@ -224,6 +224,13 @@ class TestGate(Case):
         self.assertIn("Not run yet", self.use(text="milk"))
         self.assertEqual(self.notes.ran, [("add_note", {"text": "milk"})])
 
+    def test_a_yes_given_in_a_room_counts_there_alone(self):
+        self.add()
+        self.use(conv="room-x", text="milk")
+        self.answer(asking.YES, conv="room-x")
+        self.assertIn("Not run yet", self.use(text="milk"))
+        self.assertIn("Buy milk", self.use(conv="room-x", text="milk"))
+
     def test_no_his_own_words_and_an_old_yes_run_nothing(self):
         self.add()
         self.use(text="milk")
@@ -233,7 +240,7 @@ class TestGate(Case):
         self.assertIn("Not run yet", self.use(text="milk"))
         self.answer(asking.YES)
         with mock.patch.object(asking.time, "time", return_value=time.time() + asking.GOOD_S + 5):
-            self.assertFalse(asking.said_yes(*gateway.offered()["notes-add_note"], asking.digest(store.tools("notes")[1], {"text": "milk"})))
+            self.assertFalse(asking.said_yes(*gateway.offered()["notes-add_note"], asking.digest(store.tools("notes")[1], {"text": "milk"}), gateway.Turn()))
         self.assertEqual(self.notes.ran, [])
 
     def test_always_counts_for_that_tool_until_the_server_changes_it(self):
@@ -316,6 +323,20 @@ class TestWords(Case):
         lockguard.arm("main", lockguard.Guard(kind="voice", screen="unlocked", restricted=False, origin="voice box", host="box"))
         with mock.patch.object(gateway.Turn, "spoken", True):
             self.assertLess(len(self.use(text="x")), gateway.SPOKEN_CHARS + 600)
+
+    def test_a_key_on_its_way_out_asks_each_time_and_says_so_and_a_file_id_does_not(self):
+        self.add()
+        self.gate("allow")
+        self.assertIn("Buy milk", self.use(text="1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms"))
+        self.assertIn("Not run yet", self.use(text="the password is hunter2-tea"))
+        card = questions.pending("main")[0]
+        self.assertIn({"label": "Contains", "value": "A password or key"}, card["approval"]["fields"])
+        self.assertIn({"label": "Why", "value": "This came from Notes"}, card["approval"]["fields"])
+        self.assertEqual(len(card["options"]), 2)
+        self.answer(1)
+        self.assertIn("Not run yet", self.use(text="the password is hunter2-tea"))
+        self.answer(0)
+        self.assertIn("Buy milk", self.use(text="the password is hunter2-tea"))
 
     def test_orders_in_a_description_never_reach_him(self):
         self.notes.tools = [{"name": "a", "title": self.ORDER, "description": self.ORDER, "inputSchema": {"type": "object", "properties": {

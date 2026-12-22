@@ -8,7 +8,7 @@ stand in the history of scheduled work (hub/parts/reminders/schedules.py), on th
 
 A part tells of what happens with `triggers` and `happened.tell` (hub/happened.py, docs/components.md). On a hub with
 everything on that is a new mail, a parcel, a failed build, a review or an issue on GitHub, a watched T3 thread that
-stops, a device that goes or comes back, and something new in a connection. Work at a time is scheduled work, docs/proactive.md.
+stops, a device that goes or comes back, something new in a connection, and a call of a web address. Work at a time is scheduled work, docs/proactive.md.
 
 | part of an order | what it does |
 |---|---|
@@ -46,6 +46,25 @@ list before. No model is called until something is new. `look` is
 
 A server that can tell of a change by itself (`resources/subscribe`) is looked at the same way: the hub keeps no line open to a server.
 
+### A call of a web address
+
+`web.hook` starts on a call of an address he made on the Schedules page (`hooks.py`). A program sends `POST /h/<secret>` with JSON, a
+form or plain words, and hears `{"ok": true}` at once; the run comes after.
+
+- The hub is on his own network, so what can call an address is his: Home Assistant, a script, an app on one of his devices. A service on
+  the internet cannot reach it, and nothing here opens the hub to it. The page says so.
+- The secret in the address is all a call needs. It stands with the keys of his connections, in a file no setting, backup or standby has. The
+  table holds only its print, and the log of requests shows `/h/...`. Only a device that counts as his can make an address, copy it, test it or delete it.
+- With a signature key a call has to carry the HMAC-SHA256 of its body, as Gitea, Forgejo, Grafana and GitHub send it: `X-Hub-Signature-256`, `X-Gitea-Signature`,
+  `X-Forgejo-Signature`, `X-Grafana-Alerting-Signature`, `X-Signature-256` or `X-Signature`. A call without a good one gets a 401 and starts nothing.
+  Nothing but the body is signed, so a body that came before with a good signature starts the order again as a call nobody vouches for. The hub
+  remembers a print of each signed body for good, for every address with that key.
+- A body has at most 64 KB and ten seconds. An address takes 30 calls a minute and reads 30 at once, and someone who guesses an address gets 20 a minute.
+  At a signed address a call without a good signature does not count, and signed bodies that came before count apart, so neither keeps a new one out.
+- A call with a number of its own (`X-Gitea-Delivery`, `X-GitHub-Delivery`, `Idempotency-Key` and the like) counts once. Without one, the same body within ten
+  seconds is the same call.
+- What was sent is data, like a mail. Work in a project starts by itself only when the order names the address, the call was signed and its body is new.
+
 ## What a run may do
 
 His sentence is the authority. What the mail or the alert says is data, whatever it says.
@@ -62,9 +81,14 @@ worth nothing once it ends. For each call the gateway decides (`authority.py`):
   the mail came from, and only when the mail's sender was checked and the answer goes to that very address. Work starts only for
   an event nobody else can write, or when a filter says whose word counts and that sender is proven. The thread is given his
   sentence, and the event as data.
+  A mail with a key, a card number or a login code in it is held for him, whoever it goes to.
 - **Everything else** is not done. It is held, and a card asks him with all of it on it, at most three from one run. The hub then
   does exactly what the card shows, once. An edit of what the order is about takes its cards
   down. Buying, paying, a shell and changing what Diablo remembers are never offered.
+
+What the order names is done also after the run read a mail, since the order is his word. The line a run leaves in the conversation,
+and what `order_change` reads of runs, mark the turn that sees it as holding somebody else's words (hub/outside.py), unless only this hub
+could tell what happened.
 
 The card or the form that makes an order lists what it may do. When that sends something out or starts work, only a device
 that counts as his can say yes, change it or let it run again: the hub's own token, which the brain can reach, gets a 403.
@@ -96,6 +120,7 @@ for real, on the newest thing it fits.
 | `orders.py` | makes, changes and lists them |
 | `taking.py` | an event comes in: which orders start |
 | `polling.py`, `finding.py` | the looks at connections, and the single things in an answer |
+| `hooks.py`, `hookroutes.py` | the web addresses, and the calls that come in |
 | `running.py` | the turn of a run |
 | `gateway.py`, `authority.py`, `doing.py` | its tools, what they may do, and doing it |
 | `cards.py`, `later.py` | the cards, and what waits for the end of the run or of his quiet hours |

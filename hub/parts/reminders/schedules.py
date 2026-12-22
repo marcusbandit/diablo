@@ -438,7 +438,7 @@ async def _finish(row, turn, error):
                 shown, "scheduled" if other is None else row["kind"], objects=asked or None, client_id=client_id,
                 source="schedule" if other is None else delivery.SOURCE,
                 meta={"did": did, "pushed": other is not None, "schedule": {"id": row["schedule"], "title": row["title"]},
-                      **({"threads": filed} if filed else {})},
+                      **({"threads": filed} if filed else {}), **({"brought": turn.brought} if _text(getattr(turn, "brought", "")) else {})},
                 telegram_text=f"Scheduled task done. {shown}")
             message_id = (done or {}).get("id")
         except Exception:
