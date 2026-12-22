@@ -1,7 +1,7 @@
 import type { BrainInfo, Message, Section } from "@diablo/hub";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import restingFace from "../../../assets/faces/resting/1.png";
-import { BlockContext, Blocks, type BlockCtx } from "../blocks";
+import { Blocks, type BlockCtx } from "../blocks";
 import { stopReading } from "../lib/aloud";
 import { changes, loadDraft, saveDraft, type Target } from "../lib/draft";
 import { errorText, useHub } from "../lib/hub";
@@ -30,6 +30,8 @@ import { FindBar } from "./find/FindBar";
 import { useJump } from "./find/useJump";
 import { useReading } from "./notify/reading";
 import { closePanel, usePanel as useOpenPanel } from "./palette/store";
+import { RoomContext, usePins } from "./pins/pins";
+import { PinnedList } from "./pins/PinnedList";
 import { runningIn, type Turn } from "./turns";
 
 /** The files of a line he changes are kept apart from those of his draft. */
@@ -82,12 +84,19 @@ export function SectionView({
   const clearFiles = files.clear;
   const scroll = useStream([messages, chat.pending, queue.lines, chat.spoken, turns, loaded, again], () => loadOlder(hold), !chat.newer, chat.loadNewer);
   const { stream, inner, onScroll, follow, hold, away } = scroll;
-  const { latest: toLatest, find } = useJump(route, chat, scroll);
+  const { jump, latest: toLatest, find } = useJump(route, chat, scroll);
   const behind = useRef(chat.newer);
   behind.current = chat.newer;
   const { newFrom, clear } = useReading(stream, { messages: useMemo(() => standing(chat.stretch), [chat.stretch]), newer: chat.newer, mark, onRead });
-  const finding = useOpenPanel() === "find";
-  useEffect(() => () => closePanel("find"), []);
+  const opened = useOpenPanel();
+  const pins = usePins(id);
+  useEffect(
+    () => () => {
+      closePanel("find");
+      closePanel("pins");
+    },
+    [],
+  );
 
   useEffect(() => {
     saveDraft(id, { text: draft, target, aside: kept.current });
@@ -230,7 +239,7 @@ export function SectionView({
   const rows = useMemo(() => arrange(visible, old.length ? mergeMessages(old, messages) : messages, picks), [visible, old, messages, picks]);
 
   return (
-    <BlockContext.Provider value={ctx}>
+    <RoomContext ctx={ctx} pins={pins}>
       <div className={`sectionview ${hasPanel ? "has-panel" : ""} ${hasPanel && showPanel ? "panel-open" : ""}`} style={{ "--section": section.accent } as React.CSSProperties}>
         <SectionHead section={section} turn={turn} hasPanel={hasPanel} showPanel={showPanel} onPanel={() => setShowPanel((s) => !s)} />
         <div className="sectionbody">
@@ -238,7 +247,7 @@ export function SectionView({
             {canAttach ? <Intake onFiles={files.add} /> : null}
             <AskBanner asks={asks} onReview={onOpenApprovals} />
             <div className="streambox">
-              {finding ? <FindBar room={id} onFound={find} /> : null}
+              {opened === "find" ? <FindBar room={id} onFound={find} /> : null}
               <div className="stream" ref={stream} onScroll={onScroll}>
                 <div className="streaminner" ref={inner}>
                   {loaded && !more ? <div className="streamstart">The start of {section.name}</div> : null}
@@ -341,6 +350,7 @@ export function SectionView({
           ) : null}
         </div>
       </div>
-    </BlockContext.Provider>
+      {opened === "pins" ? <PinnedList onOpen={jump} /> : null}
+    </RoomContext>
   );
 }

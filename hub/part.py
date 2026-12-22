@@ -106,6 +106,69 @@ class Tool:
         return self.brain in ("", brain) and (not self.persona or self.persona == persona)
 
 
+@dataclass(frozen=True, kw_only=True)
+class Pack:
+    """Rules and tools for one kind of work, handed to a turn that needs them (hub/packs.py).
+
+    what       what it is for, in the index the charter always carries
+    when       what Jev is told to look for in a line; a pack without it is never asked about
+    text       names the rules, a text or a function of the parts that are on
+    tools      patterns of the hub's own tools it names, for one tool search
+    connected  tools of his claude.ai connectors it names beside them
+    render     names a function (name, live) that writes the whole pack instead
+    order      its place in the index"""
+
+    name: str
+    what: str
+    when: str = ""
+    text: str = ""
+    tools: tuple = ()
+    connected: tuple = ()
+    render: str = ""
+    order: int = 100000
+    package: str = "hub"
+
+    def load(self, ref):
+        module, _, name = ref.partition(":")
+        return getattr(importlib.import_module(module, self.package), name)
+
+    def rules(self):
+        return self.load(self.text) if self.text else ""
+
+
+@dataclass(frozen=True)
+class Passage:
+    """What a part says in the charter, in the place `slot` names (hub/charter.py). text is the words,
+    or a function of the parts that are on; one that answers nothing leaves no trace."""
+
+    slot: str
+    text: object
+    order: int = 0
+
+
+@dataclass(frozen=True, kw_only=True)
+class Room:
+    """A section of the app he starts with (hub/sections.py), shown while its part is on: what it is
+    called and looks like, what the brain reads about it, the panels in it and its place in the list."""
+
+    id: str
+    name: str
+    icon: str
+    accent: str
+    brief: str = ""
+    panels: tuple = ()
+    position: int = 0
+
+
+@dataclass(frozen=True)
+class Panel:
+    """A module's panel in a room of the core or of another part, after the room's own."""
+
+    room: str
+    module: str
+    order: int = 0
+
+
 @dataclass(frozen=True)
 class Loop:
     """Work the part does in the background: run names a coroutine function, started with the hub
@@ -166,6 +229,7 @@ class Part:
     switch: str = ""
     core: bool = False
     rooms: tuple = ()
+    panels: tuple = ()
     used: object = None
     order: int = 1000
     settings: dict = field(default_factory=dict)
@@ -174,6 +238,7 @@ class Part:
     upgrade: str = ""
     routes: str = ""
     open_routes: str = ""
+    charter: str = ""
     uses: tuple = ()
     # Its rows on the settings page, and how the keys of its settings start.
     page: tuple = ()
@@ -181,7 +246,17 @@ class Part:
 
     @property
     def references(self):
-        return tuple(ref for ref in (self.tables, self.upgrade, self.routes, self.open_routes, *(loop.run for loop in self.loops), *self.hooks.values()) if ref)
+        return tuple(ref for ref in (self.tables, self.upgrade, self.routes, self.open_routes, self.charter, *(loop.run for loop in self.loops), *self.hooks.values(),
+                                 *(ref for pack in self.packs if isinstance(pack, Pack) for ref in (pack.text, pack.render))) if ref)
+
+    @property
+    def pack_names(self):
+        """Its own packs, and those of another part it joins by naming them."""
+        return tuple(pack if isinstance(pack, str) else pack.name for pack in self.packs)
+
+    @property
+    def room_ids(self):
+        return tuple(room.id for room in self.rooms)
 
     @property
     def folder(self):

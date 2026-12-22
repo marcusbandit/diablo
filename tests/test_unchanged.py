@@ -33,7 +33,7 @@ def charters():
         diablo, milim, packed = charter.build(on)
         found[f"charter-diablo-{name}.txt"] = diablo
         found[f"charter-milim-{name}.txt"] = milim
-        found[f"packs-{name}.txt"] = "\n\n".join(f"@pack {pack}\n{text}" for pack, text in packed.items())
+        found[f"packs-{name}.txt"] = "\n\n".join(f"@pack {pack}\n{text}" for pack, text in sorted(packed.items()))
     return found
 
 
