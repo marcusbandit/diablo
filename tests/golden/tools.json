@@ -3087,7 +3087,7 @@
      },
      "allow_text": {
       "type": "boolean",
-      "description": "false when only the options make sense, else he may use his own words"
+      "description": "false when only the options make sense"
      },
      "harmless": {
       "type": "boolean",
