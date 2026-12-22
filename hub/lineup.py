@@ -23,7 +23,7 @@ import json
 import logging
 import time
 
-from . import brains, busy, closing, db, devices, events, liveturns, personas, replies, sections, settings, standby
+from . import brains, busy, closing, db, devices, events, liveturns, personas, replies, sections, settings
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +46,11 @@ _beating = None
 _tasks: dict = {}
 _stopping: set = set()
 _looking = {"soon": False}
+
+
+def elsewhere():
+    """Whether another hub answers these lines: a standby only holds a copy of them. Set by the server."""
+    return False
 
 
 class Problem(Exception):
@@ -320,8 +325,7 @@ def look_soon():
 def look():
     """Starts the first waiting line of every lane that is free."""
     _looking["soon"] = False
-    # A standby holds a copy of these lines, and the main hub answers them.
-    if run_line is None or standby.is_standby() or closing.closing():
+    if run_line is None or elsewhere() or closing.closing():
         return
     lines = _rows("state IN (?, ?)", (WAITING, RUNNING))
     # A line that has only just started has no turn to see yet, so its lane is taken whatever its place.
@@ -405,11 +409,12 @@ def alive():
     settings.set_setting(ALIVE, time.time())
 
 
-def start(run, stop_it):
-    """The server is up: run(body, caller) answers one line, stop_it(section, persona) ends what runs."""
-    global run_line, stop_turn, _beating
-    run_line, stop_turn = run, stop_it
-    if standby.is_standby():
+def start(run, stop_it, other_hub):
+    """The server is up: run(body, caller) answers one line, stop_it(section, persona) ends what runs, and
+    other_hub() says whether that is another hub's work."""
+    global run_line, stop_turn, elsewhere, _beating
+    run_line, stop_turn, elsewhere = run, stop_it, other_hub
+    if elsewhere():
         return
     settle()
     for ended in (busy.ended, liveturns.ended):

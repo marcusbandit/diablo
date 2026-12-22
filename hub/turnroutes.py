@@ -5,7 +5,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from . import lineup, liveturns, standby
+from . import lineup, liveturns
 
 
 class LineIn(BaseModel):
@@ -54,7 +54,7 @@ def router(require_token, for_desk):
     @routes.get("/queue")
     async def queue(section: str = "", caller: dict = Depends(require_token)):
         # A standby holds a copy of lines that only the main hub runs.
-        return for_desk(caller, {"lines": [] if standby.is_standby() else lineup.listing(section or None)})
+        return for_desk(caller, {"lines": [] if lineup.elsewhere() else lineup.listing(section or None)})
 
     @routes.post("/queue")
     async def send(body: LineIn, caller: dict = Depends(require_token)):
