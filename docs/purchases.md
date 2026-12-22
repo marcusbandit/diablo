@@ -75,7 +75,7 @@ from there on it is code on the browser's machine that reads and presses.
   button or link that pays, a field for a card, or a word about a payment that was declined or still waits has not said thanks.
 - **His turn.** The security code, the bank's approval, a captcha, another total, or anything that is not understood after the press hands the page to him with
   a card. After his answer the page is read once more. He did not pay only when it is still the very page he said yes to, nobody pressed anything on
-  it, sent it or went into a card frame there, and he answered the card. A total he accepted there himself is what counts against his caps.
+  it, sent it or went into a card frame there, and he answered the card with Not now. A total he accepted there himself is what counts against his caps.
 - **Unclear.** An order that nobody can tell the end of, also after the hub went down in the middle of it, is marked so, counts against his caps, stands in
   `purchase_status` and is never tried again.
 

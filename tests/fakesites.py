@@ -162,6 +162,7 @@ TILLS = {
     "fern.example.org/on-hold": SUM + "<form method=post action=/held><button>Place order</button></form>",
     "fern.example.org/held-page": "<h1>Thank you for your order</h1><p>Order number: FE-2231</p><p>Your payment was declined</p>",
     "fern.example.org/unpaid": SUM + "<form method=post action=/not-paid><button>Place order</button></form>",
+    "fern.example.org/pay-now": SUM + "<form method=post action=/not-paid><button>Pay now</button></form>",
     "fern.example.org/unpaid-page": "<h1>Thank you for your order</h1><p>Order number: FE-2231</p><a href=/later>Pay now</a>",
     "fern.example.org/helps": SUM + "<form method=post action=/helped><button>Place order</button></form>",
     "fern.example.org/helped-page": "<h1>Thank you for your order</h1><p>Order number: FE-2231</p><footer><a href=/help>Ways to pay</a> <a href=/apple>Apple Pay</a></footer>",

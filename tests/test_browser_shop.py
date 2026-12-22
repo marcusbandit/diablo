@@ -108,6 +108,16 @@ class WhatAPageSays(unittest.TestCase):
             (("Fern £20.00", "Total £20.00", "Pickup £0.00", "Home delivery £5.00", "Shipping £0.00"), "Home delivery £5.00"), (("Fern 2 x £10.00 £20.00", "Shipping £5.00", "Total £25.00", "VAT £4.17"), ""),
         ):
             self.assertEqual(till.made(page(*rows))["beyond"], beyond, rows)
+        self.assertEqual(till.made(page("Fern 49 kr", "Mos 101 kr", "Fragt 49 kr", "I alt 150 kr", "Fri fragt i pakkeshop", lang="da"))["beyond"], "Fragt 49 kr")
+        for said in ("Alle priser er ekskl. moms", "Prices exclude VAT", "Hertil kommer fragt", "Shipping calculated at next step", "Alle Preise zzgl. Versandkosten"):
+            self.assertEqual(till.made(page("Total 100,00 kr", lang="da", text=f"Total 100,00 kr\n{said}"))["beyond"], said)
+        for said in ("All prices include VAT", "Priser er inkl. moms"):
+            self.assertEqual(till.made(page("Total 100,00 kr", lang="da", text=f"Total 100,00 kr\n{said}"))["beyond"], "")
+        for lang, rows in (("de", ("Gesamt 100,00 €", "zzgl. MwSt. 19,00 €")), ("da", ("Total 100 kr", "Ekskl. moms 25,00 kr"))):
+            with self.assertRaises(till.Unclear, msg=rows):
+                self.total(*rows, lang=lang)
+        many = till.made(page("Total £90.00", *(f"You save on fern number {n} in a very long clay pot with a saucer £{n}.00 back later" for n in range(31, 36)), "Delivery £4.99"))["beyond"]
+        self.assertTrue(many.startswith("Delivery £4.99"), many)
         shown = [till.made(page("Fern £20.00", "Total £20.00", *more))["digest"] for more in ((), ("Delivery 4.99",))]
         self.assertNotEqual(*shown)
 
@@ -123,6 +133,9 @@ class WhatAPageSays(unittest.TestCase):
         for about in ({"lang": "da", "text": "Total 400 kr\nPriser i SEK"}, {"lang": "sv", "host": "fern.example.dk"}):
             with self.assertRaises(till.Unclear):
                 self.total("Total 400 kr", **about)
+        for rows, about in ((("Total $90.00",), {"text": "Total $90.00\nAll prices are in Canadian dollars"}), (("Total 90 kr",), {"lang": "da", "text": "Total 90 kr\nAlle priser er i svenske kroner"})):
+            with self.assertRaises(till.Unclear, msg=about):
+                self.total(*rows, **about)
         for about in ({"host": "fern.example.ca"}, {"host": "fern.com.au"}, {"lang": "en-NZ"}):
             with self.assertRaises(till.Unclear):
                 self.total("Total $100", **about)
@@ -169,6 +182,8 @@ class WhatAPageSays(unittest.TestCase):
         for text in ("We send the order confirmation to you@example.com", "Payment accepted: Visa, Mastercard", "Ordrebekræftelse", "Order complete", "You will receive an order confirmation when your order is placed", "Your order could not be placed", "Din ordre", "Thank you for your patience"):
             self.assertIsNone(till.bought(page(text=text)), text)
         for text in ("We could not process your payment.","Unfortunately your payment did not go through.","Your bank rejected the payment.","The payment has been cancelled.","Betalingen blev ikke gennemført.","Din betaling gik ikke igennem.","Betaling mangler.","Die Zahlung wurde nicht abgeschlossen.","Payment status: Not paid","Payment required to complete the order.","Approve the payment in your bank app to finish.","Please transfer £24.99 to the account below within 7 days.","Betalingen afventer"):
+            self.assertIsNone(till.bought(page(text=f"Thank you for your order\n{text}")), text)
+        for text in ("Payment status\nDeclined", "Your transaction was declined.", "Insufficient funds.", "Balance due £24.99"):
             self.assertIsNone(till.bought(page(text=f"Thank you for your order\n{text}")), text)
         for text in ("Order number: FE-2231", "Payment method: Visa ending 4242", "Betaling: Kort", "We ship within 2 days"):
             self.assertIsNotNone(till.bought(page(text=f"Thank you for your order\n{text}")), text)
@@ -259,6 +274,7 @@ class InAShop(unittest.IsolatedAsyncioTestCase):
                      "document.body.insertAdjacentHTML('beforeend', '<div id=other>MobilePay</div>'); document.getElementById('other').click()",
                      "document.body.insertAdjacentHTML('beforeend', '<label id=other><input type=radio> MobilePay</label>'); document.getElementById('other').click()",
                      "document.body.insertAdjacentHTML('beforeend', '<div id=other></div>'); other.attachShadow({mode: 'closed'}).innerHTML = '<button>Pay</button>'; other.click()",
+                     "const code = document.querySelector('[name=cvc]'); code.value = '123'; code.dispatchEvent(new Event('input', {bubbles: true}))",
                      "document.querySelector('[name=cvc]').dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, composed: true}))",
                      "document.querySelector('form').addEventListener('submit', each => each.preventDefault()); document.querySelector('form').requestSubmit()",
                      "document.body.insertAdjacentHTML('beforeend', '<iframe srcdoc=\"<input id=n>\"></iframe>'); const frame = document.querySelector('iframe'); frame.focus()"):
@@ -284,7 +300,7 @@ class InAShop(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_thanks_with_something_left_to_pay_is_not_paid(self):
         self.short(3)
-        for address in ("on-hold", "unpaid"):
+        for address in ("on-hold", "unpaid", "pay-now"):
             self.assertEqual((await self.pay(f"http://fern.example.org/{address}"))["state"], "his", address)
 
     async def test_an_ordinary_danish_checkout_is_read(self):

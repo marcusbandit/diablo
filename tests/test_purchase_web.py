@@ -151,6 +151,14 @@ class InAWebShop(Case):
         with flow.store() as data:
             self.assertEqual(flow.spent_today(data), 14100)
 
+    def test_he_says_he_is_done_on_a_page_that_looks_untouched(self):
+        self.paid, self.after = {"state": "his", "why": "no_card", "pressed": False}, {"state": "open"}
+        quote_id, _ = self.buy()
+        questions.choose(questions.pending("main")[0], [handing.DONE], source="app")
+        self.assertIn("Not sure it was ordered", self.tool("purchase_confirm", quote_id=quote_id))
+        with flow.store() as data:
+            self.assertEqual(flow.spent_today(data), 14100)
+
     def test_a_card_that_is_gone_says_nothing_about_paying(self):
         self.paid, self.after = {"state": "his", "why": "card_code", "pressed": False}, {"state": "open"}
         quote_id, _ = self.buy()

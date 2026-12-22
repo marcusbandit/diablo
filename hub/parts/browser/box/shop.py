@@ -80,7 +80,7 @@ PAGE = r"""() => {
   const codes = [], everything = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let node = everything.nextNode(); node && codes.length < 50; node = everything.nextNode()) {
     const parent = node.parentElement;
-    if (/\b(DKK|SEK|NOK|ISK|EUR|USD|GBP|CHF|PLN|CAD|AUD|NZD|SGD|HKD|MXN|TWD|BRL)\b|\b[A-Z]{1,2} ?\$/.test(node.data) && parent && !parent.closest('script,style,noscript,template,select,option,[role=option]') && seen(parent)) codes.push(node.data.slice(0, 300));
+    if (/\b(DKK|SEK|NOK|ISK|EUR|USD|GBP|CHF|PLN|CAD|AUD|NZD|SGD|HKD|MXN|TWD|BRL)\b|\b[A-Z]{1,2} ?\$|\b(dollar|peso|kron|crown)/i.test(node.data) && parent && !parent.closest('script,style,noscript,template,select,option,[role=option]') && seen(parent)) codes.push(node.data.slice(0, 300));
   }
   codes.push(...[...document.querySelectorAll('select')].filter(seen).flatMap(each => [...each.selectedOptions]).concat([...document.querySelectorAll('[role=option][aria-selected=true]')]).map(each => clean(each.textContent).slice(0, 100)));
   const buttons = [...document.querySelectorAll('button,input[type=submit],input[type=image],[role=button],a[href]')].filter(each => seen(each));
@@ -105,6 +105,7 @@ HOLD = r"""() => {
   document.addEventListener('submit', used, true);
   const writes = each => { const at = each.composedPath()[0]; return at.tagName === 'TEXTAREA' || at.tagName === 'INPUT' && !/^(submit|image|button|radio|checkbox|reset|file)$/.test(at.type); };
   window.addEventListener('click', each => { if (!writes(each)) used(); }, true);
+  window.addEventListener('input', used, true);
   window.addEventListener('keydown', each => { if (each.key === 'Enter') used(); }, true);
   window.addEventListener('blur', () => { if (document.activeElement && document.activeElement.tagName === 'IFRAME') used(); });
 }"""
@@ -162,13 +163,17 @@ class Shopper:
         return {**found, "site": self.shop(page["host"]), "at": page["host"]}, button, page
 
     @staticmethod
-    def thanks(page, before=()):
+    def thanks(page, before=(), links=()):
         """The number of an order that went through, empty for one without a number, else None. A page where something can still be paid has not said so."""
-        return None if page["card"] or any(pays(each) or STILL.search(each["name"]) and each["name"] not in before for each in page["buttons"]) else till.bought(page, before)
+        return None if page["card"] or any(pays(each) or STILL.search(each["name"]) and not (each["link"] and each["name"] in links) for each in page["buttons"]) else till.bought(page, before)
 
     async def read(self):
         found, _, _ = await self._made()
         return found
+
+    def before(self, page):
+        """Keeps what the page says and links to before the press, to tell what is new after it."""
+        self.tab.before, self.tab.links = till.spoken(page), {each["name"] for each in page["buttons"] if each["link"]}
 
     async def press(self, button):
         handle = (await self.tab.page.evaluate_handle("at => window.__buttons[at]", button["at"])).as_element()
@@ -195,7 +200,7 @@ class Shopper:
                 if place in places:
                     return self.his("stuck")
                 places.add(place)
-                self.tab.before = till.spoken(page)
+                self.before(page)
                 card = await self.typist.pay_with_card(found["site"])
                 if card.get("why") or card["code"]:
                     if not pressed:
@@ -207,7 +212,7 @@ class Shopper:
                     again, button, page = await self._made()
                     if again["digest"] != found["digest"]:
                         raise Unclear("changed")
-                self.tab.before = till.spoken(page)
+                self.before(page)
                 self.tab.pressed = True
             except (Unclear, vault.Refused) as unclear:
                 if not pressed:
@@ -248,7 +253,7 @@ class Shopper:
             await asyncio.sleep(EACH_S)
             with contextlib.suppress(Error):
                 page = await self.page()
-                order = self.thanks(page, self.tab.before)
+                order = self.thanks(page, self.tab.before, self.tab.links)
                 if order is not None:
                     return {"state": "paid", "order": order}
                 if any(BANK.search(frame.url) for frame in self.tab.page.frames[:30]):
@@ -268,7 +273,7 @@ class Shopper:
         """How the page stands after he had it: "paid" with the number of the order, "open" when it is still the very page he said yes to and
         nobody pressed the button on it, else "unclear"."""
         page = await self.page()
-        order = self.thanks(page, self.tab.before)
+        order = self.thanks(page, self.tab.before, self.tab.links)
         if order is not None:
             return {"state": "paid", "order": order}
         if self.tab.pressed or not self.tab.due or not await self.tab.page.evaluate("window.__his === true && window.__used === false && !(document.activeElement && document.activeElement.tagName === 'IFRAME')"):

@@ -67,8 +67,9 @@ def waits():
 
 
 def states(conv):
-    """How the cards stand that handed him the page of this conversation and are not dealt with yet."""
-    return {(questions.get(hand["question"]) or {}).get("state") or "gone" for hand in store.hands(conv)}
+    """How the cards stand that handed him the page of this conversation and are not dealt with yet: "left" for one he said not now to."""
+    found = [questions.get(hand["question"]) or {} for hand in store.hands(conv)]
+    return {"left" if (each.get("answer") or {}).get("choices") == [NOT_NOW] else each.get("state") or "gone" for each in found}
 
 
 def back(conv):

@@ -88,7 +88,7 @@ class Tab:
         self.status = 0
         self.answer = None
         self.wheel = None
-        self.shop, self.before, self.pressed, self.due = "", set(), False, None
+        self.shop, self.before, self.links, self.pressed, self.due = "", set(), set(), False, None
         self.watch(page)
 
     def watch(self, page):
