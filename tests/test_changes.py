@@ -15,7 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import httpx
 from fastapi.testclient import TestClient
 
-from hub import artifacts, changes, db, devices, duty, history, historytables, server
+from hub import changes, db, devices, duty, history, historytables, server
+from hub.parts.artifacts import artifacts
 from hub.parts.standby import standby
 from hub.parts.health import store as healthstore
 

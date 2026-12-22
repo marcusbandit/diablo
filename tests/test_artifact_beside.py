@@ -11,7 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_replies import ReplyCase
 
-from hub import artifacts, context, db, hisline, personas, server
+from hub import context, db, hisline, parts, personas, server
+from hub.parts.artifacts import artifacts
 
 PAGE = "<h1>Tea timer</h1>\n<script>start()</script>"
 
@@ -80,6 +81,13 @@ class TestBeside(ReplyCase):
         self.assertIn('likes: "Tea"', again.call_args.kwargs["notes"][-1])
         response, edited = self.chat("Make it green", client_id="c2", edits=first.json()["user_id"])
         self.assertIn(self.id, edited.call_args.kwargs["notes"][-1])
+        self.assertEqual(db.get_message(response.json()["user_id"])["meta"]["about"]["id"], self.id)
+
+    def test_an_edit_keeps_the_link_while_the_part_is_off(self):
+        first, _ = self.chat("Make it blue", client_id="c1", artifact={"id": self.id})
+        with mock.patch.object(parts, "running", lambda part: part != "artifacts"):
+            response, edited = self.chat("Make it green", client_id="c2", edits=first.json()["user_id"])
+        self.assertNotIn(self.id, str(edited.call_args.kwargs["notes"]))
         self.assertEqual(db.get_message(response.json()["user_id"])["meta"]["about"]["id"], self.id)
 
     def test_marked_text_in_a_document_is_his(self):
