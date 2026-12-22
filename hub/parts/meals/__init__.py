@@ -1,4 +1,5 @@
 from ...part import Loop, Part
+from .settings import SETTINGS
 from .tools import TOOLS
 
 PART = Part(
@@ -10,4 +11,5 @@ PART = Part(
     packs=("food",),
     loops=(Loop("meal sorter"),),
     used=("meals",),
+    settings=SETTINGS,
 )

@@ -30,7 +30,7 @@ LEFT = {
     "modules in an import cycle": 108,
     "files outside their part": 89,
     "tool names in the core": 165,
-    "setting keys in the core": 38,
+    "setting keys in the core": 29,
     "tables in the core": 21,
     "routes in the core": 23,
     "rooms and panels in the core": 59,
@@ -41,7 +41,7 @@ DUMMY = {
 from ...part import Loop, Part, Tool
 
 TOOLS = (Tool(name="kettle_boil", run=".tool:boil", label="the kettle", private=False, locked=True, loaded=0),)
-PART = Part(id="kettle", title="Kettle", tools=TOOLS, settings={"kettle.cups": "2"}, tables=".store:TABLES", upgrade=".store:upgrade",
+PART = Part(id="kettle", title="Kettle", tools=TOOLS, settings={"kettle.cups": lambda: "2"}, tables=".store:TABLES", upgrade=".store:upgrade",
             routes=".routes:router", open_routes=".routes:opened",
             loops=(Loop("kettle watch", ".watch:run"), Loop("kettle mirror", ".watch:mirror", where="standby")))
 ''',
@@ -234,7 +234,7 @@ def left():
         "modules in an import cycle": sum(len(knot) for knot in knots(found, ties)),
         "files outside their part": sum(1 for name in found if owner(name) and not name.startswith("parts.")),
         "tool names in the core": held(word(tool) for tool in feature_tools()),
-        "setting keys in the core": held(word(key) for key in prefixes),
+        "setting keys in the core": 29held(word(key) for key in prefixes),
         "tables in the core": held(rf"(?i:from|into|update|join|table|exists|on) {table}\b" for listed in partmap.TABLES.values() for table in listed.split()),
         "routes in the core": held(re.escape(route) + r"(?![\w-])" for listed in partmap.ROUTES.values() for route in listed.split()),
         "rooms and panels in the core": held(rf"^{name}$" for part in parts.PARTS for name in (*part.rooms, *part.modules)),

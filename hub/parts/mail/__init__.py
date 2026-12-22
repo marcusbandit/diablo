@@ -1,4 +1,5 @@
 from ...part import Loop, Part, check, program
+from .settings import SETTINGS
 from .tools import TOOLS
 
 
@@ -21,5 +22,6 @@ PART = Part(
     packs=("mail",),
     loops=(Loop("mailbox"), Loop("mail news")),
     switch="DIABLO_MAIL",
+    settings=SETTINGS,
     doc="docs/mail.md",
 )

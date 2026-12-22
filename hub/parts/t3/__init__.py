@@ -1,4 +1,5 @@
 from ...part import Loop, Part, any_of, setting, t3
+from .settings import SETTINGS
 from .tools import TOOLS
 
 PART = Part(
@@ -12,5 +13,6 @@ PART = Part(
     packs=("t3", "t3-*"),
     loops=(Loop("T3 links"), Loop("T3 watches"), Loop("T3 threads")),
     rooms=("projects",),
+    settings=SETTINGS,
     doc="docs/components.md",
 )

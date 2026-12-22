@@ -1,4 +1,5 @@
 from ...part import Loop, Part, setting
+from .settings import SETTINGS
 from .tools import TOOLS
 
 PART = Part(
@@ -13,5 +14,6 @@ PART = Part(
     loops=(Loop("practice"),),
     rooms=("japanese",),
     used=("coach_sessions", "japanese_tries", "japanese_said"),
+    settings=SETTINGS,
     doc="docs/learning.md",
 )

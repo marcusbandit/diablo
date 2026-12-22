@@ -25,7 +25,7 @@ def settings(core):
         twice = (core.keys() | merged.keys()) & part.settings.keys()
         if twice:
             raise ValueError(f"{part.id} declares {', '.join(sorted(twice))}, which the core or another part already has")
-        merged.update(part.settings)
+        merged.update({key: value() if callable(value) else value for key, value in part.settings.items()})
     return merged
 
 

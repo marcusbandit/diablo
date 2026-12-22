@@ -1,4 +1,5 @@
 from ...part import Loop, Part, check
+from .settings import SETTINGS
 from .tools import TOOLS
 
 
@@ -19,5 +20,6 @@ PART = Part(
     ),
     tools=TOOLS,
     loops=(Loop("telegram bot"),),
+    settings=SETTINGS,
     doc="docs/setup.md",
 )

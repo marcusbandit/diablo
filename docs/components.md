@@ -118,7 +118,8 @@ reference, `".file:name"` in the same folder:
         doc="docs/kettle.md",
     )
 
-- `settings` are its keys with their defaults, read with `settings.get`.
+- `settings` are its keys with their defaults, read with `settings.get`. A longer list stands in the
+  folder's `settings.py`. A default the box itself answers, such as a machine's name, is a function.
 - `tables` is its `CREATE TABLE IF NOT EXISTS` SQL. They are made on every hub, also while the part
   is off, so nothing it stored is lost.
 - `upgrade` names a function that gets the open database before that SQL runs, for a table that has

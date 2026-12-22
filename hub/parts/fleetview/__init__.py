@@ -1,4 +1,5 @@
 from ...part import Part, setting
+from .settings import SETTINGS
 from .tools import TOOLS
 
 PART = Part(
@@ -11,4 +12,5 @@ PART = Part(
     modules=("machines",),
     tools=TOOLS,
     packs=("fleet",),
+    settings=SETTINGS,
 )
