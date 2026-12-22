@@ -94,6 +94,7 @@ GET /v1/orders/{number}/runs order_runs require_token
 GET /v1/pair/ask/{ask_id} pair_ask_status open
 GET /v1/pair/status pair_status require_token
 GET /v1/people/chat-images people_chat_images require_token
+GET /v1/permissions list_permissions require_token
 GET /v1/phone/commands phone_command_pending require_token
 GET /v1/phone/commands/{command_id} phone_command_state require_token
 GET /v1/phone/hooks phone_hooks_read require_token
@@ -276,6 +277,7 @@ POST /v1/screen/items/{item_id} screen_item_change require_token
 POST /v1/screen/marks screen_marks require_token
 POST /v1/screen/open screen_open require_token
 POST /v1/screen/text screen_text require_token
+POST /v1/session/hook/{which} hook open
 POST /v1/session/tools tools open
 POST /v1/skills write require_token
 POST /v1/skills/install install require_token
@@ -315,6 +317,7 @@ PUT /v1/coach/settings coach_settings_put require_token
 PUT /v1/connections/{connection_id}/tools gate require_token
 PUT /v1/hooks/{number}/key sign_hook his require_token
 PUT /v1/keys/{service} write_key require_token
+PUT /v1/permissions/{tool} write_permission require_token
 PUT /v1/pictures change require_token
 PUT /v1/pins/{message_id} put_pin require_token
 PUT /v1/profile put_profile require_token

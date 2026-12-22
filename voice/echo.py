@@ -58,6 +58,12 @@ ORIGINS = 50
 ALIGN_S = 1.5
 SEARCH_S = 1.5
 ALIGN_SHARP = 20.0
+# A chime that rang twice fits the mic in two places as well as each other, seconds apart: 10 of 64 replays moved to the
+# wrong one, and at the desk it was 2.5 s off (2026-12-22). So a peak this near to where the clocks or the line up in use
+# put it is taken over one elsewhere, unless that one is this much higher, and one elsewhere is believed only once it is found
+# again in sound that is all new.
+NEAR_S = 0.5
+HIGHER = 2.0
 BAND = (200.0, 3500.0)
 ALIGN_MIN_DB = -65.0
 ALIGN_FAR_DB = -46.0
@@ -220,9 +226,14 @@ class Reference:
 REFERENCE = Reference()
 
 
-def lag(near, far, search, rate=RATE):
+def _near(shift, likely, rate):
+    return np.any([np.abs(shift - place) <= NEAR_S * rate for place in likely], axis=0)
+
+
+def lag(near, far, search, rate=RATE, likely=()):
     """Where near sits in far, by GCC-PHAT over the speech band: the shift s with near[i] lined
-    up on far[i + s], and how sharply it stands out. far is near's length plus 2 * search."""
+    up on far[i + s], and how sharply it stands out. far is near's length plus 2 * search, and likely the shifts it
+    should be near to."""
     n = len(far)
     size = 1 << int(np.ceil(np.log2(2 * n)))
     cross = np.fft.rfft(far, size) * np.conj(np.fft.rfft(near, size))
@@ -231,6 +242,11 @@ def lag(near, far, search, rate=RATE):
     corr = np.fft.irfft(cross, size)[:2 * search + 1]
     best = int(np.argmax(corr))
     spread = float(np.median(np.abs(corr))) + 1e-12
+    if likely:
+        close = np.where(_near(np.arange(len(corr)), likely, rate), corr, 0.0)
+        nearest = int(np.argmax(close))
+        if close[nearest] >= max(corr[best] / HIGHER, ALIGN_SHARP * spread):
+            best = nearest
     return best, float(corr[best]) / spread
 
 
@@ -375,31 +391,34 @@ class Echo:
         clocks = self._clocks()
         if near is None or clocks is None:
             return False
-        guess = int(round(clocks * rate))
-        if self.offset is not None:
-            guess = self.offset - int(round(self.lead_s * rate))
+        guess, lead = int(round(clocks * rate)), int(round(self.lead_s * rate))
         start = end - span + guess - search
         if start + span + 2 * search > self.reference.count:
             start = self.reference.count - span - 2 * search
         far = self.reference.take(start, span + 2 * search)
         if far is None or _db(far) < ALIGN_FAR_DB or _db(near) < ALIGN_MIN_DB:
             return False
-        shift, sharp = lag(near, far, search, rate)
+        used = self.offset
+        likely = [place + end - span - start for place in ([guess] if used is None else [guess, used - lead])]
+        shift, sharp = lag(near, far, search, rate, likely)
         if sharp < ALIGN_SHARP or epoch != self.reference.epoch:
             return False
-        offset = start + shift - (end - span) + int(round(self.lead_s * rate))
+        offset = start + shift - (end - span) + lead
         # A first line up, or one that moved, must be found twice in a row before it is used, RETRY_S apart so a third
-        # of what the second look hears is new.
-        seen, self.seen = self.seen, offset
+        # of what the second look hears is new, and all of it for one far from where it should be. That takes some looks
+        # in a row, which may each find another of the speakers.
+        seen, near_by = self.seen, _near(shift, likely, rate)
+        if seen is None or end < seen[1] or abs(offset - seen[0]) > (MOVE if near_by else LATER_S * rate):
+            seen = offset, end
+        self.seen = seen
         moved = not self._covers(offset)
-        if moved and (seen is None or abs(offset - seen) > MOVE):
+        if moved and end - seen[1] < (1 if near_by else span):
             self.checked_at = None
             return False
         self.checked_at = self.active_s
         if moved:
             log.info("mic lined up with the speakers, %+.0f ms from the clocks (sharpness %.0f)",
-                     (offset - guess) * 1000 / rate if self.offset is None else (offset - self.offset) * 1000 / rate,
-                     sharp)
+                     (offset - lead - guess) * 1000 / rate, sharp)
             if self.offset is not None and self.canceller:
                 self.canceller.reset()
             self.offset = offset

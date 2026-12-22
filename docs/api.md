@@ -740,12 +740,19 @@ to date, so a client that fetches the message later sees the current state.
   `task` and `id` is that question's or task's. A `question` entry carries the question block, also for one a
   newer question pushed aside, which a tap on it brings back. A `needs` event carries the new list on every
   change. Clients count and list this and nothing else (docs/proactive.md, What waits on him).
+- `GET /v1/permissions` lists what each tool that does something may do: `{"parts": [{"id", "title", "tools": [{"name", "title", "gate",
+  "ways"}]}]}`, `gate` one of `allow`, `ask` and `never` and `ways` the ones it can have (hub/permissions.py). A tool that speaks for him, pays,
+  publishes or signs in has no `allow`, and one only the API brain has is not listed. `PUT /v1/permissions/{tool} {"gate"}` changes one and answers the new list. Only a device he
+  approved may; the hub's token gets 403. The event `{"kind": "permissions"}` says one changed.
 - `POST /v1/gate/run {"tool", "arguments", "conv", "guard", "turn", "persona", "message", "workspace"}` with the hub token runs a
   session's call of a tool that needs his yes (hub/gate.py, docs/components.md `does`): `{"text", "failed"}`. Without a yes to
   exactly this call it runs nothing, puts up the card and says so in `text`; with one it runs once.
 - `POST /v1/gate/check {"tool", "arguments", "conv", "guard", "turn"?, "persona"?, "cwd"?}` with the hub token says whether a call may run in
   its session: `{"run", "said"}`. A turn that read text from outside asks it before every change (hub/outside.py), and so does a
   connector that writes to somebody. `cwd` is on the card of a command, and his yes is for that folder. When it may not, a card is up, or the call is left, and `said` is what the brain hears.
+- `POST /v1/session/tools` is the MCP server with the hub's own tools and `POST /v1/session/hook/{rules,outside}` the check
+  before a call, both for a session of the brain with its own key in `X-Diablo-Session` (docs/shell.md). `/v1/gate/check` takes
+  that key too, and no other route does.
 - `POST /v1/questions` with the hub token is how the MCP server's `ask_user` reaches the hub. An
   optional `ttl_s` (60 to 3600) gives the question its own expiry; a purchase's approval card uses it
   so the question runs out with its quote (docs/purchases.md).

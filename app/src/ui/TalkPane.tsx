@@ -530,6 +530,8 @@ export function TalkPane({ band, onBack, section = MAIN, placeholder, header, no
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingHorizontal: SIDE, paddingTop: 0, paddingBottom: space(4), flexGrow: 1, justifyContent: "flex-end", width: "100%", maxWidth: COLUMN, alignSelf: "center", overflow: "hidden" }}
         keyboardShouldPersistTaps="handled"
+        // Android closes its keyboard with back, an iPhone only by scrolling.
+        keyboardDismissMode={Platform.OS === "ios" ? "on-drag" : "none"}
         scrollEventThrottle={32}
         maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
         onScroll={onScroll}

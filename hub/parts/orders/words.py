@@ -150,6 +150,7 @@ TOLD = {
     "trying": "It runs now, and its line comes into the chat by itself.",
 }
 DOING = {
+    "blocked": "{tool} is set to Blocked in Permissions",
     "again": "This was tried already in this run and is not tried twice. If the first try did not say it was done, do not say it is.",
     "no_mail": "mail is switched off",
     "sent": "Sent to {to}.",

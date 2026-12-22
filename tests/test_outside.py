@@ -40,7 +40,9 @@ class Case(unittest.TestCase):
         self.folder = Path(folder.name)
         db.init(str(self.folder / "diablo.db"))
         DONE.clear()
+        was = sys.modules.get("tests.test_outside")
         sys.modules["tests.test_outside"] = sys.modules[__name__]
+        self.addCleanup(sys.modules.__setitem__ if was else sys.modules.pop, "tests.test_outside", was)
         self.asked = []
         self.says = {"asked": "no", "asked_confidence": 0.95}
         self.patch(lockguard, "STATE", self.folder)

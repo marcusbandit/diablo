@@ -71,6 +71,14 @@ class InAWebShop(Case):
         self.quote()
         self.assertEqual([each["header"] for each in (self.quote()[1], *questions.pending("main"))], ["Buy it?"] * (1 + len(questions.pending("main"))))
 
+    def test_what_he_blocked_does_not_ask_him(self):
+        from hub import permissions
+
+        permissions.choose("purchase_quote", "never")
+        self.addCleanup(permissions.choose, "purchase_quote", "allow")
+        self.assertIn("Blocked", self.tool("purchase_quote", provider="web"))
+        self.assertEqual(questions.pending("main"), [])
+
     def test_a_no_pays_nothing(self):
         self.assertIn("he did not say yes", self.buy(1)[1])
         self.assertNotIn("pay", self.how())

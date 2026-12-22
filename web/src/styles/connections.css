@@ -95,7 +95,8 @@
   top: 11px;
 }
 
-.link-gate[data-gate="blocked"] .input {
+.link-gate[data-gate="blocked"] .input,
+.link-gate[data-gate="never"] .input {
   color: var(--muted);
 }
 
