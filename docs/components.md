@@ -163,6 +163,7 @@ reference, `".file:name"` in the same folder:
   - `screen event`, `(event)`: reads each event before it goes out and gives it back, with what is on his desktop now.
   - `at desk`, `(now)`, and `phone report`, `(wait)`: whether he is at his desk, and where his phone is.
   - `room now`, `(read)`: the room in a line, as it is when `read` is true and else only as it was read just before.
+  - `step <tool>`, `(arguments)`: what a call of that tool does, for its step on his screen.
   - `touched <tool>`, `(arguments)`, `card <tool>`, `(arguments, result)`, and `drawing <tool>`, `(arguments)`: after a call of
     that tool, what "it" means in his next line, the card the chat shows, and a drawing for a client that shows them.
   - `new thread line`, `(text)`: what a line that asks for a new work thread says, or None.

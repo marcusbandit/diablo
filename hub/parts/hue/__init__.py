@@ -15,6 +15,7 @@ PART = Part(
     quick=".quick:QUICK",
     hooks={
         "room now": ".quick:room",
+        "step hue_light": ".quick:step",
         "touched hue_light": ".quick:slot",
         "card hue_light": ".quick:shown",
     },

@@ -422,23 +422,11 @@ def refresh_panels(turn):
         events.publish({"kind": "panel", "modules": list(dict.fromkeys(turn.modules + ["today"]))})
 
 
-def light_detail(arguments):
-    parts = [str(arguments.get("action") or "on"), str(arguments.get("target") or "all")]
-    if arguments.get("brightness") not in (None, ""):
-        parts.append(f"{arguments['brightness']}%")
-    for key in ("color", "temperature"):
-        if arguments.get(key):
-            parts.append(str(arguments[key]))
-    return " ".join(parts)
-
-
 def step_label(name, arguments):
     short = name.split("__")[-1] if name.startswith("mcp__") else name
     server = name.split("__")[1] if name.startswith("mcp__") and name.count("__") >= 2 else ""
-    if short == "hue_light" and isinstance(arguments, dict):
-        return f"hue_light: {light_detail(arguments)}"
-    detail = ""
-    for key in ("title", "command", "query", "description", "url", "pattern", "file_path", "action", "text"):
+    detail = parts.ask(f"step {short}", arguments) or ""
+    for key in () if detail else ("title", "command", "query", "description", "url", "pattern", "file_path", "action", "text"):
         value = arguments.get(key) if isinstance(arguments, dict) else None
         if value:
             detail = " ".join(str(value).split())[:90]

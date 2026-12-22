@@ -79,6 +79,19 @@ def slot(arguments):
     return "all" if wanted in ("all", "everything", "the room") else hue.TARGETS.get(wanted, "all")
 
 
+def step(arguments):
+    """What a hue_light call does, for its step on his screen."""
+    if not isinstance(arguments, dict):
+        return ""
+    parts = [str(arguments.get("action") or "on"), str(arguments.get("target") or "all")]
+    if arguments.get("brightness") not in (None, ""):
+        parts.append(f"{arguments['brightness']}%")
+    for key in ("color", "temperature"):
+        if arguments.get(key):
+            parts.append(str(arguments[key]))
+    return " ".join(parts)
+
+
 def shown(arguments, result=""):
     """The lamps as a card in the chat after a hue_light call."""
     if "refused" in result or "did not answer" in result:
