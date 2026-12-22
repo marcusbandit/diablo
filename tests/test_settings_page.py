@@ -123,6 +123,17 @@ class TestKeys(Case):
         self.assertNotIn("workshop", [row.id for row in brainlist.providers()])
         self.assertEqual(settings.get("provider.workshop.api_key"), "")
 
+    def test_a_new_server_never_takes_the_place_of_another(self):
+        self.call("PUT", "/v1/keys/default", key=KEY)
+        self.service.good = ("",)
+        self.call("PUT", "/v1/keys/3090-box", address="http://models.example.com:8000/v1", new=True)
+        before = settings.get_all()
+        for taken in ("default", "ollama", "openai", "claude", "fish", "3090-box"):
+            self.call("PUT", f"/v1/keys/{taken}", 409, address="http://other.example.com/v1", new=True)
+        self.assertEqual(settings.get_all(), before)
+        self.call("DELETE", "/v1/keys/3090-box")
+        self.call("PUT", "/v1/keys/3090-box", address="http://models.example.com:8000/v1", new=True)
+
     def test_a_server_that_needs_no_key(self):
         self.service.good = ("",)
         self.call("PUT", "/v1/keys/workshop", address="http://models.example.com:8000/v1")

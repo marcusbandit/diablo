@@ -17,7 +17,7 @@ from .brainlist import Problem
 logger = logging.getLogger(__name__)
 
 TIMEOUT_S = 15
-NEW_ID = re.compile(r"^[a-z][a-z0-9-]{1,23}$")
+NEW_ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,23}$")
 CARTESIA_VERSION = usage.CARTESIA_VERSION
 
 
@@ -164,11 +164,15 @@ def _provider(sid, address):
     return brainlist.Provider(sid, sid.capitalize(), keyless=True)
 
 
+def _ids():
+    """Every provider the hub knows, listed or not."""
+    stored = {match[1] for row in settings.stored() if row["value"] and (match := brainlist.STORED_RE.match(row["key"]))}
+    return {llm.DEFAULT_PROVIDER, *(each.id for each in brainlist.PROVIDERS), *stored}
+
+
 def _at(address, but):
     """The name of another provider at this address, or empty."""
-    stored = {match[1] for row in settings.stored() if (match := brainlist.STORED_RE.match(row["key"]))}
-    ids = {llm.DEFAULT_PROVIDER, *(each.id for each in brainlist.PROVIDERS), *stored} - {but}
-    found = next((pid for pid in sorted(ids) if brainlist._address(pid) == address), "")
+    found = next((pid for pid in sorted(_ids() - {but}) if brainlist._address(pid) == address), "")
     return next((row.name for row in brainlist.providers() if row.id == found), found)
 
 
@@ -215,8 +219,11 @@ def _save_service(service, key, address):
     return {service.key: key, **dict(service.also)}, same
 
 
-def save(sid, key="", address=""):
-    """Checks a key, and an address when one comes with it, against the service and stores them. Answers listing()."""
+def save(sid, key="", address="", new=False):
+    """Checks a key, and an address when one comes with it, against the service and stores them. Answers listing().
+    With new it only ever adds: a name something already has is refused, so a new server cannot take its place."""
+    if new and (sid in _ids() or sid == brainlist.CLAUDE or _service(sid)):
+        raise Problem(409, "That name is already taken.")
     key = _checked_key(key)
     service = _service(sid)
     writes, same = _save_service(service, key, address) if service else _save_provider(sid, key, address)
