@@ -60,19 +60,20 @@ DIPS_MAX = 2
 SPOKEN_S = 0.5
 
 
-BARS = ((0.0, 0.34, 0.10), (0.7, 0.34, 0.18), (1.1, 0.36, 0.20), (1.5, 0.38, 0.25))
-SURE = 0.42
+BARS = ((0.0, 0.40, 0.10), (0.7, 0.42, 0.18), (1.1, 0.45, 0.20), (1.5, 0.50, 0.25))
+SURE = 0.45
 STOP_BAR = 0.28
 STOP_S = 0.9
 AGAIN_S = 6.0
 
 
 def whose(score, spoken_s, sure=False):
-    """HIS, OTHER or None for a score on this many seconds of speech: the shorter it is, the less is sure."""
+    """HIS, OTHER or None for a score on this many seconds of speech. The more there is the higher the owner comes out, and
+    a voice much like the owner's hardly does, so the bar rises with it."""
     if score is None:
         return None
     his, other = next((his, other) for least, his, other in reversed(BARS) if spoken_s >= least)
-    return HIS if score >= (SURE if sure else his) else OTHER if score < other else None
+    return HIS if score >= (max(SURE, his) if sure else his) else OTHER if score < other else None
 
 
 def level_db(audio):
@@ -81,17 +82,18 @@ def level_db(audio):
 
 class Answer:
     """What a look at the speech so far came to. voice is HIS, OTHER or None when it cannot be told, both the score of
-    it together with what was said just before."""
+    a stop together with the one just before."""
 
     def __init__(self, voice=None, score=None, text="", upto=0.0, both=None):
         self.voice, self.score, self.text, self.upto, self.both = voice, score, text, upto, both
 
 
 class Before:
-    """What was said in a dip nothing came of: it may be the first half of what he says next. bare when it was a stop."""
+    """A word like "stop" that nothing came of because it could not be told whose it was: the speech of it, voiced, counts
+    when it is said again. Nothing else is kept, so a "yeah" of his never lends somebody else his voice."""
 
-    def __init__(self, at, voiced, spoken_s, bare):
-        self.at, self.voiced, self.spoken_s, self.bare = at, voiced, spoken_s, bare
+    def __init__(self, at, voiced):
+        self.at, self.voiced = at, voiced
 
 
 class Threaded:
@@ -132,7 +134,7 @@ class Watch:
         self.looks = looks or Threaded()
         self.lately = {} if lately is None else lately
         self.wary = None
-        self.off = False
+        self.off = self.ended = False
         self.before = None
         self.dips = self.others = 0
         self.why = ""
@@ -168,6 +170,7 @@ class Watch:
     def _forget(self):
         self.vad.reset()
         self.rest = self.rest[:0]
+        self.before = None
         self.kept.clear()
         self._listen()
 
@@ -280,11 +283,9 @@ class Watch:
         if self.away():
             return Answer(OTHER, None, "", at)
         score = self.voice(voiced[-int(VOICE_S * RATE):])
-        voice, both = whose(score, spoken_s, sure=self.wary), None
-        if before is not None and voice != HIS:
-            both = self.voice(np.concatenate([before.voiced, voiced])[-int(VOICE_S * RATE):])
-            voice = HIS if whose(both, before.spoken_s + spoken_s, sure=self.wary) == HIS else voice
-        return Answer(voice, score, self.read(clip) if voice != OTHER else "", at, both if before is not None and before.bare else None)
+        voice = whose(score, spoken_s, sure=self.wary)
+        both = self.voice(np.concatenate([before.voiced, voiced])[-int(VOICE_S * RATE):]) if before is not None and voice is None else None
+        return Answer(voice, score, self.read(clip) if voice != OTHER else "", at, both)
 
     def _judge(self, answer):
         if answer.voice == OTHER:
@@ -316,8 +317,8 @@ class Watch:
     def _go_on(self, why):
         self.why = why
         self.dips += 1
-        self.before = Before(self.began, self.voiced, self.heard_s, self._bare(self.last)) if why in ("nothing said", "undecided") and self.heard_s else None
-        self.wary = self.wary or self.dips >= DIPS_MAX or self._still(why)
+        self.before = Before(self.began, self.voiced) if self._bare(self.last) and self.last.voice is None else None
+        self.wary = self.wary or self.ended or self.dips >= DIPS_MAX or self._still(why)
         self._listen()
         return GO_ON
 
@@ -336,7 +337,8 @@ class Watch:
         return self.his() or late < OPEN_S and (self.busy or lately >= START)
 
     def after(self):
-        """The reply is over: from here on only what is surely the owner's counts."""
+        """The reply is over: from here on only what is surely the owner's counts, after the dip he may be in."""
+        self.ended = True
         if self.hushed_at is None:
             self.wary = True
 

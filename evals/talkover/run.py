@@ -2,9 +2,10 @@
 
 A cut-in is the owner starting to talk at some moment of a reply; it is caught when the reply stops within LATE_S. An
 answer is the same just after one ended. Everything else is a stretch of replies with something else in the room, in
-which any stop, and any answer taken after one, is a false one, as is a stop before the owner has said a word. Every
-scene draws its own room, how loud the speakers are in the mic and how much they distort, how much the mic hisses, where in
-the reply it begins, and when the mic loses a bit of sound, about once a minute, as the desk box does when it is crowded.
+which any stop, and any answer taken after one, is a false one, as is a stop before the owner has said a word, or one for
+somebody else who talks just after the owner said a word. Every scene draws its own room, how loud the speakers are in the
+mic and how much they distort, how much the mic hisses, where in the reply it begins, and when the mic loses a bit of sound,
+about once a minute, as the desk box does when it is crowded.
 """
 
 import collections
@@ -25,6 +26,7 @@ FLOOR_DB = (-66.0, -50.0)
 OVER_HISS_DB = (17.0, 36.0)
 START_S = 0.3
 BEFORE_S = 0.5
+BEGUN_S = 0.2
 GAP_EVERY_S = 60.0
 
 
@@ -102,6 +104,21 @@ def _he_talks(rng, replies, clip, onset_s, at, vad, voice, read, delay, response
         stamp, lead, last = played.leads[-1]
         row.update(score=last.score, lead=lead, said=near[int(max(0.0, at - 0.3) * RATE):int(stamp * RATE)], text=last.text)
     return row
+
+
+def and_then(rng, replies, his, theirs, vad, voice, read, delay, response=None, seconds=12.0):
+    """A word or a "yeah" of the owner's over a reply, and somebody else talking from just after it to 4 s later: how often he
+    stopped on anything they were part of. The owner's word says whose it is and theirs are real words, and no such stop is right."""
+    at = START_S + rng.uniform(0.4, 4.0)
+    near, hiss = np.zeros(int((at + seconds) * RATE), dtype=np.float32), _hiss(rng, his)
+    begin = at + len(his) / RATE + rng.uniform(0.0, 4.0)
+    for clip, start in ((his, at), (theirs, begin)):
+        piece = clip[:max(0, len(near) - int(start * RATE))]
+        near[int(start * RATE):int(start * RATE) + len(piece)] += piece
+    played = replay.play(replies, near, vad, voice, read, speakers_in(rng, replies[0]["audio"], hiss, response), delay, seed=int(rng.integers(1 << 31)),
+                         bend=rng.uniform(*BEND), floor_db=hiss, gaps=_gaps(rng, len(near) / RATE))
+    return {"stops": sum(last.upto > begin + BEGUN_S for _, _, last in played.leads), "dips": sum(what == talkover.HUSH for _, what, _ in played.events),
+            "events": [(round(t - at, 2), what, why) for t, what, why in played.events]}
 
 
 def others(rng, replies, near, vad, voice, read, delay, response=None, media=None):

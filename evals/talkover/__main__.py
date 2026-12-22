@@ -215,6 +215,13 @@ def main(argv=None):
         if rows:
             results.append(row(name, rows))
             print(json.dumps(results[-1]), flush=True)
+    theirs, lent = spoken_by(voices.STRANGERS, voices.LEARNED + voices.SAYS), []
+    for at, clip in enumerate([*backs, *stops] * 2):
+        his, other = (room.at_level(sound, rng.uniform(*LEVEL_DB)) for sound in (clip if args.kept else walls(rng)(clip), walls(rng)(theirs(rng))))
+        lent.append(run.and_then(rng, voices.replies(rng, (voices.HIM, voices.HER)[at % 2]), his, other, *(tools if at < len(backs) or args.kept else given)))
+    results.append({"kind": "a word of his, then somebody else", "tries": len(lent), "stops": sum(each["stops"] for each in lent)})
+    wrong += results[-1]["stops"]
+    print(json.dumps(results[-1]), flush=True)
     among = kinds(args.sounds)
     total = {}
     for at in range(max(len(among), round(args.minutes * 60 / STRETCH_S))):

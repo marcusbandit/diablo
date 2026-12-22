@@ -123,6 +123,13 @@ class TestScenes(unittest.TestCase):
         self.assertEqual(dict(found["why"]), {"somebody else": 1})
         self.assertLess(found["off_guard"], found["seconds"])
 
+    def test_a_stop_for_somebody_else_after_a_word_of_his_is_counted(self):
+        with mock.patch.object(run, "_gaps", return_value=[]):
+            lent = [run.and_then(self.rng, reply(lines=3), np.pad(tone(HIM, 0.5), (0, RATE)), tone(THEM, 3.0), *self.tools) for _ in range(6)]
+            self.assertEqual(sum(each["stops"] for each in lent), 0)
+            self.assertGreater(sum(each["dips"] for each in lent), 6)
+            self.assertGreater(run.and_then(self.rng, reply(lines=3), np.pad(tone(HIM, 0.5), (0, RATE)), tone(HIM, 3.0), *self.tools)["stops"], 0)
+
     def test_every_reply_is_listened_to_by_a_watch_of_its_own(self):
         made = []
 

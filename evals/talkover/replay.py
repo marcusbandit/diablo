@@ -141,7 +141,7 @@ def play(replies, near, vad, voice, read, ir, delay, seconds=None, media=None, m
             continue
         block, cleaned = got
         stamp = (at + STEP) / RATE
-        if over is None and not talking and watch is not None and watch.hushed_at is None and stamp - since >= reply_s:
+        if over is None and not talking and watch is not None and stamp - since >= reply_s:
             watch.after()
             over = stamp + AFTER_S
             player.next_at = over + talkover.OPEN_S + BETWEEN_S
@@ -157,6 +157,8 @@ def play(replies, near, vad, voice, read, ir, delay, seconds=None, media=None, m
             heard[part] += BLOCK / RATE if counts else 0.0
         due = watch.feed(stamp, block) if usable else watch.skip(stamp, block)
         if over is not None:
+            if due == talkover.GO_ON:
+                player.output.go_on()
             if due == talkover.CUT:
                 events.append((round(stamp, 3), ANSWER, watch.why))
                 leads.append((stamp, watch.taken(), watch.last))

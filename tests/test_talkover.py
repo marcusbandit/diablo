@@ -149,14 +149,57 @@ class TestWatch(unittest.TestCase):
         self.assertEqual(self.whats([(1.0, 0), *word, *word], said="Stop.", voice=lambda clip: talkover.STOP_BAR - 0.02), once)
         self.assertEqual(self.whats([(1.0, 0), *word, (talkover.AGAIN_S, 0), *word], said="Stop.", voice=voice), once)
 
-    def test_a_line_begun_in_two_is_judged_as_one(self):
+    def test_a_line_begun_in_two_is_judged_by_its_second_half_alone(self):
         def voice(clip):
             return 0.5 if np.count_nonzero(clip > 0.4) > 0.9 * talkover.RATE else 0.3
 
         events, _ = self.run_on([(1.0, 0), (0.6, HIM), (1.5, 0), (3.0, HIM)], voice=voice)
+        alone, _ = self.run_on([(1.0, 0), (3.0, HIM)], voice=voice)
         self.assertEqual([what for _, what, _ in events], [talkover.HUSH, talkover.GO_ON, talkover.HUSH, talkover.CUT])
-        self.assertLess(events[3][0] - 3.1, 1.3)
-        self.assertGreater(self.run_on([(1.0, 0), (3.0, HIM)], voice=voice)[0][1][0] - 1.0, 1.3)
+        self.assertAlmostEqual(events[3][0] - 3.1, alone[1][0] - 1.0, delta=0.1)
+
+    def mixed(self, his, theirs):
+        """A voice of two people is somewhere between the two, as far as each of them talked."""
+        def voice(clip):
+            him, them = (np.count_nonzero(np.isclose(np.abs(clip), level)) for level in (HIM, THEM))
+            return (his * him + theirs * them) / (np.hypot(him, them) + 1e-9)
+
+        return voice
+
+    def test_a_yeah_of_his_never_lends_somebody_else_his_voice(self):
+        for his in (0.3, 0.36, 0.5, 0.62):
+            for theirs in (0.0, 0.05, 0.12, 0.17):
+                for gap in (0.6, 1.0, 2.0, 4.0):
+                    for first in ("Yeah.", "The"):
+                        said = lambda clip, first=first: "They closed the bridge." if np.any(np.isclose(clip, THEM)) else first
+                        with self.subTest(his=his, theirs=theirs, gap=gap, first=first):
+                            whats = self.whats([(1.0, 0), (0.6, HIM), (gap, 0), (3.0, THEM), (2.0, 0)], said=said, voice=self.mixed(his, theirs))
+                            self.assertNotIn(talkover.CUT, whats)
+
+    def test_only_a_stop_of_an_untold_voice_is_kept_for_what_comes_next(self):
+        for score, said, kept in ((0.27, "Stop.", True), (0.27, "Turn", False), (0.27, "Mm.", False), (0.27, "", False), (0.05, "Stop.", False)):
+            with self.subTest(score=score, said=said):
+                _, watch = self.run_on([(1.0, 0), (0.6, HIM), (1.0, 0)], said=said, voice=lambda clip: score)
+                self.assertEqual(watch.before is not None, kept)
+        watch.before = object()
+        watch.skip(20.0, np.zeros(wake.CHUNK, dtype=np.float32))
+        self.assertIsNone(watch.before)
+
+    def test_a_stop_of_his_does_not_lend_his_voice_to_what_somebody_else_says(self):
+        said = lambda clip: "They closed the bridge." if np.any(np.isclose(clip, THEM)) else "Stop."
+        for gap in (0.6, 1.0, 2.0, 4.0):
+            for theirs in (0.0, 0.12, 0.17):
+                with self.subTest(gap=gap, theirs=theirs):
+                    self.assertNotIn(talkover.CUT, self.whats([(1.0, 0), (0.6, HIM), (gap, 0), (3.0, THEM), (2.0, 0)], said=said, voice=self.mixed(0.27, theirs)))
+
+    def test_a_reply_that_ends_in_a_dip_leaves_him_on_his_guard(self):
+        def voice(clip):
+            return talkover.SURE - 0.01 if np.any(clip > 0.4) else 0.2
+
+        parts = [(1.0, 0), (0.4, COUGH), (1.0, 0), (1.5, HIM), (2.0, 0)]
+        said = lambda clip: "turn the lamp off" if np.any(clip > 0.4) else ""
+        self.assertEqual(self.whats(parts, said=said, voice=voice)[-1], talkover.CUT)
+        self.assertNotIn(talkover.CUT, self.whats(parts, said=said, voice=voice, over_at=1.4))
 
     def test_what_ends_as_he_goes_quiet_does_not_put_him_on_his_guard(self):
         said = {"said": "Stop.", "voice": lambda clip: talkover.STOP_BAR + 0.02 if np.any(clip > 0.4) else 0.05}
@@ -267,12 +310,15 @@ class TestWatch(unittest.TestCase):
         self.assertEqual(np.count_nonzero(np.isclose(clip, THEM)), 0)
 
     def test_the_shorter_it_is_the_less_is_sure(self):
-        self.assertEqual(talkover.whose(0.36, 0.5), talkover.HIS)
-        self.assertIsNone(talkover.whose(0.36, 2.0))
+        self.assertEqual(talkover.whose(0.41, 0.5), talkover.HIS)
+        self.assertIsNone(talkover.whose(0.41, 0.9))
+        self.assertIsNone(talkover.whose(0.48, 2.0))
+        self.assertEqual(talkover.whose(0.51, 2.0), talkover.HIS)
         self.assertIsNone(talkover.whose(0.15, 0.5))
         self.assertEqual(talkover.whose(0.15, 2.0), talkover.OTHER)
-        self.assertEqual(talkover.whose(talkover.SURE - 0.01, 2.0), talkover.HIS)
-        self.assertIsNone(talkover.whose(talkover.SURE - 0.01, 2.0, sure=True))
+        self.assertEqual(talkover.whose(talkover.SURE - 0.01, 0.9), talkover.HIS)
+        self.assertIsNone(talkover.whose(talkover.SURE - 0.01, 0.9, sure=True))
+        self.assertIsNone(talkover.whose(talkover.SURE + 0.01, 2.0, sure=True))
         self.assertIsNone(talkover.whose(None, 2.0))
 
     def test_threaded_looks_hand_the_answer_over_once_and_survive_an_error(self):
