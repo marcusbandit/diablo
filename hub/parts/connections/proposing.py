@@ -1,10 +1,9 @@
 """connection_propose: he suggests a service, and the owner decides on a card."""
 
-import os
 
 import httpx
 
-from ... import devices, owner
+from ... import devices, owner, session
 from ...config import get_config
 
 TOOLS = owner.fill_all([
@@ -30,7 +29,7 @@ TOOLS = owner.fill_all([
 
 def propose(arguments, ctx):
     body = {key: arguments[key] for key in ("name", "url", "command", "why") if arguments.get(key)}
-    turn = {"conv": ctx.conv, "turn": (os.environ.get("DIABLO_TURN") or "") if ctx.brain == "session" else str(ctx.turn or "")}
+    turn = {"conv": ctx.conv, "turn": (session.told("DIABLO_TURN") or "") if ctx.brain == "session" else str(ctx.turn or "")}
     try:
         reply = httpx.post(f"{devices.public_url()}/v1/connections/proposals", json={**body, **turn}, timeout=15,
                            headers={"X-Diablo-Token": str(get_config().get("hub_token") or "")})

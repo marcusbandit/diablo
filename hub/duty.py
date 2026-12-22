@@ -16,6 +16,7 @@ WRITABLE = {
     ("POST", "/v1/act"),
     ("POST", "/v1/speech"),
     ("POST", "/v1/feeling"),
+    ("POST", "/v1/session/tools"),
 }
 
 now = {"state": "mirror"}

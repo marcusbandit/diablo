@@ -25,7 +25,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import lockguard
+from . import lockguard, session
 
 HOUR_S = 3600
 PAGE, SEARCH, GITHUB = "a web page", "a web search", "GitHub"
@@ -220,10 +220,11 @@ def ask_hub(call):
 
     from .config import get_config
 
-    config = get_config()
+    given, config = os.environ.get(session.ENV), get_config()
     url = (os.environ.get("DIABLO_HUB_URL") or str(config.get("hub_url") or "") or f"http://{os.environ.get('DIABLO_HUB_BIND') or '127.0.0.1'}:8755").rstrip("/")
     request = urllib.request.Request(f"{url}/v1/gate/check", data=json.dumps(call).encode(),
-                                     headers={"X-Diablo-Token": str(config.get("hub_token") or ""), "Content-Type": "application/json"})
+                                     headers={**({session.HEADER: given} if given else {"X-Diablo-Token": str(config.get("hub_token") or "")}),
+                                              "Content-Type": "application/json"})
     with urllib.request.urlopen(request, timeout=HOOK_S) as answer:
         verdict = json.load(answer)
     return "" if verdict["run"] is True else str(verdict["said"])

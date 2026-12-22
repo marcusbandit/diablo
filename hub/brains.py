@@ -15,12 +15,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import busy as busy_turns
+from . import session as hubsession
 from . import (
     agent, character, claudeauth, claudecli, claudeusage, context, cues, db, deliver, doors, duty, events, footprint, jev, llm, lockguard, models, outside,
     packs, parts, personas, questions, replycheck, rolling, route, sentences, settings, streamer, talk, threads, turnnotes, usage,
 )
 from . import followup, intro, learn, quick, skillbook, tools
-from .claudecli import effort, executable, mcp_config, part_servers, write_private
+from .claudecli import effort, executable, identity, mcp_config, part_servers, write_private
 from .skillbook import home
 
 logger = logging.getLogger(__name__)
@@ -456,6 +457,7 @@ class ClaudeSession:
         env = footprint.environment(claudeauth.env())
         env["PATH"] = f"{Path.home() / '.local' / 'bin'}:{env.get('PATH', '/usr/bin:/bin')}"
         env.pop("CLAUDECODE", None)
+        env.update(hubsession.environment(identity(self.conv, self.turn_key, self.persona, self.asks)))
         self.stderr.clear()
         self.spent = {}
         self.stray_texts = []
@@ -1230,6 +1232,7 @@ async def run_side(conv, text, images, on_step, decision=None, on_say=None, orig
 
     def clean():
         outside.end(own_guard, under)
+        hubsession.close(own_guard)
         lockguard.turn_path(conv, key).unlink(missing_ok=True)
         lockguard.state_path(lockguard.guard_key(conv, key)).unlink(missing_ok=True)
         (STATE / f"mcp-{own}-{key}.json").unlink(missing_ok=True)

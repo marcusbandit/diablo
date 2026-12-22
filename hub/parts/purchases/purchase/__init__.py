@@ -6,9 +6,8 @@ flow and its rules, hub/parts/purchases/purchase/providers/ the shops.
 
 import asyncio
 import logging
-import os
 
-from .... import loops, owner
+from .... import loops, owner, session
 from . import flow, providers
 from .base import ProviderError
 
@@ -115,7 +114,7 @@ def call(name, arguments, ask=None, look=None, save_task=None, conv=None):
     """ask, look and save_task reach the hub's questions and task cards; conv is the turn's conversation,
     which the approval card is asked in and whose lock state counts."""
     arguments = arguments or {}
-    conv = conv or os.environ.get("DIABLO_CONVERSATION") or "main"
+    conv = conv or session.told("DIABLO_CONVERSATION") or "main"
     ask = ask or _asker(conv)
     try:
         if name == "purchase_search":
