@@ -3053,7 +3053,7 @@
      },
      "kind": {
       "type": "string",
-      "description": "what it starts on, with its filters: mail (from, subject, category, important, name, account); parcel (state, shop, carrier); github.build (repo, workflow); github.review (from, repo, title); github.issue (from, repo, title); t3.thread (state, title); network.device (device, state); chats.message (from, app)"
+      "description": "what it starts on, with its filters: mail (from, subject, category, important, name, account); parcel (state, shop, carrier); github.build (repo, workflow); github.review (from, repo, title); github.issue (from, repo, title); t3.thread (state, title); network.device (device, state); chats.message (from, app); connection.poll (text)"
      },
      "filters": {
       "type": "object",
@@ -3065,6 +3065,10 @@
      "only_if": {
       "type": "string",
       "description": "a condition no filter can say, such as: it is about a parcel. It costs a model call each time, so filters first"
+     },
+     "look": {
+      "type": "object",
+      "description": "only for connection.poll: {tool: the name of a connection tool he always allows that lists things, arguments, every: minutes from 5, key: the field that tells one thing from another, when it is not id or url, changed: true to start on a changed one too}"
      },
      "may": {
       "type": "array",
@@ -3149,6 +3153,9 @@
      },
      "only_if": {
       "type": "string"
+     },
+     "look": {
+      "type": "object"
      },
      "may": {
       "type": "array",
