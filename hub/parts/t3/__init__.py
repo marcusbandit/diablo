@@ -1,4 +1,5 @@
 from ...part import Loop, Part, any_of, setting, t3
+from .tools import TOOLS
 
 PART = Part(
     id="t3",
@@ -7,7 +8,7 @@ PART = Part(
     needs=(
         any_of(t3(), setting("t3.environments"), label="a machine with t3 in DIABLO_FLEET"),
     ),
-    tools=("t3_where", "watch_t3_thread"),
+    tools=TOOLS,
     packs=("t3", "t3-*"),
     loops=(Loop("T3 links"), Loop("T3 watches"), Loop("T3 threads")),
     rooms=("projects",),

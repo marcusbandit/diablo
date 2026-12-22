@@ -1,4 +1,5 @@
 from ...part import Part, component
+from .tools import TOOLS
 
 PART = Part(
     id="parcels",
@@ -8,5 +9,6 @@ PART = Part(
         component("mail"),
     ),
     modules=("parcels",),
+    tools=TOOLS,
     doc="docs/parcels.md",
 )

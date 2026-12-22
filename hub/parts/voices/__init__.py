@@ -1,4 +1,5 @@
 from ...part import Part, check
+from .tools import TOOLS
 
 
 def key():
@@ -14,7 +15,7 @@ PART = Part(
     needs=(
         check("fish key", key, "a Fish Audio key: fish.api_key or FISH_API_KEY"),
     ),
-    tools=("choose_voice", "catalogue_voice"),
+    tools=TOOLS,
     packs=("voice",),
     doc="docs/voice.md",
 )

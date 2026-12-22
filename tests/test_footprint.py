@@ -10,7 +10,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import brains, charter, footprint, lockguard, mcp_server, modules, personas
+from hub import brains, charter, footprint, lockguard, mcp_server, modules, personas, tools
 
 CHARTER_CHARS = 26300
 LOADED_TOOL_CHARS = 15500
@@ -113,7 +113,7 @@ class TestNothingHeNeedsIsGone(unittest.TestCase):
     def test_the_charter_lists_exactly_the_loaded_tools(self):
         line = next(line for line in charter.CHARTER.splitlines() if "quick tools are loaded already" in line)
         said = set(re.findall(r"[a-z0-9]+(?:_[a-z0-9]+)+|\bguests\b|\bnow\b", line.split("already:")[1].split(".")[0]))
-        self.assertEqual(said, set(mcp_server.ALWAYS_LOADED))
+        self.assertEqual(said, set(tools.always_loaded()))
 
     def test_every_tool_the_charter_names_exists(self):
         with mock.patch.object(modules, "module_enabled", return_value=True, create=True):

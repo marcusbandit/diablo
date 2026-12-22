@@ -70,7 +70,7 @@ class Listing(Case):
 
     def test_none_of_them_runs_while_locked(self):
         for name in NAMES:
-            self.assertNotIn(name, lockguard.SAFE_HOUSE)
+            self.assertFalse(lockguard.allowed(name))
             self.assertFalse(lockguard.allowed(name))
             self.assertFalse(lockguard.allowed(f"mcp__diablo__{name}"))
 

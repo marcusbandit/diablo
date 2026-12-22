@@ -10,7 +10,6 @@ from . import mail
 ID = "jorbis"
 TITLE = owner.peer()[:1].upper() + owner.peer()[1:]
 TOOLS = ()
-WRITES = ()
 THREAD = 30
 DECIDED = 6
 TEXT = 700

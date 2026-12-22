@@ -18,7 +18,7 @@ from pathlib import Path
 
 from . import busy as busy_turns
 from . import agent, autowatch, character, charter, claudeauth, claudeusage, coach, context, cues, db, duereminders, events, footprint, hue, japanese, jev, lockguard, models, modules, onscreen, packs, personas, questions, replycheck, rolling, route, sentences, settings, standby, streamer, t3link, threads, upcoming, usage, voicebook
-from . import boot, diagram, followup, intro, learn, showcase, skillbook
+from . import boot, diagram, followup, intro, learn, showcase, skillbook, tools
 
 logger = logging.getLogger(__name__)
 
@@ -368,9 +368,8 @@ def collect_object(turn, name, arguments):
     short = name.rsplit("__", 1)[-1]
     if short == "load_pack":
         turn.packs += packs.named(arguments)
-    module = modules.writer(short)
-    if module is not None:
-        turn.modules.append(module)
+    if tools.refreshes(short):
+        turn.modules.append(tools.refreshes(short))
     if short.endswith("emit_object"):
         if not agent.object_problem(arguments):
             try:

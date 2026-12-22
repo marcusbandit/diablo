@@ -1,4 +1,5 @@
 from ...part import Part, setting
+from .tools import TOOLS
 
 PART = Part(
     id="fleetview",
@@ -8,6 +9,6 @@ PART = Part(
         setting("fleet.url", "DIABLO_FLEET_URL or the fleet.url setting, the fleet viewer's address"),
     ),
     modules=("machines",),
-    tools=("fleet_where", "fleet_power"),
+    tools=TOOLS,
     packs=("fleet",),
 )

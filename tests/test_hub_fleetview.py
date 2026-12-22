@@ -7,7 +7,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import db, fleetview
+from hub import db, fleetview, tools
 
 NOW = 1_800_000_000.0
 
@@ -196,7 +196,7 @@ class TestGuards(unittest.TestCase):
             self.assertEqual(agent._call_tool("phone_status", {}), "the phone has not reported to the hub yet")
         with mock.patch.object(fleetview, "_request", return_value={"ok": True, "detail": "sent"}):
             self.assertEqual(agent._call_tool("fleet_power", {"host": "deskbox", "action": "wake"}), "wake sent to deskbox: sent")
-        names = [tool["function"]["name"] for tool in agent.TOOLS]
+        names = tools.names("api")
         for name in ("phone_status", "fleet_power", "fleet_where"):
             self.assertIn(name, names)
 

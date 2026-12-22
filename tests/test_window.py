@@ -5,7 +5,7 @@ import subprocess
 import unittest
 from unittest import mock
 
-from hub import mcp_server, route
+from hub import mcp_server, route, tools
 from voice import apps, commands, window
 
 
@@ -175,7 +175,7 @@ class TestRouteAndHub(unittest.TestCase):
         self.assertTrue(seen["argv"][-1].startswith("cd code/diablo && "))
         self.assertTrue(seen["argv"][-1].endswith("-m voice.window stage ''"))
         self.assertEqual(mcp_server.window_verb("focus", {}), "say which window to focus")
-        names = {t["name"] for t in mcp_server.EXTRA}
+        names = set(tools.names("session"))
         self.assertTrue({"focus_window", "stage_window"} <= names)
 
 

@@ -1,4 +1,5 @@
 from ...part import Loop, Part, check, program
+from .tools import TOOLS
 
 
 def accounts():
@@ -16,6 +17,7 @@ PART = Part(
         check("mail accounts", accounts, "DIABLO_MAIL_ACCOUNTS or the mail.accounts setting"),
     ),
     modules=("mail",),
+    tools=TOOLS,
     packs=("mail",),
     loops=(Loop("mailbox"), Loop("mail news")),
     switch="DIABLO_MAIL",

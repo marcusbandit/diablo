@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import agent, brains, db, devices, files, server
+from hub import agent, brains, db, devices, files, server, tools
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -222,8 +222,8 @@ class TestNewObjectKinds(FilesCase):
         self.assertEqual(agent.object_problem({"kind": "image", "url": "https://example.com/a.png"}), "")
 
     def test_the_tool_lists_the_new_kinds(self):
-        tool = next(t for t in agent.TOOLS if t["function"]["name"] == "emit_object")
-        kinds = tool["function"]["parameters"]["properties"]["kind"]["enum"]
+        tool = tools.spec("emit_object")
+        kinds = tool["inputSchema"]["properties"]["kind"]["enum"]
         for kind in ("diff", "image", "list"):
             self.assertIn(kind, kinds)
         self.assertIn("items", json.dumps(tool))

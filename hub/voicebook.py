@@ -21,7 +21,7 @@ import re
 import tempfile
 import time
 
-from . import fishaudio, personas, settings
+from . import fishaudio, owner, personas, settings
 
 GENDERS = {personas.DIABLO: "male", personas.MILIM: "female"}
 MOODS = ("sexiest", "calm", "dramatic", "playful", "formal", "warm", "mysterious", "menacing", "soft", "cheerful")
@@ -398,3 +398,43 @@ def add(arguments, persona, get=settings.get, info=None, measure=None, where=Non
     pace = f", pace {entry['speed']}" if entry.get("speed") else ""
     return (f"{'updated' if old else 'added'} {entry['name']} as a {gender} voice, moods: "
             f"{', '.join(entry['moods']) or 'none'}{pace}")
+
+
+TOOLS = owner.fill_all([
+    {
+        "name": "choose_voice",
+        "description": "Pick the voice your next spoken reply goes out in, from the catalogue of Fish voices: male ones are Diablo's, female ones Milim's, and you only pick from your own. Name a mood (sexiest, calm, dramatic, playful, formal and the others listed) or a voice's name or id; \"default\" goes back to the usual voice. On a spoken turn call it before you write the reply, and that reply is said in the voice; on a typed turn it is for his next spoken reply within 15 minutes. The reply after goes back to your default. keep true makes it your default from then on, only when {owner} asks for that. With no mood or voice it lists your voices and their moods.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "mood": {"type": "string", "description": "a mood tag, such as sexiest, calm, dramatic, playful or formal"},
+                "voice": {"type": "string", "description": "a voice's name or Fish id from the catalogue, or default"},
+                "keep": {"type": "boolean", "description": "make it the default voice from now on"},
+            },
+        },
+    },
+    {
+        "name": "catalogue_voice",
+        "description": "Add a Fish Audio voice to the voice catalogue by its id, the 32 hex characters at the end of its fish.audio page (a whole link works too), when {owner} hands you one, or change its gender and moods. gender is male for Diablo's voices and female for Milim's; it defaults to what Fish tags the voice with. moods are short tags like sexiest, calm, dramatic, playful, formal. Its name and languages come from Fish and its pace is measured to 200 words a minute. remove true takes a voice out.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "fish_id": {"type": "string"},
+                "gender": {"type": "string", "enum": ["male", "female"]},
+                "moods": {"type": "array", "items": {"type": "string"}},
+                "name": {"type": "string"},
+                "language": {"type": "string", "description": "language notes, such as \"ja, reads English with an accent\""},
+                "remove": {"type": "boolean"},
+            },
+            "required": ["fish_id"],
+        },
+    },
+])
+
+
+def choose_tool(arguments, ctx):
+    return choose(arguments, ctx.persona, turn=ctx.message if ctx.spoken else None)
+
+
+def add_tool(arguments, ctx):
+    return add(arguments, ctx.persona)

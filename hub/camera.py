@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from . import localenv
+from . import localenv, owner
 
 PORT = 8759
 STATUS_TIMEOUT = 3.0
@@ -268,3 +268,22 @@ def room_camera(action="status"):
     said = {"live": "on and streaming", "starting": "on, starting", "idle": "on, waiting for a viewer",
             "no_camera": "on but unplugged", "failed": "on but its capture failed"}
     return f"the room camera is {said.get(state, state)}"
+
+
+TOOLS = owner.fill_all([
+    {
+        "name": "room_camera",
+        "description": "The camera in {owner}'s room. action off stops it on its box: the device is let go, no frames, no detection, and it stays off through restarts until turned on. on lets it stream again; status says whether it is on. Use it when he asks to turn the camera off or on, or whether it is on.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["on", "off", "status"]},
+            },
+            "required": ["action"],
+        },
+    },
+])
+
+
+def tool(arguments):
+    return room_camera(arguments.get("action", "status"))

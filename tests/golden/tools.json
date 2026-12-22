@@ -245,8 +245,6 @@
    "list_skills"
   ],
   "api": [
-   "guests",
-   "streamer_mode",
    "save_fact",
    "recall_facts",
    "forget_fact",
@@ -340,7 +338,9 @@
    "usage_set_left",
    "self_test",
    "ask_user",
-   "cancel_question"
+   "cancel_question",
+   "guests",
+   "streamer_mode"
   ]
  },
  "loaded": [
@@ -4092,25 +4092,6 @@
     },
     "required": [
      "message"
-    ]
-   }
-  },
-  {
-   "name": "guests",
-   "description": "Guest mode: present true when Alex says guests or friends are over, false when they have left. While guests are over, a spoken order to change how you speak waits.",
-   "inputSchema": {
-    "type": "object",
-    "properties": {
-     "present": {
-      "type": "boolean"
-     },
-     "hours": {
-      "type": "number",
-      "description": "how long it lasts (default 12)"
-     }
-    },
-    "required": [
-     "present"
     ]
    }
   },

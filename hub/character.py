@@ -300,6 +300,26 @@ def hook(conv, stdin=sys.stdin, stderr=sys.stderr):
     return 0
 
 
+TOOLS = owner.fill_all([
+    {
+        "name": "guests",
+        "description": "Guest mode. Call it with present true when {owner} says guests or friends are over, or that someone else is in the room, and with present false when he says they have left. While guests are over, a spoken order to change how you speak or who you are waits; everything else works as usual. It ends by itself after hours (12 by default).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "present": {"type": "boolean", "description": "true: guests are over; false: they have left"},
+                "hours": {"type": "number", "description": "how long guest mode lasts, when he says (default 12)"},
+            },
+            "required": ["present"],
+        },
+    },
+])
+
+
+def guests_tool(arguments, ctx):
+    return guest_order(arguments.get("present", True), arguments.get("hours"), ctx.guard)
+
+
 if __name__ == "__main__":
     if len(sys.argv) >= 3 and sys.argv[1] == "hook":
         sys.exit(hook(sys.argv[2]))

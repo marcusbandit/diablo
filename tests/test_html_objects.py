@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import agent, brains, charter, db, devices, mcp_server, server
+from hub import agent, brains, charter, db, devices, mcp_server, server, tools
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -54,9 +54,9 @@ class TestHtmlObjectRules(unittest.TestCase):
         self.assertEqual(agent.clean_object({"kind": "html", "html": PAGE})["title"], "")
 
     def test_the_tool_schema_offers_the_html_kind(self):
-        tool = next(t["function"] for t in agent.TOOLS if t["function"]["name"] == "emit_object")
-        self.assertIn("html", tool["parameters"]["properties"]["kind"]["enum"])
-        self.assertIn("height", tool["parameters"]["properties"])
+        tool = tools.spec("emit_object")
+        self.assertIn("html", tool["inputSchema"]["properties"]["kind"]["enum"])
+        self.assertIn("height", tool["inputSchema"]["properties"])
         self.assertIn("512 KB", tool["description"])
 
     def test_the_charter_says_when_to_draw_a_page(self):

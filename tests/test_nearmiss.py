@@ -415,7 +415,7 @@ class TestTool(unittest.TestCase):
         from hub import charter, lockguard, personas
 
         self.assertIn("review_wake_clips", [t["name"] for t in self.mcp.EXTRA])
-        self.assertNotIn("review_wake_clips", lockguard.SAFE_HOUSE)
+        self.assertFalse(lockguard.allowed("review_wake_clips"))
         for persona in personas.PERSONAS:
             self.assertIn("review_wake_clips", charter.whole(persona))
 

@@ -207,7 +207,7 @@ class TestMcpServer(Case):
 
     def test_locked_refuses_a_sensitive_tool_and_logs_it(self):
         self.arm("locked")
-        with mock.patch.object(mcp_server.agent, "_call_tool") as house, mock.patch.dict(os.environ, {"DIABLO_CONVERSATION": "main"}):
+        with mock.patch.object(mcp_server.toolcall, "run") as house, mock.patch.dict(os.environ, {"DIABLO_CONVERSATION": "main"}):
             text = self.call("fleet_power", {"machine": "deskbox", "action": "off"})
         house.assert_not_called()
         self.assertTrue(text.startswith("refused: deskbox's screen is locked"))
@@ -215,7 +215,7 @@ class TestMcpServer(Case):
 
     def test_locked_still_allows_lights(self):
         self.arm("locked")
-        with mock.patch.object(mcp_server.agent, "_call_tool", return_value="ok") as house, \
+        with mock.patch.object(mcp_server.toolcall, "run", return_value="ok") as house, \
                 mock.patch.dict(os.environ, {"DIABLO_CONVERSATION": "main"}):
             self.assertEqual(self.call("hue_light", {"action": "off"}), "ok")
         house.assert_called_once()
@@ -223,7 +223,7 @@ class TestMcpServer(Case):
 
     def test_unlocked_allows_everything(self):
         self.arm("unlocked")
-        with mock.patch.object(mcp_server.agent, "_call_tool", return_value="done") as house, \
+        with mock.patch.object(mcp_server.toolcall, "run", return_value="done") as house, \
                 mock.patch.dict(os.environ, {"DIABLO_CONVERSATION": "main"}):
             self.assertEqual(self.call("fleet_power", {"machine": "deskbox", "action": "off"}), "done")
         house.assert_called_once()
@@ -238,13 +238,13 @@ class TestMcpServer(Case):
     def test_a_phone_turn_after_a_locked_voice_turn_is_free_again(self):
         self.arm("locked")
         self.arm("locked", origin="phone app on Google Pixel 10 Pro Fold")
-        with mock.patch.object(mcp_server.agent, "_call_tool", return_value="done"), \
+        with mock.patch.object(mcp_server.toolcall, "run", return_value="done"), \
                 mock.patch.dict(os.environ, {"DIABLO_CONVERSATION": "main"}):
             self.assertEqual(self.call("fleet_power", {"machine": "deskbox", "action": "on"}), "done")
 
     def test_another_conversation_is_not_affected(self):
         self.arm("locked", conv="main")
-        with mock.patch.object(mcp_server.agent, "_call_tool", return_value="done"), \
+        with mock.patch.object(mcp_server.toolcall, "run", return_value="done"), \
                 mock.patch.dict(os.environ, {"DIABLO_CONVERSATION": "web-x"}):
             self.assertEqual(self.call("fleet_power", {"machine": "deskbox", "action": "on"}), "done")
 
