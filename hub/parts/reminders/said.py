@@ -26,7 +26,7 @@ async def carded(line):
     """A short yes or no to the card of a schedule, the way a tap on it is."""
     if not line.plain:
         return None
-    found, choice = await asyncio.to_thread(answering.card_said, line.text, line.to)
+    found, choice = await asyncio.to_thread(answering.card_said, line.text, line.to, room=line.section["id"])
     if found is None or not await line.may_answer(found):
         return None
     try:
