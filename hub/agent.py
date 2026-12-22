@@ -989,6 +989,7 @@ def run_agent(user_text, cfg, brain=None, ctx=None):
                     arguments = {}
                 step = f"{function.get('name', 'tool')}: {json.dumps(arguments)[:120]}"
                 steps.append(step)
+                ctx["acted"] = True
                 if ctx.get("chat"):
                     publish_step(ctx["chat"], step)
                 try:
@@ -1017,5 +1018,6 @@ def run_agent(user_text, cfg, brain=None, ctx=None):
         last = llm.chat(chat, brain=brain)
     except llm.LLMError as error:
         logger.warning("agent run ended in llm error: %s", error)
+        ctx["unreached"] = str(error)[:300] or "the model did not answer"
         return (FALLBACK, objects)
     return (_content(last) or FALLBACK, objects)

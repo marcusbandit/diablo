@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -16,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient
 
-from hub import agent, brains, db, deliver, devices, questions, route, schedules, server, standby
+from hub import agent, brains, closing, db, deliver, devices, questions, route, schedules, server, standby
 from hub.modules import reminders
 
 TOKEN = "test-token"
@@ -211,6 +212,22 @@ class TestRetries(Case):
         self.assertTrue(schedules.unreached(turn("", error="login", auth=True)))
         self.assertFalse(schedules.unreached(turn("The connection timed out, you said?")))
 
+    def test_the_error_a_turn_ends_on_is_no_answer(self):
+        self.answers = [turn(self.DOWN, error=self.DOWN), turn("I will not.", error="I will not.")]
+        self.due()
+        self.assertEqual(self.state()["state"], "retry")
+        self.due("task-5-1-1", number=5)
+        self.assertEqual((self.state("task-5-1-1")["state"], self.state("task-5-1-1")["error"]), ("failed", "I will not."))
+
+    def test_a_fallback_that_reaches_nobody_is_tried_again_unless_work_was_done(self):
+        self.answers = [turn(agent.FALLBACK, unreached="no route"), turn(agent.FALLBACK, unreached="no route", acted=True),
+                        turn(agent.FALLBACK)]
+        self.due()
+        self.assertEqual(self.state()["state"], "retry")
+        for number in (5, 6):
+            self.due(f"task-{number}-1-1", number=number)
+            self.assertEqual((self.state(f"task-{number}-1-1")["state"], self.state(f"task-{number}-1-1")["reply"]), ("failed", ""))
+
     def test_the_next_occurrence_takes_the_place_of_a_retry(self):
         self.answers = [turn("", error=self.DOWN)]
         self.due()
@@ -288,9 +305,41 @@ class TestRestart(Case):
         self.assertEqual((self.state("task-4-1-1")["state"], self.state("task-4-1-1")["error"]), ("failed", schedules.CUT_OFF))
 
     def test_one_from_two_days_ago_is_left_alone(self):
-        self.left(due=time.time() - 2 * 86400)
+        self.left(started=time.time() - 2 * 86400)
         self.later()
         self.assertEqual(self.asked, [])
+
+    def test_a_late_run_cut_off_moments_ago_is_taken_up(self):
+        self.left(due=time.time() - 2 * 86400, started=time.time() - 20)
+        self.later()
+        self.assertEqual(self.state("task-4-1-1")["state"], "done")
+
+    def test_a_hub_that_stops_leaves_its_runs_for_the_next_start(self):
+        self.addCleanup(closing.reset)
+
+        async def stopped(end):
+            closing.begin()
+            if isinstance(end, Exception):
+                raise end
+            return end
+
+        for number, end in ((4, turn("", error="claude exited with code -15")), (5, RuntimeError("no process"))):
+            closing.reset()
+            client_id = f"task-{number}-1-1"
+            self.answers = [lambda end=end: stopped(end)]
+            self.due(client_id, number=number)
+            self.assertEqual(self.state(client_id)["state"], "running")
+            self.later()
+            self.assertEqual(self.state(client_id)["state"], "running")
+            closing.reset()
+            self.later()
+            self.assertEqual((self.state(client_id)["state"], self.asked[-1]["notes"][-1]), ("done", schedules.RESUMED))
+        self.assertEqual([role for role, _ in self.room()], ["user", "assistant"] * 2)
+
+    def test_his_line_is_never_said_twice(self):
+        self.left(said=None)
+        self.later()
+        self.assertEqual(self.room(), [("user", "Sort the notes"), ("assistant", "Sorted.")])
 
     def test_one_already_answered_is_only_closed(self):
         self.left()
@@ -390,6 +439,86 @@ class TestSchedules(Service):
         self.client.post(f"/v1/schedules/{made['id']}/pause")
         self.assertEqual((self.state(client_id)["state"], self.state(client_id)["error"]), ("did_not_run", "it was paused"))
 
+    def test_a_run_that_has_started_is_not_called_off_by_a_pause(self):
+        made = self.add()
+        client_id = f"task-{made['id']}-1-1"
+        self.answers = [turn("", error="overloaded")]
+        self.due(client_id, number=made["id"])
+        held = schedules._runs("client_id = ?", (client_id,))
+        schedules._set_run(client_id, state="running")
+        with mock.patch.object(schedules, "_runs", return_value=held):
+            schedules.act(made["id"], "pause")
+        self.assertEqual(self.state(client_id)["state"], "running")
+
+    def tried_by_the_service(self, number):
+        """The service claimed an occurrence and could not hand it to the hub. Its client id."""
+        self.python(f"""
+store.conn.execute("UPDATE reminders SET next_due = ? WHERE id = {number}", ((now - timedelta(minutes=2)).timestamp(),))
+each, = store.claim_due(now)
+store.begin_attempt(each, now)
+store.mark_retry(each, "the hub did not answer", now.timestamp() + 60)
+""")
+        schedules.sync()
+        run, = [each for each in schedules.history() if each["schedule"] == number]
+        self.assertEqual(run["state"], "retry")
+        return run["id"]
+
+    def test_what_the_service_could_not_hand_over_still_runs_when_it_comes(self):
+        made = self.add()
+        client_id = self.tried_by_the_service(made["id"])
+        self.assertTrue(self.due(client_id, number=made["id"]))
+        self.assertFalse(self.due(client_id, number=made["id"]))
+        schedules.sync()
+        self.assertEqual((self.state(client_id)["state"], self.state(client_id)["reply"], len(self.asked)), ("done", "Sorted.", 1))
+
+    def test_what_the_service_still_tried_is_closed_with_its_schedule(self):
+        made = self.add()
+        client_id = self.tried_by_the_service(made["id"])
+        self.client.delete(f"/v1/schedules/{made['id']}")
+        self.assertEqual((self.state(client_id)["state"], self.state(client_id)["next_try"]), ("did_not_run", None))
+
+    def test_two_changes_at_once_are_both_kept(self):
+        made = self.add()
+        changes = [threading.Thread(target=schedules.edit, args=(made["id"],), kwargs=each)
+                   for each in ({"notify": True}, {"model": "claude-opus-5-6"})]
+        for each in changes:
+            each.start()
+        for each in changes:
+            each.join()
+        now, = schedules.listing()["schedules"]
+        self.assertEqual((now["notify"], now["model"]), (True, "claude-opus-5-6"))
+
+    def test_an_old_read_never_lands_over_a_newer_change(self):
+        made = self.add()
+        reading, go_on = threading.Event(), threading.Event()
+        tell = schedules._tell
+
+        def slow(argv):
+            found = tell(argv)
+            if threading.current_thread() is late and argv[0] == "overview":
+                reading.set()
+                go_on.wait(0.5)
+            return found
+
+        late = threading.Thread(target=schedules.sync)
+        with mock.patch.object(schedules, "_tell", side_effect=slow):
+            late.start()
+            reading.wait(10)
+            schedules.act(made["id"], "pause")
+            go_on.set()
+            late.join()
+        self.assertEqual(json.loads(schedules._rows("SELECT data FROM schedules")[0]["data"])["status"], "paused")
+
+    def test_what_is_no_text_or_no_number_is_refused(self):
+        made = self.add()
+        for change in ({"text": "a\0b"}, {"name": "a\0b"}, {"due": "a\0b"}):
+            self.assertEqual(self.client.patch(f"/v1/schedules/{made['id']}", json=change).status_code, 400, change)
+        with self.assertRaises(schedules.Problem) as lone:
+            schedules.create("task", "\ud800", "08:00")
+        self.assertEqual(lone.exception.status, 400)
+        self.assertEqual(self.client.post(f"/v1/schedules/{2 ** 70}/run").status_code, 422)
+        self.assertEqual(self.client.get(f"/v1/schedules/runs?schedule={2 ** 70}").status_code, 422)
+
     def test_a_retry_goes_with_a_schedule_deleted_elsewhere(self):
         made = self.add()
         client_id = f"task-{made['id']}-1-1"
@@ -481,6 +610,23 @@ class TestPick(unittest.TestCase):
                 level = brains.pick_tier(brains.MAIN, "sort the notes", None, "scheduled task", pick=("", "xhigh"))
                 self.assertEqual(level.effort, "xhigh")
                 self.assertTrue(level.model)
+
+    def test_a_picked_model_brings_no_hand_off_back_with_the_router_off(self):
+        with mock.patch.object(route, "enabled", return_value=False):
+            found = brains.pick_tier(brains.MAIN, "Fix the bug in the timer app and refactor the code", None, "scheduled task",
+                                     pick=("claude-opus-5-6", ""))
+        self.assertEqual((found.model, found.handoff, found.direct), ("claude-opus-5-6", None, None))
+
+
+class TestFallback(unittest.TestCase):
+    def test_a_fallback_says_when_it_reached_nobody(self):
+        def run_agent(text, cfg, brain, ctx):
+            ctx.update(unreached="no route", acted=True)
+            return agent.FALLBACK, []
+
+        with mock.patch.object(agent, "run_agent", side_effect=run_agent):
+            found = asyncio.run(brains.run_api("main", "Sort the notes", "scheduled task"))
+        self.assertEqual((found.unreached, found.acted), ("no route", True))
 
 
 if __name__ == "__main__":

@@ -67,6 +67,8 @@ class Turn:
     line: object = None
     covered: list = field(default_factory=list)
     folded: object = None
+    unreached: str = ""
+    acted: bool = False
 
     def __setattr__(self, name, value):
         if name == "text" and not isinstance(value, cues.Line):
@@ -1580,6 +1582,7 @@ async def run_api(conv, text, origin, brain=None, label="", persona=None, turn_k
         return result
     result.text = reply
     result.objects = objects
+    result.unreached, result.acted = ctx.get("unreached", ""), bool(ctx.get("acted"))
     return result
 
 
@@ -2006,6 +2009,7 @@ def pick_tier(conv, text, images, origin, answer=None, recent_light=False, needs
         if pick:
             if not decision.applied:
                 decision.model, decision.effort = model_for("claude"), effort()
+                decision.handoff = decision.direct = None
             asked = (pick[0] or decision.model, pick[1] or decision.effort)
             decision.adjusted.append(f"picked by him: {decision.model} {decision.effort} -> {asked[0]} {asked[1]}")
             decision.model, decision.effort = asked
@@ -2480,6 +2484,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                 turn.first_text, turn.first_text_at = failed.first_text, failed.first_text_at
                 turn.said, turn.first_said_at = failed.said, failed.first_said_at
                 turn.drawings = list(failed.drawings) + list(turn.drawings)
+                turn.acted = turn.acted or bool(failed.steps)
                 turn.marks = {**failed.marks, **turn.marks}
                 turn.note = f"{chosen} failed ({failed.error[:160]}), {turn.model or 'the api brain'} answered instead"
             if turn.backend != "claude" and turn.text:

@@ -2,10 +2,10 @@
 hands over what came due, and /v1/schedules, where his apps list, add and change it."""
 
 import asyncio
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import devices, schedules
 
@@ -18,6 +18,9 @@ def require_token(x_diablo_token: Optional[str] = Header(default=None)) -> dict:
 
 
 router = APIRouter(dependencies=[Depends(require_token)])
+
+
+Number = Annotated[int, Field(ge=1, le=2 ** 63 - 1)]
 
 
 class ScheduledIn(BaseModel):
@@ -73,7 +76,7 @@ async def add_schedule(body: NewIn):
 
 
 @router.get("/v1/schedules/runs")
-async def list_runs(schedule: Optional[int] = None, before: Optional[float] = None, limit: int = 50):
+async def list_runs(schedule: Optional[Number] = None, before: Optional[float] = None, limit: int = 50):
     return {"runs": await _told(schedules.history, schedule, before, limit)}
 
 
@@ -83,15 +86,15 @@ async def read_run(client_id: str):
 
 
 @router.patch("/v1/schedules/{number}")
-async def change_schedule(number: int, body: ChangeIn):
+async def change_schedule(number: Number, body: ChangeIn):
     return {"schedule": await _told(schedules.edit, number, **body.model_dump())}
 
 
 @router.delete("/v1/schedules/{number}")
-async def delete_schedule(number: int):
+async def delete_schedule(number: Number):
     return {"schedule": await _told(schedules.act, number, "delete")}
 
 
 @router.post("/v1/schedules/{number}/{verb}")
-async def act_on_schedule(number: int, verb: Literal["pause", "resume", "run"]):
+async def act_on_schedule(number: Number, verb: Literal["pause", "resume", "run"]):
     return {"schedule": await _told(schedules.act, number, verb)}

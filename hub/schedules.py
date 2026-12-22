@@ -17,7 +17,7 @@ A run has one of these states:
     did_not_run     it never started: it came too late, a later run took its place, or it was paused
 
 Only the main hub runs anything. A run that a stopped hub left behind is taken up once, by the hub that
-began it and within RESUME_S; a copy of the database on another box never starts it.
+began it and within RESUME_S of its start; a copy of the database on another box never starts it.
 
 Options, kept on the schedule by the reminder service: name, model, effort, lands ("room", the main
 conversation, or "history", only the run), notify (a phone notification when it ends).
@@ -28,9 +28,10 @@ import json
 import logging
 import re
 import socket
+import threading
 import time
 
-from . import agent, brains, db, events, models, owner, questions, sections, standby
+from . import agent, brains, closing, db, events, models, owner, questions, sections, standby
 from . import deliver as delivery
 from .modules import reminders
 
@@ -69,6 +70,8 @@ OUTDATED = "the reminder service on the hub is too old for this; update it first
 active = set()
 _tasks = set()
 _send = None
+# Held over every change he makes and every read of the service, so none of them works on an older picture than the last.
+_lock = threading.RLock()
 _read = {"at": 0.0, "ok": False, "error": ""}
 
 
@@ -138,6 +141,17 @@ def _set_run(client_id, **fields):
     changed()
 
 
+def _move(client_id, states, **fields):
+    """_set_run for a run that is still in one of these states. False when it has moved on, since his changes and the
+    loop come from different threads."""
+    fields = _packed(fields)
+    done = _write(f"UPDATE schedule_runs SET {', '.join(f'{name} = ?' for name in fields)} WHERE client_id = ?"
+                  f" AND state IN ({', '.join('?' for _ in states)})", [*fields.values(), client_id, *states]) == 1
+    if done:
+        changed()
+    return done
+
+
 def changed():
     events.publish({"kind": "schedules"})
 
@@ -194,9 +208,12 @@ def arrive(text, client_id, raw=None):
     if answered is not None or client_id in active:
         return False
     row = get_run(client_id)
-    if row is not None:
+    if row is not None and (row["own"] or row["state"] == "done"):
         # Known, and either over, waiting for its own next try, or cut off, which the loop takes up.
         return False
+    if row is not None:
+        # Only what the service saw while it could not get through. From here on it is the hub's own.
+        _write("DELETE FROM schedule_runs WHERE client_id = ? AND own = 0", (client_id,))
     if earlier is not None:
         logger.warning("scheduled run %s was cut off by a restart; running it again", client_id)
         db.delete_message(earlier["id"])
@@ -216,7 +233,7 @@ def arrive(text, client_id, raw=None):
         return False
     for run in before:
         if run["state"] == "retry":
-            _set_run(run["client_id"], state="did_not_run", error=OVERTAKEN, finished=time.time(), next_try=None)
+            _move(run["client_id"], ("retry",), state="did_not_run", error=OVERTAKEN, finished=time.time(), next_try=None)
     if not _add_run(row):
         return False
     changed()
@@ -226,7 +243,7 @@ def arrive(text, client_id, raw=None):
 
 
 def launch(client_id, resumed=False):
-    if client_id in active or standby.is_standby():
+    if client_id in active or standby.is_standby() or closing.closing():
         return
     active.add(client_id)
     task = asyncio.create_task(_go(client_id, resumed))
@@ -242,7 +259,8 @@ async def _go(client_id, resumed=False):
             await _attempt(row, resumed)
     except Exception as error:
         logger.exception("scheduled run %s broke", client_id)
-        _set_run(client_id, state="failed", error=str(error)[:ERROR_CHARS], finished=time.time())
+        if not closing.closing():
+            _set_run(client_id, state="failed", error=str(error)[:ERROR_CHARS], finished=time.time())
     finally:
         active.discard(client_id)
     if row is not None and row["schedule"]:
@@ -257,9 +275,9 @@ def next_waiting(schedule):
         return
     for row in rows:
         if row["state"] == "retry":
-            _set_run(row["client_id"], state="did_not_run", error=OVERTAKEN, finished=time.time(), next_try=None)
-    _set_run(waits[0]["client_id"], state="running")
-    launch(waits[0]["client_id"])
+            _move(row["client_id"], ("retry",), state="did_not_run", error=OVERTAKEN, finished=time.time(), next_try=None)
+    if _move(waits[0]["client_id"], ("waiting",), state="running"):
+        launch(waits[0]["client_id"])
 
 
 def lands_in_room(row):
@@ -284,11 +302,19 @@ def _list(value):
     return value if isinstance(value, list) else []
 
 
+def _answer(turn):
+    """What the turn said. The CLI gives an error it ends on as the text too, and that is no answer."""
+    text = _text(turn.text)
+    return "" if text == agent.FALLBACK or text and text == _text(turn.error) else text
+
+
 def unreached(turn):
     """Whether the turn never got an answer out of a model and did nothing, so trying again is safe."""
-    if _list(turn.steps) or _list(turn.objects):
+    if _list(turn.steps) or _list(turn.objects) or getattr(turn, "acted", False) is True:
         return False
-    text, error = _text(turn.text), _text(turn.error)
+    if _text(getattr(turn, "unreached", "")):
+        return True
+    text, error = _answer(turn), _text(turn.error)
     if text == brains.SIGN_IN_NOTE or getattr(turn, "auth", False) is True and not text:
         return True
     return bool(error) and not text and bool(UNREACHED_RE.search(error))
@@ -297,6 +323,8 @@ def unreached(turn):
 async def _attempt(row, resumed=False):
     client_id, room = row["client_id"], lands_in_room(row)
     said = row["said"]
+    if room and said is None:
+        said = (db.by_client_id(client_id, sections.MAIN_ID)[0] or {}).get("id")
     if room and said is None:
         said = db.add_message("schedule", "user", row["text"], {
             "section": sections.MAIN_ID, "client_id": client_id,
@@ -313,6 +341,10 @@ async def _attempt(row, resumed=False):
     except Exception as problem:
         logger.exception("scheduled run %s failed", client_id)
         error = str(problem)[:ERROR_CHARS] or type(problem).__name__
+    if closing.closing() and (turn is None or not _answer(turn)):
+        # Cut off by the hub's own stop. The row stays as it is, for the next start to take up.
+        logger.info("scheduled run %s stops with the hub", client_id)
+        return
     if turn is not None and unreached(turn):
         tried = row["attempt"]
         if tried < len(RETRY_AFTER):
@@ -332,7 +364,7 @@ async def _finish(row, turn, error):
     """Puts the outcome where he asked for it, then closes the run. A run that asks him something is always in the
     room, where the question can be answered."""
     client_id = row["client_id"]
-    reply = _text(getattr(turn, "text", "")) if not error else ""
+    reply = _answer(turn) if not error else ""
     if not error and not reply:
         error = _text(turn.error) or "he gave no answer"
     state = "failed" if error else "done"
@@ -382,6 +414,8 @@ def take_up(now=None):
     """Starts what is due to start: a retry whose time has come, a run a stopped hub left behind, once, and a run
     whose turn it is. Everything it cannot start any more is closed."""
     now = time.time() if now is None else now
+    if closing.closing():
+        return
     for row in _runs("own = 1 AND state IN ('running', 'waiting', 'retry')", (), "ORDER BY due"):
         client_id = row["client_id"]
         if client_id in active:
@@ -390,15 +424,14 @@ def take_up(now=None):
             _set_run(client_id, state="failed" if row["attempt"] else "did_not_run", error=CUT_OFF, finished=now, next_try=None)
         elif row["state"] == "retry":
             if not wanted(row):
-                _set_run(client_id, state="did_not_run", error="it was paused or deleted", finished=now, next_try=None)
-            elif (row["next_try"] or 0) <= now:
-                _set_run(client_id, state="running", next_try=None)
+                _move(client_id, ("retry",), state="did_not_run", error="it was paused or deleted", finished=now, next_try=None)
+            elif (row["next_try"] or 0) <= now and _move(client_id, ("retry",), state="running", next_try=None):
                 launch(client_id)
         elif row["state"] == "running":
             _, answered = db.by_client_id(client_id, sections.MAIN_ID)
             if answered is not None:
                 _set_run(client_id, state="done", reply=answered["text"], reply_id=answered["id"], finished=now)
-            elif row["resumed"] or now - row["due"] > RESUME_S:
+            elif row["resumed"] or now - (row["started"] or now) > RESUME_S:
                 _set_run(client_id, state="failed", error=CUT_OFF, finished=now)
             else:
                 logger.warning("scheduled run %s was cut off by a restart; taking it up", client_id)
@@ -456,6 +489,11 @@ def sync():
     each write makes the standby fetch the whole database again. True when it could be read."""
     if standby.is_standby():
         return False
+    with _lock:
+        return _sync()
+
+
+def _sync():
     try:
         found = _tell(["overview", f"--days={KEEP_DAYS}"])["result"]
     except Problem as problem:
@@ -475,6 +513,12 @@ def sync():
     known = {row["client_id"]: row for row in _rows("SELECT client_id, own, state, error, next_try FROM schedule_runs")}
     for each in found["runs"]:
         moved = _import(each, known.get(each["client_id"])) or moved
+    seen = {each["client_id"] for each in found["runs"]}
+    for client_id, row in known.items():
+        if not row["own"] and row["state"] == "retry" and client_id not in seen:
+            # The service was still trying it when its schedule was deleted, and speaks of it no more.
+            moved = _write("UPDATE schedule_runs SET state = 'did_not_run', error = ?, next_try = NULL, finished = ?"
+                           " WHERE client_id = ? AND own = 0", ("it was deleted", time.time(), client_id)) == 1 or moved
     _read.update(at=time.time(), ok=True, error="")
     if moved:
         changed()
@@ -540,8 +584,10 @@ def public(row, last=None):
 
 def listing():
     """Everything a client draws: the schedules, soonest first, and the latest runs."""
-    if not standby.is_standby() and time.time() - _read["at"] > FRESH_S:
-        sync()
+    if not standby.is_standby():
+        with _lock:
+            if time.time() - _read["at"] > FRESH_S:
+                sync()
     rows = [json.loads(row["data"]) for row in _rows("SELECT data FROM schedules")]
     last = {row["schedule"]: row for row in _runs(
         "client_id IN (SELECT client_id FROM (SELECT client_id, ROW_NUMBER() OVER (PARTITION BY schedule ORDER BY due DESC,"
@@ -569,11 +615,22 @@ def one_run(client_id):
 
 # Changes
 
+def _plain(text):
+    """The text, when it is one the reminder service can be handed and can store."""
+    try:
+        text.encode()
+    except UnicodeEncodeError:
+        raise Problem(400, "it holds a character that is no text")
+    if "\0" in text:
+        raise Problem(400, "it holds a character that is no text")
+    return text
+
+
 def _checked(given):
     """The options in a change, each one checked. Raises Problem."""
     out = {}
     if given.get("name") is not None:
-        out["name"] = " ".join(str(given["name"]).split())[:TITLE_CHARS]
+        out["name"] = " ".join(_plain(str(given["name"])).split())[:TITLE_CHARS]
     if given.get("model") is not None:
         if given["model"] and not MODEL_RE.match(given["model"]):
             raise Problem(400, "that is no model name")
@@ -597,7 +654,7 @@ def _words(text):
         raise Problem(400, "it needs its text")
     if len(text) > TEXT_CHARS:
         raise Problem(400, f"the text is longer than {TEXT_CHARS} characters")
-    return text
+    return _plain(text)
 
 
 def _after(reply):
@@ -613,8 +670,8 @@ def _after(reply):
 def create(kind, text, due="", repeat="none", source="app", **options):
     if kind not in KINDS:
         raise Problem(400, "kind must be message or task")
-    repeat = str(repeat or "none").strip()
-    due = str(due or "").strip() or ("now" if repeat == "manual" or repeat.startswith("cron") else "")
+    repeat = _plain(str(repeat or "none").strip())
+    due = _plain(str(due or "").strip()) or ("now" if repeat == "manual" or repeat.startswith("cron") else "")
     if not due:
         raise Problem(400, "it needs a time")
     kept = {name: value for name, value in _checked(options).items() if value not in ("", None)}
@@ -633,21 +690,23 @@ def _row(number):
 
 
 def edit(number, text=None, due=None, repeat=None, **options):
-    row = _row(number)
-    argv = ["edit", str(number)]
-    if text is not None:
-        argv.append(f"--text={_words(text)}")
-    if due:
-        argv.append(f"--due={str(due).strip()}")
-    if repeat:
-        argv.append(f"--repeat={str(repeat).strip()}")
-    changes = _checked(options)
-    if changes:
-        kept = {**(row.get("options") or {}), **changes}
-        argv.append(f"--options={json.dumps({name: value for name, value in kept.items() if value not in ('', None)})}")
-    if len(argv) == 2:
-        raise Problem(400, "say what to change")
-    return _after(_tell(argv))
+    # The options go to the service whole, so two changes at once must not start from the same old ones.
+    with _lock:
+        row = _row(number)
+        argv = ["edit", str(number)]
+        if text is not None:
+            argv.append(f"--text={_words(text)}")
+        if due:
+            argv.append(f"--due={_plain(str(due).strip())}")
+        if repeat:
+            argv.append(f"--repeat={_plain(str(repeat).strip())}")
+        changes = _checked(options)
+        if changes:
+            kept = {**(row.get("options") or {}), **changes}
+            argv.append(f"--options={json.dumps({name: value for name, value in kept.items() if value not in ('', None)})}")
+        if len(argv) == 2:
+            raise Problem(400, "say what to change")
+        return _after(_tell(argv))
 
 
 VERBS = {"pause": "pause", "resume": "resume", "run": "now", "delete": "cancel"}
@@ -657,10 +716,11 @@ def act(number, verb):
     """Pause, resume, run now or delete. What still waited to run goes with a pause or a delete."""
     if verb not in VERBS:
         raise Problem(404, "no such action")
-    _row(number)
-    done = _after(_tell([VERBS[verb], str(number)]))
+    with _lock:
+        _row(number)
+        done = _after(_tell([VERBS[verb], str(number)]))
     if verb in ("pause", "delete"):
         for row in _runs("schedule = ? AND own = 1 AND state IN ('waiting', 'retry')", (number,)):
-            _set_run(row["client_id"], state="did_not_run", finished=time.time(), next_try=None,
+            _move(row["client_id"], ("waiting", "retry"), state="did_not_run", finished=time.time(), next_try=None,
                      error="it was paused" if verb == "pause" else "it was deleted")
     return done
