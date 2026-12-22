@@ -14,7 +14,7 @@ REFUSED = {
     "shipped": "This skill is built in and cannot be changed.",
     "taken": "There is already a skill with that name.",
     "missing": "That skill is gone.",
-    "device": "You can install skills only on a device you approved.",
+    "device": "You can only do that on an approved device.",
     "link": "He cannot open that link. Use one that starts with https.",
     "no_link": "That link has nothing public to open.",
     "away": "That site cannot be reached.",

@@ -8,14 +8,14 @@ WAITING_MAX = 3
 WORDS = {
     "header": "Telegram",
     "question": "Is this you on Telegram?",
-    "yes": "It is me",
+    "yes": "It's me",
     "no": "Not me",
     "name": "Name",
     "user": "Username",
     "chat": "Chat",
     "done": "Your Telegram is linked.",
-    "left": "That chat gets no answer.",
-    "gone": "Your Telegram is linked already.",
+    "left": "That chat won't get a reply.",
+    "gone": "Your Telegram is already linked.",
 }
 
 

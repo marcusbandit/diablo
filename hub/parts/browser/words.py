@@ -3,7 +3,7 @@
 PROBLEMS = {
     "box_away": "The browser runs on {box}, and that computer does not answer. It is probably off.",
     "unknown_box": "That computer is not one of yours. Pick one from the list.",
-    "device": "Only you can do that, on a device you approved.",
+    "device": "You can only do that on an approved device.",
     "busy": "It is already being set up.",
     "off": "The browser is switched off.",
     "key": "The browser on {box} no longer knows this hub. Set it up again.",

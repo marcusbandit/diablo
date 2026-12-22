@@ -74,7 +74,7 @@ function DeviceRow({ device, now, onApprove, onRevoke }: RowProps) {
         <span className="devicename">
           {device.name}
           {device.current ? <span className="tag">{HERE.name}</span> : null}
-          {device.waits ? <span className="tag">waiting for approval</span> : null}
+          {device.waits ? <span className="tag">Waiting for approval</span> : null}
         </span>
         <span className="devicemeta" title={`Paired ${device.created ? fullDate(device.created) : "?"}, last seen ${seen ? fullDate(seen) : "never"}`}>
           {device.kind ? `${device.kind}, ` : ""}seen {seen ? ago(seen, now) : "never"}
@@ -142,7 +142,7 @@ export function Devices() {
   const approve = async (d: Device) => {
     try {
       await hub.approveDevice(d.id);
-      toast(`${d.name} is yours now`);
+      toast(`${d.name} is approved`);
       load();
     } catch (e) {
       toast(errorText(e), "fail");
