@@ -646,7 +646,7 @@ def test_no_words_of_a_stranger_hold_up_the_hub(text):
     from hub.parts.dialogue.talk import agrees
 
     check, began = Check(FULL, LIMIT, "Alex Example"), time.perf_counter()
-    agrees(text), checking.wants_no_notes(text), checking.asks_whether_machine(text), check.heard(text)
+    agrees(text), checking.wants_no_notes(text), checking.asks_whether_machine(text), check.heard(text), check.presses("1")
     assert time.perf_counter() - began < 0.5
 
 
@@ -663,6 +663,18 @@ def test_no_words_of_a_stranger_hold_up_the_hub(text):
     ("1", False, "", ("Tryk 1 for bordbestilling, tryk 2 for åbningstider.",)),
     ("1", False, "", ("Welcome. For English, press 1 to continue.",)),
     ("1", False, "", ()),
+    ("1", True, "", ("Det koster 499 kroner om måneden. Tryk 1 for at forny, eller tryk 2 for at tale med os.",)),
+    ("2", False, "", ("Det koster 499 kroner om måneden. Tryk 1 for at forny, eller tryk 2 for at tale med os.",)),
+    ("2", False, "", ("For at købe det til 499 kroner, tryk 1. For at tale med os, tryk 2.",)),
+    ("1", True, "", ("For at købe det til 499 kroner, tryk 1. For at tale med os, tryk 2.",)),
+    ("1234", True, "", ("For at acceptere abonnementet til 499 kroner om måneden, tast 1234.",)),
+    ("1234", False, "", ("Skriv koden 1234 for at komme ind.",)),
+    ("1", True, "", ("Vil du reservere bordet? Tryk 1 for ja.",)),
+    ("1", False, "The table on Friday.", ("Vil du reservere bordet? Tryk 1 for ja.",)),
+    ("1", True, "", ("Abonnementet koster 499 kroner om måneden.", "Der er seks måneders binding.", "Tryk 1 for at fortsætte.")),
+    ("1", True, "The table on Friday.", ("Abonnementet koster 499 kroner om måneden.", "Der er seks måneders binding.", "Tryk 1 for at fortsætte.")),
+    ("1", True, "", ("Your card will be charged. Press 1 to continue.",)),
+    ("1", False, "", ("Tryk 1 for salg, 2 for service, eller 3 for bogholderi.",)),
     ("20123456", True, "", ("Indtast dit telefonnummer.",)),
 ])
 def test_which_keys_are_pressed(keys, held, agree, heard):

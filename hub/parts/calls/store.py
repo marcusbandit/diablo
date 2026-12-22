@@ -2,7 +2,7 @@
 dialled, so a restart in the middle loses neither the call nor the money, and the monthly limit holds.
 
 `run` is the run of the hub that took the yes, since a clock can be wrong after a restart. `kept` is what ends the call from outside, and empty once the phone
-company said that it is over: until then the call counts at its highest price, whatever its row says."""
+company said that it is over: until then the call counts at its highest price, whatever its row says. `told` is when he heard how it went."""
 
 import json
 import secrets
@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS phone_calls (
     result TEXT NOT NULL DEFAULT '',
     created REAL NOT NULL,
     answered REAL,
-    ended REAL
+    ended REAL,
+    told REAL
 );
 CREATE INDEX IF NOT EXISTS phone_calls_created ON phone_calls (created);
 CREATE INDEX IF NOT EXISTS phone_calls_state ON phone_calls (state);
@@ -106,6 +107,12 @@ def hanging(since):
     """The ones begun after `since` that the phone company never said were over."""
     with db.read() as conn:
         return [shaped(row) for row in conn.execute("SELECT * FROM phone_calls WHERE kept != '' AND created > ? ORDER BY created", (since,))]
+
+
+def untold(since):
+    """The ones that ended after `since`, and nobody has told him yet what came of them."""
+    with db.read() as conn:
+        return [shaped(row) for row in conn.execute("SELECT * FROM phone_calls WHERE state IN (?, ?) AND told IS NULL AND ended > ? ORDER BY ended", (DONE, FAILED, since))]
 
 
 def recent(limit=20):

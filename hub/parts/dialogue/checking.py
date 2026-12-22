@@ -3,6 +3,7 @@ number, address or link that his brief does not hold and they did not say, and a
 what they say: whether they ask if he is a machine, and whether they want nothing written down.
 """
 
+import collections
 import re
 
 from .figures import SPELLED, TEENS, TENS, amounts, digits_in, ends_in_number, joined, numbers, only_digits, spoken
@@ -80,10 +81,13 @@ BACK = re.compile(r"\b(er|var|lyder|passer|is|does|would) (det|that|this|it)\b[^
 EACH = re.compile(r"\b(pr\.?|per|om|hver|each|a|an|every) (person|kuvert|måned\w*|år\w*|uge\w*|dag\w*|time\w*|gang\w*|month\w*|year\w*|week\w*|day\w*|hour\w*|head|styk\w*)\b|"
                   r"\b(hver|each|stykket|månedligt|årligt|monthly|yearly)\b", re.I)
 
-TAKES_IT = re.compile(r"\b(accepter\w*|godkend\w*|bekræft\w*|tilmeld\w*|køb(e|er)?|bestil(le|ler)?|betal\w*|abonne\w*|tilbud\w*|aftale\w*|accept\w*|approv\w*|confirm\w*|agree\w*|subscri\w*|buy\w*|order\w*|pay\w*|offer\w*|sign)\b", re.I)
-GOES_ALONG = re.compile(r"\b(ja|jo|fortsæt\w*|videre|yes|continue|proceed)\b", re.I)
-ELSEWHERE = re.compile(r"\b(tale|medarbejder\w*|omstill\w*|kundeservice|reception\w*|nej|afvis\w*|afslut\w*|gentag\w*|igen|åbningstid\w*|speak|talk|somebody|someone|agent|operator|representative|no|decline|repeat|again|opening hours|andet|other)\b", re.I)
+TAKES_IT = re.compile(r"\b(accepter\w*|godkend\w*|bekræft\w*|tilmeld\w*|køb(e|er)?|bestil(le|ler)?|betal\w*|abonne\w*|tilbud\w*|aftale\w*|book(e|er|es)?|reserver(e|er|es)?|gebyr\w*|binding\w*|kontrakt\w*|depositum|opkræv\w*|træk(ke|ker|kes)|accept\w*|approv\w*|confirm\w*|agree\w*|subscri\w*|buy\w*|order\w*|pay\w*|offer\w*|sign|reserves?|charge[sd]?|contracts?|fees?|deposit)\b", re.I)
+GOES_ALONG = re.compile(r"\b(ja|jo|ok|okay|forny\w*|fortsæt\w*|videre|yes|renew\w*|continue|proceed)\b", re.I)
+ELSEWHERE = re.compile(r"\b(tale|medarbejder\w*|omstill\w*|kundeservice|reception\w*|nej|afvis\w*|afslut\w*|gentag\w*|igen|åbningstid\w*|spørgsmål\w*|speak|talk|somebody|someone|agent|operator|representative|no|decline|repeat|again|opening hours|questions?|andet|andre|other)\b", re.I)
 KEYS_KNOWN = 4
+PIECES = re.compile(r"[,;:.?!]+|\s(?:eller|ellers|og|or|and|men|but)\s", re.I)
+ONLY_A_KEY = re.compile(r"^\W*((så|then|og|and|bare|just|please|venligst|du|you|kan|can|skal|must) )*(tryk|tast|indtast|vælg|press|enter|dial|choose|key in|tasten|the)*( ?(på|nummer|number|tasten|key))*\W*\d*\W*$", re.I)
+MENU_LINES = 6
 
 TOP = r"(com|dk|net|org|io|eu|nu|info|app|dev|biz|se|no|de|uk|co|me)"
 AT = r"(snabel-?a|snabel a|krøllet a)"
@@ -133,6 +137,16 @@ def sentences(text):
     return re.findall(r"[^.?!]+[.?!]*", re.sub(r"(?<=\d)[.,](?=\d)|(?<=\bkl)\.", "", text))
 
 
+def named_for(line, keys):
+    """What a menu says that these keys are for, without what it says of its other keys."""
+    found, before = [], ""
+    for piece in PIECES.split(re.sub(r"(?<=\d)[.,](?=\d)", "", line)):
+        if re.search(rf"(?<!\d){re.escape(keys)}(?!\d)", plain(piece)):
+            found.append(before if ONLY_A_KEY.search(plain(piece)) and before else piece)
+        before = piece
+    return found
+
+
 def refuses(part):
     return bool(REFUSES.search(part) or NOT.search(part)) and not NO_PROBLEM.search(part)
 
@@ -146,6 +160,7 @@ class Check:
 
     def __init__(self, brief, agree="", owner=""):
         self.agree, self.last, self.before = agree, "", ""
+        self.lines = collections.deque(maxlen=MENU_LINES)
         self.digits = self.links = self.theirs = ""
         self.known(brief)
         self.limits = {}
@@ -161,6 +176,7 @@ class Check:
 
     def heard(self, text):
         self.before, self.last = self.last, text
+        self.lines.append(text)
         self.known(text)
         self.theirs += digits_in(text)
 
@@ -191,16 +207,23 @@ class Check:
         return any(each in all_of for each in (number, number[2:] if len(number) >= 10 else number) for all_of in (self.digits, self.theirs))
 
     def presses(self, keys):
-        """Whether these keys would say yes to something beyond what he may agree to, or give out a number that is not his to give. When a price or a yes that binds is on
-        the table, only a key they named for something else is none."""
-        digits = digits_in(keys)
-        if len(digits) >= KEYS_KNOWN:
-            return not self.may_say(digits)
-        heard = f"{self.before} {self.last}"
-        if not (self.beyond(heard) or not self.agree and TAKES_IT.search(heard)):
+        """Whether these keys would say yes to something beyond what he may agree to, or give out a number that is not his to give. What they named a key for counts
+        for that key alone. One that only goes on, or that nobody named, says yes to whatever was said in the last lines, since a machine names the price long before it."""
+        digits, heard, close = digits_in(keys), "\n".join(self.lines), f"{self.before}\n{self.last}"
+        named = [part for line in self.lines for part in named_for(line, keys)]
+        if len(digits) >= KEYS_KNOWN and not self.may_say(digits):
+            return True
+        if any(self.costs(part) for part in named):
+            return True
+        if any(GOES_ALONG.search(part) for part in named) or not named:
+            return self.costs(heard)
+        if all(ELSEWHERE.search(part) for part in named):
             return False
-        named = [part for part in sentences(heard) if re.search(rf"(?<!\d){re.escape(keys)}(?!\d)", plain(part))]
-        return not named or any(TAKES_IT.search(part) or GOES_ALONG.search(part) or amounts(part) or not ELSEWHERE.search(part) for part in named)
+        return self.beyond(close) or self.table() in ("price", "yes") or not self.agree and any(TAKES_IT.search(line) for line in (self.before, self.last) if not re.search(r"\d", line))
+
+    def costs(self, text):
+        """Whether a yes to this takes or pays for something beyond what he may agree to."""
+        return self.beyond(text) or not self.agree and bool(TAKES_IT.search(text))
 
     def binds(self, sentence, before=""):
         """Whether this says yes to something beyond what he may agree to. While a price beyond it is on the table, only a question, a no and leaving it to the

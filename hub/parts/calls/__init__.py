@@ -26,7 +26,7 @@ PART = Part(
     setup=("/v1/calls", "/v1/calls/account"),
     kept=("/v1/calls/hang-up",),
     his=("calls.*",),
-    hooks={"restart reasons": ".calling:restart_reasons"},
+    hooks={"restart reasons": ".calling:restart_reasons", "setting changed": ".calling:setting"},
     loops=(Loop("phone calls", ".calling:keep", unfinished=".calling:unfinished"),),
     packs=(
         Pack(
