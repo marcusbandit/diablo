@@ -304,6 +304,32 @@ class Uses:
     beside: str = ""
 
 
+@dataclass(frozen=True)
+class Field:
+    """Something an event has that he can narrow it down by, such as who a mail is from: its name, what he reads, and
+    the (value, label) pairs it may be, () for any words."""
+
+    name: str
+    label: str
+    options: tuple = ()
+
+
+@dataclass(frozen=True)
+class Trigger:
+    """A kind of event the part tells of (hub/happened.py), so he can have work started by it: "mail", "calendar.soon".
+    `title` is what he reads, such as "A new mail", and `what` is what the brain reads: when it happens and what its
+    text holds. The part calls happened.tell for each one, and leaves out what Diablo did himself. `own` says that only
+    he and his machines write what it says, and `who` names the field with who wrote it otherwise."""
+
+    kind: str
+    title: str
+    what: str
+    fields: tuple = ()
+    own: bool = False
+    who: str = ""
+    order: int = 1000
+
+
 SWITCH, CHOICE, NUMBER, TEXT, TIMES = "switch", "choice", "number", "text", "times"
 
 
@@ -368,6 +394,7 @@ class Part:
     steps: tuple = ()
     cards: tuple = ()
     topics: tuple = ()
+    triggers: tuple = ()
     # Its rows on the settings page, and how the keys of its settings start.
     page: tuple = ()
     keys: tuple = ()
