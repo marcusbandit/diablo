@@ -99,7 +99,7 @@ def providers():
         match = STORED_RE.match(row["key"])
         if match and match[1] not in known and row["value"] and _address(match[1]) != base:
             name, page = HOSTS.get(_host(row["value"]), (match[1].capitalize(), ""))
-            found.append(Provider(match[1], name, page))
+            found.append(Provider(match[1], name, page, keyless=_host(row["value"]) not in HOSTS))
     return found
 
 

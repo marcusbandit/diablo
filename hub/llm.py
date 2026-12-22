@@ -63,7 +63,9 @@ def resolve_brain(requested):
         named, _, model_id = name.partition("|")
         base = settings.get(provider_key(named, "base_url"))
         key = settings.get(provider_key(named, "api_key"))
-        if not base or not key and named not in (*KEYLESS, DEFAULT_PROVIDER):
+        # A server he added himself may need no key. The big providers always do.
+        needs_key = named not in KEYLESS and settings.DEFAULTS.get(f"provider.{named}.base_url")
+        if not base or needs_key and not key:
             raise LLMError(f"unknown provider: {named}")
         return (base.rstrip("/"), key, model_id)
     return (settings.get("llm_base_url").rstrip("/"), settings.get("llm_api_key"), name)

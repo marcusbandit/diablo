@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field, StrictBool, ValidationError
 from starlette.background import BackgroundTask
 
 from . import deliver as delivery
-from . import brainroutes
+from . import brainroutes, settingsroutes
 from . import offline
 from . import answering as answering_mod
 from . import replies
@@ -59,6 +59,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(brainroutes.router)
+app.include_router(settingsroutes.router)
 
 
 @app.middleware("http")
