@@ -57,6 +57,9 @@ class Line:
         """Writes a line where everybody on it reads it, such as the chat of a meeting. False on a line that has none."""
         return False
 
+    async def gone(self):
+        """Waits, not for long, until nothing of it is left, so the next one can begin. What they still write until then counts."""
+
     async def hang_up(self, why="he"):
         """Ends it for good, also when it is ending already. It never raises."""
         raise NotImplementedError

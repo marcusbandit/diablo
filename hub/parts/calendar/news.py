@@ -10,13 +10,15 @@ import threading
 import time
 
 from ... import owner, upcoming
+from .shape import NOTE_CHARS
 
 MINE_S = 30 * 60
 WAITING_MOST = 200
 NEW, MOVED, CANCELLED, OTHER = "new", "moved", "cancelled", "other"
 WHEN, WHAT = ("start", "end", "day", "last"), ("title", "place", "note")
 
-WAY = re.compile(r"\s*https://\S+\s*")
+WAY = re.compile(r"\s*https://\S+\s*$")
+WAY_SPARE = 80
 
 _lock = threading.Lock()
 _mine = {}
@@ -58,9 +60,13 @@ def _differs(old, new, fields):
 
 
 def _way_added(old, new):
-    """Whether a note only got the link to its online meeting at its end, which the hub itself writes there (shape.with_way)."""
+    """Whether a note only got the link to its online meeting at its end, which the hub itself writes there and cuts a long note for (shape.with_way)."""
     old, new = str(old or ""), str(new or "")
-    return new.startswith(old) and bool(WAY.fullmatch(new[len(old):]))
+    way = WAY.search(new)
+    if way is None:
+        return False
+    before = new[:way.start()]
+    return before == old.rstrip() or len(new) >= NOTE_CHARS - WAY_SPARE and bool(before) and old.startswith(before)
 
 
 def _his(had, now, marked):

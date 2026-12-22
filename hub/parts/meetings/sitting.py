@@ -64,7 +64,7 @@ def unfinished():
 
 
 def restart_reasons():
-    return ["he is writing the notes of a meeting"] if store.untold(time.time() - TELLING_S) else []
+    return ["he sits in a meeting or writes its notes"] if store.there() or store.untold(time.time() - TELLING_S) else []
 
 
 async def keep():

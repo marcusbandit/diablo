@@ -250,7 +250,13 @@ class SeatLine(Line):
         self.ended = self.ended or why
         self.pieces.put_nowait(None)
         self.out.put_nowait({"kind": "leave"})
+        await self.gone()
+
+    async def gone(self):
+        """Waits until the seat is free, and frees one whose line broke."""
         with contextlib.suppress(asyncio.TimeoutError):
             await asyncio.wait_for(asyncio.shield(self.over.wait()), GONE_S)
         self.work.cancel()
         await asyncio.gather(self.work, return_exceptions=True)
+        if self.state not in FINAL or self.state == "crashed":
+            await let_go()

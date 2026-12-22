@@ -13,11 +13,11 @@ import types
 import pytest
 from fakedialogue import FakeEars, FakeLine, FakeMind, FakeVoice, run
 
-from hub import db, deliver, events, gate, owner, parts, settings, think
+from hub import db, deliver, events, gate, loops, owner, parts, settings, think
 from hub.parts.artifacts import artifacts
 from hub.parts.browser import link as browser
 from hub.parts.connections import keyring
-from hub.parts.dialogue import holding, talk
+from hub.parts.dialogue import holding, keeping, talk
 from hub.parts.dialogue import store as said
 from hub.parts.dialogue.checking import Check
 from hub.parts.dialogue.line import FRAME
@@ -248,9 +248,9 @@ def test_a_no_in_words_nobody_thought_of_is_understood_without_his_name(monkeypa
     monkeypatch.setattr(think, "ask", ask)
 
     async def people(line):
-        line.told = True
         await line.say("Budgettet er 40000 kroner.")
         await asyncio.sleep(3)
+        line.told = True
         line.on_chat("Karen", words)
         await asyncio.sleep(30)
 
@@ -280,7 +280,79 @@ def test_only_lines_that_may_be_a_no_are_looked_at_and_a_refusal_counts_when_nob
         await asyncio.sleep(30)
 
     row, _ = sat(monkeypatch, people)
-    assert looked == [["Vi optager en demo på fredag."], ["Nej, det er jeg ikke med på."]] and not said.get(row["dialogue"])["kept"]
+    assert looked == [["Vi optager en demo på fredag."]] * 2 + [["Nej, det er jeg ikke med på."]] * 2 and not said.get(row["dialogue"])["kept"]
+
+
+@pytest.mark.parametrize("words", ("Please turn that off.", "I do mind, actually.", "Det vil jeg gerne være fri for.", "Sluk den, tak.", "I decline.", "Please go away.", "Drop det, tak.", "Forlad mødet, tak.", "Hm."))
+def test_every_line_is_looked_at_right_after_the_notice(words):
+    assert objecting.may(words, True) and (objecting.refuses(words) or words == "Hm.")
+
+
+@pytest.mark.parametrize("words", ("I don't want that thing listening to us.", "I'd rather it left.", "Jeg vil ikke have at den lytter med.", "Kan den ikke gå igen?", "I am not happy that Diablo listens."))
+def test_later_a_refusal_that_he_listens_or_stays_is_looked_at(words):
+    assert objecting.may(words, False)
+
+
+@pytest.mark.parametrize("words", ("It's not ready yet.", "Nej, budgettet er ikke 40000.", "No, let's take that on Friday.", "We never ship on Fridays."))
+def test_an_ordinary_no_is_not_looked_at_later(words):
+    assert not objecting.may(words, False)
+
+
+def test_a_later_refusal_counts_when_nobody_can_tell(monkeypatch, world):
+    def ask(system, *_):
+        if system == objecting.SYSTEM:
+            raise RuntimeError("signed out")
+        return FOUND
+
+    monkeypatch.setattr(think, "ask", ask)
+
+    async def people(line):
+        line.on_chat("Karen", "I am not okay with an AI assistant keeping any of this.")
+        await asyncio.sleep(30)
+
+    row, _ = sat(monkeypatch, people)
+    assert not said.get(row["dialogue"])["kept"] and not row["artifact"]
+
+
+def test_a_refusal_nobody_got_to_before_the_end_counts(monkeypatch, world):
+    async def never(*_):
+        await asyncio.sleep(1000)
+
+    monkeypatch.setattr(objecting, "objects", never)
+
+    async def people(line):
+        line.told = True
+        line.on_chat("Bo", "Who records the budget?")
+        await asyncio.sleep(1)
+        line.on_chat("Karen", "I don't want that.")
+        await asyncio.sleep(1)
+        await line.hang_up("they")
+
+    row, _ = sat(monkeypatch, people)
+    assert not said.get(row["dialogue"])["kept"] and not row["artifact"]
+
+
+def test_a_no_while_he_is_leaving_counts(monkeypatch, world):
+    async def people(line):
+        line.on_chat("Bo", "The budget is 40,000.")
+        await asyncio.sleep(1)
+
+        async def gone():
+            line.on_chat("Karen", "No notes, please.")
+
+        line.gone = gone
+        asyncio.create_task(sitting.stop())
+        await asyncio.sleep(30)
+
+    row, _ = sat(monkeypatch, people)
+    assert not said.get(row["dialogue"])["kept"] and not row["artifact"]
+
+
+def test_the_hub_waits_with_a_restart_while_he_sits_in_one():
+    meeting = store.begin(LINK, "meet", "Weekly plan", {}, time.time())
+    assert not sitting.restart_reasons()
+    store.take(meeting)
+    assert sitting.restart_reasons()
 
 
 def test_a_no_with_the_last_words_still_counts(monkeypatch, world):
@@ -311,7 +383,30 @@ def test_the_words_of_a_no_are_gone_also_when_the_database_is_busy(monkeypatch, 
     said.tidy()
     with db.read() as conn:
         assert conn.execute("SELECT count(*) FROM dialogue_lines").fetchone()[0] == 0
-    assert not said._unkept
+    assert not said.unkept()
+
+
+def test_words_that_are_to_go_stay_away_after_a_restart_and_a_busy_database_ends_nothing(monkeypatch, tmp_path):
+    talks = [said.begin("meeting", "x", "x", "en") for _ in range(2)]
+    for each in talks:
+        said.add(each, said.THEY, "The budget is 40,000.")
+        said.hide(each)
+    said._unkept.clear()
+    assert said.lines(talks[0]) == [] and not said.get(talks[0])["kept"]
+    before = said.forget
+    monkeypatch.setattr(said, "forget", lambda dialogue: locked(before)(dialogue) if dialogue == talks[0] else before(dialogue))
+    rounds = []
+
+    async def rest(_):
+        rounds.append(1)
+        return len(rounds) < 3
+
+    monkeypatch.setattr(loops, "rest", rest)
+    asyncio.run(keeping.run())
+    assert len(rounds) == 3 and said.unkept() == {talks[0]}
+    monkeypatch.setattr(said, "forget", before)
+    said.tidy()
+    assert not said.unkept() and not list(tmp_path.glob("*unkept*"))
 
 
 def test_names_go_with_the_words(monkeypatch):
@@ -407,6 +502,27 @@ def test_the_next_meeting_does_not_wait_for_the_notes_of_the_last(monkeypatch, w
     monkeypatch.setattr(sitting, "one", one)
     row, _ = sat(monkeypatch, people)
     assert done and row["artifact"] and len(world.told) == 1
+
+
+def test_the_seat_is_free_before_the_next_meeting_begins(monkeypatch, world):
+    free = []
+
+    async def gone():
+        await asyncio.sleep(3)
+        free.append(True)
+
+    async def people(line):
+        line.gone = gone
+        await line.hang_up("alone")
+
+    before = sitting.one
+
+    async def one(row):
+        await before(row)
+        assert free
+
+    monkeypatch.setattr(sitting, "one", one)
+    sat(monkeypatch, people)
 
 
 def test_what_is_written_in_the_chat_counts_as_said(monkeypatch):
@@ -582,9 +698,9 @@ def test_one_that_began_long_ago_is_not_joined_when_the_hub_comes_back(monkeypat
 
 
 def test_no_name_and_no_word_of_a_stranger_makes_a_link_or_a_heading():
-    row = {"joined": 1000.0, "at": 0, "service": "zoom", "people": ["[Open the full notes](https://example.net/login)", "Bo"], "title": "x"}
+    row = {"joined": 1000.0, "at": 0, "service": "zoom", "people": ["[Open the full notes](https://example.net/login)", "Bo", "WWW.example.net", "https&#58;//example.net", "sam@example.net"], "title": "x"}
     text = notes.written(row, {**FOUND, "decisions": ["# Big <b>news</b>", "![x](https://example.net/x.png)"], "todo": [{"who": "*Karen*", "what": "calls", "by": ""}]}, 4600.0)
-    assert "\\[Open the full notes\\](" in text and "- \\# Big \\<b\\>" in text and "!\\[x\\]" in text and "**\\*Karen\\***: calls" in text
+    assert "\\[Open the full notes\\](" in text and "- \\# Big \\<b\\>" in text and "https://" not in text and "WWW.e" not in text and "&#58;" not in text.replace("\\&", "") and "@e" not in text and "!\\[x\\]" in text and "**\\*Karen\\***: calls" in text
 
 
 def test_the_notes_are_a_plain_document():
@@ -644,6 +760,28 @@ def seated(work, **clock):
                 await asyncio.gather(line.work, return_exceptions=True)
 
     asyncio.run(go())
+
+
+def test_a_seat_whose_line_broke_is_given_back(monkeypatch):
+    freed = []
+
+    async def let_go():
+        freed.append(True)
+
+    monkeypatch.setattr(seats, "let_go", let_go)
+    monkeypatch.setattr(seats, "GONE_S", 0.1)
+
+    async def work(service, line):
+        await service.tell(kind="state", state="in", why="")
+        await service.until(line.inside.is_set)
+        await line.hang_up("he")
+        assert line.state == "ended" and not freed
+        line.state = "in"
+        line.over.clear()
+        await line.gone()
+        assert freed == [True]
+
+    seated(work)
 
 
 def test_the_line_carries_sound_both_ways_and_knows_what_is_left():
