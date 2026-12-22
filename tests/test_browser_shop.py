@@ -11,8 +11,13 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import fakesites
-from hub.parts.browser.box import outside, shop, till
+from hub.parts.browser.box import outside, till
 from test_browser_box import CARD, READY, window
+
+try:
+    from hub.parts.browser.box import shop
+except ImportError:
+    shop = None
 
 
 def page(*rows, button="Pay now", host="fern.example.com", lang="en", text="", title="", heads=()):
