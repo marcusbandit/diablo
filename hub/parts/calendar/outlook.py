@@ -41,7 +41,7 @@ def who(account):
 def events(account, calendar, first, last):
     low, high = (f"{day.isoformat()}T00:00:00Z" for day in (first - dt.timedelta(days=1), last + dt.timedelta(days=2)))
     found, whole = _every(account, f"me/calendars/{signing.quoted(calendar['remote'])}/calendarView", startDateTime=low, endDateTime=high, **{"$top": 500, "$select": FIELDS})
-    return [each for each in (shaped(raw, account["mine"]) for raw in found) if each], whole
+    return signing.rows(found, lambda raw: shaped(raw, account["mine"]), whole)
 
 
 def _when(held, whole):

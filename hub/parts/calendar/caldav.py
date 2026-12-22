@@ -15,14 +15,19 @@ WINDOW = ('<?xml version="1.0" encoding="utf-8"?><c:calendar-query xmlns:d="DAV:
 WRITES = {f"{DAV}{name}" for name in ("all", "write", "write-content", "bind")}
 
 
+class Plain(ElementTree.TreeBuilder):
+    """A tree of an answer that declares no document type, so nothing in it stands for more than it says."""
+
+    def doctype(self, name, public, system):
+        raise Problem("strange")
+
+
 def _answers(method, address, account, password, body, depth):
     """(address it ended at, [(href, its properties)])."""
     at, _, raw = net.call(method, address, home=account["address"], follow=True, fine=(207,), auth=(account["user"], password), content=body.encode(),
                           headers={"Content-Type": "application/xml; charset=utf-8", "Depth": str(depth)})
-    if b"<!DOCTYPE" in raw or b"<!ENTITY" in raw:
-        raise Problem("strange")
     try:
-        root = ElementTree.fromstring(raw)
+        root = ElementTree.fromstring(raw, ElementTree.XMLParser(target=Plain()))
     except ElementTree.ParseError:
         raise Problem("strange") from None
     found = []
@@ -87,11 +92,19 @@ def calendars(account):
 
 
 def events(account, calendar, first, last):
+    """What happens in a calendar, and whether all of it is there. An answer that keeps something back, an event or the rest of
+    the list, is not whole, and one with nothing but that is no answer."""
     body = WINDOW.format(first - dt.timedelta(days=1), last + dt.timedelta(days=2))
-    out, whole = [], True
+    out, whole, given, room = [], True, 0, ics.Room()
     for address, props in _answers("REPORT", calendar["remote"], account, secret.of(account), body, 1)[1]:
         held = props.get(f"{CAL}calendar-data")
-        found, read = ics.expand(ics.parse(held.text if held is not None else ""), first, last, account["mine"])
+        if held is None:
+            whole = False
+            continue
+        given += 1
+        found, read = ics.expand(ics.parse(held.text), first, last, account["mine"], room)
         out += [dict(each, ref=address) for each in found]
         whole = whole and read
+    if not whole and not given:
+        raise Problem("away")
     return out, whole

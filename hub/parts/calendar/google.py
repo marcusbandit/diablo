@@ -54,7 +54,7 @@ def events(account, calendar, first, last):
     zone = owner.zone()
     low, high = (dt.datetime.combine(day, dt.time(), zone).isoformat() for day in (first, last + dt.timedelta(days=1)))
     found, whole = _every(account, f"calendars/{signing.quoted(calendar['remote'])}/events", singleEvents="true", timeMin=low, timeMax=high, maxResults=2500)
-    return [each for each in map(shaped, found) if each], whole
+    return signing.rows(found, shaped, whole)
 
 
 def _when(held):

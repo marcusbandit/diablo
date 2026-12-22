@@ -4,7 +4,7 @@ import datetime as dt
 import time
 from urllib.parse import urlsplit
 
-from ... import owner, upcoming
+from ... import owner, parts, upcoming
 from . import secret, store
 
 LATE_S = 3600
@@ -48,8 +48,11 @@ def entries(first=None, last=None):
 
 def state():
     """How far his calendars can be believed (the hook "calendars read"): whether a Google one is among them, whether all
-    of each could be read, and the names of the accounts not reached for an hour."""
+    of each could be read, and the names of the accounts not reached for an hour. It answers with the part off too: a calendar
+    he connected and that nobody reads any more is not a free day."""
     now, accounts = time.time(), store.accounts()
+    if not parts.running("calendar"):
+        return {"google": False, "whole": not accounts and not secret.fed(), "late": []}
     on = [each for each in store.calendars() if each["shown"]]
     old = {each["account"] for each in on if each["synced"] and now - each["synced"] > LATE_S}
     waiting = any(account["checked"] is None for account in accounts) or secret.fed() and not any(account["id"] == secret.FEED for account in accounts)

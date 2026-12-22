@@ -241,6 +241,7 @@ class SleepCase(Base):
 
     def test_unknown_is_not_free(self):
         self.assertIsNone(self.words(rows=[], read=[{"google": True, "whole": False, "late": []}]))
+        self.assertIsNone(self.words(rows=[], read=[{"google": True, "whole": True, "late": ["Home"]}]))
         with mock.patch.object(upcoming, "_reminder_rows", return_value=None):
             self.assertIsNone(upcoming.sleep_words(NIGHT, entries=[], read=READ))
         with mock.patch.object(upcoming, "_calendar_rows", side_effect=RuntimeError("db gone")):

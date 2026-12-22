@@ -167,7 +167,8 @@ reference, `".file:name"` in the same folder:
     the notice, add to it, or answer itself, and then nothing is sent.
   - `calendar`, `(first, last)`: the calendar entries between two ISO dates, for what comes up (hub/upcoming.py). An entry
     with `source` names the calendar it is from, and `starts` is its moment when it has one.
-  - `calendars read`, `()`: how far his own calendars were read: `google`, `whole` and the names in `late`.
+  - `calendars read`, `()`: how far his own calendars were read: `google`, `whole` and the names in `late`. The part
+    answers it when it is off too, so a calendar nobody reads any more is not a free day.
   - `calendar card`, `(variant)`: the calendar as a card for his desktop. It raises a ValueError with the reason when there is none.
   - `health records`, `(kinds, since, until)`: what a watch or phone recorded, for when he got up.
   - `last heard`, `()`: when he last spoke in the part's own conversation, or None.

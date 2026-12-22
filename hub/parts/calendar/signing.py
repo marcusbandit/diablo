@@ -13,6 +13,7 @@ from urllib.parse import quote, urlencode
 from ..connections import keyring, signin
 from ..connections.wire import Deadline, Problem
 from . import net, secret, store
+from .ics import Room
 
 LANDING = "/v1/calendars/signed-in"
 GOOGLE, OUTLOOK = "google", "outlook"
@@ -131,6 +132,23 @@ def told(account):
     """Notes that he is told this sign in is over. Whether he was not told before."""
     about = keyring.about(secret.named(account["id"]), account["address"])
     return not about.get("told") and keyring.note(secret.named(account["id"]), about.get("grant"), told=True)
+
+
+def rows(found, shaped, whole):
+    """(the events of a service as the hub has them, whether all of them are there). One that cannot be read takes no other with it."""
+    out, room = [], Room()
+    for raw in found:
+        try:
+            event = shaped(raw)
+        except (AttributeError, KeyError, OverflowError, TypeError, ValueError):
+            whole = False
+            continue
+        if event is None:
+            continue
+        if not room.fits(event):
+            return out, False
+        out.append(event)
+    return out, whole
 
 
 def ask(account, method, address, *, why=None, headers=None, **given):

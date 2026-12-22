@@ -51,7 +51,8 @@ his. Registering one needs a directory, which a private Microsoft account withou
 - **The copy** (`store.py`). `syncing.py` reads every account again after five minutes, an `ics` one after
   fifteen, and replaces the window of each calendar in one step: a month back and 400 days ahead. So a
   question never waits for the network, a calendar is never half there, and with the network down the last
-  copy answers. A calendar not reached for an hour is named as such on the `[upcoming]` line.
+  copy answers. A calendar not reached for an hour is named as such on the `[upcoming]` line, and
+  the morning is then not known to be free.
 - **Repeats** (`repeats.py`, `ics.py`). Every occurrence in the window is a row of its own, with its
   exceptions, extra dates and moved occurrences. A rule stands on the clock of its zone, so nine in the
   morning stays nine over both changes of the hour. A zone only the file knows, such as Outlook's

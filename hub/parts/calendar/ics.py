@@ -10,21 +10,37 @@ from zoneinfo import ZoneInfo
 
 from ... import owner
 from . import repeats
-from .shape import days, event, person
+from .shape import NOTE_CHARS, PEOPLE_MOST, days, event, person
 
 ANSWERS = {"ACCEPTED": "yes", "DECLINED": "no", "TENTATIVE": "maybe"}
 LENGTH = re.compile(r"([+-]?)P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$")
 ZERO = dt.timedelta(0)
+STEPS_MOST, SIZE_MOST, ROW_SIZE, PERSON_SIZE, TEXT_MOST = 1_000_000, 20_000_000, 1000, 120, 20_000
+
+
+class Room:
+    """How much one calendar may take: the steps its rules are followed for, and the size of what comes out."""
+
+    def __init__(self):
+        self.steps, self.size = STEPS_MOST, SIZE_MOST
+
+    def step(self):
+        self.steps -= 1
+        return self.steps >= 0
+
+    def fits(self, held):
+        self.size -= ROW_SIZE + min(len(held["note"]), NOTE_CHARS) + PERSON_SIZE * min(len(held["people"]), PEOPLE_MOST)
+        return self.size >= 0
 
 
 def unfold(text):
     lines = []
     for raw in str(text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         if raw[:1] in (" ", "\t") and lines:
-            lines[-1] += raw[1:]
+            lines[-1].append(raw[1:])
         else:
-            lines.append(raw)
-    return lines
+            lines.append([raw])
+    return ["".join(pieces) for pieces in lines]
 
 
 def unescape(value):
@@ -52,14 +68,14 @@ class Zone(dt.tzinfo):
     """A zone as a file spells it out: from when each of its offsets holds, by the clock on the wall.
     The hour left out in spring counts by the clock before it, as zoneinfo has it."""
 
-    def __init__(self, name, turns):
-        self.name, self.turns, self.known = name, turns, {}
+    def __init__(self, name, turns, room=None):
+        self.name, self.turns, self.known, self.room = name, turns, {}, room or Room()
 
     def _turns(self, year):
         if year not in self.known:
             found = []
             for start, before, after, rule in self.turns:
-                turned = repeats.days(rule, start.date(), dt.date(year, 12, 31), over=_until(rule, start.replace(tzinfo=dt.timezone(before)))) if rule else [start.date()]
+                turned = repeats.days(rule, start.date(), dt.date(year, 12, 31), over=_until(rule, start.replace(tzinfo=dt.timezone(before))), room=self.room) if rule else [start.date()]
                 found += [(dt.datetime.combine(day, start.time()), before, after) for day in turned or [start.date()]]
             self.known[year] = sorted(found)
         return self.known[year]
@@ -86,24 +102,25 @@ def _offset(text):
 
 def zones(lines):
     """The zones a file describes, by the name it gives them."""
-    out, name, turns, turn = {}, "", [], None
+    out, name, turns, turn, room = {}, "", [], None, Room()
     for line in lines:
         key, _, value = split(line)
         if line == "BEGIN:VTIMEZONE":
             name, turns = "", []
         elif line == "END:VTIMEZONE" and name and turns:
-            out[name] = Zone(name, turns)
+            out[name] = Zone(name, turns, room)
         elif line in ("BEGIN:STANDARD", "BEGIN:DAYLIGHT"):
             turn = {}
         elif line in ("END:STANDARD", "END:DAYLIGHT") and turn is not None:
             try:
-                start = dt.datetime.strptime(turn.get("DTSTART", "")[:15], "%Y%m%dT%H%M%S")
-                turns.append((start, _offset(turn.get("TZOFFSETFROM", "")), _offset(turn.get("TZOFFSETTO", "")), turn.get("RRULE", "")))
+                starts = [dt.datetime.strptime(each.strip()[:15], "%Y%m%dT%H%M%S") for each in (turn.get("DTSTART", ""), *filter(None, turn.get("RDATE", "").split(",")))]
+                before, after = (_offset(turn.get(each, "")) for each in ("TZOFFSETFROM", "TZOFFSETTO"))
+                turns += [(start, before, after, "" if at else turn.get("RRULE", "")) for at, start in enumerate(starts)]
             except ValueError:
                 pass
             turn = None
         elif turn is not None:
-            turn[key] = value
+            turn[key] = f"{turn[key]},{value}" if key == "RDATE" and key in turn else value
         elif key == "TZID":
             name = value
     return out
@@ -172,7 +189,7 @@ def _take(held, name, params, value, known):
     if name in ("DTSTART", "DTEND"):
         held["start" if name == "DTSTART" else "end"] = moment(params, value, known)
     elif name in ("SUMMARY", "LOCATION", "DESCRIPTION"):
-        held[{"SUMMARY": "title", "LOCATION": "place", "DESCRIPTION": "note"}[name]] = unescape(value)
+        held[{"SUMMARY": "title", "LOCATION": "place", "DESCRIPTION": "note"}[name]] = unescape(value[:TEXT_MOST])
     elif name in ("UID", "URL", "RRULE"):
         held[{"UID": "uid", "URL": "link", "RRULE": "rule"}[name]] = value.strip()
     elif name == "DURATION":
@@ -223,14 +240,14 @@ def _end(held, start):
     return start + max(span, dt.timedelta(days=1) if whole else ZERO)
 
 
-def _starts(held, moved, last_day):
+def _starts(held, moved, last_day, room):
     """(every start of an event up to last_day, whether its rule could be read)."""
     start = held["start"]
     if held["moved"] is not None or not (held["rule"] or held["extra"]):
         return [start], True
     timed = isinstance(start, dt.datetime)
     first = start.date() if timed else start
-    ruled = repeats.days(held["rule"], first, last_day, over=_until(held["rule"], start)) if held["rule"] else [first]
+    ruled = repeats.days(held["rule"], first, last_day, over=_until(held["rule"], start), room=room) if held["rule"] else [first]
     found = [dt.datetime.combine(day, start.timetz()) if timed else day for day in ([first] if ruled is None else ruled)]
     found += [each for each in held["extra"] if isinstance(each, dt.datetime) == timed]
     gone = held["except"] | moved.get(held["uid"], set())
@@ -241,8 +258,15 @@ def _starts(held, moved, last_day):
     return list(alone.values()), ruled is not None
 
 
-def expand(events, first_day, last_day, me=()):
-    """(what happens between two days, whether every rule could be read). me are his own addresses."""
+def _touches(start, end, first_day, last_day):
+    day, last = days(start, end)
+    return last >= first_day and day <= last_day
+
+
+def expand(events, first_day, last_day, me=(), room=None):
+    """(what happens between two days, whether all of it could be read). me are his own addresses. room is what the calendar has
+    left, for one that comes in several files."""
+    room = room or Room()
     moved, out, whole = {}, [], True
     mine = {each.lower() for each in me}
     for held in events:
@@ -251,20 +275,23 @@ def expand(events, first_day, last_day, me=()):
     for held in events:
         if held["cancelled"]:
             continue
-        starts, read = _starts(held, moved, last_day)
+        repeating, name = bool(held["rule"] or held["extra"] or held["moved"] is not None), held["uid"] or held["title"]
+        try:
+            starts, read = _starts(held, moved, last_day, room)
+            spans = [(start, end) for start, end in ((start, _end(held, start)) for start in starts) if _touches(start, end, first_day, last_day)]
+        except (OverflowError, ValueError):
+            whole = whole and not repeating and held["start"].year in (dt.MINYEAR, dt.MAXYEAR)
+            continue
         whole = whole and read
         people = [dict(each, me=each["mail"].lower() in mine) for each in held["people"]]
         host = held["host"]
-        for start in starts:
-            end = _end(held, start)
-            day, last = days(start, end)
-            if last < first_day or day > last_day:
-                continue
+        for start, end in spans:
+            if not room.fits(held):
+                return out, False
             asked = held["moved"] if held["moved"] is not None else start
             named = asked.astimezone(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ") if isinstance(asked, dt.datetime) else asked.strftime("%Y%m%d")
-            repeating = bool(held["rule"] or held["extra"] or held["moved"] is not None)
             out.append(event(
-                key=f"{held['uid']}/{named}" if repeating else held["uid"] or f"{held['title']}/{named}", uid=held["uid"], title=held["title"], start=start, end=end, place=held["place"], note=held["note"],
-                people=people, host=host, his=host is None or host["mail"].lower() in mine, series=held["uid"] if repeating else "",
+                key=f"{name}/{named}" if repeating else held["uid"] or f"{held['title']}/{named}", uid=held["uid"], title=held["title"], start=start, end=end, place=held["place"], note=held["note"],
+                people=people, host=host, his=host is None or host["mail"].lower() in mine, series=name if repeating else "",
                 maybe=held["maybe"], free=held["free"], link=held["link"]))
     return out, whole
