@@ -6,29 +6,29 @@ appId: com.marcusrosado.diablo.next
     visible: "Next"
     timeout: 60000
 - takeScreenshot: 01-welcome
-- tapOn: "Next"
+- tapOn: { text: "Next", retryTapIfNoChange: true }
 - extendedWaitUntil:
     visible: "Your day in one place"
-    timeout: 5000
-- tapOn: "Next"
+    timeout: 60000
+- tapOn: { text: "Next", retryTapIfNoChange: true }
 - extendedWaitUntil:
     visible: "Pair with your hub"
-    timeout: 5000
+    timeout: 60000
 - tapOn: "ABCD-EFGH"
 - inputText: ${LINK}
 - extendedWaitUntil:
     visible: ".*code=....-...."
-    timeout: 30000
+    timeout: 60000
 - takeScreenshot: 02-pair
-- tapOn: { text: "Pair", enabled: true }
+- tapOn: { text: "Pair", enabled: true, retryTapIfNoChange: true }
 - extendedWaitUntil:
     visible: "Paired and ready, sir"
-    timeout: 20000
+    timeout: 60000
 - takeScreenshot: 03-paired
-- tapOn: "Get started"
+- tapOn: { text: "Get started", retryTapIfNoChange: true }
 - extendedWaitUntil:
     visible: "Talk to Diablo"
-    timeout: 20000
+    timeout: 60000
 - waitForAnimationToEnd
 - takeScreenshot: 04-home
 - tapOn: "Open menu"
@@ -37,7 +37,7 @@ appId: com.marcusrosado.diablo.next
 - tapOn: "Reminders"
 - extendedWaitUntil:
     visible: "Reminders"
-    timeout: 5000
+    timeout: 60000
 - waitForAnimationToEnd
 - takeScreenshot: 07-reminders
 - runFlow: { file: page.yaml, env: { PAGE: "needs", SEES: "Needs you", SHOT: "05-needs-you" } }

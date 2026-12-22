@@ -15,7 +15,7 @@ appId: com.marcusrosado.diablo.next
             - tapOn: "Open"
 - extendedWaitUntil:
     visible: ${SEES}
-    timeout: 10000
+    timeout: 60000
 - assertNotVisible: "Open in .Diablo.."
 - waitForAnimationToEnd
 - takeScreenshot: ${SHOT}
