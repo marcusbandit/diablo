@@ -100,7 +100,7 @@ class Join(Stream):
                 with self.assertRaises(lineup.Problem) as no:
                     lineup.join("c2")
                 self.assertEqual(no.exception.status, 409)
-                with mock.patch.object(lineup, "joinable", return_value=mock.Mock(line=self.over())):
+                with mock.patch.object(lineup, "joinable", return_value=mock.Mock(line=self.over(), where={"persona": "diablo"})):
                     lineup.join("c2")
                 cli.work.set()
                 await self.empty()

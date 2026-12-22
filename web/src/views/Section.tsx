@@ -1,4 +1,4 @@
-import type { BrainInfo, Message, QueuedLine, Section } from "@diablo/hub";
+import type { BrainInfo, Message, Section } from "@diablo/hub";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import restingFace from "../../../assets/faces/resting/1.png";
 import { BlockContext, Blocks, type BlockCtx } from "../blocks";
@@ -12,7 +12,7 @@ import { arrange, standing, type Picks } from "../lib/versions";
 import { Icon } from "../ui/Icon";
 import type { OnMessage } from "./chat/Actions";
 import { AskBanner } from "./chat/AskBanner";
-import { Lineup } from "./chat/Lineup";
+import { Lineup, type Lined } from "./chat/Lineup";
 import { PendingRow } from "./chat/PendingRow";
 import { Rows } from "./chat/Rows";
 import { SectionHead } from "./chat/SectionHead";
@@ -97,6 +97,14 @@ export function SectionView({
       if (!changes(was)) kept.current = written;
       setTarget(next);
       write(changes(next) ? next.message.text : kept.current);
+      if (next.kind !== "queued" || next.held) return;
+      editQueued(next.clientId, { held: true }).then((done) => {
+        const { target: now } = latest.current;
+        if (done === "ok" || now?.kind !== "queued" || now.clientId !== next.clientId) return;
+        // He is at it already, or it cannot be held back: there is nothing to edit.
+        setTarget(null);
+        write(kept.current);
+      });
     },
     [editQueued, write],
   );
@@ -168,7 +176,7 @@ export function SectionView({
 
   // A line sent while he works goes straight to the ones that wait, before the hub has said so.
   const joining = (p: Outgoing) => p.state === "sending" && !p.now && !!turn;
-  const asQueued = (p: Outgoing): QueuedLine => ({ client_id: p.clientId, section: id, text: p.text, state: "waiting", error: "", created: p.ts, persona: "", source: SOURCE });
+  const asQueued = (p: Outgoing): Lined => ({ leaving: true, client_id: p.clientId, section: id, text: p.text, state: "waiting", error: "", created: p.ts, persona: "", source: SOURCE });
 
   // What a line on its way replaces is out of sight from the moment he sends it.
   const visible = useMemo(() => {
@@ -226,11 +234,10 @@ export function SectionView({
               lines={[...lined, ...waiting.filter(joining).map(asQueued)]}
               queue={queue}
               editing={target?.kind === "queued" ? target.clientId : null}
-              joins={(x) => x.edits == null && live.some((t) => t.state !== "done" && !!t.id && !t.spoken && (t.persona ?? "diablo") === (x.persona ?? "diablo"))}
+              joins={(x) => x.edits == null && live.some((t) => t.state !== "done" && !!t.id && !t.spoken && (t.persona || "diablo") === (x.persona || "diablo"))}
               onEdit={(x) => {
                 if (target?.kind === "queued" && target.clientId === x.client_id) return;
                 aim({ kind: "queued", clientId: x.client_id, held: x.state === "held", message: { id: 0, role: "user", text: x.text, ts: x.created, meta: { attachments: x.attachments?.map((file) => ({ id: file })) } } });
-                if (x.state !== "held") editQueued(x.client_id, { held: true });
               }}
             />
             <Composer
@@ -242,9 +249,19 @@ export function SectionView({
                   const files = attachments?.length ? { attachments: [...filesOf(message), ...attachments] } : {};
                   setDraft(kept.current);
                   setTarget(null);
-                  editQueued(clientId, { text, held: false, ...files }).then((saved) => {
-                    if (!saved) write(text);
-                    else if (now) queue.now(clientId);
+                  editQueued(clientId, { text, held: false, ...files, ...(now ? { now } : {}) }).then((done) => {
+                    if (done === "ok") return;
+                    const { draft: written, target: since } = latest.current;
+                    if (done === "failed" && !since) {
+                      // The line still stands on the hub as it was: back to editing it, with the new words and files.
+                      kept.current = written;
+                      setTarget({ ...target, message: { ...message, text, meta: { ...message.meta, attachments: (files.attachments ?? filesOf(message)).map((file) => ({ id: file })) } } });
+                      write(text);
+                      return;
+                    }
+                    const both = (draft: string) => [text, draft].filter((part) => part.trim()).join("\n\n");
+                    if (changes(since)) kept.current = both(kept.current);
+                    else write(both(written));
                   });
                   return;
                 }

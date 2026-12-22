@@ -11,8 +11,10 @@ Live.end only ask for a look at the queue once their turn is over.
 
 A line leaves the table when its turn has answered. One whose turn broke off stays as `failed`, with its
 words, and one the hub went down under is failed too: it may have done half of what was asked, so only he
-sends it again. Lines still waiting go on after a restart, but not old ones: those are `held` until he
-says so. The client id is the key, so the same line sent twice is one line.
+sends it again. Lines still waiting go on after a restart, but not when the hub was gone long enough for the
+standby to have answered him: they are `held` then, until he says so. A line that waited answers nothing he
+was asked after he wrote it (answering.match, before): a "yes" typed while a reply runs is no yes to the
+question that reply ends with. The client id is the key, so the same line sent twice is one line.
 """
 
 import asyncio
@@ -21,21 +23,28 @@ import json
 import logging
 import time
 
-from . import brains, busy, closing, db, devices, events, liveturns, personas, sections, standby
+from . import brains, busy, closing, db, devices, events, liveturns, personas, replies, sections, settings, standby
 
 logger = logging.getLogger(__name__)
 
 WAITING, RUNNING, FAILED, HELD = "waiting", "running", "failed", "held"
 OPEN = (WAITING, FAILED, HELD)
-STALE_S = 10 * 60
+# The standby takes over after a minute without this hub (standby.FAIL_AFTER), so a line is not run after less.
+GONE_S = 45
+BEAT_S = 15
+ALIVE = "lineup.alive"
+STOP_WITHIN_S = 60
+STOP_AGAIN_S = 0.1
 LINES_MAX = 50
 RESTARTED = "restarted"
 
 # Set by the server: runs one line as a chat turn, and stops what runs in a section for one persona.
 run_line = None
 stop_turn = None
+_beating = None
 
 _tasks: dict = {}
+_stopping: set = set()
 _looking = {"soon": False}
 
 
@@ -79,9 +88,17 @@ def tell(section):
 
 
 def persona_of(line):
-    """Who a line will most likely go to. chat_turn decides; a wrong guess here only costs the wait in brains."""
+    """Who a line goes to, the way chat_turn picks them."""
     body = line["body"]
-    return personas.valid(body.get("persona")) or personas.picked(body["text"], body.get("agent")) or personas.named(body["text"]) or personas.DIABLO
+    text, addressed = body["text"], personas.valid(body.get("persona"))
+    replied = db.get_message(body["reply_to"]) if body.get("reply_to") is not None else None
+    return personas.picked(text, body.get("agent")) or replies.persona_for(replied, text, addressed) or personas.route(text, addressed)
+
+
+def waited_note(written):
+    """For a turn whose line waited here."""
+    return (f"(He wrote this at {time.strftime('%H:%M', time.localtime(written))} and it waited until you were free. "
+            "It is no answer to anything you wrote after that, and no yes to anything you asked there.)")
 
 
 def _end_of_line(first=False):
@@ -120,8 +137,8 @@ def add(body, caller, now=False):
     line = get(client_id)
     if line is not None:
         if line["state"] in (FAILED, HELD):
-            _write("UPDATE queued_lines SET state = ?, error = '', position = ? WHERE client_id = ?",
-                   (WAITING, _end_of_line(first=True), client_id))
+            _write("UPDATE queued_lines SET state = ?, error = '', position = ?, body = ? WHERE client_id = ?",
+                   (WAITING, _end_of_line(first=True), json.dumps({**line["body"], "waited": True}), client_id))
         elif not now or line["state"] == RUNNING:
             return public(line)
     else:
@@ -130,9 +147,12 @@ def add(body, caller, now=False):
             return None
         if len(_rows("section = ?", (section["id"],))) >= LINES_MAX:
             raise Problem(429, "too many lines wait already")
-        kept = {**{key: value for key, value in body.items() if value is not None}, "text": text, "section": section["id"], "client_id": client_id}
+        kept = {**{key: value for key, value in body.items() if value is not None}, "text": text, "section": section["id"], "client_id": client_id,
+                "written": time.time()}
+        kept["waited"] = bool(_rows("section = ?", (section["id"],))) or blocked({"section": section["id"], "body": kept})
         _write("INSERT INTO queued_lines (client_id, section, created, position, state, error, device, body) VALUES (?, ?, ?, ?, ?, '', ?, ?)",
                (client_id, section["id"], time.time(), _end_of_line(), WAITING, caller_id(caller), json.dumps(kept)))
+        alive()
     line = get(client_id)
     tell(line["section"])
     look_soon()
@@ -157,7 +177,7 @@ def change(client_id, text=None, held=None, attachments=None, before=False):
     if text is not None:
         if not str(text).strip() and not body.get("attachments"):
             raise Problem(400, "empty text")
-        body = {**body, "text": str(text).strip()}
+        body = {**body, "text": str(text).strip(), "written": time.time(), "waited": True}
     if held is not None and state != FAILED:
         state = HELD if held else WAITING
     if before is not False:
@@ -188,8 +208,9 @@ async def send_now(client_id):
     _write("UPDATE queued_lines SET state = ?, error = '', position = ? WHERE client_id = ?",
            (WAITING, _end_of_line(first=True), line["client_id"]))
     tell(line["section"])
-    if blocked(line["section"], persona_of(line)):
-        await stop_turn(line["section"], persona_of(line))
+    for persona in {persona_of(line), *(personas.of(live.where.get("persona")) for live in blocking(line))}:
+        if blocked(line) or _starting(line["section"], persona):
+            await stop(line["section"], persona)
     look_soon()
     found = get(client_id)
     return public(found) if found else None
@@ -214,14 +235,56 @@ def join(client_id):
     return public(get(client_id))
 
 
-def blocked(section, persona):
-    """Whether a turn is open in a lane. The runs that go on in the background by themselves hold nobody up."""
+async def stop(section, persona=None, using=None):
+    """Stops what runs in a section, for one persona or both. A typed turn that is still being prepared has no
+    brain to stop yet, so it is stopped the moment it has one."""
+    stop_it = using or stop_turn
+    lives = [live.id for live in _lives(section) if live.writer is not None and persona in (None, personas.of(live.where.get("persona")))]
+    started = _starting(section, persona)
+
+    def wanted():
+        return any(each in liveturns.running for each in lives) or any(each in _tasks for each in started)
+
+    if await stop_it(section, persona):
+        return True
+    if not wanted():
+        return False
+
+    async def again():
+        until = time.monotonic() + STOP_WITHIN_S
+        while wanted() and time.monotonic() < until and not await stop_it(section, persona, wanted):
+            await asyncio.sleep(STOP_AGAIN_S)
+
+    task = asyncio.get_running_loop().create_task(again())
+    _stopping.add(task)
+    task.add_done_callback(_stopping.discard)
+    return True
+
+
+def _starting(section, persona=None):
+    """The client ids of the lines that run now. One that has only just started has no turn to see yet."""
+    return [line["client_id"] for line in _rows("section = ? AND state = ?", (section, RUNNING))
+            if line["client_id"] in _tasks and persona in (None, persona_of(line))]
+
+
+def _lives(section):
     now = time.time()
-    conv = sections.conv_for(section)
-    return any(turn["conv"] == conv and turn["persona"] == persona and turn["origin"] != brains.DEEP_ORIGIN and now - turn["since"] < busy.MAX_AGE_S
-               for turn in busy.running.values()) \
-        or any(live.where["section"] == section and personas.of(live.where.get("persona")) == persona and now - live.since < liveturns.MAX_AGE_S
-               for live in liveturns.running.values())
+    return [live for live in liveturns.running.values() if live.where["section"] == section and now - live.since < liveturns.MAX_AGE_S]
+
+
+def blocking(line):
+    """The turns a line waits for: those of its persona in its section, and the one that answers the line it edits."""
+    persona, edits = persona_of(line), line["body"].get("edits")
+    return [live for live in _lives(line["section"])
+            if personas.of(live.where.get("persona")) == persona or edits is not None and live.message == edits]
+
+
+def blocked(line):
+    """Whether a line has to wait. The runs that go on in the background by themselves hold nobody up."""
+    now, conv, persona = time.time(), sections.conv_for(line["section"]), persona_of(line)
+    return bool(blocking(line)) or any(
+        turn["conv"] == conv and turn["persona"] == persona and turn["origin"] != brains.DEEP_ORIGIN and now - turn["since"] < busy.MAX_AGE_S
+        for turn in busy.running.values())
 
 
 def look_soon():
@@ -245,10 +308,11 @@ def look():
     if run_line is None or standby.is_standby() or closing.closing():
         return
     lines = _rows("state IN (?, ?)", (WAITING, RUNNING))
+    # A line that has only just started has no turn to see yet, so its lane is taken whatever its place.
     taken = {(line["section"], persona_of(line)) for line in lines if line["state"] == RUNNING}
     for line in lines:
         lane = (line["section"], persona_of(line))
-        if lane not in taken and not blocked(*lane):
+        if lane not in taken and not blocked(line):
             taken.add(lane)
             _start(line)
 
@@ -266,7 +330,10 @@ async def _run(line, joins=None):
     client_id = line["client_id"]
     error = None
     try:
-        await run_line(line["body"], caller_of(line), **({"joins": joins} if joins is not None else {}))
+        body = line["body"]
+        written = float(body.get("written") or line["created"])
+        await run_line(body, caller_of(line), written=written if body.get("waited") or time.time() - written > 1 else None,
+                       **({"joins": joins} if joins is not None else {}))
     except asyncio.CancelledError:
         # The hub goes down: settle() finds the line at the next start.
         raise
@@ -286,7 +353,7 @@ async def _run(line, joins=None):
 
 def settle():
     """At the start: what became of the lines the last hub left."""
-    now = time.time()
+    away = time.time() - float(settings.get(ALIVE) or 0) > GONE_S
     for line in _rows():
         client_id = line["client_id"]
         if line["state"] == RUNNING:
@@ -298,18 +365,31 @@ def settle():
                 # The line keeps his words, and is stored again when he sends it again.
                 db.delete_message(his["id"])
             _write("UPDATE queued_lines SET state = ?, error = ? WHERE client_id = ?", (FAILED, RESTARTED, client_id))
-        elif line["state"] == WAITING and now - line["created"] > STALE_S:
+        elif line["state"] == WAITING and away:
             _write("UPDATE queued_lines SET state = ? WHERE client_id = ?", (HELD, client_id))
 
 
-def start(run, stop):
-    """The server is up: run(body, caller) answers one line, stop(section, persona) ends what runs."""
-    global run_line, stop_turn
-    run_line, stop_turn = run, stop
+async def _beat():
+    """While lines wait, notes that this hub is up, so the next start knows how long it was gone."""
+    while True:
+        if _rows("state = ?", (WAITING,)):
+            alive()
+        await asyncio.sleep(BEAT_S)
+
+
+def alive():
+    settings.set_setting(ALIVE, time.time())
+
+
+def start(run, stop_it):
+    """The server is up: run(body, caller) answers one line, stop_it(section, persona) ends what runs."""
+    global run_line, stop_turn, _beating
+    run_line, stop_turn = run, stop_it
     if standby.is_standby():
         return
     settle()
     for ended in (busy.ended, liveturns.ended):
         if look_soon not in ended:
             ended.append(look_soon)
+    _beating = asyncio.get_running_loop().create_task(_beat())
     look_soon()

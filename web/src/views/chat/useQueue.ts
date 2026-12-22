@@ -5,6 +5,9 @@ import { moved } from "../../lib/lineup";
 import { useToast } from "../../lib/toast";
 import { WORDS } from "./words";
 
+/** What became of a change: done, too late because he is at that line, or not reached the hub. */
+export type Outcome = "ok" | "late" | "failed";
+
 /** The lines of one room that wait on the hub, in the order he gets to them. */
 export function useQueue(id: string) {
   const { hub, link } = useHub();
@@ -29,18 +32,18 @@ export function useQueue(id: string) {
     setLines((e as unknown as { lines: QueuedLine[] }).lines);
   });
 
-  /** Shows a change at once and asks the hub for it. False when it came too late or failed. */
+  /** Shows a change at once and asks the hub for it. */
   const change = useCallback(
-    async (shown: (have: QueuedLine[]) => QueuedLine[], ask: () => Promise<unknown>): Promise<boolean> => {
+    async (shown: (have: QueuedLine[]) => QueuedLine[], ask: () => Promise<unknown>): Promise<Outcome> => {
       setLines(shown);
       try {
         await ask();
-        return true;
+        return "ok";
       } catch (e) {
         const late = e instanceof HubError && (e.status === 409 || e.status === 404);
         toast(late ? WORDS.tooLate : errorText(e), late ? undefined : "fail");
         read().catch(() => {});
-        return false;
+        return late ? "late" : "failed";
       }
     },
     [read, toast],
@@ -48,7 +51,7 @@ export function useQueue(id: string) {
 
   const set = (clientId: string, more: Partial<QueuedLine>) => (have: QueuedLine[]) => have.map((x) => (x.client_id === clientId ? { ...x, ...more } : x));
   const edit = useCallback(
-    (clientId: string, more: { text?: string; attachments?: string[]; held?: boolean }) =>
+    (clientId: string, more: { text?: string; attachments?: string[]; held?: boolean; now?: boolean }) =>
       change(
         set(clientId, { ...(more.text != null ? { text: more.text } : {}), ...(more.held != null ? { state: more.held ? "held" : "waiting" } : {}) }),
         () => hub.changeQueued(clientId, more),

@@ -503,10 +503,10 @@ when nothing else runs with that persona in that section; spoken lines go first.
 is the same line, and `{"line": null}` says it was answered already. `now` puts it first and stops what
 runs. `state` is `waiting`, `running`, `failed` (its turn broke off; `error` is `restarted` when the hub
 went down under it; the same POST sends it again) or `held` (it waits until he sends it: he is editing it,
-or the hub was away for more than 10 minutes). A line is gone once its reply is stored.
+or the hub was away for more than 45 seconds). A line is gone once its reply is stored.
 `GET /v1/queue?section=<id>` lists them in order.
 `PUT /v1/queue/{client_id} {"text", "attachments", "held", "before"}` changes one that has not started:
-`before` is the client id it goes in front of, or null for the last place. `DELETE` takes it back and `POST
+`now` with it sends it at once, `before` is the client id it goes in front of, or null for the last place. `DELETE` takes it back and `POST
 /v1/queue/{client_id}/now` sends it now. `POST /v1/queue/{client_id}/join` adds it to the typed reply being
 written with that persona: his line then has that reply's id in `meta.answered_by`. If that reply is over before
 the line is read, the line gets a turn of its own; 409 when there is no such reply. 409 once he is at it, 404 when there is none. The standby keeps no
