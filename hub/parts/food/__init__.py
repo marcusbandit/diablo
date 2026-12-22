@@ -9,4 +9,5 @@ PART = Part(
     ),
     modules=("food",),
     doc="docs/meals.md",
+    keys=("food",),
 )

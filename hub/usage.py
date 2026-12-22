@@ -546,6 +546,13 @@ def recheck(name):
     worker.join(RECHECK_WAIT)
 
 
+def reread(name):
+    """The same without waiting for the answer, for a key that was just checked."""
+    if name in FETCHERS:
+        with _guard:
+            _start(name)
+
+
 def _figure(live, left=None, unit="usd", since=None, typed=False, editable=False):
     """Where a service's amount left comes from: live from the provider, or our own estimate, since
     a moment when the owner set it. editable says he may set it, which a live figure never allows."""

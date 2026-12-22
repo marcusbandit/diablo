@@ -892,6 +892,27 @@ hub/brainlist.py, served by hub/brainroutes.py.
 The api brain thinks as hard as `brain.api.effort` says, `low` unless changed. A model that refuses a reasoning
 level is asked again without one.
 
+## Settings and keys
+
+- `GET /v1/settings-info` answers `{groups: [{id, label}], settings}`, the settings worth a place on a settings page
+  (hub/settingsinfo.py), in order: `{key, group, label, type, default, value, options, secret, part, on}`. `type` is
+  `switch` (a boolean here), `choice` (`options: [{value, label, ready}]`, `ready` false when its key is missing),
+  `number` (with `low`, `high`, `step`, `unit`), `times` (`23:00-09:00`) or `text`. `on` is false while its part is
+  off. `?all=true` adds every other setting the hub has a default for, with no label or group; a key has `secret`
+  true and `set` in place of `value`.
+- `PUT /v1/settings-info/{key} {"value"}` stores one of those rows and answers it. 400 for a value it does not take.
+  `PUT /v1/settings/{key}` still stores any setting unchecked.
+- `GET /v1/keys` answers `{keys: [{id, name, group, key, set, keyless, page, address, can_move, can_remove}]}`
+  (hub/keys.py): every provider (group `models`), the voices and speech to text (`voice`), and the keys that only
+  read what was spent (`usage`). `page` is where a key is made. No answer ever holds a key.
+- `PUT /v1/keys/{id} {"key"?, "address"?, "new"?}` tries the key on its service and stores it only when the service takes it.
+  400 when it is refused, 502 when the service does not answer, 409 when the address moved meanwhile or another
+  provider has it, and nothing is stored in any of those. A new address drops the old key first. A new `id` with an
+  `address` adds an OpenAI-compatible server; with `new` true it only adds, and an `id` in use is a
+  409. `cartesia` is the OpenAI voice while `tts_provider` says so.
+- `DELETE /v1/keys/{id}` forgets a key, and with it a server added that way. 409 for the one that answers him now, and
+  for a server that stands in when Claude cannot answer.
+
 ## Scheduled work
 
 Messages he writes ahead and tasks Diablo runs on a cadence. The reminder service (reminders/README.md) keeps every

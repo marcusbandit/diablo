@@ -250,6 +250,7 @@ export type QueuedLine = {
   persona: string;
   source: string;
   attachments?: string[];
+  files?: UploadedFile[];
   edits?: number;
   reply_to?: number;
 };

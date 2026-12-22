@@ -5,12 +5,15 @@ import { BlockContext, Blocks, type BlockCtx } from "../blocks";
 import { stopReading } from "../lib/aloud";
 import { changes, loadDraft, saveDraft, type Target } from "../lib/draft";
 import { errorText, useHub } from "../lib/hub";
-import { clientIdOf, filesOf, mergeMessages, newClientId } from "../lib/messages";
+import { clientIdOf, mergeMessages, newClientId } from "../lib/messages";
 import type { Outgoing } from "../lib/outbox";
 import { useToast } from "../lib/toast";
 import { arrange, standing, type Picks } from "../lib/versions";
 import { Icon } from "../ui/Icon";
 import type { OnMessage } from "./chat/Actions";
+import { Intake } from "./attach/Intake";
+import { filesIn } from "./attach/Sent";
+import { emptyTray, useAttachments } from "./attach/useAttachments";
 import { AskBanner } from "./chat/AskBanner";
 import { Lineup, type Lined } from "./chat/Lineup";
 import { PendingRow } from "./chat/PendingRow";
@@ -25,6 +28,9 @@ import { Working } from "./chat/Working";
 import { Composer } from "./Composer";
 import { runningIn, type Turn } from "./turns";
 
+/** The files of a line he changes are kept apart from those of his draft. */
+const trayOf = (room: string, target: Target | null) => (!changes(target) ? room : `${room}/${target!.kind === "queued" ? target!.clientId : target!.message.id}`);
+
 /** One room: its conversation, the composer and its panel. Shell keys it by room, so it starts fresh in each. */
 export function SectionView({
   section,
@@ -32,6 +38,7 @@ export function SectionView({
   sections,
   go,
   brain,
+  canAttach,
   onOpenApprovals,
 }: {
   section: Section;
@@ -39,6 +46,7 @@ export function SectionView({
   sections: Section[];
   go: (sectionId: string) => void;
   brain?: BrainInfo | null;
+  canAttach: boolean;
   onOpenApprovals?: () => void;
 }) {
   const { hub } = useHub();
@@ -57,6 +65,9 @@ export function SectionView({
   const kept = useRef(saved.aside);
   const latest = useRef({ draft, target });
   latest.current = { draft, target };
+  const stands = changes(target) ? target!.message : null;
+  const files = useAttachments(trayOf(id, target), stands ? filesIn(stands.meta).length : 0);
+  const clearFiles = files.clear;
   const { stream, inner, onScroll, follow, hold, away, toBottom } = useStream([messages, chat.pending, queue.lines, chat.spoken, turns, loaded, again], () => loadOlder(hold));
 
   useEffect(() => {
@@ -84,10 +95,13 @@ export function SectionView({
   /** Leaves the edit or the quote. What he had written before the edit comes back. */
   const { edit: editQueued } = queue;
   const clearTarget = useCallback(() => {
-    if (changes(target)) write(kept.current);
+    if (changes(target)) {
+      clearFiles();
+      write(kept.current);
+    }
     if (target?.kind === "queued" && !target.held) editQueued(target.clientId, { held: false });
     setTarget(null);
-  }, [target, write, editQueued]);
+  }, [target, write, clearFiles, editQueued]);
 
   /** Takes a new target, leaving the one before it. */
   const aim = useCallback(
@@ -95,6 +109,7 @@ export function SectionView({
       const { draft: written, target: was } = latest.current;
       if (was?.kind === "queued" && !was.held) editQueued(was.clientId, { held: false });
       if (!changes(was)) kept.current = written;
+      else if (trayOf(id, was) !== trayOf(id, next)) emptyTray(trayOf(id, was));
       setTarget(next);
       write(changes(next) ? next.message.text : kept.current);
       if (next.kind !== "queued" || next.held) return;
@@ -102,11 +117,12 @@ export function SectionView({
         const { target: now } = latest.current;
         if (done === "ok" || now?.kind !== "queued" || now.clientId !== next.clientId) return;
         // He is at it already, or it cannot be held back: there is nothing to edit.
+        emptyTray(trayOf(id, next));
         setTarget(null);
         write(kept.current);
       });
     },
-    [editQueued, write],
+    [id, editQueued, write],
   );
 
   const on = useMemo<OnMessage>(
@@ -194,6 +210,7 @@ export function SectionView({
         <SectionHead section={section} turn={turn} hasPanel={hasPanel} showPanel={showPanel} onPanel={() => setShowPanel((s) => !s)} />
         <div className="sectionbody">
           <div className="chatcol">
+            {canAttach ? <Intake onFiles={files.add} /> : null}
             <AskBanner asks={asks} onReview={onOpenApprovals} />
             <div className="stream" ref={stream} onScroll={onScroll}>
               <div className="streaminner" ref={inner}>
@@ -203,8 +220,8 @@ export function SectionView({
                 {[...failed, ...running].map((x) => (
                   <PendingRow
                     key={x.client_id}
-                    line={{ text: x.text, ts: x.created, state: x.state === "failed" ? "failed" : "sending", error: x.error }}
-                    onRetry={() => send({ clientId: x.client_id, text: x.text, attachments: x.attachments, edits: x.edits, replyTo: x.reply_to })}
+                    line={{ text: x.text, ts: x.created, state: x.state === "failed" ? "failed" : "sending", error: x.error, files: x.files }}
+                    onRetry={() => send({ clientId: x.client_id, text: x.text, attachments: x.attachments, files: x.files, edits: x.edits, replyTo: x.reply_to })}
                     onDrop={() => queue.remove(x.client_id)}
                   />
                 ))}
@@ -236,25 +253,25 @@ export function SectionView({
               editing={target?.kind === "queued" ? target.clientId : null}
               onEdit={(x) => {
                 if (target?.kind === "queued" && target.clientId === x.client_id) return;
-                aim({ kind: "queued", clientId: x.client_id, held: x.state === "held", message: { id: 0, role: "user", text: x.text, ts: x.created, meta: { attachments: x.attachments?.map((file) => ({ id: file })) } } });
+                aim({ kind: "queued", clientId: x.client_id, held: x.state === "held", message: { id: 0, role: "user", text: x.text, ts: x.created, meta: { attachments: x.files } } });
               }}
             />
             <Composer
               value={draft}
               onChange={setDraft}
-              onSend={(text, attachments, now) => {
+              onSend={(text, added, now) => {
+                const all = [...(stands ? filesIn(stands.meta) : []), ...added];
                 if (target?.kind === "queued") {
                   const { clientId, message } = target;
-                  const files = attachments?.length ? { attachments: [...filesOf(message), ...attachments] } : {};
                   setDraft(kept.current);
                   setTarget(null);
-                  editQueued(clientId, { text, held: false, ...files, ...(now ? { now } : {}) }).then((done) => {
+                  editQueued(clientId, { text, held: false, ...(all.length ? { attachments: all.map((f) => f.id) } : {}), ...(now ? { now } : {}) }).then((done) => {
                     if (done === "ok") return;
                     const { draft: written, target: since } = latest.current;
                     if (done === "failed" && !since) {
                       // The line still stands on the hub as it was: back to editing it, with the new words and files.
                       kept.current = written;
-                      setTarget({ ...target, message: { ...message, text, meta: { ...message.meta, attachments: (files.attachments ?? filesOf(message)).map((file) => ({ id: file })) } } });
+                      setTarget({ ...target, message: { ...message, text, meta: { ...message.meta, attachments: all } } });
                       write(text);
                       return;
                     }
@@ -265,12 +282,12 @@ export function SectionView({
                   return;
                 }
                 const edited = target?.kind === "edit" ? target.message : null;
-                const files = [...(edited ? filesOf(edited) : []), ...(attachments ?? [])];
                 setDraft(edited ? kept.current : "");
                 setTarget(null);
                 send({
                   text,
-                  attachments: files.length ? files : undefined,
+                  attachments: all.length ? all.map((f) => f.id) : undefined,
+                  files: all,
                   edits: edited?.id,
                   now,
                   replyTo: target?.kind === "reply" ? target.message.id : undefined,
@@ -282,6 +299,8 @@ export function SectionView({
               focusKey={focusKey}
               sectionKey={id}
               brain={brain}
+              files={files}
+              canAttach={canAttach}
               target={target}
               onClearTarget={clearTarget}
             />

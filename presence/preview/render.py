@@ -41,8 +41,9 @@ def open_port(wanted):
             return probe.getsockname()[1]
 
 
-PORT = open_port(18758)
-HUB_PORT = open_port(18755)
+PART, PARTS = (int(n) for n in os.environ.get("PRESENCE_PART", "1/1").split("/"))
+PORT = open_port(18758 + 10 * (PART - 1))
+HUB_PORT = open_port(18755 + 10 * (PART - 1))
 
 
 def wait_for_port(port, seconds=10):
@@ -145,7 +146,7 @@ def main():
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     failed = 0
-    for scene in sys.argv[2:] or SCENES:
+    for scene in (sys.argv[2:] or SCENES)[PART - 1::PARTS]:
         fakes = []
         if "ruby" in scene:
             fakes.append(subprocess.Popen([sys.executable, str(ROOT / "presence/preview/rubyhub.py"), str(HUB_PORT)],

@@ -178,10 +178,10 @@ export function useConversation(id: string) {
     async (line: Pick<Outgoing, "text"> & Partial<Outgoing>) => {
       const text = line.text.trim();
       if (!text) return;
-      const { clientId = newClientId(), attachments, edits, replyTo } = line;
+      const { clientId = newClientId(), attachments, files, edits, replyTo } = line;
       // An edit takes back everything after the line, so what he is answering now goes with it.
       const first = line.now || edits != null;
-      const out: Outgoing = { clientId, text, ts: Date.now() / 1000, state: "sending", attachments, edits, replyTo, now: first };
+      const out: Outgoing = { clientId, text, ts: Date.now() / 1000, state: "sending", attachments, files, edits, replyTo, now: first };
       const extra = {
         ...(attachments?.length ? { attachments } : {}),
         ...(edits != null ? { edits } : {}),
