@@ -364,6 +364,21 @@ class TestRooms(Case):
         self.assertEqual(self.rooms(), ["diablo", "workout", "usage", "groceries", "meals", "japanese"])
         self.assertIn("practice", self.client.get("/v1/components").json()["shown"])
 
+    def test_a_page_of_a_part_comes_and_goes_with_it(self):
+        def pages():
+            components.forget()
+            return [(page["id"], page["title"]) for page in self.client.get("/v1/components").json()["screens"]]
+
+        self.assertEqual(pages(), [])
+        for key, value in (("practice.language", "ja"), ("components.practice", "on")):
+            db.set_setting(key, value)
+        self.assertEqual(pages(), [("japanese", "Japanese")])
+        db.set_setting("components.practice", "off")
+        self.assertEqual(pages(), [])
+        found = components.screens([comp.id for comp in components.COMPONENTS])
+        self.assertEqual([page["id"] for page in found], ["schedules", "japanese"])
+        self.assertTrue(all(page["icon"] and page["title"] for page in found))
+
     def test_a_switch_brings_a_room_in_or_takes_it_out_and_says_so(self):
         with mock.patch.object(server, "publish") as said:
             self.client.put("/v1/settings/components.taste", json={"value": "on"})
