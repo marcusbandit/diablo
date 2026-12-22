@@ -28,7 +28,7 @@ from . import talk
 from . import duereminders
 from . import accent, agent, answers, answerwindow, autoship, brains, busy, camera, cardwords, character, checkins, choices, claudeauth, closing, coach, components, cutoffs, db, devices, events, feelings, files, fleetview, flights, furigana, grams, hearing, hooknames, hue, interview, intro, jev, llm, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standby, standing, stt, sumup, t3link, t3settle, t3threads, tasks, textplace, threads, tts, usage, voicetimes, waiting, wakepack, wordtap
 from . import backup, confirmwords, cues, fleet, transcripts
-from . import notices
+from . import artifacts, notices
 from . import owner
 from . import parts
 from . import streamer
@@ -43,7 +43,7 @@ from . import turnroutes
 from . import settings as app_settings
 from . import context as history_context
 from .config import get_config
-from .web import require_api_token, require_token
+from .web import desk_caller, for_desk, require_api_token, require_token
 
 logger = logging.getLogger(__name__)
 
@@ -964,21 +964,6 @@ def to_desk(body, caller):
         return True
     try:
         return bool(lockguard.kind_of(devices.origin_for(caller, source, voice_host(caller, body.host), body.client)))
-    except Exception:
-        return True
-
-
-def for_desk(caller, value):
-    """A response scrubbed of his private details while streamer mode is on and the reader sits at the desk."""
-    return streamer.scrub_deep(value) if streamer.on() and desk_caller(caller) else value
-
-
-def desk_caller(caller):
-    """Whether a reader of the history sits at the desk: the machines, or a device named after the desk box."""
-    if (caller or {}).get("master"):
-        return True
-    try:
-        return bool(lockguard.kind_of(devices.origin_for(caller, "desktop")))
     except Exception:
         return True
 
@@ -2919,7 +2904,7 @@ async def chat_completions(request: Request, caller: dict = Depends(require_api_
                 {"workspace": ws_id, "chat": chat_id, "device": device, "origin": origin, "guard_conv": conv},
             )
             asked = questions.claim(conv, started)
-            reply, objects, did = questions.put(cues.read(reply), asked), list(objects) + asked, ""
+            reply, objects, did = questions.put(cues.read(reply), asked), list(objects) + asked + artifacts.claim(conv, started), ""
         else:
             where = devices.origin_for(caller, "web")
             if device and device != (caller.get("device") or {}).get("name"):
