@@ -80,7 +80,7 @@ PAGE = r"""() => {
   const codes = [], everything = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let node = everything.nextNode(); node && codes.length < 50; node = everything.nextNode()) {
     const parent = node.parentElement;
-    if (/\b(DKK|SEK|NOK|ISK|EUR|USD|GBP|CHF|PLN|CAD|AUD|NZD|SGD|HKD|MXN|TWD|BRL)\b|\b[A-Z]{1,2} ?\$|\b(dollar|peso|kron|crown)/i.test(node.data) && parent && !parent.closest('script,style,noscript,template,select,option,[role=option]') && seen(parent)) codes.push(node.data.slice(0, 300));
+    if (/\b(DKK|SEK|NOK|ISK|EUR|USD|GBP|CHF|PLN|CAD|AUD|NZD|SGD|HKD|MXN|TWD|BRL)\b|\b[A-Z]{1,3} ?\$|\b(dollar|peso|kron|crown)/i.test(node.data) && parent && !parent.closest('script,style,noscript,template,select,option,[role=option]') && seen(parent)) codes.push(node.data.slice(0, 300));
   }
   codes.push(...[...document.querySelectorAll('select')].filter(seen).flatMap(each => [...each.selectedOptions]).concat([...document.querySelectorAll('[role=option][aria-selected=true]')]).map(each => clean(each.textContent).slice(0, 100)));
   const buttons = [...document.querySelectorAll('button,input[type=submit],input[type=image],[role=button],a[href]')].filter(each => seen(each));

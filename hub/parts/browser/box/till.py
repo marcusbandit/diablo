@@ -46,8 +46,8 @@ LESS = re.compile(r"\b(discount|savings?|saved?|you save|rabat(t)?|spar(er|et)?|
 VOUCHER = re.compile(r"\b(voucher|gift ?card|gavekort|presentkort|points?|bonus|credit)\b", re.I)
 SENDS = re.compile(r"\b(shipping|delivery|postage|freight|handling|fragt|frakt|levering|leverans|forsendelse|porto|ekspedition|versand(kosten)?|lieferung|\w*gebyr\w*|\w*avgift\w*|\w*gebühr\w*|\w*(levering|fragt|frakt|leverans|lieferung|versand)|fees?|service charge|verzend\w*|livraison)\b", re.I)
 SENT = r"(shipping|delivery|postage|freight|fragt|frakt|levering|leverans|porto|versand(kosten)?|lieferung|moms|mva|vat|mwst|must|tax(es)?|duty|duties|told|toll|customs|import (tax|fee)s?)"
-ON_TOP = re.compile(rf"\b(excl\w*|exkl\w*|ekskl\w*|eks|exclud\w*|zzgl|zuzüglich|hertil kommer|der ?til kommer|tillkommer|kommer i tillæg|i tillegg|plus|(not|ikke|inte|nicht) (yet )?(inkl\w*|incl\w*|enthalten|medregnet)|uden|utan|uten|without|ohne|hors)\b\.?(?:\W+\w+){{0,3}}?\W+{SENT}\b|"
-                    rf"\b{SENT}\b(?:\W+\w+){{0,4}}?\W+(excluded|(not|ikke|inte|nicht) (yet )?(inkl\w*|incl\w*|enthalten|medregnet)|calculated|beregnes|beräknas|added|tillkommer|kommer|lægges til|legges til|zuzüglich|extra|ekstra|due on|may apply)\b", re.I)
+ON_TOP = re.compile(rf"\b(exc?|net of|excl\w*|exkl\w*|ekskl\w*|eks|exclud\w*|zzgl|zuzüglich|hertil kommer|der ?til kommer|tillkommer|kommer i tillæg|i tillegg|plus|(not|ikke|inte|nicht) (yet )?(inkl\w*|incl\w*|enthalten|medregnet)|uden|utan|uten|without|ohne|hors)\b\.?(?:\W+\w+){{0,3}}?\W+{SENT}\b|"
+                    rf"\b{SENT}\b(?:\W+\w+){{0,4}}?\W+(excluded|(not|ikke|inte|nicht) (yet )?(inkl\w*|incl\w*|enthalten|medregnet)|calculated|beregnes|beräknas|added|charged|separat\w*|tillægges|afregnes|opkræves|tillkommer|kommer|lægges til|legges til|zuzüglich|extra|ekstra|due on|may apply)\b", re.I)
 PERIOD = r"(days?|weeks?|months?|years?|quarters?|dage?|uger?|uker?|veck(a|or)|måned(en|er)?|månad(en|er)?|md|år(et)?|kvartal|tage?n?|wochen?|monate?n?|jahre?n?|semaines?|mois|ans?|mes(es)?)"
 LATER = re.compile(rf"\b(per|pr\.?|a|each|every|hver|hvert|varje|vart|om|pro|jeden|jedes|jede|alle|par|al|cada|tous les)( \d{{1,2}}\.?)? {PERIOD}\b|\bi (måneden|månaden)\b|/ ?(mo|mth|month|md|mdr|mån|måned|månad|year|yr|år|week|wk|uge|monat|mois)\b|"
                    r"\b(monthly|yearly|annually|weekly|quarterly|månedlig\w*|månatlig\w*|årlig\w*|monatlich\w*|jährlich\w*)\b", re.I)
@@ -78,12 +78,15 @@ THANKS = re.compile(r"\bthank(s| you)( very much| so much)?,?( \w+,?)? for (your
                     r"\b(din|vi har modtaget din) (ordre|bestilling)( er)? (bekræftet|modtaget|gennemført|afgivet)\b|\bpayment (successful|received|complete)\b|\bbetaling(en)?( er)? (gennemført|modtaget|godkendt)\b|"
                     r"\b(købet er gennemført|purchase complete)\b", re.I)
 HEADED = re.compile(r"^order (confirmed|placed|received|complete)[!.]?$", re.I)
-PAYMENT = r"\b(transactions?|transaktion\w*|payments?|pay|paid|payable|cards?|bank|transfer\w*|betal\w*|kort\w*|zahl\w*|bezahl\w*|karten?|överför\w*|overfør\w*|überweis\w*|order|ordren?|bestilling\w*|beställning\w*|bestellung\w*)\b"
+PAYMENT = r"\b(pengene|pengarna|beløbet|beloppet|mobilepay|vipps|swish|transactions?|transaktion\w*|payments?|pay|paid|payable|cards?|bank|transfer\w*|betal\w*|kort\w*|zahl\w*|bezahl\w*|karten?|överför\w*|overfør\w*|überweis\w*|order|ordren?|bestilling\w*|beställning\w*|bestellung\w*)\b"
 UNDONE = (r"(\b(not|never|unfortunately|unsuccessful\w*|declin\w*|reject\w*|refus\w*|fail\w*|cancel\w*|pending|on hold|await\w*|required|due|approve|authori[sz]e|transfer|finish|incomplete|unpaid|outstanding|expired|"
           r"ikke|desværre|inte|tyvärr|nicht|leider|kein\w*|mangler|saknas|afvi\w*|avvi\w*|nekad\w*|mislyk\w*|misslyck\w*|annull\w*|afvent\w*|avvent\w*|venter|väntar|på vent|godkend|godkenn|godkänn|fejl\w*|feil\w*|fehl\w*|"
           r"abgelehnt|abgebrochen|storniert|ausstehend|offen|overfør|överför|überweisen)\b|n['\u2019]t\b|\b(please|bedes|venligst|bitte|vänligen) (pay|betal\w*|bezahl\w*|zahl\w*))")
-FAILED = (r"\b(declin\w*|reject\w*|refused|unsuccessful\w*|insufficient|fail(ed|ure)?|pending|on hold|await\w*|unpaid|outstanding|incomplete|(balance|amount) due|error|afvist|avvist|nekad\w*|mislyk\w*|misslyck\w*|afvent\w*|avvent\w*|väntar|på vent|"
+FAILED = (r"\b(something went wrong|noget gik galt|något gick fel|noe gikk galt|ubetalte?|obetald\w*|unbezahlt\w*|declin\w*|reject\w*|refused|unsuccessful\w*|insufficient|fail(ed|ure)?|pending|on hold|await\w*|unpaid|outstanding|incomplete|(balance|amount) due|error|afvist|avvist|nekad\w*|mislyk\w*|misslyck\w*|afvent\w*|avvent\w*|väntar|på vent|"
           r"fejl(ede)?|feilet|fehl(er|geschlagen)|abgelehnt|abgebrochen|storniert|ausstehend|offener betrag|manglende dækning|skyldig\w*)\b")
+FINE = re.compile(r"^(if|hvis|om|falls|wenn|dersom)\b.*\b(e-?mail|mail|confirmation|spam|bekræftelse\w*|bekräftelse\w*|bestätigung\w*)\b|\b(you (can|may)|du kan|sie können|du kannst)\b.{0,20}\b(cancel|return|annuller\w*|fortryd\w*|avbeställ\w*|avbestill\w*|stornier\w*|zurückgeben)\b", re.I)
+STATUS = re.compile(r"(status\w*|:)$", re.I)
+FAILED_NOW = re.compile(FAILED, re.I)
 NOT_PAID = re.compile(rf"{FAILED}|(?=.*{PAYMENT})(?=.*{UNDONE})", re.I)
 PROMISE = re.compile(r"\b(will|when|once|after|if|når|vil|efter|hvis|modtager du|får du|not|ikke|could|kunne|before|failed|fejl\w*|cancel\w*|annuller\w*)\b", re.I)
 NAMED = re.compile(r"\b(?:order|ordre|bestilling|booking|reference)s?[- ]?(?:number|no\.?|nr\.?|nummer|id|ref)?\s*(?:is|er)?\s*[:#]?\s*#?([A-Z]{0,6}-?\d[A-Z0-9-]{2,24})\b", re.I)
@@ -93,7 +96,7 @@ CHANGE = re.compile(r"\b(change|edit|rediger|ændr|skift|ret|ändra|endre|änder
 HEADING = re.compile(r"^\W*(payment|billing|shipping|delivery|betaling|faktura\w*|levering\w*|fragt|contact|kontakt|order|ordre|your order|total|subtotal)\b", re.I)
 PLACES = {"DKK": ("da", ".dk"), "SEK": ("sv", ".se"), "NOK": ("nb", "nn", "no", ".no"), "ISK": ("is", ".is")}
 CROWNS = {"DKK": re.compile(r"\b(danish|danske?|dänische) (kron|crown)", re.I), "SEK": re.compile(r"\b(swedish|svenska?|svenske|schwedische) (kron|crown)", re.I), "NOK": re.compile(r"\b(norwegian|norske?|norska|norwegische) (kron|crown)", re.I)}
-DOLLARS = re.compile(r"(?i:\b(canad\w*|kanad\w*|austral\w*|new[ -]zealand\w*|singap\w*|hong ?kong\w*|mexic\w*|mexik\w*|taiwan\w*|brazil\w*) (dollar|peso|real))|\b(CAD|AUD|NZD|SGD|HKD|MXN|TWD|BRL)\b|\b(CA|AU?|NZ|C|S|HK|MX|NT|R) ?\$")
+DOLLARS = re.compile(r"\b(CDN|CA|AU|NZ|HK|SG)(D?\$| [Dd]ollars?)|(?i:\b(canad\w*|kanad\w*|austral\w*|new[ -]zealand\w*|singap\w*|hong ?kong\w*|mexic\w*|mexik\w*|taiwan\w*|brazil\w*) (dollar|peso|real))|\b(CAD|AUD|NZD|SGD|HKD|MXN|TWD|BRL)\b|\b(CA|AU?|NZ|C|S|HK|MX|NT|R) ?\$")
 DOLLAR_PLACES = (".ca", ".au", ".nz", ".sg", ".hk", ".mx", ".tw", ".br", ".ar", ".cl", ".co")
 DOLLAR_LANGS = re.compile(r"-(ca|au|nz|sg|hk|mx|tw|br|ar|cl|co)\b", re.I)
 
@@ -471,13 +474,19 @@ def spoken(page):
     return {tidy(each) for line in [page["title"], *page["heads"], *page["text"].splitlines()] for each in [line, *re.split(r"(?<=[.!?])\s+", str(line))]}
 
 
+def undone(line):
+    """Whether a line says that a payment failed, still waits or asks for something."""
+    return bool(FAILED_NOW.search(line) or NOT_PAID.search(line) and not FINE.search(line))
+
+
 def bought(page, before=()):
     """The number an order got when the page says it went through, empty when it names none, and None when it does not say so. What
     stood there `before` the button was pressed, such as the name of the last step, does not count."""
     heads = [tidy(each) for each in [page["title"], *page["heads"]]]
     lines = [tidy(each) for line in page["text"].splitlines() for each in re.split(r"(?<=[.!?])\s+", line)]
+    joined = [f"{line} {after}" for line, after in zip(lines, lines[1:]) if len(line) <= 40 and STATUS.search(line) and after not in before]
     said = [line for line in heads if HEADED.search(line)] + [line for line in heads + lines if len(line) <= 160 and THANKS.search(line) and not PROMISE.search(line)]
-    if not any(line not in before for line in said) or any(NOT_PAID.search(line) for line in heads + lines if line not in before):
+    if not any(line not in before for line in said) or any(undone(line) for line in [*heads, *lines, *joined] if line not in before):
         return None
     for line in heads + lines:
         found = NAMED.search(line)
