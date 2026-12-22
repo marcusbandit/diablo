@@ -50,6 +50,21 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       backgroundColor: "#F2F1EE",
     },
   },
+  ios: {
+    bundleIdentifier: APP_ID,
+    // The hub's own pairing links. On Android the old app has this scheme.
+    scheme: "diablo",
+    buildNumber: "101",
+    supportsTablet: true,
+    config: { usesNonExemptEncryption: false },
+    infoPlist: {
+      CFBundleDisplayName: "Diablo",
+      NSAppTransportSecurity: { NSAllowsArbitraryLoads: true },
+      NSLocalNetworkUsageDescription: "Diablo connects to your hub on this network.",
+      NSCameraUsageDescription: "Diablo attaches photos you take to your messages.",
+      NSPhotoLibraryUsageDescription: "Diablo attaches photos you pick to your messages.",
+    },
+  },
   web: { bundler: "metro", output: "single" },
   plugins: [
     "expo-router",

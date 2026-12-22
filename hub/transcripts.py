@@ -245,7 +245,7 @@ def ingest(root=None, archive_root=None):
     if not root.is_dir():
         return 0, 0
     files = added = 0
-    for path in sorted(root.rglob("*.jsonl")):
+    for path in sorted(path for path in root.rglob("*.jsonl") if path.is_file() and not path.is_symlink()):
         try:
             archive(path, root, archive_root)
             got = read_file(path, root)

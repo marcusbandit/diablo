@@ -740,12 +740,19 @@ to date, so a client that fetches the message later sees the current state.
   `task` and `id` is that question's or task's. A `question` entry carries the question block, also for one a
   newer question pushed aside, which a tap on it brings back. A `needs` event carries the new list on every
   change. Clients count and list this and nothing else (docs/proactive.md, What waits on him).
+- `GET /v1/permissions` lists what each tool that does something may do: `{"parts": [{"id", "title", "tools": [{"name", "title", "gate",
+  "ways"}]}]}`, `gate` one of `allow`, `ask` and `never` and `ways` the ones it can have (hub/permissions.py). A tool that speaks for him, pays,
+  publishes or signs in has no `allow`, and one only the API brain has is not listed. `PUT /v1/permissions/{tool} {"gate"}` changes one and answers the new list. Only a device he
+  approved may; the hub's token gets 403. The event `{"kind": "permissions"}` says one changed.
 - `POST /v1/gate/run {"tool", "arguments", "conv", "guard", "turn", "persona", "message", "workspace"}` with the hub token runs a
   session's call of a tool that needs his yes (hub/gate.py, docs/components.md `does`): `{"text", "failed"}`. Without a yes to
   exactly this call it runs nothing, puts up the card and says so in `text`; with one it runs once.
 - `POST /v1/gate/check {"tool", "arguments", "conv", "guard", "turn"?, "persona"?, "cwd"?}` with the hub token says whether a call may run in
   its session: `{"run", "said"}`. A turn that read text from outside asks it before every change (hub/outside.py), and so does a
   connector that writes to somebody. `cwd` is on the card of a command, and his yes is for that folder. When it may not, a card is up, or the call is left, and `said` is what the brain hears.
+- `POST /v1/session/tools` is the MCP server with the hub's own tools and `POST /v1/session/hook/{rules,outside}` the check
+  before a call, both for a session of the brain with its own key in `X-Diablo-Session` (docs/shell.md). `/v1/gate/check` takes
+  that key too, and no other route does.
 - `POST /v1/questions` with the hub token is how the MCP server's `ask_user` reaches the hub. An
   optional `ttl_s` (60 to 3600) gives the question its own expiry; a purchase's approval card uses it
   so the question runs out with its quote (docs/purchases.md).
@@ -911,6 +918,8 @@ Pages, documents, drawings, charts, tables, code, pictures and videos Diablo mad
 - `GET /v1/artifacts/{id}?version=` is the summary with `content`, `shown` (the version the content is) and
   `versions`, newest first: `{version, note, by, restored, created, size}`. `by` is `diablo`, `milim` or
   `owner`, and `restored` is the version it put back.
+- `GET /v1/artifacts/{id}/page` is the newest version as one HTML page that stands by itself, for the desktop:
+  `{id, title, kind, version, shown, page}`. `page` is empty when there is nothing in it to show. A deleted one is a 404.
 - `PATCH /v1/artifacts/{id}` with any of `{"title", "pinned", "deleted"}` renames, pins, or marks deleted and back.
 - `POST /v1/artifacts/{id}/restore {"version", "base_version"?}` puts an old version back as a new one. With
   `base_version` it is a 409 when that is no longer the newest.
@@ -972,6 +981,13 @@ Diablo's own browser (docs/browser.md, hub/parts/browser). Every change answers 
   `key`, `back`, `reload` or `answer`; `x` and `y` run from 0 to 1.
 - `POST /v1/browser/live/done` with `{conv, hold}` gives it back.
 - `GET /v1/browser/logins` answers `{logins: [{site, since, used}]}`, and `DELETE /v1/browser/logins/{site}` signs that site out for good.
+- `GET /v1/browser/vault` answers `{logins: [{id, site, name, code, refused}], cards: [{id, name, until}]}`, where `name` is only the start of it or the last four
+  digits, `code` says whether codes are worked out too, and `refused` whether the site did not take it. `broken` instead means that the file cannot be read.
+- `POST /v1/browser/vault` with one of `{login: {site, name?, password, seed?}}`, `{card: {number, month, year, holder?}}` and `{csv}` saves it on the browser's
+  machine and answers the same list, for a file with `kept` and `found`. `DELETE /v1/browser/vault/{id}` removes one, and with `unread` for the id puts a
+  broken file aside. All three are for paired devices only.
+- `POST /v1/purchases/page` with `{tool, arguments, conv, guard, turn, persona}` runs purchase_quote and purchase_confirm of a session for the web shop
+  (docs/purchases.md) and answers `{text}`.
 
 ## Pictures
 

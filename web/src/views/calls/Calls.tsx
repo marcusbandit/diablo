@@ -190,6 +190,24 @@ function Abroad({ found, busy, change }: { found: Found; busy: boolean; change: 
 }
 
 const OPEN = ["waiting", "calling", "talking"];
+
+/** A call before there are words to show: it waits its turn, or he gets ready for it. */
+function Coming({ call }: { call: PhoneCall }) {
+  const { hub } = useHub();
+  const toast = useToast();
+  return (
+    <article className="nod-card talk-live">
+      <header>
+        <span className="pulse" aria-hidden />
+        <b>{fill(T.rings, { name: call.who })}</b>
+        <button type="button" className="button danger" onClick={() => void hub.hangUpPhone().catch((e: unknown) => toast(errorText(e), "fail"))}>
+          {T.hang_up.call}
+        </button>
+      </header>
+    </article>
+  );
+}
+
 const paid = (call: PhoneCall): string => (call.cost !== null ? `€${call.cost.toFixed(2)}` : fill(W.about, { price: euros(call.expected) }));
 
 /** One call of the past. A tap opens what was said. */
@@ -288,6 +306,7 @@ export function Calls() {
       () => hub.signInToPhone({ provider: provider.id, user: fields.user, password: fields.password, caller: fields.caller, ...(provider.own ? { host: fields.host, price: Number(fields.price.replace(",", ".")) } : {}) }),
       W.signed_in,
     );
+  const coming = found ? found.recent.filter((call) => (call.state === "waiting" || call.state === "calling") && !live.some((talk) => talk.id === call.dialogue)) : [];
   const fresh = found && !found.on && !found.recent.length;
 
   return (
@@ -302,6 +321,9 @@ export function Calls() {
       ) : null}
       {live.map((talk) => (
         <LiveTalk key={talk.id} talk={talk} />
+      ))}
+      {coming.map((call) => (
+        <Coming key={call.id} call={call} />
       ))}
       {!found ? (
         error ? null : <div className="empty-card">{W.loading}</div>

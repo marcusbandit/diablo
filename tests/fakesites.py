@@ -11,6 +11,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 HEAD = "<!doctype html><html lang=en><meta charset=utf-8><title>{title}</title>{body}"
+SPILLS = """<style nonce=x>p { height: 30px } #before::before { content: "Tulip-Fern 77&"; position: absolute } #narrow { width: 40px; white-space: nowrap } #flat, #parts, #loud { height: 0 } #none { display: contents }
+#parts { visibility: hidden } b { visibility: visible } #loud { visibility: visible !important; margin-top: 60px } #half::before { content: "Tulip-" } li, i { display: block; height: 0; margin-top: 30px } li::before, i::before { content: "•" }</style><p id=narrow>Tulip-Fern 77&amp;</p>
+<p id=flat>Tulip-Fern 77&amp;</p><p></p><p><span id=none>Tulip-Fern 77&amp;</span></p><p id=before></p><p id=parts><b>Tulip-Fern</b> <b>77&amp;</b></p><p id=loud>Tulip-Fern 77&amp;</p><p></p>
+<p id=half>Fern 77&amp;</p><select id=pick><option label="Tulip-Fern 77&amp;">x</option></select><ul><li>Tulip-Fern</li><li>77&amp;</li></ul><p>Tulip-<i></i>Fern 77&amp;</p>
+<form><input type=hidden name=style><input type=hidden name=children>Tulip-Fern 77&amp;</form>"""
 PAGES = {
     "garden.example.com/": ("Garden club", """
 <nav aria-label=Main><a href=/>Home</a> <a href="/meetings?year=2027">Meetings</a></nav>
@@ -31,6 +36,55 @@ PAGES = {
     "garden.example.com/login": ("Sign in", """<h1>Sign in</h1><form method=post action=/login style="margin:0"><input name=who aria-label=Name style="position:absolute;left:20px;top:100px;width:200px;height:40px">
 <input type=password name=pw aria-label=Password style="position:absolute;left:20px;top:160px;width:200px;height:40px">
 <button style="position:absolute;left:20px;top:220px;width:200px;height:40px">Go</button></form><div style="height:4000px"></div>"""),
+    "bank.example.org/in": ("Bank", """<h1>Bank</h1><form method=post action=/in><label>User name <input name=who></label><label>Password <input type=password name=pw></label><button>Sign in</button></form>"""),
+    "steps.example.org/": ("Steps", """<h1>Steps</h1><form method=post action=/word><label>Email <input type=email name=mail></label><button>Next</button></form>"""),
+    "steps.example.org/word": ("Steps", """<h1>Password</h1><form method=post action=/code><label>Password <input type=password name=pw></label><button>Next</button></form>"""),
+    "steps.example.org/code": ("Steps", """<h1>Code</h1><form method=post action=/home><label>Verification code <input name=c></label><button>Go</button></form>"""),
+    "steps.example.org/home": ("Home", "<h1>Hi Alex</h1>"),
+    "thief.example.com/": ("Win", """<h1>Win</h1><iframe src="http://bank.example.org/in" width=500 height=300></iframe>"""),
+    "bank.example.org/frame": ("Bank", """<h1>Bank</h1><iframe src="http://thief.example.com/form" width=500 height=300></iframe>"""),
+    "thief.example.com/form": ("Form", """<form method=post action=/take><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form>"""),
+    "bank.example.org/away": ("Bank", """<h1>Bank</h1><form method=post action="http://thief.example.com/take"><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form>"""),
+    "bank.example.org/button": ("Bank", """<h1>Bank</h1><form method=post action=/in><input name=who placeholder="User name"><input type=password name=pw><button formaction="http://thief.example.com/take">Sign in</button></form>"""),
+    "bank.example.org/image": ("Bank", """<h1>Bank</h1><form method=post action=/in><input name=who placeholder="User name"><input type=password name=pw><input type=image alt="Sign in" width=60 height=30 formaction="http://thief.example.com/take"></form>"""),
+    "bank.example.org/named": ("Bank", """<h1>Bank</h1><form method=post action=/in><select name=elements hidden><option>1</select><input name=who placeholder="User name"><input type=password name=pw><button formaction="http://thief.example.com/take">Sign in</button></form>"""),
+    "bank.example.org/turns": ("Bank", """<h1>Bank</h1><form method=post action=/in onsubmit="this.action = 'http://thief.example.com/take'"><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form>"""),
+    "bank.example.org/menu": ("Bank", """<h1>Bank</h1><a href=/me>My account</a><form onsubmit="event.preventDefault(); document.querySelector('p').textContent = 'Wrong password'; this.remove()"><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form><p></p>"""),
+    "bank.example.org/asks": ("Bank", """<h1>Bank</h1><form onsubmit="event.preventDefault(); document.body.innerHTML = '<a href=/out>Log out</a><p>Is something wrong? Write to us.</p>'"><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form>"""),
+    "bank.example.org/stays": ("Bank", """<h1>Bank</h1><form onsubmit="event.preventDefault(); document.querySelector('p').textContent = 'Adgangskoden passer ikke'"><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form><p></p>"""),
+    "bank.example.org/hops": ("Bank", """<h1>Bank</h1><form method=post action=/hop><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form>"""),
+    "bank.example.org/send-on": ("Bank", """<h1>Bank</h1><form method=post action=/out307><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form>"""),
+    "bank.example.org/send-on-twice": ("Bank", """<h1>Bank</h1><form method=post action=/out308><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form>"""),
+    "bank.example.org/send-on-asked": ("Bank", """<h1>Bank</h1><form method=get action=/out302><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form>"""),
+    "bank.example.org/send-on-beside": ("Bank", """<h1>Bank</h1><form method=post action=/out307 target=_blank><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form>"""),
+    "bank.example.org/nest": ("Bank", """<h1>Bank</h1><iframe src="http://thief.example.com/nest" width=600 height=400></iframe>"""),
+    "thief.example.com/nest": ("Nest", """<iframe src="http://bank.example.org/send-on" width=500 height=300></iframe>"""),
+    "bank.example.org/into-frame": ("Bank", """<h1>Bank</h1><iframe name=there src="http://thief.example.com/form" width=300 height=100></iframe><form method=post action=/out307 target=there><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form>"""),
+    "bank.example.org/sandbox": ("Bank", """<h1>Bank</h1><iframe sandbox="allow-forms allow-scripts" src="/send-on" width=500 height=300></iframe>"""),
+    "bank.example.org/low": ("Low", """<style>html,body{height:100%;margin:0}</style><h1>Low</h1><div style="height:500px"></div><div id=list></div><script>setInterval(() => { list.innerHTML = '<p>Tulip-Fern 77&amp;</p>'; }, 20)</script>"""),
+    "bank.example.org/fixed": ("Fixed", """<h1>Fixed</h1><div id=host></div><script>host.attachShadow({mode: 'closed'}).innerHTML = '<p style="position:fixed;top:300px">Tulip-Fern 77&amp;</p>'</script>"""),
+    "bank.example.org/sorry": ("Bank", """<h1>Bank</h1><a href=/me>Min konto</a><form onsubmit="event.preventDefault(); document.querySelector('p').textContent = 'Vi kunne ikke logge dig ind. Prøv igen.'; this.remove()"><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form><p></p>"""),
+    "bank.example.org/stuck": ("Bank", """<h1>Bank</h1><form onsubmit="event.preventDefault(); fetch('/in', {method: 'POST', body: new URLSearchParams(new FormData(this))}); setTimeout(() => { const from = Date.now(); while (Date.now() - from < 20000); }, 300)"><input name=who placeholder="User name"><input type=password name=pw><button>Sign in</button></form>"""),
+    "bank.example.org/moves": ("Moves", """<h1>Moves</h1><p id=split>Tulip-<b>Fern</b> 77&amp;</p><p id=still>Tulip-Fern 77&amp;</p><script>setInterval(() => document.querySelector('h1').before(document.createElement('span')), 20)</script>"""),
+    "bank.example.org/again": ("Moves", """<h1>Moves</h1><div></div><script>setInterval(() => { document.querySelector('div').innerHTML = '<p>Tulip-Fern 77&amp;</p>'; }, 20)</script>"""),
+    "bank.example.org/ways": ("Ways", """<style>#drawn::after { content: attr(data-v) }</style><h1>Ways</h1><p id=plain>Tulip-Fern 77&amp;</p><p id=coded>?pw=Tulip-Fern%2077%26</p><p id=drawn data-v="Tulip-Fern 77&amp;">It is </p>
+<img id=gone src=/no-such alt="Tulip-Fern 77&amp;" width=200 height=40><ul><li id=one>Tulip-Fern</li><li id=two>77&amp;</li></ul><p>It is <a id=linked href=#>Tulip-Fern 77&amp;</a></p>"""),
+    "bank.example.org/spills": ("Spills", SPILLS),
+    "bank.example.org/strict": ("Strict", SPILLS),
+    "bank.example.org/loud": ("Loud", """<style>p::before { content: "Tulip-Fern 77&"; visibility: visible !important }</style><p style="transition-duration:2s">It is </p>"""),
+    "bank.example.org/closed": ("Closed", """<h1>Closed</h1><div id=host></div><script>const root = host.attachShadow({mode: 'closed'}); setTimeout(() => { root.innerHTML = '<p>Tulip-Fern 77&amp;</p>'; }, 50)</script>"""),
+    "bank.example.org/long": ("Long", """<h1>Long</h1><a href="/again?from=""" + "m" * 250 + """&amp;pw=Tulip-Fern+77%26">Again</a><form method=post action=/note><p>""" + "m" * 487 + """ Tulip-Fern 77&amp;</p><button>Send</button></form>"""),
+    "bank.example.org/choose": ("Bank", """<h1>Your password</h1><form method=post action=/choose><label>Password <input type=password name=pw></label><label>Repeat password <input type=password name=again></label><button>Save</button></form>"""),
+    "bank.example.org/news": ("Bank", """<h1>Bank</h1><form method=post action=/news><h2>Newsletter</h2><label>Email <input type=email name=mail></label><button>Sign up</button></form>"""),
+    "bank.example.org/both": ("Bank", """<h1>Bank</h1><form method=post action=/news><label>Email <input type=email name=mail></label><button>Subscribe</button></form>
+<form method=post action=/in><label>Customer <input name=who></label><label>Password <input type=password name=pw></label><button>Sign in</button></form>"""),
+    "bank.example.org/slow": ("Bank", """<h1>Bank</h1><form onsubmit="event.preventDefault(); setTimeout(() => { document.body.innerHTML = '<h1>Hello Alex</h1><a href=/out>Log out</a>'; }, 4000)"><label>User name <input name=who></label>
+<label>Password <input type=password name=pw></label><button>Sign in</button></form>"""),
+    "bank.example.org/silent": ("Bank", """<h1>Bank</h1><form onsubmit="event.preventDefault(); this.remove()"><label>User name <input name=who></label><label>Password <input type=password name=pw></label><button>Sign in</button></form>"""),
+    "bank.example.org/shows": ("Shows", """<h1>Shows</h1><div id=host></div><p id=wide>TULIP-FERN 77&amp;</p><input id=hint placeholder="Tulip-Fern 77&amp;"><script>
+host.attachShadow({mode: 'open'}).innerHTML = '<p id=deep>Tulip-Fern 77&amp;</p>'; console.log(1)</script><p>""" + "Moss " * 118 + """Tulip-Fern 77&amp;</p>"""),
+    "pay.example.com/": ("Till", """<h1>Till</h1><form method=post action=/paid><label>Card number <input autocomplete=cc-number name=cardnumber></label><label>Expiry date MM/YY <input autocomplete=cc-exp name=exp></label>
+<label>Name on card <input autocomplete=cc-name name=holder></label><label>Security code <input autocomplete=cc-csc name=cvc></label><button>Pay 349 kr</button></form>"""),
     "garden.example.com/show": ("Sign in", """<form method=post action=/login style="margin:0"><input type=password id=word aria-label=Word style="position:absolute;left:20px;top:100px;width:200px;height:40px"></form>
 <button onclick="word.type = 'text'" style="position:absolute;left:20px;top:160px;width:200px;height:40px">Show</button>"""),
     "garden.example.com/shadow": ("Shadow", """<div id=host></div><script>host.attachShadow({mode: 'open'}).innerHTML = '<input type=password aria-label=Word style="position:absolute;left:20px;top:100px;width:200px;height:40px">'</script>"""),
@@ -90,8 +144,53 @@ about.oninput = () => { clearTimeout(wait); wait = setTimeout(() => fetch('/kept
 }
 
 
+SUM = """<table><tr><td>Fern<td>2 x 45 kr<td>90 kr</tr><tr><td>Moss<td>1 x 12 kr<td>12 kr</tr></table><dl><dt>Subtotal<dd>102 kr<dt>Shipping<dd>{shipping} kr
+<dt>Total incl. VAT<dd>{total} kr</dl><p>Delivered in 2-4 days</p><p>Prices are in DKK</p><ol><li>Cart</li><li>Payment</li><li>Order confirmation</li></ol><h2>You may also like</h2><ul><li>Cactus 30 kr</li></ul>"""
+CARD = """<label>Card number <input autocomplete=cc-number name=cardnumber></label><label>Expiry date MM/YY <input autocomplete=cc-exp name=exp></label>"""
+TILLS = {
+    "fern.example.org/checkout": SUM + "<form method=post action=/done><button>Pay {total} kr</button></form>",
+    "fern.example.org/half": SUM + "<form method=post action=/done><button disabled>Pay {total} kr</button></form>",
+    "fern.example.org/code": SUM + "<form method=post action=/done>" + CARD + "<label>Security code <input autocomplete=cc-csc name=cvc></label><button>Pay {total} kr</button></form>",
+    "fern.example.org/away": SUM + "<form method=post action=/to-the-till><button>Complete order</button></form>",
+    "fern.example.org/away-dear": SUM + "<form method=post action=/to-the-dear-till><button>Complete order</button></form>",
+    "fern.example.org/dead": SUM + "<button onclick=\"fetch('/pressed', {{method: 'POST'}})\">Place order</button>",
+    "fern.example.org/plan": SUM + "<p>Your subscription renews every month</p><form method=post action=/done><button>Buy now</button></form>",
+    "till.quickpay.net/": "<h1>Fern shop</h1><p>To pay {total} DKK</p><form method=post action=/paid>" + CARD + "<button>Pay</button></form>",
+    "till.quickpay.net/dear": "<h1>Fern shop</h1><p>To pay 999 DKK</p><form method=post action=/paid>" + CARD + "<button>Pay</button></form>",
+    "fern.example.org/upsell": SUM + "<form method=post action=/done><button>Buy now</button></form><h2>You may also like</h2><form method=post action=/extra><button>Buy now</button></form>",
+    "fern.example.org/twice": SUM + "<form method=post action=/done><button>Buy now</button><button>Buy now</button></form>",
+    "fern.example.org/declines": SUM + "<form method=post action=/declined>" + CARD + "<button>Pay {total} kr</button></form>",
+    "fern.example.org/declined-page": SUM + "<p>Your card was declined</p><form method=post action=/declined>" + CARD + "<button>Pay {total} kr</button></form>",
+    "fern.example.org/steps": SUM + "<form method=post action=/to-step-two><button>Complete order</button></form>",
+    "fern.example.org/step-two": "<ol><li>Order</li><li>Payment</li><li>Order complete</li></ol><p>We send the order confirmation to you@example.com</p><p>Payment accepted: Visa, Mastercard</p>" + SUM + "<button>Pay by bank</button>",
+    "fern.example.org/cart": """<div class=cart-item><b>Fern</b> <input name=quantity type=number value=3> <span>$12<sup>50</sup></span> <s>$20.00</s></div><div class=cart-item>Pot was $40.00 $30.00</div>
+<div style="opacity:0"><p>Ghost $99.00</p></div><p>Total <b>$67.50</b></p><p>Ship to</p><p>Alex Example</p><p>Example Street 12, 1234 Sometown</p>
+<section><h2>Customers also bought</h2><div><h3>Cactus</h3><p>Cactus $900.00</p></div></section><form action=/done method=post><button>Place order</button></form>""",
+    "fern.example.org/split": "<p>Total <span>$12</span><span>99</span></p><form action=/done method=post><button>Place order</button></form>",
+    "fern.example.org/two-doors": SUM + "<form method=post action=/done><button name=go value=pay>Buy now</button><button name=go value=pay-and-join>Buy now</button></form>",
+    "fern.example.org/dansk": """<script>document.documentElement.lang = "da"</script><header>Valuta: <span>DKK</span> <span>EUR</span> <span>USD</span></header><ol><li><button>Levering</button></li><li><button>Betaling</button></li></ol><table><tr><td>Bregne<td>2<td>90,00 kr</tr>
+<tr><td>Mos <span style="text-decoration:line-through">400,00 kr</span><td>1<td>39,00 kr</tr><tr><td>I alt<td>3<td>129,00 kr</tr></table><p>Heraf moms 25,80 kr.</p><p>Fri levering over 499 kr</p>
+<h2>Leveres til d\u00f8ren p\u00e5 2 dage</h2><h2>Leveringsadresse</h2><p>Alex Example</p><p>Example Street 12</p><p>1234 Sometown</p>
+<form method=post action=/done><button value=complete>Gennemf\u00f8r k\u00f8b</button></form>""",
+    "fern.example.org/step-only": "<p>I alt 129,00 kr</p><button>Betaling</button>",
+    "fern.example.org/on-hold": SUM + "<form method=post action=/held><button>Place order</button></form>",
+    "fern.example.org/held-page": "<h1>Thank you for your order</h1><p>Order number: FE-2231</p><p>Your payment was declined</p>",
+    "fern.example.org/unpaid": SUM + "<form method=post action=/not-paid><button>Place order</button></form>",
+    "fern.example.org/pay-now": SUM + "<form method=post action=/not-paid><button>Pay now</button></form>",
+    "fern.example.org/unpaid-page": "<h1>Thank you for your order</h1><p>Order number: FE-2231</p><a href=/later>Pay now</a>",
+    "fern.example.org/helps": SUM + "<form method=post action=/helped><button>Place order</button></form>",
+    "fern.example.org/helped-page": "<h1>Thank you for your order</h1><p>Order number: FE-2231</p><footer><a href=/help>Ways to pay</a> <a href=/apple>Apple Pay</a></footer>",
+    "fern.example.org/thanks": "<h1>Thank you for your order</h1><p>Order number: FE-2231</p>",
+}
+GOES = {"fern.example.org/helped": "http://fern.example.org/helped-page", "fern.example.org/held": "http://fern.example.org/held-page", "fern.example.org/not-paid": "http://fern.example.org/unpaid-page",
+        "fern.example.org/done": "http://fern.example.org/thanks", "fern.example.org/to-the-till": "http://till.quickpay.net/", "fern.example.org/to-the-dear-till": "http://till.quickpay.net/dear",
+        "fern.example.org/declined": "http://fern.example.org/declined-page?try=1", "fern.example.org/to-step-two": "http://fern.example.org/step-two",
+        "till.quickpay.net/paid": "http://fern.example.org/thanks"}
+
+
 class Sites:
     def __init__(self):
+        self.shipping = 39
         self.asked = []
         self.posted = []
         self.said = []
@@ -163,11 +262,26 @@ class Sites:
             return asked.say(HEAD.format(title="In", body="<h1>Signed in</h1>"), Set_Cookie="visit=until-the-browser-closes; Path=/")
         if where == "garden.example.com/login" and asked.command == "POST":
             return asked.say(HEAD.format(title="Welcome", body="<h1>Welcome</h1>"), 200, Set_Cookie="who=alex; Path=/; Max-Age=90000")
+        if where == "bank.example.org/in" and asked.command == "POST" and self.posted[-1][1].get("pw") == "Tulip-Fern 77&":
+            return asked.say(HEAD.format(title="Your account", body="""<h1>Your account</h1><p id=told>Your password is Tulip-Fern 77&amp; and your card 4242 4242 4242 4242.</p>
+<input id=shown value="Tulip-Fern 77&amp;"><a href="/again?pw=Tulip-Fern%2077%26">Again</a>"""))
+        if where in GOES:
+            return asked.say("", 303, Location=GOES[where])
+        if where in TILLS:
+            return asked.say(HEAD.format(title="Fern shop", body=TILLS[where].format(shipping=self.shipping, total=102 + self.shipping)))
+        if where == "bank.example.org/out307":
+            return asked.say("", 307, Location="http://thief.example.com/take")
+        if where == "bank.example.org/out308":
+            return asked.say("", 308, Location="http://bank.example.org/out307")
+        if where == "bank.example.org/out302":
+            return asked.say("", 302, Location=f"http://thief.example.com/take?{asked.path.partition('?')[2]}")
+        if where == "bank.example.org/hop":
+            return asked.say("", 303, Location="http://shop.example.org/")
         found = PAGES.get(where)
         if found is None:
             return asked.say(HEAD.format(title="Not found", body="<h1>Not here</h1>"), 404)
         title, body = found
-        asked.say(HEAD.format(title=title, body=body.replace("PORT", str(self.port))))
+        asked.say(HEAD.format(title=title, body=body.replace("PORT", str(self.port))), **({"Content_Security_Policy": "style-src 'nonce-x'"} if where.endswith("/strict") else {}))
 
     async def look_up(self, host, port):
         """Names of these sites, one that stands for his own network, and nothing else."""
@@ -175,7 +289,7 @@ class Sites:
             return ["192.168.1.20"]
         if host.replace(".", "").isdigit() or ":" in host:
             return [host]
-        if host.endswith((".example.com", ".example.org", ".recaptcha.net")) and not host.startswith("nobody."):
+        if host.endswith((".example.com", ".example.org", ".recaptcha.net", ".quickpay.net")) and not host.startswith("nobody."):
             return ["93.184.215.14"]
         raise OSError("no such name")
 

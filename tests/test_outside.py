@@ -40,7 +40,9 @@ class Case(unittest.TestCase):
         self.folder = Path(folder.name)
         db.init(str(self.folder / "diablo.db"))
         DONE.clear()
+        was = sys.modules.get("tests.test_outside")
         sys.modules["tests.test_outside"] = sys.modules[__name__]
+        self.addCleanup(sys.modules.__setitem__ if was else sys.modules.pop, "tests.test_outside", was)
         self.asked = []
         self.says = {"asked": "no", "asked_confidence": 0.95}
         self.patch(lockguard, "STATE", self.folder)
@@ -349,7 +351,7 @@ class TestWhatAPageMayDo(unittest.TestCase):
 
 class TestHisBrowser(unittest.TestCase):
     def test_every_page_it_reads_marks_and_a_telling_address_is_no_plain_look(self):
-        for name in ("browser_open", "browser_read", "browser_look"):
+        for name in ("browser_open", "browser_read", "browser_look", "browser_fill_login"):
             self.assertEqual(tools.BY_NAME[name].brings, outside.PAGE)
         opened = tools.BY_NAME["browser_open"]
         self.assertEqual(gate.does(opened, {"address": "https://example.com/menu"}), "read")

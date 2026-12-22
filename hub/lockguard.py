@@ -46,6 +46,7 @@ from .part import READ
 
 STATE = Path(os.environ.get("DIABLO_LOCK_STATE") or Path.home() / ".local" / "state" / "diablo")
 LOG = STATE / "locked.log"
+GUARD = "guard"
 MARK = "--lockguard-hints--"
 PROBE = (
     "hyprctl -i 0 locked 2>&1; echo " + MARK + "; "
@@ -167,7 +168,7 @@ def boot():
 
 
 def report_path(where):
-    return STATE / f"screen-{clean_host(where)}.json"
+    return STATE / GUARD / f"screen-{clean_host(where)}.json"
 
 
 def hear(where, said, stamp=None):
@@ -302,10 +303,20 @@ def for_turn(origin, look=None):
         return Guard(kind=kind, screen="unknown", restricted=kind == "voice", origin=origin)
 
 
+def settle():
+    """Brings what the hub kept beside this folder before it had one into it, so a mode he set outlasts the update."""
+    for name in ("guests.json", "streamer.json"):
+        old, new = STATE / name, STATE / GUARD / name
+        if old.exists() and not new.exists():
+            new.parent.mkdir(parents=True, exist_ok=True)
+            old.replace(new)
+
+
 def state_path(conv):
+    """In the one folder of the hub's state that a session shut in can read (hub/sandbox.py), since its hooks go by it."""
     conv = str(conv or "main")
     safe = re.sub(r"[^\w.-]", "_", conv)[:60]
-    return STATE / f"locked-{safe}-{hashlib.sha1(conv.encode()).hexdigest()[:10]}.json"
+    return STATE / GUARD / f"locked-{safe}-{hashlib.sha1(conv.encode()).hexdigest()[:10]}.json"
 
 
 def arm(conv, guard):

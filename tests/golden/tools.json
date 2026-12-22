@@ -94,6 +94,7 @@
    "parcel_forget",
    "usage_summary",
    "usage_set_left",
+   "hub_look",
    "self_test",
    "ask_user",
    "cancel_question",
@@ -109,6 +110,7 @@
    "browser_look",
    "browser_act",
    "browser_hand_over",
+   "browser_fill_login",
    "focus_window",
    "picture_make",
    "video_make",
@@ -247,6 +249,7 @@
    "parcel_forget",
    "usage_summary",
    "usage_set_left",
+   "hub_look",
    "self_test",
    "ask_user",
    "cancel_question",
@@ -262,6 +265,7 @@
    "browser_look",
    "browser_act",
    "browser_hand_over",
+   "browser_fill_login",
    "focus_window",
    "picture_make",
    "video_make",
@@ -409,6 +413,7 @@
    "parcel_forget",
    "usage_summary",
    "usage_set_left",
+   "hub_look",
    "self_test",
    "ask_user",
    "cancel_question",
@@ -420,6 +425,7 @@
    "browser_look",
    "browser_act",
    "browser_hand_over",
+   "browser_fill_login",
    "picture_make",
    "video_make",
    "call_make",
@@ -1812,16 +1818,17 @@
   },
   {
    "name": "purchase_search",
-   "description": "Find something Alex could buy from a shop, as offers with short ids, cheapest first by the estimated total he would pay. The first step of buying anything: \"order me a pizza\" or \"find me a cheap poke bowl\" is purchase_search. His taste profile's food dislikes are left out by itself; avoid takes anything else he does not want this time. Offers over his per order cap are left out. Pick the one that best fits what he asked, his taste and his tight budget, then purchase_quote it. It buys nothing.",
+   "description": "Find something Alex could buy from a shop, as offers with short ids, cheapest first by the estimated total he would pay. The first step of buying anything: \"order me a pizza\" or \"find me a cheap poke bowl\" is purchase_search. His taste profile's food dislikes are left out by itself; avoid takes anything else he does not want this time. Offers over his per order cap are left out. Pick the one that best fits what he asked, his taste and his tight budget, then purchase_quote it. It buys nothing. With provider web there is no search: it tells how to buy from any other shop.",
    "inputSchema": {
     "type": "object",
     "properties": {
      "provider": {
       "type": "string",
       "enum": [
-       "ubereats"
+       "ubereats",
+       "web"
       ],
-      "description": "the shop: ubereats (food delivered from restaurants near him). Default ubereats"
+      "description": "the shop: ubereats (food delivered from restaurants near him); web (anything from any shop on the web, through your own browser). Default ubereats"
      },
      "query": {
       "type": "string",
@@ -1854,13 +1861,20 @@
   },
   {
    "name": "purchase_quote",
-   "description": "Build a real cart for one offer from purchase_search and read the shop's own total, then the hub asks Alex with an approval card showing the shop, merchant, items and total. You never ask about a purchase yourself and never call ask_user for it. options names choices on the item, like a crust or a size; required ones he did not name get the cheapest. End your turn after it with one short line.",
+   "description": "Build a real cart for one offer from purchase_search and read the shop's own total, then the hub asks Alex with an approval card showing the shop, merchant, items and total. You never ask about a purchase yourself and never call ask_user for it. options names choices on the item, like a crust or a size; required ones he did not name get the cheapest. With provider web it takes no offer: it quotes what is in the cart on the page open in your browser, which has to be the last one before paying. End your turn after it with one short line.",
    "inputSchema": {
     "type": "object",
     "properties": {
      "offer_id": {
       "type": "string",
       "description": "the offer id from purchase_search"
+     },
+     "provider": {
+      "type": "string",
+      "enum": [
+       "web"
+      ],
+      "description": "web, for the page open in your browser"
      },
      "options": {
       "type": "array",
@@ -1873,10 +1887,7 @@
       "type": "integer",
       "description": "how many, 1 to 5, default 1"
      }
-    },
-    "required": [
-     "offer_id"
-    ]
+    }
    }
   },
   {
@@ -3464,6 +3475,22 @@
    }
   },
   {
+   "name": "hub_look",
+   "description": "Reads the hub's own database with one SQL SELECT: messages, steps, usage, meals, settings and the rest. Your shell cannot open the database, the config or the keys of the hub, so look here when you want to know what you did or how something is set. SELECT name, sql FROM sqlite_master lists the tables. It never writes; keys show only that they are set.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "sql": {
+      "type": "string",
+      "description": "one SELECT, or a WITH that ends in one"
+     }
+    },
+    "required": [
+     "sql"
+    ]
+   }
+  },
+  {
    "name": "self_test",
    "description": "The hub's self-test over every box: services, repeated errors in their logs, Claude logins on the T3 boxes, disk, memory, T3, CI on main and the phone app. Without run it lists the last run and the open faults; run true starts a run now, whose new faults reach Alex in the app and get fix threads on their own; red CI is always fixed, without telling him.",
    "inputSchema": {
@@ -3962,6 +3989,22 @@
     },
     "required": [
      "why"
+    ]
+   }
+  },
+  {
+   "name": "browser_fill_login",
+   "description": "Signs you in on the page that is open in your browser, with the login Alex saved for that site on the Browser page. The browser types it, the code from his authenticator too when he saved that, and you never see it. For a page with a sign in, before browser_hand_over.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "site": {
+      "type": "string",
+      "description": "the whole host of the page that is open, such as login.example.com"
+     }
+    },
+    "required": [
+     "site"
     ]
    }
   },

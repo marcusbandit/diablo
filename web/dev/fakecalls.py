@@ -85,14 +85,14 @@ def seed(now):
         ("Example Bikes", "en cykel til reparation", store.DONE, 0.21, 90000, "I called Example Bikes. The bike is ready on Thursday after 14. The repair costs 350 kr., and you have to say yes to it yourself."),
         ("Sometown Library", "en bog", store.FAILED, 0.02, 180000, "I called Sometown Library. Nobody answered."),
     ):
-        call = store.begin("+4520123457", who, {"why": why}, 0.8, 100, now=now - before)
+        call = store.begin("+4520123457", who, {"why": why}, 0.8, {"begin": 0.0, "minute": 0.03, "whole": 0}, 100, now=now - before)
         dialogue = said.begin("call", who, why, "da", now=now - before)
         if state == store.DONE:
             for speaker, text in ((said.THEY, "Example Bikes, goddag."), (said.HE, "Hej, jeg er en AI-assistent, der ringer for Alex Example om en cykel til reparation."), (said.THEY, "Den er klar torsdag efter klokken 14. Det bliver 350 kroner."),
                                   (said.HE, "Tak. Det skal Alex Example selv bekræfte."), (said.THEY, "Det er i orden.")):
                 said.add(dialogue, speaker, text, at=now - before)
         said.note(dialogue, state=said.OVER, began=now - before, ended=now - before + 80, result=result)
-        store.note(call, state=state, cost=cost, dialogue=dialogue, result=result, ended=now - before + 80)
+        store.note(call, state=state, cost=cost, dialogue=dialogue, result=result, ended=now - before + 80, told=now)
 
 
 def answer(text, conv="main"):

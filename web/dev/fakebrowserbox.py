@@ -27,7 +27,7 @@ def main():
     port = parser.parse_args().port
     with fakesites.served() as sites, tempfile.TemporaryDirectory(prefix="fakebrowser-") as home, socket.create_server(("127.0.0.1", port)) as listening:
         print(f"fake browser box on http://127.0.0.1:{port}", flush=True)
-        asyncio.run(service.run(service.Desk(window.Window(home, outside.WayOut(look_up=sites.look_up, connect=sites.connect, own=list)), KEY), listening))
+        asyncio.run(service.run(service.Desk(window.Window(home, outside.WayOut(look_up=sites.look_up, connect=sites.connect, own=list), plain=True), KEY), listening))
 
 
 if __name__ == "__main__":

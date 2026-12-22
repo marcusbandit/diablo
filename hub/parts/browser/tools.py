@@ -1,5 +1,5 @@
 from ... import reading
-from ...part import ACT, READ, Tool
+from ...part import ACT, READ, SIGN_IN, Tool
 
 PAGE = "a web page"
 
@@ -25,4 +25,5 @@ TOOLS = (
     Tool(name="browser_look", run=".reading:look_at_page", label="a web page", private=True, locked=False, loaded=0, busy="the web page", does=READ, brings=PAGE, order=912),
     Tool(name="browser_act", run=".acting:act_on_page", label="a web page", private=True, locked=False, loaded=0, busy="the web page", does=does_there, brings=PAGE, asks=True, rooms=True, order=913),
     Tool(name="browser_hand_over", run=".handing:hand_over_page", label="a web page", private=True, locked=False, loaded=0, busy="the web page", does=READ, asks=True, order=914),
+    Tool(name="browser_fill_login", run=".signing:fill_login", label="signing in", private=True, locked=False, loaded=0, busy="the web page", does=SIGN_IN, brings=PAGE, to="site", order=915),
 )

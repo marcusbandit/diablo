@@ -20,7 +20,7 @@ __all__ = ["Account", "Problem", "SipLine", "Times", "check", "dial", "let_go"]
 
 logger = logging.getLogger(__name__)
 
-NUMBER = re.compile(r"\+[1-9]\d{6,14}")
+NUMBER = re.compile(r"\+[1-9]\d{6,14}", re.ASCII)
 LEASE = 60
 
 

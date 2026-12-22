@@ -28,7 +28,7 @@ from .coretools import PRIVATE_OBJECTS
 from .parts import PARTS
 
 STATE = Path.home() / ".local" / "state" / "diablo"
-PATH = STATE / "streamer.json"
+PATH = STATE / lockguard.GUARD / "streamer.json"
 LOG = STATE / "streamer.jsonl"
 MODES = ("auto", "on", "off")
 OBS_FRESH_S = 90.0
@@ -62,7 +62,7 @@ def read():
 
 
 def _write(data):
-    STATE.mkdir(parents=True, exist_ok=True)
+    PATH.parent.mkdir(parents=True, exist_ok=True)
     temp = PATH.with_suffix(".tmp")
     temp.write_text(json.dumps(data))
     os.replace(temp, PATH)

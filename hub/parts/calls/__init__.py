@@ -26,11 +26,12 @@ PART = Part(
     setup=("/v1/calls", "/v1/calls/account"),
     kept=("/v1/calls/hang-up",),
     his=("calls.*",),
+    hooks={"restart reasons": ".calling:restart_reasons", "setting changed": ".calling:setting"},
     loops=(Loop("phone calls", ".calling:keep", unfinished=".calling:unfinished"),),
     packs=(
         Pack(
             name="calls",
-            what="calling somebody on the phone",
+            what="phoning people",
             when="he asks for somebody to be called, or for something that takes a phone call, or asks about a call you made",
             tools=("call_make", "call_follow"),
             text=".charter:pack",

@@ -11,6 +11,7 @@ signed in on the hub, or any OpenAI compatible API.
 - `python3` 3.11 or newer, `git`, `curl` and `unzip`.
 - [uv](https://docs.astral.sh/uv/), which installs Python 3.12 and the hub's packages:
   `curl -LsSf https://astral.sh/uv/install.sh | sh`
+- `bubblewrap`, so the shell of the brain runs without the hub's keys (docs/shell.md): `sudo apt install bubblewrap`.
 - [bun](https://bun.sh), which builds the web app: `curl -fsSL https://bun.sh/install | bash`
 - A brain: [Claude Code](https://claude.com/claude-code) signed in on that machine, or the base
   URL, model name and key of an OpenAI compatible API.
@@ -52,7 +53,7 @@ describes every step.
 | Path | What it is | Runs on |
 |---|---|---|
 | `hub/` | The brain's home: FastAPI service, Telegram bot, memory, routing (Jev first, word tree as backup), T3 Code orchestration, sections | the hub box; a standby box can take over |
-| `app/` | Diablo's app being rebuilt (#91): one Expo codebase for the phone and the browser | Android, browser |
+| `app/` | Diablo's app being rebuilt (#91): one Expo codebase for the phone and the browser (docs/iphone.md for the iPhone) | Android, iPhone, browser |
 | `phone/` | The current phone app (Expo), replaced by `app/` at the cutover | Android |
 | `presence/` | Diablo on the screen: the orb beside the cursor and his answer cards (Quickshell, QML) | desktop box |
 | `voice/` | Microphone, wake word, speech to text, speech. `diablo-ears` (docs/ears.md) is the voice turn that boots at login | desktop box |

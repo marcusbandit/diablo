@@ -51,6 +51,8 @@ class Case(unittest.TestCase):
             self.assertEqual(request.headers["x-browser-key"], KEY)
             self.asked.append((request.url.path, json.loads(request.content or b"null")))
             found = self.answers.get(request.url.path, {})
+            if callable(found):
+                found = found(self.asked[-1][1])
             if isinstance(found, Exception):
                 raise found
             return found if isinstance(found, httpx.Response) else httpx.Response(200, json=found)
@@ -121,7 +123,7 @@ class SettingItUp(Case):
         self.assertNotIn(KEY, json.dumps(settings.get_all()))
 
     def test_what_goes_wrong_is_said_in_plain_words(self):
-        for code, stdout, words in ((255, b"", "sparebox, and that computer does not answer. It is probably off."), (0, b'{"problem": "no_program"}', "sparebox needs Chrome or Chromium"), (1, b"boom", "failed")):
+        for code, stdout, words in ((255, b"", "sparebox, and that computer is not responding. It is probably off."), (0, b'{"problem": "no_program"}', "sparebox needs Chrome or Chromium"), (1, b"boom", "failed")):
             with mock.patch.object(setup.run, "__defaults__", (lambda *a, **k: SimpleNamespace(returncode=code, stdout=stdout, stderr=b""),)):
                 self.call("POST", "/v1/browser/setup")
                 self.finish()
@@ -232,7 +234,7 @@ class ReadingWithIt(Case):
     def test_a_box_that_is_off_is_said_plainly(self):
         for path, name in (("/open", "browser_open"), ("/read", "browser_read"), ("/look", "browser_look")):
             self.answers[path] = httpx.ConnectTimeout("off")
-            self.assertIn("The browser runs on sparebox, and that computer does not answer. It is probably off.", self.tool(name, address="https://garden.example.com"))
+            self.assertIn("The browser runs on sparebox, and that computer is not responding. It is probably off.", self.tool(name, address="https://garden.example.com"))
         self.answers["/open"] = httpx.Response(409, json={"problem": "private"})
         self.assertIn("only opens public pages", self.tool("browser_open", address="http://192.168.1.1"))
 
@@ -455,6 +457,74 @@ class HandingItOver(Case):
         self.asked.clear()
         self.call("POST", "/v1/browser/live/take", 403, "hub-token", conv="his-own", address="garden.example.com/login")
         self.assertEqual(self.asked, [])
+
+
+class SavedForHim(Case):
+    def setUp(self):
+        super().setUp()
+        self.pair()
+        self.answers.update({"/sign-in": {**PAGE, "signed": True, "typed": True, "why": "", "name": "al…", "site": "bank.example.org"},
+                             "/vault": {"logins": [], "cards": []}, "/vault/keep": {"logins": [{"id": "a1", "site": "bank.example.org", "name": "al…", "code": False}], "cards": []}, "/vault/drop": {"logins": [], "cards": []}})
+
+    def test_signing_in_waits_for_his_yes_to_that_site(self):
+        self.assertIn("Not run yet", self.tool("browser_fill_login", site="bank.example.org"))
+        self.assertEqual(self.asked, [])
+        question = questions.pending("main")[0]
+        self.assertTrue(question["paired"])
+        self.assertEqual(question["question"], "Sign in to bank.example.org?")
+        questions.choose(question, [0], source="app")
+        self.assertIn("Signed in as al…", self.tool("browser_fill_login", site="bank.example.org"))
+        self.assertEqual(self.asked, [("/sign-in", {"who": "main", "site": "bank.example.org", "sites": ANY})])
+        self.assertIn("Not run yet", self.tool("browser_fill_login", site="bank.example.org"))
+
+    def test_a_yes_is_kept_when_nothing_was_typed(self):
+        self.answers["/sign-in"] = {**PAGE, "signed": False, "typed": False, "why": "no_form"}
+        self.tool("browser_fill_login", site="bank.example.org")
+        questions.choose(questions.pending("main")[0], [0], source="app")
+        for _ in range(2):
+            self.assertIn("There is no sign in on this page", self.tool("browser_fill_login", site="bank.example.org"))
+
+    def test_a_turn_that_used_its_time_types_nothing(self):
+        with mock.patch.object(acting, "used_up", return_value=True):
+            self.tool("browser_fill_login", site="bank.example.org")
+            questions.choose(questions.pending("main")[0], [0], source="app")
+            self.assertIn("minutes for this turn", self.tool("browser_fill_login", site="bank.example.org"))
+        self.assertEqual(self.asked, [])
+
+    def test_a_yes_is_used_up_when_nobody_knows_whether_it_was_typed(self):
+        self.answers["/sign-in"] = httpx.ReadTimeout("slow")
+        self.tool("browser_fill_login", site="bank.example.org")
+        questions.choose(questions.pending("main")[0], [0], source="app")
+        self.assertIn("Whether it signed in is not known", self.tool("browser_fill_login", site="bank.example.org"))
+        self.assertIn("Not run yet", self.tool("browser_fill_login", site="bank.example.org"))
+
+    def test_what_he_saves_goes_to_the_box_and_nowhere_else(self):
+        secret = "Tulip-Fern 77&"
+        with self.assertLogs(level="DEBUG") as logged:
+            found = self.call("POST", "/v1/browser/vault", login={"site": "bank.example.org", "name": "alex@example.org", "password": secret})
+        self.assertEqual(self.asked[-1][1]["login"]["password"], secret)
+        kept = "\n".join(logged.output) + json.dumps(found) + "\n".join(db_text())
+        for value in (secret, "alex@example.org"):
+            self.assertNotIn(value, kept)
+        found = self.client.post("/v1/browser/vault", headers={"X-Diablo-Token": "his"}, json={"login": {"password": secret}})
+        self.assertEqual(found.status_code, 422)
+        self.assertNotIn(secret, found.text)
+
+    def test_only_a_paired_device_puts_one_in_or_takes_one_out(self):
+        self.call("POST", "/v1/browser/vault", 403, "hub-token", csv="url,username,password")
+        self.call("DELETE", "/v1/browser/vault/a1", 403, "hub-token")
+        self.call("GET", "/v1/browser/vault", 403, "hub-token")
+        self.assertEqual(self.asked, [])
+        self.assertEqual(self.call("GET", "/v1/browser/vault"), {"logins": [], "cards": []})
+        self.call("DELETE", "/v1/browser/vault/a1")
+        self.assertEqual(self.asked[-1], ("/vault/drop", {"id": "a1"}))
+
+
+def db_text():
+    """Everything the hub's own store holds, as text."""
+    with db.read() as conn:
+        names = [row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+        return [str(tuple(row)) for name in names for row in conn.execute(f'SELECT * FROM "{name}"')]
 
 
 if __name__ == "__main__":

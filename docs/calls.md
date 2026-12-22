@@ -12,18 +12,23 @@ word is another card. What stands on the card is all the one on the line knows.
 
 A standing order cannot call. The orders part has no calls to offer, so one that needs a call holds and asks him with the card.
 
-The tool only writes a row, with the highest price set aside. The loop in `calling.py` takes it, dials, talks and hangs up, one call
+The tool only writes a row, with the highest price and the price a minute set aside. The loop in `calling.py` takes it, dials, talks and hangs up, one call
 at a time.
 
 ## Limits in code
 
 - `numbers.py` calls ordinary Danish numbers of eight digits. Emergency numbers, short numbers and premium numbers (90) are refused. A
   number abroad is refused until he puts that one on his list, with what a minute costs.
+- A key is only pressed when it says yes to nothing beyond what he may agree to (docs/dialogue.md).
 - `calls.month_cap` is 5 euros. A call only begins when its highest price fits in what is left of the month. A call nobody knows the
-  end of counts at its highest price.
+  end of counts at its highest price, and so does one whose hang-up the phone company never confirmed. That one is let go again every
+  half minute for an hour. A company of his own choice is counted in begun minutes.
 - `calls.most_minutes` is 10. Diablo says goodbye before it, the line ends at it, and a hub that restarts in the middle ends what the
   one before it left open. When the hub stays away, the phone company drops the call by itself, since nobody answers its session
-  timer. A phone company that ignores that timer is limited by the money on the account.
+  timer. A phone company that ignores that timer is limited by the money on the account. A hub that goes down stops the ringing first,
+  and holds its own restart back while a call goes on and until he heard what came of it.
+- He hangs up on the Calls page from the moment the call waits. Switching calls off stops one nobody has answered yet. The account
+  cannot be changed while a call goes on over it.
 
 ## Without an open port
 

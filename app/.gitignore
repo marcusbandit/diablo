@@ -1,4 +1,6 @@
 /android/
+/ios/
+/ios-build/
 captures/
 .expo/
 dist/

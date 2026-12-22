@@ -501,7 +501,7 @@ def test_a_host_that_is_not_there_or_is_somebody_else(cert, tmp_path):
 def test_only_a_whole_number_is_called(cert):
     async def go():
         async with provider(cert) as company:
-            for number in ("12345678", "+45 12345678", "+4512345678\r\nX: y", "+0123456789", "sip:a@b"):
+            for number in ("12345678", "+45 12345678", "+4512345678\r\nX: y", "+0123456789", "sip:a@b", "+45\u0661\u0662345678", "+45\uff11\uff12345678"):
                 with pytest.raises(Problem) as problem:
                     await dial(company, number=number)
                 assert problem.value.code == "unknown_number"
@@ -732,6 +732,26 @@ def test_the_sound_moves_and_is_held(cert, way, locked):
             await line.hang_up()
             await hearing
             assert company.wrong == [] and heard_tone(heard)[1] == pytest.approx(1000, abs=5)
+
+    run(go())
+
+
+def test_a_stranger_does_not_take_over_a_call_in_the_clear(cert):
+    async def go():
+        async with provider(cert, "udp", False, plays=tone(9, 1000)) as company:
+            line = await dial(company)
+            media = line.media
+            named = (media.theirs.host, media.theirs.port)
+            await until(lambda: media.where == named and media.named)
+            packet = sound.Packet(media.theirs.kind, 1, 1, 7, b"\0" * sound.STEP, False).write()
+            media._take(packet, ("127.0.0.1", 9))
+            assert media.where == named
+            media.where, media.named, media.moved = ("127.0.0.1", 9), False, media.loop.time()
+            for _ in range(60):
+                media._take(packet, ("127.0.0.1", 9))
+                await asyncio.sleep(0.02)
+            assert media.where == named
+            await line.hang_up()
 
     run(go())
 

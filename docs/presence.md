@@ -110,7 +110,8 @@ click opens it. Places without coordinates anywhere have no map, only the card. 
 takes the left of the central card and every place's card scrolls beside it (above it when the card
 is narrow), with the same picking both ways. Commits, builds, flights, html pages and the rest are a
 row with their kind and title. Of more than two in one turn only the first is drawn and the rest are
-such rows, places by their title and names, so a bubble never grows past the screen. A click on any of them opens it whole in the central card, a table or a page through the
+such rows, places by their title and names, so a bubble never grows past the screen. An artifact he keeps is a row
+with its kind, title and version, and opens as the artifact itself (HTML pages in a card, below). A click on any of them opens it whole in the central card, a table or a page through the
 web view. A card with any of them stays at least 20 s. None of it is ever said: `hub.visuals.unspoken`
 takes every picture out of what a voice gets (voice/ears.py `spoken`, voice/spoken.py `bare`, and hub/tts.py
 `speak` for the phone and voice notes).
@@ -1018,6 +1019,12 @@ is above the top layer, so a page in a floating card is hidden by one. A page in
 the title; `Panel.pageArea`, below the text in Now) and, once the card has finished growing,
 writes one JSON line to the web view's stdin with the page and that spot in the monitor's
 coordinates. It moves with the orb and hides when the card goes.
+
+The page is a file, or `artifact:<id>` for something he keeps (docs/artifacts.md). `artifactpage.py` gets that one from the hub
+off the main thread, always at its newest version, and `stamp` in the line goes up when the hub's `artifact` event names
+it (`busy.py`) or the hub is back, so an update is drawn over the old version and a pin or a new title leaves the page alone. What cannot be loaded becomes a page with one line saying why. Should the
+web view itself not run, the central card says so in the page's place after 1.5 s, and the shell starts it again at most every 10 s.
+An artifact and a page drawn into a chat never leave for another address: a link he clicks opens in the browser.
 
 Pages load as a string with no base URL, so they reach no local file; scripts, WebGL and https
 resources work, links open in the browser, and new windows are refused. Two things keep the

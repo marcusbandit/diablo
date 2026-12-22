@@ -5,6 +5,7 @@ import { errorText, useHub, useHubEvents } from "../../lib/hub";
 import { useToast } from "../../lib/toast";
 import { Icon } from "../../ui/Icon";
 import { LivePage, OpenPage } from "./OpenPage";
+import { Vault } from "./Vault";
 import { WORDS as W } from "./words";
 
 const on = (text: string, box: string) => text.replace("{box}", () => box);
@@ -341,6 +342,7 @@ export function Browser() {
           {own.waits ? <Waits waits={own.waits} onChange={() => void reload()} /> : null}
           {own.done.length ? <Lines title={W.did} rows={own.done.map(({ what, ...deed }) => ({ ...deed, title: what }))} /> : null}
           {own.on ? <Logins /> : null}
+          {own.on ? <Vault /> : null}
           <Lines title={W.recent} rows={own.pages} />
         </>
       )}

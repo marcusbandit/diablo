@@ -10,7 +10,10 @@ PLAIN = re.compile(r"[^\s\x00-\x1f\x7f<>\"]*")
 
 
 class Problem(Exception):
-    """Why a call or a check came to nothing, one of CODES. `status` is what the other side answered, when it did."""
+    """Why a call or a check came to nothing, one of CODES. `status` is what the other side answered, when it did, and `answered` whether somebody
+    had picked up, which the company charges for."""
+
+    answered = False
 
     def __init__(self, code, status=0):
         super().__init__(code)

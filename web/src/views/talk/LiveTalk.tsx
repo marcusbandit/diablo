@@ -42,13 +42,17 @@ export function LiveTalk({ talk }: { talk: Talk }) {
           {W.hang_up[talk.kind] ?? W.hang_up.call}
         </button>
       </header>
-      <Lines talk={talk} />
-      <form className="talk-say" onSubmit={say}>
-        <input className="input" value={text} maxLength={400} aria-label={W.say_field} placeholder={W.say_field} onChange={(e) => setText(e.target.value)} />
-        <button type="submit" className="button primary" disabled={!text.trim()}>
-          {W.say}
-        </button>
-      </form>
+      {talk.began ? (
+        <>
+          <Lines talk={talk} />
+          <form className="talk-say" onSubmit={say}>
+            <input className="input" value={text} maxLength={400} aria-label={W.say_field} placeholder={W.say_field} onChange={(e) => setText(e.target.value)} />
+            <button type="submit" className="button primary" disabled={!text.trim()}>
+              {W.say}
+            </button>
+          </form>
+        </>
+      ) : null}
     </article>
   );
 }
