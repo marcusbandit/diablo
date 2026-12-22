@@ -363,10 +363,12 @@ class Lock(null.NullLock):
 
 
 class Notify(null.NullNotify):
-    def send(self, title, body=""):
+    def send(self, title, body="", app="", icon=""):
         from .. import apps
 
-        return apps.notify({"title": title, "body": body}, {})
+        whose = [part for flag, value in (("-a", app), ("-i", icon)) if value for part in (flag, value)]
+        ok, out = apps._query(["notify-send", *whose, str(title), str(body)])
+        return (True, "") if ok else (False, out)
 
 
 class Launch(null.NullLaunch):
@@ -397,6 +399,14 @@ class Launch(null.NullLaunch):
         from .. import apps
 
         return apps._launch(["xdg-open", str(target)])
+
+    def browse(self, url, new_tab=True):
+        from .. import hands
+
+        try:
+            return hands.open_url_in_browser(url, new_tab=new_tab)
+        except hands.HandsError as error:
+            return False, str(error)
 
 
 class LinuxHyprland(null.NullPlatform):

@@ -171,7 +171,7 @@ class NullIdle:
 
 
 class NullNotify:
-    def send(self, title, body=""):
+    def send(self, title, body="", app="", icon=""):
         raise Unsupported(base.NOTIFY, "notifications")
 
 
@@ -189,6 +189,9 @@ class NullLaunch:
         raise Unsupported(base.LAUNCH, "opening apps")
 
     def open(self, target):
+        raise Unsupported(base.LAUNCH, "opening links")
+
+    def browse(self, url, new_tab=True):
         raise Unsupported(base.LAUNCH, "opening links")
 
 

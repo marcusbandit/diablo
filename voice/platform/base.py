@@ -196,7 +196,8 @@ class Idle(Protocol):
 
 
 class Notify(Protocol):
-    def send(self, title: str, body: str = "") -> tuple: ...
+    def send(self, title: str, body: str = "", app: str = "", icon: str = "") -> tuple:
+        """Shows a note. app and icon say whose it is."""
 
 
 class Launch(Protocol):
@@ -212,6 +213,9 @@ class Launch(Protocol):
 
     def open(self, target: str) -> tuple:
         """Opens a link or a file with its default app."""
+
+    def browse(self, url: str, new_tab: bool = True) -> tuple:
+        """Goes to an address in the browser he has open, or the one that starts, the way he would."""
 
 
 class Platform:

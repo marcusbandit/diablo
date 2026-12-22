@@ -112,7 +112,7 @@ def sample_args(method):
     values = {"rate": 16000, "path": "/tmp/x.wav", "output_id": 1, "index": 1, "values": [1.0], "target": "editor",
               "address": "0x1", "x": 1, "y": 2, "clicks": 1, "combo": "ctrl+l", "text": "hi", "region": (0, 0, 10, 10),
               "window": {}, "monitors": [], "part": "active", "action": "play", "title": "t", "query": "files", "name": "files", "number": 3,
-              "player": "spotify", "image": b"P6", "on": True}
+              "player": "spotify", "image": b"P6", "on": True, "url": "https://example.com"}
     params = inspect.signature(method).parameters.values()
     return [values[p.name] for p in params if p.default is inspect.Parameter.empty]
 

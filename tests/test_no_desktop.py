@@ -5,13 +5,14 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from tests.deskrig import Rig
 from tests.test_desk_acts import ACTS
-from voice import act, chime, commands, duck, hands, live, quiet, reflex, snapshot, speakers, surroundings, tour, tts
+from voice import act, apps, chime, commands, duck, ears, hands, live, quiet, reflex, snapshot, speakers, surroundings, tour, tts
 from voice import platform as plat
 from voice.platform import null
 
@@ -113,3 +114,23 @@ def test_a_look_at_a_box_nobody_can_see(bare, monkeypatch, tmp_path):
     listing.on()
     listing.off()
     assert not listing.path.exists() and bare.log == []
+
+
+def test_nothing_opens_and_no_note_shows(bare, monkeypatch, tmp_path):
+    monkeypatch.setattr(ears, "STATE_DIR", tmp_path)
+    monkeypatch.setattr(ears, "NOTIFIED", tmp_path / "notified")
+    monkeypatch.setattr(apps, "find_app", lambda query: {"name": "Painter"})
+    ears.notify_untrained()
+    for skill, args in ((apps.open_app, {"name": "Painter"}), (apps.open_url, {"url": "example.org"}), (apps.web_search, {"query": "pandas"}),
+                        (apps.notify, {"title": "Tea"})):
+        ok, why = skill(args, {})
+        assert ok is False and "not supported" in why
+    monkeypatch.setattr(quiet, "spotify_running", lambda: False)
+    monkeypatch.setattr(quiet, "players", dict)
+    assert quiet.play()["ok"] is False
+    monkeypatch.setattr(hands, "locked", lambda: False)
+    eye = SimpleNamespace(fresh=lambda: None)
+    for clause in ({"do": "open_app", "target": "Painter"}, {"do": "open_url", "url": "https://example.org"}, {"do": "workspace", "workspace": 3}):
+        out = live.Eye._clause(eye, clause, lambda: True)
+        assert out["ok"] is False and "not supported" in out["why"]
+    assert bare.log == []

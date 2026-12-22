@@ -97,6 +97,17 @@ capture and tesseract. It is also a program, `diablo-hands`, that reads and pres
 errors are its contract (docs/hands.md), so inside it the calls stay direct. `voice/reading.py` reads
 pixels with models of its own and needs nothing from the desk.
 
+## Opening things and notes
+
+`launch.start()` goes to an app or starts it by name, `launch.browse()` takes an address to the browser, and
+`launch.open()` hands a link or a file to its default app. The skills in `voice/apps.py`, a live session's
+clauses, the goals' Spotify and `diablo-act` use them, and `notify.send()` shows a note. The list of apps
+in `voice/apps.py` is what the Linux `launch` looks names up in.
+
+`voice/window.py thread` still starts `xdg-open` itself. The hub runs it over ssh on the system Python, with
+the session's environment filled in, and the seam's way of starting programs needs the packages of the ears.
+The cards in `presence/` open links from QML.
+
 ## Seams
 
 Each row names the capability an adapter reports for it and the files that reach the system for it
@@ -107,7 +118,7 @@ themselves. A file that only asks the seam is not listed.
 | Audio in | `audio` | the microphone through PortAudio (sounddevice); the speaker monitor with `parec` on `pactl get-default-sink`; recordings to a file with `pw-record` | voice/ears.py, voice/platform/linux_hyprland.py, deploy/setup/system.py |
 | Audio out | `audio` | replies through PortAudio (voice/playback.py); chimes, kept clips and fallbacks with `pw-play` (its command line is in voice/chime.py) | voice/playback.py, voice/platform/linux_hyprland.py, presence/shell.qml, pushup/pushup, pushup/pushup_ui.py, deploy/setup/fishvoice.py |
 | Mixer and ducking | `mixer` | `pw-dump` for the streams, `pw-cli set-param` for the soft volume, `pactl` for sink inputs, `wpctl` for the default volume | voice/duck.py, voice/quiet.py, voice/platform/linux_hyprland.py, presence/call.py, pushup/pushup, room/room/signals.py, deploy/setup/steps.py |
-| Windows and workspaces | `windows` | `hyprctl -j` clients, activewindow, monitors, cursorpos, locked; Quickshell.Hyprland in the orb | voice/window.py, voice/desktop.py, voice/apps.py, voice/hands.py, voice/quiet.py, voice/clean.py, voice/tour.py, voice/liveaudit.py, presence/shell.qml, presence/TextPanel.qml, pushup/pushup, pushup/pushup_ui.py, room/room/signals.py |
+| Windows and workspaces | `windows` | `hyprctl -j` clients, activewindow, monitors, cursorpos, locked; Quickshell.Hyprland in the orb | voice/window.py, voice/desktop.py, voice/apps.py, voice/hands.py, voice/quiet.py, voice/clean.py, voice/tour.py, voice/liveaudit.py, presence/shell.qml, presence/TextPanel.qml, pushup/pushup, pushup/pushup_ui.py, room/room/signals.py, deploy/desktop.sh |
 | Input | `input` | `ydotool` for the mouse and keys, `wtype` for keys and paste chords | voice/desktop.py, voice/hands.py, voice/handwatch.py (reads his own mouse and keys), presence/shell.qml, deploy/desktop.sh, deploy/stagehand.sh |
 | Screen capture | `capture` | `grim`, cleaned of Diablo's own cards (voice/clean.py, deploy/grim) | voice/clean.py, voice/hands.py, voice/platform/linux_hyprland.py, deploy/grim, pushup/scripts/live.sh |
 | OCR | `ocr` | `tesseract` on a grim capture | voice/hands.py |
@@ -116,8 +127,8 @@ themselves. A file that only asks the seam is not listed.
 | Media players | `media` | `playerctl` over MPRIS | voice/quiet.py, voice/speakers.py, voice/liveaudit.py, voice/platform/linux_hyprland.py, room/room/signals.py, pushup/pushup |
 | Lock | `lock` | `hyprctl locked`, `loginctl` LockedHint, `hyprlock` to lock | voice/clean.py, voice/hands.py, voice/apps.py, room/room/signals.py, pushup/pushup, hub/lockguard.py over ssh |
 | Idle | `idle` | no source on the desk yet, so `idle_s` in the desk snapshot is None | voice/snapshot.py |
-| Notifications | `notify` | `notify-send` | voice/apps.py, voice/ears.py, room/room/daemon.py |
-| Launching apps and links | `launch` | `.desktop` entries for the app index, `xdg-open` for links and files, the launcher key for apps | voice/apps.py, voice/hands.py, voice/window.py, voice/act.py, presence/CardActions.qml and the other cards that open a link |
+| Notifications | `notify` | `notify-send`; room asks the session bus itself with `gdbus` | voice/platform/linux_hyprland.py, room/room/daemon.py |
+| Launching apps and links | `launch` | `.desktop` entries for the app index, `xdg-open` for links and files, the launcher key for apps | voice/apps.py, voice/hands.py, voice/window.py, voice/platform/linux_hyprland.py, deploy/setup/steps.py, presence/CardActions.qml and the other cards that open a link |
 | Overlay | `overlay` | Quickshell (presence/), Gtk4LayerShell (presence/webcard.py, pushup/pushup_ui.py) | presence/, pushup/pushup_ui.py |
 | Services | `services` | systemd user units, `systemctl --user` | deploy/*.service, deploy/*.timer, deploy/*-install.sh, voice/ears.py, voice/apps.py, pushup/install.sh, room/install.sh |
 | Terminal | `terminal` | `tmux` for the pool panel, `kitty` and `foot` for windows he opens | pool/panel.py, voice/apps.py, presence/terminal.py, deploy/tmux-start.sh, deploy/stagehand.sh |

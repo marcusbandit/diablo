@@ -44,11 +44,11 @@ def say(message):
 
 def record(path):
     """Records the default mic to `path` until Enter."""
-    from .platform import Unsupported, standing
+    from . import platform
 
     try:
-        proc = standing().audio.record(path)
-    except Unsupported as error:
+        proc = platform.standing().audio.record(path)
+    except platform.Unsupported as error:
         raise SystemExit(f"diablo-act: {error}") from None
     try:
         input("diablo-act: recording, press Enter to stop ")
@@ -353,8 +353,11 @@ def main(argv=None):
         say(f"done in {time.monotonic() - started:.0f} s: {out}")
         print(out)
     if not args.no_open:
-        subprocess.Popen(["xdg-open", str(out)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         start_new_session=True)
+        from . import platform
+
+        ok, why = platform.act("launch", "open", out)
+        if not ok:
+            say(f"the video did not open: {why}")
 
 
 if __name__ == "__main__":

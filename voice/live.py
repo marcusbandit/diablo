@@ -1844,10 +1844,10 @@ class Eye:
         tree = self.fresh()
         with desktop.record_input() as events:
             if action == "open_url":
-                ok, why = hands.open_url_in_browser(clause["url"], new_tab=clause.get("new_tab", True))
+                ok, why = platform.act("launch", "browse", clause["url"], new_tab=clause.get("new_tab", True))
                 detail = f"opened {clause['url']}" if ok else why
             elif action == "open_app":
-                ok, why = hands.open_app_via_launcher(clause["target"])
+                ok, why = platform.act("launch", "start", clause["target"])
                 detail = f"opened {clause['target']}" if ok else why
             elif action == "search":
                 ok, why = hands.search_in_browser(clause["query"], tree=tree)
@@ -1863,9 +1863,7 @@ class Eye:
                 ok, why = hands.fullscreen_target(target=clause.get("target") or "auto", tree=tree)
                 detail = why or "fullscreen"
             elif action == "workspace":
-                from . import apps
-
-                ok, why = apps.switch_workspace({"number": clause["workspace"]}, None)
+                ok, why = platform.act("windows", "workspace", clause["workspace"])
                 detail = f"workspace {clause['workspace']}" if ok else why
             elif action == "key_cmd":
                 from . import commands
