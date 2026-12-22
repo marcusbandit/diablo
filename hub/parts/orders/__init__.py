@@ -1,3 +1,4 @@
+from ...models import EFFORT, OPUS
 from ...part import Loop, Part, Uses, component
 from .tools import TOOLS
 
@@ -19,7 +20,7 @@ PART = Part(
         "own card": ".cards:own",
     },
     uses=(Uses("orders.judge", "Fits a standing order", "orders.judge.model", "orders.judge.effort"),),
-    settings={"orders.judge.model": "", "orders.judge.effort": ""},
+    settings={"orders.judge.model": OPUS, "orders.judge.effort": EFFORT},
     keys=("orders",),
     tables=".store:TABLES",
     routes=".routes:router",

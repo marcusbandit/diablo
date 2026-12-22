@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient
 
-from hub import components, db, deliver, devices, happened, questions, server, think, toolcall
+from hub import components, db, deliver, devices, gate, happened, questions, server, think, toolcall, tools
 from hub.parts.mail import mailbox, mailtools
 from hub.parts.orders import authority, cards, chat, gateway, later, orders, quiet, running, store, taking
 from hub.parts.reminders import schedules
@@ -377,6 +377,14 @@ class May(Case):
         self.assertEqual((self.pings, questions.pending()), ([], []))
         self.later(morning + 1)
         self.assertEqual((len(self.pings), len(questions.pending())), (1, 1))
+
+
+class Declared(unittest.TestCase):
+    def test_nothing_a_run_does_by_itself_reaches_anybody_else(self):
+        for names, kinds in ((authority.READS, (gate.READ,)), (authority.ACTS, (gate.ACT,))):
+            for name in names:
+                with self.subTest(name):
+                    self.assertIn(gate.does(tools.BY_NAME[name], {}), kinds)
 
 
 class Gateway(Case):

@@ -42,7 +42,7 @@ async def turn(row, resumed):
 
 def meets(order, event):
     """Whether what happened is what his condition asks for. It gets no tools and says only yes or no."""
-    model, effort = settings.get("orders.judge.model") or claudecli.model(), settings.get("orders.judge.effort") or "medium"
+    model, effort = settings.get("orders.judge.model"), settings.get("orders.judge.effort")
     found = think.ask(owner.fill(JUDGE), prompt({"text": order["only_if"]}, event), FITS, model, effort)
     return found.get("fits") is True
 
