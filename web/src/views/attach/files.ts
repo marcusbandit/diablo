@@ -14,6 +14,7 @@ export type Attached = {
   state: "uploading" | "failed" | "ready";
   sent?: UploadedFile;
   error?: string;
+  stop?: AbortController;
 };
 
 export function fitting<F extends Pick<File, "name" | "size" | "type">>(picked: F[], have: number): { files: F[]; problems: string[] } {

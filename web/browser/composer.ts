@@ -176,7 +176,7 @@ for (const { name, path } of BROWSERS) {
       await empty(page);
       await page.keyboard.type("Keep this");
       await paste(page, { files: [{ name: "scan.tiff", type: "image/tiff" }, { name: "huge.png", type: "image/png", bytes: 20 * 1024 * 1024 + 1 }] });
-      await page.waitForFunction(() => document.querySelectorAll(".toast.fail").length === 2);
+      await page.waitForFunction(() => document.querySelector(".toast.fail"));
       const said = await page.$$eval(".toast.fail", (all) => all.map((t) => t.textContent).join("; "));
       expect(said).toContain("scan.tiff");
       expect(said).toContain("huge.png");
@@ -276,6 +276,24 @@ for (const { name, path } of BROWSERS) {
       expect(await look(page)).toMatchObject({ text: "Not sent yet" });
       await page.click(".tray-file button:last-child");
       await empty(page);
+    }, 30_000);
+
+    test("a file taken away while it uploads leaves room for the next", async () => {
+      await page.evaluate(() => {
+        const real = window.fetch;
+        let held = 0;
+        window.fetch = (at, how) => {
+          if (!String(at).includes("/v1/files") || ++held > 2) return real(at, how);
+          return new Promise((_, fail) => how!.signal!.addEventListener("abort", () => fail(new DOMException("stopped", "AbortError"))));
+        };
+      });
+      await paste(page, { files: [PICTURE, PICTURE] });
+      await page.waitForFunction(() => document.querySelectorAll(".tray-file.uploading").length === 2);
+      await page.click(".tray-file button:last-child");
+      await page.click(".tray-file button:last-child");
+      await paste(page, { files: [PICTURE] });
+      await files(page, 1);
+      await page.click(".tray-file button:last-child");
     }, 30_000);
 
     test("switched off on the hub, there is no paperclip and a paste is the browser's own", async () => {

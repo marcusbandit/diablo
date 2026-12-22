@@ -1,5 +1,6 @@
 import type { Message, Pin } from "@diablo/hub";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { BlockContext, type BlockCtx } from "../../blocks";
 import { errorText, useHub, useHubEvents } from "../../lib/hub";
 import { useToast } from "../../lib/toast";
 import { WORDS } from "../../lib/words";
@@ -49,5 +50,14 @@ export function PinAct({ message }: { message: Message }) {
     <button type="button" className={`msgact ${on ? "on" : ""}`} title={label} aria-label={label} aria-pressed={on} onClick={() => set(message.id, !on)}>
       <Icon name="pin" size={15} />
     </button>
+  );
+}
+
+/** What the rows of a room share: how its blocks act, and its pins. */
+export function RoomContext({ ctx, pins, children }: { ctx: BlockCtx; pins: Pins; children: ReactNode }) {
+  return (
+    <BlockContext.Provider value={ctx}>
+      <PinContext.Provider value={pins}>{children}</PinContext.Provider>
+    </BlockContext.Provider>
   );
 }
