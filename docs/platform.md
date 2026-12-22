@@ -161,19 +161,23 @@ and camera get theirs when their step in #882 moves them.
 
 ## Desk modules
 
-The hub's components (docs/components.md) are the model. A desk module is a Python module that
-can be switched off, with the same shape as a hub feature module (hub/modules/__init__.py):
+The hub's components (docs/components.md) are the model. A desk module is a light file in `voice/modules/`
+that can be switched off; the registry (`voice/modules/__init__.py`) finds the files by looking, so adding one adds
+the module:
 
 - `ID`: short name, used in config and in reports.
 - `TITLE`: shown in `diablo setup components` and the app.
-- `NEEDS`: what it needs, built from the `Need` shapes of hub/components.py: `program(...)` for a
-  program on this box, `config(...)` for a config.toml key, `env(...)` for local.env, and one new
-  kind, `capability("windows")`, met when the platform adapter reports that seam.
+- `NEEDS`: what it needs, built from the shapes in `voice/need.py`: `program(...)` for a program on this
+  box, `config(...)` for a config.toml key, `env(...)` for local.env, `file(...)` for a path or the one a
+  config.toml key names, `module(...)` for another module, `check(...)` for a function, and
+  `capability("windows")`, met when the platform adapter reports that seam.
 - `SKILLS`: the voice skills it adds, each a name, a schema and a `run(args, ctx)` that returns
   `(ok, why)`, the shape the functions in voice/apps.py have.
 - `VERBS`: the calls the hub may make into it over the desk entry point, each with its arguments.
 - `UNITS`: the service units it brings (deploy/*.service), installed only while it is on.
-- `start(ctx)` and `stop()`: begin and end its loops; both safe to call twice.
+- `start(ctx)` and `stop()`: begin and end its loops; both safe to call twice. `ctx.cfg` is the voice config.
+
+`SKILLS`, `VERBS` and `UNITS` have no reader yet; a module that needs none of them leaves them out.
 
 On and off live under `[modules]` in `~/.config/diablo/config.toml`:
 
@@ -181,6 +185,21 @@ On and off live under `[modules]` in `~/.config/diablo/config.toml`:
     pushup = false
     room = true
 
-A module is on when it is not switched off and every need is met. The desk reports its platform
-name, its capabilities and each module with `on` and its unmet needs to the hub, which turns the
-desk tools on per capability instead of all at once (#882, step 8).
+A module is on when it is not switched off and every need is met. The ears read that once, when they start. What a
+module stands for is loaded when it starts or is first used, so one that is off is not imported and starts no thread.
+
+| Module | Needs | Off |
+|---|---|---|
+| `live` | windows, input, `hands` | no speech control, no open microphone; the words that start it are a request like any other |
+| `hands` | windows, input | `diablo-hands` refuses, whatever the needs say; it reads the switch on every call |
+| `dictation` | gvoice's token | nobody watches gvoice, so a name in a dictated sentence can wake him |
+| `nearmiss` | nothing | no clip is kept and none is offered for judging; those already kept stay until it is on again |
+
+Streamer mode's watch on OBS (`voice/onair.py`) and the look the goals take (`voice/quiet.py probe`) are not modules:
+the first keeps private things off a stream, and the second carries whether he is on a call or dictating.
+
+`python3 -m voice.modules` prints the list with what each still needs (`--json` for programs), and
+`diablo setup components` shows it below the hub's on a box with the desktop role.
+
+The desk is to report its platform name, its capabilities and each module with `on` and its unmet needs to the
+hub, which then turns the desk tools on per capability instead of all at once (#882, step 8).

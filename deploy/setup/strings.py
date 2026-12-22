@@ -23,6 +23,7 @@ TEXT = {
     "summary.later": "Still to do: {names}. Run `diablo setup {first}` to pick up the first one.",
     "summary.all_done": "Everything is set up.",
     "components.title": "What the hub runs",
+    "components.desk_title": "What this desk runs",
     "components.on": "{title}",
     "components.off": "{title}: switched off",
     "components.needs": "{title}: needs {needs}",

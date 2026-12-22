@@ -2032,6 +2032,10 @@ def run(argv):
     args = parser().parse_args(argv)
     if args.command is None:
         raise HandsError("say a command: front, windows, ui, find-text, act or audit")
+    from . import modules
+
+    if modules.switched_off("hands"):
+        raise HandsError("the hands are switched off on this desk")
     if args.command == "audit":
         from . import liveaudit
 

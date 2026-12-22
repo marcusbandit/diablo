@@ -53,7 +53,7 @@ from pathlib import Path
 from urllib.parse import parse_qs
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from . import clips, duck, nearmiss, platform, wake, wakeclips
+from . import clips, duck, modules, platform, wake, wakeclips
 
 log = logging.getLogger("diablo.ears.api")
 
@@ -423,6 +423,10 @@ class Controller:
         return (200, {"ok": True, "seconds": round(seconds, 2)}) if ok else (409, {"ok": False, "why": why})
 
     def review(self, body):
+        if not modules.on("nearmiss"):
+            return 409, {"ok": False, "why": "near misses are switched off on this desk"}
+        from . import nearmiss
+
         def play(path):
             code, found = self.clip({"paths": [str(path)]})
             return code == 200, str(found.get("why") or found.get("error") or "")

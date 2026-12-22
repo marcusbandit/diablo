@@ -1,0 +1,125 @@
+"""The desk's modules: what each one needs, and whether it is on (docs/platform.md, Desk modules).
+
+Each one is a file in this folder that says ID, TITLE and NEEDS, and start(ctx) and stop() when it has something to
+run; adding the file adds the module. It is on when [modules] in config.toml does not switch it off and everything it
+needs is there. The file is light: what it stands for is loaded when it starts or is first used, so a module that is
+off is never imported and starts no thread. The state is read once, when a program starts.
+
+`python3 -m voice.modules` prints the list, and `diablo setup components` shows it.
+"""
+
+import functools
+import importlib
+import logging
+import pkgutil
+import threading
+import types
+
+from .. import need as needs
+
+log = logging.getLogger("diablo.modules")
+
+OFF = ("0", "off", "false", "no")
+_lock = threading.Lock()
+
+
+class Later:
+    """A file of voice/ that is read the first time something in it is used."""
+
+    def __init__(self, name):
+        self._name = name
+
+    def __getattr__(self, name):
+        return getattr(importlib.import_module(f"voice.{self._name}"), name)
+
+
+@functools.cache
+def found():
+    """Every module by its id, in the order of their titles."""
+    seen = {}
+    for entry in pkgutil.iter_modules(__path__):
+        if entry.name.startswith("_"):
+            continue
+        manifest = importlib.import_module(f"{__name__}.{entry.name}")
+        seen[manifest.ID] = manifest
+    return dict(sorted(seen.items(), key=lambda pair: pair[1].TITLE))
+
+
+def _config():
+    from ..config import load_config
+
+    try:
+        return load_config()
+    except (OSError, ValueError):
+        return {}
+
+
+def enabled(mid, cfg):
+    switches = cfg.get("modules")
+    value = switches.get(mid, True) if isinstance(switches, dict) else True
+    return str(value).strip().lower() not in OFF
+
+
+def _state(mid, cfg, seen=()):
+    manifest = found()[mid]
+    seen = (*seen, mid)
+
+    def module_on(other):
+        return other not in seen and other in found() and _state(other, cfg, seen)["on"]
+
+    rows = [{"needs": needs.says(one), "kind": one.kind, "met": needs.met(one, cfg, module_on)} for one in manifest.NEEDS]
+    configured, switched_on = all(row["met"] for row in rows), enabled(mid, cfg)
+    return {"id": mid, "title": manifest.TITLE, "enabled": switched_on, "configured": configured,
+            "on": switched_on and configured, "needs": rows}
+
+
+def states(cfg=None):
+    """Every module's state, read now."""
+    cfg = _config() if cfg is None else cfg
+    return {mid: _state(mid, cfg) for mid in found()}
+
+
+@functools.cache
+def standing():
+    """The states this process keeps."""
+    return states()
+
+
+def forget():
+    standing.cache_clear()
+
+
+def on(mid):
+    state = standing().get(mid)
+    return bool(state and state["on"])
+
+
+def switched_off(mid):
+    """Whether he turned it off himself, whatever it needs."""
+    return not enabled(mid, _config())
+
+
+def start(cfg):
+    """Starts every module that is on. {id: what its start gave}. One that fails is logged and leaves the rest alone."""
+    ctx, running = types.SimpleNamespace(cfg=cfg), {}
+    with _lock:
+        for mid, manifest in found().items():
+            if not on(mid) or not hasattr(manifest, "start"):
+                continue
+            try:
+                running[mid] = manifest.start(ctx)
+            except Exception:
+                log.exception("the module %s did not start", mid)
+    off = [mid for mid in found() if not on(mid)]
+    log.info("modules on: %s%s", ", ".join(mid for mid in found() if on(mid)) or "none", f"; off: {', '.join(off)}" if off else "")
+    return running
+
+
+def stop():
+    with _lock:
+        for mid, manifest in found().items():
+            if hasattr(manifest, "stop"):
+                try:
+                    manifest.stop()
+                except Exception:
+                    log.exception("the module %s did not stop", mid)

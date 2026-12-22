@@ -55,6 +55,20 @@ def every_component_on(request, monkeypatch):
     yield
 
 
+@pytest.fixture(autouse=True)
+def every_desk_module_on(request, monkeypatch):
+    """Tests run with every module of the desk on, whatever this box has or switched off. tests/test_desk_modules.py
+    sets REAL_MODULES and reads the real state."""
+    from voice import modules
+
+    modules.forget()
+    if not getattr(request.module, "REAL_MODULES", False):
+        monkeypatch.setattr(modules, "on", lambda mid: mid in modules.found())
+        monkeypatch.setattr(modules, "switched_off", lambda mid: False)
+    yield
+    modules.forget()
+
+
 _left = {"path": None, "module": None}
 
 
