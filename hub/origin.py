@@ -276,6 +276,14 @@ def with_screen(rec, screen):
     return out
 
 
+def posted(meta):
+    """What a client stores beside a message, without the mark of a chat app: only the hub knows who wrote there."""
+    came = (meta or {}).get("origin")
+    if not isinstance(came, dict) or "app" not in came:
+        return meta
+    return {**meta, "origin": {key: value for key, value in came.items() if key != "app"}}
+
+
 def bracket(trusted, rec):
     """The origin as the turn bracket names it: the trusted one from devices.origin_for, with the window
     and computer the client claimed added to a typed line. Only the brain reads it. The lock guard and

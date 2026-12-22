@@ -16,7 +16,7 @@ import contextlib
 import logging
 from dataclasses import dataclass
 
-from . import agent, answering, brains, cues, db, deliver, devices, doors, events, files, origin, parts, personas, questions, sections, stt, tts
+from . import agent, answering, brains, cues, db, deliver, devices, doors, events, files, money, origin, parts, personas, questions, sections, stt, tts
 
 logger = logging.getLogger(__name__)
 
@@ -51,11 +51,11 @@ class Chat:
     name = ""
 
     async def say(self, text):
-        """The reply, in as many messages as it takes."""
+        """The reply, in as many messages as it takes. False when it is known not to have gone out."""
         raise NotImplementedError
 
-    async def extras(self, objects):
-        """What a reply shows beside its words: the command he is asked about, places, pictures."""
+    async def extras(self, objects, spoken=False):
+        """What a reply shows beside its words: the command he is asked about, pictures. spoken says it was a voice note."""
 
     async def ask(self, question):
         """The card of a pending question. What is truthy once it is there."""
@@ -120,9 +120,11 @@ async def show(chat, question):
     """A pending question in this chat: its card, or for one that spends money where he can answer it."""
     if question is None or question.get("state") != "pending":
         return None
-    if not question.get("money"):
+    if not money.spends(question):
         return await chat.ask(question)
-    await chat.say(f"{question['question']}\n{questions.WORDS['money']}\n{app_link('#/approvals')}")
+    sent = await chat.say(f"{question['question']}\n{questions.WORDS['money']}\n{app_link('#/approvals')}")
+    if sent is False:
+        return None
     return questions.note(question["id"], **{chat.app: {"told": True}})
 
 
@@ -287,7 +289,7 @@ async def voice(chat, said, read, name="voice.ogg"):
         logger.exception("tts failed, falling back to text")
         db.add_message(chat.app, "assistant", reply, meta)
         await chat.say(reply)
-    await chat.extras(turn.objects)
+    await chat.extras(turn.objects, spoken=True)
     for question in asked:
         await show(chat, question)
 

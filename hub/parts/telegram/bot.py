@@ -157,9 +157,10 @@ class TelegramChat(chatapps.Chat):
     async def say(self, text):
         await send_long(self.message, text)
 
-    async def extras(self, objects):
+    async def extras(self, objects, spoken=False):
         await send_commands(self.message, objects)
-        await send_pictures(self.message, objects)
+        if not spoken:
+            await send_pictures(self.message, objects)
 
     async def ask(self, question):
         return await send_question(self.message.chat_id, question)
@@ -183,7 +184,7 @@ class Pushed(chatapps.Chat):
     app, name = "telegram", "Telegram"
 
     async def say(self, text):
-        await push(text)
+        return await push(text)
 
     async def ask(self, question):
         return await send_question(settings.get("telegram_chat_id") or owner(), question)

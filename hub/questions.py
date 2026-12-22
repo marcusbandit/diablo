@@ -48,7 +48,7 @@ import shlex
 import time
 from contextvars import ContextVar
 
-from . import db, events, fleet, localenv, owner, parts, personas, settings, standing, tools
+from . import db, events, fleet, localenv, money, owner, parts, personas, settings, standing, tools
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +87,6 @@ class Problem(Exception):
         self.detail = detail
 
 
-MONEY_FIELDS = {"total", "price", "amount", "cost", "pay", "beløb", "pris"}
 by_machine = ContextVar("by_machine", default=False)
 
 
@@ -99,6 +98,16 @@ def barred(question):
 
 in_chat_app = ContextVar("in_chat_app", default=False)
 """Set while an answer from a chat app is recorded (hub/chatapps.py): none of those may say yes to spending money."""
+
+
+def unspendable(question):
+    """Whether this answer comes from a chat app to a question that spends money."""
+    return in_chat_app.get() and money.spends(question)
+
+
+def there():
+    """What an answer from a chat app of his carries, so it counts as his (hub/approval.py)."""
+    return {"chat_app": True} if in_chat_app.get() else {}
 
 
 def _conn():
@@ -131,7 +140,7 @@ def clean(arguments, kinds=standing.ASKED, exact=False):
     """The question as stored, from ask_user's arguments; exact as in clean_approval. Raises ValueError with a reason Diablo can act on."""
     arguments = arguments if isinstance(arguments, dict) else {}
     if str(arguments.get("command") or "").strip():
-        return clean_command(arguments)
+        return {**clean_command(arguments), **({"money": True} if _truthy(arguments.get("money")) else {})}
     question = _flat(arguments.get("question"), QUESTION_CHARS)
     if not question:
         raise ValueError("the question is missing")
@@ -172,7 +181,7 @@ def clean(arguments, kinds=standing.ASKED, exact=False):
     if approval:
         out["approval"] = approval
         out["harmless"] = False
-    if _truthy(arguments.get("money")) or MONEY_FIELDS & {field["label"].lower() for field in (approval or {}).get("fields") or []}:
+    if _truthy(arguments.get("money")) or money.spends(out):
         out["money"] = True
         out["harmless"] = False
     moot = moot_s(arguments.get("moot_after_min"))
@@ -590,7 +599,7 @@ def public(question):
         out["plain"] = True
     if question.get("paired"):
         out["paired"] = True
-    if question.get("money"):
+    if money.spends(question):
         out["money"] = True
     quiet = quiet_options(question)
     if quiet:
@@ -972,7 +981,7 @@ def choose(question, choices=None, text="", source="", now=None, always=False):
         raise Problem(404, "no such question")
     if barred(question):
         raise Problem(403, WORDS["paired"])
-    if question.get("money") and in_chat_app.get():
+    if unspendable(question):
         raise Problem(403, WORDS["money"])
     if question["state"] == "pending" and is_stale(question, now):
         question = _change(question, "expired", now)
@@ -982,7 +991,7 @@ def choose(question, choices=None, text="", source="", now=None, always=False):
     approval = question.get("approval") or {}
     picked, text = given(question, choices, text, always)
     answer = {"choices": picked, "labels": [options[i]["label"] for i in picked], "text": text,
-              "source": str(source or ""), "at": now}
+              "source": str(source or ""), "at": now, **there()}
     if always:
         answer["always"] = True
     fresh = get(question["id"], now) or question
@@ -1001,10 +1010,13 @@ def choose(question, choices=None, text="", source="", now=None, always=False):
 
 def heard(question, text, source="", now=None):
     """His next line after a plain question settles it: a clear yes or no answers it, any other line closes
-    it with the reason, so no later yes can land on it. The question as it stands then, or None once it was settled meanwhile."""
+    it with the reason, so no later yes can land on it. The question as it stands then, or None once it was settled meanwhile
+    or when a yes from there may not count."""
     now = time.time() if now is None else now
     found = hears(question, text)
-    answer = {"choices": [], "labels": [], "text": _flat(text, TEXT_CHARS), "source": str(source or ""), "at": now, "yes": found.said == "yes"}
+    answer = {"choices": [], "labels": [], "text": _flat(text, TEXT_CHARS), "source": str(source or ""), "at": now, "yes": found.said == "yes", **there()}
+    if found.said == "yes" and unspendable(question):
+        return None
     if found.said:
         return _change(question, "answered", now, expect="pending", answer=answer, **({"why": found.why} if found.why else {}))
     return _change(question, "cancelled", now, expect="pending", why=found.why)

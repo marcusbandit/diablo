@@ -165,7 +165,7 @@ def his_words(conn, talk, key, action, now):
 
 
 def in_chat_app(meta):
-    """Whether he wrote it in a chat app of his (hub/origin.py, chat_app), which only he can."""
+    """Whether he wrote it in a chat app of his, as only the hub says of a line (hub/origin.py, chat_app and posted)."""
     came = meta.get("origin")
     return isinstance(came, dict) and bool(came.get("app"))
 
@@ -319,7 +319,7 @@ def no_yes(card, action, now):
     if not isinstance(answer, dict) or card.get("action") or card.get("about") or card.get("fixed") or card.get("paired"):
         return "that question did not ask for it"
     if card.get("plain"):
-        if answer.get("source") not in HIS:
+        if answer.get("source") not in HIS and not answer.get("chat_app"):
             return "that answer did not come from him"
     elif not isinstance(approval, dict) or approval.get("kind") not in (None, "", "merge_pr"):
         return "that question did not ask for it"

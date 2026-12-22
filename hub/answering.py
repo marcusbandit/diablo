@@ -34,7 +34,7 @@ import re
 import time
 from dataclasses import dataclass, field
 
-from . import answerwindow, db, jev, needs, owner, parts, personas, plainyes, questions, sections, settings
+from . import answerwindow, db, jev, money, needs, owner, parts, personas, plainyes, questions, sections, settings
 
 logger = logging.getLogger(__name__)
 
@@ -309,7 +309,7 @@ def elsewhere_note(question):
 
 def money_note(question):
     """The note on a turn from a chat app whose line would answer a card that spends money."""
-    if not question.get("money"):
+    if not money.spends(question):
         return None
     return (f"[question {question['id']} spends money and is still open: he can answer it only in his own app, never in a chat app. When this "
             "line is his answer to it, tell him so.]")

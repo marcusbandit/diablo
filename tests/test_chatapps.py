@@ -148,6 +148,18 @@ class TestQuestions(Case):
         self.assertEqual((self.toasts, self.chat.drawn), ([chatapps.WORDS["closed"]], ["cancelled"]))
 
 
+class TestTelegram(unittest.TestCase):
+    def test_a_voice_note_brings_the_commands_and_no_pictures(self):
+        from hub.parts.telegram import bot
+
+        with mock.patch.object(bot, "send_commands") as commands, mock.patch.object(bot, "send_pictures") as shown:
+            chat = bot.TelegramChat(mock.Mock())
+            asyncio.run(chat.extras([], spoken=True))
+            self.assertEqual((commands.await_count, shown.await_count), (1, 0))
+            asyncio.run(chat.extras([]))
+            self.assertEqual((commands.await_count, shown.await_count), (2, 1))
+
+
 class TestMoney(Case):
     def test_no_way_of_answering_there_says_yes(self):
         q = questions.ask("main", BUY)
@@ -178,6 +190,41 @@ class TestMoney(Case):
     def test_a_card_with_a_price_counts_though_nobody_said_so(self):
         self.assertTrue(questions.clean({k: v for k, v in BUY.items() if k != "money"})["money"])
         self.assertNotIn("money", questions.clean(PICK))
+        for label, value in (("Total price", "a lot"), ("amount_cents", "12000"), ("To", "120 kr"), ("To", "$12.50"), ("Beløb", "120")):
+            card = {**PICK, "options": ["Yes", "No"], "approval": {"approve": 1, "fields": [{"label": label, "value": value}]}}
+            self.assertTrue(questions.clean(card).get("money"), label)
+        plain = {**PICK, "options": ["Yes", "No"], "approval": {"approve": 1, "fields": [{"label": "Repo", "value": "example/lamp 12"}]}}
+        self.assertNotIn("money", questions.clean(plain))
+
+    def test_a_card_from_before_the_mark_counts_too(self):
+        q = questions.ask("main", BUY)
+        old = {key: value for key, value in q.items() if key != "money"}
+        with chatapps.answering_there(), self.assertRaises(questions.Problem):
+            questions.choose(old, [0], source="pigeon")
+
+    def test_a_command_that_spends_takes_no_yes_there(self):
+        q = questions.ask("main", {"question": "Shall I renew the plan?", "command": "sudo systemctl start renew", "money": True})
+        self.assertTrue(q["money"])
+        with chatapps.answering_there():
+            self.assertIsNone(questions.heard(q, "yes", "pigeon"))
+        self.assertEqual(questions.get(q["id"])["state"], "pending")
+        self.assertEqual(questions.heard(q, "yes", "phone")["state"], "answered")
+
+    def test_a_tool_of_a_connection_that_pays_is_marked(self):
+        from hub.parts.connections import asking
+
+        for tool, title, arguments, spends in (("create_payment", "Send it", {"to": "Alex"}, True), ("send", "Send", {"amount_cents": 1200}, True),
+                                               ("send", "Send", {"a": 1, "b": 2, "c": 3, "d": 4, "line": {"unitPrice": 5}}, True),
+                                               ("send", "Send", {"text": "that was 120 kr"}, True), ("add_note", "Add a note", {"text": "milk"}, False),
+                                               ("move_card", "Move a card", {"column": "done"}, False)):
+            card = asking.card({"name": "Example"}, {"tool": tool, "title": title}, arguments)
+            self.assertEqual(bool(questions.clean(card).get("money")), spends, (tool, arguments))
+
+    def test_it_is_offered_again_when_the_line_did_not_go_out(self):
+        q = questions.ask("main", BUY)
+        with mock.patch.object(self.chat, "say", mock.AsyncMock(return_value=False)):
+            self.assertIsNone(asyncio.run(chatapps.show(self.chat, q)))
+        self.assertEqual([each["id"] for each in questions.unsent("main", "pigeon")], [q["id"]])
         self.assertTrue(questions.public(questions.ask("main", BUY))["money"])
 
     def test_the_card_of_a_purchase_says_it_spends_money(self):
@@ -199,6 +246,22 @@ class TestHisWords(Case):
                 with mock.patch.object(approval.lockguard, "turn_path", return_value=path), mock.patch.object(approval, "orders", return_value=True):
                     found = list(approval.his_words(approval.database(), "main", "main", mock.Mock(), db.get_message(said)["ts"]))
             self.assertEqual(bool(found), ordered)
+
+
+    def test_his_yes_to_a_command_there_counts(self):
+        q = questions.ask("main", {"question": "Shall I restart the lamp?", "command": "sudo systemctl restart lamp"})
+        with chatapps.answering_there():
+            answered = questions.heard(q, "yes", "pigeon")
+        action = mock.Mock(key=answered["runs"][0], kind="root")
+        self.assertEqual(approval.no_yes(answered, action, answered["answer"]["at"]), "")
+        forged = {**answered, "answer": {key: value for key, value in answered["answer"].items() if key != "chat_app"}}
+        self.assertIn("did not come from him", approval.no_yes(forged, action, answered["answer"]["at"]))
+
+    def test_a_client_cannot_say_a_line_came_from_there(self):
+        posted = origin.posted({"kept": 1, "origin": origin.chat_app("pigeon", "Pigeon")})
+        self.assertFalse(approval.in_chat_app(posted))
+        self.assertEqual((posted["kept"], posted["origin"]["client"]), (1, "pigeon"))
+        self.assertEqual((origin.posted(None), origin.posted({"a": 1})), (None, {"a": 1}))
 
 
 class TestOrigins(unittest.TestCase):
