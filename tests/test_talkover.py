@@ -149,6 +149,28 @@ class TestWatch(unittest.TestCase):
         self.assertEqual(self.whats([(1.0, 0), *word, *word], said="Stop.", voice=lambda clip: talkover.STOP_BAR - 0.02), once)
         self.assertEqual(self.whats([(1.0, 0), *word, (talkover.AGAIN_S, 0), *word], said="Stop.", voice=voice), once)
 
+    def test_a_line_begun_in_two_is_judged_as_one(self):
+        def voice(clip):
+            return 0.5 if np.count_nonzero(clip > 0.4) > 0.9 * talkover.RATE else 0.3
+
+        events, _ = self.run_on([(1.0, 0), (0.6, HIM), (1.5, 0), (3.0, HIM)], voice=voice)
+        self.assertEqual([what for _, what, _ in events], [talkover.HUSH, talkover.GO_ON, talkover.HUSH, talkover.CUT])
+        self.assertLess(events[3][0] - 3.1, 1.3)
+        self.assertGreater(self.run_on([(1.0, 0), (3.0, HIM)], voice=voice)[0][1][0] - 1.0, 1.3)
+
+    def test_what_ends_as_he_goes_quiet_does_not_put_him_on_his_guard(self):
+        said = {"said": "Stop.", "voice": lambda clip: talkover.STOP_BAR + 0.02 if np.any(clip > 0.4) else 0.05}
+        stops = lambda *parts: self.whats([(1.0, 0), *parts, (2.0, 0), (0.4, HIM), (3.0, 0)], **said)
+        self.assertEqual(stops((0.35, THEM)), [talkover.HUSH, talkover.GO_ON, talkover.HUSH, talkover.CUT])
+        self.assertEqual(stops((2.0, THEM)), [talkover.HUSH, talkover.GO_ON])
+
+    def test_on_its_guard_a_pause_loses_nothing(self):
+        for parts in ([(1.2, HIM), (0.4, 0), (2.0, HIM)], [(0.8, HIM), (3.0, 0)]):
+            with self.subTest(parts=parts):
+                self.assertEqual(self.whats([(1.0, 0), *parts], lately={"others": 5.0}, takes=0.35), [talkover.HUSH, talkover.CUT])
+                self.assertEqual(self.whats([(1.0, 0), *parts], over_at=0.5, takes=0.35), [talkover.HUSH, talkover.CUT])
+        self.assertEqual(self.whats([(1.0, 0), (0.5, HIM), (3.0, 0)], lately={"others": 5.0}), [])
+
     def test_a_stop_only_somewhat_his_waits_for_the_pause_after_it(self):
         barely = {"voice": lambda clip: talkover.STOP_BAR + 0.01, "said": "No."}
         events, _ = self.run_on([(1.0, 0), (0.5, HIM), (3.0, 0)], **barely)
