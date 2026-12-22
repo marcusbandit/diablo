@@ -54,7 +54,7 @@ export function Shell() {
   const [all, setAll] = useState<Section[] | null>(null);
   const sections = useMemo(() => (all ? roomsKept(all) : null), [all]);
   const rooms = useMemo(() => roomsShown(all ?? []), [all]);
-  const { marks, unread, read } = useReadMarks(useMemo(() => rooms.map((s) => s.id), [rooms]));
+  const { marks, unread, read } = useReadMarks(useMemo(() => (sections ?? []).map((s) => s.id), [sections]));
   const notifications = useNotifications();
   const [parts, setParts] = useState<string[]>([]);
   const turns = useTurns();
@@ -189,7 +189,7 @@ export function Shell() {
         key={section.id}
         section={section}
         route={route.view === "section" ? route : {}}
-        mark={marks && (marks[section.id] ?? 0)}
+        mark={marks?.[section.id] ?? null}
         onRead={(id) => read(section.id, id)}
         turns={turns}
         sections={sections}
@@ -336,7 +336,7 @@ export function Shell() {
         </div>
       </nav>
       <main className="main">{main}</main>
-      <NotifyHost room={openId} title={pageTitle} open={(id, at) => go({ view: "section", id, at })} />
+      <NotifyHost rooms={rooms} room={openId} title={pageTitle} open={(id, at) => go({ view: "section", id, at })} />
       <PaletteHost context={palette} />
     </div>
   );
