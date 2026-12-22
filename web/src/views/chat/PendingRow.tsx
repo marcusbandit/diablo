@@ -1,10 +1,11 @@
 import { clock } from "../../lib/format";
 import type { Outgoing } from "../../lib/outbox";
 import { Icon } from "../../ui/Icon";
+import { SentFiles } from "../attach/Sent";
 import { WORDS } from "./words";
 
 /** A line of his that the hub has not answered yet and does not show. */
-export function PendingRow({ line, onRetry, onDrop }: { line: Pick<Outgoing, "text" | "ts" | "state" | "error">; onRetry: () => void; onDrop: () => void }) {
+export function PendingRow({ line, onRetry, onDrop }: { line: Pick<Outgoing, "text" | "ts" | "state" | "error" | "files">; onRetry: () => void; onDrop: () => void }) {
   const failed = line.state === "failed";
   return (
     <article className={`msg user pending ${line.state}`}>
@@ -14,6 +15,7 @@ export function PendingRow({ line, onRetry, onDrop }: { line: Pick<Outgoing, "te
       </span>
       <div className="msgbody">
         <div className="you">{line.text}</div>
+        <SentFiles files={line.files ?? []} />
         {failed ? (
           <div className="sendfail" role="status">
             <span title={line.error}>{line.error === "restarted" ? WORDS.restarted : WORDS.notSent}</span>

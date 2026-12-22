@@ -1,12 +1,12 @@
-import type { BrainInfo } from "@diablo/hub";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { BrainInfo, UploadedFile } from "@diablo/hub";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import type { Target } from "../lib/draft";
+import { Tray } from "./attach/Tray";
+import type { Attachments } from "./attach/useAttachments";
 import { AttachButton } from "./composer/AttachButton";
-import { FilePills } from "./composer/FilePills";
 import { ModelPill } from "./composer/ModelPill";
 import { SendButton } from "./composer/SendButton";
 import { TargetBar } from "./composer/Target";
-import { useFiles } from "./composer/useFiles";
 import { MicButton, useVoiceNote } from "./composer/VoiceNote";
 
 export function Composer({
@@ -19,24 +19,26 @@ export function Composer({
   focusKey,
   sectionKey,
   brain,
+  files,
+  canAttach,
   target,
   onClearTarget,
 }: {
   value: string;
   onChange: (v: string) => void;
-  onSend: (text: string, attachments?: string[], now?: boolean) => void;
+  onSend: (text: string, added: UploadedFile[], now?: boolean) => void;
   running: boolean;
   onStop: () => void;
   placeholder: string;
   focusKey: number;
   sectionKey: string;
   brain?: BrainInfo | null;
+  files: Attachments;
+  canAttach: boolean;
   target: Target | null;
   onClearTarget: () => void;
 }) {
   const area = useRef<HTMLTextAreaElement>(null);
-  const [dragging, setDragging] = useState(false);
-  const files = useFiles();
   const note = useVoiceNote((heard) => {
     onChange(value ? `${value.trimEnd()} ${heard}` : heard);
     area.current?.focus();
@@ -44,9 +46,7 @@ export function Composer({
 
   useLayoutEffect(() => {
     const el = area.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, Math.round(window.innerHeight * 0.36))}px`;
+    if (el && document.activeElement === el && el.selectionEnd === el.value.length) el.scrollTop = el.scrollHeight;
   }, [value]);
 
   useEffect(() => {
@@ -56,58 +56,51 @@ export function Composer({
     if (focusKey) el.setSelectionRange(el.value.length, el.value.length);
   }, [focusKey, sectionKey]);
 
-  const canSend = (value.trim().length > 0 || files.files.length > 0) && !files.uploading && !note.transcribing;
+  const canSend = (value.trim().length > 0 || files.files.length > 0) && files.ready && !note.transcribing;
 
   const submit = (now = false) => {
+    files.remind();
     if (!canSend) return;
-    const ids = files.files.length ? files.files.map((f) => f.id) : undefined;
+    const sent = files.files.flatMap((f) => f.sent ?? []);
     const text = value.trim() || "What do you make of this?";
     files.clear();
-    onSend(text, ids, now);
+    onSend(text, sent, now);
   };
 
   return (
     <form
-      className={`composer nod-composer ${canSend ? "typed" : ""} ${dragging ? "dragging" : ""}`}
-      onDragOver={(e) => {
-        e.preventDefault();
-        setDragging(true);
-      }}
-      onDragLeave={() => setDragging(false)}
-      onDrop={(e) => {
-        e.preventDefault();
-        setDragging(false);
-        if (e.dataTransfer.files?.length) files.add(e.dataTransfer.files);
-      }}
+      className={`composer nod-composer ${canSend ? "typed" : ""}`}
       onSubmit={(e) => {
         e.preventDefault();
         submit();
       }}
     >
       {target ? <TargetBar target={target} onClear={onClearTarget} /> : null}
-      <FilePills files={files.files} onRemove={files.remove} />
+      <Tray files={files.files} onRetry={files.retry} onRemove={files.remove} />
 
-      <textarea
-        ref={area}
-        rows={1}
-        value={value}
-        placeholder={note.transcribing ? "Transcribing voice note" : placeholder}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-            e.preventDefault();
-            submit(e.ctrlKey || e.metaKey);
-          } else if (e.key === "Escape" && target) {
-            e.preventDefault();
-            onClearTarget();
-          }
-        }}
-        aria-label="Message"
-      />
+      <div className="composer-field" data-value={value}>
+        <textarea
+          ref={area}
+          rows={1}
+          value={value}
+          placeholder={note.transcribing ? "Transcribing voice note" : placeholder}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              submit(e.ctrlKey || e.metaKey);
+            } else if (e.key === "Escape" && target) {
+              e.preventDefault();
+              onClearTarget();
+            }
+          }}
+          aria-label="Message"
+        />
+      </div>
 
       <div className="composer-bar">
         <div className="composer-tools">
-          <AttachButton disabled={files.uploading} onPick={files.add} />
+          {canAttach ? <AttachButton onPick={files.add} /> : null}
           <MicButton note={note} />
           <ModelPill brain={brain} />
         </div>

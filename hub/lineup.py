@@ -23,7 +23,7 @@ import json
 import logging
 import time
 
-from . import brains, busy, closing, db, devices, events, liveturns, personas, replies, sections, settings
+from . import brains, busy, closing, db, devices, events, files, liveturns, personas, replies, sections, settings
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +81,7 @@ def public(line):
     body = line["body"]
     return {"client_id": line["client_id"], "section": line["section"], "text": body["text"], "state": line["state"],
             "error": line["error"], "created": line["created"], "persona": persona_of(line), "source": body.get("source") or "",
+            **({"files": [files.public(record) for record in map(files.get, body["attachments"]) if record]} if body.get("attachments") else {}),
             **{key: body[key] for key in ("attachments", "edits", "reply_to", "alone") if body.get(key) is not None}}
 
 

@@ -10,4 +10,5 @@ PART = Part(
     modules=("machines",),
     tools=("fleet_where", "fleet_power"),
     packs=("fleet",),
+    keys=("fleet",),
 )

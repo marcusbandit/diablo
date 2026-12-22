@@ -252,6 +252,7 @@ export type QueuedLine = {
   persona: string;
   source: string;
   attachments?: string[];
+  files?: UploadedFile[];
   edits?: number;
   reply_to?: number;
   /** The turn whose reply could not take it in. */

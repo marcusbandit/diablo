@@ -1,4 +1,4 @@
-from ...part import Loop, Part, program
+from ...part import Loop, Part, Row, program
 
 PART = Part(
     id="reminders",
@@ -12,4 +12,9 @@ PART = Part(
     tables=".tables:TABLES",
     routes=".routes:router",
     doc="reminders/README.md",
+    page=(
+        Row("reminders.speak", "speaks", "Reads reminders aloud"),
+        Row("upcoming.enabled", "speaks", "Mentions what is coming up"),
+    ),
+    keys=("reminders",),
 )

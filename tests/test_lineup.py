@@ -580,6 +580,14 @@ class TestRoutes(Lane):
         self.assertEqual(self.lines(), [("b2", "waiting"), ("a", "waiting")])
         self.assertEqual(self.stopped, [("diablo", personas.DIABLO)])
 
+    def test_a_line_names_its_files_and_leaves_out_one_that_is_gone(self):
+        kept = {"id": "a" * 16, "name": "menu.pdf", "size": 9, "media_type": "application/pdf", "path": "/tmp/menu.pdf"}
+        with mock.patch.object(lineup.files, "get", side_effect=lambda file_id: kept if file_id == kept["id"] else None):
+            self.call("POST", "/v1/queue", {"text": "a", "client_id": "a", "attachments": [kept["id"], "b" * 16]})
+            line = self.call("GET", "/v1/queue").json()["lines"][0]
+        self.assertEqual((line["attachments"], [file["name"] for file in line["files"]]), ([kept["id"], "b" * 16], ["menu.pdf"]))
+        self.assertNotIn("path", line["files"][0])
+
     def test_a_standby_lists_no_lines_it_will_never_run(self):
         self.call("POST", "/v1/queue", {"text": "a", "client_id": "a"})
         with mock.patch.object(lineup, "elsewhere", return_value=True), mock.patch.object(server.standby, "is_standby", return_value=True), \
