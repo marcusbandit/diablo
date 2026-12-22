@@ -13,7 +13,6 @@ log = logging.getLogger(__name__)
 ID = "machines"
 TITLE = "Machines"
 TOOLS = []
-WRITES = ()
 TIMEOUT = 5
 DISK_WARN = 85
 GONE_AFTER = 86400

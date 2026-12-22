@@ -5,6 +5,7 @@ LEFT is that count. A change that brings one down lowers it here; nothing may ra
 """
 
 import ast
+import dataclasses
 import json
 import re
 import shutil
@@ -19,27 +20,28 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import partmap
-from hub import components, db, modules, parts
-from hub.part import Loop, Part
+from hub import components, coretools, db, parts, toolcall, tools
+from hub.part import Loop, Part, Tool
 
 HUB = ROOT / "hub"
 LEFT = {
-    "core imports a part": 142,
+    "core imports a part": 134,
     "a part imports one it does not need": 67,
-    "modules in an import cycle": 111,
+    "modules in an import cycle": 108,
     "files outside their part": 89,
-    "tool names in the core": 328,
-    "setting keys in the core": 43,
+    "tool names in the core": 165,
+    "setting keys in the core": 38,
     "tables in the core": 21,
     "routes in the core": 23,
-    "rooms and panels in the core": 60,
+    "rooms and panels in the core": 59,
 }
 
 DUMMY = {
     "__init__.py": '''
-from ...part import Loop, Part
+from ...part import Loop, Part, Tool
 
-PART = Part(id="kettle", title="Kettle", settings={"kettle.cups": "2"}, tables=".store:TABLES", upgrade=".store:upgrade",
+TOOLS = (Tool(name="kettle_boil", run=".tool:boil", label="the kettle", private=False, locked=True, loaded=0),)
+PART = Part(id="kettle", title="Kettle", tools=TOOLS, settings={"kettle.cups": "2"}, tables=".store:TABLES", upgrade=".store:upgrade",
             routes=".routes:router", open_routes=".routes:opened",
             loops=(Loop("kettle watch", ".watch:run"), Loop("kettle mirror", ".watch:mirror", where="standby")))
 ''',
@@ -71,6 +73,13 @@ def kettle():
 def steam():
     return {"steam": True}
 ''',
+    "tool.py": '''
+TOOLS = [{"name": "kettle_boil", "description": "Boils water.", "inputSchema": {"type": "object", "properties": {}}}]
+
+
+def boil(name, ctx):
+    return f"{name} for {ctx.brain}"
+''',
     "watch.py": '''
 async def run():
     return "watching"
@@ -83,7 +92,7 @@ async def mirror():
 ASK = '''
 import asyncio, json, os, sqlite3, sys
 from fastapi.testclient import TestClient
-from hub import components, db, devices, parts, server, settings
+from hub import agent, components, db, devices, events, lockguard, mcp_server, parts, server, settings
 
 os.environ["DIABLO_MAIL"] = "0"
 older = sqlite3.connect(sys.argv[1])
@@ -98,6 +107,10 @@ server.app.dependency_overrides[server.require_token] = lambda: {}
 found["route"] = client.get("/v1/kettle").json()
 found["main"] = [asyncio.run(run()) for run in parts.loops(False, components.on)]
 found["standby"] = [asyncio.run(run()) for run in parts.loops(True, components.on)]
+found["offered"] = ["kettle_boil" in [spec["name"] for spec in mcp_server.tools()],
+                    "kettle_boil" in [entry["function"]["name"] for entry in agent.tools()]]
+found["ran"] = [mcp_server.call("kettle_boil", {}), agent._call_tool("kettle_boil", {})]
+found["said"] = [events.plain_step("kettle_boil"), lockguard.allowed("mcp__diablo__kettle_boil")]
 print(json.dumps(found))
 '''
 
@@ -191,11 +204,7 @@ def allowed(part):
 
 
 def feature_tools():
-    named = {tool for part in parts.PARTS for tool in part.tools}
-    for part in parts.PARTS:
-        for module in part.modules:
-            named.update(tool["name"] for tool in getattr(modules.BY_ID[module], "TOOLS", ()))
-    return named
+    return {tool.name for part in parts.PARTS for tool in part.tools}
 
 
 def left():
@@ -258,6 +267,34 @@ class TestParts(unittest.TestCase):
         with mock.patch.object(parts, "PARTS", (broken,)), self.assertRaises(ModuleNotFoundError):
             parts.check()
 
+    def test_every_tool_says_what_it_is_and_who_may_run_it(self):
+        self.assertEqual({field.name for field in dataclasses.fields(Tool) if field.default is dataclasses.MISSING},
+                         {"name", "run", "label", "private", "locked", "loaded"})
+        for tool in tools.LISTED:
+            self.assertTrue(tool.label, tool.name)
+            self.assertTrue(callable(tool.handler()), tool.name)
+            self.assertEqual(set(tool.spec()), {"name", "description", "inputSchema"}, tool.name)
+            for flag in (tool.private, tool.locked):
+                self.assertTrue(isinstance(flag, bool) or callable(flag), tool.name)
+
+    def test_a_tool_has_one_owner(self):
+        kettle = Part("kettle", "Kettle", tools=(coretools.TOOLS[0],))
+        with mock.patch.object(parts, "PARTS", (kettle,)), self.assertRaises(ValueError):
+            tools.found()
+
+    def test_a_tool_nobody_declared_never_runs_on_a_locked_desk(self):
+        self.assertFalse(tools.marked("locked", "kettle_boil"))
+        self.assertFalse(tools.marked("locked", None))
+
+    def test_a_tool_runs_only_by_its_own_name(self):
+        said = toolcall.run("functions__emit_object", {"kind": "diff", "diff": "x"}, toolcall.Call(brain="api"))
+        self.assertEqual(said, "unknown tool functions__emit_object")
+
+    def test_the_guards_load_without_a_package_installed(self):
+        done = subprocess.run([sys.executable, "-S", "-c", "import hub.lockguard, hub.streamer, hub.tools; hub.lockguard.host()"], cwd=ROOT,
+                              capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+
     def test_a_table_has_one_owner(self):
         made = re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", db._SCHEMA + parts.tables())
         self.assertEqual(len(made), len(set(made)))
@@ -274,7 +311,8 @@ class TestParts(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
         self.assertEqual(json.loads(done.stdout.strip().splitlines()[-1]),
                          {"on": True, "cups": "2", "table": True, "closed": 403, "open": {"steam": True}, "route": {"cups": 2},
-                          "main": ["watching"], "standby": ["mirroring"]})
+                          "main": ["watching"], "standby": ["mirroring"], "offered": [True, True],
+                          "ran": ["kettle_boil for session", "kettle_boil for api"], "said": ["the kettle", True]})
 
 
 class TestWhatIsLeft(unittest.TestCase):

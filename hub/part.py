@@ -60,6 +60,50 @@ def check(name, fn, label):
     return Need("check", name, label, (fn,))
 
 
+@dataclass(frozen=True, kw_only=True)
+class Tool:
+    """A tool the brain may call. `run` names its handler, "module:function" as seen from the part's folder,
+    and that module's TOOLS holds what the model reads: name, description and inputSchema.
+
+    label      what a step of it is called on his screen
+    private    held back at the desk while he streams
+    locked     may run on a turn from the desk while its screen is locked
+    loaded     in the prompt from the start: its place among those the charter names, 0 for one that waits
+               behind the tool search
+    busy       what the hub is doing while it runs, when that reads better than the label
+    refreshes  the panel that shows what it changes
+    brain      session or api when only one of the two brains has it
+    persona    whose tool it is when only one of them has it
+
+    private and locked may be a function of the arguments, for a tool that is one thing or the other by what it is asked."""
+
+    name: str
+    run: str
+    label: str
+    private: object
+    locked: object
+    loaded: int
+    busy: str = ""
+    refreshes: str = ""
+    brain: str = ""
+    persona: str = ""
+    order: int = 100000
+    package: str = "hub"
+
+    def module(self):
+        return importlib.import_module(self.run.partition(":")[0], self.package)
+
+    def handler(self):
+        return getattr(self.module(), self.run.partition(":")[2])
+
+    def spec(self):
+        listed = self.module().TOOLS
+        return next(spec for spec in (listed() if callable(listed) else listed) if spec["name"] == self.name)
+
+    def offered_to(self, brain, persona=""):
+        return self.brain in ("", brain) and (not self.persona or self.persona == persona)
+
+
 @dataclass(frozen=True)
 class Loop:
     """Work the part does in the background: run names a coroutine function, started with the hub

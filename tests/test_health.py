@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import db, devices, lockguard, mailbox, modules, server, standby
+from hub import db, devices, lockguard, mailbox, modules, server, standby, toolcall, tools
 from hub.modules import health, meals
 
 TOKEN = "test-token"
@@ -49,7 +49,7 @@ class HealthCase(unittest.TestCase):
         self.addCleanup(think.stop)
 
     def test_no_report_says_how_to_turn_it_on(self):
-        self.assertEqual(modules.call("health_status", {}), health.NO_REPORT)
+        self.assertEqual(toolcall.run("health_status", {}), health.NO_REPORT)
         self.assertIsNone(health.meals_line(at(14)))
 
     def test_a_report_is_cleaned_and_kept_per_day(self):
@@ -64,7 +64,7 @@ class HealthCase(unittest.TestCase):
         meals.log("pasta", now=at(12, 30))
         health.record(report(), now=at(14, 6))
         with mock.patch("time.time", return_value=at(14, 16)):
-            text = modules.call("health_status", {})
+            text = toolcall.run("health_status", {})
         self.assertIn("burned 1850 kcal in total", text)
         self.assertIn("520 kcal active", text)
         self.assertIn("8400 steps", text)
@@ -77,14 +77,14 @@ class HealthCase(unittest.TestCase):
         meals.log("pasta", now=at(12, 30))
         health.record(report(), now=at(14, 6))
         with mock.patch("time.time", return_value=at(14, 16)):
-            text = modules.call("meal_status", {})
+            text = toolcall.run("meal_status", {})
         self.assertIn("Burned today: 1850 kcal in total, 520 active (his phone, 10m ago). Eaten minus burned so far: -1150 kcal.", text)
 
     def test_yesterdays_report_is_not_today(self):
         health.record(report(), now=at(23))
         later = at(9, day=dt.date(2026, 3, 11))
         with mock.patch("time.time", return_value=later):
-            text = modules.call("health_status", {})
+            text = toolcall.run("health_status", {})
         self.assertTrue(text.startswith("No report from his phone yet today"))
         self.assertIn("2026-03-10", text)
         self.assertIsNone(health.current(later))
@@ -93,7 +93,7 @@ class HealthCase(unittest.TestCase):
     def test_missing_permissions_are_named(self):
         health.record(report(granted=["total"], active_kcal=None, steps=None, exercise=[], exercise_min=None), now=at(14, 6))
         with mock.patch("time.time", return_value=at(14, 7)):
-            text = modules.call("health_status", {})
+            text = toolcall.run("health_status", {})
         self.assertIn("(active, steps, exercise not shared)", text)
         self.assertNotIn("No exercise sessions", text)
 
@@ -117,8 +117,8 @@ class HealthCase(unittest.TestCase):
         self.assertEqual(health.clock(at(12), "Not/AZone"), "12:00")
 
     def test_health_status_is_harmless_while_locked(self):
-        self.assertIn("health_status", lockguard.SAFE_HOUSE)
-        self.assertIs(modules.owner("health_status"), health)
+        self.assertTrue(lockguard.allowed("health_status"))
+        self.assertEqual(tools.part_of("health_status"), "health")
 
 
 class HealthApi(unittest.TestCase):

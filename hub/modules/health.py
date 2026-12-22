@@ -19,7 +19,6 @@ from . import deficit, healthdata, meals
 
 ID = "health"
 TITLE = "Health"
-WRITES = ()
 CACHES = ()
 
 MAX_KCAL = 20000

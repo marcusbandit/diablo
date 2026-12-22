@@ -1204,7 +1204,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         offered = await proactive_turn(text, body, source, caller, to)
         if offered is not None:
             return offered
-        confirmed = await schedule_turn(text, body, source, caller, to)
+        confirmed = await card_turn(text, body, source, caller, to)
         if confirmed is not None:
             return confirmed
         if to is None or questions.theirs(proactive.pending_offer(), to):
@@ -1769,7 +1769,7 @@ async def proactive_turn(text, body, source, caller=None, to=None):
     found = proactive.pending_offer()
     if found is None or not questions.theirs(found, to) or \
             any(questions.stamp(q) > questions.stamp(found) for q in answering_mod.open_in(brains.MAIN) if questions.theirs(q, to)) or \
-            schedulecards.newer(found, to):
+            answering_mod.newer_card(found, to):
         return None
     choice = proactive.reply_for(found, text)
     if choice is None:
@@ -1784,16 +1784,16 @@ async def proactive_turn(text, body, source, caller=None, to=None):
     return dict(out, backend="proactive", threads=[], persona=persona)
 
 
-async def schedule_turn(text, body, source, caller=None, to=None):
-    """A short yes or no to the card of a schedule (hub/schedulecards.py), the way a tap on it is. None for any other line."""
-    found, choice = await asyncio.to_thread(schedulecards.said, text, to)
+async def card_turn(text, body, source, caller=None, to=None):
+    """A short yes or no to a card the hub acts on itself (questions.TAKERS), the way a tap on it is. None for any other line."""
+    found, choice = await asyncio.to_thread(answering_mod.card_said, text, to)
     if found is None or not await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
         return None
     try:
         out = await delivery.answer_action(found, [choice], "", source, body.client_id, origin=LINE_ORIGIN.get())
     except questions.Problem as problem:
         raise HTTPException(status_code=problem.status, detail=problem.detail)
-    return dict(out, backend="schedules", threads=[], persona=personas.spoke(found.get("persona")))
+    return dict(out, backend=found["action"]["kind"], threads=[], persona=personas.spoke(found.get("persona")))
 
 
 async def reminder_turn(text, body, source, caller=None):

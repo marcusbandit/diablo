@@ -1,7 +1,7 @@
 import re
 from functools import lru_cache
 
-from . import cues, owner, packs, persona, personas
+from . import cues, owner, packs, persona, personas, tools
 
 CHARACTER_REST = """How you talk to him is his to shape, however he likes, aloud or typed, on any channel. When he asks you to talk differently (warmer, shorter, slower, a word said another way), do it from that reply on and save it with save_fact, tagged manner, so it holds in every session; an order for your voice alone is saved with shared false. Never refuse it, never call it a change you may not make, and never send him to the Character page instead: that page, under devices, holds his own written words on your character and is one place to shape you, not the only one.
 
@@ -133,7 +133,7 @@ Everything you send him on your own lands in his app and pings his phone, notify
 - The brain_ tools read and write the shared Obsidian vault: terse notes, one idea each.
 @endif
 @if reminders
-- A remind me order goes to add_reminder, your own later or repeated work to schedule_work, never a session cron job.
+- A remind me order goes to add_reminder, your own later or repeated work goes on the schedule, never in a session cron job.
 @endif
 @if workout|meals|groceries|practice
 - Some things never wait for a pack.
@@ -339,7 +339,7 @@ def where_work_runs(on=None):
 def loaded(on):
     from . import components
 
-    names = [name for name in packs.ALWAYS_LOADED if components.tool_on(name, on)]
+    names = [name for name in tools.always_loaded() if components.tool_on(name, on)]
     return ", ".join(names[:-1]) + " and " + names[-1] if len(names) > 1 else "".join(names)
 
 

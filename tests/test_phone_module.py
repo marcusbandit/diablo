@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import httpx
 from fastapi.testclient import TestClient
 
-from hub import db, devices, events, fleetview, lockguard, mcp_server, modules, server, settings, standby
+from hub import db, devices, events, fleetview, lockguard, mcp_server, modules, server, settings, standby, toolcall, tools
 from hub.modules import phone
 
 TOKEN = "test-token"
@@ -122,7 +122,7 @@ class TestTrip(PhoneCase):
         self.assertEqual(phone.trip_line(NOW + 5 * 3600), phone.NO_TRIP)
 
     def test_no_trip(self):
-        self.assertEqual(modules.call("phone_trip", {}), phone.NO_TRIP)
+        self.assertEqual(toolcall.run("phone_trip", {}), phone.NO_TRIP)
         self.assertEqual(phone.panel({}), [])
 
     def test_panel_only_while_a_trip_runs(self):
@@ -145,11 +145,11 @@ class TestTrip(PhoneCase):
         self.assertNotIn("Google Maps", fleetview.phone_status())
 
     def test_tools_are_wired(self):
-        self.assertIs(modules.owner("phone_trip"), phone)
+        self.assertEqual(tools.part_of("phone_trip"), "phone")
         self.assertIn("phone_trip", [tool["name"] for tool in mcp_server.tools()])
-        self.assertIn("phone_trip", lockguard.SAFE_HOUSE)
-        self.assertIn("phone_hooks", lockguard.SAFE_HOUSE)
-        self.assertNotIn("phone_command", lockguard.SAFE_HOUSE)
+        self.assertTrue(lockguard.allowed("phone_trip"))
+        self.assertTrue(lockguard.allowed("phone_hooks"))
+        self.assertFalse(lockguard.allowed("phone_command"))
         self.assertEqual(events.plain_step("phone_command: {}"), "your phone")
 
 
@@ -280,7 +280,7 @@ class TestRecipes(PhoneCase):
         return body
 
     def test_save_expand_list_forget(self):
-        self.assertIn("Saved music_search", modules.call("phone_recipe_save", self.recipe()))
+        self.assertIn("Saved music_search", toolcall.run("phone_recipe_save", self.recipe()))
         spec = phone.expand("music_search", {"query": "rock & roll", "limit": 5})
         self.assertEqual(spec["data"], "examplemusic://search/rock%20%26%20roll")
         self.assertEqual(spec["extras"]["q"], "rock & roll")
@@ -288,17 +288,17 @@ class TestRecipes(PhoneCase):
         self.assertEqual(spec["label"], "Search Example Music")
         with self.assertRaises(phone.CommandError):
             phone.expand("music_search", {"query": "x"})
-        listed = modules.call("phone_recipes", {"app": "example.music"})
+        listed = toolcall.run("phone_recipes", {"app": "example.music"})
         self.assertIn("music_search (com.example.music)", listed)
         self.assertIn("navigate(place, mode?)", listed)
-        self.assertIn("Replaced", modules.call("phone_recipe_save", self.recipe()))
-        self.assertEqual(modules.call("phone_recipe_forget", {"name": "music_search"}), "Forgotten.")
+        self.assertIn("Replaced", toolcall.run("phone_recipe_save", self.recipe()))
+        self.assertEqual(toolcall.run("phone_recipe_forget", {"name": "music_search"}), "Forgotten.")
         self.assertNotIn("music_search", phone.load_recipes())
 
     def test_bad_recipes_are_refused(self):
         for body in (self.recipe(name="navigate"), self.recipe(params=["query"]), self.recipe(app="not a package"),
                      self.recipe(description=""), self.recipe(intent={"op": "teleport"})):
-            self.assertTrue(modules.call("phone_recipe_save", body).startswith("Not saved"), body)
+            self.assertTrue(toolcall.run("phone_recipe_save", body).startswith("Not saved"), body)
 
 
 class ClientCase(PhoneCase):
@@ -341,7 +341,7 @@ class TestHookRecipes(ClientCase):
         self.assertEqual(self.client.get("/v1/phone/recipes?app=com.example.other", headers=HEADERS).json()["recipes"], [])
         spec = phone.expand("open_the_player")
         self.assertEqual(spec["component"], "com.example.music/com.example.music.PlayerActivity")
-        self.assertIn("open_the_player (com.example.music): Open the player", modules.call("phone_recipes", {}))
+        self.assertIn("open_the_player (com.example.music): Open the player", toolcall.run("phone_recipes", {}))
 
     def test_the_same_title_in_two_apps_keeps_both(self):
         first = self.add().json()["name"]
@@ -372,7 +372,7 @@ class TestHookRecipes(ClientCase):
 
     def test_diablo_replacing_a_hook_recipe_keeps_its_hook(self):
         name = self.add().json()["name"]
-        modules.call("phone_recipe_save", {"name": name, "app": "com.example.music", "description": "Play",
+        toolcall.run("phone_recipe_save", {"name": name, "app": "com.example.music", "description": "Play",
                                            "intent": {"op": "activity", "action": "android.intent.action.VIEW"}})
         listed = self.client.get("/v1/phone/recipes", headers=HEADERS).json()["recipes"]
         self.assertEqual([r["name"] for r in listed], [name])
@@ -388,7 +388,7 @@ class TestHookRecipes(ClientCase):
         self.assertEqual(len(phone.load_recipes()), 8)
 
     def test_recipes_diablo_saved_himself_are_not_hook_rows(self):
-        modules.call("phone_recipe_save", {"name": "music_search", "app": "com.example.music", "description": "Search",
+        toolcall.run("phone_recipe_save", {"name": "music_search", "app": "com.example.music", "description": "Search",
                                            "intent": {"op": "activity", "action": "android.intent.action.VIEW"}})
         self.assertEqual(self.client.get("/v1/phone/recipes", headers=HEADERS).json()["recipes"], [])
 
@@ -462,9 +462,9 @@ class TestCommandQueue(ClientCase):
             return self.client.post("/v1/phone/commands", json=dict(json, wait=0), headers=headers)
 
         with mock.patch("httpx.post", side_effect=post), mock.patch("hub.config.get_config", return_value={"hub_token": TOKEN}):
-            line = modules.call("phone_command", {"command": "navigate", "args": {"place": "Sometown"}})
+            line = toolcall.run("phone_command", {"command": "navigate", "args": {"place": "Sometown"}})
             self.assertTrue(line.startswith("Sent (navigation to Sometown), but the phone has not picked it up yet"), line)
-            self.assertTrue(modules.call("phone_command", {"command": "navigate", "args": {}}).startswith("Not sent: place is missing"))
+            self.assertTrue(toolcall.run("phone_command", {"command": "navigate", "args": {}}).startswith("Not sent: place is missing"))
         self.assertEqual(phone.command_line({"state": "done", "spec": {"label": "navigation to Sometown"}, "detail": ""}),
                          "Started on his phone: navigation to Sometown.")
 
@@ -483,7 +483,7 @@ class TestHooks(PhoneCase):
         self.client = TestClient(server.app)
 
     def test_no_audit_yet(self):
-        self.assertEqual(json.loads(modules.call("phone_hooks", {})), {"error": phone.NO_HOOKS})
+        self.assertEqual(json.loads(toolcall.run("phone_hooks", {})), {"error": phone.NO_HOOKS})
         self.assertEqual(self.client.get("/v1/phone/hooks", headers=HEADERS).status_code, 404)
 
     def test_gzip_and_plain_uploads(self):
@@ -500,18 +500,18 @@ class TestHooks(PhoneCase):
 
     def test_the_three_views(self):
         phone.store_hooks(json.dumps(audit()).encode(), now=NOW)
-        over = json.loads(modules.call("phone_hooks", {}))
+        over = json.loads(toolcall.run("phone_hooks", {}))
         self.assertEqual(over["apps_total"], 2)
         music = over["apps"][0]
         self.assertEqual((music["package"], music["activities"], music["schemes"], music["hosts"]),
                          ("com.example.music", 1, ["examplemusic"], ["search"]))
-        one = json.loads(modules.call("phone_hooks", {"app": "example music"}))
+        one = json.loads(toolcall.run("phone_hooks", {"app": "example music"}))
         self.assertEqual(one["activities"][0]["name"], "com.example.music.SearchActivity")
-        found = json.loads(modules.call("phone_hooks", {"query": "MEDIA_BUTTON"}))
+        found = json.loads(toolcall.run("phone_hooks", {"query": "MEDIA_BUTTON"}))
         self.assertEqual([(m["package"], m["kind"]) for m in found["matches"]], [("com.example.music", "receiver")])
-        found = json.loads(modules.call("phone_hooks", {"query": "liked"}))
+        found = json.loads(toolcall.run("phone_hooks", {"query": "liked"}))
         self.assertEqual([m["kind"] for m in found["matches"]], ["shortcut"])
-        self.assertIn("error", json.loads(modules.call("phone_hooks", {"app": "nothing"})))
+        self.assertIn("error", json.loads(toolcall.run("phone_hooks", {"app": "nothing"})))
         self.assertEqual(self.client.get("/v1/phone/hooks?query=examplemusic", headers=HEADERS).json()["total"], 1)
         self.assertEqual(len(self.client.get("/v1/phone/hooks?full=true", headers=HEADERS).json()["apps"]), 2)
 
@@ -524,8 +524,8 @@ class TestHooks(PhoneCase):
         big["apps"] += [{"package": f"com.example.app{n}", "label": f"App {n} " + "x" * 200, "system": True,
                          "activities": [], "services": [], "receivers": [], "providers": []} for n in range(400)]
         phone.store_hooks(json.dumps(big).encode(), now=NOW)
-        self.assertLessEqual(len(modules.call("phone_hooks", {})), phone.OVERVIEW_BYTES)
-        one = json.loads(modules.call("phone_hooks", {"app": "com.example.music"}))
+        self.assertLessEqual(len(toolcall.run("phone_hooks", {})), phone.OVERVIEW_BYTES)
+        one = json.loads(toolcall.run("phone_hooks", {"app": "com.example.music"}))
         self.assertIn("trimmed", one)
         self.assertEqual(len(one["activities"]), 30)
         self.assertLessEqual(len(json.dumps(one)), phone.APP_BYTES + 200)

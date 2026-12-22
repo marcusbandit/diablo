@@ -888,10 +888,10 @@ The event `{"kind": "schedules"}` says that a schedule or a run changed.
 answers under them; one that asks him something always does. A run cut off by a restart is taken up once by the hub
 that began it, within a day. A turn that did any work is never tried again.
 
-From chat, the tools `schedule_work`, `list_schedules` and `change_schedule` (hub/scheduletools.py) go through these routes.
+From chat, the tools `schedule_work`, `list_schedules` and `change_schedule` (hub/parts/reminders/scheduling.py) go through these routes.
 `POST /v1/schedules/propose`, for the hub token alone, puts a new schedule up as a question card with approval
 fields (see Questions, above), and so with a change to its text or cadence, since it will run without him there
-(hub/schedulecards.py). The hub posts the card in his room by itself, in a conversation of its own, so several can wait.
+(hub/parts/reminders/cards.py). The hub posts the card in his room by itself, in a conversation of its own, so several can wait.
 A tap on yes makes the change, and so does a short yes in the chat within 15 minutes, while it is the only card and
 he has said nothing else and was asked nothing else since. One asked for on Telegram goes there too, and a tap or a
 yes there counts the same. A second change to one schedule joins the first on one card. A line in the room says what was set. A schedule that changed after its card went up is

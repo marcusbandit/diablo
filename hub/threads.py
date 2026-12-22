@@ -1019,3 +1019,20 @@ def history(query, limit=8, persona=None, now=None):
             reply = f"{callee} answered \"{clip(entry['reply'], 220)}\"" if entry["reply"] else f"{callee} did not answer"
             lines.append(f"- {when_words(entry['at'], now)}: {caller} said to {callee} \"{kept.around(entry['said'], query, 240)}\"; {reply}")
     return "\n".join(lines) if lines else "Nothing in the history matches."
+
+
+TOOLS = owner.fill_all([
+    {
+        "name": "thread_history",
+        "description": "Search everything ever said with {owner} since the first day: both personas, every client and section, tool calls and their results, and the talks between Diablo and Milim. When he points at something you were not given, search a word or two here before saying it is not there.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {"query": {"type": "string", "description": "a few words naming what he means"}},
+            "required": ["query"],
+        },
+    },
+])
+
+
+def history_tool(arguments, ctx):
+    return history(arguments.get("query"), persona=ctx.persona)

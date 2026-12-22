@@ -9,27 +9,27 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import charter, db, fleetview, mcp_server
+from hub import charter, db, fleetview, mcp_server, tools
 
 
 class TestPreloadedTools(unittest.TestCase):
     def test_the_quick_tools_skip_tool_search_and_the_rest_wait_for_it(self):
         listed = {tool["name"]: tool for tool in mcp_server.tools()}
-        for name in mcp_server.ALWAYS_LOADED:
+        for name in tools.always_loaded():
             self.assertIn(name, listed)
             self.assertEqual(listed[name].get("_meta"), {"anthropic/alwaysLoad": True}, name)
         deferred = [name for name, tool in listed.items() if "_meta" not in tool]
         self.assertIn("emit_object", deferred)
-        self.assertGreater(len(deferred), len(mcp_server.ALWAYS_LOADED))
+        self.assertGreater(len(deferred), len(tools.always_loaded()))
 
     def test_listing_the_tools_leaves_the_shared_definitions_alone(self):
         mcp_server.tools()
-        self.assertFalse(any("_meta" in tool for tool in mcp_server.EXTRA))
+        self.assertFalse(any("_meta" in tool.spec() for tool in tools.LISTED))
 
     def test_the_charter_names_exactly_the_preloaded_tools(self):
         line = next(line for line in charter.CHARTER.splitlines() if "quick tools are loaded already" in line)
         named = line.split("loaded already: ", 1)[1].split(". ", 1)[0].replace(" and ", ", ")
-        self.assertEqual({n.strip() for n in named.split(",")}, set(mcp_server.ALWAYS_LOADED))
+        self.assertEqual({n.strip() for n in named.split(",")}, set(tools.always_loaded()))
 
 
 class TestCheckFirst(unittest.TestCase):

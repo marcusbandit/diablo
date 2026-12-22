@@ -11,7 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import lockguard, mcp_server, pointing, server
+from hub import lockguard, mcp_server, pointing, server, tools
 from tests.test_hub_api import HEADERS, ApiCase
 
 _spec = importlib.util.spec_from_file_location("presence_busy_marks", Path(__file__).resolve().parent.parent / "presence" / "busy.py")
@@ -221,13 +221,13 @@ class TestPlaying(unittest.TestCase):
 
 class TestTool(unittest.TestCase):
     def test_it_is_listed_and_teaches_targeting_by_words(self):
-        tool = next(t for t in mcp_server.EXTRA if t["name"] == "point_on_screen")
+        tool = tools.spec("point_on_screen")
         self.assertIn("visible", tool["description"])
         self.assertIn("One call per answer", tool["description"])
         self.assertIn("beats", tool["inputSchema"]["properties"])
 
     def test_it_is_not_allowed_while_the_screen_is_locked(self):
-        self.assertNotIn("point_on_screen", lockguard.SAFE_HOUSE)
+        self.assertFalse(lockguard.allowed("point_on_screen"))
 
     def test_a_call_resolves_and_posts_each_beat(self):
         posted = []

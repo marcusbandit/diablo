@@ -1,4 +1,5 @@
 from ...part import Loop, Part, setting
+from .tools import TOOLS
 
 PART = Part(
     id="practice",
@@ -7,7 +8,7 @@ PART = Part(
     needs=(
         setting("practice.language"),
     ),
-    tools=("japanese_level", "japanese_coach"),
+    tools=TOOLS,
     packs=("japanese",),
     loops=(Loop("practice"),),
     rooms=("japanese",),

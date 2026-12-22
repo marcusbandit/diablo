@@ -1,5 +1,6 @@
 from ... import fleet
 from ...part import Part, check, component
+from .tools import TOOLS
 
 
 def wakes():
@@ -16,5 +17,5 @@ PART = Part(
         check("desktop wake", wakes, "a desktop in DIABLO_FLEET with t3 and wake=MAC"),
         component("t3"),
     ),
-    tools=("wake_desktop",),
+    tools=TOOLS,
 )

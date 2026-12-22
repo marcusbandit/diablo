@@ -88,12 +88,12 @@ async def propose_schedule(body: ProposeIn, caller: dict = Depends(require_token
     """schedule_work and change_schedule from the MCP server."""
     if not caller.get("master"):
         raise HTTPException(status_code=403, detail="only the hub token may ask")
-    done = await _told(schedulecards.propose, body.model_dump(include=set(schedulecards.FIELDS) | {"kind"}), body.id,
+    done = await _told(cards.propose, body.model_dump(include=set(cards.FIELDS) | {"kind"}), body.id,
                        body.origin[:160], body.persona)
     if "question" in done:
         if delivery.from_telegram(body.origin):
-            await bot.push_card_of(done["question"])
-        return {"question": questions.public(done["question"]), "said": schedulecards.told(done["question"])}
+            await delivery.card_to_telegram(done["question"])
+        return {"question": questions.public(done["question"]), "said": cards.told(done["question"])}
     return done
 
 

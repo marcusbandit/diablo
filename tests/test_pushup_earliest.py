@@ -9,7 +9,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from hub import cardwords, modules
+from hub import cardwords, modules, toolcall
 from hub.modules import workout
 from test_modules import ModuleCase
 from test_pushup_round import HOUR, MINUTE, Desk, RoundCase, at
@@ -241,10 +241,10 @@ class TestByVoice(ModuleCase):
 
     def test_the_hub_reads_and_changes_it(self):
         self.put(earliest="12:00")
-        self.assertIn("no card by itself before: 12:00", modules.call("workout_config", {}))
-        self.assertIn("no card by itself before 10:30", modules.call("workout_config", {"earliest": "10:30"}))
+        self.assertIn("no card by itself before: 12:00", toolcall.run("workout_config", {}))
+        self.assertIn("no card by itself before 10:30", toolcall.run("workout_config", {"earliest": "10:30"}))
         self.assertEqual([e["earliest"] for e in workout.inbox_lines() if e["result"] == "config"], ["10:30"])
-        self.assertIn("not updated", modules.call("workout_config", {"earliest": "lunch"}))
+        self.assertIn("not updated", toolcall.run("workout_config", {"earliest": "lunch"}))
         self.assertEqual(len(workout.inbox_lines()), 1)
 
     def test_a_planned_session_is_never_earlier(self):

@@ -35,7 +35,7 @@ import time
 from ... import agent, brains, closing, components, db, events, models, owner, questions, sections
 from ... import deliver as delivery
 from ...modules import reminders
-from . import words
+from .words import IDEAS as IDEA_WORDS
 from .words import WHY
 
 logger = logging.getLogger(__name__)
@@ -615,7 +615,7 @@ def ideas(rows, now=None):
     today = (now or dt.datetime.now(owner.zone())).date()
     found = []
     for idea in IDEAS:
-        said = schedulewords.IDEAS[idea["id"]]
+        said = IDEA_WORDS[idea["id"]]
         if said["title"].lower() in taken or idea["part"] and not components.on(idea["part"]):
             continue
         due = idea["at"]

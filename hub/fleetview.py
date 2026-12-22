@@ -4,7 +4,7 @@ import time
 import urllib.error
 import urllib.request
 
-from . import fleet
+from . import fleet, owner
 
 DEFAULT_URL = "http://127.0.0.1:8790"
 ACTIONS = ("wake", "shutdown", "reboot")
@@ -328,3 +328,48 @@ def fleet_where():
     except (OSError, ValueError) as error:
         return f"the fleet viewer at {fleet_url()} did not answer: {error}"
     return where_summary(seat, state)
+
+
+TOOLS = owner.fill_all([
+    {
+        "name": "phone_status",
+        "description": "{owner}'s phone: location, battery, time, network, screen. fresh=true asks the phone for a new report and takes a few seconds; use it when he asks where he is right now. detail=true adds diagnostics: battery temperature and health, signal, storage, memory, do not disturb, Bluetooth devices, app version and when health data last synced.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "fresh": {"type": "boolean", "default": False},
+                "detail": {"type": "boolean", "default": False},
+            },
+        },
+    },
+    {
+        "name": "fleet_power",
+        "description": "Turn a fleet machine on or off. wake sends a wake-on-LAN packet, shutdown and reboot go over ssh."
+        + (f" {fleet.by_role('desktop')} is his desktop." if fleet.by_role("desktop") else ""),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "host": {"type": "string"},
+                "action": {"type": "string", "enum": ["wake", "shutdown", "reboot"]},
+            },
+            "required": ["host", "action"],
+        },
+    },
+    {
+        "name": "fleet_where",
+        "description": "Where Diablo is attending right now and which machines are up.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+])
+
+
+def phone_tool(arguments):
+    return phone_status(bool(arguments.get("fresh", False)), bool(arguments.get("detail", False)))
+
+
+def power_tool(arguments):
+    return fleet_power(arguments.get("host", ""), arguments.get("action", ""))
+
+
+def where_tool():
+    return fleet_where()
