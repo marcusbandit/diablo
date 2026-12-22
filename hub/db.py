@@ -152,6 +152,13 @@ CREATE TABLE IF NOT EXISTS approval_rules (
     revoked REAL
 );
 CREATE INDEX IF NOT EXISTS approval_rules_scope ON approval_rules (kind, target, detail);
+CREATE TABLE IF NOT EXISTS gate_calls (
+    question TEXT PRIMARY KEY,
+    digest TEXT NOT NULL,
+    created REAL NOT NULL,
+    used REAL
+);
+CREATE INDEX IF NOT EXISTS gate_calls_digest ON gate_calls (digest);
 CREATE TABLE IF NOT EXISTS queued_lines (
     client_id TEXT PRIMARY KEY,
     section TEXT NOT NULL,
