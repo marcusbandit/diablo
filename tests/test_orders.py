@@ -16,11 +16,12 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient
 
-from hub import components, db, deliver, devices, gate, happened, questions, server, think, toolcall, tools
+from hub import components, db, deliver, devices, gate, happened, outside, permissions, questions, server, think, toolcall, tools
 from hub.parts.mail import mailbox, mailtools
 from hub.parts.orders import authority, cards, chat, gateway, later, orders, quiet, running, store, taking
 from hub.parts.reminders import schedules
 
+toolcall_run = toolcall.run
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
 SHOP = "news@example.com"
@@ -360,6 +361,67 @@ class May(Case):
         self.assertEqual(len(self.sent), 1)
         self.assertIn(f"To: {SHOP}", self.sent[0])
         self.assertEqual(len(store.held("state = 'held'")), 1)
+
+    def test_a_mail_that_carries_a_key_goes_to_him_first(self):
+        self.order(text="Thank them", may=[{"do": "send_mail", "to": "sender"}])
+        self.does = [("send_mail", {"reply_to": "home/inbox/1", "text": "Your card: 4242 4242 4242 4242"})]
+        self.tell(mail())
+        self.assertEqual(self.sent, [])
+        self.later()
+        self.assertIn("Contains", [field["label"] for field in self.card()["approval"]["fields"]])
+
+    def test_a_tool_he_blocked_stays_blocked_for_an_order(self):
+        permissions.choose("mail_send", permissions.NEVER)
+        self.order(text="Thank them", may=[{"do": "send_mail", "to": "sender"}])
+        self.does = [("send_mail", {"reply_to": "home/inbox/1", "text": "Thank you."})]
+        self.tell(mail())
+        self.assertEqual(self.sent, [])
+        self.assertIn("Blocked", self.answers[0])
+
+    def test_his_yes_from_before_he_blocked_the_tool_sends_nothing(self):
+        self.order(text="Thank them", may=[])
+        self.does = [("send_mail", {"reply_to": "home/inbox/1", "text": "Thank you."}), ("grocery_add", {"items": ["parcel"]})]
+        self.tell(mail())
+        self.later()
+        for name in ("mail_send", "grocery_add"):
+            permissions.choose(name, permissions.NEVER)
+        for card in questions.pending():
+            with self.assertRaisesRegex(questions.Refused, "is set to Blocked"):
+                later.take(self.answer(card))
+        self.assertEqual((self.sent, self.calls, len(store.held("state = 'asked'"))), ([], [], 2))
+        permissions.choose("mail_send", permissions.ASK)
+        later.take(self.answer(next(card for card in questions.pending() if card.get("paired"))))
+        self.assertEqual(len(self.sent), 1)
+
+    def test_a_tool_that_asks_first_runs_for_the_order_that_names_it(self):
+        self.patch(toolcall, "run", toolcall_run)
+        permissions.choose("grocery_add", permissions.ASK)
+        with mock.patch.object(type(tools.BY_NAME["grocery_add"]), "handler", lambda each: lambda: "done"):
+            self.order()
+            self.does = [("grocery_add", {"items": ["parcel"]})]
+            self.tell(mail())
+        self.assertEqual((self.answers, questions.pending()), (["done"], []))
+
+    def test_what_the_order_names_is_done_though_the_run_read_a_mail_before(self):
+        self.patch(toolcall, "run", toolcall_run)
+        done = []
+        tool = tools.BY_NAME["grocery_add"]
+        with mock.patch.object(type(tool), "handler", lambda each: lambda name: done.append(name) or "done"):
+            self.order()
+            self.does = [("mail_recent", {}), ("grocery_add", {"items": ["parcel"]})]
+            self.tell(mail())
+        self.assertEqual(done, ["mail_recent", "grocery_add"])
+        self.assertEqual(questions.pending(), [])
+
+    def test_the_line_of_a_run_says_that_others_had_a_word_in_it(self):
+        self.order(title="Parcels")
+        self.tell(mail())
+        self.assertEqual(outside.told_him("main"), ["the standing order Parcels"])
+
+    def test_the_line_about_what_only_his_hub_saw_is_nobody_elses(self):
+        self.order(kind="github.build", may=[])
+        self.tell(build())
+        self.assertEqual((len(self.room()), outside.told_him("main")), (1, []))
 
     def test_a_sender_nobody_checked_is_not_answered(self):
         self.order(text="Thank them", may=[{"do": "send_mail", "to": "sender"}])

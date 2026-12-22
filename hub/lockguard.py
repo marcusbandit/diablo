@@ -46,6 +46,7 @@ from .part import READ
 
 STATE = Path(os.environ.get("DIABLO_LOCK_STATE") or Path.home() / ".local" / "state" / "diablo")
 LOG = STATE / "locked.log"
+GUARD = "guard"
 MARK = "--lockguard-hints--"
 PROBE = (
     "hyprctl -i 0 locked 2>&1; echo " + MARK + "; "
@@ -167,7 +168,7 @@ def boot():
 
 
 def report_path(where):
-    return STATE / f"screen-{clean_host(where)}.json"
+    return STATE / GUARD / f"screen-{clean_host(where)}.json"
 
 
 def hear(where, said, stamp=None):
@@ -302,10 +303,20 @@ def for_turn(origin, look=None):
         return Guard(kind=kind, screen="unknown", restricted=kind == "voice", origin=origin)
 
 
+def settle():
+    """Brings what the hub kept beside this folder before it had one into it, so a mode he set outlasts the update."""
+    for name in ("guests.json", "streamer.json"):
+        old, new = STATE / name, STATE / GUARD / name
+        if old.exists() and not new.exists():
+            new.parent.mkdir(parents=True, exist_ok=True)
+            old.replace(new)
+
+
 def state_path(conv):
+    """In the one folder of the hub's state that a session shut in can read (hub/sandbox.py), since its hooks go by it."""
     conv = str(conv or "main")
     safe = re.sub(r"[^\w.-]", "_", conv)[:60]
-    return STATE / f"locked-{safe}-{hashlib.sha1(conv.encode()).hexdigest()[:10]}.json"
+    return STATE / GUARD / f"locked-{safe}-{hashlib.sha1(conv.encode()).hexdigest()[:10]}.json"
 
 
 def arm(conv, guard):
@@ -355,13 +366,15 @@ def turn_path(conv, key="main"):
     return STATE / "turns" / f"{safe}-{hashlib.sha1(f'{conv}|{key}'.encode()).hexdigest()[:10]}.json"
 
 
-def note_turn(path, origin, message=None):
+def note_turn(path, origin, message=None, order="", turn="", persona=""):
     """Write the origin of the turn a session is about to run, and the message it answers, where its
-    MCP server reads them."""
+    MCP server reads them. order is what the turn is asked to do when that is his word (hub/outside.py), turn the one
+    whose reply carries its questions, for a turn beside another, and persona who runs it."""
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"origin": str(origin or "")[:160], "message": message, "ts": time.time()}))
+        tmp.write_text(json.dumps({"origin": str(origin or "")[:160], "message": message, "order": str(order or "")[:2000], "turn": turn, "persona": persona,
+                                   "ts": time.time()}))
         tmp.replace(path)
     except OSError:
         pass
@@ -431,7 +444,7 @@ def may(state, name, arguments=None):
     if not allowed(name, arguments) or state.get("kind") == RELAYED and tools.plain(name) in ASKING:
         return False
     tool = tools.BY_NAME.get(tools.plain(name)) if state.get("kind") == RELAYED else None
-    return tool is None or (tool.does(arguments or {}) if callable(tool.does) else tool.does) == READ
+    return tool is None or not tool.asks and (tool.does(arguments or {}) if callable(tool.does) else tool.does) == READ
 
 
 def reason(name, screen="locked", where="", kind=""):

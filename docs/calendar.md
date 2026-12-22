@@ -67,7 +67,8 @@ his. Registering one needs a directory, which a private Microsoft account withou
   `calendar-<account>`, never in the database, an answer, a log or a prompt. A password goes only to the
   server he named; iCloud alone may pass it on to another host of its own, such as `p01-caldav`.
 - What a calendar says is what others wrote. Square brackets in a title become round ones on the
-  `[upcoming]` line, so a title cannot pose as a note of the hub.
+  `[upcoming]` line, so a title cannot pose as a note of the hub. An invitation he has not answered is there without its title.
+  A look at an event somebody else made marks the turn (hub/outside.py), so a change in it is held to his own words.
 
 ### What Diablo does in them
 

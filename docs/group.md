@@ -30,6 +30,8 @@ everything.
 - A turn another assistant set off may only look things up (`lockguard.RELAYED`): the tools that are open on a locked desktop, and of
   those the ones that change nothing. It asks him nothing and takes no card away. The tools with which Diablo and Milim talk to each other are off
   there. So nobody gets something done by asking another.
+- What one of them read from outside, such as a mail or a web page, counts for every turn in the room for an hour, since the others read what it
+  wrote (hub/outside.py). The line of his a turn answers is what it may do then, and the rest asks.
 - A card is the assistant's who asked. A yes counts for that assistant in that room alone, never for another one and never in the
   main conversation, and the other way round (`questions.counts_for`). That holds for the cards of the gate and of his connections. A card there offers no
   Always, since that is for all of them everywhere. One he gave before holds in the room as it does anywhere.

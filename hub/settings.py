@@ -56,6 +56,9 @@ DEFAULTS = {
     "brain.backend": "claude",
     "brain.claude.model": "claude-sonnet-5-5",
     "brain.claude.effort": "medium",
+    "brain.tools": "hub",
+    "brain.sandbox": "on",
+    "brain.writes": "~/Obsidian, ~/Pictures, ~/Documents, ~/Downloads, ~/Music, ~/Videos",
     "brain.fallback": "api",
     "brain.fallback.gemini": "openrouter|google/gemini-3.8-flash",
     "brain.api.provider": "",
@@ -204,8 +207,9 @@ def machine_only(key):
 
 
 def held(key):
-    """Whether a setting says who he is, so only he may write it: his yes in Telegram counts by his chat."""
-    return str(key or "") in parts.guarded()
+    """Whether only he may write a setting: one that says who he is, since his yes in Telegram counts by his chat, or one that says
+    what a tool may do without him (hub/permissions.py)."""
+    return str(key or "") == "gate.tools" or str(key or "") in parts.guarded()
 
 
 def set_setting(key, value):

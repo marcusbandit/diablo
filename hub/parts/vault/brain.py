@@ -2,7 +2,7 @@ import datetime
 import os
 from pathlib import Path
 
-from ... import owner
+from ... import owner, sandbox
 
 DEFAULT_ROOT = Path("Obsidian") / "Agent"
 SKIP_DIRS = {".obsidian", ".trash", ".stversions"}
@@ -40,7 +40,8 @@ def notes(base=None):
 
 def _read_text(path):
     try:
-        return path.read_text(encoding="utf-8", errors="replace")
+        with sandbox.opened(path) as handle:
+            return handle.read().decode("utf-8", "replace")
     except OSError:
         return ""
 
@@ -100,13 +101,10 @@ def log(text):
     if not line:
         return "nothing to log"
     path = root() / "Log" / f"{now:%Y-%m-%d}.md"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    existing = _read_text(path) if path.exists() else ""
-    if not existing:
-        existing = LOG_FRONTMATTER.format(date=f"{now:%Y-%m-%d}")
-    elif not existing.endswith("\n"):
-        existing += "\n"
-    path.write_text(existing + f"- {now:%H:%M} hub: {line}\n", encoding="utf-8")
+    try:
+        sandbox.appended(path, f"- {now:%H:%M} hub: {line}\n", LOG_FRONTMATTER.format(date=f"{now:%Y-%m-%d}"))
+    except OSError:
+        return "not logged: the note of today cannot be written"
     return "logged"
 
 

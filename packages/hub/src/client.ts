@@ -7,6 +7,7 @@ import type { Artifact, ArtifactAbout, ArtifactHead, ArtifactListed } from "./ar
 import type { BrainChoices, BrainPart, BrainPatch, FallbackCase, Fallbacks, KeyRow, ModelInfo, SettingRow, SettingsInfo } from "./settings";
 import type { ChatApp, ChatApps, ChatCode, ChatStep } from "./chats";
 import type { BrowserLogin, BrowserTouch, BrowserView, OwnBrowser } from "./browser";
+import type { Online, OnlineLook } from "./online";
 import type { Pictures, PicturesChange } from "./pictures";
 import type { Agenda, CalendarAccount, Door, NewCalendarAccount } from "./calendars";
 import type { Connection, ConnectionChange, ConnectionTool, Gate, NewConnection, SignInStart } from "./connections";
@@ -35,6 +36,8 @@ import type {
   PartsShown,
   Pending,
   QueuedLine,
+  Permission,
+  PermissionPart,
   Section,
   StandingRule,
   Task,
@@ -390,6 +393,14 @@ export class Hub {
     return (await this.request<{ fact: MemoryFact }>("POST", `/v1/facts/${id}/${change}`, reason ? { reason } : {})).fact;
   }
 
+  async permissions(): Promise<PermissionPart[]> {
+    return (await this.request<{ parts: PermissionPart[] }>("GET", "/v1/permissions")).parts ?? [];
+  }
+
+  async permit(tool: string, gate: Permission): Promise<PermissionPart[]> {
+    return (await this.request<{ parts: PermissionPart[] }>("PUT", `/v1/permissions/${encodeURIComponent(tool)}`, { gate })).parts ?? [];
+  }
+
   async standingRules(): Promise<StandingRule[]> {
     return (await this.request<{ rules: StandingRule[] }>("GET", "/v1/approvals/rules")).rules ?? [];
   }
@@ -537,6 +548,33 @@ export class Hub {
 
   endCalendarSignIn(address: string): Promise<CalendarAccount[]> {
     return this.planned("POST", "/signed-in", { address });
+  }
+
+  online(): Promise<Online> {
+    return this.request("GET", "/v1/publish");
+  }
+
+  /** The hub tries the token at the host before it keeps it. */
+  connectHost(token: string): Promise<Online> {
+    return this.request("POST", "/v1/publish/connect", { token });
+  }
+
+  /** `leave` says that the pages that are online may stay there. */
+  disconnectHost(leave: boolean): Promise<Online> {
+    return this.request("POST", "/v1/publish/disconnect", { leave });
+  }
+
+  onlineLook(artifact: string, version?: number): Promise<OnlineLook> {
+    return this.request("GET", `/v1/publish/pages/${encodeURIComponent(artifact)}${version ? `?version=${version}` : ""}`);
+  }
+
+  /** `version` and `mark` are of the look he saw. Anything else is refused. */
+  putOnline(artifact: string, version: number, mark: string): Promise<Online> {
+    return this.request("POST", `/v1/publish/pages/${encodeURIComponent(artifact)}`, { version, mark });
+  }
+
+  takeDown(artifact: string): Promise<Online> {
+    return this.request("DELETE", `/v1/publish/pages/${encodeURIComponent(artifact)}`);
   }
 
   connections(): Promise<Connection[]> {

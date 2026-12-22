@@ -3,7 +3,7 @@
 import socket
 import subprocess
 
-from ... import fleet, owner
+from ... import fleet, owner, sandbox
 
 
 def _check(host):
@@ -40,8 +40,8 @@ def fleet_fetch(host, remote_path, local_path="/tmp/opencode"):
     if reject:
         return reject
     try:
-        done = subprocess.run(
-            ["scp", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", f"{host}:{remote_path}", local_path],
+        done = sandbox.run(
+            ["scp", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", "--", f"{host}:{remote_path}", local_path],
             capture_output=True, text=True, timeout=60,
         )
     except subprocess.TimeoutExpired:
@@ -58,8 +58,8 @@ def fleet_put(host, local_path, remote_path):
     if reject:
         return reject
     try:
-        done = subprocess.run(
-            ["scp", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", local_path, f"{host}:{remote_path}"],
+        done = sandbox.run(
+            ["scp", "-o", "ConnectTimeout=8", "-o", "BatchMode=yes", "--", local_path, f"{host}:{remote_path}"],
             capture_output=True, text=True, timeout=60,
         )
     except subprocess.TimeoutExpired:

@@ -1,4 +1,5 @@
 import type { Approval } from "@diablo/hub";
+import { OutPage } from "./OutPage";
 
 /** All of what a yes covers: each field with its label, then the text. Nothing is cut. */
 export function ApprovalDetail({ approval }: { approval?: Approval | null }) {
@@ -17,6 +18,7 @@ export function ApprovalDetail({ approval }: { approval?: Approval | null }) {
         </dl>
       ) : null}
       {approval.body ? <pre>{approval.body}</pre> : null}
+      {approval.page ? <OutPage artifact={approval.page.artifact} version={approval.page.version} /> : null}
     </div>
   );
 }

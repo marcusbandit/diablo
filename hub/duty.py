@@ -16,7 +16,14 @@ WRITABLE = {
     ("POST", "/v1/act"),
     ("POST", "/v1/speech"),
     ("POST", "/v1/feeling"),
+    ("POST", "/v1/gate/check"),
+    ("POST", "/v1/session/tools"),
+    ("POST", "/v1/session/hook/rules"),
+    ("POST", "/v1/session/hook/outside"),
 }
+
+ENDING = {("POST", "/v1/gate/check"), ("POST", "/v1/session/tools")}
+"""What a turn that was going when the main hub came back still needs to end well."""
 
 now = {"state": "mirror"}
 _writes = {"open": 0}
@@ -64,6 +71,8 @@ def writing():
 
 def allowed(method, path):
     if not is_standby() or path in parts.always_open():
+        return True
+    if now["state"] == "draining" and (method, path) in ENDING:
         return True
     if now["state"] != "active":
         return False

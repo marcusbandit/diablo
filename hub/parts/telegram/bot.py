@@ -6,7 +6,7 @@ import tempfile
 import time
 
 import httpx
-from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, InputFile, Update
+from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, InputFile, MessageOrigin, Update
 from telegram.constants import ChatAction, ParseMode
 from telegram.error import BadRequest, NetworkError, TimedOut
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
@@ -143,7 +143,8 @@ def said_in(message):
     replied = getattr(message, "reply_to_message", None)
     text = getattr(replied, "text", None) or getattr(replied, "caption", None)
     return chatapps.Said(id=getattr(message, "message_id", None), replies_to=getattr(replied, "message_id", None),
-                         replied=text if isinstance(text, str) else "")
+                         replied=text if isinstance(text, str) else "",
+                         forwarded=isinstance(getattr(message, "forward_origin", None), MessageOrigin))
 
 
 class TelegramChat(chatapps.Chat):
@@ -507,7 +508,7 @@ async def _on_devices(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         return
     if len(args) == 2 and args[0] == "approve" and args[1].isdigit():
         done = await asyncio.to_thread(deviceask.approve, int(args[1]))
-        await update.effective_message.reply_text(f"Device {args[1]} is yours now." if done else f"No device {args[1]} is waiting.")
+        await update.effective_message.reply_text(f"Device {args[1]} is approved." if done else f"No device {args[1]} is waiting.")
         return
     await update.effective_message.reply_text(devices.devices_text())
 

@@ -44,6 +44,12 @@ def public_url():
     return url.rstrip("/")
 
 
+def own_url():
+    """Where this very process answers, for what runs on this box. On a standby public_url() is the main hub."""
+    bind = os.environ.get("DIABLO_HUB_BIND") or "127.0.0.1"
+    return f"http://{'127.0.0.1' if bind == '0.0.0.0' else bind}:8755"
+
+
 def hubs():
     from . import duty
 
@@ -253,13 +259,13 @@ def devices_text():
         lines.append(f"{row['id']}. {row['name']}, last seen {seen}{WAITS if row['waits'] else ''}")
     if any(row["waits"] for row in rows):
         lines.append("/devices approve <number> makes a waiting one yours.")
-    lines.append("/devices revoke <number> locks one out.")
+    lines.append("/devices revoke <number> blocks one.")
     return "\n".join(lines)
 
 
 def revoked_text(ids):
     head, rest = ids[0], ids[1:]
-    text = f"Device {head} is locked out."
+    text = f"Device {head} is blocked."
     if rest:
         text += " So are the devices it paired: " + ", ".join(str(i) for i in rest) + "."
     return text

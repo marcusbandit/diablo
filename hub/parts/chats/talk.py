@@ -3,7 +3,7 @@ question is written, and what the hub sends there by itself. The part of an app 
 
 import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from ... import brains, chatapps, deliver, files, happened, parts, questions, sections, watchlist
 from . import keeping, pairing, store
@@ -304,6 +304,7 @@ async def told(chat, line):
 async def answer(chat, line):
     text = line.text.strip()
     if line.forwarded:
+        line = replace(line, said=replace(line.said, forwarded=True))
         await with_files(chat, line, f"{WORDS['forwarded']}\n{text}" if text else "")
         return
     done = await command(text) if not line.pieces and line.voice is None else None

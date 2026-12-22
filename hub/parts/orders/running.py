@@ -9,7 +9,7 @@ import secrets
 import sys
 import time
 
-from ... import brains, claudecli, owner, persona, settings, think
+from ... import brains, claudecli, outside, owner, persona, settings, think
 from ..reminders import schedules
 from . import authority, doing, gateway, quiet, store, taking
 from .words import JUDGE, ORDER, RULES, SAID, WHY
@@ -76,6 +76,8 @@ async def worked(row, order, event, resumed):
     model, effort = order["options"].get("model") or claudecli.model(), order["options"].get("effort") or claudecli.effort()
     system = "\n\n".join(filter(None, (persona.persona_text(), owner.fill(RULES))))
     asked = prompt(order, event, authority.words(order["may"]), done=store.made_by(run.id) if resumed or row["attempt"] > 1 else [])
+    outside.end(doing.room(order))
+    outside.mark(doing.room(order), doing.source(order, event))
     key, servers = gateway.begin(run)
     text, error = "", ""
     try:
@@ -89,10 +91,12 @@ async def worked(row, order, event, resumed):
         error = str(problem) or type(problem).__name__
     finally:
         gateway.end(key)
+    source = doing.of(order) if outside.marks(doing.room(order)) else ""
+    outside.end(doing.room(order))
     if text.strip(" .\n*`").upper() == NOTHING:
         text = SAID["nothing"]
         schedules._set_run(run.id, options={**row["options"], "lands": "history", "notify": False})
-    return brains.Turn(text=text[:REPLY_CHARS], steps=run.steps, model=model, error=error, acted=run.acted)
+    return brains.Turn(text=text[:REPLY_CHARS], steps=run.steps, model=model, error=error, acted=run.acted, brought=source)
 
 
 def prompt(order, event, may=(), done=()):

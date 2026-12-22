@@ -3,14 +3,15 @@
 import inspect
 from dataclasses import dataclass, field
 
-from . import character, components, doors, events, gate, lockguard, streamer, tools
+from . import character, components, doors, events, gate, lockguard, outside, permissions, reading, streamer, tools
 
 
 @dataclass
 class Call:
     """The turn a tool is called from. `brain` is session or api. A session's tools run in a process
     beside the hub, so it brings its own ways to the hub: ask (his question tools), ask_card (a card the
-    hub built), save_task, write_fact, and hub, which has the hub run a call that waits for his yes (hub/gate.py).
+    hub built), save_task, write_fact, hub, which has the hub run a call that waits for his yes (hub/gate.py),
+    and check, which only asks it whether a call may run here.
     Without them a tool does the work here."""
 
     brain: str = "api"
@@ -27,6 +28,7 @@ class Call:
     save_task: object = None
     write_fact: object = None
     hub: object = None
+    check: object = None
 
 
 def offered(brain, persona=""):
@@ -49,6 +51,13 @@ def held(name, guard, arguments, where):
             or streamer.refusal(name, guard, arguments, where))
 
 
+def brought(tool, arguments):
+    """Where the text this call answers with comes from, when that is outside."""
+    if tool.shell and reading.brings(arguments.get("command")):
+        return outside.PAGE
+    return tool.brings(arguments) if callable(tool.brings) else tool.brings
+
+
 def run(name, arguments, ctx=None):
     """The tool's answer as text. Its handler is given what it names: name, arguments, ctx."""
     ctx = ctx or Call()
@@ -58,11 +67,15 @@ def run(name, arguments, ctx=None):
     if not components.tool_on(name):
         return components.why_off(name)
     arguments = arguments or {}
+    refused = permissions.refusal(tool, arguments)
+    if refused:
+        return refused
     if ctx.hub is not None and gate.asks(tool, arguments):
         return ctx.hub(name, arguments)
-    cleared = gate.clear(tool, arguments, ctx)
+    cleared = ctx.check(name, arguments) if ctx.check is not None and gate.waits(tool, arguments, ctx.guard) else gate.clear(tool, arguments, ctx)
     if not cleared.run:
         return cleared.said
+    outside.mark(ctx.guard, brought(tool, arguments))
     handler = tool.handler()
     given = {"name": tool.name, "arguments": arguments, "ctx": ctx}
     try:

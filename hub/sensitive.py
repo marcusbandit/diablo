@@ -52,14 +52,15 @@ def tokenish(word):
             and "/" not in word.strip("/"))
 
 
-def problem(text):
-    """What secret-looking thing the text holds, in a few words, or None when it is clean."""
+def problem(text, guess=True):
+    """What secret-looking thing the text holds, in a few words, or None when it is clean. guess: a long word of mixed
+    letters and digits counts too."""
     text = str(text or "")
     for name, pattern in PATTERNS:
         if pattern.search(text):
             return name
     if card_number(text):
         return "a card number"
-    if any(tokenish(word) for word in TOKENISH.findall(text)):
+    if guess and any(tokenish(word) for word in TOKENISH.findall(text)):
         return "a token"
     return None

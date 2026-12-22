@@ -381,6 +381,15 @@ class Service(Case):
             config.start()
             self.addCleanup(config.stop)
         self.client = TestClient(server.app, headers=HEADERS)
+        his = mock.patch.object(devices, "his", return_value=True)
+        his.start()
+        self.addCleanup(his.stop)
+
+    def test_the_hubs_token_writes_no_schedule(self):
+        with mock.patch.object(devices, "his", return_value=False):
+            self.assertEqual(self.client.post("/v1/schedules", json={"kind": "task", "text": "x", "due": "08:00", "repeat": "daily"}).status_code, 403)
+            self.assertEqual(self.client.patch("/v1/schedules/1", json={"text": "x"}).status_code, 403)
+        self.assertEqual(self.client.get("/v1/schedules").json()["schedules"], [])
 
     def remind(self, argv):
         done = subprocess.run([sys.executable, "-m", "diablo_reminders", "--json", *argv], capture_output=True, text=True, env=self.env)

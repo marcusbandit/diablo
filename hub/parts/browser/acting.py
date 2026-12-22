@@ -7,7 +7,7 @@ that sum run once within the hour. The work is done in the hub, since the card i
 
 import time
 
-from ... import doors, owner, questions
+from ... import doors, outside, owner, questions
 from ..connections import keyring
 from ..connections.store import plain
 from . import handing, link, reading, store
@@ -116,6 +116,14 @@ def said_yes(conv, digest):
     return None
 
 
+def noted(shown, guard):
+    """What the hub adds to the card. That a step on a page comes from a page goes without saying."""
+    found = outside.noted(shown, guard)
+    if set(outside.marks(guard)) == {outside.PAGE}:
+        found["notes"] = [note for note in found["notes"] if note["label"] != outside.WHY]
+    return found
+
+
 def ask(asks, turn):
     """Asks him about one step. What the brain hears."""
     if doors.room(turn.conv):
@@ -125,7 +133,8 @@ def ask(asks, turn):
     if asking and any(question.get("turn") == asking for question in questions.pending(turn.conv)):
         return "Another question of this turn already waits on him, and he gets one at a time. End your turn, and do this step after his answer."
     try:
-        asked = questions.ask(turn.conv, card(about), turn=turn.key or None, origin=turn.origin, persona=turn.persona, paired=True)
+        shown = card(about)
+        asked = questions.ask(turn.conv, shown, turn=turn.key or None, origin=turn.origin, persona=turn.persona, paired=True, **noted(shown, turn.guard))
     except ValueError as error:
         return f"This step needs his yes and he cannot be asked about it: {error}. Tell him to do it himself."
     store.add_yes(asked["id"], turn.conv, asks["digest"], about.get("site") or "", about.get("button") or about.get("address") or "")

@@ -18,6 +18,7 @@ export const ARTIFACT_WORDS = {
   more: "More",
   pin: "Pin",
   unpin: "Unpin",
+  put_online: "Put online",
   remove: "Delete",
   deleted: "Deleted",
   bring_back: "Restore",

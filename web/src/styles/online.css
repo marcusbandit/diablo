@@ -1,0 +1,234 @@
+/* The Online page and the dialog that shows what goes out. The setup shares the look of the browser's page (browser.css). */
+
+.out-timer {
+  justify-items: center;
+  text-align: center;
+}
+
+.out-timer > * {
+  display: block;
+}
+
+.out-timer span {
+  margin: 6px 0 10px;
+  font-size: 34px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.out-timer i {
+  width: max-content;
+  margin: 0 auto;
+  padding: 6px 18px;
+  border-radius: var(--nod-radius-full);
+  background: var(--nod-surface-subtle);
+  font-style: normal;
+  font-weight: 500;
+}
+
+.out-steps {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.out-steps li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  counter-increment: step;
+}
+
+.out-steps li::before {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--nod-surface-subtle);
+  font-size: 12.5px;
+  font-weight: 500;
+  content: counter(step);
+}
+
+.out-steps li > .button,
+.out-token {
+  grid-column: 2;
+}
+
+.out-steps li > .button {
+  justify-self: start;
+}
+
+.out-token {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+
+.out-token .input {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--nod-radius-md);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 14.5px;
+}
+
+.nod-card.out-host,
+.nod-card.out-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+}
+
+.nod-card.out-row {
+  align-items: flex-start;
+}
+
+.out-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.out-words {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+}
+
+.out-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  font-weight: 500;
+}
+
+.out-facts {
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.out-address {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.out-address a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--accent-ink);
+}
+
+.out-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.out-none {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.out-modal {
+  width: min(620px, calc(100vw - 24px));
+}
+
+.out-modal .modal-box {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-height: min(760px, calc(100dvh - 48px));
+  padding: 20px;
+}
+
+.out-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.out-head h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.35;
+}
+
+.out-card {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.out-go {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.out-go > .button {
+  min-height: 40px;
+}
+
+.out-open {
+  justify-self: start;
+}
+
+.out-whole {
+  width: min(1100px, calc(100vw - 24px));
+}
+
+.out-whole .modal-box {
+  position: relative;
+  display: flex;
+  height: calc(100dvh - 48px);
+  overflow: hidden;
+  padding: 0;
+}
+
+.out-close {
+  position: absolute;
+  z-index: 1;
+  top: 10px;
+  right: 10px;
+  background: var(--nod-surface);
+}
+
+@media (max-width: 560px) {
+  .nod-card.out-row {
+    flex-wrap: wrap;
+  }
+
+  .out-actions {
+    flex-basis: 100%;
+    padding-left: 52px;
+  }
+
+  .out-token {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .out-token .button {
+    justify-content: center;
+  }
+}
