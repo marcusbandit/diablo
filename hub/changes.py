@@ -5,9 +5,11 @@ table `changes` for each row added, changed or taken out: a number that only goe
 row's primary key as JSON, and a random mark. The values stay where they are; a hub without a
 standby never gets any of it.
 
-    primary     delta(after, mark)  the rows behind every line after `after`, as they are now, with
+    primary     delta(path, after, mark)
+                                    the rows behind every line after `after`, as they are now, with
                                     how many rows each table holds, all read in one transaction
-    standby     apply(delta)        writes them in one transaction and counts its own tables after it
+    standby     apply(conn, delta, ...)
+                                    writes them in one transaction and counts its own tables after it
 
 A copy of the database carries the log with it, so the last line a standby holds says how far it is.
 When the primary does not hold that line with that mark, the two went apart: a write on the standby,
@@ -16,12 +18,13 @@ counts do not agree, there is no delta and the standby takes a whole copy.
 
 devices.last_seen is not logged: it changes every minute for each device that polls. The search
 tables are not logged either, the standby fills its own from the rows it gets.
+
+Nothing here knows the hub. hub/db.py hands in its connection under its lock, and delta() reads the file through
+one of its own, so a long read holds up nothing.
 """
 
 import json
 import sqlite3
-
-from . import db, history
 
 PREFIX = "changed_"
 QUIET = {"devices": ("last_seen",)}
@@ -89,28 +92,26 @@ def _logged(conn):
     return bool(conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'changes'").fetchone())
 
 
-def ensure():
+def ensure(conn):
     """Makes sure every table is logged. False when one has no primary key to log. A table that was not
     logged until now may have changed unseen, so the log starts over and every standby takes a copy."""
     global _checked
-    with db._lock:
-        conn = db._conn
-        if _checked and _checked[0] is conn and _checked[1] == conn.execute("PRAGMA schema_version").fetchone()[0]:
-            trim(conn)
-            return True
-        conn.execute("BEGIN IMMEDIATE")
-        try:
-            tables = _tables(conn)
-            if not all(key for _, key in tables.values()):
-                conn.rollback()
-                return False
-            _install(conn, tables)
-            version = conn.execute("PRAGMA schema_version").fetchone()[0]
-            conn.commit()
-        except BaseException:
+    if _checked and _checked[0] is conn and _checked[1] == conn.execute("PRAGMA schema_version").fetchone()[0]:
+        trim(conn)
+        return True
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        tables = _tables(conn)
+        if not all(key for _, key in tables.values()):
             conn.rollback()
-            raise
-        _checked = (conn, version)
+            return False
+        _install(conn, tables)
+        version = conn.execute("PRAGMA schema_version").fetchone()[0]
+        conn.commit()
+    except BaseException:
+        conn.rollback()
+        raise
+    _checked = (conn, version)
     return True
 
 
@@ -142,22 +143,15 @@ def trim(conn):
         conn.commit()
 
 
-def _last(conn):
+def last(conn):
+    """(seq, mark) of the last logged line, None when this database has no log."""
     row = conn.execute("SELECT seq, mark FROM changes ORDER BY seq DESC LIMIT 1").fetchone() if _logged(conn) else None
     return (row["seq"], row["mark"]) if row else None
 
 
-def cursor():
-    """(seq, mark) of the last logged line, None when this database has no log."""
-    with db._lock:
-        return _last(db._conn)
-
-
-def delta(after, mark):
-    """Every row changed after that line, or None when only a whole copy will do."""
-    if not ensure():
-        return None
-    conn = sqlite3.connect(db.path(), timeout=15)
+def delta(path, after, mark):
+    """Every row changed after that line in the logged database at path, or None when only a whole copy will do."""
+    conn = sqlite3.connect(path, timeout=15)
     conn.row_factory = sqlite3.Row
     try:
         conn.execute("BEGIN")
@@ -200,36 +194,35 @@ def _where(key):
     return " AND ".join(f"{_name(column)} IS ?" for column in key)
 
 
-def apply(found):
-    """Writes a delta into this mirror, all of it or nothing. Raises Apart when it does not fit."""
-    with db._lock:
-        conn = db._conn
-        conn.commit()
-        conn.setconfig(sqlite3.SQLITE_DBCONFIG_ENABLE_TRIGGER, False)
+def apply(conn, found, searched, also):
+    """Writes a delta into this mirror, all of it or nothing. Raises Apart when it does not fit. searched
+    names the search tables to fill beside it (history.SEARCHED), and also(conn, found) sets right what else
+    a trigger would have."""
+    conn.commit()
+    conn.setconfig(sqlite3.SQLITE_DBCONFIG_ENABLE_TRIGGER, False)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
         try:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
-                _write(conn, found)
-                conn.commit()
-            except sqlite3.Error as error:
-                conn.rollback()
-                raise Apart(str(error)) from error
-            except BaseException:
-                conn.rollback()
-                raise
-        finally:
-            conn.setconfig(sqlite3.SQLITE_DBCONFIG_ENABLE_TRIGGER, True)
-        db._totals.clear()
+            _write(conn, found, searched, also)
+            conn.commit()
+        except sqlite3.Error as error:
+            conn.rollback()
+            raise Apart(str(error)) from error
+        except BaseException:
+            conn.rollback()
+            raise
+    finally:
+        conn.setconfig(sqlite3.SQLITE_DBCONFIG_ENABLE_TRIGGER, True)
 
 
-def _write(conn, found):
-    if _last(conn) != (found["after"], found["mark"]):
+def _write(conn, found, searched, also):
+    if last(conn) != (found["after"], found["mark"]):
         raise Apart("this database was written to since the last pull")
     here = _tables(conn)
     for table, part in found["tables"].items():
         if table not in here or not set(part["columns"]) <= set(here[table][0]):
             raise Apart(f"{table} has columns this hub does not know")
-    searched = {source: (name, key, body) for name, (source, key, body) in history.SEARCHED.items()}
+    searched = {source: (name, key, body) for name, (source, key, body) in searched.items()}
     for table, part in found["tables"].items():
         keys = [json.loads(each) for each in part["keys"]]
         if table in searched:
@@ -244,6 +237,7 @@ def _write(conn, found):
             at = part["columns"].index(key)
             conn.executemany(f"INSERT INTO {name} (rowid, body) SELECT r.{key}, {body('r')} FROM {table} r WHERE r.{key} = ?",
                              [(row[at],) for row in part["rows"]])
+    also(conn, found)
     conn.executemany("INSERT INTO changes (seq, tbl, key, mark) VALUES (?, ?, ?, ?)", found["lines"])
     for name, seq in found["sequence"].items():
         if conn.execute("UPDATE sqlite_sequence SET seq = ? WHERE name = ?", (seq, name)).rowcount == 0:

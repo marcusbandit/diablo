@@ -22,6 +22,8 @@ export type Message = {
   role: Role;
   text: string;
   ts: number;
+  /** The client it came from or was answered on: web, phone, voice, telegram, hub and so on. */
+  source?: string;
   meta?: Record<string, unknown> | null;
   threads?: string[];
 };
@@ -210,11 +212,36 @@ export type StandingRule = {
 
 export type BrainInfo = {
   backend: string;
+  /** `claude` or a provider's id, and the model's name for a screen. */
+  interface: string;
+  name: string;
   model: string;
   effort: string;
   /** The hub picks the model for each message; `model` is what it uses with the router off. */
   router?: boolean;
   describe: string;
+};
+
+/** One thing he did for a reply, and the tool in a word or two. */
+export type TurnStep = { step: string; tool: string };
+
+/** What he wrote on the way to more work, with how many steps came before it. */
+export type TurnNote = { after: number; text: string };
+
+/** A chat turn running now (GET /v1/turns). `n` counts its events, `text` is the reply so far. */
+export type LiveTurn = {
+  turn: string;
+  section: string;
+  source: string;
+  client_id?: string;
+  message: number | null;
+  persona: string | null;
+  since: number;
+  state: "thinking" | "doing";
+  n: number;
+  steps: TurnStep[];
+  notes: TurnNote[];
+  text: string;
 };
 
 export type UploadedFile = {

@@ -11,9 +11,13 @@ import { tokensCss, type TokenFile } from "./lib/tokens";
 import "./styles/app.css";
 import "./styles/nod-shell.css";
 import "./styles/places.css";
+import "./styles/chat.css";
 import "./styles/blocks.css";
 import "./styles/find.css";
 import "./styles/artifacts.css";
+import "./styles/schedules.css";
+import "./styles/settings.css";
+import "./styles/attach.css";
 
 const style = document.createElement("style");
 style.dataset.tokens = "design/tokens.json";

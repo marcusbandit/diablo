@@ -1,0 +1,160 @@
+/* Messages: what he can do with one, its versions, quotes, and the composer's target. */
+.chatcol .stream {
+  position: relative;
+}
+
+.msgacts {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  margin: -2px 0 -12px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.msg:hover .msgacts,
+.msgacts:focus-within,
+.msgacts.held,
+.msg:has(.versions) .msgacts,
+.streaminner > .msg:last-child .msgacts {
+  opacity: 1;
+}
+.msg.user .msgacts {
+  justify-content: flex-end;
+}
+.msg.assistant .msgacts {
+  padding-left: 9px;
+}
+.msgact {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--nod-radius-full);
+  background: transparent;
+  color: var(--nod-muted);
+}
+.msgact:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--nod-ink);
+}
+.msgact:disabled {
+  opacity: 0.4;
+}
+.msgact.on {
+  color: var(--diablo);
+}
+.versions {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  color: var(--nod-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (hover: none) {
+  .msgacts {
+    opacity: 1;
+  }
+  .msgact {
+    width: 36px;
+    height: 34px;
+  }
+  .msgacts {
+    height: 34px;
+  }
+}
+
+.quote {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-width: min(100%, 520px);
+  margin: 0 0 4px;
+  padding: 2px 0 2px 10px;
+  border-left: 3px solid var(--nod-border-strong);
+  color: var(--nod-muted);
+  font-size: 13px;
+}
+.quote > span:last-child {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.ended {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+  color: var(--nod-muted);
+  font-size: 13px;
+}
+.ended:first-child {
+  margin-top: 0;
+}
+.ended.failed {
+  color: var(--fail);
+}
+
+.target {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 2px 2px 8px;
+  color: var(--nod-muted);
+  font-size: 13px;
+}
+.targetwords {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 8px;
+}
+.targetwords strong {
+  flex: none;
+  font-weight: 500;
+  color: var(--nod-ink);
+}
+.targetwords span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tolatest {
+  position: sticky;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  margin: -36px auto 0;
+  padding: 0;
+  border-radius: var(--nod-radius-full);
+  border: 1px solid var(--nod-border-strong);
+  background: var(--nod-surface);
+  color: var(--nod-ink);
+}
+.tolatest:hover {
+  background: var(--nod-surface-subtle);
+}
+
+.nod-composer .send.stop .icon path {
+  fill: currentColor;
+}
+
+.msgsteps li.note,
+.worksteps li.note {
+  list-style: none;
+  color: var(--nod-ink);
+  overflow-wrap: anywhere;
+}

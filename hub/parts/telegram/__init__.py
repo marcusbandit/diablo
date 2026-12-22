@@ -1,4 +1,5 @@
 from ...part import Loop, Part, check
+from .settings import SETTINGS
 from .tools import TOOLS
 
 
@@ -18,6 +19,8 @@ PART = Part(
         check("telegram_bot_token", token, "a bot token: the telegram_bot_token setting or config.toml"),
     ),
     tools=TOOLS,
-    loops=(Loop("telegram bot"),),
+    loops=(Loop("telegram bot", ".loops:bot"),),
+    settings=SETTINGS,
     doc="docs/setup.md",
+    keys=("telegram_bot_token", "delivery"),
 )

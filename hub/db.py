@@ -6,9 +6,8 @@ import sqlite3
 import threading
 import time
 
-from . import cues, parts, personas
+from . import changes, cues, grams, parts, personas, usagedays
 
-_lock = threading.Lock()
 _conn = None
 MESSAGE = "id, ts, source, role, text, meta, expressive, voiced"
 VOICED_KEPT = 120
@@ -401,6 +400,38 @@ BEGIN SELECT RAISE(ABORT, 'a version of an artifact never changes'); END;
 """
 
 
+def _threads(row):
+    """The thread ids of a message row in SQL, none when its meta is no JSON."""
+    return f"json_each(CASE WHEN json_valid({row}.meta) THEN {row}.meta ELSE '{{}}' END, '$.threads')"
+
+
+_LINKS = f"""
+CREATE TABLE IF NOT EXISTS message_threads (
+    thread NOT NULL,
+    message INTEGER NOT NULL,
+    PRIMARY KEY (thread, message)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS message_threads_from (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    message INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS messages_linked AFTER INSERT ON messages BEGIN
+    INSERT OR IGNORE INTO message_threads (thread, message)
+        SELECT value, new.id FROM {_threads('new')} WHERE value IS NOT NULL;
+END;
+CREATE TRIGGER IF NOT EXISTS messages_relinked AFTER UPDATE OF meta ON messages
+WHEN (CASE WHEN json_valid(old.meta) THEN json_extract(old.meta, '$.threads', '$.threads') END)
+    IS NOT (CASE WHEN json_valid(new.meta) THEN json_extract(new.meta, '$.threads', '$.threads') END) BEGIN
+    DELETE FROM message_threads WHERE message = old.id AND thread IN (SELECT value FROM {_threads('old')});
+    INSERT OR IGNORE INTO message_threads (thread, message)
+        SELECT value, new.id FROM {_threads('new')} WHERE value IS NOT NULL;
+END;
+CREATE TRIGGER IF NOT EXISTS messages_unlinked AFTER DELETE ON messages BEGIN
+    DELETE FROM message_threads WHERE message = old.id AND thread IN (SELECT value FROM {_threads('old')});
+END;
+"""
+NOT_LINKED = "INSERT OR REPLACE INTO message_threads_from (id, message) SELECT 1, COALESCE(MAX(id), 0) + 1 FROM messages"
+
 _path = None
 MAIN_SOURCES = ("telegram", "fleet", "phone")
 
@@ -425,11 +456,21 @@ CREATE INDEX IF NOT EXISTS messages_counted ON messages (source, {PERSONA_OF}, {
 """
 
 
+def _install_links(conn):
+    """Makes the links when any part of them is missing, and then has them all filled again: link_messages()."""
+    names = re.findall(r"CREATE (?:TABLE|TRIGGER) IF NOT EXISTS (\w+)", _LINKS)
+    held = conn.execute(f"SELECT COUNT(*) FROM sqlite_master WHERE name IN ({','.join('?' * len(names))})", names).fetchone()[0]
+    if held == len(names) and conn.execute("SELECT 1 FROM message_threads_from").fetchone():
+        return
+    conn.executescript(f"BEGIN IMMEDIATE; {_LINKS} DELETE FROM message_threads; {NOT_LINKED}; COMMIT;")
+
+
 def _open(db_path):
     conn = sqlite3.connect(db_path, check_same_thread=False, timeout=15)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA journal_size_limit=67108864")
     parts.upgrade(conn)
     conn.executescript(_SCHEMA + parts.tables())
     add_columns(conn, "messages", {"expressive": "TEXT", "voiced": "TEXT"})
@@ -439,11 +480,10 @@ def _open(db_path):
     _keyed_by_lang(conn, "japanese_cards", ("lang", "word", "how"))
     conn.commit()
     conn.executescript(_MESSAGE_INDEXES)
+    _install_links(conn)
     from . import history
 
     history.install(conn)
-    from . import changes
-
     changes.trim(conn)
     return conn
 
@@ -483,13 +523,101 @@ def add_columns(conn, table, columns):
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
 
 
+class _Writing:
+    """The lock around _conn. A call that fails inside it takes back what it wrote and has not committed, so
+    the next one never commits half of it or waits on a transaction nobody ends."""
+
+    def __init__(self):
+        self._held = threading.Lock()
+        self.acquire, self.release = self._held.acquire, self._held.release
+
+    def __enter__(self):
+        self.acquire()
+
+    def __exit__(self, kind, *_):
+        try:
+            if kind is not None and _conn is not None:
+                with contextlib.suppress(sqlite3.Error):
+                    _conn.rollback()
+        finally:
+            self.release()
+
+
+_lock = _Writing()
+
+
+class _Readers:
+    """Read connections beside _conn, so a long read never holds _lock and no write waits for it. WAL shows
+    each of them every commit made before its read began. Never read inside another read, and never read what
+    the same call then writes back: closed() waits until every connection is back, and a write in progress is
+    not waited for."""
+
+    IDLE = 4
+
+    def __init__(self):
+        self._turn = threading.Condition()
+        self._idle = []
+        self._out = 0
+        self._closing = False
+
+    @contextlib.contextmanager
+    def __call__(self):
+        with self._turn:
+            self._turn.wait_for(lambda: not self._closing)
+            path = _path
+            conn = None
+            while self._idle and conn is None:
+                opened, conn = self._idle.pop()
+                if opened != path:
+                    conn.close()
+                    conn = None
+            self._out += 1
+        good = False
+        try:
+            if conn is None:
+                conn = sqlite3.connect(path, check_same_thread=False, timeout=15)
+                conn.row_factory = sqlite3.Row
+                conn.create_function("hub_fold", 1, _fold, deterministic=True)
+                conn.execute("PRAGMA query_only = 1")
+            yield conn
+            good = True
+        finally:
+            with self._turn:
+                self._out -= 1
+                if good and len(self._idle) < self.IDLE:
+                    self._idle.append((path, conn))
+                elif conn is not None:
+                    conn.close()
+                self._turn.notify_all()
+
+    @contextlib.contextmanager
+    def closed(self):
+        """No read connection is open inside, for swapping the file under them. New reads wait their turn."""
+        with self._turn:
+            self._turn.wait_for(lambda: not self._closing)
+            self._closing = True
+            try:
+                self._turn.wait_for(lambda: self._out == 0)
+                while self._idle:
+                    self._idle.pop()[1].close()
+                yield
+            finally:
+                self._closing = False
+                self._turn.notify_all()
+
+
+_reading = _Readers()
+
+
 def init(db_path):
     global _conn, _path
-    with _lock:
+    with _lock, _reading.closed():
         os.makedirs(os.path.dirname(db_path) or ".", exist_ok=True)
         _conn = _open(db_path)
         _path = db_path
         _totals.clear()
+        grams.forget()
+        usagedays.forget()
 
 
 def path():
@@ -516,7 +644,7 @@ def snapshot_to(target, stop=None):
 def swap_in(snapshot):
     """Replaces the live database with the file at snapshot and reopens it."""
     global _conn
-    with _lock:
+    with _lock, _reading.closed():
         _conn.close()
         for suffix in ("-wal", "-shm"):
             try:
@@ -526,6 +654,8 @@ def swap_in(snapshot):
         os.replace(snapshot, _path)
         _conn = _open(_path)
         _totals.clear()
+        grams.forget()
+        usagedays.forget()
 
 
 def max_ids():
@@ -534,6 +664,41 @@ def max_ids():
         seq = _conn.execute("SELECT seq FROM sqlite_sequence WHERE name = 'messages'").fetchone()
         fact = _conn.execute("SELECT COALESCE(MAX(id), 0) FROM facts").fetchone()[0]
     return max(message, seq[0] if seq else 0), fact
+
+
+def log_changes():
+    """Makes sure every change is logged for a standby (hub/changes.py). False when that cannot be."""
+    with _lock:
+        return changes.ensure(_conn)
+
+
+def last_change():
+    """(seq, mark) of the last logged change, None when this database has no log."""
+    with _lock:
+        return changes.last(_conn)
+
+
+def changes_since(after, mark):
+    """Every row changed after that line of the log, or None when only a whole copy will do."""
+    return changes.delta(_path, after, mark) if log_changes() else None
+
+
+def _drop_links(conn, found):
+    """A main hub from before the thread links sends none, and no trigger makes them on a mirror: link_messages()
+    fills them if this one is ever the main hub."""
+    if "message_threads" not in found["counts"]:
+        conn.execute("DELETE FROM message_threads")
+        conn.execute(NOT_LINKED)
+
+
+def take_changes(found):
+    """Writes what changes_since() gave on the main hub into this mirror, or raises changes.Apart."""
+    from . import history
+
+    with _lock:
+        changes.apply(_conn, found, history.SEARCHED, _drop_links)
+        _totals.clear()
+        usagedays.forget()
 
 
 def start_messages_at(first_id):
@@ -545,19 +710,19 @@ def start_messages_at(first_id):
 
 
 def count_since(first_message, first_fact):
-    with _lock:
-        messages = _conn.execute("SELECT COUNT(*) FROM messages WHERE id >= ?", (first_message,)).fetchone()[0]
-        facts = _conn.execute("SELECT COUNT(*) FROM facts WHERE id >= ?", (first_fact,)).fetchone()[0]
+    with _reading() as conn:
+        messages = conn.execute("SELECT COUNT(*) FROM messages WHERE id >= ?", (first_message,)).fetchone()[0]
+        facts = conn.execute("SELECT COUNT(*) FROM facts WHERE id >= ?", (first_fact,)).fetchone()[0]
     return messages, facts
 
 
 def written_since(first_message, first_fact):
-    with _lock:
-        messages = _conn.execute(
+    with _reading() as conn:
+        messages = conn.execute(
             f"SELECT {MESSAGE} FROM messages WHERE id >= ? ORDER BY id",
             (first_message,),
         ).fetchall()
-        facts = _conn.execute(
+        facts = conn.execute(
             "SELECT id, ts, text, tags FROM facts WHERE id >= ? ORDER BY id", (first_fact,)
         ).fetchall()
     messages = _message_rows(messages)
@@ -608,6 +773,8 @@ def replay(messages, facts):
                 continue
             _conn.execute("INSERT INTO facts (ts, text, tags) VALUES (?, ?, ?)", (f["ts"], f["text"], tags))
         _conn.commit()
+        if stored:
+            grams.forget()
     for m in stored:
         for listener in list(listeners):
             try:
@@ -749,8 +916,8 @@ def set_aloud(message_id, aloud):
 
 def reply_by_client_id(client_id):
     """The newest stored reply to the line a client sent with this id, or None."""
-    with _lock:
-        row = _conn.execute(
+    with _reading() as conn:
+        row = conn.execute(
             f"SELECT id, meta FROM messages WHERE role = 'assistant' AND {CLIENT_ID} = ?"
             " ORDER BY id DESC LIMIT 1",
             (str(client_id),),
@@ -762,24 +929,33 @@ def reply_by_client_id(client_id):
 
 def answers_to(question_id):
     """The stored messages whose meta says they answer this question."""
-    with _lock:
-        rows = _conn.execute(
+    with _reading() as conn:
+        rows = conn.execute(
             "SELECT id, meta FROM messages WHERE json_extract(meta, '$.answers') = ?", (str(question_id),)
         ).fetchall()
     return [{"id": row["id"], "meta": json.loads(row["meta"]) if row["meta"] else {}} for row in rows]
 
 
-def set_message_meta(message_id, meta):
-    """Replaces one message's meta."""
+def change_message_meta(message_id, change):
+    """Gives a stored message the meta that change(meta) returns, None for no change. Nothing else writes the
+    message between the read and the write, in this process or another."""
     with _lock:
-        _conn.execute("UPDATE messages SET meta = ? WHERE id = ?", (_stored_meta(meta), message_id))
-        _conn.commit()
+        _conn.execute("BEGIN IMMEDIATE")
+        try:
+            row = _conn.execute("SELECT meta FROM messages WHERE id = ?", (message_id,)).fetchone()
+            meta = None if row is None else change(json.loads(row["meta"]) if row["meta"] else {})
+            if meta is not None:
+                _conn.execute("UPDATE messages SET meta = ? WHERE id = ?", (_stored_meta(meta), message_id))
+            _conn.commit()
+        except BaseException:
+            _conn.rollback()
+            raise
 
 
 def by_client_id(client_id, section):
     """The stored user message and reply for a phone message id, or None for each."""
-    with _lock:
-        rows = _conn.execute(
+    with _reading() as conn:
+        rows = conn.execute(
             f"SELECT {MESSAGE} FROM messages"
             f" WHERE {CLIENT_ID} = ? AND json_extract(meta, '$.section') = ?"
             " ORDER BY id ASC",
@@ -794,8 +970,8 @@ def by_client_id(client_id, section):
 
 
 def get_messages(limit, source=None):
-    with _lock:
-        rows = _conn.execute(
+    with _reading() as conn:
+        rows = conn.execute(
             f"SELECT {MESSAGE} FROM messages"
             " WHERE (? IS NULL OR source = ?) ORDER BY id DESC LIMIT ?",
             (source, source, limit),
@@ -805,8 +981,8 @@ def get_messages(limit, source=None):
 
 def messages_since(since, limit=500):
     """Every stored message from since on, oldest first, across every source and conversation."""
-    with _lock:
-        rows = _conn.execute(
+    with _reading() as conn:
+        rows = conn.execute(
             f"SELECT {MESSAGE} FROM messages WHERE id IN"
             " (SELECT id FROM messages WHERE ts >= ? ORDER BY +id DESC LIMIT ?) ORDER BY id DESC",
             (since, limit),
@@ -1076,8 +1252,8 @@ def messages_by_id(ids):
     if not ids:
         return []
     marks = ",".join("?" for _ in ids)
-    with _lock:
-        rows = _conn.execute(
+    with _reading() as conn:
+        rows = conn.execute(
             f"SELECT {MESSAGE} FROM messages WHERE id IN ({marks}) ORDER BY id", ids
         ).fetchall()
     return _message_rows(rows)
@@ -1089,8 +1265,8 @@ def section_messages(section, after=0, limit=100, main_sources=(), before=0):
         f" OR (json_extract(meta, '$.section') IS NULL AND source IN ({marks}))"
         if section == "diablo" and main_sources else ""
     )
-    with _lock:
-        rows = _conn.execute(
+    with _reading() as conn:
+        rows = conn.execute(
             f"SELECT {MESSAGE} FROM messages"
             f" WHERE id > ? AND (? <= 0 OR id < ?) AND (json_extract(meta, '$.section') = ?{main})"
             f" ORDER BY id {'DESC' if after <= 0 else 'ASC'} LIMIT ?",
@@ -1103,14 +1279,14 @@ def section_messages(section, after=0, limit=100, main_sources=(), before=0):
 
 
 def get_setting(key):
-    with _lock:
-        row = _conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    with _reading() as conn:
+        row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
     return row["value"] if row else None
 
 
 def get_all_settings():
-    with _lock:
-        rows = _conn.execute("SELECT key, value FROM settings").fetchall()
+    with _reading() as conn:
+        rows = conn.execute("SELECT key, value FROM settings").fetchall()
     return [dict(row) for row in rows]
 
 
@@ -1222,8 +1398,8 @@ def set_chat_settled(chat_id, settled):
 
 
 def chat_messages(chat_id, limit=100):
-    with _lock:
-        rows = _conn.execute(
+    with _reading() as conn:
+        rows = conn.execute(
             f"SELECT {MESSAGE} FROM messages"
             f" WHERE {CHAT} = ? ORDER BY id ASC LIMIT ?",
             (chat_id, limit),
@@ -1863,8 +2039,8 @@ def health_records(kinds=None, since=None, until=None, limit=None):
     if limit is not None:
         sql += " LIMIT ?"
         args.append(int(limit))
-    with _lock:
-        rows = _conn.execute(sql, args).fetchall()
+    with _reading() as conn:
+        rows = conn.execute(sql, args).fetchall()
     return [_health(row) for row in rows]
 
 
@@ -1897,8 +2073,8 @@ def health_totals(kind, field, since, until):
 
 def health_kinds():
     """Per kind with data: how many records, the newest end, and when the phone last sent one."""
-    with _lock:
-        rows = _conn.execute(
+    with _reading() as conn:
+        rows = conn.execute(
             'SELECT kind, COUNT(*) AS count, MAX("end") AS newest, MAX(received) AS received '
             "FROM health_records GROUP BY kind"
         ).fetchall()
@@ -2140,36 +2316,27 @@ def add_usage(ts, service, model, unit, units, tokens_in, tokens_out, cost, orig
 
 
 def usage_totals(since, until=None):
-    query = (
-        "SELECT service, COUNT(*) AS calls, SUM(units) AS units, SUM(tokens_in) AS tokens_in,"
-        " SUM(tokens_out) AS tokens_out, SUM(cost) AS cost, COUNT(cost) AS priced, SUM(1 - ok) AS failed,"
-        " SUM(units * ok) AS units_ok, SUM(ok = 1 AND cost IS NULL) AS unpriced,"
-        " MAX(CASE WHEN ok = 1 AND cost IS NULL THEN ts END) AS unpriced_at FROM usage_calls WHERE ts >= ?"
-    )
-    args = [since]
-    if until is not None:
-        query += " AND ts < ?"
-        args.append(until)
-    with _lock:
-        rows = _conn.execute(query + " GROUP BY service", args).fetchall()
-    return {row["service"]: dict(row) for row in rows}
+    with _reading() as conn:
+        found = usagedays.rows(conn, since, until)
+    return {service: {"service": service, **row} for (service,), row in usagedays.merged(found, lambda row: row[1:2]).items()}
 
 
 def usage_days(since):
-    with _lock:
-        rows = _conn.execute(
-            "SELECT service, date(ts, 'unixepoch', 'localtime') AS day, COUNT(*) AS calls, SUM(units) AS units,"
-            " SUM(tokens_in) + SUM(tokens_out) AS tokens, SUM(cost) AS cost, SUM(ok = 1 AND cost IS NULL) AS unpriced"
-            " FROM usage_calls WHERE ts >= ? GROUP BY service, day ORDER BY day",
-            (since,),
-        ).fetchall()
-    return [dict(row) for row in rows]
+    with _reading() as conn:
+        found = usagedays.rows(conn, since)
+    return [{"service": service, "day": day, **_usage_row(row)}
+            for (day, service), row in usagedays.merged(found, lambda row: row[:2]).items()]
+
+
+def _usage_row(row):
+    return {"calls": row["calls"], "units": row["units"], "tokens": (row["tokens_in"] or 0) + (row["tokens_out"] or 0),
+            "cost": row["cost"], "unpriced": row["unpriced"]}
 
 
 def usage_hours(start):
     """Each service's calls from a moment on, in whole hours counted from it: hour 0 is the first."""
-    with _lock:
-        rows = _conn.execute(
+    with _reading() as conn:
+        rows = conn.execute(
             "SELECT service, CAST((ts - ?) / 3600 AS INTEGER) AS hour, COUNT(*) AS calls,"
             " SUM(tokens_in) + SUM(tokens_out) AS tokens, SUM(cost) AS cost, SUM(ok = 1 AND cost IS NULL) AS unpriced"
             " FROM usage_calls WHERE ts >= ? GROUP BY service, hour ORDER BY hour",
@@ -2179,14 +2346,11 @@ def usage_hours(start):
 
 
 def usage_models(since):
-    with _lock:
-        rows = _conn.execute(
-            "SELECT service, model, COUNT(*) AS calls, SUM(units) AS units, SUM(tokens_in) + SUM(tokens_out) AS tokens,"
-            " SUM(cost) AS cost, SUM(ok = 1 AND cost IS NULL) AS unpriced"
-            " FROM usage_calls WHERE ts >= ? GROUP BY service, model ORDER BY calls DESC",
-            (since,),
-        ).fetchall()
-    return [dict(row) for row in rows]
+    with _reading() as conn:
+        found = usagedays.rows(conn, since)
+    rows = [{"service": service, "model": model, **_usage_row(row)}
+            for (service, model), row in usagedays.merged(found, lambda row: row[1:3]).items()]
+    return sorted(rows, key=lambda row: -row["calls"])
 
 
 def prune_usage(before, carry=None):
@@ -2207,12 +2371,13 @@ def prune_usage(before, carry=None):
                 )
             _conn.execute("DELETE FROM usage_calls WHERE ts < ?", (before,))
             _conn.commit()
+            usagedays.forget()
         except Exception:
             _conn.rollback()
             raise
 THREAD_COLS = "id, title, descriptor, created, last_active, state, merged_into, named, described_upto"
-MAIN_MESSAGES = "(json_extract(meta, '$.section') = 'diablo' OR (json_extract(meta, '$.section') IS NULL AND source IN ({marks})))"
-IN_THREAD = "EXISTS (SELECT 1 FROM json_each(messages.meta, '$.threads') WHERE json_each.value = ?)"
+MAIN_MESSAGES = f"({_meta('section')} = 'diablo' OR ({_meta('section')} IS NULL AND source IN ({{marks}})))"
+IN_THREAD = "(json_valid(meta) AND EXISTS (SELECT 1 FROM json_each(messages.meta, '$.threads') WHERE json_each.value = ?))"
 
 
 def _message_rows(rows):
@@ -2235,8 +2400,8 @@ def create_thread(thread_id, title, descriptor="", now=None, named=False):
 
 
 def get_thread(thread_id):
-    with _lock:
-        row = _conn.execute(f"SELECT {THREAD_COLS} FROM threads WHERE id = ?", (thread_id,)).fetchone()
+    with _reading() as conn:
+        row = conn.execute(f"SELECT {THREAD_COLS} FROM threads WHERE id = ?", (thread_id,)).fetchone()
     return dict(row) if row else None
 
 
@@ -2256,27 +2421,53 @@ def update_thread(thread_id, **fields):
 
 def list_threads(states=("open",), limit=200):
     marks = ",".join("?" for _ in states)
-    with _lock:
-        rows = _conn.execute(
+    with _reading() as conn:
+        rows = conn.execute(
             f"SELECT {THREAD_COLS} FROM threads WHERE state IN ({marks}) ORDER BY last_active DESC LIMIT ?",
             (*states, limit),
         ).fetchall()
     return [dict(row) for row in rows]
 
 
-def thread_counts():
+def _linked(conn):
+    """Whether message_threads holds every message, or link_messages() still has older ones to go."""
+    row = conn.execute("SELECT message FROM message_threads_from WHERE id = 1").fetchone()
+    return row is not None and row[0] <= 1
+
+
+def link_messages(limit=500):
+    """Fills message_threads for the newest `limit` messages it does not hold yet: on a database from before
+    the table, the hub runs it in small steps after its start. False once every message is in."""
     with _lock:
-        rows = _conn.execute(
-            "SELECT json_each.value AS thread, COUNT(*) AS n, MAX(messages.id) AS last FROM messages, json_each(messages.meta, '$.threads')"
-            " WHERE json_valid(messages.meta) GROUP BY json_each.value"
+        first = _conn.execute("SELECT message FROM message_threads_from WHERE id = 1").fetchone()[0]
+        if first <= 1:
+            return False
+        ids = [row[0] for row in _conn.execute("SELECT id FROM messages WHERE id < ? ORDER BY id DESC LIMIT ?", (first, limit))]
+        low = ids[-1] if len(ids) == limit else 0
+        _conn.execute(
+            "INSERT OR IGNORE INTO message_threads (thread, message)"
+            f" SELECT each.value, m.id FROM messages m, {_threads('m')} each WHERE m.id >= ? AND m.id < ? AND each.value IS NOT NULL",
+            (low, first),
+        )
+        _conn.execute("UPDATE message_threads_from SET message = ? WHERE id = 1", (low,))
+        _conn.commit()
+    return low > 1
+
+
+def thread_counts():
+    with _reading() as conn:
+        rows = conn.execute(
+            "SELECT thread, COUNT(*) AS n, MAX(message) AS last FROM message_threads GROUP BY thread" if _linked(conn) else
+            f"SELECT each.value AS thread, COUNT(*) AS n, MAX(messages.id) AS last FROM messages, {_threads('messages')} each"
+            " GROUP BY each.value"
         ).fetchall()
     return {row["thread"]: {"count": row["n"], "last": row["last"]} for row in rows}
 
 
 def attached_since(since, limit=500):
     """His own lines that carry attachments, kept after a time, oldest first, as [(ts, attachments)]."""
-    with _lock:
-        rows = _conn.execute(
+    with _reading() as conn:
+        rows = conn.execute(
             "SELECT ts, meta FROM messages WHERE role = 'user' AND ts > ? AND meta LIKE '%\"attachments\"%' ORDER BY ts LIMIT ?",
             (float(since), int(limit)),
         ).fetchall()
@@ -2291,8 +2482,8 @@ def attached_since(since, limit=500):
 
 
 def get_message(message_id):
-    with _lock:
-        row = _conn.execute(f"SELECT {MESSAGE} FROM messages WHERE id = ?", (message_id,)).fetchone()
+    with _reading() as conn:
+        row = conn.execute(f"SELECT {MESSAGE} FROM messages WHERE id = ?", (message_id,)).fetchone()
     return _message_rows([row])[0] if row else None
 
 
@@ -2315,20 +2506,27 @@ def set_message_threads(changes):
 
 def thread_messages(thread_id, before=0, limit=40):
     """One page of a thread, oldest first: the newest `limit` messages below `before` (0 means the newest)."""
-    with _lock:
-        rows = _conn.execute(
-            f"SELECT {MESSAGE} FROM messages"
-            f" WHERE json_valid(meta) AND {IN_THREAD} AND (? <= 0 OR id < ?) ORDER BY id DESC LIMIT ?",
+    with _reading() as conn:
+        rows = conn.execute(
+            f"SELECT {MESSAGE} FROM messages WHERE id IN (SELECT message FROM message_threads"
+            " WHERE thread = ? AND (? <= 0 OR message < ?) ORDER BY message DESC LIMIT ?) ORDER BY id DESC" if _linked(conn) else
+            f"SELECT {MESSAGE} FROM messages WHERE {IN_THREAD} AND (? <= 0 OR id < ?) ORDER BY id DESC LIMIT ?",
             (thread_id, before, before, limit),
         ).fetchall()
     return list(reversed(_message_rows(rows)))
 
 
-_folding = None
-
-
 def _fold(text):
     return (text or "").casefold()
+
+
+def _holding(words):
+    """The part of a WHERE for the messages holding all of these casefolded words, and its arguments."""
+    near = grams.near(words) if words else None
+    where = "" if near is None else (
+        " AND id IN (SELECT value FROM json_each(?) UNION SELECT id FROM messages WHERE id > ?"
+        " UNION SELECT id FROM message_versions WHERE version_id > ?)")
+    return where + " AND instr(hub_fold(text), ?) > 0" * len(words), [*(near or ()), *words]
 
 
 def find_messages(words, limit=200, main_sources=(), thread=None):
@@ -2337,26 +2535,19 @@ def find_messages(words, limit=200, main_sources=(), thread=None):
     if not words:
         return []
     marks = ",".join("?" for _ in main_sources) or "''"
-    where = MAIN_MESSAGES.format(marks=marks) + "".join(" AND instr(hub_fold(text), ?) > 0" for _ in words)
-    args = [*main_sources, *words]
+    holding, held = _holding(words)
+    where = MAIN_MESSAGES.format(marks=marks) + holding
+    args = [*main_sources, *held]
     if thread:
-        where += f" AND json_valid(meta) AND {IN_THREAD}"
         args.append(thread)
-    with _lock:
-        _folded()
-        rows = _conn.execute(
+    with _reading() as conn:
+        if thread:
+            where += " AND id IN (SELECT message FROM message_threads WHERE thread = ?)" if _linked(conn) else f" AND {IN_THREAD}"
+        rows = conn.execute(
             f"SELECT {MESSAGE} FROM messages WHERE {where} ORDER BY id DESC LIMIT ?",
             (*args, limit),
         ).fetchall()
     return _message_rows(rows)
-
-
-def _folded():
-    """hub_fold on the open connection, registered once per connection. Call it under _lock."""
-    global _folding
-    if _folding is not _conn:
-        _conn.create_function("hub_fold", 1, _fold, deterministic=True)
-        _folding = _conn
 
 
 def _shown(hidden_sections):
@@ -2372,8 +2563,8 @@ def _shown(hidden_sections):
 def flight_replies(since, hidden_sections=(), limit=200):
     """His replies since `since` that carry a flight object, newest first, as (id, ts, meta)."""
     where, args = _shown(hidden_sections)
-    with _lock:
-        rows = _conn.execute(
+    with _reading() as conn:
+        rows = conn.execute(
             f"SELECT id, ts, meta FROM messages WHERE role = 'assistant' AND ts >= ? AND meta LIKE '%\"flight\"%' AND {where}"
             " ORDER BY +id DESC LIMIT ?",
             (since, *args, limit),
@@ -2389,24 +2580,29 @@ def flight_replies(since, hidden_sections=(), limit=200):
     return out
 
 
-def history(before=0, limit=60, words=(), sources=(), after=0, hidden_sections=(), persona=None):
+def history(before=0, limit=60, words=(), sources=(), after=0, hidden_sections=(), persona=None, section=None):
     """Every message on every channel, newest first, below id `before` (0 means the newest); with
     `after`, only the ones above it, oldest first. `words` must all appear, any case; `sources`
-    keeps those channels; `persona` keeps one persona's turns (hub/personas.py)."""
+    keeps those channels; `persona` keeps one persona's turns (hub/personas.py); `section` keeps
+    the lines that section shows, as section_messages has them."""
     words = [w.casefold() for w in words if w.strip()]
     where, args = _shown(hidden_sections)
-    where += " AND (? <= 0 OR id < ?) AND id > ?" + "".join(" AND instr(hub_fold(text), ?) > 0" for _ in words)
-    args += [before, before, max(0, after), *words]
+    holding, held = _holding(words)
+    where += " AND (? <= 0 OR id < ?) AND id > ?" + holding
+    args += [before, before, max(0, after), *held]
     if sources:
         where += f" AND +source IN ({','.join('?' for _ in sources)})"
         args.extend(sources)
     if persona:
         where += f" AND {PERSONA_OF} = ?"
         args.append(personas.of(persona))
+    if section:
+        main = f" OR ({SECTION_OF} = '' AND +source IN ({','.join('?' for _ in MAIN_SOURCES)}))" if section == "diablo" else ""
+        where += f" AND ({SECTION_OF} = ?{main})"
+        args.extend((section, *(MAIN_SOURCES if main else ())))
     order = "ASC" if after > 0 else "DESC"
-    with _lock:
-        _folded()
-        rows = _conn.execute(
+    with _reading() as conn:
+        rows = conn.execute(
             f"SELECT {MESSAGE} FROM messages WHERE {where} ORDER BY id {order} LIMIT ?",
             (*args, limit),
         ).fetchall()
@@ -2420,8 +2616,8 @@ def history_counts(hidden_sections=()):
     """How many messages each channel and each persona's history holds, counted the way history() shows
     them: (channels, personas), read from the index messages_counted alone."""
     hidden = {str(section) for section in hidden_sections}
-    with _lock:
-        rows = _conn.execute(
+    with _reading() as conn:
+        rows = conn.execute(
             f"SELECT source, {PERSONA_OF}, {SECTION_OF}, COUNT(*) FROM messages WHERE {NOT_WITHDRAWN}"
             f" GROUP BY source, {PERSONA_OF}, {SECTION_OF}"
         ).fetchall()
@@ -2461,8 +2657,8 @@ def main_messages(after=0, limit=40, main_sources=(), untagged=False, before=0):
     if untagged:
         where += " AND (meta IS NULL OR json_extract(meta, '$.threads') IS NULL)"
     order = "ASC" if after > 0 or untagged else "DESC"
-    with _lock:
-        rows = _conn.execute(
+    with _reading() as conn:
+        rows = conn.execute(
             f"SELECT {MESSAGE} FROM messages"
             f" WHERE {where} AND id > ? AND (? <= 0 OR id < ?) ORDER BY id {order} LIMIT ?",
             (*main_sources, after, before, before, limit),
@@ -2474,8 +2670,8 @@ def main_messages(after=0, limit=40, main_sources=(), untagged=False, before=0):
 
 
 def messages_between(low, high):
-    with _lock:
-        rows = _conn.execute(
+    with _reading() as conn:
+        rows = conn.execute(
             f"SELECT {MESSAGE} FROM messages WHERE id >= ? AND id <= ? ORDER BY id", (low, high)
         ).fetchall()
     return _message_rows(rows)
@@ -2483,8 +2679,8 @@ def messages_between(low, high):
 
 def untagged_count(after, main_sources=()):
     marks = ",".join("?" for _ in main_sources) or "''"
-    with _lock:
-        return _conn.execute(
+    with _reading() as conn:
+        return conn.execute(
             f"SELECT COUNT(*) FROM messages WHERE {MAIN_MESSAGES.format(marks=marks)} AND id > ?"
             " AND (meta IS NULL OR json_extract(meta, '$.threads') IS NULL)",
             (*main_sources, after),

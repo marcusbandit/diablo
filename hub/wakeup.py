@@ -666,11 +666,28 @@ def intercept(client_id, text, home_only=False, origin=""):
     return _loop.intercept(client_id, text, home_only, origin)
 
 
-async def run(send, release):
-    """The loop the hub starts with its phone command sender and the road a held reminder goes out by."""
+async def due(notice):
+    """What a reminder that comes due asks first: nothing when it may go out, or why it does not."""
+    what = await asyncio.to_thread(intercept, notice.client_id, notice.text, notice.home_only, notice.origin)
+    return {"drop": {"skipped": "he was already up"}, "hold": {"asleep": True}}.get(what)
+
+
+async def release(item):
+    """A reminder the routine held while he slept goes out the way it would have when it came due. An answer
+    of held (only for when he is home, and he is out) keeps it with the routine for later."""
+    from . import notices
+
+    return await notices.send(notices.Notice(text=item["text"].strip(), kind="reminder", origin=item.get("origin") or "",
+                                             client_id=item["client_id"], home_only=bool(item.get("home_only")), again=True))
+
+
+async def run():
+    """The loop the hub starts."""
     global _loop
+    from .modules import phone
+
     with _lock:
-        _loop = Loop(send, release)
+        _loop = Loop(phone.send, release)
     while True:
         try:
             await _loop.tick()

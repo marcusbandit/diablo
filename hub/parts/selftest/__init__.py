@@ -1,5 +1,6 @@
 from ... import fleet
-from ...part import Loop, Part, check
+from ...part import Loop, Part, Row, Uses, check
+from .settings import SETTINGS
 from .tools import TOOLS
 
 PART = Part(
@@ -11,7 +12,14 @@ PART = Part(
     ),
     modules=("selftest",),
     tools=TOOLS,
-    loops=(Loop("self-test"),),
+    loops=(Loop("self-test", "...selftest:run"),),
+    uses=(Uses("selftest.fixes", "Fixing himself", "selftest.fix_model", "selftest.fix_effort", effort="high"),),
     switch="DIABLO_SELFTEST",
+    settings=SETTINGS,
     doc="docs/selftest.md",
+    page=(
+        Row("selftest.enabled", "himself", "Tests himself"),
+        Row("selftest.fix", "himself", "Fixes what he finds"),
+    ),
+    keys=("selftest",),
 )
