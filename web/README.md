@@ -53,6 +53,7 @@ change.
 
 | Path | What |
 | --- | --- |
+| `src/lib/desktop.ts` | what the page may ask of the app for Mac, Windows and Linux around it (docs/desktop-app.md) |
 | `src/lib/` | token bootstrap, the hub context and event stream, routes, message merging |
 | `src/views/` | onboarding, the shell and sidebar, a section's chat, Devices |
 | `src/views/palette/` | Ctrl+K and the shortcut list; `sources.ts` holds its groups, one line adds another |

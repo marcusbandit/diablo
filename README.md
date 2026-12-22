@@ -64,6 +64,7 @@ describes every step.
 | `deploy/` | systemd units, install and ship scripts | |
 | `design/` | Design tokens, the brand and his face sources | |
 | `web/` | The hub's web app, served at `/app` | the hub box |
+| `desktop/` | A window around the web app with a tray, a shortcut and notifications (docs/desktop-app.md) | Mac, Windows, Linux |
 
 Design notes live in `docs/` and `SPEC.md`. Rules for coding agents are in `AGENTS.md`.
 

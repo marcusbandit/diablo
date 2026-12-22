@@ -6,7 +6,7 @@ import struct
 import threading
 import time
 
-from ... import deliver, money, questions
+from ... import deliver, doors, money, questions
 from . import keyring, servers, store
 from .words import CARD
 
@@ -34,8 +34,9 @@ def simple(text, limit):
     return 0 < len(text) <= limit and store.plain(text, limit) == text
 
 
-def card(connection, tool, arguments):
-    """The question about one call, with all of what will be sent. Raises ValueError when that does not fit on a card."""
+def card(connection, tool, arguments, room=False):
+    """The question about one call, with all of what will be sent. Raises ValueError when that does not fit on a card. In a room with
+    several assistants it offers no Always, since that holds for all of them."""
     fields = [{"label": CARD["service"], "value": connection["name"]}, {"label": CARD["tool"], "value": tool["title"]}]
     texts = {name: value if isinstance(value, str) else json.dumps(value, ensure_ascii=False) for name, value in arguments.items()}
     lines = len(texts) <= FIELDS_MOST and all(simple(name, questions.FIELD_LABEL_CHARS) and simple(text, questions.FIELD_VALUE_CHARS) for name, text in texts.items())
@@ -47,19 +48,21 @@ def card(connection, tool, arguments):
     return {
         "header": connection["name"],
         "question": CARD["question"].format(tool=tool["title"], name=connection["name"]),
-        "options": [{"label": CARD["once"]}, {"label": CARD["always"]}, {"label": CARD["no"]}],
+        "options": [{"label": CARD[each]} for each in (("once", "no") if room else ("once", "always", "no"))],
         "allow_text": True,
         "approval": {"fields": fields, "body": body, "approve": YES + 1},
         "money": money.named(tool.get("tool"), tool["title"], *money.keys(arguments)) or bool(money.SUM.search(body or " ".join(texts.values()))),
     }
 
 
-def said_yes(connection, tool, digest_now):
-    """The question he said yes to exactly this call on, when no run has had it yet, or None. It is used up by asking."""
+def said_yes(connection, tool, digest_now, turn):
+    """The question he said yes to exactly this call on, when no run has had it yet and it counts for this turn, or None. It is used up by asking."""
     for question_id in store.calls(connection["id"], tool["tool"], digest_now):
         question = questions.get(question_id) or {}
         answer = question.get("answer") or {}
-        if question.get("state") == "answered" and answer.get("choices") in ([YES], [ALWAYS]) and time.time() - float(answer.get("at") or 0) <= GOOD_S:
+        if not questions.counts_for(question, turn.conv, turn.persona):
+            continue
+        if question.get("state") == "answered" and answer.get("choices") in ([YES], [YES if doors.room(turn.conv) else ALWAYS]) and time.time() - float(answer.get("at") or 0) <= GOOD_S:
             return question_id if store.use_call(question_id) else None
     return None
 
@@ -70,7 +73,7 @@ def ask(connection, tool, arguments, digest_now, turn):
     if asking and any(question.get("turn") == asking for question in questions.pending(turn.conv)):
         return ("Not run: another question of this turn already waits on him, and he gets one at a time. End your turn, and call this again after his answer.")
     try:
-        asked = questions.ask(turn.conv, card(connection, tool, arguments), turn=turn.key or None, origin=turn.origin, persona=turn.persona, paired=True)
+        asked = questions.ask(turn.conv, card(connection, tool, arguments, doors.room(turn.conv)), turn=turn.key or None, origin=turn.origin, persona=turn.persona, paired=True)
     except ValueError as error:
         return (f"Not run, and he cannot be asked about it: {error}. Send less at once, or tell him he can set this tool to Always allow "
                 "under Connections.")
@@ -83,7 +86,7 @@ def ask(connection, tool, arguments, digest_now, turn):
 def settled(question):
     """He answered: Always counts from here on."""
     answer = question.get("answer") or {}
-    if question.get("state") == "answered" and answer.get("choices") == [ALWAYS] and store.allow_as_asked(question["id"]):
+    if question.get("state") == "answered" and answer.get("choices") == [ALWAYS] and not doors.room(question.get("conv")) and store.allow_as_asked(question["id"]):
         servers.changed_now()
 
 

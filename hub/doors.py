@@ -21,6 +21,26 @@ SPOKEN_ON = "spoken aloud on {host}, transcribed by Whisper, the reply is spoken
 CLIENT_SOURCES = {"launcher": "desktop", "assist": "phone", "watch": "phone"}
 
 
+ROOM = "room-"
+MAIN = "main"
+ELSEWHERE = "this takes a yes of his that is asked for in the main conversation, never in this room. Tell him to ask you there"
+
+
+def room(conv):
+    """Whether a conversation, or a turn beside it, is a room where he writes with several assistants at once."""
+    return str(conv or "").startswith(ROOM)
+
+
+def lasting(conv):
+    """The conversation that hears of work which outlives the turn that began it. A room has no session of its own to come back to."""
+    return MAIN if room(conv) else conv or MAIN
+
+
+def apart(conv):
+    """Whether what is asked there has nothing to do with what he says in the main conversation: a room, or another chat of the web app."""
+    return room(conv) or str(conv or "").startswith("web-")
+
+
 CHAT_APP = re.compile(r"(?:(telegram)|chat app ([a-z]+))\b", re.I)
 
 

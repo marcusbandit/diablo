@@ -424,17 +424,28 @@ def echo_on(cfg):
 class Mic:
     """80 ms blocks of 16 kHz mono into a queue, each stamped with when it arrived.
 
-    The sound card hands over 20 ms at a time, so the meter's level is never more than
-    20 ms old; four of those make one 80 ms block for the wake word model.
+    The sound card hands over pieces of 20 ms, two at a time, so the meter's level is about
+    40 ms old at most; four of those make one 80 ms block for the wake word model.
     """
 
     STEP = wake.CHUNK // 4
+    # How much sound the card keeps while the callback is late. The least it offers is 20 ms, and it drops what does
+    # not fit without a word.
+    BUFFER_S = 0.1
+    # The callback only puts the sound away. Cleaning a piece takes up to 40 ms on a busy box, and done in the callback
+    # that lost bits of the mic all day (2026-12-22). This many pieces may wait, 4 s, before one is thrown away.
+    WAITING = 200
+    CATCH_UP_S = 0.3
     echo = None
+    _since = float("-inf")
 
     def __init__(self, cfg):
         import sounddevice as sd
 
         self.queue = queue.Queue(maxsize=400)
+        self._came = queue.SimpleQueue()
+        self._gap = False
+        self._hearing = threading.Lock()
         self.level = 0.0
         self.overflows = 0
         self._parts = []
@@ -458,37 +469,58 @@ class Mic:
                 log.warning("noise filter unavailable, hearing the raw mic: %s", error)
         self.stream = sd.InputStream(
             samplerate=wake.RATE, channels=1, dtype="float32", blocksize=self.STEP,
-            latency="low", device=pick_device(cfg.get("mic_device", "")), callback=self._callback,
+            latency=self.BUFFER_S, device=pick_device(cfg.get("mic_device", "")), callback=self._callback,
         )
 
     def _callback(self, data, frames, when, status):
+        now = time.monotonic()
         if status and status.input_overflow:
             self.overflows += 1
+            self._gap = True
+        if self._came.qsize() >= self.WAITING:
+            self.overflows += 1
+            self._gap = True
+            return
+        try:
+            lag = when.currentTime - when.inputBufferAdcTime
+        except AttributeError:
+            lag = 0.0
+        gap, self._gap = self._gap, False
+        self._came.put((data[:, 0].copy(), now, lag if 0.0 <= lag < 1.0 else 0.0, gap))
+
+    def _clean(self):
+        """Cleans what the callback put away, in order, until it finds None."""
+        while (put := self._came.get()) is not None:
+            piece, now, lag, gap = put
+            done = [(piece, False, now)]
             if self.echo is not None:
-                self.echo.lost()
-        piece = data[:, 0].copy()
-        now = time.monotonic()
-        done = [(piece, False, now)]
-        if self.echo is not None:
-            try:
-                lag = when.currentTime - when.inputBufferAdcTime
-            except AttributeError:
-                lag = 0.0
-            captured = now - (lag if 0.0 <= lag < 1.0 else 0.0)
-            try:
-                done = self.echo.feed(piece, captured, active=ownsound.GATE.busy(now), came=now)
-            except Exception:
-                log.exception("echo cancelling failed, hearing the raw mic")
-                self.echo = None
-        for piece, cleaned, came in done:
-            self._hear(piece, cleaned, came)
+                try:
+                    if gap:
+                        self.echo.lost()
+                    done = self.echo.feed(piece, now - lag, active=ownsound.GATE.busy(now), came=now)
+                except Exception:
+                    log.exception("echo cancelling failed, hearing the raw mic")
+                    self.echo = None
+            for piece, cleaned, came in done:
+                with self._hearing:
+                    if came <= self._since:
+                        continue
+                    try:
+                        self._hear(piece, cleaned, came)
+                    except Exception:
+                        log.exception("a piece of the mic was lost")
+                        self._parts = []
 
     def _hear(self, piece, cleaned, stamp):
         """One piece of the mic, in order, into the block it belongs to. stamp is when it arrived."""
         if hasattr(self, "_pieces"):
             self._pieces.append(cleaned)
         if self.denoiser is not None:
-            piece = self.denoiser.feed(piece)
+            try:
+                piece = self.denoiser.feed(piece)
+            except Exception:
+                log.exception("the noise filter failed, hearing the raw mic")
+                self.denoiser = None
             if len(piece) == 0:
                 return
         # Loudest 20 ms since the meter last read it, so no syllable slips between polls.
@@ -512,12 +544,16 @@ class Mic:
         return bool(getattr(self, "_cleaned", {}).get(stamp))
 
     def __enter__(self):
+        self._cleaner = threading.Thread(target=self._clean, name="mic", daemon=True)
+        self._cleaner.start()
         self.stream.start()
         return self
 
     def __exit__(self, *exc):
         self.stream.stop()
         self.stream.close()
+        self._came.put(None)
+        self._cleaner.join(timeout=2.0)
 
     def read(self, timeout=1.0):
         return self.queue.get(timeout=timeout)
@@ -528,24 +564,29 @@ class Mic:
         return level
 
     def backlog(self):
-        return self.queue.qsize()
+        return self.queue.qsize() + self._came.qsize() * self.STEP // wake.CHUNK
 
     def waiting(self):
-        """The (stamp, block) pairs not read yet, left where they are."""
+        """The (stamp, block) pairs not read yet, left where they are, once what came so far is cleaned."""
+        until = time.monotonic() + self.CATCH_UP_S
+        while not self._came.empty() and time.monotonic() < until:
+            time.sleep(0.005)
         with self.queue.mutex:
             return list(self.queue.queue)
 
     def drain(self):
-        # The part block in the callback goes too, and what waits for the canceller, so nothing from before the drain
-        # leaks in.
-        self._parts = []
-        if self.echo is not None:
-            self.echo.drop()
-        while True:
-            try:
-                self.queue.get_nowait()
-            except queue.Empty:
-                return
+        # The part block goes too, and what waits to be cleaned, so nothing from before the drain leaks in. That is still
+        # counted by the canceller, or it would lose its place.
+        with self._hearing:
+            self._since = time.monotonic()
+            self._parts = []
+            if self.echo is not None:
+                self.echo.drop()
+            while True:
+                try:
+                    self.queue.get_nowait()
+                except queue.Empty:
+                    return
 
 
 class Ambient:

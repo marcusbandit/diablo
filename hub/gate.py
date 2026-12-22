@@ -142,18 +142,20 @@ def clear(tool, arguments, ctx):
     except Exception as error:
         logger.exception("the gate cannot tell what %s would do", tool.name)
         return Verdict(False, said=f"Not run: the hub cannot tell what this call would do ({type(error).__name__}: {error}).")
-    yes = said_yes(mark)
+    yes = said_yes(mark, ctx)
     if yes:
         return Verdict(True, yes=yes)
     return ask(tool, kind, shown, mark, ctx)
 
 
-def said_yes(mark):
+def said_yes(mark, ctx):
     """The question he said yes to exactly this call on, which no run has had yet, or nothing. Asking uses it up."""
     with db.read() as conn:
-        rows = conn.execute("SELECT question FROM gate_calls WHERE digest = ? AND used IS NULL ORDER BY created DESC LIMIT 5", (mark,)).fetchall()
+        rows = conn.execute("SELECT question FROM gate_calls WHERE digest = ? AND used IS NULL ORDER BY created DESC", (mark,)).fetchall()
     for row in rows:
         question = questions.get(row["question"]) or {}
+        if not questions.counts_for(question, ctx.conv, ctx.persona):
+            continue
         answer = question.get("answer") or {}
         yes = (question.get("approval") or {}).get("approve")
         if question.get("state") == "answered" and answer.get("choices") == [yes] and not answer.get("text") and stands(question) and time.time() - float(answer.get("at") or 0) <= GOOD_S:

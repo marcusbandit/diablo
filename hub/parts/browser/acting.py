@@ -7,10 +7,10 @@ that sum run once within the hour. The work is done in the hub, since the card i
 
 import time
 
-from ... import owner, questions
+from ... import doors, owner, questions
 from ..connections import keyring
 from ..connections.store import plain
-from . import link, reading, store
+from . import handing, link, reading, store
 from .calls import through_hub, turn_of
 from .link import Problem
 from .words import CARD, said
@@ -118,6 +118,8 @@ def said_yes(conv, digest):
 
 def ask(asks, turn):
     """Asks him about one step. What the brain hears."""
+    if doors.room(turn.conv):
+        return f"This step was not taken: {doors.ELSEWHERE}."
     about = asks["card"]
     asking = turn.key or questions.turns.get(turn.conv)
     if asking and any(question.get("turn") == asking for question in questions.pending(turn.conv)):
@@ -163,6 +165,7 @@ def open_address(address, turn):
 
 def act(steps, turn):
     """Takes the steps. What the brain hears."""
+    handing.back(turn.conv)
     if used_up(turn):
         return f"Nothing was done. {said('time', detail=link.minutes())}"
     if not isinstance(steps, list) or not steps or not all(isinstance(step, dict) for step in steps):

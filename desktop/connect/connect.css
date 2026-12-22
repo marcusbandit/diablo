@@ -1,0 +1,21 @@
+[hidden] { display: none !important; }
+.connect-found { display: flex; flex-direction: column; gap: 8px; }
+.connect-hub {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--nod-radius-md);
+  background: var(--raised);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.connect-hub:hover, .connect-hub:focus-visible { background: var(--line-strong); }
+.connect-hub b { font-weight: 500; }
+.connect-hub span { min-width: 0; margin-left: auto; color: var(--muted); font-size: var(--fs-small); overflow-wrap: anywhere; }
+.connect-address { flex: 1 1 260px; min-width: 0; padding: 10px 14px; font-size: 16px; }

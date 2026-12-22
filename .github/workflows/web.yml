@@ -35,7 +35,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - name: the page sandbox holds in Chrome and Firefox
         run: |
-          uv run -q --no-project --with playwright==1.66.1 playwright install --with-deps firefox
+          uv run -q --no-project --with playwright==1.66.1 playwright install firefox
           uv run -q --no-project --with playwright==1.66.1 python web/test/sandbox.py chrome
           uv run -q --no-project --with playwright==1.66.1 python web/test/sandbox.py firefox
       - uses: actions/upload-artifact@v4

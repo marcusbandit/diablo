@@ -35,6 +35,16 @@ export function Back({ ink }: { ink: string }) {
   );
 }
 
+/** A ring open at the top right with an arrow head, for loading again. */
+export function Reload({ ink }: { ink: string }) {
+  return (
+    <View style={{ width: 22, height: 22 }}>
+      <View style={{ position: "absolute", top: 3, left: 3, width: 16, height: 16, borderRadius: 8, borderWidth: 2.2, borderColor: ink, borderRightColor: "transparent", transform: [{ rotate: "-10deg" }] }} />
+      <View style={{ position: "absolute", top: 3.5, left: 14, width: 0, height: 0, borderLeftWidth: 6.5, borderBottomWidth: 6.5, borderLeftColor: "transparent", borderBottomColor: ink }} />
+    </View>
+  );
+}
+
 /** Two lines, the short one under, for the menu. */
 export function Menu({ ink }: { ink: string }) {
   return (

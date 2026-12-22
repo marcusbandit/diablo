@@ -176,11 +176,16 @@ when it is a GitHub release with the APK attached. Make every release the same w
    cannot start: `adb install -r` over the tailnet, Taildrop only if adb fails. Never send an APK
    older than the phone's build.
 
+The app for Mac, Windows and Linux (`desktop/`) ships the same way on its own numbers: raise `version` in
+desktop/package.json and the merge publishes `desktop-app-vX.Y.Z` with the installers
+(`.github/workflows/desktop.yml`, docs/desktop-app.md). The page in it comes from the hub, so a change to
+web/ needs no new version of it.
+
 ## Working on the code
 
 - Python 3.12. The voice venv is .venv-voice. Tests: `.venv-voice/bin/python -m pytest tests/ -q` from the repo root, or `python3 -m pytest tests/ -q`.
 - No comments in code. No em dashes or en dashes anywhere. Sentence case in UI strings.
-- Layers: app/ never imports web/ or phone/, packages/hub never imports app/, web/ or phone/, web/ never imports app/ (`node scripts/check-architecture.mjs`, run in the web and app workflows), and hub/ never imports presence/, voice/ or any other top-level directory of the repo (tests/test_architecture.py).
+- Layers: app/ never imports web/, phone/ or desktop/, packages/hub never imports app/, web/, phone/ or desktop/, web/ never imports app/ or desktop/, desktop/ never imports app/ or phone/ (`node scripts/check-architecture.mjs`, run in the web and app workflows), and hub/ never imports presence/, voice/ or any other top-level directory of the repo (tests/test_architecture.py).
 - How his spoken lines sound is scored by `.venv-voice/bin/python -m evals.voice`: scenarios in evals/voice/scenarios.py run through the hub's real spoken path with fake house tools. It costs a claude session per scenario, so run it on demand after changing the charter, the router's spoken models or the per-turn bracket; `--dry` checks the scenarios and the checker and runs in CI.
 - Language practice (coach mode) goes through a profile per language in hub/lang: `hub.lang.active()` is the one practised now (setting `practice.language`, default `ja`), and its script regex, speech code, reading aid and romanizer are the only copies. New code that is particular to one language goes in that language's profile, never in a hard-coded `"ja"` branch, and practice rows are kept under their `lang`. Japanese is hub/lang/ja.py; a second language is one more file there.
 - How the tutor of Japanese practice replies (hub/parts/practice/tutor.py, docs/voice.md) is scored on the Pi by `python -m evals.tutor`, on invented lines. Run it after changing its prompt or the `japanese.tutor` model.

@@ -21,6 +21,7 @@ CREATE INDEX messages_client ON messages ((CASE WHEN json_valid(meta) THEN json_
 CREATE INDEX messages_counted ON messages (source, (CASE WHEN meta IS NOT NULL AND json_valid(meta) AND lower(trim(COALESCE(json_extract(meta, '$.persona'), ''))) = 'milim' THEN 'milim' ELSE 'diablo' END), COALESCE((CASE WHEN json_valid(meta) THEN json_extract(meta, '$.section') END), '')) WHERE (meta IS NULL OR NOT json_valid(meta) OR json_extract(meta, '$.superseded_by') IS NULL)
 CREATE INDEX messages_gone_id ON messages_gone (id)
 CREATE INDEX messages_ts ON messages (ts)
+CREATE INDEX order_seen_at ON order_seen (order_id, at)
 CREATE INDEX pictures_jobs_created ON pictures_jobs (created)
 CREATE INDEX pictures_jobs_state ON pictures_jobs (state)
 CREATE INDEX questions_conv ON questions (conv, state)
@@ -31,6 +32,7 @@ index sqlite_autoindex_activity_1
 index sqlite_autoindex_artifact_media_1
 index sqlite_autoindex_artifact_versions_1
 index sqlite_autoindex_artifacts_1
+index sqlite_autoindex_browser_hands_1
 index sqlite_autoindex_browser_yes_1
 index sqlite_autoindex_calendar_accounts_1
 index sqlite_autoindex_calendar_calendars_1
@@ -47,6 +49,7 @@ index sqlite_autoindex_health_records_1
 index sqlite_autoindex_japanese_cards_1
 index sqlite_autoindex_japanese_words_1
 index sqlite_autoindex_meal_in_1
+index sqlite_autoindex_order_hooks_1
 index sqlite_autoindex_order_seen_1
 index sqlite_autoindex_order_things_1
 index sqlite_autoindex_pair_codes_1
@@ -74,6 +77,7 @@ CREATE TABLE artifact_media ( id TEXT PRIMARY KEY, type TEXT NOT NULL, width INT
 CREATE TABLE artifact_touched ( id INTEGER PRIMARY KEY AUTOINCREMENT, artifact TEXT NOT NULL, conv TEXT NOT NULL, turn TEXT NOT NULL DEFAULT '', at REAL NOT NULL )
 CREATE TABLE artifact_versions ( artifact TEXT NOT NULL, version INTEGER NOT NULL, content TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', by TEXT NOT NULL DEFAULT '', restored INTEGER, created REAL NOT NULL, PRIMARY KEY (artifact, version) )
 CREATE TABLE artifacts ( id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL, lang TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL, conv TEXT NOT NULL DEFAULT '', persona TEXT NOT NULL DEFAULT '', pinned REAL, deleted REAL, created REAL NOT NULL, updated REAL NOT NULL, title_at REAL NOT NULL, pinned_at REAL NOT NULL, deleted_at REAL NOT NULL )
+CREATE TABLE browser_hands ( question TEXT PRIMARY KEY, conv TEXT NOT NULL, site TEXT NOT NULL, why TEXT NOT NULL, at REAL NOT NULL )
 CREATE TABLE browser_pages ( id INTEGER PRIMARY KEY, at REAL NOT NULL, conv TEXT NOT NULL, site TEXT NOT NULL, title TEXT NOT NULL )
 CREATE TABLE browser_yes ( question TEXT PRIMARY KEY, conv TEXT NOT NULL, digest TEXT NOT NULL, site TEXT NOT NULL, what TEXT NOT NULL, created REAL NOT NULL, used REAL )
 CREATE TABLE calendar_accounts ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, address TEXT NOT NULL, user TEXT NOT NULL DEFAULT '', mine TEXT NOT NULL DEFAULT '[]', problem TEXT NOT NULL DEFAULT '', checked REAL, created REAL NOT NULL )
@@ -100,6 +104,7 @@ table gone_fts_data
 table gone_fts_docsize
 table gone_fts_idx
 CREATE TABLE groceries ( id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, key TEXT, state TEXT, added REAL, bought REAL, ended REAL, source TEXT )
+CREATE TABLE group_lines ( id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, who TEXT NOT NULL, name TEXT NOT NULL, text TEXT NOT NULL, objects TEXT NOT NULL DEFAULT '[]', problem TEXT NOT NULL DEFAULT '', client TEXT NOT NULL DEFAULT '' )
 CREATE TABLE health_records ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, start REAL NOT NULL, "end" REAL NOT NULL, off INTEGER, origin TEXT, data TEXT NOT NULL DEFAULT '{}', received REAL NOT NULL )
 CREATE TABLE japanese_cards ( lang TEXT NOT NULL DEFAULT 'ja', word TEXT NOT NULL, how TEXT NOT NULL, box INTEGER NOT NULL DEFAULT 0, due REAL NOT NULL, right_count INTEGER NOT NULL DEFAULT 0, wrong_count INTEGER NOT NULL DEFAULT 0, last_right REAL, last_wrong REAL, PRIMARY KEY (lang, word, how) )
 CREATE TABLE japanese_grammar ( id INTEGER PRIMARY KEY AUTOINCREMENT, point TEXT NOT NULL, at REAL NOT NULL, how TEXT NOT NULL, lang TEXT NOT NULL DEFAULT 'ja' )
@@ -120,6 +125,8 @@ table messages_fts_data
 table messages_fts_docsize
 table messages_fts_idx
 CREATE TABLE messages_gone ( gone_id INTEGER PRIMARY KEY AUTOINCREMENT, id INTEGER, ts REAL, source TEXT, role TEXT, text TEXT, meta TEXT, expressive TEXT, voiced TEXT, gone_at REAL )
+CREATE TABLE order_calls ( id INTEGER PRIMARY KEY AUTOINCREMENT, hook INTEGER NOT NULL, at REAL NOT NULL, state TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', mark TEXT NOT NULL DEFAULT '' )
+CREATE TABLE order_hooks ( id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, mark TEXT NOT NULL UNIQUE, created REAL NOT NULL )
 CREATE TABLE order_later ( id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, run TEXT NOT NULL, what TEXT NOT NULL, data TEXT NOT NULL, at REAL NOT NULL, state TEXT NOT NULL DEFAULT 'held', question TEXT NOT NULL DEFAULT '' )
 CREATE TABLE order_looks ( order_id INTEGER PRIMARY KEY, print TEXT NOT NULL DEFAULT '', ready INTEGER NOT NULL DEFAULT 0, next REAL NOT NULL DEFAULT 0, at REAL NOT NULL DEFAULT 0, day TEXT NOT NULL DEFAULT '', count INTEGER NOT NULL DEFAULT 0, fails INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', told REAL NOT NULL DEFAULT 0, shape TEXT NOT NULL DEFAULT '', good REAL NOT NULL DEFAULT 0 )
 CREATE TABLE order_made ( id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, run TEXT NOT NULL, tool TEXT NOT NULL, ref TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL, about TEXT NOT NULL DEFAULT '', at REAL NOT NULL )

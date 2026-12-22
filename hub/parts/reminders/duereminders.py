@@ -64,7 +64,7 @@ import re
 import threading
 import time
 
-from ... import deskbox, loops, needs, origin as origins, owner, parts, personas, settings, snooze
+from ... import deskbox, doors, loops, needs, origin as origins, owner, parts, personas, settings, snooze
 from . import moments, reminderfit, reminders
 from .ledger import PASSED, entry, load, local_time, prune, update
 
@@ -951,7 +951,7 @@ def awaiting_reply(now=None, path=None, text=""):
         asked = questions.get(found.get("question") or "", now)
         if asked is not None and asked.get("state") == "pending":
             others = [q for q in questions.live(now=now) if (q.get("action") or {}).get("kind") != KIND
-                      and not str(q.get("conv") or "").startswith("web-")]
+                      and not doors.apart(q.get("conv"))]
             if any(questions.stamp(q) > float(found["spoken_at"]) for q in others) or (others and snooze.vague(text)):
                 return None
             return asked
