@@ -124,7 +124,7 @@ class Google(Service):
             return httpx.Response(412, json={"error": {"code": 412}})
         if request.method == "DELETE":
             self.repeats.pop(key, None)
-            self.events[calendar] = [each for each in self.events[calendar] if key not in (each["id"], each.get("recurringEventId"))]
+            self.events[calendar][:] = [each for each in self.events[calendar] if key not in (each["id"], each.get("recurringEventId"))]
             return httpx.Response(204)
         if request.method == "POST":
             event = {"id": f"new-{len(self.wrote)}", "status": "confirmed", "organizer": {"email": self.mail, "self": True}}
