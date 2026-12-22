@@ -123,14 +123,15 @@ told anywhere.
   mail about a booking or a stay is a booking PIN: never told as a login code. English and Danish both work,
   in the body, an HTML-only body or the subject.
 - One path tells it, `hub/mailcodes.py`. A fast loop looks at the newest 10 envelopes in the inbox of every
-  account in `mail.accounts` every `mail.codes.poll_seconds` (3), reads each new mail with `--preview`, and
+  account in `mail.accounts` every `mail.codes.poll_seconds` (6; each look is one IMAP login per account), reads each new mail with `--preview`, and
   tells the code it finds, without waiting for the sorter. The sorter path asks the same for every mail it
   reads, before its model call, which catches Spam, a read that failed and mail from a downtime. Both go
-  through `tell()`, which keeps one row per mail in the `codes` table (keyed by Message-ID), so a mail in two
-  inboxes or seen by both paths is told once. A failed push frees the row for the next path.
+  through `tell()`, one at a time, which writes one row per mail in the `codes` table (keyed by Message-ID) once
+  its push went out, so a mail in two inboxes or seen by both paths is told once and a failed push is tried again
+  by the next path. His own mail and senders a kept fact says to ignore are never told.
 - The push goes to the app like other mail (hub/deliver.py): the sender, the subject, `Code` and the code,
   the Gmail link, and a mail card with the code. At his desk the ears say that a code arrived, never the code.
-  A code older than `mail.codes.max_age_min` (30) when read is stale and stays quiet.
+  A code older than `mail.codes.max_age_min` (30) when first read is stale and stays quiet.
 - The sorter never writes a code into a summary, and `mailcode.scrub` takes out any it still does unless the
   detector found that same code, so no summary claims a code the mail does not hold.
 

@@ -57,16 +57,20 @@ SALE_RE = re.compile(r"(?<![\w-])(?:promo\w*|discount\w*|rabat\w*|coupon\w*|kupo
                      r"|off your|save|spar|tilbud\w*|sale|udsalg|gavekort\w*|gift card|referral|shop now|køb nu|offer"
                      r"|presale|pre-sale|forsalg|meeting id|møde-id|dial in|join (?:the )?meeting)(?![\w])"
                      r"|\d\s?%\s?(?:off|rabat)", re.I)
+# Words that make a PIN or an access code a booking's. Strong ones only: a login mail may say "guest" or "host".
 BOOKING_RE = re.compile(r"(?<![\w-])(?:booking\w*|reservation\w*|reservering\w*|bekræftelsesnummer|confirmation number"
-                        r"|confirmation:|check[- ]?in|indtjekning|your stay|dit ophold|hotel\w*|hostel\w*|apartment"
-                        r"|lejlighed\w*|property|accommodation|overnatning\w*|guest|gæst\w*|host)(?![\w])", re.I)
+                        r"|confirmation:|check[- ]?in|indtjekning|your stay|dit ophold|hotel\w*|hostel\w*"
+                        r"|accommodation|overnatning\w*)(?![\w])", re.I)
+LOGIN_LABEL_RE = re.compile(r"(?<![\w-])(?:log[- ]?in|login|sign[- ]?in|verification|verify|security|2fa|otp|one[- ]?time)"
+                            r"(?![\w])", re.I)
 # An abbreviation before "code" names an institution or a standard (FI code, BIC code), except the login ones.
 ACRONYM_RE = re.compile(r"^(?!(?:OTP|SMS|MFA|2FA|TOTP|PIN|ID)\b)[A-Z]{2,5}[\s-]+(?:code|kode)$")
 # A password under "Password:" is a login's password, not a code to type once.
 PASSWORD_RE = re.compile(r"password|passwort|\w*adgangskode[nr]?", re.I)
 # Labels that only ever mean a door or a stay, never a login.
-STAY_LABEL_RE = re.compile(r"(?:entry|access|door|key|keybox|key box|lockbox|gate|check[- ]?in|dør|nøgle\w*)[\s-]*"
+STAY_LABEL_RE = re.compile(r"(?:entry|door|key|keybox|key box|lockbox|gate|check[- ]?in|dør|nøgle\w*)[\s-]*"
                            r"(?:code|kode)$", re.I)
+ACCESS_LABEL_RE = re.compile(r"(?:access|adgangs)[\s-]*(?:code|kode)$", re.I)
 
 # A code: 4 to 10 digits, or digits in two to four groups (427 815, 418-206, 1234 5678), or 5 to 10 letters and
 # digits with at least one of each, upper case (KQ7M2X, X7K-9P2), or lower case (9c41d0ab) where the rule allows it.
@@ -87,8 +91,8 @@ ALONE_RE = re.compile(rf"^[\s\"'“”‘’(\[<>*:_]*({token('dul')})[\s\"'“�
 AFTER_RE = re.compile(rf"(?<![\w-])((?:[\w-]+[ -])?(?:{LABEL}))(?![\w])"
                       rf"(?:(?:\s+(?!\w*(?:nummer|number)\b|id\b|no\b)[^\s\d:.!?]+){{0,4}}?\s*"
                       rf"(?::|\bis\b|\ber\b|\blyder\b|\bwas\b|\bbelow\b|\bnedenfor\b))?"
-                      rf"[\s:=\-–—]*[\"'“‘(\[*]?{EDGE_L}({token('dul')}){EDGE_R}", re.I)
-BEFORE_RE = re.compile(rf"{EDGE_L}({token('du')}){EDGE_R}[\"'”’)\]*]?\s*(?:[:|–—=]|-\s|\bis\b|\ber\b)\s*"
+                      rf"[\s:=\-\u2013\u2014]*[\"'“‘(\[*]?{EDGE_L}({token('dul')}){EDGE_R}", re.I)
+BEFORE_RE = re.compile(rf"{EDGE_L}({token('du')}){EDGE_R}[\"'”’)\]*]?\s*(?:[:|=\u2013\u2014]|-\s|\bis\b|\ber\b)\s*"
                        rf"(?:is|er|your|din|dit|the|this)?\b[^\n.!?\d,;]{{0,40}}?"
                        rf"(?<!\w)(?:{LABEL})(?![\w])", re.I)
 USE_RE = re.compile(rf"(?<![\w-])(?:use|brug|enter|indtast|type|skriv|angiv)\s+{EDGE_L}({token('du')}){EDGE_R}\s+"
@@ -152,10 +156,14 @@ def label_ok(label, context):
 
 
 def kind_of(label, context):
+    """BOOKING for a door or stay code, LOGIN for the rest. A label with a login word ("login PIN") is a login."""
     words = " ".join(str(label or "").split())
+    if LOGIN_LABEL_RE.search(words):
+        return LOGIN
     if STAY_LABEL_RE.search(words):
         return BOOKING
-    if re.search(r"(?<![\w-])(?:pin|pinkode[nr]?|pin code)$", words, re.I) and BOOKING_RE.search(context):
+    stay = re.search(r"(?<![\w-])(?:pin|pinkode[nr]?|pin code)$", words, re.I) or ACCESS_LABEL_RE.search(words)
+    if stay and BOOKING_RE.search(context) and not LOGIN_LABEL_RE.search(context):
         return BOOKING
     return LOGIN
 
@@ -267,9 +275,8 @@ def candidates(subject, body):
 def find(subject, body):
     """The login code in this mail as Found, or None. A booking PIN is never one."""
     found = candidates(subject, body)
-    if any(item.kind == BOOKING for item in found):
-        return None
-    logins = [item for item in found if item.kind == LOGIN]
+    pins = {item.code for item in found if item.kind == BOOKING}
+    logins = [item for item in found if item.kind == LOGIN and item.code not in pins]
     return logins[0] if logins else None
 
 
@@ -287,22 +294,29 @@ def booking_pin(subject, body):
     return ""
 
 
-SUMMARY_CODE_RE = re.compile(rf"(?<![\w-])((?:{LABEL}))(?![\w])(?:\s*(?:is|er|:)?\s*)[\"'“‘]?(\w[\w\- ]{{0,12}}\w|\w)"
-                             rf"|(?<![\w-])(\w[\w\-]{{0,11}})\s*(?:is|er)\s+(?:your|din|dit|the)?\s*[^\n.]{{0,30}}?"
-                             rf"(?:{LABEL})(?![\w])", re.I)
+# A code a summary claims: one token with a digit right after a code word ("code 96", "code is 4821", "kode: 48 21"
+# is two tokens, so only the first goes), or right before "is your code". Never a number with a unit after it.
+SUMMARY_TOKEN = r"(?<![\w-])(?=[\w-]*\d)[\w-]{2,12}(?![\w-])(?!\s+(?:min\w*|sec\w*|hours?|timer|days?|dage|devices?|times?)\b)"
+SUMMARY_AFTER_RE = re.compile(rf"(?<![\w-])(?:{LABEL})(?![\w])(\s*(?:is|er)?\s*:?\s*)({SUMMARY_TOKEN})", re.I)
+SUMMARY_BEFORE_RE = re.compile(rf"({SUMMARY_TOKEN})(\s+(?:is|er)\s+(?:your|din|dit|the)\b[^\n.,;]{{0,30}}?(?<![\w-])(?:{LABEL})(?![\w]))",
+                               re.I)
 
 
 def scrub(summary, told=""):
     """A sorter's summary with any code it claims taken out, unless the detector found that same code. "Shop
-    verification code 96" becomes "Shop verification code"."""
+    verification code 96" becomes "Shop verification code". Everything else in the summary stays as it was."""
     text = str(summary or "")
     keep = normal(told)
 
-    def drop(found):
-        raw = found.group(2) if found.group(1) else found.group(3)
-        if not raw or not re.search(r"\d", raw) or (keep and normal(raw) == keep):
+    def after(found):
+        if keep and normal(found.group(2)) == keep:
             return found.group(0)
-        return found.group(0).replace(raw, "").rstrip(" :")
+        return found.group(0)[:found.start(1) - found.start()]
 
-    out = SUMMARY_CODE_RE.sub(drop, text)
-    return " ".join(out.split()).replace(" ,", ",").replace(" .", ".")
+    def before(found):
+        if keep and normal(found.group(1)) == keep:
+            return found.group(0)
+        return "That" + found.group(2) if found.start() == 0 else "that" + found.group(2)
+
+    text = SUMMARY_BEFORE_RE.sub(before, SUMMARY_AFTER_RE.sub(after, text))
+    return " ".join(text.split()).replace(" ,", ",").replace(" .", ".")

@@ -12,9 +12,10 @@ The one path that tells a code. Two things feed it, both through tell():
 tell() keeps one row per mail in the codes table of mail.db, keyed by Message-ID (account, box and uid when a
 mail has none), so the same mail is told once whichever path or inbox saw it first. A mail with no code, or
 only a booking PIN, is never told here. A code older than mail.codes.max_age_min is stale by the time it is
-read and stays quiet. mailnews.arrived stays quiet for a mail told here, and mailbox skips its ping.
+read and stays quiet, and so does a code in his own mail or from a sender a kept fact says to ignore.
+mailnews.arrived stays quiet for a mail told here, and mailbox skips its ping.
 
-Settings: components.mailcodes switches it off; mail.codes.poll_seconds (3) and mail.codes.max_age_min (30).
+Settings: components.mailcodes switches it off; mail.codes.poll_seconds (6) and mail.codes.max_age_min (30).
 """
 
 import asyncio
@@ -28,7 +29,9 @@ from . import mailcode, settings
 
 log = logging.getLogger(__name__)
 
-DEFAULTS = {"mail.codes.poll_seconds": "3", "mail.codes.max_age_min": "30"}
+# Every look is one himalaya process and one IMAP login per account. Six seconds over two accounts is the rate the
+# old watcher kept on one account at three seconds for months without Gmail throttling it.
+DEFAULTS = {"mail.codes.poll_seconds": "6", "mail.codes.max_age_min": "30"}
 PAGE = 10
 READ_TIMEOUT = 15
 SCHEMA_SQL = """
@@ -47,6 +50,15 @@ CREATE TABLE IF NOT EXISTS code_seen (
 );
 """
 _ready = set()
+_lock = {"loop": None, "lock": None}
+
+
+def lock():
+    """One lock for tell() in the running event loop."""
+    loop = asyncio.get_running_loop()
+    if _lock["loop"] is not loop:
+        _lock.update(loop=loop, lock=asyncio.Lock())
+    return _lock["lock"]
 
 
 def setting(key):
@@ -83,6 +95,7 @@ def tables():
 
 def reset_for_tests():
     _ready.clear()
+    _lock.update(loop=None, lock=None)
     _failing.clear()
 
 
@@ -126,8 +139,10 @@ def push_text(name, subject, code, link, account_email):
 
 
 async def tell(account, account_email, uid, headers, body, box="inbox", now=None):
-    """Tell the code in this mail once. The Found it told or had told before, or None when it has no code, the
-    code is stale, or the push failed (the next path that reads it tries again). Never raises."""
+    """Tell the code in this mail once. The Found it told now or before, or None when it has no code, comes from
+    his own account or a sender he asked to ignore, is stale, or the push failed (the next path that reads it
+    tries again). Never raises. One tell runs at a time, so a mail is only counted as told once its push went out,
+    and the other path waits for that instead of taking a half-done claim for a told code."""
     from . import mailbox, mailnews
 
     try:
@@ -136,31 +151,33 @@ async def tell(account, account_email, uid, headers, body, box="inbox", now=None
         found = await asyncio.to_thread(mailcode.find, subject, body)
         if not found:
             return None
-        now = time.time() if now is None else now
-        sent = sent_at(headers)
-        if sent is not None and now - sent > number("mail.codes.max_age_min") * 60:
-            log.info("mail codes: %s %s/%s holds a code too old to tell", account, box, uid)
+        name_part, sender = parseaddr(str(headers.get("from") or ""))
+        sender = sender.lower()
+        if sender in {address.lower() for address in mailbox.accounts().values()}:
             return None
-        tables()
+        if await asyncio.to_thread(mailnews.ignored, {"sender": sender, "sender_name": name_part}):
+            return None
         message_id = str(headers.get("message-id") or "")
-        if told(message_id, account, box, uid):
-            return found
-        key = key_of(account, box, uid, message_id)
-        sender = parseaddr(str(headers.get("from") or ""))[1].lower()
-        with mailbox._lock, mailbox.conn():
-            claimed = mailbox.conn().execute(
-                "INSERT OR IGNORE INTO codes (key, account, uid, message_id, sender, code, told) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (key, account, f"{box}:{uid}", message_id, sender, found.code, now)).rowcount
-        if not claimed:
-            return found
-        name = who(headers)
-        link = mailbox.gmail_link(account_email, message_id) if message_id else ""
-        row = {"id": f"code-{key}", "sender_name": name, "sender": sender, "subject": subject,
-               "summary": mailbox.plain(subject, 160) or "A sign-in code"}
-        card = mailbox.mail_object(row, account_email, link, code=found.code)
-        if not await mailnews.push(push_text(name, subject, found.code, link, account_email), card):
-            mailbox.write("DELETE FROM codes WHERE key = ?", (key,))
-            return None
+        async with lock():
+            tables()
+            if told(message_id, account, box, uid):
+                return found
+            now = time.time() if now is None else now
+            sent = sent_at(headers)
+            if sent is not None and now - sent > number("mail.codes.max_age_min") * 60:
+                log.info("mail codes: %s %s/%s holds a code too old to tell", account, box, uid)
+                return None
+            name = who(headers)
+            link = mailbox.gmail_link(account_email, message_id) if message_id else ""
+            row = {"id": f"code-{key_of(account, box, uid, message_id)}", "sender_name": name, "sender": sender,
+                   "subject": subject, "summary": mailbox.plain(subject, 160) or "A sign-in code"}
+            card = mailbox.mail_object(row, account_email, link, code=found.code)
+            if not await mailnews.push(push_text(name, subject, found.code, link, account_email), card):
+                return None
+            mailbox.write("INSERT OR IGNORE INTO codes (key, account, uid, message_id, sender, code, told)"
+                          " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                          (key_of(account, box, uid, message_id), account, f"{box}:{uid}", message_id, sender,
+                           found.code, now))
         log.info("mail codes: told the code in %s %s/%s (%s)", account, box, uid, found.how)
         # Kept by its Message-ID only: a fingerprint of sender and subject would mute the next code from the same place.
         mailnews.queue_code(name, {"message_id": message_id}, now)

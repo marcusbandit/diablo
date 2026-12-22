@@ -160,8 +160,30 @@ def test_a_login_pin_is_a_login_code():
     assert code("Alex, here's your PIN 318274", "Enter this 6-digit code to verify it's you.\n\n318274") == "318274"
 
 
+@pytest.mark.parametrize("subject, body", [
+    ("Your access code", "Your access code is: 482913"),
+    ("Sign in", "Use the access code below to sign in.\n\n482913"),
+    ("Welcome", "Hi guest,\nYour login PIN: 482913"),
+    ("Your PIN", "Your PIN is 4821. Never share it with your host."),
+    ("Your code", "Your code is 482913.\nThe key code for the office is on the back of your badge."),
+])
+def test_a_stay_word_near_a_login_code_does_not_hide_it(subject, body):
+    assert code(subject, body) in ("482913", "4821")
+
+
+@pytest.mark.parametrize("summary", [
+    "Code review on PR 1234 requested",
+    "Login code valid for 10 minutes",
+    "Your Example code expires in 10 min",
+    "Code for 2 devices",
+    "A sign-in alert from Example",
+])
+def test_scrub_leaves_ordinary_summaries_alone(summary):
+    assert mailcode.scrub(summary, "") == summary
+
+
 def test_a_summary_never_claims_a_code_the_detector_did_not_find():
     assert mailcode.scrub("Shop verification code 96, confirm your email", "") == "Shop verification code, confirm your email"
     assert mailcode.scrub("Your Example code is 482913", "482913") == "Your Example code is 482913"
-    assert "771203" not in mailcode.scrub("Sign-in code 771203 for Example", "")
-    assert mailcode.scrub("A sign-in alert from Example", "") == "A sign-in alert from Example"
+    assert mailcode.scrub("Sign-in code 771203 for Example", "") == "Sign-in code for Example"
+    assert mailcode.scrub("482913 is your Example code", "") == "That is your Example code"

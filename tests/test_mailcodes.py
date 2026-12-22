@@ -1,5 +1,6 @@
 """The one path that tells a code from mail (hub/mailcodes.py): fast, once, from every inbox, mail left unread."""
 
+import asyncio
 import sys
 import time
 from email.utils import formatdate
@@ -181,6 +182,43 @@ class TestFallback(CodeCase):
         self.assertIsNone(mailcodes.told("<Yoursign-incode@example.com>"))
         self.poll()
         self.assertEqual(len(self.pushes), 1)
+
+
+    def test_a_code_told_before_is_still_told_once_when_the_sorter_comes_late(self):
+        self.start()
+        self.code_mail(2, important=True)
+        self.fast()
+        settings.set_setting("mail.codes.max_age_min", "30")
+        self.poll()
+        self.assertEqual(len(self.pushes), 1)
+        self.assertEqual(self.pings, [])
+
+    def test_both_paths_at_once_tell_it_once_and_a_failed_push_leaves_it_to_the_other(self):
+        self.start()
+        self.code_mail(2)
+        headers, body = mailbox.read("home", 2)
+        results = iter([False, True])
+        calls = []
+
+        async def flaky(text, mail=None):
+            calls.append(text)
+            return next(results)
+
+        async def both():
+            return await asyncio.gather(*(mailcodes.tell("home", "alex@example.com", 2, headers, body) for _ in range(2)))
+
+        with mock.patch.object(mailnews, "push", side_effect=flaky):
+            first, second = self.go(both())
+        self.assertEqual(len(calls), 2)
+        self.assertIsNone(first)
+        self.assertEqual(second.code, "482913")
+        self.assertIsNotNone(mailcodes.told(headers["message-id"]))
+
+    def test_his_own_mail_is_never_told_as_a_code(self):
+        self.start()
+        self.inbox.add("home", 2, "alex@example.com", "Note to self", body="The door code is 48291034")
+        self.fast()
+        self.assertEqual(self.pushes, [])
 
 
 class TestSummaries(CodeCase):
