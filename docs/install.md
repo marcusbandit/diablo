@@ -58,3 +58,16 @@ build.gradle.kts and both `scripts/run.sh`), the released app's id when it is le
 | `diablo-camera.service` | `deploy/camera-install.sh` | `DIABLO_CAMERA_*` |
 | `diablo-vision.service` | `deploy/vision-install.sh` | `DIABLO_VISION_*` |
 | `diablo-accent.service` | `deploy/accent-install.sh` | `DIABLO_ACCENT_*` |
+
+## How the deploy scripts find the other boxes
+
+`deploy/ship-hub.sh`, `deploy/ship-standby.sh`, `deploy/rotate-hub-token.sh` and
+`reminders/deploy/install.sh` reach the hub box and the standby box over ssh. They take the ssh
+name from `DIABLO_PI` and `DIABLO_STANDBY` in the environment or local.env, else from the box in
+`DIABLO_FLEET` with the `hub` or `standby` role. With neither they stop and name the key to set;
+`rotate-hub-token.sh` only skips the standby step. The hub's address is `DIABLO_HUB_URL` (the
+standby's `DIABLO_STANDBY_URL`), else that box's name on port 8755. `deploy/door-up.sh` points the
+door at `DIABLO_HUB_URL`, else at `DIABLO_HUB_BIND` on port 8755.
+
+The reminders scheduler posts to `REMIND_HUB_URL`, else `DIABLO_HUB_URL`, both from its box's
+local.env.

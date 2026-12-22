@@ -5,7 +5,8 @@
 set -euo pipefail
 LOCAL_ENV="${DIABLO_LOCAL_ENV:-$HOME/.config/diablo/local.env}"
 [[ -f "$LOCAL_ENV" ]] && . "$LOCAL_ENV"
-HUB_URL="${1:-${DIABLO_HUB_URL:-http://diablo-pi:8755}}"
+HUB_URL="${1:-${DIABLO_HUB_URL:-${DIABLO_HUB_BIND:+http://$DIABLO_HUB_BIND:8755}}}"
+[[ -n $HUB_URL ]] || { echo "door-up: no hub address; pass it, or set DIABLO_HUB_URL or DIABLO_HUB_BIND in $LOCAL_ENV" >&2; exit 1; }
 STATE="$HOME/.local/state/diablo-door"
 SOCK="$STATE/tailscaled.sock"
 ts() { tailscale --socket="$SOCK" "$@"; }

@@ -20,3 +20,17 @@ diablo_repo() {
   _repo="$(diablo_setting DIABLO_REPO_DIR "$1")"
   printf '%s' "${_repo%/}"
 }
+
+diablo_fleet_host() {
+  diablo_setting DIABLO_FLEET | tr ';' '\n' | awk -v role="$1" '{ for (i = 2; i <= NF; i++) if (tolower($i) == role) { print $1; exit } }'
+}
+
+diablo_host() {
+  _host="$(diablo_setting "$1")"
+  [ -n "$_host" ] || _host="$(diablo_fleet_host "$2")"
+  if [ -z "$_host" ]; then
+    echo "$(basename "$0"): no $2 box; set $1, or a $2 entry in DIABLO_FLEET, in $DIABLO_LOCAL_ENV" >&2
+    return 1
+  fi
+  printf '%s' "$_host"
+}
