@@ -775,14 +775,19 @@ class TestFromChat(Service):
         asks = {"header": "List", "question": "Shall I clear the list?", "options": ["Yes", "No"]}
         self.assertEqual(self.says_yes("The card waits for your yes.", "diablo", asks), 0)
 
-    def test_a_telegram_reply_to_another_message_is_not_for_the_card(self):
-        self.tool("schedule_work", kind="task", text="Sort the notes", due="08:00")
-        card, = schedulecards.waiting()
-        questions._put(dict(card, telegram={"message": 7}), expect="pending")
-        for number, taken in ((3, False), (7, True)):
-            message = mock.AsyncMock(reply_to_message=mock.Mock(message_id=number, text="Shall I?"))
-            self.assertEqual(asyncio.run(bot.card_said(message, "yes")), taken)
-        self.assertEqual(len(self.listed()), 1)
+    def test_a_telegram_reply_to_an_older_message_is_not_for_the_card(self):
+        def replies(number):
+            # A voice note has no text.
+            message = mock.AsyncMock(reply_to_message=mock.Mock(message_id=number, text=None, caption=None))
+            return asyncio.run(bot.card_said(message, "yes"))
+
+        for number in (7, 8):
+            self.tool("schedule_work", kind="task", text=f"Sort the notes {number}", due="08:00")
+            self.assertFalse(replies(number))
+            questions._put(dict(schedulecards.waiting()[0], telegram={"message": 7}), expect="pending")
+            self.assertFalse(replies(3))
+            self.assertTrue(replies(number))
+        self.assertEqual(len(self.listed()), 2)
 
     def test_a_yes_goes_to_what_he_was_asked_last(self):
         offer = questions.ask(proactive.CONV, {"header": "Music", "question": "Shall I play some?", "options": ["Yes", "No"]},
@@ -817,7 +822,7 @@ class TestFromChat(Service):
         self.assertTrue(self.listed()[0]["next"].startswith(start))
 
     def test_telegram_gets_the_card_and_its_tap_counts(self):
-        message = mock.AsyncMock()
+        message = mock.AsyncMock(reply_to_message=None)
         app = mock.MagicMock(bot=mock.AsyncMock())
         app.bot.send_message.return_value = mock.MagicMock(message_id=7)
         with mock.patch.object(bot, "_app", app), mock.patch.object(bot, "owner", return_value="1"):
