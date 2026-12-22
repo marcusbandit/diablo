@@ -48,7 +48,8 @@ FastAPI, uvicorn, binds the Pi's Tailscale address (`DIABLO_HUB_BIND` in local.e
   Keys and tokens are left out of `settings` for a paired device; only the machine token reads them.
 - GET /v1/settings/{key} -> {"key": str, "value": str|null}; a key or token answers
   {"key", "value": null, "secret": true, "set": bool} to a paired device
-- PUT /v1/settings/{key} {"value": str} -> {"ok": true}
+- PUT /v1/settings/{key} {"value": str} -> {"ok": true}. A paired device that moves a base_url drops the key that
+  went to the old address (`dropped` names it), so set the address first and the key after it
 - PUT /v1/profile {"name": str, "embedding": [float], "threshold": float} -> {"ok": true}
 - GET /v1/profile -> {"name": str, "embedding": [float], "threshold": float} or 404
 - POST /v1/chat/completions -> OpenAI chat.completion shape, and it is always Diablo: the hub agent runs on the last user message, both sides stored with source "api". Auth: X-Diablo-Token or Authorization Bearer with hub_token. The rank field picks his brain, a rank name (imp, baron, marquis, duke, lord) or a "provider|model-id" brain string; the model field is honored the same way when rank is absent, empty or missing means the llm_* default. The response echoes rank and the brain model id. Stream true is a 400 for now. Unknown provider or agent failure is 502 or 400 as fits.

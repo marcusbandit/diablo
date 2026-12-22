@@ -62,6 +62,34 @@ class TestSecrets(unittest.TestCase):
         self.assertEqual(self.client.get("/v1/settings", headers=MACHINE).json()["settings"]["fish.api_key"], "hidden")
         self.assertEqual(self.client.get("/v1/settings/fish.api_key", headers=MACHINE).json()["value"], "hidden")
 
+    def put(self, key, value, headers=None):
+        return self.client.put(f"/v1/settings/{key}", headers=headers or self.device, json={"value": value})
+
+    def test_a_device_that_moves_an_address_drops_the_key_that_went_there(self):
+        for address, key in (("llm_base_url", "llm_api_key"), ("transcription_base_url", "transcription_api_key"),
+                             ("transcription.cloud.base_url", "transcription_api_key"),
+                             ("provider.openrouter.base_url", "provider.openrouter.api_key")):
+            db.set_setting(key, "hidden")
+            self.assertEqual(self.put(address, "http://elsewhere.example/v1").json()["dropped"], [key], address)
+            self.assertFalse(settings.get(key), address)
+
+    def test_the_same_address_keeps_its_key(self):
+        db.set_setting("llm_api_key", "hidden")
+        self.assertEqual(self.put("llm_base_url", settings.get("llm_base_url") + "/").json(), {"ok": True})
+        self.assertEqual(settings.get("llm_api_key"), "hidden")
+
+    def test_the_machine_token_moves_an_address_and_keeps_the_key(self):
+        db.set_setting("llm_api_key", "hidden")
+        self.put("llm_base_url", "http://elsewhere.example/v1", MACHINE)
+        self.assertEqual(settings.get("llm_api_key"), "hidden")
+
+    def test_a_device_cannot_move_a_t3_login(self):
+        self.assertEqual(self.put("t3.somebox.url", "http://elsewhere.example").status_code, 403)
+        self.assertEqual(self.put("t3.somebox.url", "http://elsewhere.example", MACHINE).status_code, 200)
+
+    def test_only_the_machine_token_reads_the_snapshot(self):
+        self.assertEqual(self.client.get("/v1/standby/snapshot", headers=self.device).status_code, 403)
+
     def test_the_brain_says_whether_the_router_picks(self):
         self.assertTrue(self.client.get("/v1/brain", headers=self.device).json()["router"])
         db.set_setting("route.enabled", "off")

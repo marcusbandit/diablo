@@ -819,7 +819,9 @@ def standby_status():
 
 
 @app.get("/v1/standby/snapshot")
-async def standby_snapshot(request: Request, _: None = Depends(require_token)):
+async def standby_snapshot(request: Request, caller: dict = Depends(require_token)):
+    if not caller.get("master"):
+        raise HTTPException(status_code=403, detail="only the machine token reads the snapshot")
     tag = standby.etag()
     if request.headers.get("if-none-match") == tag:
         return Response(status_code=304, headers={"ETag": tag})
@@ -3272,17 +3274,24 @@ def read_setting(key: str, caller: dict = Depends(require_token)):
 
 
 @app.put("/v1/settings/{key}")
-def write_setting(key: str, body: SettingIn, _: None = Depends(require_token)):
+def write_setting(key: str, body: SettingIn, caller: dict = Depends(require_token)):
     if character.protected(key):
         raise HTTPException(status_code=403, detail="his character changes only on the Character page")
+    master = bool(caller.get("master"))
+    if not master and app_settings.machine_only(key):
+        raise HTTPException(status_code=403, detail="only the machine token changes this address")
     before = components.showing()
-    db.set_setting(key, body.value)
+    dropped = []
+    if master:
+        db.set_setting(key, body.value)
+    else:
+        dropped = app_settings.moved_by_device(key, body.value)
     components.forget()
     if components.showing() != before:
         publish({"kind": "sections"})
     if key == "japanese.coach":
         practice.start() if coach.coaching() else practice.stop(say=False)
-    return {"ok": True}
+    return {"ok": True, "dropped": dropped} if dropped else {"ok": True}
 
 
 @app.get("/v1/offline")
