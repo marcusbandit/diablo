@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import partmap
-from hub import components, coretools, db, parts, toolcall, tools
+from hub import components, coretools, db, parts, standby, toolcall, tools
 from hub.part import Loop, Part, Tool
 
 HUB = ROOT / "hub"
@@ -109,9 +109,8 @@ found = {"on": components.on("kettle"), "cups": settings.get("kettle.cups"), "ta
          "closed": client.get("/v1/kettle").status_code, "open": client.get("/v1/kettle/steam").json()}
 server.app.dependency_overrides[server.require_token] = lambda: {}
 found["route"] = client.get("/v1/kettle").json()
-mine = lambda part: part == "kettle" and components.on(part)
-found["main"] = [asyncio.run(run()) for run in parts.loops(False, mine)]
-found["standby"] = [asyncio.run(run()) for run in parts.loops(True, mine)]
+for hub, standby in (("main", False), ("standby", True)):
+    found[hub] = [asyncio.run(run()) for run in parts.loops(standby, components.on) if ".kettle." in run.__module__]
 found["notice"] = asyncio.run(notices.send(notices.Notice("Boil water.")))["skipped"]
 found["offered"] = ["kettle_boil" in [spec["name"] for spec in mcp_server.tools()],
                     "kettle_boil" in [entry["function"]["name"] for entry in agent.tools()]]
@@ -282,6 +281,10 @@ class TestParts(unittest.TestCase):
             self.assertEqual(set(tool.spec()), {"name", "description", "inputSchema"}, tool.name)
             for flag in (tool.private, tool.locked):
                 self.assertTrue(isinstance(flag, bool) or callable(flag), tool.name)
+
+    def test_a_standby_mirrors_whatever_is_switched_off(self):
+        self.assertEqual(parts.loops(True, lambda part: False), [standby.run])
+        self.assertEqual(parts.loops(False, lambda part: False), [])
 
     def test_a_tool_has_one_owner(self):
         kettle = Part("kettle", "Kettle", tools=(coretools.TOOLS[0],))

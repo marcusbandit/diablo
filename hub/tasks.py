@@ -693,8 +693,17 @@ def list_tool(arguments):
     return spoken_listing(arguments.get("state"))
 
 
+still = asyncio.Lock()
+
+
 async def tidy():
-    """Drops the old finished tasks and finishes the cards nothing keeps true any more."""
+    """Drops the old finished tasks and finishes the cards nothing keeps true any more. Whoever closes a
+    watch and then writes its card holds `still` meanwhile, so no card is swept in between."""
+    async with still:
+        await _tidy()
+
+
+async def _tidy():
     prune()
     try:
         for card in await asyncio.to_thread(sweep):

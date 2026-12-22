@@ -108,11 +108,13 @@ class Tool:
 class Loop:
     """Work the part does in the background: run names a coroutine function, started with the hub
     while the part is on. It takes no arguments; what it needs of the hub it imports from the core,
-    such as hub.deliver to reach him. `where` is the hub it runs on: main, standby or both."""
+    such as hub.deliver to reach him. `where` is the hub it runs on: main, standby or both.
+    `always` starts it with the part switched off too, for one the hub itself rests on."""
 
     name: str
     run: str
     where: str = "main"
+    always: bool = False
 
 
 @dataclass(frozen=True)

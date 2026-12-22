@@ -129,7 +129,8 @@ reference, `".file:name"` in the same folder:
   handler that wants to know who called takes `Depends(require_token)` from hub/web.py.
 - `loops` are coroutine functions without arguments, started with the hub while the part is on. They
   run on the main hub; `where="standby"` or `where="both"` says otherwise. What one needs from the
-  hub it imports from the core, such as hub/deliver.py to reach the owner.
+  hub it imports from the core, such as hub/deliver.py to reach the owner. `always=True` starts one
+  with the part switched off too, as the standby's mirror does.
 - `hooks` name the functions that answer a moment in the core or in another part. A part that wants
   to be asked says so here, and whoever has the moment calls `parts.hooks("<moment>")`:
   - `notice`, `async (Notice)`: before a message for the owner goes out (hub/notices.py). It may change

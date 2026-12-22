@@ -451,6 +451,20 @@ class TestSweep(DbCase):
         ask.assert_not_called()
         self.assertEqual(db.get_task("t24")["state"], "done")
 
+    def test_no_card_is_swept_while_the_watches_are_read(self):
+        seen = []
+
+        async def reading(deliver):
+            sweep = asyncio.create_task(tasks.tidy())
+            await asyncio.sleep(0.05)
+            seen.append(swept.called)
+            asyncio.get_running_loop().call_soon(sweep.cancel)
+
+        with mock.patch.object(watch, "_check_watches", reading), mock.patch.object(tasks, "sweep", return_value=[]) as swept, \
+                mock.patch.object(watch.components, "on", return_value=True):
+            asyncio.run(watch.check_once(mock.AsyncMock()))
+        self.assertEqual(seen, [False])
+
     def test_a_rewatch_on_an_old_run_stays_open_and_working(self):
         db.add_watch("t25", "box-b", "Again", "main")
         old_run = fake_t3(DIABLO, completed=time.time() - 30, started=time.time() - 3600)

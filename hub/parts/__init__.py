@@ -54,7 +54,7 @@ def loops(standby, on):
     """The coroutine functions to start on this hub, of the parts that are on (components.on)."""
     here = "standby" if standby else "main"
     return [part.load(loop.run) for part in PARTS for loop in part.loops
-            if loop.where in (here, "both") and on(part.id)]
+            if loop.where in (here, "both") and (loop.always or on(part.id))]
 
 
 def hooks(name):

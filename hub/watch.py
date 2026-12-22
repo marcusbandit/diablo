@@ -130,9 +130,10 @@ def read_thread(watch):
 async def check_once(deliver):
     if not components.on("t3"):
         return
-    await _check_watches(deliver)
-    for watch, step in await asyncio.to_thread(t3settle.recheck, read_thread):
-        await tell_held(deliver, watch, step)
+    async with tasks.still:
+        await _check_watches(deliver)
+        for watch, step in await asyncio.to_thread(t3settle.recheck, read_thread):
+            await tell_held(deliver, watch, step)
 
 
 HELD = {
