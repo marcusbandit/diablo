@@ -1,4 +1,4 @@
-from ...part import Loop, Pack, Part, setting
+from ...part import Loop, Module, Pack, Part, setting
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -9,7 +9,7 @@ PART = Part(
     needs=(
         setting("phone.received", "a phone whose Diablo app has checked in"),
     ),
-    modules=("phone",),
+    modules=(Module("phone", "...modules.phone", order=90),),
     tools=TOOLS,
     packs=(
         Pack(

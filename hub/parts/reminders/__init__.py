@@ -1,4 +1,4 @@
-from ...part import Loop, Panel, Part, program
+from ...part import Loop, Module, Panel, Part, program
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -9,7 +9,7 @@ PART = Part(
     needs=(
         program("remind", "DIABLO_REMIND_BIN", "~/.local/bin/remind"),
     ),
-    modules=("reminders",),
+    modules=(Module("reminders", "...modules.reminders", order=120, today=40),),
     tools=TOOLS,
     charter=".charter:CHARTER",
     loops=(Loop("due reminders", "...duereminders:run"), Loop("schedules", ".schedules:run")),

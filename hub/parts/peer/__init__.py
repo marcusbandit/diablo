@@ -1,5 +1,5 @@
 from ... import localenv
-from ...part import Part, Room, check, component
+from ...part import Module, Part, Room, check, component
 from .tools import TOOLS
 
 
@@ -24,7 +24,7 @@ PART = Part(
         check("peer name", name, "DIABLO_PEER_NAME or the mail.names setting"),
         component("mail"),
     ),
-    modules=("jorbis",),
+    modules=(Module("jorbis", "...modules.jorbis", order=150),),
     tools=TOOLS,
     rooms=(
         Room(

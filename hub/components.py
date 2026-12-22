@@ -22,7 +22,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from . import coretools, db, fleet, localenv, parts, tools
-from .part import Part, check
+from .part import Module, Part, check
 
 OFF = ("0", "off", "false", "no")
 ON = ("1", "on", "true", "yes")
@@ -49,7 +49,7 @@ def _brain():
 
 
 CORE = Part("brain", "Brain and memory", (check("brain", _brain, "Claude Code logged in on this box, or brain.backend api with llm_api_key"),),
-            modules=("today", "usage"), tools=coretools.TOOLS, core=True, doc="docs/setup.md")
+            modules=(Module("today", "...modules.today", order=0), Module("usage", "...modules.usage", order=190)), tools=coretools.TOOLS, core=True, doc="docs/setup.md")
 COMPONENTS = (CORE, *parts.PARTS)
 BY_ID = {c.id: c for c in COMPONENTS}
 
@@ -138,7 +138,7 @@ def _state(comp, seen=()):
     configured = all(need["met"] for need in needs)
     switched_on = enabled(comp)
     return {"id": comp.id, "title": comp.title, "core": comp.core, "enabled": switched_on, "configured": configured,
-            "on": comp.core or (switched_on and configured), "needs": needs, "modules": list(comp.modules),
+            "on": comp.core or (switched_on and configured), "needs": needs, "modules": list(comp.module_ids),
             "tools": [tool.name for tool in comp.tools], "packs": list(comp.pack_names), "loops": [loop.name for loop in comp.loops], "doc": comp.doc}
 
 
@@ -203,7 +203,7 @@ def showing():
 
 def room_shown(section, ids):
     """A room shows while one of the components behind it is in ids. One with none behind it always shows."""
-    owners = {comp.id for panel in section.get("panels") or () for comp in _owners("modules", panel)}
+    owners = {comp.id for panel in section.get("panels") or () for comp in _owners("module_ids", panel)}
     owners.update(comp.id for comp in _owners("room_ids", section["id"]))
     return not owners or any(cid in ids for cid in owners)
 
@@ -224,7 +224,7 @@ def tool_on(name, is_on=None):
 
 
 def module_on(module_id, is_on=None):
-    owners = _owners("modules", module_id)
+    owners = _owners("module_ids", module_id)
     return not owners or any((is_on or on)(comp.id) for comp in owners)
 
 

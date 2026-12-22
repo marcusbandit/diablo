@@ -1,4 +1,4 @@
-from ...part import Loop, Pack, Part, Room, check, program
+from ...part import Loop, Module, Pack, Part, Room, check, program
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -17,7 +17,7 @@ PART = Part(
         program("himalaya", "DIABLO_HIMALAYA", "/usr/local/bin/himalaya"),
         check("mail accounts", accounts, "DIABLO_MAIL_ACCOUNTS or the mail.accounts setting"),
     ),
-    modules=("mail",),
+    modules=(Module("mail", "...modules.mail", order=130, today=50),),
     tools=TOOLS,
     charter=".charter:CHARTER",
     packs=(

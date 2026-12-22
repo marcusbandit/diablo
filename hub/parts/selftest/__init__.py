@@ -1,5 +1,5 @@
 from ... import fleet
-from ...part import Loop, Part, check
+from ...part import Loop, Module, Part, check
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -10,7 +10,7 @@ PART = Part(
     needs=(
         check("fleet", fleet.others, "another machine in DIABLO_FLEET"),
     ),
-    modules=("selftest",),
+    modules=(Module("selftest", "...modules.selftest", order=190),),
     tools=TOOLS,
     loops=(Loop("self-test", "...selftest:run"),),
     switch="DIABLO_SELFTEST",

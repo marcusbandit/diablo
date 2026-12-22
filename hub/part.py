@@ -159,6 +159,17 @@ class Room:
 
 
 @dataclass(frozen=True)
+class Module:
+    """A live panel of the app (hub/modules). `file` names the Python module behind it, `order` its place in the list
+    and `today` that of its tile in the Today row, 0 for none."""
+
+    id: str
+    file: str
+    order: int = 1000
+    today: int = 0
+
+
+@dataclass(frozen=True)
 class Panel:
     """A module's panel in a room of the core or of another part, after the room's own."""
 
@@ -208,7 +219,7 @@ class Part:
 
     @property
     def references(self):
-        return tuple(ref for ref in (self.tables, self.upgrade, self.routes, self.open_routes, self.charter, *(loop.run for loop in self.loops), *(ref for name in self.hooks for ref in self.answers(name)),
+        return tuple(ref for ref in (self.tables, self.upgrade, self.routes, self.open_routes, self.charter, *(loop.run for loop in self.loops), *(module.file for module in self.modules), *(ref for name in self.hooks for ref in self.answers(name)),
                                  *(ref for pack in self.packs if isinstance(pack, Pack) for ref in (pack.text, pack.render))) if ref)
 
     def answers(self, name):
@@ -222,6 +233,10 @@ class Part:
         return tuple(pack if isinstance(pack, str) else pack.name for pack in self.packs)
 
     @property
+    def module_ids(self):
+        return tuple(module.id for module in self.modules)
+
+    @property
     def room_ids(self):
         return tuple(room.id for room in self.rooms)
 
@@ -230,6 +245,7 @@ class Part:
         return f"hub.parts.{self.id}"
 
     def load(self, ref):
-        """What a reference in the declaration names: ".file:name" in the part's folder."""
+        """What a reference in the declaration names: ".file:name" in the part's folder, or ".file" for the whole file."""
         module, _, name = ref.partition(":")
-        return getattr(importlib.import_module(module, self.folder), name)
+        loaded = importlib.import_module(module, self.folder)
+        return getattr(loaded, name) if name else loaded

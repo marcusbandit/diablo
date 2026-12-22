@@ -1861,7 +1861,7 @@ def list_modules(_: None = Depends(require_token)):
     return {"modules": [
         {"id": m.ID, "title": m.TITLE, "tools": [t["name"] for t in getattr(m, "TOOLS", ())], "acts": hasattr(m, "act"),
          "on": modules.module_on(m)}
-        for m in modules.ORDER
+        for m in modules.listed()
     ]}
 
 

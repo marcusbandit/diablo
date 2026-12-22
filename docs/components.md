@@ -187,7 +187,9 @@ What the brain reads about it stands in the folder's `charter.py`:
 - `rooms` are its sections of the app, `Room(id=..., name=..., icon=..., accent=..., brief=...)`, and
   `panels=(Panel("home", "kettle"),)` puts a panel in a room of the core or of another part.
 
-Panels are still written in hub/modules and named in `modules`; #915 moves them into the folder too.
+A panel in the app is a file with `ID`, `TITLE` and `panel(section)` (hub/modules/__init__.py lists what else it may have), declared as
+`modules=(Module("kettle", ".panel", order=300),)`. `order` is its place in the list of panels. With `today=60` its `summary()` also gives the
+Today row a tile, at that place. Most panels are still written in hub/modules; #915 moves them into the folder too.
 Add the part's keys to deploy/local.env.example, so `diablo setup values`
 offers them, and a row to the table above.
 

@@ -157,8 +157,8 @@ class TestStates(Case):
         for comp in components.COMPONENTS:
             for tool in comp.tools:
                 self.assertIn(tool.name, names, comp.id)
-            for module in comp.modules:
-                self.assertIn(module, modules.BY_ID, comp.id)
+            for module in comp.module_ids:
+                self.assertIsNotNone(modules.find(module), comp.id)
             for pack in comp.pack_names:
                 self.assertIn(pack, packs.INDEX)
 
