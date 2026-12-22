@@ -24,6 +24,7 @@ import logging
 import os
 import re
 import shutil
+import sqlite3
 import time
 from datetime import datetime
 from pathlib import Path
@@ -194,7 +195,7 @@ def read_file(path, root, chunk=CHUNK):
             if end < 0:
                 break
             handle.seek(done + end + 1)
-            lines = piece[:end + 1].decode("utf-8", errors="replace").splitlines()
+            lines = piece[:end + 1].decode("utf-8", errors="replace").split("\n")
             found, persona = steps_of(lines, path.stem, persona)
             done += end + 1
             added += history.add_steps(found, key, done, persona)
@@ -213,6 +214,11 @@ def ingest(root=None, archive_root=None):
             got = read_file(path, root)
         except OSError as error:
             logger.warning("transcripts: could not keep %s: %s", path, error)
+            continue
+        except sqlite3.OperationalError:
+            raise
+        except Exception:
+            logger.exception("transcripts: could not read %s", path)
             continue
         files += 1
         added += got
