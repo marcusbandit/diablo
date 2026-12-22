@@ -1195,7 +1195,12 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     came = await line_origin(body, caller, source, attached)
     LINE_ORIGIN.set(came if question is None else None)
     plain_line = picking is None and question is None and edited is None and not attached and replied is None and conv == brains.MAIN \
-        and not body.continues and not body.caught and written is None
+        and not body.continues and not body.caught
+    if plain_line and written is not None and joins is None:
+        confirmed = await card_turn(text, body, source, caller, to, before=written)
+        if confirmed is not None:
+            return confirmed
+    plain_line = plain_line and written is None
     if plain_line or body.practice and picking is None and question is None and edited is None and replied is None:
         practised = await practice_turn(text, body, source, aloud)
         if practised is not None:
@@ -1217,6 +1222,9 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         offered = await proactive_turn(text, body, source, caller, to)
         if offered is not None:
             return offered
+        confirmed = await card_turn(text, body, source, caller, to)
+        if confirmed is not None:
+            return confirmed
         if to is None or questions.theirs(proactive.pending_offer(), to):
             proactive.withdraw()
     if picking is None and question is None and edited is None and not attached and replied is None and not body.continues and not body.caught:
@@ -1824,7 +1832,8 @@ async def proactive_turn(text, body, source, caller=None, to=None):
     persona he said the line to: a yes to one of them never takes the other one's offer."""
     found = proactive.pending_offer()
     if found is None or not questions.theirs(found, to) or \
-            any(questions.stamp(q) > questions.stamp(found) for q in answering_mod.open_in(brains.MAIN) if questions.theirs(q, to)):
+            any(questions.stamp(q) > questions.stamp(found) for q in answering_mod.open_in(brains.MAIN) if questions.theirs(q, to)) or \
+            answering_mod.newer_card(found, to):
         return None
     choice = proactive.reply_for(found, text)
     if choice is None:
@@ -1837,6 +1846,18 @@ async def proactive_turn(text, body, source, caller=None, to=None):
         return None
     persona = personas.spoke(checkins.persona_of(found))
     return dict(out, backend="proactive", threads=[], persona=persona)
+
+
+async def card_turn(text, body, source, caller=None, to=None, before=None):
+    """A short yes or no to a card the hub acts on itself (questions.TAKERS), the way a tap on it is. None for any other line."""
+    found, choice = await asyncio.to_thread(answering_mod.card_said, text, to, before=before)
+    if found is None or not await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
+        return None
+    try:
+        out = await delivery.answer_action(found, [choice], "", source, body.client_id, origin=LINE_ORIGIN.get())
+    except questions.Problem as problem:
+        raise HTTPException(status_code=problem.status, detail=problem.detail)
+    return dict(out, backend=found["action"]["kind"], threads=[], persona=personas.spoke(found.get("persona")))
 
 
 async def reminder_turn(text, body, source, caller=None):

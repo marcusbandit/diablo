@@ -76,6 +76,10 @@ PARKED_LIMIT = 50
 ALWAYS_SOURCE = "always"
 
 listeners = []
+# The kind of a question's action: the function that takes the answered question and gives the line to show him, for a
+# part whose card the hub acts on itself. It raises deliver.Refused when the answer comes to nothing, and Problem when
+# the card must wait on.
+TAKERS = {}
 
 
 class Problem(Exception):

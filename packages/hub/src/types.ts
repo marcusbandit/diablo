@@ -22,6 +22,8 @@ export type Message = {
   role: Role;
   text: string;
   ts: number;
+  /** The client it came from or was answered on: web, phone, voice, telegram, hub and so on. */
+  source?: string;
   meta?: Record<string, unknown> | null;
   threads?: string[];
 };

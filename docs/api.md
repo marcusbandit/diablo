@@ -941,7 +941,7 @@ Messages he writes ahead and tasks Diablo runs on a cadence. The reminder servic
 schedule and its times; the hub (hub/parts/reminders/schedules.py) changes them through its `remind` program and keeps what became
 of each run.
 
-`GET /v1/schedules` answers `{"schedules", "runs", "timezone", "writable", "error", "now"}`. Paused ones come last.
+`GET /v1/schedules` answers `{"schedules", "runs", "ideas", "timezone", "writable", "error", "now"}`. Paused ones come last.
 A schedule is
 
     {id, kind, title, text, name, status, recurrence, repeats, next, time, model, effort, lands, notify, home_only, source, last}
@@ -950,7 +950,9 @@ A schedule is
 `status` is `active`, `paused` or `broken`. `recurrence` is `none`, `hourly`, `daily`, `weekdays`, `weekly`, `manual`,
 `every 3h` (m, h or d, at least 15 minutes) or `cron 0 9 * * 1-5`; `repeats` is the same in words. `next` is ISO 8601
 in UTC, null when nothing is to come. `time` is the first time, as wall time in `timezone`. `last` is its latest run.
-`writable` is false on a standby and when the service could not be read; `error` then says why.
+`writable` is false on a standby and when the service could not be read; `error` then says why. `ideas` are ready-made
+tasks, `{id, kind, title, text, due, repeat}`, for the parts of the hub that are on; the list is empty once he has three
+repeating ones of his own.
 
 A run is `{id, schedule, kind, title, state, error, due, started, finished, attempt, next_try, late, manual, missed, lands,
 message, reply}`, times in Unix seconds, `reply` cut to one line and `message` the id of the answer in his room.
@@ -974,6 +976,8 @@ message, reply}`, times in Unix seconds, `reply` cut to one line and `message` t
 - `POST /v1/schedules/{id}/pause`, `/resume` and `/run` (one run at once, the series goes on as before), and
   `DELETE /v1/schedules/{id}`. All of these answer `{"schedule"}`; 400 and 404 say why in `detail`, 503 means the
   service could not be reached.
+- `GET /v1/schedules/when?due=&repeat=&count=` stores nothing and answers `{recurrence, repeats, timezone, time, next, words}`, the
+  next times those two come to, or 400 with the reason, for a form that shows them while he types.
 - `GET /v1/schedules/runs?schedule=&before=&limit=` pages through the history, newest first, `before` a `due`.
   `GET /v1/schedules/runs/{id}` answers one run with its whole `reply`, `text`, `steps` and `model`. Runs are kept 90 days.
 
@@ -983,6 +987,16 @@ The event `{"kind": "schedules"}` says that a schedule or a run changed.
 `client_id` runs once; a repeat answers `{"ok": true, "queued": false}`. A run in the room shows his words there and
 answers under them; one that asks him something always does. A run cut off by a restart is taken up once by the hub
 that began it, within a day. A turn that did any work is never tried again.
+
+From chat, the tools `schedule_work`, `list_schedules` and `change_schedule` (hub/parts/reminders/scheduling.py) go through these routes.
+`POST /v1/schedules/propose`, for the hub token alone, puts a new schedule up as a question card with approval
+fields (see Questions, above), and so with a change to its text or cadence, since it will run without him there
+(hub/parts/reminders/cards.py). The hub posts the card in his room by itself, in a conversation of its own, so several can wait.
+A tap on yes makes the change, and so does a short yes in the chat within 15 minutes, while it is the only card and
+he has said nothing else and was asked nothing else since. One asked for on Telegram goes there too, and a tap or a
+yes there counts the same. A second change to one schedule joins the first on one card. A line in the room says what was set. A schedule that changed after its card went up is
+left as it is, and a card tapped while the service is away answers 503 and waits on. A new time, name or option, a
+pause, a run now and a delete are done at once.
 
 ## Messages he sends on his own
 
