@@ -8,7 +8,7 @@ import { Icon } from "../ui/Icon";
 import { routeHash } from "../lib/route";
 import { SpeakingSwitch } from "./Speaking";
 
-type Me = { master: boolean; device: { id: number; name: string } | null; hub: string };
+type Me = { master: boolean; device: { id: number; name: string; waits?: boolean } | null; hub: string };
 
 function Minted({ code, onPaired }: { code: PairCode; onPaired: () => void }) {
   const { hub } = useHub();
@@ -62,7 +62,9 @@ function Minted({ code, onPaired }: { code: PairCode; onPaired: () => void }) {
   );
 }
 
-function DeviceRow({ device, now, onRevoke }: { device: Device; now: number; onRevoke: (d: Device) => Promise<void> }) {
+type RowProps = { device: Device; now: number; onApprove?: (d: Device) => void; onRevoke: (d: Device) => Promise<void> };
+
+function DeviceRow({ device, now, onApprove, onRevoke }: RowProps) {
   const [asking, setAsking] = useState(false);
   const seen = device.last_seen ?? device.created ?? 0;
   return (
@@ -71,6 +73,7 @@ function DeviceRow({ device, now, onRevoke }: { device: Device; now: number; onR
         <span className="devicename">
           {device.name}
           {device.current ? <span className="tag">this browser</span> : null}
+          {device.waits ? <span className="tag">waiting for approval</span> : null}
         </span>
         <span className="devicemeta" title={`Paired ${device.created ? fullDate(device.created) : "?"}, last seen ${seen ? fullDate(seen) : "never"}`}>
           {device.kind ? `${device.kind}, ` : ""}seen {seen ? ago(seen, now) : "never"}
@@ -87,9 +90,16 @@ function DeviceRow({ device, now, onRevoke }: { device: Device; now: number; onR
           </button>
         </span>
       ) : (
-        <button type="button" className="button small" onClick={() => setAsking(true)} title={`Lock ${device.name} out of the hub`}>
-          Revoke
-        </button>
+        <span className="confirm">
+          {device.waits && onApprove ? (
+            <button type="button" className="button primary small" onClick={() => onApprove(device)}>
+              Approve
+            </button>
+          ) : null}
+          <button type="button" className="button small" onClick={() => setAsking(true)} title={`Lock ${device.name} out of the hub`}>
+            Revoke
+          </button>
+        </span>
       )}
     </li>
   );
@@ -125,6 +135,16 @@ export function Devices() {
       toast(`The hub did not make a code: ${errorText(e)}`, "fail");
     } finally {
       setMinting(false);
+    }
+  };
+
+  const approve = async (d: Device) => {
+    try {
+      await hub.approveDevice(d.id);
+      toast(`${d.name} is yours now`);
+      load();
+    } catch (e) {
+      toast(errorText(e), "fail");
     }
   };
 
@@ -181,7 +201,7 @@ export function Devices() {
         ) : devices.length ? (
           <ul className="devices">
             {devices.map((d) => (
-              <DeviceRow key={d.id} device={d} now={now} onRevoke={revoke} />
+              <DeviceRow key={d.id} device={d} now={now} onApprove={me?.device && !me.device.waits ? approve : undefined} onRevoke={revoke} />
             ))}
           </ul>
         ) : (
