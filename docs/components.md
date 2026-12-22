@@ -68,6 +68,18 @@ saying which component it belongs to and what it lacks.
 | taste | His taste | nothing | panel taste and its tools |
 | study | Study plan and calendar | nothing | panel calendar and its tools; pack study |
 
+## In the app
+
+A room is in the web app's sidebar while one of the components behind its panels is shown. Projects
+goes by T3 Code, and the Japanese room and page by Language practice. The main room and rooms the
+owner made always show. A component is shown when it is on. The ones that need no setup (workout,
+meals, groceries, taste, study) and practice are also hidden until they are used: the first logged
+set, meal, item, taste, plan or practice brings the room in, and so does the setting
+`components.<id>` on. `GET /v1/sections` carries this as `on`, and `GET /v1/components` lists the
+shown ids in `shown`. The main hub keeps that list in the setting `rooms.shown`, so a standby that
+lacks a program shows the same rooms. A hidden room still opens by its link. So a hub with only the
+core has one room, Diablo, beside Usage.
+
 ## The fleet
 
 `DIABLO_FLEET` in `~/.config/diablo/local.env` lists the machines, best T3 box first. Entries are

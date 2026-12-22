@@ -2224,7 +2224,7 @@ def message_out(m):
 
 @app.get("/v1/sections")
 def list_sections(_: None = Depends(require_token)):
-    return {"sections": sections.all_sections(), "now": time.time()}
+    return {"sections": sections.listed(sections.all_sections()), "now": time.time()}
 
 
 @app.put("/v1/sections")
@@ -2234,7 +2234,7 @@ async def put_sections(body: SectionsIn, _: None = Depends(require_token)):
     except sections.SectionError as error:
         raise HTTPException(status_code=400, detail=str(error))
     publish({"kind": "sections"})
-    return {"sections": merged, "now": time.time()}
+    return {"sections": sections.listed(merged), "now": time.time()}
 
 
 @app.get("/v1/sections/{section_id}/messages")
@@ -2411,7 +2411,8 @@ def list_modules(_: None = Depends(require_token)):
 def list_components(_: None = Depends(require_token)):
     """Every component of the hub, whether it is on, and what one that is off still needs (docs/components.md)."""
     rows = components.listing()
-    return {"components": rows, "on": [row["id"] for row in rows if row["on"]]}
+    return {"components": rows, "on": [row["id"] for row in rows if row["on"]],
+            "shown": components.showing()}
 
 
 @app.get("/v1/reminders")
@@ -3269,7 +3270,11 @@ def read_setting(key: str, _: None = Depends(require_token)):
 def write_setting(key: str, body: SettingIn, _: None = Depends(require_token)):
     if character.protected(key):
         raise HTTPException(status_code=403, detail="his character changes only on the Character page")
+    before = components.showing()
     db.set_setting(key, body.value)
+    components.forget()
+    if components.showing() != before:
+        publish({"kind": "sections"})
     if key == "japanese.coach":
         practice.start() if coach.coaching() else practice.stop(say=False)
     return {"ok": True}

@@ -1208,6 +1208,11 @@ def add_grocery(name, key, source, now=None):
         return "added", name
 
 
+def has_rows(table):
+    with _lock:
+        return _conn.execute(f"SELECT EXISTS (SELECT 1 FROM {table})").fetchone()[0] == 1
+
+
 def groceries(states=None, since=None):
     sql = "SELECT id, name, key, state, added, bought, ended, source FROM groceries"
     where, args = [], []

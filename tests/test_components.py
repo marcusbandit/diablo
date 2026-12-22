@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 import asyncio
 
-from hub import agent, charter, components, db, devices, fleet, lockguard, mailbox, mcp_server, modules, packs, server, settings, skillbook, watch
+from hub import agent, charter, components, db, devices, fleet, lockguard, mailbox, mcp_server, modules, packs, sections, server, settings, skillbook, watch
 
 REAL_COMPONENTS = True
 FLEET = "hubbox hub t3; sparebox standby t3; deskbox desktop t3 wake=00:11:22:33:44:55; lapbox laptop t3; nasbox"
@@ -318,6 +318,83 @@ class TestRoute(Case):
         self.assertIn("brain", data["on"])
         hue = next(row for row in data["components"] if row["id"] == "hue")
         self.assertEqual([need["met"] for need in hue["needs"]], [False, False])
+
+
+class TestRooms(Case):
+    def setUp(self):
+        super().setUp()
+        env = mock.patch.dict(os.environ, {"DIABLO_FLEET": "", "HOME": self.tmp.name, "PATH": "/nonexistent",
+                                           "WORKOUT_DIR": f"{self.tmp.name}/pushup", "WORKOUT_INBOX": f"{self.tmp.name}/inbox"})
+        env.start()
+        self.addCleanup(env.stop)
+        defaults = mock.patch.dict(settings.DEFAULTS, {"t3.environments": "", "fleet.url": ""})
+        defaults.start()
+        self.addCleanup(defaults.stop)
+        for key in ("DIABLO_HIMALAYA", "DIABLO_REMIND_BIN", "DIABLO_FLEET_URL", "DIABLO_DELIVERY_AT"):
+            os.environ.pop(key, None)
+        for target in (server, devices):
+            config = mock.patch.object(target, "get_config", return_value={"hub_token": TOKEN})
+            config.start()
+            self.addCleanup(config.stop)
+        self.client = TestClient(server.app, headers={"X-Diablo-Token": TOKEN})
+
+    def rooms(self):
+        components.forget()
+        return [row["id"] for row in self.client.get("/v1/sections").json()["sections"] if row["on"]]
+
+    def test_a_core_hub_has_only_his_room_and_usage(self):
+        self.assertEqual(self.rooms(), ["diablo", "usage"])
+        self.assertNotIn("practice", self.client.get("/v1/components").json()["shown"])
+
+    def test_a_room_comes_in_with_the_first_thing_in_it(self):
+        db.add_grocery("Oats", "oats", "app")
+        db.add_meal(1.0, "toast", 300, {}, "app")
+        db.japanese_said_add({"word": "neko", "line": "neko", "reading": "", "at": 1.0, "right": 1, "problem": "",
+                              "detail": {"phrases": [], "kind": ""}})
+        inbox = Path(self.tmp.name) / "inbox"
+        inbox.mkdir()
+        (inbox / "diablo-box.jsonl").write_text('{"ts": 1, "result": "manual"}\n')
+        self.assertEqual(self.rooms(), ["diablo", "workout", "usage", "groceries", "meals", "japanese"])
+        self.assertIn("practice", self.client.get("/v1/components").json()["shown"])
+
+    def test_a_switch_brings_a_room_in_or_takes_it_out_and_says_so(self):
+        with mock.patch.object(server, "publish") as said:
+            self.client.put("/v1/settings/components.taste", json={"value": "on"})
+            self.assertIn("taste", self.rooms())
+            self.client.put("/v1/settings/components.taste", json={"value": "off"})
+            self.assertNotIn("taste", self.rooms())
+            self.assertEqual(said.call_args_list, [mock.call({"kind": "sections"})] * 2)
+            self.client.put("/v1/settings/speech_rate", json={"value": "1.1"})
+            self.assertEqual(said.call_count, 2)
+
+    def test_a_standby_shows_the_rooms_of_the_main_hub(self):
+        db.add_grocery("Oats", "oats", "app")
+        self.assertIn("groceries", self.rooms())
+        db.set_setting("components.groceries", "off")
+        with mock.patch("hub.standby.is_standby", return_value=True):
+            components.forget()
+            listed = {row["id"]: row["on"] for row in sections.listed(sections.all_sections())}
+        self.assertTrue(listed["groceries"])
+        self.assertFalse(listed["mail"])
+        self.assertNotIn("groceries", self.rooms())
+
+    def test_the_main_room_shows_whatever_its_panels_need(self):
+        rows = [{"id": name, "name": name, "icon": "folder", "accent": "#112233", "brief": "", "position": 0, "hidden": False,
+                 "deleted": False, "updated": 1.0, "panels": ["lights"]} for name in ("diablo", "garden")]
+        self.client.put("/v1/sections", json={"sections": rows})
+        self.assertEqual(self.rooms(), ["diablo", "garden", "usage"])
+
+    def test_the_list_works_out_each_state_once(self):
+        with mock.patch.object(components, "states", wraps=components.states) as read:
+            components.listing()
+        self.assertEqual(read.call_count, 1)
+
+    def test_a_room_he_made_himself_always_shows(self):
+        rows = [{"id": "garden", "name": "Garden", "icon": "folder", "accent": "#112233", "brief": "", "position": 20,
+                 "hidden": False, "deleted": False, "updated": 1.0, "on": False}]
+        answered = self.client.put("/v1/sections", json={"sections": rows}).json()["sections"]
+        self.assertTrue(next(row for row in answered if row["id"] == "garden")["on"])
+        self.assertIn("garden", self.rooms())
 
 
 class TestFreshHub(unittest.TestCase):

@@ -28,7 +28,8 @@ Then the dev server, which sends `/v1` to that hub:
 Open `http://<this box>:5173/app/?token=$FAKE_TOKEN` (the `TOKEN` constant in `web/dev/fakehub.py`), or leave the
 token off to go through onboarding and pair with a code from
 `curl -X POST -H "X-Diablo-Token: $FAKE_TOKEN" http://127.0.0.1:8799/v1/pair/code`.
-In the fake hub, a message with "slow" in it takes long enough to try Stop.
+In the fake hub, a message with "slow" in it takes long enough to try Stop. `--core` starts it as a
+fresh hub with only the core set up, to see which rooms a stranger gets.
 
 ## Check
 

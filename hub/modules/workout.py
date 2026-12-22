@@ -230,6 +230,11 @@ def custom_file():
     return inbox_dir() / "custom-exercises.json"
 
 
+def used():
+    """Whether anything was ever trained: pushup's own log or summary, or a line a hub wrote."""
+    return any((state_dir() / name).is_file() for name in ("log.jsonl", "overview.json")) or bool(inbox_lines())
+
+
 def _sync_custom():
     try:
         path = custom_file()

@@ -1,7 +1,7 @@
 import json
 import re
 
-from . import brains, db, owner
+from . import brains, components, db, owner
 from . import settings
 
 KEY = "sections.list"
@@ -136,6 +136,14 @@ def all_sections():
         if isinstance(stored, list):
             return _filled(stored)
     return seeds()
+
+
+def listed(rows):
+    """The sections as a client reads them: each with `on`, false for a seeded room while everything
+    behind it is off. The main room and the ones he made are always on."""
+    ids = components.showing()
+    seeded = {seed["id"] for seed in SEEDS} - {MAIN_ID}
+    return [dict(section, on=section["id"] not in seeded or components.room_shown(section, ids)) for section in rows]
 
 
 def visible():

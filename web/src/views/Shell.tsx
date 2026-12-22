@@ -1,7 +1,8 @@
 import type { BrainInfo, HubEvent, Section } from "@diablo/hub";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { answerable } from "../lib/asks";
 import { errorText, useHub, useHubEvents, type Link } from "../lib/hub";
+import { roomsKept, roomsShown, wakesRoom } from "../lib/rooms";
 import { parseRoute, routeHash, type Route } from "../lib/route";
 import { applyTheme, readSidebarCollapsed, readTheme, writeSidebarCollapsed, type Theme } from "../lib/theme";
 import { useToast } from "../lib/toast";
@@ -42,7 +43,10 @@ export function Shell() {
   const { hub, link } = useHub();
   const toast = useToast();
   const [route, go] = useRoute();
-  const [sections, setSections] = useState<Section[] | null>(null);
+  const [all, setAll] = useState<Section[] | null>(null);
+  const sections = useMemo(() => (all ? roomsKept(all) : null), [all]);
+  const rooms = useMemo(() => roomsShown(all ?? []), [all]);
+  const [parts, setParts] = useState<string[]>([]);
   const [turns, setTurns] = useState<Turns>({});
   const [unread, setUnread] = useState<Record<string, boolean>>({});
   const [drawer, setDrawer] = useState(false);
@@ -53,14 +57,15 @@ export function Shell() {
   const [pendingCount, setPendingCount] = useState(0);
   const [activeTasks, setActiveTasks] = useState(0);
 
-  const loadSections = useCallback(() => {
+  const loadSections = useCallback((quiet = false) => {
     hub.sections().then(
-      (all) => setSections(all.filter((s) => !s.deleted && !s.hidden).sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))),
+      setAll,
       (e) => {
-        setSections((s) => s ?? []);
-        toast(errorText(e), "fail");
+        setAll((s) => s ?? []);
+        if (!quiet) toast(errorText(e), "fail");
       },
     );
+    hub.shownComponents().then(setParts, () => {});
   }, [hub, toast]);
 
   const loadCounts = useCallback(() => {
@@ -78,10 +83,22 @@ export function Shell() {
     hub.brain().then((b) => setBrain(b), () => {});
   }, [hub, loadSections, loadCounts]);
 
+  useEffect(() => {
+    const back = () => document.visibilityState === "visible" && loadSections(true);
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, [loadSections]);
+
+  useEffect(() => {
+    if (link === "live") loadSections(true);
+  }, [link, loadSections]);
+
   const openId = route.view === "section" ? route.id : null;
 
   useHubEvents((e: HubEvent) => {
     if (e.kind === "sections") loadSections();
+    if (e.kind === "panel" && wakesRoom(all ?? [], e.modules)) loadSections(true);
+    if (e.kind === "coach" && !parts.includes("practice")) loadSections(true);
     if (e.kind === "turn") setTurns((t) => applyTurnEvent(t, e, Date.now() / 1000));
     if (e.kind === "question" || e.kind === "task") loadCounts();
     if (e.kind === "message" && typeof e.section === "string" && e.section !== openId) {
@@ -242,12 +259,14 @@ export function Shell() {
               <span className="nav-label">Memory</span>
             </a>
           </li>
-          <li>
-            <a href={routeHash({ view: "japanese" })} className={`nav-link ${route.view === "japanese" ? "on" : ""}`} title="How your Japanese sounds">
-              <Icon name="japanese" size={16} />
-              <span className="nav-label">Japanese</span>
-            </a>
-          </li>
+          {parts.includes("practice") ? (
+            <li>
+              <a href={routeHash({ view: "japanese" })} className={`nav-link ${route.view === "japanese" ? "on" : ""}`} title="How your Japanese sounds">
+                <Icon name="japanese" size={16} />
+                <span className="nav-label">Japanese</span>
+              </a>
+            </li>
+          ) : null}
           <li>
             <a
               href={routeHash({ view: "usage" })}
@@ -262,7 +281,7 @@ export function Shell() {
 
         <div className="sidegroup">Rooms</div>
         <ul className="sections">
-          {(sections ?? []).map((s) => {
+          {rooms.map((s) => {
             const turn = turns[s.id];
             const on = openId === s.id;
             return (

@@ -25,6 +25,8 @@ from pathlib import Path
 from . import fleet, localenv
 
 OFF = ("0", "off", "false", "no")
+ON = ("1", "on", "true", "yes")
+SHOWN_KEY = "rooms.shown"
 TTL_S = 30.0
 
 
@@ -94,6 +96,8 @@ class Component:
     doc: str = ""
     switch: str = ""
     core: bool = False
+    rooms: tuple = ()
+    used: object = None
     extra: dict = field(default_factory=dict)
 
 
@@ -175,6 +179,21 @@ def _standby_table():
         return False
 
 
+def _rows(*tables):
+    def used():
+        from . import db
+
+        return any(db.has_rows(table) for table in tables)
+
+    return used
+
+
+def _trained():
+    from .modules import workout
+
+    return workout.used()
+
+
 CORE_TOOLS = (
     "save_fact", "recall_facts", "forget_fact", "confirm_fact", "ask_user", "cancel_question", "update_task", "list_tasks",
     "now", "notify", "emit_object", "workspace_todo", "thread_history", "restart_self", "pair_device", "list_devices",
@@ -204,7 +223,7 @@ COMPONENTS = (
               tools=("wake_desktop",)),
     Component("t3", "T3 Code", (any_of(t3(), setting("t3.environments"), label="a machine with t3 in DIABLO_FLEET"),),
               tools=("t3_where", "watch_t3_thread"), packs=("t3", "t3-*"),
-              loops=("T3 links", "T3 watches", "T3 threads"), doc="docs/components.md"),
+              loops=("T3 links", "T3 watches", "T3 threads"), rooms=("projects",), doc="docs/components.md"),
     Component("hue", "Hue lights", (setting("hue_bridge_ip"), setting("hue_app_key")),
               modules=("lights",), tools=("hue_light",), doc="docs/setup.md"),
     Component("mail", "Mail", (program("himalaya", "DIABLO_HIMALAYA", "/usr/local/bin/himalaya"),
@@ -230,7 +249,8 @@ COMPONENTS = (
     Component("purchases", "Buying for him", (component("food"),), modules=("purchase",), loops=("order tracking",),
               doc="docs/purchases.md"),
     Component("practice", "Language practice", (setting("practice.language"),),
-              tools=("japanese_level", "japanese_coach"), packs=("japanese",), loops=("practice",), doc="docs/learning.md"),
+              tools=("japanese_level", "japanese_coach"), packs=("japanese",), loops=("practice",), rooms=("japanese",),
+              used=_rows("coach_sessions", "japanese_tries", "japanese_said"), doc="docs/learning.md"),
     Component("accent", "Pronunciation check", (component("practice"), any_of(env("DIABLO_ACCENT_URL"), env("DIABLO_STANDBY_URL"), label="DIABLO_ACCENT_URL")),
               doc="docs/pronunciation.md"),
     Component("people", "People in his photos", (any_of(setting("people.host"), role("desktop"), label="a desktop in DIABLO_FLEET"), program("ssh")),
@@ -247,11 +267,12 @@ COMPONENTS = (
     Component("autoship", "Updates after a merge", (env("DIABLO_REPO", "DIABLO_REPO, the GitHub repo to follow"),
                                                      check("systemd", _under_systemd, "the hub running as a systemd unit")),
               loops=("autoship",), switch="DIABLO_AUTOSHIP", doc="docs/api.md"),
-    Component("workout", "Workouts", (), modules=("workout",), packs=("health",)),
-    Component("meals", "Meals", (), modules=("meals",), packs=("food",), loops=("meal sorter",)),
-    Component("groceries", "Shopping list", (), modules=("groceries",), packs=("food",)),
-    Component("taste", "His taste", (), modules=("taste",), packs=("food",)),
-    Component("study", "Study plan and calendar", (), modules=("calendar",), packs=("study",)),
+    Component("workout", "Workouts", (), modules=("workout",), packs=("health",), used=_trained),
+    Component("meals", "Meals", (), modules=("meals",), packs=("food",), loops=("meal sorter",), used=_rows("meals")),
+    Component("groceries", "Shopping list", (), modules=("groceries",), packs=("food",), used=_rows("groceries")),
+    Component("taste", "His taste", (), modules=("taste",), packs=("food",), used=_rows("tastes")),
+    Component("study", "Study plan and calendar", (), modules=("calendar",), packs=("study",),
+              used=_rows("calendar_entries", "study_plans")),
 )
 BY_ID = {c.id: c for c in COMPONENTS}
 
@@ -364,6 +385,43 @@ def on(cid):
     return bool(found and found["on"])
 
 
+def shown(cid):
+    """Whether the app has a place for it: on, and for one that needs no setup also used once, or
+    switched on by hand."""
+    comp = BY_ID.get(cid)
+    if comp is None or not on(cid):
+        return False
+    if comp.used is None or str(_settings_get(f"components.{cid}") or "").strip().lower() in ON:
+        return True
+    try:
+        return bool(comp.used())
+    except Exception:
+        return True
+
+
+def showing():
+    """The ids with a place in the app. The main hub keeps the list in its database, and a standby
+    answers from the copy it mirrors, since a box without himalaya still holds his mail."""
+    from . import settings, standby
+
+    kept = str(_settings_get(SHOWN_KEY) or "")
+    if standby.is_standby():
+        if kept:
+            return kept.split(",")
+        return [comp.id for comp in COMPONENTS if shown(comp.id)]
+    found = [comp.id for comp in COMPONENTS if shown(comp.id)]
+    if ",".join(found) != kept:
+        settings.set_setting(SHOWN_KEY, ",".join(found))
+    return found
+
+
+def room_shown(section, ids):
+    """A room shows while one of the components behind it is in ids. One with none behind it always shows."""
+    owners = {comp.id for panel in section.get("panels") or () for comp in _owners("modules", panel)}
+    owners.update(comp.id for comp in _owners("rooms", section["id"]))
+    return not owners or any(cid in ids for cid in owners)
+
+
 def active():
     return [cid for cid, found in states().items() if found["on"]]
 
@@ -412,7 +470,8 @@ def _module_of(tool):
 
 
 def listing(fresh=True):
-    return [states(fresh)[comp.id] for comp in COMPONENTS]
+    found = states(fresh)
+    return [found[comp.id] for comp in COMPONENTS]
 
 
 def report(rows=None):
