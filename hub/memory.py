@@ -135,7 +135,7 @@ def source_of(message):
         "role": message["role"],
         "who": WHO.get(message["role"], ""),
         "channel": channel,
-        "channel_label": CHANNEL.get(channel, ""),
+        "channel_label": CHANNEL.get(channel) or (f"In {channel.capitalize()}" if channel else ""),
         "section": section or None,
         "text": str(message.get("text") or "")[:QUOTE_CHARS],
     }

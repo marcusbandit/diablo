@@ -26,7 +26,7 @@ class Caldav:
 
     def __init__(self, user="alex@example.com", password="caldav-key-123", home="https://p01-caldav.example.com", mine=("alex@example.com",)):
         self.user, self.password, self.home, self.mine = user, password, home, mine
-        self.calendars, self.asked, self.down, self.status = {}, [], False, None
+        self.calendars, self.asked, self.down, self.status, self.tags = {}, [], False, None, {}
 
     def add(self, name, *events, color="", writes=True, holds="VEVENT", head=()):
         path = f"/8/calendars/{name.lower()}/"
@@ -57,7 +57,27 @@ class Caldav:
             asked = ElementTree.fromstring(body)
             assert asked.tag == f"{CAL}calendar-query" and re.fullmatch(r"\d{8}T\d{6}Z", next(asked.iter(f"{CAL}time-range")).get("start"))
             return self.many(*(ONE.format(at, f'<d:getetag>"1"</d:getetag><c:calendar-data>{escape(text)}</c:calendar-data>', "") for at, text in self.calendars[path]["files"].items()))
+        folder = f"{path.rpartition('/')[0]}/"
+        if folder in self.calendars and path.endswith(".ics"):
+            return self.file(request, self.calendars[folder]["files"], path)
         return httpx.Response(404)
+
+    def file(self, request, files, path):
+        tag = f'"{self.tags.get(path, 1)}"'
+        if request.method == "PUT" and request.headers.get("if-none-match") == "*" and path not in files:
+            files[path] = request.content.decode()
+            return httpx.Response(201)
+        if path not in files:
+            return httpx.Response(404)
+        if request.method == "GET":
+            return httpx.Response(200, text=files[path], headers={"etag": tag})
+        if request.headers.get("if-match", tag) != tag:
+            return httpx.Response(412)
+        if request.method == "DELETE":
+            del files[path]
+        else:
+            files[path], self.tags[path] = request.content.decode(), self.tags.get(path, 1) + 1
+        return httpx.Response(204)
 
     def listed(self, path, each):
         color = f"<a:calendar-color>{each['color']}</a:calendar-color>" if each["color"] else ""

@@ -138,10 +138,11 @@ def test_a_rest_ends_with_its_time_its_event_or_the_part():
 
 
 def test_every_loop_of_a_part_rests_where_it_can_be_stopped():
+    from hub.parts.chats import keeping
     from hub.parts.meals import mealsync
     from hub.parts.reminders import duereminders
 
-    through = {"Health Connect meals": mealsync.run, "due reminders": duereminders.every_tick}
+    through = {"Health Connect meals": mealsync.run, "slack line": keeping.keep, "due reminders": duereminders.every_tick}
     for part in parts.PARTS:
         for loop in part.loops:
             if loop.always:
