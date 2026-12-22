@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from hub import pointing, timeline
+from hub import pointing, timeline, tools
 
 SCREEN = {"x": 2560, "y": 0, "w": 1920, "h": 1080}
 DOC = Path(__file__).resolve().parent.parent / "docs" / "timeline.md"
@@ -197,7 +197,7 @@ class Tool(unittest.TestCase):
         self.mcp = mcp_server
 
     def test_it_is_listed(self):
-        tool = next(t for t in self.mcp.EXTRA if t["name"] == "show_timeline")
+        tool = tools.spec("show_timeline")
         self.assertEqual(tool["inputSchema"]["required"], ["items"])
         for words in ("one JSON document in one call", "card", "step", "bar", "label", "connector", "at (milliseconds"):
             self.assertIn(words, tool["description"])

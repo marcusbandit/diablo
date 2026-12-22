@@ -11,7 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import brains, charter, coach, db, jev, lockguard, mcp_server, packs, personas, rolling, t3link
+from hub import brains, charter, coach, db, jev, lockguard, mcp_server, packs, personas, rolling, t3link, tools
 from hub.modules import workout
 
 from test_rolling import RollingCase
@@ -141,8 +141,8 @@ class TestT3(unittest.TestCase):
 
 class TestHisOwnPull(unittest.TestCase):
     def test_load_pack_is_loaded_and_works_on_a_locked_desk(self):
-        self.assertIn("load_pack", mcp_server.ALWAYS_LOADED)
-        self.assertIn("load_pack", lockguard.SAFE_HOUSE)
+        self.assertIn("load_pack", tools.always_loaded())
+        self.assertTrue(lockguard.allowed("load_pack"))
 
     def test_it_reads_one_or_more(self):
         text = packs.tool({"names": ["food", "health"]})
@@ -319,7 +319,7 @@ class TestWithNoPackAtAll(unittest.TestCase):
     def test_their_tools_are_offered_and_the_coach_is_loaded(self):
         names = {tool["name"] for tool in mcp_server.tools()}
         self.assertLessEqual({"workout_log", "meal_log", "grocery_add", "japanese_coach"}, names)
-        self.assertIn("japanese_coach", mcp_server.ALWAYS_LOADED)
+        self.assertIn("japanese_coach", tools.always_loaded())
 
 
 REAL_SESSION = brains.ClaudeSession

@@ -11,7 +11,7 @@ the words change, so a run of file reads is one event.
 import itertools
 import time
 
-from . import events, personas
+from . import events, personas, tools
 
 MAX_AGE_S = 30 * 60
 
@@ -24,12 +24,7 @@ LAUNCH = {"t3_thread_launch", "create_threads", "delegate_task", "t3_thread_send
 WORDS = {
     "WebSearch": "searching the web", "WebFetch": "reading the web", "Read": "reading files",
     "Glob": "looking through files", "Grep": "searching files", "Write": "writing files", "Edit": "editing files",
-    "Task": "asking a helper", "Agent": "asking a helper", "ToolSearch": "finding a tool",
-    "hue_light": "the lights", "lights": "the lights", "room_camera": "the camera", "notify": "messaging you", "save_fact": "remembering",
-    "recall_facts": "remembering", "add_reminder": "setting a reminder", "list_reminders": "checking reminders",
-    "cancel_reminder": "cancelling a reminder", "update_reminder": "changing a reminder", "watch_t3_thread": "watching T3", "update_task": "updating a task",
-    "emit_object": "making a card", "ask_user": "asking you", "send_voice": "speaking",
-    "brain_search": "searching the vault", "brain_read": "reading the vault", "brain_log": "writing the vault",
+    "Task": "asking a helper", "Agent": "asking a helper", "ToolSearch": "finding a tool", "lights": "the lights",
 }
 
 
@@ -44,8 +39,9 @@ def words(label):
         return f"T3 on {host}" if host else "checking T3"
     if "mail" in name or "jorbis" in name:
         return "checking mail"
-    if name in WORDS:
-        return WORDS[name]
+    tool = tools.BY_NAME.get(name)
+    if (tool and tool.busy) or name in WORDS:
+        return tool.busy if tool else WORDS[name]
     plain = events.plain_step(label)
     if plain.startswith("ssh "):
         return f"on {plain[4:]}"

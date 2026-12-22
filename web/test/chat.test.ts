@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { readOutbox, stillOpen, writeOutbox, type Outgoing } from "../src/lib/outbox";
 import { moved, placeAt } from "../src/lib/lineup";
 import { pieces, spokenText } from "../src/lib/spoken";
-import { arrange, standing, unread } from "../src/lib/versions";
+import { arrange, standing, unread, unreadAgain, withAgain } from "../src/lib/versions";
 
 const m = (id: number, role: "user" | "assistant", text: string, meta: Record<string, unknown> = {}): Message => ({ id, role, text, ts: id, meta });
 const texts = (rows: ReturnType<typeof arrange>) => rows.map((r) => r.message.text);
@@ -87,6 +87,16 @@ test("lines on their way are kept over a reload, as not sent", () => {
   expect(kept.size).toBe(0);
   kept.set("diablo.outbox.home", "not json");
   expect(readOutbox("home", store)).toEqual([]);
+});
+
+test("a page back in the past shows the answer given again, though it was stored after the page's end", () => {
+  const page = [m(1, "user", "q"), m(2, "assistant", "a", { superseded_by: 40 }), m(3, "user", "next")];
+  expect(unreadAgain(page)).toEqual([40]);
+  const beyond = [m(41, "assistant", "a third", { regenerates: 40 }), m(40, "assistant", "a again", { regenerates: 2, superseded_by: 41 }), m(50, "assistant", "elsewhere", { regenerates: 30 })];
+  const all = withAgain(page, beyond);
+  expect(texts(arrange(standing(all), all, {}))).toEqual(["q", "a third", "next"]);
+  expect(unreadAgain(withAgain(page, beyond.slice(1)))).toEqual([41]);
+  expect(withAgain(page, [])).toBe(page);
 });
 
 test("a reply is read without its marks, code and tables", () => {

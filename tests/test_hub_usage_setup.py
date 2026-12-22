@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import db, devices, lockguard, server, settings, spendwatch, usage, usagesetup
+from hub import db, devices, lockguard, server, settings, spendwatch, tools, usage, usagesetup
 from hub.modules import usage as usage_module
 
 TOKEN = "test-token"
@@ -413,7 +413,7 @@ class TestVoice(SetupCase):
         self.assertIn("Cleared", usage_module.call("usage_set_left", {"service": "cartesia", "clear": True}))
         self.assertIn("Not set", usage_module.call("usage_set_left", {"service": "cartesia", "left": -2}))
         self.assertIn("read from Fish", usage_module.call("usage_set_left", {"service": "fish", "left": 12.5}))
-        self.assertIn("usage_set_left", usage_module.WRITES)
+        self.assertEqual(tools.refreshes("usage_set_left"), "usage")
 
     def test_it_is_refused_while_the_desktop_is_locked(self):
         self.assertFalse(lockguard.allowed("mcp__diablo__usage_set_left", {"service": "cartesia", "left": 1}))

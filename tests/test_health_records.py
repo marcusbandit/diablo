@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import agent, db, devices, events, fleetview, lockguard, mcp_server, modules, server, settings, standby
+from hub import agent, db, devices, events, fleetview, lockguard, mcp_server, modules, server, settings, standby, toolcall, tools
 from hub.modules import health, healthdata
 
 TOKEN = "test-token"
@@ -198,7 +198,7 @@ class TestStatus(RecordsCase):
         health.record(activity(), now=at(14, 6))
         self.put(night("n1"), rec("sleep", "nap", at(13), at(13, 40)), rec("weight", "w", at(7), kg=80.0))
         with mock.patch("time.time", return_value=at(14, 15)):
-            text = modules.call("health_status", {})
+            text = toolcall.run("health_status", {})
         lines = text.split("\n")
         self.assertTrue(lines[0].startswith("Today since 04:00"))
         self.assertIn("Last sleep: 7h 05m, 23:10 to 06:15 (ended 8h ago), deep 1h 20m, rem 1h 35m, plus a nap of 40m.", text)
@@ -335,15 +335,15 @@ class TestQuery(RecordsCase):
 
 class TestRegistration(unittest.TestCase):
     def test_health_query_is_a_harmless_house_tool(self):
-        self.assertIn("health_query", lockguard.SAFE_HOUSE)
-        self.assertIs(modules.owner("health_query"), health)
-        self.assertIn("health_query", events.PLAIN)
-        self.assertIn("health_query", [t["function"]["name"] for t in agent.TOOLS])
+        self.assertTrue(lockguard.allowed("health_query"))
+        self.assertEqual(tools.part_of("health_query"), "health")
+        self.assertTrue(tools.get("health_query").label)
+        self.assertIn("health_query", tools.names("api"))
         self.assertIn("health_query", [t["name"] for t in mcp_server.tools()])
 
     def test_phone_status_takes_detail(self):
-        schema = next(t["function"] for t in agent.TOOLS if t["function"]["name"] == "phone_status")
-        self.assertIn("detail", schema["parameters"]["properties"])
+        schema = tools.spec("phone_status")
+        self.assertIn("detail", schema["inputSchema"]["properties"])
 
 
 class RecordsApi(unittest.TestCase):

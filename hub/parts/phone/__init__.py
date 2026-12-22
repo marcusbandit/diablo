@@ -1,4 +1,5 @@
 from ...part import Loop, Part, Row, setting
+from .tools import TOOLS
 
 PART = Part(
     id="phone",
@@ -8,7 +9,7 @@ PART = Part(
         setting("phone.received", "a phone whose Diablo app has checked in"),
     ),
     modules=("phone",),
-    tools=("phone_status",),
+    tools=TOOLS,
     packs=("phone",),
     loops=(Loop("bedtime"), Loop("wake-up")),
     doc="docs/phone.md",

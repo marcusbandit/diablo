@@ -1,4 +1,5 @@
 from ...part import Part, folder
+from .tools import TOOLS
 
 PART = Part(
     id="vault",
@@ -7,5 +8,5 @@ PART = Part(
     needs=(
         folder("DIABLO_BRAIN", "~/Obsidian/Agent"),
     ),
-    tools=("brain_search", "brain_read", "brain_log"),
+    tools=TOOLS,
 )

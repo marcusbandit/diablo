@@ -16,7 +16,6 @@ log = logging.getLogger(__name__)
 
 ID = "purchase"
 TITLE = "Purchases"
-WRITES = ("purchase_confirm",)
 CACHES = ()
 DEFAULT_PROVIDER = "ubereats"
 QUANTITY_MAX = 5
@@ -98,9 +97,6 @@ TOOLS = owner.fill_all([
 ])
 
 
-TOOL_NAMES = frozenset(tool["name"] for tool in TOOLS)
-
-
 def _asker(conv):
     def ask(card, ttl_s):
         from ... import questions
@@ -155,3 +151,7 @@ async def run(every=flow.TRACK_EVERY_S):
         except Exception:
             log.exception("purchase tracking failed")
         await asyncio.sleep(every)
+
+
+def call_tool(name, arguments, ctx):
+    return call(name, arguments, ask=ctx.ask_card, save_task=ctx.save_task, conv=ctx.conv)

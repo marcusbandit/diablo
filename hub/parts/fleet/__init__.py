@@ -1,5 +1,6 @@
 from ... import fleet
 from ...part import Part, check, program
+from .tools import TOOLS
 
 PART = Part(
     id="fleet",
@@ -9,7 +10,7 @@ PART = Part(
         check("fleet", fleet.others, "another machine in DIABLO_FLEET"),
         program("ssh"),
     ),
-    tools=("fleet_run", "fleet_fetch", "fleet_put"),
+    tools=TOOLS,
     packs=("fleet",),
     doc="docs/components.md",
 )
