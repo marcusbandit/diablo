@@ -204,6 +204,10 @@ body {
 
 .nav-link:hover,
 .sectionlink:hover,
+.sidelink.offer {
+  color: var(--nod-accent);
+}
+
 .sidelink:hover {
   background: var(--hover);
   color: var(--nod-ink);

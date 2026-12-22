@@ -83,6 +83,7 @@ TEXT = {
     "network.alias": "SSH name other machines use to reach this one",
     "network.bind": "Address for the hub to listen on",
     "network.hub_url": "Hub URL",
+    "network.https_url": "HTTPS URL of this hub, if it has one",
     "network.standby_url": "Standby hub URL",
     "network.other.hub": "SSH name of the hub, if it is another machine",
     "network.other.standby": "SSH name of the standby hub, if you have one",

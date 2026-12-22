@@ -109,7 +109,7 @@ export class Hub {
     return this.request("GET", `/v1/pair/status?code=${encodeURIComponent(code)}`);
   }
 
-  whoami(): Promise<{ master: boolean; device: { id: number; name: string } | null; hub: string }> {
+  whoami(): Promise<{ master: boolean; device: { id: number; name: string } | null; hub: string; https?: string }> {
     return this.request("GET", "/v1/whoami");
   }
 

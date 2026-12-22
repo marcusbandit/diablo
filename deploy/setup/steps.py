@@ -129,6 +129,16 @@ def discover(system):
     return found
 
 
+def door_url(system):
+    """The https address of the tailnet door on this box (deploy/door-up.sh), or "" when there is none."""
+    ran = system.run(["tailscale", f"--socket={Path.home()}/.local/state/diablo-door/tailscaled.sock", "status", "--json"], timeout=5)
+    try:
+        name = json.loads(ran.out)["Self"]["DNSName"].strip(".")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return ""
+    return f"https://{name}" if ran.ok and name else ""
+
+
 def network(ctx):
     ui, env, system = ctx.ui, ctx.env, ctx.sys
     found = discover(system)
@@ -161,6 +171,7 @@ def network(ctx):
             if role == "hub":
                 ctx.ask_key("DIABLO_HUB_URL", discovered=f"http://{near}:{HUB_PORT}" if near else "",
                             label=t("network.hub_url"))
+                ctx.ask_key("DIABLO_HTTPS_URL", discovered=door_url(system), label=t("network.https_url"))
             elif role == "standby":
                 ctx.ask_key("DIABLO_STANDBY_URL", discovered=f"http://{near}:{HUB_PORT}" if near else "",
                             label=t("network.standby_url"))

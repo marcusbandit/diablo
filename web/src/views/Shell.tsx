@@ -4,8 +4,10 @@ import { answerable } from "../lib/asks";
 import { errorText, useHub, useHubEvents, type Link } from "../lib/hub";
 import { roomsKept, roomsShown, wakesRoom } from "../lib/rooms";
 import { parseRoute, routeHash, type Route } from "../lib/route";
+import { hubAnswers, secureAddress } from "../lib/secure";
 import { applyTheme, readSidebarCollapsed, readTheme, writeSidebarCollapsed, type Theme } from "../lib/theme";
 import { useToast } from "../lib/toast";
+import { WORDS } from "../lib/words";
 import { Brand } from "../ui/Brand";
 import { Icon } from "../ui/Icon";
 import { Approvals } from "./Approvals";
@@ -66,6 +68,7 @@ export function Shell() {
   const [collapsed, setCollapsed] = useState(() => readSidebarCollapsed());
   const [theme, setTheme] = useState<Theme>(() => readTheme());
   const [hubName, setHubName] = useState("");
+  const [https, setHttps] = useState("");
   const [brain, setBrain] = useState<BrainInfo | null>(null);
   const [pendingCount, setPendingCount] = useState(0);
   const [activeTasks, setActiveTasks] = useState(0);
@@ -119,6 +122,18 @@ export function Shell() {
     loadSections(true);
     loadBrain();
   }, [link, loadSections, loadBrain]);
+
+  useEffect(() => {
+    if (window.isSecureContext || link !== "live") return;
+    let left = false;
+    hub.whoami().then(async ({ https: at }) => {
+      const answers = !!at && (await hubAnswers(at));
+      if (!left) setHttps(answers ? at : "");
+    }, () => {});
+    return () => {
+      left = true;
+    };
+  }, [hub, link]);
 
   const openId = route.view === "section" ? route.id : null;
 
@@ -231,6 +246,7 @@ export function Shell() {
   if (route.view === "artifact")
     return <ArtifactAlone key={route.id} id={route.id} version={route.version ?? null} section={route.section ?? MAIN} onLeave={() => goSection(MAIN)} />;
 
+  const secure = secureAddress(window.isSecureContext, https, window.location.pathname + routeHash(route));
   const palette = { hub, go, route, rooms, sections: sections ?? [], parts, toast, theme, toggleTheme, toggleSidebar: toggleCollapse, notifications };
 
   return (
@@ -359,6 +375,12 @@ export function Shell() {
         </ul>
 
         <div className="sidefoot">
+          {secure ? (
+            <a href={secure} className="sidelink offer" title={WORDS.secure.open}>
+              <Icon name="lock" size={16} />
+              <span className="nav-label">{WORDS.secure.open}</span>
+            </a>
+          ) : null}
           <a href={routeHash({ view: "settings" })} className={`sidelink ${route.view === "settings" ? "on" : ""}`} title="Settings">
             <Icon name="settings" size={16} />
             <span className="nav-label">Settings</span>
