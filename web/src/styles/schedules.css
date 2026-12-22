@@ -176,6 +176,10 @@
   white-space: nowrap;
 }
 
+.plan-run-because {
+  color: var(--ink);
+}
+
 .plan-run-whole {
   display: flex;
   flex-direction: column;
@@ -317,6 +321,32 @@
   resize: vertical;
 }
 
+.plan-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.plan-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--nod-radius-full);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 13.5px;
+  text-align: left;
+}
+
+.plan-chip.on {
+  border-color: transparent;
+  background: var(--ink);
+  color: var(--bg);
+}
+
 .plan-select {
   position: relative;
   display: block;
@@ -367,6 +397,10 @@
 
 .plan-problem {
   flex: 1;
+}
+
+.toggle.plan-look-changed {
+  grid-column: 1 / -1;
 }
 
 .toggle.plan-notify {

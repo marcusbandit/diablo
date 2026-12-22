@@ -70,7 +70,7 @@ import threading
 import time
 from pathlib import Path
 
-from ... import clock, deskbox, localenv, loops, origin as origins, owner, parts, personas, settings, snooze
+from ... import clock, deskbox, happened, localenv, loops, origin as origins, owner, parts, personas, settings, snooze
 from . import choices, proactive, t3ask, waiting
 from .deskcards import CONV, KIND, OFFER_TTL_S, TOKEN_RE, pick_choice, plain, reply_choice as yes_or_no, short
 
@@ -98,6 +98,7 @@ REPOS_MAX = 8
 FAILED = ("failure", "timed_out", "startup_failure")
 GITHUB_API = "https://api.github.com"
 GITHUB_TIMEOUT_S = 15
+GITHUB_KINDS = ("github.build", "github.review", "github.issue")
 RETRY_S = 120
 
 LINES = {
@@ -739,9 +740,9 @@ def own_ci(event):
 
 
 def github_events(me, get, now, own=()):
-    """What on GitHub is worth a line right now, as {"key", "line"}: review requests from a person,
+    """What on GitHub is worth a line right now, as {"key", "line", "event"}, event being it as something that happened: review requests from a person,
     issues a stranger opened on his repos, and the newest run of a workflow on a repo's default branch
-    when it failed, except in Diablo's own repo. get(path, params) returns the decoded JSON or raises.
+    when it failed, except in Diablo's own repo. A fork's branch can have that name too, and its runs count for nothing. get(path, params) returns the decoded JSON or raises.
     Pull requests otherwise, bots and his own doing never count."""
     own_repo = localenv.own_repo().lower()
     mine = {me.lower(), *(login.lower() for login in own)}
@@ -752,7 +753,8 @@ def github_events(me, get, now, own=()):
         if is_bot(user) or str(user.get("login") or "").lower() in mine:
             continue
         out.append({"key": f"review:{item.get('html_url')}", "line": LINES["review"].format(
-            who=user.get("login") or "someone", repo=repo_of_url(item.get("repository_url")), title=short(item.get("title")))})
+            who=user.get("login") or "someone", repo=repo_of_url(item.get("repository_url")), title=short(item.get("title"))),
+            "event": opened("github.review", item, user)})
     since = dt.datetime.fromtimestamp(now - 2 * 86400, dt.timezone.utc).strftime("%Y-%m-%d")
     found = get("/search/issues", {"q": f"is:issue user:{me} -author:{me} created:>={since}", "per_page": 20})
     for item in (found or {}).get("items") or []:
@@ -760,7 +762,8 @@ def github_events(me, get, now, own=()):
         if is_bot(user) or str(user.get("login") or "").lower() in mine:
             continue
         out.append({"key": f"issue:{item.get('html_url')}", "line": LINES["issue"].format(
-            who=user.get("login") or "someone", repo=repo_of_url(item.get("repository_url")), title=short(item.get("title")))})
+            who=user.get("login") or "someone", repo=repo_of_url(item.get("repository_url")), title=short(item.get("title"))),
+            "event": opened("github.issue", item, user)})
     repos = get("/user/repos", {"affiliation": "owner", "sort": "pushed", "per_page": 20}) or []
     recent = [repo for repo in repos if isinstance(repo, dict) and not repo.get("fork") and not repo.get("archived")
               and now - watch_time(repo.get("pushed_at")) <= REPOS_PUSHED_S][:REPOS_MAX]
@@ -771,13 +774,28 @@ def github_events(me, get, now, own=()):
         runs = (get(f"/repos/{repo['full_name']}/actions/runs", {"branch": branch, "per_page": 20}) or {}).get("workflow_runs") or []
         newest = {}
         for run in runs:
+            of = str((run.get("head_repository") or {}).get("full_name") or "")
+            if of.lower() != repo["full_name"].lower():
+                continue
             if run.get("status") == "completed" and run.get("workflow_id") not in newest:
                 newest[run.get("workflow_id")] = run
         for run in newest.values():
             if run.get("conclusion") in FAILED and now - watch_time(run.get("updated_at")) <= CI_FRESH_S:
                 out.append({"key": f"ci:{run.get('id')}", "line": LINES["ci"].format(
-                    workflow=short(run.get("name") or "CI", 40), branch=branch, repo=repo_name(repo["full_name"]))})
+                    workflow=short(run.get("name") or "CI", 40), branch=branch, repo=repo_name(repo["full_name"])),
+                    "event": happened.Event(
+                        "github.build", key=f"ci:{run.get('id')}", title=f"{run.get('name') or 'CI'} failed on {branch} in {repo['full_name']}",
+                        text=f"Run: {run.get('html_url')}\nCommit: {run.get('head_sha')}", at=watch_time(run.get("updated_at")),
+                        fields={"repo": repo["full_name"], "workflow": run.get("name")}, about=f"{repo['full_name']} {run.get('workflow_id')}")})
     return out
+
+
+def opened(kind, item, user):
+    """A pull request or an issue somebody opened, as something that happened (hub/happened.py). GitHub vouches for who it is from."""
+    url, repo = str(item.get("html_url") or ""), str(item.get("repository_url") or "").partition("/repos/")[2]
+    return happened.Event(kind, key=url, title=f"{user.get('login') or 'Someone'} in {repo}: {item.get('title')}",
+                          text=f"{url}\n\n{str(item.get('body') or '')[:4000]}", at=watch_time(item.get("created_at")) if kind == "github.issue" else 0,
+                          fields={"from": user.get("login"), "repo": repo, "title": item.get("title")}, about=url, proven=True)
 
 
 def watch_time(value):
@@ -1025,6 +1043,7 @@ class Loop:
         self.creatine_looked = 0.0
         self.active_looked = 0.0
         self.eyes = deskbox.Desk()
+        self.untold = []
 
     def poll_github(self, cfg, now):
         """Reads GitHub when a look is due, outside the state lock, and queues what is new."""
@@ -1043,18 +1062,26 @@ class Loop:
         def merged(state):
             state["github"]["polled_at"] = now
             if events is not None:
-                self.merge_github(state["github"], events, now)
+                self.untold += self.merge_github(state["github"], events, now)
 
         update(merged, self.path)
+
+    async def tell(self):
+        """Tells of what a look at GitHub found as things that happened, on the hub's own loop, until each is taken in."""
+        found, self.untold = self.untold, []
+        for event in found:
+            if not await happened.tell(event):
+                self.untold.append(event)
 
     @staticmethod
     def merge_github(record, events, now):
         seen = set(record["seen"])
         fresh = [event for event in events if event["key"] not in seen]
-        if record.get("seeded"):
-            record["queue"] += [dict(event, at=now) for event in fresh]
+        new = fresh if record.get("seeded") else []
+        record["queue"] += [{"key": event["key"], "line": event["line"], "at": now} for event in new]
         record["seeded"] = True
         record["seen"] = (record["seen"] + [event["key"] for event in fresh])[-SEEN_KEPT:]
+        return [event["event"] for event in new if event.get("event")]
 
     def candidates(self, state, cfg, now):
         """The check-ins that could be said now, most pressing first: (kind, item)."""
@@ -1177,7 +1204,7 @@ class Loop:
         work = {}
         ready = waiting.look(now)
 
-        if cfg["github"]:
+        if cfg["github"] or any(map(happened.waited_for, GITHUB_KINDS)):
             self.poll_github(cfg, now)
 
         def gather(state):
@@ -1429,5 +1456,6 @@ async def run():
             await asyncio.to_thread(_loop.tick)
         except Exception:
             logger.exception("check-in look failed")
+        await _loop.tell()
         if not await loops.rest(TICK_S):
             return

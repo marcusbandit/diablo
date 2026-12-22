@@ -946,13 +946,15 @@ A text that hub/skillbook.py refuses is a 400 with the reason in plain words.
 Diablo's own browser (docs/browser.md, hub/parts/browser). Every change answers with the whole of it and publishes
 `{"kind": "browser"}`. A refusal has its reason in plain words. No answer holds the browser's key.
 
-- `GET /v1/browser` answers `{state, step, steps, problem, box, boxes, on, pages}`. `state` is `new`, `working` or `ready`,
+- `GET /v1/browser` answers `{state, step, steps, problem, box, boxes, on, pages, done}`. `state` is `new`, `working` or `ready`,
   `step` what the setup does now, one of `steps`, `problem` why the last one failed, `boxes` the machines it can run on, and
-  `pages` the last twenty he opened, `{id, at, site, title}`.
+  `pages` the last twenty he opened, `{id, at, site, title}`, and `done` the last twenty steps taken after a yes, `{id, at, site, what}`.
 - `POST /v1/browser/setup` with `{box}` starts setting it up there and answers at once, or 409 when that is under way.
   Paired devices only.
 - `PUT /v1/browser/use` with `{on}` switches it. On is for paired devices only.
 - `POST /v1/browser/stop` closes it now, with every page in it.
+- `POST /v1/browser/open` with `{address, conv, guard, turn, persona}` and `POST /v1/browser/act` with `{steps, ...}` are browser_open and
+  browser_act of a session, whose tools run beside the hub. Both answer `{text}`, and a step that needs a yes puts its card in `conv`.
 
 ## Calendars
 
@@ -962,6 +964,8 @@ standby. No answer holds a password or a secret address.
 
 - `GET /v1/calendars` answers `{"accounts": [{id, kind, name, user, problem, signed_out, checked, fixed, calendars: [{id, name,
   color, shown, writes}]}]}`. `problem` says in words why it could not be read last time; `fixed` is the one set in local.env.
+- `GET /v1/calendars/agenda?days=` answers `{today, entries: [{kind, title, day, until, at, end, source, color, note, unconfirmed}]}` from today on, up to
+  62 days, seven when left out. His exams and deadlines are in it with an empty `source`, and a thing in two of them is there once.
 - `POST /v1/calendars` with `{kind: "caldav", address, user, password, name?}` or `{kind: "ics", address, name?}` reads it and keeps
   it once it answered. Paired devices only.
 - `DELETE /v1/calendars/{id}` lets it go with its copy and its key. Paired devices only.
@@ -1007,14 +1011,14 @@ No answer holds a key.
 
 The apps he can write to Diablo in (docs/chats.md). No answer holds a key.
 
-- `GET /v1/chatapps` answers `{"apps": [{id, name, can, costs, steps, state, problem, bot, link, owned, owner, since, code_until, delivery, can_leave}]}`.
+- `GET /v1/chatapps` answers `{"apps": [{id, name, can, costs, steps, state, problem, bot, link, owned, owner, since, code_until, pairs, scan, delivery, can_leave}]}`.
   `state` is `off`, `starting`, `on` or `problem`, with the reason in `problem`. `owned` says whether it is known which account
   there is his, `since` from when, and `code_until` when the code that waits for him ends, or 0. `steps` are `{do, link, copy, fields: [{key, label}]}`.
 - `POST /v1/chatapps/{id} {"values": {key: typed}}` tries what he typed and keeps it only when the app takes it; a 400 says why not.
 - `POST /v1/chatapps/{id}/check {"values": {key: typed}}` tries what he typed so far and keeps nothing. It answers `{"steps"}`, as they are
   from there on, or a 400 with why not.
 - `POST /v1/chatapps/{id}/code` answers `{"code", "until"}`, good for ten minutes and one use, while the line is open.
-- `DELETE /v1/chatapps/{id}` forgets the keys and whose account it was.
+- `DELETE /v1/chatapps/{id}` forgets the keys and whose account it was. Its answer and that of the set up also have `left`, what he still has to do in the app himself.
 
 The writes want a device he paired: the hub's own token gets a 403.
 
@@ -1091,7 +1095,7 @@ tasks, `{id, kind, title, text, due, repeat}`, for the parts of the hub that are
 repeating ones of his own.
 
 A run is `{id, schedule, kind, title, state, error, due, started, finished, attempt, next_try, late, manual, missed, lands,
-message, reply}`, times in Unix seconds, `reply` cut to one line and `message` the id of the answer in his room.
+message, because, reply}`, times in Unix seconds, `reply` cut to one line and `message` the id of the answer in his room.
 
 | state | what it means |
 |---|---|
@@ -1134,6 +1138,31 @@ he has said nothing else and was asked nothing else since. A yes that waited in 
 yes there counts the same. A second change to one schedule joins the first on one card. A line in the room says what was set. A schedule that changed after its card went up is
 left as it is, and a card tapped while the service is away answers 503 and waits on. A new time, name or option, a
 pause, a run now and a delete are done at once.
+
+## Standing orders
+
+Work Diablo starts by himself when something happens (docs/orders.md). Their runs are runs as above, with `kind` `order`,
+`schedule` the order's number below zero, and `because`, what happened, in one line. The event `schedules` covers them too.
+
+`GET /v1/orders` answers `{"orders", "triggers", "may", "reads", "looks", "writable"}`; 404 on a hub without them. An order is
+
+    {id, title, text, kind, filters, only_if, look, may, cap, model, effort, lands, notify, status, created, when, may_words, there, newest, today, looks, last}
+
+`when` and `may_words` are it in words, `there` is false while the part that tells of its trigger is off, `newest` is the
+latest thing it fits, and `today` counts its runs. A trigger is `{kind, title, what, who, fields: [{name, label, options}]}`,
+and the `may` of the list is what an order can be given, `[{do, title}]`.
+
+`look` is `{tool, arguments, every, key, changed}` for the kind `connection.poll` and `{}` for others, and `looks` of such an order
+`{count, cap, at, error}` of today, else null. The `looks` of the list is what one can look at: `{least, tools: [{tool, title, inputs, required}]}`.
+
+- `POST /v1/orders {"text", "kind", "title"?, "filters"?, "only_if"?, "look"?, "may"?, "cap"?, "model"?, "effort"?, "lands"?, "notify"?}`
+  adds one and `PATCH /v1/orders/{id}` changes any of it. 400 says what does not fit. A grant is `{"do", "to"}`: `to` is an address or
+  `sender` for `send_mail`, a project for `start_work`, or empty for the one the event is about.
+- `POST /v1/orders/{id}/pause`, `/resume` and `/try`, and `DELETE /v1/orders/{id}`. A try runs it at once on `newest`; 409 when there is none.
+- `GET /v1/orders/{id}/runs?before=&limit=` is its history.
+- With the hub token, an order that may send a mail or start work cannot be added, changed, resumed or tried: 403. That takes a device that counts as his, and one he has not approved yet gets the same 403.
+- `POST /v1/orders/propose`, for the hub token alone, puts a new order or a change up as a card.
+- `POST /v1/orders/mcp` is for the runs themselves, each with a key of its own. Anyone else gets a 404.
 
 ## Messages he sends on his own
 

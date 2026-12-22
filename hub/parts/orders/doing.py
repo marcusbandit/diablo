@@ -1,0 +1,110 @@
+"""Does what a standing order does: a tool of the hub, a mail, work in a project. Each is written down before it is done, so a
+run taken up again after a restart does none of them twice."""
+
+import hashlib
+import json
+
+from ... import components, models, parts, toolcall, tools
+from . import authority, store
+from .words import DOING
+
+TITLE_CHARS = 80
+
+
+class Undone(Exception):
+    """It was not done, in words for the one who asked."""
+
+
+def digest(do, arguments):
+    return hashlib.sha256(json.dumps([do, arguments], sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:24]
+
+
+def spec(name):
+    """A tool of the hub as a run is offered it, without what a run may not ask of it."""
+    found, left_out = tools.BY_NAME[name].spec(), authority.LEFT_OUT.get(name, ())
+    schema = found.get("inputSchema") or {"type": "object", "properties": {}}
+    kept = {key: value for key, value in (schema.get("properties") or {}).items() if key not in left_out}
+    return {"name": name, "description": found.get("description") or "", "inputSchema": {**schema, "properties": kept}}
+
+
+def trimmed(name, arguments):
+    known = spec(name)["inputSchema"]["properties"]
+    return {key: value for key, value in arguments.items() if key in known}
+
+
+def hub_tool(name, arguments, order):
+    conv = f"order-{order['id']}"
+    return str(toolcall.run(name, trimmed(name, arguments), toolcall.Call(conv=conv, guard=conv)))
+
+
+def act(name, arguments, order, event, run):
+    """One of ACTS. The same one with the same arguments happens once a run."""
+    mark = digest(name, arguments)
+    if not store.claim(order, run, name, event, mark):
+        return DOING["again"]
+    return hub_tool(name, arguments, order)
+
+
+def mail(arguments):
+    """The mail as it would go out: {account, address, subject, text, reply_to, answers}. Raises Undone."""
+    box = parts.other("mail", "mailtools")
+    if box is None or not components.tool_on("mail_send"):
+        raise Undone(DOING["no_mail"])
+    try:
+        found = box.drafted({key: arguments.get(key) for key in ("to", "subject", "text", "reply_to", "account") if arguments.get(key)})
+    except Exception as error:
+        raise Undone(str(error)) from None
+    return {"account": found["account"], "address": found["address"], "subject": found["subject"], "text": found["text"],
+            "reply_to": str(arguments.get("reply_to") or ""), "answers": (found["headers"] or {}).get("message-id", "")}
+
+
+def send(draft, order, event, run, yes):
+    """Sends it. `yes` names the one yes it goes out on, so it never goes twice."""
+    if not store.claim(order, run, authority.SEND, event, yes):
+        raise Undone(DOING["again"])
+    box = parts.other("mail", "mailtools")
+    try:
+        box.send({"account": draft["account"], "to": draft["address"], "subject": draft["subject"], "text": draft["text"],
+                  "reply_to": draft["reply_to"]}, yes={"id": yes}, sent=lambda made: store.made(order, run, authority.SEND, event, made))
+    except Exception as error:
+        raise Undone(str(error)) from None
+    return DOING["sent"].format(to=draft["address"])
+
+
+def start(project, title, order, event, run, yes):
+    """Starts work in a project of his. What it is told is his own sentence, and what happened as data."""
+    if not store.claim(order, run, authority.START, event, yes):
+        raise Undone(DOING["again"])
+    options = order["options"]
+    model = {"instanceId": "claudeAgent", "model": models.current(options.get("model") or models.OPUS),
+             "options": [{"id": "effort", "value": options.get("effort") or "high"}]}
+    made = None
+    for begin in parts.hooks("start thread"):
+        try:
+            made = begin(name_of(project), " ".join(str(title or order["title"]).split())[:TITLE_CHARS], brief(order, event), model, key=yes, kind="partner")
+        except Exception as error:
+            raise Undone(str(error)) from None
+    if not made:
+        store.release(run, authority.START, yes)
+        raise Undone(DOING["no_project"].format(project=project))
+    store.made(order, run, authority.START, event, made["thread"])
+    return DOING["started"].format(project=project)
+
+
+def name_of(project):
+    """A project as T3 is asked for it: the last word of owner/name, letters and digits only."""
+    return "".join(letter for letter in str(project).rstrip("/").rpartition("/")[2].lower() if letter in "abcdefghijklmnopqrstuvwxyz0123456789")
+
+
+def brief(order, event):
+    return DOING["brief"].format(text=order["text"], event=fenced(event_text(event), digest(event["key"], order["id"])))
+
+
+def event_text(event):
+    lines = [event["title"], *(f"{name}: {value}" for name, value in event["fields"].items())]
+    return "\n".join(lines) + (f"\n\n{event['text']}" if event["text"] else "")
+
+
+def fenced(text, mark):
+    """Somebody else's words between two lines nobody can guess."""
+    return f"{mark}\n{text}\n{mark}"

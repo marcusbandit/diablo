@@ -9,6 +9,7 @@ from .words import said
 KEYS = "browser"
 HEADER = "X-Browser-Key"
 CONNECT_S, ANSWER_S = 6, 75
+UNSURE = ("crashed", "slow", "stopped")
 
 
 class Problem(Exception):
@@ -16,7 +17,7 @@ class Problem(Exception):
 
     def __init__(self, code, detail=""):
         super().__init__(code)
-        self.code, self.detail = code, detail
+        self.code, self.detail, self.done = code, detail, 0
 
     def __str__(self):
         return said(self.code, box(), self.detail)
@@ -42,6 +43,23 @@ def paired():
 
 def ready():
     return paired() and settings.is_on(settings.get("browser.use"))
+
+
+def listed(name):
+    """A setting that names sites, as hosts: example.com, shop.example.org."""
+    words = str(settings.get(name) or "").replace(",", " ").split()
+    return [host for each in words if (host := each.lower().partition("://")[2 if "://" in each else 0].partition("/")[0].removeprefix("www.").strip("."))]
+
+
+def sites():
+    return {"only": listed("browser.only"), "never": listed("browser.never")}
+
+
+def minutes():
+    try:
+        return max(float(settings.get("browser.minutes") or 10), 1)
+    except (TypeError, ValueError):
+        return 10
 
 
 def ask(path, body=None, wait=ANSWER_S, transport=None, at=None):

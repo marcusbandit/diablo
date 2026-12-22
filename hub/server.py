@@ -2219,8 +2219,8 @@ def write_setting(key: str, body: SettingIn, caller: dict = Depends(require_toke
     if character.protected(key):
         raise HTTPException(status_code=403, detail="his character changes only on the Character page")
     master = bool(caller.get("master"))
-    if master and parts.his_only(key, body.value):
-        raise HTTPException(status_code=403, detail="only a paired device changes this setting")
+    if not devices.his(caller) and parts.his_only(key, body.value):
+        raise HTTPException(status_code=403, detail="only a device he approved changes this setting")
     if not master and app_settings.machine_only(key):
         raise HTTPException(status_code=403, detail="only the machine token changes this address")
     if app_settings.held(key) and not devices.his(caller):
