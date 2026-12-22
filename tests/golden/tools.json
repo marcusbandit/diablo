@@ -3071,11 +3071,11 @@
      },
      "multi_select": {
       "type": "boolean",
-      "description": "true when he may pick more than one"
+      "description": "he may pick more than one"
      },
      "allow_text": {
       "type": "boolean",
-      "description": "false when only the options make sense; by default he may also answer in his own words"
+      "description": "false when only the options make sense, else he may use his own words"
      },
      "harmless": {
       "type": "boolean",
@@ -3083,11 +3083,11 @@
      },
      "money": {
       "type": "boolean",
-      "description": "true when his yes spends money; he can then answer only in his own app, not in a chat app"
+      "description": "his yes spends money"
      },
      "moot_after_min": {
       "type": "integer",
-      "description": "only when the answer stops mattering by itself, like what time to wake him: minutes until then. The question leaves him then"
+      "description": "only when the answer stops mattering by itself, like what time to wake him: minutes until then"
      },
      "approval": {
       "type": "object",
