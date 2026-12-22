@@ -852,6 +852,9 @@ Pages, documents, drawings, charts, tables and code Diablo made and the owner ke
 - `POST /v1/artifacts/tool {"name", "arguments", "conv", "turn", "persona"}` runs one of the brain's tools and answers
   `{"text"}`, for hub/mcp_server.py.
 
+- `POST /v1/artifacts/take {"artifact"}` takes one in from a standby with all its versions and answers
+  `{"id", "versions": {number there: number here}}` (docs/standby.md).
+
 An unknown id or version is a 404.
 
 ## Scheduled tasks

@@ -41,10 +41,10 @@ queue.
 ## Failback
 
 Draining waits for running turns, closes the brain sessions, and posts every message from the
-watermark up, every new fact, the section list and every artifact it changed (docs/artifacts.md) to `POST /v1/standby/replay` on the primary. The
+watermark up, every new fact and the section list to `POST /v1/standby/replay` on the primary. The
 primary keeps the ids and times, skips rows it already has, stores a clashing id under a new one,
 merges sections newest edit wins, raises the usual message events, and leaves each changed
-conversation a handover note saying what the standby said. Only then does the standby take a
+conversation a handover note saying what the standby said. The artifacts it changed go first, one by one (docs/artifacts.md). Only then does the standby take a
 fresh snapshot and go back to mirror. A failed replay stays in draining and retries on the
 next probe; if the primary goes down again the standby goes active with the same queue.
 

@@ -451,7 +451,6 @@ class ReplayIn(BaseModel):
     messages: list[dict] = []
     facts: list[dict] = []
     sections: list[dict] = []
-    artifacts: list[dict] = []
 
 
 class UsageIn(BaseModel):
@@ -852,11 +851,10 @@ def standby_replay(body: ReplayIn, _: None = Depends(require_token)):
         raise HTTPException(status_code=400, detail=str(error))
     stored = db.replay(messages, facts)
     standby.leave_handover(stored, body.host.strip() or "the standby")
-    kept = artifacts.merge(body.artifacts)
     if merged is not None:
         publish({"kind": "sections"})
     logger.warning("replayed %d messages and %d facts from %s", len(stored), len(facts), body.host)
-    return {"messages": len(stored), "facts": len(facts), "artifacts": kept}
+    return {"messages": len(stored), "facts": len(facts)}
 
 
 @app.post("/v1/pair/code")
@@ -2899,7 +2897,7 @@ async def chat_completions(request: Request, caller: dict = Depends(require_api_
                 {"workspace": ws_id, "chat": chat_id, "device": device, "origin": origin, "guard_conv": conv},
             )
             asked = questions.claim(conv, started)
-            reply, objects, did = questions.put(cues.read(reply), asked), list(objects) + asked, ""
+            reply, objects, did = questions.put(cues.read(reply), asked), list(objects) + asked + artifacts.claim(conv, started), ""
         else:
             where = devices.origin_for(caller, "web")
             if device and device != (caller.get("device") or {}).get("name"):

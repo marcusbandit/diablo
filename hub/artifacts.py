@@ -18,6 +18,7 @@ import contextlib
 import json
 import re
 import secrets
+import sqlite3
 import time
 
 from . import db, history, personas
@@ -33,7 +34,9 @@ KEEP_TOUCHED_S = 24 * 3600
 SNIPPET = 240
 CHART_SERIES = 12
 CHART_POINTS = 2000
-HEADER = "id, title, kind, lang, version, conv, persona, pinned, deleted, created, updated"
+MARKED_AT = ("title_at", "pinned_at", "deleted_at")
+HEADER = "id, title, kind, lang, version, conv, persona, pinned, deleted, created, updated, " + ", ".join(MARKED_AT)
+ID_SHAPE = re.compile(r"[0-9a-f]{12}")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS artifacts (
@@ -47,7 +50,10 @@ CREATE TABLE IF NOT EXISTS artifacts (
     pinned REAL,
     deleted REAL,
     created REAL NOT NULL,
-    updated REAL NOT NULL
+    updated REAL NOT NULL,
+    title_at REAL NOT NULL,
+    pinned_at REAL NOT NULL,
+    deleted_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS artifacts_updated ON artifacts (updated);
 CREATE TABLE IF NOT EXISTS artifact_versions (
@@ -104,7 +110,8 @@ def _write():
 
 
 def _line(value, most):
-    return " ".join(str(value or "").split())[:most].strip()
+    """One line of text that can be stored: half an emoji becomes a question mark."""
+    return " ".join(str(value or "").encode("utf-8", "replace").decode().split())[:most].strip()
 
 
 def _title(value):
@@ -117,10 +124,10 @@ def _title(value):
 def _whole(value, name):
     if isinstance(value, bool) or not isinstance(value, (int, str)):
         raise ArtifactProblem(f"{name} must be a version number")
-    try:
-        return int(str(value).strip().lstrip("vV"))
-    except ValueError:
+    found = re.fullmatch(r"[vV]?([0-9]{1,9})", str(value).strip())
+    if not found:
         raise ArtifactProblem(f"{name} must be a version number")
+    return int(found[1])
 
 
 def chart_problem(spec):
@@ -178,9 +185,10 @@ def _content(kind, content):
 
 
 def _header(conn, artifact_id):
-    row = conn.execute(f"SELECT {HEADER} FROM artifacts WHERE id = ?", (str(artifact_id or "").strip(),)).fetchone()
+    wanted = _line(artifact_id, 40)
+    row = conn.execute(f"SELECT {HEADER} FROM artifacts WHERE id = ?", (wanted,)).fetchone()
     if row is None:
-        raise ArtifactProblem(f"no artifact {str(artifact_id or '').strip()[:40] or 'without an id'}", 404)
+        raise ArtifactProblem(f"no artifact {wanted or 'without an id'}", 404)
     return dict(row)
 
 
@@ -220,8 +228,8 @@ def create(kind, title, content, lang="", note="", conv="", turn=None, by="", no
     now = time.time() if now is None else now
     artifact_id = secrets.token_hex(6)
     with _write() as conn:
-        conn.execute(f"INSERT INTO artifacts ({HEADER}) VALUES (?, ?, ?, ?, 0, ?, ?, NULL, NULL, ?, ?)",
-                     (artifact_id, title, kind, _line(lang, 40).lower() if kind == "code" else "", str(conv or ""), by, now, now))
+        conn.execute(f"INSERT INTO artifacts ({HEADER}) VALUES (?, ?, ?, ?, 0, ?, ?, NULL, NULL, ?, ?, ?, ?, ?)",
+                     (artifact_id, title, kind, _line(lang, 40).lower() if kind == "code" else "", str(conv or ""), by, *[now] * 5))
         _add_version(conn, {"id": artifact_id}, content, note, by, now)
         if touch:
             _touch(conn, artifact_id, conv, turn, now)
@@ -269,8 +277,8 @@ def update(artifact_id, base_version, content=None, edits=None, title=None, note
         if content is None and not edits and title is None:
             raise ArtifactProblem("give edits, or the whole content")
         new = old if content is None and not edits else _content(found["kind"], content if content is not None else edited(old, edits))
-        if title is not None:
-            conn.execute("UPDATE artifacts SET title = ?, updated = ? WHERE id = ?", (_title(title), now, found["id"]))
+        if title is not None and _title(title) != found["title"]:
+            conn.execute("UPDATE artifacts SET title = ?, title_at = ?, updated = ? WHERE id = ?", (_title(title), now, now, found["id"]))
         if new != old:
             _add_version(conn, found, new, note, by, now)
         if touch:
@@ -307,7 +315,7 @@ def change(artifact_id, title=None, pinned=None, deleted=None, now=None):
         if deleted is not None and bool(deleted) != bool(found["deleted"]):
             fields["deleted"] = now if deleted else None
         if fields:
-            fields["updated"] = now
+            fields.update({f"{name}_at": now for name in fields}, updated=now)
             conn.execute(f"UPDATE artifacts SET {', '.join(f'{name} = ?' for name in fields)} WHERE id = ?", (*fields.values(), found["id"]))
         return _header(conn, found["id"])
 
@@ -321,6 +329,7 @@ def show(artifact_id, conv="", turn=None, now=None):
 
 
 def public(found):
+    found = {name: value for name, value in found.items() if name not in MARKED_AT}
     return {**found, "pinned": bool(found["pinned"]), "deleted": bool(found["deleted"]), "label": label(found)}
 
 
@@ -342,17 +351,17 @@ def get(artifact_id, version=None):
 def listing(query="", deleted=False, limit=500):
     """The artifacts, pinned ones first and then the newest change first. Every word of the query must be in
     the title or in the newest content, in any spelling hub/history.py folds together."""
-    where, args = ["(a.deleted IS NOT NULL) = ?"], [1 if deleted else 0]
-    body = history._fold_sql("a.title || ' ' || a.kind || ' ' || a.lang || ' ' || v.content")
-    for word in history.fold(query).split()[:12]:
-        where.append(f"instr(lower({body}), ?) > 0")
-        args.append(word)
+    words = history.fold(_line(query, 200)).split()[:12]
     names = ", ".join(f"a.{name}" for name in HEADER.split(", "))
-    with db._lock:
-        rows = db._conn.execute(
-            f"SELECT {names}, substr(v.content, 1, 4000) AS start, length(v.content) AS size FROM artifacts a"
-            f" JOIN artifact_versions v ON v.artifact = a.id AND v.version = a.version WHERE {' AND '.join(where)}"
-            " ORDER BY a.pinned IS NULL, a.updated DESC LIMIT ?", (*args, int(limit))).fetchall()
+    # Each content is folded once, on a connection of its own: a long search never holds up the hub's database.
+    body = history._fold_sql("a.title || ' ' || a.kind || ' ' || a.lang || ' ' || v.content") if words else "''"
+    sql = (f"WITH a AS MATERIALIZED (SELECT {names}, substr(v.content, 1, 4000) AS start, length(v.content) AS size, lower({body}) AS body"
+           " FROM artifacts a JOIN artifact_versions v ON v.artifact = a.id AND v.version = a.version WHERE (a.deleted IS NOT NULL) = ?)"
+           f" SELECT {names}, a.start, a.size FROM a WHERE 1{' AND instr(a.body, ?) > 0' * len(words)}"
+           " ORDER BY a.pinned IS NULL, a.updated DESC LIMIT ?")
+    with contextlib.closing(sqlite3.connect(db.path(), timeout=15)) as reader:
+        reader.row_factory = sqlite3.Row
+        rows = reader.execute(sql, (1 if deleted else 0, *words, int(limit))).fetchall()
     out = []
     for row in rows:
         row = dict(row)
@@ -397,15 +406,20 @@ def claim(conv, since, turn=None):
 
 # What a standby wrote while it served, and putting it back on the hub (hub/standby.py).
 
-def written_since(since):
+def changed_since(since):
+    """The ids of the artifacts changed in any way since then."""
     with db._lock:
-        heads = db._conn.execute(f"SELECT {HEADER} FROM artifacts WHERE updated >= ?", (since,)).fetchall()
-        rows = db._conn.execute("SELECT artifact, version, content, note, by, restored, created FROM artifact_versions"
-                                " WHERE created >= ? ORDER BY artifact, version", (since,)).fetchall()
-    versions = {}
-    for row in rows:
-        versions.setdefault(row["artifact"], []).append({name: row[name] for name in row.keys() if name != "artifact"})
-    return [{**dict(head), "versions": versions.get(head["id"], [])} for head in heads]
+        return [row["id"] for row in db._conn.execute("SELECT id FROM artifacts WHERE updated >= ? ORDER BY updated", (since,)).fetchall()]
+
+
+def whole(artifact_id):
+    """An artifact with every version it has, for the other box. All of them and not only the new ones: the
+    hub may have come back from an older copy, and the standby's database is replaced right after."""
+    with db._lock:
+        found = _header(db._conn, artifact_id)
+        rows = db._conn.execute("SELECT version, content, note, by, restored, created FROM artifact_versions"
+                                " WHERE artifact = ? ORDER BY version", (found["id"],)).fetchall()
+    return {**found, "versions": [dict(row) for row in rows]}
 
 
 def _number(value):
@@ -413,46 +427,64 @@ def _number(value):
 
 
 def _sound(row):
-    """Whether an artifact from a standby has the shape written_since gives it."""
-    if not (isinstance(row, dict) and isinstance(row.get("id"), str) and re.fullmatch(r"[0-9a-f]{12}", row["id"])
-            and isinstance(row.get("title"), str) and row.get("kind") in KINDS and _number(row.get("created")) and _number(row.get("updated"))
-            and all(row.get(name) is None or _number(row[name]) for name in ("pinned", "deleted")) and isinstance(row.get("versions"), list)):
+    """Whether an artifact from another box has the shape whole gives it."""
+    if not (isinstance(row, dict) and isinstance(row.get("id"), str) and ID_SHAPE.fullmatch(row["id"])
+            and isinstance(row.get("title"), str) and row.get("kind") in KINDS
+            and all(_number(row.get(name)) for name in ("created", "updated", *MARKED_AT))
+            and all(row.get(name) is None or _number(row[name]) for name in ("pinned", "deleted"))
+            and isinstance(row.get("versions"), list) and row["versions"]):
         return False
     return all(isinstance(v, dict) and isinstance(v.get("content"), str) and _number(v.get("created")) and isinstance(v.get("version"), int)
                for v in row["versions"])
 
 
-def merge(rows):
-    """Takes in what a standby wrote. A version already here is skipped, so the same handover can come twice.
-    One whose number was taken here meanwhile gets the next number: both stay. The newer title, pin and
-    delete mark win. Returns how many artifacts it took."""
-    taken = 0
-    for row in rows or []:
-        if not _sound(row):
-            continue
-        with _write() as conn:
-            here = conn.execute(f"SELECT {HEADER} FROM artifacts WHERE id = ?", (row["id"],)).fetchone()
-            if here is None and not row["versions"]:
-                continue
-            if here is None:
-                conn.execute(f"INSERT INTO artifacts ({HEADER}) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)",
-                             (row["id"], row["title"], row["kind"], *(str(row.get(name) or "") for name in ("lang", "conv", "persona")),
-                              row.get("pinned"), row.get("deleted"), row["created"], row["updated"]))
-            kept = {(v["created"], v["content"]) for v in conn.execute(
-                "SELECT created, content FROM artifact_versions WHERE artifact = ?", (row["id"],)).fetchall()}
-            for version in sorted(row["versions"], key=lambda v: v["version"]):
-                if (float(version["created"]), version["content"]) in kept:
-                    continue
+def take(row):
+    """Takes in an artifact with its versions from another box and returns {its number there: the number here}.
+    A version already here is skipped, so the same handover can come twice. One whose number was taken here
+    meanwhile gets the next number: both stay. Of the title, the pin and the delete mark, each as its newest
+    change left it. It is all or nothing, and a shape it does not know is refused, so the standby keeps it."""
+    if not _sound(row):
+        raise ArtifactProblem("that is no artifact this hub knows how to keep")
+    numbers = {}
+    with _write() as conn:
+        here = conn.execute(f"SELECT {HEADER} FROM artifacts WHERE id = ?", (row["id"],)).fetchone()
+        if here is None:
+            values = {**{name: row.get(name) for name in HEADER.split(", ")}, "version": 0,
+                      **{name: str(row.get(name) or "") for name in ("lang", "conv", "persona")}}
+            conn.execute(f"INSERT INTO artifacts ({HEADER}) VALUES ({', '.join('?' * len(values))})", tuple(values.values()))
+        kept = {(v["created"], v["content"]): v["version"] for v in conn.execute(
+            "SELECT version, created, content FROM artifact_versions WHERE artifact = ?", (row["id"],)).fetchall()}
+        for version in sorted(row["versions"], key=lambda v: v["version"]):
+            same = (float(version["created"]), version["content"])
+            if same not in kept:
                 restored = version.get("restored")
-                _add_version(conn, row, version["content"], version.get("note"), str(version.get("by") or ""), float(version["created"]),
-                             restored=restored if isinstance(restored, int) else None)
-            if here is not None and row["updated"] >= here["updated"]:
-                conn.execute("UPDATE artifacts SET title = ?, pinned = ?, deleted = ? WHERE id = ?",
-                             (row["title"], row.get("pinned"), row.get("deleted"), row["id"]))
-            conn.execute("UPDATE artifacts SET updated = max(?, ?) WHERE id = ?",
-                         (row["updated"], here["updated"] if here is not None else 0, row["id"]))
-        taken += 1
-    return taken
+                kept[same] = _add_version(conn, row, version["content"], version.get("note"), str(version.get("by") or ""),
+                                          same[0], restored=numbers.get(restored, restored) if isinstance(restored, int) else None)
+            numbers[version["version"]] = kept[same]
+        if here is not None:
+            for name, at in zip(("title", "pinned", "deleted"), MARKED_AT):
+                if row[at] > here[at]:
+                    conn.execute(f"UPDATE artifacts SET {name} = ?, {at} = ? WHERE id = ?", (row.get(name), row[at], row["id"]))
+        conn.execute("UPDATE artifacts SET updated = ? WHERE id = ?",
+                     (max(row["updated"], here["updated"] if here is not None else 0), row["id"]))
+    return numbers
+
+
+def renumbered(messages, taken):
+    """The messages a standby stored, their artifact blocks naming the version by its number on the hub.
+    taken is {artifact id: what take returned}."""
+    out = []
+    for message in messages:
+        meta = message.get("meta")
+        objects = meta.get("objects") if isinstance(meta, dict) else None
+        if isinstance(objects, list) and any(isinstance(o, dict) and o.get("artifact") in taken for o in objects):
+            moved = []
+            for one in objects:
+                number = taken.get(one.get("artifact"), {}).get(one.get("n")) if isinstance(one, dict) else None
+                moved.append({**one, "n": number, "version": f"v{number}"} if number else one)
+            message = {**message, "meta": {**meta, "objects": moved}}
+        out.append(message)
+    return out
 
 
 ID = {"type": "string", "description": "the artifact's id"}
@@ -550,7 +582,7 @@ def _read(arguments):
     found = get(arguments.get("id"), arguments.get("version"))
     try:
         start = max(0, int(arguments.get("from_char") or 0))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         start = 0
     content = found["content"]
     piece = content[start:start + READ_CHARS]
@@ -565,6 +597,10 @@ def _read(arguments):
 def run(name, arguments, conv="", turn=None, persona=None):
     """(what the brain is told, the artifact that changed or None)."""
     arguments = arguments if isinstance(arguments, dict) else {}
+    from . import questions
+
+    # The main turn's session does not know its own key, but the brain keeps it while the turn holds the conversation.
+    turn = turn or questions.turns.get(conv or "main")
     by, asked = personas.of(persona), {"conv": conv or "main", "turn": turn}
     if name == "artifact_create":
         found = create(arguments.get("kind"), arguments.get("title"), arguments.get("content"), arguments.get("lang"),

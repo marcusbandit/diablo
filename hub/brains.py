@@ -1235,7 +1235,7 @@ async def run_deep(conv, text, images, decision, guard, persona=None, needed=())
     try:
         asked = questions.claim(conv, time.time() + 60, asking)
         reply = questions.put(reply, asked)
-        asked = asked + modules.people.claim(conv, started, asking) + artifacts.claim(conv, started, asking)
+        asked = asked + modules.people.claim(conv, started, asking) + artifacts.claim(conv, time.time() + 60, asking)
         await delivery.deliver(reply, "report", origin=DEEP_ORIGIN, **({"objects": asked} if asked else {}),
                                meta={"did": did, "pushed": False, "deep": True, "persona": personas.of(persona)})
     except Exception:

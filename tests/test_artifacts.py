@@ -1,5 +1,6 @@
 """Artifacts keep every version, refuse an edit of an old one and survive a failover (#909, docs/artifacts.md)."""
 
+import asyncio
 import json
 import sqlite3
 import sys
@@ -14,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import httpx
 from fastapi.testclient import TestClient
 
-from hub import agent, artifacts, brains, db, devices, events, files, lockguard, mcp_server, packs, server, standby, streamer
+from hub import agent, artifacts, brains, db, devices, events, files, lockguard, mcp_server, packs, questions, server, standby, streamer
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -206,6 +207,18 @@ class TestTools(Case):
             for arguments in ({}, {"id": "nope"}, {"id": 4, "base_version": True}, None):
                 self.assertTrue(artifacts.call(name, arguments).startswith("not done"), (name, arguments))
 
+    def test_a_strange_number_or_half_an_emoji_is_refused_or_mended(self):
+        made = self.make()
+        for number in (10**30, "9" * 40, -1, 1.5):
+            self.assertTrue(self.call("artifact_read", id=made["id"], version=number).startswith("not done"), number)
+        self.assertEqual(self.client.get(f"/v1/artifacts/{made['id']}?version={10**30}", headers=HEADERS).status_code, 400)
+        self.assertTrue(self.call("artifact_create", kind="html", title="x", content="\ud83d").startswith("not done"))
+        self.assertTrue(self.call("artifact_read", id="\ud83d").startswith("not done"))
+        self.assertEqual(self.call("artifact_find", query="\ud83d"), "none found")
+        self.call("artifact_change", id=made["id"], action="rename", title="Bag \ud83d")
+        self.assertEqual(artifacts.get(made["id"])["title"], "Bag ?")
+        self.assertIn("socks", self.call("artifact_read", id=made["id"], from_char=float("inf")))
+
     def test_both_brains_have_them_behind_tool_search(self):
         api = {entry["function"]["name"] for entry in agent.tools()}
         listed = {tool["name"]: tool for tool in mcp_server.tools()}
@@ -265,7 +278,14 @@ class TestReplies(Case):
 
     def test_both_reply_paths_claim_them(self):
         source = Path(brains.__file__).read_text()
-        self.assertEqual(source.count("artifacts.claim(conv, started, asking)"), 2)
+        self.assertEqual(source.count("artifacts.claim(conv,"), 2)
+        self.assertIn("artifacts.claim(conv, started)", Path(server.__file__).read_text())
+
+    def test_the_main_turn_keeps_its_own_beside_a_turn_that_ends_first(self):
+        with mock.patch.dict(questions.turns, {"main": "main-turn"}):
+            self.call("artifact_create", kind="html", title="Mine", content="<p>1</p>")
+        self.assertEqual(artifacts.claim("main", 0, "side-1"), [])
+        self.assertEqual([b["title"] for b in artifacts.claim("main", 0, "main-turn")], ["Mine"])
 
 
 class TestRoutes(Case):
@@ -290,62 +310,107 @@ class TestRoutes(Case):
         for method, path in (("GET", ""), ("GET", f"/{made['id']}"), ("PATCH", f"/{made['id']}"), ("POST", f"/{made['id']}/restore"), ("POST", "/tool")):
             self.assertEqual(self.client.request(method, f"/v1/artifacts{path}", json={}).status_code, 403, (method, path))
 
+    def test_a_long_one_is_scrubbed_for_a_streamed_desk_too(self):
+        line = "meet at 12.34567, 45.67891\n"
+        for content in (line, "x" * 300_000 + "\n" + "y" * 300_000 + "\n" + line, "z" * 500_000 + line):
+            made = self.make(content=content)
+            with mock.patch.object(streamer, "on", return_value=False):
+                self.assertEqual(self.client.get(f"/v1/artifacts/{made['id']}", headers=HEADERS).json()["content"], content)
+            with mock.patch.object(streamer, "on", return_value=True), mock.patch.object(server, "desk_caller", return_value=True):
+                shown = self.client.get(f"/v1/artifacts/{made['id']}", headers=HEADERS).json()["content"]
+            self.assertNotIn("12.34567", shown)
+            self.assertIn(streamer.HIDDEN, shown)
+
     def test_only_artifact_tools_run_through_the_tool_route(self):
         self.assertEqual(self.client.post("/v1/artifacts/tool", headers=HEADERS, json={"name": "run_shell"}).status_code, 404)
 
 
 class TestStandby(Case):
-    def other_box(self):
+    def setUp(self):
+        super().setUp()
+        self.away = str(Path(self.tmp.name) / "standby.db")
+
+    def mirror(self):
         """A copy of this database, the way the standby has it."""
-        copy = str(Path(self.tmp.name) / "standby.db")
-        db.snapshot_to(copy)
-        return copy
+        Path(self.away).unlink(missing_ok=True)
+        db.snapshot_to(self.away)
 
-    def replay(self, rows):
-        return self.client.post("/v1/standby/replay", headers=HEADERS, json={"host": "sparebox", "artifacts": rows})
+    def take(self, row):
+        return self.client.post("/v1/artifacts/take", headers=HEADERS, json={"artifact": json.loads(json.dumps(row))})
 
-    def test_what_a_standby_saved_comes_home_once(self):
-        kept = self.make(now=10.0)
-        copy = self.other_box()
-        db.init(copy)
-        self.assertEqual(artifacts.get(kept["id"])["version"], 1)
-        artifacts.update(kept["id"], 1, content="from the standby", now=100.0)
-        made = self.make("New there", now=101.0)
-        rows = json.loads(json.dumps(artifacts.written_since(99.0)))
+    def handed(self):
+        """What the standby hands over, taken in at home, twice, as a retried handover does."""
+        db.init(self.away)
+        rows = [artifacts.whole(one) for one in artifacts.changed_since(99.0)]
         db.init(self.path)
         for _ in range(2):
-            self.assertEqual(self.replay(rows).json()["artifacts"], 2)
-            self.assertEqual([(v["version"]) for v in artifacts.get(kept["id"])["versions"]], [2, 1])
-            self.assertEqual(artifacts.get(kept["id"])["content"], "from the standby")
-            self.assertEqual(artifacts.get(made["id"])["title"], "New there")
+            numbers = {row["id"]: {int(k): v for k, v in self.take(row).json()["versions"].items()} for row in rows}
+        return numbers
+
+    def contents(self, artifact_id):
+        return [artifacts.get(artifact_id, v["version"])["content"] for v in reversed(artifacts.get(artifact_id)["versions"])]
+
+    def test_what_a_standby_saved_comes_home_once(self):
+        kept = self.make(content="one", now=10.0)
+        self.mirror()
+        db.init(self.away)
+        artifacts.update(kept["id"], 1, content="from the standby", now=100.0)
+        made = self.make("New there", now=101.0)
+        self.handed()
+        self.assertEqual(self.contents(kept["id"]), ["one", "from the standby"])
+        self.assertEqual(artifacts.get(made["id"])["title"], "New there")
+
+    def test_a_primary_back_from_an_older_copy_gets_every_version(self):
+        kept, renamed = self.make(content="one", now=10.0), None
+        home = Path(self.tmp.name) / "older.db"
+        db.snapshot_to(str(home))
+        artifacts.update(kept["id"], 1, content="two", now=20.0)
+        renamed = self.make("Only in the newer copy", now=21.0)
+        self.mirror()
+        db.init(self.away)
+        artifacts.update(kept["id"], 2, content="three", now=100.0)
+        artifacts.change(renamed["id"], title="Renamed there", now=101.0)
+        self.path = str(home)
+        self.handed()
+        self.assertEqual(self.contents(kept["id"]), ["one", "two", "three"])
+        self.assertEqual(artifacts.get(renamed["id"])["title"], "Renamed there")
 
     def test_a_version_saved_on_both_boxes_keeps_both(self):
-        kept = self.make(now=10.0)
-        copy = self.other_box()
+        kept = self.make(content="one", now=10.0)
+        self.mirror()
         artifacts.update(kept["id"], 1, content="home", now=50.0)
-        db.init(copy)
-        artifacts.update(kept["id"], 1, content="away", now=100.0)
-        artifacts.change(kept["id"], title="Away", pinned=True, now=101.0)
-        rows = artifacts.written_since(99.0)
-        db.init(self.path)
-        self.replay(rows)
-        self.replay(rows)
-        found = artifacts.get(kept["id"])
-        self.assertEqual((found["version"], found["content"], found["title"], found["pinned"]), (3, "away", "Away", True))
-        self.assertEqual(artifacts.get(kept["id"], 2)["content"], "home")
+        db.init(self.away)
+        artifacts.update(kept["id"], 1, content="away A", now=100.0)
+        artifacts.update(kept["id"], 2, content="away B", now=101.0)
+        artifacts.restore(kept["id"], 2, now=102.0)
+        numbers = self.handed()
+        self.assertEqual(numbers[kept["id"]], {1: 1, 2: 3, 3: 4, 4: 5})
+        self.assertEqual(self.contents(kept["id"]), ["one", "home", "away A", "away B", "away A"])
+        self.assertEqual(artifacts.get(kept["id"])["versions"][0]["restored"], 3)
+        said = [{"id": 1, "meta": {"objects": [{**artifacts.block(kept), "n": 2, "version": "v2"}, {"kind": "code"}]}}, {"id": 2, "meta": None}]
+        moved = artifacts.renumbered(said, numbers)
+        self.assertEqual([(o.get("n"), o.get("version")) for o in moved[0]["meta"]["objects"]], [(3, "v3"), (None, None)])
+        self.assertEqual(moved[1], said[1])
 
-    def test_an_older_change_from_the_standby_does_not_win(self):
-        kept = self.make(now=10.0)
-        rows = [{**{k: v for k, v in kept.items()}, "title": "Stale", "updated": 20.0, "versions": []}]
-        artifacts.change(kept["id"], title="Fresh", now=30.0)
-        self.replay(rows)
-        self.assertEqual(artifacts.get(kept["id"])["title"], "Fresh")
+    def test_each_mark_keeps_its_newest_change(self):
+        one, two = self.make("One", now=10.0), self.make("Two", now=11.0)
+        self.mirror()
+        artifacts.change(one["id"], title="One at home", pinned=True, deleted=True, now=50.0)
+        artifacts.update(two["id"], 1, content="edited at home", now=110.0)
+        db.init(self.away)
+        artifacts.update(one["id"], 1, content="edited away", now=100.0)
+        artifacts.change(two["id"], title="Two away", now=100.0)
+        self.handed()
+        found = artifacts.get(one["id"])
+        self.assertEqual((found["title"], found["pinned"], found["deleted"], found["content"]), ("One at home", True, True, "edited away"))
+        found = artifacts.get(two["id"])
+        self.assertEqual((found["title"], found["content"]), ("Two away", "edited at home"))
 
-    def test_a_broken_row_never_stops_the_handover(self):
-        good = {**self.make(now=10.0), "id": "0123456789ab", "versions": [{"version": 1, "content": "x", "created": 11.0}]}
-        rows = [{}, {"id": 4}, {**good, "versions": [{"version": "1"}]}, {**good, "id": "../x"}, {**good, "kind": "music"}, good]
-        self.assertEqual(self.replay(rows).json()["artifacts"], 1)
-        self.assertEqual(artifacts.get("0123456789ab")["content"], "x")
+    def test_a_shape_it_does_not_know_is_refused_whole(self):
+        good = {**artifacts.whole(self.make(now=10.0)["id"]), "id": "0123456789ab"}
+        for row in ({}, {"id": 4}, {**good, "versions": [{"version": "1"}]}, {**good, "versions": []}, {**good, "id": "../x"}, {**good, "kind": "music"}):
+            self.assertEqual(self.take(row).status_code, 400, row)
+        self.assertEqual(self.take(good).json(), {"id": "0123456789ab", "versions": {"1": 1}})
 
     def test_an_active_standby_takes_writes_and_a_mirror_takes_none(self):
         self.config = {"hub_token": TOKEN, "standby": {"primary": "http://pi.test:8755"}}
@@ -356,18 +421,19 @@ class TestStandby(Case):
 
 
 class TestHandover(Case):
-    def drained(self, answer):
-        import asyncio
-
+    def drained(self, status, answer):
         self.config = {"hub_token": TOKEN, "standby": {"primary": "http://pi.test:8755"}}
         standby._state = {"state": "active", "first_message": 1, "first_fact": 1, "active_since": 50.0}
-        self.make(now=60.0)
+        made = self.make(now=60.0)
+        db.add_message("phone", "assistant", "Here.", {"section": "diablo", "objects": [artifacts.block(made)]})
         sent, pulled = [], []
 
         class Client:
             async def post(self, url, headers, json, timeout):
-                sent.append(json)
-                return httpx.Response(200, json=answer, request=httpx.Request("POST", url))
+                sent.append((url.split("/v1/")[1], json))
+                if url.endswith("/take"):
+                    return httpx.Response(status, json=answer, request=httpx.Request("POST", url))
+                return httpx.Response(200, json={"messages": 1, "facts": 0}, request=httpx.Request("POST", url))
 
         async def pull(client, force=False):
             pulled.append(True)
@@ -376,18 +442,21 @@ class TestHandover(Case):
                 mock.patch.object(brains, "any_busy", return_value=False):
             try:
                 asyncio.run(standby._drain(Client()))
-            except ValueError:
+            except httpx.HTTPStatusError:
                 pass
         return sent, pulled
 
-    def test_the_standby_hands_its_artifacts_over_before_it_mirrors_again(self):
-        sent, pulled = self.drained({"messages": 0, "facts": 0, "artifacts": 1})
-        self.assertEqual([row["title"] for row in sent[0]["artifacts"]], ["Packing list"])
+    def test_artifacts_go_first_and_the_replies_name_them_by_their_number_there(self):
+        sent, pulled = self.drained(200, {"id": "x", "versions": {"1": 4}})
+        self.assertEqual([where for where, _ in sent], ["artifacts/take", "standby/replay"])
+        self.assertEqual(sent[0][1]["artifact"]["versions"][0]["content"], "# Packing\n\n- socks\n")
+        self.assertEqual(sent[1][1]["messages"][0]["meta"]["objects"][0]["version"], "v4")
         self.assertEqual((pulled, standby._state["state"]), ([True], "mirror"))
 
-    def test_a_primary_that_does_not_know_them_never_costs_one(self):
-        _, pulled = self.drained({"messages": 0, "facts": 0})
-        self.assertEqual((pulled, standby._state["state"]), ([], "draining"))
+    def test_one_the_hub_did_not_take_keeps_this_copy(self):
+        for status in (404, 400):
+            sent, pulled = self.drained(status, {})
+            self.assertEqual((len(sent), pulled, standby._state["state"]), (1, [], "draining"))
 
 
 if __name__ == "__main__":

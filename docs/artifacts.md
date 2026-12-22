@@ -28,10 +28,11 @@ cleanup of uploads never touches them.
 - An update names the version it was made from. When a newer one was saved meanwhile it is refused with a 409, or
   with words that start with `refused` for the brain, and nothing changes.
 
-The standby mirrors them with the rest of the database. While it serves it takes writes too, and hands every
-artifact it changed back in `POST /v1/standby/replay`. The primary skips a version it already has. When both boxes
-saved a version under the same number, the standby's goes in under the next one, so both stay. The newer title, pin and
-delete mark win.
+The standby mirrors them with the rest of the database. While it serves it takes writes too. When the primary is back it
+sends every artifact it changed to `POST /v1/artifacts/take`, each with all its versions, before anything else is handed
+over. The primary skips a version it already has. When both boxes saved a version under the same number, the standby's goes in
+under the next one, so both stay, and the replies that name it are renumbered. Title, pin and delete mark each keep their
+newest change. The standby takes a fresh copy only after the primary took every one; until then it stays draining.
 
 ## The brain's side
 

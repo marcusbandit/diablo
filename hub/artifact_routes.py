@@ -7,7 +7,9 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, StrictBool
 
-from . import artifacts
+from . import artifacts, streamer
+
+PIECE = 5000
 
 
 class ToolIn(BaseModel):
@@ -27,6 +29,30 @@ class ChangeIn(BaseModel):
 class RestoreIn(BaseModel):
     version: int
     base_version: Optional[int] = None
+
+
+class TakeIn(BaseModel):
+    artifact: dict
+
+
+def scrubbed(for_desk, caller, found):
+    """An artifact as this reader may see it. Scrubbing passes over a very long text and takes minutes on a very
+    long line, such as a picture written into a page, so a streamed desk gets the content scrubbed in small pieces of
+    whole lines and never sees a line longer than one."""
+    probe = []
+    if for_desk(caller, probe) is probe:
+        return found
+    pieces, size = [], PIECE
+    for line in found["content"].splitlines(keepends=True):
+        if len(line) > PIECE:
+            line = streamer.HIDDEN + "\n"
+        if size + len(line) > PIECE:
+            pieces.append([])
+            size = 0
+        pieces[-1].append(line)
+        size += len(line)
+    shown = for_desk(caller, {**found, "content": ["".join(piece) for piece in pieces]})
+    return {**shown, "content": "".join(shown["content"])}
 
 
 def _tried(work, *args, **kwargs):
@@ -50,9 +76,16 @@ def router(require_token, for_desk):
             raise HTTPException(status_code=404, detail="no such tool")
         return {"text": artifacts.call(body.name, body.arguments, body.conv, body.turn, body.persona)}
 
+    @routes.post("/take")
+    def take(body: TakeIn, _: dict = Depends(require_token)):
+        """From a standby that is handing over (hub/standby.py)."""
+        numbers = _tried(artifacts.take, body.artifact)
+        artifacts.announce(artifacts.get(body.artifact["id"]))
+        return {"id": body.artifact["id"], "versions": numbers}
+
     @routes.get("/{artifact_id}")
     def one(artifact_id: str, version: Optional[int] = None, caller: dict = Depends(require_token)):
-        return for_desk(caller, _tried(artifacts.get, artifact_id, version))
+        return scrubbed(for_desk, caller, _tried(artifacts.get, artifact_id, version))
 
     @routes.patch("/{artifact_id}")
     def change(artifact_id: str, body: ChangeIn, caller: dict = Depends(require_token)):

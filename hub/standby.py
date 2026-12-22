@@ -320,6 +320,19 @@ async def pull(client, force=False):
     return True
 
 
+async def _hand_artifacts(client):
+    """Every artifact changed here while this box served, each with all its versions, and the numbers they got
+    on the hub. pull replaces this database next, so an artifact the hub did not take, for one because it is
+    too old to know them, raises and keeps this box draining."""
+    taken = {}
+    for artifact_id in artifacts.changed_since(_state.get("active_since") or 0):
+        response = await client.post(primary_url() + "/v1/artifacts/take", headers=_headers(),
+                                     json={"artifact": artifacts.whole(artifact_id)}, timeout=60)
+        response.raise_for_status()
+        taken[artifact_id] = {int(old): new for old, new in response.json()["versions"].items()}
+    return taken
+
+
 async def _drain(client):
     from . import brains, sections
 
@@ -333,18 +346,15 @@ async def _drain(client):
         waited += 1
     await brains.close_all()
     messages, facts = db.written_since(_state["first_message"], _state["first_fact"])
+    taken = await _hand_artifacts(client)
     body = {
         "host": socket.gethostname(),
-        "messages": messages,
+        "messages": artifacts.renumbered(messages, taken),
         "facts": facts,
         "sections": sections.all_sections(),
-        "artifacts": artifacts.written_since(_state.get("active_since") or 0),
     }
     response = await client.post(primary_url() + "/v1/standby/replay", headers=_headers(), json=body, timeout=60)
     response.raise_for_status()
-    if body["artifacts"] and "artifacts" not in response.json():
-        # The next line replaces this box's database, so an older hub that cannot take them in must update first.
-        raise ValueError(f"{main_hub()} runs a hub that does not know artifacts yet; keeping {len(body['artifacts'])} here")
     await pull(client, force=True)
     for key in ("first_message", "first_fact", "active_since"):
         _state.pop(key, None)
