@@ -63,20 +63,24 @@ def asked(given, schema):
     if given and not isinstance(given, dict):
         raise Problem(400, "look.arguments is an object")
     given = {name: value for name, value in (given or {}).items() if value not in (None, "")}
-    try:
-        json.dumps(given, allow_nan=False)
-    except ValueError:
-        raise Problem(400, "look.arguments holds a number that is none") from None
     known = schema.get("properties")
     if known is None:
-        return given
+        return kept(given)
     for name in given:
         if name not in known:
             raise Problem(400, f"that tool takes no {name}; it takes {', '.join(known) or 'nothing'}")
     missing = [name for name in schema["required"] if name not in given]
     if missing:
         raise Problem(400, f"that tool also needs {', '.join(missing)}")
-    return {name: typed(name, value, known[name]) for name, value in given.items()}
+    return kept({name: typed(name, value, known[name]) for name, value in given.items()})
+
+
+def kept(arguments):
+    try:
+        json.dumps(arguments, allow_nan=False)
+    except ValueError:
+        raise Problem(400, "look.arguments holds a number that is none") from None
+    return arguments
 
 
 def typed(name, value, shape):
@@ -177,8 +181,10 @@ async def look(number):
             await asyncio.to_thread(store.unknow, number)
             state = {**state, "print": mark, "ready": 0, "fails": 0, "error": "", "shape": ""}
             store.keep_look(number, **{name: state[name] for name in ("print", "ready", "fails", "error", "shape")})
-        found = await asyncio.to_thread(looking.read, wanted["tool"], wanted["arguments"], lambda result: finding.found(result, wanted["key"]))
-        news = await asyncio.to_thread(news_of, order, found, state, known["name"] if known else wanted["tool"], now)
+        elif state["ready"] and now - state["good"] > store.AWAY_S:
+            state = {**state, "ready": 0, "shape": ""}
+        form, found = await asyncio.to_thread(looking.read, wanted["tool"], wanted["arguments"], lambda result: finding.found(result, wanted["key"]))
+        news = await asyncio.to_thread(news_of, order, form, found, state, known["name"] if known else wanted["tool"], now)
     except (looking.Unread, finding.Unreadable) as error:
         failed(number, wanted, state, str(error), now)
         return
@@ -195,7 +201,7 @@ async def look(number):
         taking.take(order, event)
         store.know(number, {key: mark}, now)
     await asyncio.to_thread(store.know, number, news["known"], now)
-    store.keep_look(number, ready=news["ready"], shape=news["shape"], fails=0, error="")
+    store.keep_look(number, ready=news["ready"], shape=news["shape"], good=now, fails=0, error="")
     if state["error"] or not state["ready"]:
         schedules.changed()
 
@@ -215,25 +221,28 @@ def failed(number, wanted, state, why, now):
         schedules.changed()
 
 
-def news_of(order, found, state, name, now):
-    """What a look brought: {events, known, newest, ready, shape}. The first one only learns, and so does the first that lists
-    things after words, or words twice in a row: an error can be plain words too. Words where things were are no news.
+def news_of(order, form, found, state, name, now):
+    """What a look brought: {events, known, newest, ready, shape}. The first one only learns. A lone object, plain words or
+    nothing said in words can be an error too, so those count from the second in a row, and the first list after them only
+    teaches. An answer of another form than before shows nothing and says so: raises Unreadable.
     Each event is known only once it was taken in, so a restart in between tells it again, and its key keeps that from starting
     it twice. What is over AT_ONCE waits for the next look."""
-    shape = "" if not found else "words" if finding.in_words(found) else "things"
-    out = {"events": [], "known": {}, "newest": None, "ready": int(bool(state["ready"])), "shape": shape or state["shape"]}
-    if shape == "words" and state["shape"] == "things":
-        return {**out, "shape": "things"}
-    if shape == "words" and not state["shape"] and not state["ready"]:
+    ready, had, sure = bool(state["ready"]), state["shape"], form in finding.SURE
+    out = {"events": [], "known": {}, "newest": None, "ready": int(ready), "shape": form}
+    if form == finding.NONE:
+        return {**out, "ready": int(ready or had == form), "shape": had if ready else form}
+    if not ready and not sure and had != form:
         return out
+    if ready and had not in (form, finding.NONE) and not (had in finding.LOOSE and sure):
+        raise finding.Unreadable(LOOK["other"])
     trigger, asked = happened.trigger(KIND), mark_of(order, "")[:8]
-    if not state["ready"] or shape == "things" and state["shape"] == "words":
+    if not ready or had in finding.LOOSE and sure:
         events = (event_of(order, key, each, now, name, trigger, asked) for key, each in found.items())
         return {**out, "ready": 1, "known": {key: each["print"] for key, each in found.items()}, "newest": next((event for event in events if taking.fits(order, event)), None)}
-    had = store.things(order["id"], list(found))
-    fresh = [key for key, each in found.items() if key not in had or order["look"]["changed"] and had[key]["print"] != each["print"]]
+    known = store.things(order["id"], list(found))
+    fresh = [key for key, each in found.items() if key not in known or order["look"]["changed"] and known[key]["print"] != each["print"]]
     return {**out, "known": {key: found[key]["print"] for key in found if key not in set(fresh)}, "events": [
-        (key, found[key]["print"], event_of(order, key, found[key], now, name, trigger, asked, had.get(key))) for key in fresh[:AT_ONCE]]}
+        (key, found[key]["print"], event_of(order, key, found[key], now, name, trigger, asked, known.get(key))) for key in fresh[:AT_ONCE]]}
 
 
 def event_of(order, key, each, now, name, trigger, asked, before=None):

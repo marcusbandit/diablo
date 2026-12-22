@@ -126,7 +126,7 @@ def act(number, verb):
     order = the(number)
     if verb == "resume":
         if order["status"] != store.ACTIVE:
-            store.keep_look(number, ready=0, next=0)
+            store.keep_look(number, ready=0, next=0, shape="")
         order = store.change(number, status=store.ACTIVE)
     else:
         order = store.change(number, status=store.PAUSED)

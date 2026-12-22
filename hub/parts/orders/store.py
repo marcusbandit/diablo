@@ -61,7 +61,8 @@ CREATE TABLE IF NOT EXISTS order_looks (
     fails INTEGER NOT NULL DEFAULT 0,
     error TEXT NOT NULL DEFAULT '',
     told REAL NOT NULL DEFAULT 0,
-    shape TEXT NOT NULL DEFAULT ''
+    shape TEXT NOT NULL DEFAULT '',
+    good REAL NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS order_hooks (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -92,7 +93,7 @@ CHANGES = ("title", "text", "kind", "filters", "only_if", "look", "may", "cap", 
 SIGNED = 0
 KEEP_S = 90 * 86400
 AWAY_S = 30 * 86400
-LOOK = {"print": "", "ready": 0, "next": 0.0, "at": 0.0, "day": "", "count": 0, "fails": 0, "error": "", "told": 0.0, "shape": ""}
+LOOK = {"print": "", "ready": 0, "next": 0.0, "at": 0.0, "day": "", "count": 0, "fails": 0, "error": "", "told": 0.0, "shape": "", "good": 0.0}
 
 
 def _order(row):
@@ -268,9 +269,16 @@ def know(number, prints, now):
 
 
 def prune(now):
-    """Lets go of what is old. A signed body stays known for good: forgotten, it would count as new when it came again."""
+    """Lets go of what is old. A thing stays a little longer than AWAY_S, after which an order that saw nothing learns anew. A
+    signed body stays known for good: forgotten, it would count as new when it came again."""
     with db.write() as conn:
         conn.execute("DELETE FROM order_seen WHERE at < ? AND order_id != ?", (now - KEEP_S, SIGNED))
-        for table, kept in (("order_made", KEEP_S), ("order_things", AWAY_S)):
+        for table, kept in (("order_made", KEEP_S), ("order_things", AWAY_S + 2 * 86400)):
+    with db.write() as conn:
+    """Lets go of what is old. A thing stays a little longer than AWAY_S, after which an order that saw nothing learns anew. A
+    signed body stays known for good: forgotten, it would count as new when it came again."""
+    with db.write() as conn:
+        conn.execute("DELETE FROM order_seen WHERE at < ? AND order_id != ?", (now - KEEP_S, SIGNED))
+        for table, kept in (("order_made", KEEP_S), ("order_things", AWAY_S + 2 * 86400)):
             conn.execute(f"DELETE FROM {table} WHERE at < ?", (now - kept,))
         conn.execute("DELETE FROM order_later WHERE at < ? AND state != 'held'", (now - KEEP_S,))

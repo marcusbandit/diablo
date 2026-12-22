@@ -216,6 +216,71 @@ class Looking(Case):
         self.look()
         self.assertEqual(self.titles(), ["Notes: Demo"])
 
+    def says(self, *answers):
+        """Looks once at each: words, or what is written as JSON."""
+        for answer in answers:
+            self.notes.result = {"content": [{"type": "text", "text": answer if isinstance(answer, str) else json.dumps(answer)}]}
+            self.look(1800)
+
+    def error(self):
+        return orders.public(store.get(1))["looks"]["error"]
+
+    def test_one_odd_answer_never_blinds_it(self):
+        self.order()
+        self.says("- Demo\n- Standup", "- Demo\n- Standup", {"error": "Rate limit exceeded"})
+        self.assertIn("not a list", self.error())
+        self.says("- Demo\n- Standup\n- Lunch")
+        self.assertEqual((self.titles(), self.error()), (["Notes: Lunch"], ""))
+
+    def test_words_where_a_list_was_are_told_to_him(self):
+        for words in ("Error: your token expired, sign in again.", "Please sign in again.", {"error": "expired"}, "No access to that calendar"):
+            with self.subTest(words):
+                made = self.order()
+                self.says({"events": [event(1)]}, words, words, words)
+                look = store.look_of(made["id"])
+                self.assertEqual((look["fails"], bool(look["error"]), look["told"] > 0), (3, True, True))
+                orders.act(made["id"], "delete")
+        self.assertEqual(self.started, [])
+
+    def test_the_first_thing_after_nothing_starts_it(self):
+        deck = {"id": "d1", "title": "Plans"}
+        for before, first in ((({"events": []}, "Rate limit exceeded, try again later."), {"events": [event(1, "Plans")]}),
+                              (({"columns": ["todo", "doing"], "decks": []},), {"columns": ["todo", "doing"], "decks": [deck]}),
+                              (("There are no events today.", "There are no events today."), {"events": [event(1, "Plans")]})):
+            with self.subTest(before):
+                self.started.clear()
+                made = self.order()
+                self.says(*before, first)
+                self.assertEqual(self.titles(), ["Notes: Plans"])
+                orders.act(made["id"], "delete")
+
+    def test_a_first_answer_that_is_an_error_teaches_it_nothing(self):
+        for first in ({"error": "Rate limit exceeded"}, {"error": "expired", "events": []}, "No connection", "Error: expired"):
+            with self.subTest(first):
+                made = self.order()
+                self.says(first, {"events": [event(number) for number in range(5)]})
+                self.assertEqual(self.started, [])
+                orders.act(made["id"], "delete")
+
+    def test_a_lone_object_that_changes_starts_it(self):
+        self.order()
+        self.says({"door": "shut"}, {"door": "shut"}, {"door": "open"})
+        self.assertEqual(self.titles(), ["Notes: open"])
+
+    def test_what_was_there_before_a_month_of_failing_is_not_new(self):
+        self.order()
+        self.look(0)
+        good = self.notes.result
+        self.notes.result = {"isError": True, "content": []}
+        self.look(31 * 86400)
+        store.prune(self.now)
+        self.notes.result = good
+        self.look(86400)
+        self.assertEqual((self.started, self.error()), ([], ""))
+        self.lists(event(1), event(2), event(3, "Demo"))
+        self.look()
+        self.assertEqual(self.titles(), ["Notes: Demo"])
+
     def test_another_look_learns_anew(self):
         self.order()
         self.look(0)
@@ -302,7 +367,8 @@ class Failing(Case):
         self.assertNotIn(KEY, json.dumps(self.started))
 
     def test_what_it_is_asked_with_has_to_fit_the_tool(self):
-        for look in ({"arguments": {}}, {"arguments": {"calendar": "work", "colour": "red"}}, {"arguments": {"calendar": "work", "days": "soon"}}, {"arguments": {"calendar": "work", "days": float("nan")}}, {"every": 4}, {"every": 1441}):
+        for look in ({"arguments": {}}, {"arguments": {"calendar": "work", "colour": "red"}}, {"arguments": {"calendar": "work", "days": "soon"}}, {"arguments": {"calendar": "work", "days": float("nan")}}, {"arguments": {"calendar": "work", "tags": "[NaN]"}},
+                     {"arguments": {"calendar": "work", "tags": "[1e999]"}}, {"every": 4}, {"every": 1441}):
             with self.assertRaises(schedules.Problem, msg=str(look)):
                 self.order(look)
         made = self.order({"tool": "mcp__connections__notes-list_events", "arguments": {"calendar": "work", "days": "7", "tags": "a, b"}})
@@ -321,7 +387,7 @@ class Failing(Case):
 
 class Finding(Case):
     def found(self, result, key=""):
-        return [finding.title(each["thing"]) for each in finding.found(result, key).values()]
+        return [finding.title(each["thing"]) for each in finding.found(result, key)[1].values()]
 
     def text(self, words):
         return self.found({"content": [{"type": "text", "text": words}]})
@@ -335,6 +401,8 @@ class Finding(Case):
                  ("Found 2 events:\nDemo at 10\nStandup at 9", ["Demo at 10", "Standup at 9"]), ("Found 0 events:", []),
                  ("1. Demo\n   - Status: open\n2. Standup", ["Demo", "Standup"]), ("- Call\n- Call", ["Call", "Call"]),
                  (json.dumps({"members": [{"id": 1, "name": "m"}], "decks": [{"id": 2, "name": "d"}]}), ["m", "d"]),
+                 ("- Demo\n- Standup\nTotal: 2 events", ["Demo", "Standup"]), ("You have 2 events today\nDemo\nStandup", ["Demo", "Standup"]),
+                 ("There are 2 people at the door", ["There are 2 people at the door"]), ("You have no upcoming events.", []),
                  ("No events found.", []), ("The door is open", ["The door is open"]), ("One\nmore\n\nTwo", ["One more", "Two"])]
         for words, wanted in cases:
             with self.subTest(words):
@@ -342,7 +410,7 @@ class Finding(Case):
 
     def test_a_point_is_known_by_its_first_line_and_changes_with_the_rest(self):
         def one(state):
-            return next(iter(finding.found({"content": [{"type": "text", "text": f"1. Demo\n   - Status: {state}"}]}).items()))
+            return next(iter(finding.found({"content": [{"type": "text", "text": f"1. Demo\n   - Status: {state}"}]})[1].items()))
         (first, was), (then, now) = one("open"), one("done")
         self.assertEqual(first, then)
         self.assertNotEqual(was["print"], now["print"])
@@ -352,9 +420,14 @@ class Finding(Case):
         with self.assertRaises(finding.Unreadable):
             finding.found({"structuredContent": [{"id": number} for number in range(finding.MOST + 1)]})
 
+    def test_a_line_that_counts_the_points_is_part_of_none(self):
+        prints = [[each["print"] for each in finding.found({"structuredContent": {"result": f"{points}\nTotal: 2 events"}})[1].values()][:1]
+                  for points in ("- Demo", "- Demo\n- Standup")]
+        self.assertEqual(*prints)
+
     def test_the_order_of_what_shares_a_key_is_no_change(self):
         days = [{"id": "x", "title": "Mon"}, {"id": "x", "title": "Tue"}]
-        prints = [[each["print"] for each in finding.found({"structuredContent": rows}).values()] for rows in (days, days[::-1])]
+        prints = [[each["print"] for each in finding.found({"structuredContent": rows})[1].values()] for rows in (days, days[::-1])]
         self.assertEqual(*prints)
 
     def test_structured_content_comes_first(self):
