@@ -210,7 +210,7 @@ label that a setting or a rename fixes.
 - hub/server.py:120, 1021, 1189 incidental. The stream's first line is `{"brain": "claude"}`;
   voice/ears.py:941 only checks the key is there.
 - voice/ears.py:3493 and presence/Settings.qml:105 incidental. Names and labels.
-- web/src/views/Composer.tsx:233-236, packages/hub/src/types.ts:151-154 incidental. `BrainInfo`
+- web/src/views/composer/ModelPill.tsx, packages/hub/src/types.ts:151-154 incidental. `BrainInfo`
   `{backend, model, effort}` is already neutral.
 - pool/ and core/ have no Claude ties: pool/brains.py and core/src/brains.rs speak
   OpenAI-compatible `/chat/completions`.
