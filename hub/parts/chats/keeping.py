@@ -18,14 +18,18 @@ class Refused(chatapps.Refused):
     """The app will not have what he typed any more: no use in trying again before he changes it."""
 
 
+class Later(Exception):
+    """It does not work right now, with why in words for him. It is tried again by itself."""
+
+
 def state(app):
     return _states.get(app) or chatapps.State()
 
 
-def say(app, is_, problem="", name="", link=""):
+def say(app, is_, problem="", name="", link="", scan=""):
     """How the app stands from now on, told to whoever looks at the page."""
     before = state(app)
-    now = chatapps.State(is_, problem, name or (before.name if is_ != "off" else ""), link or (before.link if is_ != "off" else ""))
+    now = chatapps.State(is_, problem, name or (before.name if is_ != "off" else ""), link or (before.link if is_ != "off" else ""), scan)
     _states[app] = now
     if now != before:
         changed()
@@ -82,7 +86,9 @@ async def keep(app, name, configured, session):
                     wait = 0
                 if error is not None:
                     logger.warning("the line to %s broke: %s", app, type(error).__name__)
-                    if failed > 1:
+                    if isinstance(error, Later):
+                        say(app, "problem", str(error))
+                    elif failed > 1:
                         say(app, "problem", PROBLEMS["broke"].format(name=name))
             if not await loops.rest(wait, until=woken):
                 return

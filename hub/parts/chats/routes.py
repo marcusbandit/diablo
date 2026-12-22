@@ -33,9 +33,14 @@ def listed(app):
     return app.steps() if callable(app.steps) else app.steps
 
 
+def asked(field):
+    choices = [{"value": value, "label": label} for value, label in field.choices]
+    return {"key": field.key, "label": field.label, **({"choices": choices} if choices else {})}
+
+
 def drawn(steps):
     return [{"do": list(step.do), "link": step.link, "copy": step.copy,
-             "fields": [{"key": field.key, "label": field.label} for field in step.fields]} for step in steps]
+             "fields": [asked(field) for field in step.fields]} for step in steps]
 
 
 def typed(app, given, whole):
@@ -47,23 +52,32 @@ def typed(app, given, whole):
             continue
         if not value:
             refuse(400, PROBLEMS["fields"])
+        if field.choices and value not in dict(field.choices):
+            refuse(400, PROBLEMS["fields"])
         if field.starts and not value.startswith(field.starts):
             refuse(400, PROBLEMS["starts"].format(label=field.label, starts=field.starts))
         values[field.key] = value
     return values
 
 
-def public(app):
+def pairs(app):
+    return app.pairs() if app.pairs else True
+
+
+def public(app, caller):
+    """The app as the page has it. The QR code it waits for links whoever scans it, so only a device he paired gets it."""
     state = app.state() if app.state else keeping.state(app.id)
     owner = store.owner(app.id)
     owned = app.owned() if app.owned else owner is not None
     return {"id": app.id, "name": app.name, "can": list(app.can), "costs": list(app.costs), "steps": drawn(listed(app)),
+            "scan": {"do": list(app.scan), "code": state.scan if devices.his(caller) else ""} if app.scan else None,
             "state": state.is_, "problem": state.problem, "bot": state.name, "link": state.link, "owned": owned,
-            "owner": (owner or {}).get("name", ""), "since": (owner or {}).get("since", 0), "code_until": pairing.until(app.id), "delivery": app.mode(), "can_leave": app.leave is not None}
+            "owner": (owner or {}).get("name", ""), "since": (owner or {}).get("since", 0), "code_until": pairing.until(app.id), "pairs": pairs(app),
+            "delivery": app.mode(), "can_leave": app.leave is not None}
 
 
 def everything(caller):
-    return for_desk(caller, {"apps": [public(app) for app in talk.apps() if app.connect or app.state and app.state().is_ == "on"]})
+    return for_desk(caller, {"apps": [public(app, caller) for app in talk.apps() if app.connect or app.state and app.state().is_ == "on"]})
 
 
 @router.get("/v1/chatapps")
@@ -104,7 +118,7 @@ async def check(app_id: str, body: SetUp, caller: dict = Depends(require_token))
 def new_code(app_id: str, caller: dict = Depends(require_token)):
     his(caller)
     app = found(app_id)
-    if app.connect is None or keeping.state(app.id).is_ != "on":
+    if app.connect is None or not pairs(app) or keeping.state(app.id).is_ != "on":
         refuse(409, PROBLEMS["off"])
     code = pairing.mint(app.id)
     keeping.changed()

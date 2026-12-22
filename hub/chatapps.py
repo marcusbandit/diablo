@@ -36,11 +36,13 @@ VOICE_BRIEF = (
 
 @dataclass(frozen=True)
 class Field:
-    """Something he types while an app is set up. `key` is its setting behind the app's own id, `starts` how a right one begins."""
+    """Something he types while an app is set up. `key` names it, `starts` says how a right one begins, and `choices` holds a
+    (value, words) for each when he picks one instead."""
 
     key: str
-    label: str
+    label: str = ""
     starts: str = ""
+    choices: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -68,6 +70,8 @@ class App:
     state    (): how it stands, as State
     chat     (): his own chat there, for what the hub sends by itself, or None while there is none
     mode     (): what the part's own setting delivery.<app> says
+    scan     what he does with the QR code the state holds, for an app he links with his phone
+    pairs    (): whether a pairing code says which account is his, which it does where nothing else is given
     owned    whether whose chat it is was settled some other way than with a pairing code: a function that says so"""
 
     id: str
@@ -81,18 +85,21 @@ class App:
     state: object = None
     chat: object = None
     mode: object = None
+    scan: tuple = ()
+    pairs: object = None
     owned: object = None
 
 
 @dataclass(frozen=True)
 class State:
     """`is_` is off, starting, on or problem. `problem` is why, in words for him, `name` what the bot is called there and
-    `link` where he can write to it."""
+    `link` where he can write to it. `scan` is the QR code he scans now: a picture as a data: address, or the text of one."""
 
     is_: str = "off"
     problem: str = ""
     name: str = ""
     link: str = ""
+    scan: str = ""
 
 
 class Refused(Exception):

@@ -29,4 +29,5 @@ PROBLEMS = {
     "out": "WhatsApp signed the hub out. Link it again.",
     "banned": "WhatsApp has blocked that number for now.",
     "away": "Cannot reach WhatsApp right now. Try again in a moment.",
+    "late": "Nobody scanned the QR code in time. Set it up again.",
 }
