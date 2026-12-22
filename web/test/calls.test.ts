@@ -11,7 +11,7 @@ describe("phone calls", () => {
   });
 
   test("a price a minute keeps the part that is under a cent", () => {
-    expect([0, 0.03, 0.092, 0.8, 5].map(euros)).toEqual(["€0.00", "€0.030", "€0.092", "€0.80", "€5.00"]);
+    expect([0, 0.03, 0.092, 0.8, 5].map(euros)).toEqual(["€0.00", "€0.03", "€0.092", "€0.80", "€5.00"]);
   });
 
   test("every phone company he can pick has its steps", () => {

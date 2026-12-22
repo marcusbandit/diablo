@@ -14,7 +14,7 @@ import { WORDS as W } from "./words";
 const LIMIT = { step: 1, most: 100 };
 const LONGEST = { step: 5, least: 5, most: 30 };
 
-export const euros = (value: number): string => (value > 0 && value < 0.0995 ? `€${value.toFixed(3)}` : `€${value.toFixed(2)}`);
+export const euros = (value: number): string => `€${value.toFixed(value < 0.1 ? 3 : 2).replace(/(\.\d\d)0$/, "$1")}`;
 
 function Payoff() {
   return (
