@@ -30,6 +30,7 @@ OPEN_MOST = 20
 SOON_S = 5
 EARLY_S = 10 * 60
 PART = 0.6
+REST_S = 60
 LONGEST_S = 10 * 365 * 86400
 SHORTEST = 16
 LOOPBACK = "http://127.0.0.1:8755"
@@ -37,6 +38,7 @@ LANDING = "/v1/connections/signed-in"
 _lock = threading.Lock()
 _open = {}
 _renewing = {}
+_rest = {}
 
 
 def fetch(method, url, server, deadline, transport=None, **given):
@@ -229,7 +231,7 @@ def _tokens(address, about, form, client_secret, deadline, transport):
 
 def _held(connection, refused, ahead):
     """(the tokens, what is known about them, whether the token still works, whether it may stay as it is). Raises Problem."""
-    held, about = keyring.get(connection["id"], connection["address"]), keyring.about(connection["id"], connection["address"])
+    held, about = keyring.both(connection["id"], connection["address"])
     if not isinstance(held, dict) or about.get("out"):
         raise Problem("signed_out")
     left = about["ends"] - time.time() if about.get("ends") else float("inf")
@@ -239,10 +241,15 @@ def _held(connection, refused, ahead):
 
 def access(connection, deadline, transport=None, refused="", ahead=False):
     """The token to use now. It is renewed when it ends or the server refused it, and with ahead a while before that.
-    A renewal never takes all the time of a call, and one that works is used when it cannot be renewed. Raises Problem."""
+    A renewal never takes all the time of a call, and one that works is used when it cannot be renewed. After one that failed
+    no call waits for another for a minute. Raises Problem."""
     held, about, good, stays = _held(connection, refused, ahead)
     if stays:
         return held["access"]
+    if not ahead and _rest.get(about.get("grant"), 0) > time.monotonic():
+        if good:
+            return held["access"]
+        raise Problem("no_renew")
     part = deadline if ahead else Deadline(deadline.left() * PART)
     with _lock:
         turn = _renewing.setdefault(connection["id"], threading.Lock())
@@ -260,6 +267,7 @@ def access(connection, deadline, transport=None, refused="", ahead=False):
             raise Problem("signed_out" if keyring.note(connection["id"], about.get("grant"), out=True) else "off") from None
         if problem.code in ("signed_out", "off"):
             raise
+        _rest[about.get("grant")] = time.monotonic() + REST_S
         if good:
             return held["access"]
         raise Problem("no_renew") from None
@@ -274,8 +282,9 @@ def _renewed(connection, held, about, deadline, transport):
     tokens, times = _tokens(address, about, {"grant_type": "refresh_token", "refresh_token": held["refresh"]}, held.get("client_secret", ""), deadline, transport)
     tokens = {**held, **tokens, "refresh": tokens["refresh"] or held["refresh"], "before": held["access"]}
     if not keyring.note(connection["id"], about.get("grant"), tokens, **times):
-        give_back(address, tokens, about, transport)
+        threading.Thread(target=give_back, args=(address, tokens, about, transport), daemon=True).start()
         raise Problem("off")
+    _rest.pop(about.get("grant"), None)
     return tokens["access"]
 
 
@@ -296,7 +305,7 @@ def give_back(address, held, about, transport=None, seconds=10):
 
 def let_go(connection, transport=None):
     """Drops the key of a connection. Tokens are given back in the background."""
-    held, about = keyring.get(connection["id"], connection["address"]), keyring.about(connection["id"], connection["address"])
+    held, about = keyring.both(connection["id"], connection["address"])
     keyring.drop(connection["id"])
     if isinstance(held, dict) and about.get("revocation_endpoint"):
         threading.Thread(target=give_back, args=(connection["address"], held, about, transport), daemon=True).start()

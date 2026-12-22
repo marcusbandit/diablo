@@ -71,9 +71,9 @@ def resolved(host, deadline):
 
 
 def at_home(server, deadline):
-    """Whether a server is on his own network by its name and by where that leads. A name of his tailnet's kind can be anybody's."""
-    host = urlsplit(server).hostname
-    return private_host(host) and all(private_host(str(each)) for each in resolved(host, deadline))
+    """Whether a server is on his own network. A name of his tailnet's kind can be anybody's, so there it counts where it leads."""
+    host = (urlsplit(server).hostname or "").rstrip(".")
+    return private_host(host) and (not host.endswith(".ts.net") or all(private_host(str(each)) for each in resolved(host, deadline)))
 
 
 def named_by(text, home, deadline):
