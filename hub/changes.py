@@ -191,15 +191,16 @@ def _where(key):
     return " AND ".join(f"{_name(column)} IS ?" for column in key)
 
 
-def apply(conn, found, searched):
+def apply(conn, found, searched, also):
     """Writes a delta into this mirror, all of it or nothing. Raises Apart when it does not fit. searched
-    names the search tables to fill beside it (history.SEARCHED)."""
+    names the search tables to fill beside it (history.SEARCHED), and also(conn, found) sets right what else
+    a trigger would have."""
     conn.commit()
     conn.setconfig(sqlite3.SQLITE_DBCONFIG_ENABLE_TRIGGER, False)
     try:
         conn.execute("BEGIN IMMEDIATE")
         try:
-            _write(conn, found, searched)
+            _write(conn, found, searched, also)
             conn.commit()
         except sqlite3.Error as error:
             conn.rollback()
@@ -211,7 +212,7 @@ def apply(conn, found, searched):
         conn.setconfig(sqlite3.SQLITE_DBCONFIG_ENABLE_TRIGGER, True)
 
 
-def _write(conn, found, searched):
+def _write(conn, found, searched, also):
     if last(conn) != (found["after"], found["mark"]):
         raise Apart("this database was written to since the last pull")
     here = _tables(conn)
@@ -233,10 +234,7 @@ def _write(conn, found, searched):
             at = part["columns"].index(key)
             conn.executemany(f"INSERT INTO {name} (rowid, body) SELECT r.{key}, {body('r')} FROM {table} r WHERE r.{key} = ?",
                              [(row[at],) for row in part["rows"]])
-    if "message_threads" not in found["counts"]:
-        # A main hub from before the links sends none, and no trigger makes them here.
-        conn.execute("DELETE FROM message_threads")
-        conn.execute(db.NOT_LINKED)
+    also(conn, found)
     conn.executemany("INSERT INTO changes (seq, tbl, key, mark) VALUES (?, ?, ?, ?)", found["lines"])
     for name, seq in found["sequence"].items():
         if conn.execute("UPDATE sqlite_sequence SET seq = ? WHERE name = ?", (seq, name)).rowcount == 0:

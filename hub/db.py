@@ -639,12 +639,20 @@ def changes_since(after, mark):
     return changes.delta(_path, after, mark) if log_changes() else None
 
 
+def _drop_links(conn, found):
+    """A main hub from before the thread links sends none, and no trigger makes them on a mirror: link_messages()
+    fills them if this one is ever the main hub."""
+    if "message_threads" not in found["counts"]:
+        conn.execute("DELETE FROM message_threads")
+        conn.execute(NOT_LINKED)
+
+
 def take_changes(found):
     """Writes what changes_since() gave on the main hub into this mirror, or raises changes.Apart."""
     from . import history
 
     with _lock:
-        changes.apply(_conn, found, history.SEARCHED)
+        changes.apply(_conn, found, history.SEARCHED, _drop_links)
         _totals.clear()
 
 

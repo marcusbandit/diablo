@@ -87,7 +87,7 @@ class TestDelta(TwoHubs):
         del found["tables"]["message_threads"], found["counts"]["message_threads"], found["counts"]["message_threads_from"]
         found["lines"] = [line for line in found["lines"] if line[1] != "message_threads"]
         self.on(self.spare)
-        changes.apply(found)
+        db.take_changes(found)
         self.assertEqual(db.thread_counts()["t1"]["count"], 2)
         while db.link_messages():
             pass
@@ -314,12 +314,12 @@ class TestDelta(TwoHubs):
         self.on(self.spare)
         write, waited = changes._write, []
 
-        def slowly(conn, delta, searched):
+        def slowly(conn, *delta):
             taking = threading.Thread(target=db.delete_message, args=(kept,))
             taking.start()
             taking.join(0.2)
             waited.append((taking, taking.is_alive()))
-            write(conn, delta, searched)
+            write(conn, *delta)
         with mock.patch.object(changes, "_write", side_effect=slowly):
             db.take_changes(found)
         waited[0][0].join(10)
