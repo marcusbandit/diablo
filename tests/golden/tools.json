@@ -102,6 +102,9 @@
    "guests",
    "connection_propose",
    "streamer_mode",
+   "browser_open",
+   "browser_read",
+   "browser_look",
    "focus_window",
    "desk_call",
    "play_at_desk",
@@ -240,6 +243,9 @@
    "guests",
    "connection_propose",
    "streamer_mode",
+   "browser_open",
+   "browser_read",
+   "browser_look",
    "focus_window",
    "desk_call",
    "play_at_desk",
@@ -383,6 +389,9 @@
    "guests",
    "connection_propose",
    "streamer_mode",
+   "browser_open",
+   "browser_read",
+   "browser_look",
    "artifact_create",
    "artifact_update",
    "artifact_read",
@@ -3327,19 +3336,23 @@
      },
      "multi_select": {
       "type": "boolean",
-      "description": "true when he may pick more than one"
+      "description": "he may pick more than one"
      },
      "allow_text": {
       "type": "boolean",
-      "description": "false when only the options make sense; by default he may also answer in his own words"
+      "description": "false when only the options make sense, else he may use his own words"
      },
      "harmless": {
       "type": "boolean",
       "description": "true only when every option is safe to take from a locked deskbox, like which colour or which song; never for anything that spends, sends, deletes, ships or runs work"
      },
+     "money": {
+      "type": "boolean",
+      "description": "his yes spends money"
+     },
      "moot_after_min": {
       "type": "integer",
-      "description": "only when the answer stops mattering by itself, like what time to wake him: minutes until then. The question leaves him then"
+      "description": "only when the answer stops mattering by itself, like what time to wake him: minutes until then"
      },
      "approval": {
       "type": "object",
@@ -3645,6 +3658,52 @@
     "required": [
      "state"
     ]
+   }
+  },
+  {
+   "name": "browser_open",
+   "description": "Opens a web page in your own browser, an ordinary Chrome with its own logins, and reads it: the words in order, and each link, button and field with a mark such as [e12]. For a page Alex names, one that needs a login, or one WebFetch cannot read. It only opens public pages, never his home network. Opening a page never changes anything for him.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "address": {
+      "type": "string",
+      "description": "the page, such as https://example.com/menu"
+     }
+    },
+    "required": [
+     "address"
+    ]
+   }
+  },
+  {
+   "name": "browser_read",
+   "description": "Reads the page that is open in your browser again, as it is now: another part of a long one, or only the lines that hold the words in find.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "part": {
+      "type": "integer",
+      "description": "which part of a long page, 1 by default"
+     },
+     "find": {
+      "type": "string",
+      "description": "words that have to be on a line, such as opening hours"
+     }
+    }
+   }
+  },
+  {
+   "name": "browser_look",
+   "description": "Takes a picture of the page that is open in your browser, for when how it looks is the question, such as a chart, a map or a photo. The answer names a file; Read it to see the picture. Words are quicker with browser_read.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "whole": {
+      "type": "boolean",
+      "description": "the page from top to bottom instead of its first screen"
+     }
+    }
    }
   },
   {
@@ -4433,7 +4492,7 @@
   },
   {
    "name": "load_pack",
-   "description": "Read the rules and exact tool names of one or more packs from your instructions when the turn did not bring them.",
+   "description": "Read the rules and exact tool names of one or more packs when the turn did not bring them.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -4453,6 +4512,7 @@
         "japanese",
         "voice",
         "fleet",
+        "browser",
         "people",
         "artifacts",
         "t3-pulls",

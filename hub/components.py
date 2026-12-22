@@ -25,9 +25,8 @@ from functools import lru_cache
 from pathlib import Path
 
 from . import coretools, db, deskcan, fleet, localenv, parts, tools
-from .part import Module, Pack, Part, check
+from .part import Module, Pack, Part, check, OFF
 
-OFF = ("0", "off", "false", "no")
 ON = ("1", "on", "true", "yes")
 SHOWN_KEY = "rooms.shown"
 TTL_S = 30.0
@@ -278,8 +277,8 @@ def showing():
 
 
 def screens(ids):
-    """The pages the parts in ids add to the app's menu, in its order."""
-    found = [screen for comp in COMPONENTS if comp.id in ids for screen in comp.screens]
+    """The pages the parts in ids add to the app's menu, in its order, and those where he sets up a part that waits for it."""
+    found = [screen for comp in COMPONENTS for screen in comp.screens if comp.id in ids or screen.setup and not on(comp.id) and wanted(comp)]
     return [asdict(screen) for screen in sorted(found, key=lambda screen: screen.place)]
 
 

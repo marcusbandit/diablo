@@ -941,6 +941,19 @@ publishes `{"kind": "skills"}`. A desk on stream does not see a skill whose name
 
 A text that hub/skillbook.py refuses is a 400 with the reason in plain words.
 
+## Browser
+
+Diablo's own browser (docs/browser.md, hub/parts/browser). Every change answers with the whole of it and publishes
+`{"kind": "browser"}`. A refusal has its reason in plain words. No answer holds the browser's key.
+
+- `GET /v1/browser` answers `{state, step, steps, problem, box, boxes, on, pages}`. `state` is `new`, `working` or `ready`,
+  `step` what the setup does now, one of `steps`, `problem` why the last one failed, `boxes` the machines it can run on, and
+  `pages` the last twenty he opened, `{id, at, site, title}`.
+- `POST /v1/browser/setup` with `{box}` starts setting it up there and answers at once, or 409 when that is under way.
+  Paired devices only.
+- `PUT /v1/browser/use` with `{on}` switches it. On is for paired devices only.
+- `POST /v1/browser/stop` closes it now, with every page in it.
+
 ## Calendars
 
 His own calendars (docs/calendar.md, hub/parts/calendar). Every change answers with the whole list and publishes
@@ -1121,9 +1134,13 @@ Telegram only answers Telegram: a message he writes there gets its reply there, 
 `notify` or `send_voice` during that turn. Nothing else goes to Telegram. The setting
 `delivery.telegram` (`replies`, the default, or `all`) brings the old behaviour back without a
 deploy: with `all` every message above also goes to Telegram, mail approvals with their buttons.
+Every other chat app follows the same rule with its own `delivery.<app>` (hub/chatapps.py).
+
+A question that spends money carries `money: true` and is never answered from a chat app: there it
+is a line with a link to the app, and a tap, a typed yes and a voice note all leave it open.
 
 `POST /v1/notify {"text", "kind", "origin", "client_id"}` with any token delivers one such message
-and answers `{"ok": true, "id", "telegram", "repeat"}`. `kind` defaults to `report`; `origin`
+and answers `{"ok": true, "id", "telegram", "repeat"}`, with `app` when another chat app got it too. `kind` defaults to `report`; `origin`
 names the turn it belongs to (a Telegram origin also sends it there); a `client_id` already
 delivered is not stored again and answers `repeat: true`. `passed: true` on a due reminder says its moment is over: it is only noted, answered with `skipped`, and `text` is
 the question it leaves. `home_only: true` on a due reminder asks first
@@ -1600,6 +1617,7 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
 - `skills`: a skill was changed on the Skills page. Fetch `GET /v1/skills`. One he wrote or forgot himself in a turn
   comes with no event of its own: look again when a `turn` is `done`.
 - `connections`: a connection, its state or a gate changed. Fetch `GET /v1/connections`.
+- `browser`: his own browser is being set up, is ready, or was switched. Fetch `GET /v1/browser`.
 - `screen`: something for the desktop's presence to show. `{"kind": "screen", "card", "size"}` from
   `POST /v1/screen`, `{"kind": "screen", "open"}` from `POST /v1/screen/open`, or `{"kind":
   "screen", "marks"}` from `POST /v1/screen/marks`, one beat of marks or `{"clear": true}`.

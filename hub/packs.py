@@ -125,7 +125,7 @@ def tool(arguments):
 
 TOOL = {
     "name": "load_pack",
-    "description": "Read the rules and exact tool names of one or more packs from your instructions when the turn did not bring them.",
+    "description": "Read the rules and exact tool names of one or more packs when the turn did not bring them.",
     "inputSchema": {
         "type": "object",
         "properties": {"names": {"type": "array", "items": {"type": "string", "enum": list(INDEX)}}},

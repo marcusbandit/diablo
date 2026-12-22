@@ -177,7 +177,9 @@ def notify(text, kind="report"):
                               json={"text": text, "kind": kind, "origin": turn_origin(), "client_id": client_id},
                               timeout=20)
         if response.status_code == 200:
-            return "sent to Telegram and the app" if response.json().get("telegram") else "sent to his app"
+            told = response.json()
+            also = "Telegram" if told.get("telegram") else told.get("app")
+            return f"sent to {also} and the app" if also else "sent to his app"
         logger.info("hub refused the notify (%s): %s", response.status_code, response.text[:200])
     except (httpx.HTTPError, ValueError) as error:
         logger.info("hub not reachable for the notify: %s", error)

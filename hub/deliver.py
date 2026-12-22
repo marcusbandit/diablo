@@ -1,10 +1,10 @@
-"""Where a message Diablo sends on his own lands: the app first, Telegram only when it answers Telegram.
+"""Where a message Diablo sends on his own lands: the app first, a chat app only when it answers a line he wrote there.
 
 Every proactive message (a T3 event, a scheduled task's result, a reminder, mail, the notify tool) goes
 through deliver(). It is stored in the main conversation as an assistant message with meta pushed and
 kind, so the phone and web apps show it and the db listener publishes the message event the phone's
 listener turns into a notification. A part that copies messages
-out (the "copy out" hook, hub/parts/telegram) says itself which ones it takes.
+out (the "copy out" hook, hub/chatapps.py) says itself which ones it takes.
 
 Buttons that used to be a Telegram keyboard are question objects here (choice()): the app draws them as
 a question card, and an answer runs the question's action (answer_action()) instead of a brain turn.
@@ -32,10 +32,6 @@ async def phone(spec):
     """Gives his phone a command, such as a notification of its own, and says how it went; None without a phone."""
     for send in parts.hooks("phone command"):
         return await send(spec)
-
-
-def from_telegram(origin):
-    return str(origin or "").strip().lower().startswith("telegram")
 
 
 def _words(text, markdown):
@@ -100,7 +96,8 @@ async def event(text, watched):
 
 async def deliver(text, kind="report", objects=None, origin="", client_id=None, buttons=None, markup="plain",
                   source=SOURCE, meta=None, telegram_text=None):
-    """Put text in front of the owner. Returns {"id", "telegram", "repeat"}, or None for nothing to say.
+    """Put text in front of the owner. Returns {"id", "telegram", "repeat"}, or None for nothing to say, and with
+    "app" the name of another chat app that got it too.
 
     markup "html" is Telegram's HTML, shown in the app as Markdown. buttons are Telegram keyboard rows of
     (label, callback data), sent only when Telegram gets the message; the app gets the same choice as a
@@ -113,19 +110,20 @@ async def deliver(text, kind="report", objects=None, origin="", client_id=None, 
         if earlier is not None:
             return {"id": earlier["id"], "telegram": False, "repeat": True}
     message_id = store(shown, kind, objects, client_id, source, meta)
-    sent = False
-    try:
-        for copy in parts.hooks("copy out"):
-            sent = await copy(telegram_text or text, markup, buttons, objects, origin) or sent
-    except Exception:
-        logger.exception("the copy of a %s message failed", kind)
-    return {"id": message_id, "telegram": sent, "repeat": False}
+    went = []
+    for copy in parts.hooks("copy out"):
+        try:
+            went.append(await copy(telegram_text or text, markup, buttons, objects, origin))
+        except Exception:
+            logger.exception("the copy of a %s message failed", kind)
+    name = next((each for each in went if isinstance(each, str) and each), "")
+    return {"id": message_id, "telegram": any(each and not isinstance(each, str) for each in went), "repeat": False, **({"app": name} if name else {})}
 
 
-async def card_to_telegram(question):
-    """The card of a question that was asked for on Telegram, sent there."""
+async def card_out(question, origin):
+    """The card of a question that was asked for in a chat app, sent there."""
     for send in parts.hooks("card out"):
-        await send(question)
+        await send(question, origin)
 
 
 def choice(conv, header, question, labels, action, approval=None, paired=False):
