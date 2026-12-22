@@ -59,7 +59,7 @@ def message_added(message_id, source, meta, main_sources):
 
 
 PLAIN = {
-    "lights": "lights", "WebSearch": "the web", "WebFetch": "the web", "Read": "files", "Write": "files", "Edit": "files",
+    "WebSearch": "the web", "WebFetch": "the web", "Read": "files", "Write": "files", "Edit": "files",
     "Glob": "files", "Grep": "files", "Task": "a helper", "Agent": "a helper", "ToolSearch": "his tools", "Bash": "the shell",
 }
 
@@ -74,8 +74,9 @@ def plain_step(label):
     name = name.strip()
     if name.startswith("t3_"):
         return f"T3 on {host}" if host else "T3"
-    if "mail" in name or "jorbis" in name:
-        return "mail"
+    step = tools.step(name)
+    if step:
+        return step.label
     if name in ("Bash", "run_shell"):
         words = detail.split()
         if words and words[0] == "ssh":

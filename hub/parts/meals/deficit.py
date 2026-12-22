@@ -11,9 +11,9 @@ import time
 
 from ... import clock, parts, settings
 from . import store
+from .mealdays import WINDOW, recent_days
 from ...modules.common import Wrong
 
-WINDOW = 28
 KCAL_PER_KG = 7700
 ROUGH_DAYS = 14
 WEEKS_MAX = 12
@@ -173,7 +173,7 @@ def energy(rows):
 
 
 def pace(rows, now=None):
-    """The average over the full days of the last finished ones (meals.recent_days) and what it suggests.
+    """The average over the full days of the last finished ones (mealdays.recent_days) and what it suggests.
     balance and kg_week are negative while he loses; both are None with no full day. incomplete counts the
     finished days since the log began that were left out."""
     now = time.time() if now is None else now
@@ -201,9 +201,7 @@ def takes_text(found):
 def status_lines(now=None):
     """The finished days and the pace for health_status, in the app's own numbers."""
     now = time.time() if now is None else now
-    from . import meals
-
-    found = pace(meals.recent_days(now), now)
+    found = pace(recent_days(now), now)
     aim = found["goal"]
     lines = []
     left_out = f"; {found['incomplete']} incomplete left out" if found["incomplete"] else ""

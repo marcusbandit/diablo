@@ -350,7 +350,7 @@ class TestQueueOrBeside(unittest.TestCase):
         session = brains.ClaudeSession("main", fork_from="abc")
         with mock.patch.object(brains, "executable", return_value="/bin/claude"), \
                 mock.patch.object(brains, "write_private"), mock.patch.object(brains, "mcp_config", return_value={}), \
-                mock.patch.object(brains.lockguard, "hook_settings", return_value="{}"), \
+                mock.patch.object(brains.footprint.guards, "hook_settings", return_value="{}"), \
                 mock.patch.object(charter, "charter", return_value=""), \
                 mock.patch.object(brains.asyncio, "create_subprocess_exec", side_effect=spawn_proc):
             with self.assertRaises(RuntimeError):

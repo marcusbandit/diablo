@@ -11,6 +11,9 @@ PART = Part(
         program("ssh"),
     ),
     tools=TOOLS,
+    hooks={
+        "api prompt": ".charter:api",
+    },
     packs=(
         Pack(
             name="fleet",

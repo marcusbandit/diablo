@@ -1,4 +1,4 @@
-from ...part import Tool
+from ...part import WORDS, Tool
 
 
 def not_a_task(arguments):
@@ -8,7 +8,7 @@ def not_a_task(arguments):
 
 TOOLS = (
     Tool(name="add_reminder", run=".reminders:call", label="reminders", private=False, locked=not_a_task, loaded=7,
-         busy="setting a reminder", refreshes="reminders", order=670),
+         busy="setting a reminder", refreshes="reminders", guests=WORDS, order=670),
     Tool(name="list_reminders", run=".reminders:call", label="reminders", private=True, locked=True, loaded=8,
          busy="checking reminders", order=680),
     Tool(name="update_reminder", run=".reminders:call", label="reminders", private=False, locked=False, loaded=0,

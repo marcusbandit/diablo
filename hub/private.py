@@ -17,7 +17,7 @@ import subprocess
 from pathlib import Path
 from typing import NamedTuple
 
-from . import approval, localenv, sensitive, shellread
+from . import approval, localenv, sensitive, shellread, tools
 
 STRICT = {"a private key", "an API key", "a GitHub token", "a Slack token", "an AWS key", "a Google key", "a bot token", "a web token",
           "a personal id number"}
@@ -549,9 +549,9 @@ def _unpushed(command, rest):
 def in_call(name, arguments, cwd="", known=None):
     """(kind, where) for a tool call that would publish a private detail, else None. Raises Unread."""
     arguments = arguments if isinstance(arguments, dict) else {}
-    short = str(name or "").split("__")[-1]
-    if short in ("Bash", "run_shell", "fleet_run"):
-        host = str(arguments.get("host") or "").split(".")[0].lower() if short == "fleet_run" else ""
+    shell = tools.shell(name)
+    if shell:
+        host = str(arguments.get("host") or "").split(".")[0].lower() if shell == "host" else ""
         texts = outgoing(str(arguments.get("command") or ""), host, "" if host else str(cwd or ""))
     else:
         texts = [("the text", "\n".join(_strings(arguments)))]

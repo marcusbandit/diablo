@@ -17,7 +17,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from . import claudeusage, dailylimit, db, fishaudio, settings, usagesetup, usageview
+from . import claudeusage, dailylimit, db, fishaudio, settings, sttbackends, usagesetup, usageview
 
 logger = logging.getLogger(__name__)
 
@@ -862,8 +862,7 @@ def reset_seconds(text):
 
 def _groq(now):
     limits, at = _rate_limits("groq", now)
-    from . import stt
-    on = any(service_for(b["base_url"]) == "groq" for b in stt.configured())
+    on = any(service_for(b["base_url"]) == "groq" for b in sttbackends.configured())
     return {
         "id": "groq", "name": "Groq", "does": "Whisper for Telegram voice notes", "source": "ours", "unit": "seconds",
         "source_note": "No usage API, counted by us. Cost is our estimate from the Whisper price per hour, and the rate limits are what Groq said on the last call.",

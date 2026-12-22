@@ -28,15 +28,30 @@ HUB = ROOT / "hub"
 LEFT = {
     "core imports a part": 0,
     "a part imports one it does not need": 0,
-    "modules in an import cycle": 51,
+    "modules in an import cycle": 0,
     "files outside their part": 0,
-    "tool names in the core": 29,
-    "setting keys in the core": 17,
+    "tool names in the core": 2,
+    "setting keys in the core": 0,
     "tables in the core": 0,
-    "routes in the core": 1,
-    "rooms and panels in the core": 41,
+    "routes in the core": 0,
+    "rooms and panels in the core": 0,
 }
 
+COMMAND = "what a line asks the desk to do itself (voice/commands.py), run without a tool"
+LINE = "what a line is about, one of the marks hub/route.py reads in his words"
+DEVICE = "the kind of device or the way a line came in"
+SPEAKS = {
+    "jev": {"focus_window": COMMAND, "stage_window": COMMAND},
+    "route": {"focus_window": COMMAND, "stage_window": COMMAND, "calendar": LINE, "mail": LINE, "purchase": LINE},
+    "japanesefirst": {"mail": LINE},
+    "intro": {"calendar": "what a first line may name, his Google Calendar too"},
+    "upcoming": {"calendar": "which kind of source a plan came from", "reminders": "which kind of source could not be read"},
+    "learn": {"projects": "the folder Claude Code keeps its transcripts in"},
+    "transcripts": {"projects": "the folder Claude Code keeps its transcripts in"},
+    "sttbackends": {"health": "whether a speech backend is asked if it is up"},
+    "approval": {"phone": DEVICE}, "db": {"phone": DEVICE}, "doors": {"phone": DEVICE}, "memory": {"phone": DEVICE},
+    "origin": {"phone": DEVICE}, "server": {"phone": DEVICE}, "sumup": {"phone": DEVICE},
+}
 DUMMY = {
     "__init__.py": '''
 from ...part import Loop, Module, Pack, Panel, Part, Passage, Room, Tool
@@ -246,10 +261,14 @@ def left():
     texts = {name: [node.value for node in ast.walk(found[name][1]) if isinstance(node, ast.Constant) and isinstance(node.value, str)]
              for name in core}
 
-    def held(patterns):
-        """How many of these the core's strings hold, one for each file that holds it."""
+    def held(patterns, spoken=()):
+        """How many of these the core's strings hold, one for each file that holds it. spoken are names that are
+        plain words too, left out in a file that means the word (SPEAKS)."""
         wanted = [re.compile(pattern) for pattern in patterns]
-        return sum(any(pattern.search(text) for text in texted) for texted in texts.values() for pattern in wanted)
+        plain = {re.compile(pattern): name for name, pattern in spoken}
+        return sum(any(pattern.search(text) for text in texted) for texted in texts.values() for pattern in wanted) + sum(
+            any(pattern.search(text) for text in texted) for name, texted in texts.items()
+            for pattern, spelled in plain.items() if spelled not in SPEAKS.get(name, ()))
 
     def word(text):
         """The text on its own; one that ends in . or _ starts a longer name."""
@@ -266,11 +285,11 @@ def left():
             if owner(first) and owner(second) and owner(first) != owner(second) and owner(second) not in allowed(owner(first))),
         "modules in an import cycle": sum(len(knot) for knot in knots(found, ties)),
         "files outside their part": sum(1 for name in found if owner(name) and not name.startswith("parts.")),
-        "tool names in the core": held(word(tool) for tool in feature_tools()),
+        "tool names in the core": held((), ((tool, word(tool)) for tool in feature_tools())),
         "setting keys in the core": held(word(key) for key in prefixes),
         "tables in the core": held(rf"(?i:from|into|update|join|table|exists|on) {table}\b" for table in tables),
         "routes in the core": held(re.escape(route) + r"(?![\w-])" for listed in partmap.ROUTES.values() for route in listed.split()),
-        "rooms and panels in the core": held(rf"^{name}$" for part in parts.PARTS for name in (*part.room_ids, *part.module_ids)),
+        "rooms and panels in the core": held((), ((name, rf"^{name}$") for part in parts.PARTS for name in (*part.room_ids, *part.module_ids))),
     }
 
 
@@ -459,6 +478,15 @@ class TestParts(unittest.TestCase):
 
 
 class TestWhatIsLeft(unittest.TestCase):
+    def test_a_word_the_core_speaks_is_still_spoken_there(self):
+        names = feature_tools() | {name for part in parts.PARTS for name in (*part.room_ids, *part.module_ids)}
+        for module, spoken in SPEAKS.items():
+            path, tree = sources()[module]
+            held = {node.value for node in ast.walk(tree) if isinstance(node, ast.Constant)}
+            for name in spoken:
+                self.assertIn(name, held, f"{module} no longer says {name}")
+                self.assertIn(name, names, f"no part has the name {name}")
+
     def test_it_only_goes_down(self):
         for what, count in left().items():
             self.assertLessEqual(count, LEFT[what], f"{what}: keep it in hub/parts/<id>, docs/components.md says how")

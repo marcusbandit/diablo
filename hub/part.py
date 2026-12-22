@@ -62,6 +62,9 @@ def check(name, fn, label):
     return Need("check", name, label, (fn,))
 
 
+WORDS = "words"
+
+
 @dataclass(frozen=True, kw_only=True)
 class Tool:
     """A tool the brain may call. `run` names its handler, "module:function" as seen from the part's folder,
@@ -76,6 +79,9 @@ class Tool:
     refreshes  the panel that shows what it changes
     brain      session or api when only one of the two brains has it
     persona    whose tool it is when only one of them has it
+    shell      it runs its `command` as a shell line: "here" on this machine, "host" on the one its `host` names
+    guests     held back from a spoken turn while guests are over, since it changes how he speaks: yes or no, a function
+               of the arguments, or WORDS for a tool that keeps what its `text` and `tags` say
 
     private and locked may be a function of the arguments, for a tool that is one thing or the other by what it is asked."""
 
@@ -89,6 +95,8 @@ class Tool:
     refreshes: str = ""
     brain: str = ""
     persona: str = ""
+    shell: str = ""
+    guests: object = False
     order: int = 100000
     package: str = "hub"
 
@@ -195,6 +203,47 @@ class Screen:
 
 
 @dataclass(frozen=True)
+class Topic:
+    """Something a line of his may be about that the part looks after (hub/intro.py): what Jev is told of it, and its place
+    among the others. What is said while the work begins stands in the part's intro_lines.json, by persona, kind of line
+    and topic."""
+
+    name: str
+    what: str
+    order: int = 1000
+
+
+@dataclass(frozen=True)
+class Card:
+    """A kind of card of the part's that stays off a stream (hub/streamer.py). With `private` an object of that kind in a
+    reply does too, and the brain making one counts as private."""
+
+    kind: str
+    private: bool = False
+
+
+@dataclass(frozen=True)
+class Step:
+    """What a step of the brain is called when its name fits `names`, a pattern such as "*mail*", whatever tool it is and
+    whoever brought it: its label on his screen, and what the hub is doing meanwhile."""
+
+    names: str
+    label: str
+    busy: str
+
+
+@dataclass(frozen=True)
+class Grant:
+    """A kind of approval of the part's that he may answer Always (hub/standing.py), for one mail address. `words` say
+    what the rule allows, filled with its name, target and detail, and `details` are the only details it takes, () for
+    any one plain word."""
+
+    kind: str
+    words: str
+    details: tuple = ()
+
+
+@dataclass(frozen=True)
 class Loop:
     """Work the part does in the background: run names a coroutine function, started with the hub
     while the part is on. It takes no arguments; what it needs of the hub it imports from the core,
@@ -280,6 +329,10 @@ class Part:
     uses: tuple = ()
     quick: str = ""
     replies: tuple = ()
+    grants: tuple = ()
+    steps: tuple = ()
+    cards: tuple = ()
+    topics: tuple = ()
     # Its rows on the settings page, and how the keys of its settings start.
     page: tuple = ()
     keys: tuple = ()
