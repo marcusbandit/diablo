@@ -119,6 +119,8 @@ export type Question = Block & {
   answer?: { choices?: number[]; labels?: string[]; text?: string; source?: string; at?: number; always?: boolean; because?: string; rule?: number } | null;
   /** On an approval, what the yes does. */
   approval?: Approval | null;
+  /** Only a device he paired may answer it, and only when it shows everything. */
+  paired?: boolean;
   quiet?: number[];
 };
 

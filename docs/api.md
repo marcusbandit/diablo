@@ -520,7 +520,7 @@ went down under it; the same POST sends it again) or `held` (it waits until he s
 or the hub was away for more than 45 seconds). A line is gone once its reply is stored.
 `GET /v1/queue?section=<id>` lists them in order.
 `PUT /v1/queue/{client_id} {"text", "attachments", "held", "before"}` changes one that has not started:
-`now` with it sends it at once, `before` is the client id it goes in front of, or null for the last place. `DELETE` takes it back and `POST
+`now` with it sends it at once, a line the hub's token gave new words is that token's line from then on, `before` is the client id it goes in front of, or null for the last place. `DELETE` takes it back and `POST
 /v1/queue/{client_id}/now` sends it now. `POST /v1/queue/{client_id}/join` adds it to the typed reply being
 written with that persona: his line then has that reply's id in `meta.answered_by`. If that reply is over before
 the line is read, or cannot take it (the turn's id is then in `alone`), the line waits in its place again; 409 when no reply takes one. 409 once he is at it, 404 when there is none. The standby keeps no
@@ -692,7 +692,9 @@ to date, so a client that fetches the message later sees the current state.
   and thread with the line `[answer to question <id>: <label>]`, then answers like `POST /v1/chat`.
   404 for an unknown id, 409 when it is already answered, cancelled or superseded, 410 when it
   expired, 400 for an option that does not exist, two picks on a single choice, or text where
-  only options count, 423 when it comes from a locked desktop and the question is not harmless.
+  only options count, 423 when it comes from a locked desktop and the question is not harmless. 403 when it
+  comes with the hub's token and the question takes a device he paired, as the cards of connections do
+  (`paired` on the block: draw all of its `approval` before you offer a yes).
   A failed turn puts the question back to pending.
 - A block's `quiet` lists the option indices that only mark it done, put it off or clear it (Done, In 10
   minutes and Dismiss on a reminder, Let it go on a held thread's card, No on an offer). A tap on those alone,
@@ -914,6 +916,33 @@ publishes `{"kind": "skills"}`. A desk on stream does not see a skill whose name
   under another name when he now ships with a skill of that one.
 
 A text that hub/skillbook.py refuses is a 400 with the reason in plain words.
+
+## Connections
+
+MCP servers the owner added (docs/connections.md, hub/parts/connections). Every change answers with the whole list and publishes
+`{"kind": "connections"}`. A refusal is a 400 with the reason in plain words, and 403 when only a paired device may do it.
+No answer holds a key.
+
+- `GET /v1/connections` answers `{"connections": [{id, name, kind, url | command, shows, auth, header, enabled, state, question,
+  problem, signed_out, checked, has_key, tools}]}`. `kind` is `http` or `stdio`; `shows` is the
+  address or the command as the card shows it, with every sign nobody sees written out; `auth` is `none`, `bearer`, `header` or `oauth`. `state` is `on`, `off`,
+  `problem` (with the words in `problem`), `new` (not looked at yet), `waiting` (a card asks for his yes) or `unanswered` (that
+  card is gone). `question` is the card that waits: its first choice connects, its second removes. A tool is `{tool, title, description, gate, changed, print}` with `gate` `allow`, `ask` or `blocked`.
+- `POST /v1/connections` with `{name, url, auth, header?, secret?}` looks at the server and keeps it with its tools at
+  `ask`. With `{name, command: [program, argument]}` it waits for his yes. Paired devices only.
+- `PATCH /v1/connections/{id}` with any of `{name, enabled, url, auth, header, secret}`. A new address needs the key again.
+  Paired devices only, except `{"enabled": false}`.
+- `DELETE /v1/connections/{id}` removes it with its key. Paired devices only.
+- `POST /v1/connections/{id}/check` looks at it now, or 409 when it is off.
+- `POST /v1/connections/{id}/ask` asks for his yes again when the card is gone. Paired devices only.
+- `PUT /v1/connections/{id}/tools` with `{tools, gate, seen?}` sets the gate of these tools. `allow` needs `seen`, the `print` of
+  each tool as the list gave it, and is a 409 when a tool changed since. The hub's token may only block.
+- `POST /v1/connections/sign-in` with `{name, url, page}` or `{id, page}` starts a sign in and answers `{url, at, paste}`: the
+  page to open, whose it is, and whether he has to bring back the address he ends on. `page` is the origin the app is open at.
+  Paired devices only. When it is done a `connections` event comes.
+- `POST /v1/connections/signed-in` with `{address}` ends one with that address. Paired devices only.
+- `GET /v1/connections/signed-in` is where the service sends his browser. It needs no token, only a state the hub gave out.
+- `POST /v1/connections/proposals` with `{name, url | command, why, conv, turn}` is what the brain uses to suggest one.
 
 ## Interfaces and models
 
@@ -1524,6 +1553,7 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
 - `t3`: the list at `GET /v1/t3/threads` changed. Fetch it.
 - `skills`: a skill was changed on the Skills page. Fetch `GET /v1/skills`. One he wrote or forgot himself in a turn
   comes with no event of its own: look again when a `turn` is `done`.
+- `connections`: a connection, its state or a gate changed. Fetch `GET /v1/connections`.
 - `screen`: something for the desktop's presence to show. `{"kind": "screen", "card", "size"}` from
   `POST /v1/screen`, `{"kind": "screen", "open"}` from `POST /v1/screen/open`, or `{"kind":
   "screen", "marks"}` from `POST /v1/screen/marks`, one beat of marks or `{"clear": true}`.

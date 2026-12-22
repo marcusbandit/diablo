@@ -6,6 +6,7 @@ import { errorText, useHub, useHubEvents } from "../lib/hub";
 import { newClientId } from "../lib/messages";
 import { useToast } from "../lib/toast";
 import { Icon } from "../ui/Icon";
+import { ApprovalDetail } from "../ui/ApprovalDetail";
 import { AskChoices } from "./AskChoices";
 import { ApprovalTabs } from "./Standing";
 
@@ -113,6 +114,7 @@ export function Approvals({
                   </div>
                 </div>
                 {body ? <p className="approval-body">{body}</p> : null}
+                <ApprovalDetail approval={q.approval} />
                 <AskChoices
                   options={askOptions(q)}
                   multi={q.multi === true}
