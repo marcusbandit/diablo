@@ -149,13 +149,13 @@ def register(address, found, back, deadline, transport=None):
     return {"client": made["client_id"], "client_secret": _text(made, "client_secret"), "how": _text(made, "token_endpoint_auth_method") or how}
 
 
-def back_to(page, host):
+def back_to(page, host, landing=LANDING):
     """(where the service sends him after, whether he has to bring that address himself). The hub's page can only be
     named when he has it open over https or on this very box; else he ends on an address nobody answers, and pastes it."""
     found = urlsplit(str(page or ""))
     if found.netloc == host and (found.scheme == "https" or (found.scheme == "http" and found.hostname in ("127.0.0.1", "localhost", "::1"))):
-        return f"{found.scheme}://{found.netloc}{LANDING}", False
-    return f"{LOOPBACK}{LANDING}", True
+        return f"{found.scheme}://{found.netloc}{landing}", False
+    return f"{LOOPBACK}{landing}", True
 
 
 def begin(draft, page, host, transport=None, seconds=20):
@@ -167,44 +167,51 @@ def begin(draft, page, host, transport=None, seconds=20):
         raise Problem("strange") from None
     back, paste = back_to(page, host)
     app = register(draft["address"], found, back, deadline, transport)
+    return opened(draft, {**found, **app}, back, paste)
+
+
+def opened(draft, about, back, paste, landing=LANDING, also=None):
+    """The page of a sign in where the hub is an app already, which `about` describes. `landing` is the path of the hub that may end it, `also`
+    what this service wants asked besides."""
     state, verifier = secrets.token_urlsafe(32), secrets.token_urlsafe(64)
     with _lock:
         for old in [each for each, held in _open.items() if held["until"] < time.monotonic()]:
             del _open[old]
         while len(_open) >= OPEN_MOST:
             del _open[next(iter(_open))]
-        _open[state] = {"draft": draft, "about": {**found, **app}, "back": back, "verifier": verifier, "until": time.monotonic() + OPEN_S}
-    page_there = urlsplit(found["authorization_endpoint"])
-    asked = {"response_type": "code", "client_id": app["client"], "redirect_uri": back, "state": state, "resource": found["resource"],
+        _open[state] = {"draft": draft, "about": about, "back": back, "landing": landing, "verifier": verifier, "until": time.monotonic() + OPEN_S}
+    page_there = urlsplit(about["authorization_endpoint"])
+    asked = {"response_type": "code", "client_id": about["client"], "redirect_uri": back, "state": state, **({"resource": about["resource"]} if about["resource"] else {}),
              "code_challenge": base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode(), "code_challenge_method": "S256",
-             **({"scope": found["scope"]} if found["scope"] else {})}
+             **({"scope": about["scope"]} if about["scope"] else {}), **(also or {})}
     query = "&".join(each for each in (page_there.query, urlencode(asked)) if each)
     return {"url": urlunsplit(page_there._replace(query=query)), "at": page_there.hostname, "paste": paste}
 
 
-def pasted(text):
+def pasted(text, landing=LANDING):
     """What the address he ended on says."""
     found = urlsplit(str(text or "").strip())
-    if found.path != LANDING:
+    if found.path != landing:
         raise Problem("paste")
     return {name: values[0] for name, values in parse_qs(found.query).items()}
 
 
-def finish(said, transport=None, seconds=20):
+def finish(said, transport=None, seconds=20, landing=LANDING):
     """(the connection as it was asked for, its tokens, what is known about them), out of what the service sent him back with."""
     with _lock:
-        held = _open.pop(str(said.get("state") or ""), None)
+        state = str(said.get("state") or "")
+        held = _open.pop(state) if _open.get(state, {}).get("landing") == landing else None
     if held is None or held["until"] < time.monotonic():
         raise Problem("late")
     about = held["about"]
-    if said.get("iss") != about["issuer"] and (said.get("iss") or about["names_issuer"]):
+    if about["issuer"] and said.get("iss") != about["issuer"] and (said.get("iss") or about["names_issuer"]):
         raise Problem("strange")
     if said.get("error") or not said.get("code"):
         raise Problem("said_no")
     tokens, times = _tokens(held["draft"]["address"], about, {"grant_type": "authorization_code", "code": said["code"], "redirect_uri": held["back"],
                                                              "code_verifier": held["verifier"]}, about["client_secret"], Deadline(seconds), transport)
     known = {name: about[name] for name in ("issuer", "resource", "scope", "token_endpoint", "revocation_endpoint", "client", "how")}
-    return held["draft"], {**tokens, "client_secret": about["client_secret"]}, {**known, **times, "grant": secrets.token_hex(8)}
+    return held["draft"], {**tokens, "client_secret": about["client_secret"]}, {**known, **times, "back": held["back"], "grant": secrets.token_hex(8)}
 
 
 def _signed(about, client_secret):
@@ -216,8 +223,8 @@ def _signed(about, client_secret):
 
 def _tokens(address, about, form, client_secret, deadline, transport):
     fields, signed = _signed(about, client_secret)
-    status, _, found = fetch("POST", about["token_endpoint"], address, deadline, transport, data={**form, **fields, "resource": about["resource"]}, **signed)
-    if status in (400, 401) and _text(found, "error") in ("invalid_grant", "invalid_client", "unauthorized_client"):
+    status, _, found = fetch("POST", about["token_endpoint"], address, deadline, transport, data={**form, **fields, **({"resource": about["resource"]} if about["resource"] else {})}, **signed)
+    if status in (400, 401) and _text(found, "error") in ("invalid_grant", "invalid_client", "unauthorized_client", "interaction_required", "consent_required"):
         raise Problem("signed_out")
     access = _text(found, "access_token")
     if status >= 500 or status == 429:
@@ -239,6 +246,12 @@ def _held(connection, refused, ahead):
     return held, about, good, good and left > (min(EARLY_S, (about.get("lasts") or EARLY_S * 5) / 5) if ahead else SOON_S)
 
 
+def turn_of(connection_id):
+    """The lock whoever renews or replaces the tokens of a connection holds."""
+    with _lock:
+        return _renewing.setdefault(connection_id, threading.Lock())
+
+
 def access(connection, deadline, transport=None, refused="", ahead=False):
     """The token to use now. It is renewed when it ends or the server refused it, and with ahead a while before that.
     A renewal never takes all the time of a call, and one that works is used when it cannot be renewed. After one that failed
@@ -251,8 +264,7 @@ def access(connection, deadline, transport=None, refused="", ahead=False):
             return held["access"]
         raise Problem("no_renew")
     part = deadline if ahead else Deadline(deadline.left() * PART)
-    with _lock:
-        turn = _renewing.setdefault(connection["id"], threading.Lock())
+    turn = turn_of(connection["id"])
     if not turn.acquire(timeout=part.left()):
         if good:
             return held["access"]
