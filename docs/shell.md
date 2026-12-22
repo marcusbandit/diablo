@@ -70,6 +70,6 @@ to be there too. Without them the shell runs as it did, and the hub says so in i
 - A T3 thread works outside, which is what it is for. Whether a turn may start one is up to the gate (docs/rules.md).
 - The login of the claude CLI and of `gh` can be read, since both run in there.
 - Without the hub's own token a session can change its copy of the login into one that still looks like his, and the hub
-  takes that over. Signing in again puts his own back.
+  takes that over. Signing in again puts his own back once that session is over.
 - A program `~/.local/bin` points at that is a single file in one of the folders is guarded until something outside puts a new
   file in its place, and again from the next session on.

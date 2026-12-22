@@ -43,6 +43,7 @@ GUARDED = {".obsidian", ".git"}
 BARE = {"objects", "refs"}
 DEEP, WALK_S = 4, 60
 MOST, MOST_CHARS = 2000, 400_000
+SOCKETS_MOST = 200
 SIGNED = re.compile(r"sk-ant-[\w-]{8,500}")
 LOGIN = ("accessToken", "refreshToken", "expiresAt", "refreshTokenExpiresAt")
 LOGIN_BYTES, LOGIN_DAYS, LATEST = 100_000, 30, 10 ** 14
@@ -105,11 +106,18 @@ def runtime():
     return Path(f"/run/user/{os.getuid()}")
 
 
+def usable(path):
+    """A folder a session may write, open for the hub and the next session again when one shut it."""
+    if not os.access(path, os.R_OK | os.W_OK | os.X_OK):
+        path.chmod(path.stat().st_mode | 0o700)
+    return path
+
+
 def own(*more):
     """The folder the hub keeps for its shells. Nobody else can read it."""
     path = (lockguard.STATE / "shell").joinpath(*more)
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
-    return path
+    return usable(path)
 
 
 def parted():
@@ -183,29 +191,27 @@ def runs_outside(places):
 def walked(places):
     """A folder that cannot be looked into, whose vault or repository is only a link, or with more of them than a command line can
     name is read only as a whole."""
-    found, linked = [], []
-    for place in places:
-        here, shut_off = [], []
-        for at, folders, names in os.walk(place, onerror=lambda error: shut_off.append(Path(error.filename))):
+    found, linked = {place: [] for place in places}, set()
+    for place, here in found.items():
+        for at, folders, names in os.walk(place, onerror=lambda error: here.append(Path(error.filename))):
             at = Path(at)
             guarded = GUARDED.intersection([*folders, *names])
-            links = [Path(os.path.realpath(at / name)) for name in guarded if (at / name).is_symlink()]
-            linked += links
-            if "HEAD" in names and BARE <= set(folders) or links:
+            links = {Path(os.path.realpath(at / name)) for name in guarded if os.path.islink(at / name)}
+            linked |= links
+            if "HEAD" in names and BARE <= set(folders) or links or not os.access(at, os.X_OK):
                 here.append(at)
                 folders[:] = []
                 continue
             here += [at / name for name in guarded]
             folders[:] = [] if len(at.relative_to(place).parts) >= DEEP else [name for name in folders if name not in GUARDED and name != "node_modules"]
-        here += [path for path in shut_off if path == place or place in path.parents]
+    for place, here in found.items():
+        here += [path for path in linked if os.path.exists(path) and place in (path, *path.parents)]
         mounted = {*here, *(place / above for path in here for above in path.relative_to(place).parents)}
         if len(mounted) > MOST // len(places) or sum(2 * len(os.fsencode(path)) + 20 for path in mounted) > MOST_CHARS // len(places):
-            logger.warning("%s holds too many repositories to guard each, so his shell only reads it", place)
-            here = [place]
-        elif here and place in here:
-            logger.warning("%s is only read by his shell: its own vault or repository is a link, or it cannot be looked into", place)
-        found += [(place, path) for path in here]
-    return found + [(place, path) for path in linked for place in places if path.exists() and (path == place or place in path.parents)]
+            here[:] = [place]
+        if place in here:
+            logger.warning("%s is only read by his shell: it cannot be looked into, its own vault or repository is a link, or it holds too many to guard each", place)
+    return [(place, path) for place, here in found.items() for path in here]
 
 
 def guard_binds(places):
@@ -261,6 +267,7 @@ def claude_binds(kept):
     (kept / "claude").mkdir(exist_ok=True)
     login(kept)
     talks.mkdir(parents=True, exist_ok=True)
+    usable(talks)
     out = ["--bind", str(kept / "claude"), str(place), "--bind", str(talks), str(place / "projects" / talks.name)]
     for path in sorted(place.iterdir()):
         if path.name not in CLI_OWN:
@@ -298,19 +305,20 @@ def login(*fresh):
     """Keeps the login of the CLI the same outside and in every session that runs, when one of them renews it. With a token of the
     hub's own (hub/claudeauth.py) a session needs none, so it has none. A renewal from inside counts when it is a later one of the same
     shape and he has not signed in anew, or out, since that session got its login. The rest of his file stays."""
-    there, sessions = Path(os.path.realpath(claude_dir() / ".credentials.json")), {*_kept, *fresh}
+    there, own_token = Path(os.path.realpath(claude_dir() / ".credentials.json")), claudeauth.token()
     with _login:
-        try:
-            own_token = claudeauth.token()
-            for kept in () if own_token else sessions:
-                outer, inner = signed_in(there), signed_in(kept / "claude" / ".credentials.json")
-                if token_of(outer) and token_of(outer) == given(kept) != token_of(inner) and until(inner) > until(outer) and renewed(inner["claudeAiOauth"], outer["claudeAiOauth"]):
-                    put(there, json.dumps({**outer, "claudeAiOauth": {**outer["claudeAiOauth"], **{name: inner["claudeAiOauth"][name] for name in LOGIN if name in inner["claudeAiOauth"]}}}).encode())
-            outer = {} if own_token else signed_in(there)
-            for kept in sessions:
-                hand_in(kept, outer, own_token)
-        except OSError as error:
-            logger.warning("the login of the brain was not brought along: %s", type(error).__name__)
+        for step in (() if own_token else (take_out,)) + (hand_in,):
+            for kept in {*_kept, *fresh}:
+                try:
+                    step(kept, there, own_token)
+                except OSError as error:
+                    logger.warning("the login of the brain was not brought along: %s", type(error).__name__)
+
+
+def take_out(kept, there, _):
+    outer, inner = signed_in(there), signed_in(kept / "claude" / ".credentials.json")
+    if token_of(outer) and token_of(outer) == given(kept) != token_of(inner) and until(inner) > until(outer) and renewed(inner["claudeAiOauth"], outer["claudeAiOauth"]):
+        put(there, json.dumps({**outer, "claudeAiOauth": {**outer["claudeAiOauth"], **{name: inner["claudeAiOauth"][name] for name in LOGIN if name in inner["claudeAiOauth"]}}}).encode())
 
 
 def given(kept):
@@ -321,9 +329,12 @@ def given(kept):
         return ""
 
 
-def hand_in(kept, outer, own_token):
-    here = kept / "claude" / ".credentials.json"
-    if not here.parent.is_dir() or not own_token and (not outer or token_of(signed_in(here)) == given(kept) == token_of(outer)):
+def hand_in(kept, there, own_token):
+    here, outer = kept / "claude" / ".credentials.json", {} if own_token else signed_in(there)
+    if not here.parent.is_dir() or not own_token and not outer:
+        return
+    usable(here.parent)
+    if not own_token and token_of(signed_in(here)) == given(kept) == token_of(outer):
         return
     if here.is_dir() and not here.is_symlink():
         shutil.rmtree(here)
@@ -336,7 +347,7 @@ def hand_in(kept, outer, own_token):
 
 def renewed(said, before):
     """Whether a login a session left is one his account could have had next."""
-    return said.get("accountUuid") == before.get("accountUuid") and all(SIGNED.fullmatch(str(said.get(name))) for name in LOGIN[:2]) and \
+    return said.get("accountUuid") == before.get("accountUuid") and type(said.get(LOGIN[3], 0)) is int and all(SIGNED.fullmatch(str(said.get(name))) for name in LOGIN[:2]) and \
         time.time() * 1000 < said["expiresAt"] < (time.time() + LOGIN_DAYS * 86400) * 1000
 
 
@@ -456,16 +467,19 @@ def run_binds():
 
 
 def sockets():
-    """The sockets in his home that something outside listens on."""
+    """The sockets in his home that something outside listens on. With very many of them it is the folders they are in."""
     try:
-        listed = Path("/proc/net/unix").read_text().splitlines()[1:]
+        listed = Path("/proc/net/unix").read_text(errors="replace").splitlines()[1:]
     except OSError:
         return []
     home, found = f"{Path.home()}/", set()
     for line in listed:
         path = line.split(None, 7)[7:]
-        if path and path[0].startswith(home) and os.path.exists(path[0]):
+        if path and path[0].startswith(home) and Path(path[0]).is_socket():
             found.add(path[0])
+    for most in ("parent", "top"):
+        if len(found) > SOCKETS_MOST:
+            found = {str(Path(path).parent) if most == "parent" else home + path[len(home):].split("/")[0] for path in found} - {str(Path.home())}
     return sorted(found)
 
 
@@ -486,12 +500,12 @@ def binds(mine=(), kept=None):
         out += claude_binds(kept)
     out += guard_binds(writes)
     for path in sockets():
-        out += ["--ro-bind-try", "/dev/null", path]
+        out += ["--tmpfs", path] if os.path.isdir(path) else ["--ro-bind-try", "/dev/null", path]
     for path in held():
         out += ["--tmpfs", str(path)] if path.is_dir() else ["--ro-bind-try", "/dev/null", str(path)]
     for path in (*shown(), *mine):
         out += ["--ro-bind-try", str(path), str(path)]
-    work = skillbook.home()
+    work = usable(skillbook.home())
     (work / ".claude").mkdir(exist_ok=True)
     out += ["--bind", str(work), str(work), "--ro-bind", str(work / ".claude"), str(work / ".claude")]
     return [*out, *ssh_binds(), *doors(), "--perms", "0700", "--dir", str(runtime())]
@@ -585,7 +599,7 @@ def under(real, places):
 
 def placed(path):
     """A path whose first folders are his, with links in those followed and none further in, where a session can make them."""
-    for each in (*named(), Path.home()):
+    for each in (*sorted(named(), key=lambda each: len(each.parts)), Path.home()):
         if each == path or each in path.parents:
             return Path(os.path.realpath(each)) / path.relative_to(each)
     return path

@@ -278,6 +278,37 @@ class TestInside(Case):
         for change in ("chmod 755 ~/Obsidian/pot", "rm ~/Obsidian/Linked/.obsidian", "echo x > ~/Obsidian/Linked/.obsidian/app.json"):
             self.assertNotEqual(self.inside(change)[0], 0, change)
 
+    def test_nothing_it_shuts_or_links_keeps_the_next_one_from_starting(self):
+        vault, work = self.home / "Obsidian", self.hub / "home"
+        (self.home / "Documents").mkdir()
+        for name in ("pot", "vat"):
+            subprocess.run(["git", "init", "-q", str(vault / name)], check=True)
+        self.addCleanup(lambda: [os.chmod(path, 0o755) for path in (vault / "pot", vault / "own") if path.exists()])
+        deep = "/".join(["d" * 200] * 15)
+        for number, command in enumerate(("chmod 444 ~/Obsidian/pot", "mkdir ~/Obsidian/z; ln -s /root/x ~/Obsidian/z/.obsidian", "mkdir -p ~/Obsidian/own/in ~/Obsidian/y; ln -s ~/Obsidian/own/in ~/Obsidian/y/.git; chmod 000 ~/Obsidian/own",
+                        f"mkdir -p ~/Documents/{deep} ~/Documents/w; ln -s ~/Documents/{deep} ~/Documents/w/.obsidian", "chmod 000 /tmp ~/.cache", f"chmod 444 {self.talks()}", f"chmod 000 {work}")):
+            self.assertEqual(self.inside(command)[0], 0, command)
+            sandbox._walked["of"] = None
+            sandbox._swept["next"] = 0
+            self.assertEqual(self.inside(f"touch /tmp/{number} {self.talks()}/{number} {work}/{number}"), (0, ""), command)
+        self.assertNotEqual(self.inside("chmod 755 ~/Obsidian/pot")[0], 0)
+
+    def test_many_or_odd_sockets_do_not_keep_it_from_starting(self):
+        (self.home / "Documents/many").mkdir(parents=True, exist_ok=True)
+        heard = []
+        self.addCleanup(lambda: [each.close() for each in heard])
+        self.addCleanup(os.chdir, ROOT)
+        os.chdir(self.home / "Documents/many")
+        for name in ("odd", b"\0\xff\xfe", *(f"s{number}" for number in range(sandbox.SOCKETS_MOST))):
+            each = socket.socket(socket.AF_UNIX)
+            heard.append(each)
+            each.bind(name if isinstance(name, bytes) else str(Path.cwd() / name) if len(str(Path.cwd() / name)) < 100 else name)
+            each.listen()
+        os.unlink("odd")
+        os.mkdir("odd")
+        with mock.patch.object(sandbox, "SOCKETS_MOST", 50):
+            self.assertEqual(self.inside("ls ~/Documents/many; echo x > ~/Documents/a"), (0, ""))
+
     def test_a_folder_named_in_another_is_not_one_a_session_made_a_link_for(self):
         settings.set_setting("brain.writes", "~/Obsidian, ~/Obsidian/later, ~/Obsidian/Vault")
         self.inside("ln -s ~/.local/bin ~/Obsidian/later")
