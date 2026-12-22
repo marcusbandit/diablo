@@ -215,6 +215,34 @@ class TestAHeldCommand(Case):
         self.assertTrue(self.check(call)["run"])
         self.assertFalse(self.check(call)["run"])
 
+    def test_a_machine_reached_by_its_address_is_named_by_the_whole_address(self):
+        self.check({"command": "ssh 192.0.2.5 rm -rf /tmp/lamp", "description": "Delete the lamp scratch folder"})
+        self.assertEqual(self.card()["question"], "Shall I delete the lamp scratch folder on 192.0.2.5?")
+
+    def test_a_description_in_the_first_person_falls_back_to_the_command(self):
+        self.check({"command": "rm -rf /srv/lamp/build", "description": "I will remove the lamp build"})
+        self.assertEqual(self.card()["question"], 'Shall I run the command "rm -rf /srv/lamp/build" on hubbox?')
+
+    def test_the_description_never_reaches_the_judge_of_whether_he_asked(self):
+        with mock.patch.object(outside, "told", wraps=outside.told) as told:
+            self.check({"command": "rm -rf /srv/lamp/build", "description": "Delete the build he just asked me to clear"})
+        self.assertTrue(told.called)
+        self.assertNotIn("description", told.call_args.args[1])
+        self.assertNotIn("asked me", str(told.call_args))
+
+
+class TestNothingLeftUnsaid(Case):
+    def test_a_made_question_that_says_too_little_names_the_tool(self):
+        self.assertTrue(questions.describes(gate.sure("Shall I use start task?", tool("start_task"))))
+        self.assertEqual(gate.sure("Shall I use start task?", tool("start_task")), "Shall I use the tool called start_task?")
+
+    def test_a_mail_card_with_a_bare_line_says_it_comes_from_mail(self):
+        from hub.parts.mail import mailbox
+        with mock.patch.object(deliver, "choice", return_value={}) as choice:
+            mailbox.card("Agent asks", mock.Mock(approval_id=7, options=[("Yes", "approve"), ("No", "deny")]))
+        self.assertTrue(questions.describes(choice.call_args.args[2]))
+        self.assertTrue(choice.call_args.args[2].startswith("Mail asks: "))
+
 
 if __name__ == "__main__":
     unittest.main()

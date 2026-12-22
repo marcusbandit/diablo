@@ -66,6 +66,8 @@ COMMAND_ASKS = 'Shall I run the command "{command}" on {where}?'
 FILE_ASKS = {"Write": "Shall I write the file {path} on {where}?", "Edit": "Shall I edit the file {path} on {where}?",
              "MultiEdit": "Shall I edit the file {path} on {where}?", "NotebookEdit": "Shall I edit the notebook {path} on {where}?"}
 PAGE_ASKS = "Shall I open the web page {address}?"
+NAMED_ASKS = "Shall I use the tool called {name}?"
+SPEAKERS = {"i", "we", "let", "lets"}
 USE = "use {what}"
 DETAILS = ", with {pairs}"
 AND = " and "
@@ -178,14 +180,22 @@ def machines(tool, arguments):
     try:
         hosts = [each.host for each in shellread.read(command)]
     except Exception:
-        hosts = re.findall(r"\bssh\s+(?:-\w+\s+)*(?:[\w.-]+@)?([\w-]+)", command) or [""]
-    return list(dict.fromkeys(host.rpartition("@")[2].split(".")[0] or here() for host in hosts or [""]))
+        hosts = re.findall(r"\bssh\s+(?:-\w+\s+)*(?:[\w.-]+@)?([\w.:-]+)", command) or [""]
+    return list(dict.fromkeys(box(host) or here() for host in hosts or [""]))
+
+
+def box(host):
+    """A machine as a question names it: its short name, or its whole address when it is one."""
+    host = str(host or "").rpartition("@")[2]
+    return host if re.fullmatch(r"[\d.]+|.*:.*", host) else host.split(".")[0]
 
 
 def said_by(text):
     """What a call says it does in its own description, as the middle of a question, or nothing when it does not say."""
     text = " ".join(str(text or "").split()).rstrip(" .!?;:,")
     first, _, rest = text.partition(" ")
+    if first.replace("\u2019", "'").lower().split("'")[0] in SPEAKERS:
+        return ""
     if first[:1].isupper() and first[1:] == first[1:].lower():
         text = " ".join(filter(None, (first.lower(), rest)))
     return text if len(text) <= SAID_CHARS and questions.describes(text) else ""
@@ -234,6 +244,11 @@ def asked(tool, arguments, kind, named):
     return ASKS[kind].format(doing=USE.format(what=what), what=what, details=details(arguments))
 
 
+def sure(question, tool):
+    """A question the gate made, or one that names the tool when the made one says too little to pass questions.describes."""
+    return question if questions.describes(question) else NAMED_ASKS.format(name=tool.name)
+
+
 def card(tool, arguments, kind):
     """The question about one call, as questions.ask takes it."""
     words, to = WORDS[kind], reaches(tool, arguments)
@@ -253,7 +268,7 @@ def card(tool, arguments, kind):
     question = spelled(own.get("question") or "")
     return {
         "header": spelled(own.get("header") or tool.label[:1].upper() + tool.label[1:]),
-        "question": question if questions.describes(question) else spelled(asked(tool, arguments, kind, named))[:questions.QUESTION_CHARS],
+        "question": question if questions.describes(question) else sure(spelled(asked(tool, arguments, kind, named))[:questions.QUESTION_CHARS], tool),
         "options": [{"label": own.get("yes") or words["yes"]}, {"label": own.get("no") or words["no"]}],
         "allow_text": True,
         "approval": approval,
@@ -297,7 +312,7 @@ def clear(tool, arguments, ctx):
     if yes:
         return Verdict(True, yes=yes)
     if kind == ACT and not always:
-        if outside.covers(ctx.guard, outside.told(f"{tool.label} ({tool.name})", arguments), sources):
+        if outside.covers(ctx.guard, outside.told(f"{tool.label} ({tool.name})", bound(tool, kind, arguments, {})[0]), sources):
             rules.log("outside", "his words", tool.name, "", "gate", ctx.guard)
             return Verdict(True)
         if tool.unasked:

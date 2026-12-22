@@ -486,7 +486,7 @@ def card(text, choice, approval=None):
 
     plain = deliver.plain(text, markdown=False)
     head = plain.split("\n")[0]
-    head = head if questions.describes(head) else " ".join(plain.split())
+    head = head if questions.describes(head) else questions.framed(" ".join(plain.split()), "Mail")
     return deliver.choice(card_conv(choice.approval_id), "Mail", head, [label for label, _ in choice.options],
                           {"kind": "mail", "id": choice.approval_id,
                            "decisions": [decision for _, decision in choice.options]}, approval=approval)
