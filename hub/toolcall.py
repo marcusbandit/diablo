@@ -40,7 +40,7 @@ def off(name):
 def run(name, arguments, ctx=None):
     """The tool's answer as text. Its handler is given what it names: name, arguments, ctx."""
     ctx = ctx or Call()
-    tool = tools.get(name)
+    tool = tools.BY_NAME.get(name)
     if tool is None or (tool.brain and tool.brain != ctx.brain):
         return f"unknown tool {name}"
     if not components.tool_on(name):
