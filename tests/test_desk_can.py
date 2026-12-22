@@ -128,10 +128,11 @@ class TestTools(Case):
         self.assertNotIn("- screen:", charter.built()[0])
 
     def test_the_charter_is_built_from_the_word_it_is_kept_under(self):
-        nothing = frozenset(deskcan.WORDS)
+        nothing, active = frozenset(deskcan.WORDS), components.active()
         charter._built.cache_clear()
         self.addCleanup(charter._built.cache_clear)
-        with mock.patch.object(components, "desk_lacks", side_effect=[frozenset(), nothing, nothing]):
+        with mock.patch.object(components, "active", return_value=active), \
+                mock.patch.object(components, "desk_lacks", side_effect=[frozenset(), nothing]):
             self.assertIn("- screen:", charter.built()[0])
             self.assertNotIn("- screen:", charter.built()[0])
 
