@@ -6,7 +6,7 @@ import sqlite3
 import threading
 import time
 
-from . import cues, personas
+from . import cues, grams, personas
 
 _lock = threading.Lock()
 _conn = None
@@ -528,6 +528,7 @@ def init(db_path):
         _conn = _open(db_path)
         _path = db_path
         _totals.clear()
+        grams.forget()
 
 
 def path():
@@ -564,6 +565,7 @@ def swap_in(snapshot):
         os.replace(snapshot, _path)
         _conn = _open(_path)
         _totals.clear()
+        grams.forget()
 
 
 def max_ids():
@@ -646,6 +648,8 @@ def replay(messages, facts):
                 continue
             _conn.execute("INSERT INTO facts (ts, text, tags) VALUES (?, ?, ?)", (f["ts"], f["text"], tags))
         _conn.commit()
+        if stored:
+            grams.forget()
     for m in stored:
         for listener in list(listeners):
             try:
@@ -2393,14 +2397,24 @@ def _fold(text):
     return (text or "").casefold()
 
 
+def _holding(words):
+    """The part of a WHERE for the messages holding all of these casefolded words, and its arguments."""
+    near = grams.near(words) if words else None
+    where = "" if near is None else (
+        " AND id IN (SELECT value FROM json_each(?) UNION SELECT id FROM messages WHERE id > ?"
+        " UNION SELECT id FROM message_versions WHERE version_id > ?)")
+    return where + " AND instr(hub_fold(text), ?) > 0" * len(words), [*(near or ()), *words]
+
+
 def find_messages(words, limit=200, main_sources=(), thread=None):
     """Main conversation messages holding every word, any case, newest first."""
     words = [w.casefold() for w in words if w.strip()]
     if not words:
         return []
     marks = ",".join("?" for _ in main_sources) or "''"
-    where = MAIN_MESSAGES.format(marks=marks) + "".join(" AND instr(hub_fold(text), ?) > 0" for _ in words)
-    args = [*main_sources, *words]
+    holding, held = _holding(words)
+    where = MAIN_MESSAGES.format(marks=marks) + holding
+    args = [*main_sources, *held]
     if thread:
         args.append(thread)
     with _reading() as conn:
@@ -2449,8 +2463,9 @@ def history(before=0, limit=60, words=(), sources=(), after=0, hidden_sections=(
     keeps those channels; `persona` keeps one persona's turns (hub/personas.py)."""
     words = [w.casefold() for w in words if w.strip()]
     where, args = _shown(hidden_sections)
-    where += " AND (? <= 0 OR id < ?) AND id > ?" + "".join(" AND instr(hub_fold(text), ?) > 0" for _ in words)
-    args += [before, before, max(0, after), *words]
+    holding, held = _holding(words)
+    where += " AND (? <= 0 OR id < ?) AND id > ?" + holding
+    args += [before, before, max(0, after), *held]
     if sources:
         where += f" AND +source IN ({','.join('?' for _ in sources)})"
         args.extend(sources)

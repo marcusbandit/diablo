@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 import json
 import random
 import sqlite3
@@ -5,12 +7,13 @@ import sys
 import tempfile
 import threading
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from evals.speed import seed
-from hub import db
+from hub import db, grams
 
 
 class Speed(unittest.TestCase):
@@ -240,6 +243,94 @@ class TestReadConnections(Speed):
                 conn.execute("DELETE FROM settings")
         self.assertEqual(db._reading._idle, [])
         self.assertIsNone(db.get_setting("lamp"))
+
+
+class TestSearchLetters(Speed):
+    """A search finds the same with the index of letters, without it and while it fills."""
+
+    WORDS = ("Straße", "STRASSE", "Kitchen", "kitchens", "lænestol", "LÆNESTOL", "a\"b", "it's", "x*y", "日本語です", "İstanbul",
+             "\u212aelvin", "ab", "é", "e\u0301", "NEAR(a b)", "100%", "\U0001f600\U0001f600\U0001f600", "ﬁne", "nul\0nul")
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(grams.forget)
+        dice = random.Random(5)
+        for _ in range(700):
+            db.add_message("phone", "user", " ".join(dice.sample(self.WORDS, 3)), None)
+
+    def fill(self):
+        while grams.step(db._reading):
+            pass
+
+    def same(self):
+        asked = [(word,) for word in self.WORDS] + [("kitchen", "lænestol"), ("ab", "straße"), ("tche", "b"), ("nothing here",), ("",)]
+        asked += [(word[1:4],) for word in self.WORDS] + [(word.upper(),) for word in self.WORDS]
+        for words in asked:
+            found = [[m["id"] for m in db.history(limit=2000, words=words)],
+                     [m["id"] for m in db.history(limit=9, before=400, words=words)],
+                     [m["id"] for m in db.history(limit=9, after=300, words=words)],
+                     [m["id"] for m in db.find_messages(words, 2000, db.MAIN_SOURCES)]]
+            with unittest.mock.patch.object(grams, "near", lambda words: None):
+                scanned = [[m["id"] for m in db.history(limit=2000, words=words)],
+                           [m["id"] for m in db.history(limit=9, before=400, words=words)],
+                           [m["id"] for m in db.history(limit=9, after=300, words=words)],
+                           [m["id"] for m in db.find_messages(words, 2000, db.MAIN_SOURCES)]]
+            self.assertEqual(found, scanned, words)
+
+    def test_the_same_lines_are_found(self):
+        self.same()
+        grams.step(db._reading)
+        self.same()
+        self.fill()
+        self.assertIsNotNone(grams.near(["kitchen"]))
+        self.same()
+
+    def test_a_line_said_changed_or_removed_since_counts_at_once(self):
+        self.fill()
+        db.add_message("phone", "user", "a zeppelin over the kitchen", None)
+        with db._lock:
+            db._conn.execute("UPDATE messages SET text = ? WHERE id = 5", ("the zeppelin landed",))
+            db._conn.commit()
+        self.assertEqual([m["id"] for m in db.history(words=("zeppelin",))], [701, 5])
+        self.same()
+        self.fill()
+        self.assertEqual([m["id"] for m in db.history(words=("zeppelin",))], [701, 5])
+        db.delete_message(5)
+        self.assertEqual([m["id"] for m in db.history(words=("zeppelin",))], [701])
+        self.same()
+
+    def test_a_replayed_line_below_the_newest_is_found(self):
+        db.start_messages_at(900)
+        db.add_message("phone", "user", "after the gap", None)
+        self.fill()
+        db.replay([{"id": 800, "ts": 5.0, "source": "phone", "role": "user", "text": "a zeppelin from the standby", "meta": None}], [])
+        self.assertEqual([m["id"] for m in db.history(words=("zeppelin",))], [800])
+        self.fill()
+        self.assertEqual([m["id"] for m in db.history(words=("zeppelin",))], [800])
+
+    def test_another_database_starts_it_over(self):
+        self.fill()
+        db.init(self.path + ".other")
+        self.addCleanup(db.init, self.path)
+        self.assertIsNone(grams.near(["kitchen"]))
+        self.assertEqual(db.history(words=("kitchen",)), [])
+
+    def test_a_step_begun_on_the_old_database_is_dropped(self):
+        @contextlib.contextmanager
+        def swapped():
+            with db._reading() as conn:
+                yield conn
+            grams.forget()
+
+        self.assertTrue(grams.step(swapped))
+        self.assertIsNone(grams.near(["kitchen"]))
+
+    def test_a_sqlite_without_it_scans(self):
+        with unittest.mock.patch.object(grams, "_made", side_effect=sqlite3.OperationalError("no such tokenizer")), \
+                self.assertLogs(grams.logger, "ERROR"):
+            asyncio.run(grams.run(db._reading))
+        self.assertIsNone(grams.near(["kitchen"]))
+        self.same()
 
 
 if __name__ == "__main__":
