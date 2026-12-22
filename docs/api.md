@@ -25,6 +25,19 @@ in local.env, printed by `deploy/door-up.sh`), or empty when it has none. The we
 http asks `GET /v1/health` there, and once it answers offers the same page at that address; it never
 redirects. `POST /v1/pair/tailnet` answers `hubs` too.
 
+The hub's own token can make a code too, and his brain can reach that token. So a device paired with such a
+code, or let in by `POST /v1/pair/tailnet`, waits for him (`hub/deviceask.py`): it may use the hub like any other,
+but counts for nothing that takes a device of his. That is a card with `paired` on it, his character, connections,
+sign ins, installing a skill, and who he is on Telegram. The hub asks him with a card, header "New device", which only
+a device that is already his or Telegram can answer. `POST /v1/devices/{id}/approve` does the same from such a
+device, and `/devices approve <number>` in Telegram. `waits` is true on it in the pair reply, `GET /v1/whoami`,
+`GET /v1/devices` and `GET /v1/pair/status`. The first device a hub ever had is his at once while it has no Telegram
+chat linked. So is one paired with a code made on a device of his or by `/pair` in Telegram, and one that sends the
+token of a device of his in `X-Diablo-Token` on `POST /v1/pair`, as his phone does when it pairs again. A Telegram chat
+that claims the bot once a device is his becomes his only when he taps so on a card in Diablo
+(`hub/parts/telegram/claim.py`). When the only one is lost and there is no Telegram,
+`python -m hub.deviceask <number>` on the hub's box approves another.
+
 A watch pairs with no typing, by one of two paths:
 
 - Through the phone: the watch sends a Wearable Data Layer request on `/diablo/pair` to the node
@@ -694,7 +707,8 @@ to date, so a client that fetches the message later sees the current state.
   expired, 400 for an option that does not exist, two picks on a single choice, or text where
   only options count, 423 when it comes from a locked desktop and the question is not harmless. 403 when it
   comes with the hub's token and the question takes a device he paired, as the cards of connections do
-  (`paired` on the block: draw all of its `approval` before you offer a yes).
+  (`paired` on the block). With `exact` on it, draw all of its `approval` before you offer a yes or Always.
+  An Always about a tool's call takes no `text`, and words that say no more than yes count as the yes.
   A failed turn puts the question back to pending.
 - A block's `quiet` lists the option indices that only mark it done, put it off or clear it (Done, In 10
   minutes and Dismiss on a reminder, Let it go on a held thread's card, No on an offer). A tap on those alone,
@@ -725,6 +739,9 @@ to date, so a client that fetches the message later sees the current state.
   `task` and `id` is that question's or task's. A `question` entry carries the question block, also for one a
   newer question pushed aside, which a tap on it brings back. A `needs` event carries the new list on every
   change. Clients count and list this and nothing else (docs/proactive.md, What waits on him).
+- `POST /v1/gate/run {"tool", "arguments", "conv", "guard", "turn", "persona", "message", "workspace"}` with the hub token runs a
+  session's call of a tool that needs his yes (hub/gate.py, docs/components.md `does`): `{"text", "failed"}`. Without a yes to
+  exactly this call it runs nothing, puts up the card and says so in `text`; with one it runs once.
 - `POST /v1/questions` with the hub token is how the MCP server's `ask_user` reaches the hub. An
   optional `ttl_s` (60 to 3600) gives the question its own expiry; a purchase's approval card uses it
   so the question runs out with its quote (docs/purchases.md).

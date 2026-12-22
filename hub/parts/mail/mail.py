@@ -4,6 +4,7 @@ import datetime as dt
 import time
 
 from ... import owner, parts
+from ...gate import NotDone
 from . import mailbox, mailstore, mailtools
 from ...modules.common import ActFailed
 
@@ -176,7 +177,9 @@ def call(name, arguments):
     if name == "mail_agent":
         try:
             return mailbox.send_to_agent(arguments.get("to") or owner.peer(), arguments.get("subject"), arguments.get("text"))
-        except (LookupError, ValueError, RuntimeError) as error:
+        except (LookupError, ValueError, mailbox.NotSent) as error:
+            raise NotDone(f"not sent: {error}")
+        except RuntimeError as error:
             return f"not sent: {error}"
     raise LookupError(name)
 

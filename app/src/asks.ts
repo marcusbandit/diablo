@@ -137,7 +137,7 @@ const inBrief = (a?: Approval): boolean => !a?.body && (a?.fields ?? []).every((
 
 /** One the den can answer with a tap: a single pick among a few short options. */
 export function simple(ask: Ask): boolean {
-  if (ask.q?.paired && !inBrief(ask.approval)) return false;
+  if ((ask.q?.paired || ask.q?.exact) && !inBrief(ask.approval)) return false;
   return !ask.multi && ask.options.length > 0 && ask.options.length <= 4 && ask.options.every((o) => o.label.length <= 28);
 }
 

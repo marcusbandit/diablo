@@ -159,6 +159,7 @@ POST /v1/connections/sign-in sign_in require_token
 POST /v1/connections/signed-in signed_in_by_hand require_token
 POST /v1/connections/{connection_id}/ask ask_again require_token
 POST /v1/connections/{connection_id}/check check require_token
+POST /v1/devices/{device_id}/approve approve_device require_token
 POST /v1/ears/duck ears_duck require_token
 POST /v1/ears/report ears_report require_token
 POST /v1/ears/words ears_words require_token
@@ -169,6 +170,7 @@ POST /v1/facts/{fact_id}/restore restore_fact require_token
 POST /v1/feeling feeling require_token
 POST /v1/files upload_file require_token
 POST /v1/furigana furigana_readings require_token
+POST /v1/gate/run run_gated require_token
 POST /v1/health/meals health_meals require_token
 POST /v1/health/records health_records require_token
 POST /v1/interviews interview_create require_token
