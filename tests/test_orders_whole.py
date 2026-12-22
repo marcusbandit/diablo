@@ -414,7 +414,7 @@ class Joining(Fixed):
     def event(self, title="Weekly plan", minutes=13, by=None, place=LINK, **more):
         start = time.time() + minutes * 60
         day = f"{dt.datetime.fromtimestamp(start, owner.zone()):%Y-%m-%d}"
-        return {"title": title, "start": start, "end": start + 1800, "day": day, "last": day, "uid": title, "series": "", "key": title, "in": "Work", "host": by, "his": by is None, "maker": None,
+        return {"title": title, "start": start, "end": start + 1800, "day": day, "last": day, "uid": title, "series": "", "key": f"{title}/1", "in": "Work", "host": by, "his": by is None, "maker": None,
                 "place": place, "note": "", "people": [], "answer": "yes", **more}
 
     def joins(self, kind="calendar.soon"):
@@ -442,6 +442,7 @@ class Joining(Fixed):
         self.begins(found)
         row, = self.coming()
         assert row["link"].startswith(LINK) and abs(row["at"] - (found["start"] - 60)) < 2
+        assert row["asked"]["where"]["uid"] == found["uid"] and row["asked"]["where"]["one"] == found["key"]
 
     def test_another_event_joins_nothing(self):
         self.joins()

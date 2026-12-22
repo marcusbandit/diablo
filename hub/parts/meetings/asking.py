@@ -4,7 +4,7 @@ import datetime as dt
 import time
 from dataclasses import asdict, dataclass
 
-from ... import owner, parts, upcoming
+from ... import happened, owner, parts, upcoming
 from ..dialogue import holding
 from ..dialogue.words import DANISH, LANGUAGES
 from . import store
@@ -131,7 +131,7 @@ def timed(calendars, first, last):
 
 def its(entry, where):
     name = "one" if entry.get("repeats") else "uid"
-    return bool(where.get(name)) and entry.get(name) == where[name]
+    return bool(where.get(name)) and str(entry.get(name) or "")[:happened.KEY_CHARS] == where[name]
 
 
 def stands(where):

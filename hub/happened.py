@@ -81,7 +81,8 @@ def tidy(event, known):
     names = {each.name for each in known.fields}
     fields = {name: line(value, VALUE_CHARS) for name, value in event.fields.items() if name in names and line(value, VALUE_CHARS)}
     return Event(event.kind, line(event.key, KEY_CHARS), line(event.title, TITLE_CHARS), plain(event.text)[:TEXT_CHARS], fields,
-                 line(event.about, KEY_CHARS), bool(event.proven), float(event.at or time.time()), float(event.begins or 0), bool(event.once))
+                 line(event.about, KEY_CHARS), bool(event.proven), float(event.at or time.time()),
+                 begins=float(event.begins or 0), one=line(event.one, KEY_CHARS), once=bool(event.once))
 
 
 async def tell(event):
