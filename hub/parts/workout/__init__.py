@@ -40,4 +40,5 @@ PART = Part(
     settings=SETTINGS,
     routes=".routes:router",
     writable=(("POST", "/v1/resolve"),),
+    keys=("workout",),
 )

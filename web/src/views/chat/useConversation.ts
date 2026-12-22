@@ -164,8 +164,8 @@ export function useConversation(id: string) {
     async (line: Pick<Outgoing, "text"> & Partial<Outgoing>) => {
       const text = line.text.trim();
       if (!text) return;
-      const { clientId = newClientId(), attachments, edits, replyTo } = line;
-      const out: Outgoing = { clientId, text, ts: Date.now() / 1000, state: "sending", attachments, edits, replyTo };
+      const { clientId = newClientId(), attachments, files, edits, replyTo } = line;
+      const out: Outgoing = { clientId, text, ts: Date.now() / 1000, state: "sending", attachments, files, edits, replyTo };
       const others = (p: Outgoing[]) => p.filter((x) => x.clientId !== clientId);
       setPending((p) => [...others(p), out]);
       flying.current.add(clientId);
@@ -213,6 +213,7 @@ export function useConversation(id: string) {
     return pending.filter((p) => !sent.has(p.clientId));
   }, [messages, pending]);
   const sent = new Set(messages.map(clientIdOf).filter(Boolean));
+  const answered = useMemo(() => new Set(messages.filter((m) => m.role === "assistant").map(clientIdOf)), [messages]);
   return {
     messages,
     old,
@@ -224,6 +225,7 @@ export function useConversation(id: string) {
     pending,
     spoken,
     waiting,
+    answered,
     saying: spoken.filter((s) => !sent.has(s.clientId)),
     loadOlder,
     refresh,

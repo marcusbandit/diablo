@@ -1,6 +1,6 @@
 import os
 
-from ...part import Loop, Part, check, env
+from ...part import Loop, Part, Row, check, env
 
 
 def under_systemd():
@@ -19,4 +19,8 @@ PART = Part(
     switch="DIABLO_AUTOSHIP",
     offers={"autoship": "...autoship"},
     doc="docs/api.md",
+    page=(
+        Row("autoship.enabled", "himself", "Updates himself"),
+    ),
+    keys=("autoship",),
 )

@@ -1,4 +1,4 @@
-from ...part import Loop, Part
+from ...part import Loop, Part, Row
 from .settings import SETTINGS
 
 PART = Part(
@@ -12,4 +12,8 @@ PART = Part(
     },
     settings=SETTINGS,
     doc="docs/api.md",
+    page=(
+        Row("usage.watch", "speaks", "Warns before a service runs out"),
+    ),
+    keys=("usage",),
 )

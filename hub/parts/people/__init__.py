@@ -23,4 +23,5 @@ PART = Part(
     ),
     doc="docs/people.md",
     routes=".routes:router",
+    keys=("people",),
 )

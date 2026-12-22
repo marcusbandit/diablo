@@ -494,6 +494,12 @@ knows where his answer lands.
 `persona` (`diablo` or `milim`) only what that one is doing there, the way
 `/stop` does in Telegram, and answers `{"stopped": true}`, or `false` when nothing was running. The
 waiting `POST /v1/chat` then returns with whatever the brain had. 404 for an unknown section.
+A typed reply he stopped keeps the words it had, with `stopped` in its meta.
+`GET /v1/turns` answers `{"turns": [{turn, section, source, client_id, message, persona, since, state, n,
+steps: [{step, tool}], notes: [{after, text}], text}], "now"}`, the chat turns running now, oldest first.
+`message` is the id of his line, `text` what a typed reply says so far and `notes` what he wrote on the
+way to more work, each `after` that many steps. A stored reply has the same `notes` in its meta.
+`GET /v1/events?text=1` also sends typed replies word by word (`turn_text` below).
 `GET /v1/events?ping=<seconds>` sets how often the stream sends a keepalive comment (5 to 600,
 default 15); a client that wants to notice a silent hub quickly asks for a short one.
 
@@ -871,6 +877,27 @@ hub/brainlist.py, served by hub/brainroutes.py.
 
 The api brain thinks as hard as `brain.api.effort` says, `low` unless changed. A model that refuses a reasoning
 level is asked again without one.
+
+## Settings and keys
+
+- `GET /v1/settings-info` answers `{groups: [{id, label}], settings}`, the settings worth a place on a settings page
+  (hub/settingsinfo.py), in order: `{key, group, label, type, default, value, options, secret, part, on}`. `type` is
+  `switch` (a boolean here), `choice` (`options: [{value, label, ready}]`, `ready` false when its key is missing),
+  `number` (with `low`, `high`, `step`, `unit`), `times` (`23:00-09:00`) or `text`. `on` is false while its part is
+  off. `?all=true` adds every other setting the hub has a default for, with no label or group; a key has `secret`
+  true and `set` in place of `value`.
+- `PUT /v1/settings-info/{key} {"value"}` stores one of those rows and answers it. 400 for a value it does not take.
+  `PUT /v1/settings/{key}` still stores any setting unchecked.
+- `GET /v1/keys` answers `{keys: [{id, name, group, key, set, keyless, page, address, can_move, can_remove}]}`
+  (hub/keys.py): every provider (group `models`), the voices and speech to text (`voice`), and the keys that only
+  read what was spent (`usage`). `page` is where a key is made. No answer ever holds a key.
+- `PUT /v1/keys/{id} {"key"?, "address"?, "new"?}` tries the key on its service and stores it only when the service takes it.
+  400 when it is refused, 502 when the service does not answer, 409 when the address moved meanwhile or another
+  provider has it, and nothing is stored in any of those. A new address drops the old key first. A new `id` with an
+  `address` adds an OpenAI-compatible server; with `new` true it only adds, and an `id` in use is a
+  409. `cartesia` is the OpenAI voice while `tts_provider` says so.
+- `DELETE /v1/keys/{id}` forgets a key, and with it a server added that way. 409 for the one that answers him now, and
+  for a server that stands in when Claude cannot answer.
 
 ## Scheduled work
 
@@ -1408,6 +1435,13 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
 - `task`: a task card was created or changed. `{"kind": "task", "change", "task"}`, where `change`
   is `created`, `updated` or `seen` and `task` is the whole card as in `GET /v1/tasks`, so a client
   can patch its list without a fetch. Fetch the list again after a reconnect.
+- `turn_text`: words of a typed reply, only on a stream opened with `?text=1`. `{"kind": "turn_text",
+  "section", "turn", "n", "at", "add"}`: keep the first `at` characters (UTF-16 units, as JavaScript
+  counts) of that turn's text and put `add` after them. With `note` and `after` too, the text so far was
+  said on the way to more work: move it between the steps. `turn` events carry the same `turn`, plus
+  `client_id` and `persona`, and `n` counts both kinds from 1. When a number is missing, or after a
+  reconnect, read `GET /v1/turns` and go on from its `n`. The stored message replaces the text. Nothing
+  is sent while streamer mode is on, and a spoken turn has none (hub/liveturns.py).
 - `busy`: every turn the hub runs right now, whatever started it (chat, the ears, Telegram, a T3
   or wake watcher, a scheduled task). `{"kind": "busy", "turns": [{id, conv, origin, persona, since,
   words, step}], "at"}`, oldest first, sent when a turn starts, at each tool step and when it ends.

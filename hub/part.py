@@ -208,6 +208,25 @@ class Uses:
     beside: str = ""
 
 
+SWITCH, CHOICE, NUMBER, TEXT, TIMES = "switch", "choice", "number", "text", "times"
+
+
+@dataclass(frozen=True)
+class Row:
+    """A setting he can change on the settings page (hub/settingsinfo.py), in one of its groups."""
+
+    key: str
+    group: str
+    label: str
+    type: str = SWITCH
+    # (value, label) pairs of a choice.
+    options: tuple = ()
+    low: float = None
+    high: float = None
+    step: float = None
+    unit: str = ""
+
+
 @dataclass(frozen=True)
 class Part:
     id: str
@@ -236,6 +255,9 @@ class Part:
     charter: str = ""
     uses: tuple = ()
     quick: str = ""
+    # Its rows on the settings page, and how the keys of its settings start.
+    page: tuple = ()
+    keys: tuple = ()
 
     @property
     def references(self):
