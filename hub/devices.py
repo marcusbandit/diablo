@@ -97,7 +97,7 @@ def his(caller):
     """Whether a caller is him on a device that counts as his. The hub's token, which his brain can reach, is not, and a
     device paired with it only once he approved it (hub/deviceask.py)."""
     device = (caller or {}).get("device")
-    return bool(device) and device["waits"] is None
+    return bool(device) and device.get("waits") is None
 
 
 def desk_host():

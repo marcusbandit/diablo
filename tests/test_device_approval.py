@@ -69,7 +69,8 @@ class TestWaiting(Case):
             self.assertEqual(self.client.post("/v1/skills/look", headers=headers, json={"link": "https://example.com/skill"}).status_code, 403)
             self.assertEqual(self.client.post("/v1/skills/install", headers=headers, json={"id": "x", "names": []}).status_code, 403)
             self.assertEqual(self.client.put("/v1/character", headers=headers, json={"text": "Be someone else."}).status_code, 403)
-        self.assertEqual(self.tap(asked, self.his).status_code, 200)
+        with mock.patch.object(server.brains, "ask", mock.AsyncMock(return_value=server.brains.Turn("noted"))), mock.patch.object(server, "publish"):
+            self.assertEqual(self.tap(asked, self.his).status_code, 200)
 
     def test_it_cannot_approve_itself_or_one_it_paired(self):
         child, device = self.pair(self.other, "Example child")

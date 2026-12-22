@@ -89,6 +89,9 @@ def decided(question):
     return WORDS["approved"].format(name=device["name"])
 
 
+deliver.own_actions[KIND] = (decided,)
+
+
 def main(arguments):
     from .mcp_server import DB_PATH
 
