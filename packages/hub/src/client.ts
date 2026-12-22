@@ -5,8 +5,9 @@ import type { ComingTimes, NewSchedule, Schedule, ScheduleChange, ScheduleList, 
 import { sseParser } from "./sse";
 import type { Artifact, ArtifactAbout, ArtifactHead, ArtifactListed } from "./artifacts";
 import type { BrainChoices, BrainPart, BrainPatch, FallbackCase, Fallbacks, KeyRow, ModelInfo, SettingRow, SettingsInfo } from "./settings";
-import type { ChatApp, ChatCode, ChatStep } from "./chats";
+import type { ChatApp, ChatApps, ChatCode, ChatStep } from "./chats";
 import type { BrowserLogin, BrowserTouch, BrowserView, OwnBrowser } from "./browser";
+import type { Agenda, CalendarAccount, Door, NewCalendarAccount } from "./calendars";
 import type { Connection, ConnectionChange, ConnectionTool, Gate, NewConnection, SignInStart } from "./connections";
 import type { PickedFile, SkillList, SkillLook, SkillText, WholeSkill } from "./skills";
 import type {
