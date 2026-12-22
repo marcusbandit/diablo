@@ -610,7 +610,7 @@ def test_a_box_without_tailscale_listens_everywhere_and_is_found_on_its_lan(tmp_
     answers = {"welcome.roles": "hub", "welcome.name": "Alex", "network.alias": "boxa"}
     code, out = run_wizard(home, ["welcome", "network"], answers, Stranger())
     env = EnvFile(home / ".config/diablo/local.env")
-    assert env.get("DIABLO_HUB_BIND") == "0.0.0.0", out
+    assert env.get("DIABLO_HUB_BIND") == "192.0.2.10", out
     assert env.get("DIABLO_HUB_URL") == "http://192.0.2.10:8755"
     assert env.get("DIABLO_LOCALE") == "en-US"
     assert not env.get("DIABLO_TAILNET")
@@ -627,6 +627,26 @@ def test_a_hub_listening_everywhere_is_checked_on_this_machine(tmp_path, no_real
     run_wizard(home, ["hub"], {"welcome.roles": "hub"}, system)
     assert any(url == "http://127.0.0.1:8755/v1/health" for method, url, headers, body in system.requests)
     assert State(home / ".config/diablo/setup-state.json").status("hub") in (DONE, "partial")
+
+
+def test_a_hub_on_its_own_asks_for_the_address_phones_use(tmp_path, no_real_world):
+    home = tmp_path / "home"
+    env = home / ".config/diablo/local.env"
+    env.parent.mkdir(parents=True)
+    env.write_text("DIABLO_HUB_BIND=0.0.0.0\n")
+    run_wizard(home, ["hub"], {"welcome.roles": "hub"}, Stranger(replies=dict(HUB_REPLIES)))
+    assert EnvFile(env).get("DIABLO_HUB_URL") == "http://192.0.2.10:8755"
+
+
+def test_a_public_address_is_never_the_default(tmp_path, no_real_world):
+    class Public(Stranger):
+        def lan_ip(self):
+            return "1.1.1.1"
+
+    home = tmp_path / "home"
+    answers = {"welcome.roles": "hub", "welcome.name": "Alex", "network.alias": "boxa"}
+    run_wizard(home, ["welcome", "network"], answers, Public())
+    assert not EnvFile(home / ".config/diablo/local.env").get("DIABLO_HUB_BIND")
 
 
 def test_a_hub_whose_packages_did_not_install_is_not_started(tmp_path, no_real_world):
@@ -653,7 +673,7 @@ def test_a_phone_without_a_drawn_qr_is_told_to_type_the_code(tmp_path, no_real_w
     (home / ".config/diablo/config.toml").write_text('hub_token = "not-a-real-token"\n')
     answers = {"welcome.roles": "hub", "phone.installed": "", "phone.scanned": ""}
     code, out = run_wizard(home, ["phone"], answers, Stranger(replies=dict(HUB_REPLIES)))
-    assert "enter the code ABCD-EFGH" in out
+    assert "diablo://pair?host=x&code=ABCDEFGH" in out
     assert "scan this QR code" not in out
 
 

@@ -77,6 +77,7 @@ TEXT = {
         "hub away from home."
     ),
     "network.tailscale": "Tailscale is connected: {ip} on {tailnet}.",
+    "network.tailscale_down": "Tailscale is installed but not connected. Run `sudo tailscale up` to use it, or go on with the home network.",
     "network.no_tailscale": "Tailscale was not found. The hub will listen on this machine's home network; add Tailscale later to reach him away from home.",
     "network.lan": "Home network: {subnet}.",
     "network.alias": "SSH name other machines use to reach this one",
@@ -106,7 +107,7 @@ TEXT = {
     "hub.web_copied": "Web app installed.",
     "hub.no_bun": (
         "web app not built because bun is not installed; make sure unzip is installed, run "
-        "`curl -fsSL https://bun.sh/install | bash`, then run `diablo setup hub` again"
+        "`curl -fsSL https://bun.sh/install | bash`, open a new terminal, then run `diablo setup hub` again"
     ),
     "hub.no_web": "web app build failed; the output above says why",
     "hub.venv": "Installing Python packages for the hub.",
@@ -114,7 +115,7 @@ TEXT = {
     "hub.venv_failed": "failed to install hub packages: {error}",
     "hub.uv_hint": (
         "Installing uv usually fixes this: run `curl -LsSf https://astral.sh/uv/install.sh | sh`, "
-        "then run `diablo setup hub` again."
+        "open a new terminal, then run `diablo setup hub` again."
     ),
     "hub.not_started": "hub service was not started because its Python packages are missing",
     "hub.config_broken": "hub config.toml could not be parsed",
@@ -264,7 +265,7 @@ TEXT = {
     "phone.build": "Build and install the app from app/ (see docs/app-map.md).",
     "phone.installed": "Press Enter once the app is installed on your phone.",
     "phone.scan": "Open the app, tap Pair, and scan this QR code, or enter {code}.",
-    "phone.code_only": "Open the app, tap Pair, and enter the code {code}.",
+    "phone.link_only": "Open the app, tap Pair, and paste this link:",
     "phone.scanned": "Press Enter once the app confirms it is paired.",
     "phone.paired": "Paired with {name}.",
     "phone.not_paired": "phone is not paired yet",

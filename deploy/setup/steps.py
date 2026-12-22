@@ -1,3 +1,4 @@
+import ipaddress
 import json
 import os
 import re
@@ -34,11 +35,16 @@ class Outcome:
     note: str = ""
 
 
-ANYWHERE = "0.0.0.0"
+def home_address(address):
+    try:
+        found = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    return found.is_private and not (found.is_loopback or found.is_link_local)
 
 
 def reachable(bind):
-    return "127.0.0.1" if bind in (ANYWHERE, "::", "") else bind
+    return "127.0.0.1" if bind in ("0.0.0.0", "::", "") else bind
 
 
 def finished(problems, note=""):
@@ -98,7 +104,8 @@ def install_command(ctx):
 
 
 def discover(system):
-    found = {"ip": "", "tailnet": "", "subnet": "", "lan": system.lan_ip()}
+    lan = system.lan_ip()
+    found = {"ip": "", "tailnet": "", "subnet": "", "lan": lan if home_address(lan) else ""}
     if system.which("tailscale"):
         ran = system.run(["tailscale", "ip", "-4"], timeout=10)
         found["ip"] = ran.out.split()[0] if ran.ok and ran.out.split() else ""
@@ -126,6 +133,8 @@ def network(ctx):
     found = discover(system)
     if found["ip"]:
         ui.ok(t("network.tailscale", ip=found["ip"], tailnet=found["tailnet"] or "?"))
+    elif system.which("tailscale"):
+        ui.warn(t("network.tailscale_down"))
     else:
         ui.warn(t("network.no_tailscale"))
     if found["subnet"]:
@@ -143,7 +152,7 @@ def network(ctx):
         me["roles"] = [role for role in me["roles"] if role not in ROLES] + sorted(ctx.roles, key=ROLES.index)
     near = found["ip"] or found["lan"] or alias
     if ctx.plays("hub", "standby"):
-        ctx.ask_key("DIABLO_HUB_BIND", discovered=found["ip"] or ANYWHERE, label=t("network.bind"))
+        ctx.ask_key("DIABLO_HUB_BIND", discovered=found["ip"] or found["lan"], label=t("network.bind"))
     if ctx.plays("desktop") and alias:
         env.set("DIABLO_DESKTOP_HOST", alias)
     for role in ROLES:
@@ -237,7 +246,7 @@ def copy_hub_code(ctx):
         ctx.ui.ok(t("hub.web_copied"))
     else:
         if built is not None:
-            for line in (built.err or built.out).strip().splitlines()[-5:]:
+            for line in f"{built.out}\n{built.err}".strip().splitlines()[-8:]:
                 ctx.ui.line("  " + line)
         problems.append(t("hub.no_web" if built is not None else "hub.no_bun"))
         ctx.ui.warn(problems[-1])
@@ -312,10 +321,14 @@ def hub(ctx):
     problems = []
     if not ctx.sys.which("uv") and not ctx.sys.which("python3"):
         return Outcome(FAILED, t("hub.no_python"))
+    found = discover(ctx.sys)
     if not env.get("DIABLO_HUB_BIND"):
-        ctx.ask_key("DIABLO_HUB_BIND", discovered=discover(ctx.sys)["ip"] or ANYWHERE, label=t("network.bind"))
+        ctx.ask_key("DIABLO_HUB_BIND", discovered=found["ip"] or found["lan"], label=t("network.bind"))
     if not env.get("DIABLO_HUB_BIND"):
         return Outcome(FAILED, t("hub.no_bind"))
+    if not standby and not env.get("DIABLO_HUB_URL"):
+        near = found["ip"] or found["lan"] or reachable(env.get("DIABLO_HUB_BIND"))
+        ctx.ask_key("DIABLO_HUB_URL", discovered=f"http://{near}:{HUB_PORT}", label=t("network.hub_url"))
     ctx.save_env()
     problems += copy_hub_code(ctx)
     venv = ctx.paths.hub_dir / "venv"
@@ -775,7 +788,8 @@ def phone(ctx):
         if not show_qr(ctx, str(code.get("link", ""))):
             ui.line("  " + str(code.get("link", "")))
     else:
-        ui.para(t("phone.code_only", code=code.get("code", "")))
+        ui.para(t("phone.link_only"))
+        ui.line("  " + str(code.get("link", "")))
     ui.pause("phone.scanned", t("phone.scanned"))
     raw = re.sub(r"[^A-Za-z0-9]", "", str(code.get("code", "")))
     reply = ctx.api("GET", f"/v1/pair/status?code={raw}")
