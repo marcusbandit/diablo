@@ -224,7 +224,7 @@ class TestWhileItWorks(Case):
                 await self.say(FIRST, "c1")
                 reply = db.by_client_id("c1", server.sections.MAIN_ID)[1]
                 question = questions.ask("main", {"question": "Which table?", "options": ["Window", "Garden"]})
-                db.set_message_meta(reply["id"], {**reply["meta"], "objects": [questions.public(question)]})
+                db.change_message_meta(reply["id"], lambda meta: {**meta, "objects": [questions.public(question)]})
                 return question, cli, await self.say(SECOND, "c2", unsaid=["c1"], continues="c1")
 
         question, cli, two = asyncio.run(run())

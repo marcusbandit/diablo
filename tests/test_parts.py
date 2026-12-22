@@ -27,7 +27,7 @@ HUB = ROOT / "hub"
 LEFT = {
     "core imports a part": 124,
     "a part imports one it does not need": 67,
-    "modules in an import cycle": 109,
+    "modules in an import cycle": 108,
     "files outside their part": 89,
     "tool names in the core": 164,
     "setting keys in the core": 28,
