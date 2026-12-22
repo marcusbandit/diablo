@@ -33,6 +33,8 @@ export class TurnStore {
   private words = new Map<string, string>();
   private gone: string[] = [];
   private seen = new Map<string, number>();
+  /** The turns that miss an event, with every event since: they go on top of the next snapshot. */
+  private torn = new Map<string, HubEvent[]>();
   private listeners = new Set<() => void>();
 
   subscribe = (listener: () => void) => {
@@ -63,12 +65,17 @@ export class TurnStore {
     const whole = !n || n === (was?.n ?? 0) + 1;
     const known = event.kind === "turn" ? this.state(event, section, id, n, was, now) : this.write(event, n, was);
     this.tell();
-    return known && whole;
+    if (event.state === "done" || event.state === "failed") return true;
+    const late = this.torn.get(id);
+    if (late) late.push(from);
+    else if (!known || !whole) this.torn.set(id, [from]);
+    return !this.torn.has(id);
   }
 
   private state(event: Raw, section: string, id: string, n: number, was: Turn | undefined, now: number): boolean {
     if (event.state === "done" || event.state === "failed") {
       if (id) this.gone = [...this.gone, id].slice(-GONE_KEPT);
+      this.torn.delete(id);
       if (!was) return true;
       if (this.words.get(id) && typeof event.id === "number") this.set({ ...was, state: "done", n, reply: event.id }, was);
       else this.drop(was);
@@ -98,23 +105,31 @@ export class TurnStore {
     return true;
   }
 
-  /** Takes the hub's snapshot in. What it does not name is over, unless it began after `asked`. */
-  load(live: LiveTurn[], asked: number) {
+  /**
+   * Takes the hub's snapshot in. What it does not name is over, unless it began after `asked`.
+   * False when a turn still misses something the snapshot was too old for.
+   */
+  load(live: LiveTurn[], asked: number): boolean {
     const named = new Set(live.map((t) => t.turn));
     for (const turn of this.turns) {
       if (turn.state !== "done" && !named.has(turn.id) && (this.seen.get(turn.id || turn.section) ?? 0) < asked) this.drop(turn);
     }
+    for (const id of this.torn.keys()) if (!named.has(id) && !this.turns.some((t) => t.id === id)) this.torn.delete(id);
     for (const t of live) {
       const was = this.turns.find((x) => x.id === t.turn);
-      if (this.gone.includes(t.turn) || (was && was.n > t.n)) continue;
+      const late = this.torn.get(t.turn);
+      if (this.gone.includes(t.turn) || (!late && was && was.n > t.n)) continue;
+      this.torn.delete(t.turn);
       this.words.set(t.turn, t.text);
       this.set(
         { id: t.turn, section: t.section, clientId: t.client_id, persona: t.persona ?? undefined, state: t.state, steps: t.steps, notes: t.notes, since: t.since, n: t.n },
         was,
       );
       if (!was) this.seen.set(t.turn, asked);
+      for (const event of late ?? []) this.apply(event, asked);
     }
     this.tell();
+    return !this.torn.size;
   }
 
   /** Forgets a turn whose stored reply is on the page. */
@@ -123,6 +138,7 @@ export class TurnStore {
     this.turns = this.turns.filter((t) => t !== turn);
     this.words.delete(turn.id);
     this.seen.delete(turn.id || turn.section);
+    this.torn.delete(turn.id);
     this.tell();
   }
 
@@ -130,6 +146,7 @@ export class TurnStore {
     this.turns = [];
     this.words.clear();
     this.seen.clear();
+    this.torn.clear();
     this.tell();
   }
 }
@@ -143,6 +160,14 @@ export function turnWords(turn: Turn): string {
   if (turn.state === "thinking" || !turn.steps.length) return "Thinking";
   const last = turn.steps[turn.steps.length - 1];
   return last.tool ? `Using ${last.tool}` : last.step || "Working";
+}
+
+/** A table's first line is only pipes until the line under it is there and a cell of its first row. */
+const TABLE_BEGUN = /(^|\n)\|[^\n]*(\n\|?[-:| ]*(\n[| ]*)?)?$/;
+
+/** The words so far without a table that would show as pipes. */
+export function steady(text: string): string {
+  return text.replace(TABLE_BEGUN, "");
 }
 
 export type Work = { note: string } | TurnStep;

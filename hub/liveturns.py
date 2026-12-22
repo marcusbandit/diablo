@@ -10,6 +10,8 @@ preview. The stored message replaces them.
 """
 
 import asyncio
+import contextvars
+import functools
 import re
 import time
 import uuid
@@ -17,6 +19,9 @@ import uuid
 from . import claudeauth, cues, events, replycheck, streamer
 
 FLUSH_S = 0.12
+# Flushing takes at most this share of the loop, and past LONG characters a line is settled without its paragraph.
+FLUSH_SHARE = 0.05
+LONG = 3000
 MAX_AGE_S = 30 * 60
 STEPS_KEPT = 200
 NOTES_KEPT = 20
@@ -26,19 +31,48 @@ OPEN_CUE = re.compile(r"[ \t]*[\[<][^\]>\n]{0,40}[\]>]?\s*\Z")
 LOGIN_ERRORS = ("failed to authenticate", "oauth token expired", "oauth token has expired", "invalid bearer token")
 
 running: dict = {}
+opened: contextvars.ContextVar = contextvars.ContextVar("opened", default=None)
+
+
+def closing(run):
+    """For the function that opens a turn: however it leaves, no turn it opened stays running."""
+    @functools.wraps(run)
+    async def closed(*args, **kwargs):
+        mine = []
+        token = opened.set(mine)
+        try:
+            return await run(*args, **kwargs)
+        finally:
+            opened.reset(token)
+            for live in mine:
+                live.end("failed")
+    return closed
 
 
 def units(text):
     """The length of text as JavaScript counts it, which is how the offsets are read."""
-    return len(text) + sum(ord(char) > 0xFFFF for char in text)
+    return len(text.encode("utf-16-le", "surrogatepass")) // 2
+
+
+def alike(one, other):
+    """How many characters two texts begin with alike."""
+    low, high = 0, min(len(one), len(other))
+    while low < high:
+        middle = (low + high + 1) // 2
+        low, high = (middle, high) if one[low:middle] == other[low:middle] else (low, middle - 1)
+    return low
 
 
 def shown(raw, whole=False):
     """What of the words written so far can be on a screen: no cues, no dashes, no login error of the CLI."""
     if claudeauth.CLI_LOGIN_ERROR.match(raw):
         return ""
-    if not whole and any(error.startswith(raw.lstrip().lower()) for error in LOGIN_ERRORS):
+    if not whole and any(error.startswith(raw[:80].lstrip().lower()) for error in LOGIN_ERRORS):
         return ""
+    return clean(raw, whole)
+
+
+def clean(raw, whole=False):
     return replycheck.undash(str(cues.read(raw if whole else OPEN_CUE.sub("", raw))), True)
 
 
@@ -49,23 +83,62 @@ class Writer:
     def __init__(self, live):
         self.live = live
         self.raw = ""
+        # The words up to raw[at] are settled: no later one changes how they are shown.
+        self.at = 0
+        self.settled = ""
         self.timer = None
+        self.wait = FLUSH_S
+        self.early = False
+        self.stood = None
 
     def add(self, piece):
+        self.more()
         self.raw += piece
         if self.timer is None:
-            self.timer = asyncio.get_running_loop().call_later(FLUSH_S, self.flush)
+            self.timer = asyncio.get_running_loop().call_later(self.wait, self.flush)
+
+    def words(self, whole=False):
+        """What can be on a screen now. Only the paragraph being written is read again, so a long reply
+        costs no more than a short one."""
+        cut = self.raw.rfind("\n\n", self.at) + 2
+        if cut < 2 and len(self.raw) - self.at > LONG:
+            cut = self.raw.rfind("\n", self.at) + 1
+        piece = self.raw[self.at:cut]
+        if piece.strip() and piece.count("```") % 2 == piece.count("~~~") % 2 == 0 and (self.at or not claudeauth.CLI_LOGIN_ERROR.match(piece)):
+            self.settled += clean(piece, whole=True)
+            self.at = cut
+        rest = self.raw[self.at:]
+        return self.settled + (clean if self.at else shown)(rest, whole)
+
+    def answered(self):
+        """What was written is an answer, unless one that covers his next line too comes after it."""
+        self.early = True
+
+    def more(self):
+        if self.early:
+            self.early = False
+            self.aside()
+            self.stood = self.live.notes[-1] if self.live.notes else None
+
+    def stands(self):
+        """No later answer came, so the early one is the reply and no note."""
+        self.early = False
+        if self.stood is not None:
+            self.live.notes = [note for note in self.live.notes if note is not self.stood]
+            self.stood = None
 
     def block(self):
         """Another block of the same message begins."""
+        self.more()
         if self.raw.strip() and not self.raw.endswith("\n\n"):
             self.raw = self.raw.rstrip("\n") + "\n\n"
 
     def aside(self):
         """What he wrote was said before a step, or before he read one more line: it stands beside the steps."""
+        self.more()
         self.cancel()
-        said = shown(self.raw, whole=True).strip()
-        self.raw = ""
+        said = self.words(whole=True).strip()
+        self.raw, self.at, self.settled = "", 0, ""
         if said or self.live.text:
             self.live.note(said)
 
@@ -73,7 +146,9 @@ class Writer:
         self.cancel()
         if self.live.over or streamer.on():
             return
-        self.live.write(shown(self.raw))
+        began = time.perf_counter()
+        self.live.write(self.words())
+        self.wait = max(FLUSH_S, (time.perf_counter() - began) / FLUSH_SHARE)
 
     def cancel(self):
         if self.timer is not None:
@@ -103,6 +178,8 @@ class Live:
         self.over = False
         self.writer = None if source == "voice" else Writer(self)
         running[self.id] = self
+        if opened.get() is not None:
+            opened.get().append(self)
         self._tell(state="thinking")
 
     def _tell(self, **what):
@@ -123,8 +200,7 @@ class Live:
         """The reply reads text now. Only what changed goes out: from `at` on, it is `add`."""
         if text == self.text:
             return
-        same = len(self.text) if text.startswith(self.text) else \
-            next((i for i, (a, b) in enumerate(zip(self.text, text)) if a != b), min(len(self.text), len(text)))
+        same = alike(self.text, text)
         self.text = text
         self._words(at=units(text[:same]), add=text[same:])
 

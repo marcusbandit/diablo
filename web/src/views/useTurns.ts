@@ -16,8 +16,9 @@ export function useTurns(): Turn[] {
     if (reading.current) return;
     reading.current = true;
     const asked = Date.now() / 1000;
-    hub.turns().then((live) => store.load(live, asked), () => {}).finally(() => {
+    hub.turns().then((live) => store.load(live, asked), () => true).then((whole) => {
       reading.current = false;
+      if (!whole) read();
     });
   }, [hub]);
 

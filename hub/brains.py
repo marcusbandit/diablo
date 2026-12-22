@@ -873,12 +873,16 @@ class ClaudeSession:
                     line = await asyncio.wait_for(self.proc.stdout.readline(), FED_WAIT_S)
                 except asyncio.TimeoutError:
                     logger.warning("%s: claude never read the line fed to its turn", self.key)
+                    if on_text is not None:
+                        on_text.stands()
                     return
             else:
                 line = await self.proc.stdout.readline()
             if not line:
                 await self.proc.wait()
                 if early:
+                    if on_text is not None:
+                        on_text.stands()
                     return
                 result.error = result.error or f"claude exited with code {self.proc.returncode}"
                 return
@@ -968,13 +972,15 @@ class ClaudeSession:
                 failed = event.get("is_error") or str(event.get("subtype", "")).startswith("error")
                 written = final or (texts[-1].strip() if texts else "")
                 if early and (failed or not written):
+                    if on_text is not None:
+                        on_text.stands()
                     return
                 if self.unread() and not failed:
                     written = await check.text(written)
                     result.text, early = written or result.text, bool(written or result.text)
                     texts.clear()
                     if on_text is not None:
-                        on_text.aside()
+                        on_text.answered()
                     continue
                 if failed:
                     result.error = final or str(event.get("subtype") or "error")

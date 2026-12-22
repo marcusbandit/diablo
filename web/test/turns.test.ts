@@ -1,6 +1,6 @@
 import type { HubEvent, LiveTurn } from "@diablo/hub";
 import { describe, expect, test } from "bun:test";
-import { runningIn, TurnStore, turnWords, workOf } from "../src/views/turns";
+import { runningIn, steady, TurnStore, turnWords, workOf } from "../src/views/turns";
 
 const turn = (n: number, more: Partial<HubEvent>): HubEvent => ({ kind: "turn", section: "home", turn: "t1", client_id: "c1", n, ...more }) as HubEvent;
 const text = (n: number, at: number, add: string, more: Partial<HubEvent> = {}): HubEvent => ({ kind: "turn_text", section: "home", turn: "t1", n, at, add, ...more }) as HubEvent;
@@ -58,6 +58,26 @@ describe("turns", () => {
     expect(store.apply(text(5, 13, "."), 2)).toBe(true);
     store.load([live({ n: 3, text: "One two" })], 3);
     expect(store.text("t1")).toBe("One two three.");
+  });
+
+  test("a snapshot older than the event that showed the gap is not the last word", () => {
+    const store = new TurnStore();
+    expect(store.apply(turn(10, { state: "doing", step: "b", tool: "b" }), 1)).toBe(false);
+    expect(store.load([live({ n: 8, steps: [{ step: "a", tool: "a" }] })], 1)).toBe(false);
+    expect(store.apply(text(11, 0, "One"), 2)).toBe(false);
+    expect(store.load([live({ n: 9, steps: [{ step: "a", tool: "a" }], notes: [{ after: 1, text: "x" }] })], 2)).toBe(true);
+    expect(store.list()[0]).toMatchObject({ n: 11, notes: [{ text: "x" }], steps: [{ tool: "a" }, { tool: "b" }] });
+    expect(store.text("t1")).toBe("One");
+    expect(store.apply(text(12, 3, " two"), 3)).toBe(true);
+  });
+
+  test("a table shows once it is one", () => {
+    const table = "Free:\n| A | B |\n| --- | --- |\n| one | two |\n| three | four |\n\nDone.";
+    for (let end = 0; end <= table.length; end++) {
+      const seen = steady(table.slice(0, end));
+      if (seen.includes("| A")) expect(seen).toContain("| --- | --- |");
+    }
+    expect(steady(table)).toBe(table);
   });
 
   test("after a reconnect a turn that ended meanwhile is gone, and a new one stays", () => {
