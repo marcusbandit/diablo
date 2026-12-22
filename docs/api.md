@@ -975,6 +975,8 @@ standby. No answer holds a password or a secret address.
 - `POST /v1/calendars/sign-in` with `{kind, page, client?, secret?, id?}` answers `{url, at, paste}`, the page he is to open. `id` signs in again
   to an account, without `client` with the app it has. Nothing is kept before it is done. Paired devices only.
 - `POST /v1/calendars/signed-in` with `{address}` ends one with the address he ended on. Paired devices only.
+- `POST /v1/calendars/wishes` with `{do: "make" | "move" | "cancel" | "answer", wish: {...}, persona?}` is what the calendar tools call
+  with the hub's own token. It answers `{said}` once it is done, or `{question}`, the id of the card that asks him first.
 - `GET /v1/calendars/signed-in` is where the service sends his browser. It needs no token, only a state the hub gave out.
 
 ## Connections
