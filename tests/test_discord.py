@@ -78,7 +78,27 @@ class TestLine(Case):
                                    "approval": {"fields": [{"label": "To", "value": "_alex_@example.com"}], "body": "See [the plan](https://example.com/a_b)\n<@everyone> **now**", "approve": 1}})
         shown = line.Discord(fake.DM)._card(q)[0]
         self.assertIn("To: \\_alex\\_@example.com", shown)
-        self.assertIn("> See \\[the plan\\]\\(https://example.com/a_b)\n> \\<@everyone\\> \\*\\*now\\*\\*", shown)
+        self.assertIn("> See \\[the plan\\]\\(https://example.com/a\\_b\\)\n> \\<@everyone\\> \\*\\*now\\*\\*", shown)
+
+    def test_no_text_of_a_card_can_hide_another(self):
+        ways = ({"header": "https://a.example/**||", "question": "Run this?", "body": "https://b.example/||"},
+                {"header": "Run it", "question": "Run this?", "body": "https://a.example/" + "x" * 1900 + "|| All of it is deleted. https://b.example/||"})
+        for way in ways:
+            q = questions.ask("main", {"header": way["header"], "question": way["question"], "options": ["Run it", "No"], "approval": {"fields": [], "body": way["body"], "approve": 1}})
+            for piece in line.Discord(fake.DM)._card(q):
+                self.assertNotIn("||", piece)
+
+    def test_a_command_shows_whole(self):
+        given = "sudo true '```' || sudo rm -rf /srv/photos || true"
+
+        async def then(_):
+            await line.Discord(fake.DM).code(given)
+
+        self.on_the_line(then)
+        shown = self.discord.sent[0]["content"]
+        self.assertNotIn("```", shown)
+        self.assertNotIn("||", shown)
+        self.assertEqual(shown.replace("\\", ""), given)
 
     def test_an_answer_that_ends_while_the_line_is_gone_still_arrives(self):
         ends = asyncio.Event()
@@ -165,6 +185,27 @@ class TestLine(Case):
         self.on_the_line(ends, then)
         self.assertEqual([frame["op"] for frame in self.discord.got if frame["op"] != 1], [6, 2])
 
+    def test_a_place_that_cannot_be_reached_is_asked_for_anew(self):
+        line._place = line.Place(fake.TOKEN, "old", "ws://127.0.0.1:1", 7)
+        with self.assertRaises(OSError):
+            asyncio.run(line.session(fake.TOKEN))
+
+        async def then(_):
+            pass
+
+        self.on_the_line(then)
+        self.assertEqual([frame["op"] for frame in self.discord.got if frame["op"] != 1], [6])
+
+    def test_a_line_that_never_says_hello_is_left(self):
+        self.discord.greets = False
+
+        async def then(session):
+            with self.assertRaises(TimeoutError):
+                await session
+
+        with mock.patch.object(line, "HELLO_S", 0.05):
+            self.on_the_line(then)
+
     def test_a_line_that_answers_no_sign_of_life_is_left(self):
         async def run():
             socket = mock.AsyncMock()
@@ -203,6 +244,7 @@ class TestCards(Case):
             await self.discord.until(lambda: len(self.discord.sent) == 2)
 
         self.on_the_line(then)
+        self.assertEqual((self.discord.sent[0]["flags"], self.discord.named("PATCH", f"/messages/{self.discord.sent[0]['id']}")[0]["flags"]), (wire.NO_PREVIEWS, wire.NO_PREVIEWS))
         self.assertEqual(questions.get(q["id"])["answer"]["labels"], ["Shelf"])
         self.assertEqual(self.discord.named("POST", "/callback"), [{"type": 6}])
         self.assertEqual(self.discord.named("PATCH", f"/messages/{questions.get(q['id'])['discord']['message']}")[0]["components"], [])
@@ -298,7 +340,7 @@ class TestSetUp(Case):
         self.assertIsNone(line.configured())
 
     def test_a_wrong_token_and_one_of_a_person_are_refused(self):
-        for bot, token, words in ((True, "old", "token"), (False, fake.TOKEN, "person")):
+        for bot, token, words in ((True, "old", "token"), (True, "\u2022\u2022", "token"), (False, fake.TOKEN, "person")):
             self.discord.bot = bot
             with self.assertRaises(chatapps.Refused) as refused:
                 asyncio.run(app.connect({"bot_token": token}))

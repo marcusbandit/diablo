@@ -38,6 +38,10 @@ class Slack(talk.Talk):
     async def recard(self, question, message):
         await wire.call(now["token"], "chat.update", channel=self.chat, ts=message, text=tame(question.get("question")), blocks=blocks(question))
 
+    async def code(self, text):
+        block = {"type": "rich_text", "elements": [{"type": "rich_text_preformatted", "elements": [{"type": "text", "text": text}]}]}
+        await wire.call(now["token"], "chat.postMessage", **self._where(), text=tame(text)[:self.limit], blocks=[block])
+
     async def picture(self, path, name, media_type, caption):
         await self.file(path, name, media_type, caption)
 

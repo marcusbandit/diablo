@@ -111,6 +111,21 @@ class TestSpareNumber(Case):
         self.assertIn("Reply with the number.", self.bridge.sent[0]["message"])
         self.assertEqual(questions.get(q["id"])["answer"]["labels"], ["Shelf"])
 
+    def test_a_card_and_a_command_go_out_as_they_are_written(self):
+        q = questions.ask("main", {"header": "Run it", "question": "Remove hub/__init__.py and ~~old~~?", "options": ["Yes", "No"],
+                                   "approval": {"fields": [], "body": "# See [the plan](https://example.com)", "approve": 1}})
+
+        async def then():
+            chat = line.own(fake.HIM)
+            await chat.card(q)
+            await chat.code("rm '```' hub/__init__.py")
+
+        self.on_the_line(then)
+        card, command = (each["message"] for each in self.bridge.sent)
+        self.assertTrue(card.startswith("*Run it*\nRemove hub/__init__.py and ~~old~~?\n"))
+        self.assertIn("> # See [the plan](https://example.com)\n", card)
+        self.assertEqual(command, "rm '```' hub/__init__.py")
+
     def test_a_picture_comes_in_and_leaves_nothing_on_disk(self):
         self.bridge.media["IN1"] = b"\x89PNG lamp"
 

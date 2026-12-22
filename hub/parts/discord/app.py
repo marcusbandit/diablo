@@ -26,6 +26,8 @@ async def look(token):
     """What is known of the bot this token is for, or Refused with why it cannot be used."""
     from . import wire
 
+    if not token.isascii():
+        raise chatapps.Refused(PROBLEMS["token"])
     try:
         known = await wire.who(token)
         if not known.get("bot"):

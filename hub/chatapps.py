@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 STEPS_KEPT = 20
 WORDS = {
     "failed": "Something went wrong, sir",
+    "unshown": "What I wanted to show you did not go through here, sir. It is in the Diablo app.",
     "unheard": "I cannot hear voice notes here, sir. Write it out, if you would.",
     "closed": "That question is closed.",
     "elsewhere": "Answer this one in the app that asked it.",
@@ -329,7 +330,11 @@ async def answer(chat, said, text, images=None, meta=None, answered=None, left_o
     await chat.say(reply)
     alone = chat.alone()
     if alone is not None:
-        await alone.extras(turn.objects)
+        try:
+            await alone.extras(turn.objects)
+        except Exception:
+            logger.exception("could not show what came with a reply in %s", chat.app)
+            await alone.say(WORDS["unshown"])
         for question in asked_in(turn):
             await show(alone, question)
     return turn
