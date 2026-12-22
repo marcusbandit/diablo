@@ -142,6 +142,12 @@ class TestAsking(Case):
         with mock.patch.object(claudeusage, "executable", lambda: None):
             self.assertFalse(claudeusage.read())
 
+    def test_a_hub_without_claude_code_logs_nothing_about_it(self):
+        with mock.patch.object(claudeusage, "executable", lambda: None), \
+                mock.patch.object(claudeusage.logger, "warning") as warned:
+            claudeusage.read()
+        warned.assert_not_called()
+
     def test_a_read_is_not_asked_again_inside_its_time(self):
         with mock.patch.dict(os.environ, {"DIABLO_CLAUDE_USAGE": "on"}), \
                 mock.patch.object(claudeusage.threading, "Thread") as thread:

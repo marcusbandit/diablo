@@ -174,6 +174,8 @@ def ask():
 
 def read():
     """Asks the CLI now and keeps the answer. True when it answered."""
+    if not executable():
+        return False
     try:
         keep(ask())
     except Exception as error:
