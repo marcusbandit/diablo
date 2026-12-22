@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import datetime as dt
 import time
 
-from hub import brains, db, lockguard, mailack, mailbox, questions, settings, standing
+from hub import brains, db, lockguard, mailack, mailbox, mailcodes, questions, settings, standing
 from hub.modules import jorbis, mail
 
 PEER = "robin@example.com"
@@ -111,6 +111,10 @@ class MailCase(unittest.TestCase):
             patch = mock.patch.object(mailbox, name, side_effect=fake)
             patch.start()
             self.addCleanup(patch.stop)
+        # Whether codes are told depends on himalaya being on this box; tests/test_mailcodes.py turns them on.
+        codes = mock.patch.object(mailcodes, "on", return_value=False)
+        codes.start()
+        self.addCleanup(codes.stop)
         server = mock.patch.object(mailbox, "reachable", return_value=True)
         self.server = server.start()
         self.addCleanup(server.stop)

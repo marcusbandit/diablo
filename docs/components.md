@@ -44,6 +44,7 @@ saying which component it belongs to and what it lacks.
 | hue | Hue lights | the `hue_bridge_ip` and `hue_app_key` settings | panel lights; tool hue_light |
 | mail | Mail | himalaya (`DIABLO_HIMALAYA`); `DIABLO_MAIL_ACCOUNTS` | panel mail and its tools; pack mail; the mailbox and mail news |
 | peer | Mail with a peer agent | `DIABLO_MAIL_AGENT`; mail | its panel; tool mail_agent |
+| mailcodes | Codes from mail | mail | the fast code loop: login codes told within seconds, once (docs/mail.md, Codes) |
 | parcels | Parcels | mail | panel parcels and its tools |
 | standby | Standby hub | `DIABLO_STANDBY_URL`, or a `[standby]` table on the standby | the standby mirror (docs/standby.md) |
 | camera | Room camera | `DIABLO_CAMERA_URL`, or `DIABLO_STANDBY_URL` when it hangs on the standby's box | tool room_camera |

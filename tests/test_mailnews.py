@@ -6,7 +6,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import brains, character, db, lockguard, mailack, mailbox, mailnews, proactive, selfrestart, settings
+from hub import brains, character, db, lockguard, mailack, mailbox, mailcodes, mailnews, proactive, selfrestart, settings
 from tests.test_mailbox import BULK, SPAM, MailCase, passing
 
 GITHUB = "notifications@github.com"
@@ -68,14 +68,15 @@ class TestPush(NewsCase):
         self.assertEqual(self.pushes, [])
         self.assertEqual(mailnews.waiting(), 1)
 
-    def test_a_code_mail_carries_its_code(self):
+    def test_a_code_mail_is_pushed_without_a_code_here(self):
+        # The code itself is told by hub/mailcodes.py (tests/test_mailcodes.py); this push never carries one.
         self.baseline()
         self.mail(2, "Example Service <noreply@service.example>", "Your sign-in code", category="codes",
                   summary="A sign-in code for Example Service", body="Hi,\n\nYour verification code is:\n\n482913\n\n"
                   "It expires in 10 minutes. Copyright 2026.\nhttps://service.example/a/123456")
         self.poll()
-        self.assertIn("<b>Code</b> 482913", self.pushes[0])
-        self.assertEqual(self.cards[0]["code"], "482913")
+        self.assertNotIn("482913", self.pushes[0])
+        self.assertNotIn("code", self.cards[0])
         self.assertEqual(self.cards[0]["from"], "Example Service")
 
     def test_noise_stays_quiet(self):
@@ -306,6 +307,10 @@ class TestSpoken(NewsCase):
         self.assertEqual(self.said, [])
 
     def test_a_mail_said_aloud_never_mutes_the_next_one_with_the_same_subject(self):
+        codes = mock.patch.object(mailcodes, "on", return_value=True)
+        codes.start()
+        self.addCleanup(codes.stop)
+        settings.set_setting("mail.codes.max_age_min", str(10 ** 9))
         self.baseline()
         self.mail(2, "Example Service <noreply@service.example>", "Your sign-in code", category="codes",
                   body="Your code: 482913")
@@ -323,7 +328,8 @@ class TestSpoken(NewsCase):
                   summary="Your Example login code is 482913")
         self.poll()
         line = self.speak()
-        self.assertNotIn("482913", line)
+        self.assertNotIn("482913", line or "")
+        self.assertNotIn("482913", "".join(self.pushes))
 
     def test_a_mail_named_in_a_turn_meanwhile_is_not_said_again(self):
         self.baseline()
@@ -423,12 +429,6 @@ class TestPieces:
         facts = [{"text": "Never mention mail from bot@example.com.", "tags": ["mail"]}]
         assert mailnews.ignored({"sender": "bot@example.com", "sender_name": ""}, facts)
         assert not mailnews.ignored({"sender": "otherbot@example.com", "sender_name": ""}, facts)
-
-    def test_code_in_finds_codes_and_skips_years_and_links(self):
-        assert mailnews.code_in("Your verification code", "Use 739 201 to sign in") == "739 201"
-        assert mailnews.code_in("Sign in", "Your code is AB7-K9Q2.") == "AB7-K9Q2"
-        assert mailnews.code_in("Welcome", "Copyright 2026 code\nhttps://example.com/code/123456") == ""
-        assert mailnews.code_in("News", "Nothing to see 123456") == ""
 
     def test_lines_for_two_and_many(self):
         two = [{"who": "Anna", "code": False, "summary": "a"}, {"who": "Ben", "code": False, "summary": "b"}]

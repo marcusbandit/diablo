@@ -15,8 +15,9 @@ mail is told when the sorter called it important, when a person wrote it, or whe
 orders or travel, or a security or login alert, and is not an automated notice that needs nothing: social
 network activity, surveys, connections accepted, DNA matches and family trees, activity digests.
 
-What is left gets a push into the app with the sender and the sorter's one line, and a code mail
-carries its code. An important mail already pinged through mailbox.ping, so it gets no second push.
+What is left gets a push into the app with the sender and the sorter's one line. A code is never told here:
+hub/mailcodes.py tells it within seconds and queues its spoken line (queue_code), so a mail whose code it told
+stays quiet here. An important mail already pinged through mailbox.ping, so it gets no second push.
 When the spoken half is on, the mail also joins a queue the loop (run) says aloud at his desk in
 one short line, through the ears the way hub/proactive.py's offers are said but with no answer window
 after it: only while the screen is unlocked, the ears are asleep, no turn runs, no question waits on
@@ -33,7 +34,6 @@ under On his own in the central card's Settings (hub/proactive.py view and chang
 
 import asyncio
 import email.utils
-import html
 import logging
 import random
 import re
@@ -71,7 +71,6 @@ LINES = {
              "{count} new mails are waiting, among them {names}.",
              "{count} mails came in, sir, including {names}."),
 }
-CODE_LABEL = "Code"
 COUNTS = {2: "Two", 3: "Three", 4: "Four", 5: "Five", 6: "Six", 7: "Seven", 8: "Eight", 9: "Nine", 10: "Ten"}
 
 JOB_RE = re.compile(r"\b(?:new jobs?|jobs? for you|job ?alerts?|job recommendations?|jobs? (?:matching|near|in your)|jobagent"
@@ -85,8 +84,6 @@ OWNER_RE = re.escape(owner.called().lower())
 NEVER_RE = re.compile(r"\bnever (?:surface|mention|bring|tell|show|announce)\b", re.I)
 SPOKEN_CODE_RE = re.compile(r"\b(?:codes?|kode|verification|one[- ]?time|otp|2fa|pin|passcode|sign[- ]?in|log[- ]?in"
                             r"|login)\b", re.I)
-CODE_WORD_RE = re.compile(r"\b(?:codes?|kode|verification|verify|one[- ]?time|otp|2fa|pin|passcode|sign[- ]?in|log[- ]?in"
-                          r"|login|confirm(?:ation)?|bekræft\w*)\b", re.I)
 CODE_RE = re.compile(r"(?<![\w./-])(\d{3}[ -]\d{3}|\d{4,8}|(?=[A-Z0-9-]{5,11}\b)(?=[A-Z0-9-]*\d)(?=[A-Z0-9-]*[A-Z])"
                      r"[A-Z0-9]{2,5}-?[A-Z0-9]{2,5})(?![\w/-])")
 URL_RE = re.compile(r"https?://\S+|www\.\S+|\S+@\S+")
@@ -221,25 +218,6 @@ def ignored(row, facts=None):
     return False
 
 
-def code_in(subject, body):
-    """The code in a code mail: a short run of digits or capitals on a line that talks about a code, or the
-    line right after one. Years and anything inside a link do not count."""
-    lines = [str(subject or "")] + str(body or "").splitlines()
-    near = 0
-    for line in lines:
-        clean = URL_RE.sub(" ", line)
-        if CODE_WORD_RE.search(clean):
-            near = 3
-        if near:
-            for found in CODE_RE.finditer(clean):
-                code = found.group(1)
-                if re.fullmatch(r"(?:19|20)\d\d", code):
-                    continue
-                return code
-            near -= 1 if clean.strip() else 0
-    return ""
-
-
 def has_code(text):
     """Whether a line reads like it carries a code, so it is never said aloud."""
     clean = URL_RE.sub(" ", str(text or ""))
@@ -300,14 +278,10 @@ def unimportant(row, headers):
     return None
 
 
-def push_text(row, account_email, link, code=""):
+def push_text(row, account_email, link):
     from . import mailbox
 
-    text = mailbox.ping_text(row, account_email, link)
-    if code and code not in str(row.get("summary") or ""):
-        head, _, rest = text.partition("\n")
-        text = f"{head}\n<b>{CODE_LABEL}</b> {html.escape(code)}\n{rest}"
-    return text
+    return mailbox.ping_text(row, account_email, link)
 
 
 async def push(text, mail=None):
@@ -325,23 +299,26 @@ async def push(text, mail=None):
         return False
 
 
-async def arrived(row, headers, body, box="inbox", acts_here=False, link="", account_email="", now=None):
-    """A mail was just sorted: push it and queue it to be said, unless it is noise. Never raises."""
+async def arrived(row, headers, body, box="inbox", acts_here=False, link="", account_email="", now=None, coded=None):
+    """A mail was just sorted: push it and queue it to be said, unless it is noise or hub/mailcodes.py already told
+    its code (coded). Never raises."""
     from . import mailbox
 
     try:
         now = time.time() if now is None else now
         row = dict(mailbox.mail_row(row["id"]) or row)
+        if coded:
+            log.info("mail news: #%s stays quiet: its code was told", row["id"])
+            return False
         reason = await asyncio.to_thread(quiet_reason, row, headers, box, acts_here, now)
         if reason:
             log.info("mail news: #%s stays quiet: %s", row["id"], reason)
             return False
-        code = code_in(row.get("subject"), body) if row.get("category") == "codes" else ""
         if not row.get("pinged"):
-            await push(push_text(row, account_email, link, code), mailbox.mail_object(row, account_email, link, code=code))
+            await push(push_text(row, account_email, link), mailbox.mail_object(row, account_email, link))
         if config()["spoken"]:
             summary = mailbox.plain(row.get("summary"), 160)
-            spoken_code = bool(code) or row.get("category") == "codes" or has_code(summary)
+            spoken_code = has_code(summary)
             with _lock:
                 _queue.append({"id": row["id"], "who": who(row), "summary": summary, "code": spoken_code,
                                "at": now, "row": row})
@@ -349,6 +326,17 @@ async def arrived(row, headers, body, box="inbox", acts_here=False, link="", acc
     except Exception:
         log.exception("mail news: could not announce mail #%s", row.get("id") if isinstance(row, dict) else row)
         return False
+
+
+def queue_code(name, row, now=None):
+    """A code hub/mailcodes.py just told, to be said in one line at his desk without the code itself."""
+    cfg = config()
+    if not (cfg["enabled"] and cfg["spoken"]):
+        return False
+    with _lock:
+        _queue.append({"id": None, "who": name, "summary": "", "code": True,
+                       "at": time.time() if now is None else now, "row": row})
+    return True
 
 
 def names_of(items):
