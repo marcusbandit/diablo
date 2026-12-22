@@ -1432,7 +1432,7 @@ TOOLS = owner.fill_all([{
             },
             "recommended": {"type": "integer", "description": "the number of the option you would pick, from 1"},
             "multi_select": {"type": "boolean", "description": "he may pick more than one"},
-            "allow_text": {"type": "boolean", "description": "false when only the options make sense, else he may use his own words"},
+            "allow_text": {"type": "boolean", "description": "false when only the options make sense"},
             "harmless": {"type": "boolean", "description": f"true only when every option is safe to take from a locked {fleet.by_role('desktop') or 'desktop'}, like which colour or which song; never for anything that spends, sends, deletes, ships or runs work"},
             "money": {"type": "boolean", "description": "his yes spends money"},
             "moot_after_min": {"type": "integer", "description": "only when the answer stops mattering by itself, like what time to wake him: minutes until then"},
