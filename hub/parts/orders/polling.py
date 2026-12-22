@@ -223,24 +223,27 @@ def failed(number, wanted, state, why, now):
 
 def news_of(order, form, found, state, name, now):
     """What a look brought: {events, known, newest, ready, shape}. The first one only learns. A lone object, plain words or
-    nothing said in words can be an error too, so those count from the second in a row, and the first list after them only
-    teaches. An answer of another form than before shows nothing and says so: raises Unreadable.
+    nothing said in words can be an error too, so those count from the second in a row, and words that read as an error never do.
+    An answer of another form than before shows nothing and says so: raises Unreadable. Only a list may follow anything. A lone
+    object is one thing, new each time it reads differently.
     Each event is known only once it was taken in, so a restart in between tells it again, and its key keeps that from starting
     it twice. What is over AT_ONCE waits for the next look."""
     ready, had, sure = bool(state["ready"]), state["shape"], form in finding.SURE
     out = {"events": [], "known": {}, "newest": None, "ready": int(ready), "shape": form}
     if form == finding.NONE:
         return {**out, "ready": int(ready or had == form), "shape": had if ready else form}
+    if not ready and finding.reads_as_fault(form, found):
+        raise finding.Unreadable(LOOK["error"])
     if not ready and not sure and had != form:
         return out
     if ready and had not in (form, finding.NONE) and not (had in finding.LOOSE and sure):
         raise finding.Unreadable(LOOK["other"])
     trigger, asked = happened.trigger(KIND), mark_of(order, "")[:8]
-    if not ready or had in finding.LOOSE and sure:
+    if not ready:
         events = (event_of(order, key, each, now, name, trigger, asked) for key, each in found.items())
         return {**out, "ready": 1, "known": {key: each["print"] for key, each in found.items()}, "newest": next((event for event in events if taking.fits(order, event)), None)}
     known = store.things(order["id"], list(found))
-    fresh = [key for key, each in found.items() if key not in known or order["look"]["changed"] and known[key]["print"] != each["print"]]
+    fresh = [key for key, each in found.items() if key not in known or (order["look"]["changed"] or form == finding.ONE) and known[key]["print"] != each["print"]]
     return {**out, "known": {key: found[key]["print"] for key in found if key not in set(fresh)}, "events": [
         (key, found[key]["print"], event_of(order, key, found[key], now, name, trigger, asked, known.get(key))) for key in fresh[:AT_ONCE]]}
 

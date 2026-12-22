@@ -21,7 +21,8 @@ POINT = re.compile(r"^(\s*)(?:[-*\u2022]|\d{1,4}[.)])\s+(.*\S)")
 COUNTED = re.compile(r"^(found|showing|listing|total)\b.*\d", re.IGNORECASE)
 COUNTS = re.compile(r"^((you have|there are|there is)\b.*\d|\d+ \w+( found| listed| in total)?[.:]?$)", re.IGNORECASE)
 NOTHING = re.compile(r"^((there (are|is|were|was)|you have|found) )?((currently|still) )?(no|none|nothing|0)\b", re.IGNORECASE)
-TROUBLE = re.compile(r"\b(access|permission|connect|token|auth|sign|log ?in|valid|respon|such|error|fail|limit|quota)", re.IGNORECASE)
+TROUBLE = re.compile(r"\bno (such|valid|access|permissions?|connection|response|token|auth\w*|route|network|internet)\b", re.IGNORECASE)
+FAULT = re.compile(r"\b(fail(ed|ure)?|limit(ed)?|denied|expired|invalid|unauthori[sz]ed|forbidden|unavailable|timed? ?out|try again|retry|sign in|log ?in|cannot|could not|unable)\b", re.IGNORECASE)
 ERROR = re.compile(r"^(error|exception|traceback)\b[^:(]{0,40}[:(]", re.IGNORECASE)
 
 
@@ -45,18 +46,19 @@ def print_of(value):
 
 
 def rows(value):
-    """What form a value has and the single things in it: those of the list it is or holds, or the value itself."""
+    """What form a value has and the single things in it: those of the list it is or holds, or the value itself. Raises
+    Unreadable when it tells of an error and lists nothing."""
     if isinstance(value, list):
         return LIST, value
-    if value in (None, "", {}):
+    if value in (None, "", {}) or isinstance(value, dict) and all(each is None for each in value.values()):
         return NONE, []
     if not isinstance(value, dict):
         return (WORDS if isinstance(value, str) else ONE), [value]
+    if went_wrong(value):
+        raise Unreadable(LOOK["error"])
     if any(value.get(name) not in (None, "") for name in IDS) and not any(isinstance(value.get(name), list) for name in LISTS):
         return LIST, [value]
     lists = {name: each for name, each in value.items() if isinstance(each, list)}
-    if value.get("error") and not any(lists.values()):
-        return ONE, [value]
     named = next((lists[name] for name in LISTS if name in lists), None)
     if named is not None:
         return LIST, named
@@ -69,11 +71,25 @@ def rows(value):
     return ONE, [value]
 
 
+def went_wrong(value):
+    if any(isinstance(each, list) and each for name, each in value.items() if name != "errors"):
+        return False
+    return bool(value.get("error") or value.get("errors")) or str(value.get("status")).lower() == "error" or value.get("success") is False or value.get("ok") is False
+
+
+def json_in(text):
+    """The JSON a text is, or ends with under a heading or between code marks. Raises ValueError."""
+    start = re.search(r"^[ \t]*[\[{]", text, re.MULTILINE)
+    return load(text[start.end() - 1:].rstrip().removesuffix("```") if start else text)
+
+
 def said(text):
     """The same for an answer in words: its points, each with what stands under it, else its paragraphs, else its lines. A line
     that only introduces or counts them is none. Raises Unreadable when it only tells of an error."""
     try:
-        return rows(load(text))
+        return rows(json_in(text))
+    except Unreadable:
+        raise
     except ValueError:
         pass
     lines = text.expandtabs().splitlines()
@@ -148,13 +164,18 @@ def found(result, named=""):
     if len(listed) > MOST:
         raise Unreadable(LOOK["too_long"].format(count=MOST))
     for thing in listed:
-        key = key_of(thing, named)
+        key = key_of(thing, named) if form != ONE else ONE
         if isinstance(thing, str):
             alike[key] = alike.get(key, 0) + 1
             key = key if alike[key] == 1 else print_of([key, alike[key]])
         prints.setdefault(key, []).append(print_of(thing))
         out.setdefault(key, {"thing": thing})
     return form, {key: {"print": print_of(sorted(prints[key])), "thing": each["thing"]} for key, each in out.items()}
+
+
+def reads_as_fault(form, found):
+    """Whether a lone line in words may well be an error, which nothing marks as one."""
+    return form == WORDS and len(found) == 1 and all(FAULT.search(str(each["thing"])) or TROUBLE.search(str(each["thing"])) for each in found.values())
 
 
 def words(value):

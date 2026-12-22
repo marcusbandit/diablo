@@ -228,6 +228,8 @@ class Looking(Case):
     def test_one_odd_answer_never_blinds_it(self):
         self.order()
         self.says("- Demo\n- Standup", "- Demo\n- Standup", {"error": "Rate limit exceeded"})
+        self.assertIn("with an error", self.error())
+        self.says("Please hold on")
         self.assertIn("not a list", self.error())
         self.says("- Demo\n- Standup\n- Lunch")
         self.assertEqual((self.titles(), self.error()), (["Notes: Lunch"], ""))
@@ -246,7 +248,11 @@ class Looking(Case):
         deck = {"id": "d1", "title": "Plans"}
         for before, first in ((({"events": []}, "Rate limit exceeded, try again later."), {"events": [event(1, "Plans")]}),
                               (({"columns": ["todo", "doing"], "decks": []},), {"columns": ["todo", "doing"], "decks": [deck]}),
-                              (("There are no events today.", "There are no events today."), {"events": [event(1, "Plans")]})):
+                              (("There are no events today.", "There are no events today."), {"events": [event(1, "Plans")]}),
+                              (({"events": None}, {"events": None}), {"events": [event(1, "Plans")]}),
+                              (({"total": 0, "message": "No events"},) * 2, {"events": [event(1, "Plans")]}),
+                              (("No failed builds found.",) * 2, "- Plans"), (("No responses yet.",) * 2, "- Plans"),
+                              (("Your calendar is empty.",) * 2, {"events": [event(1, "Plans")]})):
             with self.subTest(before):
                 self.started.clear()
                 made = self.order()
@@ -255,17 +261,24 @@ class Looking(Case):
                 orders.act(made["id"], "delete")
 
     def test_a_first_answer_that_is_an_error_teaches_it_nothing(self):
-        for first in ({"error": "Rate limit exceeded"}, {"error": "expired", "events": []}, "No connection", "Error: expired"):
+        for first in ({"error": "Rate limit exceeded"}, {"error": "expired", "events": []}, "No connection", "Error: expired",
+                      {"data": None, "errors": [{"message": "rate limited"}]}, {"id": 1, "error": {"code": 3}}, {"status": "error", "data": []},
+                      {"success": False, "message": "no"}, "Failed to fetch: 503"):
             with self.subTest(first):
                 made = self.order()
-                self.says(first, {"events": [event(number) for number in range(5)]})
+                self.says(first, first, {"events": [event(number) for number in range(5)]})
                 self.assertEqual(self.started, [])
                 orders.act(made["id"], "delete")
 
     def test_a_lone_object_that_changes_starts_it(self):
         self.order()
-        self.says({"door": "shut"}, {"door": "shut"}, {"door": "open"})
-        self.assertEqual(self.titles(), ["Notes: open"])
+        self.says({"door": "shut"}, {"door": "shut"}, {"door": "open"}, {"door": "open"}, {"door": "shut"}, {"door": "open"})
+        self.assertEqual(self.titles(), ["Notes: open", "Notes: shut", "Notes: open"])
+
+    def test_an_outage_between_two_empty_answers_costs_no_event(self):
+        self.order()
+        self.says("No events found.", "No events found.", "Failed to fetch: 503", "No events found.", {"events": [event(1, "Plans")]})
+        self.assertEqual(self.titles()[-1], "Notes: Plans")
 
     def test_what_was_there_before_a_month_of_failing_is_not_new(self):
         self.order()
@@ -403,7 +416,8 @@ class Finding(Case):
                  (json.dumps({"members": [{"id": 1, "name": "m"}], "decks": [{"id": 2, "name": "d"}]}), ["m", "d"]),
                  ("- Demo\n- Standup\nTotal: 2 events", ["Demo", "Standup"]), ("You have 2 events today\nDemo\nStandup", ["Demo", "Standup"]),
                  ("There are 2 people at the door", ["There are 2 people at the door"]), ("You have no upcoming events.", []),
-                 ("No events found.", []), ("The door is open", ["The door is open"]), ("One\nmore\n\nTwo", ["One more", "Two"])]
+                 ('Found 2 issues:\n[\n  {"id": 1, "name": "a"},\n  {"id": 2, "name": "b"}\n]', ["a", "b"]), ('```json\n[{"id": 1, "name": "a"}]\n```', ["a"]),
+                 ("[1] Demo\n[2] Standup", ["[1] Demo", "[2] Standup"]), ("No events found.", []), ("The door is open", ["The door is open"]), ("One\nmore\n\nTwo", ["One more", "Two"])]
         for words, wanted in cases:
             with self.subTest(words):
                 self.assertEqual(self.text(words), wanted)
