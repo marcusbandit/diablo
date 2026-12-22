@@ -95,13 +95,17 @@ def test_a_new_folder_is_all_it_takes(checkout, tmp_path):
     broken = checkout / "teapot"
     broken.mkdir()
     (broken / "desk.py").write_text("import no_such_module\n")
+    half = checkout / "saucer"
+    half.mkdir()
+    (half / "desk.py").write_text('ID = "saucer"\n')
     try:
         ran = python(tmp_path, "", WITHOUT, checkout)
     finally:
         shutil.rmtree(made)
         shutil.rmtree(broken)
+        shutil.rmtree(half)
     found = json.loads(ran.stdout.strip().splitlines()[-1])
-    assert "kettle" in found["on"] and "teapot" not in found["modules"] and "live" in found["modules"]
+    assert "kettle" in found["on"] and not {"teapot", "saucer"} & set(found["modules"]) and "live" in found["modules"]
 
 
 def test_the_null_overlay_keeps_no_cards(monkeypatch, tmp_path):
@@ -282,3 +286,14 @@ def test_ears_from_before_the_move_find_what_they_load_late():
     code = "from voice import clap, livedesk, nearmiss; print(clap.__name__, livedesk.__name__, nearmiss.__name__)"
     ran = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=60)
     assert ran.stdout.split() == ["voice.modules.live.clap", "voice.modules.live.livedesk", "voice.modules.nearmiss.nearmiss"], ran.stderr
+
+
+def test_hands_stay_off_while_nobody_can_read_the_switch(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("DIABLO_HUB_URL", "http://hub.example.com")
+    config = tmp_path / ".config/diablo/config.toml"
+    config.parent.mkdir(parents=True)
+    config.write_text("[modules]\nhands = true\n")
+    assert not modules.switched_off("hands")
+    config.write_text("[modules]\nhands = false\nroom = \n")
+    assert modules.switched_off("hands") and modules.switched_off("live")

@@ -48,30 +48,29 @@ def _load(path):
 
 @functools.cache
 def found():
-    """Every module by its id, in the order of their titles. A folder whose desk.py does not load is left out."""
-    seen = {}
-    for entry in pkgutil.iter_modules(__path__):
-        if entry.name.startswith("_"):
-            continue
-        manifest = importlib.import_module(f"{__name__}.{entry.name}")
-        seen[manifest.ID] = manifest
-    for path in sorted(ROOT.glob(f"*/{MANIFEST}")):
+    """Every module by its id, in the order of their titles. One that does not load, or does not say what it is, is left out."""
+    from_here = [(entry.name, functools.partial(importlib.import_module, f"{__name__}.{entry.name}"))
+                 for entry in pkgutil.iter_modules(__path__) if not entry.name.startswith("_")]
+    from_folders = [(f"{path.parent.name}/{MANIFEST}", functools.partial(_load, path)) for path in sorted(ROOT.glob(f"*/{MANIFEST}"))]
+    seen = []
+    for name, load in (*from_here, *from_folders):
         try:
-            manifest = _load(path)
+            manifest = load()
+            title, mid, _ = str(manifest.TITLE), str(manifest.ID), tuple(manifest.NEEDS)
+            seen.append((title, mid, manifest))
         except Exception:
-            log.exception("%s/%s does not load", path.parent.name, MANIFEST)
-            continue
-        seen[manifest.ID] = manifest
-    return dict(sorted(seen.items(), key=lambda pair: pair[1].TITLE))
+            log.exception("the module %s does not load", name)
+    return {mid: manifest for _, mid, manifest in sorted(seen, key=lambda row: row[:2])}
 
 
 def _config():
+    """The voice config; None when there is one that cannot be read."""
     from ..config import load_config
 
     try:
         return load_config()
     except (OSError, ValueError):
-        return {}
+        return None
 
 
 def enabled(mid, cfg):
@@ -95,7 +94,7 @@ def _state(mid, cfg, seen=()):
 
 def states(cfg=None):
     """Every module's state, read now."""
-    cfg = _config() if cfg is None else cfg
+    cfg = (_config() or {}) if cfg is None else cfg
     return {mid: _state(mid, cfg) for mid in found()}
 
 
@@ -115,8 +114,9 @@ def on(mid):
 
 
 def switched_off(mid):
-    """Whether he turned it off himself, whatever it needs."""
-    return not enabled(mid, _config())
+    """Whether he turned it off himself, whatever it needs. With a config that cannot be read nobody knows, and it is off."""
+    cfg = _config()
+    return cfg is None or not enabled(mid, cfg)
 
 
 def units(mid):
