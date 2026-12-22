@@ -81,10 +81,11 @@ def waits(tool, arguments, guard):
     read text from outside."""
     if asks(tool, arguments):
         return True
-    if tool.asks or not outside.marks(guard):
+    if not outside.marks(guard):
         return False
     try:
-        return does(tool, arguments) != READ
+        kind = does(tool, arguments)
+        return kind != READ and not (tool.asks and kind in ASKED)
     except Exception:
         return True
 
