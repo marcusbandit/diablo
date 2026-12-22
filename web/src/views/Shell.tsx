@@ -10,6 +10,7 @@ import { Brand } from "../ui/Brand";
 import { Icon } from "../ui/Icon";
 import { Approvals } from "./Approvals";
 import { ArtifactAlone, BesideChat } from "./artifacts/Host";
+import { Room as Artifacts } from "./artifacts/Room";
 import { Character } from "./Character";
 import { Devices } from "./Devices";
 import { Japanese } from "./Japanese";
@@ -156,6 +157,8 @@ export function Shell() {
                     ? "Introduction"
                     : route.view === "search"
                       ? "Search"
+                    : route.view === "artifacts"
+                      ? "Artifacts"
                     : section?.name ?? "Diablo";
 
   useEffect(() => {
@@ -168,6 +171,7 @@ export function Shell() {
   if (route.view === "approvals") main = <Approvals onCount={setPendingCount} onOpenSection={goSection} />;
   else if (route.view === "tasks") main = <Tasks onActiveCount={setActiveTasks} />;
   else if (route.view === "memory") main = <Memory />;
+  else if (route.view === "artifacts") main = <Artifacts />;
   else if (route.view === "japanese") main = <Japanese />;
   else if (route.view === "usage") main = <Usage />;
   else if (route.view === "devices") main = <Devices />;
@@ -270,6 +274,14 @@ export function Shell() {
               <span className="nav-label">Memory</span>
             </a>
           </li>
+          {parts.includes("artifacts") ? (
+            <li>
+              <a href={routeHash({ view: "artifacts" })} className={`nav-link ${route.view === "artifacts" ? "on" : ""}`} title="Artifacts">
+                <Icon name="artifacts" size={16} />
+                <span className="nav-label">Artifacts</span>
+              </a>
+            </li>
+          ) : null}
           {parts.includes("practice") ? (
             <li>
               <a href={routeHash({ view: "japanese" })} className={`nav-link ${route.view === "japanese" ? "on" : ""}`} title="How your Japanese sounds">

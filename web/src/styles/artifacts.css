@@ -819,6 +819,118 @@
   text-align: right;
 }
 
+/* The page that lists them */
+
+.artfilters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.artfilters .button.on {
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.artgroup {
+  display: grid;
+  gap: 10px;
+}
+
+.artgroup h2 {
+  color: var(--muted);
+  font-size: 14px;
+  letter-spacing: 0;
+}
+
+.artgrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(270px, 100%), 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.artentry {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  border-radius: var(--nod-radius-lg);
+  background: var(--surface);
+}
+
+.artentry:hover,
+.artentry.on {
+  background: var(--press);
+}
+
+.artentry a {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px;
+  border-radius: inherit;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.artentryhead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding-right: 30px;
+}
+
+.artentry:hover .articon,
+.artentry.on .articon {
+  background: var(--line-strong);
+}
+
+.artsnippet {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+
+  color: var(--faint);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+
+.artsnippet.mono {
+  white-space: pre-wrap;
+}
+
+.artentry > .arttool {
+  position: absolute;
+  top: 17px;
+  right: 10px;
+  color: var(--faint);
+  opacity: 0;
+}
+
+.artentry > .arttool.on,
+.artentry:hover > .arttool,
+.artentry > .arttool:focus-visible {
+  opacity: 1;
+}
+
+.artentry > .arttool.on {
+  color: var(--ink);
+}
+
+@media (hover: none) {
+  .artentry > .arttool {
+    opacity: 1;
+  }
+}
+
 /* No room beside the chat: the viewer covers it. */
 
 @media (max-width: 1099px) {

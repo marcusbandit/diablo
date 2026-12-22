@@ -80,6 +80,7 @@ describe("opening an artifact", () => {
     expect(broughtBy([reply(110, "aaa", "user")], 120)).toBeNull();
   });
   test("its window has an address of its own", () => {
+    expect(parseRoute(routeHash({ view: "artifacts" }))).toEqual({ view: "artifacts" });
     expect(parseRoute(routeHash({ view: "artifact", id: "0123456789ab" }))).toEqual({ view: "artifact", id: "0123456789ab" });
   });
 });

@@ -1,4 +1,7 @@
+import { KIND_ICONS } from "../../blocks/artifact";
+import { ARTIFACT_WORDS } from "../../lib/artifactWords";
 import { errorText } from "../../lib/hub";
+import { openArtifact } from "../../lib/openArtifact";
 import { WORDS } from "../../lib/words";
 import type { PaletteSource } from "./registry";
 import { openPanel } from "./store";
@@ -20,6 +23,9 @@ const pages: PaletteSource = {
     { id: "approvals", title: "Approvals", icon: "shield", words: "questions asks", run: () => go({ view: "approvals" }) },
     { id: "tasks", title: "Tasks", icon: "tasks", words: "threads work", run: () => go({ view: "tasks" }) },
     { id: "memory", title: "Memory", icon: "memory", words: "facts", run: () => go({ view: "memory" }) },
+    ...(parts.includes("artifacts")
+      ? [{ id: "artifacts", title: ARTIFACT_WORDS.title, icon: "artifacts", words: "pages documents charts made", run: () => go({ view: "artifacts" }) }]
+      : []),
     ...(parts.includes("practice")
       ? [{ id: "japanese", title: "Japanese", icon: "japanese", words: "practice", run: () => go({ view: "japanese" }) }]
       : []),
@@ -27,6 +33,16 @@ const pages: PaletteSource = {
     { id: "devices", title: "Devices", icon: "devices", words: "pair phone browser", run: () => go({ view: "devices" }) },
     { id: "character", title: "Character", icon: "sparkles", words: "persona manner", run: () => go({ view: "character" }) },
   ],
+};
+
+const artifacts: PaletteSource = {
+  id: "artifacts",
+  title: ARTIFACT_WORDS.title,
+  typedOnly: true,
+  entries: async ({ hub, parts }) =>
+    parts.includes("artifacts")
+      ? (await hub.artifacts()).map((a) => ({ id: a.id, title: a.title, icon: KIND_ICONS[a.kind] ?? "page", words: a.kind, note: a.label, run: () => openArtifact(a.id) }))
+      : [],
 };
 
 const actions: PaletteSource = {
@@ -62,4 +78,4 @@ const actions: PaletteSource = {
 };
 
 /** Every group of the palette, in the order it shows them. Add a source here to add a group. */
-export const SOURCES: PaletteSource[] = [rooms, pages, actions];
+export const SOURCES: PaletteSource[] = [rooms, pages, artifacts, actions];
