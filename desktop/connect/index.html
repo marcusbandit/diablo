@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Diablo</title>
+    <link rel="stylesheet" href="look.css" />
+  </head>
+  <body>
+    <div class="onboard">
+      <main class="onboard-frame">
+        <div class="onboard-head">
+          <span class="brand"><img src="icon.svg" alt="" width="28" height="28" /><span class="wordmark">Diablo</span></span>
+        </div>
+        <div class="onboard-step">
+          <h1 id="title"></h1>
+          <div id="found" class="connect-found" aria-live="polite"></div>
+          <form id="form" class="pairform">
+            <input id="address" class="input connect-address" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="400" />
+            <button id="go" type="submit" class="button primary"></button>
+          </form>
+          <div id="status" class="status" role="status" hidden></div>
+          <div id="more" class="onboard-actions" hidden></div>
+        </div>
+      </main>
+    </div>
+    <script src="connect.js"></script>
+  </body>
+</html>
