@@ -69,6 +69,7 @@ saying which component it belongs to and what it lacks.
 | taste | His taste | nothing | panel taste and its tools |
 | artifacts | Artifacts | nothing | tools artifact_*, pack artifacts (docs/artifacts.md) |
 | study | Study plan and calendar | nothing | panel calendar and its tools; pack study |
+| attachments | Files in the web app | nothing | the paperclip, pasting and dropping files in the web app's composer |
 
 ## In the app
 
