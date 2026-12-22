@@ -25,8 +25,10 @@ PART = Part(
         "copy out": ".bot:copy",
         "card out": ".bot:push_card_of",
         "question": ".bot:on_question",
+        "action telegram owner": ".claim:decided",
     },
     settings=SETTINGS,
     doc="docs/setup.md",
     keys=("telegram_bot_token", "telegram_chat_id", "telegram_owner", "delivery"),
+    guarded=("telegram_chat_id", "telegram_owner"),
 )

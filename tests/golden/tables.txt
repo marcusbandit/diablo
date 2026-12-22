@@ -1,10 +1,12 @@
 CREATE INDEX approval_rules_scope ON approval_rules (kind, target, detail)
 CREATE INDEX artifacts_updated ON artifacts (updated)
 CREATE INDEX calendar_entries_day ON calendar_entries (day)
+CREATE INDEX calendar_events_day ON calendar_events (day, last)
 CREATE INDEX coach_lines_client ON coach_lines (client_id)
 CREATE INDEX coach_lines_session ON coach_lines (session, id)
 CREATE INDEX creatine_doses_day ON creatine_doses (day)
 CREATE INDEX creatine_doses_meal ON creatine_doses (meal_id)
+CREATE INDEX gate_calls_digest ON gate_calls (digest)
 CREATE INDEX groceries_state ON groceries (state, key)
 CREATE INDEX health_records_kind ON health_records (kind, start)
 CREATE INDEX japanese_said_word ON japanese_said (word, at)
@@ -25,6 +27,9 @@ CREATE INDEX screen_items_show ON screen_items (show)
 index sqlite_autoindex_activity_1
 index sqlite_autoindex_artifact_versions_1
 index sqlite_autoindex_artifacts_1
+index sqlite_autoindex_calendar_accounts_1
+index sqlite_autoindex_calendar_calendars_1
+index sqlite_autoindex_calendar_events_1
 index sqlite_autoindex_chat_owners_1
 index sqlite_autoindex_coach_aids_1
 index sqlite_autoindex_coach_bank_1
@@ -32,6 +37,7 @@ index sqlite_autoindex_connection_calls_1
 index sqlite_autoindex_connection_tools_1
 index sqlite_autoindex_connections_1
 index sqlite_autoindex_devices_1
+index sqlite_autoindex_gate_calls_1
 index sqlite_autoindex_health_records_1
 index sqlite_autoindex_japanese_cards_1
 index sqlite_autoindex_japanese_words_1
@@ -59,7 +65,10 @@ CREATE TABLE approval_rules ( id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NO
 CREATE TABLE artifact_touched ( id INTEGER PRIMARY KEY AUTOINCREMENT, artifact TEXT NOT NULL, conv TEXT NOT NULL, turn TEXT NOT NULL DEFAULT '', at REAL NOT NULL )
 CREATE TABLE artifact_versions ( artifact TEXT NOT NULL, version INTEGER NOT NULL, content TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', by TEXT NOT NULL DEFAULT '', restored INTEGER, created REAL NOT NULL, PRIMARY KEY (artifact, version) )
 CREATE TABLE artifacts ( id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL, lang TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL, conv TEXT NOT NULL DEFAULT '', persona TEXT NOT NULL DEFAULT '', pinned REAL, deleted REAL, created REAL NOT NULL, updated REAL NOT NULL, title_at REAL NOT NULL, pinned_at REAL NOT NULL, deleted_at REAL NOT NULL )
+CREATE TABLE calendar_accounts ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, address TEXT NOT NULL, user TEXT NOT NULL DEFAULT '', mine TEXT NOT NULL DEFAULT '[]', problem TEXT NOT NULL DEFAULT '', checked REAL, created REAL NOT NULL )
+CREATE TABLE calendar_calendars ( id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL, remote TEXT NOT NULL, name TEXT NOT NULL, color TEXT NOT NULL, painted INTEGER NOT NULL DEFAULT 0, shown INTEGER NOT NULL DEFAULT 1, writes INTEGER NOT NULL DEFAULT 0, main INTEGER NOT NULL DEFAULT 0, whole INTEGER NOT NULL DEFAULT 1, synced REAL, UNIQUE (account, remote) )
 CREATE TABLE calendar_entries ( id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL, day TEXT NOT NULL, until TEXT NOT NULL DEFAULT '', at TEXT NOT NULL DEFAULT '', ref TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', unconfirmed INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL, updated REAL NOT NULL )
+CREATE TABLE calendar_events ( calendar INTEGER NOT NULL, key TEXT NOT NULL, day TEXT NOT NULL, last TEXT NOT NULL, start REAL, data TEXT NOT NULL, PRIMARY KEY (calendar, key) )
 CREATE TABLE chat_owners ( app TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', chat TEXT NOT NULL DEFAULT '', since REAL NOT NULL )
 CREATE TABLE coach_aids ( word TEXT PRIMARY KEY, aid TEXT NOT NULL, added REAL NOT NULL )
 CREATE TABLE coach_bank ( line TEXT PRIMARY KEY, item TEXT NOT NULL, added REAL NOT NULL )
@@ -69,9 +78,10 @@ CREATE TABLE connection_calls ( question TEXT PRIMARY KEY, connection TEXT NOT N
 CREATE TABLE connection_tools ( connection TEXT NOT NULL, tool TEXT NOT NULL, called TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL, schema TEXT NOT NULL, print TEXT NOT NULL, gate TEXT NOT NULL, changed INTEGER NOT NULL DEFAULT 0, gone INTEGER NOT NULL DEFAULT 0, place INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (connection, tool) )
 CREATE TABLE connections ( id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, address TEXT NOT NULL, auth TEXT NOT NULL, header TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1, approved TEXT NOT NULL DEFAULT '', question TEXT NOT NULL DEFAULT '', problem TEXT NOT NULL DEFAULT '', checked REAL, created REAL NOT NULL )
 CREATE TABLE creatine_doses ( id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, ts REAL NOT NULL, ml REAL NOT NULL, meal_id INTEGER, source TEXT, estimated INTEGER NOT NULL DEFAULT 0 )
-CREATE TABLE devices ( id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, token_hash TEXT UNIQUE, created REAL, last_seen REAL, revoked REAL, parent INTEGER )
+CREATE TABLE devices ( id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, token_hash TEXT UNIQUE, created REAL, last_seen REAL, revoked REAL, parent INTEGER, waits REAL )
 CREATE TABLE fact_marks ( fact_id INTEGER PRIMARY KEY, heard INTEGER, stated INTEGER, sources TEXT, let_go REAL, reason TEXT, replaced_by INTEGER, edited REAL )
 CREATE TABLE facts ( id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, text TEXT, tags TEXT )
+CREATE TABLE gate_calls ( question TEXT PRIMARY KEY, digest TEXT NOT NULL, created REAL NOT NULL, used REAL )
 CREATE VIRTUAL TABLE gone_fts USING fts5(body, tokenize = 'unicode61 remove_diacritics 2')
 table gone_fts_config
 table gone_fts_content
@@ -99,7 +109,7 @@ table messages_fts_data
 table messages_fts_docsize
 table messages_fts_idx
 CREATE TABLE messages_gone ( gone_id INTEGER PRIMARY KEY AUTOINCREMENT, id INTEGER, ts REAL, source TEXT, role TEXT, text TEXT, meta TEXT, expressive TEXT, voiced TEXT, gone_at REAL )
-CREATE TABLE pair_codes ( code_hash TEXT PRIMARY KEY, created REAL, expires REAL, used REAL, device_id INTEGER, minted_by INTEGER )
+CREATE TABLE pair_codes ( code_hash TEXT PRIMARY KEY, created REAL, expires REAL, used REAL, device_id INTEGER, minted_by INTEGER, his INTEGER )
 CREATE TABLE profile ( id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT, embedding TEXT, threshold REAL )
 CREATE TABLE questions ( id TEXT PRIMARY KEY, conv TEXT, state TEXT, created REAL, updated REAL, data TEXT )
 CREATE TABLE queued_lines ( client_id TEXT PRIMARY KEY, section TEXT NOT NULL, created REAL NOT NULL, position REAL NOT NULL, state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', device TEXT NOT NULL DEFAULT '', body TEXT NOT NULL )

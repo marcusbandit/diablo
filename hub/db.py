@@ -75,7 +75,8 @@ CREATE TABLE IF NOT EXISTS devices (
     created REAL,
     last_seen REAL,
     revoked REAL,
-    parent INTEGER
+    parent INTEGER,
+    waits REAL
 );
 CREATE TABLE IF NOT EXISTS usage_calls (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -135,7 +136,8 @@ CREATE TABLE IF NOT EXISTS pair_codes (
     expires REAL,
     used REAL,
     device_id INTEGER,
-    minted_by INTEGER
+    minted_by INTEGER,
+    his INTEGER
 );
 CREATE TABLE IF NOT EXISTS approval_rules (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -150,6 +152,13 @@ CREATE TABLE IF NOT EXISTS approval_rules (
     revoked REAL
 );
 CREATE INDEX IF NOT EXISTS approval_rules_scope ON approval_rules (kind, target, detail);
+CREATE TABLE IF NOT EXISTS gate_calls (
+    question TEXT PRIMARY KEY,
+    digest TEXT NOT NULL,
+    created REAL NOT NULL,
+    used REAL
+);
+CREATE INDEX IF NOT EXISTS gate_calls_digest ON gate_calls (digest);
 CREATE TABLE IF NOT EXISTS queued_lines (
     client_id TEXT PRIMARY KEY,
     section TEXT NOT NULL,
@@ -245,6 +254,8 @@ def _prepare(conn):
     parts.upgrade(conn)
     conn.executescript(_SCHEMA + parts.tables())
     add_columns(conn, "messages", {"expressive": "TEXT", "voiced": "TEXT"})
+    add_columns(conn, "devices", {"waits": "REAL"})
+    add_columns(conn, "pair_codes", {"his": "INTEGER"})
     conn.commit()
     conn.executescript(_MESSAGE_INDEXES)
     _install_links(conn)
@@ -1308,12 +1319,12 @@ def prune_tasks(before):
         _conn.commit()
 
 
-def add_pair_code(code_hash, expires, minted_by=None):
+def add_pair_code(code_hash, expires, minted_by=None, his=False):
     with _lock:
         _conn.execute("DELETE FROM pair_codes WHERE expires < ?", (time.time() - 86400,))
         _conn.execute(
-            "INSERT INTO pair_codes (code_hash, created, expires, minted_by) VALUES (?, ?, ?, ?)",
-            (code_hash, time.time(), expires, minted_by),
+            "INSERT INTO pair_codes (code_hash, created, expires, minted_by, his) VALUES (?, ?, ?, ?, ?)",
+            (code_hash, time.time(), expires, minted_by, int(his)),
         )
         _conn.commit()
 
@@ -1321,15 +1332,16 @@ def add_pair_code(code_hash, expires, minted_by=None):
 def pair_code(code_hash):
     with _lock:
         row = _conn.execute(
-            "SELECT p.code_hash, p.expires, p.used, p.device_id, d.name AS device_name FROM pair_codes p"
+            "SELECT p.code_hash, p.expires, p.used, p.device_id, d.name AS device_name, d.waits FROM pair_codes p"
             " LEFT JOIN devices d ON d.id = p.device_id WHERE p.code_hash = ?",
             (code_hash,),
         ).fetchone()
     return dict(row) if row else None
 
 
-def redeem_pair_code(code_hash, name, token_hash):
-    """Marks a live code used and creates its device in one step; None when the code is not live."""
+def redeem_pair_code(code_hash, name, token_hash, his=False, first=True):
+    """Marks a live code used and creates its device in one step; None when the code is not live. The device waits for
+    his approval unless he made the code, it is his by itself (his), or no device was ever his and first lets that count."""
     now = time.time()
     with _lock:
         cur = _conn.execute(
@@ -1339,26 +1351,42 @@ def redeem_pair_code(code_hash, name, token_hash):
         if cur.rowcount != 1:
             _conn.rollback()
             return None
-        minted_by = _conn.execute("SELECT minted_by FROM pair_codes WHERE code_hash = ?", (code_hash,)).fetchone()[0]
-        device = _conn.execute(
-            "INSERT INTO devices (name, token_hash, created, last_seen, parent) VALUES (?, ?, ?, ?, ?)",
-            (name, token_hash, now, now, minted_by),
-        ).lastrowid
+        minted_by, made = _conn.execute("SELECT minted_by, his FROM pair_codes WHERE code_hash = ?", (code_hash,)).fetchone()
+        device = _add_device(name, token_hash, now, his or made, first, minted_by)
         _conn.execute("UPDATE pair_codes SET device_id = ? WHERE code_hash = ?", (device, code_hash))
         _conn.commit()
     return device
 
 
-def create_device(name, token_hash):
-    """Creates a device directly, for a caller the hub already trusts by other means."""
-    now = time.time()
+def _add_device(name, token_hash, now, his, first, parent=None):
+    first = first and _conn.execute("SELECT 1 FROM devices WHERE waits IS NULL LIMIT 1").fetchone() is None
+    return _conn.execute(
+        "INSERT INTO devices (name, token_hash, created, last_seen, parent, waits) VALUES (?, ?, ?, ?, ?, ?)",
+        (name, token_hash, now, now, parent, None if his or first else now),
+    ).lastrowid
+
+
+def create_device(name, token_hash, first=True):
+    """Creates a device with no code, for a browser the tailnet door let in. It waits for his approval like one paired
+    with the hub's own token."""
     with _lock:
-        device = _conn.execute(
-            "INSERT INTO devices (name, token_hash, created, last_seen) VALUES (?, ?, ?, ?)",
-            (name, token_hash, now, now),
-        ).lastrowid
+        device = _add_device(name, token_hash, time.time(), False, first)
         _conn.commit()
     return device
+
+
+def any_device_his():
+    """Whether a device counts as his now."""
+    with _lock:
+        return _conn.execute("SELECT 1 FROM devices WHERE waits IS NULL AND revoked IS NULL LIMIT 1").fetchone() is not None
+
+
+def approve_device(device_id):
+    """The device counts as his from now on. False when there is no such device waiting."""
+    with _lock:
+        done = _conn.execute("UPDATE devices SET waits = NULL WHERE id = ? AND revoked IS NULL AND waits IS NOT NULL", (device_id,)).rowcount
+        _conn.commit()
+    return done > 0
 
 
 def burn_pair_codes():
@@ -1370,7 +1398,7 @@ def burn_pair_codes():
 def device_by_token(token_hash):
     with _lock:
         row = _conn.execute(
-            "SELECT id, name, created, last_seen FROM devices WHERE token_hash = ? AND revoked IS NULL",
+            "SELECT id, name, created, last_seen, waits FROM devices WHERE token_hash = ? AND revoked IS NULL",
             (token_hash,),
         ).fetchone()
     return dict(row) if row else None
@@ -1385,7 +1413,7 @@ def touch_device(device_id):
 def list_devices():
     with _lock:
         rows = _conn.execute(
-            "SELECT id, name, created, last_seen FROM devices WHERE revoked IS NULL ORDER BY id"
+            "SELECT id, name, created, last_seen, waits FROM devices WHERE revoked IS NULL ORDER BY id"
         ).fetchall()
     return [dict(row) for row in rows]
 

@@ -322,14 +322,13 @@ Late at night Diablo said going to bed in an hour or two would be fine, with a o
 important call due early that morning. Planned things are now in front of both personas on every turn, and
 in every word about sleep (hub/upcoming.py):
 
-- Every turn he writes or says carries an `[upcoming]` line: the one-off reminders, his Diablo calendar and,
-  with `DIABLO_CALENDAR_ICS` in the hub's local.env, his Google Calendar, over the next `upcoming.horizon_h`
+- Every turn he writes or says carries an `[upcoming]` line: the one-off reminders, his Diablo calendar and
+  his own calendars once he connected them (docs/calendar.md), over the next `upcoming.horizon_h`
   (24) hours, each with its time and the time left. A repeating reminder (bedtime, wake, the daily routine)
-  is listed only when it is the very next thing, and a task never. Daily and weekly Google repeats are
-  expanded with their exceptions and moved occurrences. A source that could not be read is named on the
-  line ("His reminders could not be read.", "His Google Calendar is not read here.", "Not every Google
-  event is listed."), so a failure never reads as a free morning, and the charter tells him to check that
-  source himself.
+  is listed only when it is the very next thing, and a task never. A source that could not be read is named
+  on the line ("His reminders could not be read.", "His Google Calendar is not read here.", "Not every event
+  of his calendars is listed.", "His calendars were last read over an hour ago."), so a failure never reads
+  as a free morning, and the charter tells him to check that source himself.
 - The charter's rule: before talking about sleep, bedtime, how late he can stay up or how much free time he
   has, say how long is left until the first thing on that line.
 - A reminder about going to bed ends on the first timed thing within `upcoming.sleep_h` (12) hours that is
@@ -337,8 +336,7 @@ in every word about sleep (hub/upcoming.py):
   this morning: Call the bank."), after the wording for the moment above. The bedtime nudge does the same,
   and promises a late morning only when the morning is known to be free.
 - Reminders are read at the first turn, again in the background every two minutes, and before the next
-  turn once a reminder tool wrote. The feed is read in the background every 15 minutes, and a feed over
-  4 MB is not used.
+  turn once a reminder tool wrote. His calendars are read from the hub's copy, so no turn waits for them.
 - `upcoming.enabled` off drops the line and those words.
 
 ### Only when he is home

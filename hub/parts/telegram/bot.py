@@ -12,8 +12,8 @@ from telegram.error import BadRequest, NetworkError, TimedOut
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 from telegram.request import HTTPXRequest
 
-from ... import brains, chatapps, devices, doors, files, llm, parts as hubparts, places, questions, settings, watchlist
-from . import copies
+from ... import brains, chatapps, deviceask, devices, doors, files, llm, parts as hubparts, places, questions, settings, watchlist
+from . import claim, copies
 
 logging.basicConfig(level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -67,8 +67,7 @@ def allowed(update):
     chat_id = str(chat.id if chat else update.effective_message.chat_id)
     known = owner()
     if not known:
-        settings.set_setting("telegram_owner", chat_id)
-        return True
+        return claim.made(chat_id, getattr(update, "effective_user", None))
     if chat_id != known:
         logger.warning("ignored telegram message from chat %s", chat_id)
         return False
@@ -480,7 +479,7 @@ async def _on_t3(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 async def _on_pair(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not allowed(update):
         return
-    await update.effective_message.reply_text(devices.pair_text(devices.mint()))
+    await update.effective_message.reply_text(devices.pair_text(devices.mint(his=True)))
 
 
 async def _on_devices(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -490,6 +489,10 @@ async def _on_devices(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     if len(args) == 2 and args[0] == "revoke" and args[1].isdigit():
         done = devices.revoke(int(args[1]))
         await update.effective_message.reply_text(devices.revoked_text(done) if done else f"No device {args[1]}.")
+        return
+    if len(args) == 2 and args[0] == "approve" and args[1].isdigit():
+        done = await asyncio.to_thread(deviceask.approve, int(args[1]))
+        await update.effective_message.reply_text(f"Device {args[1]} is yours now." if done else f"No device {args[1]} is waiting.")
         return
     await update.effective_message.reply_text(devices.devices_text())
 

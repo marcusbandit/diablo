@@ -21,7 +21,8 @@ In a channel other people read, Diablo answers only when the owner names him. Wh
 stream (docs/streamer.md), his questions, pictures, artifacts and what a command
 says go to the owner's own chat, and nothing said there answers one.
 
-Only a paired device may set an app up, make a code or disconnect it. The hub's own token, which a session can reach, may not.
+Only a device that counts as his may set an app up, make a code or disconnect it. The hub's own token, which a session can reach,
+may not, nor a device he has not approved yet.
 
 ## What goes where
 

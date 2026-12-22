@@ -24,7 +24,7 @@ WORDS = {
 }
 
 PROBLEMS = {
-    "device": "You can only do that from a paired device.",
+    "device": "You can do that only on a device you approved.",
     "missing": "This hub does not have that chat app.",
     "off": "Set it up first.",
     "fields": "Fill in every field.",
