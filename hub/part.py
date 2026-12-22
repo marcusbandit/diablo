@@ -103,7 +103,8 @@ class Tool:
     to         whom or what it reaches: the name of an argument, or a function of the arguments. With it he may answer
                Always, which holds for this tool and exactly that one
     card       names a function of the arguments, "module:function", for a card that says it better than the arguments as
-               they are: a dict with question, and header, fields and body as it needs them
+               they are: a dict with question, and header, fields and body as it needs them, and page {artifact, version}
+               when what goes out can be opened whole (GET /v1/publish/pages/{artifact})
     asks       it asks him by itself and runs only what he said yes to there, so the gate lets it through
 
     private, locked and does may be a function of the arguments, for a tool that is one thing or the other by what it is asked."""
