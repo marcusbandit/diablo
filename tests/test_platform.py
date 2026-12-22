@@ -75,6 +75,29 @@ def test_the_package_leaves_the_standard_platform_module_alone():
     assert platform.system()
 
 
+def test_a_process_that_keeps_reading_never_settles_on_null_for_a_missing_session(monkeypatch):
+    monkeypatch.delenv("HYPRLAND_INSTANCE_SIGNATURE", raising=False)
+    picked = {}
+    for name, cfg, system in (("linux", {}, "linux"), ("named", {"platform": "null"}, "linux"), ("mac", {}, "darwin")):
+        plat.standing.cache_clear()
+        monkeypatch.setattr(config, "load_config", lambda cfg=cfg: cfg)
+        monkeypatch.setattr(plat.sys, "platform", system)
+        picked[name] = plat.standing().name
+    plat.standing.cache_clear()
+    assert picked == {"linux": "linux_hyprland", "named": "null", "mac": "null"}
+
+
+def test_a_broken_config_counts_as_auto(monkeypatch):
+    def broken():
+        raise ValueError("not toml")
+
+    plat.standing.cache_clear()
+    monkeypatch.setattr(config, "load_config", broken)
+    monkeypatch.setattr(plat.sys, "platform", "linux")
+    assert plat.standing().name == "linux_hyprland"
+    plat.standing.cache_clear()
+
+
 # ---- the null adapter -------------------------------------------------------
 
 def seam_methods(adapter):
@@ -88,7 +111,7 @@ def seam_methods(adapter):
 def sample_args(method):
     values = {"rate": 16000, "path": "/tmp/x.wav", "output_id": 1, "index": 1, "values": [1.0], "target": "editor",
               "address": "0x1", "x": 1, "y": 2, "clicks": 1, "combo": "ctrl+l", "text": "hi", "region": (0, 0, 10, 10),
-              "window": {}, "monitors": [], "action": "play", "title": "t", "query": "files", "name": "files"}
+              "window": {}, "monitors": [], "part": "active", "action": "play", "title": "t", "query": "files", "name": "files"}
     params = inspect.signature(method).parameters.values()
     return [values[p.name] for p in params if p.default is inspect.Parameter.empty]
 
@@ -96,6 +119,7 @@ def sample_args(method):
 READS_EMPTY = {
     ("audio", "default_output"): "", ("mixer", "volume"): None, ("mixer", "streams"): None,
     ("windows", "windows"): None, ("windows", "active"): {}, ("windows", "monitors"): [], ("windows", "cursor"): None,
+    ("windows", "look"): None, ("media", "statuses"): {},
     ("capture", "screenshot"): None, ("ocr", "ocr"): None, ("accessibility", "available"): False,
     ("clipboard", "read"): None, ("media", "players"): {}, ("lock", "locked"): None,
     ("idle", "idle_s"): None, ("launch", "apps"): [], ("launch", "find_app"): None,
@@ -170,6 +194,23 @@ def test_linux_windows_come_from_hyprctl_mapped_only(shell):
     rows = linux_hyprland.LinuxHyprland().windows.windows()
     assert [row["address"] for row in rows] == ["0x1"]
     assert shell.calls[0][:3] == ["hyprctl", "-j", "clients"]
+
+
+def test_linux_look_is_the_compositors_own_answer(shell):
+    seam = linux_hyprland.LinuxHyprland().windows
+    shell.answers["hyprctl"] = (0, json.dumps([{"address": "0x2", "class": "ghost", "mapped": False}]))
+    assert [row["address"] for row in seam.look("windows")] == ["0x2"]
+    seam.look("monitors", instance=0)
+    assert shell.calls == [["hyprctl", "-j", "clients"], ["hyprctl", "-i", "0", "-j", "monitors"]]
+    shell.answers["hyprctl"] = (0, "{}")
+    assert seam.look("active") == {}
+    shell.answers["hyprctl"] = (3, "no compositor")
+    assert seam.look("active") is None
+
+
+def test_linux_statuses_name_every_player_instance(shell):
+    shell.answers["playerctl"] = (0, "spotify\tPlaying\nmpv.instance7\tPaused\n")
+    assert linux_hyprland.LinuxHyprland().media.statuses() == {"spotify": "playing", "mpv.instance7": "paused"}
 
 
 def test_linux_lock_is_known_only_when_hyprctl_says_so(shell):
