@@ -9,6 +9,7 @@ import { Icon } from "../ui/Icon";
 import { ApprovalDetail } from "../ui/ApprovalDetail";
 import { AskChoices } from "./AskChoices";
 import { ApprovalTabs } from "./Standing";
+import { OpenPage } from "./browser/OpenPage";
 
 const SOURCE = "web";
 
@@ -115,6 +116,7 @@ export function Approvals({
                 </div>
                 {body ? <p className="approval-body">{body}</p> : null}
                 <ApprovalDetail approval={q.approval} />
+                {q.page === "browser" ? <OpenPage conv={q.conv ?? ""} disabled={Boolean(busy[q.id])} onDone={() => void pick(q, [0], "")} /> : null}
                 <AskChoices
                   options={askOptions(q)}
                   multi={q.multi === true}

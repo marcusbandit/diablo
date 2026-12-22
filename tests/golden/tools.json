@@ -108,6 +108,7 @@
    "browser_read",
    "browser_look",
    "browser_act",
+   "browser_hand_over",
    "focus_window",
    "picture_make",
    "video_make",
@@ -257,6 +258,7 @@
    "browser_read",
    "browser_look",
    "browser_act",
+   "browser_hand_over",
    "focus_window",
    "picture_make",
    "video_make",
@@ -411,6 +413,7 @@
    "browser_read",
    "browser_look",
    "browser_act",
+   "browser_hand_over",
    "picture_make",
    "video_make",
    "publish_put",
@@ -3065,7 +3068,7 @@
      },
      "kind": {
       "type": "string",
-      "description": "what it starts on, with its filters: mail (from, subject, category, important, name, account); parcel (state, shop, carrier); github.build (repo, workflow); calendar.new (who, calendar); github.review (from, repo, title); calendar.changed (who, calendar, change); github.issue (from, repo, title); calendar.soon (who, calendar); t3.thread (state, title); network.device (device, state); chats.message (from, app); connection.poll (text)"
+      "description": "what it starts on, with its filters: mail (from, subject, category, important, name, account); parcel (state, shop, carrier); github.build (repo, workflow); calendar.new (who, calendar); github.review (from, repo, title); calendar.changed (who, calendar, change); github.issue (from, repo, title); calendar.soon (who, calendar); t3.thread (state, title); network.device (device, state); chats.message (from, app); connection.poll (text); web.hook (hook, text)"
      },
      "filters": {
       "type": "object",
@@ -3926,6 +3929,30 @@
     },
     "required": [
      "steps"
+    ]
+   }
+  },
+  {
+   "name": "browser_hand_over",
+   "description": "Hands the page that is open in your browser to Alex, who sees it live on his phone or in the web app and taps and types there himself. For a site that wants him signed in (login), one that wants a person (captcha: never try to get past it yourself), or something only he can do there (other, with what). He gets a card. End your turn; after Done call browser_read and go on. The site keeps him signed in for the next time.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "why": {
+      "type": "string",
+      "enum": [
+       "login",
+       "captcha",
+       "other"
+      ]
+     },
+     "what": {
+      "type": "string",
+      "description": "what he should do there, in a few words, for other"
+     }
+    },
+    "required": [
+     "why"
     ]
    }
   },

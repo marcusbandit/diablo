@@ -1,9 +1,10 @@
-import type { OwnBrowser } from "@diablo/hub";
+import type { BrowserLogin, BrowserWait, OwnBrowser } from "@diablo/hub";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ago } from "../../lib/format";
 import { errorText, useHub, useHubEvents } from "../../lib/hub";
 import { useToast } from "../../lib/toast";
 import { Icon } from "../../ui/Icon";
+import { LivePage, OpenPage } from "./OpenPage";
 import { WORDS as W } from "./words";
 
 const on = (text: string, box: string) => text.replace("{box}", () => box);
@@ -116,6 +117,120 @@ function Lines({ title, rows }: { title: string; rows: { id: number | string; at
   );
 }
 
+/** A page he was asked to do something on. */
+function Waits({ waits, onChange }: { waits: BrowserWait; onChange: () => void }) {
+  const { hub } = useHub();
+  const toast = useToast();
+  const answer = async (choice: number) => {
+    try {
+      await hub.answerQuestion(waits.question, { choices: [choice] });
+    } catch (e) {
+      toast(errorText(e), "fail");
+    }
+    onChange();
+  };
+  return (
+    <article className="nod-card web-waits">
+      <span className="status-pill warn">{W.waits}</span>
+      <p>{waits.words}</p>
+      <div className="buttons">
+        <OpenPage conv={waits.conv} onDone={() => void answer(0)} />
+        <button type="button" className="button" onClick={() => void answer(1)}>
+          {W.live.cancel}
+        </button>
+      </div>
+    </article>
+  );
+}
+
+const OWN = "his-own";
+
+/** The sites his browser is signed in to, and a way to sign in to one more. */
+function Logins() {
+  const { hub } = useHub();
+  const toast = useToast();
+  const [logins, setLogins] = useState<BrowserLogin[] | null>(null);
+  const [error, setError] = useState("");
+  const [site, setSite] = useState("");
+  const [open, setOpen] = useState("");
+  const [busy, setBusy] = useState("");
+  const load = useCallback(() => {
+    hub.browserLogins().then(
+      (found) => {
+        setLogins(found);
+        setError("");
+      },
+      (e: unknown) => setError(errorText(e)),
+    );
+  }, [hub]);
+  useEffect(load, [load]);
+  useHubEvents((e) => {
+    if (e.kind === "browser") load();
+  });
+  const forget = async (name: string) => {
+    setBusy(name);
+    try {
+      setLogins(await hub.forgetBrowserLogin(name));
+      toast(W.forgotten.replace("{site}", () => name));
+    } catch (e) {
+      toast(errorText(e), "fail");
+    } finally {
+      setBusy("");
+    }
+  };
+  const now = Date.now() / 1000;
+  return (
+    <section className="web-recent">
+      <h2>{W.logins}</h2>
+      {error ? (
+        <div className="plan-trouble" role="alert">
+          {error}
+        </div>
+      ) : logins?.length ? (
+        <ul>
+          {logins.map((login) => (
+            <li key={login.site} className="web-login">
+              <span className="web-title">{login.site}</span>
+              <time dateTime={new Date(login.used * 1000).toISOString()}>{ago(login.used, now)}</time>
+              <button type="button" className="button small" disabled={Boolean(busy)} onClick={() => void forget(login.site)}>
+                {W.forget}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : logins ? (
+        <div className="empty-card">{W.no_logins}</div>
+      ) : null}
+      <form
+        className="web-sign"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (site.trim()) setOpen(site.trim());
+        }}
+      >
+        <label>
+          <span>{W.sign_in}</span>
+          <input className="input" value={site} inputMode="url" autoCapitalize="off" autoComplete="off" spellCheck={false} placeholder={W.site} onChange={(e) => setSite(e.target.value)} />
+        </label>
+        <button type="submit" className="button" disabled={!site.trim()}>
+          {W.go}
+        </button>
+      </form>
+      {open ? (
+        <LivePage
+          conv={OWN}
+          address={open}
+          onEnd={(done) => {
+            setOpen("");
+            if (done) setSite("");
+            load();
+          }}
+        />
+      ) : null}
+    </section>
+  );
+}
+
 /** The browser he drives himself: setting it up, switching it off, and what he opened. */
 export function Browser() {
   const { hub, link } = useHub();
@@ -150,7 +265,7 @@ export function Browser() {
     if (link === "live" || !asked.current) void reload();
   }, [link, reload]);
   useHubEvents((e) => {
-    if (e.kind === "browser" || (e.kind === "turn" && e.state === "done")) void reload();
+    if (e.kind === "browser" || e.kind === "question" || (e.kind === "turn" && e.state === "done")) void reload();
   });
 
   const change = async (work: () => Promise<OwnBrowser>, done?: string) => {
@@ -223,7 +338,9 @@ export function Browser() {
               </p>
             ) : null}
           </article>
+          {own.waits ? <Waits waits={own.waits} onChange={() => void reload()} /> : null}
           {own.done.length ? <Lines title={W.did} rows={own.done.map(({ what, ...deed }) => ({ ...deed, title: what }))} /> : null}
+          {own.on ? <Logins /> : null}
           <Lines title={W.recent} rows={own.pages} />
         </>
       )}

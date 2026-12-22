@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS order_seen (
     at REAL NOT NULL,
     PRIMARY KEY (order_id, event)
 );
+CREATE INDEX IF NOT EXISTS order_seen_at ON order_seen (order_id, at);
 CREATE TABLE IF NOT EXISTS order_made (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     order_id INTEGER NOT NULL,
@@ -63,6 +64,20 @@ CREATE TABLE IF NOT EXISTS order_looks (
     shape TEXT NOT NULL DEFAULT '',
     good REAL NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS order_hooks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    mark TEXT NOT NULL UNIQUE,
+    created REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS order_calls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    hook INTEGER NOT NULL,
+    at REAL NOT NULL,
+    state TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    mark TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS order_things (
     order_id INTEGER NOT NULL,
     thing TEXT NOT NULL,
@@ -75,6 +90,7 @@ CREATE TABLE IF NOT EXISTS order_things (
 ACTIVE, PAUSED = "active", "paused"
 JSON_COLUMNS = {"filters": {}, "look": {}, "may": [], "options": {}, "newest": None}
 CHANGES = ("title", "text", "kind", "filters", "only_if", "look", "may", "cap", "options", "status", "newest")
+SIGNED = 0
 KEEP_S = 90 * 86400
 AWAY_S = 30 * 86400
 LOOK = {"print": "", "ready": 0, "next": 0.0, "at": 0.0, "day": "", "count": 0, "fails": 0, "error": "", "told": 0.0, "shape": "", "good": 0.0}
@@ -140,8 +156,15 @@ def seen_since(number, since):
 
 
 def see(number, event):
+    """Remembers an event. False when it was known."""
     with db.write() as conn:
-        conn.execute("INSERT OR IGNORE INTO order_seen (order_id, event, at) VALUES (?, ?, ?)", (number, event, time.time()))
+        return conn.execute("INSERT OR IGNORE INTO order_seen (order_id, event, at) VALUES (?, ?, ?)", (number, event, time.time())).rowcount == 1
+
+
+def forget(number, event):
+    """Takes a see() back."""
+    with db.write() as conn:
+        conn.execute("DELETE FROM order_seen WHERE order_id = ? AND event = ?", (number, event))
 
 
 def made(order, run, tool, event, ref=""):
@@ -246,8 +269,10 @@ def know(number, prints, now):
 
 
 def prune(now):
-    """Lets go of what is old. A thing stays a little longer than AWAY_S, after which an order that saw nothing learns anew."""
+    """Lets go of what is old. A thing stays a little longer than AWAY_S, after which an order that saw nothing learns anew. A
+    signed body stays known for good: forgotten, it would count as new when it came again."""
     with db.write() as conn:
-        for table, kept in (("order_seen", KEEP_S), ("order_made", KEEP_S), ("order_things", AWAY_S + 2 * 86400)):
+        conn.execute("DELETE FROM order_seen WHERE at < ? AND order_id != ?", (now - KEEP_S, SIGNED))
+        for table, kept in (("order_made", KEEP_S), ("order_things", AWAY_S + 2 * 86400)):
             conn.execute(f"DELETE FROM {table} WHERE at < ?", (now - kept,))
         conn.execute("DELETE FROM order_later WHERE at < ? AND state != 'held'", (now - KEEP_S,))

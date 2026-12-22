@@ -7,6 +7,7 @@ import { useFileUrl } from "../lib/fileUrl";
 import { str } from "../lib/format";
 import { arr, Card, useBlockCtx, type BlockProps, type Rec } from "./core";
 import { diffLines, sandboxDoc, tabDoc } from "./pure";
+import { OpenPage } from "../views/browser/OpenPage";
 
 export function Code({ block }: BlockProps) {
   return (
@@ -158,6 +159,7 @@ export function Question({ block }: BlockProps) {
         {pending ? (
           <>
             <ApprovalDetail approval={block.approval as Approval | null} />
+            {block.page === "browser" ? <OpenPage conv={str(block.conv)} disabled={sending} onDone={() => void send([0])} /> : null}
             <ol className="qopts">
               {options.map((o, i) => {
                 const on = picked.includes(i);
