@@ -78,7 +78,7 @@ class Case(unittest.TestCase):
         (self.src / "alpha").mkdir(parents=True)
         (self.src / "alpha" / "SKILL.md").write_text("---\nname: alpha\ndescription: shipped\n---\n\n# Alpha\n\nrepo\n")
         self.said = []
-        for patch in (mock.patch.object(skillbook, "SKILLS_SRC", self.src), mock.patch.object(brains, "SKILLS_SRC", self.src),
+        for patch in (mock.patch.object(skillbook, "SKILLS_SRC", self.src), mock.patch.object(skillbook, "PARTS_SRC", folder / "parts"),
                       mock.patch.dict("os.environ", {"DIABLO_HOME": str(self.home)}),
                       mock.patch.object(devices, "get_config", return_value={"hub_token": "test-token"}),
                       mock.patch.object(routes, "publish", self.said.append)):
