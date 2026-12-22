@@ -882,9 +882,11 @@ level is asked again without one.
   (hub/keys.py): every provider (group `models`), the voices and speech to text (`voice`), and the keys that only
   read what was spent (`usage`). `page` is where a key is made. No answer ever holds a key.
 - `PUT /v1/keys/{id} {"key"?, "address"?}` tries the key on its service and stores it only when the service takes it.
-  400 when it is refused, 502 when the service does not answer, and nothing is stored either way. A new address drops
-  the old key first. A new `id` with an `address` adds an OpenAI-compatible server.
-- `DELETE /v1/keys/{id}` forgets a key, and with it a server added that way. 409 for the one that answers him now.
+  400 when it is refused, 502 when the service does not answer, 409 when the address moved meanwhile or another
+  provider has it, and nothing is stored in any of those. A new address drops the old key first. A new `id` with an
+  `address` adds an OpenAI-compatible server. `cartesia` is the OpenAI voice while `tts_provider` says so.
+- `DELETE /v1/keys/{id}` forgets a key, and with it a server added that way. 409 for the one that answers him now, and
+  for a server that stands in when Claude cannot answer.
 
 ## Scheduled tasks
 
