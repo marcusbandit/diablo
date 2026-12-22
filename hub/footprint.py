@@ -33,7 +33,8 @@ import json
 import os
 from pathlib import Path
 
-from . import charter, guards, transcripts
+from . import charter, claudeauth, claudecli, db, guards, lockguard, personas, skillbook, transcripts
+from .mcp_server import DB_PATH
 
 BUILTINS = ("Bash", "Read", "Write", "Edit", "Skill", "ToolSearch", "WebSearch", "WebFetch", "TaskStop")
 RULE_FILES = ("**/CLAUDE.md", "**/CLAUDE.local.md", "**/.claude/rules/**")
@@ -94,20 +95,18 @@ def measure(persona=None, prompt="Reply with the single word ok."):
     """The result event of one fresh session with this box's own MCP servers, not stored anywhere."""
     import subprocess
 
-    from . import brains, claudeauth
-
-    config = brains.mcp_config("footprint", persona=persona)
-    path = brains.STATE / "mcp-footprint.json"
-    brains.write_private(path, json.dumps(config))
+    config = claudecli.mcp_config("footprint", persona=persona)
+    path = lockguard.STATE / "mcp-footprint.json"
+    claudecli.write_private(path, json.dumps(config))
     env = environment(claudeauth.env())
     env.pop("CLAUDECODE", None)
     try:
         done = subprocess.run(
-            [brains.executable("claude"), "-p", "--output-format", "json", "--no-session-persistence",
-             "--model", brains.model_for("claude"), "--effort", brains.effort(),
+            [claudecli.executable("claude"), "-p", "--output-format", "json", "--no-session-persistence",
+             "--model", claudecli.model(), "--effort", claudecli.effort(),
              "--permission-mode", "bypassPermissions", "--allow-dangerously-skip-permissions",
              "--mcp-config", str(path), *arguments("footprint", persona)],
-            input=prompt, cwd=str(brains.home()), env=env, capture_output=True, text=True, timeout=180)
+            input=prompt, cwd=str(skillbook.home()), env=env, capture_output=True, text=True, timeout=180)
     finally:
         path.unlink(missing_ok=True)
     if not done.stdout.strip():
@@ -122,9 +121,6 @@ def tokens(result):
 
 
 def main():
-    from . import db, personas
-    from .mcp_server import DB_PATH
-
     db.init(DB_PATH)
     for persona in personas.PERSONAS:
         print(f"{persona}: {tokens(measure(persona)):,} tokens in a fresh session")

@@ -1,5 +1,6 @@
 import asyncio
 import contextvars
+import functools
 import json
 import logging
 import os
@@ -2237,7 +2238,8 @@ async def persona_talk(body: TalkIn, caller: dict = Depends(require_token)):
     the hub token may ask: it is the MCP server inside a persona's turn."""
     if not caller.get("master"):
         raise HTTPException(status_code=403, detail="only the hub token may talk between the personas")
-    return await talk.exchange(body.conv, body.persona, body.text, body.turn, under=body.guard or None)
+    return await talk.exchange(body.conv, body.persona, body.text, body.turn,
+                               run=functools.partial(brains.persona_turn, under=body.guard or None))
 
 
 async def desk_beside(text, desktop):

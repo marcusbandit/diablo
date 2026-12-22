@@ -6,7 +6,7 @@ import socket
 import subprocess
 import time
 
-from . import character, db, events, fleet, flights, llm, lockguard, owner, parts, persona, personas, places, rules, settings, streamer, toolcall, voices
+from . import character, charter, db, events, fleet, flights, llm, lockguard, owner, parts, persona, personas, places, rules, settings, streamer, toolcall, voices
 
 logger = logging.getLogger(__name__)
 
@@ -498,8 +498,6 @@ def _content(message):
 
 
 def run_agent(user_text, cfg, brain=None, ctx=None):
-    from . import charter
-
     who = personas.of((ctx or {}).get("persona"))
     history = [m for m in db.get_messages(40) if personas.of_message(m) == who][-20:]
     facts = db.get_facts(limit=10, persona=who)

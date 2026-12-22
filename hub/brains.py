@@ -6,19 +6,19 @@ import datetime
 import hashlib
 import json
 import logging
-import os
 import re
 import shutil
 import socket
-import sys
 import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import busy as busy_turns
-from . import agent, character, claudeauth, claudeusage, context, cues, db, doors, duty, events, footprint, jev, llm, lockguard, models, packs, parts, personas, questions, replycheck, rolling, route, sentences, settings, streamer, threads, turnnotes, usage
+from . import agent, character, claudeauth, claudecli, claudeusage, context, cues, db, deliver, doors, duty, events, footprint, jev, llm, lockguard, models, packs, parts, personas, questions, replycheck, rolling, route, sentences, settings, streamer, talk, threads, turnnotes, usage
 from . import followup, intro, learn, quick, skillbook, tools
+from .claudecli import effort, executable, mcp_config, part_servers, write_private
+from .skillbook import home
 
 logger = logging.getLogger(__name__)
 
@@ -33,7 +33,6 @@ REPORT_S = 60
 FED_WAIT_S = 30
 JOIN_POLL_S = 0.05
 READ_LIMIT = 64 * 1024 * 1024
-HUB_ROOT = Path(__file__).resolve().parent.parent
 STATE = Path.home() / ".local" / "state" / "diablo"
 
 
@@ -77,13 +76,6 @@ class Turn:
 
     def mark(self, name):
         self.marks.setdefault(name, time.time())
-
-
-def home():
-    chosen = os.environ.get("DIABLO_HOME")
-    path = Path(chosen).expanduser() if chosen else HUB_ROOT / "home"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
 
 
 SKILLS_SRC = Path(__file__).resolve().parent / "skills"
@@ -150,12 +142,8 @@ def backend():
 
 def model_for(name):
     if name == "claude":
-        return str(settings.get("brain.claude.model") or "claude-sonnet-5-5")
+        return claudecli.model()
     return llm.model_of(llm.provider())
-
-
-def effort():
-    return str(settings.get("brain.claude.effort") or "medium")
 
 
 SCHEDULED_ORIGIN = "scheduled task"
@@ -232,49 +220,6 @@ def new_session(conv, persona=None, **kwargs):
     if personas.of(persona) != personas.DIABLO:
         kwargs["persona"] = personas.of(persona)
     return ClaudeSession(conv, **kwargs)
-
-
-def executable(name):
-    for candidate in (shutil.which(name), str(Path.home() / ".local" / "bin" / name), f"/usr/bin/{name}"):
-        if candidate and os.access(candidate, os.X_OK):
-            return candidate
-    return None
-
-
-def mcp_config(conv, turn_key="main", persona=None, asks=None):
-    env = {key: value for key, value in os.environ.items() if key.startswith("DIABLO_")}
-    env.update({
-        "DIABLO_HUB_DB": os.environ.get("DIABLO_HUB_DB", str(HUB_ROOT / "diablo.db")),
-        "DIABLO_CONVERSATION": conv,
-        "DIABLO_PERSONA": personas.of(persona),
-        "DIABLO_TURN_FILE": str(lockguard.turn_path(conv, turn_key)),
-        "DIABLO_GUARD": lockguard.guard_key(conv, turn_key),
-        "DIABLO_TURN": asks if asks is not None else "" if turn_key == "main" else turn_key,
-        "PYTHONPATH": str(HUB_ROOT),
-    })
-    servers = {
-        "diablo": {
-            "type": "stdio",
-            "command": sys.executable,
-            "args": ["-m", "hub.mcp_server"],
-            "env": env,
-        }
-    }
-    servers.update(part_servers())
-    return {"mcpServers": servers}
-
-
-def part_servers():
-    """The MCP servers the parts give a session beside the hub's own."""
-    return {name: server for hook in parts.hooks("session servers") for name, server in hook().items()}
-
-
-def write_private(path, text):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(text)
-    os.chmod(tmp, 0o600)
-    tmp.replace(path)
 
 
 def host_line():
@@ -968,11 +913,9 @@ class ClaudeSession:
 
 def unprompted(conv, persona, text):
     """Puts the reply of a turn claude ran on its own in the app, as a report from its persona."""
-    from . import deliver as delivery
-
     async def send():
         try:
-            await delivery.deliver(await replycheck.whole(text), "report", origin="a turn claude ran on its own",
+            await deliver.deliver(await replycheck.whole(text), "report", origin="a turn claude ran on its own",
                                    meta={"pushed": False, "unprompted": True, "persona": personas.of(persona)})
         except Exception:
             logger.exception("could not deliver an unprompted reply for %s", conv)
@@ -1188,9 +1131,16 @@ def launch_deep(conv, text, images, decision, guard, persona=None, needed=()):
     return background(run_deep(conv, text, images, picked, guard, persona, needed))
 
 
-async def run_deep(conv, text, images, decision, guard, persona=None, needed=()):
-    from . import deliver as delivery
+async def persona_turn(conv, caller, callee, text, under=None):
+    """What one persona answers the other (hub/talk.py), from a fork of her own session: (text, error)."""
+    if backend() != "claude":
+        return "", f"{personas.name(callee)} can only be asked on the claude brain"
+    origin, notes = talk.bracket(caller, callee)
+    turn = await run_side(conv, prefix(origin, notes) + "\n" + text, None, None, origin=origin, persona=callee, under=under, recap=text)
+    return turn.text or "", turn.error or ""
 
+
+async def run_deep(conv, text, images, decision, guard, persona=None, needed=()):
     started = time.time()
     shown = busy_turns.start(conv, DEEP_ORIGIN, persona)
     turn, asking = None, side_key()
@@ -1219,7 +1169,7 @@ async def run_deep(conv, text, images, decision, guard, persona=None, needed=())
         asked = questions.claim(conv, time.time() + 60, asking)
         reply = questions.put(reply, asked)
         asked = asked + shown_in_turn(conv, time.time() + 60, asking)
-        await delivery.deliver(reply, "report", origin=DEEP_ORIGIN, **({"objects": asked} if asked else {}),
+        await deliver.deliver(reply, "report", origin=DEEP_ORIGIN, **({"objects": asked} if asked else {}),
                                meta={"did": did, "pushed": False, "deep": True, "persona": personas.of(persona)})
     except Exception:
         logger.exception("could not deliver the background run for %s", conv)
@@ -1862,8 +1812,6 @@ def intro_first(gate, on_say):
 def shows_drawings(origin):
     """Whether a diagram drawn on the screen also goes into the chat: not on Telegram, which
     shows no pages, and not spoken, where the screen has it already."""
-    from . import deliver
-
     return not deliver.from_telegram(origin) and not spoken(origin)
 
 

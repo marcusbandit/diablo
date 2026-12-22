@@ -104,7 +104,7 @@ class TestBrainTurn(Case):
             return SimpleNamespace(text="Of course.", error="")
 
         with mock.patch.object(brains, "run_side", side), mock.patch.object(brains, "backend", return_value="claude"):
-            reply, error = asyncio.run(talk.brain_turn("main", "diablo", "milim", "Remind him at nine?"))
+            reply, error = asyncio.run(brains.persona_turn("main", "diablo", "milim", "Remind him at nine?"))
         self.assertEqual((reply, error), ("Of course.", ""))
         self.assertEqual(seen["persona"], "milim")
         self.assertIsNone(seen["on_say"])
@@ -118,7 +118,7 @@ class TestOtherBackends(Case):
     def test_only_the_claude_brain_can_answer(self):
         with mock.patch.object(brains, "backend", return_value="api"), \
                 mock.patch.object(brains, "run_api") as api:
-            reply, error = asyncio.run(talk.brain_turn("main", "diablo", "milim", "Hi"))
+            reply, error = asyncio.run(brains.persona_turn("main", "diablo", "milim", "Hi"))
         self.assertEqual(reply, "")
         self.assertIn("claude brain", error)
         api.assert_not_called()
