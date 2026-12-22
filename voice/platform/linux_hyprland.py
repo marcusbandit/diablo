@@ -226,9 +226,9 @@ class Media(null.NullMedia):
 
 class Lock(null.NullLock):
     def locked(self):
-        from .. import clean
+        from .. import window
 
-        state = clean._hypr("locked")
+        state = window._json("locked")
         found = state.get("locked") if isinstance(state, dict) else None
         return found if isinstance(found, bool) else None
 
