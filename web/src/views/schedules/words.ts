@@ -30,6 +30,16 @@ export const WORDS = {
     open_room: "Open in the room",
     add_idea: "Add",
   },
+  later: {
+    open: "Send later",
+    hour: "In an hour",
+    today: "This morning",
+    evening: "This evening",
+    morning: "Tomorrow morning",
+    monday: "Monday morning",
+    pick: "Pick a time",
+    send: "Schedule",
+  },
   toasts: {
     saved: "Schedule saved",
     started: "Started",
