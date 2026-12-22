@@ -34,7 +34,7 @@ export type PaletteSource = {
   id: string;
   title: string;
   entries: (ctx: PaletteContext) => PaletteEntry[] | Promise<PaletteEntry[]>;
-  /** Shown only once something is typed. */
+  /** Asked for and shown only once something is typed. */
   typedOnly?: boolean;
 };
 

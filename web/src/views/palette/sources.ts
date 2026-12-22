@@ -41,7 +41,7 @@ const artifacts: PaletteSource = {
   typedOnly: true,
   entries: async ({ hub, parts }) =>
     parts.includes("artifacts")
-      ? (await hub.artifacts()).map((a) => ({ id: a.id, title: a.title, icon: KIND_ICONS[a.kind] ?? "page", words: a.kind, note: a.label, run: () => openArtifact(a.id) }))
+      ? (await hub.artifacts()).artifacts.map((a) => ({ id: a.id, title: a.title, icon: KIND_ICONS[a.kind] ?? "page", words: a.kind, note: a.label, run: () => openArtifact(a.id) }))
       : [],
 };
 

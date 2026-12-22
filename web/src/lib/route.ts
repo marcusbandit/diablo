@@ -1,8 +1,8 @@
 export type Route =
   | { view: "section"; id: string; at?: number }
   | { view: "search"; q: string }
-  | { view: "artifact"; id: string }
-  | { view: "artifacts" }
+  | { view: "artifacts"; q?: string; kind?: string; deleted?: boolean }
+  | { view: "artifact"; id: string; version?: number; section?: string }
   | { view: "approvals" }
   | { view: "tasks" }
   | { view: "memory" }
@@ -24,12 +24,15 @@ export function parseRoute(hash: string, main = "diablo"): Route {
   if (head === "intro") return { view: "intro" };
   if (head === "character") return { view: "character" };
   if (head === "search") return { view: "search", q: decoded(rest.join("/")) };
-  if (head === "artifacts") return { view: "artifacts" };
-  if (head === "artifact" && rest[0]) return { view: "artifact", id: decoded(rest[0]) };
-  if (head === "s" && rest[0]) {
-    const at = Number(rest[1]);
-    return { view: "section", id: decoded(rest[0]), ...(Number.isInteger(at) && at > 0 ? { at } : {}) };
+  if (head.startsWith("artifacts")) {
+    const asked = new URLSearchParams(path.split("?")[1]);
+    const [q, kind] = [asked.get("q"), asked.get("kind")];
+    return { view: "artifacts", ...(q ? { q } : {}), ...(kind ? { kind } : {}), ...(asked.has("deleted") ? { deleted: true } : {}) };
   }
+  const at = Number(rest[1]);
+  const counts = Number.isInteger(at) && at > 0;
+  if (head === "artifact" && rest[0]) return { view: "artifact", id: decoded(rest[0]), ...(counts ? { version: at } : {}), ...(rest[2] ? { section: decoded(rest[2]) } : {}) };
+  if (head === "s" && rest[0]) return { view: "section", id: decoded(rest[0]), ...(counts ? { at } : {}) };
   return { view: "section", id: main };
 }
 
@@ -50,8 +53,14 @@ export function routeHash(route: Route): string {
   if (route.view === "devices") return "#/devices";
   if (route.view === "intro") return "#/intro";
   if (route.view === "character") return "#/character";
-  if (route.view === "artifacts") return "#/artifacts";
-  if (route.view === "artifact") return `#/artifact/${encodeURIComponent(route.id)}`;
+  if (route.view === "artifacts") {
+    const asked = new URLSearchParams({ ...(route.q ? { q: route.q } : {}), ...(route.kind ? { kind: route.kind } : {}), ...(route.deleted ? { deleted: "1" } : {}) });
+    return `#/artifacts${asked.size ? `?${asked}` : ""}`;
+  }
+  if (route.view === "artifact") {
+    const more = route.section ? `/${route.version ?? "newest"}/${encodeURIComponent(route.section)}` : route.version ? `/${route.version}` : "";
+    return `#/artifact/${encodeURIComponent(route.id)}${more}`;
+  }
   if (route.view === "search") return route.q ? `#/search/${encodeURIComponent(route.q)}` : "#/search";
   return `#/s/${encodeURIComponent(route.id)}${route.at ? `/${route.at}` : ""}`;
 }

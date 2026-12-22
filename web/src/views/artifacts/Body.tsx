@@ -1,17 +1,16 @@
 import type { Artifact } from "@diablo/hub";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import { ARTIFACT_WORDS as W } from "../../lib/artifactWords";
-import { PAGE_SANDBOX, pageDoc, readFrame, readsAhead, STILL_SANDBOX, stillDoc, type FrameNews } from "../../lib/sandbox";
+import { keepFocus, PAGE_SANDBOX, pageDoc, readFrame, readsAhead, STILL_SANDBOX, stillDoc, type FrameNews } from "../../lib/sandbox";
 import { fill } from "../../lib/words";
 import { CodeBlock, Markdown } from "../../ui/Markdown";
 import { Icon } from "../../ui/Icon";
 import { Chart } from "./Chart";
-import { csvRows, numberColumns, readChart, sortRows } from "./content";
+import { csvRows, headingNames, numberColumns, readChart, sortRows } from "./content";
 
 const ROWS = 300;
-/** A page can call out without end. Past this many times nobody is reading. */
-const NEWS = 50;
-const MARKS = 1000;
+/** A page can call out without end. Only its first error counts, and past this many nobody is reading. */
+const HEARD: Record<FrameNews["kind"], number> = { error: 1, link: 50, mark: 1000, escape: 50 };
 const DRAWING = "<style>html,body{height:100%}body{display:flex}svg{display:block;margin:auto;max-width:100%;max-height:100%}</style>";
 
 function useThemeName(): string {
@@ -29,22 +28,23 @@ function useThemeName(): string {
 function Frame({ content, title, still, onNews }: { content: string; title: string; still: boolean; onNews: (news: FrameNews) => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const theme = useThemeName();
+  const quiet = still || !("trustedTypes" in window); // without it the sandbox has a hole (lib/sandbox.ts)
   const doc = useMemo(() => {
     const style = getComputedStyle(document.documentElement);
-    return still ? stillDoc(DRAWING + content, style) : pageDoc(content, style, readsAhead(navigator.userAgent));
+    return quiet ? stillDoc((still ? DRAWING : "") + content, style) : pageDoc(content, style, readsAhead(navigator.userAgent));
     // The colours of the theme are written into the page, so it starts again with new ones.
-  }, [content, still, theme]);
+  }, [content, still, quiet, theme]);
   useEffect(() => {
-    const left = { mark: MARKS, error: NEWS, link: NEWS };
+    const left = { ...HEARD };
     const on = (event: MessageEvent) => {
       const news = readFrame(event, frame.current?.contentWindow);
-      if (!news || left[news.kind]-- <= 0) return;
-      onNews(news);
+      if (news && left[news.kind]-- > 0) onNews(news);
     };
     window.addEventListener("message", on);
     return () => window.removeEventListener("message", on);
   }, [doc, onNews]);
-  return <iframe key={theme} ref={frame} className="artframe" sandbox={still ? STILL_SANDBOX : PAGE_SANDBOX} referrerPolicy="no-referrer" srcDoc={doc} title={title} />;
+    useEffect(() => (frame.current ? keepFocus(frame.current) : undefined), [theme]);
+  return <iframe key={theme} ref={frame} className="artframe" sandbox={quiet ? STILL_SANDBOX : PAGE_SANDBOX} referrerPolicy="no-referrer" srcDoc={doc} title={title} />;
 }
 
 function Sheet({ content }: { content: string }) {
@@ -101,6 +101,30 @@ function Drawn({ content }: { content: string }) {
   return spec ? <div className="artpad"><Chart spec={spec} /></div> : <div className="artnote">{W.no_chart}</div>;
 }
 
+/** A document whose own links (a list of contents, a footnote) go to their place in it. */
+function Document({ content }: { content: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const go = (e: MouseEvent) => {
+    const href = (e.target as Element).closest("a")?.getAttribute("href");
+    if (!href?.startsWith("#") || !box.current) return;
+    e.preventDefault();
+    let name = href.slice(1);
+    try {
+      name = decodeURIComponent(name);
+    } catch {
+      // then the name is what it says
+    }
+    const headings = [...box.current.querySelectorAll("h1,h2,h3,h4,h5,h6")];
+    const at = headingNames(headings.map((h) => h.textContent ?? "")).indexOf(name.toLowerCase());
+    (box.current.querySelector(`[id="${CSS.escape(name)}"]`) ?? headings[at])?.scrollIntoView({ block: "start" });
+  };
+  return (
+    <div className="artdoc" ref={box} onClick={go}>
+      <Markdown source={content} />
+    </div>
+  );
+}
+
 export const LANGS: Record<string, string> = { html: "html", markdown: "markdown", svg: "svg", chart: "json", table: "csv" };
 
 /** Whether there is something to see besides the source. */
@@ -110,7 +134,7 @@ export function Body({ found, source, onNews }: { found: Artifact; source: boole
   const { kind, content, title } = found;
   if (source || kind === "code") return <div className="artcode"><CodeBlock code={content} lang={LANGS[kind] ?? found.lang} /></div>;
   if (kind === "html" || kind === "svg") return <Frame key={found.shown} content={content} title={title} still={kind === "svg"} onNews={onNews} />;
-  if (kind === "markdown") return <div className="artdoc"><Markdown source={content} /></div>;
+  if (kind === "markdown") return <Document content={content} />;
   if (kind === "table") return <Sheet content={content} />;
   if (kind === "chart") return <Drawn content={content} />;
   return <div className="artnote">{W.unknown}</div>;

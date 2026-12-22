@@ -171,7 +171,7 @@ export function Shell() {
   if (route.view === "approvals") main = <Approvals onCount={setPendingCount} onOpenSection={goSection} />;
   else if (route.view === "tasks") main = <Tasks onActiveCount={setActiveTasks} />;
   else if (route.view === "memory") main = <Memory />;
-  else if (route.view === "artifacts") main = <Artifacts />;
+  else if (route.view === "artifacts") main = <Artifacts route={route} />;
   else if (route.view === "japanese") main = <Japanese />;
   else if (route.view === "usage") main = <Usage />;
   else if (route.view === "devices") main = <Devices />;
@@ -203,7 +203,8 @@ export function Shell() {
       />
     );
 
-  if (route.view === "artifact") return <ArtifactAlone key={route.id} id={route.id} section={MAIN} onLeave={() => goSection(MAIN)} />;
+  if (route.view === "artifact")
+    return <ArtifactAlone key={route.id} id={route.id} version={route.version ?? null} section={route.section ?? MAIN} onLeave={() => goSection(MAIN)} />;
 
   const palette = { hub, go, route, rooms, sections: sections ?? [], parts, toast, theme, toggleTheme, toggleSidebar: toggleCollapse };
 
@@ -348,7 +349,7 @@ export function Shell() {
         </div>
       </nav>
       <main className="main">
-        <BesideChat place={routeHash(route)} section={openId ?? MAIN}>{main}</BesideChat>
+        <BesideChat place={routeHash(route)} section={openId ?? MAIN} chat={openId !== null}>{main}</BesideChat>
       </main>
       <PaletteHost context={palette} />
     </div>

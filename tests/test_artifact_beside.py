@@ -1,5 +1,6 @@
 """A line he writes beside an open artifact: what the brain gets to read, and that no quick path takes it."""
 
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -10,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from test_replies import ReplyCase
 
-from hub import artifacts, db
+from hub import artifacts, context, db, personas, server
 
 PAGE = "<h1>Tea timer</h1>\n<script>start()</script>"
 
@@ -39,7 +40,7 @@ class TestBeside(ReplyCase):
         link, call = self.beside("Fix this", selection='Tea\n "timer"', error="start is not defined", line=2)
         self.assertEqual((link["selection"], link["error"], link["line"]), ('Tea "timer"', "start is not defined", 2))
         note = call.kwargs["notes"][-1]
-        self.assertIn('He marked this part: "Tea \\"timer\\"".', note)
+        self.assertIn('a page can report what it likes: "Tea \\"timer\\"".', note)
         self.assertIn('on line 2 and the browser said: "start is not defined"', note)
 
     def test_odd_fields_are_left_out_and_long_ones_cut(self):
@@ -76,10 +77,64 @@ class TestBeside(ReplyCase):
     def test_answering_again_and_an_edit_keep_it(self):
         first, _ = self.chat("Make it blue", client_id="c1", artifact={"id": self.id, "selection": "Tea"})
         _, again = self.chat("Make it blue", client_id="g1", regenerates=first.json()["id"])
-        self.assertIn('He marked this part: "Tea"', again.call_args.kwargs["notes"][-1])
+        self.assertIn('likes: "Tea"', again.call_args.kwargs["notes"][-1])
         response, edited = self.chat("Make it green", client_id="c2", edits=first.json()["user_id"])
         self.assertIn(self.id, edited.call_args.kwargs["notes"][-1])
         self.assertEqual(db.get_message(response.json()["user_id"])["meta"]["about"]["id"], self.id)
+
+    def test_marked_text_in_a_document_is_his(self):
+        page = artifacts.create("markdown", "List", "# List")
+        _, ask = self.chat("Shorter", client_id="c1", artifact={"id": page["id"], "selection": "List"})
+        self.assertIn('He marked this part: "List".', ask.call_args.kwargs["notes"][-1])
+
+    def withdrawn(self, content):
+        """A line beside version 1 whose answer made version 2."""
+        first, _ = self.chat("Add a row", client_id="c1", artifact={"id": self.id})
+        artifacts.update(self.id, 1, content=content)
+        with db._lock, db._conn:
+            db._conn.execute("UPDATE messages SET meta = json_set(meta, '$.objects', json(?)) WHERE id = ?",
+                             (json.dumps([{"kind": "artifact", "artifact": self.id, "n": 2}]), first.json()["id"]))
+        return first.json()
+
+    def test_what_the_withdrawn_answer_made_is_not_built_on(self):
+        first = self.withdrawn("<h1>With a row</h1>")
+        _, ask = self.chat("Add a row", client_id="g1", regenerates=first["id"])
+        note = ask.call_args.kwargs["notes"][-1]
+        for part in ("version 2, is not to be built on: start from version 1.", "base_version 2", PAGE):
+            self.assertIn(part, note)
+
+    def test_an_edit_does_not_build_on_it_either_and_keeps_what_others_changed(self):
+        first = self.withdrawn("<h1>With a row</h1>")
+        artifacts.update(self.id, 2, content="<h1>And his own</h1>")
+        _, ask = self.chat("Add a border", client_id="c2", edits=first["user_id"])
+        note = ask.call_args.kwargs["notes"][-1]
+        self.assertIn("others changed too (version 3), and take out what version 2 did", note)
+        self.assertNotIn(PAGE, note)
+
+    def test_a_shut_desk_reads_nothing_of_it(self):
+        locked = mock.Mock(restricted=True, line="", kind="desk")
+        with mock.patch.object(server.lockguard, "for_turn", return_value=locked):
+            _, call = self.beside("What does it say?", selection="Tea", error="boom")
+        note = call.kwargs["notes"][-1]
+        self.assertIn(self.id, note)
+        for part in (PAGE, "Tea", "boom"):
+            self.assertNotIn(part, note)
+        with mock.patch.object(server.streamer, "on", return_value=True), mock.patch.object(server.lockguard, "kind_of", return_value="desk"):
+            _, ask = self.chat("And now?", client_id="c2", artifact={"id": self.id})
+        self.assertNotIn(PAGE, ask.call_args.kwargs["notes"][-1])
+
+    def test_another_persona_named_answers(self):
+        self.id = artifacts.create("html", "Tea timer", PAGE, by=personas.DIABLO)["id"]
+        response, _ = self.chat("Milim, make it blue", client_id="c1", artifact={"id": self.id})
+        self.assertEqual(db.get_message(response.json()["user_id"])["meta"]["persona"], personas.MILIM)
+        response, _ = self.chat("Make it blue", client_id="c2", artifact={"id": self.id})
+        self.assertEqual(db.get_message(response.json()["user_id"])["meta"]["persona"], personas.DIABLO)
+
+    def test_a_later_turn_knows_what_the_line_was_about(self):
+        self.chat("Make it blue", client_id="c1", artifact={"id": self.id})
+        self.assertEqual([t["about"]["title"] for t in context.turns() if t.get("about")], ["Tea timer"])
+        turn = next(t for t in context.turns() if t.get("about"))
+        self.assertIn(f'beside the artifact {self.id} "Tea timer"', context._turn_line(turn, True))
 
     def test_answering_again_still_works_when_it_is_gone(self):
         first, _ = self.chat("Make it blue", client_id="c1", artifact={"id": self.id})

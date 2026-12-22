@@ -35,11 +35,14 @@ export function broughtBy(messages: Message[], now: number): string | null {
   return null;
 }
 
-/** Shows what a reply that just came made, when there is room beside the chat. */
+/** Shows what a reply that just came made, when there is room beside the chat and he has not opened one himself. */
 export function offerArtifact(messages: Message[]): void {
+  if (open?.byHim) return;
   const id = broughtBy(messages, Date.now() / 1000);
-  if (id && window.matchMedia(BESIDE).matches && !(open?.id === id && open.version === null)) set({ id, version: null, byHim: false });
+  if (id && id !== open?.id && window.matchMedia(BESIDE).matches) set({ id, version: null, byHim: false });
 }
+
+export const openedArtifact = (): OpenArtifact => open;
 
 export function useOpenArtifact(): OpenArtifact {
   return useSyncExternalStore(

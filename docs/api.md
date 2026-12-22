@@ -846,8 +846,10 @@ The standby hub does not mirror them and refuses uploads while it serves.
 Pages, documents, drawings, charts, tables and code Diablo made and the owner keeps (docs/artifacts.md). A summary is
 `{id, title, kind, lang, label, version, conv, persona, pinned, deleted, created, updated}`; `label` is what to call its kind.
 
-- `GET /v1/artifacts?q=&deleted=` answers `{"artifacts": [summary with size and snippet]}`, pinned ones first, then the
-  newest change first. Every word of `q` must be in the title or the newest content. `deleted=true` lists the deleted ones.
+- `GET /v1/artifacts?q=&deleted=&kind=&limit=` answers `{"artifacts": [summary with size, snippet and written],
+  "more"}`, pinned ones first, then the one written last first. `written` is when its newest version came, which a pin
+  or a new title leaves alone. `more` says the limit (500) cut the list. Every word of `q` must be in the title or the
+  newest content. `deleted=true` lists the deleted ones.
 - `GET /v1/artifacts/{id}?version=` is the summary with `content`, `shown` (the version the content is) and
   `versions`, newest first: `{version, note, by, restored, created, size}`. `by` is `diablo`, `milim` or
   `owner`, and `restored` is the version it put back.
