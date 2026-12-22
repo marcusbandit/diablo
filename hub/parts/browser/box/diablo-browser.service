@@ -9,6 +9,7 @@ ExecStart=@FOLDER@/venv/bin/python -m browser.service
 UMask=0077
 MemoryMax=1G
 MemorySwapMax=0
+LimitCORE=0
 OOMPolicy=continue
 CPUQuota=200%
 TasksMax=400

@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import fakesites
 from hub.parts.browser.box import outside, till
-from test_browser_box import CARD, READY, window
+from test_browser_box import CARD, HUB_KEY, READY, sealed, window
 
 try:
     from hub.parts.browser.box import shop
@@ -204,6 +204,7 @@ class InAShop(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.home = self.enterContext(tempfile.TemporaryDirectory(prefix="dbr-"))
         self.sites = self.enterContext(fakesites.served())
+        self.enterContext(sealed.opened(HUB_KEY))
         self.window = window.Window(self.home, outside.WayOut(look_up=self.sites.look_up, connect=self.sites.connect, own=list), plain=True)
         self.addAsyncCleanup(self.window.stop)
 

@@ -109,9 +109,8 @@ stored under any of its hosts. Where everybody can have a page under one name, a
 ## Logins and cards he saves
 
 The owner can save logins, the seed of a code from an authenticator, and cards on the Browser page, one at a time or logins as the CSV file of a password
-manager. The hub hands them on to the browser's machine and keeps nothing. They stand there in `vault.json`, readable by his user
-alone and not encrypted, and never come back: the hub is told the site and the first two letters of the name, or the last four digits of a card.
-The browser itself runs in a sandbox that cannot see that file.
+manager. The hub hands them on to the browser's machine and keeps none of them. They stand there in `vault.json`, encrypted, and never come back:
+the hub is told the site and the first two letters of the name, or the last four digits of a card. The browser itself runs in a sandbox that cannot see that file.
 
 `browser_fill_login` needs a yes through the gate, and his Always holds for one site. The browser's machine then types
 (`box/vault.py`), with these rules:
@@ -128,9 +127,35 @@ The browser itself runs in a sandbox that cannot see that file.
 - Everything that leaves for the hub is searched for the values first, however an address or a page wrote them, and each is replaced before anything is
   cut or searched. A picture covers every place that shows one, also when the page moves it. There is no picture when the page keeps making
   new ones, when one stands where no script can look, or when a part of the page cannot be checked. A password needs four characters for that, one of digits alone six. The user name is not treated as a secret.
-- A file that cannot be read lets no page through, since nobody knows then what may not be shown. The Browser page offers to start over, which puts it aside as
-  `vault-unread.json` and never over an older one.
+- A file that cannot be read, or whose key is missing, lets no page through, since nobody knows then what may not be shown. The Browser page says which of the
+  two it is and offers to start over, which puts the file aside as `vault-unread.json` and never over an older one.
 - The security code of a card is not saved. He types it himself.
+
+### The key to them
+
+`vault.json` is sealed with AES-256-GCM (`box/sealed.py`). The hub makes the key the first time it is needed, one for each machine, and keeps it in its keyring,
+where no backup and no standby has it. It belongs to the browser's own key on that machine, so another name or address of the machine changes nothing. It goes along with every request that types a value or answers with something of a page, because every page is searched for
+the saved values before Diablo gets it. That is more often than only while a value is typed. The requests that need neither, such as closing or signing a site
+out, go without. The service drops the key when the request ends and never writes it down, and a request without it reads nothing that was saved.
+
+A key that is lost cannot be made again, for example when the hub's disk is gone. The file is not touched then, so it opens again if the old key comes back. Otherwise he
+starts over and saves his logins again. A file an older version wrote unencrypted, also one that is damaged or was put aside, is sealed at the first request with the key and replaced.
+An older version that comes back refuses the sealed file, lets no page through and does not write over it.
+
+Chrome would write down on its own what is typed into a page, to open it again later, and its cache keeps pages that may repeat it, and its
+list of icons the full address of each page. Those are in memory only (`box/outfit.sh`, `forget_typed` in `box/window.py`), the cache with 48 MB at most, and it
+keeps no history of addresses.
+
+What this keeps out is a program of the same user on that machine that reads the folder or a copy of it. It does not keep out everything:
+
+- While Diablo uses the browser, a program of the same user that may look into the memory of others can find the key and the values in that of the service, the
+  Playwright driver and Chrome. Python does not wipe memory, so they can stay there until the service ends, ten minutes after the last request. Linux often
+  allows this only for a program's own children (`kernel.yama.ptrace_scope`), and root is never kept out. No crash dump is written.
+- Such a program can also change the service's files, or stop it and listen on its port, and is then handed the key with the next request and all he saves after that.
+- It can take the cookies of the sites he is signed in to from Chrome's profile, which are not under this key, and whatever a site itself keeps there, also
+  if that is something he typed.
+- It can delete the file or put an older one back.
+- Where that user can log in to the hub, or where the browser runs on the hub's own machine, key and file are in reach of the same user.
 
 ## Who may do what
 

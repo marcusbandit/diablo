@@ -63,7 +63,7 @@ def his(name):
     return link.here(name) or name in fleet.hosts()
 
 
-def run(name, run=subprocess.run, parcel=None, stage=STAGE):
+def run(name, run=subprocess.run, *, parcel=None, stage=STAGE):
     """Runs the installer in a parcel of files on a box, by default the browser's. What it answered. Raises Problem."""
     if not his(name):
         raise Problem("unknown_box")

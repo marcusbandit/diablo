@@ -1,5 +1,7 @@
 """The hub's side of the browser: where it runs, and one request to it at a time (box/service.py answers)."""
 
+import hashlib
+
 import httpx
 
 from ... import fleet, settings
@@ -7,7 +9,8 @@ from ..connections import keyring
 from .words import said
 
 KEYS = "browser"
-HEADER = "X-Browser-Key"
+HEADER, VAULT = "X-Browser-Key", "X-Browser-Vault"
+SHUT = ("/health", "/done", "/logins", "/forget", "/close", "/stop")
 CONNECT_S, ANSWER_S = 6, 75
 UNSURE = ("crashed", "slow", "stopped")
 
@@ -41,6 +44,16 @@ def paired():
     return bool(address() and keyring.get(KEYS, address()))
 
 
+def vault_key(key):
+    """The key to what he saved, for the machine whose browser has this `key`. It is kept here and nowhere else. The browser's own key stands
+    in the same folder as what he saved, so the two belong together whatever the machine is called and wherever it is. Raises Problem."""
+    name = f"browser vault {hashlib.sha256(key.encode()).hexdigest()[:16]}"
+    try:
+        return keyring.made(name, name)
+    except (OSError, ValueError):
+        raise Problem("keys") from None
+
+
 def ready():
     return paired() and settings.is_on(settings.get("browser.use"))
 
@@ -64,14 +77,16 @@ def minutes():
 
 def ask(path, body=None, wait=ANSWER_S, transport=None, at=None, header=HEADER):
     """One answer of the browser: what it says, or a picture as bytes. `at` is the address and the key of one that is not in use yet, or of the service
-    beside it that sits in meetings, which has a `header` of its own. Raises Problem."""
+    beside it that sits in meetings, which has a `header` of its own. Those of the browser that are not SHUT also carry the key to what he saved, which
+    every page is searched for. Raises Problem."""
     where = address()
     where, key = at or (where, keyring.get(KEYS, where) if where else "")
     if not key:
         raise Problem("off")
+    headers = {header: key, **({} if path in SHUT or header != HEADER else {VAULT: vault_key(key)})}
     try:
         with httpx.Client(timeout=httpx.Timeout(wait, connect=CONNECT_S), transport=transport, trust_env=False) as client:
-            answer = client.get(f"{where}{path}", headers={header: key}) if body is None else client.post(f"{where}{path}", headers={header: key}, json=body)
+            answer = client.get(f"{where}{path}", headers=headers) if body is None else client.post(f"{where}{path}", headers=headers, json=body)
     except (httpx.ConnectError, httpx.ConnectTimeout):
         raise Problem("box_away") from None
     except httpx.TimeoutException:

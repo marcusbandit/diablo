@@ -142,6 +142,20 @@ def locked(work, when=lambda _: True, times=100):
     return tried
 
 
+def test_the_seat_never_gets_the_key_to_what_he_saved(monkeypatch):
+    sent = []
+    real = browser.httpx.Client
+
+    def answer(request):
+        sent.append(dict(request.headers))
+        return browser.httpx.Response(200, json={})
+
+    monkeypatch.setattr(browser.httpx, "Client", lambda **more: real(**{**more, "transport": browser.httpx.MockTransport(answer)}))
+    for header in (seats.HEADER, browser.HEADER):
+        browser.ask("/join", {}, at=("http://198.51.100.7:1", "a key"), header=header)
+    assert browser.VAULT.lower() not in sent[0] and browser.VAULT.lower() in sent[1]
+
+
 def test_the_card_says_which_meeting_the_name_they_see_and_what_he_tells():
     card = asking.card({**ASKED, "at": f"{dt.datetime.now() + dt.timedelta(days=1):%Y-%m-%dT14:00}"})
     fields = {each["label"]: each["value"] for each in card["fields"]}

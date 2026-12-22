@@ -14,6 +14,7 @@ PROBLEMS = {
     "missing": "That connection is gone.",
     "device": "You can only do that on an approved device.",
     "key": "The server did not accept the key.",
+    "keys": "The hub cannot read the file with its keys.",
     "not_allowed": "The server does not let you do that.",
     "sign_in": "The server needs you to sign in or enter a key.",
     "moved": "That address redirects elsewhere. Enter the final address.",
