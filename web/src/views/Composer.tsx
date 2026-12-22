@@ -233,7 +233,7 @@ export function Composer({
           {brain?.model ? (
             <span className="brain-pill" title={brain.describe || `${brain.backend}: ${brain.model}`}>
               <Icon name="sparkles" size={12} />
-              <span>{brain.model}</span>
+              <span>{brain.router ? "Auto" : brain.model}</span>
             </span>
           ) : null}
         </div>
