@@ -169,6 +169,45 @@ export type Fact = {
   told?: boolean;
 };
 
+/** A fact as `/v1/memory` gives it (hub/memory.py public). `about` says in a few words how he came to hold it. */
+export type MemoryFact = Required<Pick<Fact, "id" | "ts" | "text" | "tags">> & {
+  stage: NonNullable<Fact["stage"]>;
+  stage_label: string;
+  about: string;
+  edited?: number | null;
+  let_go?: number | null;
+  persona?: string | null;
+};
+
+export type MemoryReason = { id: string; label: string };
+
+export type MemoryPage = {
+  q: string;
+  total: number;
+  groups: { stage: MemoryFact["stage"]; label: string; count: number; facts: MemoryFact[] }[];
+  reasons: MemoryReason[];
+};
+
+/** A line a fact came from; `section` is null when no room shows it. */
+export type MemorySource = { id: number; ts: number; who: string; channel_label: string; section: string | null; text: string };
+
+export type MemoryDetail = MemoryFact & {
+  sources: MemorySource[];
+  replacement: { id: number; text: string } | null;
+  replaces: { id: number; text: string }[];
+};
+
+/** A yes he gave once that holds for one kind of action on one target (hub/standing.py). */
+export type StandingRule = {
+  id: number;
+  label: string;
+  created: number;
+  since: string;
+  uses: number;
+  last_used: number | null;
+  revoked: number | null;
+};
+
 export type BrainInfo = {
   backend: string;
   model: string;

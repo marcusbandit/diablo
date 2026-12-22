@@ -815,25 +815,16 @@ def _change(question, state, now=None, expect=None, **fields):
 
 
 def _patch_message(question):
-    message_id = question.get("message")
-    if not message_id:
-        return
-    stored = db.get_message(message_id)
-    if stored is None:
-        return
-    meta = stored.get("meta") or {}
-    objects = meta.get("objects") or []
-    changed = False
-    for index, obj in enumerate(objects):
-        if isinstance(obj, dict) and obj.get("kind") == "question" and obj.get("id") == question["id"]:
+    def patched(meta):
+        objects = meta.get("objects") or []
+        found = [index for index, obj in enumerate(objects)
+                 if isinstance(obj, dict) and obj.get("kind") == "question" and obj.get("id") == question["id"]]
+        for index in found:
             objects[index] = public(question)
-            changed = True
-    if not changed:
-        return
-    meta["objects"] = objects
-    with db._lock:
-        db._conn.execute("UPDATE messages SET meta = ? WHERE id = ?", (json.dumps(meta), message_id))
-        db._conn.commit()
+        return {**meta, "objects": objects} if found else None
+
+    if question.get("message"):
+        db.change_message_meta(question["message"], patched)
 
 
 def _publish(question):
@@ -1116,30 +1107,28 @@ def choice_block(question):
 
 def forget_answer(question_id):
     """A message that answered a question that went back to pending no longer says what he picked."""
+    def without(meta):
+        objects = meta.get("objects") or []
+        kept = [o for o in objects if not (isinstance(o, dict) and o.get("kind") == "choice"
+                                            and o.get("question_id") == question_id)]
+        return {**meta, "objects": kept} if len(kept) != len(objects) else None
+
     try:
         for message in db.answers_to(question_id):
-            meta = message["meta"]
-            objects = meta.get("objects") or []
-            kept = [o for o in objects if not (isinstance(o, dict) and o.get("kind") == "choice"
-                                                and o.get("question_id") == question_id)]
-            if len(kept) != len(objects):
-                meta["objects"] = kept
-                db.set_message_meta(message["id"], meta)
+            db.change_message_meta(message["id"], without)
     except Exception:
         logger.exception("could not take the choice block off the answers to %s", question_id)
 
 
 def attach_answer(message_id, question):
     """Marks a stored message as the answer to a question, with its choice block."""
-    stored = db.get_message(message_id)
-    if stored is None or not question:
-        return
-    meta = dict(stored.get("meta") or {})
-    added = answer_meta(question)
-    meta["answers"] = added["answers"]
-    meta["objects"] = [o for o in meta.get("objects") or [] if not (isinstance(o, dict) and o.get("kind") == "choice")] \
-        + added["objects"]
-    db.set_message_meta(message_id, meta)
+    def answered(meta):
+        added = answer_meta(question)
+        others = [o for o in meta.get("objects") or [] if not (isinstance(o, dict) and o.get("kind") == "choice")]
+        return {**meta, "answers": added["answers"], "objects": others + added["objects"]}
+
+    if question:
+        db.change_message_meta(message_id, answered)
 
 
 def answer_meta(question):

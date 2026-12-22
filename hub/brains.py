@@ -67,6 +67,8 @@ class Turn:
     line: object = None
     covered: list = field(default_factory=list)
     folded: object = None
+    unreached: str = ""
+    acted: bool = False
 
     def __setattr__(self, name, value):
         if name == "text" and not isinstance(value, cues.Line):
@@ -1596,6 +1598,7 @@ async def run_api(conv, text, origin, brain=None, label="", persona=None, turn_k
         return result
     result.text = reply
     result.objects = objects
+    result.unreached, result.acted = ctx.get("unreached", ""), bool(ctx.get("acted"))
     return result
 
 
@@ -1999,8 +2002,10 @@ def handoff_note(handoff):
     )
 
 
-def pick_tier(conv, text, images, origin, answer=None, recent_light=False, needs_context=False, machine=False):
-    """The router's decision for a claude turn, or None when it is off or broken."""
+def pick_tier(conv, text, images, origin, answer=None, recent_light=False, needs_context=False, machine=False,
+              pick=None):
+    """The router's decision for a claude turn, or None when it is off or broken. pick is the (model, effort) he
+    chose for this one piece of work, "" for the part that follows the hub; it holds with the router off too."""
     try:
         decision = route.route(text, conv=conv, images=bool(images), jev=answer,
                                recent_light=recent_light, needs_context=needs_context, handoff=not machine)
@@ -2016,10 +2021,18 @@ def pick_tier(conv, text, images, origin, answer=None, recent_light=False, needs
             decision.adjusted.append(f"spoken aloud: {decision.model} {decision.effort} -> {brain[0]} {brain[1]}"
                                      + (" with the asked-for brain in the background" if decision.background else ""))
             decision.model, decision.effort = brain
+        decision.applied = route.enabled()
+        if pick:
+            if not decision.applied:
+                decision.model, decision.effort = model_for("claude"), effort()
+                decision.handoff = decision.direct = None
+            asked = (pick[0] or decision.model, pick[1] or decision.effort)
+            decision.adjusted.append(f"picked by him: {decision.model} {decision.effort} -> {asked[0]} {asked[1]}")
+            decision.model, decision.effort = asked
+            decision.background, decision.applied = (), True
     except Exception:
         logger.exception("router failed, the turn runs on the default model")
         return None
-    decision.applied = route.enabled()
     route.log(decision, conv=conv, origin=origin, text=text[:160])
     return decision if decision.applied else None
 
@@ -2173,7 +2186,7 @@ class Unjoined(Exception):
 async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=None, machine=False, message_id=None,
                thread_hint=None, desktop=None, on_say=None, on_brain=None, arrived=None, persona=None, intro_gate=None,
                answers=None, shown_origin="", line=None, unsaid=None, on_cover=None, continues=None, on_text=None,
-               typed=None, joins=None):
+               typed=None, joins=None, pick=None):
     """shown_origin: the origin as the brain reads it, when it says more than the one the rules read
     (hub/origin.py, bracket). answers: the line answers a question (an ask_user pick, or an
     answerwindow.Asked for a line heard in the window the ears reopen after a question asked aloud).
@@ -2184,6 +2197,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     continues: the message id of the line he talked straight on from. While that one is worked on or its answer is
     unsaid this is the rest of it, and of no other line: no quick path, and never a turn beside it.
     typed: the followup.Line of a typed turn, which is never registered there, so no spoken line finds it.
+    pick: the (model, effort) set for this work (pick_tier).
     joins: that of the reply he wants this typed one added to. The line has no turn of its own then: Unjoined
     is raised when that reply does not take it."""
     if joins is not None and (typed is None or backend() != "claude"):
@@ -2249,7 +2263,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         event, needs_context = pick_event(conv, text, events, labels, answer)
         decision = pick_tier(conv, text, images, origin, answer,
                              recent_light=bool(event and event.get("device")), needs_context=needs_context,
-                             machine=machine)
+                             machine=machine, **({"pick": pick} if pick else {}))
         if needs_context:
             notes = [CONTEXT_NOTE] + list(notes or [])
         tour = None if machine else showcase.note(conv, text)
@@ -2521,6 +2535,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                 turn.first_text, turn.first_text_at = failed.first_text, failed.first_text_at
                 turn.said, turn.first_said_at = failed.said, failed.first_said_at
                 turn.drawings = list(failed.drawings) + list(turn.drawings)
+                turn.acted = turn.acted or bool(failed.steps)
                 turn.marks = {**failed.marks, **turn.marks}
                 turn.note = f"{chosen} failed ({failed.error[:160]}), {turn.model or 'the api brain'} answered instead"
             if turn.backend != "claude" and turn.text:

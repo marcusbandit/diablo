@@ -304,11 +304,6 @@ class NotifyIn(BaseModel):
     passed: bool = False
 
 
-class ScheduledIn(BaseModel):
-    text: str
-    client_id: str
-
-
 class FactIn(BaseModel):
     text: str
     tags: list[str] = []
@@ -809,7 +804,7 @@ def standby_status():
 async def standby_snapshot(request: Request, caller: dict = Depends(require_token)):
     if not caller.get("master"):
         raise HTTPException(status_code=403, detail="only the machine token reads the snapshot")
-    tag = standby.etag()
+    tag = await asyncio.to_thread(standby.etag)
     if request.headers.get("if-none-match") == tag:
         return Response(status_code=304, headers={"ETag": tag})
     restarting = JSONResponse({"detail": "restarting"}, status_code=503,
@@ -829,6 +824,20 @@ async def standby_snapshot(request: Request, caller: dict = Depends(require_toke
         headers={"ETag": tag, standby.SIZE_HEADER: str(os.path.getsize(target))},
         background=BackgroundTask(os.unlink, target),
     )
+
+
+@app.get("/v1/standby/changes")
+def standby_changes(after: int, mark: int, caller: dict = Depends(require_token)):
+    """The rows changed after the standby's last one; 409 tells it to take a whole copy (hub/changes.py)."""
+    if not caller.get("master"):
+        raise HTTPException(status_code=403, detail="only the standby hub reads this")
+    if closing.closing():
+        return JSONResponse({"detail": "restarting"}, status_code=503,
+                            headers={"Retry-After": "60", standby.RESTARTING_HEADER: "1"})
+    found = db.changes_since(after, mark)
+    if found is None:
+        return JSONResponse({"detail": "take a whole copy"}, status_code=409)
+    return Response(json.dumps(found), media_type="application/json")
 
 
 @app.post("/v1/standby/replay")
@@ -1732,8 +1741,8 @@ async def interview_turn(text, body, source, section, found=None):
         out["say"] = found["say"]
     if found["done"]:
         task = asyncio.create_task(interview.finish(item["id"]))
-        _scheduled.add(task)
-        task.add_done_callback(_scheduled.discard)
+        _pushes.add(task)
+        task.add_done_callback(_pushes.discard)
     return out
 
 
@@ -3242,52 +3251,6 @@ async def _notify(body, text, kind):
 _pushes = set()
 
 
-_scheduled = set()
-_scheduled_ids = set()
-
-
-@app.post("/v1/scheduled")
-async def scheduled(body: ScheduledIn, _: None = Depends(require_token)):
-    """A task the owner scheduled with the reminder service comes due. Runs it as a brain turn in the background,
-    once per client_id, and tells the owner the outcome in the app (hub/deliver.py)."""
-    text = body.text.strip()
-    if not text or not body.client_id.strip():
-        raise HTTPException(status_code=400, detail="text and client_id are needed")
-    earlier, answered = db.by_client_id(body.client_id, sections.MAIN_ID)
-    if answered is not None or body.client_id in _scheduled_ids:
-        return {"ok": True, "queued": False}
-    if earlier is not None:
-        logger.warning("scheduled task %s was cut off by a restart; running it again", body.client_id)
-        db.delete_message(earlier["id"])
-    _scheduled_ids.add(body.client_id)
-    said_id = db.add_message("schedule", "user", text, {"section": sections.MAIN_ID, "client_id": body.client_id})
-    task = asyncio.create_task(_run_scheduled(text, body.client_id, said_id))
-    _scheduled.add(task)
-    task.add_done_callback(_scheduled.discard)
-    return {"ok": True, "queued": True}
-
-
-async def _run_scheduled(text, client_id, said_id=None):
-    filed, objects = [], []
-    try:
-        turn = await brains.ask(brains.MAIN, text, origin="scheduled task", message_id=said_id)
-        objects = turn.objects if isinstance(turn.objects, list) else []
-        reply = turn.text.strip() or (f"That failed: {turn.error[:300]}" if turn.error else agent.FALLBACK)
-        did, filed = turn.did, [x for x in (turn.threads if isinstance(turn.threads, list) else []) if isinstance(x, str)]
-    except Exception as error:
-        logger.exception("scheduled task %s failed", client_id)
-        reply, did = f"A scheduled task failed: {str(error)[:300]}", ""
-    asked = [o for o in (objects or []) if questions.asks(o)]
-    try:
-        await delivery.deliver(reply, "scheduled", objects=asked or None, client_id=client_id, source="schedule",
-                               meta={"did": did, "pushed": False, **({"threads": filed} if filed else {})},
-                               telegram_text=f"Scheduled task done. {reply}")
-    except Exception:
-        logger.exception("could not tell the owner about scheduled task %s", client_id)
-    finally:
-        _scheduled_ids.discard(client_id)
-
-
 @app.get("/v1/facts")
 def list_facts(q: Optional[str] = None, limit: int = 20, scope: str = "kept", caller: dict = Depends(require_token)):
     if scope not in ("kept", "let_go", "all"):
@@ -4199,6 +4162,7 @@ async def on_startup():
         asyncio.create_task(autoship.run(deliver))
     if waiting.on_question not in questions.listeners:
         questions.listeners.append(waiting.on_question)
+    delivery.phone = phone_send
     for run in parts.loops(standby.is_standby(), on):
         asyncio.create_task(run())
     if standby.is_standby():
