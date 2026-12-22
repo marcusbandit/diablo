@@ -2,6 +2,7 @@ import random
 import sqlite3
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -22,11 +23,15 @@ class Speed(unittest.TestCase):
     def plan(self, work):
         """How SQLite reads the tables for the statements work() runs."""
         asked = []
-        db._conn.set_trace_callback(asked.append)
+        work()
+        conns = [db._conn, *db._reading._idle]
+        for conn in conns:
+            conn.set_trace_callback(asked.append)
         try:
             work()
         finally:
-            db._conn.set_trace_callback(None)
+            for conn in conns:
+                conn.set_trace_callback(None)
         return " | ".join(row["detail"] for sql in asked if sql.lstrip().startswith("SELECT")
                           for row in db._conn.execute("EXPLAIN QUERY PLAN " + sql))
 
@@ -95,6 +100,70 @@ class TestMessageIndexes(Speed):
         db.supersede([first], first + 1)
         self.assertEqual(db.history_counts()[0], {})
         self.assertEqual(db._conn.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+
+
+class TestReadConnections(Speed):
+    def slow_read(self, started, release):
+        """A read that stays open until release is set, the way a scan of a big table does."""
+        with db._reading() as conn:
+            conn.execute("SELECT 1").fetchone()
+            started.set()
+            release.wait(10)
+
+    def held(self):
+        started, release = threading.Event(), threading.Event()
+        reader = threading.Thread(target=self.slow_read, args=(started, release))
+        reader.start()
+        self.assertTrue(started.wait(5))
+        self.addCleanup(reader.join, 10)
+        self.addCleanup(release.set)
+        return reader, release
+
+    def test_a_long_read_blocks_neither_writes_nor_other_reads(self):
+        reader, _ = self.held()
+        kept = db.add_message("voice", "user", "The lamp, please.", {"section": "diablo"})
+        db.set_setting("lamp", "on")
+        self.assertEqual(db.get_setting("lamp"), "on")
+        self.assertEqual([m["id"] for m in db.history()], [kept])
+        self.assertTrue(reader.is_alive())
+
+    def test_a_write_is_read_back_at_once_from_every_thread(self):
+        wrong = []
+
+        def turns(name):
+            for n in range(60):
+                db.set_setting(name, str(n))
+                if db.get_setting(name) != str(n):
+                    wrong.append((name, n))
+        workers = [threading.Thread(target=turns, args=(f"state.{i}",)) for i in range(8)]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join()
+        self.assertEqual(wrong, [])
+        self.assertLessEqual(len(db._reading._idle), db._reading.IDLE)
+
+    def test_the_mirror_swaps_its_file_only_between_reads(self):
+        db.add_message("voice", "user", "old", None)
+        copy = str(Path(self.tmp.name) / "copy.db")
+        db.snapshot_to(copy)
+        db.add_message("voice", "user", "newer", None)
+        reader, release = self.held()
+        swap = threading.Thread(target=db.swap_in, args=(copy,))
+        swap.start()
+        swap.join(0.2)
+        self.assertTrue(swap.is_alive())
+        release.set()
+        swap.join(10)
+        self.assertFalse(swap.is_alive())
+        self.assertEqual([m["text"] for m in db.history()], ["old"])
+
+    def test_a_read_connection_cannot_write_and_a_failed_one_is_let_go(self):
+        with self.assertRaises(sqlite3.OperationalError):
+            with db._reading() as conn:
+                conn.execute("DELETE FROM settings")
+        self.assertEqual(db._reading._idle, [])
+        self.assertIsNone(db.get_setting("lamp"))
 
 
 if __name__ == "__main__":

@@ -823,9 +823,7 @@ def _patch_message(question):
     if not changed:
         return
     meta["objects"] = objects
-    with db._lock:
-        db._conn.execute("UPDATE messages SET meta = ? WHERE id = ?", (json.dumps(meta), message_id))
-        db._conn.commit()
+    db.set_message_meta(message_id, meta)
 
 
 def _publish(question):

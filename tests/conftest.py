@@ -55,6 +55,16 @@ def every_component_on(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def a_database_there(tmp_path_factory):
+    """A test that opens no database of its own reads an empty one, not the deleted file of the test before it."""
+    from hub import db
+
+    if db.path() is None or not os.path.exists(db.path()):
+        db.init(str(tmp_path_factory.mktemp("hub") / "diablo.db"))
+    yield
+
+
+@pytest.fixture(autouse=True)
 def screen_unlocked(monkeypatch):
     """The ears ask the real screen lock; a CI runner has none, which counts as locked. Tests
     about the lock patch ears.locked themselves."""
