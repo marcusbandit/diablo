@@ -17,7 +17,7 @@ in local.env, never in the repo; without it, or when asked, the phone's last loc
 His food dislikes from the taste profile (hub/parts/taste/taste.py) leave out every dish that names one,
 in Danish or English, and are listed in the answer; a dislike scoped to a context, like potato on
 pizza, only leaves out dishes that name both. This module only reads; buying goes through the
-purchase module (hub/modules/purchase), whose Uber Eats provider builds on these reads and the ids
+purchase module (hub/parts/purchases/purchase), whose Uber Eats provider builds on these reads and the ids
 menu() keeps on each dish.
 """
 

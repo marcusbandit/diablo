@@ -4,7 +4,7 @@ The hub is a core and a set of components. The core is the conversation, memory,
 cards, the web app and pairing; it runs on any box with a brain. Everything else is a component: it
 says what it needs, and only once it has that and is not switched off does it bring its parts:
 
-- its panels in the app (feature modules in `hub/modules/`)
+- its panels in the app (its modules, hub/modules/__init__.py)
 - its tools (hub/tools.py), for the claude sessions and the api brain
 - its packs, its rooms and its text in the charter
 - its background loops, started with the hub
@@ -261,7 +261,7 @@ What the brain reads about it stands in the folder's `charter.py`:
 
 A panel in the app is a file with `ID`, `TITLE` and `panel(section)` (hub/modules/__init__.py lists what else it may have), declared as
 `modules=(Module("kettle", ".panel", order=300),)`. `order` is its place in the list of panels. With `today=60` its `summary()` also gives the
-Today row a tile, at that place. Most panels are still written in hub/modules; #915 moves them into the folder too.
+Today row a tile, at that place.
 Add the part's keys to deploy/local.env.example, so `diablo setup values`
 offers them, and a row to the table above.
 
