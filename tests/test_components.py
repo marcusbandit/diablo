@@ -371,7 +371,7 @@ class TestRooms(Case):
             return [(page["id"], page["title"]) for page in self.client.get("/v1/components").json()["screens"]]
 
         kept = [("calendars", "Calendars"), ("skills", "Skills"), ("connections", "Connections"), ("chats", "Chat apps"), ("browser", "Browser"), ("artifacts", "Artifacts"),
-                ("pictures", "Pictures"), ("publish", "Online"), ("group", "Group room")]
+                ("calls", "Calls"), ("pictures", "Pictures"), ("publish", "Online"), ("group", "Group room")]
         self.assertEqual(pages(), kept)
         for key, value in (("practice.language", "ja"), ("components.practice", "on")):
             db.set_setting(key, value)
@@ -381,7 +381,7 @@ class TestRooms(Case):
         db.set_setting("components.calendar", "off")
         self.assertEqual(pages(), kept[1:])
         found = components.screens([comp.id for comp in components.COMPONENTS])
-        self.assertEqual([page["id"] for page in found], ["schedules", "calendars", "skills", "connections", "chats", "browser", "artifacts", "pictures", "publish", "group", "japanese"])
+        self.assertEqual([page["id"] for page in found], ["schedules", "calendars", "skills", "connections", "chats", "browser", "artifacts", "calls", "pictures", "publish", "group", "japanese"])
         self.assertTrue(all(page["icon"] and page["title"] for page in found))
 
     def test_a_switch_brings_a_room_in_or_takes_it_out_and_says_so(self):

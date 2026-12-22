@@ -7,6 +7,7 @@ import type { Artifact, ArtifactAbout, ArtifactHead, ArtifactListed } from "./ar
 import type { BrainChoices, BrainPart, BrainPatch, FallbackCase, Fallbacks, KeyRow, ModelInfo, SettingRow, SettingsInfo } from "./settings";
 import type { ChatApp, ChatApps, ChatCode, ChatStep } from "./chats";
 import type { BrowserKeep, BrowserLogin, BrowserTouch, BrowserVault, BrowserView, OwnBrowser } from "./browser";
+import type { Calls, CallsChange, PhoneAccount, Talk } from "./calls";
 import type { Online, OnlineLook } from "./online";
 import type { Pictures, PicturesChange } from "./pictures";
 import type { Agenda, CalendarAccount, Door, NewCalendarAccount } from "./calendars";
@@ -627,6 +628,50 @@ export class Hub {
 
   changePictures(change: PicturesChange): Promise<Pictures> {
     return this.request("PUT", "/v1/pictures", change);
+  }
+
+  calls(): Promise<Calls> {
+    return this.request("GET", "/v1/calls");
+  }
+
+  changeCalls(change: CallsChange): Promise<Calls> {
+    return this.request("PUT", "/v1/calls", change);
+  }
+
+  /** Signs in to the phone account to see that it works, and keeps it only then. */
+  signInToPhone(account: PhoneAccount): Promise<Calls> {
+    return this.request("PUT", "/v1/calls/account", account, { timeoutMs: 40_000 });
+  }
+
+  signOutOfPhone(): Promise<Calls> {
+    return this.request("DELETE", "/v1/calls/account");
+  }
+
+  /** Ends the call, also while it still rings. */
+  async hangUpPhone(): Promise<void> {
+    await this.request("POST", "/v1/calls/hang-up");
+  }
+
+  /** The conversations with others that go on right now. A `dialogue` event comes with every change. */
+  async liveTalks(): Promise<Talk[]> {
+    return (await this.request<{ dialogues: Talk[] }>("GET", "/v1/dialogues/live")).dialogues;
+  }
+
+  talk(id: string): Promise<Talk> {
+    return this.request("GET", `/v1/dialogues/${encodeURIComponent(id)}`);
+  }
+
+  /** Has Diablo say this to the other one, word for word. */
+  async sayInTalk(id: string, text: string): Promise<void> {
+    await this.request("POST", `/v1/dialogues/${encodeURIComponent(id)}/say`, { text });
+  }
+
+  async endTalk(id: string): Promise<void> {
+    await this.request("POST", `/v1/dialogues/${encodeURIComponent(id)}/hang-up`);
+  }
+
+  async forgetTalk(id: string): Promise<void> {
+    await this.request("DELETE", `/v1/dialogues/${encodeURIComponent(id)}/words`);
   }
 
   browser(): Promise<OwnBrowser> {

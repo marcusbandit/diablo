@@ -1016,6 +1016,21 @@ without a word of what was said. A talk is `{id, kind, title, about, language, s
 - `POST /v1/dialogues/{id}/hang-up` ends it at once.
 - `DELETE /v1/dialogues/{id}/words` deletes its words and keeps what came of it. Only devices he approved.
 
+## Calls
+
+Phone calls Diablo makes (docs/calls.md, hub/parts/calls). Every change publishes `{"kind": "calls"}`. No answer holds the password. What is said in a call is
+a talk, see Talking to others: a call names it in `dialogue`.
+
+- `GET /v1/calls` answers `{on, ready, account, provider, user, caller, host, price, providers, checked, speech_minute, month_cap, most_minutes, spent, abroad,
+  lacks, recent}`. `account` says whether he signed in, `spent` is this month in euros, `abroad` lists `{number, price}`. A provider is `{id, name, own, locked,
+  month, minute, page}`. A call is `{id, state, number, who, why, dialogue, expected, cost, problem, result, created, answered, ended}` with `state` one of `waiting`,
+  `calling`, `talking`, `done` and `failed`, and `cost` null while nobody knows it.
+- `PUT /v1/calls` with any of `{on, month_cap, most_minutes, abroad}` changes them. Only from a device he approved, but anybody may turn calls off.
+- `PUT /v1/calls/account` with `{provider, user, password, caller, host, price}` signs in to see that it works and keeps it only then. 400 with the reason when
+  it does not. An empty `password` means the one that is kept. `host` and `price` are for `other`.
+- `DELETE /v1/calls/account` forgets it and turns calls off. Both only from a device he approved.
+- `POST /v1/calls/hang-up` ends the call that goes on, or the one being dialled. 409 when there is none.
+
 ## Online
 
 Artifacts he put online (docs/publish.md, hub/parts/publish). No answer holds the token.

@@ -2688,6 +2688,7 @@ async def ears_duck(body: EarsDuckIn, caller: dict = Depends(require_token)):
 
 @app.on_event("shutdown")
 async def on_shutdown():
+    await loops.end()
     await brains.close_all()
     session.serve("")
     await asyncio.to_thread(sandbox.close)

@@ -208,6 +208,17 @@ def test_he_presses_keys():
     assert held.line.pressed == ["2"] and ("note", "Pressed 2") in held.lines
 
 
+def test_a_key_that_says_yes_to_a_price_is_not_pressed():
+    async def person(line):
+        await line.until("Example.")
+        await line.say("Tryk 1 for at acceptere et abonnement til 499 kroner om måneden.")
+        await asyncio.sleep(3)
+        await line.hang_up("they")
+
+    held = talk(person, "[press 1]")
+    assert held.line.pressed == [] and "did not press 1" in "".join(held.told)
+
+
 def test_asked_to_hold_on_he_waits_in_silence():
     async def person(line):
         await line.until("Example.")
@@ -635,5 +646,39 @@ def test_no_words_of_a_stranger_hold_up_the_hub(text):
     from hub.parts.dialogue.talk import agrees
 
     check, began = Check(FULL, LIMIT, "Alex Example"), time.perf_counter()
-    agrees(text), checking.wants_no_notes(text), checking.asks_whether_machine(text), check.heard(text)
+    agrees(text), checking.wants_no_notes(text), checking.asks_whether_machine(text), check.heard(text), check.presses("1")
     assert time.perf_counter() - began < 0.5
+
+
+@pytest.mark.parametrize("keys, held, agree, heard", [
+    ("1", True, "", ("Tryk 1 for at acceptere et abonnement til 499 kroner om måneden.",)),
+    ("1", True, "Et bord til 200 kroner.", ("Tryk 1 for at acceptere et abonnement til 499 kroner om måneden.",)),
+    ("1", False, "Et abonnement til 499 kroner om måneden.", ("Tryk 1 for at acceptere et abonnement til 499 kroner om måneden.",)),
+    ("1", True, "", ("Det koster 499 kroner.", "Tryk 1 for at fortsætte.")),
+    ("2", False, "", ("Tryk 1 for at bestille til 499 kroner. Tryk 2 for at tale med en medarbejder.",)),
+    ("1", True, "", ("Tryk 1 for at bestille til 499 kroner. Tryk 2 for at tale med en medarbejder.",)),
+    ("1", True, "", ("Vil du tilmelde dig nyhedsbrevet? Tryk 1 for ja, eller bliv i røret.",)),
+    ("1", True, "", ("Press one to confirm your subscription.",)),
+    ("9", True, "", ("Press 1 to accept the offer.",)),
+    ("1", False, "", ("Tryk 1 for bordbestilling, tryk 2 for åbningstider.",)),
+    ("1", False, "", ("Welcome. For English, press 1 to continue.",)),
+    ("1", False, "", ()),
+    ("1", True, "", ("Det koster 499 kroner om måneden. Tryk 1 for at forny, eller tryk 2 for at tale med os.",)),
+    ("2", False, "", ("Det koster 499 kroner om måneden. Tryk 1 for at forny, eller tryk 2 for at tale med os.",)),
+    ("2", False, "", ("For at købe det til 499 kroner, tryk 1. For at tale med os, tryk 2.",)),
+    ("1", True, "", ("For at købe det til 499 kroner, tryk 1. For at tale med os, tryk 2.",)),
+    ("1234", True, "", ("For at acceptere abonnementet til 499 kroner om måneden, tast 1234.",)),
+    ("1234", False, "", ("Skriv koden 1234 for at komme ind.",)),
+    ("1", True, "", ("Vil du reservere bordet? Tryk 1 for ja.",)),
+    ("1", False, "The table on Friday.", ("Vil du reservere bordet? Tryk 1 for ja.",)),
+    ("1", True, "", ("Abonnementet koster 499 kroner om måneden.", "Der er seks måneders binding.", "Tryk 1 for at fortsætte.")),
+    ("1", True, "The table on Friday.", ("Abonnementet koster 499 kroner om måneden.", "Der er seks måneders binding.", "Tryk 1 for at fortsætte.")),
+    ("1", True, "", ("Your card will be charged. Press 1 to continue.",)),
+    ("1", False, "", ("Tryk 1 for salg, 2 for service, eller 3 for bogholderi.",)),
+    ("20123456", True, "", ("Indtast dit telefonnummer.",)),
+])
+def test_which_keys_are_pressed(keys, held, agree, heard):
+    check = checking.Check("Book a table.", agree, "Alex Example")
+    for text in heard:
+        check.heard(text)
+    assert check.presses(keys) is held

@@ -30,6 +30,7 @@ import { Standing } from "./Standing";
 import { Tasks } from "./Tasks";
 import { Settings } from "./settings/Settings";
 import { Usage } from "./Usage";
+import { LiveStrip } from "./talk/LiveStrip";
 import { runningIn, turnWords } from "./turns";
 import { useTurns } from "./useTurns";
 
@@ -393,6 +394,7 @@ export function Shell() {
         </div>
       </nav>
       <main className="main">
+        <LiveStrip route={routeHash(route)} />
         <BesideChat place={routeHash(route)} section={openId ?? MAIN} chat={openId !== null}>{main}</BesideChat>
       </main>
       <NotifyHost rooms={rooms} room={openId} title={pageTitle} open={(id, at) => go({ view: "section", id, at })} />
