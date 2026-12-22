@@ -150,16 +150,24 @@ def his_words(conn, talk, key, action, now):
     rows = conn.execute("SELECT id, ts, source, role, text, meta FROM messages WHERE id = ? OR (id > ? AND ? = 'main' AND ts > ?) ORDER BY id",
                         (first, first, key if talk == "main" else "", now - HOUR_S)).fetchall()
     for row in rows:
-        if row["role"] != "user" or row["source"] not in HIS or not 0 <= now - row["ts"] + 5 <= HOUR_S:
+        if row["role"] != "user" or not 0 <= now - row["ts"] + 5 <= HOUR_S:
             continue
         try:
             meta = json.loads(row["meta"] or "{}") or {}
         except ValueError:
             continue
+        if row["source"] not in HIS and not in_chat_app(meta):
+            continue
         if meta.get("answers") or meta.get("superseded_by"):
             continue
         if orders(row["text"], action):
             yield f"message {row['id']}"
+
+
+def in_chat_app(meta):
+    """Whether he wrote it in a chat app of his (hub/origin.py, chat_app), which only he can."""
+    came = meta.get("origin")
+    return isinstance(came, dict) and bool(came.get("app"))
 
 
 def words(text):

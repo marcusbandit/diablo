@@ -307,6 +307,14 @@ def elsewhere_note(question):
             "at the desk. When this line is his answer to it, tell him so.]")
 
 
+def money_note(question):
+    """The note on a turn from a chat app whose line would answer a card that spends money."""
+    if not question.get("money"):
+        return None
+    return (f"[question {question['id']} spends money and is still open: he can answer it only in his own app, never in a chat app. When this "
+            "line is his answer to it, tell him so.]")
+
+
 def still_open_note(question, verdict):
     """The note on a turn whose line left the question open."""
     if verdict is None or verdict.answers or question is None or verdict.by == "unjudged":

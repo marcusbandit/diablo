@@ -198,8 +198,10 @@ reference, `".file:name"` in the same folder:
   - `persona asking`, `(question)`: who asked, when the question itself does not say.
   - `mail fields`, `(fields, address, name)`: the fields and the account of a card that asks his yes to a mail.
   - `copy out`, `async (text, markup, buttons, objects, origin)`: sends a copy of a message for him somewhere else, when it is one
-    for there. `origin` is where the turn behind it came from.
-  - `card out`, `async (question)`: sends one question that waits in a conversation of its own there.
+    for there. `origin` is where the turn behind it came from. It answers True when Telegram got it, and any other chat app with
+    its name.
+  - `card out`, `async (question, origin)`: sends one question that waits in a conversation of its own there, when it was asked
+    for there.
   - `card goes`, `(question)`: how a card of the part's goes when it is not like any other question: `quiet`, the places of the
     options that settle it with no line in the chat, and `anywhere`, whether any conversation may withdraw it.
   - `own card`, `(question)`: whether the part carries out this card's answer itself, so a short yes or no in the

@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 
 from hub import agent, brains, db, deliver, devices, events, lockguard, mcp_server, questions, server, threads, tools
+from hub import chatapps
 from hub.parts.telegram import bot
 
 TOKEN = "test-token"
@@ -504,10 +505,10 @@ class TestTelegram(StoreCase):
         fake.bot.send_message.assert_not_called()
 
     def test_tap_data_parses(self):
-        self.assertEqual(bot.parse_tap("q:q12ab:2"), ("q12ab", 2))
-        self.assertEqual(bot.parse_tap("q:q12ab:done"), ("q12ab", "done"))
+        self.assertEqual(chatapps.parse_tap("q:q12ab:2"), ("q12ab", 2))
+        self.assertEqual(chatapps.parse_tap("q:q12ab:done"), ("q12ab", "done"))
         for bad in ("mail:send:3", "q::1", "q:q1:x", "q:q1", None):
-            self.assertIsNone(bot.parse_tap(bad))
+            self.assertIsNone(chatapps.parse_tap(bad))
 
     def test_a_reply_to_the_card_answers_in_his_words(self):
         q = questions.ask("main", SHIP)

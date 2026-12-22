@@ -87,6 +87,7 @@ class Problem(Exception):
         self.detail = detail
 
 
+MONEY_FIELDS = {"total", "price", "amount", "cost", "pay", "beløb", "pris"}
 by_machine = ContextVar("by_machine", default=False)
 
 
@@ -94,6 +95,10 @@ def barred(question):
     """Whether whoever is asking now may not answer this one: it takes a device he paired or his Telegram, and the
     hub's own token, which his brain can reach, is neither."""
     return bool(question.get("paired")) and by_machine.get()
+
+
+in_chat_app = ContextVar("in_chat_app", default=False)
+"""Set while an answer from a chat app is recorded (hub/chatapps.py): none of those may say yes to spending money."""
 
 
 def _conn():
@@ -166,6 +171,9 @@ def clean(arguments, kinds=standing.ASKED, exact=False):
     approval = clean_approval(arguments.get("approval"), options, multi, kinds, " ".join(str(arguments.get("question")).split()), exact)
     if approval:
         out["approval"] = approval
+        out["harmless"] = False
+    if _truthy(arguments.get("money")) or MONEY_FIELDS & {field["label"].lower() for field in (approval or {}).get("fields") or []}:
+        out["money"] = True
         out["harmless"] = False
     moot = moot_s(arguments.get("moot_after_min"))
     if moot:
@@ -582,6 +590,8 @@ def public(question):
         out["plain"] = True
     if question.get("paired"):
         out["paired"] = True
+    if question.get("money"):
+        out["money"] = True
     quiet = quiet_options(question)
     if quiet:
         out["quiet"] = quiet
@@ -962,6 +972,8 @@ def choose(question, choices=None, text="", source="", now=None, always=False):
         raise Problem(404, "no such question")
     if barred(question):
         raise Problem(403, WORDS["paired"])
+    if question.get("money") and in_chat_app.get():
+        raise Problem(403, WORDS["money"])
     if question["state"] == "pending" and is_stale(question, now):
         question = _change(question, "expired", now)
     if question["state"] != "pending":
@@ -1202,6 +1214,7 @@ WORDS = {
     "always_said": "{labels}, always",
     "whole": "The whole command",
     "paired": "Answer this one on your phone, in the web app or in Telegram.",
+    "money": "This one spends money. Answer it in your own app.",
 }
 ALWAYS_WORDS = {"always", "altid"}
 ALWAYS_WITH = set("""approve approved approves allow allowed do that this from now on for good ja go ahead""".split())
@@ -1375,6 +1388,7 @@ TOOLS = owner.fill_all([{
             "multi_select": {"type": "boolean", "description": "true when he may pick more than one"},
             "allow_text": {"type": "boolean", "description": "false when only the options make sense; by default he may also answer in his own words"},
             "harmless": {"type": "boolean", "description": f"true only when every option is safe to take from a locked {fleet.by_role('desktop') or 'desktop'}, like which colour or which song; never for anything that spends, sends, deletes, ships or runs work"},
+            "money": {"type": "boolean", "description": "true when his yes spends money; he can then answer only in his own app, not in a chat app"},
             "moot_after_min": {"type": "integer", "description": "only when the answer stops mattering by itself, like what time to wake him: minutes until then. The question leaves him then"},
             "approval": {
                 "type": "object",
