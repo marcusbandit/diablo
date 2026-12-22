@@ -8,7 +8,7 @@ stand in the history of scheduled work (hub/parts/reminders/schedules.py), on th
 
 A part tells of what happens with `triggers` and `happened.tell` (hub/happened.py, docs/components.md). On a hub with
 everything on that is a new mail, a parcel, a failed build, a review or an issue on GitHub, a watched T3 thread that
-stops, and a device that goes or comes back. Work at a time is scheduled work, docs/proactive.md.
+stops, a device that goes or comes back, and something new in a connection. Work at a time is scheduled work, docs/proactive.md.
 
 | part of an order | what it does |
 |---|---|
@@ -19,8 +19,32 @@ stops, and a device that goes or comes back. Work at a time is scheduled work, d
 | `may` | what it does without asking: `[{"do", "to"}]` |
 | `cap` | most runs a day, 10 by default |
 | `model`, `effort`, `lands`, `notify` | as in scheduled work |
+| `look` | for `connection.poll` alone: which tool of a connection, with what, how often |
 
 A login code, his own mail and Spam never start one.
+
+### Something new in a connection
+
+`connection.poll` calls a tool of one of his connections (docs/connections.md) every so often and starts on each thing it did not
+list before. No model is called until something is new. `look` is
+
+    {"tool": "calendar-list_events", "arguments": {"calendar": "work"}, "every": 15, "key": "", "changed": false}
+
+- Only a tool he always allows is called, and that is checked again before every call. A key of his never leaves the connection.
+- `every` is from 5 minutes to a day, and two checks are never closer than 5 minutes, whatever he changes. The checks of a day are counted against what that makes of a day, so an edit, a pause or a
+  restart adds none. The page shows both numbers.
+- The first look only learns what is there, and so does the first after a pause, with another tool, inputs or `key`, or on another server
+  of that name, or when no look worked for 30 days. A lone object without an id and plain words may be an error, so they count from the second look in a row,
+  and one that says it is an error (`error`, `status: error`, "try again later") is a check that failed.
+- An answer of another form than before, such as words where a list was, is a check that failed. Nothing starts, and what came meanwhile starts with the next list.
+- `finding.py` finds the list in the answer: structured, JSON as text, or points in words; more than 5000 things are too many. A thing is told from the others by `key`, a field of
+  it or names with dots between them, else by its id, number or link, else by all of it. With `changed` a thing that reads differently
+  starts it too, each time, and so does a lone object without an id, such as the state of a door. One that was away for about a month may be new again, or 90 days when it started the order before.
+- One look starts at most 50; the rest come with the next. The order's `cap` counts as always.
+- While a check fails it looks up to four times less often. After three in a row he is told in the conversation, once a day, and the page says why.
+- What a connection lists has no proven sender, so work in a project always asks first here.
+
+A server that can tell of a change by itself (`resources/subscribe`) is looked at the same way: the hub keeps no line open to a server.
 
 ## What a run may do
 
@@ -76,6 +100,7 @@ for real, on the newest thing it fits.
 |---|---|
 | `orders.py` | makes, changes and lists them |
 | `taking.py` | an event comes in: which orders start |
+| `polling.py`, `finding.py` | the looks at connections, and the single things in an answer |
 | `running.py` | the turn of a run |
 | `gateway.py`, `authority.py`, `doing.py` | its tools, what they may do, and doing it |
 | `cards.py`, `later.py` | the cards, and what waits for the end of the run or of his quiet hours |
