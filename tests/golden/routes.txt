@@ -13,6 +13,8 @@ GET /v1/app/apk/{tag} app_apk require_token
 GET /v1/app/release app_release require_token
 GET /v1/approvals/rules list_rules require_token
 GET /v1/brain read_brain require_token
+GET /v1/brain/choices brain_choices require_token
+GET /v1/brain/models/{interface} brain_models require_token
 GET /v1/busy busy_now require_token
 GET /v1/camera camera_status require_token
 GET /v1/camera/frame camera_frame require_token
@@ -194,6 +196,8 @@ POST /v1/workspaces create_workspace require_token
 POST /v1/workspaces/{ws_id}/chats add_chat require_token
 POST /v1/workspaces/{ws_id}/todos add_todo require_token
 PUT /v1/brain write_brain require_token
+PUT /v1/brain/fallbacks/{case} write_fallback require_token
+PUT /v1/brain/parts/{part} write_part require_token
 PUT /v1/character write_character require_token
 PUT /v1/coach/settings coach_settings_put require_token
 PUT /v1/profile put_profile require_token
