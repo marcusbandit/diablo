@@ -43,7 +43,8 @@ export function shortcutFrom(e: Pressed, mac: boolean): string | null {
   const key = letter ?? (KEYS.test(named) ? named : null);
   const held = [e.metaKey && (mac ? "Command" : "Super"), e.ctrlKey && "Control", e.altKey && "Alt", e.shiftKey && "Shift"].filter(Boolean);
   if (!key || !(e.metaKey || e.ctrlKey || e.altKey) || (held.length < 2 && !/^F\d/.test(key))) return null;
-  return [...held, key].join("+");
+  const keys = [...held, key].join("+");
+  return keys === "Alt+F4" ? null : keys;
 }
 
 const MAC: Record<string, string> = { Command: "⌘", Control: "⌃", Alt: "⌥", Shift: "⇧" };

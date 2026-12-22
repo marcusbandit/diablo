@@ -23,6 +23,7 @@ test("half a shortcut is not one yet", () => {
   expect(shortcutFrom(press("KeyD", "D", { shiftKey: true }), false)).toBeNull();
   expect(shortcutFrom(press("KeyD", "d"), false)).toBeNull();
   expect(shortcutFrom(press("KeyV", "v", { ctrlKey: true }), false)).toBeNull();
+  expect(shortcutFrom(press("F4", "F4", { altKey: true }), false)).toBeNull();
 });
 
 test("each system writes them its own way", () => {

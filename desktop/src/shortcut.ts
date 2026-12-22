@@ -14,5 +14,6 @@ export function readShortcut(value: unknown): string | null {
   const held = new Set(parts);
   if (held.size !== parts.length || parts.some((p) => !MODIFIERS.includes(p)) || !KEY.test(key)) return null;
   if (!parts.some((p) => p !== "Shift") || (parts.length < 2 && !/^F\d/.test(key))) return null;
-  return [...MODIFIERS.filter((m) => held.has(m)), key].join("+");
+  const keys = [...MODIFIERS.filter((m) => held.has(m)), key].join("+");
+  return keys === "Alt+F4" ? null : keys;
 }

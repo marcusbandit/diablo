@@ -131,7 +131,7 @@ async function begin(path: string): Promise<void> {
 }
 
 function waitForHub(): void {
-  if (away) return;
+  if (away || !store.kept.hub) return;
   away = setInterval(async () => {
     const { hub } = store.kept;
     if (!hub || !win) return stopWaiting();
@@ -319,7 +319,10 @@ function answerPages(): void {
     openConnect();
     if (hub) await forget(hub);
   });
-  answer(CALLS.now, "connect", (): ConnectNow => ({ hub: store.kept.hub, words: Object.fromEntries(Object.entries(W).filter((w): w is [string, string] => typeof w[1] === "string")) }));
+  answer(CALLS.now, "connect", (): ConnectNow => {
+    waitForHub();
+    return { hub: store.kept.hub, words: Object.fromEntries(Object.entries(W).filter((w): w is [string, string] => typeof w[1] === "string")) };
+  });
   answer(CALLS.find, "connect", () => {
     stopWaiting();
     return findHubs(get);

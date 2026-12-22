@@ -15,8 +15,9 @@ Get it from the newest `desktop-app-v*` release. The steps for each system are i
   opens, with the code filled in when a pairing link was used.
 - **The hub is away.** The window says so and goes on by itself when the hub answers again.
 - **Closing the window** hides it. It stays connected so notifications arrive. Quit is in the tray.
-- **The shortcut** is Ctrl+Shift+D, on a Mac Control+Shift+D. It hides the window when it is in front. On GNOME with
-  Wayland it needs the AppImage added to the applications, with Gear Lever for one.
+- **The shortcut** is Ctrl+Shift+D, on a Mac Control+Shift+D. It hides the window when it is in front. GNOME on
+  Wayland gives a shortcut only to an installed program, so there it needs a `diablo-desktop.desktop` for the AppImage in
+  `~/.local/share/applications`.
 - **Settings, App, This computer** in the web app has start at login, the shortcut, the version and the hub.
 - **Links** to anything but the hub open in the normal browser.
 - **Updates.** It looks at this repo's releases at the start and every six hours. On Windows and Linux it
