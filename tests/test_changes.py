@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import httpx
 from fastapi.testclient import TestClient
 
-from hub import artifacts, changes, db, devices, duty, history, server, standby
+from hub import artifacts, changes, db, devices, duty, history, historytables, server, standby
 from hub.parts.health import store as healthstore
 
 TOKEN = "test-token"
@@ -31,7 +31,7 @@ def everything(path):
         held = {}
         for table, (columns, _) in changes._tables(conn).items():
             held[table] = sorted((repr([row[c] for c in columns if c != "last_seen"]) for row in conn.execute(f"SELECT * FROM {table}")))
-        for table in history.SEARCHED:
+        for table in historytables.SEARCHED:
             held[table] = sorted(repr(tuple(row)) for row in conn.execute(f"SELECT rowid, body FROM {table}"))
             conn.execute(f"INSERT INTO {table} ({table}) VALUES ('integrity-check')")
         held["changes"] = [tuple(row) for row in conn.execute("SELECT * FROM changes ORDER BY seq")]

@@ -6,7 +6,7 @@ import sqlite3
 import threading
 import time
 
-from . import changes, cues, grams, parts, personas, usagedays
+from . import changes, cues, grams, historytables, parts, personas, usagedays
 
 _conn = None
 MESSAGE = "id, ts, source, role, text, meta, expressive, voiced"
@@ -269,9 +269,7 @@ def _open(db_path):
     conn.commit()
     conn.executescript(_MESSAGE_INDEXES)
     _install_links(conn)
-    from . import history
-
-    history.install(conn)
+    historytables.install(conn)
     changes.trim(conn)
     return conn
 
@@ -483,10 +481,8 @@ def _drop_links(conn, found):
 
 def take_changes(found):
     """Writes what changes_since() gave on the main hub into this mirror, or raises changes.Apart."""
-    from . import history
-
     with _lock:
-        changes.apply(_conn, found, history.SEARCHED, _drop_links)
+        changes.apply(_conn, found, historytables.SEARCHED, _drop_links)
         usagedays.forget()
         for hook in parts.hooks("rows replaced"):
             hook()

@@ -15,7 +15,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import backup, db, footprint, history, selftest, settings, talk, threads, transcripts
+from hub import backup, db, footprint, history, historytables, selftest, settings, talk, threads, transcripts
 
 DAY = 86400
 
@@ -118,7 +118,7 @@ class TestAppendOnly(Case):
         db.delete_message(line)
         talk.record("diablo", "hi", "hello")
         history.add_steps([{"call": "c1", "kind": "call", "tool": "Bash", "text": "ls"}])
-        for table in history.KEPT_TABLES:
+        for table in historytables.KEPT_TABLES:
             with db._lock, self.assertRaises(sqlite3.DatabaseError, msg=table):
                 db._conn.execute(f"DELETE FROM {table}")
             db._conn.rollback()
@@ -162,7 +162,7 @@ class TestAppendOnly(Case):
         busy.execute("BEGIN IMMEDIATE")
         try:
             other = sqlite3.connect(self.root / "hub.db", timeout=0)
-            history.install(other)
+            historytables.install(other)
             other.close()
         finally:
             busy.execute("ROLLBACK")
@@ -173,8 +173,8 @@ class TestAppendOnly(Case):
             self.said(f"marble number {i}")
         conn = sqlite3.connect(self.root / "hub.db", isolation_level=None)
         conn.execute("DELETE FROM messages_fts")
-        with mock.patch.object(history, "BATCH", 5):
-            history.install(conn)
+        with mock.patch.object(historytables, "BATCH", 5):
+            historytables.install(conn)
         conn.close()
         self.assertEqual(len(history.search("marble", limit=20)["messages"]), 12)
 
