@@ -1,4 +1,4 @@
-from ...part import Loop, Part
+from ...part import Loop, Part, Uses
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -10,6 +10,7 @@ PART = Part(
     tools=TOOLS,
     packs=("food",),
     loops=(Loop("meal sorter"),),
+    uses=(Uses("meals.photos", "Meal photos", "meals.photo_model", "meals.photo_effort", beside="phone"),),
     used=("meals",),
     settings=SETTINGS,
 )

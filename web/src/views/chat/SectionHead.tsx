@@ -1,18 +1,15 @@
 import type { Section } from "@diablo/hub";
-import { Icon } from "../../ui/Icon";
 import { turnWords, type Turn } from "../turns";
 
 export function SectionHead({
   section,
   turn,
-  onStop,
   hasPanel,
   showPanel,
   onPanel,
 }: {
   section: Section;
   turn: Turn | undefined;
-  onStop: () => void;
   hasPanel: boolean;
   showPanel: boolean;
   onPanel: () => void;
@@ -27,11 +24,6 @@ export function SectionHead({
         </span>
       ) : null}
       <span className="headright">
-        {turn ? (
-          <button type="button" className="button small" onClick={onStop} title="Stop the turn running here">
-            <Icon name="stop" size={14} /> Stop
-          </button>
-        ) : null}
         {hasPanel ? (
           <button
             type="button"

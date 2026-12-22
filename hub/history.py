@@ -290,8 +290,8 @@ def match(query, every=True):
 def _hits(name, select, expression, limit):
     sql = (f"SELECT {select}, bm25({name}) AS score FROM {name} JOIN {SEARCHED[name][0]} r"
            f" ON r.{SEARCHED[name][1]} = {name}.rowid WHERE {name} MATCH ? ORDER BY score LIMIT ?")
-    with db._lock:
-        return [dict(row) for row in db._conn.execute(sql, (expression, limit)).fetchall()]
+    with db._reading() as conn:
+        return [dict(row) for row in conn.execute(sql, (expression, limit)).fetchall()]
 
 
 def search(query, limit=8, steps=5, talk_limit=4):
