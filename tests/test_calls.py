@@ -7,7 +7,7 @@ import types
 import pytest
 from fakedialogue import FakeEars, FakeLine, FakeMind, FakeVoice, run
 
-from hub import db, deliver, devices, events, gate, settings, think
+from hub import db, deliver, devices, events, gate, settings, think, tools
 from hub.parts.calls import PART, asking, calling, numbers, providers, routes, store, tool
 from hub.parts.connections import keyring
 from hub.parts.dialogue import holding, talk
@@ -119,6 +119,18 @@ def test_the_card_says_who_the_number_why_what_he_may_say_and_the_highest_price(
     fields = {each["label"]: each["value"] for each in card["fields"]}
     assert fields == {"Who": "Restaurant Havnen", "Number": "+45 20 12 34 56", "Why": "et bord på fredag", "Language": "Danish", "At most": "10 minutes", "Highest price": "€0.80"}
     assert "Book a table for four" in card["body"] and "Alex Example" in card["body"] and "deposit of 200" in card["body"] and "AI-assistent" in card["body"]
+
+
+def test_the_buttons_of_the_card_say_what_they_do():
+    made_tool = tools.get("call_make")
+    shown = gate.card(made_tool, ASKED, gate.MONEY)
+    assert [each["label"] for each in shown["options"]] == ["Call", "Don't call"] and shown["money"]
+
+
+def test_nobody_is_called_for_a_name_nobody_gave(monkeypatch):
+    monkeypatch.undo()
+    monkeypatch.setattr("hub.localenv.get", lambda key: "")
+    assert "name" in [each for each, _ in holding.lacks()]
 
 
 def test_nothing_the_mind_is_told_is_missing_on_the_card(monkeypatch):

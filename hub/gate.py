@@ -145,7 +145,7 @@ def card(tool, arguments, kind):
     return {
         "header": spelled(own.get("header") or tool.label[:1].upper() + tool.label[1:]),
         "question": spelled(own.get("question") or "") or (words["to"].format(to=named) if named else words["question"]),
-        "options": [{"label": words["yes"]}, {"label": words["no"]}],
+        "options": [{"label": own.get("yes") or words["yes"]}, {"label": own.get("no") or words["no"]}],
         "allow_text": True,
         "approval": approval,
         **({"money": True} if kind == MONEY else {}),

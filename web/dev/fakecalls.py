@@ -26,7 +26,7 @@ def ready():
     from fakedialogue import FakeEars, FakeLine, FakeMind, FakeVoice
 
     from hub import think
-    from hub.parts.calls import calling
+    from hub.parts.calls import asking, calling
     from hub.parts.calls.sip import calling as sip
     from hub.parts.dialogue import holding
     from hub.parts.dialogue.checking import Check
@@ -68,7 +68,7 @@ def ready():
     def ask(system, prompt, *more, **named):
         return {"result": RESULT, "left": ""} if "phone call" in prompt else asked(system, prompt, *more, **named)
 
-    calling.phone = lambda: Phone
+    calling.phone, asking.name = (lambda: Phone), (lambda: "Alex Example")
     holding.hold, holding.lacks, think.ask = hold, (lambda: []), ask
 
 
