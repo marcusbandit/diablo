@@ -154,6 +154,8 @@ export type BrainInfo = {
   backend: string;
   model: string;
   effort: string;
+  /** The hub picks the model for each message; `model` is what it uses with the router off. */
+  router?: boolean;
   describe: string;
 };
 

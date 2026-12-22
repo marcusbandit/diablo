@@ -1,4 +1,5 @@
 import logging
+import re
 
 from . import db, fishaudio, fleet, localenv, models
 
@@ -213,6 +214,12 @@ DEFAULTS = {
 
 
 BRAIN_BACKENDS = ("claude", "api")
+SECRET_RE = re.compile(r"(?:^|[._])(?:api_?key|key|token|secret|password|passwd|cookies?|credentials?)$", re.I)
+
+
+def secret(key):
+    """Whether a setting holds a key or a password, which a paired device may set and never read."""
+    return bool(SECRET_RE.search(str(key or "")))
 
 
 def brain_backend():
@@ -232,6 +239,44 @@ def get_all():
     for row in db.get_all_settings():
         merged[row["key"]] = models.setting(row["key"], row["value"])
     return merged
+
+
+def readable():
+    """(settings, secrets) for a paired device: everything but the keys, and for each key whether it is set."""
+    merged = get_all()
+    secrets = {key: bool(value) for key, value in merged.items() if secret(key)}
+    return {key: value for key, value in merged.items() if key not in secrets}, secrets
+
+
+def keys_for(key):
+    """The keys the hub sends to the address this setting holds. Empty for any other setting."""
+    name = str(key or "")
+    if not name.endswith("base_url"):
+        return []
+    keys = [name[:-len("base_url")] + "api_key"]
+    if name == "transcription.cloud.base_url":
+        keys.append("transcription_api_key")
+    return keys
+
+
+def moved_by_device(key, value):
+    """A paired device points an address somewhere else: the keys that went to the old one are dropped, so none is
+    ever sent to an address the device picked. Answers the keys dropped."""
+    keys = keys_for(key)
+    before = get(key)
+    set_setting(key, value)
+    if not keys or str(get(key)).strip().rstrip("/") == str(before).strip().rstrip("/"):
+        return []
+    dropped = [name for name in keys if get(name)]
+    for name in dropped:
+        db.set_setting(name, "")
+    return dropped
+
+
+def machine_only(key):
+    """Addresses that get a login kept outside the settings, so a paired device may not move them."""
+    name = str(key or "")
+    return name.startswith("t3.") and name.endswith(".url")
 
 
 def set_setting(key, value):
