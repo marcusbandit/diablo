@@ -33,6 +33,7 @@ def main():
     parser.add_argument("--hub", help="another checkout whose hub/ is timed")
     parser.add_argument("--messages", type=int, default=60_000)
     parser.add_argument("--runs", type=int, default=7)
+    parser.add_argument("--only", nargs="+", default=[], help="time only the lines whose name holds one of these")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     folder = tempfile.mkdtemp(prefix="diablo-speed-", dir=os.path.dirname(os.path.abspath(args.db)))
@@ -55,7 +56,7 @@ def main():
             os.replace(args.db + ".part", args.db)
         copy = os.path.join(folder, "diablo.db")
         shutil.copyfile(args.db, copy)
-        measured = measure(db, copy, args.runs)
+        measured = measure(db, copy, args.runs, args.only)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
     if args.json:
@@ -65,7 +66,7 @@ def main():
         print(f"{name:44} {ms:10.2f} ms")
 
 
-def measure(db, path, runs):
+def measure(db, path, runs, only=()):
     found = {}
     start = time.perf_counter()
     db.init(path)
@@ -97,10 +98,12 @@ def measure(db, path, runs):
         "usage, 90 days of totals": lambda: (db.usage_totals(now - 90 * 86400), db.usage_days(now - 90 * 86400),
                                              db.usage_models(now - 90 * 86400)),
     }
-    for route in ("/v1/history", "/v1/history?q=zqxjkw", "/v1/history?q=kitchen%20lamp", "/v1/search?q=zqxjkw",
+    for route in ("/v1/history", "/v1/history?channel=phone", "/v1/history?q=zqxjkw", "/v1/history?q=kitchen%20lamp", "/v1/search?q=zqxjkw",
                   "/v1/search?q=kitchen", "/v1/threads", "/v1/sections/diablo/messages"):
         work["GET " + route] = lambda route=route: get(route)
     for name, act in work.items():
+        if only and not any(part in name for part in only):
+            continue
         act()
         found[name] = timed(act, runs)
     return found

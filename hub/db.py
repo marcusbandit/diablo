@@ -539,7 +539,7 @@ def replay(messages, facts):
     stored = []
     with _lock:
         for m in messages:
-            meta = json.dumps(m["meta"]) if m.get("meta") is not None else None
+            meta = _stored_meta(m.get("meta"))
             row = _conn.execute("SELECT role, text FROM messages WHERE id = ?", (m["id"],)).fetchone()
             if row is not None and (row["role"], row["text"]) == (m["role"], m["text"]):
                 continue
@@ -574,6 +574,17 @@ def replay(messages, facts):
 listeners = []
 
 
+def _stored_meta(meta):
+    """A message's meta as the JSON it is kept as. NaN and Infinity are no JSON, so they become null:
+    json_valid refuses the whole meta otherwise, and the line is not found by its client id."""
+    if meta is None:
+        return None
+    try:
+        return json.dumps(meta, allow_nan=False)
+    except ValueError:
+        return json.dumps(json.loads(json.dumps(meta), parse_constant=lambda _: None))
+
+
 def add_message(source, role, text, meta):
     """A reply the model wrote is a cues.Line and is stored twice: text without its expression cues, and
     expressive exactly as written. Any other text has no expressive version."""
@@ -582,7 +593,7 @@ def add_message(source, role, text, meta):
         cur = _conn.execute(
             "INSERT INTO messages (ts, source, role, text, meta, expressive) VALUES (?, ?, ?, ?, ?, ?)",
             (time.time(), source, role, str(text) if text is not None else None,
-             json.dumps(meta) if meta is not None else None, expressive),
+             _stored_meta(meta), expressive),
         )
         _conn.commit()
         message_id = cur.lastrowid
@@ -715,7 +726,7 @@ def answers_to(question_id):
 def set_message_meta(message_id, meta):
     """Replaces one message's meta."""
     with _lock:
-        _conn.execute("UPDATE messages SET meta = ? WHERE id = ?", (json.dumps(meta), message_id))
+        _conn.execute("UPDATE messages SET meta = ? WHERE id = ?", (_stored_meta(meta), message_id))
         _conn.commit()
 
 
@@ -2341,7 +2352,7 @@ def history(before=0, limit=60, words=(), sources=(), after=0, hidden_sections=(
     where += " AND (? <= 0 OR id < ?) AND id > ?" + "".join(" AND instr(hub_fold(text), ?) > 0" for _ in words)
     args += [before, before, max(0, after), *words]
     if sources:
-        where += f" AND source IN ({','.join('?' for _ in sources)})"
+        where += f" AND +source IN ({','.join('?' for _ in sources)})"
         args.extend(sources)
     if persona:
         where += f" AND {PERSONA_OF} = ?"
