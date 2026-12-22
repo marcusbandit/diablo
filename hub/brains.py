@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import busy as busy_turns
-from . import agent, autowatch, character, claudeauth, claudeusage, coach, context, cues, db, duereminders, events, footprint, hue, japanese, jev, lockguard, models, modules, onscreen, packs, parts, personas, questions, replycheck, rolling, route, sentences, settings, duty, streamer, t3link, threads, upcoming, usage, voicebook
+from . import agent, autowatch, character, claudeauth, claudeusage, coach, context, cues, db, duereminders, events, footprint, hue, japanese, jev, lockguard, models, modules, onscreen, packs, parts, personas, questions, replycheck, rolling, route, sentences, settings, duty, streamer, t3link, threads, upcoming, usage, voicebook, llm
 from . import boot, diagram, followup, intro, learn, showcase, skillbook, tools
 
 logger = logging.getLogger(__name__)
@@ -151,17 +151,34 @@ def backend():
 def model_for(name):
     if name == "claude":
         return str(settings.get("brain.claude.model") or "claude-sonnet-5-5")
-    return str(settings.get("llm_model") or "")
+    return llm.model_of(llm.provider())
 
 
 def effort():
     return str(settings.get("brain.claude.effort") or "medium")
 
 
+SCHEDULED_ORIGIN = "scheduled task"
+SCHEDULED_KEY = "brain.scheduled"
+
+
+def scheduled_brain():
+    """(model, effort) for a task he scheduled, from "model|effort" in brain.scheduled. None when it follows the chat."""
+    model, _, level = str(settings.get(SCHEDULED_KEY) or "").partition("|")
+    return (model.strip(), level.strip() or effort()) if model.strip() else None
+
+
+def turn_backend(origin, pick=None):
+    """What runs a turn: the picked one, except that scheduled work with a model of its own, or work with a model
+    in pick (pick_tier), runs on Claude Code."""
+    own = pick and pick[0] or origin == SCHEDULED_ORIGIN and scheduled_brain()
+    return "claude" if own and executable("claude") else backend()
+
+
 def spoken_model():
-    """The model a line said aloud runs on, for priming a waiting session; empty when route.spoken is off."""
+    """The model a line said aloud runs on, for priming a waiting session; empty when that is the picked one."""
     try:
-        found = route.spoken_brain()
+        found = route.spoken_brain() if route.enabled() else None
     except Exception:
         return ""
     return found[0] if found else ""
@@ -1569,7 +1586,19 @@ async def run_claude(conv, text, images, on_step, decision=None, session=None, o
     return result
 
 
+async def run_picked(conv, text, origin, **mine):
+    """A turn on the provider and model he picked for the api brain."""
+    if llm.provider() == llm.DEFAULT_PROVIDER:
+        return await run_api(conv, text, origin, **mine)
+    try:
+        brain = llm.chosen()
+    except llm.LLMError as error:
+        return Turn(backend="api", model=model_for("api"), error=str(error)[:300])
+    return await run_api(conv, text, origin, brain=brain, label=brain[2], **mine)
+
+
 async def run_api(conv, text, origin, brain=None, label="", persona=None, turn_key="main"):
+    """One turn on the api brain: the one given, else the default provider."""
     result = Turn(backend="api", model=label or model_for("api"))
     ctx = {"origin": origin, "host_line": host_line(), "chat": None if conv in (MAIN,) else conv, "conv": conv,
            "guard_conv": lockguard.guard_key(conv, turn_key), "turn": None if turn_key == "main" else turn_key,
@@ -1585,43 +1614,79 @@ async def run_api(conv, text, origin, brain=None, label="", persona=None, turn_k
     return result
 
 
-def fallback_allowed():
-    return str(settings.get("brain.fallback") or "api").strip().lower() in BACKENDS and bool(settings.get("llm_api_key"))
+def fallback_name():
+    """Who answers when a claude turn fails, as "provider|model": brain.fallback, where "api" is the default
+    provider with its own model and off is nobody. Empty for nobody, and for a provider with no key."""
+    name = str(settings.get("brain.fallback") or "api").strip()
+    if name.lower() in BACKENDS:
+        name = f"{llm.DEFAULT_PROVIDER}|{llm.model_of(llm.DEFAULT_PROVIDER)}" if settings.get("llm_api_key") else ""
+    return name if _brain(name) else ""
 
 
-def gemini_brain():
-    """The brain that answers while Claude waits for a sign-in: Gemini through OpenRouter. None without a key."""
-    name = str(settings.get("brain.fallback.gemini") or "")
-    provider, _, model_id = name.partition("|")
-    key = settings.get(f"provider.{provider}.api_key")
-    base = settings.get(f"provider.{provider}.base_url") or (OPENROUTER if provider == "openrouter" else "")
-    if not (model_id and key and base):
+def signed_out_nobody():
+    """Whether he said nobody answers while Claude waits for a sign-in."""
+    return str(settings.get("brain.fallback.gemini")).strip().lower() in ("off", "0", "false", "no")
+
+
+def signed_out_name():
+    """Who answers while Claude waits for a sign-in, as "provider|model": the one set for it, or when that has no key
+    the same as for any other failure. Empty for nobody."""
+    if signed_out_nobody():
+        return ""
+    name = str(settings.get("brain.fallback.gemini") or "").strip()
+    return name if _brain(name) else fallback_name()
+
+
+def _brain(name):
+    """base, key and model of a "provider|model", or None when it is off, unknown or has no key."""
+    if not name.partition("|")[2]:
         return None
-    return (base.rstrip("/"), key, model_id)
+    try:
+        return llm.resolve_brain(name)
+    except llm.LLMError:
+        return None
 
 
-OPENROUTER = "https://openrouter.ai/api/v1"
-SIGN_IN_NOTE = "Claude needs signing in again from the app, sir. Gemini is answering for now."
+def fallback_allowed():
+    return bool(fallback_name())
+
+
+def fallback_brain():
+    """The brain for fallback_name(), None for the default provider as it is set up."""
+    name = fallback_name()
+    plain = f"{llm.DEFAULT_PROVIDER}|{llm.model_of(llm.DEFAULT_PROVIDER)}"
+    return None if name in ("", plain) else _brain(name)
+
+
+SIGN_IN_ALONE = "Claude needs signing in again from the app, sir."
+SIGN_IN_NOTE = SIGN_IN_ALONE + " Gemini is answering for now."
+
+
+def sign_in_note(model=""):
+    return SIGN_IN_NOTE if not model or "gemini" in model else SIGN_IN_NOTE.replace("Gemini", model.rsplit("/", 1)[-1])
 
 
 async def run_fallback(conv, text, origin, failed, **mine):
-    """Claude could not answer. A spent login goes to Gemini and says so once in a while; any other failure
-    goes to the api brain as before. None when no fallback is set up."""
+    """Claude could not answer. A spent login goes to the model set for that, Gemini unless he picked another, and
+    says so once in a while; any other failure goes to the api brain set in brain.fallback. None when no fallback is
+    set up."""
     if failed.auth:
-        brain = gemini_brain()
+        if signed_out_nobody():
+            return Turn(backend="claude", model=failed.model, text=SIGN_IN_ALONE)
+        brain = _brain(str(settings.get("brain.fallback.gemini") or "").strip())
         if brain is not None:
             turn = await run_api(conv, text, origin, brain=brain, label=brain[2], **mine)
             if turn.text and turn.text != agent.FALLBACK:
                 if claudeauth.should_tell():
-                    turn.text = SIGN_IN_NOTE + "\n\n" + turn.text
+                    turn.text = sign_in_note(brain[2]) + "\n\n" + turn.text
                 return turn
-            logger.warning("gemini could not answer either (%s)", turn.error)
+            logger.warning("%s could not answer either (%s)", brain[2], turn.error)
         if not fallback_allowed():
-            turn = Turn(backend="claude", model=failed.model, text=SIGN_IN_NOTE)
-            return turn
+            return Turn(backend="claude", model=failed.model, text=SIGN_IN_ALONE)
     if not fallback_allowed():
         return None
-    turn = await run_api(conv, text, origin, **mine)
+    other = fallback_brain()
+    turn = await run_api(conv, text, origin, **({"brain": other, "label": other[2]} if other else {}), **mine)
     if failed.auth and turn.text and claudeauth.should_tell():
         turn.text = SIGN_IN_NOTE + "\n\n" + turn.text
     return turn
@@ -1975,8 +2040,10 @@ def handoff_note(handoff):
 
 def pick_tier(conv, text, images, origin, answer=None, recent_light=False, needs_context=False, machine=False,
               pick=None):
-    """The router's decision for a claude turn, or None when it is off or broken. pick is the (model, effort) he
-    chose for this one piece of work, "" for the part that follows the hub; it holds with the router off too."""
+    """The router's decision for a claude turn, or None when it is broken. With the router off the picked model
+    answers every line; what the router says about plain commands and work for T3 still counts. pick is the
+    (model, effort) he chose for this one piece of work, "" for the part that follows the hub: such work is done
+    here by that model, with the router on or off."""
     try:
         decision = route.route(text, conv=conv, images=bool(images), jev=answer,
                                recent_light=recent_light, needs_context=needs_context, handoff=not machine)
@@ -1993,19 +2060,23 @@ def pick_tier(conv, text, images, origin, answer=None, recent_light=False, needs
                                      + (" with the asked-for brain in the background" if decision.background else ""))
             decision.model, decision.effort = brain
         decision.applied = route.enabled()
+        own = scheduled_brain() if origin == SCHEDULED_ORIGIN else None
+        if pick or not decision.applied:
+            decision.background = ()
+            own = own or (None if decision.applied else (model_for("claude"), effort()))
         if pick:
             if not decision.applied:
-                decision.model, decision.effort = model_for("claude"), effort()
                 decision.handoff = decision.direct = None
-            asked = (pick[0] or decision.model, pick[1] or decision.effort)
-            decision.adjusted.append(f"picked by him: {decision.model} {decision.effort} -> {asked[0]} {asked[1]}")
-            decision.model, decision.effort = asked
-            decision.background, decision.applied = (), True
+            model, level = own or (decision.model, decision.effort)
+            own = (pick[0] or model, pick[1] or level)
+        if own:
+            decision.adjusted.append(f"picked by him: {decision.model} {decision.effort} -> {own[0]} {own[1]}")
+            decision.model, decision.effort = own
     except Exception:
         logger.exception("router failed, the turn runs on the default model")
         return None
     route.log(decision, conv=conv, origin=origin, text=text[:160])
-    return decision if decision.applied else None
+    return decision
 
 
 async def ask(conv, text, origin="telegram", images=None, on_step=None, **kwargs):
@@ -2173,7 +2244,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     mine = {"persona": persona} if persona != personas.DIABLO else {}
     pre = {}
     looking = asyncio.create_task(asyncio.to_thread(lockguard.for_turn, origin))
-    chosen = backend()
+    chosen = turn_backend(origin, pick)
     said = text
     decision = None
     event = None
@@ -2455,7 +2526,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                                         **({"session": session} if session and (laned(conv) or mine) else {}),
                                         **({"on_say": on_say} if on_say else {}), **mine)
             else:
-                turn = await run_api(conv, text, shown_origin or origin, **mine)
+                turn = await run_picked(conv, text, shown_origin or origin, **mine)
             fallback = None
             if turn.error and not turn.text and chosen != "api" and turn.error != "stopped":
                 if beside:
@@ -2569,7 +2640,7 @@ def describe():
     chosen = backend()
     lines = [f"brain: {chosen} ({model_for(chosen)}{', effort ' + effort() if chosen == 'claude' else ''})"]
     if chosen == "claude":
-        lines.append(f"router: {'on' if route.enabled() else 'off (shadow log only)'}, ceiling {route._setting_tier('route.max_tier', 'chat')}")
+        lines.append(f"router: {'on' if route.enabled() else 'off, every line runs on the model above'}, ceiling {route._setting_tier('route.max_tier', 'chat')}")
     lines.append(f"claude: {'installed' if executable('claude') else 'not installed'}")
-    lines.append(f"fallback: {'api' if fallback_allowed() else 'off'}")
+    lines.append(f"fallback: {fallback_name().partition('|')[2] or 'off'}")
     return "\n".join(lines)

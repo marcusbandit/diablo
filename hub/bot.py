@@ -12,7 +12,7 @@ from telegram.error import BadRequest, NetworkError, TimedOut
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 from telegram.request import HTTPXRequest
 
-from . import agent, brains, cues, db, devices, events, files, parts as hubparts, personas, places, questions, settings, stt, tts, watchlist
+from . import agent, brains, cues, db, devices, events, files, parts as hubparts, personas, places, questions, settings, stt, tts, watchlist, llm
 from . import answering as answerjudge
 from . import origin as origins
 
@@ -518,7 +518,7 @@ def apply_brain(args):
             changed.append(f"brain {lower} is retired, nothing changed")
             break
         elif lower in EFFORTS:
-            settings.set_setting("brain.claude.effort", lower)
+            settings.set_setting("brain.claude.effort" if brains.backend() == "claude" else "brain.api.effort", lower)
             changed.append(f"effort {lower}")
         elif word:
             current = brains.backend()
@@ -526,7 +526,7 @@ def apply_brain(args):
                 settings.set_setting("brain.claude.model", MODEL_ALIASES.get(lower, word))
                 settings.set_setting("route.enabled", "off")
             else:
-                settings.set_setting("llm_model", word)
+                settings.set_setting(llm.provider_key(llm.provider(), "model"), word)
             changed.append(f"model {MODEL_ALIASES.get(lower, word)}")
     return changed
 

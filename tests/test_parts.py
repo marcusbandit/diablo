@@ -27,7 +27,7 @@ HUB = ROOT / "hub"
 LEFT = {
     "core imports a part": 34,
     "a part imports one it does not need": 0,
-    "modules in an import cycle": 59,
+    "modules in an import cycle": 58,
     "files outside their part": 89,
     "tool names in the core": 54,
     "setting keys in the core": 23,
@@ -329,6 +329,17 @@ class TestParts(unittest.TestCase):
                        Part("autoship", "Broken", packs=(Pack(name="gone", what="", render=".gone:render"),))):
             with mock.patch.object(parts, "PARTS", (broken,)), self.assertRaises(ModuleNotFoundError):
                 parts.check()
+
+    def test_a_panel_of_the_core_that_cannot_load_never_ships(self):
+        broken = "import sys; sys.modules['hub.modules.usage'] = None; import hub.server"
+        done = subprocess.run([sys.executable, "-c", broken], capture_output=True, text=True, cwd=ROOT)
+        self.assertIn("hub.modules.usage", done.stderr)
+
+    def test_the_calendar_shows_in_a_process_that_loaded_no_panel(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            asked = f"from hub import db, mcp_server; db.init({str(Path(tmp) / 'diablo.db')!r}); print(mcp_server.calendar_show({{}}))"
+            done = subprocess.run([sys.executable, "-c", asked], capture_output=True, text=True, cwd=ROOT)
+        self.assertIn("calendar is empty", done.stdout, done.stderr)
 
     def test_every_tool_says_what_it_is_and_who_may_run_it(self):
         self.assertEqual({field.name for field in dataclasses.fields(Tool) if field.default is dataclasses.MISSING},

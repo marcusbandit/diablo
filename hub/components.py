@@ -44,7 +44,13 @@ def _brain():
     except Exception:
         backend = "claude"
     if backend == "api":
-        return bool(str(_settings_get("llm_api_key") or "").strip())
+        from . import llm
+
+        try:
+            base, key, _ = llm.chosen()
+        except llm.LLMError:
+            return False
+        return bool(str(key).strip()) or llm.provider() != llm.DEFAULT_PROVIDER
     return bool(shutil.which(backend) or shutil.which(backend, path=str(Path.home() / ".local" / "bin")))
 
 
