@@ -12,6 +12,12 @@ PART = Part(
     modules=(Module("lights", "...modules.lights", order=110, today=30),),
     tools=TOOLS,
     panels=(Panel("home", "lights", order=20),),
+    quick=".quick:QUICK",
+    hooks={
+        "room now": ".quick:room",
+        "touched hue_light": ".quick:slot",
+        "card hue_light": ".quick:shown",
+    },
     offers={"hue": "...hue"},
     doc="docs/setup.md",
     routes=".routes:router",

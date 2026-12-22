@@ -116,7 +116,7 @@ def _save():
 
 
 def record(conv, said, did, device=None, before=None, action=None, via="", now=None):
-    """One event. device = lamp slot or "all"; before = lamp states for undo; action = the direct action."""
+    """One event. device = what it touched, for "it"; before = how that was, for undo; action = the order, for again."""
     event = {
         "via": via,
         "ts": time.time() if now is None else now,
@@ -155,7 +155,7 @@ def related(conv, text, now=None, limit=3):
 
 
 def last_device(conv, text, now=None):
-    """The lamp "it" means: the newest related event that touched a light."""
+    """What "it" means: the newest related event that touched a device."""
     for event in related(conv, text, now, limit=KEEP):
         if event.get("device"):
             return event
@@ -173,20 +173,7 @@ def age_words(seconds):
     return f"{seconds // 86400} d ago"
 
 
-def room_line(lamps):
-    if not lamps:
-        return ""
-    parts = []
-    for lamp in lamps:
-        if lamp.get("on"):
-            pct = round((lamp.get("bri") or 0) * 100 / 254)
-            parts.append(f"{lamp['name']} on {pct}%")
-        else:
-            parts.append(f"{lamp['name']} off")
-    return "Room now: " + ", ".join(parts) + "."
-
-
-def card(events, lamps=None):
+def card(events, room=""):
     """The whole picture for jev, never longer than CARD_LIMIT characters.
 
     events come from recent(): labelled e1 (newest) to eN with their age. When
@@ -194,7 +181,6 @@ def card(events, lamps=None):
     so jev's answer "e2" still means events[1]. Returns (text, labels shown).
     """
     head = []
-    room = room_line(lamps)
     if room:
         head.append(room)
     lines = []

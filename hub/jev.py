@@ -3,7 +3,7 @@ import threading
 
 import httpx
 
-from . import hue, owner, settings, usage
+from . import owner, quick, settings, usage
 
 # One kept-open connection for every Jev call: a fresh one per call cost about 80 ms of
 # handshake (median 274 ms against 195 ms kept, 8 calls each, 2026-11-11).
@@ -143,29 +143,6 @@ TIER_CRITERIA = {
     "chat": "fix, build or change something, or a hard problem; needs real thinking",
     "deep": "a long multi-step build or in-depth research",
 }
-ACTION_CRITERIA = {
-    "lights_on": "switch lights on",
-    "lights_off": "switch lights off",
-    "dim": "make lights darker or dimmer, or less bright",
-    "brighten": "make lights brighter",
-    "color": "give lights a named color",
-    "warmer": "make the light warmer, more yellow or orange white",
-    "cooler": "make the light cooler, colder, bluer white",
-    "again": "do the last light change once more",
-    "undo": "put the lights back how they were before the last change",
-    "boot_pc": "boot, wake, start or turn on his PC or desktop computer, also by its name",
-    "none": "anything else: a question, several different things, or not about lights or booting his PC",
-}
-TARGET_CRITERIA = {
-    "all": "all the lights, or the room as a whole",
-    **{name: ", ".join(f"the {word}" for word in (name, *hue.ALIASES.get(slot, ()))) for slot, name in hue.NAMES.items()},
-    "last": "it, that, the one just used: the lamp in the most recent event",
-}
-AMOUNT_CRITERIA = {
-    "small": "a bit, a little, slightly",
-    "normal": "no amount given",
-    "large": "a lot, much, way more, a ton",
-}
 WORK_CRITERIA = {
     "none": "not work for a coding agent: chat, a lookup, the lights, mail, a question Diablo can answer himself",
     "small_change": "a small fix or tweak to an existing app or project",
@@ -174,9 +151,6 @@ WORK_CRITERIA = {
     "new_project": "start a new app or project from scratch",
     "no_project": "a one-off script, experiment or in-depth research that needs a worker but no project",
 }
-COLOR_CRITERIA = {name: name for name in ("red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink", "magenta", "white")}
-COLOR_CRITERIA["none"] = "no color named"
-
 # Voice from the desktop carries the desktop as it was at the wake, so jev can pick a plain
 # desktop command in the same call and the ears run it there, with no model in between.
 DESKTOP_CRITERIA = {
@@ -384,7 +358,7 @@ def sure(answer, name, least):
 
 
 def decide(text, card="", labels=(), timeout=None, extra=None):
-    """One jev call for a message: tier, a direct light action if one fits, and its details.
+    """One jev call for a message: tier, a plain order if it is one (hub/quick.py), and its details.
 
     card is the short context from hub.context (room state and recent events with
     their age), so "dim it a bit" can be read against the last thing he did.
@@ -397,10 +371,7 @@ def decide(text, card="", labels=(), timeout=None, extra=None):
 
     questions = {
         "tier": {"type": "choice", "instructions": "How much brain does Diablo need for this new line", "criteria": TIER_CRITERIA},
-        "action": {"type": "choice", "instructions": "Is the new line one direct change Diablo can do without thinking: a light change, or booting his PC", "criteria": ACTION_CRITERIA},
-        "target": {"type": "choice", "instructions": "Which lights the new line means, using the recent events for it or that", "criteria": TARGET_CRITERIA},
-        "amount": {"type": "choice", "instructions": "How big a change the new line asks for", "criteria": AMOUNT_CRITERIA},
-        "color": {"type": "choice", "instructions": "The color the new line names, if any", "criteria": COLOR_CRITERIA},
+        **quick.questions(),
         "work": {"type": "choice", "instructions": "Is this work to hand to a coding agent in T3 Code, and what kind", "criteria": WORK_CRITERIA},
         "refers_to": {"type": "choice", "instructions": (
             "Which earlier event the new line is about. Weigh the age: a minute ago is fresh, hours ago "

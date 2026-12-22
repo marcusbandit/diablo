@@ -508,7 +508,7 @@ def publish(changes=None):
     events.publish(event)
 
 
-def assemble(result, said=None, lamps_line="", held=None, now=None, max_chars=None, recent_ids=None, persona=None,
+def assemble(result, said=None, room="", held=None, now=None, max_chars=None, recent_ids=None, persona=None,
              seen=(), given=None):
     """The retrieved context for one turn, or None when there is nothing to say.
 
@@ -522,8 +522,8 @@ def assemble(result, said=None, lamps_line="", held=None, now=None, max_chars=No
     now = time.time() if now is None else now
     max_chars = int(max_chars or _num("threads.context_chars", CONTEXT_CHARS))
     state = []
-    if lamps_line:
-        state.append(lamps_line)
+    if room:
+        state.append(room)
     try:
         watches = watchlist.rows("open", "asking", "held")
     except Exception:

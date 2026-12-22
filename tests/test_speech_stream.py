@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 
 from hub import brains, charter, context, db, devices, duty, intro, route, sentences, server, standby
+from hub.parts.hue import quick as lights
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -341,9 +342,9 @@ class BrainLineCase(unittest.TestCase):
                                said=["The lamp is off."] if kwargs.get("on_say") else [])
 
         with mock.patch.object(brains, "jev_answer", return_value=jev), \
-                mock.patch.object(brains, "lamps_now", side_effect=lambda *a: [dict(l) for l in self.lamps]), \
-                mock.patch.object(brains.hue, "hue_light", side_effect=self.hue_light), \
-                mock.patch.object(brains.hue, "lamp_states", side_effect=lambda: [dict(l) for l in self.lamps]), \
+                mock.patch.object(lights, "lamps_now", side_effect=lambda *a: [dict(l) for l in self.lamps]), \
+                mock.patch.object(lights.hue, "hue_light", side_effect=self.hue_light), \
+                mock.patch.object(lights.hue, "lamp_states", side_effect=lambda: [dict(l) for l in self.lamps]), \
                 mock.patch.object(brains, "run_claude", side_effect=claude), mock.patch.object(server, "publish"):
             response = self.client.post("/v1/chat", headers=HEADERS, json={
                 "text": text, "source": source, "stream": True, "client_id": f"c-{text}-{source}"})

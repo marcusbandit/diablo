@@ -17,8 +17,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import busy as busy_turns
-from . import agent, autowatch, character, claudeauth, claudeusage, coach, context, cues, db, duereminders, events, footprint, hue, japanese, jev, lockguard, models, modules, onscreen, packs, parts, personas, questions, replycheck, rolling, route, sentences, settings, duty, streamer, t3link, threads, upcoming, usage, voicebook, llm
-from . import boot, diagram, followup, intro, learn, showcase, skillbook, tools
+from . import agent, autowatch, character, claudeauth, claudeusage, coach, context, cues, db, duereminders, events, footprint, japanese, jev, lockguard, models, modules, onscreen, packs, parts, personas, questions, replycheck, rolling, route, sentences, settings, duty, streamer, t3link, threads, upcoming, usage, voicebook, llm
+from . import followup, intro, learn, quick, showcase, skillbook, tools
 
 logger = logging.getLogger(__name__)
 
@@ -384,38 +384,37 @@ def stage_times(turn, started, arrived=None):
 
 
 def collect_object(turn, name, arguments):
-    short = name.rsplit("__", 1)[-1]
+    short = tools.plain(name)
     if short == "load_pack":
         turn.packs += packs.named(arguments)
     if tools.refreshes(short):
         turn.modules.append(tools.refreshes(short))
-    if short.endswith("emit_object"):
+    if short == "emit_object":
         if not agent.object_problem(arguments):
             try:
                 turn.objects.append(agent.keep_object(arguments))
             except (OSError, ValueError):
                 logger.exception("could not keep the object")
-    elif short.endswith("draw_diagram"):
-        try:
-            drawn = diagram.page(arguments)
-        except Exception:
-            logger.exception("could not draw the diagram for the chat")
-            drawn = None
-        if drawn and not agent.object_problem(drawn):
-            turn.drawings.append(agent.clean_object(drawn))
-    elif short.endswith("hue_light"):
-        turn.modules.append("lights")
-        wanted = str((arguments or {}).get("target") or "all").lower().strip()
-        turn.touched = "all" if wanted in ("all", "everything", "the room") else hue.TARGETS.get(wanted, "all")
-        try:
-            lamps = hue.lamp_states()
-        except Exception:
-            lamps = None
-        if lamps:
-            turn.objects.append({"kind": "lights", "lamps": lamps})
-    elif short.endswith("workspace_todo"):
+    elif short == "workspace_todo":
         ws = str(arguments.get("workspace") or "scratch")
         turn.objects.append({"kind": "todos", "workspace": ws, "todos": db.get_todos(ws)})
+    else:
+        collect_shown(turn, short, arguments)
+
+
+def collect_shown(turn, tool, arguments):
+    """What a part shows in the chat for a call of its tool: a card, or a drawing for a client that shows them."""
+    try:
+        turn.touched = parts.ask(f"touched {tool}", arguments) or turn.touched
+        card = parts.ask(f"card {tool}", arguments)
+        drawn = parts.ask(f"drawing {tool}", arguments)
+    except Exception:
+        logger.exception("could not show what %s did in the chat", tool)
+        return
+    if card:
+        turn.objects.append(card)
+    if drawn and not agent.object_problem(drawn):
+        turn.drawings.append(agent.clean_object(drawn))
 
 
 def refresh_panels(turn):
@@ -1692,25 +1691,6 @@ async def run_fallback(conv, text, origin, failed, **mine):
     return turn
 
 
-DIRECT_FAILURES = ("refused", "did not answer", "no hue", "unknown light", "must be")
-SLOTS = {**{name: slot for slot, name in hue.NAMES.items()}, "all": "all"}
-STEPS = {"small": 15, "normal": 25, "large": 40}
-DIM_FROM_OFF = {"small": 35, "normal": 25, "large": 15}
-_lamps_cache = [0.0, None]
-
-
-def lamps_now(max_age=3.0):
-    """Lamp states, cached for a few seconds so one message reads the bridge once."""
-    if _lamps_cache[1] is not None and time.time() - _lamps_cache[0] <= max_age:
-        return _lamps_cache[1]
-    try:
-        lamps = hue.lamp_states()
-    except Exception:
-        lamps = []
-    _lamps_cache[:] = [time.time(), lamps]
-    return lamps
-
-
 def jev_answer(text, origin, card="", labels=(), machine=False, extra=None):
     """Jev's read of the line, or None: off, a machine origin, no key, slow or failing."""
     if str(settings.get("jev.enabled") or "on").strip().lower() in ("0", "off", "false", "no"):
@@ -1727,166 +1707,6 @@ def run_desktop(conv, text, act):
     line = did[0].upper() + did[1:]
     context.answered(text, f"{line}, sir.", did, "direct")
     return Turn(text=f"{line}, sir.", backend="direct", model="desktop", did=did, act=act)
-
-
-def _pct(lamp):
-    return max(1, min(100, round((lamp.get("bri") or 0) * 100 / 254)))
-
-
-def _name(slot):
-    return "all lights" if slot == "all" else "the " + hue.NAMES.get(slot, slot)
-
-
-def light_plan(action, slot, lamps, before_event=None):
-    """The bridge calls for one direct light action: ([(target, word, options)], what was done), or None."""
-    kind = action["action"]
-    chosen = [lamp for lamp in lamps if slot == "all" or lamp["id"] == slot]
-    if kind in ("lights_on", "lights_off"):
-        word = kind.split("_")[1]
-        return [(slot, word, {})], f"turned {_name(slot)} {word}"
-    if kind in ("dim", "brighten"):
-        if not chosen:
-            return None
-        step = STEPS.get(action.get("amount"), 25) * (-1 if kind == "dim" else 1)
-        if kind == "dim":
-            lit = [lamp for lamp in chosen if lamp.get("on")]
-            if not lit:
-                level = DIM_FROM_OFF.get(action.get("amount"), 25)
-                return [(lamp["id"], "on", {"brightness": level}) for lamp in chosen], \
-                    f"turned {_name(slot)} on dimmed to {level}%"
-            chosen = lit
-        calls, levels = [], []
-        for lamp in chosen:
-            start = _pct(lamp) if lamp.get("on") else 0
-            level = max(1, min(100, start + step))
-            calls.append((lamp["id"], "on", {"brightness": level}))
-            levels.append(f"the {lamp['name']} to {level}%")
-        return calls, ("dimmed " if kind == "dim" else "brightened ") + ", ".join(levels)
-    if kind == "color":
-        return [(slot, "on", {"color": action["color"]})], f"made {_name(slot)} {action['color']}"
-    if kind in ("warmer", "cooler"):
-        big = action.get("amount") == "large"
-        kelvin = (2200 if big else 2600) if kind == "warmer" else (6500 if big else 5000)
-        return [(slot, "on", {"temperature": kelvin})], f"made {_name(slot)} {kind} ({kelvin} K)"
-    if kind == "undo":
-        saved = (before_event or {}).get("before") or []
-        if not saved:
-            return None
-        calls = []
-        for lamp in saved:
-            if lamp.get("on"):
-                color = lamp.get("color")
-                calls.append((lamp["id"], "on", {"brightness": _pct(lamp),
-                                                 "color": None if color in (None, "#f2f1ee") else color}))
-            else:
-                calls.append((lamp["id"], "off", {}))
-        return calls, "put the lights back as they were"
-    return None
-
-
-def run_calls(calls):
-    return ", ".join(hue.hue_light(word, target, verify=False, **options) for target, word, options in calls)
-
-
-def apply_light(action, slot, lamps, before_event=None):
-    """Run one direct light action. Returns (result text, what was done) or None for unknown."""
-    plan = light_plan(action, slot, lamps, before_event)
-    if plan is None:
-        return None
-    calls, did = plan
-    return run_calls(calls), did
-
-
-COLOR_SLACK = 0.06
-BRIGHTNESS_SLACK = 3
-
-
-def _in_gamut(xy, gamut):
-    """The closest point to xy inside the lamp's colour triangle: where the bridge puts a colour it cannot make."""
-    try:
-        corners = [tuple(map(float, corner)) for corner in gamut][:3]
-    except (TypeError, ValueError):
-        return xy
-    if len(corners) != 3:
-        return xy
-    (ax, ay), (bx, by), (cx, cy) = corners
-    px, py = xy
-
-    def side(x1, y1, x2, y2):
-        return (px - x2) * (y1 - y2) - (x1 - x2) * (py - y2)
-
-    signs = (side(ax, ay, bx, by), side(bx, by, cx, cy), side(cx, cy, ax, ay))
-    if all(value >= 0 for value in signs) or all(value <= 0 for value in signs):
-        return xy
-
-    def nearest(x1, y1, x2, y2):
-        dx, dy = x2 - x1, y2 - y1
-        length = dx * dx + dy * dy
-        t = 0.0 if length == 0 else max(0.0, min(1.0, ((px - x1) * dx + (py - y1) * dy) / length))
-        return (x1 + t * dx, y1 + t * dy)
-
-    points = [nearest(ax, ay, bx, by), nearest(bx, by, cx, cy), nearest(cx, cy, ax, ay)]
-    return min(points, key=lambda point: (point[0] - px) ** 2 + (point[1] - py) ** 2)
-
-
-def light_problems(calls, after):
-    """What the bridge reports that does not match the calls, one plain phrase per lamp, and the slots to retry."""
-    if not after:
-        logger.warning("the bridge gave no read-back, the light change stays unchecked")
-        return [], []
-    by_slot = {lamp["id"]: lamp for lamp in after}
-    problems, retry = [], []
-    for target, word, options in calls:
-        slots = list(by_slot) if target == "all" else [target]
-        for slot in slots:
-            lamp = by_slot.get(slot)
-            name = "the " + hue.NAMES.get(slot, slot)
-            if lamp is None:
-                problems.append(f"{name} did not report back")
-                retry.append((slot, word, options))
-                continue
-            if not lamp.get("reachable", True):
-                problems.append(f"{name} is not reachable")
-                retry.append((slot, word, options))
-                continue
-            want_on = word == "on" or any(options.get(k) is not None for k in ("brightness", "color", "temperature"))
-            wrong = None
-            if bool(lamp.get("on")) != want_on:
-                wrong = f"{name} did not turn {'on' if want_on else 'off'}"
-            elif options.get("brightness") is not None and abs(_pct(lamp) - round(float(options["brightness"]))) > BRIGHTNESS_SLACK:
-                wrong = f"{name} is at {_pct(lamp)}%, not {round(float(options['brightness']))}%"
-            elif options.get("color") and (lamp.get("caps") or {}).get("color") and lamp.get("xy"):
-                wanted = hue._resolve_color(options["color"])
-                if wanted is not None:
-                    wanted = _in_gamut(wanted, lamp.get("gamut"))
-                    x, y = lamp["xy"][:2]
-                    if ((x - wanted[0]) ** 2 + (y - wanted[1]) ** 2) ** 0.5 > COLOR_SLACK:
-                        wrong = f"{name} did not take the colour"
-            elif options.get("temperature") is not None and (lamp.get("caps") or {}).get("ct") and lamp.get("ct"):
-                low, high = lamp["caps"]["ct"]
-                wanted = max(low, min(high, int(options["temperature"])))
-                if abs(lamp["ct"] - wanted) > max(150, wanted * 0.08):
-                    wrong = f"{name} is at {lamp['ct']} K, not {wanted} K"
-            if wrong:
-                problems.append(wrong)
-                retry.append((slot, word, options))
-    return problems, retry
-
-
-def checked_lights(calls):
-    """Runs the calls, reads the bridge back once the lamps settle, retries what did not take once. (result text, problems left)."""
-    result = run_calls(calls)
-    if any(word in result for word in DIRECT_FAILURES):
-        return result, []
-    time.sleep(hue.SETTLE_S)
-    problems, retry = light_problems(calls, lamps_now(0))
-    if not problems:
-        return result, []
-    logger.warning("lights did not take (%s), trying once more", "; ".join(problems))
-    run_calls(retry)
-    time.sleep(hue.SETTLE_S)
-    problems, _ = light_problems(retry, lamps_now(0))
-    return result, problems
 
 
 def pick_event(conv, text, events, labels, answer):
@@ -1910,97 +1730,20 @@ CONTEXT_NOTE = ("(He refers to something from earlier that is not in the last fe
                 "thread_history and search the brain before answering; ask him only if it is still unclear.)")
 
 
-async def run_direct(conv, text, decision, recent=None):
-    """Do a plain light change without a model; None when it does not fit or did not work."""
-    action = dict(decision.direct)
-    if recent is not None and not recent.get("device"):
-        recent = None
-    if action["action"] == "again":
-        if not recent or not recent.get("action") or recent["action"].get("action") in ("again", "undo"):
-            return None
-        action = {**recent["action"]}
-        slot = recent.get("device") or "all"
-    else:
-        slot = SLOTS.get(action["target"]) or (recent.get("device") if recent and action["target"] == "last" else None)
-    if not slot:
-        return None
-    lamps = await asyncio.to_thread(lamps_now, 0)
-    plan = light_plan(action, slot, lamps, recent)
-    if plan is None:
-        return None
-    calls, did = plan
-    result, problems = await asyncio.to_thread(checked_lights, calls)
-    if any(word in result for word in DIRECT_FAILURES):
-        logger.warning("direct %s failed (%s), handing the line to claude", action, result)
-        return None
-    _lamps_cache[0] = 0.0
-    keep = action if action["action"] != "undo" else None
-    if problems:
-        missed = "; ".join(problems)
-        targeted = {lamp["id"] for target, _, _ in calls for lamp in lamps if target in ("all", lamp["id"])}
-        if len(problems) < len(targeted):
-            line = did[0].upper() + did[1:]
-            did = f"{did}, except: {missed}"
-            reply = f"{line}, except: {missed}, sir."
-        else:
-            did = f"tried to change the lights, but {missed}"
-            reply = f"That did not take, sir: {missed}."
-        context.record(conv, text, did, device=slot, before=lamps, action=keep, via="direct")
-        context.answered(text, reply, did, "direct")
-        return Turn(text=reply, backend=DIRECT_FAILED, model="hue", did=did)
-    context.record(conv, text, did, device=slot, before=lamps, action=keep, via="direct")
-    line = did[0].upper() + did[1:]
-    context.answered(text, f"{line}, sir.", did, "direct")
-    return Turn(text=f"{line}, sir.", backend="direct", model="hue", did=did)
-
-
 DIRECT_FAILED = "direct-failed"
 
 
-_booting = []
-
-
-async def confirm_boot(conv, origin, said=""):
-    """Waits for the desktop to answer on the tailnet, then tells the owner in the app whether it came up."""
-    from . import deliver
-
-    try:
-        seconds = await asyncio.to_thread(boot.wait_up)
-    finally:
-        _booting.clear()
-    line = boot.outcome_line(seconds)
-    context.record(conv, said, "the desktop came up" if seconds is not None else "the desktop did not come up",
-                   via="direct")
-    try:
-        await deliver.deliver(line, kind="report", origin=origin)
-    except Exception:
-        logger.exception("could not tell the owner how the boot went: %s", line)
-
-
-BOOT_REPLIES = {
-    "up": ("checked the desktop: already up, sent nothing", "Your PC is already up, sir.", "direct"),
-    "no_host": ("could not boot the desktop: no host set", "I do not know which machine your PC is, sir. "
-                "DIABLO_DESKTOP_HOST is missing on the hub.", DIRECT_FAILED),
-    "no_packet": ("could not send the wake packet to the desktop", "I could not send the wake packet to your PC, sir. "
-                  "The MAC or wakeonlan is missing on the hub.", DIRECT_FAILED),
-    "sent": ("sent the wake packet to the desktop", "Waking your PC, sir. I will say when it answers.", "direct"),
-    "waking": ("the desktop is already waking, sent nothing", "Already waking your PC, sir. I will say when it answers.",
-               "direct"),
-}
-
-
-async def run_boot(conv, text, origin=""):
-    """Boots the desktop from the hub with no model: nothing sent when it already answers or a wake is pending,
-    else the packet and a check. The desk's lock does not apply: a desktop that is up gets nothing sent, and one
-    that is off cannot be driven by anyone in the room."""
-    state = "waking" if _booting else await asyncio.to_thread(boot.start)
-    did, reply, backend = BOOT_REPLIES[state]
-    if state == "sent":
-        _booting.append(time.time())
-        background(confirm_boot(conv, origin, text))
-    context.record(conv, text, did, via="direct")
-    context.answered(text, reply, did, "direct")
-    return Turn(text=reply, backend=backend, model="boot", did=did)
+async def run_quick(found, conv, text, decision, event, origin):
+    """Carries out a plain order (hub/quick.py) as the whole turn, or None when the brain should have the line."""
+    done = await found.run(text, decision.direct, event)
+    if done is None:
+        return None
+    if done.after:
+        background(done.after(conv, origin, text))
+    context.record(conv, text, done.did, device=done.device, before=done.before, action=done.action, via="direct")
+    context.answered(text, done.reply, done.did, "direct")
+    return Turn(text=done.reply, backend="direct" if done.ok else DIRECT_FAILED, model=done.model, did=done.did,
+                modules=list(done.refreshes))
 
 
 def did_for(turn):
@@ -2038,7 +1781,7 @@ def handoff_note(handoff):
     return "\n".join(hook(handoff) for hook in parts.hooks("handoff"))
 
 
-def pick_tier(conv, text, images, origin, answer=None, recent_light=False, needs_context=False, machine=False,
+def pick_tier(conv, text, images, origin, answer=None, event=None, needs_context=False, machine=False,
               pick=None):
     """The router's decision for a claude turn, or None when it is broken. With the router off the picked model
     answers every line; what the router says about plain commands and work for T3 still counts. pick is the
@@ -2046,7 +1789,7 @@ def pick_tier(conv, text, images, origin, answer=None, recent_light=False, needs
     here by that model, with the router on or off."""
     try:
         decision = route.route(text, conv=conv, images=bool(images), jev=answer,
-                               recent_light=recent_light, needs_context=needs_context, handoff=not machine)
+                               event=event, needs_context=needs_context, handoff=not machine)
         if machine and route.rank(decision.tier) < route.rank("voice"):
             decision.tier = "voice"
             decision.model, decision.effort = route.model_effort("voice")
@@ -2183,10 +1926,9 @@ def aloud(origin):
     return "spoken aloud" in str(origin or "")
 
 
-def lamps_line(lamps):
-    if lamps is None and _lamps_cache[1] is not None and time.time() - _lamps_cache[0] <= 120:
-        lamps = _lamps_cache[1]
-    return context.room_line(lamps) if lamps else ""
+def room_line(room):
+    """How the room is, as this turn read it, or as it was read just before."""
+    return room if room is not None else parts.ask("room now", False) or ""
 
 
 async def file_soon(picked, message_id):
@@ -2248,7 +1990,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     said = text
     decision = None
     event = None
-    lamps = None
+    room = None
     asked = None
     tour = None
     threaded = conv == MAIN and threads.enabled() and not machine and message_id is not None
@@ -2261,8 +2003,8 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         events = context.recent(conv)
         lit = any(e.get("device") and e["age"] <= context.related_s() for e in events)
         roomish = lit or route.features(text)["home"] > 0
-        lamps = await asyncio.to_thread(lamps_now) if roomish else None
-        card, labels = context.card(events, lamps)
+        room = (await asyncio.to_thread(parts.ask, "room now", True) or "") if roomish else None
+        card, labels = context.card(events, room)
         asked = jev.desktop_questions(desktop) if desktop and not images and not machine and not quiet else None
         if asked and spoken(origin):
             card = (card + "\n\n" if card else "") + jev.desktop_note(desktop)
@@ -2282,7 +2024,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             intro_gate.heard(answer)
         event, needs_context = pick_event(conv, text, events, labels, answer)
         decision = pick_tier(conv, text, images, origin, answer,
-                             recent_light=bool(event and event.get("device")), needs_context=needs_context,
+                             event=event, needs_context=needs_context,
                              machine=machine, **({"pick": pick} if pick else {}))
         if needs_context:
             notes = [CONTEXT_NOTE] + list(notes or [])
@@ -2296,12 +2038,22 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             logger.info("%s: %r answers a question, no %s", conv, text[:80], decision.direct.get("kind"))
             decision.direct = None
     picked = threads.close_pick(opened, answer) if opened is not None else None
-    if decision is not None and decision.direct and decision.direct.get("kind") == "boot" and not tour:
-        turn = await run_boot(conv, text, origin)
-        if picked is not None:
-            background(file_soon(picked, message_id))
-        usage_log(turn, conv, origin, started, decision, arrived=arrived)
+    order = None if tour else quick.of(decision)
+
+    async def ordered():
+        turn = await run_quick(order, conv, text, decision, event, origin)
+        if turn is not None:
+            if picked is not None:
+                background(file_soon(picked, message_id))
+            refresh_panels(turn)
+            usage_log(turn, conv, origin, started, decision, arrived=arrived)
         return turn
+
+    if order is not None and order.first:
+        turn = await ordered()
+        if turn is not None:
+            return turn
+        order = None
     act = route.desktop_action(answer, text, desktop) if asked else None
     if act is not None and act.get("action") == "again" and event and event.get("device"):
         # "A bit more" right after a light change means the lights, not the last desktop act.
@@ -2315,15 +2067,9 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             background(file_soon(picked, message_id))
         usage_log(turn, conv, origin, started, decision, arrived=arrived)
         return turn
-    if decision is not None and decision.direct and decision.direct.get("kind") == "hue" and not tour:
-        turn = await run_direct(conv, text, decision, event)
+    if order is not None:
+        turn = await ordered()
         if turn is not None:
-            if decision.direct.get("kind") == "hue":
-                turn.modules.append("lights")
-            if picked is not None:
-                background(file_soon(picked, message_id))
-            refresh_panels(turn)
-            usage_log(turn, conv, origin, started, decision, arrived=arrived)
             return turn
     if intro_gate is not None and chosen == "claude" and (await looking).restricted:
         # A locked desk refuses most tools: an intro naming the work would promise what the turn
@@ -2485,14 +2231,14 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                 try:
                     seen = session.seen if session is not None else {}
                     recent, recent_ids, in_full, given = rolling.for_turn(skip=said, seen=seen, persona=persona)
-                    beyond = threads.assemble(picked, said=said, lamps_line=lamps_line(lamps), recent_ids=recent_ids,
+                    beyond = threads.assemble(picked, said=said, room=room_line(room), recent_ids=recent_ids,
                                               persona=persona, seen=seen, given=given) if filed else None
                     retrieved = "\n".join(x for x in (recent, beyond) if x) or None
                 except Exception:
                     logger.exception("could not build the rolling conversation")
                     retrieved = None
             elif filed:
-                retrieved = threads.assemble(picked, said=said, lamps_line=lamps_line(lamps),
+                retrieved = threads.assemble(picked, said=said, room=room_line(room),
                                              held=None if seeded or session is None or mine else picked.lane,
                                              persona=persona)
             else:

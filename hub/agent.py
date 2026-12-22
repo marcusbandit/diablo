@@ -6,7 +6,7 @@ import socket
 import subprocess
 import time
 
-from . import character, db, events, fleet, flights, hue, llm, lockguard, owner, persona, personas, places, rules, settings, streamer, toolcall, voices
+from . import character, db, events, fleet, flights, llm, lockguard, owner, parts, persona, personas, places, rules, settings, streamer, toolcall, voices
 
 logger = logging.getLogger(__name__)
 
@@ -565,10 +565,9 @@ def run_agent(user_text, cfg, brain=None, ctx=None):
                         objects.append(keep_object(arguments))
                     except (OSError, ValueError):
                         logger.exception("could not keep the object")
-                if function.get("name") == "hue_light" and "refused" not in result and "did not answer" not in result:
-                    lamps = hue.lamp_states()
-                    if lamps:
-                        objects.append({"kind": "lights", "lamps": lamps})
+                card = parts.ask(f"card {function.get('name')}", arguments, result)
+                if card:
+                    objects.append(card)
                 if function.get("name") == "workspace_todo":
                     ws = str(arguments.get("workspace") or ctx.get("workspace") or "scratch")
                     objects.append({"kind": "todos", "workspace": ws, "todos": db.get_todos(ws)})
