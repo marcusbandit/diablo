@@ -9,7 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import agent, brains, charter, db, flights, mcp_server
+from hub import agent, brains, charter, db, flights, mcp_server, tools
 
 
 def booking(**extra):
@@ -131,14 +131,14 @@ class TestFlightReachesTheApp(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_the_tool_schema_offers_the_flight_kind(self):
-        tool = next(t["function"] for t in agent.TOOLS if t["function"]["name"] == "emit_object")
-        self.assertIn("flight", tool["parameters"]["properties"]["kind"]["enum"])
+        tool = tools.spec("emit_object")
+        self.assertIn("flight", tool["inputSchema"]["properties"]["kind"]["enum"])
         self.assertIn("kind flight", tool["description"])
-        self.assertIn("legs", tool["parameters"]["properties"])
+        self.assertIn("legs", tool["inputSchema"]["properties"])
 
     def test_the_charter_answers_flights_with_the_object(self):
         self.assertIn("emit_object kind flight, never paragraphs", charter.whole())
-        self.assertIn("Telegram and the desktop chat do not draw the card and his desk shows it as a row to click, so there add the times", charter.whole())
+        self.assertIn("Telegram does not draw the card and his desk shows it as a row to click, so there add the times", charter.whole())
 
     def test_a_cli_turn_keeps_the_cleaned_booking(self):
         turn = brains.Turn()

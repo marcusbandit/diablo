@@ -7,7 +7,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import agent, charter, db, intro, japanese, lockguard, mcp_server, personas
+from hub import agent, charter, db, intro, japanese, lockguard, mcp_server, personas, tools
 
 DAY = 86400
 NOW = 1_800_000_000
@@ -237,9 +237,9 @@ class TestTool(unittest.TestCase):
         self.assertEqual(store.values["japanese.level"], f"2.00@{NOW}")
 
     def test_both_brains_reach_it_even_on_a_locked_desk(self):
-        self.assertIn("japanese_level", [tool["function"]["name"] for tool in agent.TOOLS])
-        self.assertIn("japanese_level", mcp_server.SHARED)
-        self.assertIn("japanese_level", lockguard.SAFE_HOUSE)
+        self.assertIn("japanese_level", tools.names("api"))
+        self.assertIn("japanese_level", tools.names("session"))
+        self.assertTrue(lockguard.allowed("japanese_level"))
 
 
 class TestStored(unittest.TestCase):

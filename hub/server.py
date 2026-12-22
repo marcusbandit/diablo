@@ -19,7 +19,6 @@ from starlette.background import BackgroundTask
 
 from . import deliver as delivery
 from . import offline
-from . import schedulecards, scheduleroutes, schedules
 from . import answering as answering_mod
 from . import replies
 from . import pairask
@@ -29,6 +28,7 @@ from . import duereminders
 from . import accent, agent, answers, answerwindow, athome, autoship, closing, bedtime, camera, cardwords, brains, busy, character, checkins, choices, claudeauth, coach, components, cutoffs, db, devices, events, files, feelings, fleetview, flights, furigana, hearing, hooknames, interview, intro, jev, llm, hue, load, lockguard, memory, modules, newthread, onscreen, personas, plainwords, practice, practice_settings, proactive, questions, readmarks, releases, route, sections, selfrestart, sentences, standing, standby, stt, sumup, textplace, t3link, t3settle, t3threads, tasks, threads, tts, usage, voicetimes, waiting, wakepack, wakeup, watch, wordtap
 from . import backup, confirmwords, cues, fleet, transcripts
 from . import owner
+from . import parts
 from . import streamer
 from . import visuals
 from . import heard as heard_place
@@ -41,6 +41,7 @@ from .modules import purchase
 from . import settings as app_settings
 from . import context as history_context
 from .config import get_config
+from .web import require_api_token, require_token
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +59,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-app.include_router(scheduleroutes.router)
 
 
 @app.middleware("http")
@@ -484,28 +484,6 @@ class TaskIn(BaseModel):
 class ChatIn_(BaseModel):
     chat_id: str
     title: str
-
-
-def require_token(x_diablo_token: Optional[str] = Header(default=None)) -> dict:
-    caller = devices.authorized(x_diablo_token)
-    if caller is None:
-        raise HTTPException(status_code=403, detail="forbidden")
-    return caller
-
-
-def require_api_token(
-    x_diablo_token: Optional[str] = Header(default=None),
-    authorization: Optional[str] = Header(default=None),
-) -> dict:
-    supplied = x_diablo_token
-    if not supplied and authorization:
-        scheme, _, value = authorization.partition(" ")
-        if scheme.lower() == "bearer" and value.strip():
-            supplied = value.strip()
-    caller = devices.authorized(supplied)
-    if caller is None:
-        raise HTTPException(status_code=403, detail="forbidden")
-    return caller
 
 
 _subs = events.subscribers
@@ -1226,7 +1204,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         offered = await proactive_turn(text, body, source, caller, to)
         if offered is not None:
             return offered
-        confirmed = await schedule_turn(text, body, source, caller, to)
+        confirmed = await card_turn(text, body, source, caller, to)
         if confirmed is not None:
             return confirmed
         if to is None or questions.theirs(proactive.pending_offer(), to):
@@ -1791,7 +1769,7 @@ async def proactive_turn(text, body, source, caller=None, to=None):
     found = proactive.pending_offer()
     if found is None or not questions.theirs(found, to) or \
             any(questions.stamp(q) > questions.stamp(found) for q in answering_mod.open_in(brains.MAIN) if questions.theirs(q, to)) or \
-            schedulecards.newer(found, to):
+            answering_mod.newer_card(found, to):
         return None
     choice = proactive.reply_for(found, text)
     if choice is None:
@@ -1806,16 +1784,16 @@ async def proactive_turn(text, body, source, caller=None, to=None):
     return dict(out, backend="proactive", threads=[], persona=persona)
 
 
-async def schedule_turn(text, body, source, caller=None, to=None):
-    """A short yes or no to the card of a schedule (hub/schedulecards.py), the way a tap on it is. None for any other line."""
-    found, choice = await asyncio.to_thread(schedulecards.said, text, to)
+async def card_turn(text, body, source, caller=None, to=None):
+    """A short yes or no to a card the hub acts on itself (questions.TAKERS), the way a tap on it is. None for any other line."""
+    found, choice = await asyncio.to_thread(answering_mod.card_said, text, to)
     if found is None or not await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
         return None
     try:
         out = await delivery.answer_action(found, [choice], "", source, body.client_id, origin=LINE_ORIGIN.get())
     except questions.Problem as problem:
         raise HTTPException(status_code=problem.status, detail=problem.detail)
-    return dict(out, backend="schedules", threads=[], persona=personas.spoke(found.get("persona")))
+    return dict(out, backend=found["action"]["kind"], threads=[], persona=personas.spoke(found.get("persona")))
 
 
 async def reminder_turn(text, body, source, caller=None):
@@ -2358,8 +2336,7 @@ def history(before: int = 0, after: int = 0, limit: int = HISTORY_PAGE, q: str =
     rows = rows[1:] if more and after > 0 else rows[:limit]
     body = {"messages": [history_out(m) for m in reversed(rows)], "more": more, "now": time.time()}
     if after <= 0:
-        body["channels"] = db.history_channels(hidden)
-        body["personas"] = db.history_personas(hidden)
+        body["channels"], body["personas"] = db.history_counts(hidden)
     return streamer.scrub_deep(body) if streamer.on() and desk_caller(caller) else body
 
 
@@ -4043,6 +4020,10 @@ def split_personas():
         logger.exception("could not split the history between Diablo and Milim")
 
 
+parts.mount(app, [Depends(require_token)])
+parts.check()
+
+
 @app.on_event("startup")
 async def on_startup():
     db.init(DB_PATH)
@@ -4076,6 +4057,9 @@ async def on_startup():
         asyncio.create_task(autoship.run(deliver))
     if waiting.on_question not in questions.listeners:
         questions.listeners.append(waiting.on_question)
+    delivery.phone = phone_send
+    for run in parts.loops(standby.is_standby(), on):
+        asyncio.create_task(run())
     if standby.is_standby():
         standby.load()
         asyncio.create_task(standby.run(MAIN_SOURCES))
@@ -4105,7 +4089,6 @@ async def on_startup():
         asyncio.create_task(modules.mealsync.run())
     if on("reminders"):
         asyncio.create_task(duereminders.run(phone_send))
-        asyncio.create_task(schedules.run(phone_send))
     if on("phone"):
         asyncio.create_task(bedtime.run(phone_send))
         asyncio.create_task(wakeup.run(phone_send, _release_held))

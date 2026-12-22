@@ -1,12 +1,13 @@
-"""The brain's tools for scheduled work (hub/schedules.py). They go through the hub over HTTP, since the MCP server is a
+"""The brain's tools for scheduled work (schedules.py). They go through the hub over HTTP, since the MCP server is a
 process of its own and the hub holds the history, the card and the event that redraws his apps."""
 
 import json
+import os
 
 import httpx
 
-from . import devices, owner
-from .config import get_config
+from ... import devices, lockguard, owner
+from ...config import get_config
 
 _OPTIONS = {
     "name": {"type": "string", "description": "a name of two or three words"},
@@ -61,7 +62,6 @@ TOOLS = owner.fill_all([
         },
     },
 ])
-NAMES = tuple(tool["name"] for tool in TOOLS)
 SHOWN = ("id", "kind", "title", "status", "repeats", "next", "lands", "model", "effort", "notify")
 RUN_SHOWN = ("schedule", "title", "state", "error", "due", "reply")
 
@@ -104,7 +104,17 @@ def _listed(arguments, request):
     return "\n".join(lines) or "nothing is scheduled"
 
 
-def call(name, arguments, conv, origin="", turn="", persona="", request=None):
+def _origin():
+    """Where the turn came from, off the turn file of its session (hub/brains.py)."""
+    path = os.environ.get("DIABLO_TURN_FILE")
+    return lockguard.turn_origin(path) if path else str(lockguard.armed(os.environ.get("DIABLO_CONVERSATION") or "main").get("origin") or "")
+
+
+def tool(name, arguments, ctx):
+    return call(name, arguments, ctx.conv, _origin(), ctx.persona or "")
+
+
+def call(name, arguments, conv, origin="", persona="", request=None):
     arguments = arguments or {}
     if name == "list_schedules":
         return _listed(arguments, request)

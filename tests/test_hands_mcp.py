@@ -42,7 +42,7 @@ class Case(unittest.TestCase):
 
     def call(self, name, arguments=None, **ssh):
         with mock.patch("subprocess.run", side_effect=self.ssh(**ssh)), \
-                mock.patch.object(mcp_server.lockguard, "host", return_value="desk"):
+                mock.patch.object(mcp_server.settings, "lock_host", return_value="desk"):
             reply = mcp_server.handle({"method": "tools/call", "params": {"name": name, "arguments": arguments or {}}})
         return reply["content"][0]["text"]
 
@@ -70,7 +70,7 @@ class Listing(Case):
 
     def test_none_of_them_runs_while_locked(self):
         for name in NAMES:
-            self.assertNotIn(name, lockguard.SAFE_HOUSE)
+            self.assertFalse(lockguard.allowed(name))
             self.assertFalse(lockguard.allowed(name))
             self.assertFalse(lockguard.allowed(f"mcp__diablo__{name}"))
 
@@ -113,7 +113,7 @@ class Calls(Case):
         def broken(argv, **kwargs):
             raise subprocess.TimeoutExpired("ssh", 40)
 
-        with mock.patch("subprocess.run", side_effect=broken), mock.patch.object(mcp_server.lockguard, "host", return_value="desk"):
+        with mock.patch("subprocess.run", side_effect=broken), mock.patch.object(mcp_server.settings, "lock_host", return_value="desk"):
             text = mcp_server.hands("desktop_front", {})
         self.assertIn("could not reach desk", json.loads(text)["error"])
 
@@ -137,7 +137,7 @@ class Calls(Case):
 
     def test_the_window_verbs_reach_the_desktop_the_same_way(self):
         with mock.patch("subprocess.run", side_effect=self.ssh(stdout="focused zen\n")), \
-                mock.patch.object(mcp_server.lockguard, "host", return_value="desk"):
+                mock.patch.object(mcp_server.settings, "lock_host", return_value="desk"):
             self.assertEqual(mcp_server.window_verb("focus", {"target": "zen"}), "focused zen")
         argv, kwargs = self.seen[-1]
         self.assertEqual(argv[:3] + argv[-2:-1], ["ssh", "-o", "ConnectTimeout=8", "desk"])
@@ -147,7 +147,7 @@ class Calls(Case):
         def broken(argv, **kwargs):
             raise OSError("no ssh")
 
-        with mock.patch("subprocess.run", side_effect=broken), mock.patch.object(mcp_server.lockguard, "host", return_value="desk"):
+        with mock.patch("subprocess.run", side_effect=broken), mock.patch.object(mcp_server.settings, "lock_host", return_value="desk"):
             self.assertEqual(mcp_server.window_verb("stage", {}), "could not reach desk: no ssh")
 
     def test_the_last_json_line_is_the_answer(self):

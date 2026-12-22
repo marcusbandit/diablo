@@ -839,7 +839,7 @@ The standby hub does not mirror them and refuses uploads while it serves.
 ## Scheduled work
 
 Messages he writes ahead and tasks Diablo runs on a cadence. The reminder service (reminders/README.md) keeps every
-schedule and its times; the hub (hub/schedules.py) changes them through its `remind` program and keeps what became
+schedule and its times; the hub (hub/parts/reminders/schedules.py) changes them through its `remind` program and keeps what became
 of each run.
 
 `GET /v1/schedules` answers `{"schedules", "runs", "ideas", "timezone", "writable", "error", "now"}`. Paused ones come last.
@@ -888,10 +888,10 @@ The event `{"kind": "schedules"}` says that a schedule or a run changed.
 answers under them; one that asks him something always does. A run cut off by a restart is taken up once by the hub
 that began it, within a day. A turn that did any work is never tried again.
 
-From chat, the tools `schedule_work`, `list_schedules` and `change_schedule` (hub/scheduletools.py) go through these routes.
+From chat, the tools `schedule_work`, `list_schedules` and `change_schedule` (hub/parts/reminders/scheduling.py) go through these routes.
 `POST /v1/schedules/propose`, for the hub token alone, puts a new schedule up as a question card with approval
 fields (see Questions, above), and so with a change to its text or cadence, since it will run without him there
-(hub/schedulecards.py). The hub posts the card in his room by itself, in a conversation of its own, so several can wait.
+(hub/parts/reminders/cards.py). The hub posts the card in his room by itself, in a conversation of its own, so several can wait.
 A tap on yes makes the change, and so does a short yes in the chat within 15 minutes, while it is the only card and
 he has said nothing else and was asked nothing else since. One asked for on Telegram goes there too, and a tap or a
 yes there counts the same. A second change to one schedule joins the first on one card. A line in the room says what was set. A schedule that changed after its card went up is
@@ -1761,7 +1761,7 @@ it does not know, so adding a kind never breaks an older client.
 | `diff` | `title?, diff` | a unified diff as `git diff` prints it, drawn with added and removed lines |
 | `image` | `title?, caption?, file \| url`, and with `file` also `name, size, media_type` | a picture. `file` is an id for `GET /v1/files/{id}`: a picture the brain named by its path on the hub host is copied into the file store when the reply is kept, so every client can fetch it. `url` is an http or https address |
 | `question` | `id, header, question, options: [{label, description}], recommended, multi, allow_text, harmless, state, answer?, approval?, created, expires` | a question Diablo asked with choices, see Questions. A client that cannot answer by tap shows the options numbered and says that replying with the number answers |
-| `html` | `title, html, height?` | a whole web page the brain wrote, drawn live and sandboxed. `html` is a full document or a fragment, at most 512 KB of UTF-8; the hub refuses a bigger one with a tool error and never stores it. `height` is a hint in pixels for the inline view, 1 to 4000. Clients that cannot sandbox it show the title with Open in browser and Save. The desktop's sandbox is described in desktop/README.md, HTML pages |
+| `html` | `title, html, height?` | a whole web page the brain wrote, drawn sandboxed: no script in it runs and it loads nothing from the network. `html` is a full document or a fragment, at most 512 KB of UTF-8; the hub refuses a bigger one with a tool error and never stores it. `height` is a hint in pixels for the inline view, 1 to 4000. Clients that cannot sandbox it show the title with Open in browser and Save. |
 
 `icon` values are names, not images: `flame`, `dumbbell`, `run`, `lightbulb`, `lamp`, `home`, `alarm`,
 `calendar`, `done`, `add`, `insights`, `trend`, `clock`, `off`, `dim`, `bright`, `cosy`, `mail` and more in

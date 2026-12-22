@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import db, devices, files, lockguard, mailbox, modules, server, standby
+from hub import db, devices, files, lockguard, mailbox, modules, server, standby, toolcall, tools
 from hub.modules import meals
 
 TOKEN = "test-token"
@@ -159,28 +159,28 @@ class MealCase(unittest.TestCase):
 
     def test_tools(self):
         with mock.patch.object(meals.time, "time", return_value=at(13)):
-            said = modules.call("meal_log", {"text": "pasta with pesto"})
+            said = toolcall.run("meal_log", {"text": "pasta with pesto"})
             self.assertEqual(said, "Logged Pasta with pesto, about 650 kcal. Today 650 kcal so far.")
             self.thought.side_effect = RuntimeError("down")
-            said = modules.call("meal_log", {"text": "an apple", "minutes_ago": 20})
+            said = toolcall.run("meal_log", {"text": "an apple", "minutes_ago": 20})
             self.assertIn("estimate failed", said)
             self.assertTrue(said.startswith("Logged An apple as a snack,"))
-            status = modules.call("meal_status", {})
+            status = toolcall.run("meal_status", {})
         self.assertIn("Last meal: Pasta with pesto, 0m ago", status)
         self.assertIn("650 kcal over 1 meal and 1 snack", status)
         ids = [m["id"] for m in meals.recent()]
         self.assertIn(f"[{ids[0]}]", status)
-        self.assertTrue(modules.call("meal_remove", {"id": ids[0]}).startswith("Removed Pasta with pesto"))
-        self.assertTrue(modules.call("meal_remove", {"id": 999}).startswith("not done"))
-        self.assertEqual(modules.writer("meal_log"), "meals")
-        self.assertEqual(modules.writer("meal_remove"), "meals")
-        self.assertIsNone(modules.writer("meal_status"))
-        self.assertEqual(modules.owner("diablo__meal_log"), meals)
+        self.assertTrue(toolcall.run("meal_remove", {"id": ids[0]}).startswith("Removed Pasta with pesto"))
+        self.assertTrue(toolcall.run("meal_remove", {"id": 999}).startswith("not done"))
+        self.assertEqual(tools.refreshes("meal_log"), "meals")
+        self.assertEqual(tools.refreshes("meal_remove"), "meals")
+        self.assertEqual(tools.refreshes("meal_status"), "")
+        self.assertEqual(tools.part_of("diablo__meal_log"), "meals")
 
     def test_logging_and_reading_are_allowed_while_locked_but_removing_is_not(self):
         for name in ("meal_log", "meal_status", "meal_kind"):
-            self.assertIn(name, lockguard.SAFE_HOUSE)
-        self.assertNotIn("meal_remove", lockguard.SAFE_HOUSE)
+            self.assertTrue(lockguard.allowed(name))
+        self.assertFalse(lockguard.allowed("meal_remove"))
 
     def test_act(self):
         self.assertEqual(modules.act("meals", "log", {"text": "pasta"}), "Pasta with pesto, about 650 kcal.")

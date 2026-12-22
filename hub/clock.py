@@ -12,6 +12,8 @@ from functools import lru_cache
 from pathlib import Path
 from zoneinfo import TZPATH, ZoneInfo, ZoneInfoNotFoundError
 
+from . import owner
+
 ALIASES = {
     "quebec": "America/Toronto",
     "quebec city": "America/Toronto",
@@ -186,3 +188,21 @@ def now(place=None, at=None):
         return f"I do not know which time zone {place} is in."
     name, zone, moment = there
     return f"{name}: {moment.strftime('%A %-d %B %Y, %H:%M')}, {zone} ({moment.strftime('%Z')})."
+
+
+TOOLS = owner.fill_all([
+    {
+        "name": "now",
+        "description": "Current date and time. With no place it is home time; with place it is the local time there, with weekday, date and zone. Use it for the time anywhere instead of working out an offset yourself.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "place": {"type": "string", "description": "optional city, region or country, like Quebec, Tokyo or Lisbon"},
+            },
+        },
+    },
+])
+
+
+def tool(arguments):
+    return now(arguments.get("place"))

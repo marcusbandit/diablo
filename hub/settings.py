@@ -1,7 +1,7 @@
 import logging
 import re
 
-from . import db, fishaudio, fleet, localenv, models
+from . import db, fishaudio, fleet, localenv, models, parts
 
 logger = logging.getLogger(__name__)
 
@@ -211,6 +211,7 @@ DEFAULTS = {
     "food.uber_one_min_kr": "100",
     "food.delivery_guess_kr": "39",
 }
+DEFAULTS.update(parts.settings(DEFAULTS))
 
 
 BRAIN_BACKENDS = ("claude", "api")
@@ -232,6 +233,19 @@ def get(key):
     if value is None or value == "":
         return DEFAULTS.get(key, "")
     return models.setting(key, value)
+
+
+def peek(key):
+    """get(), or nothing while no database is open."""
+    try:
+        return get(key)
+    except Exception:
+        return ""
+
+
+def lock_host():
+    """The box whose screen lock counts: the lock.host setting, else the desktop in DIABLO_FLEET, else none."""
+    return str(peek("lock.host") or "").strip() or fleet.by_role("desktop")
 
 
 def get_all():
