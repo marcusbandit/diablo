@@ -115,7 +115,7 @@ class Window:
                     env={**os.environ, "DIABLO_BROWSER_PROFILE": str(profile), "DIABLO_BROWSER_RUN": str(run), "DIABLO_BROWSER_PORT": str(PORT),
                          "DIABLO_BROWSER_PROGRAM": found}, timeout=30000)
             except Error as error:
-                log.error("the browser did not start: %s", str(error)[:2000])
+                log.error("the browser did not start: %s", str(error)[-1500:])
                 await self._end()
                 raise Trouble("no_start") from None
             context.on("close", lambda *_: self._gone())
