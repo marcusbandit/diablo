@@ -107,6 +107,7 @@
    "browser_open",
    "browser_read",
    "browser_look",
+   "browser_act",
    "focus_window",
    "desk_call",
    "play_at_desk",
@@ -250,6 +251,7 @@
    "browser_open",
    "browser_read",
    "browser_look",
+   "browser_act",
    "focus_window",
    "desk_call",
    "play_at_desk",
@@ -398,6 +400,7 @@
    "browser_open",
    "browser_read",
    "browser_look",
+   "browser_act",
    "artifact_create",
    "artifact_update",
    "artifact_read",
@@ -3047,7 +3050,7 @@
      },
      "kind": {
       "type": "string",
-      "description": "what it starts on, with its filters: mail (from, subject, category, important, name, account); parcel (state, shop, carrier); github.build (repo, workflow); calendar.new (who, calendar); github.review (from, repo, title); calendar.changed (who, calendar, change); github.issue (from, repo, title); calendar.soon (who, calendar); t3.thread (state, title); network.device (device, state); chats.message (from, app)"
+      "description": "what it starts on, with its filters: mail (from, subject, category, important, name, account); parcel (state, shop, carrier); github.build (repo, workflow); calendar.new (who, calendar); github.review (from, repo, title); calendar.changed (who, calendar, change); github.issue (from, repo, title); calendar.soon (who, calendar); t3.thread (state, title); network.device (device, state); chats.message (from, app); connection.poll (text)"
      },
      "filters": {
       "type": "object",
@@ -3059,6 +3062,10 @@
      "only_if": {
       "type": "string",
       "description": "a condition no filter can say, such as: it is about a parcel. It costs a model call each time, so filters first"
+     },
+     "look": {
+      "type": "object",
+      "description": "only for connection.poll: {tool: the name of a connection tool he always allows that lists things, arguments, every: minutes from 5, key: the field that tells one thing from another, when it is not id or url, changed: true to start on a changed one too}"
      },
      "may": {
       "type": "array",
@@ -3143,6 +3150,9 @@
      },
      "only_if": {
       "type": "string"
+     },
+     "look": {
+      "type": "object"
      },
      "may": {
       "type": "array",
@@ -3855,6 +3865,53 @@
       "description": "the page from top to bottom instead of its first screen"
      }
     }
+   }
+  },
+  {
+   "name": "browser_act",
+   "description": "Does things on the page that is open in your browser, one step after another, and answers with the page after them. A step is click (on), type (on, text, and enter to send it), choose (on, text: the choice of a list), key (text: Enter, Escape, Tab, an arrow), scroll (text: down, up, top, bottom or a mark) or back. `on` is a mark such as e12 from the last reading. Links, menus, boxes, searching and filling a cart run at once. A step that sends, signs in, deletes, confirms or publishes stops and Alex gets a card with it; after his yes call this again with that step and the ones after it. Never write a password, a code or a card number, and prefer rejecting cookies.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "steps": {
+      "type": "array",
+      "maxItems": 12,
+      "items": {
+       "type": "object",
+       "properties": {
+        "do": {
+         "type": "string",
+         "enum": [
+          "click",
+          "type",
+          "choose",
+          "key",
+          "scroll",
+          "back"
+         ]
+        },
+        "on": {
+         "type": "string",
+         "description": "the mark of what it is about, such as e12"
+        },
+        "text": {
+         "type": "string",
+         "description": "what to write, the choice to pick, the key, or where to scroll"
+        },
+        "enter": {
+         "type": "boolean",
+         "description": "press Enter after typing"
+        }
+       },
+       "required": [
+        "do"
+       ]
+      }
+     }
+    },
+    "required": [
+     "steps"
+    ]
    }
   },
   {
