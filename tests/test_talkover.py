@@ -131,6 +131,31 @@ class TestWatch(unittest.TestCase):
         self.assertLess(events[1][0] - 1.0, 1.1)
         self.assertEqual(watch.why, words.STOP)
 
+    def test_a_stop_heard_is_kept_whatever_the_rest_of_the_block_holds(self):
+        for takes in np.arange(0.2, 1.0, 0.016):
+            with self.subTest(takes=round(float(takes), 3)):
+                events, watch = self.run_on([(1.0, 0), (0.4, HIM), (3.0, 0)], said="Stop.", takes=float(takes))
+                self.assertEqual([what for _, what, _ in events], [talkover.HUSH, talkover.CUT])
+                self.assertEqual(watch.why, words.STOP)
+                self.assertEqual(len(watch.taken()) % talkover.FRAME, len(watch.rest) % talkover.FRAME)
+
+    def test_a_mic_that_stops_being_cleaned_does_not_keep_him_quiet(self):
+        watch = talkover.Watch(LevelVAD(), lambda clip: 0.32, lambda clip: "turn the lamp off", looks=Looks())
+        events = []
+        for stamp, block in blocks((1.0, 0), (6.0, HIM)):
+            due = watch.feed(stamp, block) if stamp < 11.6 else watch.skip(stamp, block)
+            events += [(stamp, due)] if due else []
+        self.assertEqual([due for _, due in events], [talkover.HUSH, talkover.GO_ON])
+        self.assertLess(events[1][0], 12.4)
+        self.assertFalse(np.any(watch.taken()))
+
+    def test_talk_that_is_not_for_him_after_all_lets_him_go_on(self):
+        _, watch = self.run_on([(1.0, 0), (0.4, HIM)])
+        self.assertTrue(watch.his())
+        self.assertEqual(watch.drop("dictating"), talkover.GO_ON)
+        self.assertFalse(watch.his())
+        self.assertIsNone(watch.drop("dictating"))
+
     def test_his_own_line_heard_back_does_not(self):
         self.assertEqual(self.whats([(1.0, 0), (1.2, HIM), (3.0, 0)], said="kettle is on and the hall lamp"), [talkover.HUSH, talkover.GO_ON])
 
@@ -154,7 +179,7 @@ class TestWatch(unittest.TestCase):
     def test_a_block_that_was_not_cleaned_starts_it_over(self):
         watch = talkover.Watch(LevelVAD(), sounds_like_him, lambda clip: "stop", looks=Looks())
         for n, (stamp, block) in enumerate(blocks((3.0, HIM))):
-            self.assertIsNone(watch.skip() if n % 2 else watch.feed(stamp, block))
+            self.assertIsNone(watch.skip(0.0, np.zeros(1)) if n % 2 else watch.feed(stamp, block))
         self.assertEqual(len(watch.taken()), 0)
 
     def test_after_the_reply_he_needs_a_sure_voice(self):
@@ -330,7 +355,7 @@ def watch_of(said, voice=sounds_like_him):
 
 class TestTheReply(unittest.TestCase):
     def setUp(self):
-        self.gate = ownsound.OwnSound()
+        self.gate, self.room = ownsound.OwnSound(), SimpleNamespace(cleaned=lambda stamp: False)
         self.gate.open(at=0.0)
         for patch in (mock.patch.object(ownsound, "GATE", self.gate), mock.patch.dict(ears.OVER, said=None, after=None, until=0.0, dictation=None)):
             patch.start()
@@ -368,27 +393,50 @@ class TestTheReply(unittest.TestCase):
         self.assertFalse(self.reply((0.5, 0), (4.0, HIM)))
         self.assertEqual(self.speaker.quiet, [])
 
+    def test_a_dictation_noticed_after_he_went_quiet_lets_him_go_on(self):
+        busy = iter([False] * 10)
+        ears.OVER["dictation"] = SimpleNamespace(busy=lambda: next(busy, True))
+        self.assertFalse(self.reply((0.4, 0), (4.0, HIM)))
+        self.assertEqual(self.speaker.quiet, ["hush", "go on"])
+        self.assertIsNone(ears.take_over())
+
     def test_words_too_old_are_let_go(self):
         ears.OVER["said"] = {"at": time.monotonic() - ears.OVER_FRESH_S - 1}
         self.assertIsNone(ears.take_over())
 
     def test_he_can_answer_a_reply_that_just_ended(self):
         self.gate.close(self.gate.open(at=0.0), at=0.0)
-        self.assertFalse(self.reply((0.5, 0)))
+        tl = timeline.Timeline("background")
+        self.assertFalse(self.reply((0.5, 0), tl=tl))
         self.assertIsNotNone(ears.OVER["after"])
         ears.OVER["until"] = 24.0
         with mock.patch.dict(ears.SPEAKER, speaker=self.speaker), mock.patch.object(ownsound, "gated", return_value=False):
-            found = [ears.after_reply(stamp, block, {}) for stamp, block in blocks((0.5, 0), (4.0, HIM), start=20.0)]
+            found = [ears.after_reply(self.room, stamp, block, {}) for stamp, block in blocks((0.5, 0), (4.0, HIM), start=20.0)]
         said = next(each for each in found if each is not None)
-        self.assertIsNone(said["tl"])
+        self.assertIs(said["tl"], tl)
         self.assertEqual(self.speaker.quiet, [])
         self.assertIsNone(ears.OVER["after"])
+
+    def test_an_answer_that_begins_on_the_last_word_keeps_its_start(self):
+        for cleaned, whole in ((True, True), (False, False)):
+            with self.subTest(cleaned=cleaned):
+                over = watch_of("Turn the lamp off.")
+                self.room.cleaned = lambda stamp: cleaned
+                parts = blocks((0.8, 0), (3.5, HIM), start=20.0)
+                for stamp, block in parts[:11]:
+                    over.feed(stamp, block)
+                ears.keep_listening(over)
+                ears.OVER["until"] = 30.0
+                with mock.patch.dict(ears.SPEAKER, speaker=None), mock.patch.object(ownsound, "gated", side_effect=lambda cfg, at: at < parts[16][0]):
+                    said = next(got for got in (ears.after_reply(self.room, *part, {}) for part in parts[11:]) if got is not None)
+                loud = np.flatnonzero(np.abs(said["audio"]) > 0.1)
+                self.assertEqual(bool(loud[0] > 0.2 * wake.RATE), whole)
 
     def test_a_few_seconds_later_he_needs_the_name_again(self):
         self.assertFalse(self.reply((0.5, 0)))
         ears.OVER["until"] = 24.0
         with mock.patch.dict(ears.SPEAKER, speaker=self.speaker), mock.patch.object(ownsound, "gated", return_value=False):
-            found = [ears.after_reply(stamp, block, {}) for stamp, block in blocks((4.5, 0), (4.0, HIM), start=20.0)]
+            found = [ears.after_reply(self.room, stamp, block, {}) for stamp, block in blocks((4.5, 0), (4.0, HIM), start=20.0)]
         self.assertEqual(set(found), {None})
         self.assertIsNone(ears.OVER["after"])
 
@@ -399,7 +447,7 @@ class TestTheReply(unittest.TestCase):
         open_until = 0.0
         with mock.patch.dict(ears.SPEAKER, speaker=None), mock.patch.object(ownsound, "gated", return_value=False):
             for stamp, block in blocks((12.0, THEM), start=20.0):
-                self.assertIsNone(ears.after_reply(stamp, block, {}))
+                self.assertIsNone(ears.after_reply(self.room, stamp, block, {}))
                 open_until = stamp if ears.OVER["after"] is not None else open_until
         self.assertLess(open_until, 22.0 + talkover.OPEN_S + 0.1)
 
@@ -408,7 +456,7 @@ class TestTheReply(unittest.TestCase):
         over.after()
         ears.OVER.update(after=over, until=22.0)
         with mock.patch.dict(ears.SPEAKER, speaker=None), mock.patch.object(ownsound, "gated", return_value=False):
-            found = [ears.after_reply(stamp, block, {}) for stamp, block in blocks((1.5, 0), (5.0, HIM), start=20.0)]
+            found = [ears.after_reply(self.room, stamp, block, {}) for stamp, block in blocks((1.5, 0), (5.0, HIM), start=20.0)]
         self.assertEqual(sum(each is not None for each in found), 1)
 
     def test_only_with_the_part_on_and_the_setting_and_the_name_cut(self):
@@ -418,6 +466,13 @@ class TestTheReply(unittest.TestCase):
             with self.subTest(on=on, cfg=cfg), mock.patch.object(modules, "on", return_value=on), \
                     mock.patch.object(talkover, "watch", return_value=made):
                 self.assertIs(ears.watch_over(cfg, self), want)
+
+    def test_a_practice_talk_needs_the_name(self):
+        desk = ears.PracticeDesk(None, mock.Mock(get=lambda: {"ears.talk_over": "1", "ears.barge": "1"}), None, None)
+        with mock.patch.object(modules, "on", return_value=True), mock.patch.object(talkover, "watch") as made:
+            self.assertEqual(ears.over_reply(desk.cfg(), None), {})
+        made.assert_not_called()
+        self.assertEqual(desk.cfg()["ears.barge"], "1")
 
     def test_a_watch_that_cannot_be_made_leaves_the_name(self):
         with mock.patch.object(modules, "on", return_value=True), mock.patch.object(talkover, "watch", side_effect=OSError), \
@@ -448,7 +503,7 @@ class Over(Exception):
 
 
 class Mic(ScriptMic):
-    overflows = 0
+    overflows, clean = 0, False
 
     def __init__(self, *parts, start):
         self.left = blocks(*parts, start=start)
@@ -535,6 +590,18 @@ class TestTheNextLine(unittest.TestCase):
         self.assertEqual(tl.info["outcome"], "stopped")
         self.assertIsNone(ears.take_over())
 
+    def test_the_answer_goes_to_the_one_who_spoke(self):
+        tl = timeline.Timeline("background")
+        tl.note(persona="milim")
+        with mock.patch.dict(ears.ADDRESSED, persona="diablo"):
+            _, got = self.turn((1.0, HIM), said=self.said(tl=tl))
+        self.assertEqual(got.info["persona"], "milim")
+
+    def test_a_bare_live_over_a_reply_opens_no_live_session(self):
+        with mock.patch.object(modules, "on", return_value=True), mock.patch.object(ears.livedesk, "wanted", return_value=False) as wanted:
+            self.turn(words="Alive.")
+        self.assertEqual({call.kwargs["named"] for call in wanted.call_args_list}, {False})
+
     def test_after_a_wait_he_is_listened_to_without_a_sound(self):
         got, _ = self.turn(words="Wait.")
         self.assertIs(got, True)
@@ -577,6 +644,8 @@ class TestTheNextLine(unittest.TestCase):
         got = ears.loop_turn(Mic((1.0, HIM), (12.0, 0), start=12.08), mock.Mock(get=dict), mock.Mock(line="", lines=[]), LevelVAD(), said=self.said())
         self.assertTrue(got)
         self.assertGreater(max(np.count_nonzero(clip > 0.4) for clip in self.clips), 1.9 * wake.RATE)
+        self.assertEqual(self.slacks[-1], ears.BARGE_SLACK)
+        self.assertEqual(ears.own_voice.call_args.args[2], ears.BARGE_SLACK)
         self.words = "Stop."
         self.sent.clear()
         self.assertTrue(ears.loop_turn(Mic((12.0, 0), start=12.08), mock.Mock(get=dict), mock.Mock(line="", lines=[]), LevelVAD(), said=self.said()))

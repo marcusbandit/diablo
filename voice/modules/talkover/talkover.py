@@ -137,18 +137,30 @@ class Watch:
         self.clip, self.first, self.began, self.spoken, self.quiet = [], 0, None, 0, 0
         self.asked, self.covered = 0.0, 0
 
-    def skip(self):
-        """A block that could not be cleaned: nothing before it counts."""
-        if self.hushed_at is None:
-            self.vad.reset()
-            self.rest = self.rest[:0]
-            self.pre.clear()
-            self.kept.clear()
-            self._listen()
+    def skip(self, stamp, block):
+        """A block that could not be cleaned: nothing before it counts. While he is hushed it is one of silence, so he
+        never waits on a mic that hears nothing."""
+        if self.hushed_at is not None:
+            return self.feed(stamp, np.zeros_like(block))
+        return self._forget()
+
+    def drop(self, why):
+        """Nothing said now is for him, as when the owner dictates: he goes on if he was hushed."""
+        due = self._go_on(why) if self.hushed_at is not None else None
+        self._forget()
+        return due
+
+    def _forget(self):
+        self.vad.reset()
+        self.rest = self.rest[:0]
+        self.pre.clear()
+        self.kept.clear()
+        self._listen()
 
     def feed(self, stamp, block):
+        """HUSH, GO_ON or CUT when this block brought one. After a CUT the rest of it waits for taken()."""
         if self.off:
-            return self.skip()
+            return self._forget()
         if self.wary is None:
             self.wary = stamp - self.lately.get("others", -WARY_S) < WARY_S
         self.rest = np.concatenate([self.rest, np.asarray(block, dtype=np.float32)])
@@ -160,6 +172,8 @@ class Watch:
             self.pre.append(chunk)
             self.kept.append((chunk, speech))
             due = (self._hushed(at, chunk, speech) if self.hushed_at is not None else self._listening(at, chunk, speech)) or due
+            if due == CUT:
+                break
         return due
 
     def _listening(self, at, chunk, speech):

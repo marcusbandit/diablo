@@ -896,7 +896,8 @@ one and makes the other. The shorter the talk, the lower the bar for the owner a
 - **In speech control** the same talk opens the next line, so nothing said during a reply is lost (#25). A bare "stop" over a reply
   stops the reply and leaves speech control on.
 - **Not while he talks to others**: on a call, with guests, dictating into another window, and in a practice talk or the tour the
-  name is needed. A block the canceller could not clean counts for nothing, so for the first 3 s after a start the name is needed too.
+  name is needed. A block the canceller could not clean counts for nothing, so for the first 3 s after a start the name is needed too. If
+  one of these begins just after he went quiet, he goes on.
 - Nothing of it leaves the box: the words come from the local Whisper, never from the hub's cloud fallback.
 
 `ears.talk_over` 1 turns it on (0, the default, leaves it to the name), and `ears.barge` 0 turns both off. Without the model or
