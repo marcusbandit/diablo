@@ -82,7 +82,7 @@ const namesDir = realNames ? (await import("node:fs")).mkdtempSync(`${(await imp
 const python = process.env.DIABLO_PYTHON ?? `${repo}.venv-voice/bin/python`;
 const NAME_PY = [
   "import asyncio, json, sys",
-  "from hub import hooknames",
+  "from hub.parts.phone import hooknames",
   "b = json.load(sys.stdin)",
   "print(json.dumps(asyncio.run(hooknames.name_app(b['package'], b.get('label'), b['hooks']))) if b.get('hooks') is not None else json.dumps({'apps': hooknames.names()}))",
 ].join("\n");

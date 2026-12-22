@@ -18,7 +18,6 @@ from hub import db, deskbox, needs, parts
 from hub.parts.t3 import watch
 from hub.parts.meals import creatinefill
 from hub.parts.reminders import duereminders, ledger, reminderfit
-from hub.parts.fleetview import fleetview
 from hub.parts.selftest import selftest
 from hub.parts.meals import deficit, goals, mealdays, meals, mealsync
 from hub.parts.workout import workout
@@ -103,7 +102,6 @@ class ApartTests(unittest.TestCase):
 
     def test_the_rest_of_them(self):
         self.without("phone", "t3", "autoship", "selftest", "desktop", "reminders", "accent")
-        self.assertIsNone(fleetview._trip_line())
         self.assertEqual(selftest.check_t3(["deskbox"]), [])
         self.assertEqual(selftest.check_ci(), [])
         self.assertIn("deskbox", selftest.fix_prompt({"what": "It is down", "host": "deskbox", "key": "x"}))

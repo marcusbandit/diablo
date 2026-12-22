@@ -159,6 +159,24 @@ class TestListing(Case):
         artifacts.change(old["id"], pinned=True, now=5.0)
         self.assertEqual([row["title"] for row in artifacts.listing()], ["Old", "New"])
 
+    def test_a_mark_moves_none_and_a_new_version_does(self):
+        old, new = self.make("Old", now=10.0), self.make("New", now=20.0)
+        artifacts.change(old["id"], pinned=True, now=30.0)
+        artifacts.change(old["id"], pinned=False, title="Older", now=40.0)
+        self.assertEqual([(row["title"], row["written"]) for row in artifacts.listing()], [("New", 20.0), ("Older", 10.0)])
+        artifacts.update(old["id"], 1, content="again", now=50.0)
+        self.assertEqual([row["written"] for row in artifacts.listing()], [50.0, 20.0])
+        for one, at in ((old, 70.0), (new, 60.0)):
+            artifacts.change(one["id"], deleted=True, now=at)
+        self.assertEqual([row["title"] for row in artifacts.listing(deleted=True)], ["Older", "New"])
+
+    def test_one_kind_and_a_limit_that_says_so(self):
+        for n in range(3):
+            self.make(f"Page {n}", kind="markdown", now=10.0 + n)
+        self.make("Code", kind="code", now=5.0)
+        self.assertEqual([row["title"] for row in artifacts.listing(kind="code")], ["Code"])
+        self.assertEqual([row["title"] for row in artifacts.listing(limit=2)], ["Page 2", "Page 1"])
+
     def test_every_word_must_be_in_the_title_or_the_newest_content(self):
         made = self.make("Læseliste", "Bøger om havet, 100%")
         for query in ("laeseliste", "BØGER læse", "100%", ""):
@@ -306,6 +324,8 @@ class TestRoutes(Case):
     def test_reading_listing_and_changing(self):
         made = self.make()
         rows = self.client.get("/v1/artifacts?q=socks", headers=HEADERS).json()["artifacts"]
+        self.make("Another", now=1.0)
+        self.assertEqual([self.client.get(f"/v1/artifacts?limit={n}", headers=HEADERS).json()["more"] for n in (1, 2)], [True, False])
         self.assertEqual([row["id"] for row in rows], [made["id"]])
         done = self.client.patch(f"/v1/artifacts/{made['id']}", headers=HEADERS, json={"title": "Bag", "pinned": True})
         self.assertEqual((done.json()["title"], done.json()["pinned"]), ("Bag", True))
@@ -401,10 +421,12 @@ class TestStandby(Case):
         self.assertEqual(numbers[kept["id"]], {1: 1, 2: 3, 3: 4, 4: 5})
         self.assertEqual(self.contents(kept["id"]), ["one", "home", "away A", "away B", "away A"])
         self.assertEqual(artifacts.get(kept["id"])["versions"][0]["restored"], 3)
-        said = [{"id": 1, "meta": {"objects": [{**artifacts.block(kept), "n": 2, "version": "v2"}, {"kind": "code"}]}}, {"id": 2, "meta": None}]
+        said = [{"id": 1, "meta": {"objects": [{**artifacts.block(kept), "n": 2, "version": "v2"}, {"kind": "code"}]}}, {"id": 2, "meta": None},
+                {"id": 3, "meta": {"about": {"id": kept["id"], "title": "x", "version": 2}}}, {"id": 4, "meta": {"about": {"id": "gone", "version": 2}}}]
         moved = artifacts.renumbered(said, numbers)
         self.assertEqual([(o.get("n"), o.get("version")) for o in moved[0]["meta"]["objects"]], [(3, "v3"), (None, None)])
         self.assertEqual(moved[1], said[1])
+        self.assertEqual([m["meta"]["about"]["version"] for m in moved[2:]], [3, 2])
 
     def test_each_mark_keeps_its_newest_change(self):
         one, two = self.make("One", now=10.0), self.make("Two", now=11.0)

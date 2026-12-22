@@ -86,10 +86,16 @@ way out it tries has to work in a frame without the sandbox, or the test fails. 
 
 ## In the web app
 
-`web/src/views/artifacts/` holds the viewer. `lib/openArtifact.ts` says which artifact is open and at which version, so a card
-in a reply, a list or the palette opens one the same way. It stands beside the chat, over it on a narrow window, and alone in
-a window of its own at `#/artifact/<id>`, or `#/artifact/<id>/<version>` for an old one. A reply that comes in with a new artifact opens it once, and never over one he
-opened himself. A viewer on the newest version follows new ones, and one on an old version stays there.
+`web/src/views/artifacts/` holds the viewer. `lib/openArtifact.ts` says which artifact is open and at which version, so
+a card in a reply, a list or the palette opens one the same way. It stands beside the chat, over it on a narrow window,
+and alone in a window of its own at `#/artifact/<id>`, or `#/artifact/<id>/<version>` for an old one, with the section
+its lines go to behind that (`#/artifact/<id>/newest/<section>`). A reply that comes in with a new artifact opens it
+once, and never over one he opened himself. A viewer on the newest version follows new ones, and one on an old version
+stays there.
+
+The Artifacts room at `#/artifacts` lists them all, pinned ones first and then by when the newest version came. Its
+search, kind and deleted filter are in the address (`#/artifacts?q=&kind=&deleted=1`), so going back finds the same
+list. Where no conversation is beside it, the viewer shows Diablo's answer itself.
 
 ## The brain's side
 
@@ -101,6 +107,12 @@ to the database.
 An artifact a turn made, changed or showed goes with its reply as an `artifact` block (docs/api.md, Block kinds). Its
 `title`, `version` and `facts` are the fields the older build card has, so an app that knows nothing about artifacts still
 draws a card.
+
+A line he writes in the viewer goes to the chat with `artifact` on it (docs/api.md, Chat). The brain gets the artifact's id,
+version and content, the part he marked and the error the page threw. All of that is quoted to it as data, because a page can
+say what it likes in an error.
+On a desk that is locked or live to viewers the brain gets none of it. When he has a line answered again or edits it, the
+brain starts from the version he was looking at, not from what the withdrawn answer made.
 
 On a turn from the locked desk only `artifact_create` runs. In streamer mode the reading tools are refused at the desk.
 

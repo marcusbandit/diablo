@@ -1867,7 +1867,7 @@ class Unjoined(Exception):
 async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=None, machine=False, message_id=None,
                thread_hint=None, desktop=None, on_say=None, on_brain=None, arrived=None, persona=None, intro_gate=None,
                answers=None, shown_origin="", line=None, unsaid=None, on_cover=None, continues=None, on_text=None,
-               typed=None, joins=None, pick=None):
+               typed=None, joins=None, pick=None, needs=()):
     """shown_origin: the origin as the brain reads it, when it says more than the one the rules read
     (hub/origin.py, bracket). answers: the line answers a question (an ask_user pick, or an
     answerwindow.Asked for a line heard in the window the ears reopen after a question asked aloud).
@@ -1879,6 +1879,8 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     unsaid this is the rest of it, and of no other line: no quick path, and never a turn beside it.
     typed: the followup.Line of a typed turn, which is never registered there, so no spoken line finds it.
     pick: the (model, effort) set for this work (pick_tier).
+    needs: packs the line needs because of where he wrote it, such as beside an open artifact. "Make it blue" there is
+    no light command, so it runs no quick path either.
     joins: that of the reply he wants this typed one added to. The line has no turn of its own then: Unjoined
     is raised when that reply does not take it."""
     if joins is not None and (typed is None or backend() != "claude"):
@@ -1890,7 +1892,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     if carries_on:
         earlier = went_from
         unsaid = unsaid if unsaid is None else went_unsaid
-    quiet = carries_on or joins is not None or bool(answers) and getattr(answers, "quiet", True)
+    quiet = carries_on or joins is not None or bool(needs) or bool(answers) and getattr(answers, "quiet", True)
     if line is not None and (unsaid or followup.others(line)):
         # The ears say no quick line while another answer is on its way, so none is written: noted as
         # said, it would be missing from the answer.
@@ -1945,6 +1947,9 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         decision = pick_tier(conv, text, images, origin, answer,
                              event=event, needs_context=needs_context,
                              machine=machine, **({"pick": pick} if pick else {}))
+        if needs and not pick and decision is not None and route.rank(decision.tier) < route.rank("standard"):
+            decision.tier = "standard"
+            decision.model, decision.effort = route.model_effort("standard")
         if needs_context:
             notes = [CONTEXT_NOTE] + list(notes or [])
         tour = None if machine else parts.ask("tour", conv, text)
@@ -2033,6 +2038,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         needed = await asyncio.to_thread(packs.forced, text, machine, noted=[note.about for note in noted if note.about],
                                          handoff=bool(decision is not None and decision.handoff and not tour))
         needed += packs.picked(answer)
+        needed = list(dict.fromkeys(needed + [name for name in needs if name in packs.index()]))
         own = personas.brain_key(conv, persona)
         if quiet:
             needed = list(dict.fromkeys(needed + last_needed[own]))

@@ -46,7 +46,7 @@ function cover(pane: Element, until: Element | null): () => void {
 }
 
 /** The room he is in, and beside it the artifact that is open. Going to another room closes it. */
-export function BesideChat({ place, children }: { place: string; children: ReactNode }) {
+export function BesideChat({ place, section, chat, children }: { place: string; section: string; chat: boolean; children: ReactNode }) {
   const open = useOpenArtifact();
   const [full, setFull] = useState(false);
   const [width, setWidth] = useState(readWidth);
@@ -77,6 +77,17 @@ export function BesideChat({ place, children }: { place: string; children: React
       if (back instanceof HTMLElement && back.isConnected && (!document.activeElement || document.activeElement === document.body)) back.focus({ preventScroll: true });
     };
   }, [isOpen]);
+
+  // Where the viewer covers the room, the browser's back closes it and stays in the room.
+  useEffect(() => {
+    if (!isOpen || beside) return;
+    window.history.pushState({ artifact: true }, "");
+    window.addEventListener("popstate", closeArtifact);
+    return () => {
+      window.removeEventListener("popstate", closeArtifact);
+      if (window.history.state?.artifact) window.history.back();
+    };
+  }, [isOpen, beside]);
 
   const leave = useCallback(() => {
     if (full) setFull(false);
@@ -130,7 +141,7 @@ export function BesideChat({ place, children }: { place: string; children: React
             onKeyDown={onKey}
           />
           <aside className={`artpane ${full ? "full" : ""}`} aria-label={W.viewer} ref={pane} tabIndex={-1}>
-            <Viewer key={open.id} id={open.id} version={open.version} ask={open} full={full} onFull={() => setFull((f) => !f)} onEscape={leave} onClose={closeArtifact} />
+            <Viewer key={open.id} id={open.id} version={open.version} ask={open} section={section} chat={chat} full={full} onFull={() => setFull((f) => !f)} onEscape={leave} onClose={closeArtifact} />
           </aside>
         </>
       ) : null}
@@ -139,10 +150,10 @@ export function BesideChat({ place, children }: { place: string; children: React
 }
 
 /** An artifact in a window of its own. */
-export function ArtifactAlone({ id, version, onLeave }: { id: string; version: number | null; onLeave: () => void }) {
+export function ArtifactAlone({ id, version, section, onLeave }: { id: string; version: number | null; section: string; onLeave: () => void }) {
   return (
     <main className="artalone">
-      <Viewer id={id} version={version} alone onClose={() => (window.opener ? window.close() : onLeave())} />
+      <Viewer id={id} version={version} section={section} alone onClose={() => (window.opener ? window.close() : onLeave())} />
     </main>
   );
 }

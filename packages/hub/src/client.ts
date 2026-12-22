@@ -1,6 +1,6 @@
 import type { ComingTimes, NewSchedule, Schedule, ScheduleChange, ScheduleList, ScheduleRun, WholeRun } from "./schedules";
 import { sseParser } from "./sse";
-import type { Artifact, ArtifactHead, ArtifactListed } from "./artifacts";
+import type { Artifact, ArtifactAbout, ArtifactHead, ArtifactListed } from "./artifacts";
 import type { BrainChoices, BrainPart, BrainPatch, FallbackCase, Fallbacks, KeyRow, ModelInfo, SettingRow, SettingsInfo } from "./settings";
 import type {
   Block,
@@ -246,7 +246,7 @@ export class Hub {
     text: string,
     clientId: string,
     source: string,
-    extra: { edits?: number; regenerates?: number; reply_to?: number; attachments?: string[] } = {},
+    extra: { edits?: number; regenerates?: number; reply_to?: number; attachments?: string[]; artifact?: ArtifactAbout } = {},
   ): Promise<ChatReply> {
     const out = await this.request<{
       reply?: string;
@@ -266,10 +266,11 @@ export class Hub {
     };
   }
 
-  /** What Diablo made that is kept (docs/artifacts.md): pinned first, then the newest change. */
-  async artifacts(ask: { q?: string; deleted?: boolean } = {}): Promise<ArtifactListed[]> {
-    const q = new URLSearchParams({ q: ask.q ?? "", deleted: String(ask.deleted ?? false) });
-    return (await this.request<{ artifacts?: ArtifactListed[] }>("GET", `/v1/artifacts?${q}`)).artifacts ?? [];
+  /** What Diablo made that is kept (docs/artifacts.md): pinned first, then the one written last. */
+  async artifacts(ask: { q?: string; deleted?: boolean; kind?: string; limit?: number } = {}): Promise<{ artifacts: ArtifactListed[]; more: boolean }> {
+    const q = new URLSearchParams({ q: ask.q ?? "", deleted: String(ask.deleted ?? false), kind: ask.kind ?? "", limit: String(ask.limit ?? 500) });
+    const out = await this.request<{ artifacts?: ArtifactListed[]; more?: boolean }>("GET", `/v1/artifacts?${q}`);
+    return { artifacts: out.artifacts ?? [], more: out.more ?? false };
   }
 
   /** One artifact with the content of its newest version, or of the one asked for. */

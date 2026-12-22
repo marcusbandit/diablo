@@ -10,7 +10,7 @@ from unittest import mock
 from hub import athome, db, deskbox, questions, server, settings, snooze
 from hub.parts.desktop import checkins, proactive
 from hub.parts.reminders import duereminders
-from hub.parts.fleetview import fleetview
+from hub.parts.phone import status
 from hub.parts.reminders import reminders
 from tests import test_duereminders as due
 from tests.test_duereminders import CLIENT, HEADERS, NOON, SAID
@@ -60,7 +60,7 @@ class JudgeCase(Set):
 class LookCase(Set):
     def look(self, report, desk=False):
         athome._last.clear()
-        with mock.patch.object(fleetview, "ask_phone", return_value=(report, NOW)) as self.asked, \
+        with mock.patch.object(status, "ask_phone", return_value=(report, NOW)) as self.asked, \
                 mock.patch.object(checkins, "at_desk", return_value=desk) as self.desk:
             return athome.look(NOW)
 
@@ -78,12 +78,12 @@ class LookCase(Set):
         self.assertNotRegex(json.dumps(found["why"]) + " ".join(logs.output), r"\d\.\d")
 
     def test_one_answer_serves_several_due_together(self):
-        with mock.patch.object(fleetview, "ask_phone", return_value=(north(0, now=time.time()), 1.0)) as asked:
+        with mock.patch.object(status, "ask_phone", return_value=(north(0, now=time.time()), 1.0)) as asked:
             self.assertEqual([athome.look()["state"], athome.look()["state"]], ["home", "home"])
         asked.assert_called_once()
 
     def test_a_desk_that_cannot_be_read_is_not_home(self):
-        with mock.patch.object(fleetview, "ask_phone", return_value=(None, 0.0)), \
+        with mock.patch.object(status, "ask_phone", return_value=(None, 0.0)), \
                 mock.patch.object(checkins, "at_desk", side_effect=RuntimeError("no ssh")), self.assertLogs("hub.athome", "ERROR"):
             self.assertEqual(athome.look(NOW)["state"], "unknown")
 
@@ -114,11 +114,11 @@ class DeskCase(Set):
 class AskPhoneCase(unittest.TestCase):
     def test_a_phone_that_stays_silent_leaves_the_old_report(self):
         clock = {"now": 1000.0}
-        with mock.patch.object(fleetview.urllib.request, "urlopen"), \
-                mock.patch.object(fleetview.time, "time", side_effect=lambda: clock["now"]), \
-                mock.patch.object(fleetview.time, "sleep", side_effect=lambda s: clock.update(now=clock["now"] + s)), \
-                mock.patch.object(fleetview, "_stored_phone", return_value=({"old": 1}, 5.0)):
-            self.assertEqual(fleetview.ask_phone(15), ({"old": 1}, 5.0))
+        with mock.patch.object(status.urllib.request, "urlopen"), \
+                mock.patch.object(status.time, "time", side_effect=lambda: clock["now"]), \
+                mock.patch.object(status.time, "sleep", side_effect=lambda s: clock.update(now=clock["now"] + s)), \
+                mock.patch.object(status, "_stored_phone", return_value=({"old": 1}, 5.0)):
+            self.assertEqual(status.ask_phone(15), ({"old": 1}, 5.0))
         self.assertLessEqual(clock["now"] - 1000.0, 15.5)
 
 

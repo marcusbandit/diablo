@@ -405,6 +405,11 @@ A reply points at one earlier line, the way a chat app quotes one (hub/replies.p
   the other. It skips the quick paths (interviews, offers, new threads, workout cards) so the brain
   always sees the quote. The rolling window shows `replying to ...` on that turn, and
   `GET /v1/history` lines carry `reply_to`. 404 when the id is not a message in that section.
+- `"artifact": {"id", "version", "selection", "error", "line"}` says the line was written beside an open artifact
+  (docs/artifacts.md); all but `id` may be left out. The new line keeps `meta.about`: the id, `title`, `version` and
+  whatever of `selection`, `error` and `line` came. The brain reads what it is about, with the content when it is
+  short, and no quick path takes the line, so "make it blue" there turns no lamp blue. An answer again keeps it, and
+  so does an edit that sends none. 404 when the artifact is unknown or deleted.
 
 Sending both is a 400. Clients decide how to show superseded messages; the desktop app folds old
 replies into the new one as versions and greys out a withdrawn branch.
@@ -873,8 +878,10 @@ The standby hub does not mirror them and refuses uploads while it serves.
 Pages, documents, drawings, charts, tables and code Diablo made and the owner keeps (docs/artifacts.md). A summary is
 `{id, title, kind, lang, label, version, conv, persona, pinned, deleted, created, updated}`; `label` is what to call its kind.
 
-- `GET /v1/artifacts?q=&deleted=` answers `{"artifacts": [summary with size and snippet]}`, pinned ones first, then the
-  newest change first. Every word of `q` must be in the title or the newest content. `deleted=true` lists the deleted ones.
+- `GET /v1/artifacts?q=&deleted=&kind=&limit=` answers `{"artifacts": [summary with size, snippet and written],
+  "more"}`, pinned ones first, then the one written last first. `written` is when its newest version came, which a pin
+  or a new title leaves alone. `more` says the limit (500) cut the list. Every word of `q` must be in the title or the
+  newest content. `deleted=true` lists the deleted ones.
 - `GET /v1/artifacts/{id}?version=` is the summary with `content`, `shown` (the version the content is) and
   `versions`, newest first: `{version, note, by, restored, created, size}`. `by` is `diablo`, `milim` or
   `owner`, and `restored` is the version it put back.
