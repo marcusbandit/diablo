@@ -1080,8 +1080,8 @@ async def may_answer(question, origin):
 
 
 async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_work=None, on_persona=None, on_intro=None,
-                   on_cover=None):
-    """One chat turn. picking is (question, choices, words) for a tap on a question card: the answer is
+                   on_cover=None, written=None):
+    """One chat turn. written is when he wrote a line that waited in the queue. picking is (question, choices, words) for a tap on a question card: the answer is
     recorded only once the request is known to be good, and the turn carries it."""
     arrived = time.time()
     text = body.text.strip()
@@ -1157,7 +1157,7 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
                 raise HTTPException(status_code=problem.status, detail=problem.detail)
         out = await chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, on_intro=on_intro, on_cover=on_cover, arrived=arrived,
                               text=text, attached=attached, section=section, source=source, edited=edited,
-                              again=again, question=question, replied=replied)
+                              again=again, question=question, replied=replied, written=written)
         practised = out.get("backend") == practice.KIND and out.get("verdict") != "ended"
         return with_visuals(await practice_after(out, body, source, section))
     finally:
@@ -1201,7 +1201,7 @@ def folded_out(his, section, reply_id):
 
 @liveturns.closing
 async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona, *, arrived, text, attached,
-                    section, source, edited, again, question, replied=None, on_intro=None, on_cover=None):
+                    section, source, edited, again, question, replied=None, on_intro=None, on_cover=None, written=None):
     """The turn itself, once run_chat knows the request is good and holds its client id."""
     answering = None
     conv = sections.conv_for(section["id"])
@@ -1215,7 +1215,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     came = await line_origin(body, caller, source, attached)
     LINE_ORIGIN.set(came if question is None else None)
     plain_line = picking is None and question is None and edited is None and not attached and replied is None and conv == brains.MAIN \
-        and not body.continues and not body.caught
+        and not body.continues and not body.caught and written is None
     if plain_line or body.practice and picking is None and question is None and edited is None and replied is None:
         practised = await practice_turn(text, body, source, aloud)
         if practised is not None:
@@ -1240,10 +1240,10 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         if to is None or questions.theirs(proactive.pending_offer(), to):
             proactive.withdraw()
     if picking is None and question is None and edited is None and not attached and replied is None and not body.continues and not body.caught:
-        quick = await new_thread_turn(conv, text, body, caller, source, section, commands=not quiet, window=window or picked, to=to)
+        quick = await new_thread_turn(conv, text, body, caller, source, section, commands=not quiet, window=window or picked, to=to, answers=written is None)
         if quick is not None:
             return quick
-        carded = None if quiet else await workout_card_turn(conv, text, body, source, section, picked)
+        carded = None if quiet or written is not None else await workout_card_turn(conv, text, body, source, section, picked)
         if carded is not None:
             return carded
     left_open = None
@@ -1258,7 +1258,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
                                                    spoken=spoken_turn(source, body.persona), to=body.persona or (aloud.persona if aloud is not None else None) or picked,
                                                    about=(replied.get("text") if replied is not None else aloud.question if aloud is not None else "") or "",
                                                    unheard=await asyncio.to_thread(followup.unheard, body.unsaid, section["id"]) if body.unsaid else (),
-                                                   window=window or picked, called=to)
+                                                   window=window or picked, called=to, before=written)
         if found is not None and verdict.answers and await may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
             answering = await asyncio.to_thread(answering_mod.record, found, verdict, text, source)
         if found is not None and answering is None:
@@ -1294,6 +1294,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     back_line = origin_mod.reply_line(came)
     if back_line:
         notes = [back_line]
+    if written is not None:
+        notes = list(notes or []) + [lineup.waited_note(written)]
     if section["id"] != sections.MAIN_ID:
         origin, shown = f"{origin}, section {section['name']}", f"{shown}, section {section['name']}"
         notes = list(notes or []) + [sections.note_for(section)]
@@ -1890,14 +1892,17 @@ def proactive_change(body: ProactiveIn, _: dict = Depends(require_token)):
     return proactive.change(body.enabled, body.quiet_min, body.mail, body.mail_spoken, body.checkins, body.bedtime, body.asks)
 
 
-async def new_thread_turn(conv, text, body, caller, source, section, commands=True, window=None, to=None):
+async def new_thread_turn(conv, text, body, caller, source, section, commands=True, window=None, to=None, answers=True):
     """ "New thread [in X]", or an answer to the card that asked which project: carried out here with
     no brain turn (hub/newthread.py). None when the line is neither, or the desk is locked. commands
     false only takes an answer to the card: the line answers a question asked aloud. The card is from the
-    persona he said it to (to), so his answer finds it in their window."""
+    persona he said it to (to), so his answer finds it in their window. answers false takes none: the line
+    was written before the card was there."""
     host = voice_host(caller, body.host)
     plan = newthread.plan(text, body.desktop, body.context, host or devices.desk_host()) if commands else None
     found, rows, choices = None, None, None
+    if plan is None and not answers:
+        return None
     if plan is None:
         asked = questions.live(conv)
         found = asked[0] if asked and newthread.is_mine(asked[0]) and questions.theirs(asked[0], window) else None
@@ -3411,18 +3416,19 @@ async def stop_turn(body: StopIn, _: None = Depends(require_token)):
     section = sections.live(body.section.strip() or sections.MAIN_ID)
     if section is None:
         raise HTTPException(status_code=404, detail="no such section")
-    return {"stopped": await stop_in(section["id"], body.persona or None)}
+    return {"stopped": await lineup.stop(section["id"], body.persona or None, using=stop_in)}
 
 
-async def stop_in(section_id, persona=None):
+async def stop_in(section_id, persona=None, wanted=None):
+    """wanted() says whether what should be stopped still runs, asked again right before it is."""
     conv = sections.conv_for(section_id)
     await asyncio.to_thread(questions.take_back, conv, "stop")
-    return await brains.stop(conv, persona)
+    return await brains.stop(conv, persona) if wanted is None or wanted() else False
 
 
-async def run_queued(line, caller):
+async def run_queued(line, caller, written=None):
     """One line of the queue as a chat turn (hub/lineup.py)."""
-    await run_chat(ChatIn(**line), caller)
+    await run_chat(ChatIn(**line), caller, written=written)
 
 
 @app.post("/v1/brain/reset")

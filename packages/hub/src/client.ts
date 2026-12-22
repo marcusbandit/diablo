@@ -358,8 +358,8 @@ export class Hub {
   }
 
   /** Changes a line that has not started: its words, a hold while he edits it, or its place (before a
-   * line, or last for null). 409 once he is at it. */
-  async changeQueued(clientId: string, change: { text?: string; attachments?: string[]; held?: boolean; before?: string | null }): Promise<void> {
+   * line, or last for null). With now it goes next and what runs is stopped. 409 once he is at it. */
+  async changeQueued(clientId: string, change: { text?: string; attachments?: string[]; held?: boolean; before?: string | null; now?: boolean }): Promise<void> {
     await this.request("PUT", `/v1/queue/${encodeURIComponent(clientId)}`, change);
   }
 

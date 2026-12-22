@@ -5,7 +5,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from . import lineup, liveturns
+from . import lineup, liveturns, standby
 
 
 class LineIn(BaseModel):
@@ -33,6 +33,8 @@ class LineChange(BaseModel):
     held: Optional[bool] = None
     # The client id of the line it goes before, null for the last place. Left out, it stays where it is.
     before: Optional[str] = None
+    # The change is his last: the line goes next, and what runs now is stopped.
+    now: bool = False
 
 
 def router(require_token, for_desk):
@@ -51,7 +53,8 @@ def router(require_token, for_desk):
 
     @routes.get("/queue")
     async def queue(section: str = "", caller: dict = Depends(require_token)):
-        return for_desk(caller, {"lines": lineup.listing(section or None)})
+        # A standby holds a copy of lines that only the main hub runs.
+        return for_desk(caller, {"lines": [] if standby.is_standby() else lineup.listing(section or None)})
 
     @routes.post("/queue")
     async def send(body: LineIn, caller: dict = Depends(require_token)):
@@ -69,7 +72,8 @@ def router(require_token, for_desk):
     @routes.put("/queue/{client_id}")
     async def change(client_id: str, body: LineChange, caller: dict = Depends(require_token)):
         place = {"before": body.before} if "before" in body.model_fields_set else {}
-        return for_desk(caller, {"line": tried(lineup.change, client_id, body.text, body.held, body.attachments, **place)})
+        line = tried(lineup.change, client_id, body.text, None if body.now else body.held, body.attachments, **place)
+        return for_desk(caller, {"line": await sent_now(client_id) if body.now else line})
 
     @routes.delete("/queue/{client_id}")
     async def take_back(client_id: str, _: dict = Depends(require_token)):

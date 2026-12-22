@@ -1,4 +1,4 @@
-import { HubError, type Block, type HubEvent, type Message, type Pending as PendingAsk } from "@diablo/hub";
+import { HubError, type Hub, type Block, type HubEvent, type Message, type Pending as PendingAsk } from "@diablo/hub";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { asksIn } from "../../lib/asks";
 import { errorText, useHub, useHubEvents } from "../../lib/hub";
@@ -13,6 +13,16 @@ const OLDER = 40;
 export const SOURCE = "web";
 /** The hub answers a line itself but keeps no queue: the standby while the main one is away. */
 const NO_QUEUE = [404, 405, 503];
+
+/** Ends the reply he is writing, for such a hub: the line after it would wait for all of it. */
+async function stopFirst(hub: Hub, section: string) {
+  try {
+    if (!(await hub.stopTurn(section))) return;
+    for (let i = 0; i < 20 && (await hub.turns()).some((t) => t.section === section); i++) await new Promise((done) => setTimeout(done, 100));
+  } catch {
+    // The line still goes, after the reply.
+  }
+}
 
 /** One room's conversation: its messages, the lines on their way out and what waits for his answer. */
 export function useConversation(id: string) {
@@ -190,6 +200,7 @@ export function useConversation(id: string) {
           if (!kept) await refresh();
         } catch (e) {
           if (!(e instanceof HubError) || !NO_QUEUE.includes(e.status)) throw e;
+          if (first) await stopFirst(hub, id);
           await hub.chat(id, text, clientId, SOURCE, extra);
           await refresh();
         }

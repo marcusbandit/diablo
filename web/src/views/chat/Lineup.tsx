@@ -7,8 +7,11 @@ import { WORDS } from "./words";
 
 type Drag = { id: string; dy: number; to: number; from: number; height: number };
 
+/** A line on its way to the hub has nothing there to change yet. */
+export type Lined = QueuedLine & { leaving?: boolean };
+
 /** The lines he sent while Diablo works, over the composer until their turn comes. */
-export function Lineup({ lines, queue, editing, onEdit }: { lines: QueuedLine[]; queue: Queue; editing: string | null; onEdit: (line: QueuedLine) => void }) {
+export function Lineup({ lines, queue, editing, onEdit }: { lines: Lined[]; queue: Queue; editing: string | null; onEdit: (line: QueuedLine) => void }) {
   const list = useRef<HTMLOListElement>(null);
   const start = useRef({ y: 0, middles: [] as number[] });
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -65,7 +68,7 @@ export function Lineup({ lines, queue, editing, onEdit }: { lines: QueuedLine[];
                 className="grip"
                 title={WORDS.move}
                 aria-label={WORDS.move}
-                disabled={lines.length < 2}
+                disabled={lines.length < 2 || line.leaving}
                 onPointerDown={(e) => grab(e, line.client_id)}
                 onPointerMove={pull}
                 onPointerUp={letGo}
@@ -79,14 +82,14 @@ export function Lineup({ lines, queue, editing, onEdit }: { lines: QueuedLine[];
               </span>
               {held ? <span className="held">{WORDS.held}</span> : null}
               {line === first || held ? (
-                <button type="button" className="button small" onClick={() => queue.now(line.client_id)}>
+                <button type="button" className="button small" disabled={line.leaving} onClick={() => queue.now(line.client_id)}>
                   {WORDS.sendNow}
                 </button>
               ) : null}
-              <button type="button" className="msgact" title={WORDS.edit} aria-label={WORDS.edit} onClick={() => onEdit(line)}>
+              <button type="button" className="msgact" title={WORDS.edit} aria-label={WORDS.edit} disabled={line.leaving} onClick={() => onEdit(line)}>
                 <Icon name="edit" size={15} />
               </button>
-              <button type="button" className="msgact" title={WORDS.drop} aria-label={WORDS.drop} onClick={() => queue.remove(line.client_id)}>
+              <button type="button" className="msgact" title={WORDS.drop} aria-label={WORDS.drop} disabled={line.leaving} onClick={() => queue.remove(line.client_id)}>
                 <Icon name="close" size={15} />
               </button>
             </li>
