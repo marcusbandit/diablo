@@ -65,7 +65,7 @@ def _row_of(texts):
 def card_of(plan):
     """The card of one plan. The web app shows the same one before he puts something online there."""
     fields = [{"label": CARD["title"], "value": _short(plan["title"])}, {"label": CARD["address"], "value": plan["address"]},
-              {"label": CARD["version"], "value": CARD["instead"].format(new=plan["version"], old=plan["online"]) if plan["online"] else str(plan["version"])}]
+              {"label": CARD["version"], "value": CARD["instead"].format(new=plan["version"], old=plan["online"]) if plan["online"] not in (0, plan["version"]) else str(plan["version"])}]
     kinds = list(dict.fromkeys(LABELS[kind] for kind, _ in plan["personal"]))
     if kinds or not plan["read"]:
         fields.append({"label": CARD["personal"], "value": _row_of([*([] if plan["read"] else [CARD["unread"]]), *kinds])})

@@ -165,8 +165,9 @@ def shapes(page, words):
             hit = re.search(rf"(?<!\w){re.escape(name)}(?!\w)", text, re.I)
             if hit and not any(hit[0].lower() in had.lower() for had, kind in found.items() if kind == "name"):
                 found.setdefault(hit[0], "name")
-    for hit in SPOKEN.findall(words):
-        found.setdefault(" ".join(hit.split()), "phone")
+    for hit in map(" ".join, map(str.split, SPOKEN.findall(words))):
+        if not any(hit in had for had, kind in found.items() if kind == "phone"):
+            found[hit] = "phone"
     for kind, data in DATA.findall(page):
         if kind.lower().startswith("image/") and any(mark in _bytes(data)[:200_000] for mark in (b"Exif\0\0", b"eXIf", b"EXIF")):
             found.setdefault("", "photo")

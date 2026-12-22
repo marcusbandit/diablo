@@ -355,6 +355,7 @@ class What(Case):
                       f"Home network address: {AT_HOME}", f"User folder name: {FOLDER}", "ID, card or account number: 4111 1111 1111 1111", "Your name: alex example", "Personal: Sam Sample", "Photo that may include"):
             self.assertIn(words, seen["body"])
         self.assertNotIn("Not On The Page", seen["body"])
+        self.assertEqual(seen["body"].count("Phone number"), 1)
         self.assertIn("Phone number", next(field["value"] for field in seen["fields"] if field["label"] == "Looks personal"))
         self.call("GET", f"/v1/publish/pages/{made}")
         self.assertEqual(len(self.read), 1)
