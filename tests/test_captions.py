@@ -232,6 +232,14 @@ class TestReplyCard(StateDir):
         captions.went_on(at + 2.0)
         self.assertEqual([round(line["at"] - at, 1) for line in self.card()["said"]], [0.0, 2.0, 3.2])
 
+    def test_a_clip_without_words_leaves_the_lines_before_it_where_they_were(self):
+        at = time.time()
+        captions.heard(self.caption, at)
+        captions.heard(None, at + 3.0)
+        captions.held(at + 3.5)
+        captions.went_on(at + 5.0)
+        self.assertEqual(captions.words_heard(at + 3.0), ["Good evening, sir.", "The kettle is on."])
+
     def test_a_cut_while_held_leaves_only_what_was_heard_before_it_went_quiet(self):
         presence.show_reply("Good evening, sir. The kettle is on.", voiced=True)
         at = time.time()

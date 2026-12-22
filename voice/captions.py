@@ -245,6 +245,8 @@ def heard(caption, at):
     that is not the bound card's but is on a newer voiced card moves to that one: the other persona
     took over the answer, and her lines read along on her own card."""
     if not caption or not caption.get("text"):
+        with _lock:
+            _now.update(caption=None, card=None, held=None)
         return
     with _lock:
         _now.update(caption=caption, at=at, first=len(_heard["lines"]), card=None, held=None)

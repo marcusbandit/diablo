@@ -189,6 +189,20 @@ class TestOutputClock(unittest.TestCase):
         self.assertTrue(own.busy())
         self.assertFalse(clip.finished.is_set())
 
+    def test_the_gate_stays_shut_for_a_clip_held_before_its_first_sample(self):
+        own = ownsound.OwnSound(clock=self.clock)
+        self.output._own = own
+        self.output.prime(1000)
+        self.output.hold()
+        clip = self.output.play(np.full(3000, 0.5), 1000)
+        pull(self.output, 400)
+        self.clock.sleep(6.0)
+        self.output.go_on()
+        pull(self.output, 400)
+        self.clock.sleep(2.5)
+        self.assertTrue(own.busy())
+        self.assertFalse(clip.finished.is_set())
+
     def test_the_word_he_stopped_on_is_said_again_from_its_start(self):
         samples = np.full(3000, 0.5)
         samples[980:990] = 0.0
@@ -387,6 +401,38 @@ class TestSpeakerFollowsThePlaybackClock(unittest.TestCase):
                          [("playing", 5100.0), ("stopped", None), ("playing", 5101.5), ("stopped", None)])
         held.assert_called_once_with(5100.4)
         went_on.assert_called_once_with(5101.5)
+
+    def test_a_stream_that_dies_in_a_hold_still_ends_the_reply(self):
+        def play(samples, rate):
+            clip = playback.Clip(samples, rate)
+            clip.heard_at, clip.heard_wall, clip.held_wall = self.clock(), 5100.0, 5100.4
+            clip.started.set()
+            self.output.held = True
+            return clip
+
+        def wait(self_, timeout=None):
+            self.clock.sleep(timeout or 0.0)
+            return self_.is_set()
+
+        self.output.play, self.output.close = play, mock.Mock()
+        self.output.go_on = mock.Mock(side_effect=lambda *a: setattr(self.output, "held", False))
+        with mock.patch.object(tts.captions, "held"), mock.patch.object(threading.Event, "wait", wait):
+            self.speaker._speak([make_wav(1.0)], False)
+        self.output.go_on.assert_called_once()
+        self.output.close.assert_called_once()
+        self.assertAlmostEqual(self.clock() - 100.0, tts.HOLD_MOST_S + 2.0, delta=0.3)
+
+    def test_a_hold_left_over_from_the_reply_before_does_not_silence_the_next(self):
+        self.output.held = True
+        self.output.go_on = mock.Mock(side_effect=lambda *a: setattr(self.output, "held", False))
+        self.assertEqual(self.speaker._speak([make_wav(0.3)], False)[0], "done")
+        self.output.go_on.assert_called_once()
+
+    def test_nothing_is_held_once_the_reply_is_over(self):
+        self.output.hold = mock.Mock()
+        self.output.release = lambda: self.assertFalse(self.speaker.hush())
+        self.speaker._speak([make_wav(0.3)], False)
+        self.output.hold.assert_not_called()
 
     def test_a_broken_stream_falls_back_to_the_spawned_player(self):
         self.output.play = mock.Mock(side_effect=OSError("no device"))

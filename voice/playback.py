@@ -319,5 +319,7 @@ class Output:
                 late = at - clip.pos / clip.rate - clip.heard_at
                 clip.heard_at += late
                 clip.heard_wall = wall_at - clip.pos / clip.rate
-                self._own.extend(clip.sound, late)
+            else:
+                late = at - clip.held_at
+            self._own.extend(clip.sound, late)
         clip.held_at = clip.held_wall = clip.hushed = clip.back_to = None
