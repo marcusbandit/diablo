@@ -1,6 +1,7 @@
 {
   "name": "diablo-desktop",
   "productName": "Diablo",
+  "desktopName": "diablo-desktop.desktop",
   "version": "0.1.0",
   "private": true,
   "description": "Diablo for Mac, Windows and Linux: a window around the hub's web app",

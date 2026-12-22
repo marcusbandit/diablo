@@ -10,8 +10,8 @@ import { newer, newestAfter } from "../src/versions.ts";
 
 test("a shortcut needs a key and something held besides shift", () => {
   expect(readShortcut("Shift+Control+D")).toBe("Control+Shift+D");
-  expect(readShortcut("Alt+Space")).toBe("Alt+Space");
-  for (const bad of ["D", "Shift+D", "Control+", "Control", "Control+Control+D", "Hyper+D", "Control+Nope", 7, null, ""]) expect(readShortcut(bad)).toBeNull();
+  expect(readShortcut("Super+F9")).toBe("Super+F9");
+  for (const bad of ["D", "Shift+D", "Control+V", "Command+Q", "Command+Space", "Alt+Tab", "Shift+F5", "Control+", "Control", "Control+Control+D", "Hyper+D", "Control+Nope", 7, null, ""]) expect(readShortcut(bad)).toBeNull();
 });
 
 test("the keys the page reads off the keyboard are ones the app takes", () => {

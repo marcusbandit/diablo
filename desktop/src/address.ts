@@ -56,6 +56,16 @@ export async function askHub(at: string, get: typeof fetch, ms = 6000): Promise<
   }
 }
 
+/** Whether a hub answers there and has the web app to show. */
+export async function serves(at: string, get: typeof fetch): Promise<boolean> {
+  if (!(await askHub(at, get)).ok) return false;
+  try {
+    return (await get(at + APP_PATH, { method: "HEAD", cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(6000) })).ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function firstHub(tries: string[], get: typeof fetch): Promise<string | null> {
   const answers = tries.map((at) => askHub(at, get));
   for (const [i, answer] of answers.entries()) if ((await answer).ok) return tries[i]!;

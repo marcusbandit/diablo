@@ -1,13 +1,14 @@
 name: desktop
 
 # Diablo's window for Mac, Windows and Linux (desktop/, docs/desktop-app.md). Each system builds its own
-# installer, starts the packaged app against a fake hub and uses it. Runs only when desktop/ or what
-# it shares with the page changes. On main a version that is not out yet is published as the release
-# desktop-app-vX.Y.Z; a push that leaves the version alone stops after the check. Run by hand on main it does
-# the same, which is the way back after a failed release.
+# installer, starts the packaged app against a fake hub and uses it. Runs only when desktop/ or a file its
+# build reads changes; the installers are built only for the app's own files. On main a version that is not
+# out yet is published as the release desktop-app-vX.Y.Z; a push that leaves the version alone stops after
+# the check. Run by hand on main it does the same. The commit is tagged before the build and the tag taken
+# back when it fails, for the reason app-release.yml gives.
 on:
   pull_request:
-    paths: ["desktop/**", "web/src/lib/desktop.ts", "web/src/views/settings/DesktopSettings.tsx", "packages/hub/src/pair.ts", ".github/workflows/desktop.yml"]
+    paths: ["desktop/**", "web/src/lib/desktop.ts", "web/src/views/settings/DesktopSettings.tsx", "web/src/lib/tokens.ts", "web/src/styles/app.css", "web/src/styles/nod-shell.css", "web/public/icon.svg", "design/tokens.json", "packages/hub/src/pair.ts", ".github/workflows/desktop.yml"]
   push:
     branches: [main]
     paths: ["desktop/**"]
@@ -28,12 +29,16 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       build: ${{ steps.v.outputs.build }}
       publish: ${{ steps.v.outputs.publish }}
+      sha: ${{ steps.v.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name != 'pull_request' && github.ref || '' }}
+          fetch-depth: 2
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
         working-directory: desktop
-      - run: bun run typecheck && bun run test
+      - run: bun run typecheck && bun run test && bun run build && node ../scripts/check-architecture.mjs
         working-directory: desktop
       - name: version
         id: v
@@ -45,16 +50,34 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version '$version' in desktop/package.json is not X.Y.Z"; exit 1; }
           build=true; publish=false
           if [ "$GITHUB_REF" = refs/heads/main ]; then
-            if gh release view "desktop-app-v$version" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            released=$(gh release list -R "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --json tagName --jq '.[].tagName')
+            if grep -qxF "desktop-app-v$version" <<<"$released"; then
               echo "::notice::desktop-app-v$version is out already; raise the version in desktop/package.json to publish"
               [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || build=false
             else publish=true; fi
+          elif [ "$GITHUB_EVENT_NAME" = pull_request ] && ! git diff --name-only HEAD^1 HEAD | grep -E '^(desktop/|\.github/workflows/desktop\.yml$|web/src/lib/desktop\.ts$|web/src/views/settings/DesktopSettings\.tsx$|packages/hub/src/pair\.ts$)' >/dev/null; then
+            build=false
           fi
-          { echo "version=$version"; echo "build=$build"; echo "publish=$publish"; } | tee -a "$GITHUB_OUTPUT"
+          { echo "version=$version"; echo "build=$build"; echo "publish=$publish"; echo "sha=$(git rev-parse HEAD)"; } | tee -a "$GITHUB_OUTPUT"
+
+  tag:
+    needs: check
+    if: needs.check.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: desktop-app-v${{ needs.check.outputs.version }}
+    steps:
+      - run: |
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG" >/dev/null 2>&1 || true
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="${{ needs.check.outputs.sha }}" --silent
 
   app:
-    needs: check
-    if: needs.check.outputs.build == 'true'
+    needs: [check, tag]
+    if: ${{ !cancelled() && needs.check.outputs.build == 'true' && needs.tag.result != 'failure' }}
     strategy:
       fail-fast: false
       matrix:
@@ -69,6 +92,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.check.outputs.publish == 'true' && needs.check.outputs.sha || '' }}
       - uses: oven-sh/setup-bun@v2
       - uses: astral-sh/setup-uv@v6
       - uses: actions/setup-node@v4
@@ -92,6 +117,9 @@ jobs:
         run: bun install --frozen-lockfile && bun run pack
         env:
           CSC_FOR_PULL_REQUEST: "true"
+      - name: something to show notifications
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends dunst
       - name: use it
         working-directory: desktop
         run: |
@@ -119,29 +147,38 @@ jobs:
           compression-level: 0
 
   release:
-    needs: [check, app]
-    if: needs.check.outputs.publish == 'true'
+    needs: [check, tag, app]
+    if: ${{ always() && needs.tag.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: desktop-app-v${{ needs.check.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+        if: needs.app.result == 'success'
         with:
+          ref: ${{ needs.check.outputs.sha }}
           fetch-depth: 0
           filter: blob:none
       - uses: actions/download-artifact@v4
+        if: needs.app.result == 'success'
         with:
           pattern: desktop-*
           path: files
       - name: publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.check.outputs.version }}
+        if: needs.app.result == 'success'
         run: |
           set -euo pipefail
-          last=$(git tag -l 'desktop-app-v*' | sort -V | tail -1)
+          last=$(git tag -l 'desktop-app-v*' | { grep -vxF "$TAG" || true; } | sort -V | tail -1)
           { cat desktop/RELEASE.md; [ -z "$last" ] || { printf '\n## What changed\n\n'; git log --format='- %s' "$last..HEAD" -- desktop; }; } > notes.md
           mapfile -t files < <(find files -type f ! -path '*-pictures/*')
-          gh release create "desktop-app-v$VERSION" "${files[@]}" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
-            --title "Diablo $VERSION for Mac, Windows and Linux" --notes-file notes.md
+          gh release create "$TAG" "${files[@]}" -R "$GITHUB_REPOSITORY" --verify-tag --latest=false \
+            --title "Diablo ${TAG#desktop-app-v} for Mac, Windows and Linux" --notes-file notes.md
+      - name: take the tag back
+        if: ${{ failure() || cancelled() || needs.app.result != 'success' }}
+        run: |
+          gh release delete "$TAG" -R "$GITHUB_REPOSITORY" --yes >/dev/null 2>&1 || true
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG"

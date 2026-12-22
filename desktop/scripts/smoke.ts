@@ -55,6 +55,33 @@ const out = async (cmd: string[]) => {
   return (await new Response(p.stdout).text()) + (await new Response(p.stderr).text());
 };
 
+/** The page without Playwright, which tells every page it drives that it is in front. */
+async function plain() {
+  const pages = (await (await fetch(`http://127.0.0.1:${DEBUG}/json`)).json()) as { type: string; url: string; webSocketDebuggerUrl: string }[];
+  const ws = new WebSocket(pages.find((t) => t.type === "page" && t.url.startsWith(HUB))!.webSocketDebuggerUrl);
+  await new Promise((open, fail) => ((ws.onopen = open), (ws.onerror = fail)));
+  const waiting = new Map<number, (answer: { result?: Record<string, never>; error?: { message: string } }) => void>();
+  ws.onmessage = (m) => {
+    const answer = JSON.parse(String(m.data));
+    waiting.get(answer.id)?.(answer);
+    waiting.delete(answer.id);
+  };
+  let id = 0;
+  const send = (method: string, params: object) =>
+    new Promise<Record<string, never>>((done, fail) => {
+      waiting.set(++id, ({ result, error }) => (error ? fail(new Error(error.message)) : done(result ?? {})));
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+  return {
+    evaluate: async <T>(run: () => T): Promise<Awaited<T>> => {
+      const got = (await send("Runtime.evaluate", { expression: `(${run})()`, awaitPromise: true, returnByValue: true })) as unknown as { result: { value: Awaited<T> }; exceptionDetails?: { text: string } };
+      if (got.exceptionDetails) throw new Error(got.exceptionDetails.text);
+      return got.result.value;
+    },
+    shot: async (name: string) => void (await Bun.write(join(SHOTS, `${name}.png`), Buffer.from((await send("Page.captureScreenshot", {}) as unknown as { data: string }).data, "base64"))),
+  };
+}
+
 /** What a click on the window's own close button does. */
 async function closeWindow(): Promise<void> {
   if (process.platform === "win32") await out(["taskkill", "/IM", "Diablo.exe"]);
@@ -62,17 +89,18 @@ async function closeWindow(): Promise<void> {
   else console.log(await out(["uv", "run", "-q", "--no-project", "--with", "python-xlib", join(import.meta.dir, "x11-close.py")]));
 }
 
-/** The hub is written for Linux. On Windows its file locks do nothing, and it goes without uvloop. */
+/** The hub is written for Linux. On Windows its file locks do nothing, it goes without uvloop and brings the time zones along. */
 let needs = join(REPO, "requirements.txt");
 const env = { ...process.env };
 if (process.platform === "win32") {
   const lines = readFileSync(needs, "utf8").split(/\r?\n/);
   needs = join(data, "requirements.txt");
-  writeFileSync(needs, lines.filter((l) => l !== "uvloop").join("\n"));
+  writeFileSync(needs, [...lines.filter((l) => l !== "uvloop"), "tzdata"].join("\n"));
   writeFileSync(join(data, "fcntl.py"), "LOCK_SH, LOCK_EX, LOCK_NB, LOCK_UN = 1, 2, 4, 8\ndef flock(*_): pass\ndef lockf(*_): pass\n");
   Object.assign(env, { PYTHONPATH: data, PYTHONUTF8: "1" });
 }
-const hub = Bun.spawn(["uv", "run", "-q", "--python", "3.12", "--no-project", "--with-requirements", needs, "web/dev/fakehub.py", "--host", "0.0.0.0", "--port", String(PORT), "--pace", "0.3", "--data", join(data, "hub")], { cwd: REPO, env, stdout: "ignore", stderr: Bun.file(join(SHOTS, "hub.log")) });
+const startHub = () => Bun.spawn(["uv", "run", "-q", "--python", "3.12", "--no-project", "--with-requirements", needs, "web/dev/fakehub.py", "--host", "0.0.0.0", "--port", String(PORT), "--pace", "0.3", "--data", join(data, "hub")], { cwd: REPO, env, stdout: "ignore", stderr: Bun.file(join(SHOTS, "hub.log")) });
+let hub = startHub();
 start();
 try {
   await until("the fake hub", () => fetch(`${HUB}/v1/health`).then((r) => r.ok), 90_000);
@@ -113,6 +141,7 @@ try {
   check("the page has six calls", (await p.evaluate(() => Object.keys((window as never as { diabloDesktop: object }).diabloDesktop).sort().join())) === "change,leave,read,show,update,watch");
   check("and nothing of Node", await p.evaluate(() => !("require" in window) && !("process" in window) && !("ipcRenderer" in window)));
   check("a shortcut that would take a plain letter is refused", (await bridge((d) => d.change({ shortcut: "D" }))).shortcut === "Control+Shift+D");
+  check("nor one that belongs to every program", (await bridge((d) => d.change({ shortcut: "Control+V" }))).shortcut === "Control+Shift+D");
   check("another shortcut is taken", (await bridge((d) => d.change({ shortcut: "Control+Alt+F9" }))).shortcut === "Control+Alt+F9");
 
   await p.evaluate(() => (location.hash = "#/settings/app"));
@@ -156,29 +185,38 @@ try {
       }
     };
   });
-  /** Playwright tells every page it is in front. Here the page has to know when it is not. */
-  await (await p.context().newCDPSession(p)).send("Emulation.setFocusEmulationEnabled", { enabled: false });
+  await browser!.close();
+  browser = null;
+  const q = await plain();
   await closeWindow();
-  await until("the window to hide", () => p.evaluate(() => document.visibilityState === "hidden"));
-  check("closing the window keeps the page running", await p.evaluate(() => !!document.querySelector(".linkdot.live")));
+  await until("the window to hide", () => q.evaluate(() => document.visibilityState === "hidden"));
+  check("closing the window keeps the page running", await q.evaluate(() => !!document.querySelector(".linkdot.live")));
   await hubCall("/v1/chat", { text: "hello", source: "web", section: "diablo", client_id: crypto.randomUUID() });
   type Told = { seen: { title: string; shown: string }[] };
-  const told = await until("a notification", () => p.evaluate(() => (window as never as Told).seen[0]), 60_000);
+  const told = await until("a notification", () => q.evaluate(() => (window as never as Told).seen[0]), 60_000);
   await Bun.sleep(2500);
   check(`a reply is a notification: ${told.title}`, /replied/.test(told.title));
-  const shown = await p.evaluate(() => (window as never as Told).seen[0].shown);
+  const shown = await q.evaluate(() => (window as never as Told).seen[0].shown);
   check(`the system took it: ${shown}`, shown === "shown");
-  await p.evaluate(() => (window as never as { last: Notification }).last.dispatchEvent(new Event("click")));
-  await until("the window to come back", () => p.evaluate(() => document.visibilityState === "visible"));
-  check("a click on it opens the right place", /#\/s\//.test(await until("the place", () => p.evaluate(() => /#\/s\//.test(location.hash) && location.hash))));
+  await q.evaluate(() => (window as never as { last: Notification }).last.dispatchEvent(new Event("click")));
+  await until("the window to come back", () => q.evaluate(() => document.visibilityState === "visible"));
+  check("a click on it opens the right place", /#\/s\//.test(await until("the place", () => q.evaluate(() => /#\/s\//.test(location.hash) && location.hash))));
   await Bun.sleep(700);
-  await shot(p, "5-notified");
+  await q.shot("5-notified");
 
   await closeWindow();
-  await until("the window to hide again", () => p.evaluate(() => document.visibilityState === "hidden"));
+  await until("the window to hide again", () => q.evaluate(() => document.visibilityState === "hidden"));
   const second = start();
-  await until("the window to come back", () => p.evaluate(() => document.visibilityState === "visible"));
+  await until("the window to come back", () => q.evaluate(() => document.visibilityState === "visible"));
   check("starting it again brings the window up", (await second.exited) === 0);
+
+  hub.kill();
+  await hub.exited;
+  await q.evaluate(() => void setTimeout(() => location.reload(), 100));
+  const at = (url: string) => fetch(`http://127.0.0.1:${DEBUG}/json`).then(async (r) => ((await r.json()) as { url: string }[]).some((t) => t.url.startsWith(url)));
+  check("a hub that is away is said to be", await until("the page that says so", () => at("diablo-app:"), 40_000));
+  hub = startHub();
+  check("and the page comes back with it", await until("the hub's page", () => at(HUB), 60_000));
 } catch (e) {
   check(String(e), false);
   for (const p of (browser as Browser | null)?.contexts().flatMap((c) => c.pages()) ?? []) await shot(p, "failed");

@@ -1,5 +1,6 @@
 import { app, net, shell } from "electron";
 import { AppImageUpdater, NsisUpdater } from "electron-updater";
+import { keepLoginEntry } from "./login.ts";
 import type { Update } from "./calls.ts";
 import { newestAfter, releaseFiles, releasePage } from "./versions.ts";
 
@@ -30,7 +31,7 @@ export class Updates {
     this.#set(true);
     try {
       const version = await newestAfter(app.getVersion(), DIABLO_REPO, net.fetch as typeof fetch);
-      if (version && this.found?.version !== version) {
+      if (version) {
         this.found = { version, ready: false };
         await this.#fetch(version).catch((e: unknown) => console.error("update", e));
       }
@@ -44,14 +45,26 @@ export class Updates {
   async #fetch(version: string): Promise<void> {
     const own = process.platform === "win32" ? NsisUpdater : process.env.APPIMAGE ? AppImageUpdater : null;
     if (!own || !app.isPackaged) return;
-    const updater = (this.#updater ??= new own({ provider: "generic", url: releaseFiles(DIABLO_REPO, version) }));
+    const updater = (this.#updater ??= this.#make(own, version));
     updater.setFeedURL({ provider: "generic", url: releaseFiles(DIABLO_REPO, version) });
     updater.logger = null;
+    updater.autoInstallOnAppQuit = true;
     updater.autoDownload = false;
     const result = await updater.checkForUpdates();
     if (result?.updateInfo.version !== version) return;
     await updater.downloadUpdate();
     this.found = { version, ready: true };
+  }
+
+  #make(own: typeof NsisUpdater | typeof AppImageUpdater, version: string): NsisUpdater | AppImageUpdater {
+    const updater = new own({ provider: "generic", url: releaseFiles(DIABLO_REPO, version) });
+    updater.on("appimage-filename-updated", (file) => keepLoginEntry(file));
+    return updater;
+  }
+
+  /** The app starts again by itself for another reason, and must find its own file where it was. */
+  leaveForLater(): void {
+    if (this.#updater) this.#updater.autoInstallOnAppQuit = false;
   }
 
   /** Puts the version in that was found, or opens its page where the app cannot. */

@@ -13,12 +13,17 @@ export function startsAtLogin(): boolean {
   return app.getLoginItemSettings({ args }).openAtLogin;
 }
 
-export function startAtLogin(on: boolean): void {
+export function startAtLogin(on: boolean, file = process.env.APPIMAGE || process.execPath): void {
   if (process.platform !== "linux") return app.setLoginItemSettings({ openAtLogin: on, args });
   if (!on) return rmSync(entry(), { force: true });
-  const program = (process.env.APPIMAGE || process.execPath).replace(/(["`$\\])/g, "\\$1");
+  const program = file.replace(/(["`$\\])/g, "\\$1");
   mkdirSync(dirname(entry()), { recursive: true });
   writeFileSync(entry(), `[Desktop Entry]\nType=Application\nName=Diablo\nExec="${program}" ${HIDDEN}\nX-GNOME-Autostart-enabled=true\n`);
+}
+
+/** An AppImage has its version in its name, so after an update the entry has to name the new file. */
+export function keepLoginEntry(file?: string): void {
+  if (process.platform === "linux" && app.isPackaged && startsAtLogin()) startAtLogin(true, file);
 }
 
 /** The computer started the app, not him: it waits in the tray. */

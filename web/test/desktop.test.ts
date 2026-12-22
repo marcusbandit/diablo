@@ -11,17 +11,18 @@ test("the keys he presses are ones the app takes", () => {
   const all = [
     shortcutFrom(press("KeyD", "D", { ctrlKey: true, shiftKey: true }), false),
     shortcutFrom(press("KeyD", "∂", { altKey: true, metaKey: true }), true),
-    shortcutFrom(press("Space", " ", { altKey: true }), false),
+    shortcutFrom(press("Space", " ", { altKey: true, ctrlKey: true }), false),
     shortcutFrom(press("F9", "F9", { metaKey: true }), false),
-    shortcutFrom(press("ArrowUp", "ArrowUp", { ctrlKey: true }), false),
+    shortcutFrom(press("ArrowUp", "ArrowUp", { ctrlKey: true, shiftKey: true }), false),
   ];
-  expect(all).toEqual(["Control+Shift+D", "Command+Alt+D", "Alt+Space", "Super+F9", "Control+Up"]);
+  expect(all).toEqual(["Control+Shift+D", "Command+Alt+D", "Control+Alt+Space", "Super+F9", "Control+Shift+Up"]);
 });
 
 test("half a shortcut is not one yet", () => {
   expect(shortcutFrom(press("ControlLeft", "Control", { ctrlKey: true }), false)).toBeNull();
   expect(shortcutFrom(press("KeyD", "D", { shiftKey: true }), false)).toBeNull();
   expect(shortcutFrom(press("KeyD", "d"), false)).toBeNull();
+  expect(shortcutFrom(press("KeyV", "v", { ctrlKey: true }), false)).toBeNull();
 });
 
 test("each system writes them its own way", () => {

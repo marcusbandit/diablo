@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { askHub, firstHub, loopback, readAddress } from "../src/address.ts";
+import { askHub, firstHub, loopback, readAddress, serves } from "../src/address.ts";
 
 const answers = (by: Record<string, unknown>) => (async (url: string) => {
   const body = by[new URL(url).origin];
@@ -34,6 +34,13 @@ describe("whether a hub answers", () => {
     expect(await askHub("http://c", get)).toEqual({ ok: false, standby: false });
     expect(await askHub("http://d", get)).toEqual({ ok: true, standby: true });
     expect(await askHub("http://gone", get)).toEqual({ ok: false, standby: false });
+  });
+  test("a hub without the web app has nothing to show", async () => {
+    const health = JSON.stringify({ ok: true, role: "hub" });
+    const hub = (page: number) => ((url: string) => Promise.resolve(url.endsWith("/v1/health") ? new Response(health) : new Response(null, { status: page }))) as unknown as typeof fetch;
+    expect(await serves("http://a", hub(200))).toBe(true);
+    expect(await serves("http://a", hub(404))).toBe(false);
+    expect(await serves("http://a", answers({}))).toBe(false);
   });
   test("the best of those that answer", async () => {
     const get = answers({ "http://hubbox:8755": { ok: true, role: "hub" }, "http://hubbox": { ok: true, role: "hub" } });

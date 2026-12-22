@@ -23,7 +23,8 @@ Get it from the newest `desktop-app-v*` release. The steps for each system are i
   themselves, so on a Mac it opens the release page.
 
 What it keeps is one file, `diablo.json` in the app's own folder: the hub's address, the shortcut and
-where the window was. The pairing token stays in the browser part's storage, as in a browser.
+where the window was. The pairing token stays in the browser part's storage, as in a browser. Leaving a hub
+clears everything the browser part kept of it.
 
 ## What the page may do
 
@@ -33,7 +34,7 @@ The page comes from the hub, so it gets as little of the computer as it can work
 - The page runs in Electron's sandbox, with no Node and no Electron in it.
 - `window.diabloDesktop` has six calls: `read`, `change` (start at login and the shortcut), `show`,
   `update`, `leave` and `watch`. None of them takes a path, an address or a command. `change` refuses a shortcut
-  without a modifier key, since that would take a letter from every other program.
+  with less than two keys held down, F1 to F24 aside, since Control+V and its like belong to every other program.
 - Each call is checked in the main process: it has to come from the main window's top frame, from the
   paired hub's origin, under `/app/`. The screen that asks for the hub has three calls of its own, which
   the hub's page cannot reach. It is served from an address of its own, `diablo-app://`, so no page can read

@@ -1,11 +1,11 @@
 import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, protocol, screen, session, shell, systemPreferences, Tray, type IpcMainInvokeEvent, type MenuItemConstructorOptions, type WebContents } from "electron";
 import { readFile } from "node:fs/promises";
 import { extname, join } from "node:path";
-import { APP_PATH, askHub, firstHub, loopback, readAddress } from "./address.ts";
+import { APP_PATH, firstHub, loopback, readAddress, serves } from "./address.ts";
 import { CALLS, CHANGED, type ConnectNow, type DesktopState } from "./calls.ts";
 import { findHubs } from "./find.ts";
 import { doorFor, isPage, mayUse } from "./guard.ts";
-import { startAtLogin, startedQuietly, startsAtLogin } from "./login.ts";
+import { keepLoginEntry, startAtLogin, startedQuietly, startsAtLogin } from "./login.ts";
 import { readShortcut } from "./shortcut.ts";
 import { Store } from "./store.ts";
 import { Updates } from "./updates.ts";
@@ -100,7 +100,7 @@ function drawMenu(): void {
   const view: MenuItemConstructorOptions[] = [{ role: "reload" }, { type: "separator" }, { role: "resetZoom" }, { role: "zoomIn" }, { role: "zoomOut" }, { type: "separator" }, { role: "togglefullscreen" }];
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      ...(MAC ? [{ role: "appMenu" } as MenuItemConstructorOptions] : []),
+      ...(MAC ? [{ role: "appMenu" } as MenuItemConstructorOptions] : [{ label: W.name, submenu: [{ role: "quit", label: W.quit }] } as MenuItemConstructorOptions]),
       { label: W.edit, submenu: edit },
       { label: W.view, submenu: view },
       { role: "windowMenu", label: W.window },
@@ -118,12 +118,24 @@ function openHub(path = APP_PATH): void {
   void win?.loadURL(hub + path).catch(() => undefined);
 }
 
+function hubIsAway(): void {
+  openConnect();
+  waitForHub();
+}
+
+/** The first page of a window. A hub on a machine that is off takes minutes to fail, so it is asked first. */
+async function begin(path: string): Promise<void> {
+  const { hub } = store.kept;
+  if (!hub || (await serves(hub, get))) openHub(path);
+  else hubIsAway();
+}
+
 function waitForHub(): void {
   if (away) return;
   away = setInterval(async () => {
     const { hub } = store.kept;
     if (!hub || !win) return stopWaiting();
-    if ((await askHub(hub, get)).ok && away) {
+    if ((await serves(hub, get)) && away) {
       stopWaiting();
       openHub();
     }
@@ -135,14 +147,23 @@ function stopWaiting(): void {
   away = null;
 }
 
+/** Takes along everything the browser part kept of a hub: the pairing, what the page stored and its files. */
+async function forget(hub: string): Promise<void> {
+  await session.defaultSession.clearStorageData({ origin: hub });
+  await session.defaultSession.clearCache();
+}
+
 /** Goes to a hub for good. One on plain http is trusted from the start of the app, so then it starts again. */
-function goTo(hub: string, path: string): void {
+async function goTo(hub: string, path: string): Promise<void> {
   stopWaiting();
+  const was = store.kept.hub;
+  if (was && was !== hub) await forget(was);
   store.save({ hub });
   if (hub.startsWith("http:") && !loopback(hub) && hub !== trusted) {
     const args = process.argv.slice(1).filter((a) => !a.startsWith(OPEN) && a !== "--hidden");
     app.relaunch({ ...(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE } : {}), args: [...args, OPEN + path] });
     quitting = true;
+    updates.leaveForLater();
     app.quit();
   } else openHub(path);
 }
@@ -175,7 +196,15 @@ function makeWindow(visible: boolean): void {
     webPreferences: { ...SAFE, preload: join(OUT, "preload.cjs") },
   });
   if (store.kept.bounds?.maximized && visible) win.maximize();
-  if (visible) win.once("ready-to-show", show);
+  if (visible) {
+    const made = win;
+    const reveal = () => made === win && !made.isVisible() && show();
+    const late = setTimeout(reveal, 1200);
+    made.once("ready-to-show", () => {
+      clearTimeout(late);
+      reveal();
+    });
+  }
 
   const keep = () => win && !win.isMinimized() && store.save({ bounds: { ...win.getNormalBounds(), maximized: win.isMaximized() } });
   win.on("close", (e) => {
@@ -196,15 +225,17 @@ function makeWindow(visible: boolean): void {
   });
   win.webContents.on("did-fail-load", (_e, code, _text, url, top) => {
     if (!top || code === -3 || !store.kept.hub || !url.startsWith(store.kept.hub)) return;
-    openConnect();
-    waitForHub();
+    hubIsAway();
+  });
+  win.webContents.on("did-navigate", (_e, url, status) => {
+    if (status >= 400 && store.kept.hub && url.startsWith(`${store.kept.hub}/`)) hubIsAway();
   });
   win.webContents.on("render-process-gone", (_e, gone) => {
     if (gone.reason !== "clean-exit") setTimeout(() => openHub(), 1000);
   });
 
   const asked = process.argv.find((a) => a.startsWith(OPEN))?.slice(OPEN.length);
-  openHub(asked?.startsWith(APP_PATH) ? asked : APP_PATH);
+  void begin(asked?.startsWith(APP_PATH) ? asked : APP_PATH);
 }
 
 /** Keeps every page inside the hub's own address, and sends the rest to the browser. */
@@ -219,6 +250,7 @@ function guard(contents: WebContents): void {
   contents.on("will-navigate", (e) => leave(e, e.url));
   contents.on("will-redirect", (e) => e.isMainFrame && leave(e, e.url));
   contents.on("will-attach-webview", (e) => e.preventDefault());
+  contents.on("will-prevent-unload", (e) => e.preventDefault());
   contents.setWindowOpenHandler(({ url }) => {
     const door = doorFor(url, store.kept.hub);
     if (door === "browser") void shell.openExternal(url);
@@ -285,16 +317,19 @@ function answerPages(): void {
     const { hub } = store.kept;
     store.save({ hub: null });
     openConnect();
-    if (hub) await session.defaultSession.clearStorageData({ origin: hub });
+    if (hub) await forget(hub);
   });
   answer(CALLS.now, "connect", (): ConnectNow => ({ hub: store.kept.hub, words: Object.fromEntries(Object.entries(W).filter((w): w is [string, string] => typeof w[1] === "string")) }));
-  answer(CALLS.find, "connect", () => findHubs(get));
+  answer(CALLS.find, "connect", () => {
+    stopWaiting();
+    return findHubs(get);
+  });
   answer(CALLS.open, "connect", async (value) => {
     const asked = typeof value === "string" ? readAddress(value) : null;
     if (!asked) return { error: "unread" as const };
     const hub = await firstHub(asked.tries, get);
     if (!hub) return { error: "silent" as const };
-    goTo(hub, asked.path);
+    await goTo(hub, asked.path);
     return { error: null };
   });
 }
@@ -307,6 +342,10 @@ else {
   app.on("window-all-closed", () => undefined);
   app.on("will-quit", () => globalShortcut.unregisterAll());
   app.on("web-contents-created", (_e, contents) => guard(contents));
+  app.on("select-client-certificate", (e, _contents, _url, _list, pick) => {
+    e.preventDefault();
+    pick();
+  });
   void app.whenReady().then(() => {
     guardSession();
     serveOwnPage();
@@ -318,6 +357,7 @@ else {
     if (!MAC) tray.on("click", show);
     drawTray();
     holdShortcut();
+    keepLoginEntry();
     makeWindow(!startedQuietly());
     updates.start();
   });

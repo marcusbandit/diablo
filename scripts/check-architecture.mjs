@@ -14,7 +14,7 @@ const SKIP = new Set(['node_modules', 'dist', '.expo', 'android', 'ios', 'build'
 const SOURCE = /\.(?:[cm]?[jt]sx?)$/;
 
 function loadTypescript(root) {
-  for (const layer of ['web', 'app', 'packages/hub', 'phone', '.']) {
+  for (const layer of ['web', 'app', 'packages/hub', 'phone', 'desktop', '.']) {
     const manifest = join(root, layer, 'package.json');
     if (!existsSync(manifest)) continue;
     try {
