@@ -31,6 +31,8 @@ OPEN_CUE = re.compile(r"[ \t]*[\[<][^\]>\n]{0,40}[\]>]?\s*\Z")
 LOGIN_ERRORS = ("failed to authenticate", "oauth token expired", "oauth token has expired", "invalid bearer token")
 
 running: dict = {}
+# Called with nothing when a turn is over (hub/lineup.py).
+ended: list = []
 opened: contextvars.ContextVar = contextvars.ContextVar("opened", default=None)
 
 
@@ -161,13 +163,18 @@ class Writer:
 
 
 class Live:
-    def __init__(self, section, source, client_id=None, message=None, persona=None):
+    """quiet: a line added to another reply (hub/lineup.py, join), which is no turn of its own.
+    line: the followup.Line of a turn that writes its reply. joins: a waiting line can be added to its reply."""
+
+    def __init__(self, section, source, client_id=None, message=None, persona=None, quiet=False, line=None, joins=False):
         self.id = uuid.uuid4().hex[:12]
         self.where = {"kind": "turn", "section": section, "source": source, "turn": self.id}
         if client_id is not None:
             self.where["client_id"] = str(client_id)
         if persona is not None:
             self.where["persona"] = persona
+        if joins:
+            self.where["joins"] = True
         self.message = message
         self.since = time.time()
         self.state = "thinking"
@@ -177,10 +184,14 @@ class Live:
         self.n = 0
         self.over = False
         self.writer = None if source == "voice" else Writer(self)
-        running[self.id] = self
+        # The followup.Line of a turn that writes its reply.
+        self.line = line
+        self.quiet = quiet
         if opened.get() is not None:
             opened.get().append(self)
-        self._tell(state="thinking")
+        if not quiet:
+            running[self.id] = self
+            self._tell(state="thinking")
 
     def _tell(self, **what):
         self.n += 1
@@ -217,8 +228,13 @@ class Live:
         self.over = True
         if self.writer is not None:
             self.writer.cancel()
+        if self.line is not None:
+            self.line.stored(what.get("id"))
         running.pop(self.id, None)
-        self._tell(state=state, **what)
+        if not self.quiet:
+            self._tell(state=state, **what)
+        for look in ended:
+            look()
 
     def view(self):
         hidden = streamer.on()
