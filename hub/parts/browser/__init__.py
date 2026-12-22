@@ -1,4 +1,4 @@
-from ...part import Loop, Pack, Part, Screen, check, component
+from ...part import NUMBER, TEXT, Loop, Pack, Part, Row, Screen, check, component
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -33,6 +33,11 @@ PART = Part(
             text=".charter:pack",
             order=105,
         ),
+    ),
+    page=(
+        Row("browser.minutes", "himself", "Time in his browser for one answer", NUMBER, low=1, high=60, step=1, unit="min"),
+        Row("browser.only", "himself", "Only sites his browser opens", TEXT),
+        Row("browser.never", "himself", "Sites his browser never opens", TEXT),
     ),
     doc="docs/browser.md",
 )

@@ -29,4 +29,5 @@ export const WORDS = {
   stopped: "The browser is closed",
   recent: "Recent pages",
   none: "No pages yet",
+  did: "Done with your approval",
 };
