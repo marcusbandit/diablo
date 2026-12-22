@@ -6,7 +6,7 @@ skill, that any bot should be able to use".
 
 An agent posts an interview (POST /v1/interviews): who it is from, what it is about, the questions,
 and optionally a file on the desktop box to save the answers in and a T3 thread to tell when done.
-The loop (run) waits until he is free at his desk, the way new mail does (mailnews.desk), then hands
+The loop (run) waits until he is free at his desk, the way new mail does (deskbox.free), then hands
 the first question to the ears through voice.quiet say, so the question window opens after it. His
 next line in the main conversation, spoken or typed, is the answer: run_chat hands it to answer()
 before any brain sees it, and the reply says the next question with the window open again. Short

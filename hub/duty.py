@@ -67,4 +67,5 @@ def allowed(method, path):
         return True
     if now["state"] != "active":
         return False
-    return method in ("GET", "HEAD") or (method, path) in WRITABLE | parts.writable()
+    open_to = WRITABLE | parts.writable()
+    return method in ("GET", "HEAD") or (method, path) in open_to or any(way == "*" and path.startswith(under) for way, under in open_to)

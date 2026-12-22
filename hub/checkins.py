@@ -1500,8 +1500,8 @@ def creatine_answer(picked, now, path=None, minutes=None, again=None):
     minutes = minutes or cfg["creatine_remind_min"]
     reminded = bool((load(path).get("creatine") or {}).get("reminded"))
     made, said = None, ""
-    if picked == 1 and not reminded and set_again:
-        made, said = set_again(LINES["creatine_reminder"], minutes)
+    if picked == 1 and not reminded:
+        made, said = set_again(LINES["creatine_reminder"], minutes) if set_again else (None, "not set: this hub has no reminders")
         if made is None and said.startswith("not set"):
             logger.warning("creatine: the reminder was not set (%s); asking again myself", said)
     out = {}

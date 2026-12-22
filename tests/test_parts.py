@@ -28,7 +28,7 @@ LEFT = {
     "core imports a part": 28,
     "a part imports one it does not need": 0,
     "modules in an import cycle": 58,
-    "files outside their part": 89,
+    "files outside their part": 88,
     "tool names in the core": 32,
     "setting keys in the core": 20,
     "tables in the core": 0,

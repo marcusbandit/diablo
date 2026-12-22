@@ -51,6 +51,6 @@ conversation keeps every word.
   and Glob), in the MCP server, the api agent and a Claude PreToolUse hook. Diablo then offers to send it to his phone with notify.
 - The turn: a turn from the desk carries a `[streamer mode: ...]` line telling the brain he is live
   and what not to say.
-- Unasked speech: `proactive.desk_call` holds every say, tell and ask while the mode is on, and the
+- Unasked speech: `deskbox.call` holds every say, tell and ask while the mode is on, and the
   mail news, check-ins, due reminders and offers count it as a reason the desk is not free, so those
   reach his phone instead.
