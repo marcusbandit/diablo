@@ -82,3 +82,8 @@ shows up in the setup by itself.
 - Ship the hub to its box: `deploy/ship-hub.sh`, then the standby: `deploy/ship-standby.sh`
 
 Work is tracked as GitHub issues and lands through pull requests.
+
+## Licence
+
+[Apache License 2.0](LICENSE). The fonts, the 3D body model and the other parts that come from
+elsewhere keep their own licences, listed in [NOTICE](NOTICE).

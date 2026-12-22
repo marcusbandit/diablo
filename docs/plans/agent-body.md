@@ -51,7 +51,7 @@ The order of work is thirteen steps, each shipping with the owner's setup unchan
 eight change nothing the owner sees on the `claude` backend.
 
 The owner decides which brains come first, whether ACP is the main seam, what Claude-only features
-do on other brains, the licence and the product name. Each has a recommendation at the end.
+do on other brains, and the product name. The licence is decided: Apache-2.0. Each has a recommendation at the end.
 
 ## Where the seam goes
 
@@ -537,9 +537,8 @@ Sizes: S is a day or less, M a few days, L a week or more.
    the hub. Coding work goes to a work runner anyway, and this keeps #457 and #458 true.
 5. What is T3's role? Recommendation: T3 stays the owner's runner and the only one for now. The
    runner interface lands with T3 behind it; a second runner waits for a user without T3.
-6. Licence. The repo is public with no LICENSE file, which reads as all rights reserved, so nobody
-   may legally run or change it. ACP and claude-agent-acp are Apache-2.0; Hermes Agent and Pi are
-   MIT. Recommendation: Apache-2.0, for the patent grant and the match with ACP.
+6. Licence. Decided on 2026-12-22: Apache-2.0, for the patent grant and the match with ACP and
+   claude-agent-acp. LICENSE and NOTICE are in the root.
 7. Naming. Diablo is the persona, the product and the repo. Recommendation: keep the repo name for
    now, make the persona's name config under #449, and pick a neutral product name before
    announcing it as a body for any agent. Settings keys such as `brain.claude.model` keep their
