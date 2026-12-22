@@ -1,0 +1,326 @@
+{
+ "all well": {
+  "gave": {
+   "windows": [
+    {
+     "address": "0xa1",
+     "class": "editor",
+     "title": "notes.md",
+     "workspace": 1,
+     "focused": true
+    },
+    {
+     "address": "0xb2",
+     "class": "firefox",
+     "title": "Ten cats in a box - YouTube",
+     "workspace": 1,
+     "focused": false
+    },
+    {
+     "address": "0xc3",
+     "class": "Spotify",
+     "title": "Spotify",
+     "workspace": 3,
+     "focused": false
+    },
+    {
+     "address": "0xd4",
+     "class": "kitty",
+     "title": "shell",
+     "workspace": 4,
+     "focused": false
+    }
+   ],
+   "players": [
+    "spotify",
+    "firefox.instance_1_7"
+   ],
+   "status": {
+    "spotify": "playing",
+    "firefox.instance_1_7": "paused"
+   }
+  },
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=4",
+   "run playerctl -a -f '{{playerInstance}}\t{{status}}' status env=WAYLAND_DISPLAY timeout=2"
+  ]
+ },
+ "no compositor": {
+  "gave": {
+   "windows": [],
+   "players": [
+    "spotify",
+    "firefox.instance_1_7"
+   ],
+   "status": {
+    "spotify": "playing",
+    "firefox.instance_1_7": "paused"
+   }
+  },
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=4",
+   "run playerctl -a -f '{{playerInstance}}\t{{status}}' status env=WAYLAND_DISPLAY timeout=2"
+  ]
+ },
+ "no hyprctl": {
+  "gave": {
+   "windows": [],
+   "players": [
+    "spotify",
+    "firefox.instance_1_7"
+   ],
+   "status": {
+    "spotify": "playing",
+    "firefox.instance_1_7": "paused"
+   }
+  },
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=4",
+   "run playerctl -a -f '{{playerInstance}}\t{{status}}' status env=WAYLAND_DISPLAY timeout=2"
+  ]
+ },
+ "no input": {
+  "gave": {
+   "windows": [
+    {
+     "address": "0xa1",
+     "class": "editor",
+     "title": "notes.md",
+     "workspace": 1,
+     "focused": true
+    },
+    {
+     "address": "0xb2",
+     "class": "firefox",
+     "title": "Ten cats in a box - YouTube",
+     "workspace": 1,
+     "focused": false
+    },
+    {
+     "address": "0xc3",
+     "class": "Spotify",
+     "title": "Spotify",
+     "workspace": 3,
+     "focused": false
+    },
+    {
+     "address": "0xd4",
+     "class": "kitty",
+     "title": "shell",
+     "workspace": 4,
+     "focused": false
+    }
+   ],
+   "players": [
+    "spotify",
+    "firefox.instance_1_7"
+   ],
+   "status": {
+    "spotify": "playing",
+    "firefox.instance_1_7": "paused"
+   }
+  },
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=4",
+   "run playerctl -a -f '{{playerInstance}}\t{{status}}' status env=WAYLAND_DISPLAY timeout=2"
+  ]
+ },
+ "input fails": {
+  "gave": {
+   "windows": [
+    {
+     "address": "0xa1",
+     "class": "editor",
+     "title": "notes.md",
+     "workspace": 1,
+     "focused": true
+    },
+    {
+     "address": "0xb2",
+     "class": "firefox",
+     "title": "Ten cats in a box - YouTube",
+     "workspace": 1,
+     "focused": false
+    },
+    {
+     "address": "0xc3",
+     "class": "Spotify",
+     "title": "Spotify",
+     "workspace": 3,
+     "focused": false
+    },
+    {
+     "address": "0xd4",
+     "class": "kitty",
+     "title": "shell",
+     "workspace": 4,
+     "focused": false
+    }
+   ],
+   "players": [
+    "spotify",
+    "firefox.instance_1_7"
+   ],
+   "status": {
+    "spotify": "playing",
+    "firefox.instance_1_7": "paused"
+   }
+  },
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=4",
+   "run playerctl -a -f '{{playerInstance}}\t{{status}}' status env=WAYLAND_DISPLAY timeout=2"
+  ]
+ },
+ "input hangs": {
+  "gave": {
+   "windows": [
+    {
+     "address": "0xa1",
+     "class": "editor",
+     "title": "notes.md",
+     "workspace": 1,
+     "focused": true
+    },
+    {
+     "address": "0xb2",
+     "class": "firefox",
+     "title": "Ten cats in a box - YouTube",
+     "workspace": 1,
+     "focused": false
+    },
+    {
+     "address": "0xc3",
+     "class": "Spotify",
+     "title": "Spotify",
+     "workspace": 3,
+     "focused": false
+    },
+    {
+     "address": "0xd4",
+     "class": "kitty",
+     "title": "shell",
+     "workspace": 4,
+     "focused": false
+    }
+   ],
+   "players": [
+    "spotify",
+    "firefox.instance_1_7"
+   ],
+   "status": {
+    "spotify": "playing",
+    "firefox.instance_1_7": "paused"
+   }
+  },
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=4",
+   "run playerctl -a -f '{{playerInstance}}\t{{status}}' status env=WAYLAND_DISPLAY timeout=2"
+  ]
+ },
+ "no players": {
+  "gave": {
+   "windows": [
+    {
+     "address": "0xa1",
+     "class": "editor",
+     "title": "notes.md",
+     "workspace": 1,
+     "focused": true
+    },
+    {
+     "address": "0xb2",
+     "class": "firefox",
+     "title": "Ten cats in a box - YouTube",
+     "workspace": 1,
+     "focused": false
+    },
+    {
+     "address": "0xc3",
+     "class": "Spotify",
+     "title": "Spotify",
+     "workspace": 3,
+     "focused": false
+    },
+    {
+     "address": "0xd4",
+     "class": "kitty",
+     "title": "shell",
+     "workspace": 4,
+     "focused": false
+    }
+   ],
+   "players": [],
+   "status": {}
+  },
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=4",
+   "run playerctl -a -f '{{playerInstance}}\t{{status}}' status env=WAYLAND_DISPLAY timeout=2"
+  ]
+ },
+ "no mixer": {
+  "gave": {
+   "windows": [
+    {
+     "address": "0xa1",
+     "class": "editor",
+     "title": "notes.md",
+     "workspace": 1,
+     "focused": true
+    },
+    {
+     "address": "0xb2",
+     "class": "firefox",
+     "title": "Ten cats in a box - YouTube",
+     "workspace": 1,
+     "focused": false
+    },
+    {
+     "address": "0xc3",
+     "class": "Spotify",
+     "title": "Spotify",
+     "workspace": 3,
+     "focused": false
+    },
+    {
+     "address": "0xd4",
+     "class": "kitty",
+     "title": "shell",
+     "workspace": 4,
+     "focused": false
+    }
+   ],
+   "players": [
+    "spotify",
+    "firefox.instance_1_7"
+   ],
+   "status": {
+    "spotify": "playing",
+    "firefox.instance_1_7": "paused"
+   }
+  },
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=4",
+   "run playerctl -a -f '{{playerInstance}}\t{{status}}' status env=WAYLAND_DISPLAY timeout=2"
+  ]
+ },
+ "nothing at all": {
+  "gave": {
+   "windows": [],
+   "players": [],
+   "status": {}
+  },
+  "ran": [
+   "run hyprctl -j activewindow env=WAYLAND_DISPLAY timeout=4",
+   "run hyprctl -j clients env=WAYLAND_DISPLAY timeout=4",
+   "run playerctl -a -f '{{playerInstance}}\t{{status}}' status env=WAYLAND_DISPLAY timeout=2"
+  ]
+ }
+}

@@ -1,11 +1,17 @@
+"""What the Linux input is made of (docs/platform.md): the mouse and the keys through ydotool, and a paste through the
+Wayland clipboard. voice/platform/linux_hyprland.py puts it behind the input and clipboard seams. A function says "ok" or
+what went wrong; paste says (ok, why)."""
+
 from contextlib import contextmanager
 import json
 import logging
 import math
 import os
+import re
 import subprocess
 import threading
 import time
+from pathlib import Path
 
 log = logging.getLogger("diablo.desktop")
 
@@ -259,6 +265,96 @@ def press_key(combo):
     if said == "ok":
         _log_event("key", combo=str(combo).strip())
     return said
+
+
+# Terminals paste with ctrl+shift+v: gvoice's own list, one regex per line.
+TERMINALS = Path.home() / ".config" / "gvoice" / "terminal-classes"
+TERMINAL_DEFAULT = r"kitty|alacritty|foot|wezterm|ghostty|konsole|terminal"
+
+
+def _terminal(window_class):
+    patterns = [TERMINAL_DEFAULT]
+    try:
+        patterns += [line.strip() for line in TERMINALS.read_text().splitlines()
+                     if line.strip() and not line.lstrip().startswith("#")]
+    except OSError:
+        pass
+    for pattern in patterns:
+        try:
+            if re.search(pattern, window_class or "", re.I):
+                return True
+        except re.error:
+            continue
+    return False
+
+
+def clipboard():
+    """(mime, bytes) on the clipboard now, or None."""
+    from . import window
+
+    try:
+        env = window.session_env()
+        types = subprocess.run(["wl-paste", "--list-types"], capture_output=True, text=True, timeout=2,
+                               env=env).stdout.split()
+        if not types:
+            return None
+        data = subprocess.run(["wl-paste", "--no-newline", "--type", types[0]], capture_output=True, timeout=3,
+                              env=env).stdout
+        return types[0], data
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _chord(cmd, env):
+    try:
+        done = subprocess.run(cmd, capture_output=True, text=True, timeout=4, env=env)
+    except (OSError, subprocess.SubprocessError) as error:
+        return False, str(error)[:160]
+    return done.returncode == 0, ((done.stdout or "") + (done.stderr or "")).strip()
+
+
+def paste(text):
+    """(ok, why): puts text into the focused window as one paste, then gives the clipboard back.
+
+    Typed key by key with wtype, a dictation lost the last letter and the full stop of every
+    sentence in T3 (2026-11-11). A paste is one keystroke and carries every character, as
+    gvoice does it. Terminals get ctrl+shift+v."""
+    from . import window
+
+    text = str(text or "")
+    if not text:
+        return True, ""
+    shift = _terminal(str((window._json("activewindow", timeout=4) or {}).get("class") or ""))
+    held = clipboard()
+    env = window.session_env()
+    try:
+        subprocess.run(["wl-copy", "--", text], check=True, timeout=5, env=env)
+    except (OSError, subprocess.SubprocessError) as error:
+        log.warning("wl-copy failed: %s", str(error)[:200])
+        return False, "the clipboard could not be reached"
+    chords = ([["wtype", "-M", "ctrl", "-M", "shift", "-k", "v", "-m", "shift", "-m", "ctrl"],
+               ["ydotool", "key", "29:1", "42:1", "47:1", "47:0", "42:0", "29:0"]] if shift else
+              [["wtype", "-M", "ctrl", "-k", "v", "-m", "ctrl"], ["ydotool", "key", "29:1", "47:1", "47:0", "29:0"]])
+    pasted, why = False, ""
+    for chord in chords:
+        ok, why = _chord(chord, env)
+        if ok:
+            pasted = True
+            break
+    if not pasted:
+        # The words stay on the clipboard, so a paste by hand still gets them.
+        log.warning("the paste keys failed: %s", why[:200])
+        return False, "the paste keys did not go through, so the words are on the clipboard"
+    # The app reads the clipboard after the keystroke lands; give it that moment first.
+    time.sleep(0.35)
+    try:
+        if held is None:
+            subprocess.run(["wl-copy", "--clear"], timeout=3, env=env)
+        else:
+            subprocess.run(["wl-copy", "--type", held[0]], input=held[1], timeout=5, env=env)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return True, ""
 
 
 def list_windows():

@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from voice import speakers, surroundings
+from voice import speakers, surroundings, window
 
 
 class TestSurroundings(unittest.TestCase):
@@ -34,19 +34,19 @@ class TestSurroundings(unittest.TestCase):
                    {"address": "0x3", "class": "kitty", "title": "far", "workspace": {"id": 7}}]
         monitors = [{"activeWorkspace": {"id": 1}}]
         answers = {"activewindow": active, "clients": clients, "monitors": monitors}
-        with mock.patch.object(surroundings, "_json", side_effect=lambda cmd: answers[cmd[-1]]), \
+        with mock.patch.object(window, "_json", side_effect=lambda *args, **kwargs: answers[args[-1]]), \
                 mock.patch.object(surroundings, "dictations", return_value=[]):
             out = surroundings.lines()
         self.assertEqual(out[0], "Focused window: the Diablo desktop app: Diablo (workspace 1)")
         self.assertEqual(out[1], "Also on screen: zen: Docs")
 
     def test_dictations_never_ride_along(self):
-        with mock.patch.object(surroundings, "_json", return_value=None), \
+        with mock.patch.object(window, "_json", return_value=None), \
                 mock.patch.object(surroundings, "dictations", return_value=[(20, "give it an 8.6 on AniList")]):
             self.assertEqual(surroundings.lines(), [])
 
     def test_nothing_running_gives_no_lines(self):
-        with mock.patch.object(surroundings, "_run", return_value=None), \
+        with mock.patch.object(window, "_json", return_value=None), \
                 mock.patch.object(surroundings, "dictations", return_value=[]):
             self.assertEqual(surroundings.lines(), [])
             self.assertIsNone(surroundings.screenshot())

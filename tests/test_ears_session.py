@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from voice import commands, ears, window
+from voice import commands, desktop, ears, window
 
 
 class TestFillSession(unittest.TestCase):
@@ -74,9 +74,8 @@ class TestTypeText(unittest.TestCase):
     def setUp(self):
         self.calls = []
         patches = [
-            mock.patch.object(commands, "_run", side_effect=self.run_cmd),
-            mock.patch.object(commands, "_clipboard", return_value=("text/plain", b"before")),
-            mock.patch.object(commands.subprocess, "run", side_effect=self.subprocess_run),
+            mock.patch.object(desktop, "clipboard", return_value=("text/plain", b"before")),
+            mock.patch.object(subprocess, "run", side_effect=self.subprocess_run),
             mock.patch.object(commands.time, "sleep"),
         ]
         for patch in patches:
@@ -85,17 +84,15 @@ class TestTypeText(unittest.TestCase):
         self.copy_fails = False
         self.keys_fail = False
 
-    def run_cmd(self, cmd, timeout=4.0):
-        self.calls.append(cmd)
-        if cmd[0] == "hyprctl":
-            return True, '{"class": "zen"}'
-        return (not self.keys_fail), ("no seat" if self.keys_fail else "")
-
     def subprocess_run(self, cmd, **kwargs):
         self.calls.append(cmd)
         if cmd[:2] == ["wl-copy", "--"] and self.copy_fails:
             raise subprocess.CalledProcessError(1, cmd)
-        return subprocess.CompletedProcess(cmd, 0)
+        if cmd[0] == "hyprctl":
+            return subprocess.CompletedProcess(cmd, 0, stdout='{"class": "zen"}', stderr="")
+        if cmd[0] in ("wtype", "ydotool") and self.keys_fail:
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="no seat")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
     def test_a_paste_that_works_gives_the_clipboard_back(self):
         self.assertEqual(commands.type_text("hello there"), (True, ""))

@@ -333,7 +333,7 @@ class DeliveryCase(Base):
 
 class ProbeCase(unittest.TestCase):
     def test_the_probe_names_the_focused_title_and_the_windows_in_view(self):
-        from voice import quiet
+        from voice import quiet, window
 
         answers = {
             "activewindow": {"address": "0x1a", "class": "firefox", "title": "Ten cats  in a box - YouTube"},
@@ -341,25 +341,26 @@ class ProbeCase(unittest.TestCase):
                         {"class": "kitty", "title": "shell", "mapped": True, "workspace": {"id": 4}}],
             "monitors": [{"activeWorkspace": {"id": 1}}],
         }
-        with mock.patch.object(quiet, "hypr", side_effect=lambda *args: json.dumps(answers[args[-1]])):
+        with mock.patch.object(window, "_json", side_effect=lambda *args, **kwargs: answers[args[-1]]):
             title, visible = quiet.in_view()
         self.assertEqual(title, "Ten cats in a box - YouTube")
         self.assertEqual(visible, [{"class": "firefox", "title": "Ten cats in a box - YouTube"}])
-        with mock.patch.object(quiet, "hypr", return_value=None):
+        with mock.patch.object(window, "_json", return_value=None):
             self.assertEqual(quiet.in_view(), (None, None))
             self.assertEqual(quiet.window(), (None, None))
 
     def test_the_probe_asks_for_the_focused_window_once(self):
-        from voice import quiet
+        from voice import quiet, window
 
         asked = []
         answers = {"activewindow": {"address": "0x1a", "class": "kitty", "title": "shell"}, "clients": [], "monitors": []}
 
-        def hypr(*args):
+        def hypr(*args, **kwargs):
             asked.append(args[-1])
-            return json.dumps(answers[args[-1]]) if args[-1] in answers else None
+            return answers.get(args[-1])
 
-        with mock.patch.object(quiet, "hypr", side_effect=hypr), mock.patch.object(quiet, "streams", return_value=None), \
+        with mock.patch.object(window, "_json", side_effect=hypr), mock.patch.object(quiet, "hypr", return_value=None), \
+                mock.patch.object(quiet, "streams", return_value=None), \
                 mock.patch.object(quiet, "players", return_value={}), mock.patch.object(quiet, "dictating", return_value=False), \
                 mock.patch.object(quiet, "ears", return_value=None):
             found = quiet.probe()
