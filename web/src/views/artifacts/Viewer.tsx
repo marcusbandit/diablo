@@ -155,7 +155,10 @@ function Title({ found, naming, setNaming, onSave }: { found: Artifact; naming: 
       }}
       onBlur={(e) => end(e.target.value)}
       onKeyDown={(e) => {
-        if (e.key === "Enter" && !e.nativeEvent.isComposing) end(e.currentTarget.value);
+        if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+          e.preventDefault(); // the title has the focus by the end of this press, and would open again
+          end(e.currentTarget.value);
+        }
         if (e.key === "Escape") {
           e.preventDefault();
           e.stopPropagation();
@@ -282,7 +285,11 @@ export function Viewer({
         inside.current = true;
       }}
       onBlur={(e) => {
-        if (e.relatedTarget || e.target.isConnected) inside.current = false;
+        // What goes away is still in the page when Chrome tells of it, so whether he left is known a moment later.
+        const { target } = e;
+        setTimeout(() => {
+          if (target.isConnected && !box.current?.contains(document.activeElement)) inside.current = false;
+        }, 0);
       }}
     >
       <header className="arthead">
