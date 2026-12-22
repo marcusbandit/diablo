@@ -1,0 +1,16 @@
+[Unit]
+Description=Diablo's own browser: runs while his hub uses it
+Requires=diablo-browser.socket
+After=diablo-browser.socket
+
+[Service]
+WorkingDirectory=@FOLDER@
+ExecStart=@FOLDER@/venv/bin/python -m browser.service
+UMask=0077
+MemoryMax=1G
+MemorySwapMax=0
+OOMPolicy=continue
+CPUQuota=200%
+TasksMax=400
+Nice=10
+TimeoutStopSec=25

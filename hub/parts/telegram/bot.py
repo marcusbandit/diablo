@@ -12,10 +12,7 @@ from telegram.error import BadRequest, NetworkError, TimedOut
 from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
 from telegram.request import HTTPXRequest
 
-from ... import agent, brains, cues, db, deviceask, devices, events, files, parts as hubparts, personas, places, questions, settings, stt, tts, watchlist, llm
-from ... import answering as answerjudge
-from ... import origin as origins
-from ... import parts as hub_parts
+from ... import brains, chatapps, deviceask, devices, doors, files, llm, parts as hubparts, places, questions, settings, watchlist
 from . import claim, copies
 
 logging.basicConfig(level=logging.INFO)
@@ -23,7 +20,6 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
-STEPS_KEPT = 20
 START_TEXT = "Diablo online, sir."
 HELP_TEXT = (
     "Write to me, send a photo, or a voice note when transcription is set up.\n"
@@ -35,12 +31,7 @@ HELP_TEXT = (
     "/pair makes a one-time code that pairs a phone or a browser, /devices lists them and revokes one\n"
     "/status shows all of it"
 )
-ERROR_TEXT = "Something went wrong, sir"
-VOICE_BRIEF = (
-    "He sent a voice note and your reply is spoken back as one. Keep it short: "
-    "one or two sentences, only what is relevant, no lists, no markdown, no links."
-)
-VOICE_UNSUPPORTED_TEXT = "I cannot hear voice notes here, sir. Write it out, if you would."
+ERROR_TEXT = chatapps.WORDS["failed"]
 STOPPED_TEXT = "Stopped."
 NOTHING_RUNNING = "Nothing is running."
 FRESH_TEXT = "A fresh page, then."
@@ -147,33 +138,63 @@ class Progress:
                 pass
 
 
-def replied_question(message):
-    """The pending question a Telegram reply answers in his own words, when he replied to its card."""
+def said_in(message):
+    """What the chat apps' common code reads of a message (hub/chatapps.py)."""
     replied = getattr(message, "reply_to_message", None)
-    if replied is None:
-        return None
-    for question in questions.pending(brains.MAIN):
-        ref = question.get("telegram") or {}
-        if ref.get("message") == replied.message_id and question.get("allow_text"):
-            return question
-    return None
+    text = getattr(replied, "text", None) or getattr(replied, "caption", None)
+    return chatapps.Said(id=getattr(message, "message_id", None), replies_to=getattr(replied, "message_id", None),
+                         replied=text if isinstance(text, str) else "")
 
 
-def replied_text(message):
-    """The text of the message a Telegram line replies to, or ""."""
-    replied = getattr(message, "reply_to_message", None)
-    found = getattr(replied, "text", None) or getattr(replied, "caption", None)
-    return found if isinstance(found, str) else ""
+class TelegramChat(chatapps.Chat):
+    app, name = "telegram", "Telegram"
+
+    def __init__(self, message, bot=None):
+        self.message = message
+        self.bot = bot
+
+    async def say(self, text):
+        await send_long(self.message, text)
+
+    async def extras(self, objects, spoken=False):
+        await send_commands(self.message, objects)
+        if not spoken:
+            await send_pictures(self.message, objects)
+
+    async def ask(self, question):
+        return await send_question(self.message.chat_id, question)
+
+    async def redraw(self, question):
+        await refresh_card(question)
+
+    async def speak(self, audio):
+        await self.message.reply_voice(InputFile(io.BytesIO(audio), filename="reply.ogg"))
+
+    async def recording(self):
+        await self.bot.send_chat_action(self.message.chat_id, ChatAction.RECORD_VOICE)
+
+    def progress(self):
+        return Progress(self.message, self.bot)
+
+
+class Pushed(chatapps.Chat):
+    """His chat, for what no message of his asked for."""
+
+    app, name = "telegram", "Telegram"
+
+    async def say(self, text):
+        return await push(text)
+
+    async def ask(self, question):
+        return await send_question(settings.get("telegram_chat_id") or owner(), question)
 
 
 def command_cards(objects):
     """The whole of each command he is asked about, in as many messages as it takes."""
     out = []
-    for block in objects or []:
-        if not questions.asks(block) or block.get("kind") != "code":
-            continue
+    for command in chatapps.command_texts(objects):
         part = ""
-        for char in map(escape, block["code"]):
+        for char in map(escape, command):
             if len(part) + len(char) > CHUNK:
                 out.append(f"<pre>{part}</pre>")
                 part = ""
@@ -193,115 +214,24 @@ async def send_commands(message, objects):
 
 
 async def send_pictures(message, objects):
-    """The pictures a tool showed in the turn (people_show), sent as photos: Telegram draws no image block."""
-    for block in objects or []:
-        if not (isinstance(block, dict) and block.get("kind") == "image" and block.get("shown")):
-            continue
-        record = files.get(block.get("file"))
-        if record is None:
-            continue
+    """The pictures a tool showed in the turn, sent as photos: Telegram draws no image block."""
+    for record, caption in chatapps.pictures(objects):
         with open(record["path"], "rb") as handle:
-            await message.reply_photo(handle, caption=str(block.get("caption") or "")[:200] or None)
-
-
-async def answer_card(question, choice):
-    """His yes or no to a card the hub acts on itself (the "own card" hook). The line to show him."""
-    from ... import deliver
-
-    return (await deliver.answer_action(question, [choice], source="telegram"))["reply"]
+            await message.reply_photo(handle, caption=caption or None)
 
 
 async def card_said(message, text):
-    """Whether this message was a short yes or no to such a card, and is answered. A reply to a message from before the card never is."""
-    card, choice = await asyncio.to_thread(answerjudge.card_said, text)
-    replied, sent = message.reply_to_message, ((card or {}).get("telegram") or {}).get("message")
-    if card is None or replied is not None and (sent is None or replied.message_id < sent):
-        return False
-    try:
-        told = await answer_card(card, choice)
-    except questions.Problem as problem:
-        told = problem.detail
-    await message.reply_text(told)
-    return True
+    return await chatapps.card_said(TelegramChat(message), said_in(message), text)
 
 
 async def take_answer(message, text):
-    """(the question this message answers, already recorded, or None; the note for the brain when a
-    question is open and this message leaves it open). A message that does not answer leaves the
-    question and its cards as they are (hub/answering.py)."""
-    found = replied_question(message)
-    if found is not None:
-        try:
-            if questions.says_always(found, text):
-                return questions.choose(found, [], source="telegram", always=True), None
-            return questions.choose(found, [], text, "telegram"), None
-        except questions.Problem:
-            return None, None
-    found, verdict = await answerjudge.match(brains.MAIN, text, about=replied_text(message))
-    if found is None:
-        return None, None
-    if verdict.answers:
-        answered = await asyncio.to_thread(answerjudge.record, found, verdict, text, "telegram")
-        if answered is not None:
-            return answered, None
-    return None, answerjudge.still_open_note(found, verdict)
+    return await chatapps.take_answer(TelegramChat(message), said_in(message), text)
 
 
-def steps_meta(turn):
-    """The reply's tool steps, as the chat path keeps them, so the proactive gate sees what a Telegram turn did."""
-    steps = list(getattr(turn, "steps", None) or [])[:STEPS_KEPT]
-    return {"steps": [{"step": step, "tool": events.plain_step(step)} for step in steps]} if steps else {}
-
-
-async def answer(update, context, text, images=None, meta=None, answering=None, left_open=None, notes=None):
+async def answer(update, context, text, **more):
     message = update.effective_message
     settings.set_setting("telegram_chat_id", str(message.chat_id))
-    if answering is None and left_open is None and not images:
-        if await card_said(message, text):
-            return None
-        answering, left_open = await take_answer(message, text)
-    if answering is not None:
-        meta = dict(meta or {}, **questions.answer_meta(answering))
-    persona = personas.spoke(questions.answer_persona(answering, text))
-    came = origins.telegram(voice=bool((meta or {}).get("voice")), images=len(images or []))
-    said_id = db.add_message("telegram", "user", text, dict(meta or {}, persona=persona, origin=came))
-    said = questions.answer_line(answering) if answering is not None else text
-    hint = {"thread_hint": answering["threads"]} if answering is not None and answering.get("threads") else {}
-    progress = Progress(message, getattr(context, "bot", None))
-    progress.start()
-    try:
-        turn = await brains.ask(brains.MAIN, said, origin="telegram", images=images, on_step=progress.step,
-                                notes=[origins.reply_line(came)] + ([left_open] if left_open else []) + questions.run_note(answering) + list(notes or []), persona=persona,
-                                message_id=said_id, **hint)
-    except BaseException:
-        if answering is not None:
-            questions.reopen(answering)
-        raise
-    finally:
-        await progress.finish()
-    if answering is not None and turn.error and not turn.text.strip():
-        questions.reopen(answering)
-    if turn.error == "stopped":
-        return turn
-    reply = turn.text.strip()
-    if not reply:
-        reply = agent.FALLBACK if not turn.error else f"That failed, sir: {turn.error[:600]}"
-    if turn.note:
-        reply += f"\n\n({turn.note})"
-    meta = {"backend": turn.backend, "did": turn.did, "persona": persona}
-    meta.update(steps_meta(turn))
-    if turn.threads:
-        meta["threads"] = turn.threads
-    if turn.objects:
-        meta["objects"] = turn.objects
-    db.add_message("telegram", "assistant", reply, meta)
-    await send_long(message, reply)
-    await send_commands(message, turn.objects)
-    await send_pictures(message, turn.objects)
-    for block in turn.objects or []:
-        if isinstance(block, dict) and block.get("kind") == "question":
-            await send_question(message.chat_id, questions.get(block["id"]))
-    return turn
+    return await chatapps.answer(TelegramChat(message, getattr(context, "bot", None)), said_in(message), text, **more)
 
 
 def escape(text):
@@ -380,35 +310,19 @@ async def send_question(chat_id, question, bot=None):
     return sent
 
 
-async def push_card_of(question):
-    """Send one question here that sits in a conversation of its own (the "own card" hook)."""
-    chat_id = settings.get("telegram_chat_id") or owner()
-    return bool(_app is not None and chat_id and await send_question(chat_id, question))
+async def push_card_of(question, origin=""):
+    """Sends one question here that sits in a conversation of its own, when it was asked for here (the "card out" hook)."""
+    if doors.chat_app(origin) != "telegram" or _app is None or not (settings.get("telegram_chat_id") or owner()):
+        return False
+    return bool(await chatapps.show(Pushed(), question))
 
 
 async def push_questions(conv=None):
-    """Send the questions a turn that did not come from Telegram asked, like a T3 event, when hub/deliver.py
+    """Sends the questions a turn that did not come from Telegram asked, like a T3 event, when hub/deliver.py
     sends that turn here too."""
-    chat_id = settings.get("telegram_chat_id") or owner()
-    if _app is None or not chat_id or (conv or brains.MAIN) != brains.MAIN:
+    if _app is None or not (settings.get("telegram_chat_id") or owner()):
         return 0
-    sent = 0
-    for question in reversed(questions.unsent(brains.MAIN, "telegram")):
-        if await send_question(chat_id, question):
-            sent += 1
-    return sent
-
-
-def parse_tap(data):
-    """(question id, option index, "done" or "always") from a question button's callback data, else None."""
-    parts = str(data or "").split(":")
-    if len(parts) != 3 or parts[0] != "q" or not parts[1]:
-        return None
-    if parts[2] in ("done", "always"):
-        return parts[1], parts[2]
-    if parts[2].isdigit():
-        return parts[1], int(parts[2])
-    return None
+    return await chatapps.send_unsent(Pushed(), conv)
 
 
 async def refresh_card(question):
@@ -443,64 +357,18 @@ def on_question(question):
     """questions listener: a question that closed anywhere gets its Telegram card edited."""
     if _loop is None or question.get("state") == "pending" or not question.get("telegram"):
         return
-    current = questions.get(question["id"]) or question
-    try:
-        running = asyncio.get_running_loop()
-    except RuntimeError:
-        running = None
-    if running is _loop:
-        _loop.create_task(refresh_card(current))
-    else:
-        asyncio.run_coroutine_threadsafe(refresh_card(current), _loop)
+    chatapps.soon(_loop, refresh_card(questions.get(question["id"]) or question))
 
 
 async def _on_question_tap(update: Update, context: ContextTypes.DEFAULT_TYPE):
     query = update.callback_query
     if query is None or not allowed(update):
         return
-    tap = parse_tap(query.data)
-    question = questions.get(tap[0]) if tap else None
-    if question is None or question["state"] != "pending":
-        await query.answer("That question is closed." if question else "")
-        if question is not None:
-            await refresh_card(question)
-        return
-    if isinstance(tap[1], int) and (hub_parts.ask("own card", question) or question.get("paired") and question.get("action")):
-        try:
-            told = await answer_card(question, tap[1])
-        except questions.Problem as problem:
-            await query.answer(problem.detail[:180])
-            return
-        await query.answer("Got it.")
-        await query.message.reply_text(told)
-        return
-    if question["conv"] != brains.MAIN:
-        await query.answer("Answer this one in the app that asked it.")
-        return
-    if question.get("multi") and tap[1] not in ("done", "always"):
-        picked = list(question.get("picked") or [])
-        if tap[1] in picked:
-            picked.remove(tap[1])
-        else:
-            picked.append(tap[1])
-        question = questions.note(question["id"], picked=picked)
-        await query.answer()
-        await refresh_card(question)
-        return
-    always = tap[1] == "always"
-    choices = [] if always else list(question.get("picked") or []) if tap[1] == "done" else [tap[1]]
-    try:
-        answered = questions.choose(question, choices, source="telegram", always=always)
-    except questions.Problem as problem:
-        await query.answer(problem.detail[:180])
-        return
-    await query.answer("Got it.")
-    await refresh_card(answered)
-    try:
-        await answer(update, context, questions.shown_text(answered), answering=answered)
-    except Exception:
-        logger.exception("question answer turn failed")
-        await query.message.reply_text(ERROR_TEXT)
+
+    async def toast(text):
+        await (query.answer(text[:180]) if text else query.answer())
+
+    await chatapps.tap(TelegramChat(query.message, getattr(context, "bot", None)), said_in(query.message), query.data, toast)
 
 
 async def _on_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -666,74 +534,19 @@ async def _on_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     message = update.effective_message
     try:
         settings.set_setting("telegram_chat_id", str(message.chat_id))
-        if not stt.available():
-            await message.reply_text(VOICE_UNSUPPORTED_TEXT)
-            return
-        tg_file = await message.voice.get_file()
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, "voice.ogg")
-            await tg_file.download_to_drive(path)
-            with open(path, "rb") as handle:
-                data = handle.read()
-        try:
-            text, language = await asyncio.to_thread(stt.transcribe, data, "voice.ogg")
-        except Exception:
-            logger.exception("transcription failed")
-            await message.reply_text(VOICE_UNSUPPORTED_TEXT)
-            return
-        if not text:
-            await message.reply_text(VOICE_UNSUPPORTED_TEXT)
-            return
-        if await card_said(message, text):
-            return
-        answering, left_open = await take_answer(message, text)
-        if not tts.available():
-            await answer(update, context, text, meta={"voice": True, "language": language}, answering=answering,
-                         left_open=left_open or "")
-            return
-        persona = personas.spoke(questions.answer_persona(answering, text))
-        heard = {"voice": True, "language": language, "persona": persona, "origin": origins.telegram(voice=True),
-                 **questions.answer_meta(answering)}
-        said_id = db.add_message("telegram", "user", text, heard)
-        await context.bot.send_chat_action(message.chat_id, ChatAction.RECORD_VOICE)
-        said = questions.answer_line(answering) if answering else text
-        hint = {"thread_hint": answering["threads"]} if answering and answering.get("threads") else {}
-        try:
-            turn = await brains.ask(brains.MAIN, said, origin="telegram voice note",
-                                    notes=[VOICE_BRIEF, origins.reply_line(heard["origin"])] + ([left_open] if left_open else []) + questions.run_note(answering),
-                                    persona=persona, message_id=said_id, **hint)
-        except BaseException:
-            if answering:
-                questions.reopen(answering)
-            raise
-        if answering and turn.error and not turn.text.strip():
-            questions.reopen(answering)
-        reply = turn.text.strip() or agent.FALLBACK
-        kept = {"backend": turn.backend, "did": turn.did, "persona": persona, **steps_meta(turn),
-                **({"threads": turn.threads} if turn.threads else {}),
-                **({"objects": turn.objects} if turn.objects else {})}
-        asked = [questions.get(o["id"]) for o in turn.objects or [] if isinstance(o, dict) and o.get("kind") == "question"]
-        try:
-            sent = []
-            audio = await asyncio.to_thread(tts.speak, cues.join([reply] + [questions.spoken_text(q) for q in asked if q]), True,
-                                            language, "voice note", persona, sent)
-            reply_id = db.add_message("telegram", "assistant", reply, dict(kept, voice_reply=True))
-            db.add_voiced(reply_id, [dict(row, where="telegram") for row in sent])
-            await message.reply_voice(InputFile(io.BytesIO(audio), filename="reply.ogg"))
-        except Exception:
-            logger.exception("tts failed, falling back to text")
-            db.add_message("telegram", "assistant", reply, kept)
-            await send_long(message, reply)
-        await send_commands(message, turn.objects)
-        for question in asked:
-            await send_question(message.chat_id, question)
+        await chatapps.voice(TelegramChat(message, getattr(context, "bot", None)), said_in(message), lambda: downloaded(message))
     except Exception:
         logger.exception("voice handler failed")
         await message.reply_text(ERROR_TEXT)
 
 
-def _speaks():
-    return str(settings.get("speaking_mode") or "off").strip().lower() in ("on", "1", "true", "yes") and tts.available()
+async def downloaded(message):
+    tg_file = await message.voice.get_file()
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "voice.ogg")
+        await tg_file.download_to_drive(path)
+        with open(path, "rb") as handle:
+            return handle.read()
 
 
 async def push(text):

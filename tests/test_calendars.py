@@ -19,6 +19,7 @@ from hub.parts.calendar import accounts, agenda, ics, net, repeats, secret, stor
 from hub.parts.connections import keyring
 from tests.fakecaldav import Caldav, Services
 from tests.fakecaldav import ics as feed
+from tests.fakemcp import transport
 
 HUB = {"X-Diablo-Token": "test-token"}
 BERLIN = ZoneInfo("Europe/Berlin")
@@ -201,7 +202,7 @@ class Case(unittest.TestCase):
         for patch in (mock.patch.dict("os.environ", {"DIABLO_CONNECTION_KEYS": str(folder / "keys" / "connections.json"), "DIABLO_CALENDAR_ICS": ""}),
                       mock.patch.object(devices, "get_config", return_value={"hub_token": "test-token"}),
                       mock.patch.object(keyring, "get_config", return_value={"hub_token": "test-token"}),
-                      mock.patch.object(net, "transport", httpx.MockTransport(lambda request: self.services(request))),
+                      mock.patch.object(net, "transport", transport(lambda request: self.services(request))),
                       mock.patch.object(net, "BESIDE", ("example.com",)),
                       mock.patch.object(accounts.events, "publish", self.said.append),
                       mock.patch.object(accounts, "window", return_value=(day("2026-11-18"), day("2027-11-18"))),

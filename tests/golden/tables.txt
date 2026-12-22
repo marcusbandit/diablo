@@ -1,5 +1,6 @@
 CREATE INDEX approval_rules_scope ON approval_rules (kind, target, detail)
 CREATE INDEX artifacts_updated ON artifacts (updated)
+CREATE INDEX browser_pages_at ON browser_pages (at)
 CREATE INDEX calendar_entries_day ON calendar_entries (day)
 CREATE INDEX calendar_events_day ON calendar_events (day, last)
 CREATE INDEX coach_lines_client ON coach_lines (client_id)
@@ -66,6 +67,7 @@ CREATE TABLE approval_rules ( id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NO
 CREATE TABLE artifact_touched ( id INTEGER PRIMARY KEY AUTOINCREMENT, artifact TEXT NOT NULL, conv TEXT NOT NULL, turn TEXT NOT NULL DEFAULT '', at REAL NOT NULL )
 CREATE TABLE artifact_versions ( artifact TEXT NOT NULL, version INTEGER NOT NULL, content TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', by TEXT NOT NULL DEFAULT '', restored INTEGER, created REAL NOT NULL, PRIMARY KEY (artifact, version) )
 CREATE TABLE artifacts ( id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL, lang TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL, conv TEXT NOT NULL DEFAULT '', persona TEXT NOT NULL DEFAULT '', pinned REAL, deleted REAL, created REAL NOT NULL, updated REAL NOT NULL, title_at REAL NOT NULL, pinned_at REAL NOT NULL, deleted_at REAL NOT NULL )
+CREATE TABLE browser_pages ( id INTEGER PRIMARY KEY, at REAL NOT NULL, conv TEXT NOT NULL, site TEXT NOT NULL, title TEXT NOT NULL )
 CREATE TABLE calendar_accounts ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, address TEXT NOT NULL, user TEXT NOT NULL DEFAULT '', mine TEXT NOT NULL DEFAULT '[]', problem TEXT NOT NULL DEFAULT '', checked REAL, created REAL NOT NULL )
 CREATE TABLE calendar_calendars ( id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL, remote TEXT NOT NULL, name TEXT NOT NULL, color TEXT NOT NULL, painted INTEGER NOT NULL DEFAULT 0, shown INTEGER NOT NULL DEFAULT 1, writes INTEGER NOT NULL DEFAULT 0, main INTEGER NOT NULL DEFAULT 0, whole INTEGER NOT NULL DEFAULT 1, synced REAL, UNIQUE (account, remote) )
 CREATE TABLE calendar_entries ( id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL, day TEXT NOT NULL, until TEXT NOT NULL DEFAULT '', at TEXT NOT NULL DEFAULT '', ref TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', unconfirmed INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL, updated REAL NOT NULL )
@@ -110,7 +112,7 @@ table messages_fts_docsize
 table messages_fts_idx
 CREATE TABLE messages_gone ( gone_id INTEGER PRIMARY KEY AUTOINCREMENT, id INTEGER, ts REAL, source TEXT, role TEXT, text TEXT, meta TEXT, expressive TEXT, voiced TEXT, gone_at REAL )
 CREATE TABLE order_later ( id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, run TEXT NOT NULL, what TEXT NOT NULL, data TEXT NOT NULL, at REAL NOT NULL, state TEXT NOT NULL DEFAULT 'held', question TEXT NOT NULL DEFAULT '' )
-CREATE TABLE order_looks ( order_id INTEGER PRIMARY KEY, print TEXT NOT NULL DEFAULT '', ready INTEGER NOT NULL DEFAULT 0, next REAL NOT NULL DEFAULT 0, at REAL NOT NULL DEFAULT 0, day TEXT NOT NULL DEFAULT '', count INTEGER NOT NULL DEFAULT 0, fails INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', told INTEGER NOT NULL DEFAULT 0 )
+CREATE TABLE order_looks ( order_id INTEGER PRIMARY KEY, print TEXT NOT NULL DEFAULT '', ready INTEGER NOT NULL DEFAULT 0, next REAL NOT NULL DEFAULT 0, at REAL NOT NULL DEFAULT 0, day TEXT NOT NULL DEFAULT '', count INTEGER NOT NULL DEFAULT 0, fails INTEGER NOT NULL DEFAULT 0, error TEXT NOT NULL DEFAULT '', told REAL NOT NULL DEFAULT 0, shape TEXT NOT NULL DEFAULT '' )
 CREATE TABLE order_made ( id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, run TEXT NOT NULL, tool TEXT NOT NULL, ref TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL, about TEXT NOT NULL DEFAULT '', at REAL NOT NULL )
 CREATE TABLE order_seen ( order_id INTEGER NOT NULL, event TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY (order_id, event) )
 CREATE TABLE order_things ( order_id INTEGER NOT NULL, thing TEXT NOT NULL, print TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY (order_id, thing) )

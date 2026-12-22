@@ -28,6 +28,7 @@ HEADER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,63}$")
 VARIABLE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
 KEPT_HEADERS = {"host", "content-length", "content-type", "accept", "connection", "transfer-encoding", "mcp-session-id", "mcp-protocol-version"}
 KEPT_VARIABLES = {"PATH", "HOME", "LANG", "LD_PRELOAD", "LD_LIBRARY_PATH"}
+LANDED = re.compile(r"^(/v1/[a-z]+/signed-in)\?.*", re.S)
 NAME_CHARS = 40
 COMMAND_CHARS = 2000
 WAS = ("created", "address", "auth")
@@ -39,7 +40,7 @@ class Unsaid(logging.Filter):
 
     def filter(self, record):
         if isinstance(record.args, tuple):
-            record.args = tuple(f"{signin.LANDING}?..." if isinstance(each, str) and each.startswith(f"{signin.LANDING}?") else each for each in record.args)
+            record.args = tuple(LANDED.sub(r"\1?...", each) if isinstance(each, str) else each for each in record.args)
         return True
 
 
@@ -265,11 +266,16 @@ def signed_in_by_hand(body: SignedIn, caller: dict = Depends(require_token)):
 @landing.get(signin.LANDING)
 def signed_in_here(request: Request):
     """Where the service sends his browser after he signed in. Only a state the hub gave out a moment ago does anything."""
+    return landed(request, signed_in, PROBLEMS)
+
+
+def landed(request, end, problems):
+    """The page he ends a sign in on. `end` takes what the service sent him back with and gives the name of what he signed in to."""
     try:
-        title = SIGN_IN["done"].format(name=signed_in(dict(request.query_params)))
+        title = SIGN_IN["done"].format(name=end(dict(request.query_params)))
         words, status = SIGN_IN["close"], 200
     except Problem as problem:
-        title, words, status = SIGN_IN["failed"], PROBLEMS[problem.code], 400
+        title, words, status = SIGN_IN["failed"], problems[problem.code], 400
     return HTMLResponse(PAGE.format(title=html.escape(title), words=html.escape(words)), status_code=status, headers={
         "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"})
 
