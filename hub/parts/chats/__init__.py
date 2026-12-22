@@ -1,9 +1,10 @@
-from ...part import Field, Part, Screen, Trigger
+from ...part import Field, Part, Screen, Trigger, component
 
 PART = Part(
     id="chats",
     title="Chat apps",
     order=12,
+    needs=(component("connections"),),
     screens=(Screen("chats", "Chat apps", icon="chats", words="telegram slack discord whatsapp signal message bot", place=44),),
     tables=".store:TABLES",
     routes=".routes:router",

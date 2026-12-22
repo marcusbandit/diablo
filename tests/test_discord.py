@@ -35,7 +35,8 @@ class Case(unittest.TestCase):
         self.ask = mock.AsyncMock(return_value=brains.Turn(text="Done, sir.", backend="claude"))
         for each in (mock.patch.object(wire, "transport", httpx.MockTransport(self.discord)), mock.patch.object(files, "root", return_value=Path(tmp.name) / "files"),
                      mock.patch.object(brains, "ask", self.ask), mock.patch.dict(talk._seen, clear=True), mock.patch.dict(keeping._states, clear=True),
-                     mock.patch.object(line, "_place", line.Place()), mock.patch.dict(os.environ, {"DIABLO_HTTPS_URL": "https://hub.example.com"})):
+                     mock.patch.object(line, "_place", line.Place()), mock.patch.dict(line.now), mock.patch.object(line, "AGAIN_S", (0, 0)),
+                     mock.patch.dict(os.environ, {"DIABLO_HTTPS_URL": "https://hub.example.com", "DIABLO_CONNECTION_KEYS": str(Path(tmp.name) / "keys.json")})):
             each.start()
             self.addCleanup(each.stop)
         store.bind("discord", fake.HIM, "Alex Example", fake.DM)
@@ -69,7 +70,34 @@ class TestLine(Case):
         self.assertEqual([(each["channel"], each["content"], each["allowed_mentions"]) for each in self.discord.sent], [(fake.DM, "Done, sir.", {"parse": []})])
         self.assertNotIn("message_reference", self.discord.sent[0])
         self.assertEqual(self.discord.got[0]["d"]["intents"], 4608)
+        self.assertIsNone(line.configured())
         self.assertEqual(line.now["token"], "")
+
+    def test_a_card_shows_its_text_as_it_is(self):
+        q = questions.ask("main", {"header": "Send it?", "question": "Send this?", "options": ["Send it", "No"],
+                                   "approval": {"fields": [{"label": "To", "value": "_alex_@example.com"}], "body": "See [the plan](https://example.com/a_b)\n<@everyone> **now**", "approve": 1}})
+        shown = line.Discord(fake.DM)._card(q)[0]
+        self.assertIn("To: \\_alex\\_@example.com", shown)
+        self.assertIn("> See \\[the plan\\]\\(https://example.com/a_b)\n> \\<@everyone\\> \\*\\*now\\*\\*", shown)
+
+    def test_an_answer_that_ends_while_the_line_is_gone_still_arrives(self):
+        ends = asyncio.Event()
+
+        async def slow(*_, **__):
+            await ends.wait()
+            return brains.Turn(text="Done, sir.", backend="claude")
+
+        self.ask.side_effect = slow
+
+        async def then(session):
+            await self.discord.says("MESSAGE_CREATE", fake.message("lamps on"))
+            await self.discord.until(lambda: self.ask.await_count)
+            await keeping.ended(session)
+            ends.set()
+            await self.discord.until(lambda: self.discord.sent)
+
+        self.on_the_line(then)
+        self.assertEqual(self.discord.sent[0]["content"], "Done, sir.")
 
     def test_a_stranger_a_bot_and_what_does_not_name_him_get_silence(self):
         async def then(_):
@@ -265,7 +293,7 @@ class TestSetUp(Case):
         asyncio.run(app.connect({"bot_token": fake.TOKEN}))
         self.assertEqual([each["name"] for each in self.discord.named("PUT", "/commands")[0]], ["stop", "new", "status", "help"])
         self.assertEqual(line.configured(), fake.TOKEN)
-        self.assertTrue(settings.secret("discord.bot_token"))
+        self.assertNotIn(fake.TOKEN, str(settings.get_all()) + str(db._conn.execute("SELECT * FROM settings").fetchall()))
         asyncio.run(app.leave())
         self.assertIsNone(line.configured())
 

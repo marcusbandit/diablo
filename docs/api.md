@@ -955,9 +955,9 @@ No answer holds a key.
 
 The apps he can write to Diablo in (docs/chats.md). No answer holds a key.
 
-- `GET /v1/chatapps` answers `{"apps": [{id, name, can, costs, steps, state, problem, bot, link, owned, owner, delivery, can_leave}]}`.
+- `GET /v1/chatapps` answers `{"apps": [{id, name, can, costs, steps, state, problem, bot, link, owned, owner, since, code_until, delivery, can_leave}]}`.
   `state` is `off`, `starting`, `on` or `problem`, with the reason in `problem`. `owned` says whether it is known which account
-  there is his. `steps` are `{do, link, copy, fields: [{key, label}]}`.
+  there is his, `since` from when, and `code_until` when the code that waits for him ends, or 0. `steps` are `{do, link, copy, fields: [{key, label}]}`.
 - `POST /v1/chatapps/{id} {"values": {key: typed}}` tries what he typed and keeps it only when the app takes it; a 400 says why not.
 - `POST /v1/chatapps/{id}/check {"values": {key: typed}}` tries what he typed so far and keeps nothing. It answers `{"steps"}`, as they are
   from there on, or a 400 with why not.

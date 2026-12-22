@@ -6,7 +6,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
-API = "https://discord.com/api/v10"
+ADDRESS = "https://discord.com"
+API = f"{ADDRESS}/api/v10"
 AGENT = "DiscordBot (https://example.com, 1)"
 FILE_HOSTS = {"cdn.discordapp.com", "media.discordapp.net"}
 FILE_MOST = 20 * 1024 * 1024

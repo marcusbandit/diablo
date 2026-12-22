@@ -57,7 +57,15 @@ export function Chats() {
               key={each.id}
               app={each}
               onSetUp={(pairing) => setOpen({ id: each.id, pairing })}
-              onChange={(work) => change(work).catch((e) => toast(errorText(e), "fail"))}
+              onChange={async (work) => {
+                try {
+                  await change(work);
+                  return true;
+                } catch (e) {
+                  toast(errorText(e), "fail");
+                  return false;
+                }
+              }}
               onDelivery={async (value) => {
                 try {
                   await hub.putSetting(`delivery.${each.id}`, value);

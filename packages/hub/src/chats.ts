@@ -17,6 +17,9 @@ export type ChatApp = {
   /** Whether it is known whose account answers count from, and what that one is called. */
   owned: boolean;
   owner: string;
+  /** From when that account is his, and when the code that waits for him ends, or 0. */
+  since: number;
+  code_until: number;
   delivery: string;
   can_leave: boolean;
 };

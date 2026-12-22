@@ -9,7 +9,8 @@ import httpx
 from ... import chatapps
 from .words import PROBLEMS
 
-API = "https://slack.com/api/"
+ADDRESS = "https://slack.com"
+API = f"{ADDRESS}/api/"
 WAIT_S = 20
 WAIT_MOST_S = 30
 FILE_MOST = 20 * 1024 * 1024
