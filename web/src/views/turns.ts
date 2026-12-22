@@ -7,6 +7,8 @@ export type Turn = {
   section: string;
   clientId?: string;
   persona?: string;
+  /** A waiting line can be added to its reply. */
+  joins?: boolean;
   state: "thinking" | "doing" | "done";
   steps: TurnStep[];
   /** What he wrote on the way to more work. `after` is how many steps came before it. */
@@ -83,7 +85,7 @@ export class TurnStore {
     }
     if (event.state !== "thinking" && event.state !== "doing") return true;
     const turn: Turn = was && event.state === "doing" ? was : {
-      id, section, clientId: str(event.client_id) || undefined, persona: str(event.persona) || undefined,
+      id, section, clientId: str(event.client_id) || undefined, persona: str(event.persona) || undefined, joins: event.joins === true,
       state: "thinking", steps: [], notes: [], since: now, n: 0,
     };
     if (!was) this.seen.set(id || section, now);
@@ -122,7 +124,7 @@ export class TurnStore {
       this.torn.delete(t.turn);
       this.words.set(t.turn, t.text);
       this.set(
-        { id: t.turn, section: t.section, clientId: t.client_id, persona: t.persona ?? undefined, state: t.state, steps: t.steps, notes: t.notes, since: t.since, n: t.n },
+        { id: t.turn, section: t.section, clientId: t.client_id, persona: t.persona ?? undefined, joins: t.joins === true, state: t.state, steps: t.steps, notes: t.notes, since: t.since, n: t.n },
         was,
       );
       if (!was) this.seen.set(t.turn, asked);
