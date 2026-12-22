@@ -141,6 +141,7 @@ reference, `".file:name"` in the same folder:
   - `notice`, `async (Notice)`: before a message for the owner goes out (hub/notices.py). It may change
     the notice, add to it, or answer itself, and then nothing is sent.
   - `calendar`, `(first, last)`: the calendar entries between two ISO dates, for what comes up (hub/upcoming.py).
+  - `calendar card`, `(variant)`: the calendar as a card for his desktop. It raises a ValueError with the reason when there is none.
   - `health records`, `(kinds, since, until)`: what a watch or phone recorded, for when he got up.
   - `last heard`, `()`: when he last spoke in the part's own conversation, or None.
   - `packs needed`, `(text, machine, state)`: the names of the packs a line needs for sure.

@@ -2741,6 +2741,7 @@ def split_personas():
 
 parts.mount(app, [Depends(require_token)])
 parts.check()
+modules.listed()
 
 
 _loops = set()

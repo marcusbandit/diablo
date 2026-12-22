@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, HTTPException
 
-from ... import modules
+from ...modules import workout
 
 router = APIRouter()
 
@@ -11,6 +11,6 @@ router = APIRouter()
 def workout_days(since: str, until: str):
     """The training log by day, with every exercise's sets, for the app's charts."""
     try:
-        return modules.workout.days(since, until)
+        return workout.days(since, until)
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))

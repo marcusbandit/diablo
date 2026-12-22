@@ -7,7 +7,8 @@ import time
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 
-from ... import clock, closing, hooknames, modules, settings as app_settings
+from ... import clock, closing, hooknames, settings as app_settings
+from ...modules import phone
 from ...events import publish
 from ...web import PHONE_REPORT_BYTES, json_body, require_token, small_json
 from . import wakepack
@@ -40,7 +41,7 @@ async def phone_report_v1(request: Request, caller: dict = Depends(require_token
 
 @router.get("/v1/phone/trip")
 def phone_trip_state():
-    trip, received = modules.phone.stored_trip()
+    trip, received = phone.stored_trip()
     return {"trip": trip, "received": received or None}
 
 
@@ -49,10 +50,10 @@ async def phone_trip_report(request: Request, caller: dict = Depends(require_tok
     body = await json_body(request, "the trip")
     device = (caller.get("device") or {}).get("name")
     try:
-        trip = modules.phone.record_trip(body, device=device)
-    except modules.phone.TripError as error:
+        trip = phone.record_trip(body, device=device)
+    except phone.TripError as error:
         raise HTTPException(status_code=400, detail=str(error))
-    publish({"kind": "panel", "modules": [modules.phone.ID]})
+    publish({"kind": "panel", "modules": [phone.ID]})
     return {"ok": True, "trip": trip}
 
 
@@ -60,30 +61,30 @@ async def phone_trip_report(request: Request, caller: dict = Depends(require_tok
 async def phone_command_send(request: Request):
     body = await json_body(request, "the command")
     try:
-        spec, wait = modules.phone.parse_request(body)
-    except modules.phone.CommandError as error:
+        spec, wait = phone.parse_request(body)
+    except phone.CommandError as error:
         raise HTTPException(status_code=400, detail=str(error))
-    return await modules.phone.send(spec, wait, checked=True)
+    return await phone.send(spec, wait, checked=True)
 
 
 @router.get("/v1/phone/commands")
 def phone_command_pending():
-    return {"commands": modules.phone.queue.pending(), "now": time.time()}
+    return {"commands": phone.queue.pending(), "now": time.time()}
 
 
 @router.get("/v1/phone/commands/{command_id}")
 def phone_command_state(command_id: str):
-    record = modules.phone.queue.get(command_id)
+    record = phone.queue.get(command_id)
     if record is None:
         raise HTTPException(status_code=404, detail="no such command")
-    return modules.phone.queue.answer(record)
+    return phone.queue.answer(record)
 
 
 @router.post("/v1/phone/commands/{command_id}/claim")
 def phone_command_claim(command_id: str, caller: dict = Depends(require_token)):
     device = (caller.get("device") or {}).get("name") or ("hub" if caller.get("master") else None)
     try:
-        spec = modules.phone.queue.claim(command_id, device)
+        spec = phone.queue.claim(command_id, device)
     except LookupError:
         raise HTTPException(status_code=404, detail="no such command, or it expired")
     except PermissionError:
@@ -97,18 +98,18 @@ async def phone_command_result(command_id: str, request: Request):
     if not isinstance(body, dict) or not isinstance(body.get("ok"), bool):
         raise HTTPException(status_code=400, detail="the result is {\"ok\": true or false, \"detail\"}")
     try:
-        record = modules.phone.queue.finish(command_id, body["ok"], str(body.get("detail") or ""))
+        record = phone.queue.finish(command_id, body["ok"], str(body.get("detail") or ""))
     except LookupError:
         raise HTTPException(status_code=404, detail="no such command, or it expired")
     except PermissionError:
         raise HTTPException(status_code=409, detail="it already has a result")
-    return dict(modules.phone.queue.answer(record), ok=True)
+    return dict(phone.queue.answer(record), ok=True)
 
 
 @router.post("/v1/phone/hooks")
 async def phone_hooks_upload(request: Request):
     packed = "gzip" in request.headers.get("content-encoding", "").lower() or "gzip" in request.headers.get("content-type", "").lower()
-    cap = modules.phone.HOOKS_GZIP_BYTES if packed else modules.phone.HOOKS_JSON_BYTES
+    cap = phone.HOOKS_GZIP_BYTES if packed else phone.HOOKS_JSON_BYTES
     declared = request.headers.get("content-length")
     if declared and declared.isdigit() and int(declared) > cap:
         raise HTTPException(status_code=413, detail=f"the audit is over {cap // (1024 * 1024)} MB")
@@ -118,40 +119,40 @@ async def phone_hooks_upload(request: Request):
         if len(data) > cap:
             raise HTTPException(status_code=413, detail=f"the audit is over {cap // (1024 * 1024)} MB")
     try:
-        count = await asyncio.to_thread(modules.phone.store_hooks, bytes(data), packed)
-    except modules.phone.HooksError as problem:
+        count = await asyncio.to_thread(phone.store_hooks, bytes(data), packed)
+    except phone.HooksError as problem:
         raise HTTPException(status_code=problem.status, detail=problem.detail)
     return {"ok": True, "apps": count}
 
 
 @router.get("/v1/phone/hooks")
 def phone_hooks_read(app: str = "", query: str = "", limit: int = 0, full: bool = False):
-    if modules.phone.load_hooks() is None:
-        raise HTTPException(status_code=404, detail=modules.phone.NO_HOOKS)
-    return modules.phone.hooks_view(app or None, query or None, limit or None, full)
+    if phone.load_hooks() is None:
+        raise HTTPException(status_code=404, detail=phone.NO_HOOKS)
+    return phone.hooks_view(app or None, query or None, limit or None, full)
 
 
 @router.get("/v1/phone/recipes")
 def phone_recipes_read(app: str = ""):
-    return {"recipes": modules.phone.hook_recipes(app or None)}
+    return {"recipes": phone.hook_recipes(app or None)}
 
 
 @router.post("/v1/phone/recipes")
 async def phone_recipe_add(request: Request):
     body = await json_body(request, "the hook")
     try:
-        recipe, replaced = modules.phone.save_hook_recipe(body)
-    except modules.phone.CommandError as error:
+        recipe, replaced = phone.save_hook_recipe(body)
+    except phone.CommandError as error:
         raise HTTPException(status_code=400, detail=str(error))
-    publish({"kind": "panel", "modules": [modules.phone.ID]})
+    publish({"kind": "panel", "modules": [phone.ID]})
     return {"ok": True, "name": recipe["name"], "replaced": replaced}
 
 
 @router.delete("/v1/phone/recipes/{name}")
 def phone_recipe_remove(name: str):
-    if not modules.phone.forget_recipe(name):
+    if not phone.forget_recipe(name):
         raise HTTPException(status_code=404, detail="no recipe by that name")
-    publish({"kind": "panel", "modules": [modules.phone.ID]})
+    publish({"kind": "panel", "modules": [phone.ID]})
     return {"ok": True}
 
 
