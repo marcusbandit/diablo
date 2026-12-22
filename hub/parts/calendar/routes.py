@@ -1,17 +1,17 @@
 """The routes of his calendars (docs/calendar.md). No answer ever holds a password, a secret address or a token."""
 
 import threading
-from typing import Literal, Optional
+from typing import Annotated, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, StrictBool
+from pydantic import BaseModel, Field, StrictBool
 
 from ... import components, duty
 from ...web import for_desk, require_token
 from ..connections import signin
 from ..connections.routes import his, landed
 from ..connections.wire import Problem
-from . import accounts, signing, store
+from . import accounts, doing, signing, store
 from .words import PROBLEMS
 
 router = APIRouter()
@@ -39,6 +39,35 @@ class SignIn(BaseModel):
 
 class SignedIn(BaseModel):
     address: str
+
+
+Text = Annotated[str, Field(max_length=4000)]
+Short = Annotated[str, Field(max_length=300)]
+
+
+class Wish(BaseModel):
+    event: Short = ""
+    which: Literal["this", "all"] = "this"
+    title: Optional[Short] = None
+    day: Short = ""
+    time: Short = ""
+    end: Short = ""
+    minutes: Annotated[int, Field(ge=0, le=20160)] = 0
+    last_day: Short = ""
+    all_day: bool = False
+    place: Optional[Short] = None
+    note: Optional[Text] = None
+    people: Annotated[list[Short], Field(max_length=50)] = []
+    calendar: Short = ""
+    repeats: Short = ""
+    until: Short = ""
+    answer: Short = ""
+
+
+class WishIn(BaseModel):
+    do: Literal["make", "move", "cancel", "answer"]
+    wish: Wish
+    persona: Short = ""
 
 
 class CalendarIn(BaseModel):
@@ -132,6 +161,16 @@ def signed_in_by_hand(body: SignedIn, caller: dict = Depends(require_token)):
 def signed_in_here(request: Request):
     """Where Google or Microsoft sends his browser. Only a state the hub gave out a moment ago does anything."""
     return landed(request, signed_in, PROBLEMS)
+
+
+@router.post("/v1/calendars/wishes")
+def wish(body: WishIn, _: dict = Depends(require_token)):
+    """What Diablo is to do in his calendars. Done at once, or put on a card when others hear of it."""
+    try:
+        done = doing.wanted({"do": body.do, **body.wish.model_dump(exclude_none=True)}, persona=body.persona or None)
+    except doing.Cannot as reason:
+        raise HTTPException(status_code=400, detail=str(reason))
+    return {"said": done["said"]} if "said" in done else {"question": done["question"]["id"]}
 
 
 @router.delete("/v1/calendars/{account_id}")

@@ -31,6 +31,7 @@ index sqlite_autoindex_artifacts_1
 index sqlite_autoindex_calendar_accounts_1
 index sqlite_autoindex_calendar_calendars_1
 index sqlite_autoindex_calendar_events_1
+index sqlite_autoindex_chat_owners_1
 index sqlite_autoindex_coach_aids_1
 index sqlite_autoindex_coach_bank_1
 index sqlite_autoindex_connection_calls_1
@@ -71,6 +72,7 @@ CREATE TABLE calendar_accounts ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, name T
 CREATE TABLE calendar_calendars ( id INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL, remote TEXT NOT NULL, name TEXT NOT NULL, color TEXT NOT NULL, painted INTEGER NOT NULL DEFAULT 0, shown INTEGER NOT NULL DEFAULT 1, writes INTEGER NOT NULL DEFAULT 0, main INTEGER NOT NULL DEFAULT 0, whole INTEGER NOT NULL DEFAULT 1, synced REAL, UNIQUE (account, remote) )
 CREATE TABLE calendar_entries ( id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL, day TEXT NOT NULL, until TEXT NOT NULL DEFAULT '', at TEXT NOT NULL DEFAULT '', ref TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', unconfirmed INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL, updated REAL NOT NULL )
 CREATE TABLE calendar_events ( calendar INTEGER NOT NULL, key TEXT NOT NULL, day TEXT NOT NULL, last TEXT NOT NULL, start REAL, data TEXT NOT NULL, PRIMARY KEY (calendar, key) )
+CREATE TABLE chat_owners ( app TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', chat TEXT NOT NULL DEFAULT '', since REAL NOT NULL )
 CREATE TABLE coach_aids ( word TEXT PRIMARY KEY, aid TEXT NOT NULL, added REAL NOT NULL )
 CREATE TABLE coach_bank ( line TEXT PRIMARY KEY, item TEXT NOT NULL, added REAL NOT NULL )
 CREATE TABLE coach_lines ( id INTEGER PRIMARY KEY AUTOINCREMENT, session INTEGER NOT NULL, ts REAL NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL, meta TEXT NOT NULL DEFAULT '{}', client_id TEXT )

@@ -1260,7 +1260,7 @@ WORDS = {
     "always_said": "{labels}, always",
     "whole": "The whole command",
     "paired": "Answer this one in Telegram or on a device you approved.",
-    "money": "This one spends money. Answer it in your own app.",
+    "money": "This spends money. Answer it in the Diablo app.",
 }
 ALWAYS_WORDS = {"always", "altid"}
 ALWAYS_WITH = set("""approve approved approves allow allowed do that this from now on for good ja go ahead""".split())
