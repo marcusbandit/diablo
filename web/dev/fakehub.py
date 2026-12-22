@@ -67,6 +67,7 @@ import fakechats  # noqa: E402
 import fakebrowser  # noqa: E402
 import fakecalendars  # noqa: E402
 import fakeconnections  # noqa: E402
+import fakepictures  # noqa: E402
 import fakeskills  # noqa: E402
 from hub import agent, brainlist, brains, components, db, devices, files, modules, questions, sections, selfrestart, server, settings, settingsinfo, standing, tasks, threads, usage  # noqa: E402
 from hub.parts.t3 import t3threads, watch  # noqa: E402
@@ -181,7 +182,7 @@ async def fake_turn(conv, text, on_step, typed, **kwargs):
                 await on_step(step)
         await asyncio.sleep(0.4 * args.pace)
         if "crash" not in text.lower() and "goes wrong" not in text.lower():
-            made = fakeartifacts.answer(text, kwargs.get("notes") if kwargs.get("needs") else None)
+            made = await asyncio.to_thread(fakepictures.answer, text, conv) or fakeartifacts.answer(text, kwargs.get("notes") if kwargs.get("needs") else None)
             reply = made[0] if made else "\n\n".join(answer(each) for each in [text] + [line.said for line in added.get(typed, ())])
             for word in re.findall(r"\S+\s*", reply) if writer else []:
                 writer.add(word)
@@ -194,7 +195,7 @@ async def fake_turn(conv, text, on_step, typed, **kwargs):
         raise RuntimeError("the fake brain fell over")
     if "goes wrong" in text.lower():
         return brains.Turn(text="", error="rate limited", backend="fake", steps=steps)
-    if text.startswith("[answer to question"):
+    if text.startswith("[answer to question") and not made:
         return brains.Turn(text=reply, backend="fake", steps=[])
     return brains.Turn(text=reply, backend="fake", steps=steps,
                        objects=made[1] if made else [{"kind": "readout", "title": "Right now", "cells": [{"v": "21.5 C", "k": "Room"}, {"v": "40%", "k": "Desk lamp"}]}])
@@ -518,6 +519,9 @@ def seed():
     made = fakeartifacts.seed(now)
     add("diablo", "user", "Make the tea timer start by itself, and put the day in a chart", now - 1720)
     add("diablo", "assistant", "Both are done.", now - 1715, {"objects": [made["timer"], made["costs"]]})
+    drawn = fakepictures.seed(data, now)
+    add("diablo", "user", "Draw a fox in the snow, make it smaller, and let it run in a video", now - 1712)
+    add("diablo", "assistant", "The picture is there, and the video too.", now - 1710, {"objects": [drawn["fox"], drawn["runs"]]})
     question = questions.ask("main", {
         "header": "Which train", "question": "Morning or afternoon train on Saturday?",
         "options": [{"label": "Morning", "description": "09:12, back by 18:00"}, {"label": "Afternoon", "description": "13:40, back late"}],
@@ -586,6 +590,7 @@ async def seeded():
     fakeconnections.ready()
     fakechats.start()
     fakebrowser.ready()
+    fakepictures.ready(data)
     fakecalendars.ready()
     fakeskills.ready()
     if not args.core:

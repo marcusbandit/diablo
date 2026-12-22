@@ -12,7 +12,7 @@ import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { S } from "../src/strings";
 import { color, font, radius, space, type } from "../src/tokens";
-import { ApprovalFields } from "../src/ui/Ask";
+import { ApprovalFields, openWebPage } from "../src/ui/Ask";
 import { useEngine } from "../src/useEngine";
 import { cause } from "../src/engine/hubload";
 
@@ -136,6 +136,16 @@ export default function OneAsk() {
               <View style={{ marginBottom: space(2) }}>
                 <ApprovalFields approval={ask.approval} />
               </View>
+            ) : null}
+            {ask.q?.page === "browser" ? (
+              <Pressable
+                onPress={() => openWebPage(ask)}
+                disabled={busy}
+                accessibilityRole="button"
+                style={({ pressed }) => ({ backgroundColor: color.attention, borderRadius: radius.field, paddingHorizontal: space(4), paddingVertical: space(3.5), opacity: busy ? 0.5 : pressed ? 0.8 : 1 })}
+              >
+                <Text style={{ color: color.attentionInk, fontFamily: font.heavy, ...type.body }}>{S.webPage.open}</Text>
+              </Pressable>
             ) : null}
             {ask.options.map((o, i) => (
               <Option key={i} o={o} index={i} on={picked.includes(i)} multi={ask.multi} disabled={busy} onPress={() => tap(i)} />

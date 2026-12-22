@@ -37,6 +37,7 @@ export const ARTIFACT_WORDS = {
   row_one: "1 row",
   rows: "{n} rows",
   other: "Other",
+  file_failed: "Could not load it",
   no_chart: "This chart cannot be drawn",
   unknown: "This app cannot show this kind yet",
   ask: "Ask Diablo to change this",
@@ -67,4 +68,6 @@ export const ARTIFACT_WORDS = {
   kind_chart: "Charts",
   kind_table: "Tables",
   kind_code: "Code",
+  kind_image: "Pictures",
+  kind_video: "Videos",
 };

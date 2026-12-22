@@ -29,7 +29,7 @@ export function closeArtifact(): void {
 export function broughtBy(messages: Message[], now: number): string | null {
   for (const message of [...messages].reverse()) {
     if (message.role !== "assistant" || now - message.ts > FRESH_S) continue;
-    const block = blocksOf(message).filter((b) => b.kind === "artifact" && typeof b.artifact === "string").pop();
+    const block = blocksOf(message).filter((b) => b.kind === "artifact" && b.type !== "video" && typeof b.artifact === "string").pop();
     if (block) return String(block.artifact);
   }
   return null;

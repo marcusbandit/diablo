@@ -1,3 +1,5 @@
+import { normalizePairCode } from "@diablo/hub";
+
 export const TOKEN_KEY = "diablo-token";
 /** Set for the tab once the tailnet door said no, so a reload does not ask again. */
 export const DOOR_KEY = "diablo-door";
@@ -67,17 +69,29 @@ export function bootstrapToken(): string | null {
   return token;
 }
 
+/** The pairing code in `?code=`, which the desktop app gets from a pairing link he gave it. Takes it off the address bar. */
+export function takeCode(): string | null {
+  const q = new URLSearchParams(window.location.search);
+  const code = normalizePairCode(q.get("code") ?? "");
+  if (!q.has("code")) return null;
+  q.delete("code");
+  window.history.replaceState(null, "", window.location.pathname + (q.size ? `?${q}` : "") + window.location.hash);
+  return code;
+}
+
 /** A name for this browser, like "Firefox on Linux", as pair.html's devicename.js makes it. */
 export function deviceLabel(ua: string): string {
-  const browser = /Firefox\//.test(ua)
-    ? "Firefox"
-    : /Edg\//.test(ua)
-      ? "Edge"
-      : /Chrome\//.test(ua)
-        ? "Chrome"
-        : /Safari\//.test(ua)
-          ? "Safari"
-          : "browser";
+  const browser = /DiabloApp\//.test(ua)
+    ? "Diablo app"
+    : /Firefox\//.test(ua)
+      ? "Firefox"
+      : /Edg\//.test(ua)
+        ? "Edge"
+        : /Chrome\//.test(ua)
+          ? "Chrome"
+          : /Safari\//.test(ua)
+            ? "Safari"
+            : "browser";
   const os = /Android/.test(ua)
     ? "Android"
     : /iPhone|iPad/.test(ua)

@@ -5,7 +5,8 @@ import logging
 import httpx
 
 from ... import devices, events, personas, session
-from .artifacts import KINDS, ArtifactProblem, change, create, get, label, listing, restore, show, update
+from .artifacts import WRITTEN, ArtifactProblem, change, create, get, label, listing, restore, show, update
+from .media import KINDS
 from ...config import get_config
 
 logger = logging.getLogger(__name__)
@@ -25,7 +26,7 @@ TOOLS = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "kind": {"type": "string", "enum": list(KINDS)},
+                "kind": {"type": "string", "enum": list(WRITTEN)},
                 "title": {"type": "string", "description": "a few words he would look for it by"},
                 "content": {"type": "string", "description": "the whole content, at most 1 MB"},
                 "lang": {"type": "string", "description": "kind code: the language, like python"},
@@ -128,10 +129,14 @@ def run(name, arguments, conv="", turn=None, persona=None):
     turn = turn or questions.turns.get(conv or "main")
     by, asked = personas.of(persona), {"conv": conv or "main", "turn": turn}
     if name == "artifact_create":
+        if str(arguments.get("kind") or "").strip().lower() in KINDS:
+            raise ArtifactProblem("a picture or a video is made with its own tool")
         found = create(arguments.get("kind"), arguments.get("title"), arguments.get("content"), arguments.get("lang"),
                        by=by, touch=True, **asked)
         return f"made {_where(found)}. Its card goes with your reply.", found
     if name == "artifact_update":
+        if (arguments.get("content") is not None or arguments.get("edits")) and get(arguments.get("id"))["kind"] in KINDS:
+            raise ArtifactProblem("a picture or a video is changed with the tool that makes it, which takes the artifact's id")
         found = update(arguments.get("id"), arguments.get("base_version"), arguments.get("content"), arguments.get("edits"),
                        arguments.get("title"), arguments.get("note"), by=by, touch=True, **asked)
         return f"saved {_where(found)}. Its card goes with your reply.", found

@@ -81,6 +81,7 @@ The rules and exact tools for one kind of work come as a pack. The hub puts the 
 - browser: your own web browser
 - people: photos of people he knows
 - artifacts: pages, charts and code he keeps
+- pictures: making pictures and videos
 - t3-pulls: pull requests and their checks, through T3
 - t3-issues: a project's issues, through T3
 - t3-scheduled: T3 work on a schedule
