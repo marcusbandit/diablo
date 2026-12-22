@@ -14,12 +14,14 @@ takes it down and keeps it, edit() swaps its payload and draws it again, clear()
 them. Each publishes through the same event road the first drawing took, so presence/busy.py
 writes the files the overlay and the cards already follow, and the change is on screen at once.
 After every change an `onscreen` event carries the whole listing; busy.py keeps it in
-onscreen.json on the desktop, with the `screen.indicator` setting that labels everything he drew.
+onscreen.json on the desktop, with the `screen.indicator` setting that labels everything he drew,
+where his orb is docked and where his text goes (hub/textplace.py).
 
 One marks show is up at a time, so a new one hides the one before; the presence keeps the
 newest KEEP_CARDS small cards and one central card, and the store follows the same rules. The
 times an item fades are worked out the way the overlay paces it (marks.js sayMs), so the store
-and the screen agree without the desktop reporting back.
+and the screen agree without the desktop reporting back. While his text has its fixed panel, what he
+points at has no such time: it is up until it is closed, cleared or replaced.
 """
 
 import json
@@ -28,7 +30,7 @@ import threading
 import time
 import uuid
 
-from . import db, settings
+from . import db, settings, textplace
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +118,14 @@ def duration(beats, linger):
     for beat in beats:
         total += WAIT_MS if beat.get("wait") == "click" else say_ms(beat.get("say"))
     return total / 1000 + (linger if linger and linger > 0 else 12)
+
+
+def stays(item):
+    """Whether what he points at waits to be closed while his text has its panel: not a spotlight alone, which dims the whole screen,
+    and not a step of a walkthrough that a click finishes (presence/marks.js lasting)."""
+    return item["kind"] == "pointing" and any(
+        beat.get("wait") != "click" and (beat.get("lazy") or any(mark.get("kind") != "spotlight" for mark in beat.get("marks") or [] if isinstance(mark, dict)))
+        for beat in item["data"].get("shown") or [])
 
 
 def guess_kind(beat):
@@ -215,7 +225,8 @@ def _beat(conn, beat, now):
             item["title"] = words(meta["title"])
     data["shown"] = sorted([b for b in data.get("shown") or [] if b.get("n") != kept.get("n")] + [kept], key=lambda b: b.get("n", 0))
     linger = max([b.get("linger") or 0 for b in data["shown"]] or [0])
-    item.update(show=show, visible=True, updated=now, until=(item["shown"] or now) + duration(data["shown"], linger))
+    until = None if textplace.fixed(conn) and stays(item) else (item["shown"] or now) + duration(data["shown"], linger)
+    item.update(show=show, visible=True, updated=now, until=until)
     _save(conn, item)
     _hide_where(conn, f"id != ? AND kind IN ({','.join('?' * len(MARKS_KINDS))})", (item["id"], *MARKS_KINDS), now)
     beat["item"] = tag(item)
@@ -470,6 +481,29 @@ def dock():
     }
 
 
+def set_text(mode=None, corner=None, now=None):
+    """Beside his orb or in the fixed panel, and in which corner (hub/textplace.py). What he points at now
+    starts to wait for a close with the panel, and goes with it. Raises ValueError on one that does not exist."""
+    now = time.time() if now is None else now
+    was = textplace.fixed()
+    kept = textplace.put(mode, corner)
+    conn = _conn()
+    fixed = kept["mode"] == "panel"
+    if conn is not None and fixed != was:
+        with _lock, db._lock:
+            _expire(conn, now)
+            for row in conn.execute("SELECT * FROM screen_items WHERE visible = 1 AND kind = 'pointing'").fetchall():
+                item = _row(row)
+                if fixed and stays(item):
+                    item["until"] = None
+                elif item["until"] is None:
+                    item["until"] = now
+                _save(conn, item)
+            conn.commit()
+    announce()
+    return kept
+
+
 def _share(value, default):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
         return default
@@ -507,7 +541,7 @@ def listing(now=None):
         full = get(row["id"], now)
         if full is not None:
             up.append(full)
-    return {"indicator": indicator(), "dock": dock(), "items": up}
+    return {"indicator": indicator(), "dock": dock(), "text": textplace.get(), "items": up}
 
 
 def announce():

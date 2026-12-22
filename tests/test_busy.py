@@ -149,6 +149,18 @@ class TestFeed(unittest.TestCase):
         self.assertEqual(feed.shown({"kind": "busy"}), {"turns": []})
 
 
+class TestOnscreenFeed(unittest.TestCase):
+    def test_where_his_text_goes_is_kept_for_the_desktop(self):
+        written = []
+        with mock.patch.object(feed, "write_json", side_effect=lambda path, body: written.append((path.name, body))):
+            feed.keep_onscreen({"items": [], "text": {"mode": "panel", "corner": "top-left", "at": 3.0, "extra": 1}}, now=1.0)
+            feed.keep_onscreen({"items": [], "text": {"mode": "elsewhere"}}, now=1.0)
+            feed.keep_onscreen({"items": []}, now=1.0)
+        self.assertEqual(written[0], ("onscreen.json", {"indicator": False, "items": [], "at": 1.0,
+                                                        "text": {"mode": "panel", "corner": "top-left", "at": 3.0}}))
+        self.assertTrue(all("text" not in body for _, body in written[1:]))
+
+
 class TestTaskFeed(unittest.TestCase):
     def setUp(self):
         feed.TASKS.clear()

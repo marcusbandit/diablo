@@ -6,7 +6,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import db, diagram, events, mcp_server, onscreen
+from hub import db, diagram, events, mcp_server, onscreen, settings, textplace
 from tests.test_hub_api import HEADERS, ApiCase
 
 SCREEN = {"x": 0, "y": 0, "w": 1920, "h": 1080}
@@ -211,6 +211,62 @@ class Store(unittest.TestCase):
         onscreen.set_dock(anchor="bottom")
         self.assertEqual(onscreen.listing()["dock"]["anchor"], "bottom")
 
+    def point(self, show="p1", now=None, **beat):
+        beat = {"show": show, "n": 0, "count": 1, "say": "This one.", "marks": [{"kind": "ring", "box": {"x": 10, "y": 10, "w": 80, "h": 20}}],
+                "item": {"kind": "pointing", "title": "This one"}, **beat}
+        event = onscreen.observe({"kind": "screen", "marks": beat}, now=now)
+        return event["marks"]["item"]["id"]
+
+    def test_his_text_is_beside_the_orb_until_the_panel_is_asked_for(self):
+        self.assertEqual(textplace.get(), {"mode": "beside", "corner": "top", "at": 0.0})
+        got = onscreen.set_text(corner="top-left")
+        self.assertEqual((got["mode"], got["corner"]), ("panel", "top-left"))
+        self.assertEqual([e for e in self.sent if e.get("kind") == "onscreen"][-1]["text"], got)
+        back = onscreen.set_text(mode="beside")
+        self.assertEqual((back["mode"], back["corner"]), ("beside", "top-left"))
+        self.assertGreater(back["at"], got["at"])
+        self.assertEqual(onscreen.set_text(), back)
+
+    def test_a_text_place_that_does_not_exist_is_refused(self):
+        for bad in ({"mode": "float"}, {"corner": "bottom"}):
+            with self.assertRaises(ValueError):
+                onscreen.set_text(**bad)
+        self.assertEqual(textplace.get()["at"], 0.0)
+
+    def test_a_broken_text_setting_reads_as_the_default(self):
+        for kept in ("[1]", "{", '{"mode": "x", "corner": 4, "at": true}'):
+            settings.set_setting(textplace.KEY, kept)
+            self.assertEqual(textplace.get(), {"mode": "beside", "corner": "top", "at": 0.0})
+
+    def test_pointing_fades_beside_the_orb_and_stays_with_the_panel(self):
+        self.point(now=1000)
+        self.assertEqual(onscreen.items(now=1000 + 3600), [])
+        onscreen.set_text(mode="panel")
+        item_id = self.point(show="p2", now=1000)
+        up = onscreen.items(now=1000 + 3600)
+        self.assertEqual([row["id"] for row in up], [item_id])
+        self.assertNotIn("left_s", up[0])
+        self.assertEqual(onscreen.clear(), [item_id])
+        self.assertEqual(self.screen_events()[-1]["marks"], {"clear": True})
+
+    def test_switching_the_panel_takes_the_marks_that_are_up_along(self):
+        item_id = self.point(now=1000)
+        onscreen.set_text(mode="panel", now=1001)
+        self.assertEqual([row["id"] for row in onscreen.items(now=5000)], [item_id])
+        onscreen.set_text(mode="beside", now=5000)
+        self.assertEqual(onscreen.items(now=5001), [])
+
+    def test_a_spotlight_a_click_step_and_a_drawing_still_end_with_the_panel(self):
+        onscreen.set_text(mode="panel")
+        self.point(show="a", now=1000, marks=[{"kind": "spotlight", "box": {"x": 1, "y": 1, "w": 9, "h": 9}}])
+        self.assertEqual(onscreen.items(now=5000), [])
+        self.point(show="b", now=1000, wait="click")
+        self.assertEqual(onscreen.items(now=5000), [])
+        self.point(show="c", now=1000, item={"kind": "diagram", "title": "D"})
+        self.assertEqual(onscreen.items(now=5000), [])
+        self.point(show="d", now=1000, lazy=True, marks=[])
+        self.assertEqual(len(onscreen.items(now=5000)), 1)
+
     def test_an_event_with_no_database_still_goes_out(self):
         with mock.patch.object(db, "_conn", None):
             event = {"kind": "screen", "card": {"id": "x", "title": "T"}}
@@ -278,7 +334,34 @@ class Endpoints(ApiCase):
         self.assertEqual(self.client.post("/v1/screen/dock", json={"mode": "follow"}).status_code, 403)
 
 
+    def test_the_text_switch(self):
+        self.assertEqual(self.client.get("/v1/screen/items", headers=HEADERS).json()["text"]["mode"], "beside")
+        reply = self.client.post("/v1/screen/text", headers=HEADERS, json={"corner": "top-right"})
+        self.assertEqual((reply.status_code, reply.json()["mode"], reply.json()["corner"]), (200, "panel", "top-right"))
+        self.assertEqual(self.client.get("/v1/screen/items?full=true", headers=HEADERS).json()["text"], reply.json())
+        self.assertEqual(self.client.post("/v1/screen/text", headers=HEADERS, json={"mode": "nowhere"}).status_code, 400)
+        self.assertEqual(self.client.post("/v1/screen/text", json={"mode": "beside"}).status_code, 403)
+
+
 class Tool(unittest.TestCase):
+    def test_text_moves_his_replies_and_says_where(self):
+        calls = []
+
+        def call(path, body=None, method="POST"):
+            calls.append((path, body, method))
+            text = {"mode": "panel", "corner": "top-right"}
+            return None, text if method == "POST" else {"text": text, "items": []}
+
+        with mock.patch.object(mcp_server, "screen_call", side_effect=call):
+            moved = mcp_server.on_screen({"action": "text", "mode": "panel", "corner": "top-right"})
+            asked = mcp_server.on_screen({"action": "text"})
+            listed = mcp_server.on_screen({"action": "list"})
+        self.assertEqual(calls[0], ("/v1/screen/text", {"mode": "panel", "corner": "top-right"}, "POST"))
+        self.assertEqual(calls[1], ("/v1/screen/items", None, "GET"))
+        self.assertEqual((moved, asked), ("your text is in the panel at top-right",) * 2)
+        self.assertIn("in the panel at top-right", listed)
+        self.assertEqual(mcp_server.text_line({"mode": "beside"}), "your text is beside your orb")
+
     def test_place_docks_him_and_says_where(self):
         calls = []
 

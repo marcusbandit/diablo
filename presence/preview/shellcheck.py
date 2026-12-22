@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Runs the real shell.qml offscreen on stand-in Quickshell modules and checks the conversation
-beside the orb: `python3 presence/preview/shellcheck.py [OUT_DIR]`. OUT_DIR saves pictures."""
+beside the orb: `python3 presence/preview/shellcheck.py [OUT_DIR] [SECTION...]`. OUT_DIR saves pictures;
+sections (SECTIONS below) run only those parts, so they can run side by side."""
 
 import json
 import os
@@ -58,7 +59,7 @@ QUICKSHELL = {
         "Variants": "QtObject { property var model; default property Component delegate }",
         "Region": "QtObject { property var item; property int intersection: 0; default property list<QtObject> parts }",
         "Intersection": "QtObject { enum Mode { Combine, Intersect, Subtract, Xor } }",
-        "ExclusionMode": "QtObject { enum Mode { Ignore } }",
+        "ExclusionMode": "QtObject { enum Mode { Ignore, Normal } }",
         "Scope": "Item {}",
     },
     "Quickshell.Io": {
@@ -641,8 +642,263 @@ def docked(shell):
     shell.wait(1500)
 
 
+TEXT = """JSON.stringify({ home: cards.parent === textPanel.home ? "panel" : "orb", up: cards.up, visible: textPanel.visible,
+    bar: { x: Math.round(bar.x), y: Math.round(bar.y), w: bar.width, h: bar.height, shown: textPanel.barShown, said: textPanel.said, doing: textPanel.doing },
+    screen: textPanel.screen?.name, corner: textPlace.corner, mode: textPlace.kept.mode })"""
+
+
+def text_state(shell):
+    return json.loads(shell.js("(() => { const bar = textPanel.bar; return " + TEXT + "; })()"))
+
+
+def panel_bubbles(shell):
+    at = json.loads(shell.js("""(() => { const p = cards.mapToItem(root, 0, 0); return JSON.stringify({ x: p.x - cards.x, y: p.y - cards.y }); })()"""))
+    return [dict(b, x=b["x"] + at["x"], y=b["y"] + at["y"]) for b in shell.bubbles()]
+
+
+def stable(bubbles):
+    return [(b["id"], b["x"], b["y"], b["w"], b["h"]) for b in bubbles]
+
+
+def clear_cards(shell):
+    shell.cards([])
+    for b in shell.bubbles():
+        shell.js(f'root.closeCard("{b["id"]}"); cards.remove("{b["id"]}", "here")')
+    shell.js("root.wordsDone = true")
+    shell.wait(900)
+
+
+def text_panel(shell):
+    shell.js("root.prefsKnown = true; cards.linger = [600000]; cards.quietMs = 600000; root.away = ({}); textPlace.known = true")
+    clear_cards(shell)
+    shell.cursor(420, 560)
+    shell.ears("speaking")
+    shell.reply("T1", "diablo", "Done, sir. The lamp is at thirty percent.")
+    shell.reply("T2", "milim", "Okay! Basil at eight tonight.")
+    shell.wait(900)
+    before = text_state(shell)
+    beside = stable(shell.bubbles())
+    orb = orb_at(shell)
+    check(before["mode"] == "beside" and before["home"] == "orb" and not before["visible"], "the text panel is off until it is asked for", before)
+    check(len(beside) == 2 and all(x >= orb["x"] + orb["w"] / 2 for _, x, _, _, _ in beside), "with the panel off the cards grow out of the orb", (beside, orb))
+
+    shell.js('textPlace.choose({ mode: "panel" })')
+    shell.wait(900)
+    on = text_state(shell)
+    up = panel_bubbles(shell)
+    bar = on["bar"]
+    check(on["home"] == "panel" and on["visible"] and bar["shown"], "switched on, the cards on screen move into the panel at once", on)
+    check(abs(bar["x"] + bar["w"] / 2 - WIDTH / 2) <= 1 and bar["y"] == 12, "the panel starts at the top centre", bar)
+    check(bar["said"] == "Speaking", "the panel says what he does", bar)
+    shell.js("textPanel.sample.stop()")
+    check([b["id"] for b in up] == ["T1", "T2"] and up[0]["y"] >= bar["y"] + bar["h"]
+          and all(bar["x"] <= b["x"] and b["x"] + b["w"] <= bar["x"] + bar["w"] for b in up), "the replies hang under it, inside its width", (up, bar))
+    check(all(a["y"] + a["h"] < b["y"] for a, b in zip(up, up[1:])), "the replies in the panel never overlap", up)
+    check(orb_at(shell) == orb, "the orb stays beside the cursor", (orb_at(shell), orb))
+    shell.shot("text-panel")
+    for at in ((900, 300), (WIDTH - 60, HEIGHT - 40), (40, 40)):
+        shell.cursor(*at)
+        shell.wait(120)
+        check(stable(panel_bubbles(shell)) == stable(up), f"the cursor at {at} does not move the text", panel_bubbles(shell))
+    shell.cursor(420, 560)
+    drawn = json.loads(shell.js("JSON.stringify(root.drawn())"))
+    check(all(any(abs(d[0] - bar["x"]) <= 1 and abs(d[1] - b["y"]) <= 1 for d in drawn) for b in up) and [bar["x"], bar["y"], bar["w"], bar["h"]] in drawn,
+          "screenshots without him leave out the panel and its cards", drawn)
+    hit = json.loads(shell.js("JSON.stringify({ bar: textPanel.mask.item === textPanel.bar, cards: textPanel.mask.parts.some(r => r.item && r.item.height > 0), orb: follow.mask.item !== null })"))
+    check(hit == {"bar": True, "cards": True, "orb": False}, "only the panel and its cards take the pointer", hit)
+
+    shell.ears("thinking")
+    shell.wait(400)
+    check(text_state(shell)["bar"]["said"] == "Thinking" and shell.js("status.doing") == "", "the status is in the panel and no longer beside the orb", text_state(shell))
+    shell.js('root.hubTurns = [{ origin: "desk", since: 1 }]; root.hubLive = ({ text: "Reading the timetable", since: Date.now() / 1000 - 4 })')
+    shell.wait(300)
+    check(text_state(shell)["bar"]["said"].startswith("Reading the timetable"), "a long turn says what it is on", text_state(shell))
+    shell.shot("text-panel-working")
+    shell.js("root.hubTurns = []; root.hubLive = null")
+
+    for x, corner, left in ((5, "top-left", 12), (WIDTH - 420, "top-right", WIDTH - 12 - bar["w"]), (WIDTH / 2 - 120, "top", (WIDTH - bar["w"]) / 2)):
+        shell.js(f"textPanel.bar.x = {x}; textPanel.bar.y = 200; textPanel.land()")
+        shell.wait(500)
+        got = text_state(shell)
+        check(got["corner"] == corner and abs(got["bar"]["x"] - left) <= 1 and got["bar"]["y"] == 12, f"let go near the {corner} it snaps there", got)
+        check(all(b["x"] >= got["bar"]["x"] and b["x"] + b["w"] <= got["bar"]["x"] + bar["w"] for b in panel_bubbles(shell)), f"the replies go with it to the {corner}", got)
+        shell.shot(f"text-panel-{corner}")
+
+    shell.js("textPlace.kept = ({ mode: 'panel', corner: 'top', at: 5 }); textPlace.hear(({ mode: 'beside', corner: 'top', at: 4 }))")
+    check(shell.js("textPlace.fixed") is True, "an older word from the hub does not undo his choice", "")
+    shell.js("textPlace.hear(({ mode: 'panel', corner: 'top-left', at: 9 }))")
+    shell.wait(500)
+    check(text_state(shell)["bar"]["x"] == 12, "asked in words, the panel moves", text_state(shell))
+    shell.js('textPlace.hubUrl = "http://127.0.0.1:1"; textPlace.choose({ corner: "top" })')
+    shell.wait(600)
+    check(shell.js("textPlace.sending") == 0 and shell.js("textPlace.unsent") is True, "a choice the hub could not take is sent again later", "")
+    shell.js('textPlace.hubUrl = ""; textPlace.unsent = false')
+
+    check(shell.js("textPanel.sample.running") is True, "a change shows the panel for a moment, also with nothing to say", "")
+    shell.js("textPanel.sample.stop()")
+    full = """({ values: [{ name: "A", activeWorkspace: { hasFullscreen: true, toplevels: { values: [{ wayland: { fullscreen: %s } }] } } }] })"""
+    shell.js("Hyprland.monitors = " + full % "true")
+    shell.wait(300)
+    check(not text_state(shell)["visible"] and shell.js("textPanel.areas().length") == 0, "under a fullscreen window the panel is not drawn", text_state(shell))
+    shell.js("Hyprland.monitors = " + full % "false")
+    shell.wait(300)
+    check(text_state(shell)["visible"], "over a maximized one it is", text_state(shell))
+    shell.js("Hyprland.monitors = ({ values: [] })")
+    shell.js("""(() => { const one = Quickshell.screens[0]; Quickshell.screens = [one, { name: "B", x: %d, y: 0, width: %d, height: %d }]; root.cursor = Qt.point(%d, 300); })()""" % (WIDTH, WIDTH, HEIGHT, WIDTH + 200))
+    shell.wait(400)
+    drawn = json.loads(shell.js("JSON.stringify(textPanel.areas())"))
+    check(text_state(shell)["screen"] == "B" and all(d[0] >= WIDTH for d in drawn), "the panel comes along to the monitor in use", (text_state(shell), drawn))
+    shell.js("cards.hovers += 1; root.cursor = Qt.point(420, 560)")
+    shell.wait(300)
+    check(text_state(shell)["screen"] == "B", "with the pointer on it, it stays where it is", text_state(shell))
+    shell.js("cards.hovers -= 1")
+    shell.wait(300)
+    check(text_state(shell)["screen"] == "A", "let go, it comes back", text_state(shell))
+    shell.js("Quickshell.screens = [Quickshell.screens[0]]")
+    shell.cursor(420, 560)
+    shell.js('root.setPanel({ open: true, view: "settings" })')
+    shell.wait(900)
+    big = text_state(shell)
+    check(big["home"] == "orb" and not big["bar"]["shown"] and not big["visible"], "with the central card open the replies stand beside it", big)
+    shell.shot("text-panel-central")
+    shell.js('root.setPanel({ open: false })')
+    shell.wait(900)
+    check(text_state(shell)["home"] == "panel", "the central card closed, the panel is back", text_state(shell))
+
+    shell.ears("asleep")
+    clear_cards(shell)
+    shell.wait(300)
+    gone = text_state(shell)
+    check(not gone["visible"] and not gone["bar"]["shown"], "with nothing to say the panel is gone", gone)
+
+    ask = {"id": "ask", "kind": "reminder", "title": "Reminder", "big": "", "lines": ["Water the basil."], "at": time.time(), "ttl": 600}
+    shell.js("root.moment = ''; lingerClock.stop()")
+    shell.wait(300)
+    shell.cards([ask])
+    shell.wait(700)
+    check(text_state(shell)["visible"] and shell.js("root.up") is False, "a card that comes on its own is in the panel and does not bring the orb up", (text_state(shell), shell.js("root.up")))
+    clear_cards(shell)
+
+    shell.js('root.desk = ({ held: true, at: Date.now() / 1000, since: 0 })')
+    shell.cards([dict(ask, question="q1", choices=["Done", "Later"])])
+    shell.wait(900)
+    voice = text_state(shell)
+    asked = panel_bubbles(shell)
+    pill = json.loads(shell.js("JSON.stringify({ areas: field.areas(), reach: field.reach })"))
+    check(shell.js("root.faceless") is True and not voice["bar"]["shown"] and voice["home"] == "panel", "while he works by voice the field stands in for the bar", voice)
+    check(len(asked) == 1 and asked[0]["y"] >= pill["reach"] and abs(asked[0]["x"] + asked[0]["w"] / 2 - WIDTH / 2) <= 1, "a question then hangs under the field", (asked, pill))
+    shell.js('textPlace.choose({ corner: "top-right" })')
+    shell.wait(900)
+    moved = panel_bubbles(shell)
+    pill = json.loads(shell.js("JSON.stringify(field.areas())"))
+    check(not text_state(shell)["bar"]["shown"] and pill[0]["x"] + pill[0]["w"] == WIDTH - 16 and moved[0]["x"] + moved[0]["w"] == WIDTH - 12, "field and question sit in the same corner", (pill, moved))
+    shell.shot("text-panel-voice")
+    shell.js('textPlace.choose({ mode: "beside" })')
+    shell.wait(900)
+    there = json.loads(shell.js("JSON.stringify({ x: cards.x, y: cards.upper, want: cards.spot.x, home: cards.parent === cardsHome })"))
+    pill = json.loads(shell.js("JSON.stringify(field.areas())"))
+    check(there["home"] and there["x"] == there["want"] and there["x"] > 420 and abs(pill[0]["x"] + pill[0]["w"] / 2 - WIDTH / 2) <= 1,
+          "switched off while he works by voice, the question goes to the cursor and the field to the middle", (there, pill))
+    shell.js('textPlace.choose({ mode: "panel", corner: "top" }); textPanel.sample.stop(); root.desk = ({ held: false, at: 1, until: 0 })')
+    clear_cards(shell)
+    shell.wait(300)
+
+    point = {"show": "S1", "count": 1, "at": time.time(), "item": {"id": 7, "kind": "pointing", "title": "Here"},
+             "beats": [{"n": 0, "say": "Here.", "caption": True, "at": time.time(), "marks": [
+                 {"kind": "ring", "box": {"x": 400, "y": 300, "w": 160, "h": 40}}, {"kind": "spotlight", "box": {"x": 400, "y": 300, "w": 160, "h": 40}}]}], "linger": 0.2}
+    marks = lambda: json.loads(shell.js("JSON.stringify({ kept: pointing.kept.map(m => m.kind), over: pointing.play.over, close: pointing.closeAt(({ x: 0, y: 0, w: %d, h: %d })), areas: pointing.areas().length })" % (WIDTH, HEIGHT)))
+    shell.js(f"pointing.loadedOnce = true; pointing.load({json.dumps(json.dumps(point))})")
+    shell.wait(3200)
+    kept = marks()
+    check(kept["kept"] == ["ring", "label"] and not kept["over"] and kept["close"], "what he points at stays with the panel, the spotlight fades", kept)
+    shell.js("pointing.dismiss()")
+    shell.wait(700)
+    check(marks()["kept"] == [] and marks()["areas"] == 0, "its close button takes it down", marks())
+    shell.js(f"pointing.load({json.dumps(json.dumps(dict(point, show='S2')))})")
+    shell.wait(300)
+    shell.js("pointing.load(JSON.stringify({ show: 'S2', cleared: true, at: Date.now() / 1000, beats: [] }))")
+    shell.wait(700)
+    check(marks()["areas"] == 0, "cleared by the hub, it goes", marks())
+    shell.js(f"pointing.load({json.dumps(json.dumps(dict(point, show='S3')))})")
+    shell.wait(300)
+
+    shell.ears("speaking")
+    shell.cursor(420, 560)
+    shell.reply("T1", "diablo", "Done, sir. The lamp is at thirty percent.")
+    shell.wait(500)
+    shell.js('textPlace.choose({ mode: "beside" })')
+    shell.wait(3200)
+    off = text_state(shell)
+    check(marks()["areas"] == 0, "with the panel off the marks fade as before", marks())
+    check(off["home"] == "orb", "switched off, the replies go back to the orb", off)
+    clear_cards(shell)
+    shell.reply("T1", "diablo", "Done, sir. The lamp is at thirty percent.")
+    shell.reply("T2", "milim", "Okay! Basil at eight tonight.")
+    shell.wait(900)
+    check(orb_at(shell) == orb and stable(shell.bubbles()) == beside, "off again, orb and cards stand exactly where they stood before", (stable(shell.bubbles()), beside))
+    shell.wait(4200)
+    check(not text_state(shell)["visible"], "off again, no panel is drawn", text_state(shell))
+    clear_cards(shell)
+    shell.js("cards.quietMs = 700")
+
+
+def conversation(shell):
+    side(shell, "L", (420, 560), True)
+    steady(shell, "middle", (420, 560))
+    steady(shell, "top edge", (420, 8))
+    steady(shell, "bottom edge", (420, HEIGHT - 8))
+    side(shell, "R", (WIDTH - 40, 560), False)
+    steady(shell, "right side", (WIDTH - 40, 560))
+    steady(shell, "right side at the bottom", (WIDTH - 40, HEIGHT - 8))
+
+    shell.cursor(420, 560)
+    shell.ears("asleep")
+    shell.wait(300)
+    before = [b["id"] for b in shell.bubbles()]
+    shell.cards([])
+    shell.wait(500)
+    check([b["id"] for b in shell.bubbles()] == before, "cards that run out of time stay as history", (before, shell.bubbles()))
+    newest = before[-1]
+    shell.js(f'root.closeCard("{newest}"); cards.remove("{newest}", "here")')
+    shell.wait(600)
+    check([b["id"] for b in shell.bubbles()] == before[:-1], "a closed one leaves", shell.bubbles())
+    shell.js('root.away = ({ milim: Date.now() / 1000 })')
+    shell.wait(600)
+    left = [b["id"] for b in shell.bubbles()]
+    check(left == ["Rr1", "words-R3"], "sent away, her replies and what was said to her leave", left)
+    shell.words("the radio is on in the background", "noise", "live")
+    shell.wait(400)
+    check("words-noise" in [b["id"] for b in shell.bubbles()], "words heard show at once", shell.bubbles())
+    shell.js("root.hubLine(JSON.stringify({ words: null }))")
+    shell.wait(600)
+    check([b["id"] for b in shell.bubbles()] == left, "words the hub takes back leave no history", shell.bubbles())
+    rows = shell.js("Array.from(cards.children).filter(c => c.cid !== undefined).length")
+    check(rows == len(left), "bubbles that left are gone for good", rows)
+    shell.reply("Rr1", "diablo", "Done again, sir. The lamp is at twenty percent.")
+    shell.wait(600)
+    again = [b["id"] for b in shell.bubbles()]
+    check(again == ["words-R3", "Rr1"], "a card shown again comes in at the bottom", again)
+    shell.cards([])
+    shell.wait(300)
+    shell.js("root.wordsDone = true; cards.quietMs = 700")
+    shell.wait(1500)
+    shell.shot("closed")
+    check(not shell.bubbles() and not shell.js("root.cardsUp"), "the whole conversation closes after a quiet while", shell.bubbles())
+
+
+SECTIONS = {
+    "conversation": lambda shell, rig: conversation(shell),
+    "docked": lambda shell, rig: docked(shell),
+    "text": lambda shell, rig: text_panel(shell),
+    "pictures": pictures,
+    "places": lambda shell, rig: places_map(shell),
+    "ageing": lambda shell, rig: ageing(shell),
+}
+
+
 def main():
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else None
+    names = sys.argv[2:] or list(SECTIONS)
     if out:
         out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
@@ -650,54 +906,8 @@ def main():
         build(rig)
         shell = Shell(rig, out)
         shell.js("cards.linger = [600000]")
-
-        side(shell, "L", (420, 560), True)
-        steady(shell, "middle", (420, 560))
-        steady(shell, "top edge", (420, 8))
-        steady(shell, "bottom edge", (420, HEIGHT - 8))
-        side(shell, "R", (WIDTH - 40, 560), False)
-        steady(shell, "right side", (WIDTH - 40, 560))
-        steady(shell, "right side at the bottom", (WIDTH - 40, HEIGHT - 8))
-
-        shell.cursor(420, 560)
-        shell.ears("asleep")
-        shell.wait(300)
-        before = [b["id"] for b in shell.bubbles()]
-        shell.cards([])
-        shell.wait(500)
-        check([b["id"] for b in shell.bubbles()] == before, "cards that run out of time stay as history", (before, shell.bubbles()))
-        newest = before[-1]
-        shell.js(f'root.closeCard("{newest}"); cards.remove("{newest}", "here")')
-        shell.wait(600)
-        check([b["id"] for b in shell.bubbles()] == before[:-1], "a closed one leaves", shell.bubbles())
-        shell.js('root.away = ({ milim: Date.now() / 1000 })')
-        shell.wait(600)
-        left = [b["id"] for b in shell.bubbles()]
-        check(left == ["Rr1", "words-R3"], "sent away, her replies and what was said to her leave", left)
-        shell.words("the radio is on in the background", "noise", "live")
-        shell.wait(400)
-        check("words-noise" in [b["id"] for b in shell.bubbles()], "words heard show at once", shell.bubbles())
-        shell.js("root.hubLine(JSON.stringify({ words: null }))")
-        shell.wait(600)
-        check([b["id"] for b in shell.bubbles()] == left, "words the hub takes back leave no history", shell.bubbles())
-        rows = shell.js("Array.from(cards.children).filter(c => c.cid !== undefined).length")
-        check(rows == len(left), "bubbles that left are gone for good", rows)
-        shell.reply("Rr1", "diablo", "Done again, sir. The lamp is at twenty percent.")
-        shell.wait(600)
-        again = [b["id"] for b in shell.bubbles()]
-        check(again == ["words-R3", "Rr1"], "a card shown again comes in at the bottom", again)
-        shell.cards([])
-        shell.wait(300)
-        shell.js("root.wordsDone = true; cards.quietMs = 700")
-        shell.wait(1500)
-        shell.shot("closed")
-        check(not shell.bubbles() and not shell.js("root.cardsUp"), "the whole conversation closes after a quiet while", shell.bubbles())
-
-        docked(shell)
-
-        pictures(shell, rig)
-        places_map(shell)
-        ageing(shell)
+        for name in names:
+            SECTIONS[name](shell, rig)
 
         check(not shell.warnings, "no QML warnings", sorted(set(shell.warnings)))
     sys.exit(1 if FAILED else 0)

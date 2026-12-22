@@ -21,6 +21,8 @@ Item {
     // Where the orb is docked while he does not follow the cursor: {x, y}, each 0 to 1 (place.js dockSpot).
     property var dockPlace: ({ x: 0, y: 1 })
     property bool labelled: false
+    property bool textPanel: false
+    property string textCorner: "top"
     property int mouthDelayMs: 0
     // The hub's last load snapshot, its last contact and recent outages, from busy.py (hub-load.json).
     property var hubLoad: null
@@ -32,6 +34,8 @@ Item {
     signal followChanged(bool on)
     signal dockPicked(real x, real y)
     signal labelToggled(bool on)
+    signal textPanelToggled(bool on)
+    signal textCornerPicked(string corner)
     signal tuneMouthRequested
 
     readonly property var words: ({
@@ -46,7 +50,8 @@ Item {
         noOutages: "None", lastContact: "Last contact", labelSwitch: "Label drawings and cards",
         groupActivation: "Activation recordings", groupTraining: "Training recordings", take: "Take {n}",
         noneYet: "None yet", showMore: "Show {n} more", deleteClip: "Delete",
-        dockRow: "Dock position", dragged: "Dragged here" })
+        dockRow: "Dock position", dragged: "Dragged here",
+        textPanel: "Keep replies at the top", textPlace: "Reply placement", textCorners: ["Left", "Middle", "Right"] })
 
     readonly property var sections: [
         { id: "voice", label: settings.words.railVoice, icon: settings.icons.mic },
@@ -688,6 +693,23 @@ Item {
                     }
 
                     SwitchRow {
+                        label: settings.words.textPanel
+                        on: settings.textPanel
+                        onToggled: on => settings.textPanelToggled(on)
+                    }
+
+                    ChoiceRow {
+                        readonly property var corners: ["top-left", "top", "top-right"]
+
+                        visible: settings.textPanel
+                        label: settings.words.textPlace
+                        choices: [0, 1, 2]
+                        names: settings.words.textCorners
+                        current: corners.indexOf(settings.textCorner)
+                        onPicked: at => settings.textCornerPicked(corners[at])
+                    }
+
+                    SwitchRow {
                         label: settings.words.labelSwitch
                         on: settings.labelled
                         onToggled: on => settings.labelToggled(on)
@@ -1043,6 +1065,7 @@ Item {
 
         property string label
         property var choices: []
+        property var names: []
         property int current: -1
         property string unit
         signal picked(int value)
@@ -1084,6 +1107,7 @@ Item {
                         id: segment
 
                         required property int modelData
+                        required property int index
                         readonly property bool lit: segment.modelData === choice.current
 
                         width: segmentText.implicitWidth + 26
@@ -1095,7 +1119,7 @@ Item {
                             id: segmentText
 
                             anchors.centerIn: parent
-                            text: `${segment.modelData}${choice.unit}`
+                            text: choice.names[segment.index] ?? `${segment.modelData}${choice.unit}`
                             color: segment.lit ? settings.style.strong : settings.style.quiet
                             font.family: settings.style.family
                             font.pixelSize: settings.style.body - 2

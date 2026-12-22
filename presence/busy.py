@@ -703,7 +703,7 @@ def drop(card_id):
 
 
 def keep_onscreen(body, now=None):
-    """What the hub says he has up, and whether to label it, into onscreen.json."""
+    """What the hub says he has up, whether to label it, and where his orb and his text go, into onscreen.json."""
     if not isinstance(body, dict):
         return False
     items = [item for item in body.get("items") or [] if isinstance(item, dict) and item.get("id")]
@@ -711,6 +711,9 @@ def keep_onscreen(body, now=None):
     dock = body.get("dock")
     if isinstance(dock, dict) and dock.get("mode") in ("follow", "dock"):
         kept["dock"] = {key: dock.get(key) for key in ("mode", "x", "y", "at")}
+    text = body.get("text")
+    if isinstance(text, dict) and text.get("mode") in ("beside", "panel"):
+        kept["text"] = {key: text.get(key) for key in ("mode", "corner", "at")}
     write_json(STATE / "onscreen.json", kept)
     return True
 

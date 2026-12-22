@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 const source = readFileSync(new URL("../../presence/marks.js", import.meta.url), "utf8").replace(/^\.pragma library\s*$/m, "");
-const mk = new Function(`${source}; return { clearOf, cleanMarks, withCaption, toLocal, ringFor, underlineFor, arrowFrom, arrowPath, labelSpot, badgeSpot, sayMs, advance, stage, waitBox, nodePath, edgePath, keepsEarlier, bounds, tagText };`)();
+const mk = new Function(`${source}; return { clearOf, cleanMarks, withCaption, toLocal, ringFor, underlineFor, arrowFrom, arrowPath, labelSpot, badgeSpot, sayMs, advance, stage, waitBox, nodePath, edgePath, keepsEarlier, bounds, tagText, lasting, labelBox, closeSpot };`)();
 
 const screen = { x: 0, y: 0, w: 2560, h: 1440 };
 const exportBox = { x: 1200, y: 300, w: 80, h: 30 };
@@ -312,4 +312,43 @@ test("a label names the kind and the number", () => {
     assert.equal(mk.tagText({ id: 4, kind: "pointing" }), "Mark 4");
     assert.equal(mk.tagText({ id: 5, kind: "other" }), "5");
     assert.equal(mk.tagText(null), "");
+});
+
+test("pointing that stays is spent after its linger instead of over, and still takes a late beat", () => {
+    const show = { show: "s", count: 1, beats: [{ n: 0, say: "Here.", marks: [] }] };
+    const o = { cps: 15, lingerMs: 1000, stay: true };
+    let p = mk.advance(show, null, 0, null, {}, o);
+    p = mk.advance(show, p, 2000, null, {}, o);
+    assert.ok(!p.spent && !p.over);
+    p = mk.advance(show, p, 3100, null, {}, o);
+    assert.ok(p.spent && !p.over);
+    const more = { ...show, count: 2, beats: [...show.beats, { n: 1, say: "And here.", marks: [] }] };
+    p = mk.advance(more, p, 3200, null, {}, o);
+    assert.equal(p.index, 1);
+    assert.equal(p.spent, false);
+    p = mk.advance(more, mk.advance(more, p, 6000, null, {}, o), 7100, null, {}, { ...o, stay: false });
+    assert.equal(p.over, true);
+});
+
+test("a spotlight and a step a click finishes never stay", () => {
+    const marks = [{ kind: "spotlight", box: exportBox }, { kind: "ring", box: exportBox }, { kind: "label", text: "Export", box: exportBox }];
+    assert.deepEqual(mk.lasting({ n: 0 }, marks).map(m => m.kind), ["ring", "label"]);
+    assert.deepEqual(mk.lasting({ n: 0, wait: "click" }, marks), []);
+});
+
+test("the close button sits beside the marks, clear of every ring and label, on the screen", () => {
+    const local = { w: 1920, h: 1080 };
+    const over = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+    for (const box of [exportBox, { x: 4, y: 4, w: 60, h: 24 }, { x: 1850, y: 4, w: 60, h: 24 }, { x: 4, y: 1040, w: 60, h: 30 }, { x: 1850, y: 1040, w: 60, h: 30 }]) {
+        const marks = [{ kind: "ring", box }, { kind: "label", text: "The export button", box }, { kind: "ring", box: { ...box, y: Math.abs(box.y - 90) } }];
+        const at = mk.closeSpot(marks, 30, local);
+        assert.ok(at.x >= 8 && at.y >= 8 && at.x + at.w <= 1912 && at.y + at.h <= 1072, JSON.stringify(at));
+        for (const mark of marks)
+            assert.ok(!over(at, mark.kind === "label" ? mk.labelBox(mark, local) : mk.clearOf(mark.box)), JSON.stringify([box, at]));
+    }
+});
+
+test("a monitor without marks has no close button", () => {
+    assert.equal(mk.closeSpot([], 30, { w: 1920, h: 1080 }), null);
+    assert.equal(mk.closeSpot([{ kind: "ring", box: { x: -300, y: 10, w: 40, h: 40 } }], 30, { w: 1920, h: 1080 }), null);
 });
