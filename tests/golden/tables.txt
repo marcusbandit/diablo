@@ -1,0 +1,119 @@
+CREATE INDEX approval_rules_scope ON approval_rules (kind, target, detail)
+CREATE INDEX calendar_entries_day ON calendar_entries (day)
+CREATE INDEX coach_lines_client ON coach_lines (client_id)
+CREATE INDEX coach_lines_session ON coach_lines (session, id)
+CREATE INDEX creatine_doses_day ON creatine_doses (day)
+CREATE INDEX creatine_doses_meal ON creatine_doses (meal_id)
+CREATE INDEX groceries_state ON groceries (state, key)
+CREATE INDEX health_records_kind ON health_records (kind, start)
+CREATE INDEX japanese_said_word ON japanese_said (word, at)
+CREATE INDEX japanese_tries_word ON japanese_tries (word, at)
+CREATE INDEX japanese_words_due ON japanese_words (due)
+CREATE INDEX meal_out_v ON meal_out (v)
+CREATE INDEX meals_ts ON meals (ts)
+CREATE INDEX message_versions_id ON message_versions (id)
+CREATE INDEX messages_gone_id ON messages_gone (id)
+CREATE INDEX messages_ts ON messages (ts)
+CREATE INDEX questions_conv ON questions (conv, state)
+CREATE INDEX screen_items_show ON screen_items (show)
+index sqlite_autoindex_activity_1
+index sqlite_autoindex_coach_aids_1
+index sqlite_autoindex_coach_bank_1
+index sqlite_autoindex_devices_1
+index sqlite_autoindex_health_records_1
+index sqlite_autoindex_japanese_cards_1
+index sqlite_autoindex_japanese_words_1
+index sqlite_autoindex_meal_in_1
+index sqlite_autoindex_pair_codes_1
+index sqlite_autoindex_questions_1
+index sqlite_autoindex_settings_1
+index sqlite_autoindex_steps_1
+index sqlite_autoindex_t3_watches_1
+index sqlite_autoindex_talks_1
+index sqlite_autoindex_tasks_1
+index sqlite_autoindex_threads_1
+index sqlite_autoindex_transcript_reads_1
+index sqlite_autoindex_workspaces_1
+index sqlite_autoindex_ws_chats_1
+CREATE INDEX steps_ts ON steps (ts)
+CREATE UNIQUE INDEX study_plans_real ON study_plans (is_real) WHERE is_real = 1
+CREATE INDEX tasks_updated ON tasks (updated_at)
+CREATE INDEX tastes_key ON tastes (person_key, category, item_key, context_key)
+CREATE INDEX usage_calls_ts ON usage_calls (ts)
+CREATE TABLE activity ( day TEXT PRIMARY KEY, report TEXT NOT NULL, received REAL NOT NULL )
+CREATE TABLE approval_rules ( id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, target TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '', created REAL NOT NULL, source TEXT NOT NULL DEFAULT '', uses INTEGER NOT NULL DEFAULT 0, last_used REAL, revoked REAL )
+CREATE TABLE calendar_entries ( id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL, day TEXT NOT NULL, until TEXT NOT NULL DEFAULT '', at TEXT NOT NULL DEFAULT '', ref TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', unconfirmed INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL, updated REAL NOT NULL )
+CREATE TABLE coach_aids ( word TEXT PRIMARY KEY, aid TEXT NOT NULL, added REAL NOT NULL )
+CREATE TABLE coach_bank ( line TEXT PRIMARY KEY, item TEXT NOT NULL, added REAL NOT NULL )
+CREATE TABLE coach_lines ( id INTEGER PRIMARY KEY AUTOINCREMENT, session INTEGER NOT NULL, ts REAL NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL, meta TEXT NOT NULL DEFAULT '{}', client_id TEXT )
+CREATE TABLE coach_sessions ( id INTEGER PRIMARY KEY AUTOINCREMENT, started REAL NOT NULL, ended REAL, persona TEXT NOT NULL DEFAULT '', state TEXT NOT NULL )
+CREATE TABLE creatine_doses ( id INTEGER PRIMARY KEY AUTOINCREMENT, day TEXT NOT NULL, ts REAL NOT NULL, ml REAL NOT NULL, meal_id INTEGER, source TEXT, estimated INTEGER NOT NULL DEFAULT 0 )
+CREATE TABLE devices ( id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, token_hash TEXT UNIQUE, created REAL, last_seen REAL, revoked REAL, parent INTEGER )
+CREATE TABLE fact_marks ( fact_id INTEGER PRIMARY KEY, heard INTEGER, stated INTEGER, sources TEXT, let_go REAL, reason TEXT, replaced_by INTEGER, edited REAL )
+CREATE TABLE facts ( id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, text TEXT, tags TEXT )
+CREATE VIRTUAL TABLE gone_fts USING fts5(body, tokenize = 'unicode61 remove_diacritics 2')
+table gone_fts_config
+table gone_fts_content
+table gone_fts_data
+table gone_fts_docsize
+table gone_fts_idx
+CREATE TABLE groceries ( id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, key TEXT, state TEXT, added REAL, bought REAL, ended REAL, source TEXT )
+CREATE TABLE health_records ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, start REAL NOT NULL, "end" REAL NOT NULL, off INTEGER, origin TEXT, data TEXT NOT NULL DEFAULT '{}', received REAL NOT NULL )
+CREATE TABLE japanese_cards ( lang TEXT NOT NULL DEFAULT 'ja', word TEXT NOT NULL, how TEXT NOT NULL, box INTEGER NOT NULL DEFAULT 0, due REAL NOT NULL, right_count INTEGER NOT NULL DEFAULT 0, wrong_count INTEGER NOT NULL DEFAULT 0, last_right REAL, last_wrong REAL, PRIMARY KEY (lang, word, how) )
+CREATE TABLE japanese_grammar ( id INTEGER PRIMARY KEY AUTOINCREMENT, point TEXT NOT NULL, at REAL NOT NULL, how TEXT NOT NULL , lang TEXT NOT NULL DEFAULT 'ja')
+CREATE TABLE japanese_said ( id INTEGER PRIMARY KEY AUTOINCREMENT, word TEXT NOT NULL, line TEXT NOT NULL, reading TEXT NOT NULL DEFAULT '', at REAL NOT NULL, session INTEGER, right INTEGER NOT NULL, problem TEXT NOT NULL DEFAULT '', mora INTEGER, sure REAL, again INTEGER, detail TEXT NOT NULL DEFAULT '{}' , lang TEXT NOT NULL DEFAULT 'ja')
+CREATE TABLE japanese_tries ( id INTEGER PRIMARY KEY AUTOINCREMENT, word TEXT NOT NULL, at REAL NOT NULL, right INTEGER NOT NULL, how TEXT NOT NULL DEFAULT '' , lang TEXT NOT NULL DEFAULT 'ja')
+CREATE TABLE japanese_words ( lang TEXT NOT NULL DEFAULT 'ja', word TEXT NOT NULL, reading TEXT NOT NULL DEFAULT '', meaning TEXT NOT NULL DEFAULT '', box INTEGER NOT NULL DEFAULT 0, due REAL NOT NULL, right_count INTEGER NOT NULL DEFAULT 0, wrong_count INTEGER NOT NULL DEFAULT 0, last_right REAL, last_wrong REAL, added REAL NOT NULL, PRIMARY KEY (lang, word) )
+CREATE TABLE meal_in ( record TEXT PRIMARY KEY, meal_id INTEGER, hash TEXT NOT NULL )
+CREATE TABLE meal_out ( meal_id INTEGER PRIMARY KEY, v INTEGER NOT NULL, hash TEXT NOT NULL, water INTEGER NOT NULL DEFAULT 0, gone INTEGER NOT NULL DEFAULT 0 )
+CREATE TABLE meals ( id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, text TEXT NOT NULL, kcal INTEGER, detail TEXT, source TEXT, created REAL )
+CREATE TABLE message_versions ( version_id INTEGER PRIMARY KEY AUTOINCREMENT, id INTEGER, text TEXT, expressive TEXT, replaced_at REAL )
+CREATE TABLE messages ( id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, source TEXT, role TEXT, text TEXT, meta TEXT , expressive TEXT, voiced TEXT)
+CREATE VIRTUAL TABLE messages_fts USING fts5(body, tokenize = 'unicode61 remove_diacritics 2')
+table messages_fts_config
+table messages_fts_content
+table messages_fts_data
+table messages_fts_docsize
+table messages_fts_idx
+CREATE TABLE messages_gone ( gone_id INTEGER PRIMARY KEY AUTOINCREMENT, id INTEGER, ts REAL, source TEXT, role TEXT, text TEXT, meta TEXT, expressive TEXT, voiced TEXT, gone_at REAL )
+CREATE TABLE pair_codes ( code_hash TEXT PRIMARY KEY, created REAL, expires REAL, used REAL, device_id INTEGER, minted_by INTEGER )
+CREATE TABLE profile ( id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT, embedding TEXT, threshold REAL )
+CREATE TABLE questions ( id TEXT PRIMARY KEY, conv TEXT, state TEXT, created REAL, updated REAL, data TEXT )
+CREATE TABLE screen_items ( id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', created REAL NOT NULL, updated REAL NOT NULL, shown REAL, visible INTEGER NOT NULL DEFAULT 0, until REAL, show TEXT NOT NULL DEFAULT '', data TEXT NOT NULL DEFAULT '{}' )
+CREATE TABLE settings ( key TEXT PRIMARY KEY, value TEXT )
+table sqlite_sequence
+CREATE TABLE steps ( id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, session TEXT, persona TEXT, call TEXT NOT NULL, kind TEXT NOT NULL, tool TEXT, text TEXT, UNIQUE (call, kind) )
+CREATE VIRTUAL TABLE steps_fts USING fts5(body, tokenize = 'unicode61 remove_diacritics 2')
+table steps_fts_config
+table steps_fts_content
+table steps_fts_data
+table steps_fts_docsize
+table steps_fts_idx
+CREATE TABLE study_plans ( id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, is_real INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL, created REAL NOT NULL, updated REAL NOT NULL )
+CREATE TABLE t3_watches ( thread_id TEXT PRIMARY KEY, env TEXT, title TEXT, conv TEXT, state TEXT, created REAL, checked REAL )
+CREATE TABLE talks ( id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, caller TEXT NOT NULL, callee TEXT NOT NULL, said TEXT, reply TEXT, error TEXT, UNIQUE (at, caller) )
+CREATE VIRTUAL TABLE talks_fts USING fts5(body, tokenize = 'unicode61 remove_diacritics 2')
+table talks_fts_config
+table talks_fts_content
+table talks_fts_data
+table talks_fts_docsize
+table talks_fts_idx
+CREATE TABLE tasks ( id TEXT PRIMARY KEY, title TEXT, kind TEXT, kind_source TEXT, machine TEXT, state TEXT, step TEXT, started_at REAL, finished_at REAL, seen_at REAL, updated_at REAL, links TEXT, result TEXT, source TEXT )
+CREATE TABLE tastes ( id INTEGER PRIMARY KEY AUTOINCREMENT, person TEXT NOT NULL, person_key TEXT NOT NULL, category TEXT NOT NULL, item TEXT NOT NULL, item_key TEXT NOT NULL, context TEXT NOT NULL DEFAULT '', context_key TEXT NOT NULL DEFAULT '', stance TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', certainty TEXT NOT NULL, source TEXT NOT NULL DEFAULT '', aspiration TEXT NOT NULL DEFAULT '', created REAL NOT NULL, updated REAL NOT NULL )
+CREATE TABLE threads ( id TEXT PRIMARY KEY, title TEXT, descriptor TEXT, created REAL, last_active REAL, state TEXT DEFAULT 'open', merged_into TEXT, named INTEGER DEFAULT 0, described_upto INTEGER DEFAULT 0 )
+CREATE TABLE transcript_reads ( path TEXT PRIMARY KEY, read INTEGER NOT NULL DEFAULT 0, persona TEXT )
+CREATE TABLE usage_calls ( id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, service TEXT, model TEXT, unit TEXT, units REAL, tokens_in INTEGER, tokens_out INTEGER, cost REAL, origin TEXT, ok INTEGER )
+CREATE TABLE workspaces ( id TEXT PRIMARY KEY, name TEXT, created REAL )
+CREATE TABLE ws_chats ( chat_id TEXT PRIMARY KEY, workspace_id TEXT, title TEXT, state TEXT, last_touched REAL, created REAL )
+CREATE TABLE ws_todos ( id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT, text TEXT, state TEXT, created REAL )
+CREATE TRIGGER gone_indexed AFTER INSERT ON messages_gone BEGIN INSERT INTO gone_fts (rowid, body) VALUES (new.gone_id, replace(replace(replace(replace(replace(replace(coalesce(new.text, '') || ' ' || coalesce((CASE WHEN json_valid(new.meta) THEN json_extract(new.meta, '$.did') END), ''), 'æ', 'ae'), 'ø', 'oe'), 'å', 'aa'), 'Æ', 'AE'), 'Ø', 'OE'), 'Å', 'AA')); END
+CREATE TRIGGER message_versions_kept BEFORE DELETE ON message_versions BEGIN SELECT RAISE(ABORT, 'the conversation history is append-only'); END
+CREATE TRIGGER messages_gone_kept BEFORE DELETE ON messages_gone BEGIN SELECT RAISE(ABORT, 'the conversation history is append-only'); END
+CREATE TRIGGER messages_indexed AFTER INSERT ON messages BEGIN INSERT INTO messages_fts (rowid, body) VALUES (new.id, replace(replace(replace(replace(replace(replace(coalesce(new.text, '') || ' ' || coalesce((CASE WHEN json_valid(new.meta) THEN json_extract(new.meta, '$.did') END), ''), 'æ', 'ae'), 'ø', 'oe'), 'å', 'aa'), 'Æ', 'AE'), 'Ø', 'OE'), 'Å', 'AA')); END
+CREATE TRIGGER messages_kept BEFORE DELETE ON messages BEGIN INSERT INTO messages_gone (id, ts, source, role, text, meta, expressive, voiced, gone_at) VALUES (old.id, old.ts, old.source, old.role, old.text, old.meta, old.expressive, old.voiced, ((julianday('now') - 2440587.5) * 86400.0)); DELETE FROM messages_fts WHERE rowid = old.id; END
+CREATE TRIGGER messages_reindexed AFTER UPDATE OF text, meta ON messages WHEN old.text IS NOT new.text OR (CASE WHEN json_valid(old.meta) THEN json_extract(old.meta, '$.did') END) IS NOT (CASE WHEN json_valid(new.meta) THEN json_extract(new.meta, '$.did') END) BEGIN DELETE FROM messages_fts WHERE rowid = old.id; INSERT INTO messages_fts (rowid, body) VALUES (new.id, replace(replace(replace(replace(replace(replace(coalesce(new.text, '') || ' ' || coalesce((CASE WHEN json_valid(new.meta) THEN json_extract(new.meta, '$.did') END), ''), 'æ', 'ae'), 'ø', 'oe'), 'å', 'aa'), 'Æ', 'AE'), 'Ø', 'OE'), 'Å', 'AA')); END
+CREATE TRIGGER messages_text_kept BEFORE UPDATE OF text ON messages WHEN old.text IS NOT new.text BEGIN INSERT INTO message_versions (id, text, expressive, replaced_at) VALUES (old.id, old.text, old.expressive, ((julianday('now') - 2440587.5) * 86400.0)); END
+CREATE TRIGGER steps_indexed AFTER INSERT ON steps BEGIN INSERT INTO steps_fts (rowid, body) VALUES (new.id, replace(replace(replace(replace(replace(replace(coalesce(new.tool, '') || ' ' || coalesce(new.text, ''), 'æ', 'ae'), 'ø', 'oe'), 'å', 'aa'), 'Æ', 'AE'), 'Ø', 'OE'), 'Å', 'AA')); END
+CREATE TRIGGER steps_kept BEFORE DELETE ON steps BEGIN SELECT RAISE(ABORT, 'the conversation history is append-only'); END
+CREATE TRIGGER talks_indexed AFTER INSERT ON talks BEGIN INSERT INTO talks_fts (rowid, body) VALUES (new.id, replace(replace(replace(replace(replace(replace(coalesce(new.said, '') || ' ' || coalesce(new.reply, '') || ' ' || coalesce(new.error, ''), 'æ', 'ae'), 'ø', 'oe'), 'å', 'aa'), 'Æ', 'AE'), 'Ø', 'OE'), 'Å', 'AA')); END
+CREATE TRIGGER talks_kept BEFORE DELETE ON talks BEGIN SELECT RAISE(ABORT, 'the conversation history is append-only'); END
