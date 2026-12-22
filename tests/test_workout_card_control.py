@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "pushup"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import cardctl  # noqa: E402
-from hub import cardwords  # noqa: E402
+from hub.parts.workout import cardwords  # noqa: E402
 from test_modules import ModuleCase  # noqa: E402
 from test_pushup_rename import load_pushup  # noqa: E402
 
@@ -254,6 +254,14 @@ class TestTestsLeaveHisCardAlone(unittest.TestCase):
         ctl = workcard.ctl()
         self.assertNotIn(ctl.STATE_DIR, (ctl.CARD.parent, ctl.CONTROL.parent))
         self.assertIsNone(workcard.handle("Stop."))
+
+    def test_without_the_workout_part_a_line_goes_on_as_usual(self):
+        from hub import parts
+        from voice import workcard
+
+        left = [part for part in parts.PARTS if part.id != "workout"]
+        with mock.patch.object(parts, "PARTS", left), mock.patch.object(workcard, "card_up", return_value=True):
+            self.assertIsNone(workcard.handle("start the timer"))
 
 
 if __name__ == "__main__":

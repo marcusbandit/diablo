@@ -140,7 +140,7 @@ def test_a_session_starts_with_the_same_charter(tmp_path, monkeypatch):
     monkeypatch.setattr(persona, "persona_text", lambda *_: "")
     monkeypatch.setattr(character, "text", lambda *_: "")
     for who in (personas.DIABLO, personas.MILIM):
-        extra = charter.fleet_lines()
+        extra = charter.last_lines()
         assert charter.charter(who) == (GOLDEN / f"charter-{who}-all.txt").read_text()[:-1] + (f"\n{extra}" if extra else "")
 
 

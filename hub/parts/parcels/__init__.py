@@ -13,5 +13,6 @@ PART = Part(
     hooks={"news": ".turns:news", "mail came": ".parcels:on_mail", "mail looked": ".parcels:tick"},
     offers={"panel": ".panel"},
     doc="docs/parcels.md",
+    keys=("parcels",),
     cards=(Card("parcel", private=True),),
 )

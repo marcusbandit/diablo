@@ -2,7 +2,7 @@
 
 "Diablo, start the timer", "pause", "resume", "stop", "start the countdown" and "snooze this
 for five minutes", "remove this exercise" and "undo" while pushup's card is up. The desk ears (voice/ears.py) and the hub's direct
-route (hub/server.py) both read a line with command() and say what the card did with spoken().
+route (said.py) both read a line with command() and say what the card did with spoken().
 The card side, its control file and its answers, is pushup/cardctl.py.
 """
 

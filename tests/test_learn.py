@@ -27,8 +27,8 @@ class Home(unittest.TestCase):
         self.home = self.folder / "home"
         (self.src / "alpha").mkdir(parents=True)
         (self.src / "alpha" / "SKILL.md").write_text("---\nname: alpha\ndescription: shipped\n---\n\nrepo\n")
-        for target in (skillbook, brains):
-            patch = mock.patch.object(target, "SKILLS_SRC", self.src)
+        for name, folder in (("SKILLS_SRC", self.src), ("PARTS_SRC", self.folder / "parts")):
+            patch = mock.patch.object(skillbook, name, folder)
             patch.start()
             self.addCleanup(patch.stop)
         env = mock.patch.dict("os.environ", {"DIABLO_HOME": str(self.home), "CLAUDE_CONFIG_DIR": str(self.folder / "claude")})

@@ -14,7 +14,7 @@ from hub.parts.telegram import bot
 from hub.parts.mail import mailbox, mailwords
 from hub.parts.mailcodes import mailcodes
 from hub.parts.parcels import parcels
-from hub.parts.telegram import voicenotes
+from hub.parts.telegram import copies, voicenotes
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -90,7 +90,7 @@ class TestDeliver(Case):
         self.assertEqual(self.last()["text"], "Mailed Robin.")
         self.assertEqual(len(self.messages()), 1)
         settings.set_setting("delivery.telegram", "something else")
-        self.assertEqual(deliver.mode(), "replies")
+        self.assertEqual(copies.mode(), "replies")
 
     def test_a_question_rides_on_the_message_and_reaches_telegram_only_in_all(self):
         q = questions.ask("main", {"question": "Ship it?", "options": ["Yes", "No"]})
@@ -158,8 +158,8 @@ class TestNotifyRoute(Case):
         self.push.assert_awaited_once_with("From the chat.")
 
     def test_a_t3_event_lands_in_the_app(self):
-        asyncio.run(deliver.event("The thread waits on you.", {"conv": "main", "thread_id": "t1"}))
-        asyncio.run(deliver.event("I restarted myself.", {"conv": "main", "thread_id": "restart"}))
+        asyncio.run(deliver.event("The thread waits on you.", {"conv": "main", "thread_id": "t1", "kind": "t3"}))
+        asyncio.run(deliver.event("I restarted myself.", {"conv": "main", "thread_id": "restart", "kind": "restart"}))
         kinds = [m["meta"]["kind"] for m in db.get_messages(5)]
         self.assertEqual(kinds, ["t3", "restart"])
         self.push.assert_not_called()

@@ -2,14 +2,14 @@
 "resume", "stop", "start the countdown", "snooze this for five minutes", "remove this exercise".
 
 Only while pushup's card or rest bubble is on screen (pushup/cardctl.py says so), so "pause"
-still pauses the music the rest of the time. The words come from hub/cardwords.py, which the
+still pauses the music the rest of the time. The words come from hub/parts/workout/cardwords.py, which the
 hub's direct route shares.
 """
 
 import importlib.util
 from pathlib import Path
 
-from hub import cardwords
+from hub import parts
 
 CARDCTL = Path(__file__).resolve().parent.parent / "pushup" / "cardctl.py"
 _ctl = []
@@ -33,8 +33,9 @@ def card_up():
 
 def handle(text):
     """(words to say, the command's answer) when the line is a card command and a card is up, else None."""
-    found = cardwords.command(text)
-    if found is None or not card_up():
+    cardwords = parts.other("workout", "cardwords")
+    found = cardwords and cardwords.command(text)
+    if not found or not card_up():
         return None
     cmd, minutes = found
     answer = ctl().run(cmd, minutes)

@@ -22,4 +22,5 @@ PART = Part(
         "api prompt": ".charter:api",
     },
     quick=".quick:QUICK",
+    keys=("boot", "fleet.*.mac"),
 )

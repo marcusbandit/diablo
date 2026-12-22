@@ -177,17 +177,13 @@ def _pair(text):
 
 def phone_location(now=None):
     now = time.time() if now is None else now
-    raw = settings.get("phone.report")
-    try:
-        report = json.loads(raw) if raw else {}
-    except ValueError:
-        return None
-    location = (report or {}).get("location") or {}
+    reports = parts.other("phone", "reports")
+    location = (reports and reports.last() or {}).get("location") or {}
     try:
         lat, lon = float(location["lat"]), float(location["lon"])
     except (KeyError, TypeError, ValueError):
         return None
-    taken = _stamp(location.get("ts")) or _stamp(settings.get("phone.received"))
+    taken = _stamp(location.get("ts")) or _stamp(reports.received())
     if not taken or now - taken > PHONE_STALE_S:
         return None
     return lat, lon

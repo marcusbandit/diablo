@@ -14,7 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import catalog
 import rounds
-from hub import cardwords, modules, toolcall
+from hub import modules, toolcall
+from hub.parts.workout import cardwords
 from hub.parts.workout import workout
 from test_modules import ModuleCase
 

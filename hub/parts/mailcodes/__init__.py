@@ -10,4 +10,5 @@ PART = Part(
     loops=(Loop("mail codes", ".mailcodes:run"),),
     offers={"mailcodes": ".mailcodes"},
     doc="docs/mail.md",
+    keys=("mail.codes",),
 )

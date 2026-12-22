@@ -17,8 +17,8 @@ import time
 import uuid
 from pathlib import Path
 
-from ... import cardwords, owner, parts, settings
-from . import exercises
+from ... import owner, parts, settings
+from . import cardwords, exercises
 
 ID = "workout"
 TITLE = "Workout"

@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from fastapi.testclient import TestClient
 
 from hub import brains, db, deskbox, devices, duty, events, lockguard, questions, route, server
+from hub.parts.desktop import commands as deskwords
 from hub.parts.t3 import newthread, t3link
 from voice import window
 
@@ -65,8 +66,8 @@ class TestCommand(unittest.TestCase):
         no_settings = mock.patch.object(route.settings, "get", return_value=None)
         no_settings.start()
         self.addCleanup(no_settings.stop)
-        self.assertIsNone(route.desktop_action(answer, "new thread in Anibeam", {"windows": []}))
-        self.assertEqual(route.desktop_action(answer, "open a new tab", {"windows": []})["action"], "new_tab")
+        self.assertIsNone(deskwords.command(answer, "new thread in Anibeam", {"windows": []}))
+        self.assertEqual(deskwords.command(answer, "open a new tab", {"windows": []})["action"], "new_tab")
 
 
 class TestWindow(unittest.TestCase):

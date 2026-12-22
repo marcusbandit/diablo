@@ -3,7 +3,7 @@ they stand in, how long they stay, and how a short spoken or typed answer to one
 
 import re
 
-from ... import personas
+from ... import personas, questions
 
 CONV = "proactive"
 KIND = "proactive"
@@ -31,6 +31,20 @@ def short(text, limit=TITLE_CHARS):
 
 def plain(text):
     return personas.words(text)
+
+
+def goes(question):
+    """Which answers to a card of his desk settle it with no line in the chat: all of them on the creatine and on a look at
+    a thread, letting go on held work, the no to an offer or a meal."""
+    action = question.get("action") or {}
+    if action.get("kind") != KIND:
+        return None
+    checkin, every = action.get("checkin"), list(range(len(question.get("options") or [])))
+    if checkin in ("creatine", "t3_look"):
+        return {"quiet": every}
+    if checkin == "t3_held":
+        return {"quiet": questions.let_go(question)}
+    return {"quiet": every[1:2] if checkin in (None, "meal") else []}
 
 
 def reply_choice(text):

@@ -2,7 +2,7 @@ import re
 import unittest
 from pathlib import Path
 
-SKILL = Path(__file__).resolve().parent.parent / "hub" / "skills" / "explain-3d"
+SKILL = Path(__file__).resolve().parent.parent / "hub" / "parts" / "desktop" / "skills" / "explain-3d"
 
 
 class TestExplain3d(unittest.TestCase):

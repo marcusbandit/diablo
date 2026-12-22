@@ -97,13 +97,17 @@ def kind_of(name, os_name):
     return next((ROLE_KINDS[role] for role in roles if role in ROLE_KINDS), "other")
 
 
+def home_subnet():
+    return str(settings.get("network.home_subnet") or "")
+
+
 def on_home_network(addr):
     text = str(addr or "")
     if not text:
         return False
     host = text[1:].partition("]")[0] if text.startswith("[") else text.rpartition(":")[0]
     try:
-        return ipaddress.ip_address(host) in ipaddress.ip_network(settings.get("network.home_subnet"), strict=False)
+        return ipaddress.ip_address(host) in ipaddress.ip_network(home_subnet(), strict=False)
     except ValueError:
         return False
 

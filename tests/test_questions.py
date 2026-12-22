@@ -447,7 +447,7 @@ class TestServer(ServerCase):
         self.addCleanup(lambda: db.listeners.remove(questions.link))
         q = questions.ask("main", SHIP)
         with mock.patch.object(bot, "_app", None):
-            asyncio.run(deliver.event("A thread needs you.", {"conv": "main", "thread_id": "t1"}))
+            asyncio.run(deliver.event("A thread needs you.", {"conv": "main", "thread_id": "t1", "kind": "t3"}))
         stored = questions.get(q["id"])
         self.assertIsNotNone(stored["message"])
         self.assertEqual(db.get_message(stored["message"])["meta"]["objects"][0]["id"], q["id"])

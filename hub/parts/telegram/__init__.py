@@ -27,5 +27,5 @@ PART = Part(
     },
     settings=SETTINGS,
     doc="docs/setup.md",
-    keys=("telegram_bot_token", "delivery"),
+    keys=("telegram_bot_token", "telegram_chat_id", "telegram_owner", "delivery"),
 )

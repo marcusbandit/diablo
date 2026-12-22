@@ -33,7 +33,6 @@ no moment and no model, and holds with reminders.fit off too.
 """
 
 import asyncio
-import json
 import logging
 import re
 import threading
@@ -154,12 +153,9 @@ def desk_scene(desk):
 def phone_scene(now, report=None, received=None, front=None):
     """The phone as the hub last heard it: {"screen": "on" | "off" | None, "app", "doing"}."""
     bedtime = parts.other("phone", "bedtime")
-    if report is None:
-        try:
-            report = json.loads(settings.get("phone.report") or "null")
-            received = float(settings.get("phone.received") or 0)
-        except (TypeError, ValueError):
-            report, received = None, 0.0
+    reports = parts.other("phone", "reports")
+    if report is None and reports:
+        report, received = reports.last(), reports.received()
     screen = None
     reported = isinstance(report, dict) and report.get("screen_on") is not None and now - float(received or 0) <= PHONE_FRESH_S
     if reported:

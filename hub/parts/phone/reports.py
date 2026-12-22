@@ -1,4 +1,4 @@
-"""The last report his phone sent, as the core asks for it."""
+"""The last report his phone sent, as the core and the other parts ask for it."""
 
 import json
 
@@ -12,6 +12,14 @@ def last():
     except (ValueError, TypeError):
         return None
     return report if isinstance(report, dict) else None
+
+
+def received():
+    """When it came, or 0."""
+    try:
+        return float(settings.get("phone.received") or 0)
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def sender():

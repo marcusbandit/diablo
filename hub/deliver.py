@@ -3,8 +3,8 @@
 Every proactive message (a T3 event, a scheduled task's result, a reminder, mail, the notify tool) goes
 through deliver(). It is stored in the main conversation as an assistant message with meta pushed and
 kind, so the phone and web apps show it and the db listener publishes the message event the phone's
-listener turns into a notification. Telegram gets it too only when the turn came from Telegram, or when
-the delivery.telegram setting is "all", the old behaviour.
+listener turns into a notification. A part that copies messages
+out (the "copy out" hook, hub/parts/telegram) says itself which ones it takes.
 
 Buttons that used to be a Telegram keyboard are question objects here (choice()): the app draws them as
 a question card, and an answer runs the question's action (answer_action()) instead of a brain turn.
@@ -15,12 +15,11 @@ import html
 import logging
 import re
 
-from . import cues, db, events, parts, questions, sections, settings, standing, tasks
+from . import cues, db, events, parts, questions, sections, standing, tasks
 
 logger = logging.getLogger(__name__)
 
 SOURCE = "hub"
-MODES = ("replies", "all")
 ACTION_TTL_S = 7 * 24 * 3600
 SPAN_RE = re.compile(r"<a\s+href=\"([^\"]*)\"\s*>(.*?)</a>|</?b>", re.IGNORECASE | re.DOTALL)
 TAG_RE = re.compile(r"<[^>]+>")
@@ -33,20 +32,8 @@ async def phone(spec):
         return await send(spec)
 
 
-EVENT_KINDS = {"wake": "wake", "autoship": "autoship", "restart": "restart"}
-
-
-def mode():
-    value = str(settings.get("delivery.telegram") or "replies").strip().lower()
-    return value if value in MODES else "replies"
-
-
 def from_telegram(origin):
     return str(origin or "").strip().lower().startswith("telegram")
-
-
-def to_telegram(origin=""):
-    return mode() == "all" or from_telegram(origin)
 
 
 def _words(text, markdown):
@@ -93,10 +80,10 @@ def store(text, kind, objects=None, client_id=None, source=SOURCE, meta=None):
 
 
 async def event(text, watched):
-    """A turn the hub started itself, like a T3 event: delivered to the app, with any question it asked hung
+    """A turn the hub started itself, of the kind `watched` names: delivered to the app, with any question it asked hung
     under the stored message, so every app draws its card. A web chat's event also stays in that chat."""
     conv = watched.get("conv") or questions.MAIN
-    kind = EVENT_KINDS.get(watched.get("thread_id"), "t3")
+    kind = watched.get("kind") or "report"
     asked = [block for q in reversed(questions.unlinked(conv)) for block in questions.blocks_of(q)]
     text = questions.put(text, asked)
     if conv.startswith("web-"):
@@ -125,12 +112,11 @@ async def deliver(text, kind="report", objects=None, origin="", client_id=None, 
             return {"id": earlier["id"], "telegram": False, "repeat": True}
     message_id = store(shown, kind, objects, client_id, source, meta)
     sent = False
-    if to_telegram(origin):
-        try:
-            for copy in parts.hooks("copy out"):
-                sent = await copy(telegram_text or text, markup, buttons, objects) or sent
-        except Exception:
-            logger.exception("telegram copy of a %s message failed", kind)
+    try:
+        for copy in parts.hooks("copy out"):
+            sent = await copy(telegram_text or text, markup, buttons, objects, origin) or sent
+    except Exception:
+        logger.exception("the copy of a %s message failed", kind)
     return {"id": message_id, "telegram": sent, "repeat": False}
 
 

@@ -370,7 +370,7 @@ async def failed(sha, error, deliver):
     if deliver:
         try:
             await deliver(f"I did not update myself to {sha[:SHORT]}: {error}. I keep running the code I have.",
-                          {"conv": brains.MAIN, "thread_id": "autoship"})
+                          {"conv": brains.MAIN, "thread_id": "autoship", "kind": "autoship"})
         except Exception:
             logger.exception("could not tell the owner the autoship failed")
 

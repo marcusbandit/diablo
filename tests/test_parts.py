@@ -5,6 +5,7 @@ LEFT is that count. A change that brings one down lowers it here; nothing may ra
 """
 
 import ast
+import fnmatch
 import dataclasses
 import json
 import re
@@ -20,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 import partmap
-from hub import components, coretools, db, parts, toolcall, tools
+from hub import charter, components, coretools, db, parts, settings, toolcall, tools
 from hub.parts.standby import standby
 from hub.part import Loop, Pack, Part, Tool
 
@@ -37,12 +38,10 @@ LEFT = {
     "rooms and panels in the core": 0,
 }
 
-COMMAND = "what a line asks the desk to do itself (voice/commands.py), run without a tool"
 LINE = "what a line is about, one of the marks hub/route.py reads in his words"
 DEVICE = "the kind of device or the way a line came in"
 SPEAKS = {
-    "jev": {"focus_window": COMMAND, "stage_window": COMMAND},
-    "route": {"focus_window": COMMAND, "stage_window": COMMAND, "calendar": LINE, "mail": LINE, "purchase": LINE},
+    "route": {"calendar": LINE, "mail": LINE, "purchase": LINE},
     "japanesefirst": {"mail": LINE},
     "intro": {"calendar": "what a first line may name, his Google Calendar too"},
     "upcoming": {"calendar": "which kind of source a plan came from, and the moment the parts answer with theirs", "reminders": "which kind of source could not be read"},
@@ -52,6 +51,7 @@ SPEAKS = {
     "approval": {"phone": DEVICE}, "db": {"phone": DEVICE}, "doors": {"phone": DEVICE}, "memory": {"phone": DEVICE},
     "origin": {"phone": DEVICE}, "server": {"phone": DEVICE}, "sumup": {"phone": DEVICE},
 }
+CORE_KEPT = ("limits.claude", "route.enabled")
 DUMMY = {
     "__init__.py": '''
 from ...part import Loop, Module, Pack, Panel, Part, Passage, Room, Tool
@@ -63,6 +63,7 @@ PART = Part(id="kettle", title="Kettle", tools=TOOLS, settings={"kettle.cups": l
             routes=".routes:router", open_routes=".routes:opened",
             loops=(Loop("kettle watch", ".watch:run"), Loop("kettle mirror", ".watch:mirror", where="standby")))
 ''',
+    "skills/brew/SKILL.md": "---\nname: brew\ndescription: Load this when he wants tea.\n---\n\nBoil, then wait.\n",
     "store.py": '''
 from ...db import add_columns
 
@@ -132,7 +133,7 @@ async def notice(told):
 ASK = '''
 import asyncio, json, os, sqlite3, sys
 from fastapi.testclient import TestClient
-from hub import agent, charter, components, db, devices, events, lockguard, mcp_server, modules, notices, packs, parts, sections, server, settings
+from hub import agent, charter, components, db, devices, events, lockguard, mcp_server, modules, notices, packs, parts, sections, server, settings, skillbook
 
 os.environ["DIABLO_MAIL"] = "0"
 older = sqlite3.connect(sys.argv[1])
@@ -157,6 +158,7 @@ found["offered"] = ["kettle_boil" in [spec["name"] for spec in mcp_server.tools(
                     "kettle_boil" in [entry["function"]["name"] for entry in agent.tools()]]
 found["ran"] = [mcp_server.call("kettle_boil", {}), agent._call_tool("kettle_boil", {})]
 found["said"] = [events.plain_step("kettle_boil"), lockguard.allowed("mcp__diablo__kettle_boil")]
+found["skill"] = skillbook.shipped()["brew"][1]
 print(json.dumps(found))
 '''
 
@@ -170,6 +172,13 @@ def sources():
         if names and "skills" not in names:
             found[".".join(names)] = (path, ast.parse(path.read_text(), str(path)))
     return found
+
+
+def desk_sources():
+    """The same for the desk's modules, by their dotted name with `voice.`."""
+    voice = HUB.parent / "voice"
+    return {"voice." + ".".join(path.relative_to(voice).with_suffix("").parts): (path, ast.parse(path.read_text(), str(path)))
+            for path in sorted(voice.rglob("*.py"))}
 
 
 def edges(found):
@@ -247,6 +256,42 @@ def allowed(part):
                     found.add(each.name)
                     more.append(each.name)
     return found
+
+
+READS = ("get", "setting", "peek", "set_setting", "_settings_get")
+
+
+def settings_read(tree):
+    """The keys of settings a file reads or writes, with * for what is only known when it runs."""
+    held = {target.id: node.value for node in tree.body if isinstance(node, ast.Assign) for target in node.targets
+            if isinstance(target, ast.Name)}
+    for call in ast.walk(tree):
+        if not isinstance(call, ast.Call) or not call.args:
+            continue
+        named, arg = call.func, call.args[0]
+        if isinstance(named, ast.Attribute):
+            if named.attr not in READS or getattr(named.value, "id", "") not in ("settings", "app_settings", "db", "mailbox"):
+                continue
+        elif getattr(named, "id", "") not in READS:
+            continue
+        arg = held.get(arg.id, arg) if isinstance(arg, ast.Name) else arg
+        if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+            yield arg.value
+        elif isinstance(arg, ast.JoinedStr):
+            yield "".join(piece.value if isinstance(piece, ast.Constant) else "*" for piece in arg.values)
+
+
+def keeps(part, key):
+    """Whether a part says a setting is its own: it has the default, a row for it, or names how it starts."""
+    return any(fnmatch.fnmatch(own, key) for own in (*part.settings, *(row.key for row in part.page))) or any(
+        key == start or key.startswith(start + ".") or fnmatch.fnmatch(key, start) for start in part.keys)
+
+
+def named_tools(text):
+    """The parts whose tools a text for the brain names, "" for the core: {tool: parts}."""
+    owners = {tool.name: part.id for part in parts.PARTS for tool in part.tools} | {tool.name: "" for tool in coretools.TOOLS}
+    words = set(re.findall(r"\b[a-z0-9]+(?:_[a-z0-9]+)+\b", text))
+    return {word: owners[word] for word in words if word in owners}
 
 
 def feature_tools():
@@ -376,17 +421,46 @@ class TestParts(unittest.TestCase):
     def test_a_part_asks_only_for_what_another_offers(self):
         offers = {part.id: part.offers for part in parts.PARTS}
         asked = set()
-        for name, (path, tree) in sources().items():
+        for name, (path, tree) in {**sources(), **desk_sources()}.items():
             for call in ast.walk(tree):
                 if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == "other"
                         and isinstance(call.func.value, ast.Name) and call.func.value.id in ("parts", "hubparts")):
                     continue
                 part, offered = (arg.value for arg in call.args)
-                self.assertTrue(owner(name), f"{name} is the core, which asks no part by name")
+                self.assertTrue(owner(name) or name.startswith("voice."), f"{name} is the core, which asks no part by name")
                 self.assertNotEqual(owner(name), part, f"{name} asks its own part")
                 self.assertIn(offered, offers[part], f"{name} asks {part} for {offered}")
                 asked.add((part, offered))
         self.assertEqual({(part, name) for part, listed in offers.items() for name in listed}, asked)
+
+    def test_a_setting_is_read_where_it_belongs(self):
+        own = set(settings.DEFAULTS) - {key for part in parts.PARTS for key in part.settings}
+        for name, (path, tree) in sources().items():
+            reader = owner(name)
+            for key in settings_read(tree):
+                if key.startswith(("http", "/")) or any(fnmatch.fnmatch(each, key) for each in own):
+                    continue
+                holders = {part.id for part in parts.PARTS if keeps(part, key)}
+                if not reader:
+                    self.assertFalse(holders, f"{name} is the core and reads {key}")
+                else:
+                    self.assertTrue(holders & {reader, *allowed(reader)} or not holders and key in CORE_KEPT, f"{name} reads {key}")
+
+    def test_what_the_brain_reads_of_a_part_names_no_tool_that_may_be_off(self):
+        texts = [(part.id, passage.text) for part in parts.PARTS if part.charter for passage in part.load(part.charter)]
+        for part in parts.PARTS:
+            for pack in part.packs:
+                if isinstance(pack, Pack) and pack.text:
+                    beside = [other.id for other in parts.PARTS if pack.name in other.packs]
+                    texts += [(holder, part.load(pack.text)) for holder in (part.id, *beside)]
+        for holder, text in texts:
+            there = {holder, *allowed(holder)}
+            named = named_tools(charter.said(text, there.__contains__) or "")
+            self.assertEqual({tool: whose for tool, whose in named.items() if whose and whose not in there}, {}, holder)
+
+    def test_a_skill_of_the_core_needs_no_part(self):
+        for path in (HUB / "skills").rglob("*.md"):
+            self.assertEqual({tool: whose for tool, whose in named_tools(path.read_text()).items() if whose}, {}, path.parent.name)
 
     def test_a_part_that_is_not_there_offers_nothing(self):
         with mock.patch.object(parts, "PARTS", ()):
@@ -458,6 +532,7 @@ class TestParts(unittest.TestCase):
             made = Path(folder) / "hub" / "parts" / "kettle"
             made.mkdir()
             for name, text in DUMMY.items():
+                (made / name).parent.mkdir(parents=True, exist_ok=True)
                 (made / name).write_text(text)
             done = subprocess.run([sys.executable, "-c", ASK, str(Path(folder) / "hub.db")], cwd=folder,
                                   capture_output=True, text=True, timeout=120)
@@ -466,7 +541,7 @@ class TestParts(unittest.TestCase):
                          {"on": True, "cups": "2", "table": True, "closed": 403, "open": {"steam": True}, "route": {"cups": 2},
                           "main": ["watching"], "standby": ["mirroring"], "notice": "the kettle is on",
                           "charter": [True, True, "Water first, then the leaves.", True, True], "rooms": ["Kitchen", "steam"], "panel": ["Steam.", "steam"], "offered": [True, True],
-                          "ran": ["kettle_boil for session", "kettle_boil for api"], "said": ["the kettle", True]})
+                          "ran": ["kettle_boil for session", "kettle_boil for api"], "said": ["the kettle", True], "skill": "kettle"})
 
 
     def test_any_folder_can_go(self):

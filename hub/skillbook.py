@@ -1,7 +1,7 @@
 """Skills Diablo writes for himself.
 
 A learned skill is a folder in the brain home's .claude/skills, beside the ones the repo ships
-from hub/skills, so Claude Code loads both the same way. A learned folder carries a LEARNED
+from hub/skills and from the skills folder of each part, so Claude Code loads both the same way. A learned folder carries a LEARNED
 marker file; only folders with it can be saved over or forgotten, and the start-up copy of the
 repo skills (brains.install_skills) moves one aside instead of deleting it if the repo ever
 ships a skill of the same name. Everything written goes through problem() first: a size cap,
@@ -25,12 +25,13 @@ import time
 import unicodedata
 from pathlib import Path
 
-from . import owner, sensitive
+from . import owner, parts, sensitive
 
 logger = logging.getLogger(__name__)
 
 HUB_ROOT = Path(__file__).resolve().parent.parent
 SKILLS_SRC = Path(__file__).resolve().parent / "skills"
+PARTS_SRC = Path(__file__).resolve().parent / "parts"
 MANIFEST = ".diablo-skills.json"
 LEARNED = ".learned.json"
 PACK = ".pack.json"
@@ -113,10 +114,15 @@ def slug(name):
     return text
 
 
+def shipped():
+    """The skills that ship with him, {name: (folder, part)}: the hub's own, whose part is empty, and those in the
+    skills folder of a part."""
+    sources = [(SKILLS_SRC, ""), *((PARTS_SRC / part.id / "skills", part.id) for part in parts.PARTS)]
+    return {path.name: (path, part) for source, part in sources if source.is_dir() for path in sorted(source.iterdir()) if path.is_dir()}
+
+
 def repo_names():
-    names = set()
-    if SKILLS_SRC.is_dir():
-        names.update(p.name for p in SKILLS_SRC.iterdir() if p.is_dir())
+    names = set(shipped())
     try:
         names.update(json.loads((home() / ".claude" / MANIFEST).read_text()).get("names") or [])
     except (OSError, ValueError, AttributeError):

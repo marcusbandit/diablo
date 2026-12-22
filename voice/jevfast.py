@@ -91,18 +91,22 @@ def control(text, desktop):
     list yet, which the hub then answers."""
     if _bound["settings"] is None:
         return None
-    from hub import jev, route
+    from hub import parts
+
+    commands, threadwords = parts.other("desktop", "commands"), parts.other("t3", "threadwords")
+    if commands is None:
+        return None
 
     refresh_threads()
-    if jev.wants_threads(text, desktop):
+    if threadwords and threadwords.wants_threads(text, desktop):
         if not _threads["rows"]:
             return None
         desktop = {**(desktop or {}), "threads": list(_threads["rows"])}
     started = time.monotonic()
-    answer = jev.control(text, desktop or {})
+    answer = commands.control(text, desktop or {})
     if answer is None:
         return None
-    act = route.desktop_action(answer, text, desktop or {})
+    act = commands.command(answer, text, desktop or {})
     return {"act": act, "jev_ms": answer.get("ms"), "hub_ms": round((time.monotonic() - started) * 1000),
             "choice": answer.get("desktop"), "confidence": answer.get("desktop_confidence"), "answer": answer,
             "path": "direct"}

@@ -6,6 +6,7 @@ import numpy as np
 from unittest import mock
 
 from hub import brains, charter, jev, route
+from hub.parts.desktop import commands as deskwords
 from voice import commands, desktop, ears
 
 DESKTOP = {
@@ -56,61 +57,61 @@ class TestDesktopAction(unittest.TestCase):
         self.addCleanup(patch.stop)
 
     def test_close_this_closes_the_focused_window(self):
-        act = route.desktop_action(answer("close_window", window="focused"), "close this app", DESKTOP)
+        act = deskwords.command(answer("close_window", window="focused"), "close this app", DESKTOP)
         self.assertEqual(act["window"], "0xaa")
         self.assertEqual(act["did"], "closed vesktop")
 
     def test_a_named_window_is_found_by_its_choice(self):
-        act = route.desktop_action(answer("focus_window", window="w2"), "switch to spotify", DESKTOP)
+        act = deskwords.command(answer("focus_window", window="w2"), "switch to spotify", DESKTOP)
         self.assertEqual((act["action"], act["window"]), ("focus_window", "0xbb"))
 
     def test_focus_needs_a_named_window(self):
-        self.assertIsNone(route.desktop_action(answer("focus_window", window="focused"), "switch to it", DESKTOP))
+        self.assertIsNone(deskwords.command(answer("focus_window", window="focused"), "switch to it", DESKTOP))
 
     def test_unsure_window_goes_to_claude(self):
         sure = answer("close_window", window="w2")
         sure["window_confidence"] = 0.5
-        self.assertIsNone(route.desktop_action(sure, "close the music thing", DESKTOP))
+        self.assertIsNone(deskwords.command(sure, "close the music thing", DESKTOP))
 
     def test_workspace_needs_a_sure_number(self):
-        act = route.desktop_action(answer("workspace", workspace="3"), "workspace three", DESKTOP)
+        act = deskwords.command(answer("workspace", workspace="3"), "workspace three", DESKTOP)
         self.assertEqual((act["workspace"], act["did"]), (3, "switched to workspace 3"))
-        self.assertIsNone(route.desktop_action(answer("workspace", workspace="none"), "go to a workspace", DESKTOP))
+        self.assertIsNone(deskwords.command(answer("workspace", workspace="none"), "go to a workspace", DESKTOP))
 
     def test_media_names_the_player_only_when_listed(self):
-        act = route.desktop_action(answer("pause", player="spotify"), "pause spotify", DESKTOP)
+        act = deskwords.command(answer("pause", player="spotify"), "pause spotify", DESKTOP)
         self.assertEqual(act["player"], "spotify")
-        act = route.desktop_action(answer("pause", player="vlc"), "pause vlc", DESKTOP)
+        act = deskwords.command(answer("pause", player="vlc"), "pause vlc", DESKTOP)
         self.assertNotIn("player", act)
 
     def test_unsure_long_or_none_goes_to_claude(self):
-        self.assertIsNone(route.desktop_action(answer("mute", conf=0.5), "mute", DESKTOP))
-        self.assertIsNone(route.desktop_action(answer("close_window", conf=0.7, window="focused"), "close this", DESKTOP))
-        self.assertIsNotNone(route.desktop_action(answer("pause", conf=0.6), "music off", DESKTOP))
-        self.assertIsNone(route.desktop_action(answer("none"), "what time is it", DESKTOP))
+        self.assertIsNone(deskwords.command(answer("mute", conf=0.5), "mute", DESKTOP))
+        self.assertIsNone(deskwords.command(answer("close_window", conf=0.7, window="focused"), "close this", DESKTOP))
+        self.assertIsNotNone(deskwords.command(answer("pause", conf=0.6), "music off", DESKTOP))
+        self.assertIsNone(deskwords.command(answer("none"), "what time is it", DESKTOP))
         long = "could you please maybe switch over to the Discord window because I need to read it"
-        self.assertIsNone(route.desktop_action(answer("focus_window", window="w1"), long, DESKTOP))
-        self.assertIsNone(route.desktop_action(None, "mute", DESKTOP))
-        self.assertIsNone(route.desktop_action(answer("mute"), "mute", None))
+        self.assertIsNone(deskwords.command(answer("focus_window", window="w1"), long, DESKTOP))
+        self.assertIsNone(deskwords.command(None, "mute", DESKTOP))
+        self.assertIsNone(deskwords.command(answer("mute"), "mute", None))
 
     def test_music_and_sound_run_at_any_length(self):
         # Jev said play at 0.85 on this one and it still went to Claude, which searched (2026-11-13).
         said = "Play literally anything on Spotify. Just play what I'm currently waiting to play. Just press play."
-        act = route.desktop_action(answer("play", conf=0.85, player="spotify"), said, DESKTOP)
+        act = deskwords.command(answer("play", conf=0.85, player="spotify"), said, DESKTOP)
         self.assertEqual((act["action"], act["player"]), ("play", "spotify"))
         long = "could you please maybe turn the sound down a little bit because it is way too loud"
-        self.assertEqual(route.desktop_action(answer("volume_down"), long, DESKTOP)["action"], "volume_down")
+        self.assertEqual(deskwords.command(answer("volume_down"), long, DESKTOP)["action"], "volume_down")
         mixed = "could you pause spotify and then switch me over to the discord window please"
-        self.assertIsNone(route.desktop_action(answer("pause", conf=0.7), mixed, DESKTOP))
+        self.assertIsNone(deskwords.command(answer("pause", conf=0.7), mixed, DESKTOP))
 
     def test_threshold_is_a_setting(self):
         with mock.patch.object(route.settings, "get", side_effect=lambda key: "0.5" if key == "route.desktop_threshold" else ""):
-            self.assertIsNotNone(route.desktop_action(answer("close_window", conf=0.6, window="focused"), "close this", DESKTOP))
+            self.assertIsNotNone(deskwords.command(answer("close_window", conf=0.6, window="focused"), "close this", DESKTOP))
 
 
 class TestQuestions(unittest.TestCase):
     def test_windows_and_players_become_choices(self):
-        asked = jev.desktop_questions(DESKTOP)
+        asked = deskwords.questions(DESKTOP)
         self.assertEqual(set(asked), {"desktop", "window", "workspace", "player"})
         self.assertIn("(focused now)", asked["window"]["criteria"]["w1"])
         self.assertIn("Spotify", asked["window"]["criteria"]["w2"])
@@ -137,7 +138,7 @@ class TestQuestions(unittest.TestCase):
         with mock.patch.object(jev, "_key", return_value="k"), mock.patch.object(jev, "_http", return_value=mock.Mock(post=mock.Mock(side_effect=post))), \
                 mock.patch.object(jev.settings, "get", return_value=""), \
                 mock.patch.object(jev.usage, "record"):
-            out = jev.decide("mute", extra=jev.desktop_questions(DESKTOP))
+            out = jev.decide("mute", extra=deskwords.questions(DESKTOP))
         self.assertIn("desktop", sent["questions"])
         self.assertEqual((out["desktop"], out["desktop_confidence"]), ("mute", 0.97))
 
@@ -246,15 +247,15 @@ if __name__ == "__main__":
 
 class TestSpeechControl(unittest.TestCase):
     def test_every_key_act_has_words_a_key_and_a_jev_choice(self):
-        self.assertEqual(set(route.KEY_SAID), set(commands.KEYS))
-        self.assertTrue(set(route.KEY_SAID) <= set(jev.DESKTOP_CRITERIA))
+        self.assertEqual(set(deskwords.KEY_SAID), set(commands.KEYS))
+        self.assertTrue(set(deskwords.KEY_SAID) <= set(deskwords.CRITERIA))
 
     def test_key_acts_and_the_sure_ones(self):
         with mock.patch.object(route.settings, "get", return_value=""):
-            self.assertEqual(route.desktop_action(answer("scroll_down", conf=0.7), "scroll down", DESKTOP)["did"],
+            self.assertEqual(deskwords.command(answer("scroll_down", conf=0.7), "scroll down", DESKTOP)["did"],
                              "scrolled down")
-            self.assertIsNone(route.desktop_action(answer("enter", conf=0.7), "press enter", DESKTOP))
-            self.assertIsNotNone(route.desktop_action(answer("enter", conf=0.82), "press enter", DESKTOP))
+            self.assertIsNone(deskwords.command(answer("enter", conf=0.7), "press enter", DESKTOP))
+            self.assertIsNotNone(deskwords.command(answer("enter", conf=0.82), "press enter", DESKTOP))
 
     def test_keys_press_and_pointer_acts_click_or_scroll(self):
         with mock.patch.object(commands.desktop, "press_key", return_value="ok") as press, \
@@ -313,7 +314,7 @@ class TestControlEndpoint(unittest.TestCase):
 
         server.app.dependency_overrides[server.require_token] = lambda: {"master": True}
         self.addCleanup(server.app.dependency_overrides.clear)
-        with mock.patch.object(server.jev, "control", return_value=answer("copy", conf=0.9)), \
+        with mock.patch.object(deskwords, "control", return_value=answer("copy", conf=0.9)), \
                 mock.patch.object(route.settings, "get", return_value=""), \
                 mock.patch.object(server.lockguard, "for_turn", return_value=mock.Mock(restricted=False)), \
                 mock.patch.object(server.db, "add_message") as stored:
@@ -520,9 +521,9 @@ class TestFeedbackAndReopen(unittest.TestCase):
             self.assertFalse(commands.reopen()[0])
 
     def test_reopen_is_a_jev_choice_and_an_act(self):
-        self.assertIn("reopen_window", jev.DESKTOP_CRITERIA)
+        self.assertIn("reopen_window", deskwords.CRITERIA)
         with mock.patch.object(route.settings, "get", return_value=""):
-            act = route.desktop_action(answer("reopen_window", conf=0.9), "reopen it", DESKTOP)
+            act = deskwords.command(answer("reopen_window", conf=0.9), "reopen it", DESKTOP)
         self.assertEqual(act["action"], "reopen_window")
 
     def test_terminals_paste_with_shift(self):
@@ -598,13 +599,13 @@ class TestThreads(unittest.TestCase):
 
     def test_a_named_thread_becomes_an_open_act(self):
         desktop = dict(DESKTOP, threads=self.THREADS)
-        asked = jev.desktop_questions(desktop)
+        asked = deskwords.questions(desktop)
         self.assertIn("Diablo Purpose", asked["thread"]["criteria"]["t1"])
         with mock.patch.object(route.settings, "get", return_value=""):
-            act = route.desktop_action(answer("open_thread", thread="t1"), "go to the working diablo thread", desktop)
+            act = deskwords.command(answer("open_thread", thread="t1"), "go to the working diablo thread", desktop)
             unsure = answer("open_thread", thread="t2")
             unsure["thread_confidence"] = 0.3
-            self.assertIsNone(route.desktop_action(unsure, "go to that thread", desktop))
+            self.assertIsNone(deskwords.command(unsure, "go to that thread", desktop))
         self.assertEqual(act["link"], "t3code://threads/e/a")
 
     def test_the_thread_list_is_kept_only_for_top_level_unsettled_ones(self):
@@ -621,12 +622,12 @@ class TestThreads(unittest.TestCase):
         self.assertEqual(rows[0]["open"], "t3code://threads/env1/abc")
 
     def test_threads_are_asked_about_only_when_the_line_or_focus_points_there(self):
-        from hub.parts.t3 import t3threads
+        from hub.parts.t3 import threadwords
 
-        self.assertTrue(t3threads.wants_threads("go to the working diablo thread", {}))
-        self.assertFalse(t3threads.wants_threads("louder", DESKTOP))
+        self.assertTrue(threadwords.wants_threads("go to the working diablo thread", {}))
+        self.assertFalse(threadwords.wants_threads("louder", DESKTOP))
         t3 = {"windows": [{"class": "com.t3tools.T3Code", "focused": True}]}
-        self.assertTrue(t3threads.wants_threads("the purpose one", t3))
+        self.assertTrue(threadwords.wants_threads("the purpose one", t3))
 
     def test_open_thread_runs_only_t3_links(self):
         with mock.patch.object(commands.apps, "_launch", return_value=(True, "")) as launch:
@@ -700,7 +701,7 @@ class TestDirectJev(unittest.TestCase):
                 mock.patch.object(jevfast, "refresh_threads"), \
                 mock.patch.dict(jevfast._threads, {"rows": []}):
             self.assertIsNone(jevfast.control("go to the diablo thread", DESKTOP))
-            with mock.patch.object(jev, "control", return_value=answer("volume_up", conf=0.97)), \
+            with mock.patch.object(deskwords, "control", return_value=answer("volume_up", conf=0.97)), \
                     mock.patch.object(route.settings, "get", return_value=""):
                 found = jevfast.control("louder", DESKTOP)
         self.assertEqual((found["act"]["action"], found["path"]), ("volume_up", "direct"))
@@ -741,7 +742,7 @@ class TestDirectThreads(unittest.TestCase):
 
         with mock.patch.dict(jevfast._bound, {"settings": mock.Mock()}), \
                 mock.patch.object(jevfast, "refresh_threads"), mock.patch.dict(jevfast._threads, {"rows": rows}), \
-                mock.patch.object(jev, "control", side_effect=control), \
+                mock.patch.object(deskwords, "control", side_effect=control), \
                 mock.patch.object(route.settings, "get", return_value=""):
             found = jevfast.control("go to the diablo thread", DESKTOP)
         self.assertEqual(seen["threads"], rows)
@@ -817,10 +818,10 @@ class TestContext(unittest.TestCase):
         with mock.patch.object(jev, "_key", return_value="k"), \
                 mock.patch.object(jev, "_http", return_value=mock.Mock(post=mock.Mock(side_effect=post))), \
                 mock.patch.object(jev.settings, "get", return_value=""), mock.patch.object(jev.usage, "record"):
-            jev.control("a bit more", dict(DESKTOP, recent=["turned the sound down, 3 s ago"]))
+            deskwords.control("a bit more", dict(DESKTOP, recent=["turned the sound down, 3 s ago"]))
         self.assertIn("turned the sound down, 3 s ago", sent["state"])
         with mock.patch.object(route.settings, "get", return_value=""):
-            self.assertEqual(route.desktop_action(answer("again"), "a bit more", DESKTOP)["action"], "again")
+            self.assertEqual(deskwords.command(answer("again"), "a bit more", DESKTOP)["action"], "again")
 
     def test_a_cancelled_turn_says_nothing(self):
         with mock.patch.object(ears, "ask", return_value={"reply": "That failed: stopped", "backend": "claude"}):
@@ -871,18 +872,18 @@ class TestHeardOverMusic(unittest.TestCase):
     """Whisper over music wrote "play Spotify" as "Chase, Spotify." (#18)."""
 
     def test_jev_is_told_how_the_line_was_heard_and_what_plays(self):
-        note = jev.desktop_note({**DESKTOP, "status": {"spotify": "paused", "firefox.instance_1_253": "playing"}})
+        note = deskwords.note({**DESKTOP, "status": {"spotify": "paused", "firefox.instance_1_253": "playing"}})
         self.assertIn("Whisper", note)
         self.assertIn("spotify is paused", note)
         self.assertIn("firefox is playing", note)
-        self.assertNotIn("Players now", jev.desktop_note(DESKTOP))
-        two = jev.desktop_note({"status": {"firefox.instance_1": "playing", "firefox.instance_2": "paused"}})
+        self.assertNotIn("Players now", deskwords.note(DESKTOP))
+        two = deskwords.note({"status": {"firefox.instance_1": "playing", "firefox.instance_2": "paused"}})
         self.assertIn("firefox.instance_1 is playing", two)
 
     def test_control_sends_the_note_in_its_state(self):
         desktop = {**DESKTOP, "status": {"spotify": "paused"}}
         with mock.patch.object(jev, "_key", return_value="k"), mock.patch.object(jev, "ask", return_value={}) as ask:
-            jev.control("Chase, Spotify.", desktop)
+            deskwords.control("Chase, Spotify.", desktop)
         state = ask.call_args.args[0]
         self.assertIn("Whisper", state)
         self.assertIn("spotify is paused", state)

@@ -78,7 +78,7 @@ ANIMATE_DONE = re.compile(
     r"|(?:done|stop|end)\s+(?:recording|dictation|the\s+take))\W*$",
     re.I,
 )
-# Keys and pointer actions for the acts route.KEY_SAID names: a combo for press,
+# Keys and pointer actions for the acts hub/parts/desktop/commands.py KEY_SAID names: a combo for press,
 # or ("scroll", clicks) or ("click", button, times). Window moves press his own Hyprland
 # binds, so they follow whatever layout is on.
 KEYS = {

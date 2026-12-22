@@ -15,5 +15,5 @@ PART = Part(
     page=(
         Row("usage.watch", "speaks", "Warns before a service runs out"),
     ),
-    keys=("usage",),
+    keys=("usage.watch", "usage.watch_min"),
 )

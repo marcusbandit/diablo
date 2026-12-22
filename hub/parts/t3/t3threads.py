@@ -218,6 +218,3 @@ def voice_threads(wait=False):
             threading.Thread(target=_voice_refresh, daemon=True, name="voice-threads").start()
     return list(_voice["rows"])
 
-
-# The check lives with Jev's questions, so the ears can make it too.
-from ...jev import wants_threads  # noqa: E402,F401

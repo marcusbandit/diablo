@@ -11,4 +11,5 @@ PART = Part(
     modules=(Module("network", ".network", order=160),),
     panels=(Panel("home", "network", order=10),),
     settings=SETTINGS,
+    offers={"network": ".network"},
 )

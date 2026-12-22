@@ -16,7 +16,7 @@ PART = Part(
             what="what he eats and should eat, ordering food",
             when="the line is about food, drink, a meal, hunger, groceries, ordering, or what he likes and dislikes",
             tools=("meal_*", "food_delivery_options", "pizza_size", "grocery_*", "purchase_*"),
-            text=".charter:FOOD",
+            text=".charter:pack",
             order=40,
         ),
     ),
@@ -40,6 +40,6 @@ PART = Part(
     },
     tables=".store:TABLES",
     routes=".routes:router",
-    keys=("meals",),
+    keys=("meals", "weight"),
     topics=(Topic("food", "a meal, a recipe or what to eat", 150),),
 )

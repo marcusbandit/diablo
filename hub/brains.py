@@ -81,18 +81,15 @@ class Turn:
         self.marks.setdefault(name, time.time())
 
 
-SKILLS_SRC = Path(__file__).resolve().parent / "skills"
-
-
 SKILLS_MANIFEST = ".diablo-skills.json"
 
 
-def skills_digest():
+def skills_digest(folders):
     digest = hashlib.sha256()
-    if SKILLS_SRC.is_dir():
-        for path in sorted(SKILLS_SRC.rglob("*")):
+    for name, folder in sorted(folders.items()):
+        for path in sorted(folder.rglob("*")):
             if path.is_file() and "__pycache__" not in path.parts:
-                digest.update(str(path.relative_to(SKILLS_SRC)).encode() + b"\0")
+                digest.update(str(Path(name) / path.relative_to(folder)).encode() + b"\0")
                 digest.update(path.read_bytes() + b"\0")
     return digest.hexdigest()
 
@@ -105,22 +102,30 @@ def install_skills():
         previous = json.loads(manifest.read_text())
     except (OSError, ValueError):
         previous = {}
-    shipped = sorted(p.name for p in SKILLS_SRC.iterdir() if p.is_dir()) if SKILLS_SRC.is_dir() else []
-    digest = skills_digest()
+    ships = skillbook.shipped()
+    folders = {name: folder for name, (folder, part) in ships.items() if not part or parts.running(part)}
+    shipped = sorted(folders)
+    resting = [name for name in ships if name not in folders]
+    awake = [name for name in resting if (target / name).is_dir() and not skillbook.is_learned(target / name)]
+    names = sorted(shipped + [name for name in resting if (skillbook.off_dir() / name).is_dir()])
+    digest = skills_digest(folders)
     present = all(skillbook.place(name).is_dir() for name in shipped)
-    if previous.get("digest") == digest and previous.get("names") == shipped and present:
+    if previous.get("digest") == digest and previous.get("names") == names and present and not awake:
         return shipped
     target.mkdir(parents=True, exist_ok=True)
-    for name in previous.get("names") or []:
-        if name not in shipped and "/" not in name and name not in ("", ".", "..") and not skillbook.is_learned(skillbook.place(name)):
-            shutil.rmtree(skillbook.place(name), ignore_errors=True)
+    for name in [*(previous.get("names") or []), *awake]:
+        if name in shipped or "/" in name or name in ("", ".", ".."):
+            continue
+        folder = skillbook.skills_dir() / name if name in ships else skillbook.place(name)
+        if not skillbook.is_learned(folder):
+            shutil.rmtree(folder, ignore_errors=True)
     fresh = claude_dir / "skills-new"
     for name in shipped:
         skillbook.keep_learned(skillbook.place(name))
         shutil.rmtree(fresh, ignore_errors=True)
-        shutil.copytree(SKILLS_SRC / name, fresh, ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(folders[name], fresh, ignore=shutil.ignore_patterns("__pycache__"))
         skillbook.move(fresh, skillbook.place(name))
-    write_private(manifest, json.dumps({"digest": digest, "names": shipped}))
+    write_private(manifest, json.dumps({"digest": digest, "names": names}))
     return shipped
 
 
@@ -1928,9 +1933,9 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         roomish = lit or route.features(text)["home"] > 0
         room = (await asyncio.to_thread(parts.ask, "room now", True) or "") if roomish else None
         card, labels = context.card(events, room)
-        asked = jev.desktop_questions(desktop) if desktop and not images and not machine and not quiet else None
+        asked = parts.ask("desk questions", desktop) if desktop and not images and not machine and not quiet else None
         if asked and spoken(origin):
-            card = (card + "\n\n" if card else "") + jev.desktop_note(desktop)
+            card = (card + "\n\n" if card else "") + (parts.ask("desk note", desktop) or "")
         ahead = running_said[conv] + [each for each in [earlier.said if earlier is not None else ""] if each not in running_said[conv]]
         ahead += [his["text"] for his, _ in unsaid or () if his]
         queue_check = jev.after_question(ahead) if (busy(conv) or earlier is not None or unsaid) and spoken(origin) \
@@ -1980,7 +1985,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         if turn is not None:
             return turn
         order = None
-    act = route.desktop_action(answer, text, desktop) if asked else None
+    act = parts.ask("desk command", answer, text, desktop) if asked else None
     if act is not None and act.get("action") == "again" and event and event.get("device"):
         # "A bit more" right after a light change means the lights, not the last desktop act.
         act = None
