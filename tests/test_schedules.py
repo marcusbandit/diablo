@@ -18,8 +18,10 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient
 
-from hub import agent, answering, bot, brains, closing, db, deliver, devices, duty, lockguard, proactive, questions, route, server
-from hub.modules import reminders
+from hub import agent, answering, brains, closing, db, deliver, devices, duty, lockguard, questions, route, server
+from hub.parts.telegram import bot
+from hub.parts.desktop import proactive
+from hub.parts.reminders import reminders
 from hub.parts.reminders import cards as schedulecards
 from hub.parts.reminders import schedules, scheduling
 
@@ -680,6 +682,17 @@ class TestFromChat(Service):
             self.assertEqual((reply.status_code, reply.json()["backend"]), (200, "schedule"), reply.text)
             self.assertEqual((len(self.listed()), schedulecards.waiting()), (count, []))
         self.assertEqual(self.asked, [])
+
+    def test_a_yes_that_waited_in_line_sets_nothing(self):
+        early = time.time()
+        time.sleep(0.01)
+        self.tool("schedule_work", kind="task", text="Sort the notes", due="08:00", repeat="daily")
+        for client_id, written in (("before", early), ("after", time.time())):
+            line = {"text": "yes", "source": "web", "client_id": client_id}
+            asyncio.run(server.run_queued(line, {"master": True}, written=written))
+        self.assertEqual((self.listed(), len(schedulecards.waiting()), len(self.asked)), ([], 1, 2))
+        self.tap(0)
+        self.assertEqual(len(self.listed()), 1)
 
     def test_a_yes_that_can_mean_something_else_leaves_the_card(self):
         self.tool("schedule_work", kind="task", text="Sort the notes", due="08:00")

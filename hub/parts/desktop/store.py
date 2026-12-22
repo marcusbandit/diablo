@@ -1,4 +1,4 @@
-"""The tables of what is shown on his desk (hub/onscreen.py)."""
+"""The tables of what is shown on his desk (hub/parts/desktop/onscreen.py)."""
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS screen_items (

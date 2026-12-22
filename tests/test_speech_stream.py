@@ -10,7 +10,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, charter, context, db, devices, duty, intro, route, sentences, server, standby
+from hub import brains, charter, context, db, devices, duty, intro, route, sentences, server
+from hub.parts.standby import standby
 from hub.parts.hue import quick as lights
 
 TOKEN = "test-token"

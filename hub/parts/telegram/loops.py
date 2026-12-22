@@ -11,7 +11,7 @@ async def bot():
     cfg = get_config()
     token = settings.get("telegram_bot_token") or str(cfg.get("telegram_bot_token") or "")
     try:
-        from ...bot import start_bot
+        from .bot import start_bot
 
         await start_bot(cfg, token)
     except Exception:

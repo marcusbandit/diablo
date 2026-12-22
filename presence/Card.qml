@@ -384,7 +384,7 @@ Rectangle {
             onOpen: whole => card.openWhole(whole)
         }
 
-        // The answers a due reminder takes (hub/duereminders.py), each one a pick of its question.
+        // The answers a due reminder takes (hub/parts/reminders/duereminders.py), each one a pick of its question.
         Flow {
             width: parent.width
             topPadding: 6

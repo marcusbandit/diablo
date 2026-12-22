@@ -5,7 +5,7 @@ PART = Part(
     id="study",
     title="Study plan and calendar",
     order=320,
-    modules=(Module("calendar", "...modules.calendar", order=70),),
+    modules=(Module("calendar", ".calendar", order=70),),
     tools=TOOLS,
     packs=(
         Pack(
@@ -28,6 +28,6 @@ PART = Part(
         ),
     ),
     used=("calendar_entries", "study_plans"),
-    hooks={"calendar": ".store:calendar_entries", "calendar card": "...modules.calendar:screen"},
+    hooks={"calendar": ".store:calendar_entries", "calendar card": ".calendar:screen"},
     tables=".store:TABLES",
 )

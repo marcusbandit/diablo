@@ -4,7 +4,9 @@ import json
 import os
 import time
 
-from ... import boot, fleet, owner, settings, t3link
+from ... import fleet, owner, settings
+from ..t3 import t3link
+from . import boot
 
 DESKTOP = fleet.by_role("desktop") or "the desktop"
 

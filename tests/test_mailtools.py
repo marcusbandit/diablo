@@ -14,8 +14,11 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import db, footprint, guards, lockguard, mailbox, mailcodes, mailtools, mcp_server, packs, parcels, personas, questions, standing
-from hub.modules import mail
+from hub import db, footprint, guards, lockguard, mcp_server, packs, personas, questions, standing
+from hub.parts.mail import mailbox, mailtools
+from hub.parts.mailcodes import mailcodes
+from hub.parts.parcels import parcels
+from hub.parts.mail import mail
 
 ACCOUNTS = {"home": "you@example.com", "work": "work@example.org"}
 ALL = {"home": "[Gmail]/All Mail", "work": "[Gmail]/Alle mails"}

@@ -6,14 +6,14 @@ from urllib.parse import unquote
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 
-from ... import accent
+from . import accent
 
 router = APIRouter()
 
 
 @router.get("/v1/coach/said")
 def coach_said(word: str):
-    """How he has said a word over time (hub/accent.py), with the drawing of each."""
+    """How he has said a word over time (hub/parts/accent/accent.py), with the drawing of each."""
     return accent.history(word)
 
 

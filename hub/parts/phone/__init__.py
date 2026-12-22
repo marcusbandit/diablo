@@ -9,7 +9,7 @@ PART = Part(
     needs=(
         setting("phone.received", "a phone whose Diablo app has checked in"),
     ),
-    modules=(Module("phone", "...modules.phone", order=90),),
+    modules=(Module("phone", ".phone", order=90),),
     tools=TOOLS,
     packs=(
         Pack(
@@ -21,10 +21,10 @@ PART = Part(
             order=30,
         ),
     ),
-    loops=(Loop("bedtime", "...bedtime:run"), Loop("wake-up", "...wakeup:run")),
-    hooks={"reminder": "...wakeup:due", "phone command": "...modules.phone:send",
+    loops=(Loop("bedtime", ".bedtime:run"), Loop("wake-up", ".wakeup:run")),
+    hooks={"reminder": ".wakeup:due", "phone command": ".phone:send",
            "last phone report": ".reports:last", "phone that reports": ".reports:sender"},
-    offers={"phone": "...modules.phone", "bedtime": "...bedtime"},
+    offers={"phone": ".phone", "bedtime": ".bedtime"},
     settings=SETTINGS,
     doc="docs/phone.md",
     routes=".routes:router",

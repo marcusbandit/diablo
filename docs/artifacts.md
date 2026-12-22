@@ -34,6 +34,56 @@ over. The primary skips a version it already has. When both boxes saved a versio
 under the next one, so both stay, and the replies that name it are renumbered. Title, pin and delete mark each keep their
 newest change. The standby takes a fresh copy only after the primary took every one; until then it stays draining.
 
+## The sandbox
+
+An `html` artifact runs its scripts in a frame that cannot reach the hub, the token, the app around it or the network
+(web/src/lib/sandbox.ts). Three layers hold it:
+
+- The frame has an opaque origin: `sandbox="allow-scripts allow-forms"` and never `allow-same-origin`. It cannot read the
+  app's storage or page, open a window, show a dialog, download or move the tab.
+- The page's own policy stands in front of everything the page brings. Nothing loads and nothing is sent; pictures and
+  fonts work as data in the page.
+- The app's policy in web/index.html, `frame-src 'none'`, stops the frame from going to another address. A page's own
+  policy does not cover that.
+
+Some things get past all of that, and each has its own answer:
+
+- Firefox reads ahead in a page's source and fetches a `srcset` before the policy holds. So in any browser but Chrome a
+  script writes the page into the frame once the policy is there. An error then comes without its line.
+- A `<link>` connects early or prerenders whatever a policy says, a `<meta>` turns name lookups on, and a frame inside the
+  page would bring back what was taken away. None of them can exist in the page: its source is rewritten, and a script that
+  starts before the page's own does the same for whatever its scripts make. WebRTC, which no policy covers, is gone too.
+- A middle click, or a click with ctrl or shift, opens a link in a new tab from any sandbox. The browser never gets
+  those clicks on a link; anywhere else they are the page's own. A closed shadow root would hide a link from that, so
+  every one is open.
+- Firefox lets a frame go back in the tab's history, which is taken away. A frame can also take the keyboard while the
+  owner types in the app: in Firefox at any time, in Chrome once he has clicked in it. The app takes the keyboard back,
+  and hides a page that keeps at it until he goes to it (`keepFocus`), so a page gets a few letters at most. With the
+  pointer resting over the page and no typing going on, the app cannot tell a click from a page that helps itself, and
+  it lets that be.
+
+What the script takes away is a net, not a wall: a browser may come with a new way out. What a page could send through a
+hole in it is what the page itself holds, since the first three layers keep everything else out of its reach.
+
+One hole is known, and no policy or script closes it. A browser opens a connection to an address before it finds out
+that the page may not go there: Chrome when a page sends its own frame away, both when a link is pressed. Nothing is
+asked over it, but the page chooses the host name, and a name can carry a few hundred letters of what the page holds,
+such as what was typed into it. Sending the frame away ends the page; a link can do it at every press. So a page can
+tell a stranger what it knows, a little at a time, and an artifact is no place to type a password. It can also read the
+address the app is served from, but not the part after the `#`.
+
+The page gets a `localStorage` that forgets when it closes. Its `meta` and `link` elements are there under another name,
+and it finds them under their own. It tells the app about errors, about clicked links and about Escape. The app reads
+all of it as a stranger's words: an error is only quoted, and a link opens only after the owner saw its address. A
+browser without Trusted Types shows a page with its scripts off.
+
+A drawing, and an `html` block in a chat, get the same frame with no scripts at all, and their links lead nowhere. A
+script that never ends can freeze the tab in a browser that runs the frame in the app's own process, so a page starts
+only when its artifact is opened.
+
+`web/test/sandbox.py` runs hostile pages in Chrome and in Firefox and listens at the socket for anything that gets out. Every
+way out it tries has to work in a frame without the sandbox, or the test fails. CI runs it. None of this needs https.
+
 ## The brain's side
 
 The tools are `artifact_create`, `artifact_update`, `artifact_read`, `artifact_find`, `artifact_show` and

@@ -1,4 +1,4 @@
-/** How he said a word of Japanese, as the hub keeps it (hub/accent.py), laid out for the graph. Heights run from 0, the
+/** How he said a word of Japanese, as the hub keeps it (hub/parts/accent/accent.py), laid out for the graph. Heights run from 0, the
  * low step, to 1, the high one; presence/tone.js and app/src/tone.ts draw the same at the desk and on the phone. */
 
 import type { SaidLine, SaidStanding, TonePhrase, TonePoint } from "@diablo/hub";

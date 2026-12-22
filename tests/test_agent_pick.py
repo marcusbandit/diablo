@@ -8,8 +8,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, cardwords, db, devices, interview, personas, questions, selfrestart, server
-from hub.modules import workout
+from hub import brains, cardwords, db, devices, personas, questions, selfrestart, server
+from hub.parts.desktop import interview
+from hub.parts.workout import workout
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}

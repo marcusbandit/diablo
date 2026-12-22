@@ -1,4 +1,4 @@
-"""Threads a session launches or writes to are watched by themselves (hub/autowatch.py)."""
+"""Threads a session launches or writes to are watched by themselves (hub/parts/t3/autowatch.py)."""
 
 import json
 import sys
@@ -9,7 +9,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import autowatch, brains, db, mcp_server, tasks
+from hub import brains, db, mcp_server, tasks
+from hub.parts.t3 import autowatch
 from hub.parts.t3 import cards, store as t3store, watching
 
 THREAD = "mcp:0000-1111"

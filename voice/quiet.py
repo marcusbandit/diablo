@@ -1,6 +1,6 @@
 """The desk as the hub's proactive goals see it, and the two things they do there.
 
-The hub runs this on the desktop box over ssh (hub/proactive.py), one command a call, and reads
+The hub runs this on the desktop box over ssh (hub/parts/desktop/proactive.py), one command a call, and reads
 the last JSON line it prints. Standard library only, so it runs on the system python.
 
     python3 -m voice.quiet probe        what the desk is doing right now
@@ -19,7 +19,7 @@ DIABLO_SAY_KEY names the line: the ears take each key once, so a repeat answers 
 probe prints {"cursor", "window", "fullscreen", "title", "visible", "sound", "call", "dictating", "ears"}:
 the pointer and the focused window, which the hub compares between polls to tell he is at the desk; the
 focused window's title and the windows on the workspaces in view, which word a due reminder for what he
-is doing (hub/reminderfit.py) and never count as moving; the apps
+is doing (hub/parts/reminders/reminderfit.py) and never count as moving; the apps
 playing sound right now; the app holding a microphone for a call; whether gvoice is recording;
 and the ears' own state. A part that could not be read is null, never a guess.
 """
@@ -331,7 +331,7 @@ def play(wait_s=START_WAIT_S, sleep=time.sleep, clock=time.monotonic):
 
 
 def save(encoded, home=None):
-    """Interview answers (hub/interview.py) into a Markdown file under the home folder: under the given
+    """Interview answers (hub/parts/desktop/interview.py) into a Markdown file under the home folder: under the given
     heading when the file has it, at the end with the heading otherwise. Never anything outside home."""
     home = Path(home or Path.home()).resolve()
     try:

@@ -312,7 +312,7 @@ makes anyway. When it is sure enough (`route.desktop_threshold` 0.8 to close a w
 action needs. The ears run it on the desktop box. Anything else goes on to Claude as before.
 
 "New thread", "new thread in Anibeam" and the like, spoken or typed, never reach a model
-(hub/newthread.py). A named project is matched against `t3_project_list` on every T3 box that is
+(hub/parts/t3/newthread.py). A named project is matched against `t3_project_list` on every T3 box that is
 up, without regard to case, spaces or hyphens; with no name, the project is the part before " / " in a
 focused T3 Code window's title (from `desktop` or the turn's `context` note). A name on two boxes goes
 to the box the focused T3 window is on (the box whose ears heard him) when one is focused, else the
@@ -495,9 +495,25 @@ knows where his answer lands.
 `/stop` does in Telegram, and answers `{"stopped": true}`, or `false` when nothing was running. The
 waiting `POST /v1/chat` then returns with whatever the brain had. 404 for an unknown section.
 A typed reply he stopped keeps the words it had, with `stopped` in its meta.
+
+Typed lines can wait on the hub instead of in an open request. `POST /v1/queue {"text", "client_id",
+"section", "source", "attachments", "edits", "reply_to", "persona", "now"}` answers at once with `{"line":
+{client_id, section, text, state, error, created, persona, source, ...}}`, and the line runs as a chat turn
+when nothing else runs with that persona in that section; spoken lines go first. The same `client_id` again
+is the same line, and `{"line": null}` says it was answered already. `now` puts it first and stops what
+runs. `state` is `waiting`, `running`, `failed` (its turn broke off; `error` is `restarted` when the hub
+went down under it; the same POST sends it again) or `held` (it waits until he sends it: he is editing it,
+or the hub was away for more than 45 seconds). A line is gone once its reply is stored.
+`GET /v1/queue?section=<id>` lists them in order.
+`PUT /v1/queue/{client_id} {"text", "attachments", "held", "before"}` changes one that has not started:
+`now` with it sends it at once, `before` is the client id it goes in front of, or null for the last place. `DELETE` takes it back and `POST
+/v1/queue/{client_id}/now` sends it now. `POST /v1/queue/{client_id}/join` adds it to the typed reply being
+written with that persona: his line then has that reply's id in `meta.answered_by`. If that reply is over before
+the line is read, or cannot take it (the turn's id is then in `alone`), the line waits in its place again; 409 when no reply takes one. 409 once he is at it, 404 when there is none. The standby keeps no
+queue and answers 503: send the line to `POST /v1/chat` then (hub/lineup.py).
 `GET /v1/turns` answers `{"turns": [{turn, section, source, client_id, message, persona, since, state, n,
 steps: [{step, tool}], notes: [{after, text}], text}], "now"}`, the chat turns running now, oldest first.
-`message` is the id of his line, `text` what a typed reply says so far and `notes` what he wrote on the
+`message` is the id of his line, `joins` is true when a waiting line can be added to its reply, `text` what a typed reply says so far and `notes` what he wrote on the
 way to more work, each `after` that many steps. A stored reply has the same `notes` in its meta.
 `GET /v1/events?text=1` also sends typed replies word by word (`turn_text` below).
 `GET /v1/events?ping=<seconds>` sets how often the stream sends a keepalive comment (5 to 600,
@@ -555,7 +571,7 @@ phrases as practice draws them (`[{"moras": [[kana, 0 or 1], ...], "drop"}]`, hu
 `surface` read as `reading`: kept from before, or worked out once in a short process of its own (a
 second or two the first time). Null when Open JTalk does not know the word, when that process fails,
 and on a standby when it was not kept, since the standby works nothing out. Neither endpoint touches the
-database or counts as a try at a word, and the pitch it works out is the only thing kept (hub/wordtap.py). A standby serving the phone answers both.
+database or counts as a try at a word, and the pitch it works out is the only thing kept (hub/parts/practice/wordtap.py). A standby serving the phone answers both.
 The card also carries `practice`, how the word stands in his practice: `{colour, days, need}` for a word he has met (`days` right
 so far, `need` the days that make it green), `{colour: "new", days: 0, need}` for one a practice line brings in, and null when
 it is in neither. `POST /v1/coach/words/add {"word", "reading", "meaning"}` puts a word that is not there into practice as a new
@@ -613,7 +629,7 @@ The coach mode session (docs/voice.md). Nothing of it is in the messages.
   `japanese.level`, `practice.length`, `practice.kinds`, `japanese.coach` and `japanese.mix`, and answers the settings as GET does.
   A value that cannot be is 400 and changes nothing. Turning `coach` on starts a session and off ends it; sent as it already stood, it leaves the session alone. Length and kinds are read
   when a session starts: it ends with its usual closing after `length` questions, and asks no kind he did not pick (the same word
-  is asked another way, hub/practice_settings.py). A new or red word is never asked as `say`: a word he has is asked instead, or
+  is asked another way, hub/parts/practice/practice_settings.py). A new or red word is never asked as `say`: a word he has is asked instead, or
   the new one as `repeat`, and a session of only `say` and `reply` is a speaking one.
 - `POST /v1/coach/start` (`{persona}` optional) starts one, or asks the open question again;
   `POST /v1/coach/stop` ends it. Writing `japanese.coach` does the same.
@@ -680,7 +696,7 @@ to date, so a client that fetches the message later sees the current state.
   "text", "source", "at", "always"?}`, where an option is `{"index", "label", "description"?,
   "recommended"?}`. `passed` holds the options he did not take; `text` his own words. Each client
   draws it as it likes or not at all.
-- The option cards hub/choices.py draws over his desktop take the pointer: a click on one posts
+- The option cards hub/parts/desktop/choices.py draws over his desktop take the pointer: a click on one posts
   `{"choices": [n], "source": "desktop"}` to the answer endpoint above. Only the cards take clicks;
   a question that takes several picks stays look-only there, since one click would settle it.
   An answer turn that fails and puts the question back also takes the choice block off its message.
@@ -783,7 +799,7 @@ after a revoke.
 `POST /v1/chat` answers the caller and nobody else: a turn another agent sends there is stored in
 the chat and its reply goes back to that agent, but nothing says it aloud or pushes it. An agent
 that needs the owner to answer something in his own words posts an interview instead, and Diablo asks
-it at his desk (hub/interview.py; an agent skill wraps it).
+it at his desk (hub/parts/desktop/interview.py; an agent skill wraps it).
 
     POST /v1/interviews {"from": "the Vi ses thread", "title": "Vi ses", "context": "...",
                          "questions": ["...", "..."], "client_id": "...",
@@ -978,7 +994,7 @@ From chat, the tools `schedule_work`, `list_schedules` and `change_schedule` (hu
 fields (see Questions, above), and so with a change to its text or cadence, since it will run without him there
 (hub/parts/reminders/cards.py). The hub posts the card in his room by itself, in a conversation of its own, so several can wait.
 A tap on yes makes the change, and so does a short yes in the chat within 15 minutes, while it is the only card and
-he has said nothing else and was asked nothing else since. One asked for on Telegram goes there too, and a tap or a
+he has said nothing else and was asked nothing else since. A yes that waited in line behind a reply sets nothing. One asked for on Telegram goes there too, and a tap or a
 yes there counts the same. A second change to one schedule joins the first on one card. A line in the room says what was set. A schedule that changed after its card went up is
 left as it is, and a card tapped while the service is away answers 503 and waits on. A new time, name or option, a
 pause, a run now and a delete are done at once.
@@ -1014,7 +1030,7 @@ a short line to `POST /v1/chat`, which runs no brain turn and comes back with `b
 
 ## Offers he makes on his own
 
-hub/proactive.py offers things tied to the goals he saved, such as music when the desk has been quiet
+hub/parts/desktop/proactive.py offers things tied to the goals he saved, such as music when the desk has been quiet
 (docs/proactive.md). An offer is a question in conversation `proactive` with an action of kind
 `proactive`, stored in the main conversation with `meta.kind: "proactive"` and `pushed: false`. A tap
 answers it through `POST /v1/questions/<id>/answer`; a short yes or no sent to `POST /v1/chat` in the
@@ -1057,7 +1073,7 @@ timeout to cancel. A chat reply or an APK download still running then is cut by 
 
 ## Updating himself after a merge
 
-hub/autoship.py runs in every hub started by systemd that has a repo to follow:
+hub/parts/autoship/autoship.py runs in every hub started by systemd that has a repo to follow:
 `DIABLO_REPO=owner/name` in ~/.config/diablo/local.env (`diablo setup hub` asks for it, and
 the answer defaults to no on a clone of this repo and to the fork on a fork). It is never a setting, so no paired device can point the hub at other code. Without it autoship is off, says so once in the log and
 never asks GitHub, so a hub someone else runs never pulls another person's `main`. The same
@@ -1092,7 +1108,7 @@ rest of the spoken conversation, or turns it down again. It goes out as a `duck`
 `presence/busy.py` hands to the ears (docs/ears.md, "Other sound goes quiet while he talks").
 
 `POST /v1/screen/marks` (hub token only) draws one beat of marks over the real desktop screen, the
-brain's `point_on_screen` (hub/pointing.py, docs/presence.md "Pointing at the real screen"):
+brain's `point_on_screen` (hub/parts/desktop/pointing.py, docs/presence.md "Pointing at the real screen"):
 `{"show", "n", "count", "say", "marks": [...], "wait"?: "click", "caption"?, "lazy"?}`. `show` names
 the call, `n` is the beat's place and `count` how many the call has. A mark is `{"kind", "box":
 {x, y, w, h}}` or `{"kind", "point": {x, y}}` in global logical screen pixels, with `text` for a
@@ -1108,7 +1124,7 @@ the accent the desktop draws it in; an unknown one is dropped.
 ### What he has on screen
 
 Everything that goes out as a `screen` event is recorded in the hub's on-screen store
-(hub/onscreen.py, the `screen_items` table), whoever sent it: one item per marks show (`diagram`,
+(hub/parts/desktop/onscreen.py, the `screen_items` table), whoever sent it: one item per marks show (`diagram`,
 `timeline`, `choices`, `pointing`) and one per card (`card` beside the orb, `panel` in the central
 card), numbered, kept as history (the newest 200), with the payload that draws it again and the
 arguments it was made from. Every beat and card goes out stamped `item: {id, kind, title}`.
@@ -1242,7 +1258,7 @@ minutes, effort}]}]}`, at most 400 days, a day running 07:00 to 07:00. It reads 
 hub's inbox. `group` is the library's, or `other` for a move it does not know. A day after `first` with
 nothing in it is a rest day; one before it is unknown.
 
-`food_delivery_options` (hub/modules/food.py) answers "what should I order?" from Uber Eats, read
+`food_delivery_options` (hub/parts/food/food.py) answers "what should I order?" from Uber Eats, read
 only. It needs no login: Uber Eats' web endpoints (`getSearchFeedV1`, `getStoreV1` under
 `https://www.ubereats.com/_p/api/`) answer a browser User-Agent with the delivery point in the
 `uev2.loc` cookie. The point is `DIABLO_DELIVERY_AT=lat,lon` in the hub's local.env, else the
@@ -1262,7 +1278,7 @@ moves it), read on every ask. Above the list is his calorie budget: eaten today 
 when set, else the phone's burn projected to the end of the day at his resting rate, minus
 `food.deficit_kcal` (300), taken from his average burn once seven whole days of it are known.
 
-`pizza_size` (hub/modules/pizza.py, run from food.py) says how big a pizza is: diameter in cm with a 90%
+`pizza_size` (hub/parts/food/pizza.py, run from food.py) says how big a pizza is: diameter in cm with a 90%
 range and a confidence, area in cm², and calories for the whole pizza from the area. It takes an Uber
 Eats dish (`store` and `item`, looked up through the same cached search and menu reads), an `image_url`
 or an attached `file`. Sources, best first: a size the dish's text states (30 cm, Ø 32, 50x50 cm for a
@@ -1356,7 +1372,7 @@ without a card around it, and `wide` keeps a `list` out of a two column layout. 
 
 ## Phone: trips, commands and hooks
 
-hub/modules/phone.py, module `phone`. Every route takes a device token; hub_token also works.
+hub/parts/phone/phone.py, module `phone`. Every route takes a device token; hub_token also works.
 
 `POST /v1/phone/trip` takes the trip Google Maps shows in its navigation notification, posted by the
 app while a trip runs and once more with `active` false when Maps drops the notification:
@@ -1407,7 +1423,7 @@ components, shortcuts and capabilities, and `full=true` the whole audit. A 404 m
 
 ### Hook names
 
-The app's audit lists every hook under a plain name, with the raw name under it (hub/hooknames.py).
+The app's audit lists every hook under a plain name, with the raw name under it (hub/parts/phone/hooknames.py).
 `POST /v1/phone/hooks/names {"package", "label", "hooks": [{"id", "kind", "name", "lines"}]}` names
 one app's hooks: `id` is the app's own key for the hook (`activity|<class>`, `shortcut|<id>`,
 `action|<name>`, ...), `name` the raw name and `lines` a few lines of its filters. The hooks without
@@ -1477,6 +1493,8 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
   `client_id` and `persona`, and `n` counts both kinds from 1. When a number is missing, or after a
   reconnect, read `GET /v1/turns` and go on from its `n`. The stored message replaces the text. Nothing
   is sent while streamer mode is on, and a spoken turn has none (hub/liveturns.py).
+- `queue`: the lines that wait in a section changed. `{"kind": "queue", "section", "lines"}`, all of them as
+  in `GET /v1/queue`.
 - `busy`: every turn the hub runs right now, whatever started it (chat, the ears, Telegram, a T3
   or wake watcher, a scheduled task). `{"kind": "busy", "turns": [{id, conv, origin, persona, since,
   words, step}], "at"}`, oldest first, sent when a turn starts, at each tool step and when it ends.
@@ -1618,7 +1636,7 @@ from there until the billing period ends. `DELETE /v1/usage/left/cartesia` goes 
 count. Both answer 409 while the figure is live, 404 for a service it cannot be set for and 400 or 422
 for a bad value, and need the same token as other settings writes.
 
-The spend watch (hub/spendwatch.py) reads this report every `usage.watch_min` minutes (15) and tells
+The spend watch (hub/parts/spendwatch/spendwatch.py) reads this report every `usage.watch_min` minutes (15) and tells
 the owner once per period of a limit when it crosses 75% and 90% (Claude's five hour window only at
 90%), when it is used up, and when the pace so far runs it out before it renews (credits that never
 renew: within a week), with the projected run-out day. One app message per pass, and one spoken line
@@ -1693,7 +1711,7 @@ the ears send `melspectrogram.onnx`, `embedding_model.onnx` and each `<name>.onn
 
 A task card is one piece of work Diablo runs or watches, kept by the hub with no model turn. A
 watched T3 thread is a task whose `id` is the thread id, so it matches a row of
-`GET /v1/t3/threads`; hub/watch.py and hub/t3threads.py keep it up to date from the thread. Other
+`GET /v1/t3/threads`; hub/parts/t3/watch.py and hub/parts/t3/t3threads.py keep it up to date from the thread. Other
 work is a card Diablo keeps with the `update_task` tool.
 
 `GET /v1/tasks` answers `{"tasks": [...], "now": <hub time>}`: every `waiting` task with an `ask`,
@@ -1732,7 +1750,7 @@ once.
 A finished self-improvement thread only updates its card: Diablo gets a turn, and the app a
 message, only when a watched thread waits on the owner, fails, or is partner work that finished.
 
-The hub carries every watched thread to its end, merged and settled (hub/t3settle.py). It asks
+The hub carries every watched thread to its end, merged and settled (hub/parts/t3/t3settle.py). It asks
 GitHub about an open pull request itself, so a thread that stopped, or waits on a pull request watch
 that never fires, is messaged once the checks have failed, the branch conflicts, or it is green and
 unmerged: three times at most, then it asks. When only
@@ -1850,7 +1868,7 @@ it does not know, so adding a kind never breaks an older client.
 | `readout`, `code`, `table`, `lights`, `git`, `artifact`, `converter` | see hub/agent.py `emit_object` | objects the brain shows in a reply. `code` may carry `lang`, and `question` when it is the whole of a command he is asked about. An `artifact` with an `artifact` field is one he keeps (docs/artifacts.md): that field is its id, `n` its version and `type` its kind; without it, it is a build |
 | `places` | `title?, origin?: {lat, lon, label?}, places: [{name, lat?, lon?, address?, kind_label?, note?, price?, hours?, url?, maps_url, distance_m?, walk_min?}]` | where to go, drawn as one map with a card per place, tied together (hub/places.py). The brain gives `name` and, for a pin, `lat` and `lon`; `note` is one line on why it fits, `price` a rough cost, `hours` how long it is open, `url` the place's own https page. `origin` is where he is or where he asked about: the map draws a you are here pin and the hub fills `distance_m` and `walk_min` (a walk at 80 m a minute with a quarter added for corners). The hub always adds `maps_url`, a Google Maps search link (name and address, else coordinates, else name). At most 12 places, a place without a name is dropped, and an object with none left is refused. Older objects with only `name, lat, lon, address, kind_label` still draw, the clients making the link themselves. Clients draw numbered pins on dark map tiles and a card per place, a carousel under the map when narrow and a list beside it when wide; Telegram gets the same as one text message with a link per place (`hub/places.py text_html`) |
 | `flight` | `airline?, booking?, passengers?, status?, legs: [{flight?, airline?, date?, from: {code, city?, terminal?, gate?}, to: {code, city?, terminal?, gate?}, depart?, depart_tz?, arrive?, arrive_tz?, arrive_date?, duration?, seat?, status?, was_depart?, was_arrive?}], notices?: [{title?, text?, tone, deadline?, options?: [{label, url?, say?}]}]` | a booking drawn as a boarding pass, one card for every leg. `status` is `on_time`, `changed`, `delayed` or `cancelled`; the booking's status is the worst of its own and its legs', so a cancelled leg never sits under an on time chip. Codes are IATA, times local `HH:MM`, dates `YYYY-MM-DD`. An option's `url` (https only) opens a page, its `say` is sent to the chat. hub/flights.py checks and tidies it |
-| `mail` | `id, from, address, subject, summary, account, url, unread, due?, due_words?, due_state?, note?, code?` | a mail he was told about, sent by the hub's mail push and the still unread reminder (hub/mailbox.py `mail_object`), never by `emit_object`. `unread` is true on the reminder; `due` is epoch seconds, `due_words` how it reads in his time and `due_state` `past`, `soon` or `later`; `note` says where it landed, like Gmail put this in Spam; `code` is a sign-in code. `url` (https) opens it in Gmail. The message's text is the same mail as one plain line, for the notification and the history; the app draws the card instead of that line |
+| `mail` | `id, from, address, subject, summary, account, url, unread, due?, due_words?, due_state?, note?, code?` | a mail he was told about, sent by the hub's mail push and the still unread reminder (hub/parts/mail/mailbox.py `mail_object`), never by `emit_object`. `unread` is true on the reminder; `due` is epoch seconds, `due_words` how it reads in his time and `due_state` `past`, `soon` or `later`; `note` says where it landed, like Gmail put this in Spam; `code` is a sign-in code. `url` (https) opens it in Gmail. The message's text is the same mail as one plain line, for the notification and the history; the app draws the card instead of that line |
 | `diff` | `title?, diff` | a unified diff as `git diff` prints it, drawn with added and removed lines |
 | `image` | `title?, caption?, file \| url`, and with `file` also `name, size, media_type` | a picture. `file` is an id for `GET /v1/files/{id}`: a picture the brain named by its path on the hub host is copied into the file store when the reply is kept, so every client can fetch it. `url` is an http or https address |
 | `question` | `id, header, question, options: [{label, description}], recommended, multi, allow_text, harmless, state, answer?, approval?, created, expires` | a question Diablo asked with choices, see Questions. A client that cannot answer by tap shows the options numbered and says that replying with the number answers |

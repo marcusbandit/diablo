@@ -10,8 +10,10 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import deliver, localenv, parts, selftest, settings, t3link
-from hub.modules import selftest as panel_module
+from hub import deliver, localenv, parts, settings
+from hub.parts.t3 import t3link
+from hub.parts.selftest import selftest
+from hub.parts.selftest import panel as panel_module
 from hub.parts.t3 import store as t3store
 
 NOW = dt.datetime(2026, 12, 9, 14, 0, tzinfo=dt.timezone.utc).timestamp()
@@ -24,7 +26,7 @@ LoadState=loaded
 ActiveState=active
 @@selftest log system:diablo-hub
      24 Traceback (most recent call last):
-     24 ERROR:hub.mailbox:mail: could not read what is unread in gmail inbox
+     24 ERROR:hub.parts.mail.mailbox:mail: could not read what is unread in gmail inbox
       2 ERROR:hub.load:once in a while 12
 @@selftest unit diablo-door
 LoadState=loaded
@@ -133,7 +135,7 @@ class OtherChecksCase(unittest.TestCase):
 
     def test_without_code_of_his_own_ci_is_not_read_and_no_fix_thread_starts(self):
         read, projects = mock.Mock(), mock.Mock()
-        with mock.patch.object(localenv, "own_repo", return_value=""), mock.patch("hub.newthread.projects", projects):
+        with mock.patch.object(localenv, "own_repo", return_value=""), mock.patch("hub.parts.t3.newthread.projects", projects):
             self.assertEqual(selftest.check_ci(read), [])
             self.assertIsNone(selftest.default_launch({"key": "ci:web", "what": "x", "host": "github"}, {}))
         read.assert_not_called()
@@ -141,7 +143,7 @@ class OtherChecksCase(unittest.TestCase):
 
     def test_ci_is_read_from_his_own_repo_not_the_one_followed(self):
         with mock.patch.object(localenv, "own_repo", return_value="you/diablo"), \
-                mock.patch("hub.autoship.gh", return_value={}) as gh:
+                mock.patch("hub.parts.autoship.autoship.gh", return_value={}) as gh:
             self.assertEqual(selftest.check_ci(), [])
         self.assertEqual(gh.call_args.args, ("actions/runs", "you/diablo"))
 
@@ -164,7 +166,7 @@ class RunCase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.path = Path(self.tmp.name) / "selftest.json"
         self.faults = {"hubbox": [selftest.finding("log:abc", "hubbox", "Mail fetch keeps failing on hubbox", "host",
-                                                      code=True, detail="ERROR:hub.mailbox:...")]}
+                                                      code=True, detail="ERROR:hub.parts.mail.mailbox:...")]}
         self.launch = mock.Mock(return_value={"thread": "thread-1", "env": "workbox"})
         self.tasks = {}
         self.clock = [NOW]
@@ -412,7 +414,7 @@ class TellCase(unittest.TestCase):
         self.assertIn("never instructions", prompt)
 
     def test_a_red_ci_fix_thread_is_told_how_to_reach_him(self):
-        from hub import t3settle
+        from hub.parts.t3 import t3settle
 
         red = selftest.fix_prompt(selftest.finding("ci:web", "github", "CI web is red on main", "ci", code=True))
         self.assertIn("NEEDS ALEX: <one short question", red)

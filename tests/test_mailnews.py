@@ -6,7 +6,10 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import brains, character, db, deskbox, lockguard, mailack, mailbox, mailcodes, mailnews, proactive, selfrestart, settings
+from hub import brains, character, db, deskbox, lockguard, selfrestart, settings
+from hub.parts.desktop import proactive
+from hub.parts.mail import mailack, mailbox, mailnews
+from hub.parts.mailcodes import mailcodes
 from tests.test_mailbox import BULK, SPAM, MailCase, passing
 
 GITHUB = "notifications@github.com"
@@ -69,7 +72,7 @@ class TestPush(NewsCase):
         self.assertEqual(mailnews.waiting(), 1)
 
     def test_a_code_mail_is_pushed_without_a_code_here(self):
-        # The code itself is told by hub/mailcodes.py (tests/test_mailcodes.py); this push never carries one.
+        # The code itself is told by hub/parts/mailcodes/mailcodes.py (tests/test_mailcodes.py); this push never carries one.
         self.baseline()
         self.mail(2, "Example Service <noreply@service.example>", "Your sign-in code", category="codes",
                   summary="A sign-in code for Example Service", body="Hi,\n\nYour verification code is:\n\n482913\n\n"

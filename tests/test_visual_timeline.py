@@ -4,7 +4,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from hub import character, lockguard, mcp_server, pointing, timeline, tools
+from hub import character, lockguard, mcp_server, tools
+from hub.parts.desktop import pointing, timeline
 
 SCREEN = {"x": 2560, "y": 0, "w": 1920, "h": 1080}
 DOC = Path(__file__).resolve().parent.parent / "docs" / "timeline.md"

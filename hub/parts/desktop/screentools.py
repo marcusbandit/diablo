@@ -4,7 +4,8 @@ import json
 
 import httpx
 
-from ... import deskbox, devices, diagram, onscreen, owner, parts, pointing, timeline
+from ... import deskbox, devices, owner, parts
+from . import diagram, onscreen, pointing, timeline
 from ...config import get_config
 from .monitor import desktop_screen
 
@@ -326,7 +327,7 @@ def screen_post(path, body):
 
 def tagged_marks(kind, title, source=None):
     """A send for marks beats that names the thing drawn to the hub's on-screen store
-    (hub/onscreen.py): kind on every beat, title and source on the first. got["id"] is its number."""
+    (hub/parts/desktop/onscreen.py): kind on every beat, title and source on the first. got["id"] is its number."""
     got = {}
 
     def send(body):

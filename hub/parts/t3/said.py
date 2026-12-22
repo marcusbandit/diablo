@@ -4,13 +4,14 @@ import asyncio
 import functools
 import logging
 
-from ... import devices, lockguard, newthread, personas, questions, t3settle, t3threads
+from ... import devices, lockguard, personas, questions
+from . import newthread, t3settle, t3threads
 
 logger = logging.getLogger(__name__)
 
 
 async def settled(line):
-    """A tap on the card of a T3 thread that waits on him (hub/t3settle.py): the hub carries the answer to
+    """A tap on the card of a T3 thread that waits on him (hub/parts/t3/t3settle.py): the hub carries the answer to
     the thread. None when the line is no such tap, or a locked desk may not answer."""
     if not line.plain or not line.text.lower().startswith("about "):
         return None
@@ -23,13 +24,16 @@ async def settled(line):
 
 
 async def opened(line):
-    """ "New thread [in X]", or an answer to the card that asked which project (hub/newthread.py). None when
+    """ "New thread [in X]", or an answer to the card that asked which project (hub/parts/t3/newthread.py). None when
     the line is neither, or the desk is locked. A line that answers a question asked aloud only takes an
-    answer to the card. The card is from the persona he said it to, so his answer finds it in their window."""
+    answer to the card. The card is from the persona he said it to, so his answer finds it in their window. A line
+    that waited in the queue was written before the card was there, so it answers none."""
     if not line.alone:
         return None
     text, conv, window = line.text, line.conv, line.window or line.picked
     plan = None if line.quiet else newthread.plan(text, line.body.desktop, line.body.context, line.host or devices.desk_host())
+    if plan is None and line.written is not None:
+        return None
     found, rows, choices = None, None, None
     if plan is None:
         asked = questions.live(conv)

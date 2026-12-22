@@ -6,9 +6,11 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import duty, events, lockguard, mailack, mailbox, parcels, settings, turnnotes
-from hub.modules import mail as mail_module
-from hub.modules import parcels as parcel_module
+from hub import duty, events, lockguard, settings, turnnotes
+from hub.parts.mail import mailack, mailbox
+from hub.parts.parcels import parcels
+from hub.parts.mail import mail as mail_module
+from hub.parts.parcels import panel as parcel_module
 from tests.test_mailbox import MailCase, passing
 
 GLS_SENDER = "GLS <noreply@gls-group.eu>"

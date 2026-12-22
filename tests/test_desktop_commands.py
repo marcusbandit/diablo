@@ -608,7 +608,7 @@ class TestThreads(unittest.TestCase):
         self.assertEqual(act["link"], "t3code://threads/e/a")
 
     def test_the_thread_list_is_kept_only_for_top_level_unsettled_ones(self):
-        from hub import t3threads
+        from hub.parts.t3 import t3threads
 
         data = {"threads": [
             {"title": "Mine", "status": "running", "link": "[Mine](t3-thread://v2/env1/abc)", "parentThreadId": None},
@@ -621,7 +621,7 @@ class TestThreads(unittest.TestCase):
         self.assertEqual(rows[0]["open"], "t3code://threads/env1/abc")
 
     def test_threads_are_asked_about_only_when_the_line_or_focus_points_there(self):
-        from hub import t3threads
+        from hub.parts.t3 import t3threads
 
         self.assertTrue(t3threads.wants_threads("go to the working diablo thread", {}))
         self.assertFalse(t3threads.wants_threads("louder", DESKTOP))

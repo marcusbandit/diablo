@@ -15,7 +15,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import backup, db, footprint, history, historytables, selftest, settings, talk, threads, transcripts
+from hub import backup, db, footprint, history, historytables, settings, talk, threads, transcripts
+from hub.parts.selftest import selftest
 
 DAY = 86400
 

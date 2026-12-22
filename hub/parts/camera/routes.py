@@ -6,7 +6,8 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, StrictBool
 
-from ... import camera, closing
+from ... import closing
+from . import camera
 
 router = APIRouter()
 

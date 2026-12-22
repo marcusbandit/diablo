@@ -10,7 +10,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import db, duereminders, reminderfit, settings, upcoming
+from hub import db, settings, upcoming
+from hub.parts.reminders import duereminders, reminderfit
 from tests.test_duereminders import CLIENT, NOON, Base
 
 LIGHTS = "Lights out. Finish the chapter and put the phone down."

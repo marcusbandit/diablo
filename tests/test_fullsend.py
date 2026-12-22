@@ -1,4 +1,4 @@
-"""Every task Diablo hands to a thread runs as a full send (hub/fullsend.py)."""
+"""Every task Diablo hands to a thread runs as a full send (hub/parts/t3/fullsend.py)."""
 
 import io
 import json
@@ -7,7 +7,8 @@ import subprocess
 import unittest
 from unittest import mock
 
-from hub import fullsend, guards
+from hub import guards
+from hub.parts.t3 import fullsend
 
 
 def changed(tool, arguments):
@@ -30,7 +31,7 @@ class TestBrief(unittest.TestCase):
         self.assertEqual(threads, [{"prompt": "Full send. One."}, {"prompt": "Full send: two."}, {"title": "Idle"}])
 
     def test_only_a_brief_that_starts_with_it_counts(self):
-        self.assertEqual(fullsend.brief("Fix the bug in hub/fullsend.py"), "Full send. Fix the bug in hub/fullsend.py")
+        self.assertEqual(fullsend.brief("Fix the bug in hub/parts/t3/fullsend.py"), "Full send. Fix the bug in hub/parts/t3/fullsend.py")
         self.assertEqual(fullsend.brief("  full-send: go"), "  full-send: go")
 
     def test_what_is_not_work_for_a_pull_request_stays(self):
@@ -51,7 +52,7 @@ class TestBrief(unittest.TestCase):
 class TestHook(unittest.TestCase):
     def test_every_session_has_it_and_it_matches_the_launch_tools_only(self):
         hooks = json.loads(guards.hook_settings("main"))["hooks"]["PreToolUse"]
-        entry = next(one for one in hooks if "hub.fullsend" in one["hooks"][0]["command"])
+        entry = next(one for one in hooks if "hub.parts.t3.fullsend" in one["hooks"][0]["command"])
         for tool in fullsend.TOOLS:
             self.assertTrue(re.fullmatch(entry["matcher"], f"mcp__t3-deskbox__{tool}"), tool)
         self.assertFalse(re.fullmatch(entry["matcher"], "mcp__t3-deskbox__t3_thread_send"))
@@ -69,7 +70,7 @@ class TestHook(unittest.TestCase):
 
 class TestHubLaunches(unittest.TestCase):
     def test_the_hubs_own_launches_get_it(self):
-        from hub import t3link
+        from hub.parts.t3 import t3link
 
         sent = []
 

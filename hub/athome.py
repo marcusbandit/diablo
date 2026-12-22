@@ -1,4 +1,4 @@
-"""Whether the owner is home, for a reminder that is only for then (hub/duereminders.py).
+"""Whether the owner is home, for a reminder that is only for then (hub/parts/reminders/duereminders.py).
 
 Home is DIABLO_HOME_AT=lat,lon in this box's local.env, never in the repo. look() asks the phone for a new
 report, the way his phone's panel does, and judges its location:

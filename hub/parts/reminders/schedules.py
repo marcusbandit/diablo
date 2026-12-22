@@ -34,7 +34,7 @@ import time
 
 from ... import agent, brains, closing, components, db, events, models, owner, questions, sections
 from ... import deliver as delivery
-from ...modules import reminders
+from . import reminders
 from .words import IDEAS as IDEA_WORDS
 from .words import WHY
 

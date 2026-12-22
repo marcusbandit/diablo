@@ -1,7 +1,7 @@
 name: web
 
 # Builds the hub's web app. On main the build is kept as the web-dist artifact, which the hub's
-# autoship installs on the hub box (hub/autoship.py), since the Pi has no JavaScript toolchain.
+# autoship installs on the hub box (hub/parts/autoship/autoship.py), since the Pi has no JavaScript toolchain.
 on:
   pull_request:
     paths: ["web/**", "packages/**", "package.json", "bun.lock", ".github/workflows/web.yml", "scripts/check-architecture*", "hub/parts/attachments/**"]
@@ -32,6 +32,12 @@ jobs:
         run: bun run --filter web test
       - name: typecheck and build
         run: bun run --filter web build
+      - uses: astral-sh/setup-uv@v6
+      - name: the page sandbox holds in Chrome and Firefox
+        run: |
+          uv run -q --no-project --with playwright==1.66.1 playwright install --with-deps firefox
+          uv run -q --no-project --with playwright==1.66.1 python web/test/sandbox.py chrome
+          uv run -q --no-project --with playwright==1.66.1 python web/test/sandbox.py firefox
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push'
         with:

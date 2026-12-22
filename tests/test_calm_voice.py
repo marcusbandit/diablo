@@ -20,7 +20,8 @@ import httpx
 from test_fish_tts import KEY, DeskCase, FakeClient, FakeStream, HubCase, fish_events
 from test_tts_kokoro import FakeEngine
 
-from hub import charter, cues, fishaudio, personas, practice, pronunciation, saying, sentences, settings, speechjoin
+from hub import charter, cues, fishaudio, personas, pronunciation, saying, sentences, settings, speechjoin
+from hub.parts.practice import practice
 from hub import tts as hub_tts
 from voice import burst, ears, spoken, tts
 

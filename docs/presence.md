@@ -212,7 +212,7 @@ The close button also tells the hub, so its list of what is up stays right. Afte
 marks are gone and the hub is told that too.
 
 He switches it in words through the `on_screen` tool's `text` action, which POSTs `/v1/screen/text`
-(`hub/textplace.py`, docs/api.md). The hub's stamp decides which change is newer, the same way as for the dock.
+(`hub/parts/desktop/textplace.py`, docs/api.md). The hub's stamp decides which change is newer, the same way as for the dock.
 
 ## The field, while he works the computer by voice
 
@@ -822,7 +822,7 @@ probe, run locally, says the screen is unlocked. `python3 -m pytest tests/test_t
 "Where is the export button?", "show me how to export this" and "explain this" get marks drawn
 over the real screen while he talks: a ring round the control, an arrow to it from beside the orb,
 an underline under the sentence that matters. The brain calls `point_on_screen` (hub/parts/desktop/screentools.py,
-hub/pointing.py) once per answer with beats in order, each a short line he then says and the marks
+hub/parts/desktop/pointing.py) once per answer with beats in order, each a short line he then says and the marks
 that go with it.
 
 A mark points at the visible words of a control or a line of text (`target: {text, window, near}`,
@@ -861,7 +861,7 @@ second (the same socket request the orb uses, running only while such a step is 
 step as done once the pointer has been inside the step's box and left it again, or after 60 s. A
 pointer that only passes over the box counts as well. The beats after the first waiting one are
 sent with their words unresolved (`lazy`), because the screen changes as he goes: when one is due,
-presence looks its words up on the screen as it is then, with `python -m hub.pointing resolve` from
+presence looks its words up on the screen as it is then, with `python -m hub.parts.desktop.pointing resolve` from
 the voice venv on the desktop, and shows it once found (or without the marks it could not find
 after 12 s).
 
@@ -876,7 +876,7 @@ calls `draw_diagram` (hub/parts/desktop/screentools.py) once with a title and 3 
 says and the nodes (`{id, label, shape}`, box, round or diamond) and edges (`{from, to, label}`)
 that line is about. At most 8 beats, 14 nodes, 20 edges, labels of 28 characters.
 
-hub/diagram.py lays the whole drawing out before the first beat goes, so earlier pieces never
+hub/parts/desktop/diagram.py lays the whole drawing out before the first beat goes, so earlier pieces never
 move: each node is ranked by the longest path to it from a source (edges that close a cycle are
 left out of the ranking), ordered within its rank by first appearance, and every rank is centered.
 Ranks run down the screen, or across with `direction: "right"`; a rank too wide for the region
@@ -903,7 +903,7 @@ Without `keep` a beat behaves exactly as before, and point_on_screen never carri
 
 A question asked with `ask_user` on a turn from his desk (spoken at his desk, or sent from the
 desktop app there) still goes to every app, Telegram and the spoken turn as before, and its options also come
-up over the real screen in the hand-drawn look of a diagram. hub/choices.py listens to every
+up over the real screen in the hand-drawn look of a diagram. hub/parts/desktop/choices.py listens to every
 question change in the hub: a pending question whose asking turn came from the desk is laid out on
 the focused
 monitor, read from `diablo-hands front` like `draw_diagram`, and sent as one marks show with
@@ -952,7 +952,7 @@ timeline-all` draws the example at three moments.
 
 ## What he has on screen
 
-Everything he draws or shows here gets a number in the hub's on-screen store (hub/onscreen.py,
+Everything he draws or shows here gets a number in the hub's on-screen store (hub/parts/desktop/onscreen.py,
 docs/api.md "What he has on screen"): a diagram, a timeline, the choice cards, pointing, a card
 beside the orb, a card in the central card. The store sees every `screen` event on its way out,
 so nothing has to remember to write to it, and it keeps each one after it fades: its kind, title,
@@ -1000,7 +1000,7 @@ pink, in turn) for its heading, its boxes, the bar that fills as items are ticke
 surface. A card without sections takes one from its title for the title, the figure and its lines,
 always the same one for the same title. The speakers' own purple and pink are not in the list.
 `color` on `show_on_screen`, on the card and on each section, picks one by name
-(`hub/onscreen.py` `COLORS`); anything else is ignored. `node --test
+(`hub/parts/desktop/onscreen.py` `COLORS`); anything else is ignored. `node --test
 tests/presence/colour.test.mjs` checks the contrast of every accent on its own surface.
 
 ## HTML pages in a card

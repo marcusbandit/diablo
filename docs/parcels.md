@@ -1,7 +1,7 @@
 # Parcels
 
 Diablo follows every parcel that shipping mail in any inbox names, and tells the owner when one moves.
-Code: `hub/parcels.py` (the store, the detector, the carriers, the telling), `hub/modules/parcels.py` (brain
+Code: `hub/parts/parcels/parcels.py` (the store, the detector, the carriers, the telling), `hub/parts/parcels/panel.py` (brain
 tools and the panel rows). Issue #190.
 
 ## Found in mail

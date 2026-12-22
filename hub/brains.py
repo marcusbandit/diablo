@@ -1754,8 +1754,11 @@ async def ask(conv, text, origin="telegram", images=None, on_step=None, **kwargs
 
     gate = kwargs.get("intro_gate")
     line = None
-    if kwargs.pop("his_line", False):
-        line = kwargs["line"] = followup.begin(conv, text, kwargs.get("persona"), kwargs.get("message_id"), place=origin)
+    his = kwargs.pop("his_line", None)
+    if his:
+        line = kwargs["line"] = followup.begin(conv, text, kwargs.get("persona"), kwargs.get("message_id"), place=origin,
+                                               line=his if isinstance(his, followup.Line) else None)
+    typed = kwargs.get("typed")
     try:
         turn = await _ask(conv, text, origin, images, stepped, **kwargs)
         turn.line = line
@@ -1767,6 +1770,9 @@ async def ask(conv, text, origin="telegram", images=None, on_step=None, **kwargs
     finally:
         if line is not None:
             followup.end(line)
+        if typed is not None:
+            typed.session = None
+            typed.over.set()
         if gate is not None:
             gate.cancel()
         busy_turns.end(shown)
@@ -1848,9 +1854,20 @@ def background(coro):
 _background = set()
 
 
+class Unjoined(Exception):
+    """The reply a typed line was to be added to did not take it in. started: it had read the line before it
+    broke off. alone: that reply never can take it."""
+
+    def __init__(self, started=False, alone=False):
+        super().__init__("not added to that reply")
+        self.started = started
+        self.alone = alone
+
+
 async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=None, machine=False, message_id=None,
                thread_hint=None, desktop=None, on_say=None, on_brain=None, arrived=None, persona=None, intro_gate=None,
-               answers=None, shown_origin="", line=None, unsaid=None, on_cover=None, continues=None, on_text=None, pick=None):
+               answers=None, shown_origin="", line=None, unsaid=None, on_cover=None, continues=None, on_text=None,
+               typed=None, joins=None, pick=None):
     """shown_origin: the origin as the brain reads it, when it says more than the one the rules read
     (hub/origin.py, bracket). answers: the line answers a question (an ask_user pick, or an
     answerwindow.Asked for a line heard in the window the ears reopen after a question asked aloud).
@@ -1859,16 +1876,21 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     [(his line, the reply)] for the answers the ears have not said yet, [] when there are none and None
     from a client that cannot drop one; on_cover(client_ids) tells it this turn's answer takes their place.
     continues: the message id of the line he talked straight on from. While that one is worked on or its answer is
-    unsaid this is the rest of it, and of no other line: no quick path, and never a turn beside it. pick: the
-    (model, effort) set for this work (pick_tier)."""
+    unsaid this is the rest of it, and of no other line: no quick path, and never a turn beside it.
+    typed: the followup.Line of a typed turn, which is never registered there, so no spoken line finds it.
+    pick: the (model, effort) set for this work (pick_tier).
+    joins: that of the reply he wants this typed one added to. The line has no turn of its own then: Unjoined
+    is raised when that reply does not take it."""
+    if joins is not None and (typed is None or backend() != "claude"):
+        raise Unjoined(alone=True)
     started = time.time()
-    earlier = followup.earlier(line) if line is not None else None
+    earlier = joins if joins is not None else followup.earlier(line) if line is not None else None
     went_from, went_unsaid = followup.goes_on(line, continues, unsaid)
     carries_on = went_from is not None or bool(went_unsaid)
     if carries_on:
         earlier = went_from
         unsaid = unsaid if unsaid is None else went_unsaid
-    quiet = carries_on or bool(answers) and getattr(answers, "quiet", True)
+    quiet = carries_on or joins is not None or bool(answers) and getattr(answers, "quiet", True)
     if line is not None and (unsaid or followup.others(line)):
         # The ears say no quick line while another answer is on its way, so none is written: noted as
         # said, it would be missing from the answer.
@@ -2045,24 +2067,31 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         rules = packs.for_turn(needed)[0]
         known = facts_note(conv, chosen, said, None, False, True, persona)
         told = ([rules] if rules else []) + ([handover] if handover else []) + ([known.text] if known is not None and known.text else [])
-        told += list(notes or []) + [followup.join_note(earlier, carries_on)]
-        line.threads = list(picked.attach) if filed else []
+        told += list(notes or []) + [followup.join_note(earlier, carries_on) if joins is None else followup.join_note_typed(earlier)]
+        mine_too = line if joins is None else typed
+        mine_too.threads = list(picked.attach) if filed else []
         try:
-            joined = await join_turn(earlier, guard, build_content(prefix(shown_origin or origin, told) + "\n" + text, images), line)
+            joined = await join_turn(earlier, guard, build_content(prefix(shown_origin or origin, told) + "\n" + text, images), mine_too)
         except BaseException:
             news.heard(False)
             if handover:
                 give_back_handover(conv, handover)
             raise
+        into = mine_too.into or (earlier.working() if joins is not None else None)
+        if joins is not None and (joined is None or joined == "stopped" and not mine_too.started):
+            news.heard(False)
+            if handover:
+                give_back_handover(conv, handover)
+            raise Unjoined(started=mine_too.started, alone=earlier.guard is not None and not followup.same_limits(earlier.guard, guard))
         if joined:
             news.heard(joined is True)
             if handover and joined is not True:
                 give_back_handover(conv, handover)
             turn = Turn(backend="claude", model=decision.model if decision is not None else "",
-                        error="" if joined is True else "stopped", folded=line.into)
+                        error="" if joined is True else "stopped", folded=into)
             usage_log(turn, conv, origin, started, decision, extra, arrived=arrived)
             return turn
-        if line.started:
+        if mine_too.started:
             notes = list(notes or []) + [followup.STARTED]
         if unsaid and time.time() - (arrived or started) >= followup.COVER_WITHIN_S:
             # The wait on that turn was long enough for the ears to say these.
@@ -2142,12 +2171,16 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                     notes = list(notes or []) + [told]
             message = prefix(shown_origin or origin, notes) + "\n" + text
             pre["context"] = time.time()
-            if line is not None and chosen == "claude":
-                line.guard = guard
-                line.session = lambda: (None if beside else session) or running_session(conv, persona, asking if beside else None)
+            answered = line if line is not None else typed
+            if answered is not None and chosen == "claude":
+                answered.guard = guard
+                answered.session = lambda: (None if beside else session) or running_session(conv, persona, asking if beside else None)
             if notes:
                 text = "\n".join([note for note in notes if note != rules] + [text])
-            if beside:
+            if answered is not None and answered.stopped:
+                # He stopped it before there was a brain to stop.
+                turn = Turn(backend=chosen, error="stopped")
+            elif beside:
                 turn = await run_side(conv, message, images, on_step, decision, origin=origin, message_id=message_id,
                                       guard=guard, key=asking, **({"on_say": on_say} if on_say else {}),
                                       **({"on_text": on_text} if on_text is not None else {}), **mine)

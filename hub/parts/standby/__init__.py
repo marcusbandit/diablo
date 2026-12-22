@@ -14,7 +14,7 @@ PART = Part(
     needs=(
         any_of(env("DIABLO_STANDBY_URL"), check("standby", table, "a [standby] table in config.toml"), label="DIABLO_STANDBY_URL, or a [standby] table on the standby"),
     ),
-    loops=(Loop("standby mirror", "...standby:run", where="standby", always=True),),
+    loops=(Loop("standby mirror", ".standby:run", where="standby", always=True),),
     doc="docs/standby.md",
     routes=".routes:router",
     always_open=("/v1/standby/status",),

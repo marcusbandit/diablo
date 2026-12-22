@@ -41,7 +41,7 @@ FISH_DEFAULTS = {DIABLO: "678035d6b95945398596c1137bbde937", MILIM: "91f2fedea8b
 FISH_SPEED_KEYS = {DIABLO: "fish.speed", MILIM: "milim.fish_speed"}
 FISH_SPEED_DEFAULTS = {DIABLO: "1.22", MILIM: "1.15"}
 # The calibrated pace of the voice each persona speaks in by default, once a kept catalogue voice
-# replaced the built in one (hub/voicebook.py): her Fish pace over it is how much faster than normal
+# replaced the built in one (hub/parts/voices/voicebook.py): her Fish pace over it is how much faster than normal
 # she speaks.
 FISH_BASE_KEYS = {DIABLO: "fish.base_speed", MILIM: "milim.fish_base_speed"}
 

@@ -2,7 +2,7 @@
 
 The owner asked on 2026-12-11 for Japanese he can follow. Full sentences at the end of a reply lost
 him, so the Japanese starts at close to nothing and grows with him. On 2026-12-12 he asked that no word
-goes into ordinary talk before it is green, confirmed over and over again as learned (hub/green.py).
+goes into ordinary talk before it is green, confirmed over and over again as learned (hub/parts/practice/green.py).
 So the level says how much Japanese a reply may hold and in what shape, and his green words say which.
 With no green word that fits, the reply is English.
 
@@ -193,7 +193,7 @@ def _named(word):
 
 
 def allowance(level, green, rng=random, used=()):
-    """How much Japanese a reply may hold at a level and which: his green words (hub/coach.py green_words)
+    """How much Japanese a reply may hold at a level and which: his green words (hub/parts/practice/coach.py green_words)
     and the words he just used. "" when there are none."""
     words = [_named(word) for word in (green if len(green) <= GREEN_SHOWN else rng.sample(list(green), GREEN_SHOWN))]
     words = list(used) + [word for word in words if word not in used]

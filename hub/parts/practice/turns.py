@@ -1,11 +1,12 @@
 """What the lessons add to a turn of his."""
 
-from ... import coach, duty, japanese, settings
+from ... import duty, japanese, settings
+from . import coach
 from ...turnnotes import Note
 
 
 def note(asked):
-    """The [japanese coach] note while coach mode is on (hub/coach.py), else the chance [japanese] note
+    """The [japanese coach] note while coach mode is on (hub/parts/practice/coach.py), else the chance [japanese] note
     (hub/japanese.py) over his green words."""
     if not asked.his:
         return None

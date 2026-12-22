@@ -16,7 +16,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import db, deskbox, devices, files, packs, server, streamer, toolcall, tools, visuals
-from hub.modules import people
+from hub.parts.people import people
 
 TOKEN = "test-token"
 
@@ -210,7 +210,7 @@ def test_people_pictures_stay_off_the_desk_while_streaming(box, monkeypatch):
 def test_telegram_gets_the_pictures_as_photos(box):
     import asyncio
 
-    from hub import bot
+    from hub.parts.telegram import bot
 
     record = files.save(jpeg(), "p1.jpg", "image/jpeg")
     sent = []

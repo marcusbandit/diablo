@@ -9,7 +9,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import charter, db, fleetview, mcp_server, tools
+from hub import charter, db, mcp_server, tools
+from hub.parts.fleetview import fleetview
 
 
 class TestPreloadedTools(unittest.TestCase):

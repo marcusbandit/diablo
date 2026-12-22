@@ -9,7 +9,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import answers, charter, coach, db, furigana, green, intro, japanese, lockguard, practice, tools, turnnotes
+from hub import answers, charter, db, furigana, intro, japanese, lockguard, tools, turnnotes
+from hub.parts.practice import coach, green, practice
 from hub.parts.practice import store as practicestore
 from hub.parts.practice import turns
 

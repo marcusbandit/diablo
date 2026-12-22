@@ -3,7 +3,8 @@
 import os
 import re
 
-from ... import db, fleet, mcp_server, owner, t3link, tasks
+from ... import db, fleet, mcp_server, owner, tasks
+from . import t3link
 from . import cards, store
 
 TOOLS = owner.fill_all([

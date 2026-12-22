@@ -7,8 +7,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from hub import athome, checkins, db, deskbox, duereminders, fleetview, proactive, questions, server, settings, snooze
-from hub.modules import reminders
+from hub import athome, db, deskbox, questions, server, settings, snooze
+from hub.parts.desktop import checkins, proactive
+from hub.parts.reminders import duereminders
+from hub.parts.fleetview import fleetview
+from hub.parts.reminders import reminders
 from tests import test_duereminders as due
 from tests.test_duereminders import CLIENT, HEADERS, NOON, SAID
 
@@ -88,7 +91,7 @@ class LookCase(Set):
 class DeskCase(Set):
     def at_desk(self, screen="unlocked", lines=(), touched=0.0):
         with mock.patch("hub.lockguard.screen", return_value=screen), \
-                mock.patch("hub.waiting.desk_lines", return_value=list(lines)), \
+                mock.patch("hub.parts.desktop.waiting.desk_lines", return_value=list(lines)), \
                 mock.patch.object(proactive, "config", return_value={"active_min": 5}), \
                 mock.patch.object(checkins, "last_touch", return_value=touched):
             return checkins.at_desk(NOW)

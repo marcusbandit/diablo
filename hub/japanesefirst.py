@@ -89,7 +89,7 @@ def pick(english, readers, expect, logprob=None, seconds=0.0, biased=None, meani
     heard, since the words it was told could put his mistake right. meaning is the English of
     what is asked, and the first faithful readers are those that never translate. referee gives the reading of a model
     told no language, asked only where an English sentence stands against a Japanese one. kept is a list that gets every
-    reading there is, two that are alike too, the one given back first, for whoever has to make sense of them together (hub/tutor.py)."""
+    reading there is, two that are alike too, the one given back first, for whoever has to make sense of them together (hub/parts/practice/tutor.py)."""
     found, translated = [], []
     text = _picked(str(english or "").strip(), readers, expect, logprob, seconds, biased, meaning, faithful, found, referee, translated)
     if kept is not None:

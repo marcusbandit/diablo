@@ -14,7 +14,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import brains, context, cutoffs, db, devices, duty, followup, heard, intro, learn, lockguard, personas, questions, rolling, route, server, standby
+from hub import brains, context, cutoffs, db, devices, duty, followup, heard, intro, learn, lockguard, personas, questions, rolling, route, server
+from hub.parts.standby import standby
 from voice import burst, ears, timeline
 
 D, M = personas.DIABLO, personas.MILIM

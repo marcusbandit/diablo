@@ -4,7 +4,7 @@ from .tools import TOOLS
 
 
 def accounts():
-    from ... import mailbox
+    from . import mailbox
 
     return bool(mailbox.accounts())
 
@@ -17,7 +17,7 @@ PART = Part(
         program("himalaya", "DIABLO_HIMALAYA", "/usr/local/bin/himalaya"),
         check("mail accounts", accounts, "DIABLO_MAIL_ACCOUNTS or the mail.accounts setting"),
     ),
-    modules=(Module("mail", "...modules.mail", order=130, today=50),),
+    modules=(Module("mail", ".mail", order=130, today=50),),
     tools=TOOLS,
     charter=".charter:CHARTER",
     packs=(
@@ -35,7 +35,7 @@ PART = Part(
             order=20,
         ),
     ),
-    loops=(Loop("mailbox", "...mailbox:run"), Loop("mail news", "...mailnews:run")),
+    loops=(Loop("mailbox", ".mailbox:run"), Loop("mail news", ".mailnews:run")),
     uses=(
         Uses("mail.people", "Mail from people", "mail.model.priority", "mail.effort.priority"),
         Uses("mail.machines", "Automated mail", "mail.model.default", "mail.effort.default"),
@@ -55,11 +55,11 @@ PART = Part(
         "news": ".turns:news",
         "action mail": ".asked:decide",
         "restart reasons": ".asked:restart_reasons",
-        "instead of Gmail": "...mailtools:instead_of_gmail",
-        "mail fields": "...mailtools:card_fields",
+        "instead of Gmail": ".mailtools:instead_of_gmail",
+        "mail fields": ".mailtools:card_fields",
         "mail goes out with": ".asked:sender",
     },
-    offers={"mailbox": "...mailbox", "mailnews": "...mailnews"},
+    offers={"mailbox": ".mailbox", "mailnews": ".mailnews"},
     settings=SETTINGS,
     doc="docs/mail.md",
     page=(

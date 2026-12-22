@@ -5,7 +5,7 @@ PART = Part(
     id="taste",
     title="His taste",
     order=310,
-    modules=(Module("taste", "...modules.taste", order=60),),
+    modules=(Module("taste", ".taste", order=60),),
     tools=TOOLS,
     charter=".charter:CHARTER",
     packs=("food",),
@@ -19,6 +19,6 @@ PART = Part(
         ),
     ),
     used=("tastes",),
-    offers={"taste": "...modules.taste"},
+    offers={"taste": ".taste"},
     tables=".store:TABLES",
 )

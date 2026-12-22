@@ -8,7 +8,7 @@ id, in one conversation, and is in one of these states:
     pending      shown and waiting; at most one per conversation, a new one supersedes it
     answered     he picked; the answer is kept on it
     expired      nobody answered within its time: questions.ttl_s (an hour by default), or waiting.KEEP_S
-                 for a question asked with ask_user, which the hub keeps open and asks again (hub/waiting.py)
+                 for a question asked with ask_user, which the hub keeps open and asks again (hub/parts/desktop/waiting.py)
     cancelled    Diablo withdrew it (cancel_question), or a client dismissed it
     superseded   Diablo asked a newer question in the same conversation. One of ask_user's that the new one
                  does not say again is parked: it still waits on him, and put_again brings it back
@@ -423,6 +423,14 @@ def stamp(question):
     return max(float(question.get("created") or 0), float(question.get("asked_at") or 0))
 
 
+def seen_at(question):
+    """When he could first read it. One in plain words has no card and stands only in the reply that ends with it."""
+    if not question.get("plain"):
+        return stamp(question)
+    reply = db.get_message(question["message"]) if question.get("message") else None
+    return max(stamp(question), float(reply["ts"])) if reply else float("inf")
+
+
 def live(conv=None, now=None):
     """The pending questions a plain line of his may still answer, newest ask first: one the hub only keeps
     open needs a fresh ask, or his tap, so a yes hours later never lands on it."""
@@ -587,7 +595,7 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
     answer run that action (hub/deliver.py) instead of a brain turn. origin is where the turn that asked
     came from, as its turn file says, so a listener can tell a question asked at his desk. kinds are the
     standing approval kinds its approval block may name. about, {"task", "title"}, names the task card this
-    question stands for (hub/waiting.py).
+    question stands for (hub/parts/desktop/waiting.py).
 
     An approval with no action that a standing rule covers is not asked: it comes back answered by the
     rule (answered_by_rule()), and nothing pending is touched."""

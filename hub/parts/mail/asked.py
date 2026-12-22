@@ -2,7 +2,8 @@
 
 import logging
 
-from ... import mailbox, questions
+from ... import questions
+from . import mailbox
 
 logger = logging.getLogger(__name__)
 
