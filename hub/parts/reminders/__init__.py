@@ -1,4 +1,5 @@
 from ...part import Loop, Part, Row, program
+from .tools import TOOLS
 
 PART = Part(
     id="reminders",
@@ -8,6 +9,7 @@ PART = Part(
         program("remind", "DIABLO_REMIND_BIN", "~/.local/bin/remind"),
     ),
     modules=("reminders",),
+    tools=TOOLS,
     loops=(Loop("due reminders"), Loop("schedules", ".schedules:run")),
     tables=".tables:TABLES",
     routes=".routes:router",

@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, db, devices, mailbox, mcp_server, modules, server
+from hub import brains, db, devices, mailbox, mcp_server, modules, server, toolcall
 from hub.modules import lights, reminders, workout
 
 LAMP_STATES = [
@@ -114,18 +114,18 @@ class TestWorkoutLog(ModuleCase):
                 workout.entry_for(args, 100)
 
     def test_the_tool_says_what_it_logged_or_why_not(self):
-        self.assertIn("logged set 1 of push-ups: 10", modules.call("workout_log", {"kind": "set", "exercise": "push-ups", "did": 10}))
-        self.assertIn("not logged", modules.call("workout_log", {"kind": "set", "exercise": "push-ups", "did": -3}))
+        self.assertIn("logged set 1 of push-ups: 10", toolcall.run("workout_log", {"kind": "set", "exercise": "push-ups", "did": 10}))
+        self.assertIn("not logged", toolcall.run("workout_log", {"kind": "set", "exercise": "push-ups", "did": -3}))
 
 
 class TestWorkoutRead(ModuleCase):
     def test_stats_without_an_overview_say_so(self):
-        self.assertIn("has not synced", modules.call("workout_stats", {}))
+        self.assertIn("has not synced", toolcall.run("workout_stats", {}))
 
     def test_stats_read_the_overview_and_count_pending_lines(self):
         self.write_overview(generated=time.time() - 60)
         workout.log({"kind": "set", "exercise": "push-ups", "did": 10})
-        text = modules.call("workout_stats", {})
+        text = toolcall.run("workout_stats", {})
         self.assertIn("30 push-ups in 3 sets", text)
         self.assertIn("day 8 of 30: 30 of 75", text)
         self.assertIn("Streak: 5 days", text)
@@ -168,7 +168,7 @@ class TestWorkoutRead(ModuleCase):
 
     def test_an_old_overview_says_when_it_last_refreshed(self):
         self.write_overview(generated=time.time() - 3 * 3600)
-        self.assertIn("3 h old", modules.call("workout_stats", {}))
+        self.assertIn("3 h old", toolcall.run("workout_stats", {}))
         goal = workout.panel({})[0]
         self.assertIn("has not refreshed since", goal["caption"])
         self.assertTrue(goal["stale"])
@@ -531,11 +531,11 @@ class TestReminders(ModuleCase):
         reminders._cache.clear()
         with mock.patch.object(reminders, "REMIND", "/nowhere/remind"):
             self.assertEqual(reminders.panel({})[0]["kind"], "notice")
-            self.assertIn("not installed", modules.call("add_reminder", {"text": "x", "due": "+5m"}))
+            self.assertIn("not installed", toolcall.run("add_reminder", {"text": "x", "due": "+5m"}))
 
     def test_add_passes_the_order_to_the_cli(self):
         with mock.patch.object(reminders, "run", return_value={"ok": True, "message": "#3 set"}) as run:
-            self.assertEqual(modules.call("add_reminder", {"text": "tea", "due": "+20m", "recurrence": "daily"}), "#3 set")
+            self.assertEqual(toolcall.run("add_reminder", {"text": "tea", "due": "+20m", "recurrence": "daily"}), "#3 set")
         run.assert_called_once_with(["add", "--repeat", "daily", "--source", "diablo", "--", "+20m", "tea"])
 
 
@@ -566,10 +566,10 @@ class TestBrainWiring(ModuleCase):
         publish.assert_not_called()
 
     def test_the_api_brain_refreshes_after_the_tool_ran(self):
-        with mock.patch.object(modules.events, "publish") as publish:
-            modules.call("workout_log", {"kind": "set", "exercise": "squats", "did": 5})
+        with mock.patch.object(toolcall.events, "publish") as publish:
+            toolcall.run("workout_log", {"kind": "set", "exercise": "squats", "did": 5})
             self.assertTrue(list(self.inbox.glob("diablo-*.jsonl")))
-            modules.call("workout_stats", {})
+            toolcall.run("workout_stats", {})
         publish.assert_called_once_with({"kind": "panel", "modules": ["workout", "today"]})
 
 

@@ -9,7 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import charter, db, lockguard, mcp_server, modules, questions, tasks
+from hub import charter, db, lockguard, mcp_server, modules, questions, tasks, tools
 from hub.modules import food, purchase
 from hub.modules.purchase import flow, providers
 from hub.modules.purchase.base import Cart, Line, Offer, Placed, Provider, ProviderError, Status
@@ -474,7 +474,7 @@ class WiringTest(unittest.TestCase):
         listed = {tool["name"] for tool in mcp_server.tools()}
         for tool in purchase.TOOLS:
             self.assertIn(tool["name"], listed)
-            self.assertIs(modules.owner(tool["name"]), purchase)
+            self.assertEqual(tools.part_of(tool["name"]), "purchases")
 
     def test_only_reading_runs_from_a_locked_desk(self):
         self.assertTrue(lockguard.allowed("purchase_search"))

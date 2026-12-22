@@ -45,7 +45,7 @@ conversation keeps every word.
 - The desk's readers: `/v1/messages` and `/v1/facts` are scrubbed for the machines too, so a pool
   worker that reads facts while he is live sees "hidden" in place of his details.
 - Tools: on a turn from the desk, the tools that read his private life are refused
-  (`PRIVATE_TOOLS`: mail, health, calendar, meals, purchases, his taste, workouts, reminders, stored
+  (those a part marks `private`, hub/tools.py: mail, health, calendar, meals, purchases, his taste, workouts, reminders, stored
   facts, where he and his phone are, phone commands, the room camera, parcels, the vault, old chats,
   shell commands on any box, and `emit_object` for places; plus the session's own Bash, Read, Grep
   and Glob), in the MCP server, the api agent and a Claude PreToolUse hook. Diablo then offers to send it to his phone with notify.
