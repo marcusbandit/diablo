@@ -137,7 +137,12 @@ def _telegram_token():
 
 
 def _brain():
-    backend = str(_settings_get("brain.backend") or "claude").strip().lower()
+    from . import settings
+
+    try:
+        backend = settings.brain_backend()
+    except Exception:
+        backend = "claude"
     if backend == "api":
         return bool(str(_settings_get("llm_api_key") or "").strip())
     return bool(shutil.which(backend) or shutil.which(backend, path=str(Path.home() / ".local" / "bin")))

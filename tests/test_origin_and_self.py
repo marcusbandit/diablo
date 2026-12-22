@@ -194,6 +194,12 @@ class TestInstallSkills(SkillCase):
         self.assertTrue(self.installed("beta").exists())
         self.assertTrue((foreign / "SKILL.md").exists())
 
+    def test_start_removes_the_old_opencode_config(self):
+        self.home.mkdir(parents=True, exist_ok=True)
+        (self.home / "opencode.json").write_text("{}")
+        brains.ensure_skills()
+        self.assertFalse((self.home / "opencode.json").exists())
+
     def test_a_failing_copy_is_logged_not_raised(self):
         with mock.patch.object(brains.shutil, "copytree", side_effect=OSError("read only")):
             self.assertIsNone(brains.ensure_skills())

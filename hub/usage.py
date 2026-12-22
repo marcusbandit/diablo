@@ -702,7 +702,7 @@ def _claude(now):
             _limit(WINDOWS.get(name, name.replace("_", " ")), round(float(utilization) * 100, 1), 100,
                    "percent", resets if not note else None, note, starts=starts, period=period,
                    steps=(0.9,) if short else None, pace=not short))
-    on = str(settings.get("brain.backend") or "claude") == "claude"
+    on = settings.brain_backend() == "claude"
     return {
         "id": "claude", "name": "Claude Code", "does": "the warm session that answers him",
         "source": "both", "unit": "tokens",
