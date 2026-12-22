@@ -8,11 +8,6 @@ export function mergeMessages(have: Message[], incoming: Message[]): Message[] {
   return [...byId.values()].sort((a, b) => a.id - b.id);
 }
 
-/** Drops what an edit withdrew or an answer again replaced. */
-export function shown(messages: Message[]): Message[] {
-  return messages.filter((m) => !m.meta || m.meta.superseded_by == null);
-}
-
 export function blocksOf(message: Message): Block[] {
   const objects = message.meta?.objects;
   if (!Array.isArray(objects)) return [];

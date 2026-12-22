@@ -1,10 +1,12 @@
 import type { BrainInfo, UploadedFile } from "@diablo/hub";
 import { useEffect, useLayoutEffect, useRef } from "react";
+import type { Target } from "../lib/draft";
 import { Tray } from "./attach/Tray";
-import { useAttachments } from "./attach/useAttachments";
+import type { Attachments } from "./attach/useAttachments";
 import { AttachButton } from "./composer/AttachButton";
 import { ModelPill } from "./composer/ModelPill";
 import { SendButton } from "./composer/SendButton";
+import { TargetBar } from "./composer/Target";
 import { MicButton, useVoiceNote } from "./composer/VoiceNote";
 
 export function Composer({
@@ -17,21 +19,26 @@ export function Composer({
   focusKey,
   sectionKey,
   brain,
+  files,
   canAttach,
+  target,
+  onClearTarget,
 }: {
   value: string;
   onChange: (v: string) => void;
-  onSend: (text: string, attachments?: UploadedFile[]) => void;
+  onSend: (text: string, added: UploadedFile[]) => void;
   running: boolean;
   onStop: () => void;
   placeholder: string;
   focusKey: number;
   sectionKey: string;
   brain?: BrainInfo | null;
+  files: Attachments;
   canAttach: boolean;
+  target: Target | null;
+  onClearTarget: () => void;
 }) {
   const area = useRef<HTMLTextAreaElement>(null);
-  const files = useAttachments(sectionKey);
   const note = useVoiceNote((heard) => {
     onChange(value ? `${value.trimEnd()} ${heard}` : heard);
     area.current?.focus();
@@ -57,7 +64,7 @@ export function Composer({
     const sent = files.files.flatMap((f) => f.sent ?? []);
     const text = value.trim() || "What do you make of this?";
     files.clear();
-    onSend(text, sent.length ? sent : undefined);
+    onSend(text, sent);
   };
 
   return (
@@ -68,6 +75,7 @@ export function Composer({
         submit();
       }}
     >
+      {target ? <TargetBar target={target} onClear={onClearTarget} /> : null}
       <Tray files={files.files} onRetry={files.retry} onRemove={files.remove} />
 
       <div className="composer-field" data-value={value}>
@@ -81,6 +89,9 @@ export function Composer({
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               submit();
+            } else if (e.key === "Escape" && target) {
+              e.preventDefault();
+              onClearTarget();
             }
           }}
           aria-label="Message"

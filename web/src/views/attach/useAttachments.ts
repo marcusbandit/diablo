@@ -57,7 +57,9 @@ async function upload(hub: Hub, room: string, { key, file, name }: Attached, tel
   }
 }
 
-export function useAttachments(room: string) {
+export type Attachments = ReturnType<typeof useAttachments>;
+
+export function useAttachments(room: string, held = 0) {
   const { hub } = useHub();
   const toast = useToast();
   const files = useSyncExternalStore(
@@ -70,14 +72,14 @@ export function useAttachments(room: string) {
 
   const add = useCallback(
     (picked: Iterable<File>) => {
-      const { files: fresh, problems } = fitting([...picked], (trays.get(room) ?? NONE).length);
+      const { files: fresh, problems } = fitting([...picked], held + (trays.get(room) ?? NONE).length);
       for (const p of problems) toast(p, "fail");
       const items = fresh.map((file): Attached => ({ key: newClientId(), name: file.name, file, state: "uploading" }));
       if (!items.length) return;
       put(room, (have) => [...have, ...items]);
       for (const item of items) upload(hub, room, item, toast);
     },
-    [hub, room, toast],
+    [hub, room, toast, held],
   );
   const retry = useCallback((item: Attached) => void upload(hub, room, item, toast), [hub, room, toast]);
   const remove = useCallback((key: string) => put(room, (have) => have.filter((f) => f.key !== key)), [room]);

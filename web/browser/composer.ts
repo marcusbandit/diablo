@@ -118,6 +118,7 @@ for (const { name, path } of BROWSERS) {
         args: name === "chrome" ? ["--no-sandbox"] : [],
       });
       page = await browser.newPage();
+      page.setDefaultTimeout(10_000);
       await page.setViewport({ width: 1440, height: 900 });
       await open();
     }, 60_000);
@@ -253,6 +254,28 @@ for (const { name, path } of BROWSERS) {
       await page.keyboard.press("Enter");
       await page.waitForFunction((h) => Math.round(document.querySelector(".composer textarea")!.getBoundingClientRect().height) === h, {}, one);
       expect(await look(page)).toMatchObject({ text: "", focused: true });
+    }, 30_000);
+
+    test("files of a line he has not sent stay behind when he edits another", async () => {
+      await paste(page, { files: [PICTURE] });
+      await files(page, 1);
+      await page.keyboard.type("Not sent yet");
+      await page.waitForFunction(() => {
+        const edit = [...document.querySelectorAll<HTMLButtonElement>('.msg.user [aria-label="Edit"]')].at(-1);
+        if (!edit || edit.disabled) return false;
+        edit.click();
+        return true;
+      });
+      await page.waitForSelector(".target");
+      expect(await page.$(".tray-file")).toBeNull();
+      await paste(page, { files: [PICTURE, PICTURE] });
+      await files(page, 2);
+      await page.focus(FIELD);
+      await page.keyboard.press("Escape");
+      await files(page, 1);
+      expect(await look(page)).toMatchObject({ text: "Not sent yet" });
+      await page.click(".tray-file button:last-child");
+      await empty(page);
     }, 30_000);
 
     test("switched off on the hub, there is no paperclip and a paste is the browser's own", async () => {
