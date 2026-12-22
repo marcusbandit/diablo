@@ -135,7 +135,7 @@ def status():
 def etag():
     """Names what the database holds: the last logged change (hub/changes.py), which a device's last_seen
     never moves, else the times and sizes of its files."""
-    if changes.ensure() and (last := changes.cursor()):
+    if db.log_changes() and (last := db.last_change()):
         return f'"changes-{last[0]}-{last[1]}"'
     parts = []
     for suffix in ("", "-wal"):
@@ -290,7 +290,7 @@ async def pull_changes(client):
     """Brings the mirror up to date with the rows that changed: True when it wrote some, False when there
     was nothing to write, None when it takes a whole copy, as from a hub that keeps no log. When the two
     went apart the tag of the last copy goes too: the main hub may still hold exactly that, and say so."""
-    last = await asyncio.to_thread(changes.cursor)
+    last = await asyncio.to_thread(db.last_change)
     if last is None:
         return None
     response = await client.get(primary_url() + "/v1/standby/changes", headers=_headers(),
@@ -305,7 +305,7 @@ async def pull_changes(client):
     if not found["lines"]:
         return False
     try:
-        await asyncio.to_thread(changes.apply, found)
+        await asyncio.to_thread(db.take_changes, found)
     except changes.Apart as why:
         logger.warning("the changes do not fit this copy, taking a whole one: %s", why)
         _state["etag"] = None
