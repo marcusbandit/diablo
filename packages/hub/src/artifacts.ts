@@ -1,4 +1,4 @@
-export type ArtifactKind = "html" | "markdown" | "svg" | "chart" | "table" | "code";
+export type ArtifactKind = "html" | "markdown" | "svg" | "chart" | "table" | "code" | "image" | "video";
 
 /** An artifact without its content (hub/parts/artifacts/artifacts.py). `kind` stays a string: a newer hub may know more kinds. */
 export type ArtifactHead = {
@@ -15,6 +15,11 @@ export type ArtifactHead = {
   deleted: boolean;
   created: number;
   updated: number;
+  /** The file that shows a picture or a video, for GET /v1/files/{id}. */
+  file?: string;
+  media_type?: string;
+  /** A small still of a video. */
+  poster?: string;
 };
 
 /** `written` is when its newest version came. */

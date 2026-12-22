@@ -1,8 +1,9 @@
 import type { Approval } from "@diablo/hub";
 import { ApprovalDetail } from "../ui/ApprovalDetail";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Icon } from "../ui/Icon";
 import { CodeBlock } from "../ui/Markdown";
+import { useFileUrl } from "../lib/fileUrl";
 import { str } from "../lib/format";
 import { arr, Card, useBlockCtx, type BlockProps, type Rec } from "./core";
 import { diffLines, sandboxDoc, tabDoc } from "./pure";
@@ -32,31 +33,6 @@ export function Diff({ block }: BlockProps) {
       </pre>
     </Card>
   );
-}
-
-/** A stored file needs the token header, so it is fetched into a blob URL. */
-function useFileUrl(fileId: string | null): { url: string | null; failed: boolean } {
-  const { hub } = useBlockCtx();
-  const [state, setState] = useState<{ url: string | null; failed: boolean }>({ url: null, failed: false });
-  useEffect(() => {
-    if (!fileId) return;
-    let url: string | null = null;
-    let live = true;
-    const { uri, headers } = hub.file(fileId);
-    fetch(uri, { headers })
-      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
-      .then((blob) => {
-        url = URL.createObjectURL(blob);
-        if (live) setState({ url, failed: false });
-        else URL.revokeObjectURL(url);
-      })
-      .catch(() => live && setState({ url: null, failed: true }));
-    return () => {
-      live = false;
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [hub, fileId]);
-  return state;
 }
 
 export function Image({ block }: BlockProps) {

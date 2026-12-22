@@ -14,8 +14,11 @@ const KINDS: Record<string, [extension: string, type: string]> = {
   table: ["csv", "text/csv"],
 };
 
-export function fileOf(found: { title: string; kind: string; lang: string }): { name: string; type: string } {
-  const [extension, type] = KINDS[found.kind] ?? [EXTENSIONS[found.lang.toLowerCase()] ?? "txt", "text/plain"];
+const MEDIA: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "video/mp4": "mp4", "video/webm": "webm" };
+
+export function fileOf(found: { title: string; kind: string; lang: string; media_type?: string }): { name: string; type: string } {
+  const media = found.media_type ? MEDIA[found.media_type] : undefined;
+  const [extension, type] = media ? [media, found.media_type!] : KINDS[found.kind] ?? [EXTENSIONS[found.lang.toLowerCase()] ?? "txt", "text/plain"];
   const stem = found.title.replace(/[\\/:*?"<>|\p{C}]+/gu, " ").replace(/\s+/g, " ").trim().replace(/^\.+/, "").slice(0, 80).trim() || "artifact";
   return { name: stem.toLowerCase().endsWith(`.${extension}`) ? stem : `${stem}.${extension}`, type };
 }

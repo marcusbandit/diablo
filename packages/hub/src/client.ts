@@ -7,6 +7,7 @@ import type { Artifact, ArtifactAbout, ArtifactHead, ArtifactListed } from "./ar
 import type { BrainChoices, BrainPart, BrainPatch, FallbackCase, Fallbacks, KeyRow, ModelInfo, SettingRow, SettingsInfo } from "./settings";
 import type { ChatApp, ChatApps, ChatCode, ChatStep } from "./chats";
 import type { BrowserKeep, BrowserLogin, BrowserTouch, BrowserVault, BrowserView, OwnBrowser } from "./browser";
+import type { Pictures, PicturesChange } from "./pictures";
 import type { Agenda, CalendarAccount, Door, NewCalendarAccount } from "./calendars";
 import type { Connection, ConnectionChange, ConnectionTool, Gate, NewConnection, SignInStart } from "./connections";
 import type { PickedFile, SkillList, SkillLook, SkillText, WholeSkill } from "./skills";
@@ -552,6 +553,14 @@ export class Hub {
   gateTools(id: string, tools: Pick<ConnectionTool, "tool" | "print">[], gate: Gate): Promise<Connection[]> {
     const seen = Object.fromEntries(tools.map((tool) => [tool.tool, tool.print]));
     return this.connected("PUT", `/${encodeURIComponent(id)}/tools`, { tools: tools.map((tool) => tool.tool), gate, seen });
+  }
+
+  pictures(): Promise<Pictures> {
+    return this.request("GET", "/v1/pictures");
+  }
+
+  changePictures(change: PicturesChange): Promise<Pictures> {
+    return this.request("PUT", "/v1/pictures", change);
   }
 
   browser(): Promise<OwnBrowser> {

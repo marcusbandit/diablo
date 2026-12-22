@@ -249,6 +249,7 @@ The section only adds a note with its brief to the turn.
   send `panels` keeps the hub's.
 - `GET /v1/sections/{id}/messages?after=<id>&limit=<n>`: the section's messages, oldest first.
   `before=<id>` instead of `after` pages backwards: the newest `limit` messages older than that id.
+  A desk on stream gets no private block here or from the other routes that give messages (hub/web.py, `messages_for_desk`).
   Every message carries `threads`, the ids of the threads it is filed under (see Threads).
   It carries `expressive` too, the reply as the model wrote it with its expression cues, and `voice`,
   what was really sent to the voice: `{"engine", "model", "cues", "text"}`, `cues` false when a
@@ -897,7 +898,7 @@ The standby hub does not mirror them and refuses uploads while it serves.
 
 ## Artifacts
 
-Pages, documents, drawings, charts, tables and code Diablo made and the owner keeps (docs/artifacts.md). A summary is
+Pages, documents, drawings, charts, tables, code, pictures and videos Diablo made and the owner keeps (docs/artifacts.md). A summary is
 `{id, title, kind, lang, label, version, conv, persona, pinned, deleted, created, updated}`; `label` is what to call its kind.
 
 - `GET /v1/artifacts?q=&deleted=&kind=&limit=` answers `{"artifacts": [summary with size, snippet and written],
@@ -973,6 +974,19 @@ Diablo's own browser (docs/browser.md, hub/parts/browser). Every change answers 
 - `POST /v1/browser/vault` with one of `{login: {site, name?, password, seed?}}`, `{card: {number, month, year, holder?}}` and `{csv}` saves it on the browser's
   machine and answers the same list, for a file with `kept` and `found`. `DELETE /v1/browser/vault/{id}` removes one, and with `unread` for the id puts a
   broken file aside. All three are for paired devices only.
+
+## Pictures
+
+Pictures and videos he makes (docs/pictures.md, hub/parts/pictures). What was made is an artifact. No answer holds a key.
+
+- `GET /v1/pictures` answers `{on, ready, keys, models, video_models, model, video_model, seconds, day_cap, spent, checked, recent}`.
+  `ready` says a provider that makes pictures has a key, `keys` are `{id, name, set, page}`, and a model is `{id, name, provider,
+  price, ready}` with its price in dollars for one picture or one second of video. `spent` is today's money, `checked` the
+  day the prices were read. `recent` are the last twelve jobs, `{id, kind, state, model, title, expected, cost, problem,
+  artifact, version, created}`: `state` is `running`, `done`, `failed` or `lost`, and `cost` is null while nobody knows it.
+- `PUT /v1/pictures` with any of `{on, model, video_model, day_cap}` answers with the same. Only devices he approved, except
+  `{"on": false}`. 409 when there is no key for it.
+- `POST /v1/pictures/make` with `{arguments, conv, turn, persona}` makes a picture and answers `{text}`, for hub/mcp_server.py.
 
 ## Calendars
 
@@ -1680,6 +1694,7 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
   comes with no event of its own: look again when a `turn` is `done`.
 - `chats`: a chat app came on, broke or got its owner. Fetch `GET /v1/chatapps`.
 - `connections`: a connection, its state or a gate changed. Fetch `GET /v1/connections`.
+- `pictures`: a picture or video was asked for, is there or failed, or the settings of it changed. Fetch `GET /v1/pictures`.
 - `browser`: his own browser is being set up, is ready, or was switched. Fetch `GET /v1/browser`.
 - `screen`: something for the desktop's presence to show. `{"kind": "screen", "card", "size"}` from
   `POST /v1/screen`, `{"kind": "screen", "open"}` from `POST /v1/screen/open`, or `{"kind":
@@ -2070,12 +2085,12 @@ it does not know, so adding a kind never breaks an older client.
 | `notice` | `text, title?, tone?, retry?, setup?` | a line for missing data. `tone` `fail` means a source is down: draw it as a failure. `retry` offers a Try again button that posts `POST /v1/act` with this block's `module` and the action `retry`, which makes the module forget what it cached and read its source again. `setup` means nothing is configured yet, so there is nothing to retry. `title` names the card the notice stands in for. With `state` (`waiting`, `unreadable` or `quiet`) a client with room draws `title` and `text` as an empty state with Diablo, and `retry` becomes its Check again button |
 | `asks` | `title, empty, items: [{id, title, detail, from, status, note, when, actions: [{label, primary, act}]}]` | requests from another agent, or replies that wait for a word, each with its own buttons; `empty` is the line to show when there are none. Button labels are verbs (Allow, Deny, Send it, Do not send, Let it continue, Stop it, Always allow this) and never carry the request id; `id` is for the tap's args only |
 | `thread` | `title, us, them, empty, items: [{side: us\|them, who, subject, text, when, auto?}]` | the mail between Diablo and another agent as a conversation, oldest first |
-| `readout`, `code`, `table`, `lights`, `git`, `artifact`, `converter` | see hub/agent.py `emit_object` | objects the brain shows in a reply. `code` may carry `lang`, and `question` when it is the whole of a command he is asked about. An `artifact` with an `artifact` field is one he keeps (docs/artifacts.md): that field is its id, `n` its version and `type` its kind; without it, it is a build |
+| `readout`, `code`, `table`, `lights`, `git`, `artifact`, `converter` | see hub/agent.py `emit_object` | objects the brain shows in a reply. `code` may carry `lang`, and `question` when it is the whole of a command he is asked about. An `artifact` with an `artifact` field is one he keeps (docs/artifacts.md): that field is its id, `n` its version and `type` its kind; a `video` has `file`, an id for `GET /v1/files/{id}`; without it, it is a build |
 | `places` | `title?, origin?: {lat, lon, label?}, places: [{name, lat?, lon?, address?, kind_label?, note?, price?, hours?, url?, maps_url, distance_m?, walk_min?}]` | where to go, drawn as one map with a card per place, tied together (hub/places.py). The brain gives `name` and, for a pin, `lat` and `lon`; `note` is one line on why it fits, `price` a rough cost, `hours` how long it is open, `url` the place's own https page. `origin` is where he is or where he asked about: the map draws a you are here pin and the hub fills `distance_m` and `walk_min` (a walk at 80 m a minute with a quarter added for corners). The hub always adds `maps_url`, a Google Maps search link (name and address, else coordinates, else name). At most 12 places, a place without a name is dropped, and an object with none left is refused. Older objects with only `name, lat, lon, address, kind_label` still draw, the clients making the link themselves. Clients draw numbered pins on dark map tiles and a card per place, a carousel under the map when narrow and a list beside it when wide; Telegram gets the same as one text message with a link per place (`hub/places.py text_html`) |
 | `flight` | `airline?, booking?, passengers?, status?, legs: [{flight?, airline?, date?, from: {code, city?, terminal?, gate?}, to: {code, city?, terminal?, gate?}, depart?, depart_tz?, arrive?, arrive_tz?, arrive_date?, duration?, seat?, status?, was_depart?, was_arrive?}], notices?: [{title?, text?, tone, deadline?, options?: [{label, url?, say?}]}]` | a booking drawn as a boarding pass, one card for every leg. `status` is `on_time`, `changed`, `delayed` or `cancelled`; the booking's status is the worst of its own and its legs', so a cancelled leg never sits under an on time chip. Codes are IATA, times local `HH:MM`, dates `YYYY-MM-DD`. An option's `url` (https only) opens a page, its `say` is sent to the chat. hub/flights.py checks and tidies it |
 | `mail` | `id, from, address, subject, summary, account, url, unread, due?, due_words?, due_state?, note?, code?` | a mail he was told about, sent by the hub's mail push and the still unread reminder (hub/parts/mail/mailbox.py `mail_object`), never by `emit_object`. `unread` is true on the reminder; `due` is epoch seconds, `due_words` how it reads in his time and `due_state` `past`, `soon` or `later`; `note` says where it landed, like Gmail put this in Spam; `code` is a sign-in code. `url` (https) opens it in Gmail. The message's text is the same mail as one plain line, for the notification and the history; the app draws the card instead of that line |
 | `diff` | `title?, diff` | a unified diff as `git diff` prints it, drawn with added and removed lines |
-| `image` | `title?, caption?, file \| url`, and with `file` also `name, size, media_type` | a picture. `file` is an id for `GET /v1/files/{id}`: a picture the brain named by its path on the hub host is copied into the file store when the reply is kept, so every client can fetch it. `url` is an http or https address |
+| `image` | `title?, caption?, file \| url`, and with `file` also `name, size, media_type` | a picture. `file` is an id for `GET /v1/files/{id}`: a picture the brain named by its path on the hub host is copied into the file store when the reply is kept, so every client can fetch it. `url` is an http or https address. One he made has `artifact` and `n`, its id and version |
 | `question` | `id, header, question, options: [{label, description}], recommended, multi, allow_text, harmless, state, answer?, approval?, created, expires` | a question Diablo asked with choices, see Questions. A client that cannot answer by tap shows the options numbered and says that replying with the number answers |
 | `html` | `title, html, height?` | a whole web page the brain wrote, drawn sandboxed: no script in it runs and it loads nothing from the network. `html` is a full document or a fragment, at most 512 KB of UTF-8; the hub refuses a bigger one with a tool error and never stores it. `height` is a hint in pixels for the inline view, 1 to 4000. Clients that cannot sandbox it show the title with Open in browser and Save. |
 
