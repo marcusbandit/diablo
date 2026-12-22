@@ -1,4 +1,5 @@
-:root {
+:root,
+:root[data-theme] {
   --font-sans: Roboto, system-ui, sans-serif;
   --font-display: "Bricolage Grotesque", var(--font-sans);
   --font-title: var(--font-sans);

@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import brains, db, devices, server
+from hub import brains, db, devices, events, pins, server
 
 TOKEN = "test-token"
 HEADERS = {"X-Diablo-Token": TOKEN}
@@ -103,6 +103,20 @@ class TestAnswerAgain(EditCase):
         self.assertIn("Nothing, sir.", ask.call_args.kwargs["notes"][-1])
         self.assertEqual(db.get_message(first["id"])["meta"]["superseded_by"], body["id"])
         self.assertEqual(db.get_message(body["id"])["meta"]["regenerates"], first["id"])
+
+    def test_the_pin_of_a_reply_goes_to_the_answer_given_again(self):
+        first = self.turn("What is on today?", "Nothing, sir.", "c1")
+        pins.pin(first["id"], True)
+        fresh = self.chat("x", "Two meetings and the gym.", client_id="g1", regenerates=first["id"])[0].json()
+        self.assertEqual([p["id"] for p in pins.listed()], [fresh["id"]])
+
+    def test_an_edit_tells_that_a_pinned_reply_is_gone(self):
+        first = self.turn("Book Friday", "Booked Friday.", "c1")
+        pins.pin(first["id"], True)
+        with mock.patch.object(events, "publish") as publish:
+            self.chat("Book Saturday", "Booked Saturday.", client_id="c2", edits=first["user_id"])
+        self.assertIn(mock.call({"kind": "pins", "id": first["id"], "on": False}), publish.call_args_list)
+        self.assertEqual(pins.listed(), [])
 
     def test_a_second_answer_again_still_asks_the_lines_that_joined(self):
         first = self.turn("Book Friday", "Booked Saturday.", "c1")
