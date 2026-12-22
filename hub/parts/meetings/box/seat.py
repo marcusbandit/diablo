@@ -41,7 +41,7 @@ FLAGS = ["--disable-quic", "--disable-dev-shm-usage", "--force-webrtc-ip-handlin
          "--disable-features=Translate,OptimizationHints,MediaRouter,AutofillServerCommunication"]
 FINAL = ("refused", "sign_in", "captcha", "ended", "removed", "crashed")
 OPEN_S, WAITING_S, LINE_S = 90, 1800, 20
-START_S, LOOK_S, PRESS_S, END_S = 30, 10, 4, 5
+START_S, LOOK_S, PRESS_S, LAST_S, END_S = 30, 10, 4, 6, 5
 SOON_S, TICK_S, AGAIN_S, PEOPLE_S = 0.25, 1, 8, 15
 LEFT_S = 0.1
 TRIES = 3
@@ -349,6 +349,7 @@ class Seat:
         since, tree = self.clock(), []
         while True:
             if self.leaving.is_set():
+                await self.last_lines()
                 await self.go(tree)
             try:
                 self.check(since)
@@ -448,6 +449,18 @@ class Seat:
             node = self.room.find(await self.look(), "chat_send")
             if not (node and await self.press("chat_send", node["ref"])):
                 await self.page.keyboard.press("Enter")
+
+    async def last_lines(self):
+        """Writes what still waits for the chat before he goes, such as why he does."""
+        until = self.clock() + LAST_S
+        while self.outbox and self.been and self.clock() < until:
+            tree = await self.look()
+            field = self.room.find(tree, "chat_field")
+            if field:
+                await self.send(tree, field)
+            else:
+                await self.unfold(tree, "chat_open")
+                await asyncio.sleep(SOON_S)
 
     async def go(self, tree, why="he"):
         """Leaves by the button, so that the others see him go, and ends the seat."""

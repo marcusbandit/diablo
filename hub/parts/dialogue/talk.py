@@ -26,7 +26,7 @@ from .pieces import Pieces
 from .quiet import Quiet
 from .store import HE, NOTE, OWNER, THEY
 from .voice import Mute
-from .words import GO_ON, HE_SAID, HEARD_HALF, HEARD_NONE, INSTEAD, SAID, SAID_ALREADY
+from .words import GO_ON, HE_SAID, HEARD_HALF, HEARD_NONE, INSTEAD, PLACES, SAID, SAID_ALREADY
 
 log = logging.getLogger("diablo.dialogue")
 
@@ -34,14 +34,13 @@ PAUSE_S = 0.16
 ASKED_S, DONE_S, UNSURE_S, NUMBER_S = 0.4, 0.55, 0.85, 1.2
 CUT_IN_S = 0.32
 GO_ON_S = 0.12
-LIVE_S = 1.2
 HOLD_S, COMING_S = 1.25, 0.15
 GREET_S, GREETED_S, GREETING_MOST_S = 2.0, 0.5, 25
 STILL_S, WAIT_S, NAME_S = 9.0, 120.0, 3.0
 ANSWERED_S = 1.2
 LAST_S = 14
 LAST_READ_S = 6
-WAITING_MOST = 200
+WAITING_MOST = 1500
 AGREES = {"ja", "jo", "nej", "ok", "okay", "mhm", "nemlig", "præcis", "fint", "godt", "super", "yes", "yeah", "right", "sure", "no", "uh", "øh"}
 GOES_ON = re.compile(r"(,|\b(og|eller|men|så|at|som|fordi|med|til|på|i|en|et|den|det|øh+|uh+|um+|and|or|but|so|that|with|to|the|a|because))\W*$", re.I)
 NUMBER = re.compile(r"\d(\W?\d){1,}\W*$")
@@ -53,7 +52,8 @@ live = {}
 @dataclass
 class Brief:
     """What a conversation is about. `opening` is the first thing he says, whole. `named` are the names he answers to; with none he answers everything.
-    `most_s` is when he has to be done, and `greeted` whether he waits for the other one to say hello."""
+    `most_s` is when he has to be done, and `greeted` whether he waits for the other one to say hello. `place` is where it is, one of PLACES in words.py, and
+    `live_s` how often somebody who goes on speaking is read meanwhile."""
 
     language: str
     owner: str
@@ -62,7 +62,8 @@ class Brief:
     named: tuple = ()
     most_s: float = 600
     greeted: bool = True
-    no_notes: str = "no_notes"
+    place: str = "call"
+    live_s: float = 1.2
 
 
 @dataclass
@@ -114,7 +115,7 @@ class Talk:
         self.id, self.line, self.ears, self.voice, self.mind, self.brief = found, None, ears, voice, mind, brief
         self.keeps = keeps
         self.quiet = Quiet()
-        self.said = {key: value.format(name=brief.owner) if isinstance(value, str) else value for key, value in SAID[brief.language].items()}
+        self.said = {key: value.format(name=brief.owner) if isinstance(value, str) else value for key, value in {**SAID[brief.language], **PLACES[brief.place][brief.language]}.items()}
         self.began = self.spoken_at = self.quiet_since = 0.0
         self.looking = None
         self.looked = self.lived = 0
@@ -234,7 +235,7 @@ class Talk:
             self.pause(now)
         elif not self.ears.length and not self.brief.named and not self.busy() and now - self.quiet_since > (WAIT_S if self.waiting else STILL_S):
             self.nobody(now)
-        elif talking and self.ears.length / (RATE * WIDTH) - self.lived > LIVE_S and self.looking is None:
+        elif talking and self.ears.length / (RATE * WIDTH) - self.lived > self.brief.live_s and self.looking is None:
             self.look(False)
 
     def playing(self):
@@ -258,7 +259,7 @@ class Talk:
             self.they(greeting)
         self.fresh()
         if checking.wants_no_notes(greeting):
-            return self.unkept()
+            return self.unkept(asked=True)
         if self.brief.opening:
             self.recite(self.brief.opening)
 
@@ -313,10 +314,22 @@ class Talk:
         """Whether he answers this: always on a call, and in a meeting only when his name was said, or was said just before."""
         return not self.brief.named or named_in(text, self.brief.named) or self.spoke_from < self.called_until
 
-    def they(self, text):
-        self.keep(THEY, text, self.line.speaker())
+    def typed(self, speaker, text):
+        """Somebody on the line wrote this where all can read it, such as in the chat of a meeting. It counts as said."""
+        if self.closing:
+            return
+        self.they(text, speaker)
+        if checking.wants_no_notes(text):
+            return self.unkept(asked=named_in(text, self.brief.named))
+        if self.brief.named and named_in(text, self.brief.named) and not self.speech:
+            self.think(text, taken=True)
+            self.unseen.clear()
+            self.answer()
+
+    def they(self, text, speaker=None):
+        speaker = self.line.speaker() if speaker is None else speaker
+        self.keep(THEY, text, speaker)
         self.brief.check.heard(text)
-        speaker = self.line.speaker()
         self.unseen.append(f"{speaker}: {text}" if speaker else text)
         del self.unseen[:-WAITING_MOST]
 
@@ -331,7 +344,7 @@ class Talk:
         self.fresh()
         self.waiting = False
         if checking.wants_no_notes(text):
-            return self.unkept()
+            return self.unkept(asked=wanted)
         if not wanted:
             return self.drop_thought()
         if self.brief.named and named_in(text, self.brief.named) and len(re.findall(r"\w+", text)) <= 2:
@@ -422,7 +435,7 @@ class Talk:
                     elif what == "hang up":
                         speech.leave = "he"
                     elif what == "no notes":
-                        return self.unkept()
+                        return self.unkept(asked=True)
                     elif what == "wait":
                         self.waiting = True
                         holding.cancel()
@@ -559,20 +572,27 @@ class Talk:
         if await self.line.press(keys):
             self.keep(NOTE, f"Pressed {keys}")
 
-    def leave(self, text, why):
-        """Says one last thing and ends it."""
+    def leave(self, text, why, asked=False):
+        """Says one last thing and ends it. Among several people, where nobody `asked` him, he writes it instead of saying it."""
         if self.closing:
             return
         self.closing = True
         self.drop_thought()
         if self.speech:
             self.stop_speaking()
-        self.recite(text, leave=why)
+        if self.brief.named and not asked:
+            self.job(self.write_and_go(text, why))
+        else:
+            self.recite(text, leave=why)
 
-    def unkept(self):
+    async def write_and_go(self, text, why):
+        await self.line.write(text)
+        await self.line.hang_up(why)
+
+    def unkept(self, asked):
         """They want nothing written down: what was goes, and so does he."""
         self.forget()
-        self.leave(self.said[self.brief.no_notes], "he")
+        self.leave(self.said["no_notes"], "he", asked)
 
     def forget(self):
         self.keeps = False

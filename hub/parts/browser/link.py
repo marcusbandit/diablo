@@ -62,15 +62,16 @@ def minutes():
         return 10
 
 
-def ask(path, body=None, wait=ANSWER_S, transport=None, at=None):
-    """One answer of the browser: what it says, or a picture as bytes. `at` is the address and the key of one that is not in use yet. Raises Problem."""
+def ask(path, body=None, wait=ANSWER_S, transport=None, at=None, header=HEADER):
+    """One answer of the browser: what it says, or a picture as bytes. `at` is the address and the key of one that is not in use yet, or of the service
+    beside it that sits in meetings, which has a `header` of its own. Raises Problem."""
     where = address()
     where, key = at or (where, keyring.get(KEYS, where) if where else "")
     if not key:
         raise Problem("off")
     try:
         with httpx.Client(timeout=httpx.Timeout(wait, connect=CONNECT_S), transport=transport, trust_env=False) as client:
-            answer = client.get(f"{where}{path}", headers={HEADER: key}) if body is None else client.post(f"{where}{path}", headers={HEADER: key}, json=body)
+            answer = client.get(f"{where}{path}", headers={header: key}) if body is None else client.post(f"{where}{path}", headers={header: key}, json=body)
     except (httpx.ConnectError, httpx.ConnectTimeout):
         raise Problem("box_away") from None
     except httpx.TimeoutException:
