@@ -5,9 +5,11 @@ table `changes` for each row added, changed or taken out: a number that only goe
 row's primary key as JSON, and a random mark. The values stay where they are; a hub without a
 standby never gets any of it.
 
-    primary     delta(after, mark)  the rows behind every line after `after`, as they are now, with
+    primary     delta(path, after, mark)
+                                    the rows behind every line after `after`, as they are now, with
                                     how many rows each table holds, all read in one transaction
-    standby     apply(delta)        writes them in one transaction and counts its own tables after it
+    standby     apply(conn, delta, ...)
+                                    writes them in one transaction and counts its own tables after it
 
 A copy of the database carries the log with it, so the last line a standby holds says how far it is.
 When the primary does not hold that line with that mark, the two went apart: a write on the standby,
@@ -17,7 +19,8 @@ counts do not agree, there is no delta and the standby takes a whole copy.
 devices.last_seen is not logged: it changes every minute for each device that polls. The search
 tables are not logged either, the standby fills its own from the rows it gets.
 
-Nothing here knows the hub: hub/db.py hands in its connection, under its lock.
+Nothing here knows the hub. hub/db.py hands in its connection under its lock, and delta() reads the file through
+one of its own, so a long read holds up nothing.
 """
 
 import json
