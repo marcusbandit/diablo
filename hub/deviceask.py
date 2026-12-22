@@ -22,13 +22,13 @@ WAITING_MAX = 3
 WORDS = {
     "header": "New device",
     "question": "Is {name} yours?",
-    "yes": "It is mine",
-    "no": "Lock it out",
+    "yes": "It's mine",
+    "no": "Block it",
     "name": "Name",
     "from": "Paired from",
-    "here": "the hub's own box",
-    "door": "the web door",
-    "approved": "{name} is yours now.",
+    "here": "the hub itself",
+    "door": "the hub's web address",
+    "approved": "{name} is approved.",
     "gone": "That device is no longer waiting.",
 }
 
