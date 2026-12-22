@@ -30,9 +30,10 @@ class Line:
     aloud      said out loud, at the desk or into a phone
     picked     the persona he picked in the app or named, and to the one the line goes to, None when neither says
     window     the persona whose question it can answer
+    written    when he wrote it, for one that waited in the queue (hub/lineup.py)
     fresh      a new line of his: no tap on a card, no message edited, answered again or replied to
     alone      nothing but its words: fresh, with no file and no other line it goes with
-    plain      alone, in the main conversation"""
+    plain      alone, in the main conversation, said just now"""
 
     text: str
     source: str
@@ -47,6 +48,7 @@ class Line:
     picked: object = None
     to: object = None
     window: object = None
+    written: object = None
     fresh: bool = True
     alone: bool = True
     plain: bool = True
