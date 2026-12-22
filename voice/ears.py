@@ -221,6 +221,15 @@ def still_locked():
     return screen_lock() == "locked"
 
 
+def desk_can():
+    """What this desk can do and what it cannot, by capability; empty when nobody can say (hub/deskcan.py)."""
+    try:
+        return standing().report()
+    except Exception as error:
+        log.debug("the platform could not be asked what it can do: %s", error)
+        return {}
+
+
 def within(seconds, look, late):
     """What a look says, or `late` when it takes longer. It ends by itself then, and what waited goes on."""
     said = []
@@ -237,6 +246,7 @@ class HubReport:
     The screen lock goes along. The hub trusts "locked" until the next report is due, so while it is locked the
     screen is looked at every LOOK_S and an unlock is told at once. It trusts "unlocked" for seconds only, counted
     from the stamp of its last answer, so while he talks it gets a second report with the stamp of the first.
+    So does what the desk can do, which the hub turns its desk tools on and off by.
     A look that hangs never holds the state back: after LATE_S the report goes without the lock."""
 
     EVERY_S = 15.0
@@ -274,7 +284,10 @@ class HubReport:
         self.lock = within(self.LATE_S, screen_lock, "")
         if self.stopped:
             return False
-        found = hubclient.report_ears(self.cfg, _last_state or "asleep", **({"lock": self.lock, "stamp": self.stamp} if self.lock else {}))
+        more = {"lock": self.lock, "stamp": self.stamp} if self.lock else {}
+        if can := desk_can():
+            more["can"] = can
+        found = hubclient.report_ears(self.cfg, _last_state or "asleep", **more)
         self.stamp = str((found or {}).get("stamp") or "")
         if found is not None:
             self.guests, self.told_at = found.get("guests"), time.monotonic()

@@ -269,5 +269,9 @@ class Platform:
     def has(self, seam):
         return seam in self.CAPABILITIES
 
+    def report(self):
+        """Every capability the hub is told of, and whether this platform has it (hub/deskcan.py)."""
+        return {name: self.has(name) for name in SEAMS}
+
     def __repr__(self):
         return f"<platform {self.name}: {', '.join(sorted(self.CAPABILITIES)) or 'nothing'}>"

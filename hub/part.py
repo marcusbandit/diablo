@@ -54,6 +54,11 @@ def component(cid, label=""):
     return Need("component", cid, label)
 
 
+def desk(capability, label=""):
+    """Something his desktop can do, such as "overlay", as it reports it (hub/deskcan.py)."""
+    return Need("desk", capability, label)
+
+
 def any_of(*needs, label=""):
     return Need("any", "", label, tuple(needs))
 
@@ -83,6 +88,8 @@ class Tool:
     approved   it sends what he said yes to in ask_user, word for word
     guests     held back from a spoken turn while guests are over, since it changes how he speaks: yes or no, a function
                of the arguments, or WORDS for a tool that keeps what its `text` and `tags` say
+    desk       what his desktop must be able to do for it, such as ("windows", "input"): it is off once the
+               desktop said it has not got one of them (hub/deskcan.py)
 
     private and locked may be a function of the arguments, for a tool that is one thing or the other by what it is asked."""
 
@@ -99,6 +106,7 @@ class Tool:
     shell: str = ""
     approved: bool = False
     guests: object = False
+    desk: tuple = ()
     order: int = 100000
     package: str = "hub"
 
