@@ -46,6 +46,7 @@ index sqlite_autoindex_health_records_1
 index sqlite_autoindex_japanese_cards_1
 index sqlite_autoindex_japanese_words_1
 index sqlite_autoindex_meal_in_1
+index sqlite_autoindex_order_seen_1
 index sqlite_autoindex_pair_codes_1
 index sqlite_autoindex_pictures_jobs_1
 index sqlite_autoindex_questions_1
@@ -116,6 +117,10 @@ table messages_fts_data
 table messages_fts_docsize
 table messages_fts_idx
 CREATE TABLE messages_gone ( gone_id INTEGER PRIMARY KEY AUTOINCREMENT, id INTEGER, ts REAL, source TEXT, role TEXT, text TEXT, meta TEXT, expressive TEXT, voiced TEXT, gone_at REAL )
+CREATE TABLE order_later ( id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, run TEXT NOT NULL, what TEXT NOT NULL, data TEXT NOT NULL, at REAL NOT NULL, state TEXT NOT NULL DEFAULT 'held', question TEXT NOT NULL DEFAULT '' )
+CREATE TABLE order_made ( id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, run TEXT NOT NULL, tool TEXT NOT NULL, ref TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL, about TEXT NOT NULL DEFAULT '', at REAL NOT NULL )
+CREATE TABLE order_seen ( order_id INTEGER NOT NULL, event TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY (order_id, event) )
+CREATE TABLE orders ( id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, text TEXT NOT NULL, kind TEXT NOT NULL, filters TEXT NOT NULL DEFAULT '{}', only_if TEXT NOT NULL DEFAULT '', look TEXT NOT NULL DEFAULT '{}', may TEXT NOT NULL DEFAULT '[]', cap INTEGER NOT NULL, options TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL DEFAULT 'active', newest TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT 'app', created REAL NOT NULL, updated REAL NOT NULL )
 CREATE TABLE pair_codes ( code_hash TEXT PRIMARY KEY, created REAL, expires REAL, used REAL, device_id INTEGER, minted_by INTEGER, his INTEGER )
 CREATE TABLE pictures_jobs ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL, model TEXT NOT NULL, title TEXT NOT NULL, asked TEXT NOT NULL, expected REAL NOT NULL, cost REAL, remote TEXT NOT NULL DEFAULT '', problem TEXT NOT NULL DEFAULT '', artifact TEXT NOT NULL DEFAULT '', version INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL, ended REAL )
 CREATE TABLE profile ( id INTEGER PRIMARY KEY CHECK (id = 1), name TEXT, embedding TEXT, threshold REAL )

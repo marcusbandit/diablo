@@ -1,42 +1,37 @@
 import type { ComingTimes, Schedule } from "@diablo/hub";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { errorText, useHub } from "../../lib/hub";
 import { useToast } from "../../lib/toast";
 import { Icon } from "../../ui/Icon";
 import { Modal } from "../../ui/Modal";
-import { LEVELS } from "../settings/words";
-import { levelsOf, useModels } from "./useSchedules";
+import { Field, HowFields, Pick } from "./fields";
 import { CADENCES, changeOf, dueOf, newOf, nextOn, recast, repeatOf, timed, wallNow, WEEKDAYS, weekday, whenWords, type Cadence, type Draft, type Unit } from "./when";
 import { WORDS } from "./words";
 
 const F = WORDS.form;
 const UNITS: [Unit, string][] = [["m", F.minutes], ["h", F.hours], ["d", F.days]];
 
-function Field({ label, wide, children }: { label: string; wide?: boolean; children: ReactNode }) {
+type Kind = "task" | "message" | "order";
+const KINDS: [Kind, string, string][] = [["task", "tasks", F.kind_task], ["message", "chat", F.kind_message], ["order", "bolt", F.kind_order]];
+
+/** What a new one is: work or a message at a time, or work when something happens. */
+export function Kinds({ kind, onPick, onOrder }: { kind: string; onPick: (kind: "task" | "message") => void; onOrder?: () => void }) {
   return (
-    <label className={`plan-field ${wide ? "wide" : ""}`}>
-      <span>{label}</span>
-      {children}
-    </label>
+    <div className="pill-tabs plan-kinds" role="group">
+      {KINDS.filter(([each]) => each !== "order" || onOrder).map(([each, icon, words]) => (
+        <button key={each} type="button" className={`pill-tab ${kind === each ? "on" : ""}`} aria-pressed={kind === each} onClick={() => (each === "order" ? onOrder?.() : onPick(each))}>
+          <Icon name={icon} size={14} />
+          {words}
+        </button>
+      ))}
+    </div>
   );
 }
 
-function Pick({ value, on, label, onChange, children }: { value: string; on?: boolean; label?: string; onChange: (value: string) => void; children: ReactNode }) {
-  return (
-    <span className="plan-select">
-      <select className="input" aria-label={label} value={value} disabled={on === false} onChange={(e) => onChange(e.target.value)}>
-        {children}
-      </select>
-      <Icon name="chevron" size={14} />
-    </span>
-  );
-}
-
-/** Adds a schedule, or changes the one it is given. */
-export function ScheduleForm({ row, start, zone, onClose, onSaved }: { row?: Schedule; start: Draft; zone: string; onClose: () => void; onSaved: () => void }) {
+/** Adds a schedule, or changes the one it is given. onOrder goes to the form of a standing order instead. */
+export function ScheduleForm({ row, start, zone, onOrder, onClose, onSaved }: { row?: Schedule; start: Draft; zone: string; onOrder?: () => void; onClose: () => void; onSaved: () => void }) {
   const { hub } = useHub();
   const toast = useToast();
-  const models = useModels();
   const [draft, setDraft] = useState(start);
   const [chosen, setChosen] = useState(Boolean(row) || start.text !== "");
   const [saving, setSaving] = useState(false);
@@ -93,7 +88,6 @@ export function ScheduleForm({ row, start, zone, onClose, onSaved }: { row?: Sch
   const dated = draft.cadence === "none" || draft.cadence === "every";
   const clocked = draft.cadence !== "cron" && draft.cadence !== "manual";
   const works = draft.kind !== "remind";
-  const levels = levelsOf(models, draft.model);
   const next = retimed && !wrong && draft.cadence !== "none" ? (coming?.next ?? []) : [];
 
   return (
@@ -116,14 +110,7 @@ export function ScheduleForm({ row, start, zone, onClose, onSaved }: { row?: Sch
         </header>
         <div className="plan-body">
           {row ? null : (
-            <div className="pill-tabs plan-kinds" role="group">
-              {(["task", "message"] as const).map((kind) => (
-                <button key={kind} type="button" className={`pill-tab ${draft.kind === kind ? "on" : ""}`} aria-pressed={draft.kind === kind} onClick={() => setKind(kind)}>
-                  <Icon name={kind === "task" ? "tasks" : "chat"} size={14} />
-                  {kind === "task" ? F.kind_task : F.kind_message}
-                </button>
-              ))}
-            </div>
+            <Kinds kind={draft.kind} onOrder={onOrder} onPick={setKind} />
           )}
           <Field label={draft.kind === "task" ? F.task_text : F.message_text} wide>
             <textarea ref={text} className="input" rows={4} value={draft.text} maxLength={8000} onChange={(e) => set({ text: e.target.value })} />
@@ -201,45 +188,7 @@ export function ScheduleForm({ row, start, zone, onClose, onSaved }: { row?: Sch
             </div>
           ) : null}
 
-          {works ? (
-            <>
-              <Field label={F.model}>
-                <Pick
-                  value={draft.model}
-                  onChange={(model) => set({ model, effort: levelsOf(models, model).includes(draft.effort) ? draft.effort : "" })}
-                >
-                  <option value="">{F.model_same}</option>
-                  {draft.model && !models.some((m) => m.id === draft.model) ? <option value={draft.model}>{draft.model}</option> : null}
-                  {models.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </Pick>
-              </Field>
-              <Field label={F.level}>
-                <Pick value={draft.effort} on={levels.length > 0 || draft.effort !== ""} onChange={(effort) => set({ effort })}>
-                  <option value="">{F.level_same}</option>
-                  {draft.effort && !levels.includes(draft.effort) ? <option value={draft.effort}>{LEVELS[draft.effort] ?? draft.effort}</option> : null}
-                  {levels.map((level) => (
-                    <option key={level} value={level}>
-                      {LEVELS[level] ?? level}
-                    </option>
-                  ))}
-                </Pick>
-              </Field>
-              <Field label={F.lands}>
-                <Pick value={draft.lands} onChange={(v) => set({ lands: v as Draft["lands"] })}>
-                  <option value="room">{F.lands_room}</option>
-                  <option value="history">{F.lands_history}</option>
-                </Pick>
-              </Field>
-              <button type="button" className={`toggle plan-notify ${draft.notify ? "on" : ""}`} role="switch" aria-checked={draft.notify} onClick={() => set({ notify: !draft.notify })}>
-                <span className="togglelabel">{F.notify}</span>
-                <span className="knob" />
-              </button>
-            </>
-          ) : null}
+          {works ? <HowFields value={draft} onChange={set} /> : null}
         </div>
         <footer>
           {problem ? <span className="plan-problem" role="alert">{sentence(problem)}</span> : null}

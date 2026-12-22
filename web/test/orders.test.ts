@@ -1,0 +1,46 @@
+import { describe, expect, test } from "bun:test";
+import type { Order, OrderTrigger } from "@diablo/hub";
+import { emptyOrder, mayOf, orderDraft, orderOf, orderReady } from "../src/views/schedules/order";
+
+const field = (name: string) => ({ name, label: name, hint: "" });
+const mail = { kind: "mail", label: "A new mail", who: "from", fields: [field("from"), field("subject")] } as unknown as OrderTrigger;
+const build = { kind: "github.build", label: "A build", who: "", fields: [field("repo")] } as unknown as OrderTrigger;
+const draft = { ...emptyOrder("mail"), text: " Put it on my list " };
+
+describe("a standing order", () => {
+  test("needs a sentence, a trigger and a cap within bounds", () => {
+    expect(orderReady(draft, mail)).toBe(true);
+    expect(orderReady({ ...draft, text: "  " }, mail)).toBe(false);
+    expect(orderReady(draft, undefined)).toBe(false);
+    for (const cap of ["0", "101", "1.5", "", "many"]) expect(orderReady({ ...draft, cap }, mail)).toBe(false);
+  });
+  test("never writes to someone or starts work with nobody named", () => {
+    expect(orderReady({ ...draft, mail: " , " }, mail)).toBe(false);
+    expect(orderReady({ ...draft, work: "" }, mail)).toBe(false);
+    expect(orderReady({ ...draft, kind: "github.build", work: "" }, build)).toBe(true);
+  });
+  test("may do what is switched on and nothing more", () => {
+    expect(mayOf(draft, mail)).toEqual([]);
+    expect(mayOf({ ...draft, does: ["add_task"], sender: true, mail: "alex@example.com, sam@example.com" }, mail)).toEqual([
+      { do: "add_task", to: "" }, { do: "send_mail", to: "sender" }, { do: "send_mail", to: "alex@example.com" }, { do: "send_mail", to: "sam@example.com" },
+    ]);
+  });
+  test("answers the sender only where there is one", () => {
+    expect(mayOf({ ...draft, sender: true }, build)).toEqual([]);
+  });
+  test("starts work in the repo of the event only when none is named", () => {
+    expect(mayOf({ ...draft, work: "" }, build)).toEqual([{ do: "start_work", to: "" }]);
+    expect(mayOf({ ...draft, work: "garden" }, build)).toEqual([{ do: "start_work", to: "garden" }]);
+  });
+  test("leaves behind the filters of another trigger", () => {
+    const sent = orderOf({ ...draft, filters: { from: " shop@example.com ", subject: " ", repo: "garden" } }, mail);
+    expect(sent.filters).toEqual({ from: "shop@example.com" });
+    expect(sent.text).toBe("Put it on my list");
+  });
+  test("comes back from the form the way it went in", () => {
+    const may = [{ do: "add_task", to: "" }, { do: "send_mail", to: "sender" }, { do: "send_mail", to: "alex@example.com" }];
+    const row = { title: "Parcels", text: "Put it on my list", kind: "mail", filters: { from: "shop@example.com" }, only_if: "", may, cap: 5, model: "", effort: "", lands: "room", notify: false } as unknown as Order;
+    const sent = orderOf(orderDraft(row), mail);
+    expect(sent).toMatchObject({ title: "Parcels", text: "Put it on my list", kind: "mail", filters: { from: "shop@example.com" }, may, cap: 5 });
+  });
+});
