@@ -14,7 +14,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import apps, desktop, playback, window
+from . import apps, desktop, playback, snapshot, window
 
 log = logging.getLogger("diablo.commands")
 
@@ -377,20 +377,12 @@ def _run(cmd, timeout=4.0):
     return done.returncode == 0, out.strip()
 
 
-def desktop_state():
+def desktop_state(desk=None):
     """{"windows": [...], "players": [...]} for the hub: the focused window first."""
-    windows, players = [], []
-    ok, out = _run(["hyprctl", "-j", "activewindow"])
-    try:
-        focus = (json.loads(out) or {}).get("address") if ok and out else None
-    except ValueError:
-        focus = None
-    ok, out = _run(["hyprctl", "-j", "clients"])
-    try:
-        clients = json.loads(out) if ok and out else []
-    except ValueError:
-        clients = []
-    for c in clients if isinstance(clients, list) else []:
+    desk = desk or snapshot.take(timeout=4)
+    windows = []
+    focus = (desk.active or {}).get("address")
+    for c in desk.windows if isinstance(desk.windows, list) else []:
         if not c.get("mapped", True) or c.get("hidden") or not c.get("address"):
             continue
         windows.append({
@@ -401,27 +393,16 @@ def desktop_state():
             "focused": c["address"] == focus,
         })
     windows.sort(key=lambda w: not w["focused"])
-    status = player_status()
-    players = list(status)
-    return {"windows": windows[:WINDOWS_MAX], "players": players[:8], "status": status}
+    status = player_status(desk)
+    return {"windows": windows[:WINDOWS_MAX], "players": list(status), "status": status}
 
 
-def player_status():
+def player_status(desk=None):
     """{player: "playing" | "paused" | "stopped"}, one playerctl call for all of them. A player
     Diablo's own hold paused while he listens counts as playing: that is what Marcus hears
     as he speaks, and "Chase, Spotify" over a playing song is pause, over a paused one play."""
-    ok, out = _run(["playerctl", "-a", "-f", "{{playerInstance}}\t{{status}}", "status"], timeout=2.0)
-    status = {}
-    for line in out.splitlines() if ok else []:
-        name, _, state = line.strip().partition("\t")
-        if PLAYER.match(name) and state:
-            status[name] = state.strip().lower()
-    try:
-        from . import speakers
-
-        held = {str(name).lower() for name in speakers._shared.paused}
-    except Exception:
-        held = set()
+    status = {name: state for name, state in (desk or snapshot.take()).statuses.items() if PLAYER.match(name)}
+    held = _held()
     for name in status:
         if name.split(".")[0].lower() in held:
             status[name] = "playing"
