@@ -20,6 +20,7 @@ import httpx
 logger = logging.getLogger(__name__)
 
 SPARE_MB = 300
+DISK_MB = 1000
 MOST = 200 * 1024 * 1024
 LINE_MOST = 32 * 1024 * 1024
 STOP_S = 8
@@ -46,12 +47,13 @@ class Build:
 @dataclass(frozen=True)
 class Program:
     """`builds` holds a Build for each kind of machine, by the name platform.machine() has for it. `takes_mb` is what it was
-    measured to take while it is idle."""
+    measured to take while it is idle, and `disk_mb` what it needs on the disk while it is fetched."""
 
     id: str
     version: str
     takes_mb: int
     builds: dict
+    disk_mb: int = 100
 
 
 def folder(program):
@@ -93,6 +95,8 @@ async def ready(program):
         raise Missing(f"no {program.id} for {platform.machine()}")
     place = folder(program) / f"program-{program.version}"
     if not place.exists():
+        if shutil.disk_usage(place.parent).free < (program.disk_mb + DISK_MB) * 1024 * 1024:
+            raise Missing("too little room on the disk")
         archive = place.with_suffix(".part")
         try:
             await fetch(build, archive)

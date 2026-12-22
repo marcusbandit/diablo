@@ -22,6 +22,7 @@ now = {"bridge": None, "account": "", "me": "", "own": False}
 class Signal(talk.Talk):
     app, name = "signal", "Signal"
     limit = 2000
+    bold = ""
 
     def older(self, one, other):
         return int(one) < int(other)
@@ -37,7 +38,10 @@ class Signal(talk.Talk):
         return str((made or {}).get("timestamp") or "")
 
     async def post(self, text):
-        return await self._send(marks.bare(text))
+        return await self.plain(marks.bare(text))
+
+    async def plain(self, text):
+        return await self._send(text)
 
     async def picture(self, path, name, media_type, caption):
         await self.file(path, name, media_type, caption)
@@ -125,7 +129,7 @@ async def link(opened, number):
             if opened.process.returncode is not None or problem.code == "it stopped":
                 raise
             failed += 1
-            await asyncio.sleep(min(failed, 5))
+            await asyncio.sleep(max(0, min(failed, 5, ends - loop.time())))
             continue
         keeping.say("signal", "starting")
         account, me = str(made["number"]), str(made["aci"])

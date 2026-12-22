@@ -12,7 +12,7 @@ from ... import files
 from ..chats import program
 
 ADDRESS = "https://signal.org"
-PROGRAM = program.Program(id="signal", version="0.14.11", takes_mb=280, builds={
+PROGRAM = program.Program(id="signal", version="0.14.11", takes_mb=280, disk_mb=600, builds={
     "x86_64": program.Build("https://github.com/AsamK/signal-cli/releases/download/v0.14.11/signal-cli-0.14.11-Linux-native.tar.gz",
                             "ec27e647a24fc308fa538bdedc5e47bb3029d4736993f3a067e5ffa3b834310a", "signal-cli"),
     "aarch64": program.Build("https://packaging.gitlab.io/signal-cli/pool/main/s/signal-cli-native/signal-cli-native_0.14.11+morph027+1_arm64.deb",
@@ -55,23 +55,31 @@ class Bridge:
 
     async def hears(self):
         """Takes each line it says, until it stops."""
-        while line := await self.process.stdout.readline():
-            try:
-                said = json.loads(line)
-            except ValueError:
-                continue
-            answer = self._asked.get(str(said.get("id"))) if isinstance(said, dict) else None
-            if answer is not None and not answer.done():
-                if "error" in said:
-                    answer.set_exception(Problem((said["error"] or {}).get("code")))
-                else:
-                    answer.set_result(said.get("result"))
-            elif isinstance(said, dict) and said.get("method"):
-                self.events.put_nowait(said)
-        for answer in self._asked.values():
-            if not answer.done():
-                answer.set_exception(Problem("it stopped"))
-        self.events.put_nowait(GONE)
+        try:
+            while line := await self.process.stdout.readline():
+                self.takes(line)
+        finally:
+            for answer in self._asked.values():
+                if not answer.done():
+                    answer.set_exception(Problem("it stopped"))
+            self.events.put_nowait(GONE)
+
+    def takes(self, line):
+        """One line: the answer to a call, or something that came in."""
+        try:
+            said = json.loads(line)
+        except ValueError:
+            return
+        if not isinstance(said, dict):
+            return
+        answer = self._asked.get(str(said.get("id")))
+        if answer is not None and not answer.done():
+            if "error" in said:
+                answer.set_exception(Problem((said["error"] or {}).get("code")))
+            else:
+                answer.set_result(said.get("result"))
+        elif said.get("method"):
+            self.events.put_nowait(said)
 
     async def complains(self):
         """Reads its errors, which are never kept: they can hold what somebody wrote."""

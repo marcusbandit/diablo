@@ -8,6 +8,8 @@ with what was said at the desk, and the web app shows it with where it came from
 | Telegram | a bot, long polling | yes |
 | Slack | an app of his own in his own workspace, socket mode | yes |
 | Discord | a bot of his own, the gateway | yes |
+| WhatsApp | a linked device of a number of his | no |
+| Signal | a linked device of a number of his | no |
 
 The hub opens every line itself, so nothing of it is open to the outside. Each app is a part of its own that can be left out.
 
@@ -84,6 +86,23 @@ database, readable by the hub's user alone, and no chats. Idle and not linked it
 360 MB free, and it is the first to go when the memory runs out, never the hub.
 
 WhatsApp signs a linked device out when the phone was away for about two weeks. The page says so, and he links it again.
+
+## Signal
+
+The hub becomes a linked device here too, on a spare number or on his own, with the same rules as in WhatsApp. On his own number only
+Note to Self is read. Signal has no bots and no way of its own for programs, so there is nothing to compare it with.
+
+The program is [signal-cli](https://github.com/AsamK/signal-cli), in its native build, which needs no Java. Its makers publish that for a
+PC only. The build for the hub's arm64 is the package of [morph027](https://packaging.gitlab.io/signal-cli/), which signal-cli's own
+documentation points to. Both are fetched only with the checksum in `hub/parts/signal/bridge.py`. The hub talks to it over its input and
+output, so it opens no port.
+
+Idle it showed 272 MB on a PC. Only about 9 MB of that is memory of its own, the rest is the program file, which the machine can
+drop when it needs the room. It needs 600 MB on the disk while it is fetched and 460 MB after. It does not start with less than
+580 MB of memory free.
+
+A linked device cannot take itself off the list. When he disconnects Signal the hub throws away its keys and the program, and the
+name stays under Linked devices in Signal on his phone until he removes it there.
 
 ## Adding one
 
