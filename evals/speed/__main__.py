@@ -73,6 +73,7 @@ def measure(db, path, runs, only=()):
     found["open, first start with these rows"] = (time.perf_counter() - start) * 1000
     db._conn.close()
     found["open, every start after"] = timed(lambda: db.init(path), 3)
+    db.set_setting("threads.migrated", "done")
 
     from fastapi.testclient import TestClient
 
@@ -87,6 +88,8 @@ def measure(db, path, runs, only=()):
         answer = client.get(route, headers={"X-Diablo-Token": TOKEN})
         assert answer.status_code == 200, f"{route}: {answer.status_code}"
 
+    while hasattr(db, "link_messages") and db.link_messages():
+        pass
     work = {
         "a line's client id": lambda: db.by_client_id("c-new", "diablo"),
         "the reply to a client id": lambda: db.reply_by_client_id("c-new"),

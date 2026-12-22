@@ -7,6 +7,10 @@ on:
     branches: [main]
     paths: ["app/**", "assets/faces/**", "package.json", "bun.lock", ".github/workflows/app.yml", "scripts/check-architecture*"]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest

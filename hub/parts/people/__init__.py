@@ -22,4 +22,5 @@ PART = Part(
         ),
     ),
     doc="docs/people.md",
+    keys=("people",),
 )

@@ -43,7 +43,7 @@ export function HubProvider({ token, onSignOut, children }: { token: string; onS
 
     const open = () => {
       if (stopped) return;
-      source = new EventSource(hub.eventsUrl(30));
+      source = new EventSource(hub.eventsUrl(30, true));
       source.onopen = () => setLink("live");
       source.onmessage = (e) => {
         let event: HubEvent;

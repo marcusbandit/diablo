@@ -1,4 +1,4 @@
-from ...part import Loop, Pack, Part, Room, Uses, check, program
+from ...part import Loop, Pack, Part, Room, Row, Uses, check, program
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -53,4 +53,9 @@ PART = Part(
     ),
     settings=SETTINGS,
     doc="docs/mail.md",
+    page=(
+        Row("mail.announce", "speaks", "Tells you about important mail"),
+        Row("mail.announce_spoken", "speaks", "Reads important mail aloud"),
+    ),
+    keys=("mail",),
 )

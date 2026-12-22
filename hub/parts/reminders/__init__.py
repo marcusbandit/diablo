@@ -1,4 +1,4 @@
-from ...part import Loop, Panel, Part, program
+from ...part import Loop, Panel, Part, Row, program
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -19,4 +19,9 @@ PART = Part(
     tables=".tables:TABLES",
     routes=".routes:router",
     doc="reminders/README.md",
+    page=(
+        Row("reminders.speak", "speaks", "Reads reminders aloud"),
+        Row("upcoming.enabled", "speaks", "Mentions what is coming up"),
+    ),
+    keys=("reminders",),
 )
