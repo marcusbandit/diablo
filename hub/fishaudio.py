@@ -29,7 +29,7 @@ import time
 
 import httpx
 
-from . import cues, personas, slots, speechjoin
+from . import cues, oggopus, personas, slots, speechjoin
 
 log = logging.getLogger("diablo.fish")
 
@@ -247,7 +247,7 @@ def events(lines, clock=time.monotonic, started=None):
     return bytes(pcm[:len(pcm) - len(pcm) % 2]), words, first
 
 
-def body(text, voice, language="en", speed=1.0, lag="balanced", rate=speechjoin.RATE, volume=0.0):
+def body(text, voice, language="en", speed=1.0, lag="balanced", rate=speechjoin.RATE, volume=0.0, opus=False):
     out = {
         "text": text,
         "format": "pcm",
@@ -256,6 +256,8 @@ def body(text, voice, language="en", speed=1.0, lag="balanced", rate=speechjoin.
         "normalize": True,
         "language": language,
     }
+    if opus:
+        out.update(format="opus", sample_rate=oggopus.RATE, opus_bitrate=oggopus.BITRATE)
     if voice:
         out["reference_id"] = voice
     prosody = {}
@@ -266,6 +268,33 @@ def body(text, voice, language="en", speed=1.0, lag="balanced", rate=speechjoin.
     if prosody:
         out["prosody"] = prosody
     return out
+
+
+def sounds(lines):
+    """The sound of a stream's lines, piece by piece as it comes, as Fish sent it."""
+    for line in lines:
+        if not line or not line.startswith("data:"):
+            continue
+        try:
+            event = json.loads(line[5:].strip())
+        except ValueError:
+            continue
+        if not isinstance(event, dict):
+            continue
+        if event.get("error") or event.get("event") == "error":
+            raise Error(str(event.get("error") or event.get("message") or "speech failed"))
+        if event.get("audio_base64"):
+            yield base64.b64decode(event["audio_base64"])
+
+
+def _refused(response):
+    try:
+        response.read()
+        said = response.text
+    except Exception:
+        said = ""
+    return Error(f"fish answered {response.status_code}", response.status_code,
+                 credit_refusal(response.status_code, said), _retry_after(response))
 
 
 def say(text, api_key, voice, language="en", speed=1.0, lag="balanced", name=MODEL, timeout=60,
@@ -280,13 +309,7 @@ def say(text, api_key, voice, language="en", speed=1.0, lag="balanced", name=MOD
                                       json=payload, timeout=timeout)
     with stream as response:
         if response.status_code >= 400:
-            try:
-                response.read()
-                said = response.text
-            except Exception:
-                said = ""
-            raise Error(f"fish answered {response.status_code}", response.status_code,
-                        credit_refusal(response.status_code, said), _retry_after(response))
+            raise _refused(response)
         pcm, words, first = events(response.iter_lines(), started=started)
     if stats is not None:
         stats.update(first_audio_s=first, total_s=time.monotonic() - started)
@@ -377,6 +400,75 @@ def speak(text, api_key, voice, language="en", speed=1.0, lag="balanced", name=M
                 PLACES.rest(turn, wait)
     finally:
         PLACES.settle(turn)
+
+
+def stream(text, api_key, voice, language="en", speed=1.0, lag="balanced", name=MODEL, stats=None, volume=0.0):
+    """speak() for a listener who hears it as it is made: pieces of an Ogg Opus stream, the first as soon as Fish
+    has it, about 0.15 s in. The same places, tries and models as speak(). Once a piece is out the line stays
+    in that voice, so what breaks off after it is raised and not said again. stats gets the model and the text it was sent."""
+    turn = slots.Turn()
+    first_refusal, tries, broke = None, 0, False
+    try:
+        while True:
+            tries += 1
+            begun = False
+            try:
+                with PLACES.place(turn):
+                    for piece in _pieces(text, api_key, voice, language, speed, lag, name, stats, volume):
+                        begun = True
+                        yield piece
+                return
+            except (Error, httpx.TransportError) as error:
+                broke = broke or getattr(error, "unpaid", False)
+                first_refusal = first_refusal or time.monotonic()
+                wait = None if begun else retry_in(error, tries, time.monotonic() - first_refusal)
+                if wait is None:
+                    if broke and isinstance(error, Error):
+                        error.credits = True
+                    raise
+                log.info("fish refused a line in passing (%s), trying again in %.2f s",
+                         getattr(error, "status", None) or type(error).__name__, wait)
+                if getattr(error, "retry_after", None):
+                    PLACES.shut(error.retry_after)
+                PLACES.rest(turn, wait)
+    finally:
+        PLACES.settle(turn)
+
+
+def _pieces(text, api_key, voice, language, speed, lag, name, stats, volume):
+    """One try of stream() on the models of tiers(name), handed on as _by_tier does until one makes a sound."""
+    last, unpaid = Error("no fish model to ask"), False
+    for model in tiers(name):
+        sent, begun = cues.for_model(text, model), False
+        headers = {"Authorization": f"Bearer {api_key}", "model": model, "Content-Type": "application/json"}
+        payload = body(sent, voice, language, speed, "balanced" if free(model) and lag == "low" else lag, volume=volume, opus=True)
+        try:
+            with _client().stream("POST", f"{BASE}/v1/tts/stream/with-timestamp", headers=headers, json=payload,
+                                  timeout=FREE_TIMEOUT if free(model) else TIMEOUT) as response:
+                if response.status_code >= 400:
+                    raise _refused(response)
+                for piece in sounds(response.iter_lines()):
+                    if not begun and stats is not None:
+                        stats.update(model=model, text=sent)
+                    if not begun and model == name:
+                        _paid["refused_until"] = 0.0
+                    begun = True
+                    yield piece
+            if not begun:
+                raise Error("the speech stream ended with no audio")
+            return
+        except Error as error:
+            last = error
+            if not begun and model == name and error.credits:
+                unpaid = True
+                _paid["refused_until"] = time.monotonic() + PAID_RETRY_S
+                continue
+            if not begun and free(model) and (error.credits or error.status == 429):
+                continue
+            error.unpaid = unpaid
+            raise
+    last.unpaid = unpaid
+    raise last
 
 
 def _by_tier(text, api_key, voice, language, speed, lag, name, timeout, client, stats, now, volume):

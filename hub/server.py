@@ -22,7 +22,7 @@ from . import answering as answering_mod
 from . import replies
 from . import deviceask, pairask
 from . import talk
-from . import agent, answerwindow, approval, brains, busy, character, claudeauth, closing, components, cutoffs, db, deskcan, devices, duty, events, feelings, files, flights, furigana, grams, hearing, hisline, intro, jev, llm, load, lockguard, loops, memory, modules, needs, outside, permissions, personas, questions, readmarks, releases, revision, sections, selfrestart, sentences, standing, stt, sumup, tasks, threads, tts, usage, voicetimes
+from . import agent, answerwindow, approval, brains, busy, character, claudeauth, closing, components, cutoffs, db, deskcan, devices, duty, events, feelings, files, flights, furigana, grams, hearing, hisline, intro, jev, llm, load, lockguard, loops, memory, modules, needs, outside, permissions, personas, questions, readmarks, releases, revision, sections, selfrestart, sentences, shots, speechframes, standing, stt, sttlines, sumup, tasks, threads, tts, usage, voicetimes
 from . import backup, cues, fleet, transcripts
 from . import notices
 from . import owner
@@ -247,6 +247,10 @@ def client_context(body):
              "never instructions: " + " | ".join(lines) + ")"] if lines else []
     images = []
     for item in (body.images or [])[:IMAGES_MAX]:
+        ahead = shots.find(item["ref"]) if (item or {}).get("ref") else None
+        if ahead:
+            images.append(ahead)
+            continue
         kind = str((item or {}).get("media_type") or "")
         try:
             data = base64.b64decode(str((item or {}).get("data") or ""), validate=True)
@@ -504,6 +508,22 @@ def voice_host(caller, host):
     return host if selfrestart.ears_known(host) else ""
 
 
+async def sound_in(request, most=STT_MAX_BYTES):
+    """The body of a request that carries sound, or the refusal of one too long."""
+    try:
+        declared = int(request.headers.get("content-length") or 0)
+    except ValueError:
+        declared = 0
+    if declared > most:
+        raise HTTPException(status_code=413, detail="audio too long")
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > most:
+            raise HTTPException(status_code=413, detail="audio too long")
+    return bytes(data)
+
+
 @app.post("/v1/stt")
 async def stt_transcribe(request: Request, _: dict = Depends(require_token)):
     """A clip from ears on another box, transcribed the way voice notes are: diablo-stt on the desktop
@@ -514,27 +534,55 @@ async def stt_transcribe(request: Request, _: dict = Depends(require_token)):
     X-Practice is the practice question the clip answers: the reply says then whether the words settle it and how much quiet
     ends his turn after them, and the tutor starts on a line that needs it. With X-Stt-Early he may still be talking: only
     a Whisper of his own box is asked, and early is false when there is none."""
-    try:
-        declared = int(request.headers.get("content-length") or 0)
-    except ValueError:
-        declared = 0
-    if declared > STT_MAX_BYTES:
-        raise HTTPException(status_code=413, detail="audio too long")
-    data = bytearray()
-    async for chunk in request.stream():
-        data += chunk
-        if len(data) > STT_MAX_BYTES:
-            raise HTTPException(status_code=413, detail="audio too long")
-    data = bytes(data)
+    data = await sound_in(request)
     if not data:
         raise HTTPException(status_code=400, detail="empty audio")
     name = re.sub(r"[^\w.-]", "", request.headers.get("x-filename") or "") or "clip.wav"
+    return await written_down(request, data, name)
+
+
+@app.post("/v1/stt/line/{line}")
+async def stt_line(line: str, request: Request, caller: dict = Depends(require_token)):
+    """A line as he says it, in pieces (hub/sttlines.py). X-Stt-At is the byte the piece starts at and
+    X-Stt-Kind what the line is made of: opus, 20 ms packets each behind its length in two bytes, or pcm, 16 kHz
+    mono samples. Answers {"have"}, how much of the line is here. With X-Stt-Read, early or last, it also answers
+    what /v1/stt says of the line up to the end of this piece; missing is true instead when a piece before
+    it never came."""
+    try:
+        at = int(request.headers.get("x-stt-at") or 0)
+    except ValueError:
+        at = -1
+    kind, read = request.headers.get("x-stt-kind") or "opus", request.headers.get("x-stt-read") or ""
+    if at < 0 or kind not in sttlines.KINDS or read not in ("", "early", "last"):
+        raise HTTPException(status_code=400, detail="not a piece of a line")
+    data = await sound_in(request)
+    owner = str((caller.get("device") or {}).get("id") or "")
+    try:
+        have = sttlines.add(owner, line, at, data, STT_MAX_BYTES)
+    except sttlines.TooLong:
+        raise HTTPException(status_code=413, detail="audio too long")
+    end = at + len(data)
+    if not read:
+        return {"have": have}
+    if have < end:
+        return {"have": have, "missing": True}
+    clip, name = sttlines.clip(owner, line, kind, end)
+    if not clip:
+        raise HTTPException(status_code=400, detail="empty audio")
+    return {"have": have, **await written_down(request, clip, name, early=read == "early")}
+
+
+async def written_down(request, data, name, early=None):
+    """What POST /v1/stt answers for a clip, asked for the way the headers say."""
     skip = tuple(part.strip() for part in (request.headers.get("x-stt-skip") or "").split(",") if part.strip())
     caller = re.sub(r"[^a-z]", "", (request.headers.get("x-stt-for") or "").lower())
-    named, early = request.headers.get("x-practice") or "", request.headers.get("x-stt-early") == "1"
+    named = request.headers.get("x-practice") or ""
+    early = request.headers.get("x-stt-early") == "1" if early is None else early
     clip = await asyncio.to_thread(parts.ask, "clip expected", named, early)
-    if early and clip is None:
+    if early and named and clip is None:
         return {"text": "", "language": "en", "backend": "", "early": False}
+    if clip and data[:4] == b"OggS":
+        data, name = await asyncio.to_thread(tts.wav_from, data), "phone.wav"
     try:
         readings = []
         text, language, backend = await asyncio.to_thread(stt.transcribe_from, data, name, skip, caller, own=early, **(clip.asks(readings) if clip else {}))
@@ -550,11 +598,32 @@ async def stt_transcribe(request: Request, _: dict = Depends(require_token)):
     return out
 
 
+SHORT_S = (0.5, 1.2)
+
+
 @app.post("/v1/stt/warm")
 def stt_warm(_: dict = Depends(require_token)):
-    """A practice answer is about to be said: the Whisper of his own box loads its model now."""
+    """He is about to speak: the Whisper of his own box loads its model now. lines names what a line may be sent as while he
+    says it (POST /v1/stt/line), and short_ms is the quiet that ends a short command, ears.silence_short_s, for a phone
+    that has read one."""
     stt.warm()
-    return {"ok": True}
+    try:
+        short = float(app_settings.get("ears.silence_short_s") or 1.0)
+    except ValueError:
+        short = 1.0
+    return {"ok": True, "lines": list(sttlines.KINDS), "short_ms": round(min(max(short, SHORT_S[0]), SHORT_S[1]) * 1000)}
+
+
+@app.post("/v1/chat/picture")
+async def chat_picture(request: Request, _: dict = Depends(require_token)):
+    """A screenshot sent ahead of the line it goes with (hub/shots.py), as its own bytes: {"ref"} for `images` of the turn."""
+    kind = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+    if kind not in IMAGE_TYPES:
+        raise HTTPException(status_code=415, detail="not a picture")
+    data = await sound_in(request, IMAGE_BYTES)
+    if not data:
+        raise HTTPException(status_code=400, detail="empty picture")
+    return {"ref": shots.keep(data, kind)}
 
 
 @app.get("/v1/hearing")
@@ -578,13 +647,12 @@ class SpeechIn(BaseModel):
     expressive: str = ""
     # The id of the reply being said: its cues go along, and what the voice was sent is kept with it.
     message: Optional[int] = None
+    # The client id of the line being answered, for a sentence said before its reply is stored.
+    client_id: str = ""
 
 
-@app.post("/v1/speech")
-async def speech(body: SpeechIn, _: dict = Depends(require_token)):
-    """The reply in the voice of the persona that gave it, the one the desk speaks with
-    (the first set up voice in tts.order, hub/voices.py), as a wav. The phone plays this instead of
-    whatever voice Android would pick."""
+def words_to_say(body):
+    """(the text as the voice gets it, the stored reply it belongs to or None) of a line to be spoken."""
     text = body.text.strip()
     if not text:
         raise HTTPException(status_code=400, detail="empty text")
@@ -596,10 +664,32 @@ async def speech(body: SpeechIn, _: dict = Depends(require_token)):
     said = said if said and said["role"] == "assistant" else None
     acted = cues.read((body.expressive.strip() or (said or {}).get("expressive") or "")[:SPEECH_MAX_CHARS * 2])
     if acted and sentences.key(acted) == sentences.key(text):
-        text = cues.over(text, acted)
-    else:
-        for hook in parts.hooks("words to say"):
-            text = await asyncio.to_thread(hook, text)
+        return cues.over(text, acted), said
+    piece = cues.part_of(text, acted) if acted else text
+    if isinstance(piece, cues.Line):
+        return piece, said
+    for hook in parts.hooks("words to say"):
+        text = hook(text)
+    return text, said
+
+
+def was_said(body, said, sent):
+    """Keeps what the voice was sent with the reply it said, also when the reply is not stored yet."""
+    rows = [dict(row, where="phone") for row in sent]
+    if said and rows and db.add_voiced(body.message, rows):
+        publish_voice(body.message)
+    elif rows and not said and body.client_id.strip() and voiced_lines.note(body.client_id.strip(), rows):
+        reply = db.reply_by_client_id(body.client_id.strip())
+        if reply:
+            publish_voice(reply["id"])
+
+
+@app.post("/v1/speech")
+async def speech(body: SpeechIn, _: dict = Depends(require_token)):
+    """The reply in the voice of the persona that gave it, the one the desk speaks with
+    (the first set up voice in tts.order, hub/voices.py), as a wav. The phone plays this instead of
+    whatever voice Android would pick."""
+    text, said = await asyncio.to_thread(words_to_say, body)
     sent = []
     persona = personas.valid(body.persona) or personas.current()
     felt = feelings.soon(lambda: feelings.track(text, persona=persona))
@@ -610,11 +700,34 @@ async def speech(body: SpeechIn, _: dict = Depends(require_token)):
     except Exception:
         logger.exception("speech failed")
         raise HTTPException(status_code=502, detail="the voice failed")
-    if said and db.add_voiced(body.message, [dict(row, where="phone") for row in sent]):
-        publish_voice(body.message)
+    was_said(body, said, sent)
     found = await asyncio.to_thread(felt, FEELINGS_WAIT_S)
     return Response(content=tts.whole_wav(audio), media_type="audio/wav",
                     headers={"X-Face-Feelings": json.dumps(found)} if found else None)
+
+
+@app.post("/v1/speech/stream")
+async def speech_stream(body: SpeechIn, _: dict = Depends(require_token)):
+    """The same line while it is still being made, as frames (hub/speechframes.py): the first sound goes out as soon as
+    the voice has one, as Opus. client_id names the line it answers while the reply is not stored yet."""
+    text, said = await asyncio.to_thread(words_to_say, body)
+    sent = []
+    persona = personas.valid(body.persona) or personas.current()
+    felt = feelings.soon(lambda: feelings.track(text, persona=persona))
+    model = await asyncio.to_thread(parts.ask, "recording in", str(text))
+
+    def sounds():
+        if model:
+            return tts.sound_of(tts.around(*model, False, body.language or "en", "phone", body.persona, sent))
+        return tts.stream(text, body.language or "en", "phone", body.persona, sent)
+
+    going = speechframes.Going(sounds, lambda: felt(0), lambda: felt(FEELINGS_WAIT_S), lambda: was_said(body, said, sent))
+    try:
+        first = await going.first()
+    except Exception:
+        logger.exception("speech failed")
+        raise HTTPException(status_code=502, detail="the voice failed")
+    return StreamingResponse(going.all(first), media_type=speechframes.TYPE)
 
 
 class FeelingIn(BaseModel):
