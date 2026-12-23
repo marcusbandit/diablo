@@ -65,7 +65,8 @@ A watch pairs with no typing, by one of two paths:
 
 Every JSON answer and the files of `/app` come gzipped to a client that says `Accept-Encoding: gzip` (hub/lighter.py). A
 JSON answer to a GET also carries an `ETag`. Sent back in `If-None-Match` it gets an empty 304 for as long as the answer
-is the same, so a client that reads the same lists every minute keeps the tag and its last answer beside each other. A client
+is the same, so a client that reads the same lists every minute keeps the tag and its last answer beside each other. An answer with the hub's
+clock in it (`now`: the sections, the tasks, the questions, the needs) is new every time and is only squeezed. A client
 that sends neither header gets what it always got. Streams (`/v1/events`, the lines of `/v1/chat`, pictures, sound)
 are never held back or squeezed.
 

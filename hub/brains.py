@@ -414,7 +414,6 @@ class ClaudeSession:
         self.open = False
         self.fed = []
         self.shut = None
-        # The message of the turn going on or just over, whether the CLI has taken it, and whether the turn is being taken back.
         self.mine = ""
         self.taken = False
         self.withdrawn = False
@@ -2525,7 +2524,6 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             turn.marks.setdefault("intro", intro_gate.said_epoch)
         turn.intro = intro_gate.timing()
     if ahead:
-        # The clock of a turn begun ahead starts when his words first came, and says when he was known to be done.
         turn.marks["settled"], started, arrived = start.settled_at, start.arrived, start.arrived
         pre = {**pre, **start.marks}
     for name, at in pre.items():

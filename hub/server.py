@@ -114,7 +114,6 @@ class ChatIn(BaseModel):
     # the intro line, one {"say": ...} for each sentence of the final answer, {"step": ...} each
     # time a tool starts, then {"done": <the usual reply>} or {"error": ...} at the end.
     stream: bool = False
-    # The words he has said so far, sent before he is known to be done (docs/api.md, Head start). Only with stream and a client_id.
     tentative: bool = False
     # The box whose ears heard a spoken turn; the desktop when left out.
     # On any other line, the short hostname of the computer the client runs on: only shown, never
@@ -789,7 +788,6 @@ async def chat(body: ChatIn, caller: dict = Depends(require_token), request: Req
 class SettleLineIn(BaseModel):
     client_id: Union[int, str]
     keep: bool
-    # What he said in the end. Other words than the line was begun with make it gone.
     text: Optional[str] = None
     speech_end_ms_ago: Optional[float] = None
 
