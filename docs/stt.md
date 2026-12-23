@@ -249,7 +249,7 @@ At a pause of 0.35 s, with a reading of everything so far that leaves nothing op
 done (Ahead.kt): `POST /v1/chat` with `stream` and `tentative`, only to a hub whose health says `tentative`. Nothing of the
 answer is shown or said until his turn has ended by the ordinary waits and `POST /v1/chat/settle` answered `kept`. When he goes on, the
 line is dropped at once. It is tried twice a line at most, and never in practice, dictation or a line with long pauses. A hub that
-says `gone` gets the line the ordinary way, under the same client id.
+says `gone` gets the line the ordinary way, as a new line. When the answer to the settle was lost it goes under the id it has, so the hub runs it once.
 
 ## hub/stt.py
 
