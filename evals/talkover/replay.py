@@ -155,7 +155,7 @@ def play(replies, near, vad, voice, read, ir, delay, seconds=None, media=None, m
             watch = over = None
         if talking and watch is None:
             looks.take(float("inf"))
-            watch, since, watches = make(vad, looks.voice, looks.read, line=player.line, looks=looks, lately={"others": stamp} if wary else {}), stamp, watches + 1
+            watch, since, watches = make(vad, looks.voice, looks.read, line=player.line, looks=looks, lately={"others": stamp} if wary else {}, own=path.echo.own), stamp, watches + 1
         if watch is None:
             continue
         usable = cleaned or not gated

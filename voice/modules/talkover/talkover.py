@@ -58,6 +58,8 @@ OPEN_S = 2.6
 OPEN_GAP_S = 0.8
 DIPS_MAX = 2
 SPOKEN_S = 0.5
+OWN_MOST = 2
+OWN_WITHIN_S = 1.5
 
 
 BARS = ((0.0, 0.40, 0.10), (0.7, 0.42, 0.18), (1.1, 0.45, 0.20), (1.5, 0.50, 0.25))
@@ -155,10 +157,11 @@ class Threaded:
 
 class Watch:
     """voice(clip) is how much the speech in clip sounds like the owner, or None. read(clip) is its words, line() what
-    he is saying now, away() whether the owner is talking to somebody else."""
+    he is saying now, away() whether the owner is talking to somebody else, own(clip) whether the clip is only his
+    own voice, which the echo canceller let through."""
 
-    def __init__(self, vad, voice, read, line=lambda: "", looks=None, away=lambda: False, lately=None):
-        self.vad, self.voice, self.read, self.line, self.away = vad, voice, read, line, away
+    def __init__(self, vad, voice, read, line=lambda: "", looks=None, away=lambda: False, lately=None, own=lambda clip: False):
+        self.vad, self.voice, self.read, self.line, self.away, self.own = vad, voice, read, line, away, own
         self.looks = looks or Threaded()
         self.lately = {} if lately is None else lately
         self.wary = None
@@ -170,6 +173,7 @@ class Watch:
         vad.reset()
         self.rest = np.zeros(0, dtype=np.float32)
         self.kept = collections.deque(maxlen=int(KEPT_S / STEP_S))
+        self.owned = collections.deque(maxlen=OWN_MOST)
         self._listen()
 
     def _listen(self):
@@ -225,8 +229,12 @@ class Watch:
         self.loud.append(level_db(chunk) if speech else -120.0)
         started = sum(self.flags) >= START and max(self.loud) >= FLOOR_DB
         if not self.wary:
+            if not started:
+                return None
+            if self._only_own(at):
+                return None
             before = list(self.kept)[-int(PRE_ROLL_S / STEP_S):]
-            return self._hush(at, before, len(before) - START_OF - int(0.2 / STEP_S), sum(self.flags)) if started else None
+            return self._hush(at, before, len(before) - START_OF - int(0.2 / STEP_S), sum(self.flags))
         self.quiet = 0 if speech else self.quiet + 1
         if speech:
             self.speech.append(chunk)
@@ -243,6 +251,19 @@ class Watch:
             clip, self.fresh, self.busy = np.concatenate(self.speech), 0, True
             self.looks.start(lambda: self._glance(clip, at), at)
         return None
+
+    def _only_own(self, at):
+        """Whether what started is his own voice let through, and no reason to go quiet. The owner may have begun over it, so
+        that much of it is kept, and it is never his own voice more than OWN_MOST times in a row."""
+        heard = list(self.kept)[-START_OF - 2:]
+        if len(self.owned) == OWN_MOST and at - self.owned[0] < OWN_WITHIN_S or not self.own(np.concatenate([chunk for chunk, _ in heard])):
+            return False
+        self.owned.append(at)
+        self.flags.clear()
+        self.loud.clear()
+        self.kept.clear()
+        self.kept.extend(heard)
+        return True
 
     def _due(self, started):
         """Whether to look at whose voice it is while on guard: at a second of speech, and at less when a pause follows."""
@@ -419,7 +440,7 @@ def _score():
     return score
 
 
-def watch(cfg, read, line=lambda: "", away=lambda: False):
+def watch(cfg, read, line=lambda: "", away=lambda: False, own=lambda clip: False):
     """The watch on one reply, or None before the owner's print is made. It hears nothing until away() has said that
     the owner is not talking to somebody else, which is asked on a thread since it may take a moment."""
     score = _score()
@@ -429,7 +450,7 @@ def watch(cfg, read, line=lambda: "", away=lambda: False):
         from ...vad import SileroVAD
 
         _kept["vad"] = SileroVAD(cfg["silero_path"])
-    made = Watch(_kept["vad"], score, read, line=line, away=away, lately=_LATELY)
+    made = Watch(_kept["vad"], score, read, line=line, away=away, lately=_LATELY, own=own)
     made.off = True
 
     def ask():

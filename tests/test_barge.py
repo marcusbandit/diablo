@@ -65,14 +65,14 @@ class Subtract:
     """Stands in for Speex: takes the reference straight out."""
 
     def __init__(self):
-        self.calls = 0
+        self.calls = self.resets = 0
 
     def process(self, mic, ref):
         self.calls += 1
         return mic - ref
 
     def reset(self):
-        pass
+        self.resets += 1
 
 
 class TestEcho(unittest.TestCase):
@@ -119,6 +119,62 @@ class TestEcho(unittest.TestCase):
     def test_mic_samples_lost_on_the_way_are_noticed_within_two_seconds(self):
         cleaner, _, _ = self.run_echo(skew=0.78, seconds=9, lost=(16000 * 7, 960))
         self.assertEqual(cleaner.offset, -700 + 960 + int(round(echo.LEAD_S * 16000)))
+
+    def test_speakers_out_of_step_after_lost_sound_are_lined_up_at_once(self):
+        lead = int(round(echo.LEAD_S * 16000))
+        for ago, lost in ((4800, 960), (3520, 640), (16000, 1600)):
+            with self.subTest(ago=ago, lost=lost), mock.patch.object(echo, "CHECK_S", 1e9), mock.patch.object(echo, "SLIP_S", 1e9):
+                cleaner, _, _ = self.run_echo(skew=0.0, lost=(16000 * 7 - ago - lost, lost))
+                self.assertEqual(cleaner.offset, -700 + lead)
+                self.assertTrue(cleaner.own(noise(5120, seed=8)))
+                self.assertEqual(cleaner.offset, -700 + lost + lead)
+                self.assertFalse(cleaner.own(noise(5120, seed=8)))
+                self.assertEqual(cleaner.canceller.resets, 0)
+
+    def test_a_mic_that_loses_sound_meanwhile_keeps_no_line_up(self):
+        lead = int(round(echo.LEAD_S * 16000))
+        with mock.patch.object(echo, "CHECK_S", 1e9), mock.patch.object(echo, "SLIP_S", 1e9):
+            cleaner, _, _ = self.run_echo(skew=0.0, lost=(16000 * 7 - 4800 - 960, 960))
+        measured = echo.alike
+
+        def meanwhile(*args):
+            cleaner.lost()
+            return measured(*args)
+
+        self.assertEqual(cleaner.offset, -700 + lead)
+        with mock.patch.object(echo, "alike", side_effect=meanwhile):
+            cleaner.own(noise(5120, seed=8))
+        self.assertIsNone(cleaner.offset)
+
+    def test_what_the_canceller_lets_through_is_his_own_voice(self):
+        cleaner, _, mic = self.run_echo(skew=0.0)
+        used, tail, talk = cleaner.offset, mic[-6400:-1280], noise(5120, seed=8)
+        for heard, want in ((tail, True), (0.2 * tail, True), (tail + 0.8 * talk, True), (talk, False), (talk + 0.2 * tail, False), (tail[:0], False),
+                            (np.zeros(5120, dtype=np.float32), False)):
+            self.assertIs(cleaner.own(heard), want)
+        self.assertEqual(cleaner.offset, used)
+
+    def test_a_person_moves_no_line_up_and_quiet_speakers_let_nothing_through(self):
+        cleaner, _, mic = self.run_echo(skew=0.0)
+        used = cleaner.offset
+        for talk in (noise(6400, seed=8), noise(6400, seed=9) + 0.15 * np.roll(mic[-6400:], 960)):
+            with mock.patch.object(cleaner.mic, "take", side_effect=lambda start, n, talk=talk: talk[-n:]):
+                self.assertFalse(cleaner.own(talk[-5120:]))
+        self.assertEqual(cleaner.offset, used)
+        with mock.patch.object(echo, "ALIGN_FAR_DB", 0.0):
+            self.assertFalse(cleaner.own(mic[-6400:-1280]))
+        self.assertFalse(echo.Echo(reference=echo.Reference(), canceller=Subtract(), worker=False).own(mic[-5120:]))
+
+    def test_how_alike_two_sounds_are_and_where(self):
+        far = noise(16000, seed=5)
+        found = echo.alike(0.1 * far[3000:8000], far)
+        self.assertEqual((len(found), int(np.argmax(found))), (11001, 3000))
+        self.assertGreater(found[3000], 0.98)
+        self.assertLess(float(np.max(echo.alike(noise(5000, seed=6), far))), 0.2)
+
+    def test_the_canceller_keeps_the_room_unless_the_line_up_was_far_off(self):
+        self.assertEqual(self.run_echo(skew=0.0, seconds=9, lost=(16000 * 7, 960))[0].canceller.resets, 0)
+        self.assertGreater(self.run_echo(skew=0.0, seconds=14, astray=(16000 * 6, 8000))[0].canceller.resets, 0)
 
     def test_a_chime_that_rings_twice_is_not_taken_for_the_first_one(self):
         for gap in (24000, 32000):

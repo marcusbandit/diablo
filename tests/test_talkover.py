@@ -80,6 +80,41 @@ class TestWatch(unittest.TestCase):
     def whats(self, *args, **kwargs):
         return [what for _, what, _ in self.run_on(*args, **kwargs)[0]]
 
+    def test_his_own_voice_let_through_does_not_quiet_him_and_the_owner_after_it_does(self):
+        asked = []
+        own = lambda clip: asked.append(clip) or len(asked) == 1
+        watch = talkover.Watch(LevelVAD(), sounds_like_him, lambda clip: "turn the lamp off", looks=Looks(), own=own)
+        events = []
+        for stamp, block in blocks((1.0, 0), (0.24, THEM), (0.6, 0), (3.0, HIM)):
+            due = watch.feed(stamp, block)
+            events += [(stamp - 10.0, due)] if due else []
+            if due == talkover.CUT:
+                break
+        self.assertEqual([due for _, due in events], [talkover.HUSH, talkover.CUT])
+        self.assertGreater(events[0][0], 1.8)
+        self.assertEqual([round(len(clip) / wake.RATE, 2) for clip in asked], [0.32, 0.32])
+        self.assertLess(np.count_nonzero(np.isclose(watch.taken(), THEM)) / wake.RATE, 0.33)
+
+    def test_a_word_said_over_his_own_voice_let_through_still_stops_him(self):
+        asked = []
+        own = lambda clip: asked.append(len(clip) / wake.RATE) or len(asked) == 1
+        for said, parts in (("Stop.", [(1.0, 0), (0.4, HIM), (3.0, 0)]), ("turn the lamp off", [(1.0, 0), (3.0, HIM)])):
+            with self.subTest(said=said):
+                asked.clear()
+                watch = talkover.Watch(LevelVAD(), sounds_like_him, lambda clip: said, looks=Looks(), own=own)
+                events = [(stamp - 10.0, due) for stamp, block in blocks(*parts) if (due := watch.feed(stamp, block))]
+                self.assertEqual([due for _, due in events][:2], [talkover.HUSH, talkover.CUT])
+                self.assertLess(events[0][0], 1.5)
+                self.assertEqual([round(each, 2) for each in asked], [0.32, 0.32])
+
+    def test_talk_is_not_taken_for_his_own_voice_again_and_again(self):
+        asked = []
+        watch = talkover.Watch(LevelVAD(), sounds_like_him, lambda clip: "turn the lamp off", looks=Looks(), own=lambda clip: asked.append(clip) or True)
+        events = [(stamp - 10.0, due) for stamp, block in blocks((1.0, 0), (2.0, HIM)) if (due := watch.feed(stamp, block))]
+        self.assertEqual([due for _, due in events][:2], [talkover.HUSH, talkover.CUT])
+        self.assertEqual(len(asked), talkover.OWN_MOST)
+        self.assertLess(events[0][0], 1.8)
+
     def test_his_words_make_him_quiet_at_once_and_stop_him(self):
         events, watch = self.run_on([(1.0, 0), (2.0, HIM)])
         self.assertEqual([what for _, what, _ in events], [talkover.HUSH, talkover.CUT])
@@ -653,6 +688,13 @@ class TestTheReply(unittest.TestCase):
             with self.subTest(on=on, cfg=cfg), mock.patch.object(modules, "on", return_value=on), \
                     mock.patch.object(talkover, "watch", return_value=made):
                 self.assertIs(ears.watch_over(cfg, self), want)
+
+    def test_his_own_voice_let_through_by_the_canceller_is_asked_of_the_mic(self):
+        for mic, want in ((SimpleNamespace(echo=mock.Mock(own=lambda clip: clip == "his")), True), (SimpleNamespace(echo=mock.Mock(own=lambda clip: False)), False),
+                          (SimpleNamespace(echo=None), False), (SimpleNamespace(), False)):
+            with self.subTest(want=want), mock.patch.object(modules, "on", return_value=True), mock.patch.object(talkover, "watch") as made:
+                ears.over_reply({"ears.talk_over": "1"}, None, mic)
+                self.assertIs(made.call_args.kwargs["own"]("his"), want)
 
     def test_a_practice_talk_needs_the_name(self):
         desk = ears.PracticeDesk(None, mock.Mock(get=lambda: {"ears.talk_over": "1", "ears.barge": "1"}), None, None)
