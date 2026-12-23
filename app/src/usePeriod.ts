@@ -74,8 +74,9 @@ export function usePeriod(start: Span, today: string, first: string | null | und
 
 /**
  * The history for a period, the last one held on screen until the next is in, so a step never blinks.
- * `view` is the period the held data belongs to, and `fresh` the last answer the hub gave this page. `reload` reads the period on screen when it
- * runs, also when it was asked for before he stepped to another one.
+ * `view` is the period the held data belongs to, and `fresh` the last answer the hub gave this
+ * page. `reload` reads the period on screen when it runs, also when it was asked for before he
+ * stepped to another one.
  */
 export function useHeld<T>(view: View, read: (view: View) => Promise<T | null>, again: unknown, recall: (view: View) => { view: View; data: T } | null): { view: View; data: T | null; fresh: T | null; stale: boolean; failed: boolean; reload: () => Promise<void> } {
   const [held, setHeld] = useState<{ view: View; data: T } | null>(() => recall(view));

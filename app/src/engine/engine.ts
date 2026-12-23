@@ -196,6 +196,7 @@ const unique = (list: string[]) => [...new Set(list.map((h) => h.replace(/\/+$/,
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const keep = <T>(was: T, next: T): T => (was === next || JSON.stringify(was) === JSON.stringify(next) ? was : next);
+
 const newer = <T extends { id: string }>(read: T[], here: T[], changed: Set<string>): T[] => {
   if (!changed.size) return read;
   const mine = new Map(here.filter((x) => changed.has(x.id)).map((x) => [x.id, x]));
