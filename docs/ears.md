@@ -975,7 +975,8 @@ quarter of the score of that word, and the newest 20 count. The takes come from 
   at a start, then learn from each line said to Diablo as it is kept, and from his dictations at the next start after a name was trained. All of
   it only while the switch is on; turned on later, the first line brings those before it along.
 - **A step of a minute.** Start, beside Teach him under Your voice, asks him to say "stop" and then "no" eight times each. It
-  runs as the setup does, but writes down no sound at all. Most of what it hears has to sound like him without any take, or none of it counts.
+  runs as the setup does, but writes down no sound at all. Each word has to sound like him without any take, and when most of them do not,
+  none of them count.
 
 A take is 704 numbers in `~/.local/share/diablo/talkover/words.npz`, readable by him alone, never the sound, and never leaves the box. Your voice shows
 how many he has of each word, and Forget drops them all; nothing said before that moment is learned again. `GET /v1/ears` carries the counts as `stops`.

@@ -600,7 +600,7 @@ class TestTakes(Store):
             with self.subTest(broken=len(broken)), self.assertLogs("diablo.talkover", "WARNING"):
                 self.assertEqual(sum(takes.summary()["words"].values()), 0)
                 self.assertEqual(takes.add("no", [self.said()], time.time() - 60.0), 0)
-                self.assertEqual(takes.add("no", [self.said()], time.time() + 1.0), 1)
+                self.assertEqual(takes.add("no", [self.said()], time.time()), 1)
                 self.assertEqual(takes.summary()["words"]["no"], 1)
                 takes.forget()
 
@@ -656,7 +656,10 @@ class TestTakes(Store):
         with (mock.patch.object(takes, "own_vad", LevelVAD), mock.patch.object(takes, "_turns", lambda since: rows), mock.patch.object(takes, "_dictations", lambda since: []),
               mock.patch.object(takes, "learn", side_effect=lambda audio, *args: judged.append(audio) or True)):
             self.assertEqual(takes.catch_up(), takes.MOST)
-        self.assertEqual(judged, list(range(takes.MOST + 5, 5, -1)))
+            self.assertEqual(judged, list(range(takes.MOST + 5, 5, -1)))
+            judged.clear()
+            self.assertEqual(takes.catch_up(lambda: len(judged) < 2), 2)
+        self.assertEqual(len(judged), 2)
 
     def said_to_him(self, text):
         recordings.keep(clip_of((0.3, 0), (0.4, HIM), (0.3, 0), (2.0, HIM)), text)
@@ -677,6 +680,10 @@ class TestTakes(Store):
             live["ears.talk_over"] = "1"
             self.assertEqual(self.said_to_him("The lamp please.")["stop"], 1)
             self.assertEqual(self.said_to_him("No, the other lamp.")["no"], 1)
+            rest.reset_mock()
+            live["ears.talk_over"] = "0"
+            self.assertEqual(self.said_to_him("No, the lamp please.")["no"], 1)
+            rest.assert_called_once_with()
             module.stop()
             self.assertEqual(self.said_to_him("Nej, den anden.")["nej"], 0)
 
@@ -711,6 +718,11 @@ class TestTeach(Store):
             word = [(0.4, HIM), (0.5, 0)]
             self.teach((0.5, 0), *word * teach.TIMES, (1.5, 0), *word * teach.TIMES, (1.5, 0))
         self.assertEqual(sum(takes.summary()["words"].values()), 0)
+
+    def test_somebody_talking_between_his_words_teaches_nothing(self):
+        both = [(0.4, HIM), (0.5, 0), (0.4, THEM), (0.5, 0)]
+        found = takes.said_again(clip_of((0.5, 0), *both * 7, (0.4, HIM), (0.5, 0)), LevelVAD())
+        self.assertEqual([each is not None for each, _ in found], [True, False] * 7 + [True])
 
     def test_what_is_forgotten_during_the_step_stays_forgotten(self):
         with mock.patch.object(teach.takes, "own_vad", LevelVAD), mock.patch.object(takes, "said_again", side_effect=lambda *args: takes.forget() or [(self.said(), 0.4)] * 4):

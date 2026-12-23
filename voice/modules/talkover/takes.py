@@ -15,6 +15,7 @@ Speech Commands (Google, CC BY 4.0), voices that of the readers of LibriSpeech (
 """
 
 import collections
+import contextlib
 import functools
 import logging
 import os
@@ -93,6 +94,8 @@ class Kept:
         except (OSError, EOFError, ValueError, KeyError, zipfile.BadZipFile) as error:
             log.warning("how he says stop and no could not be read, so it starts over from here: %s", error)
             self.clear()
+            with contextlib.suppress(OSError):
+                self.save()
 
     def clear(self):
         """Nothing said until now is learned again."""
@@ -220,14 +223,15 @@ def own_vad():
 
 def said_again(audio, vad):
     """Every sound of a recording of one word said again and again: its print, or None where it is no word or not the
-    owner's, and its seconds. One voice says them all, so most of them, FEWEST at least, have to sound like the owner by
-    themselves, told without any take. Otherwise somebody else is speaking and none of them count."""
-    mine, own, found = voice.his(), _his(), []
+    owner's, and its seconds. Each has to sound like the owner by itself, told without any take, and so do most of them,
+    FEWEST at least. Otherwise somebody else is speaking and none of them count."""
+    own, found, words_heard = _his(), [], 0
     for piece in pieces(speech_of(np.asarray(audio, dtype=np.float32), vad)):
         word = print_of(piece.voiced) if TAKE_S[0] <= piece.spoken_s <= TAKE_S[1] else None
-        found.append((None if word is None or whose(float(mine @ word[:SIZES[0]]), 0.0) == OTHER else word, piece.spoken_s))
-    sure = sum(word is not None and is_his(word, own) for word, _ in found)
-    return found if sure >= FEWEST and 2 * sure > sum(word is not None for word, _ in found) else [(None, seconds) for _, seconds in found]
+        words_heard += word is not None
+        found.append((word if word is not None and is_his(word, own) else None, piece.spoken_s))
+    sure = sum(word is not None for word, _ in found)
+    return found if sure >= FEWEST and 2 * sure > words_heard else [(None, seconds) for _, seconds in found]
 
 
 def learn(audio, text, at, vad=None):
@@ -272,10 +276,14 @@ def following():
 
 def heard(audio, text):
     """One more recording was kept: learned from beside everything else, when it opens with one of the words. The first one
-    after talking over him was turned on brings those before it along."""
-    if not following() or _on["caught"] and OPENS.match(str(text or "")) is None:
+    after talking over him was turned on brings those before it along, and the first after it was turned off lets the voice
+    models go."""
+    if not following():
+        voice.rest()
         return None
-    at = time.time()
+    if _on["caught"] and OPENS.match(str(text or "")) is None:
+        return None
+    at = time.time() - len(audio) / voice.RATE
 
     def run():
         try:
@@ -295,8 +303,9 @@ def _turns(since):
     from ... import recordings, wake
 
     for row in recordings.listed(recordings.KEEP):
-        if float(row.get("at") or 0) > since:
-            yield float(row["at"]), row.get("text"), lambda row=row: wake.read_wav(recordings.DIR / f"{row['id']}.wav")
+        at = float(row.get("at") or 0) - float(row.get("seconds") or 0)
+        if at > since:
+            yield at, row.get("text"), lambda row=row: wake.read_wav(recordings.DIR / f"{row['id']}.wav")
 
 
 def _dictations(since):
@@ -309,9 +318,9 @@ def _dictations(since):
             yield at, entry.get("text"), lambda name=name: clean(wake.read_wav(dictation.CLIPS / name)[:int(HEARD_S * voice.RATE)])
 
 
-def catch_up():
-    """Goes through the recordings kept since the last time, the newest first, until there are MOST takes of a word. How
-    many came out of them."""
+def catch_up(go_on=lambda: True):
+    """Goes through the recordings kept since the last time, the newest first, until there are MOST takes of a word or
+    go_on() says no. How many came out of them."""
     if not voice.ready():
         return 0
     new, vad = collections.Counter(), None
@@ -320,6 +329,8 @@ def catch_up():
             upto = Kept().upto[kind]
         last = upto
         for at, text, read in sorted(rows(upto), key=lambda row: row[0], reverse=True):
+            if not go_on():
+                return new.total()
             last, opens = max(last, at), OPENS.match(str(text or ""))
             if opens is None or new[opens[1].lower()] >= MOST:
                 continue
@@ -339,7 +350,9 @@ def catch_up():
 def catch_up_soon():
     _on["caught"] = True
     try:
-        new = catch_up()
+        new = catch_up(following)
+        if not following():
+            voice.rest()
         if new:
             log.info("%d takes of how he says it, %s", new, summary()["words"])
     except Exception:
