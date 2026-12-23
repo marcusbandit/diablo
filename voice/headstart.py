@@ -16,6 +16,7 @@ ears.head_start 0 turns it off.
 import json
 import logging
 import queue
+import socket
 import threading
 import time
 
@@ -184,9 +185,14 @@ class Head:
         self._quiet()
 
     def _hang_up(self):
+        """The socket is shut first: closing it under the thread that reads it tells the hub nothing until the next line comes."""
         response = self._response
         if response is not None:
             try:
+                stream = response.extensions.get("network_stream")
+                sock = stream.get_extra_info("socket") if stream is not None else None
+                if sock is not None:
+                    sock.shutdown(socket.SHUT_RDWR)
                 response.close()
             except Exception:
                 log.debug("closing a head start failed", exc_info=True)

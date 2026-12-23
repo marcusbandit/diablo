@@ -3583,7 +3583,7 @@ def speak_or_show(settings, wanted, tl):
     tl.mark("act_done")
     tl.note(act="speak again" if wanted == "on" else "text only", outcome="set" if kept_there else "the hub did not take it")
     if not kept_there:
-        quiet_error("The hub did not take the change")
+        quiet_error("The hub did not save the change")
         return ""
     settings.put(textonly.KEY, value)
     feedback.done()
