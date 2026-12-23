@@ -14,7 +14,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from hub import brains, db, events, headstart, liveturns, lockguard, outside, personas, questions, rolling, sections, server, settings
+from hub import begun, brains, db, events, headstart, liveturns, lockguard, outside, personas, questions, rolling, sections, server, settings
 from test_followup import OPEN, Case as Chat
 
 LINE = "How tall is the example tower?"
@@ -111,7 +111,7 @@ class FakeClaude:
 class Ahead(Chat):
     def setUp(self):
         super().setUp()
-        for store in (headstart._starts, headstart._dropped, headstart.counts):
+        for store in (begun.starts, headstart._dropped, headstart.counts):
             store.clear()
             self.addCleanup(store.clear)
         self.seen = []
@@ -234,7 +234,7 @@ class TestKept(Ahead):
             cli = FakeClaude()
             with self.claude(cli):
                 async with self.begun() as (got, task):
-                    await self.until(lambda: headstart._starts)
+                    await self.until(lambda: begun.starts)
                     self.assertEqual(await self.settle(True), "kept")
             return cli, got
 
@@ -509,8 +509,8 @@ class TestNothingHappensYet(Ahead):
                     stack.enter_context(patch)
                 with self.claude(cli):
                     async with self.begun(**body) as (got, task):
-                        await self.until(lambda: headstart._starts)
-                        await self.until(lambda: next(iter(headstart._starts.values())).task.done())
+                        await self.until(lambda: begun.starts)
+                        await self.until(lambda: next(iter(begun.starts.values())).task.done())
                         self.assertEqual(cli.held, [])
                         self.assertEqual(self.seen, [])
                         self.assertEqual(await self.settle(True), "kept")

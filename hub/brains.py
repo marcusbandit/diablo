@@ -21,7 +21,7 @@ from . import (
     agent, character, claudeauth, claudecli, claudeusage, context, cues, db, deliver, doors, duty, events, footprint, jev, llm, lockguard, models, outside,
     packs, parts, personas, questions, replycheck, rolling, route, sandbox, sentences, settings, streamer, talk, threads, turnnotes, usage,
 )
-from . import followup, headstart, intro, learn, quick, skillbook, tools
+from . import begun, followup, intro, learn, quick, skillbook, tools
 from .claudecli import effort, executable, identity, mcp_config, part_servers, write_private
 from .skillbook import home
 
@@ -1908,7 +1908,7 @@ def pick_tier(conv, text, images, origin, answer=None, event=None, needs_context
 
 
 async def ask(conv, text, origin="telegram", images=None, on_step=None, **kwargs):
-    await headstart.make_way(conv)
+    await begun.make_way(conv)
     inflight[conv] += 1
     learn.heard(conv, text, kwargs.get("machine", False))
     shown = busy_turns.start(conv, origin, kwargs.get("persona"))
@@ -2167,7 +2167,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     if joins is not None and (typed is None or backend() != "claude"):
         raise Unjoined(alone=True)
     started = time.time()
-    start = headstart.CURRENT.get()
+    start = begun.CURRENT.get()
     earlier = joins if joins is not None else followup.earlier(line) if line is not None else None
     went_from, went_unsaid = followup.goes_on(line, continues, unsaid)
     carries_on = went_from is not None or bool(went_unsaid)

@@ -22,7 +22,7 @@ from . import answering as answering_mod
 from . import replies
 from . import deviceask, pairask
 from . import talk
-from . import agent, answerwindow, approval, brains, busy, character, claudeauth, closing, components, cutoffs, db, deskcan, devices, duty, events, feelings, files, flights, furigana, grams, headstart, hearing, hisline, intro, jev, lighter, llm, load, lockguard, loops, memory, modules, needs, outside, permissions, personas, questions, readmarks, releases, revision, sections, selfrestart, sentences, standing, stt, sumup, tasks, threads, tts, usage, voicetimes
+from . import agent, answerwindow, approval, begun, brains, busy, character, claudeauth, closing, components, cutoffs, db, deskcan, devices, duty, events, feelings, files, flights, furigana, grams, headstart, hearing, hisline, intro, jev, lighter, llm, load, lockguard, loops, memory, modules, needs, outside, permissions, personas, questions, readmarks, releases, revision, sections, selfrestart, sentences, standing, stt, sumup, tasks, threads, tts, usage, voicetimes
 from . import backup, cues, fleet, transcripts
 from . import notices
 from . import owner
@@ -856,7 +856,7 @@ async def chat_lines(body, caller, gone=None):
     settle, and gone says whether the client hung up before it: then nothing is left of it, and its last line is {"dropped": true}."""
     lines = asyncio.Queue()
     voiced = {"persona": None, "id": None, "turn": None}
-    begun = {"start": None, "persona": None}
+    opening = {"start": None, "persona": None}
 
     async def voice_first():
         """A voice picked during the turn goes out before the next line, so that line is said in it."""
@@ -900,20 +900,20 @@ async def chat_lines(body, caller, gone=None):
                 voiced.update(persona=persona, id=voice["id"])
         except Exception:
             logger.exception("the voice for the reply could not be read")
-        if line != begun["persona"]:
+        if line != opening["persona"]:
             lines.put_nowait(line)
-        begun["persona"] = line
+        opening["persona"] = line
 
     async def run():
         start = None
         try:
             if body.tentative:
-                start = begun["start"] = await begin_ahead(body, caller, on_say=on_say, on_brain=on_brain, on_persona=on_persona, on_intro=on_intro) \
+                start = opening["start"] = await begin_ahead(body, caller, on_say=on_say, on_brain=on_brain, on_persona=on_persona, on_intro=on_intro) \
                     or headstart.waiting(body.client_id, who_sent(caller), body.text)
                 if await start.outcome(gone) != "kept":
                     lines.put_nowait({"dropped": True})
                     return
-                headstart.CURRENT.set(start)
+                begun.CURRENT.set(start)
             lines.put_nowait({"done": await run_chat(body, caller, on_say=on_say, on_brain=on_brain, on_work=on_work,
                                                      on_persona=on_persona, on_intro=on_intro, on_cover=on_cover)})
         except HTTPException as problem:
@@ -1226,7 +1226,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     if his_line and on_cover is not None and body.unsaid is not None:
         unsaid = followup.unsaid_rows(body.unsaid, persona, section["id"], body.continues or None)
     before_it = db.by_client_id(body.continues, section["id"])[0] if his_line and body.continues else None
-    start = headstart.CURRENT.get()
+    start = begun.CURRENT.get()
     gate = start.gate if start is not None and start.gate is not None and persona == start.persona and answering is None and aloud is None else \
         intro_gate(on_intro, on_brain, source, body.persona, answering, question, text, persona, aloud, before=user_id)
     try:

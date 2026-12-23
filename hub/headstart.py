@@ -21,14 +21,13 @@ up (headstart.limit_share). Past either the hub still reads the line ahead, whic
 
 import asyncio
 import collections
-import contextvars
 import json
 import logging
 import time
 import types
 import uuid
 
-from . import duty, hearing, hisline, lockguard, outside, packs, parts, personas, questions, quick, rolling, sentences, settings, threads
+from . import begun, brains, duty, hearing, hisline, lockguard, outside, packs, parts, personas, questions, quick, rolling, sentences, settings, threads
 
 logger = logging.getLogger(__name__)
 
@@ -38,10 +37,6 @@ UNDO_S = 6
 HOUR_S = 3600
 MAIN = "main"
 
-CURRENT = contextvars.ContextVar("head_start", default=None)
-"""The start the turn running now goes on with, once it was kept."""
-
-_starts = {}
 _dropped = collections.deque(maxlen=500)
 counts = collections.Counter()
 
@@ -172,8 +167,8 @@ class Start:
     def settle(self, state):
         if self.pending:
             self.state, self.settled_at = state, time.time()
-            if _starts.get(self.key) is self:
-                _starts.pop(self.key)
+            if begun.starts.get(self.key) is self:
+                begun.starts.pop(self.key)
             self.settled.set()
             if state != "kept":
                 self.over.set()
@@ -220,8 +215,6 @@ class Start:
             raise Halt("settled before the model began")
 
     async def _prepare(self):
-        from . import brains
-
         line, text, origin, persona = self.line, self.line.text, self.line.origin, self.persona
         if not (line.plain and line.conv == MAIN):
             raise Halt("more than a plain line")
@@ -282,7 +275,7 @@ class Start:
             try:
                 lockguard.note_turn(lockguard.turn_path(line.conv), origin, None, text, persona=persona)
                 try:
-                    await self._answer(brains, notes, needed, picked, read, decision)
+                    await self._answer(notes, needed, picked, read, decision)
                 except Exception:
                     logger.exception("a head start failed")
                 if self.model is None:
@@ -296,7 +289,7 @@ class Start:
                     if not self.adopted and lockguard.put_back(line.conv, before[0], self.id):
                         outside.put_back(line.conv, before[1])
 
-    async def _answer(self, brains, notes, needed, picked, read, decision):
+    async def _answer(self, notes, needed, picked, read, decision):
         line, text, persona = self.line, self.line.text, self.persona
         self.session = session = await brains.conv_session(line.conv, persona)
         if self.called:
@@ -398,10 +391,10 @@ class _Place:
 
 def begin(*args, **kwargs):
     start = Start(*args, **kwargs)
-    older = _starts.get(start.key)
+    older = begun.starts.get(start.key)
     if older is not None:
         older.settle("gone")
-    _starts[start.key] = start
+    begun.starts[start.key] = start
     return start
 
 
@@ -410,18 +403,9 @@ def waiting(client_id, who, text):
     return begin(hisline.Line(text=text, source="", section={}, conv="", body=types.SimpleNamespace(client_id=client_id), plain=False), who, personas.DIABLO)
 
 
-async def make_way(conv):
-    """Another line begins: a start nobody settled yet gives its place up, so his own words never wait for it."""
-    mine = CURRENT.get()
-    for start in [each for each in _starts.values() if each is not mine and each.line.conv == conv]:
-        start.settle("gone")
-        if start.holding:
-            await start.task
-
-
 async def settle(who, client_id, keep, text=None):
     """What came of a start: kept, dropped, or gone when the client has to send the line the ordinary way."""
-    start = _starts.get(str(client_id))
+    start = begun.starts.get(str(client_id))
     if start is None or start.who != who:
         return "gone"
     if not keep:
