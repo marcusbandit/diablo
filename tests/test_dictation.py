@@ -14,7 +14,7 @@ class Transcripts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             a, b = tmp / "20261109-120000.wav", tmp / "20261109-120100.wav"
-            start_a = dictation._start(a)
+            start_a = dictation.began(a)
             lines = [
                 {"at": start_a + 5, "text": "hello there"},
                 {"at": start_a + 5.1, "text": "hello there"},  # gvoice writes some lines twice

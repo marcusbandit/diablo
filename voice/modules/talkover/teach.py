@@ -3,11 +3,13 @@ learned at once (takes.py). It runs as a setup of the ears (voice/ears_train.py)
 is written down: only the voiceprint of each word is kept.
 """
 
+import time
+
 import numpy as np
 
 from ... import chime, ears_api, speakers
 from ...ears_train import PAUSED_LINE, Session
-from . import takes
+from . import takes, voice
 
 TIMES = 8
 QUIET_S = 1.2
@@ -26,16 +28,21 @@ class Teach(Session):
         self._set(word=ears_api.STOPS)
 
     def _steps(self):
-        with speakers.Hush() as hush:
-            self._set(paused=list(hush.paused), stage="intro")
-            if hush.paused:
-                self.say(PAUSED_LINE)
-            new = sum([self._learn(word, ask) for word, ask in ASKS])
-            self.say(LEARNED if new else NONE_HEARD)
+        try:
+            with speakers.Hush() as hush:
+                self._set(paused=list(hush.paused), stage="intro")
+                if hush.paused:
+                    self.say(PAUSED_LINE)
+                new = sum([self._learn(word, ask) for word, ask in ASKS])
+                self.say(LEARNED if new else NONE_HEARD)
+        finally:
+            if not takes.following():
+                voice.rest()
 
     def _learn(self, word, ask):
         self._set(stage="intro", names=0, heard_s=0.0, takes=[])
         self.say(ask)
+        began = time.time()
         blocks, _, lost = self.hear(TIMES, QUIET_S)
         if lost is not None:
             raise lost
@@ -46,4 +53,4 @@ class Teach(Session):
         self._set(names=len(prints), takes=[{"ok": each is not None, "why": "", "seconds": round(seconds, 2)} for each, seconds in found])
         if prints:
             chime.play("done")
-        return takes.add(word, prints)
+        return takes.add(word, prints, began)

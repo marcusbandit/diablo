@@ -241,7 +241,7 @@ class Controller:
             # Every name he wakes on, Diablo and Milim, each with its own model and takes.
             "words": words,
             # How often he has been heard to say "stop" and "no", None while talking over him is not set up here.
-            "stops": takes.summary() if modules.on("talkover") else None,
+            "stops": takes.summary() if modules.on("talkover") and takes.ready() else None,
             "session": self.session_snapshot(),
             "duck": duck.DUCK.status(),
         }

@@ -136,9 +136,10 @@ def line(text):
     return None
 
 
-def start(cfg):
-    """Starts every module that is on. {id: what its start gave}. One that fails is logged and leaves the rest alone."""
-    ctx, running = types.SimpleNamespace(cfg=cfg), {}
+def start(cfg, settings=None):
+    """Starts every module that is on, each with cfg and settings(), which is cfg with what is set at the hub by now.
+    {id: what its start gave}. One that fails is logged and leaves the rest alone."""
+    ctx, running = types.SimpleNamespace(cfg=cfg, settings=settings or (lambda: cfg)), {}
     with _lock:
         for mid, manifest in found().items():
             if not on(mid) or not hasattr(manifest, "start"):

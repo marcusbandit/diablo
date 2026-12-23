@@ -14,18 +14,21 @@ strangers.npz holds two means and no print of anybody: words is the mean print o
 Speech Commands (Google, CC BY 4.0), voices that of the readers of LibriSpeech (CC BY 4.0), of both models end to end.
 """
 
+import collections
 import functools
 import logging
 import os
 import re
 import threading
 import time
+import wave
+import zipfile
 from pathlib import Path
 
 import numpy as np
 
 from . import voice, words
-from .talkover import FRAME, OTHER, SPEECH_PROB, SURE, VOICE_S, pieces, whose
+from .talkover import FRAME, OTHER, SPEECH_PROB, SURE, VOICE_S, pieces, wanted, whose
 
 log = logging.getLogger("diablo.talkover")
 
@@ -42,6 +45,7 @@ HEARD_S = 6.0
 STRANGERS = Path(__file__).with_name("strangers.npz")
 OPENS = re.compile(rf"\W*({'|'.join(WORDS)})\b", re.I)
 _lock = threading.RLock()
+_on = {"settings": None, "caught": False}
 
 
 def path():
@@ -86,8 +90,14 @@ class Kept:
                 self.upto = {kind: float(held[kind]) for kind in self.upto}
         except FileNotFoundError:
             pass
-        except (OSError, ValueError, KeyError) as error:
-            log.warning("how he says stop and no could not be read, so it starts over: %s", error)
+        except (OSError, EOFError, ValueError, KeyError, zipfile.BadZipFile) as error:
+            log.warning("how he says stop and no could not be read, so it starts over from here: %s", error)
+            self.clear()
+
+    def clear(self):
+        """Nothing said until now is learned again."""
+        self.word, self.at, self.prints, self.since = [], [], np.zeros((0, sum(SIZES)), dtype=np.float32), time.time()
+        self.upto = dict.fromkeys(self.upto, self.since)
 
     def save(self):
         voice.FOLDER.mkdir(parents=True, exist_ok=True)
@@ -96,7 +106,7 @@ class Kept:
             np.savez(out, word=np.array(self.word, dtype="U8"), at=np.array(self.at, dtype=np.float64), prints=self.prints.astype(np.float16),
                      since=self.since, **self.upto)
         os.replace(fresh, path())
-        _his.cache_clear()
+        _print.cache_clear()
 
     def of(self, word):
         return self.prints[[n for n, each in enumerate(self.word) if each == word]]
@@ -112,10 +122,10 @@ class Kept:
         return True
 
 
-def add(word, prints, at=None):
-    """How many of the prints were new."""
+def add(word, prints, at):
+    """Takes the prints of the word said at that moment. How many were new."""
     with _lock:
-        kept, at = Kept(), time.time() if at is None else at
+        kept = Kept()
         new = sum(kept.add(word, found, at + n / 1000) for n, found in enumerate(prints))
         if new:
             kept.save()
@@ -125,15 +135,9 @@ def add(word, prints, at=None):
 def forget():
     """Drops every take, and nothing said until now is learned again."""
     with _lock:
-        kept, now = Kept(), time.time()
-        kept.word, kept.at, kept.prints, kept.since = [], [], kept.prints[:0], now
-        kept.upto = dict.fromkeys(kept.upto, now)
+        kept = Kept()
+        kept.clear()
         kept.save()
-
-
-def ready():
-    """Whether the owner's own voice is known, which every take is held against."""
-    return not voice.missing()
 
 
 def summary():
@@ -143,11 +147,15 @@ def summary():
     return {"fewest": FEWEST, "words": {word: kept.word.count(word) for word in WORDS}}
 
 
-@functools.cache
-def _his(word):
+def _his(word=None):
+    """What a word of his is held against, with his takes of it, or for None without any."""
     with _lock:
-        found = Kept().of(word)
-    return against(np.concatenate([voice.his(name) for name in voice.MODELS]), found)
+        return _print(word)
+
+
+@functools.cache
+def _print(word):
+    return against(np.concatenate([voice.his(name) for name in voice.MODELS]), Kept().of(word) if word else ())
 
 
 def against(mine, found=()):
@@ -168,7 +176,7 @@ def score(found, his):
 
 def known(text, clip):
     """Whether the word in clip, one like "stop" alone, sounds as the owner says it, or None when it cannot be told."""
-    found = print_of(clip) if ready() else None
+    found = print_of(clip) if voice.ready() else None
     return None if found is None else is_his(found, _his(word_of(text)))
 
 
@@ -212,30 +220,68 @@ def own_vad():
 
 def said_again(audio, vad):
     """Every sound of a recording of one word said again and again: its print, or None where it is no word or not the
-    owner's, and its seconds."""
-    mine = voice.his()
+    owner's, and its seconds. One voice says them all, so most of them, FEWEST at least, have to sound like the owner by
+    themselves, told without any take. Otherwise somebody else is speaking and none of them count."""
+    mine, own, found = voice.his(), _his(), []
     for piece in pieces(speech_of(np.asarray(audio, dtype=np.float32), vad)):
-        found = print_of(piece.voiced) if TAKE_S[0] <= piece.spoken_s <= TAKE_S[1] else None
-        yield None if found is None or whose(float(mine @ found[:SIZES[0]]), 0.0) == OTHER else found, piece.spoken_s
+        word = print_of(piece.voiced) if TAKE_S[0] <= piece.spoken_s <= TAKE_S[1] else None
+        found.append((None if word is None or whose(float(mine @ word[:SIZES[0]]), 0.0) == OTHER else word, piece.spoken_s))
+    sure = sum(word is not None and is_his(word, own) for word, _ in found)
+    return found if sure >= FEWEST and 2 * sure > sum(word is not None for word, _ in found) else [(None, seconds) for _, seconds in found]
 
 
-def learn(audio, text, at=None, vad=None):
+def learn(audio, text, at, vad=None):
     """Takes the word a recording opens with, when it stands alone and is his. Whether there was one."""
     opens = OPENS.match(str(text or ""))
-    if opens is None or not ready():
+    if opens is None or not voice.ready():
         return False
     found = his_opening(audio[:int(HEARD_S * voice.RATE)], vad or own_vad(), voice.his())
     return found is not None and add(opens[1].lower(), [found], at) > 0
 
 
+def ready():
+    return voice.ready()
+
+
+def follow(settings):
+    """From here on every recording is learned from as it is kept, those since the last time first, as long as settings()
+    have talking over him without his name on."""
+    from ... import recordings
+
+    _on.update(settings=settings, caught=False)
+    if heard not in recordings.TOLD:
+        recordings.TOLD.append(heard)
+    if following():
+        catch_up_soon()
+
+
+def leave():
+    from ... import recordings
+
+    _on["settings"] = None
+    if heard in recordings.TOLD:
+        recordings.TOLD.remove(heard)
+
+
+def following():
+    if _on["settings"] is not None and wanted(_on["settings"]()):
+        return True
+    _on["caught"] = False
+    return False
+
+
 def heard(audio, text):
-    """One more recording was kept: learned from beside everything else, when it opens with one of the words."""
-    if OPENS.match(str(text or "")) is None:
+    """One more recording was kept: learned from beside everything else, when it opens with one of the words. The first one
+    after talking over him was turned on brings those before it along."""
+    if not following() or _on["caught"] and OPENS.match(str(text or "")) is None:
         return None
+    at = time.time()
 
     def run():
         try:
-            if learn(audio, text):
+            if not _on["caught"]:
+                catch_up_soon()
+            elif learn(audio, text, at):
                 log.info("one more take of how he says it, %s", summary()["words"])
         except Exception:
             log.exception("nothing learned from what he just said")
@@ -264,32 +310,34 @@ def _dictations(since):
 
 
 def catch_up():
-    """Goes through the recordings kept since the last time. How many takes came out of them."""
-    if not ready():
+    """Goes through the recordings kept since the last time, the newest first, until there are MOST takes of a word. How
+    many came out of them."""
+    if not voice.ready():
         return 0
-    new, vad = 0, None
+    new, vad = collections.Counter(), None
     for kind, rows in (("turns", _turns), ("dictations", _dictations)):
         with _lock:
             upto = Kept().upto[kind]
         last = upto
-        for at, text, read in rows(upto):
-            last = max(last, at)
-            if OPENS.match(str(text or "")) is None:
+        for at, text, read in sorted(rows(upto), key=lambda row: row[0], reverse=True):
+            last, opens = max(last, at), OPENS.match(str(text or ""))
+            if opens is None or new[opens[1].lower()] >= MOST:
                 continue
             vad = vad or own_vad()
             try:
-                new += learn(read(), text, at, vad)
-            except (OSError, ValueError, EOFError) as error:
+                new[opens[1].lower()] += learn(read(), text, at, vad)
+            except (OSError, ValueError, EOFError, wave.Error) as error:
                 log.info("a recording could not be read for how he says it: %s", error)
         if last > upto:
             with _lock:
                 kept = Kept()
                 kept.upto[kind] = max(last, kept.upto[kind])
                 kept.save()
-    return new
+    return new.total()
 
 
 def catch_up_soon():
+    _on["caught"] = True
     try:
         new = catch_up()
         if new:

@@ -971,10 +971,11 @@ else's "no" within those 6 s can then be the second one, after a "stop" the owne
 quarter of the score of that word, and the newest 20 count. The takes come from two places:
 
 - **What he says anyway.** A recording the ears keep, a line he said to Diablo or a dictation, that opens with one of the words before a pause
-  gives a take when the talk after it is surely his. The ears record nothing for this and keep nothing longer: they go through what is there
-  at a start and then hear each new one as it is kept.
+  gives a take when the talk after it is surely his. The ears record nothing for this and keep nothing longer. They go through what is there
+  at a start, then learn from each line said to Diablo as it is kept, and from his dictations at the next start after a name was trained. All of
+  it only while the switch is on; turned on later, the first line brings those before it along.
 - **A step of a minute.** Start, beside Teach him under Your voice, asks him to say "stop" and then "no" eight times each. It
-  runs as the setup does, but writes down no sound at all.
+  runs as the setup does, but writes down no sound at all. Most of what it hears has to sound like him without any take, or none of it counts.
 
 A take is 704 numbers in `~/.local/share/diablo/talkover/words.npz`, readable by him alone, never the sound, and never leaves the box. Your voice shows
 how many he has of each word, and Forget drops them all; nothing said before that moment is learned again. `GET /v1/ears` carries the counts as `stops`.

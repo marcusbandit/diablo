@@ -4641,7 +4641,7 @@ def run():
             tap = ears["tap"]
             return tap.level(0.2) if tap is not None else 0.0
 
-        dictation = modules.start(cfg).get("dictation")
+        dictation = modules.start(cfg, settings.get).get("dictation")
         atexit.register(modules.stop)
         controller = ears_api.Controller(live, start_session, listening, set_listening,
                                          mic.take_level, speaker_level,

@@ -513,8 +513,9 @@ class Store(unittest.TestCase):
             self.addCleanup(patch.stop)
         for name, part in zip(voiceprint.MODELS, self.parts(self.his)):
             np.save(voiceprint.print_file(name), part)
-        takes._his.cache_clear()
-        self.addCleanup(takes._his.cache_clear)
+            voiceprint.model(name).touch()
+        takes._print.cache_clear()
+        self.addCleanup(takes._print.cache_clear)
 
     def said(self, who=None, alike=1.0):
         return self.unit((self.his if who is None else who) * alike + 0.6 * self.word + 0.4 * self.unit(self.rng.standard_normal(sum(takes.SIZES)))).astype(np.float32)
@@ -545,14 +546,14 @@ class TestTakes(Store):
         before = score("stop")
         for n in range(takes.FEWEST):
             self.assertAlmostEqual(score("stop"), before, delta=0.05)
-            self.assertEqual(takes.add("stop", [said()]), 1)
+            self.assertEqual(takes.add("stop", [said()], time.time()), 1)
         self.assertGreater(score("stop"), before + 0.1)
         for word in ("no", None):
             self.assertAlmostEqual(score(word), before, delta=0.05)
 
     def test_only_prints_are_kept_and_for_nobody_else_to_read(self):
-        takes.add("no", [self.said()])
-        self.assertEqual([path.name for path in sorted(self.folder.iterdir())], ["his-words.npy", "his.npy", "words.npz"])
+        takes.add("no", [self.said()], time.time())
+        self.assertEqual([path.name for path in sorted(self.folder.iterdir())], ["his-words.npy", "his.npy", "voice.onnx", "words.npz", "words.onnx"])
         self.assertEqual(takes.path().stat().st_mode & 0o777, 0o600)
         with np.load(takes.path()) as held:
             self.assertEqual(sorted(held.files), ["at", "dictations", "prints", "since", "turns", "word"])
@@ -568,22 +569,40 @@ class TestTakes(Store):
         self.assertEqual(min(at for word, at in zip(takes.Kept().word, takes.Kept().at) if word == "stop"), 104.0)
 
     def test_forgotten_is_gone_and_not_learned_again(self):
-        takes.add("stop", [self.said() for _ in range(5)])
+        takes.add("stop", [self.said() for _ in range(5)], time.time() - 1.0)
         learned, before = takes._his("stop"), time.time()
         takes.forget()
         self.assertGreater(float(np.max(np.abs(takes._his("stop") - learned))), 0.01)
         np.testing.assert_array_equal(takes._his("stop"), takes._his(None))
         self.assertEqual(sum(takes.summary()["words"].values()), 0)
         self.assertEqual(takes.add("stop", [self.said()], at=before - 1), 0)
-        self.assertEqual(takes.add("stop", [self.said()]), 1)
+        self.assertEqual(takes.add("stop", [self.said()], time.time()), 1)
 
-    def test_a_broken_file_starts_over(self):
-        takes.path().write_bytes(b"not a file")
-        with self.assertLogs("diablo.talkover", "WARNING"):
-            self.assertEqual(sum(takes.summary()["words"].values()), 0)
-        with self.assertLogs("diablo.talkover", "WARNING"):
-            self.assertEqual(takes.add("no", [self.said()]), 1)
-        self.assertEqual(takes.summary()["words"]["no"], 1)
+    def test_a_forget_while_a_word_is_still_judged_drops_it(self):
+        judged = lambda *args: takes.forget() or self.said()
+        with mock.patch.object(takes, "his_opening", side_effect=judged):
+            self.assertFalse(takes.learn(clip_of((0.4, HIM)), "Stop, the lamp.", time.time(), LevelVAD()))
+        self.assertEqual(sum(takes.summary()["words"].values()), 0)
+
+    def test_a_forget_while_the_print_is_made_is_not_undone_by_it(self):
+        takes.add("stop", [self.said() for _ in range(5)], time.time() - 1.0)
+        forget, against = threading.Thread(target=takes.forget), takes.against
+        with mock.patch.object(takes, "against", side_effect=lambda *args: forget.start() or time.sleep(0.05) or against(*args)):
+            takes._his("stop")
+        forget.join(5)
+        np.testing.assert_array_equal(takes._his("stop"), takes._his())
+
+    def test_a_broken_file_starts_over_from_here(self):
+        takes.add("no", [self.said()], time.time())
+        whole = takes.path().read_bytes()
+        for broken in (b"", b"not a file", whole[:200], whole[:-40]):
+            takes.path().write_bytes(broken)
+            with self.subTest(broken=len(broken)), self.assertLogs("diablo.talkover", "WARNING"):
+                self.assertEqual(sum(takes.summary()["words"].values()), 0)
+                self.assertEqual(takes.add("no", [self.said()], time.time() - 60.0), 0)
+                self.assertEqual(takes.add("no", [self.said()], time.time() + 1.0), 1)
+                self.assertEqual(takes.summary()["words"]["no"], 1)
+                takes.forget()
 
     def test_the_word_that_opens_a_recording_is_learned_when_the_rest_is_him(self):
         talk = (2.0, HIM)
@@ -597,7 +616,7 @@ class TestTakes(Store):
                                      ("Notes for today.", ((0.3, 0), (0.4, HIM), (0.3, 0), talk), False),
                                      ("The lamp, no, the other one.", ((0.3, 0), (0.4, HIM), (0.3, 0), talk), False)):
             with self.subTest(text=text, parts=parts):
-                self.assertEqual(takes.learn(clip_of(*parts), text, vad=LevelVAD()), learned)
+                self.assertEqual(takes.learn(clip_of(*parts), text, time.time(), LevelVAD()), learned)
 
     def test_what_was_kept_is_gone_through_once(self):
         clip = clip_of((0.3, 0), (0.4, HIM), (0.3, 0), (2.0, HIM))
@@ -622,21 +641,48 @@ class TestTakes(Store):
         self.assertEqual(read.call_count, 1)
         self.assertEqual(clean.call_count, 1)
 
-    def test_a_new_recording_is_learned_from_as_it_is_kept(self):
+    def test_one_broken_recording_stops_nothing(self):
+        clip = clip_of((0.3, 0), (0.4, HIM), (0.3, 0), (2.0, HIM))
+        with mock.patch.object(takes, "own_vad", LevelVAD):
+            for text in ("Stop, the other lamp.", "No, the other lamp."):
+                kept = recordings.keep(clip, text)
+                time.sleep(0.002)
+            (recordings.DIR / f"{kept}.wav").write_bytes(b"")
+            self.assertEqual(takes.catch_up(), 1)
+
+    def test_the_newest_of_what_was_kept_are_enough(self):
+        rows = [(float(n), "Stop, the lamp.", lambda n=n: n) for n in range(takes.MOST + 6)]
+        judged = []
+        with (mock.patch.object(takes, "own_vad", LevelVAD), mock.patch.object(takes, "_turns", lambda since: rows), mock.patch.object(takes, "_dictations", lambda since: []),
+              mock.patch.object(takes, "learn", side_effect=lambda audio, *args: judged.append(audio) or True)):
+            self.assertEqual(takes.catch_up(), takes.MOST)
+        self.assertEqual(judged, list(range(takes.MOST + 5, 5, -1)))
+
+    def said_to_him(self, text):
+        recordings.keep(clip_of((0.3, 0), (0.4, HIM), (0.3, 0), (2.0, HIM)), text)
+        time.sleep(0.002)
+        for thread in [each for each in threading.enumerate() if each.name == "talk-over-take"]:
+            thread.join(5)
+        return takes.summary()["words"]
+
+    def test_every_line_is_learned_from_while_the_switch_is_on(self):
         from voice.modules import talkover as module
 
-        with mock.patch.object(takes, "own_vad", LevelVAD), mock.patch.object(recordings, "TOLD", []):
-            module.start(None).join(5)
-            self.assertEqual(recordings.TOLD, [takes.heard])
-            with mock.patch.object(takes, "heard", side_effect=takes.heard) as heard:
-                recordings.TOLD[:] = [heard]
-                recordings.keep(clip_of((0.3, 0), (0.4, HIM), (0.3, 0), (2.0, HIM)), "Stop, the other lamp.")
-            for thread in [each for each in threading.enumerate() if each.name == "talk-over-take"]:
-                thread.join(5)
-            self.assertEqual(takes.summary()["words"]["stop"], 1)
-            recordings.TOLD[:] = [takes.heard]
+        live = {"ears.talk_over": "0"}
+        with mock.patch.object(takes, "own_vad", LevelVAD), mock.patch.object(recordings, "TOLD", []), mock.patch.object(voiceprint, "rest") as rest:
+            self.addCleanup(takes.leave)
+            module.start(SimpleNamespace(cfg={}, settings=lambda: dict(live))).join(5)
+            rest.assert_called_once_with()
+            self.assertEqual(self.said_to_him("Stop, the other lamp.")["stop"], 0)
+            live["ears.talk_over"] = "1"
+            self.assertEqual(self.said_to_him("The lamp please.")["stop"], 1)
+            self.assertEqual(self.said_to_him("No, the other lamp.")["no"], 1)
             module.stop()
-            self.assertEqual(recordings.TOLD, [])
+            self.assertEqual(self.said_to_him("Nej, den anden.")["nej"], 0)
+
+    def test_a_recording_is_kept_whatever_becomes_of_it(self):
+        with mock.patch.object(recordings, "TOLD", [mock.Mock(side_effect=RuntimeError)]), self.assertLogs("diablo.recordings", "ERROR"):
+            self.assertIsNotNone(recordings.keep(clip_of((0.4, HIM)), "Stop."))
 
 
 class TestTeach(Store):
@@ -658,7 +704,19 @@ class TestTeach(Store):
         self.assertEqual((state["stage"], state["active"], state["word"]), ("done", False, "stops"), state["error"])
         self.assertEqual(said, [*(ask for _, ask in teach.ASKS), teach.LEARNED])
         self.assertEqual(takes.summary()["words"], {"stop": teach.TIMES, "no": teach.TIMES, "nej": 0})
-        self.assertEqual(sorted(path.name for path in self.folder.rglob("*")), ["his-words.npy", "his.npy", "words.npz"])
+        self.assertEqual(sorted(path.name for path in self.folder.rglob("*")), ["his-words.npy", "his.npy", "voice.onnx", "words.npz", "words.onnx"])
+
+    def test_a_voice_that_is_not_surely_his_teaches_nothing(self):
+        with mock.patch.object(takes, "is_his", side_effect=[True, True, False, False] * 8):
+            word = [(0.4, HIM), (0.5, 0)]
+            self.teach((0.5, 0), *word * teach.TIMES, (1.5, 0), *word * teach.TIMES, (1.5, 0))
+        self.assertEqual(sum(takes.summary()["words"].values()), 0)
+
+    def test_what_is_forgotten_during_the_step_stays_forgotten(self):
+        with mock.patch.object(teach.takes, "own_vad", LevelVAD), mock.patch.object(takes, "said_again", side_effect=lambda *args: takes.forget() or [(self.said(), 0.4)] * 4):
+            word = [(0.4, HIM), (0.5, 0)]
+            self.teach((0.5, 0), *word * teach.TIMES, (1.5, 0), *word * teach.TIMES, (1.5, 0))
+        self.assertEqual(sum(takes.summary()["words"].values()), 0)
 
     def test_somebody_else_saying_them_teaches_nothing(self):
         state, said = self.teach((0.5, 0), *[(0.4, THEM), (0.5, 0)] * (2 * teach.TIMES + 2), (1.5, 0))
@@ -716,12 +774,18 @@ class TestVoice(unittest.TestCase):
         prints = [np.array([1.0, 0.1 * (n % 3 - 1), 0.0]) for n in range(20)] + [np.array([0.0, 0.0, 1.0])]
         with mock.patch.object(voiceprint, "RATE", 5), mock.patch.object(voiceprint, "embed", side_effect=lambda clip, name: clip if name == "voice" else clip[::-1]):
             self.assertEqual(voiceprint.enrol(prints[:5]), 0)
-            self.assertEqual(len(voiceprint.missing()), 2)
+            self.assertEqual(voiceprint.missing(), [])
+            voiceprint.model("voice").touch()
+            self.assertEqual(voiceprint.missing(), ["voice"])
+            voiceprint.model("words").touch()
+            self.assertEqual(voiceprint.missing(), ["voice", "words"])
+            self.assertFalse(voiceprint.ready())
             self.assertEqual(voiceprint.enrol(prints), 21)
             self.assertEqual(voiceprint.missing(), [])
             self.assertGreater(float(voiceprint.his()[0]), 0.99)
             self.assertGreater(float(voiceprint.his("words")[2]), 0.99)
-            self.assertEqual(sorted(path.name for path in voiceprint.FOLDER.iterdir()), ["his-words.npy", "his.npy"])
+            self.assertTrue(voiceprint.ready())
+            self.assertEqual(sorted(path.name for path in voiceprint.FOLDER.glob("his*")), ["his-words.npy", "his.npy"])
             kept = voiceprint.print_file().read_bytes()
             voiceprint.print_file("words").unlink()
             self.assertEqual(voiceprint.enrol([np.array([0.0, 1.0, 0.5])] * 12, voiceprint.missing()), 12)

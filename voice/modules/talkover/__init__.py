@@ -4,32 +4,30 @@ from ...need import file
 
 ID = "talkover"
 TITLE = "Talking over him"
-NEEDS = tuple(file(f"~/.local/share/diablo/talkover/{model}.onnx", "deploy/talkover-install.sh run on this box") for model in ("voice", "words"))
+NEEDS = (file("~/.local/share/diablo/talkover/voice.onnx", "deploy/talkover-install.sh run on this box"),)
 
 
 def start(ctx):
-    """Makes the owner's prints when there are none yet, then learns how he says "stop" and "no" from the recordings kept
-    since the last time, on a thread of its own. From here on every new recording is learned from as it is kept."""
+    """Makes the owner's prints when there are none yet, then learns how he says "stop" and "no" from the lines he says to
+    him, those kept since the last time first, on a thread of its own and only while the switch is on. With it off no
+    voice model stays in memory."""
     import threading
 
-    from ... import recordings
     from . import takes, voice
 
     def run():
         if voice.missing():
             voice.enrol_soon()
-        takes.catch_up_soon()
+        takes.follow(ctx.settings)
+        if not takes.following():
+            voice.rest()
 
-    if takes.heard not in recordings.TOLD:
-        recordings.TOLD.append(takes.heard)
     thread = threading.Thread(target=run, name="talk-over-print", daemon=True)
     thread.start()
     return thread
 
 
 def stop():
-    from ... import recordings
     from . import takes
 
-    if takes.heard in recordings.TOLD:
-        recordings.TOLD.remove(takes.heard)
+    takes.leave()

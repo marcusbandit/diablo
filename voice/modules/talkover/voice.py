@@ -99,8 +99,19 @@ def mean(prints):
 
 
 def missing():
-    """The models the owner has no print of yet."""
-    return [name for name in MODELS if not print_file(name).exists()]
+    """The models that are here and the owner has no print of yet."""
+    return [name for name in MODELS if model(name).exists() and not print_file(name).exists()]
+
+
+def ready():
+    """Whether a word alone can be told by all of the models."""
+    return all(model(name).exists() and print_file(name).exists() for name in MODELS)
+
+
+def rest():
+    """Lets go of the models, which are read again when they are next asked."""
+    with _lock:
+        _session.cache_clear()
 
 
 def enrol(clips=None, names=MODELS):
