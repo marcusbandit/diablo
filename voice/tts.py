@@ -16,7 +16,7 @@ import httpx
 
 from . import captions, clips, growing, hubclient, interrupt, jevfast, kokoro, mouth, ownsound, platform, playback, spoken, tls
 from . import state as vstate
-from hub import cues, feelings, fishaudio, personas, pronunciation, saying, slots, speechjoin, voices
+from hub import cues, feelings, fishaudio, personas, pronunciation, saying, sentences, slots, speechjoin, voices
 
 log = logging.getLogger("diablo.tts")
 
@@ -296,12 +296,16 @@ class Speaker:
             return self._held() not in front
         return self.reading != "whole" and any(skipped(name) for name in front)
 
+    @staticmethod
+    def _named(spec):
+        voice = str(spec.get("id") or "").strip()
+        return {"fish.voice_id": voice, **({"fish.speed": str(spec["speed"])} if spec.get("speed") else {})} if voice else {}
+
     def use_voice(self, spec):
         persona = personas.valid(spec.get("persona"))
         voice = str(spec.get("id") or "").strip()
         if persona and voice:
-            self.voices[persona] = {"fish.voice_id": voice, **({"fish.speed": str(spec["speed"])}
-                                                                if spec.get("speed") else {})}
+            self.voices[persona] = self._named(spec)
             if spec.get("once"):
                 self._once.add(persona)
             else:
@@ -321,18 +325,36 @@ class Speaker:
         """He has spoken since the last line, so the next one needs no pause before it."""
         self._clear_at = 0.0
 
-    def _ready_key(self, line, cfg, named=None):
-        voiced = {**self.voiced(cfg), **(named or {})}
+    def _ready_key(self, line, cfg):
+        return self._key_of(line, self.voiced(cfg))
+
+    def _key_of(self, line, voiced):
         return self.persona, line, voiced.get("fish.voice_id"), voiced.get("tts_voice_id")
 
-    def make_ahead(self, line, cfg, named=None):
+    def make_ahead(self, line, cfg, spec=None):
         """Makes the audio of the first line of an answer that may never be said (voice/headstart.py): fetch_face()
-        finds it by its words, as it does the lines of keep_ready(). named, the voice the hub picked for it,
+        finds it by its words, as it does the lines of keep_ready(). spec, the voice the hub picked for it,
         is used without being taken as the persona's. Gives what let_go() takes."""
-        key = self._ready_key(line, cfg, named)
+        named = self._named(spec or {})
+        voiced = {**personas.voiced(cfg or {}, self.persona), **named}
+        key = self._key_of(line, voiced)
         made = self._make_ready(line, cfg, grows=True, named=named)
-        self._ready = {**self._ready, key: made}
+        made["ahead"] = str(line)
+        self._ready = {**{other: kept for other, kept in self._ready.items() if not kept.get("ahead")}, key: made}
+        self.prime()
         return key, made
+
+    def ready_start(self, words):
+        """[the line made ahead, the rest] when words begins with one of make_ahead()'s, or None: an answer that is
+        all in is said from that line on instead of being made anew in one piece."""
+        lines = [made["ahead"] for (who, *_), made in self._ready.items() if made.get("ahead") and who == self.persona]
+        for ahead in lines:
+            wanted, parts = sentences.key(ahead), sentences.split(words)
+            for count in range(1, len(parts) + 1):
+                if sentences.key(" ".join(str(part) for part in parts[:count])) == wanted:
+                    rest = parts[count:]
+                    return [ahead, *([cues.join(rest)] if rest else [])]
+        return None
 
     def let_go(self, ahead):
         """A line of make_ahead() is not going to be said."""
