@@ -949,7 +949,7 @@ that stand in the line he is saying are his own line heard back and count as not
 
 Whose voice it is: resemblyzer, which the wake check uses, needs over a second. This is CAM++ from 3D-Speaker (30 MB, ONNX, one
 thread, about 50 ms a look), against a print made on the box from the owner's dictations. `deploy/talkover-install.sh` fetches the
-one and makes the other. It is given the speech alone, with the silences cut out: the quiet round a word makes any voice less
+one, with a second model for a word alone, and makes the other. It is given the speech alone, with the silences cut out: the quiet round a word makes any voice less
 its own. At a bar that 0.3% of strangers' short words clear, 66% of the owner's do that way, and 49% with the silences in. The more he
 says the higher he comes out, and a voice much like his hardly does, so the bar rises from 0.40 to 0.50 in the first second and a half
 (`BARS`). Heard through the whole path, canceller and all, 88% of the owner's clips get over it in the first dip, 76% with music in the
@@ -960,10 +960,24 @@ like him, so a dip is cut at every pause of 0.2 s, and longer talk into pieces o
 last piece has to sound like him, and what counts begins at the first pause after the last piece that does not. So somebody else's words
 are not judged together with his, but for a few tenths of a second when there is no pause at all between the two.
 
-One word on its own is the hard case. A stop and nothing else, with a pause after it, so needs only 0.28 (`STOP_BAR`), which 66% of
-181 short words of the owner clear and 0.3% of 1036 "stop", "no" and the like from strangers. One that did not is remembered for 6 s:
-said again, the two are judged together, and at half a second of speech 72% clear it, from 0.65 s on 88%. Only a bare stop is
-remembered like that. Somebody else's "no" within those 6 s can then be the second one, after a "stop" the owner did say.
+One word on its own is the hard case: a stop and nothing else, with a pause after it. A third of a second of voice says more about the
+word than about who said it, so `takes.py` takes the word out. The mean print of the "no" and "stop" of a thousand strangers is subtracted
+from what was heard and the mean print of strangers' talk from the owner's, and only then are the two compared. Two models do that, CAM++
+and ERes2NetV2, and the mean of both has to reach 0.24 (`takes.BAR`), which no more strangers do than under the one bar of 0.28 that was here before.
+A word that did not is remembered for 6 s: said again, the two are judged together too. Only a bare stop is remembered like that. Somebody
+else's "no" within those 6 s can then be the second one, after a "stop" the owner did say.
+
+**How he says it** is learned word by word: "stop", "no" and "nej". From three takes of a word on (`FEWEST`), their mean counts for a
+quarter of the score of that word, and the newest 20 count. The takes come from two places:
+
+- **What he says anyway.** A recording the ears keep, a line he said to Diablo or a dictation, that opens with one of the words before a pause
+  gives a take when the talk after it is surely his. The ears record nothing for this and keep nothing longer: they go through what is there
+  at a start and then hear each new one as it is kept.
+- **A step of a minute.** Start, beside Teach him under Your voice, asks him to say "stop" and then "no" eight times each. It
+  runs as the setup does, but writes down no sound at all.
+
+A take is 704 numbers in `~/.local/share/diablo/talkover/words.npz`, readable by him alone, never the sound, and never leaves the box. Your voice shows
+how many he has of each word, and Forget drops them all; nothing said before that moment is learned again. `GET /v1/ears` carries the counts as `stops`.
 
 - **After a reply** the window stays open past its 4 s, up to 2.6 s more, while he is talking, and a small pause does not close it.
 - **On its guard.** Once somebody else goes on talking although he went quiet, or two dips came to nothing, he keeps talking until a
@@ -1130,6 +1144,8 @@ control panel, `voice/ears_api.py`:
 |---|---|
 | `GET /v1/ears` | state, model numbers, live levels, last wakes, wakes kept since the last learning, the session |
 | `POST /v1/ears/train` | `{"fresh", "retrain"}` starts a session; during a turn it starts once he has finished his reply |
+| `POST /v1/ears/train` with `{"word": "stops"}` | starts the step that learns how he says "stop" and "no" |
+| `POST /v1/ears/stops/forget` | forgets how he says them |
 | `POST /v1/ears/train/done` | ends the name step and keeps every name it heard |
 | `POST /v1/ears/train/stop` | stops it, or the start still waiting, takes kept |
 | `POST /v1/ears/listen` | `{"on"}` turns listening for the name on or off |
