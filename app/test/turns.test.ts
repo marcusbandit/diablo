@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { memoryDisk, memorySecrets, type Disk } from "../src/engine/disk";
 import { Engine, MAIN } from "../src/engine/engine";
-import { LiveReplies, steady, workOf } from "../src/engine/turns";
+import { LiveReplies, workOf } from "../src/engine/turns";
 import type { HubEvent, LiveTurn } from "../src/engine/wire";
 import { FakeHub, until } from "./fakehub";
 
@@ -70,15 +70,6 @@ describe("the words of a running reply", () => {
     store.apply(text(2, 0, "Half", { turn: "t2" }), 1);
     store.apply(turn(3, { state: "failed", turn: "t2" }), 1);
     expect(store.list()).toEqual([]);
-  });
-
-  test("a table shows once it is one", () => {
-    const table = "Free:\n| A | B |\n| --- | --- |\n| one | two |\n| three | four |\n\nDone.";
-    for (let end = 0; end <= table.length; end++) {
-      const seen = steady(table.slice(0, end));
-      if (seen.includes("| A")) expect(seen).toContain("| --- | --- |");
-    }
-    expect(steady(table)).toBe(table);
   });
 
   test("what he wrote stands between the steps", () => {

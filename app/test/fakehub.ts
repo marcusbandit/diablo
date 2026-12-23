@@ -1614,6 +1614,23 @@ export function seedLong(hub: FakeHub) {
   hub.say("I'll remind you on Friday at three.", "diablo", "assistant");
 }
 
+const HISTORY = [
+  "The shelf takes **three** oak boards, each 220 cm. Oil them twice and leave a day between.",
+  "## Tomorrow\n\n- 09.00 Dentist, *Example Street 12*\n- 11.30 Lunch with Alex Example\n- 15.00 Pick up the boards\n\nThe rest of the day is free.",
+  "| Part | Price |\n|---|---|\n| Oak board | 310 kr |\n| Brackets | 96 kr |\n\nThat is 406 kr in all.",
+  "Done, sir.",
+  "It rains until noon, then clears. Take the bicycle after lunch, and the coat before it.\n\nThe wind turns west in the evening.",
+];
+
+export function seedHistory(hub: FakeHub, turns: number) {
+  for (let i = 1; i <= turns; i++) {
+    hub.say(`Question ${i}, and a few words more about it`, "diablo", "user");
+    hub.say(HISTORY[i % HISTORY.length], "diablo", "assistant");
+  }
+}
+
+export const LONG_REPLY = HISTORY.slice(0, 3).concat(HISTORY[4], HISTORY[1], HISTORY[0], HISTORY[4], HISTORY[2], HISTORY[4], HISTORY[0], HISTORY[4]).join("\n\n");
+
 /** An invented two leg booking, the outbound cancelled with the airline's options, as emit_object kind flight sends it. */
 export function flightBlock(): Record<string, unknown> {
   return {

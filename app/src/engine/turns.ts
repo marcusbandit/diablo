@@ -141,10 +141,6 @@ export class LiveReplies {
   }
 }
 
-const TABLE_BEGUN = /(^|\n)\|[^\n]*(\n\|?[-:| ]*(\n[| ]*)?)?$/;
-
-export const steady = (text: string): string => text.replace(TABLE_BEGUN, "");
-
 export type Work = { note: string } | TurnStep;
 
 export function workOf(steps: TurnStep[], notes: TurnNote[]): Work[] {
