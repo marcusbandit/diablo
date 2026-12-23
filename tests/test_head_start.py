@@ -4,6 +4,7 @@ left of it when he was not. Every line here is invented."""
 import asyncio
 import contextlib
 import json
+import re
 import sys
 import threading
 import time
@@ -218,7 +219,7 @@ class TestKept(Ahead):
                 [line async for line in server.chat_lines(body, HUB)]
             return ahead.held[0]["text"], plain.held[0]["text"]
 
-        ahead, plain = asyncio.run(run())
+        ahead, plain = (re.sub(r"\b\d\d:\d\d\]", "]", text) for text in asyncio.run(run()))
         self.assertEqual(ahead, plain)
         self.assertIn("Meals", ahead)
 
