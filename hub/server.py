@@ -1213,14 +1213,16 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     live = liveturns.Live(section["id"], source, body.client_id, user_id, persona, quiet=joins is not None, line=watched,
                           joins=watched is not None and not his_line and question is None and brains.backend() == "claude")
 
+    heard_aloud = said_aloud(body, source)
+
     async def on_step(label):
         live.step(label)
-        if on_work is not None and source == "voice":
+        if on_work is not None and heard_aloud:
             await on_work(label)
 
     said = questions.answer_line(answering) if answering is not None else text
-    early = on_say if source == "voice" else None
-    beat = on_brain if source == "voice" else None
+    early = on_say if heard_aloud else None
+    beat = on_brain if heard_aloud else None
     hint = (answering.get("threads") or None) if answering is not None else None
     unsaid = None
     if his_line and on_cover is not None and body.unsaid is not None:
@@ -1354,7 +1356,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     asked = [o for o in turn.objects if isinstance(o, dict) and o.get("kind") == "question"]
     if asked and source == "voice":
         out["say"] = questions.spoken_text(asked[-1])
-    if source == "voice":
+    if heard_aloud:
         try:
             voice = await asyncio.to_thread(parts.ask, "reply voice", persona, user_id, True)
             if voice:
@@ -2608,10 +2610,10 @@ def chat_ready(_: dict = Depends(require_token)):
 
 @app.post("/v1/voice/timing")
 def voice_timing_in(body: VoiceTimingIn, caller: dict = Depends(require_token)):
-    """A finished spoken turn's timeline from the ears: its stages go to the hub's log as one
+    """A finished spoken turn's timeline from the ears, or from a phone with kind "phone": its stages go to the hub's log as one
     JSON object and into the window GET /v1/voice/timing reads (hub/voicetimes.py)."""
-    if not caller.get("master"):
-        raise HTTPException(status_code=403, detail="only the hub token may report voice timings")
+    if not caller.get("master") and (body.kind != voicetimes.PHONE or not caller.get("device")):
+        raise HTTPException(status_code=403, detail="only the hub token may report the desk's voice timings")
     row = voicetimes.record(body.model_dump())
     return {"ok": row is not None, "stages": (row or {}).get("stages") or {}}
 
@@ -2619,8 +2621,9 @@ def voice_timing_in(body: VoiceTimingIn, caller: dict = Depends(require_token)):
 @app.get("/v1/voice/timing")
 def voice_timing(last: int = voicetimes.SUMMARY_TURNS, _: dict = Depends(require_token)):
     """The last spoken turns' stages, with the median and 90th percentile of each, over every
-    turn and over the conversational ones that ran no tool."""
-    return voicetimes.report(min(max(last, 1), voicetimes.KEEP))
+    turn and over the conversational ones that ran no tool, for the desk and the phone apart, and what came of the turns
+    begun ahead (hub/headstart.py)."""
+    return {**voicetimes.report(min(max(last, 1), voicetimes.KEEP)), "headstart": headstart.report()}
 
 
 @app.post("/v1/voice/cut")

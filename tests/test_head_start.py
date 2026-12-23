@@ -266,6 +266,37 @@ class TestKept(Ahead):
         self.assertEqual(asyncio.run(run())[-1]["done"]["reply"], REPLY)
 
 
+class TestAPhone(Ahead):
+    def test_a_line_said_into_a_phone_is_answered_sentence_by_sentence(self):
+        reply = "It is ninety metres tall. It was built in three years. A lift goes to the top."
+
+        async def run(**body):
+            with self.claude(FakeClaude(reply=reply)):
+                body = server.ChatIn(text=LINE, source="phone", client_id=f"p{len(db.get_messages(9))}", stream=True, **body)
+                return [json.loads(line) async for line in server.chat_lines(body, {"device": {"id": 3, "name": "pocket", "kind": "phone"}})]
+
+        spoken = asyncio.run(run(input="voice"))
+        self.assertEqual(" ".join(said(spoken)), reply)
+        self.assertEqual([next(iter(line)) for line in spoken], ["persona", "brain", "say", "say", "say", "done"])
+        self.assertEqual((spoken[-1]["done"]["reply"], spoken[-1]["done"]["rest"]), (reply, ""))
+        brains._sessions.clear()
+        typed = asyncio.run(run(input="typed"))
+        self.assertEqual(said(typed), [])
+        self.assertNotIn("rest", typed[-1]["done"])
+
+    def test_it_gets_a_head_start_too(self):
+        async def run():
+            with self.claude(FakeClaude()):
+                async with self.begun(source="phone", input="voice", unsaid=None) as (got, task):
+                    await self.until(lambda: said(got))
+                    self.assertEqual((db.get_messages(10), self.seen), ([], []))
+                    self.assertEqual(await self.settle(True), "kept")
+            return got
+
+        got = asyncio.run(run())
+        self.assertEqual((said(got), got[-1]["done"]["reply"]), ([REPLY], REPLY))
+
+
 class TestDropped(Ahead):
     def drop(self, cli_of, when, how, **body):
         async def run():

@@ -189,6 +189,8 @@ reference, `".file:name"` in the same folder:
   - `turn note`, `(asked)`: a line for the brain on how things stand, as a `Note` with its place among the others
     (hub/turnnotes.py). `news`, `()`: what he has not heard yet, as the line, a function that is told whether that
     turn answered him, and where the line's words are from when somebody else wrote them, as `brings` says it.
+  - `awaits his line`, `(line)`: whether something of the part may take this line before the brain does, a hisline.Line. It is asked before
+    he is known to be done, so it only looks (hub/headstart.py).
   - `tour`, `(conv, text)`: a note that turns the line into a tour of what the hub can do.
   - `written beside`, `(given, withdrawn)`: what a line written beside something he has open is about: the `link` its
     message keeps, the `note` for the brain, `closed` in its place on a desk that is shut, the `persona` whose it is, and the
@@ -341,6 +343,8 @@ reference, `".file:name"` in the same folder:
   lets a turn from the desk run it while the screen is locked, and `loaded` is 0 unless every
   session needs it from the start. Each has to be said. `private` and `locked` may be a function of
   the arguments.
+- `looks` marks a tool that only reads what is there: no picture taken, no card shown, nothing kept, sent or marked as seen.
+  Such a call may run before he is known to be done (docs/api.md, Head start), so one in doubt is left without it.
 - `does` is what a call of it does, and with that whether he is asked first (hub/gate.py). Each tool says it, or
   tests/test_gate.py fails. It may be a function of the arguments.
 

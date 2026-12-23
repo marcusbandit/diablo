@@ -695,11 +695,11 @@ class ClaudeSession:
                 await asyncio.wait({running}, timeout=patience)
             turn = running.result() if running.done() and not running.cancelled() else Turn()
             if self.mine != mine or not self.taken:
-                return turn.tokens, self.mine == mine
+                return turn.tokens or self.tokens, self.mine == mine
             if self.alive():
                 gone = await self.control({"subtype": "rewind_conversation", "target_message_uuid": mine})
                 if gone.get("rewound"):
-                    return turn.tokens, True
+                    return turn.tokens or self.tokens, True
         except Exception as error:
             logger.warning("%s: could not take a line back (%s)", self.key, error)
             self.kill()
@@ -707,7 +707,7 @@ class ClaudeSession:
         finally:
             self.withdrawn = False
         self.forget()
-        return turn.tokens, False
+        return turn.tokens or self.tokens, False
 
     def forget(self):
         """The line stays in the session, so the next one says what it was."""

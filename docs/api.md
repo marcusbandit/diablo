@@ -71,7 +71,8 @@ are never held back or squeezed.
 
 ## Health
 
-`GET /v1/health` needs no token, may be read by a page of any origin and answers `{"ok", "role", "stt", "revision"}`. `revision` is the short commit in hub/REVISION, and, where `stt` names the speech to
+`GET /v1/health` needs no token, may be read by a page of any origin and answers `{"ok", "role", "stt", "revision", "tentative"}`. `tentative` says this hub takes a head start (Talking,
+below). `revision` is the short commit in hub/REVISION, and, where `stt` names the speech to
 text backend that takes the next voice note (`local`, `cloud`, or empty when none is set up).
 `GET /v1/stt?wait=false` with a token gives the detail:
 `{"order", "active", "backends": [{"name", "model", "healthy", "checked"}], "last": {"backend", "at"}}`.
@@ -192,17 +193,20 @@ called spoken: in `/v1/history` the `spoken` of a reply is true for that alone, 
 "personas", "face"}]}` (docs/voice.md, Expression cues).
 
 Each spoken turn's timing goes to the hub once it is over. The ears send `POST /v1/voice/timing`
-with the turn's points on their clock and the `timing` the hub's reply carried, never its words; the
-hub token only. hub/voicetimes.py turns that into stages in ms from the end of his speech
-(`transcript`, `hub_in`, `intro` when the intro line left the hub, `first_token` with thinking
+with the turn's points on their clock and the `timing` the hub's reply carried, never its words, with the
+hub token. A paired phone sends its own turns with `"kind": "phone"` and the points `speech_end`, `turn_end`, `text`,
+`hub_sent`, `first_sentence`, `tts_ready`, `first_audio` and `end`. hub/voicetimes.py turns that into stages in ms from the end of his speech
+(`turn_end` when he was taken to be done, `transcript`, `hub_in`, `intro` when the intro line left the hub, `first_token` with thinking
 counted, `first_text`, `first_sentence`, `tts_audio`, `playback` for the first word he hears, and
 `beat` when the cached acknowledgement played), logs it as one `voice turn {...}`
 JSON line in the hub's journal and keeps it in `~/.local/state/diablo/voice-turns.jsonl`.
-`GET /v1/voice/timing?last=20` gives those turns with the median and p90 of every stage, over all of
-them and over the conversational ones that ran no tool; `diablo-ears timings --hub` prints the same.
-The hub's own split rides in the reply's `timing`: `guarded_ms`, `picked_ms`, `locked_ms`,
-`context_ms`, `warmed_ms`, `sent_ms`, `first_token_ms`, `first_text_token_ms` and `said_ms`, all from
-the moment the request arrived.
+`GET /v1/voice/timing?last=20` gives the desk's turns with the median and p90 of every stage, over all of
+them and over the conversational ones that ran no tool; `diablo-ears timings --hub` prints the same. `devices` has the
+same report for `desk` and for `phone`, and `headstart` what came of the turns begun ahead since the hub started.
+The hub's own split rides in the reply's `timing`: `asked_ms` (Jev answered), `guarded_ms`, `picked_ms`, `noted_ms` (the notes and
+news are in), `locked_ms`, `context_ms`, `warmed_ms`, `sent_ms`, `first_token_ms`, `first_text_token_ms` and `said_ms`, all from
+the moment the request arrived. A turn begun ahead counts from the moment its words first came and has `settled_ms`
+beside them. A stage it reached before the end of his speech counts as 0 in the report.
 
 ## Two personas
 
@@ -327,6 +331,45 @@ same id never runs twice. `objects` are blocks, the same kinds a panel uses. `vi
 bubbles beside the orb draw under the reply (hub/visuals.py): the pictures its text points at, a
 Markdown image, a picture's path or an http(s) address of one, as `{"kind": "image", "path" | "url",
 "caption"}`, then its objects, a picture object as `{"kind": "image", "file" | "url" | "path", "caption"}`.
+
+With `"stream": true` the answer comes as ndjson lines: `{"persona", "voice"}`, `{"brain", "beat", "intro_s"}`,
+`{"step"}` for each tool, `{"say"}` for each sentence of the answer as it is written, with `"intro": true` on the intro line, and
+`{"done": <the reply>}` or `{"error"}` last. A line said out loud gets the `say`, `brain` and `step` lines, at the desk (source
+`voice`) and on a phone (source `phone` with `"input": "voice"`, or with a `persona`); a typed one gets `persona` and `done`. The
+answer is said from its third sentence on, or from about 200 characters, since words before a tool call never are more than that
+and are not for him to hear; a shorter one is said when it ends. `voice.say_early` off waits for the end every time.
+In `done`, `spoken_first` and `rest` say what of the reply no `say` line carried.
+
+`POST /v1/chat/ready` says that a client began to listen to him. The hub then makes ready what his line will need, which is the way
+to Jev, the look at the desk's lock and a warm session (hub/readiness.py). The ears' reports and `POST /v1/stt/warm` do the same.
+
+### Head start
+
+A client that hears a short quiet may send the words it has before it knows that he is done, with `"tentative": true`
+beside `stream` and a `client_id`, when `GET /v1/health` says `"tentative": true` (hub/headstart.py). The lines come as usual. The client
+may have their sound made, and shows and plays nothing of them until it has settled:
+
+`POST /v1/chat/settle {"client_id", "keep", "text", "speech_end_ms_ago"}` answers `{"state"}`:
+
+- `kept`, for `keep` true: it is an ordinary turn from here on, and the stream goes on to its `done`.
+- `dropped`, for `keep` false: the turn is stopped and nothing is left of it. The stream ends with `{"dropped": true}`.
+- `gone`: there is no such turn, or `text`, the words he said in the end, are others than it was begun with. Punctuation and
+  capitals do not count. The client sends the line the ordinary way.
+
+Only the client that sent the line settles it. Without a settle within 20 s, when the connection closes before it, or when another line
+of his comes first, the turn is dropped.
+
+Until it is kept, nothing it does can be seen: no message is stored, no event goes out, and no order is carried
+out. A tool that only looks something up runs at once, under the limits of the turn; every other one waits. The hub reads a line ahead
+and lets no model begin when the line may be for something else: a plain order, an open question, a reminder that waits for a
+word, practice, an interview, a busy conversation, a locked desk, a line with a file, a reply or an edit. It is then answered as usual after
+the settle, with what was read of it already there.
+
+A dropped start costs the model's reading of the conversation, from the cache, and what it wrote until then. `headstart.enabled`
+(`on`) switches it off. `headstart.dropped_per_hour` (20) is how many may be dropped in an hour before the hub only reads ahead, and
+`headstart.limit_share` (80) the percent of a plan window past which no model begins ahead.
+
+### More on a turn
 
 An app turn may add `"where": ["Workout", "Logging Pull-ups", "3 × 6 at +5 kg", "In the Weight field"]`,
 the page he is on and what is open on it, at most 6 parts of 80 characters. The brain gets it as one

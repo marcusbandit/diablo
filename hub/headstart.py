@@ -266,6 +266,7 @@ class Start:
             notes.append(self.known.news.text)
         self._mark("noted")
         picked = threads.guess(opened, read.answer) if opened is not None else None
+        self._mark("picked")
         why = held_back()
         if why:
             raise Halt(why)

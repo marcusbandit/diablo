@@ -530,8 +530,8 @@ With only one of them in use none of this applies, and nothing waits longer than
 
 ## He speaks as he writes
 
-Claude's text reaches the hub token by token, and every sentence comes to the ears as its own
-`{"say"}` line the moment it ends (docs/api.md, Talking). A first line that arrives while the ears
+Claude's text reaches the hub token by token. Once a message is plainly the answer, from its third sentence on, or at its end when it is shorter,
+every sentence comes to the ears as its own `{"say"}` line the moment it ends (docs/api.md, Talking). A first line that arrives while the ears
 still wait on a quick answer is said after 0.15 s instead of after the whole 1.5 s wait, and without
 the thinking chime, since his voice says enough. The ears speak the lines as one reply: each is
 fetched from Cartesia while the one before plays, one line ahead and no more, so a cut wastes at
@@ -558,7 +558,8 @@ the call he already gets for the line, so it costs no call of its own; only a li
 included, and comes down the stream as `{"say": ..., "intro": true}`, so the ears say it like any first
 line. The stream's `{"brain": "claude", "intro_s": ...}` tells the ears it is on its way, and a turn
 alone then waits that long for it before it goes to the background, so the thinking chime never cuts in
-ahead of it. After the intro he hears nothing until the main brain's final message: its words before
+ahead of it. After the intro he hears nothing until the main brain's final message, which is taken for the final one from its third
+sentence on or when it ends (`voice.say_early`): its words before
 and between tool calls are never said, so the next thing he hears is the outcome, a question for him or
 what went wrong. The main brain gets the intro's exact words in its bracket, goes on from them, never
 acknowledges again, and puts it right in a few words when the line misread him.

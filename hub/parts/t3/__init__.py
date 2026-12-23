@@ -15,6 +15,7 @@ PART = Part(
     packs=PACKS,
     hooks={
         "session servers": ".t3link:mcp_servers",
+        "awaits his line": ".said:awaits",
         "servers looked at": ".t3link:look_again",
         "keep warm": ".t3link:refresh_tools",
         "session watcher": ".autowatch:Watcher",
