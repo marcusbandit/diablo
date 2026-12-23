@@ -66,7 +66,7 @@ gives these per component as `lacks`, `{tool: [what it lacks]}`, and `python -m 
 | mailcodes | Codes from mail | mail | the fast code loop: login codes told within seconds, once (docs/mail.md, Codes) |
 | parcels | Parcels | mail | panel parcels and its tools |
 | standby | Standby hub | `DIABLO_STANDBY_URL`, or a `[standby]` table on the standby | the standby mirror (docs/standby.md) |
-| camera | Room camera | `DIABLO_CAMERA_URL`, or `DIABLO_STANDBY_URL` when it hangs on the standby's box | tool room_camera |
+| camera | Room camera | `DIABLO_CAMERA_URL`, or `DIABLO_STANDBY_URL` when it hangs on the standby's box | tools room_camera, room_guard |
 | phone | His phone | a phone whose Diablo app has checked in | panel phone and its tools; tool phone_status; pack phone; bedtime and wake-up |
 | health | Health from the phone and watch | phone | panel health and its tools; meals from Health Connect |
 | food | Food delivery | `DIABLO_DELIVERY_AT`, or phone | panel food and its tools |

@@ -9,4 +9,4 @@ PHONE = """; phone_command makes the phone act: navigation, routes with stops, a
 
 def pack(on):
     return ("- His phone: phone_trip for the Google Maps trip that runs" + (", desk_call for a call that rings or runs at his desk" if on("desktop") else "")
-            + (", room_camera to turn the camera in his room off or on" if on("camera") else "") + PHONE)
+            + (", room_camera to turn the camera in his room off or on and room_guard the guard that locks the desktop when somebody comes in" if on("camera") else "") + PHONE)

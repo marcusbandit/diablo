@@ -161,6 +161,12 @@ class Models:
 
 def decode(jpeg, input=INPUT):
     """The frame as RGB at the model's input size (width, height), letterboxed, and the frame's own size."""
+    tensor, box, size, _ = read(jpeg, input)
+    return tensor, box, size
+
+
+def read(jpeg, input=INPUT):
+    """What decode() gives, and how light the frame was, from 0 to 255."""
     from PIL import Image
 
     image = Image.open(io.BytesIO(jpeg))
@@ -171,8 +177,9 @@ def decode(jpeg, input=INPUT):
     image = image.convert("RGB")
     if image.size != fitted:
         image = image.resize(fitted, Image.BILINEAR)
+    light = float(np.asarray(image.convert("L")).mean())
     tensor, (_, px, py) = detector.letterbox(np.asarray(image), *input)
-    return tensor, (fitted[0] / size[0], px, py), size
+    return tensor, (fitted[0] / size[0], px, py), size, light
 
 
 class Objects:
@@ -230,7 +237,7 @@ def run(settings):
         seq, jpeg, arrived = got
         started = time.monotonic()
         try:
-            tensor, box, size = decode(jpeg, Models.size(models.pose))
+            tensor, box, size, light = read(jpeg, Models.size(models.pose))
         except Exception as error:
             log.warning("could not read a frame: %s", error)
             continue
@@ -252,6 +259,7 @@ def run(settings):
         result = {
             "t": round(time.time(), 3),
             "size": list(size),
+            "light": round(light, 1),
             "people": detector.rounded(people),
             "objects": detector.rounded(objects),
             "objects_age_s": round(done - objects_at, 2) if objects_at else None,

@@ -11,10 +11,14 @@ and shrinks them to the view size (DIABLO_CAMERA_ROTATE, DIABLO_CAMERA_VIEW). St
 """
 
 import collections
+import grp
 import ipaddress
 import json
 import logging
 import os
+import pwd
+import shlex
+import shutil
 import subprocess
 import threading
 import time
@@ -89,6 +93,25 @@ def ffmpeg_args(s):
     else:
         body = ["-vf", ",".join(filters), "-c:v", "mjpeg", "-q:v", str(s.quality)]
     return head + body + ["-fps_mode", "passthrough", "-enc_time_base", "1:1000000", "-f", "mpjpeg", "pipe:1"]
+
+
+def in_group(args, device):
+    """The command as it is, or run in the device's own group when only that group opens the device.
+
+    A desktop session opens the camera through an ACL that logind hands to whoever sits at the box, and
+    it is gone at logout. The user may be in the device's group all the same, but a user manager started
+    before he was added does not know it until the next boot. newgrp takes the group from /etc/group.
+    """
+    if os.access(device, os.R_OK | os.W_OK) or not shutil.which("newgrp"):
+        return args
+    try:
+        group = grp.getgrgid(os.stat(device).st_gid)
+        name = pwd.getpwuid(os.getuid()).pw_name
+    except (OSError, KeyError):
+        return args
+    if name not in group.gr_mem:
+        return args
+    return ["newgrp", "-c", "exec " + shlex.join(args), group.gr_name]
 
 
 def controls_args(s):
@@ -364,7 +387,7 @@ class Camera:
         self._set("starting", self.detail if self.failures else "")
         self._controls()
         try:
-            proc = subprocess.Popen(ffmpeg_args(self.s), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            proc = subprocess.Popen(in_group(ffmpeg_args(self.s), self.s.device), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         except OSError as error:
             self._set("failed", f"ffmpeg did not start: {error}")
             return
@@ -401,7 +424,7 @@ class Camera:
         """The camera forgets its controls when it is plugged in again, so they are set on every start."""
         for args in controls_args(self.s):
             try:
-                done = subprocess.run(args, capture_output=True, text=True, timeout=5)
+                done = subprocess.run(in_group(args, self.s.device), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5)
             except (OSError, subprocess.TimeoutExpired) as error:
                 log.warning("camera control %s not set: %s", args[-1], error)
                 continue

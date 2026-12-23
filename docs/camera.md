@@ -84,8 +84,9 @@ deploy/camera-install.sh
 ```
 
 It copies `camera/` to `~/.local/share/diablo-camera`, installs and starts the user unit. Run it
-again after a change to `camera/`. The user needs the `video` group; a user manager started
-before the group was added does not have it until the next boot.
+again after a change to `camera/`. The user needs the `video` group. Someone logged in at the box opens the camera
+through the seat instead, and that ends at logout; from then on the service runs ffmpeg and v4l2-ctl through
+`newgrp`, since a user manager started before the group was added does not have it until the next boot.
 
 ## The detector
 
@@ -116,7 +117,7 @@ A detection, as `X-Vision` on the stream and from `/v1/camera/vision`:
 
 ```json
 {
-  "seq": 812, "t": 1765300000.123, "size": [960, 540], "fps": 7.9,
+  "seq": 812, "t": 1765300000.123, "size": [960, 540], "light": 61.8, "fps": 7.9,
   "people": [{"id": 3, "box": [0.41, 0.12, 0.63, 0.95], "score": 0.91,
               "keypoints": [[0.52, 0.18, 0.98], "...17 COCO keypoints, x, y, confidence"],
               "gestures": ["hand_up_right"]}],
@@ -127,7 +128,7 @@ A detection, as `X-Vision` on the stream and from `/v1/camera/vision`:
 }
 ```
 
-Coordinates are fractions of the picture. Keypoints follow COCO (nose, eyes, ears, shoulders,
+Coordinates are fractions of the picture. `light` is how light the frame was, from 0 to 255. Keypoints follow COCO (nose, eyes, ears, shoulders,
 elbows, wrists, hips, knees, ankles), left and right being the person's own. `ms.latency` is from
 the frame arriving to the result being posted.
 

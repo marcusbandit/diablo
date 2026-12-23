@@ -29,7 +29,7 @@ REAL_COMPONENTS = True
 FLEET = "hubbox hub t3; sparebox standby t3; deskbox desktop t3 wake=00:11:22:33:44:55; lapbox laptop t3; nasbox"
 REACHING = {"fleet_run", "fleet_fetch", "fleet_put", "fleet_where", "fleet_power", "wake_desktop", "t3_where",
             "watch_t3_thread", "start_task", "show_on_screen", "act_on_desktop", "hue_light", "mail_agent",
-            "room_camera", "people_show"}
+            "room_camera", "room_guard", "people_show"}
 TOKEN = "test-token"
 
 FRESH = """
