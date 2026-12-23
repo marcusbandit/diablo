@@ -604,6 +604,27 @@ class TestTakes(Store):
                 self.assertEqual(takes.summary()["words"]["no"], 1)
                 takes.forget()
 
+    def test_a_file_the_disk_does_not_give_is_left_alone(self):
+        takes.add("stop", [self.said() for _ in range(5)], time.time())
+        learned, own = takes._his("stop"), takes._his()
+        takes._print.cache_clear()
+        load = np.load
+        with mock.patch.object(takes.np, "load", side_effect=lambda path: load(path if path != takes.path() else self.folder)):
+            with self.assertLogs("diablo.talkover", "WARNING"):
+                self.assertIsNone(takes.summary())
+                np.testing.assert_array_equal(takes._his("stop"), own)
+        np.testing.assert_array_equal(takes._his("stop"), learned)
+        self.assertEqual(takes.summary()["words"]["stop"], 5)
+
+    def test_a_line_said_before_a_forget_and_written_down_after_it_is_not_learned(self):
+        clip = clip_of((0.3, 0), (0.4, HIM), (0.3, 0), (2.0, HIM))
+        with mock.patch.object(takes, "own_vad", LevelVAD), mock.patch.object(takes, "following", return_value=True), mock.patch.dict(takes._on, caught=True):
+            takes.forget()
+            takes.heard(clip, "Stop, the other lamp.").join(5)
+            recordings.keep(clip, "Stop, the other lamp.")
+            self.assertEqual(takes.catch_up(), 0)
+        self.assertEqual(takes.summary()["words"]["stop"], 0)
+
     def test_the_word_that_opens_a_recording_is_learned_when_the_rest_is_him(self):
         talk = (2.0, HIM)
         for text, parts, learned in (("Stop, the other lamp please.", ((0.3, 0), (0.4, HIM), (0.3, 0), talk), True),

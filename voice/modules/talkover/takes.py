@@ -45,6 +45,7 @@ SAME = 0.95
 TAKE_S = (0.13, 0.8)
 AFTER_S = 1.0
 HEARD_S = 6.0
+WRITTEN_S = 10.0
 STRANGERS = Path(__file__).with_name("strangers.npz")
 OPENS = re.compile(rf"\W*({'|'.join(WORDS)})\b", re.I)
 _lock = threading.RLock()
@@ -81,7 +82,7 @@ def _strangers():
 
 class Kept:
     """The takes on file: word, when and print of each, the moment of the last forget, and up to when the recordings
-    of each kind have been gone through."""
+    of each kind have been gone through. OSError when the file is there and the disk does not give it."""
 
     def __init__(self):
         self.word, self.at, self.prints = [], [], np.zeros((0, sum(SIZES)), dtype=np.float32)
@@ -93,7 +94,7 @@ class Kept:
                 self.upto = {kind: float(held[kind]) for kind in self.upto}
         except FileNotFoundError:
             pass
-        except (OSError, EOFError, ValueError, KeyError, zipfile.BadZipFile) as error:
+        except (EOFError, ValueError, KeyError, zipfile.BadZipFile) as error:
             log.warning("how he says stop and no could not be read, so it starts over from here: %s", error)
             self.clear()
             with contextlib.suppress(OSError):
@@ -146,16 +147,24 @@ def forget():
 
 
 def summary():
-    """What he has learned, for the page."""
-    with _lock:
-        kept = Kept()
+    """What he has learned, for the page, or None when it cannot be read just now."""
+    try:
+        with _lock:
+            kept = Kept()
+    except OSError as error:
+        log.warning("how he says stop and no could not be read: %s", error)
+        return None
     return {"fewest": FEWEST, "words": {word: kept.word.count(word) for word in WORDS}}
 
 
 def _his(word=None):
-    """What a word of his is held against, with his takes of it, or for None without any."""
+    """What a word of his is held against, with his takes of it, or for None without any, as when they cannot be read."""
     with _lock:
-        return _print(word)
+        try:
+            return _print(word)
+        except OSError as error:
+            log.warning("a word is judged without how he says it: %s", error)
+            return _print(None)
 
 
 @functools.cache
@@ -287,7 +296,7 @@ def heard(audio, text):
         return None
     if _on["caught"] and OPENS.match(str(text or "")) is None:
         return None
-    at = time.time() - len(audio) / voice.RATE
+    at = _began(time.time(), len(audio) / voice.RATE)
 
     def run():
         try:
@@ -303,11 +312,16 @@ def heard(audio, text):
     return thread
 
 
+def _began(kept, seconds):
+    """When a line was begun at the latest: it is kept once it is written down, which takes WRITTEN_S at most."""
+    return kept - seconds - WRITTEN_S
+
+
 def _turns(since):
     from ... import recordings, wake
 
     for row in recordings.listed(recordings.KEEP):
-        at = float(row.get("at") or 0) - float(row.get("seconds") or 0)
+        at = _began(float(row.get("at") or 0), float(row.get("seconds") or 0))
         if at > since:
             yield at, row.get("text"), lambda row=row: wake.read_wav(recordings.DIR / f"{row['id']}.wav")
 
