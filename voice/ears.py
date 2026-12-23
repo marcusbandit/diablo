@@ -39,7 +39,7 @@ from pathlib import Path
 import httpx
 import numpy as np
 
-from . import burst, captions, caught, chime, clips, commands, deskmode, duck, echo, tour, ears_api, endturn, feedback, floor, goeson, headstart, hubaway, hubclient, jevfast, kokoro, modules, mouth, ownsound, ownvoice, panel, phrases, platform, practice, presence, quick, recordings, speakers, stt, surroundings, timeline, tls, voiceid, wake, window
+from . import burst, captions, caught, chime, clips, commands, deskmode, duck, echo, tour, ears_api, endturn, feedback, floor, goeson, headstart, hubaway, hubclient, jevfast, kokoro, modules, mouth, ownsound, ownvoice, panel, phrases, platform, playback, practice, presence, quick, recordings, speakers, stt, surroundings, textonly, timeline, tls, voiceid, wake, window
 from . import spoken as kept
 from . import livewords, visuals, whole
 from . import state as vstate
@@ -1902,6 +1902,9 @@ def local_line(mic, settings, vad, text, tl, speaker=None, since=None, tap=None,
         tl.note(act=f"panel {panel_kind}", outcome=words[:80])
         feedback.done()
         return words
+    wanted = textonly.intent(text)
+    if wanted:
+        return speak_or_show(settings, wanted, tl)
     quick_answer = quick.answer(text, settings.get())
     if quick_answer is not None:
         words, card = quick_answer
@@ -2158,7 +2161,7 @@ def beat_for(speaker, cfg, tl):
 
     def beat():
         who = speaking_as(tl)
-        if speaker is None or not beat_on(cfg) or PENDING.size(who) > 1 or speaker.speaking or PENDING.floor.speaking \
+        if speaker is None or not beat_on(cfg) or not textonly.speaks(cfg) or PENDING.size(who) > 1 or speaker.speaking or PENDING.floor.speaking \
                 or vstate.is_muted():
             return ""
         cached = phrases.pick(personas.voiced(cfg, who), "beat")
@@ -2344,7 +2347,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
     tl.note(outcome=f"answered by {found.get('backend') or 'the hub'}")
     reply, say = question_said(found, reply)
     tl.asks = str(say or "")
-    long = not fits(spoken(reply, None))
+    long = textonly.speaks(cfg) and not fits(spoken(reply, None))
     if long:
         tl.note(unread=True)
     if long and not say:
@@ -2513,6 +2516,10 @@ class Settings:
         finally:
             self.at = time.monotonic()
             self._fetching.release()
+
+    def put(self, key, value):
+        """A setting the hub has just taken, known here before the next refresh."""
+        self.live = {**self.live, key: value}
 
     def get(self):
         """The first call waits for the hub; later ones never do, a stale copy refreshes
@@ -2741,7 +2748,7 @@ def dismiss(cfg, speaker, tl):
         tour.Screen(cfg).clear_marks()
     except Exception:
         log.exception("could not clear the marks")
-    cached = phrases.pick(personas.voiced(cfg, away[0]), "bye") if speaker is not None else None
+    cached = phrases.pick(personas.voiced(cfg, away[0]), "bye") if speaker is not None and textonly.speaks(cfg) else None
     if cached:
         said, wav = cached
         spoke(tl, said)
@@ -2962,6 +2969,8 @@ def follow_up(cfg):
         # More is on its way: the question is kept, so the window opens after that is said.
         return 0.0
     window = question_follow_s(cfg) if follow_up_s(cfg) else 0.0
+    if window and not textonly.speaks(cfg):
+        window += textonly.read_s(" ".join(line for _, line in REPLY_LINES))
     if window:
         address(who)
         hold_question(raw if question else "", who)
@@ -3280,7 +3289,7 @@ def head_starts(cfg, tl, seen, answer_to, speaker, bridge=None):
     def voice(item, persona, spec):
         line = cues.Line(item["say"], item.get("expressive"))
         words = spoken(line.strip(), None)
-        if speaker is None or not words or not speaks(cfg):
+        if speaker is None or not words or not textonly.speaks(cfg):
             return None
         who = personas.valid(persona) or personas.named(item.get("text") or "") or ADDRESSED["persona"]
         with speaker.speaking_for(who):
@@ -3309,14 +3318,15 @@ def for_the_hub(text, cfg, answer_to=None):
                 or tour.offered() or commands.loop_intent(text) or commands.wants_dictation(text) or CANCEL.match(text)
                 or modules.on("live") and livedesk.wanted(text, named=True)
                 or commands.typed_words(text) is not None or duck.wants_sound_up(text)
-                or commands.wants_animation(text) or panel.intent(text) or quick.may_answer(text)
+                or commands.wants_animation(text) or panel.intent(text) or textonly.intent(text) or quick.may_answer(text)
                 or commands.volume_target(text) is not None or commands.pressed_combo(text) is not None
                 or commands.tab_name(text) is not None or deskmode.is_action_order(text))
 
 
-def speaks(cfg):
-    """Whether his answers are said aloud on this desk (ears.speak), or only shown."""
-    return str((cfg or {}).get("ears.speak", "1")).strip().lower() not in ("0", "false", "off", "no")
+def voiced(cfg, tl, speaker=None):
+    """Whether this reply is made into sound. While ears.speak is off (voice/textonly.py) only what he asked to hear is."""
+    return textonly.speaks(cfg) or tl is not None and (tl.info.get("kind") == "practice" or tl.info.get("act") == "read it all") \
+        or getattr(speaker, "reading", False) in ("whole", "part")
 
 
 def only_stopped(tl, text, until):
@@ -3384,7 +3394,7 @@ def place_heard(cfg, tl, cut, first, speaker=None, handed=None, heard=None):
     if first and not stopped:
         return
     tl.info["aloud"] = aloud(tl, stopped) if handed or tl.info.get("spoken") else ""
-    over = tl.info["aloud"] == "all" if tl.info["aloud"] else not stopped and not tl.info.get("unread")
+    over = tl.info["aloud"] in ("all", "shown") if tl.info["aloud"] else not stopped and not tl.info.get("unread")
     place_report(cfg, tl, over=over, state=tl.info["aloud"])
 
 
@@ -3397,7 +3407,9 @@ def answers_him(tl, line):
 
 def aloud(tl, stopped):
     """How much of a reply he really heard: none, cut (stopped part way), short (summed up), part (some of it
-    was left to the chat, or no voice could say it) or all."""
+    was left to the chat, or no voice could say it), all, or shown when it was only to be read."""
+    if tl.info.get("text_only"):
+        return "shown"
     if not tl.info.get("played"):
         return "none"
     if stopped:
@@ -3412,7 +3424,7 @@ def same_heard(cfg, tl, other):
     if tl is None:
         return
     tl.info.update({key: other.info[key] for key in ("heard_words", "aloud", "unread") if key in other.info})
-    place_report(cfg, tl, over=tl.info.get("aloud") == "all", state=tl.info.get("aloud") or "")
+    place_report(cfg, tl, over=tl.info.get("aloud") in ("all", "shown"), state=tl.info.get("aloud") or "")
 
 
 def place_report(cfg, tl, over, state=""):
@@ -3432,6 +3444,8 @@ _spoke = {"any": False}
 
 def _say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
     _spoke["any"] = False
+    tl = tl or timeline.Timeline()
+    aloud_now = voiced(cfg, tl, speaker)
     if not isinstance(words, str):
         words = list(words) if isinstance(words, (list, tuple)) else words
         if isinstance(words, list):
@@ -3440,11 +3454,10 @@ def _say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
                 words = words[0] if words else ""
     elif len(words) > SPOKEN_CHARS:
         words = burst.lines_of(words)
-    else:
+    elif aloud_now:
         begun = getattr(speaker, "ready_start", lambda words: None)(words) if words else None
         if isinstance(begun, list) and begun:
             words = begun if len(begun) > 1 else begun[0]
-    tl = tl or timeline.Timeline()
     tl.drop_live()
     marks = ("ack_ready", "ack_spoken") if first else ("tts_ready", "spoken")
     shows = not tl.info.get("act", "").startswith("quick")
@@ -3455,11 +3468,11 @@ def _say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
         spoke(tl, words)
         if not first:
             tl.note(reply=words[:300])
-        if shows and on_card(tl, words):
+        if shows and (not aloud_now or on_card(tl, words)):
             about = {"message": tl.info["message"]} if tl.info.get("message") else {}
-            presence.show_reply(words, voiced=True, persona=speaking_as(tl), turn=tl.info.get("client_id"), **about)
+            presence.show_reply(words, voiced=aloud_now, persona=speaking_as(tl), turn=tl.info.get("client_id"), **about)
     else:
-        words = told(words, tl, first, shows, REPLY_GEN["n"])
+        words = told(words, tl, first, shows, REPLY_GEN["n"], aloud_now)
     after = "listening" if STICKY.get("loop") else "asleep"
 
     def heard():
@@ -3472,6 +3485,8 @@ def _say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
             if _last_state == "speaking" and not MORE["on"]:
                 _set_state(after)
 
+    if not aloud_now:
+        return only_show(mic, words, cfg, detector, tap, tl, after)
     if LIVE is not None:
         LIVE.set_state("speaking")
     try:
@@ -3489,6 +3504,26 @@ def _say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
         with _state_lock:
             if LIVE is not None and _last_state != "speaking":
                 LIVE.set_state(_last_state or "asleep")
+
+
+def only_show(mic, words, cfg, detector, tap, tl, after):
+    """The reply is on its card, or on its way there, and stays silent (voice/textonly.py). True when he said a name
+    before the last line was in."""
+    page, lines = textonly.Page(), [words] if isinstance(words, str) else words
+    tl.note(text_only=True)
+
+    def shown():
+        _spoke["any"] = True
+
+    try:
+        if detector is None:
+            page.say_stream(lines, cfg, on_heard=shown, on_ready=lambda: tl.mark("shown"))
+            return False
+        return speak_until_named(mic, page, lines, cfg, detector, tap, tl, ("shown", "spoken"), on_heard=shown)
+    finally:
+        with _state_lock:
+            if _last_state in ("thinking", "speaking") and not MORE["on"]:
+                _set_state(after)
 
 
 LAST_LINE = {"text": "", "who": None}
@@ -3520,7 +3555,7 @@ def spoke(tl, line, gen=None):
         tl.info.setdefault("spoken", []).append(str(line)[:1000])
 
 
-def told(lines, tl, first, shows, gen=None):
+def told(lines, tl, first, shows, gen=None, voiced=True):
     """Hands the lines on as they come, logging each and growing the reply card with them. When
     the other persona takes over mid answer, her lines start a card of their own."""
     said, card, who = [], None, None
@@ -3533,12 +3568,26 @@ def told(lines, tl, first, shows, gen=None):
         shown.append(line)
         spoke(tl, line, gen)
         log.info("%s: %s", "first" if first else "reply", line[:200])
-        if shows and (card is not None or on_card(tl, " ".join(shown))):
-            card = presence.show_reply(" ".join(shown), card_id=card, voiced=True, persona=who,
+        if shows and (card is not None or not voiced or on_card(tl, " ".join(shown))):
+            card = presence.show_reply(" ".join(shown), card_id=card, voiced=voiced, persona=who,
                                        turn=tl.info.get("client_id") if tl is not None else None, **about)
         if not first:
             tl.note(reply=" ".join(said)[:300])
         yield line
+
+
+def speak_or_show(settings, wanted, tl):
+    """"Text only" and "speak again": changes ears.speak at the hub, and here at once."""
+    value = "1" if wanted == "on" else "0"
+    kept_there = hubclient.set_setting(settings.get(), textonly.KEY, value)
+    tl.mark("act_done")
+    tl.note(act="speak again" if wanted == "on" else "text only", outcome="set" if kept_there else "the hub did not take it")
+    if not kept_there:
+        quiet_error("The hub did not take the change")
+        return ""
+    settings.put(textonly.KEY, value)
+    feedback.done()
+    return ""
 
 
 def loop_turn(mic, settings, speaker, vad, detector=None, tap=None, dictation=None, said=None):
@@ -4268,6 +4317,8 @@ def talked_over(over, stamp, block, usable, speaker, aloud=True):
 def stop_reply(speaker, done, cancel, cfg, tl):
     """Stops the reply for good and tells the hub what he heard of it."""
     cancel.set()
+    if isinstance(speaker, textonly.Page):
+        return
     speaker.cut_clips()
     # Repeat the stop until playback is gone: one stop can land between the clip
     # starting and the speaker marking itself as speaking.
