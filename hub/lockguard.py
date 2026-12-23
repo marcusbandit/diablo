@@ -73,6 +73,8 @@ SAFE_T3 = {
 _cache = {"at": 0.0, "screen": ""}
 _elsewhere = {}
 _cache_lock = threading.Lock()
+_looks = {}
+AHEAD_AFTER_S = 1.0
 
 
 @dataclass
@@ -218,10 +220,57 @@ def screen(now=None, run=subprocess.run, target=None):
             return cache["screen"]
     if told:
         return told[0]
-    found = probe(run, target or None)
+    return _look(target or host(), cache, now, run)
+
+
+def _look(target, cache, now, run=subprocess.run):
+    """Asks the box now, or waits for a look at it that began a moment ago. An answer is as old as its look's start."""
     with _cache_lock:
-        cache.update(at=now, screen=found)
-    return found
+        going = _looks.get(target)
+        mine = going is None or now - going["at"] > CACHE_SECONDS
+        if mine:
+            going = _looks[target] = {"at": now, "over": threading.Event(), "screen": ""}
+    if not mine:
+        going["over"].wait(2 * PROBE_SECONDS)
+        return going["screen"] or "unknown"
+    try:
+        going["screen"] = probe(run, target)
+    finally:
+        with _cache_lock:
+            if going["screen"] and now >= cache["at"]:
+                cache.update(at=now, screen=going["screen"])
+            if _looks.get(target) is going:
+                _looks.pop(target)
+        going["over"].set()
+    return going["screen"]
+
+
+def ahead(target=None):
+    """He is talking at the box, so its lock is asked in a moment: a look goes out now, unless one is on its way or
+    the last is hardly older than it. The turn's own look then finds the answer or waits for this one, and counts it only
+    while it is as fresh as any other. True when a look went out."""
+    where = str(target or "").strip().lower().split(".")[0] or host()
+    if not enabled() or not where:
+        return False
+    now = time.monotonic()
+    told = reported(where, now)
+    with _cache_lock:
+        cache = _cache if where == host() else _elsewhere.get(where) or {}
+        newest = max(float(cache.get("at") or 0) if cache.get("screen") else 0.0, told[1] if told else 0.0)
+        going = _looks.get(where)
+        if going is not None and now - going["at"] <= CACHE_SECONDS or newest and now - newest < AHEAD_AFTER_S:
+            return False
+    threading.Thread(target=_ahead, args=(where,), daemon=True, name="lock-ahead").start()
+    return True
+
+
+def _ahead(target):
+    try:
+        with _cache_lock:
+            cache = _cache if target == host() else _elsewhere.setdefault(target, {"at": 0.0, "screen": ""})
+        _look(target, cache, time.monotonic())
+    except Exception as error:
+        print(f"diablo.lockguard could not look ahead at {target}: {type(error).__name__}", file=sys.stderr, flush=True)
 
 
 @lru_cache(maxsize=1)

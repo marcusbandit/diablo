@@ -196,8 +196,9 @@ reference, `".file:name"` in the same folder:
   - `shown in turn`, `(conv, since, turn)`: the cards the tools of a turn showed him, each handed out once.
   - `stored file`, `(file_id)`: a file the part keeps itself, as hub/files.py has its own, or None. A part that is off
     answers too, so an old reply still shows its picture.
-  - `session servers`, `(session)`: MCP servers a claude session gets beside the hub's own, and `keep warm`, `()`: what to look
-    up again while nothing runs.
+  - `session servers`, `(session)`: MCP servers a claude session gets beside the hub's own. It is asked while he waits for an
+    answer, so it goes by what is known. `servers looked at`, `()`, finds out which of them answer, and `keep warm`, `()`, what
+    else to look up again; both run while nothing else does.
   - `api tools`, `()`, and `api tool`, `(name, arguments, ctx)`: tools the api brain gets beside the hub's own, and what one
     of them answers, or None when it is not the part's.
   - `session watcher`, `(conv)`: makes an object whose `note(event)` gets every event of one session.

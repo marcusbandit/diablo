@@ -34,6 +34,7 @@ from . import followup
 from . import voiced as voiced_lines
 from . import lineup, liveturns, livewords
 from . import origin as origin_mod
+from . import readiness
 from . import turnroutes
 from . import settings as app_settings
 from . import context as history_context
@@ -554,6 +555,7 @@ async def stt_transcribe(request: Request, _: dict = Depends(require_token)):
 def stt_warm(_: dict = Depends(require_token)):
     """A practice answer is about to be said: the Whisper of his own box loads its model now."""
     stt.warm()
+    readiness.ready()
     return {"ok": True}
 
 
@@ -2529,6 +2531,13 @@ class VoiceTimingIn(BaseModel):
     burst: bool = False
 
 
+@app.post("/v1/chat/ready")
+def chat_ready(_: dict = Depends(require_token)):
+    """A client began to listen to him: what his line needs is made ready (hub/readiness.py)."""
+    readiness.ready()
+    return {"ok": True}
+
+
 @app.post("/v1/voice/timing")
 def voice_timing_in(body: VoiceTimingIn, caller: dict = Depends(require_token)):
     """A finished spoken turn's timeline from the ears: its stages go to the hub's log as one
@@ -2631,6 +2640,8 @@ def ears_report(body: EarsReportIn, caller: dict = Depends(require_token)):
             hook()
     selfrestart.report_ears(body.state, body.detail, body.host)
     lockguard.hear(body.host, body.lock, body.stamp)
+    if body.state in readiness.LISTENING:
+        readiness.ready(desk=True, host=body.host)
     if deskcan.hear(body.host, body.can):
         components.forget()
     return {"ok": True, "guests": character.guests(), "streamer": streamer.on(), "stamp": lockguard.stamp()}
@@ -2672,7 +2683,10 @@ async def ears_words(body: EarsWordsIn, caller: dict = Depends(require_token)):
         else:
             await asyncio.to_thread(keep_said, livewords.leave(body.id, body.text, persona, body.section, outcome=body.outcome))
         return {"ok": True, "taken": False}
-    return {"ok": True, "taken": livewords.take(body.id, body.text, body.seq, persona, body.section)}
+    taken = livewords.take(body.id, body.text, body.seq, persona, body.section)
+    if taken:
+        readiness.ready(desk=True)
+    return {"ok": True, "taken": taken}
 
 
 @app.post("/v1/ears/duck")

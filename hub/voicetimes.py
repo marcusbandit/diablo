@@ -44,7 +44,7 @@ STAGES = ("speech_end", "transcript", "hub_in", "intro", "first_token", "first_t
 HUB_STAGES = {"intro": "intro_ms", "first_token": "first_token_ms", "first_text": "first_text_token_ms"}
 EARS_POINTS = {"transcript": ("text",), "hub_in": ("hub_sent",), "first_sentence": ("first_sentence",),
                "tts_audio": ("ack_ready", "tts_ready"), "playback": ("first_audio",), "beat": ("beat_audio",)}
-HUB_KEPT = ("hub_start_ms", "guarded_ms", "picked_ms", "locked_ms", "context_ms", "warmed_ms", "sent_ms", "first_token_ms", "first_text_token_ms", "said_ms", "brain_ms",
+HUB_KEPT = ("hub_start_ms", "asked_ms", "guarded_ms", "picked_ms", "noted_ms", "locked_ms", "context_ms", "warmed_ms", "sent_ms", "first_token_ms", "first_text_token_ms", "said_ms", "brain_ms",
             "jev_ms", "backend", "model", "effort", "tier", "tools", "intro_ms", "intro_wait_ms", "intro_state")
 
 

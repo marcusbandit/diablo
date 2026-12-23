@@ -178,7 +178,7 @@ def told_before(persona, asked=None, before=None):
 
 def ask(text, persona, asked=None, before=None):
     """Jev on these two questions alone, for a line the turn itself does not ask him about. None when he has no answer."""
-    return jev.choose(state(text, persona, told_before(persona, asked, before)), questions(), origin="jev intro")
+    return jev.choose(state(text, persona, told_before(persona, asked, before)), questions(), origin="jev intro", again=jev.again_s())
 
 
 def state(text, persona, told=""):
