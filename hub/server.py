@@ -952,13 +952,17 @@ async def begin_ahead(body, caller, *, on_say, on_brain, on_persona, on_intro):
     origin = devices.origin_for(caller, source, host, body.client)
     picked = personas.picked(text, body.agent)
     called = spoken_turn(source, body.persona)
-    persona = picked or questions.answer_persona(None, text, body.persona, spoken=called)
+
+    def who_now():
+        return personas.picked(text, body.agent) or questions.answer_persona(None, text, body.persona, spoken=called)
+
+    persona = who_now()
     came = await line_origin(body, caller, source, [])
     seen, images = client_context(body)
     notes = [each for each in (origin_mod.reply_line(came), *(seen or []), where_note(body.where)) if each]
     line = hisline.Line(text=text, source=source, section=section, conv=brains.MAIN, body=body, origin=origin, host=host, aloud=True, picked=picked,
                         to=(personas.valid(body.persona) if source == "voice" else None) or picked)
-    return headstart.begin(line, who_sent(caller), persona, called=called, shown=origin_mod.bracket(origin, came), notes=notes, images=images or None,
+    return headstart.begin(line, who_sent(caller), persona, called=called, who_now=who_now, shown=origin_mod.bracket(origin, came), notes=notes, images=images or None,
                            desktop=await desk_beside(text, body.desktop) if body.desktop and source == "voice" else None,
                            gate=intro_gate(on_intro, on_brain, source, body.persona, None, None, text, persona),
                            on_say=on_say, on_brain=on_brain, on_persona=on_persona)
@@ -1078,13 +1082,13 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
     and written when he wrote one that waited in the queue. picking is (question, choices, words) for a tap on a question card: the answer is
     recorded only once the request is known to be good, and the turn carries it."""
     arrived = time.time()
+    hold_pictures(body)
+    if body.input == "voice":
+        sttlines.drop(device_of(caller))
     text = body.text.strip()
     try:
         attached = files.resolve(body.attachments)
     except files.FileProblem as problem:
-    hold_pictures(body)
-    if body.input == "voice":
-        sttlines.drop(device_of(caller))
         raise HTTPException(status_code=problem.status, detail=problem.detail)
     if not text and attached:
         text = ATTACHED_ONLY
@@ -1228,6 +1232,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
                     written=None):
     """The turn itself, once run_chat knows the request is good and holds its client id."""
     answering = None
+    start = begun.CURRENT.get()
     questions.by_machine.set(not devices.his(caller))
     conv = sections.conv_for(section["id"])
     aloud = answerwindow.parse(body.answering, text) if question is None and edited is None and picking is None else None
@@ -1272,6 +1277,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
             (personas.valid(beside["persona"]) if beside is not None and answering is None and not personas.valid(addressed)
              and not personas.named(words) else None) or \
             questions.answer_persona(answering, words, addressed, spoken=spoken_turn(source, addressed))
+        if start is not None and answering is None and start.fits(conv, text):
+            persona = start.persona
     if question is not None:
         user_id = question["id"]
     else:
@@ -1363,7 +1370,6 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     if his_line and on_cover is not None and body.unsaid is not None:
         unsaid = followup.unsaid_rows(body.unsaid, persona, section["id"], body.continues or None)
     before_it = db.by_client_id(body.continues, section["id"])[0] if his_line and body.continues else None
-    start = begun.CURRENT.get()
     gate = start.gate if start is not None and start.gate is not None and persona == start.persona and answering is None and aloud is None else \
         intro_gate(on_intro, on_brain, source, body.persona, answering, question, text, persona, aloud, before=user_id)
     try:

@@ -189,6 +189,11 @@ def session_key(name, conv):
     return f"brain.session.{name}.{conv}"
 
 
+def leftover_key(conv):
+    """The setting that holds the id of a session in which a line stands that does not count (LEFTOVER). It outlasts the hub."""
+    return f"brain.leftover.{conv}"
+
+
 def forget(conv):
     for persona in personas.PERSONAS:
         for name in BACKENDS:
@@ -417,7 +422,7 @@ class ClaudeSession:
         self.mine = ""
         self.taken = False
         self.withdrawn = False
-        self.leftover = ""
+        self.ahead = self.explains = False
 
     def alive(self):
         return self.proc is not None and self.proc.returncode is None
@@ -632,7 +637,9 @@ class ClaudeSession:
         result.marks["warmed"] = warmed
         mine = self.mine = str(uuid.uuid4())
         self.taken = False
-        content, self.leftover = after_leftover(self.leftover, content), ""
+        self.explains = self.unexplained()
+        if self.explains:
+            content = after_leftover(LEFTOVER, content)
         message = {"type": "user", "uuid": mine, "message": {"role": "user", "content": content}}
         self.busy = True
         self.stopping = False
@@ -684,7 +691,7 @@ class ClaudeSession:
         """Ends the turn and takes its line out of the session, so the next one never meets it (measured with the CLI 2.1.353:
         the message and all that came after it are gone, also after a resume). running is the task of the turn. (the tokens its last
         call read, whether the session is as it was)."""
-        mine, self.withdrawn = self.mine, True
+        self.withdrawn = True
         try:
             if self.busy and self.taken:
                 await self.interrupt()
@@ -693,24 +700,55 @@ class ClaudeSession:
                 self.kill()
                 await asyncio.wait({running}, timeout=patience)
             turn = running.result() if running.done() and not running.cancelled() else Turn()
-            if self.mine != mine or not self.taken:
-                return turn.tokens or self.tokens, self.mine == mine
+            if not self.taken:
+                return turn.tokens or self.tokens, True
             if self.alive():
-                gone = await self.control({"subtype": "rewind_conversation", "target_message_uuid": mine})
+                gone = await self.control({"subtype": "rewind_conversation", "target_message_uuid": self.mine})
                 if gone.get("rewound"):
+                    self.explain(self.explains)
                     return turn.tokens or self.tokens, True
         except Exception as error:
             logger.warning("%s: could not take a line back (%s)", self.key, error)
             self.kill()
             turn = Turn()
         finally:
-            self.withdrawn = False
+            self.withdrawn = self.ahead = False
         self.forget()
         return turn.tokens or self.tokens, False
 
     def forget(self):
         """The line stays in the session, so the next one says what it was."""
-        self.leftover = LEFTOVER
+        self.explain(True)
+
+    def explain(self, needed):
+        """Whether the next message to this session has to say that a line in it does not count."""
+        settings.set_setting(leftover_key(self.key), self.session_id if needed else "")
+
+    def unexplained(self):
+        """Whether such a line stands in this session, or in the one it was forked from."""
+        where = settings.get(leftover_key(self.key))
+        return bool(where) and where in (self.session_id, self.fork_from)
+
+    def begins_ahead(self):
+        """The next message is of a line he may not be done with (hub/headstart.py)."""
+        self.mine, self.taken, self.ahead = "", False, True
+
+    def is_his(self):
+        """It was his line after all, so it counts."""
+        self.ahead = False
+        if self.taken:
+            self.explain(False)
+
+    def took(self):
+        """The CLI has the message. One begun ahead counts for nothing until it is his, so a hub that stops now finds that
+        written down; any other has told the session what had to be explained."""
+        self.taken = True
+        if self.side:
+            return
+        if self.ahead:
+            self.explain(True)
+        elif self.explains:
+            self.explain(False)
 
     def keep_id(self):
         """The conversation goes on in this session. Written only when it is another one than before."""
@@ -923,7 +961,8 @@ class ClaudeSession:
             kind = event.get("type")
             self.note_system(event)
             if not acked and kind == "user" and event.get("uuid") == mine:
-                acked = self.open = self.taken = True
+                acked = self.open = True
+                self.took()
                 result.mark("acked")
                 if self.withdrawn:
                     await self.interrupt()
@@ -1631,8 +1670,6 @@ LEFTOVER = ("(The line before this one was caught before he had finished it, and
 
 
 def after_leftover(note, content):
-    if not note:
-        return content
     return note + content if isinstance(content, str) else [{"type": "text", "text": note}, *content]
 
 
@@ -1934,6 +1971,9 @@ async def ask(conv, text, origin="telegram", images=None, on_step=None, **kwargs
             line.stored(None)
         raise
     finally:
+        start = begun.CURRENT.get()
+        if start is not None:
+            start.over.set()
         if line is not None:
             followup.end(line)
         if typed is not None:
@@ -2168,6 +2208,9 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         raise Unjoined(alone=True)
     started = time.time()
     start = begun.CURRENT.get()
+    if start is not None and not start.fits(conv, text):
+        await start.release()
+        start = None
     earlier = joins if joins is not None else followup.earlier(line) if line is not None else None
     went_from, went_unsaid = followup.goes_on(line, continues, unsaid)
     carries_on = went_from is not None or bool(went_unsaid)
@@ -2296,6 +2339,8 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     guard = await looking
     pre["guarded"] = time.time()
     ahead = start is not None and chosen == "claude" and not quiet and earlier is None and not unsaid and start.claims(persona)
+    if start is not None and not ahead:
+        await start.release()
     if ahead and start.known is not None:
         known = start.known
         background(asyncio.to_thread(turnnotes.gather, turnnotes.Asked(
@@ -2337,6 +2382,8 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     remembered = None
     in_full, given = [], []
     just_written = []
+    if not ahead:
+        await begun.make_way(conv)
     apart = not ahead and chosen == "claude" and spoken(origin) and parallel_ok() and runs_beside(answer, said)
     beside = apart and (busy(conv) or earlier is not None) or \
         carries_on and earlier is None and not ahead and busy(conv) and chosen == "claude" and spoken(origin) and parallel_ok()
@@ -2394,6 +2441,8 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         notes = list(notes or []) + [followup.beside_note(working)]
     if chosen == "claude" and not ahead and busy(conv) and spoken(origin):
         logger.info("%s: %r %s", conv, said[:80], "runs beside the busy turn" if beside else "queues behind the busy turn")
+    if not ahead:
+        await begun.make_way(conv)
     running_said[conv].append(said)
     try:
         async with (contextlib.nullcontext(True) if beside else start.place() if ahead else in_turn(conv, persona, chosen == "claude" and not machine)) as beside:

@@ -14,7 +14,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from hub import begun, brains, db, events, headstart, liveturns, lockguard, outside, personas, questions, rolling, sections, server, settings
+from hub import begun, brains, db, devices, events, followup, headstart, liveturns, lockguard, outside, personas, questions, rolling, sections, server, settings
 from test_followup import OPEN, Case as Chat
 
 LINE = "How tall is the example tower?"
@@ -111,7 +111,7 @@ class FakeClaude:
 class Ahead(Chat):
     def setUp(self):
         super().setUp()
-        for store in (begun.starts, headstart._dropped, headstart.counts):
+        for store in (begun.starts, headstart._dropped, headstart.counts, headstart._settled):
             store.clear()
             self.addCleanup(store.clear)
         self.seen = []
@@ -119,6 +119,14 @@ class Ahead(Chat):
             patch = mock.patch.object(where, "publish", side_effect=self.seen.append)
             patch.start()
             self.addCleanup(patch.stop)
+
+    def claude(self, cli):
+        async def warm(session, model, effort_level, switch=True):
+            session.proc = cli
+            session.session_id = session.session_id or settings.get(brains.session_key("claude", session.key)) or "session-1"
+            return False
+
+        return mock.patch.object(brains.ClaudeSession, "warm", warm)
 
     @contextlib.asynccontextmanager
     async def begun(self, text=LINE, client_id="c1", gone=None, **body):
@@ -410,6 +418,246 @@ class TestDropped(Ahead):
         got, out, cli = asyncio.run(run())
         self.assertEqual((got[-1], out["reply"]), ({"dropped": True}, REPLY))
         self.assertEqual(len(cli.held), 1)
+
+
+class TestTheConversationIsNeverHeld(Ahead):
+    """A start holds the conversation, so whatever becomes of it, it lets go."""
+
+    def an_earlier_line(self):
+        """One he said at the desk just before, still worked on beside while the conversation itself is free."""
+        place = devices.origin_for(HUB, "voice", server.voice_host(HUB, None), None)
+        return followup.begin("main", "What is the weather like?", personas.DIABLO, place=place)
+
+    async def answered(self, client_id="c9"):
+        body = server.ChatIn(text=MORE, source="fleet", client_id=client_id)
+        return (await asyncio.wait_for(server.chat(body, HUB), 5))["reply"]
+
+    def test_no_model_begins_while_a_line_before_it_is_worked_on(self):
+        async def run():
+            cli = FakeClaude()
+            with self.claude(cli):
+                earlier = self.an_earlier_line()
+                async with self.begun() as (got, task):
+                    await self.until(lambda: begun.starts and next(iter(begun.starts.values())).task.done())
+                    self.assertEqual((cli.held, brains.busy("main")), ([], False))
+                    self.assertEqual(await self.settle(True), "kept")
+                    await asyncio.sleep(0.05)
+                    followup.end(earlier)
+                self.assertEqual(await self.answered(), REPLY)
+            return cli, got
+
+        cli, got = asyncio.run(run())
+        self.assertEqual((got[-1]["done"]["reply"], said(got), len(cli.held)), (REPLY, [REPLY], 2))
+
+    def test_one_that_came_since_makes_it_gone(self):
+        async def run():
+            with self.claude(FakeClaude()):
+                async with self.begun() as (got, task):
+                    await self.until(lambda: said(got))
+                    earlier = self.an_earlier_line()
+                    state = await self.settle(True)
+                followup.end(earlier)
+                self.assertEqual(await self.answered(), REPLY)
+            return state, got
+
+        state, got = asyncio.run(run())
+        self.assertEqual((state, got[-1]), ("gone", {"dropped": True}))
+
+    def kept_but_not_taken_over(self, between):
+        """between: what happens after the settle, which the turn then finds."""
+        async def run():
+            cli = FakeClaude()
+            with self.claude(cli):
+                async with self.begun() as (got, task):
+                    await self.until(lambda: said(got))
+                    state = await self.settle(True)
+                    left = between()
+                    await asyncio.sleep(0.05)
+                    if left is not None:
+                        followup.end(left)
+                    await asyncio.wait_for(task, 5)
+                self.assertEqual(await self.answered(), REPLY)
+            return state, got, cli
+
+        return asyncio.run(run())
+
+    def test_a_kept_turn_that_answers_by_itself_gets_the_conversation(self):
+        state, got, cli = self.kept_but_not_taken_over(self.an_earlier_line)
+        self.assertEqual((state, got[-1]["done"]["reply"], len(cli.held)), ("kept", REPLY, 2))
+        self.assertEqual(headstart.report()["taken_over"], 0)
+
+    def test_a_kept_turn_that_fails_lets_go(self):
+        with mock.patch.object(brains, "pick_tier", side_effect=[brains.pick_tier("main", LINE, None, "voice", None, tentative=True), RuntimeError("no"), None]):
+            state, got, _ = self.kept_but_not_taken_over(lambda: None)
+        self.assertEqual((state, got[-1]["error"]["status"]), ("kept", 502))
+
+    def test_a_turn_for_other_words_never_takes_its_answer(self):
+        async def run():
+            with self.claude(FakeClaude()):
+                async with self.begun() as (got, task):
+                    await self.until(lambda: said(got))
+                    start = next(iter(begun.starts.values()))
+                    begun.CURRENT.set(start)
+                    start.settle("kept")
+                    turn = await asyncio.wait_for(brains.ask("main", MORE, origin="fleet"), 5)
+                    self.assertTrue(start.task.done())
+                    begun.CURRENT.set(None)
+            return turn
+
+        self.assertEqual(asyncio.run(run()).text, REPLY)
+        self.assertEqual(headstart.report()["taken_over"], 0)
+
+    def test_a_line_already_on_its_way_never_waits_for_a_start_that_came_first(self):
+        async def run():
+            cli = FakeClaude()
+            slow = asyncio.Event()
+            read_line = brains.read_line
+
+            async def reading(conv, text, *args, **kwargs):
+                if text == MORE:
+                    await slow.wait()
+                return await read_line(conv, text, *args, **kwargs)
+
+            with self.claude(cli), mock.patch.object(brains, "read_line", reading):
+                own = asyncio.create_task(server.chat(server.ChatIn(text=MORE, source="fleet", client_id="t1"), HUB))
+                await asyncio.sleep(0.05)
+                async with self.begun() as (got, task):
+                    await self.until(lambda: said(got))
+                    slow.set()
+                    reply = (await asyncio.wait_for(own, 3))["reply"]
+                    self.assertEqual(await self.settle(True), "gone")
+            return reply
+
+        self.assertEqual(asyncio.run(run()), REPLY)
+
+
+class TestTheSettle(Ahead):
+    def test_the_same_question_gets_the_same_answer(self):
+        async def run():
+            states = []
+            with self.claude(FakeClaude()):
+                for client_id, asked in (("c1", (True, True, False)), ("c2", (False, False, True))):
+                    async with self.begun(client_id=client_id) as (got, task):
+                        await self.until(lambda: said(got))
+                        states.append([await self.settle(keep, client_id) for keep in asked])
+                    states[-1].append(await self.settle(asked[0], client_id))
+                other = await server.settle_line(server.SettleLineIn(client_id="c1", keep=True), {"device": {"id": 7}})
+                with mock.patch.object(headstart, "SETTLED_S", 0):
+                    late = await self.settle(True)
+            return states, other["state"], late
+
+        states, other, late = asyncio.run(run())
+        self.assertEqual(states, [["kept", "kept", "kept", "kept"], ["dropped", "dropped", "gone", "dropped"]])
+        self.assertEqual((other, late), ("gone", "gone"))
+        self.assertEqual(len(db.get_messages(10)), 2)
+
+    def test_another_persona_than_it_was_begun_for_makes_it_gone(self):
+        async def run():
+            with self.claude(FakeClaude()):
+                async with self.begun() as (got, task):
+                    await self.until(lambda: said(got))
+                    with mock.patch.object(questions, "answer_persona", return_value=personas.MILIM):
+                        state = await self.settle(True)
+            return state, got
+
+        state, got = asyncio.run(run())
+        self.assertEqual((state, got[-1]), ("gone", {"dropped": True}))
+        self.nothing_left()
+
+    def test_a_kept_line_is_answered_by_the_one_who_began(self):
+        async def run():
+            with self.claude(FakeClaude()):
+                async with self.begun() as (got, task):
+                    await self.until(lambda: said(got))
+                    state = await self.settle(True)
+                    with mock.patch.object(questions, "answer_persona", return_value=personas.MILIM):
+                        await asyncio.wait_for(task, 5)
+            return state, got
+
+        state, got = asyncio.run(run())
+        self.assertEqual((state, said(got), got[-1]["done"]["persona"]), ("kept", [REPLY], personas.DIABLO))
+
+
+class TestWhatStaysInTheSession(Ahead):
+    """A line that could not be taken back is explained to the model in the next message it reads, and in no later one."""
+
+    NOTE = "It does not count"
+
+    async def dropped(self, cli, client_id):
+        async with self.begun(client_id=client_id) as (got, task):
+            await self.until(lambda: said(got))
+            await self.settle(False, client_id)
+
+    async def line(self, text, client_id):
+        body = server.ChatIn(text=text, source="voice", client_id=client_id, stream=True, unsaid=[])
+        return [json.loads(line) async for line in server.chat_lines(body, HUB)]
+
+    def test_the_note_outlasts_a_start_that_read_it_and_was_dropped_too(self):
+        async def run():
+            cli = FakeClaude(rewinds=False)
+            with self.claude(cli):
+                await self.dropped(cli, "c1")
+                cli.rewinds = True
+                await self.dropped(cli, "c2")
+                self.assertEqual(len(cli.held), 1, "the second one is gone again")
+                await self.line(MORE, "c3")
+                await self.line("And how wide is it?", "c4")
+            return cli
+
+        cli = asyncio.run(run())
+        self.assertEqual([self.NOTE in each["text"] for each in cli.held], [False, True, False])
+
+    def test_the_note_outlasts_the_hub(self):
+        async def run():
+            cli = FakeClaude(rewinds=False)
+            with self.claude(cli):
+                await self.dropped(cli, "c1")
+                brains._sessions.clear()
+                await self.line(MORE, "c2")
+            return cli
+
+        self.assertIn(self.NOTE, asyncio.run(run()).held[1]["text"])
+
+    def test_a_start_under_way_when_the_hub_stops_is_explained(self):
+        async def before():
+            cli = FakeClaude()
+            cli.go.clear()
+            with self.claude(cli):
+                body = server.ChatIn(text=LINE, source="voice", client_id="c1", stream=True, tentative=True, unsaid=[])
+                lines = server.chat_lines(body, HUB)
+                await anext(lines)
+                await self.until(lambda: brains._sessions.get("main") and brains._sessions["main"].taken)
+                kept = {key: settings.get(key) for key in (brains.leftover_key("main"), brains.session_key("claude", "main"))}
+                await self.settle(False)
+                await self.until(lambda: not brains.busy("main"))
+            return kept
+
+        async def after():
+            cli = FakeClaude()
+            with self.claude(cli):
+                await self.line(MORE, "c2")
+                await self.line("And how wide is it?", "c3")
+            return cli
+
+        kept = asyncio.run(before())
+        self.assertFalse(settings.get(brains.leftover_key("main")), "taken back, so nothing is left to explain")
+        for key, value in kept.items():
+            settings.set_setting(key, value)
+        for store in (brains._sessions, brains._locks, brains.in_front):
+            store.clear()
+        self.assertEqual([self.NOTE in each["text"] for each in asyncio.run(after()).held], [True, False])
+
+    def test_a_kept_line_needs_no_note(self):
+        async def run():
+            cli = FakeClaude()
+            with self.claude(cli):
+                async with self.begun() as (got, task):
+                    await self.until(lambda: said(got))
+                    await self.settle(True)
+                await self.line(MORE, "c2")
+            return cli
+
+        self.assertNotIn(self.NOTE, asyncio.run(run()).held[1]["text"])
 
 
 class TestNothingHappensYet(Ahead):
