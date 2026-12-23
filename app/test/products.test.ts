@@ -111,6 +111,8 @@ describe("a label he checks", () => {
     expect(labelFrom(form(), bar)).toMatchObject({ id: 2, name: "Oat bar", ask: null });
     const other = labelFrom(form({ belongs: "name" }, { name: "Rye crackers" }), bar);
     expect(other).toMatchObject({ id: null, name: "Rye crackers", ask: [{ id: 2, name: "Oat bar" }] });
+    const several = labelFrom(form({ belongs: "ask" }, { name: "Vanilla skyr" }), bar);
+    expect(several).toMatchObject({ id: null, name: "Vanilla skyr", ask: [{ id: 2 }, { id: 1 }] });
     expect(labelFrom(form(), null).ask).toHaveLength(1);
   });
 

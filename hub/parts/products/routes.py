@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 from ...events import publish
 from ..meals import meals
-from . import products
+from . import label, products
 
 router = APIRouter()
 
@@ -60,6 +60,8 @@ def products_label(body: LabelIn):
         return products.read_label(body.file, body.code)
     except products.ProductError as error:
         raise HTTPException(status_code=422, detail=str(error))
+    except label.Unseen as error:
+        raise HTTPException(status_code=502, detail=str(error))
 
 
 @router.post("/v1/products")

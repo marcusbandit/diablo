@@ -16,7 +16,7 @@ export function useProducts(): { module: Module | null; turn: (on: boolean) => v
   useFocusEffect(useCallback(() => void read(), [read, link]));
   const turn = (on: boolean) => {
     set((was) => was && { ...was, enabled: on });
-    void engine.setSetting("components.products", on ? "on" : "off").then(read);
+    void engine.setSetting("components.products", on ? "on" : "off").then((ok) => (ok ? read() : set((was) => was && { ...was, enabled: !on })));
   };
   return { module, turn };
 }

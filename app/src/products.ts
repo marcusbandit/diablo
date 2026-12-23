@@ -202,10 +202,9 @@ export function readLabel(v: unknown): { at: "label"; form: Form } | { at: "code
  */
 export function labelFrom(f: Form, p: Product | null): Form {
   if (!p || p.code || f.id === p.id || f.code) return f;
-  const named = f.ask === null && f.name.trim() !== "";
-  if (!named || nameKey(f.name) === nameKey(p.name)) return { ...f, id: p.id, name: p.name || f.name, brand: p.brand || f.brand, ask: null };
+  if (!f.name.trim() || nameKey(f.name) === nameKey(p.name)) return { ...f, id: p.id, name: p.name || f.name, brand: p.brand || f.brand, ask: null };
   const here = { id: p.id, name: p.name, brand: p.brand };
-  return { ...f, id: null, ask: [here] };
+  return { ...f, id: null, ask: [here, ...(f.ask ?? []).filter((c) => c.id !== p.id)] };
 }
 
 /** He said which product the label is of: one he has, or a new one by its name. */

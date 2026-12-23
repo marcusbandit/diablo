@@ -42,7 +42,11 @@ QUESTION = "Copy the nutrition label in this photo."
 
 
 class LabelError(ValueError):
-    pass
+    """The photo shows no label that can be used."""
+
+
+class Unseen(RuntimeError):
+    """Nobody has looked at the photo, so it may well be fine."""
 
 
 def figure(text):
@@ -63,7 +67,7 @@ def grams(text):
     text = str(text if text is not None else "").strip()
     if NOTHING.match(text):
         return 0.0
-    found = re.search(rf"({FIGURE})(mg|µg|μg|mcg|g)?(?!\s*[\da-z%])", text, re.IGNORECASE)
+    found = re.search(rf"({FIGURE})(?![\d., \u00a0\u202f'])(?:(mg|µg|μg|mcg|g)(?![a-z])|(?![a-zµμ%]))", text, re.IGNORECASE)
     if not found:
         return None
     unit = (found.group(2) or "g").lower()
@@ -138,7 +142,7 @@ def parse(answer):
     except ValueError:
         found = None
     if not isinstance(found, dict):
-        raise LabelError("the photo could not be read; try again")
+        raise Unseen("the photo could not be read; try again")
     return found
 
 
@@ -173,7 +177,7 @@ def look(data):
     try:
         return parse(seeing.ask(SYSTEM, QUESTION, data, model, effort, TIMEOUT_S, by=seeing.reader(settings.get("products.reader"))))
     except seeing.NoSight as error:
-        raise LabelError("I could not look at the photo just now; try again") from error
+        raise Unseen("I could not look at the photo just now; try again") from error
 
 
 def read(data, vision=None):

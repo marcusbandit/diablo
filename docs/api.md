@@ -1640,7 +1640,7 @@ to give an amount and `missing` the main numbers nobody knows.
 `POST /v1/products/label` `{"file", "code"?}` reads a stored photo of a nutrition label and keeps nothing: `{"state": "label",
 "belongs": "scan"|"code"|"name"|"ask", "product": id|null, "choices": [{id, name, brand}], "draft": {name, brand, basis,
 serving, pack, values, doubts, code, photo}}`, or `{"state": "code", "code"}` for a photo of only a barcode. `ask` means it is unclear whose
-label it is. No label in the photo is a 422 with the reason.
+label it is. No label in the photo is a 422 with the reason, and a 502 means nobody could look at it just now.
 `POST /v1/products` `{"id"?, "code"?, "name", "brand"?, "basis", "serving"?, "pack"?, "values", "photo"?}` keeps a product he checked and answers
 `{"product"}`; no name or no number is a 400.
 `POST /v1/products/{id}/log` `{"amount", "unit", "client_id"?, "source"?, "minutes_ago"?}` logs what he had of it, `unit` one of

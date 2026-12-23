@@ -191,7 +191,6 @@ function LabelView({ step, set, busy, onSave }: { step: Extract<Step, { at: "lab
         <TextInput value={f.brand} onChangeText={(brand) => change({ ...f, brand })} accessibilityLabel={T.brand} autoCapitalize="words" maxLength={60} style={field} />
       </Part>
       <View style={{ gap: space(2) }}>
-        {f.doubts.length ? <Warn>{T.doubts}</Warn> : null}
         <Chips of={BASES.map((key) => ({ key, label: T.per[key] }))} on={f.doubts.includes("basis") ? null : f.basis} onPick={(basis) => change(setBasis(f, basis))} />
         {FIELDS.map((k) => (
           <NumberField key={k} name={nameOf(k)} unit={unitOf(k)} value={f.values[k]} warn={f.doubts.includes(k)} onChange={(s) => change(setValue(f, k, s))} />
@@ -221,6 +220,8 @@ export default function Scan() {
   const [busy, setBusy] = useState<Busy | null>(null);
   const [note, setNote] = useState("");
   const [typing, setTyping] = useState("");
+  /** The photo nobody could look at just now, to send again. */
+  const [again, setAgain] = useState<Picked | null>(null);
   const door = useRef(gate());
   /** Counts what he started or stopped, so an answer to something he cancelled is dropped. */
   const turn = useRef(0);
@@ -228,6 +229,7 @@ export default function Scan() {
   const replace = (next: Step) => setSteps((all) => [...all.slice(0, -1), next]);
   const push = (next: Step) => {
     setTyping("");
+    setAgain(null);
     setSteps((all) => [...all, next]);
   };
 
@@ -260,6 +262,7 @@ export default function Scan() {
     if (steps.length === 1) return false;
     stop();
     setNote("");
+    setAgain(null);
     setSteps((all) => all.slice(0, -1));
     return true;
   };
@@ -314,6 +317,7 @@ export default function Scan() {
       return;
     }
     mine = begin("label");
+    setAgain(null);
     let photo: string | null = null;
     try {
       photo = (await engine.upload(picked.name, picked.type, await picked.read())).id;
@@ -325,8 +329,10 @@ export default function Scan() {
       push({ at: "label", uri: picked.uri, form: labelFrom(read.form, on) });
     } catch (e) {
       if (!mine()) return;
-      if (photo && e instanceof HubError && e.status === 422) push({ at: "label", uri: picked.uri, form: { ...(on ? formOf(on) : blankForm(code)), photo } });
-      setNote(photo && e instanceof HubError && e.status === 422 ? T.unreadable : S.meals.offline);
+      const none = !!photo && e instanceof HubError && e.status === 422;
+      if (none) push({ at: "label", uri: picked.uri, form: { ...(on ? formOf(on) : blankForm(code)), photo } });
+      else setAgain(picked);
+      setNote(none ? T.unreadable : e instanceof HubError && e.status === 502 ? T.unseen : S.meals.offline);
     }
     stop();
   };
@@ -367,6 +373,7 @@ export default function Scan() {
 
   const photos = (
     <Row>
+      {again && !busy ? <Button text={T.retry} kind="primary" onPress={() => void photograph(async () => again)} /> : null}
       {LIVE ? <Button text={T.takeLabel} onPress={() => void photograph(takePhoto)} disabled={!!busy} /> : null}
       <Button text={T.pickLabel} onPress={() => void photograph(async () => (await pickPhotos(1))[0] ?? null)} disabled={!!busy} />
     </Row>

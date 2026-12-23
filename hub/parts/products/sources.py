@@ -23,6 +23,7 @@ OFF_NAMES = {"protein_g": "proteins", "carbs_g": "carbohydrates", "fat_g": "fat"
              "fibre_g": "fiber", "sugar_g": "sugars", "salt_g": "salt"}
 OFF_MILLIGRAMS = {"calcium_mg": "calcium", "iron_mg": "iron", "potassium_mg": "potassium", "vitamin_c_mg": "vitamin-c"}
 OFF_A_MINUTE = 12
+OFF_MISSES = ("product_not_found", "product_found_with_a_different_product_type")
 
 _calls = collections.deque()
 _lock = threading.Lock()
@@ -68,7 +69,7 @@ def off_product(found, code, base):
     listed = found.get("nutriments") if isinstance(found.get("nutriments"), dict) else {}
     pack = amounts.size(found.get("product_quantity"), found.get("product_quantity_unit")) or amounts.size_in(found.get("quantity"))
     serving = amounts.size(found.get("serving_quantity"), found.get("serving_quantity_unit")) or amounts.size_in(found.get("serving_size"))
-    values, basis = off_values(listed, "100g"), amounts.ML if amounts.ML in [s["unit"] for s in (pack, serving) if s] else amounts.GRAM
+    values, basis = off_values(listed, "100g"), (pack or serving or {"unit": amounts.GRAM})["unit"]
     if not values:
         values = off_values(listed, "serving")
         basis = amounts.SERVING if values else basis
@@ -100,7 +101,7 @@ def openfoodfacts(code, get=None):
     if isinstance(found, dict) and answer.status_code == 200:
         return off_product(found, code, base)
     said = body.get("result") if isinstance(body.get("result"), dict) else {}
-    if said.get("id") == "product_not_found":
+    if said.get("id") in OFF_MISSES:
         return None
     raise Away("offline")
 

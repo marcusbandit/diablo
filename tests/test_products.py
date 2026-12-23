@@ -150,22 +150,26 @@ class AmountTests(unittest.TestCase):
 
     def test_sizes_in_words(self):
         for text, size in (("500 g", (500, "g")), ("1,5 l", (1500, "ml")), ("6 x 330 ml", (1980, "ml")), ("33 cl e", (330, "ml")),
-                           ("1 portion (30g)", (30, "g")), ("2 kg", (2000, "g"))):
+                           ("1 portion (30g)", (30, "g")), ("2 kg", (2000, "g")), ("1.000 g", (1000, "g")), ("1,000 ml", (1000, "ml")),
+                           ("1 500 g", (1500, "g")), ("1.000 kg", (1000, "g")), ("0,750 l", (750, "ml")), ("6 x 1.000 ml", (6000, "ml"))):
             self.assertEqual(tuple(amounts.size_in(text).values()), size, text)
-        for text in ("", None, "34", "8 stk", "0 g"):
+        for text in ("", None, "34", "8 stk", "0 g", "0.001 g"):
             self.assertIsNone(amounts.size_in(text), text)
 
     def test_numbers_that_cannot_be_right(self):
         self.assertEqual(amounts.doubts({"kcal": 1046, "protein_g": 8, "carbs_g": 40, "fat_g": 6}, "g"), ["kcal"])
         self.assertEqual(amounts.doubts({"carbs_g": 3, "sugar_g": 30}, "g"), ["carbs_g", "sugar_g"])
         self.assertEqual(amounts.doubts({"salt_g": 140}, "g"), ["salt_g"])
+        self.assertEqual(amounts.doubts({"kcal": 83, "protein_g": 0.1, "carbs_g": 2.6, "fat_g": 0}, "ml"), [])
+        self.assertEqual(amounts.doubts({"kcal": 231, "protein_g": 0, "carbs_g": 0.1, "fat_g": 0}, "ml"), [])
         self.assertEqual(amounts.doubts({"kcal": 884, "fat_g": 100, "carbs_g": 0, "protein_g": 0}, "ml"), [])
 
 
 class LabelTests(unittest.TestCase):
     def test_figures(self):
         for text, value in (("6,3 g", 6.3), ("6.3g", 6.3), ("<0,5 g", 0.5), ("140 mg", 0.14), ("1,200 mg", 1.2), ("0.107 g", 0.107),
-                            ("1,125 g", 1.125), ("spor", 0), ("Traces", 0), ("0", 0), ("12", 12)):
+                            ("1,125 g", 1.125), ("spor", 0), ("Traces", 0), ("0", 0), ("12", 12),
+                            ("6,3 g 5%", 6.3), ("0,45 g 7 %", 0.45), ("12 g 13%", 12), ("5% 6,3 g", 6.3), ("500 µg", 0.0005)):
             self.assertAlmostEqual(label.grams(text), value, msg=text)
         for text in (None, "", "-", "5 %", "12%", "n/a", "1,2,3 g"):
             self.assertIsNone(label.grams(text), text)
@@ -217,7 +221,7 @@ class LabelTests(unittest.TestCase):
     def test_an_answer_that_is_no_json(self):
         self.assertEqual(label.parse('Here: {"label": true}'), {"label": True})
         for text in ("", "no", "{broken}", "[1]"):
-            with self.assertRaises(label.LabelError):
+            with self.assertRaises(label.Unseen):
                 label.parse(text)
 
     def test_the_words_on_a_package_stay_words(self):
@@ -317,6 +321,15 @@ class LookupTests(HubCase):
         self.get.return_value = hit(nutriments={"energy-kcal_serving": 200, "proteins_serving": 5, "carbohydrates_serving": 20, "fat_serving": 9})
         found = products.scan(OTHER)["product"]
         self.assertEqual((found["basis"], found["values"]["kcal"]), ("serving", 200))
+
+    def test_a_powder_with_a_prepared_serving_stays_in_grams(self):
+        self.get.return_value = hit(product_quantity=500, product_quantity_unit="g", serving_quantity=250, serving_quantity_unit="ml")
+        found = products.scan(SKYR)["product"]
+        self.assertEqual((found["basis"], found["units"]), ("g", ["g", "pack"]))
+
+    def test_something_that_is_no_food(self):
+        self.get.return_value = answer({"result": {"id": "product_found_with_a_different_product_type"}}, 404)
+        self.assertEqual(products.scan(SKYR)["state"], "missing")
 
     def test_no_network_and_too_many_questions(self):
         self.get.side_effect = httpx.ConnectError("down")
@@ -496,6 +509,10 @@ class RouteTests(HubCase):
         self.assertEqual(self.client.post(f"/v1/products/{kept['id']}/log", json={"amount": 1, "unit": "pack"}).status_code, 400)
         self.assertEqual(self.client.post("/v1/products", json={"name": " ", "basis": "g", "values": {}}).status_code, 400)
         self.assertEqual(self.client.post("/v1/products/label", json={"file": "nothing"}).status_code, 422)
+        file_id = self.photo()
+        with mock.patch.dict("os.environ", {"DIABLO_HUB_FILES": self.tmp.name}):
+            self.patch(seeing, "ask", side_effect=seeing.NoSight("down"))
+            self.assertEqual(self.client.post("/v1/products/label", json={"file": file_id}).status_code, 502)
 
     def test_the_switch_the_app_turns(self):
         def row():
