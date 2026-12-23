@@ -168,7 +168,6 @@ export type EngineOptions = {
   shareMs?: number;
 };
 
-/** What changed here while the lists of what needs him were being read: ids, and whole lists the stream sent. */
 type DenRead = { questions: Set<string>; tasks: Set<string>; dealt: Set<string>; needs: boolean; busy: boolean };
 
 /** A line the hub has been handed and has not answered yet. */
@@ -197,7 +196,6 @@ const unique = (list: string[]) => [...new Set(list.map((h) => h.replace(/\/+$/,
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const keep = <T>(was: T, next: T): T => (was === next || JSON.stringify(was) === JSON.stringify(next) ? was : next);
-/** The list as read, with what changed here since as it is here: a new one in front, one that left stays gone. */
 const newer = <T extends { id: string }>(read: T[], here: T[], changed: Set<string>): T[] => {
   if (!changed.size) return read;
   const mine = new Map(here.filter((x) => changed.has(x.id)).map((x) => [x.id, x]));
@@ -304,7 +302,6 @@ export class Engine {
   private handovers = new Map<string, ReturnType<typeof setTimeout>>();
   private readingTurns: object | null = null;
   private denReads = new Set<DenRead>();
-  /** What he just dealt with: a list the hub sent before it heard of that does not bring it back. */
   private dealing = new Set<string>();
   private denAsked = 0;
   private denTaken = 0;
@@ -349,7 +346,6 @@ export class Engine {
     };
   };
 
-  /** Hears when what the hub sent has to go, for whoever keeps some of it in memory. */
   whenWiped = (fn: () => void) => {
     this.wiped.add(fn);
     return () => void this.wiped.delete(fn);
@@ -1452,7 +1448,6 @@ export class Engine {
   /** Called when everything he wrote here goes, so what he had not sent yet goes too. */
   onForget: (() => void) | null = null;
 
-  /** Lets go of the hub: from here on nothing it still has to answer is taken in. */
   private wipe() {
     this.wipes += 1;
     this.hub = null;
@@ -1524,7 +1519,6 @@ export class Engine {
     this.timer = setTimeout(() => this.kick(), this.state.link === "online" ? (this.stream ? this.o.slackMs : this.o.pollMs) : this.o.retryMs);
   }
 
-  /** Says later whether the app paired, unpaired or forgot its hub since now. */
   private staleness(): () => boolean {
     const { wipes, pairings } = this;
     return () => wipes !== this.wipes || pairings !== this.pairings;
@@ -1646,7 +1640,6 @@ export class Engine {
     this.set({ sections: keep(this.state.sections, this.store.sections) });
   }
 
-  /** What the stream or he changed while the lists were on their way is newer than the lists, and stays. */
   private async syncDen(hub: Hub): Promise<void> {
     const since: DenRead = { questions: new Set(), tasks: new Set(), dealt: new Set(), needs: false, busy: false };
     const turn = ++this.denAsked;
@@ -1742,7 +1735,6 @@ export class Engine {
     return entry.now;
   }
 
-  /** Whether the hub's own copy came. The one made from the answer to his line has no persona, steps or notes. */
   private pulled(section: string, id: number): boolean {
     return id <= (this.store.cursor(section) ?? 0);
   }
@@ -2096,7 +2088,6 @@ export class Engine {
       });
   }
 
-  /** Reads what is being written right now, again and ever less often until it is whole, as long as this stream is open. */
   private readTurns(hub: Hub) {
     const { stream } = this;
     if (!stream || this.readingTurns === stream) return;

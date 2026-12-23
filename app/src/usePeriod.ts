@@ -116,7 +116,6 @@ export function useHeld<T>(view: View, read: (view: View) => Promise<T | null>, 
   return { view: held?.view ?? view, data: held && (same || !failed) ? held.data : null, fresh, stale: held !== null && !same, failed, reload };
 }
 
-/** Which day a log is on and where it begins, as the hub last said it for a day that has not ended here. */
 export function useLogDay(roll: number) {
   const local = localDay(roll);
   const [known, setKnown] = useState<{ today: string; first: string | null | undefined; heard: string }>({ today: local, first: undefined, heard: local });

@@ -21,7 +21,6 @@ export function remember(name: string, view: View, raw: unknown): unknown {
   return raw;
 }
 
-/** What a page last showed for a period, when that is still what belongs under its title today. */
 export function recall<T extends { today: string }>(name: string, read: (raw: never) => T | null, rolling = false) {
   return (view: View, today: string): { view: View; data: T } | null => {
     const last = engine.rooms.get(`${name}:${view.span}`) as Last | null;

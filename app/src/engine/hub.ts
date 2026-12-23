@@ -51,7 +51,6 @@ export class Hub {
     readonly token: string | null,
     private readonly fetchFn: Fetch,
     private readonly timeoutMs = 10_000,
-    /** False once the app forgot this hub: from then on no answer of it is handed out. */
     private readonly current: () => boolean = () => true,
   ) {}
 

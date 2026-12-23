@@ -48,7 +48,6 @@ export function daysIn(range: Range): string[] {
 /** Nothing lies before this period: the log begins in it, or is empty. Not so while `first` is still unknown. */
 export const startsLog = (range: Range, first: string | null | undefined) => first === null || (first !== undefined && range.since <= first);
 
-/** Whether an answer for `last`, given when it was the day `read`, is still all there is to show under the title of `asked`. */
 export function standsFor(last: View, read: string, asked: View, today: string, rolling = false): boolean {
   if (last.span !== asked.span) return false;
   const was = rangeOf(last.span, last.day, rolling ? read : undefined);
@@ -63,7 +62,6 @@ export function localDay(hour: number, now = Date.now()): string {
   return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 }
 
-/** The day the hub said it is on, as long as the day here is the one it was heard on. */
 export const dayNow = (known: { today: string; heard: string }, local: string) => (known.heard === local ? known.today : local);
 
 export const holds = (range: Range, day: string) => range.since <= day && day <= range.until;

@@ -275,7 +275,6 @@ export default function Workout() {
   const tick = useEngine((x) => x.panelTick[SECTION] ?? 0);
 
   const [blocks, keepBlocks] = useRoom<Block[]>(`panel:${SECTION}`, (raw: Block[]) => raw);
-  /** The training day the panel was last answered on, so yesterday's sets never stand under Today. */
   const [answeredOn, setAnsweredOn] = useState("");
   const setBlocks = useCallback((got: Block[]) => (keepBlocks(got), setAnsweredOn(localDay(DAY_ROLL))), []);
   const [failed, setFailed] = useState(false);
