@@ -15,6 +15,8 @@ export type Outgoing = { clientId: string; section: string; text: string; create
 
 /** How many of a section's newest messages survive a restart. */
 export const KEEP = 500;
+const RECENT = 40;
+const RECENT_MOST = 120;
 
 /** How a line the hub has, with no answer yet, is marked on disk. */
 const GIVEN = "given";
@@ -40,6 +42,8 @@ const parse = <T,>(text: string | null, fallback: T): T => {
   }
 };
 
+const same = (a: Message, b: Message) => a.text === b.text && a.expressive === b.expressive && JSON.stringify(a) === JSON.stringify(b);
+
 /** A client id for a line: unique, and kept across every retry of that line. */
 export function newClientId(prefix = "app"): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -60,6 +64,9 @@ export class Store {
   private given: Outgoing[];
   private den: Den;
   private bySection = new Map<string, Map<number, Message>>();
+  private sorted = new Map<string, Message[]>();
+  private cuts = new Map<string, number>();
+  private wipes = 0;
   private dirty = new Set<string>();
   private fresh = new Map<string, { id: number; sent: boolean }[]>();
 
@@ -78,14 +85,48 @@ export class Store {
   static async open(disk: Disk): Promise<Store> {
     const [meta, sections, outbox, den] = await Promise.all(["meta", "sections", "outbox", "den"].map((k) => disk.read(k)));
     const store = new Store(disk, { meta, sections, outbox, den });
-    const ids = new Set([...store.sectionList.map((s) => s.id), ...[...store.lines, ...store.given].map((l) => l.section)]);
-    await Promise.all(
-      [...ids].map(async (id) => {
-        const list = parse<Message[]>(await disk.read(`messages:${id}`), []);
-        store.bySection.set(id, new Map(list.map((m) => [m.id, m])));
-      }),
-    );
+    const ids = store.known();
+    const recent = await Promise.all(ids.map((id) => disk.read(`recent:${id}`)));
+    ids.forEach((id, i) => {
+      const { cut, list } = parse<{ cut: number; list: Message[] }>(recent[i], { cut: 0, list: [] });
+      store.bySection.set(id, new Map(list.map((m) => [m.id, m])));
+      if (recent[i]) store.cuts.set(id, cut);
+    });
+    if (!store.cuts.size) await store.rest();
     return store;
+  }
+
+  private known(): string[] {
+    return [...new Set([...this.sectionList.map((s) => s.id), ...[...this.lines, ...this.given].map((l) => l.section)])];
+  }
+
+  private resting: Promise<void> | null = null;
+
+  rest(): Promise<void> {
+    return (this.resting ??= this.readRest().catch((error) => {
+      this.resting = null;
+      throw error;
+    }));
+  }
+
+  private async readRest(): Promise<void> {
+    const wipes = this.wipes;
+    for (const id of this.known()) {
+      const text = await this.disk.read(`messages:${id}`);
+      if (wipes !== this.wipes) return;
+      const list = parse<Message[]>(text, []);
+      const held = this.bySection.get(id);
+      this.bySection.set(id, new Map([...list.filter((m) => !held?.has(m.id)).map((m): [number, Message] => [m.id, m]), ...(held ?? [])]));
+      this.sorted.delete(id);
+      if (this.cuts.has(id) || !list.length) continue;
+      this.cuts.set(id, this.messages(id).at(-RECENT - 1)?.id ?? 0);
+      this.dirty.add(`recent:${id}`);
+    }
+  }
+
+  private touch(section: string, id: number): void {
+    this.sorted.delete(section);
+    this.dirty.add(`${id > (this.cuts.get(section) ?? 0) ? "recent" : "messages"}:${section}`);
   }
 
   // ---- pairing --------------------------------------------------------------------------
@@ -152,8 +193,13 @@ export class Store {
 
   /** A section's messages, oldest first. */
   messages(section: string): Message[] {
-    const held = this.bySection.get(section);
-    return held ? [...held.values()].sort((a, b) => a.id - b.id) : [];
+    let list = this.sorted.get(section);
+    if (!list) this.sorted.set(section, (list = [...(this.bySection.get(section)?.values() ?? [])].sort((a, b) => a.id - b.id)));
+    return list;
+  }
+
+  has(section: string, id: number): boolean {
+    return this.bySection.get(section)?.has(id) ?? false;
   }
 
   /**
@@ -174,12 +220,15 @@ export class Store {
         added += 1;
         fresh.push({ id: m.id, sent: m.role === "user" && this.lines.some((l) => l.clientId === String(clientId)) });
       }
-      held.set(m.id, m);
-      this.withdraw(held, m);
+      const was = held.get(m.id);
+      if (!was || !same(was, m)) {
+        held.set(m.id, m);
+        this.touch(section, m.id);
+      }
+      this.withdraw(section, held, m);
       if (m.role === "user" && clientId != null) taken.add(String(clientId));
     }
     this.fresh.set(section, fresh);
-    this.dirty.add(`messages:${section}`);
     if (taken.size && this.lines.some((l) => taken.has(l.clientId))) {
       this.given = [...this.given, ...this.lines.filter((l) => taken.has(l.clientId))];
       this.lines = this.lines.filter((l) => !taken.has(l.clientId));
@@ -193,12 +242,14 @@ export class Store {
    * messages this app already pulled and never pulls again. So the new message withdraws them
    * here: an edit takes the old message and everything after it, a regenerate the old reply.
    */
-  private withdraw(held: Map<number, Message>, m: Message): void {
+  private withdraw(section: string, held: Map<number, Message>, m: Message): void {
     const edits = Number(m.meta?.edits ?? 0);
     const regenerates = Number(m.meta?.regenerates ?? 0);
     const mark = (id: number) => {
       const old = held.get(id);
-      if (old && old.meta?.superseded_by == null) held.set(id, { ...old, meta: { ...old.meta, superseded_by: m.id } });
+      if (!old || old.meta?.superseded_by != null) return;
+      held.set(id, { ...old, meta: { ...old.meta, superseded_by: m.id } });
+      this.touch(section, id);
     };
     if (edits > 0) for (const id of held.keys()) if (id >= edits && id < m.id) mark(id);
     if (regenerates > 0) mark(regenerates);
@@ -232,9 +283,7 @@ export class Store {
   }
 
   oldest(section: string): number | null {
-    const held = this.bySection.get(section);
-    if (!held?.size) return null;
-    return Math.min(...held.keys());
+    return this.messages(section)[0]?.id ?? null;
   }
 
   /** Puts a question's newest state into every stored reply that carries it. */
@@ -245,7 +294,7 @@ export class Store {
         if (!Array.isArray(objects) || !objects.some((o: Block) => o?.kind === "question" && o.id === question.id)) continue;
         const next = objects.map((o: Block) => (o?.kind === "question" && o.id === question.id ? { ...o, ...question, kind: "question" } : o));
         held.set(m.id, { ...m, meta: { ...m.meta, objects: next } });
-        this.dirty.add(`messages:${section}`);
+        this.touch(section, m.id);
       }
     }
   }
@@ -263,9 +312,15 @@ export class Store {
   }
 
   async enqueue(section: string, text: string, clientId: string, files: Leaving[] = [], created = Date.now() / 1000, where: string[] = [], reply?: ReplyLink, agent?: Persona | null): Promise<Outgoing> {
+    const line = this.queue(section, text, clientId, files, created, where, reply, agent);
+    await this.writeOutbox();
+    return line;
+  }
+
+  queue(section: string, text: string, clientId: string, files: Leaving[] = [], created = Date.now() / 1000, where: string[] = [], reply?: ReplyLink, agent?: Persona | null): Outgoing {
     const line: Outgoing = { clientId, section, text, created, state: "queued", error: null, ...(files.length ? { files } : {}), ...(where.length ? { where } : {}), ...(reply ? { reply } : {}), ...(agent ? { agent } : {}) };
     this.lines = [...this.lines, line];
-    await this.writeOutbox();
+    this.dirty.add("outbox");
     return line;
   }
 
@@ -279,7 +334,7 @@ export class Store {
     for (const m of said?.values() ?? []) {
       if (m.role !== "user" || String(m.meta?.client_id) !== line.clientId) continue;
       said!.delete(m.id);
-      this.dirty.add(`messages:${line.section}`);
+      this.touch(line.section, m.id);
     }
     await this.writeOutbox();
   }
@@ -300,7 +355,7 @@ export class Store {
     await this.writeOutbox();
   }
 
-  private async writeOutbox(): Promise<void> {
+  async writeOutbox(): Promise<void> {
     this.dirty.delete("outbox");
     await this.disk.write("outbox", this.serialize("outbox"));
   }
@@ -343,8 +398,15 @@ export class Store {
 
   /** Forgets what one hub sent, for an app paired with a different one. The outbox stays. */
   forgetHub(): void {
-    for (const id of this.bySection.keys()) this.dirty.add(`messages:${id}`);
+    this.wipes += 1;
+    this.resting = Promise.resolve();
+    for (const id of new Set([...this.bySection.keys(), ...this.known()])) {
+      this.dirty.add(`messages:${id}`);
+      this.dirty.add(`recent:${id}`);
+    }
     this.bySection.clear();
+    this.sorted.clear();
+    this.cuts.clear();
     this.fresh.clear();
     this.meta.cursors = {};
     this.meta.marks = {};
@@ -366,9 +428,34 @@ export class Store {
 
   /** Writes every change since the last save. */
   async save(): Promise<void> {
-    const keys = [...this.dirty];
+    const wipes = this.wipes;
+    await this.rest().catch(() => undefined);
+    if (wipes !== this.wipes) return this.save();
+    if (this.resting) this.roll();
+    const keys = [...this.dirty].filter((key) => this.resting || !key.startsWith("messages:"));
+    const held = [...this.dirty].filter((key) => !keys.includes(key));
     this.dirty.clear();
-    await Promise.all(keys.map((key) => this.disk.write(key, this.serialize(key))));
+    for (const key of held) this.dirty.add(key);
+    const rows = keys.map((key) => [key, this.serialize(key)] as const);
+    const old = ([key]: readonly [string, string]) => key.startsWith("messages:");
+    await Promise.all(rows.filter(old).map(([key, text]) => this.disk.write(key, text)));
+    await Promise.all(rows.filter((row) => !old(row)).map(([key, text]) => this.disk.write(key, text)));
+  }
+
+  private roll(): void {
+    for (const key of [...this.dirty]) {
+      if (!key.startsWith("recent:")) continue;
+      const section = key.slice("recent:".length);
+      const recent = this.recent(section);
+      if (recent.length <= RECENT_MOST) continue;
+      this.cuts.set(section, recent[recent.length - RECENT - 1].id);
+      this.dirty.add(`messages:${section}`);
+    }
+  }
+
+  private recent(section: string): Message[] {
+    const cut = this.cuts.get(section) ?? 0;
+    return cut ? this.messages(section).filter((m) => m.id > cut) : this.messages(section);
   }
 
   private serialize(key: string): string {
@@ -376,6 +463,9 @@ export class Store {
     if (key === "sections") return JSON.stringify(this.sectionList);
     if (key === "outbox") return JSON.stringify([...this.lines, ...this.given.map((l) => ({ ...l, state: GIVEN }))]);
     if (key === "den") return JSON.stringify(this.den);
-    return JSON.stringify(this.messages(key.slice("messages:".length)).slice(-KEEP));
+    const section = key.slice(key.indexOf(":") + 1);
+    const cut = this.cuts.get(section) ?? 0;
+    if (key.startsWith("recent:")) return JSON.stringify({ cut, list: this.recent(section) });
+    return JSON.stringify(this.messages(section).slice(-KEEP).filter((m) => m.id <= cut));
   }
 }

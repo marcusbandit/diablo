@@ -310,6 +310,25 @@ export type LoadSnapshot = {
   };
 };
 
+export type TurnStep = { step: string; tool: string };
+
+export type TurnNote = { after: number; text: string };
+
+export type LiveTurn = {
+  turn: string;
+  section: string;
+  source: string;
+  client_id?: string;
+  message: number | null;
+  persona: string | null;
+  since: number;
+  state: "thinking" | "doing";
+  n: number;
+  steps: TurnStep[];
+  notes: TurnNote[];
+  text: string;
+};
+
 export type TurnEvent = {
   kind: "turn";
   section: string;
