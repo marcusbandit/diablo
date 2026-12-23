@@ -110,6 +110,8 @@ class Tool:
     unasked    in such a turn, a call his words do not ask for is left undone with no card: for what it does by itself, such
                as keeping a fact
     asks       it asks him by itself and runs only what he said yes to there, so the gate lets it through
+    looks      it only looks something up: it changes, shows and tells nobody anything, so it runs before he is known to be done
+               with his line (hub/headstart.py)
     rooms      with asks: in a room with several assistants it does what takes no yes and turns down the rest by itself
 
     private, locked, does and brings may be a function of the arguments, for a tool that is one thing or the other by what it is asked."""
@@ -134,6 +136,7 @@ class Tool:
     asks: bool = False
     brings: object = ""
     unasked: bool = False
+    looks: bool = False
     rooms: bool = False
     order: int = 100000
     package: str = "hub"

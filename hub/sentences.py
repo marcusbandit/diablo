@@ -118,6 +118,10 @@ class Splitter:
             self.kind = None
         return out
 
+    def rest(self):
+        """What has come of the sentence after the last one handed back."""
+        return self.prose + (self.line if self.kind in ("prose", "item") or self.kind is None and not self.fenced else "")
+
     def flush(self):
         """Everything still held, as the last sentence; then a fresh start for the next block."""
         kind = self.kind or (None if self.fenced or not self.line.strip() else _kind(self.line, True))
@@ -194,6 +198,16 @@ class Splitter:
             piece = _speakable(piece)
             if piece:
                 out.append(piece)
+
+
+ANSWER_SENTENCES, ANSWER_CHARS = 2, 200
+
+
+def plainly_answer(done, rest=""):
+    """Whether a message still being written is the answer and not words on the way to a tool call. Those are one or two
+    short sentences: of 486 messages with words in a week of spoken turns 44 went on to a call, none of them past a second
+    sentence or 150 characters (2026-12-23). So it is the answer once a third sentence begins, or past ANSWER_CHARS."""
+    return len(done) >= ANSWER_SENTENCES and bool(_speakable(rest)) or sum(map(len, done)) >= ANSWER_CHARS
 
 
 def split(text):

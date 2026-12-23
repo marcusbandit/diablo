@@ -8,7 +8,8 @@ summary() reads the medians and 90th percentiles (GET /v1/voice/timing).
 
 The stages, in order:
 
-    speech_end      0, the end-of-speech detection on the ears
+    speech_end      0, the end of his speech
+    turn_end        the client decided that he is done
     transcript      the words are ready
     hub_in          the ears hand the words to the hub
     intro           the hub hands on the intro line, the prepared first sentence (hub/intro.py)
@@ -21,6 +22,12 @@ The stages, in order:
 
 The hub's ms count from the moment the request arrived, the ears' from their own clock; the
 two meet at hub_in, so the network hop the request took is the only part counted twice.
+
+A turn the hub began before he was known to be done (hub/headstart.py, its split has settled_ms) reaches some stages before
+the end of his speech. Those count as 0: he waited for none of it.
+
+A phone sends its turns too, with kind "phone" and the same points on its own clock. The desk and the phone are
+summed up apart: summary and conversational are the desk's, and devices has both.
 """
 
 import json
@@ -39,13 +46,14 @@ SUMMARY_TURNS = 20
 MODEL_BACKENDS = ("claude", "api", "opencode")
 _writing = threading.Lock()
 
-STAGES = ("speech_end", "transcript", "hub_in", "intro", "first_token", "first_text", "first_sentence",
+STAGES = ("speech_end", "turn_end", "transcript", "hub_in", "intro", "first_token", "first_text", "first_sentence",
           "tts_audio", "playback", "beat")
 HUB_STAGES = {"intro": "intro_ms", "first_token": "first_token_ms", "first_text": "first_text_token_ms"}
-EARS_POINTS = {"transcript": ("text",), "hub_in": ("hub_sent",), "first_sentence": ("first_sentence",),
+PHONE = "phone"
+EARS_POINTS = {"turn_end": ("turn_end",), "transcript": ("text",), "hub_in": ("hub_sent",), "first_sentence": ("first_sentence",),
                "tts_audio": ("ack_ready", "tts_ready"), "playback": ("first_audio",), "beat": ("beat_audio",)}
-HUB_KEPT = ("hub_start_ms", "guarded_ms", "picked_ms", "locked_ms", "context_ms", "warmed_ms", "sent_ms", "first_token_ms", "first_text_token_ms", "said_ms", "brain_ms",
-            "jev_ms", "backend", "model", "effort", "tier", "tools", "intro_ms", "intro_wait_ms", "intro_state")
+HUB_KEPT = ("hub_start_ms", "asked_ms", "guarded_ms", "picked_ms", "noted_ms", "locked_ms", "context_ms", "warmed_ms", "sent_ms", "first_token_ms", "first_text_token_ms", "said_ms", "brain_ms",
+            "jev_ms", "backend", "model", "effort", "tier", "tools", "settled_ms", "intro_ms", "intro_wait_ms", "intro_state")
 
 
 def log_path():
@@ -63,25 +71,31 @@ def _ms(value):
 def stages(points, hub=None):
     """{stage: ms from the end of his speech} for one turn, from the ears' points (ms on their
     clock) and the hub's split (ms from the request's arrival). A stage never reached, or one
-    that would come before the end of his speech, is left out."""
+    that would come before the end of his speech, is left out. In a turn begun ahead that one counts as 0."""
     points = {k: _ms(v) for k, v in (points or {}).items()}
     hub = hub or {}
     end = points.get("speech_end")
     if end is None:
         return {}
+    ahead = _ms(hub.get("settled_ms")) is not None
     out = {"speech_end": 0}
+
+    def reached(stage, at):
+        if at >= end or ahead:
+            out[stage] = max(0, at - end)
+
     for stage, names in EARS_POINTS.items():
         found = next((points[name] for name in names if points.get(name) is not None), None)
-        if found is not None and found >= end:
-            out[stage] = found - end
+        if found is not None:
+            reached(stage, found)
     sent = points.get("hub_sent")
     for stage, key in HUB_STAGES.items():
         offset = _ms(hub.get(key))
-        if sent is not None and offset is not None and sent + offset >= end:
-            out[stage] = sent + offset - end
+        if sent is not None and offset is not None:
+            reached(stage, sent + offset)
     said = _ms(hub.get("said_ms"))
-    if "first_sentence" not in out and sent is not None and said is not None and sent + said >= end:
-        out["first_sentence"] = sent + said - end
+    if "first_sentence" not in out and sent is not None and said is not None:
+        reached("first_sentence", sent + said)
     return {stage: out[stage] for stage in STAGES if stage in out}
 
 
@@ -118,7 +132,11 @@ def _keep(row):
         logger.exception("could not keep the voice turn timing")
 
 
-def load(last=SUMMARY_TURNS):
+def device_of(row):
+    return "phone" if row.get("kind") == PHONE else "desk"
+
+
+def load(last=SUMMARY_TURNS, device=None):
     try:
         lines = log_path().read_text().splitlines()
     except OSError:
@@ -129,7 +147,7 @@ def load(last=SUMMARY_TURNS):
             row = json.loads(line)
         except ValueError:
             continue
-        if isinstance(row, dict) and isinstance(row.get("stages"), dict):
+        if isinstance(row, dict) and isinstance(row.get("stages"), dict) and device in (None, device_of(row)):
             rows.append(row)
     return rows[-max(int(last), 1):]
 
@@ -161,8 +179,13 @@ def conversational(row):
 
 
 def report(last=SUMMARY_TURNS):
-    """The last turns and their medians: over every spoken turn, and over the conversational ones."""
-    rows = load(last)
+    """The last turns at the desk and their medians: over every spoken turn, and over the conversational ones. devices has the
+    same for the desk and for the phone."""
+    devices = {device: _report(load(last, device)) for device in ("desk", "phone")}
+    return {**devices["desk"], "devices": devices}
+
+
+def _report(rows):
     talk = [row for row in rows if conversational(row)]
     return {"turns": rows, "summary": summary(rows), "conversational": summary(talk),
             "counted": {"all": len(rows), "conversational": len(talk)}}
@@ -170,6 +193,9 @@ def report(last=SUMMARY_TURNS):
 
 def text(found):
     """The report as a few lines for a terminal."""
+    both = found.get("devices") or {}
+    if (both.get("phone") or {}).get("turns"):
+        return "\n".join(f"{device}\n{text(both[device])}" for device in ("desk", "phone"))
     lines = []
     for title, key, count in (("every spoken turn", "summary", "all"),
                               ("conversational turns, no tools", "conversational", "conversational")):

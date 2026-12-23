@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 class Asked:
     """The turn a note is for. his: the line is no work of the hub's or of a schedule. guest: guests are
     over and may be the ones talking or listening, so a note says nothing private. aloud: it is answered
-    by voice. machine: the hub wrote it."""
+    by voice. machine: the hub wrote it. tentative: he may not be done with his line yet, so a hook writes nothing down."""
 
     conv: str = "main"
     text: str = ""
@@ -26,6 +26,7 @@ class Asked:
     his: bool = False
     aloud: bool = False
     guest: bool = False
+    tentative: bool = False
 
 
 @dataclass(frozen=True)

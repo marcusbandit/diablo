@@ -191,6 +191,8 @@ POST /v1/calls/hang-up hang_up require_token
 POST /v1/camera/power camera_power require_token
 POST /v1/chat chat require_token
 POST /v1/chat/completions chat_completions require_api_token
+POST /v1/chat/ready chat_ready require_token
+POST /v1/chat/settle settle_line require_token
 POST /v1/chatapps/{app_id} set_up require_token
 POST /v1/chatapps/{app_id}/check check require_token
 POST /v1/chatapps/{app_id}/code new_code require_token

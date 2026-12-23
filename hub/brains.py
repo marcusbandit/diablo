@@ -21,7 +21,7 @@ from . import (
     agent, character, claudeauth, claudecli, claudeusage, context, cues, db, deliver, doors, duty, events, footprint, jev, llm, lockguard, models, outside,
     packs, parts, personas, questions, replycheck, rolling, route, sandbox, sentences, settings, streamer, talk, threads, turnnotes, usage,
 )
-from . import followup, intro, learn, quick, skillbook, tools
+from . import begun, followup, intro, learn, quick, skillbook, tools
 from .claudecli import effort, executable, identity, mcp_config, part_servers, write_private
 from .skillbook import home
 
@@ -288,7 +288,7 @@ def stage_times(turn, started, arrived=None):
     (thinking counts) and its first written word, and the first sentence handed on to be said."""
     base = arrived or started
     out = {"hub_start_ms": round((started - base) * 1000)}
-    for name in ("guarded", "picked", "locked", "context", "warmed", "sent", "intro", "first_token", "first_text_token"):
+    for name in ("asked", "guarded", "picked", "noted", "locked", "context", "warmed", "sent", "intro", "first_token", "first_text_token", "settled"):
         if name in turn.marks:
             out[f"{name}_ms"] = round((turn.marks[name] - base) * 1000)
     if turn.first_said_at:
@@ -353,6 +353,10 @@ def step_label(name, arguments):
     return f"{short}{where}: {detail}" if detail else f"{short}{where}"
 
 
+def says_early():
+    return str(settings.get("voice.say_early") or "on").strip().lower() not in ("0", "off", "false", "no")
+
+
 class Fed:
     """One more line of his written into a claude turn that was already running. taken resolves to True
     when that turn's answer covers it, "stopped" when he stopped the turn, else False."""
@@ -410,6 +414,10 @@ class ClaudeSession:
         self.open = False
         self.fed = []
         self.shut = None
+        self.mine = ""
+        self.taken = False
+        self.withdrawn = False
+        self.leftover = ""
 
     def alive(self):
         return self.proc is not None and self.proc.returncode is None
@@ -619,11 +627,12 @@ class ClaudeSession:
         await self.warm(model, effort_level)
         warmed = time.time()
         self.used = True
-        if not self.side:
-            settings.set_setting(session_key("claude", self.key), self.session_id)
+        self.keep_id()
         result = Turn(backend="claude", model=model, session_id=self.session_id)
         result.marks["warmed"] = warmed
-        mine = str(uuid.uuid4())
+        mine = self.mine = str(uuid.uuid4())
+        self.taken = False
+        content, self.leftover = after_leftover(self.leftover, content), ""
         message = {"type": "user", "uuid": mine, "message": {"role": "user", "content": content}}
         self.busy = True
         self.stopping = False
@@ -665,6 +674,49 @@ class ClaudeSession:
             if tail:
                 result.error += f" ({tail[:300]})"
         return result
+
+    async def interrupt(self):
+        """Tells the CLI to end the turn going on. It does so within a tenth of a second, also while a tool runs."""
+        self.proc.stdin.write((json.dumps({"type": "control_request", "request_id": uuid.uuid4().hex[:12], "request": {"subtype": "interrupt"}}) + "\n").encode())
+        await self.proc.stdin.drain()
+
+    async def take_back(self, running, patience):
+        """Ends the turn and takes its line out of the session, so the next one never meets it (measured with the CLI 2.1.353:
+        the message and all that came after it are gone, also after a resume). running is the task of the turn. (the tokens its last
+        call read, whether the session is as it was)."""
+        mine, self.withdrawn = self.mine, True
+        try:
+            if self.busy and self.taken:
+                await self.interrupt()
+            await asyncio.wait({running}, timeout=patience)
+            if not running.done():
+                self.kill()
+                await asyncio.wait({running}, timeout=patience)
+            turn = running.result() if running.done() and not running.cancelled() else Turn()
+            if self.mine != mine or not self.taken:
+                return turn.tokens or self.tokens, self.mine == mine
+            if self.alive():
+                gone = await self.control({"subtype": "rewind_conversation", "target_message_uuid": mine})
+                if gone.get("rewound"):
+                    return turn.tokens or self.tokens, True
+        except Exception as error:
+            logger.warning("%s: could not take a line back (%s)", self.key, error)
+            self.kill()
+            turn = Turn()
+        finally:
+            self.withdrawn = False
+        self.forget()
+        return turn.tokens or self.tokens, False
+
+    def forget(self):
+        """The line stays in the session, so the next one says what it was."""
+        self.leftover = LEFTOVER
+
+    def keep_id(self):
+        """The conversation goes on in this session. Written only when it is another one than before."""
+        key = session_key("claude", self.key)
+        if not self.side and settings.get(key) != self.session_id:
+            settings.set_setting(key, self.session_id)
 
     async def feed(self, content, line=None):
         """Writes another line of his into the turn going on, or None when none is, or when its answer is
@@ -772,7 +824,8 @@ class ClaudeSession:
 
         Only the final message is said: the sentences of a message are held until it ends, said
         when it ends the turn, and dropped when a tool call follows them, so nothing written
-        before or between tool calls is ever spoken.
+        before or between tool calls is spoken. A message that is plainly the answer (sentences.plainly_answer)
+        is said from there on as it is written.
 
         A line fed to the turn (feed) keeps it going until the CLI has read that line and answered:
         a message that ends before then is an answer without it, so it is not said and stands only
@@ -802,16 +855,39 @@ class ClaudeSession:
         def hold(lines):
             held.extend(line for line in lines if line)
 
+        reader = None
+        whole = not says_early()
+
         def drop():
+            nonlocal reader, whole
             hold(splitter.flush())
             held.clear()
+            reader, whole = None, not says_early()
+
+        async def stream():
+            """Says what is written so far once the message is plainly the answer, and every sentence after that as it ends."""
+            nonlocal reader, whole
+            if whole or not held or self.unread() or reader is None and not sentences.plainly_answer(held, splitter.rest()):
+                return
+            if reader is None and replycheck.foreign(" ".join(held)):
+                whole = True
+                return
+            reader = reader or cues.Reader()
+            self.open = False
+            ready = [replycheck.undash(line) for line in held]
+            held.clear()
+            await say([line for line in map(reader.line, ready) if line])
 
         async def release():
+            nonlocal reader
             if self.unread():
                 drop()
                 return
             hold(splitter.flush())
             self.open = False
+            if reader is not None:
+                await stream()
+                return
             reader = cues.Reader()
             ready = await check.lines(list(held), texts[-1] if texts else "") if held else []
             lines = [line for line in map(reader.line, ready) if line]
@@ -847,8 +923,10 @@ class ClaudeSession:
             kind = event.get("type")
             self.note_system(event)
             if not acked and kind == "user" and event.get("uuid") == mine:
-                acked = self.open = True
+                acked = self.open = self.taken = True
                 result.mark("acked")
+                if self.withdrawn:
+                    await self.interrupt()
                 continue
             if kind == "user" and any(fed.uuid == event.get("uuid") for fed in self.fed):
                 for fed in self.fed:
@@ -859,8 +937,7 @@ class ClaudeSession:
                 if sid:
                     self.session_id = sid
                     result.session_id = sid
-                    if not self.side:
-                        settings.set_setting(session_key("claude", self.key), sid)
+                    self.keep_id()
             elif kind == "rate_limit_event":
                 record_limits(event.get("rate_limit_info") or {})
             elif not acked and not (kind == "result" and event.get("is_error") and not self.stray_texts):
@@ -879,6 +956,8 @@ class ClaudeSession:
                         hold(splitter.feed(delta["text"]))
                         if on_text is not None:
                             on_text.add(delta["text"])
+                        if on_say:
+                            await stream()
                 elif step == "content_block_start" and (inner.get("content_block") or {}).get("type") == "tool_use":
                     # Words written before a tool call were said before the work: never spoken.
                     drop()
@@ -1136,6 +1215,12 @@ def give_back_handover(conv, note):
     key = f"handover.{conv}"
     newer = settings.get(key)
     settings.set_setting(key, f"{note}\n{newer}" if newer else note)
+
+
+def handed_over(conv):
+    """Whether a note waits for the next turn of this conversation."""
+    key = f"handover.{conv}"
+    return bool(settings.get(key))
 
 
 def take_handover(conv):
@@ -1420,6 +1505,8 @@ async def keep_warm():
     """Keep the main session spawned and current so a message never pays the cold start."""
     if backend() != "claude" or lock(MAIN).locked() or not duty.serving() or not executable("claude"):
         return
+    for hook in parts.hooks("servers looked at"):
+        await asyncio.to_thread(hook)
     await asyncio.to_thread(part_servers)
     for hook in parts.hooks("keep warm"):
         background(asyncio.to_thread(hook))
@@ -1452,6 +1539,27 @@ async def keep_warm():
                     logger.info("main claude session of %s warmed", persona)
             except Exception:
                 logger.exception("could not warm the main claude session of %s", persona)
+
+
+def wake():
+    """His line is on its way: a main session that is gone comes up now, beside everything else. True when one had to."""
+    if backend() != "claude" or laned(MAIN) or _waking["on"] or lock(MAIN).locked() or not duty.serving() or \
+            all(session is not None and session.alive() for session in (_sessions.get(personas.brain_key(MAIN, each)) for each in warm_personas())):
+        return False
+    if not events.on_loop(_wake):
+        return False
+    _waking["on"] = True
+    return True
+
+
+_waking = {"on": False}
+
+
+async def _wake():
+    try:
+        await keep_warm()
+    finally:
+        _waking["on"] = False
 
 
 def warm_personas():
@@ -1518,6 +1626,16 @@ def with_conversation(text, skip=None, persona=None):
     return f"{whole}\n{text}" if whole else text
 
 
+LEFTOVER = ("(The line before this one was caught before he had finished it, and he never heard an answer to it. It does not count: "
+            "do not answer it or go back to it.)\n")
+
+
+def after_leftover(note, content):
+    if not note:
+        return content
+    return note + content if isinstance(content, str) else [{"type": "text", "text": note}, *content]
+
+
 async def run_claude(conv, text, images, on_step, decision=None, session=None, on_say=None, persona=None, on_text=None):
     key = personas.brain_key(conv, persona)
     if session is None:
@@ -1528,7 +1646,7 @@ async def run_claude(conv, text, images, on_step, decision=None, session=None, o
     content = build_content(text, images)
     model, effort_level = (decision.model, decision.effort) if decision else (model_for("claude"), effort())
     result = await session.turn(content, model, effort_level, on_step, on_say, on_text)
-    if result.error and not result.steps and "No conversation found" in " ".join(session.stderr) + result.error:
+    if result.error and not getattr(session, "withdrawn", False) and not result.steps and "No conversation found" in " ".join(session.stderr) + result.error:
         logger.warning("stored claude session for %s is gone, starting fresh", key)
         settings.set_setting(session_key("claude", key), "")
         session.used = False
@@ -1660,9 +1778,7 @@ async def run_fallback(conv, text, origin, failed, **mine):
 
 def jev_answer(text, origin, card="", labels=(), machine=False, extra=None):
     """Jev's read of the line, or None: off, a machine origin, no key, slow or failing."""
-    if str(settings.get("jev.enabled") or "on").strip().lower() in ("0", "off", "false", "no"):
-        return None
-    if machine:
+    if machine or not jev.enabled():
         return None
     return jev.decide(text, card, labels, extra=extra) if extra else jev.decide(text, card, labels)
 
@@ -1749,11 +1865,11 @@ def handoff_note(handoff):
 
 
 def pick_tier(conv, text, images, origin, answer=None, event=None, needs_context=False, machine=False,
-              pick=None):
+              pick=None, tentative=False):
     """The router's decision for a claude turn, or None when it is broken. With the router off the picked model
     answers every line; what the router says about plain commands and work for T3 still counts. pick is the
     (model, effort) he chose for this one piece of work, "" for the part that follows the hub: such work is done
-    here by that model, with the router on or off."""
+    here by that model, with the router on or off. tentative: he may not be done with the line yet, so it is not logged."""
     try:
         decision = route.route(text, conv=conv, images=bool(images), jev=answer,
                                event=event, needs_context=needs_context, handoff=not machine)
@@ -1785,11 +1901,14 @@ def pick_tier(conv, text, images, origin, answer=None, event=None, needs_context
     except Exception:
         logger.exception("router failed, the turn runs on the default model")
         return None
+    if tentative:
+        return decision
     route.log(decision, conv=conv, origin=origin, text=text[:160])
     return decision
 
 
 async def ask(conv, text, origin="telegram", images=None, on_step=None, **kwargs):
+    await begun.make_way(conv)
     inflight[conv] += 1
     learn.heard(conv, text, kwargs.get("machine", False))
     shown = busy_turns.start(conv, origin, kwargs.get("persona"))
@@ -1911,6 +2030,119 @@ class Unjoined(Exception):
         self.alone = alone
 
 
+@dataclass
+class Read:
+    """A line as the hub read it before a turn began: the last events and their labels, how the room is, what the desktop
+    can be asked for, and Jev's answer."""
+
+    events: list = field(default_factory=list)
+    labels: list = field(default_factory=list)
+    room: str = None
+    asked: dict = None
+    answer: dict = None
+
+
+async def read_line(conv, text, origin, opened, persona, *, desktop=None, images=None, machine=False, quiet=False, going=(), gate=None, message_id=None):
+    """Jev's one call on a line, with every question the turn has for him. going: what is being worked on or not said yet, so he is
+    asked whether the line has to wait for it. quiet: the line runs no quick path, and he is not asked."""
+    events = context.recent(conv)
+    lit = any(e.get("device") and e["age"] <= context.related_s() for e in events)
+    roomish = lit or route.features(text)["home"] > 0
+    room = (await asyncio.to_thread(parts.ask, "room now", True) or "") if roomish else None
+    card, labels = context.card(events, room)
+    asked = parts.ask("desk questions", desktop) if desktop and not images else None
+    if asked and spoken(origin):
+        card = (card + "\n\n" if card else "") + (parts.ask("desk note", desktop) or "")
+    queue_check = jev.after_question(list(going)) if going and spoken(origin) and parallel_ok() else None
+    if queue_check:
+        asked = {**(asked or {}), **queue_check}
+    wanted = {**(asked or {}), **(packs.questions() if packs.enabled() else {}), **threads.questions(opened)}
+    if gate is not None:
+        wanted.update(intro.questions())
+        told = await asyncio.to_thread(intro.told_before, persona, gate.asked, message_id)
+        card = "\n\n".join(each for each in (card, told) if each)
+    answer = None if quiet else await asyncio.to_thread(jev_answer, text, origin, card, labels, machine, wanted or None)
+    return Read(events, labels, room, asked, answer)
+
+
+@dataclass
+class Known:
+    """How things stand as a turn begins: the lines that come before every other note, the notes and the news of the parts, and
+    whose words the notices he got lately hold."""
+
+    before: list
+    noted: list
+    news: object
+    told_him: list
+
+
+async def how_things_stand(conv, said, origin, persona, guard, machine=False, tentative=False):
+    guest_line = character.guest_line(origin)
+    noted, news, told_him = await asyncio.gather(
+        asyncio.to_thread(turnnotes.gather, turnnotes.Asked(
+            conv=conv, text=said, persona=persona, machine=machine, his=not machine and his_turn(origin), aloud=spoken(origin),
+            guest=bool(guest_line), tentative=tentative)),
+        asyncio.to_thread(turnnotes.news, conv, machine, guard),
+        asyncio.to_thread(outside.told_him, conv))
+    before = [streamer.line(lockguard.kind_of(origin)), guest_line, guard.line]
+    return Known([each for each in before if each], noted, news, told_him)
+
+
+async def packs_for(text, machine, noted, answer, handoff=False):
+    needed = await asyncio.to_thread(packs.forced, text, machine, noted=[note.about for note in noted if note.about], handoff=handoff)
+    return list(needed) + packs.picked(answer)
+
+
+def with_heard(notes, persona, skip=()):
+    """The notes with what he heard of the last answer, for a spoken line."""
+    heard_before = followup.heard_note(persona, skip=list(skip))
+    return list(notes or []) + ([heard_before] if heard_before else [])
+
+
+@dataclass
+class Bracket:
+    """What the model is sent for a line, and what of it the session holds from then on."""
+
+    message: str
+    notes: list
+    rules: str = ""
+    in_full: list = field(default_factory=list)
+    given: list = field(default_factory=list)
+    remembered: object = None
+
+
+async def bracket(conv, said, text, origin, persona, session, *, picked=None, room=None, needed=(), notes=None, handover=None, seeded=False,
+                  beside=False, gate=None, chosen="claude"):
+    """The line with everything it is answered from. picked: its threads, None when it was not filed."""
+    in_full, given = [], []
+    if rolling.enabled():
+        try:
+            seen = session.seen if session is not None else {}
+            recent, recent_ids, in_full, given = rolling.for_turn(skip=said, seen=seen, persona=persona)
+            beyond = threads.assemble(picked, said=said, room=room_line(room), recent_ids=recent_ids,
+                                      persona=persona, seen=seen, given=given) if picked is not None else None
+            retrieved = "\n".join(x for x in (recent, beyond) if x) or None
+        except Exception:
+            logger.exception("could not build the rolling conversation")
+            retrieved = None
+    elif picked is not None:
+        retrieved = threads.assemble(picked, said=said, room=room_line(room),
+                                     held=None if seeded or session is None or persona != personas.DIABLO else picked.lane,
+                                     persona=persona)
+    else:
+        retrieved = recap_for(said)
+    remembered = facts_note(conv, chosen, said, session, seeded, beside, persona)
+    kept = [remembered.text] if remembered is not None and remembered.text else []
+    rules, keys = packs.for_turn(needed, session.seen if session is not None else {})
+    notes = ([handover] if handover else []) + ([retrieved] if retrieved else []) + kept + ([rules] if rules else []) + list(notes or [])
+    if gate is not None:
+        await gate.settle()
+        told = gate.note()
+        if told:
+            notes.append(told)
+    return Bracket(prefix(origin, notes or None) + "\n" + text, notes or None, rules, in_full, given + keys, remembered)
+
+
 async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=None, machine=False, message_id=None,
                thread_hint=None, desktop=None, on_say=None, on_brain=None, arrived=None, persona=None, intro_gate=None,
                answers=None, shown_origin="", line=None, unsaid=None, on_cover=None, continues=None, on_text=None,
@@ -1935,6 +2167,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     if joins is not None and (typed is None or backend() != "claude"):
         raise Unjoined(alone=True)
     started = time.time()
+    start = begun.CURRENT.get()
     earlier = joins if joins is not None else followup.earlier(line) if line is not None else None
     went_from, went_unsaid = followup.goes_on(line, continues, unsaid)
     carries_on = went_from is not None or bool(went_unsaid)
@@ -1965,35 +2198,27 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     asked = None
     tour = None
     threaded = conv == MAIN and threads.enabled() and not machine and message_id is not None
-    opened = threads.open_pick(text, skip=said, hint=thread_hint) if threaded else None
+    opened = None
+    if threaded:
+        looked = start is not None and start.opened is not None and not thread_hint
+        opened = await (start.opened if looked else asyncio.to_thread(threads.open_pick, text, skip=said, hint=thread_hint))
     answer = None
     reads_intro = intro_gate is not None and not quiet and not machine
     if intro_gate is not None and not (reads_intro and chosen == "claude"):
         intro_gate.ask()
     if chosen == "claude":
-        events = context.recent(conv)
-        lit = any(e.get("device") and e["age"] <= context.related_s() for e in events)
-        roomish = lit or route.features(text)["home"] > 0
-        room = (await asyncio.to_thread(parts.ask, "room now", True) or "") if roomish else None
-        card, labels = context.card(events, room)
-        asked = parts.ask("desk questions", desktop) if desktop and not images and not machine and not quiet else None
-        if asked and spoken(origin):
-            card = (card + "\n\n" if card else "") + (parts.ask("desk note", desktop) or "")
-        ahead = running_said[conv] + [each for each in [earlier.said if earlier is not None else ""] if each not in running_said[conv]]
-        ahead += [his["text"] for his, _ in unsaid or () if his]
-        queue_check = jev.after_question(ahead) if (busy(conv) or earlier is not None or unsaid) and spoken(origin) \
-            and parallel_ok() and not quiet else None
-        if queue_check:
-            asked = {**(asked or {}), **queue_check}
-        wanted = {**(asked or {}), **(packs.questions() if packs.enabled() else {}), **threads.questions(opened)}
-        if reads_intro:
-            wanted.update(intro.questions())
-            told = await asyncio.to_thread(intro.told_before, persona, intro_gate.asked, message_id)
-            card = "\n\n".join(each for each in (card, told) if each)
-        answer = None if quiet else await asyncio.to_thread(jev_answer, text, origin, card, labels, machine, wanted or None)
+        read = await start.heard() if start is not None else None
+        if read is None:
+            going = running_said[conv] + [each for each in [earlier.said if earlier is not None else ""] if each not in running_said[conv]]
+            going += [his["text"] for his, _ in unsaid or () if his]
+            read = await read_line(conv, text, origin, opened, persona, desktop=desktop if not machine and not quiet else None, images=images, machine=machine,
+                                   quiet=quiet, going=going if (busy(conv) or earlier is not None or unsaid) and not quiet else (),
+                                   gate=intro_gate if reads_intro else None, message_id=message_id)
+        room, asked, answer = read.room, read.asked, read.answer
+        pre["asked"] = time.time()
         if reads_intro:
             intro_gate.heard(answer)
-        event, needs_context = pick_event(conv, text, events, labels, answer)
+        event, needs_context = pick_event(conv, text, read.events, read.labels, answer)
         decision = pick_tier(conv, text, images, origin, answer,
                              event=event, needs_context=needs_context,
                              machine=machine, **({"pick": pick} if pick else {}))
@@ -2060,7 +2285,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             logger.exception("the intro could not start")
     elif intro_gate is not None:
         intro_gate.cancel()
-    if chosen == "claude" and on_brain is not None and intro_gate is None:
+    if chosen == "claude" and on_brain is not None and intro_gate is None and not (start is not None and start.told_brain):
         # No plain command and no direct answer: the full brain has the turn, and the ears can
         # say a beat while he works, but only for an order: "At once." answering a question or a
         # "nah, it's fine" reads as a non sequitur.
@@ -2070,24 +2295,18 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             logger.exception("the brain hook failed")
     guard = await looking
     pre["guarded"] = time.time()
-    if guard.line:
-        notes = [guard.line] + list(notes or [])
-    guest_line = character.guest_line(origin)
-    if guest_line:
-        notes = [guest_line] + list(notes or [])
-    live_line = streamer.line(lockguard.kind_of(origin))
-    if live_line:
-        notes = [live_line] + list(notes or [])
-    noted = await asyncio.to_thread(turnnotes.gather, turnnotes.Asked(
-        conv=conv, text=said, persona=persona, machine=machine, his=not machine and his_turn(origin), aloud=spoken(origin),
-        guest=bool(guest_line)))
-    if noted:
-        notes = list(notes or []) + [note.text for note in noted]
+    ahead = start is not None and chosen == "claude" and not quiet and earlier is None and not unsaid and start.claims(persona)
+    if ahead and start.known is not None:
+        known = start.known
+        background(asyncio.to_thread(turnnotes.gather, turnnotes.Asked(
+            conv=conv, text=said, persona=persona, his=True, aloud=spoken(origin), guest=bool(character.guest_line(origin)))))
+    else:
+        known = await how_things_stand(conv, said, origin, persona, guard, machine)
+    noted, news, told_him = known.noted, known.news, known.told_him
+    notes = known.before + list(notes or []) + [note.text for note in noted]
     needed = []
     if chosen == "claude" and packs.enabled():
-        needed = await asyncio.to_thread(packs.forced, text, machine, noted=[note.about for note in noted if note.about],
-                                         handoff=bool(decision is not None and decision.handoff and not tour))
-        needed += packs.picked(answer)
+        needed = await packs_for(text, machine, noted, answer, handoff=bool(decision is not None and decision.handoff and not tour))
         needed = list(dict.fromkeys(needed + [name for name in needs if name in packs.index()]))
         own = personas.brain_key(conv, persona)
         if quiet:
@@ -2100,10 +2319,10 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         else:
             launch_deep(conv, text, images, decision, guard, persona, needed)
             notes = [DEEP_NOTE] + list(notes or [])
-    news = await asyncio.to_thread(turnnotes.news, conv, machine, guard)
+    pre["noted"] = time.time()
     if news.text:
         notes = list(notes or []) + [news.text]
-    brought = [each for each in (untrusted, *news.sources, *(note.brought for note in noted), *await asyncio.to_thread(outside.told_him, conv)) if each]
+    brought = [each for each in (untrusted, *news.sources, *(note.brought for note in noted), *told_him) if each]
     if picked is not None:
         pre["picked"] = started + picked.ms / 1000 if picked.ms else time.time()
     if picked is not None and picked.attach:
@@ -2116,10 +2335,11 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     extra = extra or None
     asking = None
     remembered = None
+    in_full, given = [], []
     just_written = []
-    apart = chosen == "claude" and spoken(origin) and parallel_ok() and runs_beside(answer, said)
+    apart = not ahead and chosen == "claude" and spoken(origin) and parallel_ok() and runs_beside(answer, said)
     beside = apart and (busy(conv) or earlier is not None) or \
-        carries_on and earlier is None and busy(conv) and chosen == "claude" and spoken(origin) and parallel_ok()
+        carries_on and earlier is None and not ahead and busy(conv) and chosen == "claude" and spoken(origin) and parallel_ok()
     if earlier is not None and chosen == "claude" and not beside:
         rules = packs.for_turn(needed)[0]
         known = facts_note(conv, chosen, said, None, False, True, persona)
@@ -2172,24 +2392,27 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     working = followup.working_on(line) if beside and line is not None else []
     if working:
         notes = list(notes or []) + [followup.beside_note(working)]
-    if chosen == "claude" and busy(conv) and spoken(origin):
+    if chosen == "claude" and not ahead and busy(conv) and spoken(origin):
         logger.info("%s: %r %s", conv, said[:80], "runs beside the busy turn" if beside else "queues behind the busy turn")
     running_said[conv].append(said)
     try:
-        async with (contextlib.nullcontext(True) if beside else in_turn(conv, persona, chosen == "claude" and not machine)) as beside:
+        async with (contextlib.nullcontext(True) if beside else start.place() if ahead else in_turn(conv, persona, chosen == "claude" and not machine)) as beside:
             pre["locked"] = time.time()
             if beside:
                 asking = side_key()
             else:
-                lockguard.arm(conv, guard)
                 lockguard.note_turn(lockguard.turn_path(conv), origin, message_id, order, persona=persona)
                 outside.begin(conv, *brought)
                 asking = questions.turns[conv] = uuid.uuid4().hex
-            session, seeded, in_full, given = None, False, [], []
-            heard_before = followup.heard_note(persona, skip=[reply["id"] for _, reply in unsaid or ()]) if line is not None else None
-            if heard_before:
-                notes = list(notes or []) + [heard_before]
-            if chosen == "claude" and mine and not beside:
+                lockguard.arm(conv, guard, **({"start": start.id} if ahead else {}))
+            session, seeded = None, False
+            made = await start.message() if ahead else None
+            ahead = made is not None
+            if line is not None:
+                notes = with_heard(notes, persona, skip=[reply["id"] for _, reply in unsaid or ()])
+            if ahead:
+                session = start.session
+            elif chosen == "claude" and mine and not beside:
                 session = await conv_session(conv, persona)
             elif chosen == "claude" and laned(conv) and not beside:
                 if filed:
@@ -2200,34 +2423,10 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                     session = lanes_for(conv).current()
             elif chosen == "claude" and not beside:
                 session = await conv_session(conv) if rolling.enabled() else _sessions.get(personas.brain_key(conv, persona))
-            if rolling.enabled():
-                try:
-                    seen = session.seen if session is not None else {}
-                    recent, recent_ids, in_full, given = rolling.for_turn(skip=said, seen=seen, persona=persona)
-                    beyond = threads.assemble(picked, said=said, room=room_line(room), recent_ids=recent_ids,
-                                              persona=persona, seen=seen, given=given) if filed else None
-                    retrieved = "\n".join(x for x in (recent, beyond) if x) or None
-                except Exception:
-                    logger.exception("could not build the rolling conversation")
-                    retrieved = None
-            elif filed:
-                retrieved = threads.assemble(picked, said=said, room=room_line(room),
-                                             held=None if seeded or session is None or mine else picked.lane,
-                                             persona=persona)
-            else:
-                retrieved = recap_for(said)
-            remembered = facts_note(conv, chosen, said, session, seeded, beside, persona)
-            kept = [remembered.text] if remembered is not None and remembered.text else []
-            rules, keys = packs.for_turn(needed, session.seen if session is not None else {})
-            given = given + keys
-            notes = ([rules] if rules else []) + list(notes or [])
-            notes = ([handover] if handover else []) + ([retrieved] if retrieved else []) + kept + list(notes or []) or None
-            if intro_gate is not None:
-                await intro_gate.settle()
-                told = intro_gate.note()
-                if told:
-                    notes = list(notes or []) + [told]
-            message = prefix(shown_origin or origin, notes) + "\n" + text
+            if made is None:
+                made = await bracket(conv, said, text, shown_origin or origin, persona, session, picked=picked if filed else None, room=room, needed=needed,
+                                     notes=notes, handover=handover, seeded=seeded, beside=beside, gate=intro_gate, chosen=chosen)
+            message, notes, rules, in_full, given, remembered = made.message, made.notes, made.rules, made.in_full, made.given, made.remembered
             pre["context"] = time.time()
             answered = line if line is not None else typed
             if answered is not None and chosen == "claude":
@@ -2246,7 +2445,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
                 if session is not None:
                     session.said = said
                     session.needed = needed
-                turn = await run_claude(conv, message, images, on_step, decision,
+                turn = await start.answer(on_step, on_text) if ahead else await run_claude(conv, message, images, on_step, decision,
                                         **({"session": session} if session and (laned(conv) or mine) else {}),
                                         **({"on_say": on_say} if on_say else {}),
                                         **({"on_text": on_text} if on_text is not None else {}), **mine)
@@ -2330,6 +2529,9 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
         if intro_gate.said_epoch:
             turn.marks.setdefault("intro", intro_gate.said_epoch)
         turn.intro = intro_gate.timing()
+    if ahead:
+        turn.marks["settled"], started, arrived = start.settled_at, start.arrived, start.arrived
+        pre = {**pre, **start.marks}
     for name, at in pre.items():
         turn.marks.setdefault(name, at)
     usage_log(turn, conv, origin, started, decision, extra, arrived=arrived)

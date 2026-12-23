@@ -202,7 +202,7 @@ def read(answer, question):
 
 
 def ask(question, text):
-    return jev.choose(state(question, text), criteria(question), timeout(), origin="jev answer")
+    return jev.choose(state(question, text), criteria(question), timeout(), origin="jev answer", again=jev.again_s())
 
 
 async def judge(question, text, spoken=False):

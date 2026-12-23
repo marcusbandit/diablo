@@ -34,3 +34,8 @@ async def carded(line):
     except questions.Problem as problem:
         raise HTTPException(status_code=problem.status, detail=problem.detail) from None
     return dict(out, backend=found["action"]["kind"], threads=[], persona=personas.spoke(found.get("persona")))
+
+
+def awaits(line):
+    """Whether a reminder said just now waits for his word, or the line answers the card of a schedule."""
+    return duereminders.waits_for_reply() or answering.card_said(line.text, line.to, room=line.section["id"])[0] is not None

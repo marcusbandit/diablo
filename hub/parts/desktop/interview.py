@@ -237,6 +237,12 @@ def advance(item):
     return False
 
 
+def waits(now=None, path=None):
+    """Whether an interview asked him something a moment ago."""
+    now = time.time() if now is None else now
+    return any(i["state"] == "asking" and i.get("asked_at") and now - i["asked_at"] <= number("answer_s") for i in load(path)["interviews"])
+
+
 def answer(text, now=None, path=None, rng=None, interview_id=None):
     """His line while an interview waits on him: {"interview", "reply", "say", "done"}, or None when no
     interview is asking. reply is what he hears first, say the question that follows with the window open."""

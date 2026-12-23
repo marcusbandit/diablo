@@ -3,7 +3,7 @@
 import asyncio
 
 from ... import answering, approval, db, parts, personas, questions
-from . import deskcards, interview, ownwords, proactive, waiting
+from . import deskcards, interview, ownwords, proactive, showcase, waiting
 
 
 async def interviewed(line):
@@ -54,3 +54,8 @@ def asked_else(offer, line):
     said = " ".join((db.get_message(offer.get("message") or 0) or {"text": ""})["text"].split())
     heard = line.asked is not None and " ".join(line.asked.question.split()) in said
     return answering.asked_since(offer, line.section["id"], line.to, lines=deskcards.reply_choice(line.text) is not None and not heard)
+
+
+def awaits(line):
+    """Whether something here waits for what he says next, or the line asks for the tour."""
+    return bool(interview.waits() or waiting.open_ask() or proactive.pending_offer() or showcase.asks(line.conv, line.text))

@@ -10,6 +10,8 @@ from .config import get_config
 
 WRITABLE = {
     ("POST", "/v1/chat"),
+    ("POST", "/v1/chat/ready"),
+    ("POST", "/v1/chat/settle"),
     ("PUT", "/v1/sections"),
     ("POST", "/v1/facts"),
     ("POST", "/v1/messages"),
