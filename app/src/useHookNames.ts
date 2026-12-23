@@ -9,6 +9,12 @@ let loaded = false;
 const busy = new Set<string>();
 const listeners = new Set<() => void>();
 
+engine.whenWiped(() => {
+  names = {};
+  loaded = false;
+  listeners.forEach((l) => l());
+});
+
 function put(pkg: string, got: Record<string, string>) {
   names = { ...names, [pkg]: { ...names[pkg], ...got } };
   listeners.forEach((l) => l());

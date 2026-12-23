@@ -51,6 +51,8 @@ export class Hub {
     readonly token: string | null,
     private readonly fetchFn: Fetch,
     private readonly timeoutMs = 10_000,
+    /** False once the app forgot this hub: from then on no answer of it is handed out. */
+    private readonly current: () => boolean = () => true,
   ) {}
 
   /** The standby serves while the Pi is away, and has none of its files. Known after a ping. */
@@ -541,6 +543,7 @@ export class Hub {
   }
 
   private async call<T>(method: string, path: string, body?: unknown, opts: { auth?: boolean; timeoutMs?: number; raw?: { type: string; bytes: BodyInit }; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<T> {
+    if (!this.current()) throw new HubError(0, GONE);
     const controller = new AbortController();
     opts.signal?.addEventListener("abort", () => controller.abort(), { once: true });
     const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? this.timeoutMs);
@@ -559,6 +562,7 @@ export class Hub {
     } finally {
       clearTimeout(timer);
     }
+    if (!this.current()) throw new HubError(0, GONE);
     if (!response.ok) throw new HubError(response.status, detail(text) ?? `the hub answered ${response.status}`);
     try {
       return (text ? JSON.parse(text) : {}) as T;
@@ -569,6 +573,7 @@ export class Hub {
 }
 
 const enc = encodeURIComponent;
+const GONE = "the hub went away";
 
 function detail(text: string): string | null {
   try {

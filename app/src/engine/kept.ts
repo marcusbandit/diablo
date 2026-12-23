@@ -92,10 +92,11 @@ export class Kept {
 
   async clear(): Promise<void> {
     this.wipes += 1;
-    for (const key of [...this.held.keys(), ...(read<string[]>(await this.disk.read(INDEX)) ?? [])]) this.gone.add(key);
+    for (const key of this.held.keys()) this.gone.add(key);
     this.held.clear();
     this.dirty.clear();
     this.tell();
+    for (const key of read<string[]>(await this.disk.read(INDEX)) ?? []) if (!this.held.has(key)) this.gone.add(key);
     await this.save();
   }
 

@@ -252,8 +252,9 @@ export class Engine {
   /** The device is sending with the app closed, and that run's own answer says whether to come again. */
   private delivering = 0;
   private delivery: Promise<boolean> | null = null;
-  /** Bumped when pictures are wiped, so one on its way into the store then does not stay. */
+  /** Bumped when what a hub sent is wiped, so an answer or a picture on its way then does not stay. */
   private wipes = 0;
+  private wiped = new Set<() => void>();
   /** Bumped by reconnect: a send run from before it can no longer touch the outbox. */
   private flushRun = 0;
   private hubsFrom: string | null = null;
@@ -331,6 +332,12 @@ export class Engine {
     return () => {
       this.listeners.delete(fn);
     };
+  };
+
+  /** Hears when what the hub sent has to go, for whoever keeps some of it in memory. */
+  whenWiped = (fn: () => void) => {
+    this.wiped.add(fn);
+    return () => void this.wiped.delete(fn);
   };
 
   getState = () => this.state;
@@ -630,7 +637,9 @@ export class Engine {
     const had = this.state.questions.some((q) => q.id === question.id);
     this.set({ questions: this.state.questions.filter((q) => q.id !== question.id) });
     const need = this.unneed(question.id);
+    const { wipes } = this;
     const restore = () => {
+      if (wipes !== this.wipes) return;
       if (had && !this.state.questions.some((q) => q.id === question.id)) this.set({ questions: [question, ...this.state.questions] });
       need();
     };
@@ -1365,26 +1374,24 @@ export class Engine {
       }
       const before = this.store.device;
       const oldToken = this.token;
-      if (before && before.hub !== base) {
-        this.store.forgetHub();
-        this.talks.clear();
-        this.written.clear();
-        await this.rooms.clear().catch(() => undefined);
-        await empty(this.o.vault.seen).catch(() => undefined);
-      }
+      await this.o.secrets.set(paired.token);
+      this.restartSends();
+      this.stopStream();
+      this.hub = null;
+      const cleared = before && before.hub !== base ? this.forget(false) : null;
       this.store.setHubs(this.o.learnHubs ? hubList(paired.hubs) : this.o.hubs.includes(base) ? [] : [base]);
       this.hubsFrom = null;
       this.pairings += 1;
-      await this.o.secrets.set(paired.token);
       this.token = paired.token;
       const device: Device = { id: paired.device.id, name: paired.device.name, hub: base };
       this.store.setDevice(device);
       this.store.addTriedLink(linkKey(code, host));
+      this.set({ device, hubs: this.hubs(), link: "starting" });
+      await cleared;
       await this.store.save();
       // The old pairing goes, so the hub keeps one device per phone.
       if (before && oldToken && before.id !== device.id) void new Hub(before.hub, oldToken, this.o.fetch).revokeDevice(before.id).catch(() => undefined);
-      this.stopStream();
-      this.set({ device, hubs: this.hubs(), link: "starting", sections: this.store.sections, pairing: { working: false, error: null, confirm: null } });
+      this.set({ pairing: { working: false, error: null, confirm: null } });
       this.showAll();
       this.kick();
       return;
@@ -1405,13 +1412,9 @@ export class Engine {
     }
     await this.o.secrets.set(null);
     this.token = null;
-    for (const p of this.posts.values()) p.gone = true;
-    this.dropInflight();
-    this.hub = null;
+    this.wipe();
     if (device && this.o.learnHubs) this.store.setHubs(unique([...this.store.hubs, device.hub]));
     this.pairings += 1;
-    this.stopStream();
-    this.talks.clear();
     await this.store.forgetAll();
     await this.forget(true);
     this.set({ device: null, hubs: this.hubs(), link: "unpaired", answered: [] });
@@ -1426,18 +1429,35 @@ export class Engine {
   /** Called when everything he wrote here goes, so what he had not sent yet goes too. */
   onForget: (() => void) | null = null;
 
-  /** Takes what the hub sent off this device: the conversations, what needs him and the pictures. */
-  private async forget(his: boolean) {
+  /** Lets go of the hub: from here on nothing it still has to answer is taken in. */
+  private wipe() {
     this.wipes += 1;
-    const { handed } = this.store;
-    this.store.forgetHub();
-    for (const f of handed.flatMap((l) => l.files ?? [])) if (f.local) this.letGo(f.local);
+    this.hub = null;
+    for (const p of this.posts.values()) p.gone = true;
+    this.restartSends();
+    this.stopStream();
+    this.talks.clear();
     this.written.clear();
     this.wordy.clear();
-    this.set({ sections: [], questions: [], tasks: [], needs: null, turns: {}, busy: [], sending: null });
-    this.showAll();
-    await this.rooms.clear().catch(() => undefined);
+    for (const id of [...this.newestAt.keys()]) this.forgetTurn(id);
+    this.replyKeys.clear();
+    this.pulls.clear();
+    this.fetching.clear();
     this.denied.clear();
+    this.reads = null;
+  }
+
+  /** Takes what the hub sent off this device: the conversations, what needs him and the pictures. */
+  private async forget(his: boolean) {
+    const { handed } = this.store;
+    this.wipe();
+    this.store.forgetHub();
+    for (const f of handed.flatMap((l) => l.files ?? [])) if (f.local) this.letGo(f.local);
+    this.set({ sections: [], questions: [], tasks: [], needs: null, turns: {}, busy: [], sending: null, claude: null, practiceLive: null });
+    this.showAll();
+    const cleared = this.rooms.clear().catch(() => undefined);
+    for (const fn of [...this.wiped]) fn();
+    await cleared;
     await this.store.save();
     await empty(this.o.vault.seen).catch(() => undefined);
     if (!his) return;
@@ -1480,15 +1500,24 @@ export class Engine {
     this.timer = setTimeout(() => this.kick(), this.state.link === "online" ? (this.stream ? this.o.slackMs : this.o.pollMs) : this.o.retryMs);
   }
 
+  /** Says later whether the app paired, unpaired or forgot its hub since now. */
+  private staleness(): () => boolean {
+    const { wipes, pairings } = this;
+    return () => wipes !== this.wipes || pairings !== this.pairings;
+  }
+
   /** The first hub that answers, in order. */
   private async pick(): Promise<Hub | null> {
     const bases = this.hubs();
+    const stale = this.staleness();
+    const { wipes } = this;
     for (let i = 0; i < bases.length; i++) {
-      const hub = new Hub(bases[i], this.token, this.o.fetch);
+      const hub = new Hub(bases[i], this.token, this.o.fetch, undefined, () => wipes === this.wipes);
       try {
         await hub.ping();
-        return hub;
+        return stale() ? null : hub;
       } catch (error) {
+        if (stale()) return null;
         if (!this.o.learnHubs || !(error instanceof HubError) || error.status !== 503 || bases[i] !== this.store.device?.hub) continue;
         const primary = hubUrl((await hub.standbyStatus().catch(() => null))?.primary);
         if (primary && !bases.includes(primary)) bases.push(primary);
@@ -1525,7 +1554,9 @@ export class Engine {
       return;
     }
     const away = this.away;
+    const stale = this.staleness();
     const [hub] = await Promise.all([this.pick(), this.store.rest().catch(() => undefined)]);
+    if (stale()) return;
     if (!hub) {
       this.dropInflight();
       this.hub = null;
@@ -1563,6 +1594,7 @@ export class Engine {
       if (away === this.away) this.behind = false;
       this.shareSoon();
       await den;
+      if (stale()) return;
       void this.syncClaude(hub);
       void this.learnHubs(hub);
       if (this.token) void this.syncLoad(hub, back);
@@ -1571,6 +1603,7 @@ export class Engine {
       void this.talks.load(hub);
       void this.keepAhead(hub);
     } catch (error) {
+      if (stale()) return;
       const status = error instanceof HubError ? error.status : 0;
       if (status === 401 || status === 403) this.refuse(hub);
       else this.stopStream();
@@ -1608,9 +1641,10 @@ export class Engine {
 
   private unneed(id: string): () => void {
     const gone = this.state.needs?.find((n) => n.id === id);
+    const { wipes } = this;
     if (gone) this.takeNeeds(this.state.needs!.filter((n) => n.id !== id));
     return () => {
-      if (gone && this.state.needs && !this.state.needs.some((n) => n.id === id)) this.takeNeeds([...this.state.needs, gone]);
+      if (gone && wipes === this.wipes && this.state.needs && !this.state.needs.some((n) => n.id === id)) this.takeNeeds([...this.state.needs, gone]);
     };
   }
 
@@ -1712,6 +1746,7 @@ export class Engine {
       if (out === "unpaired") {
         this.refuse(hub);
         this.set({ link: "refused" });
+        this.settleAloud();
       }
     } finally {
       if (mine()) {
@@ -1997,7 +2032,7 @@ export class Engine {
       stream.watchdog = setTimeout(() => controller.abort(), this.o.pingS * 2500);
     };
     hub
-      .events((event) => this.onEvent(hub, event), { ping: this.o.pingS, text: true, signal: controller.signal, alive })
+      .events((event) => this.stream === stream && this.onEvent(hub, event), { ping: this.o.pingS, text: true, signal: controller.signal, alive })
       .catch(() => undefined)
       .finally(() => {
         if (stream.watchdog) clearTimeout(stream.watchdog);

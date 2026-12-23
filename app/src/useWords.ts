@@ -41,6 +41,10 @@ export type Looked = { status: "loading" | "ready" | "failed"; detail: Detail };
 const known = new Map<string, Detail>();
 const asking = new Map<string, Promise<Detail | null>>();
 const MAX_DETAILS = 200;
+engine.whenWiped(() => {
+  known.clear();
+  asking.clear();
+});
 
 const keyOf = (c: Cut) => `${c.surface}\u0000${c.reading}\u0000${c.lemma}`;
 
@@ -50,7 +54,7 @@ function lookUp(cut: Cut): Promise<Detail | null> {
   if (have) return Promise.resolve(have);
   const going = asking.get(key);
   if (going) return going;
-  const call = engine
+  const call: Promise<Detail | null> = engine
     .japaneseWord(cut.surface, cut.reading, cut.lemma)
     .then((raw) => {
       if (!raw) return null;
@@ -62,7 +66,7 @@ function lookUp(cut: Cut): Promise<Detail | null> {
       }
       return detail;
     })
-    .finally(() => asking.delete(key));
+    .finally(() => asking.get(key) === call && asking.delete(key));
   asking.set(key, call);
   return call;
 }

@@ -23,6 +23,11 @@ engine.rooms.whenOpen(() => {
   const last = readWords(engine.rooms.get("practice-words"));
   if (last && !words) set(last);
 });
+engine.whenWiped(() => {
+  loader.forget();
+  set(null);
+  practiceLanguage.set(null);
+});
 
 /** Loads his words again, after one was added. */
 export const reloadPracticeWords = () => loader.again();
