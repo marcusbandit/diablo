@@ -79,3 +79,8 @@ async def opened(line):
 def beside(text, desktop):
     """The threads to pick from, when a spoken line is about one."""
     return {"threads": t3threads.voice_threads(True)} if threadwords.wants_threads(text, desktop) else {}
+
+
+def awaits(line):
+    """Whether the line is a tap for a thread that waits on him, or asks for a new thread."""
+    return line.text.lower().startswith("about ") or newthread.command(line.text) is not None

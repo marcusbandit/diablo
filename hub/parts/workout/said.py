@@ -20,3 +20,8 @@ async def carded(line):
         return None
     said = await asyncio.to_thread(workout.card_turn, line.text)
     return None if said is None else line.reply(said, "workout", personas.of(line.picked))
+
+
+def awaits(line):
+    """Whether the line is a word for the card of a workout."""
+    return cardwords.command(line.text) is not None

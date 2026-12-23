@@ -41,6 +41,7 @@ PART = Part(
         "screen event": ".onscreen:observe",
         "turn note": ".turns:note",
         "tour": ".showcase:note",
+        "awaits his line": ".said:awaits",
         "drawing draw_diagram": ".diagram:page",
         "at desk": ".checkins:at_desk",
         "desk questions": ".commands:questions",

@@ -363,6 +363,17 @@ def close_pick(opened, answer=None):
     """The threads of the line, from what code knew or a sure answer of Jev, else the fallback. Never raises."""
     if opened.done is not None:
         return opened.done
+    result = _close(opened, answer, settle)
+    opened.done = result
+    return result
+
+
+def guess(opened, answer=None):
+    """What close_pick() will say, before he is known to be done with his line: a new thread is not made yet."""
+    return opened.done or _close(opened, answer, lambda pick: pick if pick.new is not None else settle(pick))
+
+
+def _close(opened, answer, settled):
     try:
         found = None
         choice = str((answer or {}).get(STRAND) or "")
@@ -372,14 +383,13 @@ def close_pick(opened, answer=None):
             for n, thread in enumerate(opened.shown, 1):
                 if choice == f"s{n}" and _says(answer, STRAND, choice, STRAND_SURE):
                     found = Pick(relevant=[thread["id"]], attach=[thread["id"]], source="jev")
-        result = settle(found or fallback(opened.text, opened.shown, opened.last))
+        result = settled(found or fallback(opened.text, opened.shown, opened.last))
         result.minimal = _says(answer, ALONE, "yes", ASIDE_SURE)
         result.memory = _says(answer, FACTS, "yes", ASIDE_SURE)
     except Exception:
         logger.exception("thread pick failed")
         result = Pick(source="error")
     result.ms = _ms(opened.started)
-    opened.done = result
     return result
 
 

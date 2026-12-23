@@ -10,7 +10,7 @@ def note(asked):
     (hub/parts/practice/japanese.py) over his green words."""
     if not asked.his:
         return None
-    put = None if duty.is_standby() else settings.set_setting
+    put = None if duty.is_standby() or asked.tentative else settings.set_setting
     said = coach.note(asked.text, put=put) if coach.coaching() else japanese.note(asked.text, put=put, green=coach.green_words())
     return Note(said, 50, about="japanese")
 

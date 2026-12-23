@@ -22,7 +22,7 @@ from . import answering as answering_mod
 from . import replies
 from . import deviceask, pairask
 from . import talk
-from . import agent, answerwindow, approval, brains, busy, character, claudeauth, closing, components, cutoffs, db, deskcan, devices, duty, events, feelings, files, flights, furigana, grams, hearing, hisline, intro, jev, llm, load, lockguard, loops, memory, modules, needs, outside, permissions, personas, questions, readmarks, releases, revision, sections, selfrestart, sentences, standing, stt, sumup, tasks, threads, tts, usage, voicetimes
+from . import agent, answerwindow, approval, brains, busy, character, claudeauth, closing, components, cutoffs, db, deskcan, devices, duty, events, feelings, files, flights, furigana, grams, headstart, hearing, hisline, intro, jev, llm, load, lockguard, loops, memory, modules, needs, outside, permissions, personas, questions, readmarks, releases, revision, sections, selfrestart, sentences, standing, stt, sumup, tasks, threads, tts, usage, voicetimes
 from . import backup, cues, fleet, transcripts
 from . import notices
 from . import owner
@@ -113,6 +113,8 @@ class ChatIn(BaseModel):
     # the intro line, one {"say": ...} for each sentence of the final answer, {"step": ...} each
     # time a tool starts, then {"done": <the usual reply>} or {"error": ...} at the end.
     stream: bool = False
+    # The words he has said so far, sent before he is known to be done (docs/api.md, Head start). Only with stream and a client_id.
+    tentative: bool = False
     # The box whose ears heard a spoken turn; the desktop when left out.
     # On any other line, the short hostname of the computer the client runs on: only shown, never
     # read by the lock guard.
@@ -474,7 +476,7 @@ app.include_router(turnroutes.router(require_token, lambda caller, value: for_de
 def health(response: Response):
     """Any page may read this one: the web app on plain http asks the https address whether it answers."""
     response.headers["Access-Control-Allow-Origin"] = "*"
-    return {"ok": True, "role": duty.role(), "stt": stt.active(), "revision": revision.revision()}
+    return {"ok": True, "role": duty.role(), "stt": stt.active(), "revision": revision.revision(), "tentative": True}
 
 
 @app.get("/v1/load")
@@ -774,11 +776,59 @@ def list_messages(limit: int = 50, source: Optional[str] = None, caller: dict = 
 
 
 @app.post("/v1/chat")
-async def chat(body: ChatIn, caller: dict = Depends(require_token)):
+async def chat(body: ChatIn, caller: dict = Depends(require_token), request: Request = None):
     if body.stream:
-        return StreamingResponse(chat_lines(body, caller), media_type="application/x-ndjson")
+        return StreamingResponse(chat_lines(body, caller, request.is_disconnected if body.tentative else None), media_type="application/x-ndjson")
+    if body.tentative:
+        raise HTTPException(status_code=400, detail="a tentative line needs stream")
     out = await run_chat(body, caller)
     return streamer.scrub_reply(out) if to_desk(body, caller) else out
+
+
+class SettleLineIn(BaseModel):
+    client_id: Union[int, str]
+    keep: bool
+    # What he said in the end. Other words than the line was begun with make it gone.
+    text: Optional[str] = None
+    speech_end_ms_ago: Optional[float] = None
+
+
+@app.post("/v1/chat/settle")
+async def settle_line(body: SettleLineIn, caller: dict = Depends(require_token)):
+    """What came of a line sent with "tentative": {"state": "kept" | "dropped" | "gone"} (hub/headstart.py)."""
+    return {"state": await headstart.settle(who_sent(caller), body.client_id, body.keep, body.text)}
+
+
+def who_sent(caller):
+    return (caller.get("device") or {}).get("id") or "hub"
+
+
+async def begin_ahead(body, caller, *, on_say, on_brain, on_persona, on_intro):
+    """The head start for a line he may not be done with, or None when it only waits for its settle."""
+    source = body.source.strip() or "fleet"
+    section = sections.live(body.section.strip() or sections.MAIN_ID)
+    text = body.text.strip()
+    plain = text and section is not None and section["id"] == sections.MAIN_ID and headstart.enabled() and said_aloud(body, source) \
+        and not any((body.edits, body.regenerates, body.attachments, body.reply_to, body.artifact, body.caught, body.continues, body.unsaid,
+                     body.answering, body.practice))
+    if not plain:
+        return None
+    if source == "voice":
+        text = hearing.fix(text)
+    host = voice_host(caller, body.host)
+    origin = devices.origin_for(caller, source, host, body.client)
+    picked = personas.picked(text, body.agent)
+    called = spoken_turn(source, body.persona)
+    persona = picked or questions.answer_persona(None, text, body.persona, spoken=called)
+    came = await line_origin(body, caller, source, [])
+    seen, images = client_context(body)
+    notes = [each for each in (origin_mod.reply_line(came), *(seen or []), where_note(body.where)) if each]
+    line = hisline.Line(text=text, source=source, section=section, conv=brains.MAIN, body=body, origin=origin, host=host, aloud=True, picked=picked,
+                        to=(personas.valid(body.persona) if source == "voice" else None) or picked)
+    return headstart.begin(line, who_sent(caller), persona, called=called, shown=origin_mod.bracket(origin, came), notes=notes, images=images or None,
+                           desktop=await desk_beside(text, body.desktop) if body.desktop and source == "voice" else None,
+                           gate=intro_gate(on_intro, on_brain, source, body.persona, None, None, text, persona),
+                           on_say=on_say, on_brain=on_brain, on_persona=on_persona)
 
 
 def to_desk(body, caller):
@@ -801,11 +851,13 @@ def cued(key, text):
     return {key: written} if written != str(text) else {}
 
 
-async def chat_lines(body, caller):
+async def chat_lines(body, caller, gone=None):
     """The turn as ndjson lines. The turn runs as its own task, so a client that hangs up
-    early leaves it to finish and be filed like any other."""
+    early leaves it to finish and be filed like any other. One sent before he is known to be done (body.tentative) waits for its
+    settle, and gone says whether the client hung up before it: then nothing is left of it, and its last line is {"dropped": true}."""
     lines = asyncio.Queue()
     voiced = {"persona": None, "id": None, "turn": None}
+    begun = {"start": None, "persona": None}
 
     async def voice_first():
         """A voice picked during the turn goes out before the next line, so that line is said in it."""
@@ -849,10 +901,20 @@ async def chat_lines(body, caller):
                 voiced.update(persona=persona, id=voice["id"])
         except Exception:
             logger.exception("the voice for the reply could not be read")
-        lines.put_nowait(line)
+        if line != begun["persona"]:
+            lines.put_nowait(line)
+        begun["persona"] = line
 
     async def run():
+        start = None
         try:
+            if body.tentative:
+                start = begun["start"] = await begin_ahead(body, caller, on_say=on_say, on_brain=on_brain, on_persona=on_persona, on_intro=on_intro) \
+                    or headstart.waiting(body.client_id, who_sent(caller), body.text)
+                if await start.outcome(gone) != "kept":
+                    lines.put_nowait({"dropped": True})
+                    return
+                headstart.CURRENT.set(start)
             lines.put_nowait({"done": await run_chat(body, caller, on_say=on_say, on_brain=on_brain, on_work=on_work,
                                                      on_persona=on_persona, on_intro=on_intro, on_cover=on_cover)})
         except HTTPException as problem:
@@ -860,6 +922,9 @@ async def chat_lines(body, caller):
         except Exception:
             logger.exception("streamed chat failed")
             lines.put_nowait({"error": {"status": 500, "detail": "the chat failed"}})
+        finally:
+            if start is not None:
+                await start.close()
 
     task = asyncio.create_task(run())
     _streamed.add(task)
@@ -870,7 +935,7 @@ async def chat_lines(body, caller):
         if desk and ("say" in line or "done" in line):
             line = dict(line, done=streamer.scrub_reply(line["done"])) if "done" in line else streamer.scrub_reply(line)
         yield json.dumps(line) + "\n"
-        if "done" in line or "error" in line:
+        if "done" in line or "error" in line or "dropped" in line:
             return
 
 
@@ -1160,7 +1225,9 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     if his_line and on_cover is not None and body.unsaid is not None:
         unsaid = followup.unsaid_rows(body.unsaid, persona, section["id"], body.continues or None)
     before_it = db.by_client_id(body.continues, section["id"])[0] if his_line and body.continues else None
-    gate = intro_gate(on_intro, on_brain, source, body.persona, answering, question, text, persona, aloud, before=user_id)
+    start = headstart.CURRENT.get()
+    gate = start.gate if start is not None and start.gate is not None and persona == start.persona and answering is None and aloud is None else \
+        intro_gate(on_intro, on_brain, source, body.persona, answering, question, text, persona, aloud, before=user_id)
     try:
         turn = await brains.ask(conv, said, origin=origin, notes=notes, persona=persona,
                                 images=images or None, on_step=on_step, message_id=user_id, arrived=arrived,

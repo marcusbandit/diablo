@@ -75,6 +75,10 @@ _elsewhere = {}
 _cache_lock = threading.Lock()
 _looks = {}
 AHEAD_AFTER_S = 1.0
+HELD_S = 22
+DROPPED = "dropped"
+HELD_POLL_S = 0.03
+LOOKING_BUILTINS = {"Read", "Glob", "Grep", "WebSearch", "ToolSearch"}
 
 
 @dataclass
@@ -368,10 +372,74 @@ def state_path(conv):
     return STATE / GUARD / f"locked-{safe}-{hashlib.sha1(conv.encode()).hexdigest()[:10]}.json"
 
 
-def arm(conv, guard):
-    """Leave this turn's guard where the tool layers can read it. A restricted turn that cannot be armed fails."""
+def arm(conv, guard, start=""):
+    """Leave this turn's guard where the tool layers can read it. A restricted turn that cannot be armed fails. start: the
+    head start this turn goes on with, so its tools that waited run now (hold)."""
+    _write(state_path(conv), guard, {"restricted": guard.restricted, **({"start": start} if start else {})})
+
+
+def hold(conv, guard, start):
+    """The turn runs before he is known to be done (hub/headstart.py): a tool that only looks something up runs under the
+    guard's own limits, any other waits until arm() names this start. Whoever does not know of the wait reads a restricted turn.
+    What stood there before, for put_back()."""
     path = state_path(conv)
-    body = json.dumps({"restricted": guard.restricted, "screen": guard.screen, "kind": guard.kind,
+    try:
+        before = path.read_text()
+    except OSError:
+        before = None
+    _write(path, guard, {"restricted": True, "limited": guard.restricted, "held": start}, needed=True)
+    return before
+
+
+def put_back(conv, before, start):
+    """That start came to nothing: the state of the turn before it stands again, and no tool of the start runs. False when
+    another turn has armed its own since."""
+    path = state_path(conv)
+    if armed(conv).get("held") != start:
+        return False
+    if before is None:
+        path.unlink(missing_ok=True)
+        return True
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(before)
+    tmp.replace(path)
+    return True
+
+
+def waited(conv, name, arguments=None):
+    """The limits this call runs under. In a head start it waits here until his line is settled, unless it only looks
+    something up. When the start was dropped, or nobody settled it, nothing may run any more."""
+    state = armed(conv)
+    start = state.get("held")
+    if not start:
+        return state
+    if looks(name):
+        return {**state, "restricted": bool(state.get("limited", True))}
+    until = time.monotonic() + HELD_S
+    while state.get("held") == start and time.monotonic() < until:
+        time.sleep(HELD_POLL_S)
+        state = armed(conv)
+    return state if state.get("start") == start else {"restricted": True, "screen": DROPPED}
+
+
+def dropped(conv, name, arguments=None):
+    """For the checks beside this one, which may ask him something: waits like waited(), and says why when the start came
+    to nothing."""
+    state = waited(conv, name, arguments)
+    return reason(name, DROPPED) if state.get("screen") == DROPPED else ""
+
+
+def looks(name):
+    """Whether a tool only looks something up: it changes, shows and tells nobody anything (hub/part.py Tool.looks)."""
+    name = str(name or "")
+    if name.startswith("mcp__") and name.split("__")[1] != "diablo":
+        return False
+    tool = tools.BY_NAME.get(tools.plain(name))
+    return tool.looks if tool is not None else name in LOOKING_BUILTINS
+
+
+def _write(path, guard, limits, needed=False):
+    body = json.dumps({**limits, "screen": guard.screen, "kind": guard.kind,
                        "origin": guard.origin[:160], "host": guard.host, "spoken": spoken(guard.origin),
                        "ts": time.time()})
     try:
@@ -380,7 +448,7 @@ def arm(conv, guard):
         tmp.write_text(body)
         tmp.replace(path)
     except OSError:
-        if guard.restricted:
+        if guard.restricted or needed:
             raise
         try:
             path.unlink(missing_ok=True)
@@ -490,6 +558,8 @@ def allowed(name, arguments=None):
 
 def may(state, name, arguments=None):
     """Whether a turn under these limits may run the tool. One that another assistant set off puts nothing in front of him and takes nothing away."""
+    if state.get("screen") == DROPPED:
+        return False
     if not allowed(name, arguments) or state.get("kind") == RELAYED and tools.plain(name) in ASKING:
         return False
     tool = tools.BY_NAME.get(tools.plain(name)) if state.get("kind") == RELAYED else None
@@ -499,6 +569,8 @@ def may(state, name, arguments=None):
 def reason(name, screen="locked", where="", kind=""):
     from . import owner
 
+    if screen == DROPPED:
+        return "refused: he had not finished his line, so nothing is done for it."
     if kind == RELAYED:
         return RELAYED_REASON.format(called=owner.called(), name=name)
     shown = "locked" if screen != "unknown" else "of unknown state, so it counts as locked"
@@ -520,7 +592,10 @@ def log(name, state, where):
 
 def refusal(name, conv, where="hub", arguments=None):
     """The refusal text when this conversation's turn is locked and the tool is not allowed, else None."""
-    state = armed(conv)
+    return refused(waited(conv, name, arguments), name, where, arguments)
+
+
+def refused(state, name, where="hub", arguments=None):
     if not state.get("restricted") or may(state, name, arguments):
         return None
     log(name, state, where)
@@ -541,18 +616,18 @@ def hook(conv, stdin=sys.stdin, stderr=sys.stderr):
     """PreToolUse: exit 2 blocks the tool and shows stderr to the model. Any failure blocks a restricted turn."""
     try:
         raw = stdin.read()
-        state = armed(conv)
-        if not state.get("restricted"):
-            return 0
         try:
             event = json.loads(raw or "{}")
         except ValueError:
             event = {}
         name = str(event.get("tool_name") or "")
         arguments = event.get("tool_input")
+        state = waited(conv, name, arguments)
+        if not state.get("restricted"):
+            return 0
         if name and may(state, name, arguments):
             return 0
-        text = refusal(name or "this tool", conv, "claude hook", arguments) or reason(name or "this tool", kind=state.get("kind") or "")
+        text = refused(state, name or "this tool", "claude hook", arguments) or reason(name or "this tool", kind=state.get("kind") or "")
     except Exception as error:
         text = f"refused: the lock guard failed ({error}), so nothing runs from a possibly locked desktop"
     print(text, file=stderr, flush=True)

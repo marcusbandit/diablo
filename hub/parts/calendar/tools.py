@@ -19,8 +19,8 @@ def changes(arguments):
 DOES = {"make": makes, "move": changes, "cancel": changes, "answer": lambda arguments: SPEAK}
 
 TOOLS = (
-    Tool(name="calendar_agenda", does=READ, run=".asking:agenda", label="his calendar", busy="looking at his calendar", private=True, locked=False, loaded=0, order=540),
-    Tool(name="calendar_find", does=READ, run=".asking:find", label="his calendar", busy="looking in his calendar", private=True, locked=False, loaded=0, order=541),
+    Tool(name="calendar_agenda", does=READ, looks=True, run=".asking:agenda", label="his calendar", busy="looking at his calendar", private=True, locked=False, loaded=0, order=540),
+    Tool(name="calendar_find", does=READ, looks=True, run=".asking:find", label="his calendar", busy="looking in his calendar", private=True, locked=False, loaded=0, order=541),
     Tool(name="calendar_create", does=makes, asks=True, rooms=True, run=".asking:create", label="his calendar", busy="putting it in his calendar", private=True, locked=False, loaded=0,
          refreshes="calendar", order=542),
     Tool(name="calendar_move", does=changes, asks=True, rooms=True, run=".asking:move", label="his calendar", busy="changing his calendar", private=True, locked=False, loaded=0,

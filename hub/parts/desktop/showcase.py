@@ -33,6 +33,12 @@ ASK_NOTE = ("(He asked what you can do. The tour is the answer, so do not list a
 _offered = {}
 
 
+def asks(conv, text):
+    """Whether note() may have something for this line."""
+    words = " ".join(str(text or "").split())
+    return bool(SHOW.search(words) or ASK.search(words) or _offered.get(conv))
+
+
 def note(conv, text, now=None):
     """The note for this line, or None: the tour, the offer, or a yes to an offer made just now."""
     now = time.time() if now is None else now

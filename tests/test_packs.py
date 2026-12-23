@@ -45,7 +45,7 @@ class TestThePick(unittest.TestCase):
     def test_it_is_asked_in_the_call_jev_already_gets(self):
         asked = {}
 
-        def ask(state, questions, key, timeout=None, origin="jev"):
+        def ask(state, questions, key, timeout=None, origin="jev", again=None):
             asked.update(questions)
             return {"ms": 1, **{name: "" for name in questions}, "tier": "fast"}
 

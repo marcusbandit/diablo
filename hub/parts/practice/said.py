@@ -73,3 +73,8 @@ async def follow(out, source, section, aloud):
     if source == "phone":
         out["reply"] = f"{out['reply']} {found['reply']}".strip()
     return out
+
+
+def awaits(line):
+    """Whether practice is on, a question of it waits for him, or the line asks for it."""
+    return coach.coaching() or practice.waits(bool(line.body.practice), "voice" if line.aloud else line.source) or practice.starts(line.text)

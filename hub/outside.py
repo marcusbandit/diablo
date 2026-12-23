@@ -75,6 +75,22 @@ def mark(guard, *sources):
         os.utime(path(guard))
 
 
+def kept(guard):
+    """The marks as they stand, for put_back()."""
+    try:
+        return path(guard).read_text()
+    except OSError:
+        return None
+
+
+def put_back(guard, before):
+    """What a turn that never was read from outside does not count (hub/headstart.py)."""
+    if before is None:
+        path(guard).unlink(missing_ok=True)
+    elif before != kept(guard):
+        path(guard).write_text(before)
+
+
 def since(guard):
     """When this turn last read from outside, or 0."""
     try:
@@ -315,7 +331,10 @@ def hook(guard, stdin=None, stderr=None, post=None):
         event = json.loads(stdin.read() or "{}")
         name, arguments = str(event["tool_name"]), event.get("tool_input") or {}
         does, source = of_call(name, arguments, str(event.get("cwd") or ""))
-        if does == "speak" or does != "read" and marks(guard):
+        said = lockguard.dropped(guard, name, arguments)
+        if said:
+            pass
+        elif does == "speak" or does != "read" and marks(guard):
             said = (post or ask_hub)({"tool": name, "arguments": arguments, "guard": guard, "conv": guard.partition("|")[0], "cwd": str(event.get("cwd") or "")})
         if not said:
             mark(guard, source)
