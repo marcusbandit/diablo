@@ -84,6 +84,10 @@ INTERRUPT_QUIET_S = 0.5
 # next line often scores under SPEECH_PROB.
 ONSET_PROB = 0.3
 TURN_READ_S = headstart.READ_S
+# How often a line that had a head start is asked for again while the hub works on it, and how many
+# lost connections that survives.
+AGAIN_S = 1.0
+AGAIN_MOST = 3
 # Streamed sentences are spoken as one reply while the next keeps coming within this long. A tool
 # starting ends the reply once the lines in hand are said: the ears never sit in speaking while
 # the work runs, and what the turn says after it comes as its own reply (2026-11-22, #114).
@@ -1050,36 +1054,107 @@ def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=
     the line answers (voice/practice.py), and heard every way that line was written down. continues is the
     client id of the line this one goes straight on from (voice/goeson.py), and caught_line what was caught of a line a crash
     cut off, never answered, which the hub hands the brain beside this one. head is the head start the line has
-    (voice/headstart.py), whose answer is the one when the hub keeps it, and ended_ms_ago how long he has been quiet."""
+    (voice/headstart.py), whose answer is the one when the hub keeps it, and ended_ms_ago how long he has been quiet.
+    With one, a connection lost on the way costs no answer: send_again() gets the one the hub is making."""
     named = personas.named(text)
     if SPEAKER["speaker"] is not None:
         SPEAKER["speaker"].settle(named or CALLED["persona"] or (answering or {}).get("persona") or ADDRESSED["persona"])
-    if head is not None and head.keep(text, ended_ms_ago):
-        caught.handled(head.client_id)
-        return read_lines(head.lines(), on_say, on_brain, on_work, on_persona, on_expect, on_intro, on_cover)
-    body = chat_body(text, context, shot, desktop, client_id=client_id, answering=answering, practised=practised, heard=heard,
-                     continues=continues, caught_line=caught_line)
-    if on_say is not None:
-        body["stream"] = True
-    if on_cover is not None:
-        body["unsaid"] = [each for each in PENDING.unsaid() if each != body["client_id"]]
-    with httpx.stream(
-        "POST",
-        f"{cfg['hub_url'].rstrip('/')}/v1/chat",
-        headers={"X-Diablo-Token": cfg.get("hub_token", "")},
-        json=body,
-        timeout=httpx.Timeout(600, read=TURN_READ_S),
-        verify=tls.context(),
-    ) as response:
-        response.raise_for_status()
-        caught.handled(body["client_id"])
-        if "ndjson" not in response.headers.get("content-type", ""):
-            response.read()
-            found = response.json()
-            if isinstance(found, dict):
-                hear_voice(found.get("voice"))
-            return found if isinstance(found, dict) else {}
-        return read_lines(response.iter_lines(), on_say, on_brain, on_work, on_persona, on_expect, on_intro, on_cover)
+    said = []
+
+    def listen(lines):
+        # What an answer that broke off has said is not said again when it comes another way.
+        gone = {sentences.key(each) for each in said}
+
+        def told(say, intro=False):
+            def tell(line):
+                if gone and (intro or sentences.key(line) in gone):
+                    return
+                said.append(line)
+                say(line)
+
+            return tell if say is not None else None
+
+        return read_lines(lines, told(on_say), on_brain, on_work, on_persona, on_expect, told(on_intro, intro=True), on_cover)
+
+    def send():
+        body = chat_body(text, context, shot, desktop, client_id=client_id, answering=answering, practised=practised, heard=heard,
+                         continues=continues, caught_line=caught_line)
+        if on_say is not None:
+            body["stream"] = True
+        if on_cover is not None:
+            body["unsaid"] = [each for each in PENDING.unsaid() if each != body["client_id"]]
+        with httpx.stream(
+            "POST",
+            f"{cfg['hub_url'].rstrip('/')}/v1/chat",
+            headers={"X-Diablo-Token": cfg.get("hub_token", "")},
+            json=body,
+            timeout=httpx.Timeout(600, read=TURN_READ_S),
+            verify=tls.context(),
+        ) as response:
+            try:
+                response.raise_for_status()
+            except httpx.HTTPStatusError as error:
+                if error.response.status_code == 409:
+                    raise StillAnswering("the hub is still answering this line") from error
+                raise
+            caught.handled(body["client_id"])
+            if "ndjson" not in response.headers.get("content-type", ""):
+                response.read()
+                found = response.json()
+                if isinstance(found, dict):
+                    hear_voice(found.get("voice"))
+                return found if isinstance(found, dict) else {}
+            return listen(response.iter_lines())
+
+    if head is None:
+        return send()
+    client_id = head.client_id
+    kept = head.keep(text, ended_ms_ago)
+    if kept:
+        caught.handled(client_id)
+        try:
+            return listen(head.lines())
+        except (httpx.HTTPError, EndedEarly) as error:
+            log.warning("the answer to a head start broke off (%s), the hub is asked for it again", type(error).__name__)
+    return send_again(send, listen, head if kept is None else None, 0 if kept is False else AGAIN_MOST)
+
+
+def send_again(send, listen, head, lost_most):
+    """The answer to a line the hub may be working on already, sent the ordinary way under the same client id, which it
+    never runs twice: still working on it (409) is no failure. The answer is then the one that comes down the head
+    start (head, None when that is over), or it is asked for until the hub has it. lost_most: how many lost
+    connections are tried again."""
+    until, lost = time.monotonic() + TURN_READ_S, 0
+    try:
+        while True:
+            try:
+                return send()
+            except StillAnswering:
+                if time.monotonic() > until:
+                    raise
+                if head is not None and head.alive and not lost:
+                    log.info("the hub kept the head start after all, its answer is the one")
+                    coming, head = head, None
+                    try:
+                        return listen(coming.lines())
+                    except (httpx.HTTPError, EndedEarly) as error:
+                        log.warning("that answer broke off (%s), the hub is asked for it again", type(error).__name__)
+            except (httpx.TransportError, EndedEarly):
+                lost += 1
+                if lost > lost_most or time.monotonic() > until:
+                    raise
+            time.sleep(AGAIN_S)
+    finally:
+        if head is not None:
+            head.leave()
+
+
+class StillAnswering(ValueError):
+    """The hub runs this line already (409)."""
+
+
+class EndedEarly(ValueError):
+    """The hub's answer stopped before its end."""
 
 
 def read_lines(lines, on_say, on_brain=None, on_work=None, on_persona=None, on_expect=None, on_intro=None, on_cover=None):
@@ -1122,8 +1197,10 @@ def read_lines(lines, on_say, on_brain=None, on_work=None, on_persona=None, on_e
                 hear_voice(found.get("voice"))
             return found if isinstance(found, dict) else {}
         elif "error" in item:
+            if isinstance(item["error"], dict) and item["error"].get("status") == 409:
+                raise StillAnswering("the hub is still answering this line")
             raise ValueError(f"hub chat failed: {item['error']}")
-    raise ValueError("the hub's answer ended early")
+    raise EndedEarly("the hub's answer ended early")
 
 
 PENDING = burst.Burst()

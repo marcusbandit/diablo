@@ -8,7 +8,8 @@ answer goes on from where it is. When he goes on talking they say drop, at once,
 again, MOST times a line.
 
 A hub that does not say `"tentative": true` on /v1/health is never sent one. A line that was not kept, for
-whatever reason, goes out the ordinary way, so a head start can fail and cost nothing but its own work.
+whatever reason, goes out the ordinary way, so a head start can fail and cost nothing but its own work. When keep
+got no answer the hub may be answering already: the line goes out under the same client id, which it runs once.
 
 ears.head_start 0 turns it off.
 """
@@ -141,18 +142,20 @@ class Head:
 
     def keep(self, text, speech_end_ms_ago=None):
         """He is done and this is the line: True when the answer goes on as an ordinary turn (lines()). False when
-        it has to be sent the ordinary way."""
+        it has to be sent the ordinary way. None when the hub gave no answer, asked twice: it may have kept it and be
+        answering, so the line is sent the ordinary way under the same client id, and lines() or leave() come after."""
         with self._lock:
             if self._over:
                 return False
             if self.failed is not None or not self.fits(text):
                 self._drop()
                 return False
-            try:
-                state = self._settle(True, text=text, **({"speech_end_ms_ago": int(speech_end_ms_ago)}
-                                                         if speech_end_ms_ago is not None else {}))
-            except (httpx.HTTPError, ValueError, AttributeError) as error:
-                log.warning("a head start could not be kept (%s)", type(error).__name__)
+            state = self._keep({"text": text, **({"speech_end_ms_ago": int(speech_end_ms_ago)}
+                                                 if speech_end_ms_ago is not None else {})})
+            if state is None:
+                self.settled.set()
+                return None
+            if state is False:
                 self._drop()
                 return False
             if state != "kept":
@@ -163,6 +166,24 @@ class Head:
                 return False
             self.settled.set()
             return True
+
+    def _keep(self, more):
+        """The hub's word on it. The answer may be lost where the question was not, so it is asked once more: False when
+        the hub refused it, None when both answers were lost."""
+        for left in (1, 0):
+            try:
+                return self._settle(True, **more)
+            except (httpx.HTTPError, ValueError, AttributeError) as error:
+                log.warning("no answer to keeping a head start (%s)%s", type(error).__name__, ", asking again" if left else "")
+                if isinstance(error, httpx.HTTPStatusError) and error.response.status_code < 500:
+                    return False
+        return None
+
+    def leave(self):
+        """The answer came another way. The hub is told nothing, since this line may be the one it answered, and the
+        sound made ahead stays, since the answer may well begin with those words."""
+        self._over = True
+        self._hang_up()
 
     def drop(self):
         """He is not done, or the line was not one for the hub: nothing of it is left anywhere."""

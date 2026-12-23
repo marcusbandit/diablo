@@ -567,7 +567,11 @@ after the other, now happens inside it (voice/headstart.py, #1107).
   sentence plays at once.
 - He goes on talking: `keep: false` at the first block of speech, and the next pause may try once more, twice a line
   at most (`MOST`).
-- Other words in the end, a hub that says `gone`, a lost connection: the line goes out the ordinary way.
+- Other words in the end or a hub that says `gone`: the line goes out the ordinary way.
+- No answer to `keep`: it is asked once more. No answer to that either and the line goes out the ordinary way under the
+  same `client_id`, which the hub runs once. "Still answering" (409) means it had kept it: the answer that comes down the
+  head start is the one, or, when that broke off, the line is asked for every second (`AGAIN_S`) until the hub has its
+  reply. Up to 3 lost connections (`AGAIN_MOST`) are tried again. What was said already is not said twice.
 
 Only a hub whose `GET /v1/health` carries `"tentative": true` is sent one; it is asked at every wake, which opens the
 connection as well. There is none in practice, dictation, speech control, a live session, a line he goes on with

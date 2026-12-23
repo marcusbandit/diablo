@@ -5,6 +5,7 @@ written, and /v1/chat/settle says kept, dropped or gone."""
 
 import contextlib
 import json
+import socket
 import sys
 import threading
 import time
@@ -14,6 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+import httpx
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -29,9 +31,13 @@ REST = "Then you are free."
 
 
 class Hub:
-    """tentative: what /v1/health says. pace: seconds before the first line and before the rest."""
+    """tentative: what /v1/health says. pace: seconds before the first line and before the rest. lost: how many answers
+    to a keep never arrive, reached whether the hub heard those. breaks: a head start's stream ends after that many
+    lines said, once it is kept, and the turn goes on without it. away: how many ordinary lines find nobody."""
 
-    def __init__(self, tentative=True, pace=(0.1, 0.1), lines=None, state=None, voice=None):
+    def __init__(self, tentative=True, pace=(0.1, 0.1), lines=None, state=None, voice=None, lost=0, reached=True, breaks=None, away=0):
+        self.lost, self.reached, self.breaks, self.away = lost, reached, breaks, away
+        self.running, self.stored = {}, {}
         self.tentative, self.pace, self.state = tentative, pace, state
         self.chats, self.settles, self.events = [], [], []
         self.lines = lines or [{"persona": "diablo", **({"voice": voice} if voice else {})}, {"brain": "claude", "beat": True},
@@ -60,6 +66,15 @@ class Hub:
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 if self.path.endswith("/settle"):
                     hub.settles.append({**body, "when": time.monotonic()})
+                    lose = body["keep"] and hub.lost > 0
+                    if lose:
+                        hub.lost -= 1
+                    if lose and not hub.reached:
+                        return self.hang_up()
+                    if body["keep"] and body["client_id"] in hub.open:
+                        hub.running.setdefault(body["client_id"], time.monotonic())
+                    if lose:
+                        return self.hang_up()
                     known = body["client_id"] in hub.open
                     if not body["keep"]:
                         hub.dropped.add(body["client_id"])
@@ -69,6 +84,14 @@ class Hub:
                 if not self.path.endswith("/v1/chat"):
                     return self.answer({})
                 hub.chats.append({**body, "when": time.monotonic()})
+                if not body.get("tentative"):
+                    if hub.away > 0:
+                        hub.away -= 1
+                        return self.hang_up()
+                    if body["client_id"] in hub.running:
+                        done = hub.stored.get(body["client_id"])
+                        return self.one({"done": done} if done else {"error": {"status": 409, "detail": "still answering this message"}})
+                    hub.running[body["client_id"]] = time.monotonic()
                 if body.get("tentative"):
                     hub.open.add(body["client_id"])
                     hub.dropped.discard(body["client_id"])
@@ -79,6 +102,9 @@ class Hub:
                 said = 0
                 with contextlib.suppress(OSError):
                     for line in hub.lines:
+                        if body.get("tentative") and said == hub.breaks:
+                            until(lambda: body["client_id"] in hub.running)
+                            self.hang_up()
                         if "say" in line:
                             time.sleep(hub.pace[min(said, 1)])
                             said += 1
@@ -86,12 +112,28 @@ class Hub:
                             return self.piece(b"", last=True)
                         self.piece(json.dumps(line).encode() + b"\n")
                     says = [line for line in hub.lines if "say" in line]
+                    hub.stored[body["client_id"]] = {"reply": " ".join(line["say"] for line in says), "backend": "claude", "persona": "diablo"}
                     self.piece(json.dumps({"done": {
                         "reply": " ".join(line["say"] for line in says), "backend": "claude", "persona": "diablo",
                         "spoken_first": says[0]["say"], "rest": " ".join(line["say"] for line in says[1:])}}).encode() + b"\n")
                     self.piece(b"", last=True)
 
+            def hang_up(self):
+                self.close_connection = True
+                with contextlib.suppress(OSError):
+                    self.connection.shutdown(socket.SHUT_RDWR)
+
+            def one(self, line):
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-ndjson")
+                self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+                self.piece(json.dumps(line).encode() + b"\n")
+                self.piece(b"", last=True)
+
             def piece(self, data, last=False):
+                if self.close_connection:
+                    return
                 if data:
                     self.wfile.write(b"%x\r\n%s\r\n" % (len(data), data))
                 if last:
@@ -100,6 +142,7 @@ class Hub:
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.server.daemon_threads = True
+        self.server.handle_error = lambda *_: None
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.cfg = {"hub_url": f"http://127.0.0.1:{self.server.server_port}"}
 
@@ -160,6 +203,32 @@ class TestHead(HubCase):
         with mock.patch.object(head, "_settle", side_effect=ValueError("no")):
             self.assertFalse(head.keep(ASKED))
 
+    def test_a_lost_answer_to_keep_is_asked_for_once_more(self):
+        for reached in (True, False):
+            hub = self.hub(lost=1, reached=reached)
+            head = self.head(hub)
+            self.assertTrue(until(lambda: hub.chats and head.said_at is not None))
+            self.assertIs(head.keep(ASKED), True)
+            self.assertEqual([each["keep"] for each in hub.settles], [True, True])
+            self.assertIn("done", [json.loads(line) for line in head.lines()][-1])
+
+    def test_no_answer_twice_leaves_it_as_it_is(self):
+        hub = self.hub(lost=2)
+        head = self.head(hub)
+        self.assertTrue(until(lambda: hub.chats))
+        self.assertIsNone(head.keep(ASKED))
+        self.assertTrue(head.alive and head.settled.is_set())
+        self.assertEqual([each["keep"] for each in hub.settles], [True, True])
+
+    def test_a_hub_that_refuses_is_not_asked_again(self):
+        hub = self.hub()
+        head = self.head(hub)
+        said = httpx.HTTPStatusError("no", request=None, response=httpx.Response(422))
+        with mock.patch.object(head, "_settle", side_effect=said) as settle:
+            self.assertIs(head.keep(ASKED), False)
+            self.assertTrue(head.settled.wait(2))
+        self.assertEqual([call.args[0] for call in settle.call_args_list], [True, False])
+
     def test_a_long_tool_step_is_waited_out_as_in_an_ordinary_turn(self):
         self.assertEqual(headstart.READ_S, ears.TURN_READ_S)
         self.assertGreater(headstart.READ_S, brains.TURN_SECONDS)
@@ -182,6 +251,69 @@ class TestHead(HubCase):
         self.assertTrue(head.keep(ASKED))
         head.drop()
         self.assertEqual([each["keep"] for each in hub.settles], [True])
+
+
+class TestAsk(HubCase):
+    """ears.ask() with a head start whose settle or stream is lost on the way."""
+
+    def setUp(self):
+        self.said = []
+        for target, value in (("voice.ears.AGAIN_S", 0.05), ("voice.ears.commands.recent_lines", lambda: [])):
+            patcher = mock.patch(target, value, create=True)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def ask(self, hub, ready=True, **more):
+        self.gone = []
+        head = self.head(hub, voice=lambda item, persona, spec: item["say"], let_go=self.gone.append)
+        self.assertTrue(until(lambda: head.said_at is not None if ready else hub.chats))
+        found = ears.ask(hub.cfg, ASKED, client_id="ears-1", on_say=self.said.append, head=head)
+        self.assertEqual(self.said, [FIRST, REST][:len(self.said)])
+        self.assertEqual(found["reply"], f"{FIRST} {REST}")
+        self.assertEqual({chat["client_id"] for chat in hub.chats}, {"ears-1"})
+        return found
+
+    def ordinary(self, hub):
+        return [chat for chat in hub.chats if not chat.get("tentative")]
+
+    def test_the_hub_kept_it_and_both_answers_were_lost(self):
+        hub = self.hub(lost=2, pace=(0.05, 0.4))
+        self.ask(hub)
+        self.assertEqual(self.said, [FIRST, REST])
+        self.assertEqual((len(self.ordinary(hub)), self.gone), (1, []))
+        self.assertEqual([each["keep"] for each in hub.settles], [True, True])
+
+    def test_the_hub_never_heard_and_answers_the_ordinary_line(self):
+        hub = self.hub(lost=2, reached=False, pace=(0.05, 0.4))
+        self.ask(hub)
+        self.assertEqual(self.said, [FIRST, REST])
+        self.assertEqual((len(self.ordinary(hub)), self.gone), (1, []))
+
+    def test_the_ordinary_line_is_lost_too(self):
+        hub = self.hub(lost=2, away=2, pace=(0.05, 0.4))
+        self.ask(hub)
+        self.assertGreaterEqual(len(self.ordinary(hub)), 3)
+
+    def test_a_kept_answer_that_breaks_off_is_waited_for_and_said_once(self):
+        hub = self.hub(breaks=1, pace=(0.05, 0.4))
+        self.ask(hub)
+        self.assertEqual(self.said, [FIRST])
+        self.assertGreater(len(self.ordinary(hub)), 1)
+
+    def test_the_connection_is_gone_for_good(self):
+        hub = self.hub(lost=2, away=99, pace=(0.05, 0.4))
+        with self.assertRaises(httpx.TransportError):
+            self.ask(hub)
+        self.assertEqual(len(self.ordinary(hub)), 1 + ears.AGAIN_MOST)
+
+    def test_an_ordinary_line_is_sent_once_as_ever(self):
+        hub = self.hub(away=1)
+        with self.assertRaises(httpx.TransportError):
+            ears.ask(hub.cfg, ASKED, client_id="ears-1", on_say=self.said.append)
+        hub.running["ears-1"] = 0.0
+        with self.assertRaises(ValueError):
+            ears.ask(hub.cfg, ASKED, client_id="ears-1", on_say=self.said.append)
+        self.assertEqual(len(hub.chats), 2)
 
 
 class TestTries(HubCase):
@@ -437,6 +569,14 @@ class TestTheTurn(HubCase):
         _, tl, _ = self.turn(hub)
         self.assertEqual([chat.get("tentative") for chat in hub.chats], [True, None])
         self.assertIn("first_audio", tl.points)
+
+    def test_a_lost_settle_is_never_heard_as_a_hub_out_of_reach(self):
+        for how in ({"lost": 2}, {"lost": 2, "reached": False}, {"breaks": 1}):
+            with self.subTest(**how), mock.patch.object(ears, "AGAIN_S", 0.05, create=True):
+                hub, before = self.hub(pace=(0.05, 0.4), **how), len(self.fish.asked)
+                self.turn(hub)
+                said = [sentences.key(text) for _, text in self.fish.asked[before:]]
+                self.assertEqual(said, [sentences.key(FIRST), sentences.key(REST)])
 
     def test_the_setting_turns_it_off(self):
         hub = self.hub()
