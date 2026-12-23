@@ -1,5 +1,7 @@
 package com.marcusrosado.diablo.assist
 
+import java.util.concurrent.CompletableFuture
+import kotlin.concurrent.thread
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -259,6 +261,55 @@ class WireTest {
       HubLink.speech(wire(hub), Lines.Piece("Off."), null, sound)
       assertEquals(960 to false, sound.size to sound.broken)
     }
+  }
+
+  private val spoken = "h".toByteArray() + "{\"codec\":\"pcm\",\"rate\":48000,\"skip\":0}".toByteArray().let { byteArrayOf(0, it.size.toByte()) + it } +
+    byteArrayOf('s'.code.toByte(), 0, 4, 1, 1, 1, 1)
+  private val ended = byteArrayOf('e'.code.toByte(), 0, 0)
+
+  @Test
+  fun aSentenceAskedForWhileTheHubRestartsIsSaidOnceItIsBack() {
+    val gone = FakeHub { FakeHub.Answered("") }.also { it.close() }
+    val back = CompletableFuture<FakeHub>()
+    thread {
+      Thread.sleep(300)
+      var times = 0
+      back.complete(FakeHub(gone.port) { when (++times) {
+        1 -> FakeHub.Answered { throw FakeHub.Cut() }
+        2 -> FakeHub.Answered("", 502)
+        else -> FakeHub.Answered(spoken + ended)
+      } })
+    }
+    val sound = Sound("Off.")
+    HubLink.speech(wire(gone), Lines.Piece("Off."), null, sound, patienceMs = 5_000)
+    back.get().use { assertEquals(3, it.asked.size) }
+    assertEquals(2 to false, sound.size to sound.broken)
+  }
+
+  @Test
+  fun aSentenceIsNotAskedForAgainOnceItBeganOrItsVoiceFailedOrHeStoppedIt() {
+    FakeHub { FakeHub.Answered { out -> out.write(spoken); Thread.sleep(100); throw FakeHub.Cut() } }.use { hub ->
+      val sound = Sound("Off.")
+      assertThrows(Exception::class.java) { HubLink.speech(wire(hub), Lines.Piece("Off."), null, sound, patienceMs = 2_000) }
+      assertEquals(listOf(2, 1), listOf(sound.size, hub.asked.size))
+      assertTrue(sound.broken)
+    }
+    FakeHub { FakeHub.Answered("the voice failed", 502) }.use { hub ->
+      assertThrows(HubLink.Failure::class.java) { HubLink.speech(wire(hub), Lines.Piece("Off."), null, Sound("Off."), patienceMs = 2_000) }
+      assertEquals(1, hub.asked.size)
+    }
+    val gone = FakeHub { FakeHub.Answered("") }.also { it.close() }
+    val grip = Wire.Grip()
+    thread { Thread.sleep(200); grip.cancel() }
+    val began = System.nanoTime()
+    assertThrows(HubLink.Failure::class.java) { HubLink.speech(wire(gone), Lines.Piece("Off."), null, Sound("Off."), grip = grip, patienceMs = 20_000) }
+    assertTrue(System.nanoTime() - began < 3_000_000_000)
+  }
+
+  @Test
+  fun whereTheTimeWentIsCountedFromTheEndOfWhatHeSaid() = FakeHub { FakeHub.Answered("{}") }.use { hub ->
+    HubLink.timing(wire(hub), mapOf("hub_sent" to 1_800_000_000_700L, "speech_end" to 1_800_000_000_000L, "first_audio" to 1_800_000_002_400L), null, "done")
+    assertEquals(fields(JSONObject("{\"hub_sent\":700,\"speech_end\":0,\"first_audio\":2400}")), fields(hub.asked.single().json.getJSONObject("points")))
   }
 
   @Test

@@ -112,15 +112,15 @@ class Wire(private val bases: List<String>, private val token: String) {
         if (response.isSuccessful) return take(base, response).also { near = base }
         val refusal = refused(response.code, response.use { it.body?.string().orEmpty() })
         if (refusal !is HubLink.Wait || response.code == RUNNING) throw refusal
-        last = refusal
+        if (last == null || refusal !is HubLink.Away) last = refusal
       } catch (e: SocketTimeoutException) {
         // A hub that took the request but answered too slowly may still be doing it: asking the next would do it twice.
         val connecting = e.message?.contains("connect", ignoreCase = true) == true
         if (!retrySlow && !connecting) throw HubLink.Failure("The hub took too long.")
-        last = HubLink.Wait(AWAY)
+        last = if (connecting) last ?: HubLink.Away(AWAY) else HubLink.Wait(AWAY)
       } catch (e: IOException) {
         if (grip?.gone == true) throw HubLink.Failure("Let go.")
-        last = HubLink.Wait(AWAY)
+        last = last ?: HubLink.Away(AWAY)
       }
       if (near == base) near = null
     }
@@ -149,7 +149,7 @@ class Wire(private val bases: List<String>, private val token: String) {
     const val UNPAIRED = "Pair me in the app first, sir."
     private const val CONNECT_MS = 4_000L
     private const val RUNNING = 409
-    private val WAIT_CODES = setOf(RUNNING, 429, 502, 503, 504)
+    private val WAIT_CODES = setOf(429, 502, 503, 504)
 
     private val client = OkHttpClient.Builder()
       .connectTimeout(CONNECT_MS, TimeUnit.MILLISECONDS)
@@ -165,7 +165,8 @@ class Wire(private val bases: List<String>, private val token: String) {
       code == 403 -> HubLink.Failure("The hub no longer knows this phone. Pair me again in the app.")
       code == 502 && said.contains("the agent failed") -> HubLink.Failure("That failed, sir.")
       code == RUNNING && said.contains("no such picture") -> HubLink.NoPicture()
-      code in WAIT_CODES -> HubLink.Wait(AWAY)
+      code == RUNNING || code == 502 && said.contains("the voice failed") -> HubLink.Wait(AWAY)
+      code in WAIT_CODES -> HubLink.Away(AWAY)
       else -> HubLink.Unknown(code)
     }
   }

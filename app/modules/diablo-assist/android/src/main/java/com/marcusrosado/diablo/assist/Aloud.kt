@@ -290,7 +290,7 @@ object Aloud {
 
   private fun fetch(app: Context, reply: Reply, piece: Lines.Piece, sound: Sound, grip: Wire.Grip?) = voice.execute {
     try {
-      HubLink.speech(HubLink.wire(app), piece, reply.persona, sound, grip = grip)
+      HubLink.speech(HubLink.wire(app), piece, reply.persona, sound, grip = grip, patienceMs = if (grip != null) HubLink.SAY_PATIENCE_MS else 0)
     } catch (e: Exception) {
       if (grip?.gone != true) Log.w(TAG, "a reply could not be said: ${e.message}")
       sound.finish(false)

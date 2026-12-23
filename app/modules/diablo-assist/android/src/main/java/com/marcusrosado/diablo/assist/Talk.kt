@@ -977,7 +977,7 @@ object Talk {
     return Sound(piece.text).also { sound ->
       voice.execute {
         try {
-          HubLink.speech(wire, piece, who, sound, client, readMs, grip)
+          HubLink.speech(wire, piece, who, sound, client, readMs, grip, if (readMs == SPEECH_MS) HubLink.SAY_PATIENCE_MS else 0)
         } catch (e: Exception) {
           if (!grip.gone) Log.w(TAG, "a line could not be said: ${e.message}")
         }

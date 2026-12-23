@@ -14,7 +14,7 @@ import org.json.JSONObject
  * A hub on a real socket that answers what a test tells it to and keeps connections open like the real one. A write that
  * throws Cut breaks the connection there, in the middle of the answer.
  */
-class FakeHub(private val answer: (Asked) -> Answered) : AutoCloseable {
+class FakeHub(at: Int = 0, private val answer: (Asked) -> Answered) : AutoCloseable {
   class Cut : Exception()
 
   class Asked(val path: String, val headers: Map<String, String>, val body: ByteArray) {
@@ -26,11 +26,12 @@ class FakeHub(private val answer: (Asked) -> Answered) : AutoCloseable {
     constructor(body: ByteArray) : this(200, { it.write(body) })
   }
 
-  private val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+  private val server = ServerSocket(at, 50, InetAddress.getByName("127.0.0.1"))
   private val open = CopyOnWriteArrayList<Socket>()
   val asked = CopyOnWriteArrayList<Asked>()
   val connections = AtomicInteger()
-  val base = "http://127.0.0.1:${server.localPort}"
+  val port = server.localPort
+  val base = "http://127.0.0.1:$port"
 
   init {
     thread(isDaemon = true) {

@@ -4,6 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.IOException
 import java.net.URLEncoder
 import java.util.UUID
 
@@ -19,7 +20,9 @@ object HubLink {
   open class Failure(message: String) : Exception(message)
 
   /** No hub can take it yet: down, restarting, a standby that takes no turns, or the same line still running. */
-  class Wait(message: String) : Failure(message)
+  open class Wait(message: String) : Failure(message)
+
+  class Away(message: String) : Wait(message)
 
   /** The hub does not take it: an older one that does not know the way answers so. */
   class Unknown(val code: Int) : Failure("The hub answered $code.")
@@ -252,6 +255,8 @@ object HubLink {
   private const val JSON = "application/json"
   private const val TURN_MS = 10 * 60_000
   private const val SETTLE_MS = 4_000
+  private const val SAY_AGAIN_MS = 400L
+  const val SAY_PATIENCE_MS = 20_000L
 
   private fun asksQuestion(objects: JSONArray?): Boolean {
     if (objects == null) return false
@@ -267,7 +272,7 @@ object HubLink {
    * (hub/speechframes.py). message is the reply's id and client the line it answers, for the cues it was written with
    * and what is kept of it. A hub from before that sends a wav, whole. The sound is finished whatever happens. Blocks.
    */
-  fun speech(wire: Wire, piece: Lines.Piece, persona: String?, into: Sound, client: String? = null, readMs: Int = 60_000, grip: Wire.Grip? = null) {
+  fun speech(wire: Wire, piece: Lines.Piece, persona: String?, into: Sound, client: String? = null, readMs: Int = 60_000, grip: Wire.Grip? = null, patienceMs: Long = 0) {
     var whole = false
     try {
       val body = JSONObject().put("text", piece.text).apply {
@@ -276,18 +281,30 @@ object HubLink {
         client?.let { put("client_id", it) }
         if (piece.expressive.isNotEmpty()) put("expressive", piece.expressive)
       }.toString().toByteArray()
-      whole = try {
-        wire.open("/v1/speech/stream", JSON, readMs, retrySlow = false, grip = grip) { body }.use { Frames.into(it.source, into) }
-      } catch (e: Unknown) {
-        if (e.code != 404 && e.code != 405) throw e
-        var felt = emptyList<Pair<Float, String>>()
-        val wav = wire.post("/v1/speech", JSON, readMs, retrySlow = false, grip = grip, answered = { felt = feelings(it("X-Face-Feelings")) }) { body }
-        into.felt = felt
-        into.take(wav)
+      val until = System.nanoTime() + patienceMs * 1_000_000
+      while (true) {
+        try {
+          whole = said(wire, body, into, readMs, grip)
+          return
+        } catch (e: Exception) {
+          val away = e is Away || e is IOException
+          if (!away || into.size > 0 || grip?.gone == true || System.nanoTime() >= until) throw e
+        }
+        Thread.sleep(SAY_AGAIN_MS)
       }
     } finally {
       into.finish(whole)
     }
+  }
+
+  private fun said(wire: Wire, body: ByteArray, into: Sound, readMs: Int, grip: Wire.Grip?): Boolean = try {
+    wire.open("/v1/speech/stream", JSON, readMs, retrySlow = false, grip = grip) { body }.use { Frames.into(it.source, into) }
+  } catch (e: Unknown) {
+    if (e.code != 404 && e.code != 405) throw e
+    var felt = emptyList<Pair<Float, String>>()
+    val wav = wire.post("/v1/speech", JSON, readMs, retrySlow = false, grip = grip, answered = { felt = feelings(it("X-Face-Feelings")) }) { body }
+    into.felt = felt
+    into.take(wav)
   }
 
   internal fun feelings(raw: String?): List<Pair<Float, String>> = try {
@@ -313,7 +330,8 @@ object HubLink {
 
   /** Where the time of one spoken turn went, for the hub's log (hub/voicetimes.py). Blocks. */
   fun timing(wire: Wire, points: Map<String, Long>, hub: JSONObject?, outcome: String) {
-    val at = JSONObject().apply { points.forEach { (name, ms) -> put(name, ms) } }
+    val end = points["speech_end"] ?: return
+    val at = JSONObject().apply { points.forEach { (name, ms) -> put(name, ms - end) } }
     wire.json("/v1/voice/timing", JSONObject().put("kind", "phone").put("points", at).put("outcome", outcome).put("hub", hub ?: JSONObject.NULL), readMs = 8_000)
   }
 
