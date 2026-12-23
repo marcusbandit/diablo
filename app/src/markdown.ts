@@ -112,6 +112,59 @@ export function parse(source: string): Md[] {
   return out;
 }
 
+export type Grown = { cut: number; head: string; settled: Md[]; blocks: Md[] };
+
+const NOTHING: Grown = { cut: 0, head: "", settled: [], blocks: [] };
+
+function settledTo(text: string, from: number): number {
+  let cut = from;
+  let fence = "";
+  for (let at = from; at < text.length; ) {
+    const end = text.indexOf("\n", at);
+    if (end < 0) break;
+    const line = text.slice(at, end).replace(/^\s{0,3}>\s?/, "");
+    if (fence) {
+      if (line.trim().startsWith(fence)) fence = "";
+    } else if (!line.trim()) {
+      if (end + 1 < text.length && !/\s/.test(text[end + 1])) cut = end + 1;
+    } else fence = FENCE.exec(line)?.[1] ?? "";
+    at = end + 1;
+  }
+  return cut;
+}
+
+const alike = (a: Md | undefined, b: Md) => a?.type === b.type && JSON.stringify(a) === JSON.stringify(b);
+
+export function grow(was: Grown | null, source: string): Grown {
+  const text = String(source ?? "").replace(/\r\n?/g, "\n");
+  const from = was && text.startsWith(was.head) ? was : NOTHING;
+  const cut = settledTo(text, from.cut);
+  const more = cut > from.cut ? parse(text.slice(from.cut, cut)) : [];
+  const reuse = (list: Md[], at: number) => list.map((b, i) => (alike(was?.blocks[at + i], b) ? was!.blocks[at + i] : b));
+  const settled = more.length ? [...from.settled, ...reuse(more, from.settled.length)] : from.settled;
+  return { cut, head: cut === from.cut ? from.head : text.slice(0, cut), settled, blocks: [...settled, ...reuse(parse(text.slice(cut)), settled.length)] };
+}
+
+const TABLE_BEGUN = /(^|\n)\|[^\n]*(\n\|?[-:| ]*(\n[| ]*)?)?$/;
+
+export function steady(source: string): string {
+  const text = source.replace(TABLE_BEGUN, "");
+  const from = settledTo(text, 0);
+  const head = text.slice(0, from);
+  let tail = text.slice(from);
+  if (/^\s*(```|~~~)/m.test(tail)) return text;
+  const start = tail.lastIndexOf("\n") + 1;
+  const before = tail.slice(0, start);
+  let line = tail.slice(start).replace(/!?\[([^\]\n]*)\]\([^)\n]*$/, "$1");
+  if ((line.match(/`/g)?.length ?? 0) % 2) line = line.endsWith("`") ? line.slice(0, -1) : `${line}\``;
+  else {
+    const bold = line.replace(/`[^`]*`/g, "").match(/\*\*/g)?.length ?? 0;
+    if (bold % 2) line = line.endsWith("**") ? line.slice(0, -2) : `${line.replace(/\s+$/, "").replace(/([^*])\*$/, "$1")}**`;
+  }
+  tail = before + line;
+  return head + tail;
+}
+
 type Style = Omit<Span, "text">;
 
 const LINK = /^\[([^\]]+)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/;

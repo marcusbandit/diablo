@@ -31,7 +31,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: "Diablo next",
   slug: "diablo-next",
-  version: "0.84.0",
+  version: "0.85.0",
   scheme: "diablo-next",
   orientation: "default",
   userInterfaceStyle: "dark",
@@ -39,7 +39,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   icon: "./assets/images/icon.png",
   android: {
     package: APP_ID,
-    versionCode: 103,
+    versionCode: 104,
     allowBackup: false,
     predictiveBackGestureEnabled: true,
     softwareKeyboardLayoutMode: "resize",
@@ -54,7 +54,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     bundleIdentifier: APP_ID,
     // The hub's own pairing links. On Android the old app has this scheme.
     scheme: "diablo",
-    buildNumber: "101",
+    buildNumber: "102",
     supportsTablet: true,
     config: { usesNonExemptEncryption: false },
     infoPlist: {
@@ -70,6 +70,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     "expo-router",
     "expo-secure-store",
     "expo-sqlite",
+    ["expo-font", { android: { fonts: ["./assets/fonts/BricolageGrotesque-Medium.ttf", "./assets/fonts/BricolageGrotesque-ExtraBold.ttf"] } }],
     ["expo-splash-screen", { image: "./assets/images/splash.png", imageWidth: 160, backgroundColor: BG }],
     // Health Connect's client needs Android 8.
     ["expo-build-properties", { android: { usesCleartextTraffic: true, minSdkVersion: 26 } }],

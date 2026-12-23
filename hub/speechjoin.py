@@ -81,6 +81,24 @@ def cartesia_events(lines):
     return bytes(pcm), [(str(w), float(a), float(b)) for w, a, b in words]
 
 
+def cartesia_sounds(lines):
+    """The sound of the same stream, piece by piece as it comes, for a line that needs no joining."""
+    done = False
+    for line in lines:
+        if not line or not line.startswith("data:"):
+            continue
+        event = json.loads(line[5:])
+        kind = event.get("type")
+        if kind == "chunk" and event.get("data"):
+            yield base64.b64decode(event["data"])
+        elif kind == "done":
+            done = True
+        elif kind == "error":
+            raise ValueError(str(event.get("error") or event.get("title") or "speech failed"))
+    if not done:
+        raise ValueError("the speech stream ended early")
+
+
 def _samples(pcm):
     out = array.array("h")
     out.frombytes(bytes(pcm[:len(pcm) - len(pcm) % 2]))

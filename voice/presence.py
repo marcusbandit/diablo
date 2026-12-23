@@ -250,6 +250,19 @@ def move_said(card_id, first, starts, linger=8.0):
     return _change(card_id, change)
 
 
+def retime_said(card_id, first, moved, linger=8.0):
+    """More is known of when the words of the lines from `first` on are said: their starts and word times, the
+    rest of each line as it was."""
+    def change(card):
+        said = card.get("said") or []
+        for line, new in zip(said[first:], moved):
+            line.update({key: new[key] for key in ("at", "words", "parts") if key in new})
+        if said:
+            words = said[-1].get("words") or [[0, 0]]
+            _hold_until(card, float(said[-1]["at"]) + float(words[-1][1]) + linger)
+    return _change(card_id, change)
+
+
 def end_said(card_id, spoke=True, linger=8.0, now=None):
     """He is done with the card's reply, heard to the end or cut: lines a cut kept him from
     starting go, and the card stops following his voice at `now`. One that never got a line

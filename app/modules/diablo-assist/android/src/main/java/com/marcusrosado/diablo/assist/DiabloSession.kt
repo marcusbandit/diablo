@@ -119,12 +119,12 @@ class DiabloSession(context: Context) : VoiceInteractionSession(context), Floati
 
   override fun onHandleAssist(state: AssistState) {
     val structure: AssistStructure = state.assistStructure ?: return
-    Talk.screen(ScreenRead.of(structure, null))
+    Talk.screen(ScreenRead.of(structure))
   }
 
   override fun onHandleScreenshot(screenshot: Bitmap?) {
     val shot = screenshot ?: return
-    encode.execute { Talk.shot(ScreenRead.jpeg(shot)) }
+    encode.execute { Talk.shot(context, ScreenRead.picture(shot)) }
   }
 
   override fun onComputeInsets(outInsets: Insets) {

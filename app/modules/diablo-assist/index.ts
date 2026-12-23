@@ -36,6 +36,8 @@ type Native = {
   talkFinish(): Promise<void>;
   talkStopSpeaking(): Promise<void>;
   talkQuiet(): Promise<void>;
+  talkAloud?(): boolean;
+  talkSetAloud?(on: boolean): void;
   talkLevel(): number;
   addListener(event: "onTalk", fn: (now: TalkNow) => void): { remove(): void };
   addListener(event: "onDictated", fn: (out: Dictated) => void): { remove(): void };
@@ -85,6 +87,9 @@ export const assist = {
     finish: () => void native?.talkFinish().catch(() => undefined),
     stopSpeaking: () => void native?.talkStopSpeaking().catch(() => undefined),
     quiet: () => void native?.talkQuiet().catch(() => undefined),
+    /** Whether his replies here are said, or only shown. Kept on the device by the native side, also while the app is closed. */
+    aloud: (): boolean => native?.talkAloud?.() ?? true,
+    setTalkAloud: (on: boolean) => native?.talkSetAloud?.(on),
     level: (): number => native?.talkLevel() ?? 0,
     watch: (fn: (now: TalkNow) => void) => native?.addListener("onTalk", fn) ?? { remove() {} },
     /** Dictation for a text field: one line heard, its words handed back, nothing sent to him. */

@@ -13,6 +13,7 @@ PART = Part(
     charter=".charter:CHARTER",
     hooks={
         "turn note": ".turns:note",
+        "awaits his line": ".said:awaits",
         "packs needed": ".packs:needed",
         "last heard": ".store:coach_last_line",
         "clip judged": ".practice:heard_him",

@@ -81,9 +81,10 @@ class Line:
 
 def begin(conv, said, persona, message_id=None, place="", line=None):
     """place: the client and device he said it to, as the turn's bracket names them. line: one made already, for a
-    turn his Stop has to find before this."""
+    turn his Stop has to find before this, or one that stands here since its settle (hub/headstart.py)."""
     line = line or Line(conv, said, persona, message_id, place)
-    lines[conv].append(line)
+    if line not in lines[conv]:
+        lines[conv].append(line)
     return line
 
 
@@ -259,6 +260,8 @@ def heard_words(reply):
             "; he never heard the rest"
     if state == "none":
         return "it was never said aloud, so he has heard none of it"
+    if state == "shown":
+        return f"it was shown to him, not said: \"{clip(reply['text'], HEARD_CHARS)}\""
     if state == "short":
         return f"he heard only this short version: \"{clip(sent, HEARD_CHARS)}\"" if sent else "he heard only a short version of it"
     if state in ("part", "cut"):

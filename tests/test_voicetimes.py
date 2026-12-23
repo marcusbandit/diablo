@@ -32,7 +32,7 @@ class StateCase(unittest.TestCase):
 class TestStages(unittest.TestCase):
     def test_every_stage_counts_from_the_end_of_his_speech(self):
         found = voicetimes.stages(POINTS, HUB)
-        self.assertEqual(found, {"speech_end": 0, "transcript": 1200, "hub_in": 1210, "first_token": 3910,
+        self.assertEqual(found, {"speech_end": 0, "turn_end": 1100, "transcript": 1200, "hub_in": 1210, "first_token": 3910,
                                  "first_text": 4810, "first_sentence": 5000, "tts_audio": 5500, "playback": 5560,
                                  "beat": 1700})
         self.assertEqual(list(found), [s for s in voicetimes.STAGES if s in found])
@@ -143,6 +143,26 @@ class TestEndpoint(StateCase):
         read = self.client.get("/v1/voice/timing", headers=HEADERS, params={"last": 5})
         self.assertEqual(read.status_code, 200)
         self.assertEqual(read.json()["summary"]["first_token"], {"n": 1, "median_ms": 3910, "p90_ms": 3910})
+
+    def test_a_phone_reports_its_own_turns_and_is_summed_up_apart(self):
+        phone = {"device": {"id": 3}}
+        body = server.VoiceTimingIn(points={"speech_end": 0, "turn_end": 400, "text": 450, "hub_sent": 460, "first_audio": 1500}, kind="phone")
+        self.assertTrue(server.voice_timing_in(body, phone)["ok"])
+        for kind in ("", "wake"):
+            with self.assertRaises(server.HTTPException):
+                server.voice_timing_in(body.model_copy(update={"kind": kind}), phone)
+        server.voice_timing_in(server.VoiceTimingIn(points={"speech_end": 0, "first_audio": 3000}, kind="wake"), {"master": True})
+        found = server.voice_timing(20, None)
+        self.assertEqual(found["summary"]["playback"]["median_ms"], 3000)
+        self.assertEqual({name: each["summary"]["playback"]["median_ms"] for name, each in found["devices"].items()}, {"desk": 3000, "phone": 1500})
+        self.assertEqual(found["devices"]["phone"]["summary"]["turn_end"]["median_ms"], 400)
+        self.assertIn("dropped_last_hour", found["headstart"])
+        self.assertIn("phone\n", voicetimes.text(found))
+
+    def test_what_a_turn_begun_ahead_did_before_he_was_done_took_him_no_time(self):
+        points = {"speech_end": 1000, "hub_sent": 900, "first_audio": 1700}
+        self.assertEqual(voicetimes.stages(points, {"first_token_ms": 50, "first_text_token_ms": 400, "settled_ms": 600}),
+                         {"speech_end": 0, "hub_in": 0, "first_token": 0, "first_text": 300, "playback": 700})
 
     def test_a_turn_without_its_end_of_speech_is_refused_quietly(self):
         sent = self.client.post("/v1/voice/timing", headers=HEADERS, json={"points": {"hub_sent": 4}})

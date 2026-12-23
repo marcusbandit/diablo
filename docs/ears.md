@@ -374,6 +374,11 @@ and anything to look at will live in banditshell later. Diablo only speaks when 
 The listening and heard chimes stay as before; a turn Jev ended early on a plain command plays
 only its ok, not the heard chime as well. `diablo-ears chimes` plays them all.
 
+A `pw-play` started for each sound takes 70 to 330 ms to be heard. The ears open a silent stream of their own when the wake
+model first crosses its threshold, one or two blocks before it fires, and keep it for 30 s after the last sound, so
+the chimes go straight into it (voice/chime.py). While it is not open, or when it takes nothing for 0.4 s, the player
+says them as before. A new chime cuts one still ringing.
+
 "Reopen it" brings back the last app closed by voice: the ears remember the last ten, by desktop
 entry or, failing that, by the command line they ran with.
 
@@ -530,12 +535,13 @@ With only one of them in use none of this applies, and nothing waits longer than
 
 ## He speaks as he writes
 
-Claude's text reaches the hub token by token, and every sentence comes to the ears as its own
-`{"say"}` line the moment it ends (docs/api.md, Talking). A first line that arrives while the ears
+Claude's text reaches the hub token by token. Once a message is plainly the answer, from its third sentence on, or at its end when it is shorter,
+every sentence comes to the ears as its own `{"say"}` line the moment it ends (docs/api.md, Talking). A first line that arrives while the ears
 still wait on a quick answer is said after 0.15 s instead of after the whole 1.5 s wait, and without
 the thinking chime, since his voice says enough. The ears speak the lines as one reply: each is
 fetched from Cartesia while the one before plays, one line ahead and no more, so a cut wastes at
-most one fetch, and a quarter second of breath sits between them. The first line takes the eyes Jev
+most one fetch, and a quarter second of breath sits between them. The first line plays while it is still being
+made (docs/voice.md, The first sentence). The first line takes the eyes Jev
 has ready and never waits on them; the mouth is measured for every line. The reply stays open while
 the next line comes within 8 s (`FOLLOW_S`) and no tool has started. A tool starting (the hub's
 `{"step"}` line) ends it once the lines in hand are said and no next line came within 1.5 s
@@ -549,6 +555,49 @@ sum-up covers only what came after. When the sum-up fails, the rest gets what th
 1200, in whole sentences, and "the rest is in the chat" when not even one fits. The intro line is no
 part of the reply and does not count towards the 1700. List items are said one by one, without their bullets.
 
+## The head start
+
+The quiet that ends a line lasts 1 to 7 seconds, and none of that is shortened. What used to follow it, one thing
+after the other, now happens inside it (voice/headstart.py, #1107).
+
+- Once the words so far leave nothing open (`endturn.mid_thought`) the ears send them to `POST /v1/chat` as
+  `"tentative": true`. The hub thinks and writes and changes nothing, and its first sentence is made into sound.
+  None of it is shown or played.
+- When the quiet has lasted as long as it has to, `POST /v1/chat/settle` with `keep` turns it into the turn, and the
+  sentence plays at once.
+- He goes on talking: `keep: false` at the first block of speech, and the next pause may try once more, twice a line
+  at most (`MOST`).
+- Other words in the end or a hub that says `gone`: the line goes out the ordinary way.
+- No answer to `keep`: it is asked once more. No answer to that either and the line goes out the ordinary way under the
+  same `client_id`, which the hub runs once. "Still answering" (409) means it had kept it: the answer that comes down the
+  head start is the one, or, when that broke off, the line is asked for every second (`AGAIN_S`) until the hub has its
+  reply. Up to 3 lost connections (`AGAIN_MOST`) are tried again. What was said already is not said twice.
+
+Only a hub whose `GET /v1/health` carries `"tentative": true` is sent one; it is asked at every wake, which opens the
+connection as well. There is none in practice, dictation, speech control, a live session, a line he goes on with
+or says over a reply, while another answer is on its way, for what the ears do themselves ("never mind", "text only", a
+timer), or for an order to the computer (`for_the_hub`). `ears.head_start` 0 turns it off. A turn that had one keeps
+`head_start: {"ahead_ms", "said_ms"}` in `turns.jsonl`: how long before the end of the line it was sent, and how long
+before it the first sentence was in.
+
+Two more things moved into the pause: the voice check runs beside the first transcription, and the words of a line of
+more than 3 s of talk, up to 60 s of it (`AHEAD_MOST_S`), are read 1 s (`READ_AHEAD_S`) before the quiet at which they
+are asked for. Neither decides when that is. Anything heard after that read, a word the voice detector is 0.3 sure of or
+a sound twice as loud as the pause so far, and the words are read anew at the moment they always were, so a soft "and
+uh" keeps his turn open. An earlier read, 0.35 s into the pause (1.2 s after long talk, `AHEAD_LONG_S`), is for the
+head start alone. tests/test_turn_end.py holds the times and words of a table of lines to what they were before.
+
+## Text only
+
+With `ears.speak` 0 (Says his answers aloud in Settings) a reply is a card and no sound (voice/textonly.py): the lines
+go up as they are written, no voice is asked for anything, and no beat or goodbye plays. Chimes stay, his name still
+works while the lines come, and a question opens the mic as ever, with up to 12 s more to read it first. A long
+answer is shown whole and never summed up. "Text only" and "speak again" change it by voice, and the hub keeps it.
+
+What he asks to hear is said all the same: a message read aloud, "read it out", the tour, practice, the training of his
+voice and clips handed to the ears. The hub is told `shown` for such a reply, so the brain knows he has it and no chat
+calls it spoken.
+
 ## The intro line, and the beat when it is late
 
 When a spoken line goes to Claude, and not to a plain command, a direct answer or a desktop act, the
@@ -558,7 +607,8 @@ the call he already gets for the line, so it costs no call of its own; only a li
 included, and comes down the stream as `{"say": ..., "intro": true}`, so the ears say it like any first
 line. The stream's `{"brain": "claude", "intro_s": ...}` tells the ears it is on its way, and a turn
 alone then waits that long for it before it goes to the background, so the thinking chime never cuts in
-ahead of it. After the intro he hears nothing until the main brain's final message: its words before
+ahead of it. After the intro he hears nothing until the main brain's final message, which is taken for the final one from its third
+sentence on or when it ends (`voice.say_early`): its words before
 and between tool calls are never said, so the next thing he hears is the outcome, a question for him or
 what went wrong. The main brain gets the intro's exact words in its bracket, goes on from them, never
 acknowledges again, and puts it right in a few words when the line misread him.
@@ -600,7 +650,7 @@ when the beat was first heard, `first_sentence` when his first sentence came in 
 when the first sample of any reply reached the speakers. `diablo-ears timings --medians` prints the
 median from his last word (`speech_end`) to each of them and to the end of the spoken answer, over
 the last 200 turns or `--last N`, counting only the turns that reached that point. Turns logged
-before these points existed show up as not measured.
+before these points existed show up as not measured. `shown` is when the first line of a text only reply was up.
 
 Each spoken turn the hub answered aloud also goes to the hub once it is saved, its points and the
 hub's split but never its words (`POST /v1/voice/timing`, docs/api.md). `diablo-ears timings --hub`

@@ -10,6 +10,7 @@ import { color, font, radius, space, type } from "../src/tokens";
 import { Group, Line, SettingsPage } from "../src/ui/SettingsRows";
 import { Tip } from "../src/ui/Tip";
 import { engine, useEngine } from "../src/useEngine";
+import { useRoom } from "../src/useRoom";
 import { practiceLanguage } from "../src/usePracticeWords";
 
 const T = S.practiceSettings;
@@ -66,7 +67,7 @@ const Row = ({ children }: { children: React.ReactNode }) => <View style={{ flex
  * where else practice shows. */
 export default function PracticeSettingsPage() {
   const online = useEngine((s) => s.link === "online");
-  const [now, setNow] = useState<PracticeSettings | null>(null);
+  const [now, setNow] = useRoom<PracticeSettings>("practice-settings", readPracticeSettings);
   const [language, setLanguage] = useState("");
   const [failed, setFailed] = useState<"load" | "save" | null>(null);
   const [coachOnly, setCoachOnly] = useState<boolean | null>(null);
@@ -88,8 +89,8 @@ export default function PracticeSettingsPage() {
     void engine.practiceSettings().then((raw) => {
       if (!live) return;
       const got = readPracticeSettings(raw);
-      setNow(got);
-      setFailed(got ? null : "load");
+      if (got) setNow(got);
+      setFailed(got || engine.getState().link === "starting" ? null : "load");
       // A hub without the practice settings still has the desk coach's switch.
       if (!got) void engine.setting(COACH).then((v) => live && v !== undefined && setCoachOnly(v === "on"));
     });

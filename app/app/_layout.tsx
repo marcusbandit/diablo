@@ -1,4 +1,3 @@
-import { useFonts } from "expo-font";
 import { Stack, usePathname } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
@@ -10,22 +9,27 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
+import { reportDrawn } from "../modules/diablo-ink";
 import { MAIN } from "../src/engine/engine";
 import { syncMeals } from "../src/healthSync";
 import { SplitContext, WIDE } from "../src/layout";
 import { ownsField, practiceSection } from "../src/pages";
 import { S } from "../src/strings";
-import { color, font, motion } from "../src/tokens";
+import { color, motion } from "../src/tokens";
 import { TalkPane } from "../src/ui/TalkPane";
-import { useEngine, useEngineLifecycle } from "../src/useEngine";
+import { engine, useEngine, useEngineLifecycle } from "../src/useEngine";
 import { ViewerHost } from "../src/ui/Viewer";
 import { WordPopupHost } from "../src/ui/Words";
 import { usePracticeSide } from "../src/practiceSide";
 import { loadDrafts } from "../src/useDraft";
+import { useTypefaces } from "../src/useTypefaces";
 import { useUpdateChecks } from "../src/useUpdate";
 import { where } from "../src/where";
 
 SplashScreen.preventAutoHideAsync().catch(() => undefined);
+void engine.start();
+
+const LATEST_MS = 1500;
 
 /** The rooms, by route: split, Talk on the right talks in the room open on the left. */
 const ROOMS: Record<string, { section: string; name: string }> = {
@@ -103,20 +107,27 @@ export default function Root() {
   useEngineLifecycle();
   useUpdateChecks();
   useEffect(() => void loadDrafts(), []);
-  const [loaded, failed] = useFonts({
-    [font.display]: require("../assets/fonts/BricolageGrotesque-Medium.ttf"),
-    [font.displayHeavy]: require("../assets/fonts/BricolageGrotesque-ExtraBold.ttf"),
-  });
+  const typefaces = useTypefaces();
+  const known = useEngine((s) => s.ready);
+  const [late, setLate] = useState(false);
+  const open = typefaces && (known || late);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setLate(true), LATEST_MS);
+    return () => clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     SystemUI.setBackgroundColorAsync(color.bg).catch(() => undefined);
   }, []);
 
   useEffect(() => {
-    if (loaded || failed) SplashScreen.hideAsync().catch(() => undefined);
-  }, [loaded, failed]);
+    if (!open) return;
+    SplashScreen.hideAsync().catch(() => undefined);
+    reportDrawn();
+  }, [open]);
 
-  if (!loaded && !failed) return null;
+  if (!open) return null;
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: color.bg }}>
       <KeyboardProvider>

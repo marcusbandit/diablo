@@ -8,11 +8,8 @@ import Animated from "react-native-reanimated";
 import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { doing, needsYou } from "../src/engine/derive";
-import { cause } from "../src/engine/hubload";
 import { useSplit } from "../src/layout";
 import { practiceSection } from "../src/pages";
-import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { useChosenPersona } from "../src/persona";
 import { confirmed } from "../src/confirm";
@@ -37,6 +34,8 @@ import { useAnswerMic } from "../src/useAnswerMic";
 import { useAppActive, useAutoMic } from "../src/useAutoMic";
 import { useAgent } from "../src/useAgent";
 import { engine, useEngine } from "../src/useEngine";
+import { useDoing, useMood } from "../src/useMood";
+import { useRoom } from "../src/useRoom";
 import { flipPracticeIo, usePracticeIo } from "../src/usePracticeIo";
 import { practiceLanguage } from "../src/usePracticeWords";
 import { Composer } from "../src/ui/Composer";
@@ -329,17 +328,22 @@ const WordRow = memo(function WordRow({ w, colour, need }: { w: Word; colour: Co
   );
 });
 
+const lastPractice = (raw: unknown) => {
+  const last = readPractice(raw);
+  return last?.session ? null : last;
+};
+
 export default function PracticeRoom() {
   const insets = useSafeAreaInsets();
-  const s = useEngine((x) => x);
+  const s = useEngine(({ link, practiceLive, practiceTick, sections }) => ({ link, practiceLive, practiceTick, sections }));
   const section = practiceSection(s.sections);
   const who = useChosenPersona();
   const agent = useAgent();
-  const now = doing(s, false);
-  const m = mood(now, needsYou(s), s.link, cause(s.hubWatch, Date.now()));
+  const now = useDoing();
+  const m = useMood();
 
-  const [p, setP] = useState<Practice | null>(null);
-  const [words, setWords] = useState<Words | null>(null);
+  const [p, setP] = useRoom<Practice>("practice", lastPractice);
+  const [words, setWords] = useRoom<Words>("practice-words", readWords);
   const [picked, setPicked] = useState<Colour | null>(null);
   const [failed, setFailed] = useState(false);
   const [draft, setDraft] = useState("");
@@ -663,7 +667,7 @@ export default function PracticeRoom() {
         renderItem={({ item }) => <WordRow w={item} colour={colour} need={words?.need ?? 0} />}
         ListHeaderComponent={
           <View style={{ gap: space(5) }}>
-              {failed ? (
+              {failed && s.link !== "starting" ? (
                 <Pressable onPress={() => void load()} accessibilityRole="button">
                   <Text style={{ color: color.attention, fontFamily: font.regular, ...type.body }}>{T.offline}</Text>
                 </Pressable>

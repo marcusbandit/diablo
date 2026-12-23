@@ -6,20 +6,17 @@ import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useAsks } from "../../src/answers";
-import { doing } from "../../src/engine/derive";
 import { MAIN } from "../../src/engine/engine";
 import type { FactDetail, FactSource, MemoryFact, Reason } from "../../src/engine/wire";
 import { focusLine } from "../../src/focus";
 import { useSplit } from "../../src/layout";
 import { bandLine, day, opensInTalk } from "../../src/memory";
-import { mood } from "../../src/mood";
 import { MoodBlock } from "../../src/MoodBlock";
 import { S } from "../../src/strings";
 import { color, font, radius, space, type } from "../../src/tokens";
 import { Chip } from "../../src/ui/Ask";
 import { engine, useEngine } from "../../src/useEngine";
-import { cause } from "../../src/engine/hubload";
+import { useMood } from "../../src/useMood";
 
 const back = () => (router.canGoBack() ? router.back() : router.replace("/memory"));
 
@@ -70,10 +67,8 @@ export default function OneMemory() {
   const split = useSplit();
   const params = useLocalSearchParams<{ id?: string }>();
   const id = Number(params.id);
-  const s = useEngine((x) => x);
-  const asks = useAsks();
-  const state = doing(s, false);
-  const m = mood(state, asks.length, s.link, cause(s.hubWatch, Date.now()));
+  const s = useEngine(({ link, memoryTick }) => ({ link, memoryTick }));
+  const m = useMood();
   const listed = engine.memoryShown?.groups.flatMap((g) => g.facts).find((f) => f.id === id) ?? null;
   const [fact, setFact] = useState<FactDetail | MemoryFact | null>(listed);
   const [sources, setSources] = useState<FactSource[]>([]);

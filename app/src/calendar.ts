@@ -85,6 +85,8 @@ export function readCalendar(blocks: Block[] | null): Calendar | null {
 /** The plan picked, or the real one when that what-if is gone. */
 export const planOf = (c: Calendar, id: number): Plan | null => c.plans.find((p) => p.id === id) ?? c.plans.find((p) => p.real) ?? null;
 
+export const asOf = (c: Calendar, day: string): Calendar => (day > c.today ? { ...c, today: day } : c);
+
 /** What has not ended yet, soonest first. */
 export const coming = (c: Calendar): Entry[] => c.entries.filter((e) => (e.until || e.day) >= c.today);
 

@@ -53,6 +53,7 @@ class Timeline:
         self.points = {}
         self.info = {"kind": kind, "at": time.time()}
         self.live = None
+        self.tries = None
         self.asks = None
         self.asks_end = ""
         self.long = None

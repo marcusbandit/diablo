@@ -67,6 +67,12 @@ TOMORROWS = frozenset("tomorrow tomorrow's".split())
 LATER = frozenset("will it'll going gonna be".split())
 
 
+def may_answer(text):
+    """Whether answer() may take the line, by its words alone and without looking anything up."""
+    text = str(text or "")
+    return len(text.split()) <= QUICK_WORDS and not WORK.search(text) and bool(TIME.search(text) or WEATHER.search(text) or BUS.search(text))
+
+
 def answer(text, cfg=None, now=None):
     """(words, card) for a quick question, or None when the line is not one: a short question,
     not a request that only mentions the weather or a bus ("add a weather card to the dashboard")."""

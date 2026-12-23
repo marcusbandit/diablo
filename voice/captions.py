@@ -26,12 +26,14 @@ from . import morae, presence
 
 FRESH_S = 30.0
 AFTER_S = 8.0
+SOON_S = 0.15
 _ENDS = re.compile(r"[.!?…。！？][\"'”’)\]]*$")
 _SHORT = {"mr.", "mrs.", "ms.", "dr.", "st.", "vs.", "etc.", "e.g.", "i.e.", "no.", "approx.", "jr.", "sr."}
 _lock = threading.Lock()
 _bound = {"id": None, "lines": 0}
 _heard = {"lines": [], "over": None}
-_now = {"caption": None, "at": 0.0, "first": 0, "card": None, "from": 0, "held": None}
+_now = {"caption": None, "at": 0.0, "first": 0, "card": None, "from": 0, "held": None,
+        "stale": False}
 
 
 def _norm(word):
@@ -115,11 +117,28 @@ def _filled(starts, tokens, duration):
     return out
 
 
-def timings(text, duration, measured=None, words=None, tokens=None):
+PACE_S = 0.065
+PACE_JAPANESE_S = 0.13
+PACES = (0.6, 1.6)
+
+
+def expected(text, seconds, words):
+    """How long a line still being made will be: what is there, and the letters it has not come to yet at the
+    pace of the ones it has."""
+    letters = len(_norm(text))
+    said = min(letters, sum(len(_norm(word)) for word, _, _ in words or []))
+    usual = PACE_JAPANESE_S if morae.japanese(text) else PACE_S
+    until = float(words[-1][2]) if words else seconds
+    pace = until / said if said > 3 else usual
+    pace = max(PACES[0] * usual, min(PACES[1] * usual, pace))
+    return max(seconds, until + (letters - said) * pace + 0.12)
+
+
+def timings(text, duration, measured=None, words=None, tokens=None, part=False):
     """[start, end] in seconds for every token of text.split(), or for `tokens`. `measured` is the aligner's
     start per token (None where it found nothing), `words` the speech service's
     [(word, start, end)]. The aligner wins when it placed most of the words, then the service,
-    then the length of each word."""
+    then the length of each word. part says the service has only come to the first of them yet."""
     tokens = text.split() if tokens is None else tokens
     if not tokens:
         return [], "none"
@@ -129,7 +148,7 @@ def timings(text, duration, measured=None, words=None, tokens=None):
     found = sum(1 for s in service if s is not None)
     if measured and placed >= 0.8 * len(tokens):
         starts, source = _filled(measured + [None] * (len(tokens) - len(measured)), tokens, duration), "audio"
-    elif words and found >= 0.5 * len(tokens):
+    elif words and (found if part else found >= 0.5 * len(tokens)):
         starts, source = _filled(service, tokens, duration), "service"
     else:
         starts, source = _spread(tokens, duration), "estimate"
@@ -139,7 +158,7 @@ def timings(text, duration, measured=None, words=None, tokens=None):
             ends.append(round(max(start, starts[i + 1]), 3))
             continue
         tail = None
-        if words:
+        if words and not part:
             tail = float(words[-1][2])
         if tail is None or tail <= start:
             tail = min(max(duration, start + 0.2), start + 0.25 + 0.07 * len(tokens[i]))
@@ -147,12 +166,12 @@ def timings(text, duration, measured=None, words=None, tokens=None):
     return [[s, e] for s, e in zip(starts, ends)], source
 
 
-def timed(text, duration, pieces=None, words=None):
+def timed(text, duration, pieces=None, words=None, part=False):
     """What a clip's caption says of its words: {"words": as timings() gives them for text.split(), "source"},
     and for a line with Japanese "parts", [[the word, its start, its end], ...] for morae.cut(text). `pieces`
-    is the aligner's start for each of those."""
+    is the aligner's start for each of those, part as in timings()."""
     cut = morae.cut(text)
-    times, source = timings(text, duration, pieces, words, tokens=[word for word, _ in cut])
+    times, source = timings(text, duration, pieces, words, tokens=[word for word, _ in cut], part=part)
     out = {"words": [], "source": source}
     for (_, token), (start, end) in zip(cut, times):
         if token == len(out["words"]):
@@ -249,7 +268,7 @@ def heard(caption, at):
             _now.update(caption=None, card=None, held=None)
         return
     with _lock:
-        _now.update(caption=caption, at=at, first=len(_heard["lines"]), card=None, held=None)
+        _now.update(caption=caption, at=at, first=len(_heard["lines"]), card=None, held=None, stale=False)
         _heard["lines"] += said_lines(caption, at)
         card = _bound["id"]
         if card is not None and not presence.holds(card, caption["text"]):
@@ -289,8 +308,37 @@ def went_on(at):
             return
         moved, first = said_lines(caption, at), _now["first"]
         _heard["lines"][first:first + len(moved)] = moved
+        _now["at"] = at
         if _now["card"] is not None:
             presence.move_said(_now["card"], _now["from"], [line["at"] for line in moved], linger=AFTER_S)
+            if _now["stale"]:
+                presence.retime_said(_now["card"], _now["from"], moved, linger=AFTER_S)
+        _now["stale"] = False
+
+
+def retimed(caption, now=None):
+    """The clip playing now was still being made when it began, and more is known of where its words are. A line
+    already begun keeps its start, so the card does not write it anew; while he is held it waits for him."""
+    if not caption or not caption.get("text"):
+        return
+    now = time.time() if now is None else now
+    with _lock:
+        if _now["caption"] is None or _now["caption"].get("text") != caption["text"]:
+            return
+        _now["caption"] = caption
+        _now["stale"] = True
+        if _now["held"] is not None:
+            return
+        first = _now["first"]
+        moved = said_lines(caption, _now["at"])
+        for line, was in zip(moved, _heard["lines"][first:]):
+            if was["at"] <= now + SOON_S:
+                late = line["at"] - was["at"]
+                line["at"] = was["at"]
+                line["words"] = [[round(max(0.0, start + late), 3), round(max(0.0, end + late), 3)] for start, end in line["words"]]
+        _heard["lines"][first:first + len(moved)] = moved
+        if _now["card"] is not None:
+            presence.retime_said(_now["card"], _now["from"], moved, linger=AFTER_S)
 
 
 def finish(now=None):

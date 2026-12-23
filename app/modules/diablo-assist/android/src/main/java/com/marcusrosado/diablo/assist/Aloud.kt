@@ -11,7 +11,6 @@ import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
-import java.io.File
 import java.util.concurrent.Executors
 
 /**
@@ -36,6 +35,7 @@ object Aloud {
     internal val again = over != null
 
     internal fun ended(how: Heard) {
+      made?.voice?.stop()
       over?.invoke(how)
       over = null
     }
@@ -47,8 +47,10 @@ object Aloud {
     }
   }
 
-  /** What is said for a reply, as a clip. whole: every word of it, not a sum-up or its first part. */
-  internal class Made(val wav: ByteArray, val words: String, val state: String)
+  /** What is said for a reply, its first sound here or on its way. state: every word of it, a sum-up or its first part. */
+  internal class Made(val words: String, val state: String, val pieces: List<Lines.Piece>, val clip: Sound? = null) {
+    var voice: Voice? = null
+  }
 
   private const val TAG = "DiabloAloud"
 
@@ -58,8 +60,8 @@ object Aloud {
 
   private val main = Handler(Looper.getMainLooper())
   private val voice = Executors.newCachedThreadPool()
-  private val player = Player(AudioAttributes.USAGE_MEDIA, routed = false)
-  private val clips = Clips()
+  private val speaker = Speaker(AudioAttributes.USAGE_MEDIA, routed = false)
+  private val clips = Clips<Sound>()
   private val listeners = LinkedHashSet<(Phase) -> Unit>()
   private val queue = ArrayDeque<Reply>()
   private val taken = LinkedHashSet<Long>()
@@ -145,7 +147,7 @@ object Aloud {
     queue.addFirst(reply)
     current?.let { now ->
       if (phase == Phase.SPEAKING) return@let cut(app, again = false)
-      player.stop()
+      speaker.stop()
       release(app)
       current = null
       if (now.again || holds(now, reply)) now.ended(Heard.STOPPED) else queue.add(1, now)
@@ -193,8 +195,8 @@ object Aloud {
     val reply = queue.removeFirstOrNull() ?: return show(app)
     current = reply
     show(app)
-    reply.made?.let { return begin(app, reply, it) }
     if (reply.making) return
+    reply.made?.let { return begin(app, reply, it) }
     reply.making = true
     voice.execute {
       val made = try {
@@ -204,40 +206,96 @@ object Aloud {
         null
       }
       main.post {
-        reply.making = false
+        if (made == null) return@post failed(app, reply)
         reply.made = made
-        if (current !== reply) return@post
-        if (made != null) return@post begin(app, reply, made)
-        // The low note says the reply is there to read. A recording has nothing to read, so it fails quietly.
-        if (reply.clip == null && Spoken.words(reply.text).isNotEmpty()) {
-          if (!talking() && !calling(app)) Chime.play(Chime.Sound.NEVER)
-          tell(app, reply, "none")
+        if (current !== reply && reply !in queue) return@post
+        made.voice = voice(app, reply, made).apply {
+          made.pieces.forEach(::add)
+          end()
         }
-        ended(app, Heard.FAILED)
       }
     }
   }
 
-  /** The clip for a reply, or null when it has no words to say. Blocks. */
+  private fun failed(app: Context, reply: Reply) {
+    reply.making = false
+    reply.made = null
+    if (current !== reply) return
+    // The low note says the reply is there to read. A recording has nothing to read, so it fails quietly.
+    if (reply.clip == null && Spoken.words(reply.text).isNotEmpty()) {
+      if (!talking() && !calling(app)) Chime.play(Chime.Sound.NEVER)
+      tell(app, reply, "none")
+    }
+    ended(app, Heard.FAILED)
+  }
+
+  private fun voice(app: Context, reply: Reply, made: Made): Voice {
+    var begun = false
+    return Voice(speaker, app, object : Voice.Events {
+      override fun ready() {
+        reply.making = false
+        if (current === reply) begin(app, reply, made)
+      }
+
+      override fun mute() = failed(app, reply)
+
+      override fun started() {
+        begun = true
+        hold(app)
+        show(app)
+      }
+
+      override fun lost() {
+        if (current === reply) stop(app)
+      }
+
+      override fun done(whole: Boolean) {
+        if (current !== reply) return
+        val all = whole && made.voice?.torn != true
+        tell(app, reply, if (all) made.state else if (begun) "part" else "none", if (all) made.words else "")
+        ended(app, if (all) Heard.PLAYED else if (begun) Heard.STOPPED else Heard.FAILED)
+      }
+    }, atOnce = false) { piece, grip -> made.clip ?: sound(app, reply, piece, grip) }
+  }
+
+  /** What to say for a reply, or null when it has no words to say. Blocks while a long one is summed up. */
   private fun make(app: Context, reply: Reply): Made? {
-    reply.clip?.let { return Made(HubLink.getBytes(app, it, readMs = 15_000), "", "all") }
+    reply.clip?.let { path ->
+      val sound = Sound.of(HubLink.getBytes(app, path, readMs = 15_000)) ?: return null
+      return Made("", "all", listOf(Lines.Piece(path)), sound)
+    }
     val words = Spoken.words(reply.text)
     if (words.isEmpty()) return null
-    if (reply.again || Spoken.readWhole(words)) return Made(clip(app, words, reply), words, "all")
+    if (reply.again || Spoken.readWhole(words)) return Made(words, "all", pieces(words, reply))
     val sum = try {
-      HubLink.sumUp(app, reply.text, reply.persona)
+      HubLink.sumUp(HubLink.wire(app), reply.text, reply.persona)
     } catch (_: Exception) {
       ""
     }
-    if (sum.isNotEmpty()) return Made(HubLink.speech(app, sum, reply.persona), "", "short")
+    if (sum.isNotEmpty()) return Made("", "short", listOf(Lines.Piece(sum)))
     val first = Spoken.upTo(words, Spoken.LONG)
-    return Made(clip(app, first, reply), first, "part")
+    return Made(first, "part", pieces(first, reply))
   }
 
-  private fun clip(app: Context, words: String, reply: Reply): ByteArray {
-    val message = reply.id.takeIf { it > 0 }
-    val make = { HubLink.speech(app, words, reply.persona, message = message) }
-    return if (message == null) clips.of(reply.persona, words, make) else make()
+  private fun pieces(words: String, reply: Reply): List<Lines.Piece> {
+    val message = reply.id.takeIf { it > 0 } ?: return listOf(Lines.Piece(words))
+    return Spoken.pieces(words).map { Lines.Piece(it, message = message) }
+  }
+
+  /** Starts to fetch a line. One that belongs to no reply, as in practice, is kept for the next time it is asked for. */
+  private fun sound(app: Context, reply: Reply, piece: Lines.Piece, grip: Wire.Grip): Sound {
+    if (reply.id > 0) return Sound(piece.text).also { fetch(app, reply, piece, it, grip) }
+    return clips.of(reply.persona, piece.text) { Sound(piece.text).also { fetch(app, reply, piece, it, null) } }
+  }
+
+  private fun fetch(app: Context, reply: Reply, piece: Lines.Piece, sound: Sound, grip: Wire.Grip?) = voice.execute {
+    try {
+      HubLink.speech(HubLink.wire(app), piece, reply.persona, sound, grip = grip, patienceMs = if (grip != null) HubLink.SAY_PATIENCE_MS else 0)
+    } catch (e: Exception) {
+      if (grip?.gone != true) Log.w(TAG, "a reply could not be said: ${e.message}")
+      sound.finish(false)
+    }
+    if (grip == null && sound.broken) clips.forget(reply.persona, piece.text, sound)
   }
 
   private fun begin(app: Context, reply: Reply, made: Made) {
@@ -252,28 +310,7 @@ object Aloud {
       tell(app, reply, "none")
       return ended(app, Heard.FAILED)
     }
-    val file = try {
-      File(app.cacheDir, "diablo-aloud.wav").apply { writeBytes(made.wav) }
-    } catch (_: Exception) {
-      tell(app, reply, "none")
-      return ended(app, Heard.FAILED)
-    }
-    var begun = false
-    player.play(
-      app, file,
-      started = {
-        begun = true
-        hold(app)
-        show(app)
-      },
-      lost = { if (current === reply) stop(app) },
-      done = { whole ->
-        if (current === reply) {
-          tell(app, reply, if (whole) made.state else if (begun) "part" else "none", if (whole) made.words else "")
-          ended(app, if (whole) Heard.PLAYED else if (begun) Heard.STOPPED else Heard.FAILED)
-        }
-      },
-    )
+    made.voice?.play()
   }
 
   private fun ended(app: Context, how: Heard) {
@@ -290,15 +327,15 @@ object Aloud {
   /** Ends the reply being read. again: one still being made is read later, not dropped. */
   private fun cut(app: Context, again: Boolean = true) {
     val reply = current ?: return
-    if (!player.playing) {
+    if (!speaker.playing) {
       if (again && !reply.again) return
       current = null
       show(app)
       return reply.ended(Heard.STOPPED)
     }
     val made = reply.made
-    val heard = Spoken.heard(made?.words.orEmpty(), player.share)
-    player.stop()
+    val heard = Spoken.heard(made?.words.orEmpty(), made?.voice?.share ?: 0f)
+    speaker.stop()
     tell(app, reply, if (made?.state == "short") "short" else "cut", heard)
     current = null
     release(app)
@@ -311,7 +348,7 @@ object Aloud {
     if (reply.id <= 0) return
     voice.execute {
       try {
-        HubLink.played(app, reply.id, state, said)
+        HubLink.played(HubLink.wire(app), reply.id, state, said)
       } catch (e: Exception) {
         Log.i(TAG, "the hub did not hear what was played: ${e.message}")
       }
@@ -348,7 +385,7 @@ object Aloud {
 
   private fun show(app: Context?) {
     val next = when {
-      current != null && player.playing && session != null -> Phase.SPEAKING
+      current != null && speaker.playing && session != null -> Phase.SPEAKING
       waiting || current != null || queue.isNotEmpty() -> Phase.WAITING
       else -> Phase.IDLE
     }

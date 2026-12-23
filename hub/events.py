@@ -16,6 +16,14 @@ def bind(loop):
     _loop = loop
 
 
+def on_loop(work):
+    """Starts a coroutine function on the hub's loop, from any thread and without waiting. False when there is none."""
+    if _loop is None or _loop.is_closed():
+        return False
+    asyncio.run_coroutine_threadsafe(work(), _loop)
+    return True
+
+
 def _deliver(event):
     for queue in list(subscribers):
         try:

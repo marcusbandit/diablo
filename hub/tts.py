@@ -1,3 +1,4 @@
+import contextlib
 import logging
 import pathlib
 import shutil
@@ -7,7 +8,7 @@ import tempfile
 
 import httpx
 
-from . import cues, fishaudio, personas, pronunciation, saying, settings, speechjoin, usage, visuals, voiced, voices
+from . import cues, fishaudio, oggopus, personas, pronunciation, saying, settings, speechjoin, usage, visuals, voiced, voices
 
 log = logging.getLogger("diablo.tts")
 
@@ -17,6 +18,13 @@ GAP_S = 0.35
 def _cartesia(text, language="en", origin="voice note", persona=personas.DIABLO):
     """(pcm, words) of one request on Cartesia's streaming endpoint, raw 16 bit at
     speechjoin.RATE with the time of every word."""
+    with _cartesia_lines(text, language, origin, persona) as lines:
+        return speechjoin.cartesia_events(lines)
+
+
+@contextlib.contextmanager
+def _cartesia_lines(text, language, origin, persona):
+    """The lines of one request to Cartesia, counted once they were read."""
     model = settings.get("tts_model") or "sonic-latest"
     speed = float(settings.get("speech_rate") or 1.0) if language.startswith("en") else 1.0
     ok = False
@@ -43,9 +51,8 @@ def _cartesia(text, language="en", origin="voice note", persona=personas.DIABLO)
                     usage.mark_out("cartesia", origin)
                     error.credits = True
                 raise
-            said = speechjoin.cartesia_events(response.iter_lines())
+            yield response.iter_lines()
         ok = True
-        return said
     finally:
         usage.record_speech(model, text, ok=ok, origin=origin)
 
@@ -86,6 +93,11 @@ def _to_opus(wav_bytes):
     finally:
         pathlib.Path(source_path).unlink(missing_ok=True)
         pathlib.Path(target_path).unlink(missing_ok=True)
+
+
+def wav_from(audio):
+    """A wav of any clip, for whatever needs the samples themselves."""
+    return oggopus.to_wav(audio, _ffmpeg())
 
 
 def _pcm(audio):
@@ -161,6 +173,97 @@ def _fish_whole(text, language, origin, persona=personas.DIABLO, sent=None):
     return _wav_of(pcm)
 
 
+def _fish_sound(text, language, origin, persona, sent):
+    """The line from Fish as it is made, already Opus, so the Pi has nothing to squeeze."""
+    get = settings.get
+    name = fishaudio.model(get)
+    said = pronunciation.acted(text, language, persona) if cues.on(get) else pronunciation.whole(text, language)
+    ok, stats, reader = False, {}, oggopus.Reader()
+    try:
+        for piece in fishaudio.stream(said, fishaudio.key(get, keyring=False), personas.fish_voice(settings, persona), language,
+                                      _fish_speed(persona) if language.startswith("en") else 1.0, fishaudio.latency(get), name,
+                                      stats=stats, volume=fishaudio.volume(get)):
+            packets = reader.feed(piece)
+            if packets and not ok:
+                ok = True
+                sent.append(voiced.row(stats.get("text") or said, "fish", stats.get("model") or name))
+            if packets:
+                yield {"codec": "opus", "rate": oggopus.RATE, "skip": reader.preskip or 0}, packets
+    except (fishaudio.Error, httpx.HTTPError) as error:
+        ok = False
+        if getattr(error, "credits", False):
+            usage.mark_out("fish", origin)
+        raise
+    finally:
+        usage.record_fish(stats.get("model") or name, stats.get("text") or said, ok=ok, origin=origin)
+
+
+def _cartesia_sound(text, language, origin, persona, sent):
+    """The line from Cartesia as it is made, or whole when a word in another language has to be set into it."""
+    runs = [(code, run) for code, run in pronunciation.spoken(text, language) if run.strip()]
+    if len(runs) > 1 or runs and runs[0][0] != language:
+        yield from _small(iter([_pcm(_runs(text, language, origin, persona, "cartesia", sent))[1]]), speechjoin.RATE)
+        return
+    said = runs[0][1] if runs else saying.for_speech(text)
+    with _cartesia_lines(said, language, origin, persona) as lines:
+        yield from _small(speechjoin.cartesia_sounds(lines), speechjoin.RATE)
+    sent.append(voiced.row(said, "cartesia", settings.get("tts_model") or "sonic-latest"))
+
+
+def _small(pcm, rate):
+    """Raw sound as Opus while it comes, or as it is on a box without ffmpeg."""
+    try:
+        ffmpeg = _ffmpeg()
+    except Exception:
+        log.warning("no ffmpeg here, so speech goes out uncompressed")
+        for piece in pcm:
+            yield {"codec": "pcm", "rate": rate, "skip": 0}, [piece]
+        return
+    for skip, packets in oggopus.encode(pcm, rate, ffmpeg):
+        yield {"codec": "opus", "rate": oggopus.RATE, "skip": skip}, packets
+
+
+def sound_of(wav):
+    """A finished wav the way stream() hands out a line."""
+    fmt, pcm = _pcm(wav)
+    channels, rate = struct.unpack("<HI", fmt[2:8])
+    if channels != 1:
+        raise ValueError("only one channel can be streamed")
+    yield from _small(iter([pcm]), rate)
+
+
+def stream(text, language="en", origin="voice note", persona=None, sent=None):
+    """speak() as it is made: ({"codec", "rate", "skip"}, [packets]) again and again, the first as soon as a voice
+    has a sound. The voices of tts.order hand the line on until then; after that it stays where it began."""
+    text, persona, names = _to_say(text, persona)
+    sent, last = [] if sent is None else sent, None
+    for name in names:
+        if name in usage.OUT_TRACKED and usage.is_out(name):
+            last = RuntimeError(f"{name} is out of credits")
+            continue
+        begun = False
+        try:
+            if name == "openai":
+                found = sound_of(_openai(str(text)))
+            else:
+                found = (_fish_sound if name == "fish" else _cartesia_sound)(text, language, origin, persona, sent)
+            for piece in found:
+                begun = True
+                yield piece
+            if not begun:
+                raise ValueError("no sound came")
+            if name == "openai":
+                sent.append(voiced.row(saying.for_speech(str(text)), "openai", "tts-1"))
+            return
+        except (httpx.HTTPError, fishaudio.Error, ValueError, OSError) as error:
+            if begun:
+                raise
+            log.warning("%s could not say the line (%s), trying the next voice", name,
+                        getattr(error, "status", None) or type(error).__name__)
+            last = error
+    raise RuntimeError(f"no voice could say the line: {last}") from last
+
+
 def _runs(text, language, origin, persona=personas.DIABLO, provider="cartesia", sent=None):
     """Listed words and Japanese readings in their own language (hub/pronunciation.py), set into
     the line said whole in the reply language (hub/speechjoin.py), by Cartesia. Fish takes the
@@ -213,19 +316,24 @@ def available():
     return bool(voices.order(settings.get, local=False, keyring=False))
 
 
+def _to_say(text, persona):
+    """(the text as it may be said, whose voice, the voices to try) of a line, or RuntimeError."""
+    if visuals.images_in(text):
+        text = cues.Line(visuals.unspoken(text), visuals.unspoken(cues.expressive(text)))
+    if not saying.calm(text).strip():
+        raise RuntimeError("nothing to say")
+    names = voices.order(settings.get, local=False, keyring=False)
+    if not names:
+        raise RuntimeError("no tts provider configured")
+    return text, personas.valid(persona) or personas.current(), names
+
+
 def speak(text, voice_note=False, language="en", origin="voice note", persona=None, sent=None):
     """The text in a persona's voice; with none named, in the voice of whoever answered last.
     The cloud voices in tts.order are tried in turn (hub/voices.py); one out of credits is skipped,
     one that fails hands the line to the next. A reply with expression cues (cues.Line) keeps them on
     Fish alone. sent, a list, gets what the voice that spoke was sent (hub/voiced.py)."""
-    if visuals.images_in(text):
-        text = cues.Line(visuals.unspoken(text), visuals.unspoken(cues.expressive(text)))
-    if not saying.calm(text).strip():
-        raise RuntimeError("nothing to say")
-    persona = personas.valid(persona) or personas.current()
-    names = voices.order(settings.get, local=False, keyring=False)
-    if not names:
-        raise RuntimeError("no tts provider configured")
+    text, persona, names = _to_say(text, persona)
     audio, last = None, None
     for name in names:
         if name in usage.OUT_TRACKED and usage.is_out(name):

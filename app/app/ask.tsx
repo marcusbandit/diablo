@@ -7,14 +7,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { answer, useAsks } from "../src/answers";
 import { type Ask, type Choice, letter, ready, toggle } from "../src/asks";
-import { doing } from "../src/engine/derive";
-import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { S } from "../src/strings";
 import { color, font, radius, space, type } from "../src/tokens";
 import { ApprovalFields, openWebPage } from "../src/ui/Ask";
 import { useEngine } from "../src/useEngine";
-import { cause } from "../src/engine/hubload";
+import { useMood } from "../src/useMood";
 
 const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 
@@ -84,7 +82,6 @@ function AlwaysRow({ label, disabled, onPress }: { label: string; disabled: bool
 export default function OneAsk() {
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ key?: string; pick?: string }>();
-  const s = useEngine((x) => x);
   const asks = useAsks();
   const found = asks.find((a) => a.key === params.key);
   const [ask, setAsk] = useState<Ask | undefined>(found);
@@ -96,8 +93,7 @@ export default function OneAsk() {
   const [words, setWords] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const state = doing(s, words.length > 0);
-  const m = mood(state, asks.length, s.link, cause(s.hubWatch, Date.now()));
+  const m = useMood(words.length > 0);
 
   const go = (picks: number[]) => {
     if (!ask || busy || !ready(ask, picks, words)) return;

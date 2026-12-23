@@ -71,20 +71,23 @@ export function useAsks(): Ask[] {
   return useMemo(() => collect(needs, questions, tasks, new Set(answered)), [needs, questions, tasks, answered]);
 }
 
-const whole = (s: EngineState) => s;
+const pickOnline = (s: EngineState) => s.link === "online";
+const pickLines = (s: EngineState) => s.answered.map((key) => engine.answerLine(key)?.state ?? null);
 
 /** Every task card with his answers from here counted in, the same on every screen. */
 export function useTasks(): Task[] {
-  const s = useEngine(whole);
+  const tasks = useEngine(pickTasks);
+  const needs = useEngine(pickNeeds);
+  const answered = useEngine(pickAnswered);
+  const online = useEngine(pickOnline);
+  const lines = useEngine(pickLines);
   return useMemo(() => {
-    const held = new Set(s.answered);
-    const online = s.link === "online";
-    return withAnswers(stillNeeded(s.tasks, s.needs), (key) => {
-      if (!held.has(key)) return null;
-      const line = engine.answerLine(key);
+    return withAnswers(stillNeeded(tasks, needs), (key) => {
+      const at = answered.indexOf(key);
+      if (at < 0) return null;
+      const line = lines[at];
       // Online, a queued line is on its way: the hub only takes it after the step it is in.
-      return line?.state === "failed" ? "failed" : line && !online ? "queued" : "sent";
+      return line === "failed" ? "failed" : line && !online ? "queued" : "sent";
     });
-    // A line that goes or fails changes the conversations, not the tasks.
-  }, [s.tasks, s.needs, s.answered, s.conversations, s.link]);
+  }, [tasks, needs, answered, online, lines]);
 }

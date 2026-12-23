@@ -41,6 +41,8 @@ PART = Part(
         "screen event": ".onscreen:observe",
         "turn note": ".turns:note",
         "tour": ".showcase:note",
+        "awaits his line": ".said:awaits",
+        "short quiet": ".said:short_quiet",
         "drawing draw_diagram": ".diagram:page",
         "at desk": ".checkins:at_desk",
         "desk questions": ".commands:questions",
@@ -57,6 +59,7 @@ PART = Part(
     tables=".store:TABLES",
     routes=".routes:router",
     page=(
+        Row("ears.speak", "voice", "Says his answers aloud"),
         Row("voice.intro", "voice", "Opening line before a long answer"),
         Row("ears.barge", "voice", "Interrupt him by saying his name"),
         Row("ears.talk_over", "voice", "Interrupt him just by talking"),

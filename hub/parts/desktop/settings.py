@@ -43,6 +43,7 @@ SETTINGS = {
     "ears.own_speech_tail_s": "0.35",
     "ears.barge": "1",
     "ears.talk_over": "0",
+    "ears.speak": "1",
     "ears.barge_floor_db": "-42",
     "ears.barge_floor_named_db": "-34",
 }

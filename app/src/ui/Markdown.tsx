@@ -1,12 +1,12 @@
-import { createContext, memo, useContext, useMemo } from "react";
+import { createContext, memo, useContext, useMemo, useRef } from "react";
 import { Linking, PixelRatio, Platform, Text, View, type TextStyle } from "react-native";
 // Gesture handler's scroll view takes a sideways drag before the drawer's swipe can.
 import { ScrollView } from "react-native-gesture-handler";
 
 import { hasKanji, segments, walk, type Pair, type Piece } from "../furigana";
-import { parse, type Md, type Span } from "../markdown";
+import { type Grown, grow, type Md, type Span } from "../markdown";
 import { color, font, radius, space, type } from "../tokens";
-import { useReadings } from "../useReadings";
+import { readings, useReadings } from "../useReadings";
 import { Check } from "./Icon";
 import { Ruby } from "./Ruby";
 import { rubySize } from "./rubySize";
@@ -85,7 +85,10 @@ const HEAD: Record<number, TextStyle> = {
   3: { fontFamily: font.medium, ...type.chat },
 };
 
-function Block({ b, ink, marks }: { b: Md; ink: string; marks: Marks[] }) {
+const UNMARKED: Marks[] = [];
+
+const Block = memo(function Block({ b, ink, marks: given, open: writing }: { b: Md; ink: string; marks: Marks[]; open: boolean }) {
+  const marks = useMemo(() => (writing ? spanLists(b).map((spans): Marks => (kanjiIn(spans) ? { pieces: null, reserve: true } : NONE)) : given), [writing, b, given]);
   const m = marks[0] ?? NONE;
   const body: TextStyle = { color: ink, fontFamily: font.regular, ...type.chat };
   switch (b.type) {
@@ -121,7 +124,7 @@ function Block({ b, ink, marks }: { b: Md; ink: string; marks: Marks[] }) {
     case "hr":
       return <View style={{ height: 1, backgroundColor: color.hisLine }} />;
   }
-}
+});
 
 /** Code on a darker panel that scrolls sideways. */
 export function Code({ text }: { text: string }) {
@@ -175,14 +178,15 @@ function above(b: Md, before: Md | undefined): number {
   return space(2.5);
 }
 
-/** Markdown drawn as type and hairlines, inside his bubble. */
-export const Markdown = memo(function Markdown({ text, ink = color.text }: { text: string; ink?: string }) {
-  const blocks = useMemo(() => parse(text), [text]);
-  const { pairs, expect } = useReadings(text);
-  const lists = useMemo(() => blocks.map(spanLists), [blocks]);
-  const spanTexts = useMemo(() => lists.flat(2).map((s) => (s.code || s.link ? "" : s.text)), [lists]);
+export const Markdown = memo(function Markdown({ text, ink = color.text, live = false }: { text: string; ink?: string; live?: boolean }) {
+  const grown = useRef<Grown | null>(null);
+  const blocks = useMemo(() => (grown.current = grow(grown.current, text)).blocks, [text]);
+  const { pairs, expect } = useReadings(live ? "" : text);
+  const lists = useMemo(() => (live ? null : blocks.map(spanLists)), [blocks, live]);
+  const spanTexts = useMemo(() => (lists ?? []).flat(2).map((s) => (s.code || s.link ? "" : s.text)), [lists]);
   const cuts = useCutsOf(spanTexts);
   const marks = useMemo(() => {
+    if (!lists || (!pairs && !expect && !cuts.some(Boolean))) return null;
     const flat = walk(lists.flat(), pairs);
     let at = 0;
     let span = 0;
@@ -190,7 +194,7 @@ export const Markdown = memo(function Markdown({ text, ink = color.text }: { tex
       ls.map((spans): Marks => {
         const pieces = flat[at++];
         const own = spans.map(() => cuts[span++]);
-        return { pieces: pieces.some(Boolean) ? pieces : null, reserve: expect && spans.some((s) => !s.code && hasKanji(s.text)), cuts: own };
+        return { pieces: pieces.some(Boolean) ? pieces : null, reserve: expect && kanjiIn(spans), cuts: own };
       }),
     );
   }, [lists, pairs, expect, cuts]);
@@ -198,12 +202,14 @@ export const Markdown = memo(function Markdown({ text, ink = color.text }: { tex
     <View>
       {blocks.map((b, i) => (
         <View key={i} style={{ marginTop: above(b, blocks[i - 1]) }}>
-          <Block b={b} ink={ink} marks={marks[i]} />
+          <Block b={b} ink={ink} marks={marks?.[i] ?? UNMARKED} open={live && readings.available !== false} />
         </View>
       ))}
     </View>
   );
 });
+
+const kanjiIn = (spans: Span[]) => spans.some((s) => !s.code && hasKanji(s.text));
 
 function spanLists(b: Md): Span[][] {
   if (b.type === "p" || b.type === "h" || b.type === "li") return [b.spans];

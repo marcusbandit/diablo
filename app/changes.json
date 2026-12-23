@@ -1,4 +1,11 @@
 {
+  "0.85.0": [
+    "He answers sooner after you stop talking",
+    "Replies appear word by word while he writes them",
+    "Pages open with what they last showed, then refresh",
+    "Text only: he shows his answers without speaking",
+    "The app opens faster and long chats scroll more smoothly"
+  ],
   "0.84.0": [
     "Follow a call live while Diablo is on the phone",
     "Type a line for him to say, or hang up"

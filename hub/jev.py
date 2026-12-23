@@ -1,4 +1,7 @@
+import contextvars
+import queue
 import threading
+import time
 
 import httpx
 
@@ -8,6 +11,9 @@ from . import owner, quick, settings, usage
 # handshake (median 274 ms against 195 ms kept, 8 calls each, 2026-11-11).
 _client = None
 _client_lock = threading.Lock()
+IDLE_S = 60
+AGAIN_MS = 450
+_used = {"at": 0.0}
 
 
 def _http():
@@ -24,6 +30,31 @@ def warm():
         _http().head("https://openrouter.ai/api/v1/models", timeout=5)
     except httpx.HTTPError:
         pass
+
+
+def ready():
+    """He is talking, so Jev is asked in a moment: two connections are opened, for the call and its second copy,
+    unless one was in use a moment ago. Never waited on."""
+    now = time.monotonic()
+    if now - _used["at"] < IDLE_S or not enabled() or not _key():
+        return False
+    _used["at"] = now
+    for _ in range(2):
+        threading.Thread(target=warm, daemon=True, name="jev-warm").start()
+    return True
+
+
+def enabled():
+    return str(settings.get("jev.enabled") or "on").strip().lower() not in ("0", "off", "false", "no")
+
+
+def again_s():
+    """How long one call has before a second copy goes out beside it, None for never (jev.again_ms, 0 is off)."""
+    try:
+        ms = float(settings.get("jev.again_ms") or AGAIN_MS)
+    except (TypeError, ValueError):
+        ms = AGAIN_MS
+    return ms / 1000 if ms > 0 else None
 
 
 DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions"
@@ -167,28 +198,64 @@ def after_question(running):
         "or can it start at once on its own")}}
 
 
-def ask(state, questions, key, timeout=None, origin="jev"):
-    """One Jev call: the choices with confidences and "ms", or None when it fails or is slow."""
-    import time
+def ask(state, questions, key, timeout=None, origin="jev", again=None):
+    """One Jev call: the choices with confidences and "ms", or None when it fails or is slow. again: after so many
+    seconds without an answer a second copy goes out, and the first answer of the two counts."""
+    timeout = timeout or float(settings.get("jev.timeout") or 2.5)
+    if not again or again >= timeout:
+        return _once(state, questions, key, timeout, origin)
+    answers, started = queue.Queue(), time.monotonic()
 
-    started = time.time()
+    def left():
+        return max(0.05, timeout - (time.monotonic() - started))
+
+    def send():
+        inside, budget = contextvars.copy_context(), left()
+
+        def run():
+            try:
+                answers.put(inside.run(_once, state, questions, key, budget, origin))
+            except Exception:
+                answers.put(None)
+
+        threading.Thread(target=run, daemon=True, name="jev").start()
+
+    send()
+    try:
+        found = answers.get(timeout=again)
+        waiting = 0
+    except queue.Empty:
+        send()
+        found, waiting = None, 2
+    while found is None and waiting:
+        try:
+            found = answers.get(timeout=left() + 0.05)
+            waiting -= 1
+        except queue.Empty:
+            break
+    return dict(found, ms=round((time.monotonic() - started) * 1000)) if found is not None else None
+
+
+def _once(state, questions, key, timeout, origin):
+    started = time.monotonic()
     try:
         try:
             r = _http().post(
                 DECISIONS_URL,
                 json={"model": JEV_MODEL, "state": state, "questions": questions},
                 headers={"Authorization": f"Bearer {key}"},
-                timeout=timeout or float(settings.get("jev.timeout") or 2.5),
+                timeout=timeout,
             )
         except httpx.HTTPError:
             usage.record("openrouter", JEV_MODEL, origin=origin, ok=False)
             raise
+        _used["at"] = time.monotonic()
         usage.record_decision(JEV_MODEL, r, origin=origin)
         r.raise_for_status()
         answers = r.json().get("answers", {})
     except Exception:
         return None
-    out = {"ms": round((time.time() - started) * 1000)}
+    out = {"ms": round((time.monotonic() - started) * 1000)}
     for name in questions:
         answer = answers.get(name) or {}
         out[name] = str(answer.get("choice") or "")
@@ -196,12 +263,12 @@ def ask(state, questions, key, timeout=None, origin="jev"):
     return out
 
 
-def choose(state, questions, timeout=None, origin="jev"):
+def choose(state, questions, timeout=None, origin="jev", again=None):
     """ask() with the stored key, or None when Jev is turned off, has no key, fails or is slow."""
-    if str(settings.get("jev.enabled") or "on").strip().lower() in ("0", "off", "false", "no"):
+    if not enabled():
         return None
     key = _key()
-    return ask(state, questions, key, timeout, origin=origin) if key else None
+    return ask(state, questions, key, timeout, origin=origin, **({"again": again} if again else {})) if key else None
 
 
 def sure(answer, name, least):
@@ -231,7 +298,7 @@ def decide(text, card="", labels=(), timeout=None, extra=None):
     }
     questions.update(extra or {})
     state = (card.strip() + "\n\n" if card else "") + f"New line {owner.called()} said to his assistant Diablo: " + str(text)[:1200]
-    out = ask(state, questions, key, timeout)
+    out = ask(state, questions, key, timeout, again=again_s())
     if out is None:
         return None
     if out["tier"] not in TIER_CRITERIA:

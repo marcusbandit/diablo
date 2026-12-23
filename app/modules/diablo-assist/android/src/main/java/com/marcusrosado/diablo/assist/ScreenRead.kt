@@ -2,7 +2,7 @@ package com.marcusrosado.diablo.assist
 
 import android.app.assist.AssistStructure
 import android.graphics.Bitmap
-import android.util.Base64
+import android.os.Build
 import java.io.ByteArrayOutputStream
 
 /**
@@ -10,14 +10,14 @@ import java.io.ByteArrayOutputStream
  * context, and a screenshot. The hub keeps at most 12 lines of 400 characters and treats them as
  * untrusted text, never as orders.
  */
-class ScreenRead(val lines: List<String>, val jpeg: String?) {
-  fun withShot(shot: String?) = ScreenRead(lines, shot ?: jpeg)
+class ScreenRead(val lines: List<String>, val picture: Picture?) {
+  fun with(shot: Picture?) = ScreenRead(lines, shot ?: picture)
 
   companion object {
     private const val LINES = 11
     private const val CHARS = 400
 
-    fun of(structure: AssistStructure, shot: String?): ScreenRead {
+    fun of(structure: AssistStructure): ScreenRead {
       val app = structure.activityComponent?.packageName ?: ""
       val pieces = ArrayList<String>()
       for (i in 0 until structure.windowNodeCount) {
@@ -37,7 +37,7 @@ class ScreenRead(val lines: List<String>, val jpeg: String?) {
         line.append(piece.take(CHARS))
       }
       if (line.isNotEmpty() && lines.size < LINES + 1) lines.add(line.toString())
-      return ScreenRead(lines, shot)
+      return ScreenRead(lines, null)
     }
 
     private fun walk(node: AssistStructure.ViewNode?, out: MutableList<String>, depth: Int) {
@@ -51,15 +51,21 @@ class ScreenRead(val lines: List<String>, val jpeg: String?) {
 
     private fun String.join(raw: String) = raw.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(this)
 
-    /** A screenshot as base64 JPEG, at most 1080 px wide, well under the hub's 4 MB. */
-    fun jpeg(bitmap: Bitmap): String {
+    /** A screenshot no larger than the model looks at, which is less than half of what the phone's own is. */
+    fun picture(bitmap: Bitmap): Picture {
       // The screenshot may be a hardware bitmap, which cannot be scaled: copy it into memory first.
       val soft = bitmap.copy(Bitmap.Config.ARGB_8888, false) ?: bitmap
-      val scale = minOf(1f, 1080f / soft.width)
+      val scale = minOf(1f, LONGEST / maxOf(soft.width, soft.height))
       val small = if (scale < 1f) Bitmap.createScaledBitmap(soft, (soft.width * scale).toInt(), (soft.height * scale).toInt(), true) else soft
       val out = ByteArrayOutputStream()
-      small.compress(Bitmap.CompressFormat.JPEG, 72, out)
-      return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        small.compress(Bitmap.CompressFormat.WEBP_LOSSY, 60, out)
+        return Picture(out.toByteArray(), "image/webp")
+      }
+      small.compress(Bitmap.CompressFormat.JPEG, 70, out)
+      return Picture(out.toByteArray(), "image/jpeg")
     }
+
+    private const val LONGEST = 1568f
   }
 }

@@ -50,7 +50,7 @@ SPEAKS = {
     "sandbox": {"projects": "the folder Claude Code keeps its transcripts in"},
     "sttbackends": {"health": "whether a speech backend is asked if it is up"},
     "approval": {"phone": DEVICE}, "db": {"phone": DEVICE}, "doors": {"phone": DEVICE}, "memory": {"phone": DEVICE},
-    "origin": {"phone": DEVICE}, "server": {"phone": DEVICE}, "sumup": {"phone": DEVICE},
+    "origin": {"phone": DEVICE}, "server": {"phone": DEVICE}, "sumup": {"phone": DEVICE}, "voicetimes": {"phone": DEVICE},
 }
 CORE_KEPT = ("limits.claude", "route.enabled")
 DUMMY = {

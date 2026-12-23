@@ -189,6 +189,9 @@ reference, `".file:name"` in the same folder:
   - `turn note`, `(asked)`: a line for the brain on how things stand, as a `Note` with its place among the others
     (hub/turnnotes.py). `news`, `()`: what he has not heard yet, as the line, a function that is told whether that
     turn answered him, and where the line's words are from when somebody else wrote them, as `brings` says it.
+  - `awaits his line`, `(line)`: whether something of the part may take this line before the brain does, a hisline.Line. It is asked before
+    he is known to be done, so it only looks (hub/headstart.py).
+  - `short quiet`, `()`: the seconds of quiet that end a short command, for a phone (`POST /v1/stt/warm`).
   - `tour`, `(conv, text)`: a note that turns the line into a tour of what the hub can do.
   - `written beside`, `(given, withdrawn)`: what a line written beside something he has open is about: the `link` its
     message keeps, the `note` for the brain, `closed` in its place on a desk that is shut, the `persona` whose it is, and the
@@ -196,8 +199,9 @@ reference, `".file:name"` in the same folder:
   - `shown in turn`, `(conv, since, turn)`: the cards the tools of a turn showed him, each handed out once.
   - `stored file`, `(file_id)`: a file the part keeps itself, as hub/files.py has its own, or None. A part that is off
     answers too, so an old reply still shows its picture.
-  - `session servers`, `(session)`: MCP servers a claude session gets beside the hub's own, and `keep warm`, `()`: what to look
-    up again while nothing runs.
+  - `session servers`, `(session)`: MCP servers a claude session gets beside the hub's own. It is asked while he waits for an
+    answer, so it goes by what is known. `servers looked at`, `()`, finds out which of them answer, and `keep warm`, `()`, what
+    else to look up again; both run while nothing else does.
   - `api tools`, `()`, and `api tool`, `(name, arguments, ctx)`: tools the api brain gets beside the hub's own, and what one
     of them answers, or None when it is not the part's.
   - `session watcher`, `(conv)`: makes an object whose `note(event)` gets every event of one session.
@@ -340,6 +344,8 @@ reference, `".file:name"` in the same folder:
   lets a turn from the desk run it while the screen is locked, and `loaded` is 0 unless every
   session needs it from the start. Each has to be said. `private` and `locked` may be a function of
   the arguments.
+- `looks` marks a tool that only reads what is there: no picture taken, no card shown, nothing kept, sent or marked as seen.
+  Such a call may run before he is known to be done (docs/api.md, Head start), so one in doubt is left without it.
 - `does` is what a call of it does, and with that whether he is asked first (hub/gate.py). Each tool says it, or
   tests/test_gate.py fails. It may be a function of the arguments.
 

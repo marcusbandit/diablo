@@ -219,18 +219,40 @@ def mapped(line, change):
     return Line(change(str(line)), between(line.expressive, change))
 
 
+def _marked(line):
+    """([(letters before it, cue)], the letters themselves) of a line."""
+    marks, letters = [], ""
+    for part in _parts(expressive(line)):
+        if part.cue is None:
+            letters += "".join(char for char in part.text.lower() if char.isalnum())
+        else:
+            marks.append((len(letters), part))
+    return marks, letters
+
+
 def over(words, line):
     """`words` with the cues of `line` put where they fall in it, for an app that sends a reply back
     without its Markdown. Counted in letters, so only the same words can match: others stay plain."""
+    marks, found = _marked(line)
     letters = [at for at, char in enumerate(words) if char.isalnum()]
-    marks, count = [], 0
-    for part in _parts(expressive(line)):
-        if part.cue is None:
-            count += sum(char.isalnum() for char in part.text)
-        else:
-            marks.append((count, part))
-    if not marks or count != len(letters):
+    return _put(words, letters, marks) if marks and len(found) == len(letters) else words
+
+
+def part_of(words, line):
+    """`words`, a stretch of the reply `line`, with the cues that fall in that stretch, or words as they are
+    when it is no part of it."""
+    marks, whole = _marked(line)
+    letters = [at for at, char in enumerate(words) if char.isalnum()]
+    start = whole.find("".join(words[at].lower() for at in letters)) if marks and letters else -1
+    if start < 0:
         return words
+    end = start + len(letters)
+    here = [(count - start, part) for count, part in marks
+            if (start < count <= end if part.close or count == len(whole) else start <= count < end)]
+    return _put(words, letters, here) if here else words
+
+
+def _put(words, letters, marks):
     out, last = "", 0
     for count, part in marks:
         ends = part.close or count == len(letters)

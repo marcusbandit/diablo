@@ -4,16 +4,14 @@ import { Fragment, useCallback, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useAsks } from "../src/answers";
-import { doing } from "../src/engine/derive";
 import type { ApprovalRule } from "../src/engine/wire";
-import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { S } from "../src/strings";
 import { color, font, space, type } from "../src/tokens";
 import { Chip } from "../src/ui/Ask";
 import { engine, useEngine } from "../src/useEngine";
-import { cause } from "../src/engine/hubload";
+import { useMood } from "../src/useMood";
+import { useRoom } from "../src/useRoom";
 
 const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 
@@ -45,10 +43,9 @@ function Rule({ rule, busy, error, onRevoke }: { rule: ApprovalRule; busy: boole
  */
 export default function Approvals() {
   const insets = useSafeAreaInsets();
-  const s = useEngine((x) => x);
-  const asks = useAsks();
-  const m = mood(doing(s, false), asks.length, s.link, cause(s.hubWatch, Date.now()));
-  const [rules, setRules] = useState<ApprovalRule[] | null>(null);
+  const s = useEngine(({ link }) => ({ link }));
+  const m = useMood();
+  const [rules, setRules] = useRoom<ApprovalRule[]>("rules", (raw: ApprovalRule[]) => raw);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState<ReadonlySet<number>>(new Set());
   const [errors, setErrors] = useState<Record<number, string>>({});
@@ -58,7 +55,7 @@ export default function Approvals() {
       let live = true;
       void engine.rules().then((r) => {
         if (!live) return;
-        setRules(r);
+        if (r) setRules(r);
         setFailed(r == null);
       });
       return () => {
@@ -89,7 +86,7 @@ export default function Approvals() {
       <MoodBlock mood={{ ...m, headline: S.rules.title }} label={S.rules.label} height={118} inset={insets.top} onBack={back} backLabel={S.back} />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space(3.5), paddingTop: space(5), paddingBottom: space(4) + insets.bottom, gap: space(4) }}>
         {rules == null ? (
-          failed || s.link !== "online" ? <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{S.rules.offline}</Text> : null
+          failed && s.link !== "starting" ? <Text style={{ color: color.sub, fontFamily: font.regular, ...type.body }}>{S.rules.offline}</Text> : null
         ) : rules.length ? (
           rules.map((r, i) => (
             <Fragment key={r.id}>

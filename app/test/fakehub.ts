@@ -257,6 +257,49 @@ export function fakeWord(surface: string, reading: string, lemma: string) {
   return { surface, reading: known?.reading ?? reading, lemma, meaning: known?.meaning ?? null, pitch: known?.pitch ?? null };
 }
 
+const pieces = (text: string, size: number) => text.match(new RegExp(`[\\s\\S]{1,${size}}`, "g")) ?? [];
+
+export class FakeTurn {
+  n = 0;
+  text = "";
+  state: "thinking" | "doing" = "thinking";
+  steps: { step: string; tool: string }[] = [];
+  notes: { after: number; text: string }[] = [];
+  since = Date.now() / 1000;
+
+  constructor(private hub: FakeHub, readonly id: string, readonly section: string, readonly clientId: string | undefined, readonly message: number | null, readonly persona: string) {}
+
+  tell(more: Record<string, unknown>) {
+    this.hub.push({ kind: "turn", section: this.section, turn: this.id, ...(this.clientId ? { client_id: this.clientId } : {}), persona: this.persona, n: ++this.n, ...more });
+  }
+
+  step(step: string, tool: string) {
+    this.state = "doing";
+    this.steps.push({ step, tool });
+    this.tell({ state: "doing", step, tool });
+  }
+
+  write(add: string, at = this.text.length) {
+    this.text = this.text.slice(0, at) + add;
+    this.hub.push({ kind: "turn_text", section: this.section, turn: this.id, n: ++this.n, at, add });
+  }
+
+  aside(note: string) {
+    this.text = "";
+    this.notes.push({ after: this.steps.length, text: note });
+    this.hub.push({ kind: "turn_text", section: this.section, turn: this.id, n: ++this.n, at: 0, add: "", note, after: this.steps.length });
+  }
+
+  end(state: "done" | "failed", id?: number) {
+    this.hub.liveTurns = this.hub.liveTurns.filter((t) => t !== this);
+    this.tell({ state, ...(id ? { id } : {}) });
+  }
+
+  snapshot() {
+    return { turn: this.id, section: this.section, source: "phone", client_id: this.clientId, message: this.message, persona: this.persona, since: this.since, state: this.state, n: this.n, steps: this.steps, notes: this.notes, text: this.text };
+  }
+}
+
 export class FakeHub {
   server: Server<undefined>;
   role: "primary" | "standby" = "primary";
@@ -423,6 +466,21 @@ export class FakeHub {
   /** Chat requests that never answer, like one sent just before the hub restarted. */
   chatHangs = 0;
 
+  writeMs = 0;
+  writeSize = 12;
+  noteFirst: string | null = null;
+  liveTurns: FakeTurn[] = [];
+  turnsAsked = 0;
+  private nextTurn = 1;
+  private wordStreams = new Set<ReadableStreamDefaultController<Uint8Array>>();
+
+  begin(sectionId: string, clientId?: string, message: number | null = null, persona = "diablo"): FakeTurn {
+    const turn = new FakeTurn(this, `turn-${this.nextTurn++}`, sectionId, clientId, message, persona);
+    this.liveTurns.push(turn);
+    turn.tell({ state: "thinking" });
+    return turn;
+  }
+
   /** Client ids of the turns running now: the same line again is refused as still running. */
   running = new Set<string>();
 
@@ -522,7 +580,7 @@ export class FakeHub {
   push(event: Record<string, unknown>) {
     const send = (out: Record<string, unknown>) => {
       const data = new TextEncoder().encode(`data: ${JSON.stringify(out)}\n\n`);
-      for (const c of this.streams) c.enqueue(data);
+      for (const c of out.kind === "turn_text" ? this.wordStreams : this.streams) c.enqueue(data);
     };
     send(event);
     if (!this.needsMissing && (event.kind === "question" || event.kind === "task")) send({ kind: "needs", needs: this.needs() });
@@ -537,6 +595,7 @@ export class FakeHub {
       }
     }
     this.streams.clear();
+    this.wordStreams.clear();
   }
 
   get streaming() {
@@ -570,9 +629,10 @@ export class FakeHub {
         start: (c) => {
           held = c;
           this.streams.add(c);
+          if (url.searchParams.get("text") === "1") this.wordStreams.add(c);
           c.enqueue(new TextEncoder().encode("retry: 3000\n\n"));
         },
-        cancel: () => void this.streams.delete(held),
+        cancel: () => void (this.streams.delete(held), this.wordStreams.delete(held)),
       });
       return new Response(stream, { headers: { "Content-Type": "text/event-stream" } });
     }
@@ -641,6 +701,7 @@ export class FakeHub {
         : null;
       const user = this.say(body.text || NO_WORDS, body.section, "user", { client_id: body.client_id, origin: ORIGINS.phone, ...(files.length ? { attachments } : {}), ...(reply_to ? { reply_to } : {}) });
       this.push({ kind: "message", section: body.section, id: user.id });
+      const writing = this.writeMs ? this.begin(body.section, body.client_id, user.id, by) : null;
       const ended = this.chatDelayMs ? await this.slowTurn(body.section) : (_state: "done" | "failed") => undefined;
       if (this.chatBreaks > 0) {
         this.chatBreaks -= 1;
@@ -649,7 +710,12 @@ export class FakeHub {
         this.running.delete(body.client_id);
         return this.json({ detail: "the agent failed" }, 502);
       }
-      const reply = this.say(this.replies.shift() ?? `Heard: ${body.text}`, body.section, "assistant", body.agent ? { persona: by } : {});
+      const said = this.replies.shift() ?? `Heard: ${body.text}`;
+      if (writing) await this.writeOut(writing, said);
+      const work = writing ? { client_id: body.client_id, ...(writing.steps.length ? { steps: writing.steps } : {}), ...(writing.notes.length ? { notes: writing.notes } : {}) } : {};
+      const reply = this.say(said, body.section, "assistant", { ...work, ...(body.agent ? { persona: by } : {}) });
+      if (writing) this.push({ kind: "message", section: body.section, id: reply.id });
+      writing?.end("done", reply.id);
       const out = { id: reply.id, user_id: user.id, reply: reply.text };
       this.seen.set(body.client_id, out);
       ended("done");
@@ -895,6 +961,10 @@ export class FakeHub {
       }
       return this.json({ key, value: this.settings.get(key) ?? null });
     }
+    if (path === "/v1/turns") {
+      this.turnsAsked += 1;
+      return this.json({ turns: this.liveTurns.map((t) => t.snapshot()) });
+    }
     if (path === "/v1/busy") return this.json({ kind: "busy", turns: this.busy, at: Date.now() / 1000 });
     if (path === "/v1/load") {
       this.loadAsked += 1;
@@ -937,6 +1007,23 @@ export class FakeHub {
   }
 
   /** A turn that takes `chatDelayMs`, told to the stream the way the hub tells it. Answers what ends it, once its reply is stored. */
+  private async writeOut(turn: FakeTurn, text: string) {
+    if (this.noteFirst) {
+      for (const piece of pieces(this.noteFirst, this.writeSize)) {
+        turn.write(piece);
+        await Bun.sleep(this.writeMs);
+      }
+      turn.aside(this.noteFirst);
+      turn.step("WebSearch: example shelf", "the web");
+      await Bun.sleep(this.writeMs * 4);
+      this.noteFirst = null;
+    }
+    for (const piece of pieces(text, this.writeSize)) {
+      turn.write(piece);
+      await Bun.sleep(this.writeMs);
+    }
+  }
+
   private async slowTurn(sectionId: string): Promise<(state: "done" | "failed") => void> {
     const conv = sectionId === "diablo" ? "main" : `sec-${sectionId}`;
     const turn: BusyTurn = { id: Date.now(), conv, origin: "phone", since: Date.now() / 1000, words: "thinking", step: "" };
@@ -1526,6 +1613,23 @@ export function seedLong(hub: FakeHub) {
   hub.say("Ordered, sir.", "diablo", "assistant");
   hub.say("I'll remind you on Friday at three.", "diablo", "assistant");
 }
+
+const HISTORY = [
+  "The shelf takes **three** oak boards, each 220 cm. Oil them twice and leave a day between.",
+  "## Tomorrow\n\n- 09.00 Dentist, *Example Street 12*\n- 11.30 Lunch with Alex Example\n- 15.00 Pick up the boards\n\nThe rest of the day is free.",
+  "| Part | Price |\n|---|---|\n| Oak board | 310 kr |\n| Brackets | 96 kr |\n\nThat is 406 kr in all.",
+  "Done, sir.",
+  "It rains until noon, then clears. Take the bicycle after lunch, and the coat before it.\n\nThe wind turns west in the evening.",
+];
+
+export function seedHistory(hub: FakeHub, turns: number) {
+  for (let i = 1; i <= turns; i++) {
+    hub.say(`Question ${i}, and a few words more about it`, "diablo", "user");
+    hub.say(HISTORY[i % HISTORY.length], "diablo", "assistant");
+  }
+}
+
+export const LONG_REPLY = HISTORY.slice(0, 3).concat(HISTORY[4], HISTORY[1], HISTORY[0], HISTORY[4], HISTORY[2], HISTORY[4], HISTORY[0], HISTORY[4]).join("\n\n");
 
 /** An invented two leg booking, the outbound cancelled with the airline's options, as emit_object kind flight sends it. */
 export function flightBlock(): Record<string, unknown> {

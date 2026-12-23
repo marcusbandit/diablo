@@ -5,10 +5,8 @@ import { BackHandler, Platform, Pressable, ScrollView, Text, TextInput, View } f
 import Animated, { FadeIn, LinearTransition, useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { doing, needsYou } from "../src/engine/derive";
 import type { Block, Resolved, ResolvedItem } from "../src/engine/wire";
 import { useSplit } from "../src/layout";
-import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { color, font, motion, radius, space, state, type, type State } from "../src/tokens";
 import { poseOf } from "../src/poses";
@@ -22,7 +20,9 @@ import { RoomTalk } from "../src/ui/RoomTalk";
 import { groupInk, TrainingHistory, windowOf } from "../src/ui/WorkoutCharts";
 import { useAgent } from "../src/useAgent";
 import { engine, useEngine } from "../src/useEngine";
-import { localDay, useHeld, usePeriod, type View as PeriodView } from "../src/usePeriod";
+import { useDoing, useMood } from "../src/useMood";
+import { recall, remember, useRoom } from "../src/useRoom";
+import { localDay, useHeld, useLogDay, usePeriod, type View as PeriodView } from "../src/usePeriod";
 import { useWhere } from "../src/where";
 import {
   amount,
@@ -31,6 +31,7 @@ import {
   type Exercise,
   formatWeight,
   logAct,
+  loggerOn,
   readLogger,
   searchExercises,
   type Session,
@@ -38,7 +39,6 @@ import {
   type Slot,
   suggestNext,
 } from "../src/workout";
-import { cause } from "../src/engine/hubload";
 import { readWorkoutHistory } from "../src/workoutdays";
 
 const SECTION = "workout";
@@ -114,8 +114,10 @@ const dayName = (iso: string) => {
 
 async function readHistory(view: PeriodView) {
   const { since, until } = windowOf(view, localDay(DAY_ROLL));
-  return readWorkoutHistory(await engine.workoutDays(since, until));
+  return readWorkoutHistory(remember("workout", view, await engine.workoutDays(since, until)));
 }
+
+const lastHistory = recall("workout", readWorkoutHistory);
 
 function Heading({ children }: { children: string }) {
   return <Text style={{ color: color.dim, fontFamily: font.medium, ...type.small }}>{children}</Text>;
@@ -267,12 +269,14 @@ export default function Workout() {
   const insets = useSafeAreaInsets();
   const reduce = useReducedMotion();
   const split = useSplit();
-  const s = useEngine((x) => x);
-  const now = doing(s, false);
-  const m = mood(now, needsYou(s), s.link, cause(s.hubWatch, Date.now()));
-  const tick = s.panelTick[SECTION] ?? 0;
+  const s = useEngine(({ link }) => ({ link }));
+  const now = useDoing();
+  const m = useMood();
+  const tick = useEngine((x) => x.panelTick[SECTION] ?? 0);
 
-  const [blocks, setBlocks] = useState<Block[] | null>(null);
+  const [blocks, keepBlocks] = useRoom<Block[]>(`panel:${SECTION}`, (raw: Block[]) => raw);
+  const [answeredOn, setAnsweredOn] = useState("");
+  const setBlocks = useCallback((got: Block[]) => (keepBlocks(got), setAnsweredOn(localDay(DAY_ROLL))), []);
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
   const [asked, setAsked] = useState<Asked | null>(null);
@@ -292,14 +296,15 @@ export default function Workout() {
   const [error, setError] = useState("");
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
 
-  const logger = useMemo(() => readLogger(blocks), [blocks]);
-  const [known, setKnown] = useState<{ today: string; first: string | null | undefined }>({ today: localDay(DAY_ROLL), first: undefined });
+  const known = useLogDay(DAY_ROLL);
+  const read = useMemo(() => readLogger(blocks), [blocks]);
+  const logger = read && loggerOn(read, known.today, answeredOn === localDay(DAY_ROLL));
   const period = usePeriod("week", known.today, known.first);
-  const held = useHeld({ span: period.span, day: period.day }, readHistory, `${tick}/${s.link}`);
+  const held = useHeld({ span: period.span, day: period.day }, readHistory, `${tick}/${s.link}`, (view) => lastHistory(view, known.today));
   const past = held.data;
   useEffect(() => {
-    if (past) setKnown((cur) => (cur.today === past.today && cur.first === past.first ? cur : { today: past.today, first: past.first }));
-  }, [past]);
+    if (held.fresh) known.hear(held.fresh);
+  }, [held.fresh]);
   const [width, setWidth] = useState(0);
   const wide = width >= WIDE;
   /** Where the history starts on the page, so opening a day from a chart further down shows it. */
@@ -762,7 +767,7 @@ export default function Workout() {
       <ScrollView ref={scroller} style={{ flex: 1 }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)} contentContainerStyle={{ padding: space(4), paddingBottom: space(8), width: "100%", maxWidth: MAX, alignSelf: "center" }} keyboardShouldPersistTaps="handled">
         <View style={{ flexDirection: wide ? "row" : "column", gap: space(8) }}>
           <Animated.View layout={layout} style={{ ...(wide ? { flex: 1 } : null), minWidth: 0, gap: space(8) }}>
-            {failed && !logger ? <Text style={{ color: color.attention, fontFamily: font.body, ...type.body }}>{T.offline}</Text> : null}
+            {failed && !logger && s.link !== "starting" ? <Text style={{ color: color.attention, fontFamily: font.body, ...type.body }}>{T.offline}</Text> : null}
             {logger_ ?? (
               <>
                 {nextUp}

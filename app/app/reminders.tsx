@@ -4,17 +4,16 @@ import { useCallback, useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { doing, needsYou } from "../src/engine/derive";
 import type { Reminder } from "../src/engine/wire";
 import { countdown, ticksBySecond, upcoming } from "../src/glance";
-import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { S } from "../src/strings";
 import { color, font, space, type } from "../src/tokens";
 import { Chip } from "../src/ui/Ask";
 import { engine, useEngine } from "../src/useEngine";
+import { useMood } from "../src/useMood";
+import { useRoom } from "../src/useRoom";
 import { useNow } from "../src/useNow";
-import { cause } from "../src/engine/hubload";
 
 const SECTION = "home";
 const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
@@ -23,10 +22,10 @@ const tabular = { fontVariant: ["tabular-nums"] } as const;
 /** What he will remind you of, soonest first, each counting down, with Cancel. */
 export default function Reminders() {
   const insets = useSafeAreaInsets();
-  const s = useEngine((x) => x);
-  const m = mood(doing(s, false), needsYou(s), s.link, cause(s.hubWatch, Date.now()));
-  const tick = s.panelTick.reminders ?? 0;
-  const [rows, setRows] = useState<Reminder[] | null>(null);
+  const s = useEngine(({ link }) => ({ link }));
+  const m = useMood();
+  const tick = useEngine((x) => x.panelTick.reminders ?? 0);
+  const [rows, setRows] = useRoom<Reminder[]>("reminders", (raw: Reminder[]) => raw);
   const [failed, setFailed] = useState(false);
   const [error, setError] = useState("");
   const [gone, setGone] = useState<Set<string>>(new Set());
@@ -69,7 +68,7 @@ export default function Reminders() {
             <Text style={{ color: color.sub, fontFamily: font.medium, ...type.body }}>{S.reminders.count(list.length)}</Text>
           </View>
         ) : null}
-        {failed ? (
+        {failed && s.link !== "starting" ? (
           <Pressable onPress={load} accessibilityRole="button">
             <Text style={{ color: color.attention, fontFamily: font.regular, ...type.body }}>{S.reminders.offline}</Text>
           </Pressable>

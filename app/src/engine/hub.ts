@@ -1,4 +1,4 @@
-import type { WebTouch, WebView, AppRelease, ApprovalRule, CameraStatus, ClaudeAuth, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, LoadSnapshot, MemoryExport, MemoryFact, MemoryPage, Message, Need, Paired, Question, Reason, Reminder, Resolved, Section, StandbyStatus, Talk, TalkEntry, Task, Trip, WhoAmI } from "./wire";
+import type { WebTouch, WebView, AppRelease, ApprovalRule, CameraStatus, ClaudeAuth, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, LiveTurn, LoadSnapshot, MemoryExport, MemoryFact, MemoryPage, Message, Need, Paired, Question, Reason, Reminder, Resolved, Section, StandbyStatus, Talk, TalkEntry, Task, Trip, WhoAmI } from "./wire";
 import type { Persona } from "../persona";
 import type { Spoken } from "../practiceVoice.types";
 
@@ -51,6 +51,7 @@ export class Hub {
     readonly token: string | null,
     private readonly fetchFn: Fetch,
     private readonly timeoutMs = 10_000,
+    private readonly current: () => boolean = () => true,
   ) {}
 
   /** The standby serves while the Pi is away, and has none of its files. Known after a ping. */
@@ -384,6 +385,15 @@ export class Hub {
     return this.call("GET", "/v1/load", undefined, { timeoutMs: 5000 });
   }
 
+  async turns(): Promise<LiveTurn[]> {
+    try {
+      return (await this.call<{ turns?: LiveTurn[] }>("GET", "/v1/turns")).turns ?? [];
+    } catch (error) {
+      if (error instanceof HubError && error.status === 404) return [];
+      throw error;
+    }
+  }
+
   async busy(): Promise<BusyTurn[]> {
     return (await this.call<{ turns?: BusyTurn[] }>("GET", "/v1/busy")).turns ?? [];
   }
@@ -500,8 +510,9 @@ export class Hub {
    * Holds the event stream open until `signal` aborts or the hub closes it, calling `onEvent`
    * per event. Resolves when it ends and rejects on an HTTP error; the caller reconnects.
    */
-  async events(onEvent: (event: HubEvent) => void, opts: { ping?: number; signal?: AbortSignal; alive?: () => void } = {}): Promise<void> {
-    const response = await this.fetchFn(`${this.base}/v1/events${opts.ping ? `?ping=${opts.ping}` : ""}`, {
+  async events(onEvent: (event: HubEvent) => void, opts: { ping?: number; text?: boolean; signal?: AbortSignal; alive?: () => void } = {}): Promise<void> {
+    const query = [opts.ping ? `ping=${opts.ping}` : "", opts.text ? "text=1" : ""].filter(Boolean).join("&");
+    const response = await this.fetchFn(`${this.base}/v1/events${query ? `?${query}` : ""}`, {
       headers: this.headers(true),
       signal: opts.signal,
     });
@@ -531,6 +542,7 @@ export class Hub {
   }
 
   private async call<T>(method: string, path: string, body?: unknown, opts: { auth?: boolean; timeoutMs?: number; raw?: { type: string; bytes: BodyInit }; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<T> {
+    if (!this.current()) throw new HubError(0, GONE);
     const controller = new AbortController();
     opts.signal?.addEventListener("abort", () => controller.abort(), { once: true });
     const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? this.timeoutMs);
@@ -549,6 +561,7 @@ export class Hub {
     } finally {
       clearTimeout(timer);
     }
+    if (!this.current()) throw new HubError(0, GONE);
     if (!response.ok) throw new HubError(response.status, detail(text) ?? `the hub answered ${response.status}`);
     try {
       return (text ? JSON.parse(text) : {}) as T;
@@ -559,6 +572,7 @@ export class Hub {
 }
 
 const enc = encodeURIComponent;
+const GONE = "the hub went away";
 
 function detail(text: string): string | null {
   try {

@@ -4,7 +4,7 @@ import { asks, doing, needsYou } from "../src/engine/derive";
 import { memoryDisk, memorySecrets, type Disk, type Secrets } from "../src/engine/disk";
 import { Engine, MAIN } from "../src/engine/engine";
 import { sse } from "../src/engine/hub";
-import { verdict } from "../src/engine/outbox";
+import { turnMessages, verdict } from "../src/engine/outbox";
 import { hubList, readPairing } from "../src/engine/pair";
 import type { HubEvent } from "../src/engine/wire";
 import { mood } from "../src/mood";
@@ -416,6 +416,13 @@ describe("the outbox", () => {
     expect(hub.received[0].text).toBe("early");
   });
 
+  test("a reply shows who gave it from the answer alone", () => {
+    const line = { clientId: "c-1", section: MAIN, text: "Hello", created: 5, state: "queued" as const, error: null };
+    const reply = { reply: "Hi!", id: 2, user_id: 1, section: MAIN, objects: [] };
+    expect(turnMessages(line, { ...reply, persona: "milim" }).map((m) => m.persona)).toEqual([undefined, "milim"]);
+    expect(turnMessages(line, reply).map((m) => m.persona)).toEqual([undefined, undefined]);
+  });
+
   test("statuses decide what a failed send means", () => {
     expect([0, 409, 429, 502, 503, 504].map((s) => verdict(s))).toEqual(["wait", "wait", "wait", "wait", "wait", "wait"]);
     expect([401, 403].map((s) => verdict(s))).toEqual(["unpaired", "unpaired"]);
@@ -652,7 +659,7 @@ describe("the event stream", () => {
     const hub = fakeHub();
     const e = engine([hub.base]);
     await e.start();
-    await until(() => hub.streaming === 1);
+    await until(() => e.state.link === "online" && hub.streaming === 1);
     hub.push({ kind: "busy", turns: [{ id: 1, conv: "telegram", origin: "telegram", since: 1, words: "thinking", step: "" }], at: 1 });
     await until(() => doing(e.state) === "thinking");
     hub.push({ kind: "busy", turns: [], at: 2 });
@@ -663,7 +670,7 @@ describe("the event stream", () => {
     const hub = fakeHub();
     const e = engine([hub.base]);
     await e.start();
-    await until(() => hub.streaming === 1);
+    await until(() => e.state.link === "online" && hub.streaming === 1);
     hub.push({ kind: "turn", section: MAIN, state: "thinking" });
     hub.push({ kind: "busy", turns: [{ id: 1, conv: "main", origin: "voice", since: 1, words: "thinking", step: "" }], at: 1 });
     await until(() => doing(e.state) === "thinking");
@@ -690,7 +697,7 @@ describe("the event stream", () => {
     hub.questions = [question("q00000001")];
     const e = engine([hub.base]);
     await e.start();
-    await until(() => hub.streaming === 1);
+    await until(() => e.state.link === "online" && hub.streaming === 1);
     expect(needsYou(e.state)).toBe(1);
     hub.tasks = [task("task-1", "waiting")];
     hub.push({ kind: "task", change: "updated", task: hub.tasks[0] });
@@ -729,7 +736,7 @@ describe("the event stream", () => {
     const disk = memoryDisk();
     const first = engine([hub.base], { disk });
     await first.start();
-    await until(() => hub.streaming === 1);
+    await until(() => first.state.link === "online" && hub.streaming === 1);
     expect(needsYou(first.state)).toBe(2);
     hub.push({ kind: "task", change: "done", task: Object.assign(hub.tasks[0], { state: "done" }) });
     await until(() => needsYou(first.state) === 1);
@@ -884,6 +891,42 @@ describe("busy", () => {
     await until(() => e.state.link === "online" && hub.streaming > 0);
     await new Promise((r) => setTimeout(r, 50));
     expect(e.state.busy.map((b) => b.words)).toEqual(["checking mail"]);
+  });
+
+  test("what the stream said while the lists were read is not undone by them", async () => {
+    const hub = fakeHub();
+    let armed = false;
+    let e: Engine;
+    const during: Record<string, [Record<string, unknown>, () => boolean]> = {
+      "/v1/busy": [{ kind: "busy", turns: [] }, () => e.state.busy.length === 0],
+      "/v1/tasks": [{ kind: "task", change: "done", task: task("t1", "done") }, () => e.state.tasks.some((t) => t.id === "t1" && t.state === "done")],
+      "/v1/questions": [{ kind: "question", change: "answered", question: question("q1", { state: "answered" } as never), section: MAIN }, () => !e.state.questions.some((q) => q.id === "q1")],
+    };
+    e = engine([hub.base], {
+      fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const answer = await fetch(input, init);
+        const now = armed ? during[new URL(String(input)).pathname] : undefined;
+        if (!now) return answer;
+        const text = await answer.text();
+        hub.push(now[0]);
+        await until(now[1]);
+        await Bun.sleep(20);
+        return new Response(text);
+      }) as typeof fetch,
+    });
+    await e.start();
+    await until(() => e.state.link === "online" && hub.streaming === 1);
+    hub.busy = [{ conv: "main", name: "diablo", since: 5, step: "", words: "thinking" }] as never;
+    hub.tasks = [task("t1", "working"), task("t2", "working")];
+    hub.questions = [question("q1"), question("q2")];
+    armed = true;
+    e.kick();
+    await until(() => e.state.tasks.length === 2 && e.state.questions.length === 1);
+    await until(() => e.state.link === "online");
+    await Bun.sleep(60);
+    expect(e.state.busy).toEqual([]);
+    expect(e.state.tasks.map((t) => [t.id, t.state]).sort()).toEqual([["t1", "done"], ["t2", "working"]]);
+    expect(e.state.questions.map((q) => q.id)).toEqual(["q2"]);
   });
 
   test("a turn remembers when it began", async () => {

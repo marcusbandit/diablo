@@ -13,7 +13,7 @@ class ClipsTest {
 
   @Test
   fun theSameWordsInTheSameVoiceAreMadeOnce() {
-    val clips = Clips()
+    val clips = Clips<ByteArray>()
     val first = clips.of("diablo", "What is it?", ::clip)
     assertArrayEquals(first, clips.of("diablo", "What is it?", ::clip))
     clips.of("milim", "What is it?", ::clip)
@@ -22,7 +22,7 @@ class ClipsTest {
 
   @Test
   fun aSecondAskWhileItIsMadeWaitsForTheSameClip() {
-    val clips = Clips()
+    val clips = Clips<ByteArray>()
     val started = CountDownLatch(1)
     val finish = CountDownLatch(1)
     var first: ByteArray? = null
@@ -45,7 +45,7 @@ class ClipsTest {
 
   @Test
   fun aFailedMakeKeepsNothingAndTheOldestGivesWay() {
-    val clips = Clips(2)
+    val clips = Clips<ByteArray>(2)
     assertThrows(IllegalStateException::class.java) { clips.of(null, "one") { error("no hub") } }
     clips.of(null, "one", ::clip)
     clips.of(null, "two", ::clip)

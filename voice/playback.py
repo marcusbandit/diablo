@@ -21,6 +21,11 @@ hold() makes the voice go quiet within FADE_OUT_S and keeps its place; go_on() p
 again from a sample at or before the one it stopped on (voice/modules/talkover/). A clip that went
 on is anchored anew: heard_at and heard_wall are moved so that sample `pos` is still heard at
 heard_at + pos / rate, and whoever follows the clip takes the new anchor.
+
+A clip may still be growing: play(growing=True) starts it on the samples there are, add() gives it more
+and whole() says that was all. One that runs out of samples fades out over DRY_S, waits until it has
+REFILL_S more, and goes on from where the fade began, anchored anew as after a hold, so a network that
+falls behind costs a pause and never a click or a word.
 """
 
 import collections
@@ -44,6 +49,8 @@ FADE_IN_S = 0.03
 WORD_S = 1.0
 BACK_S = 0.4
 NEAR_S = 0.06
+DRY_S = 0.01
+REFILL_S = 0.25
 APP = "Diablo"
 _env_lock = threading.Lock()
 
@@ -55,11 +62,15 @@ class Unavailable(Exception):
 class Clip:
     """One clip queued on the stream. heard_at and ended_at are monotonic seconds, heard_wall
     the wall clock; each is set once the callback has placed that sample. held_at and held_wall are
-    when it went quiet in a hold, and None again once it goes on."""
+    when it went quiet in a hold, and None again once it goes on. growing while more samples may come;
+    dry while it waits for them."""
 
-    def __init__(self, samples, rate):
+    def __init__(self, samples, rate, growing=False):
         self.samples = samples
         self.rate = rate
+        self.growing = growing
+        self.dry = False
+        self.dries = 0
         self.pos = 0
         self.cut = False
         self.heard_at = None
@@ -77,6 +88,10 @@ class Clip:
     @property
     def seconds(self):
         return len(self.samples) / self.rate
+
+    def refilled(self):
+        """Whether a clip that ran dry has enough to go on."""
+        return not self.growing or len(self.samples) - self.pos >= REFILL_S * self.rate
 
     def word_start(self):
         """The sample to pick the clip up from after a hold: the start of the word it went quiet on, at the
@@ -138,6 +153,8 @@ class Output:
     """The stream and its queue of clips. play() returns a Clip whose events say when it is
     heard and when it is over; cut() silences one from the next buffer on."""
 
+    grows = True
+
     def __init__(self, opener=_open_stream, clock=time.monotonic, wall=time.time, idle_s=IDLE_S, own=None):
         self._own = own or ownsound.GATE
         self._opener = opener
@@ -155,6 +172,11 @@ class Output:
     @property
     def held(self):
         return self._held
+
+    @property
+    def ready(self):
+        """Whether the stream is open, so a clip handed over now is heard with the next buffer."""
+        return self._stream is not None
 
     def hold(self):
         """Quiet from the next buffer on, the place kept. False when no stream is open to hold."""
@@ -187,8 +209,8 @@ class Output:
             if not self._queue:
                 self._schedule_close(PRIMED_S)
 
-    def play(self, samples, rate):
-        clip = Clip(np.asarray(samples, dtype=np.float32), rate)
+    def play(self, samples, rate, growing=False):
+        clip = Clip(np.asarray(samples, dtype=np.float32), rate, growing)
         with self._lock:
             self._ensure(rate)
             self._cancel_close()
@@ -196,6 +218,18 @@ class Output:
             clip.sound = self._own.open(expected=ahead + clip.seconds)
             self._queue.append(clip)
         return clip
+
+    def add(self, clip, samples):
+        """All the samples of a growing clip so far, those it had and the new ones."""
+        more = (len(samples) - len(clip.samples)) / clip.rate
+        self._own.extend(clip.sound, more)
+        clip.samples = np.asarray(samples, dtype=np.float32)
+
+    def whole(self, clip, samples):
+        """The last samples of a growing clip are in. They are set before it stops growing, since the callback
+        reads the two the other way round."""
+        self.add(clip, samples)
+        clip.growing = False
 
     def cut(self, clip):
         clip.cut = True
@@ -290,21 +324,44 @@ class Output:
                     break
             elif clip.hushed is not None:
                 self._pick_up(clip, now + at, wall + at)
+            elif clip.dry:
+                if not clip.refilled():
+                    break
+                if clip.pos < len(clip.samples):
+                    self._refill(clip, now + at, wall + at)
+            growing = clip.growing
+            samples = clip.samples
+            left = max(0, len(samples) - clip.pos)
             if clip.heard_at is None:
                 clip.heard_at, clip.heard_wall = now + at, wall + at
                 clip.started.set()
-            n = min(frames - filled, len(clip.samples) - clip.pos)
+            if not left:
+                if growing:
+                    self._run_dry(clip, now + at, wall + at)
+                    break
+                self._queue.popleft()
+                clip.ended_at = now + at if clip.held_at is None else clip.held_at
+                self._own.close(clip.sound, clip.ended_at)
+                clip.finished.set()
+                continue
+            n = min(frames - filled, left)
             step = -1.0 / (FADE_OUT_S * rate) if self._held else 1.0 / (FADE_IN_S * rate)
+            spare = max(1, int(DRY_S * rate))
+            low = growing and not self._held and left <= spare
+            if low:
+                step = -1.0 / spare
+            elif growing and not self._held:
+                n = min(n, left - spare)
             if self._held:
                 n = min(n, max(1, int(np.ceil(self._gain / -step))))
-            piece = clip.samples[clip.pos:clip.pos + n]
-            if self._held or self._gain < 1.0:
+            piece = samples[clip.pos:clip.pos + n]
+            if self._held or low or self._gain < 1.0:
                 ramp = np.clip(self._gain + step * np.arange(1, n + 1, dtype=np.float32), 0.0, 1.0)
                 piece, self._gain = piece * ramp, float(ramp[-1]) if n else self._gain
             out[filled:filled + n, 0] = piece
             clip.pos += n
             filled += n
-            if clip.pos >= len(clip.samples):
+            if clip.pos >= len(samples) and not growing:
                 self._queue.popleft()
                 clip.ended_at = now + lead + filled / rate
                 self._own.close(clip.sound, clip.ended_at)
@@ -323,3 +380,23 @@ class Output:
                 late = at - clip.held_at
             self._own.extend(clip.sound, late)
         clip.held_at = clip.held_wall = clip.hushed = clip.back_to = None
+        clip.dry = False
+
+    def _run_dry(self, clip, at, wall_at):
+        """Nothing left to play and more to come: quiet from here until it has REFILL_S more."""
+        self._gain = 0.0
+        clip.dry = True
+        clip.dries += 1
+        if clip.held_at is None:
+            clip.held_at, clip.held_wall = at, wall_at
+
+    def _refill(self, clip, at, wall_at):
+        """The samples it was waiting for are in: it goes on from where it began to fade."""
+        clip.pos = max(0, clip.pos - int(DRY_S * clip.rate))
+        self._gain = 0.0
+        late = at - clip.pos / clip.rate - clip.heard_at
+        clip.heard_at += late
+        clip.heard_wall = wall_at - clip.pos / clip.rate
+        self._own.extend(clip.sound, late)
+        clip.held_at = clip.held_wall = None
+        clip.dry = False

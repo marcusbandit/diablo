@@ -235,7 +235,7 @@ def hook(conv, stdin=None, stdout=None, stderr=None):
         log("check", "crashed", "", type(error).__name__, "claude hook", conv)
         print(CRASHED.format(what="could not read the call"), file=stderr, flush=True)
         return 2
-    text = refusal(name, conv, arguments, cwd, "claude hook")
+    text = lockguard.dropped(conv, name, arguments) or refusal(name, conv, arguments, cwd, "claude hook")
     if text:
         print(text, file=stderr, flush=True)
         return 2

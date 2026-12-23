@@ -186,7 +186,8 @@ def refresh(force=False):
 
 
 _reach = {}
-REACH_TTL_S = 60
+REACH_TTL_S = 50
+REACH_KEPT_S = 900
 
 
 def _probe(url):
@@ -198,10 +199,12 @@ def _probe(url):
         return False
 
 
-def live_urls(urls):
-    """Which T3 servers answer right now. An offline box would stall a claude spawn for 30s."""
+def live_urls(urls, within=REACH_KEPT_S):
+    """Which T3 servers answered the last time they were asked, at most `within` seconds ago. An offline box would
+    stall a claude spawn for 30s, and holds each look for a second and a half, so no turn waits on a new one:
+    look_again asks while nothing runs."""
     now = time.monotonic()
-    stale = [url for url in urls if now - _reach.get(url, (0, False))[0] > REACH_TTL_S]
+    stale = [url for url in urls if url not in _reach or now - _reach[url][0] > within]
     if stale:
         with ThreadPoolExecutor(max_workers=len(stale)) as pool:
             for url, up in zip(stale, pool.map(_probe, stale)):
@@ -209,11 +212,20 @@ def live_urls(urls):
     return {url for url in urls if _reach[url][1]}
 
 
+def linked_urls(data):
+    return [data[env]["url"] for env in environments() if (data.get(env) or {}).get("url")]
+
+
+def look_again():
+    """Asks every linked server whether it answers, before the waiting sessions are brought up to date."""
+    live_urls(linked_urls(load()), REACH_TTL_S)
+
+
 def mcp_servers(session=None):
     servers = {}
     now = time.time()
     data = load()
-    live = live_urls([(data.get(env) or {}).get("url") for env in environments() if (data.get(env) or {}).get("url")])
+    live = live_urls(linked_urls(data))
     for env in environments():
         entry = data.get(env) or {}
         if not entry.get("token") or entry.get("expires_at", 0) <= now or entry.get("url") not in live:
