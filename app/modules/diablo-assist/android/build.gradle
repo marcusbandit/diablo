@@ -85,6 +85,8 @@ dependencies {
   // His words in practice as he says them, from Google's speech model on the phone (PhoneModel.kt).
   implementation 'com.google.mlkit:genai-speech-recognition:1.0.0-beta1'
   implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3'
+  // One connection to the hub for a line, its answer and its sound (Wire.kt). The version React Native brings.
+  implementation 'com.squareup.okhttp3:okhttp:4.9.2'
   testImplementation 'junit:junit:4.13.2'
   testImplementation 'org.json:json:20240303'
 }

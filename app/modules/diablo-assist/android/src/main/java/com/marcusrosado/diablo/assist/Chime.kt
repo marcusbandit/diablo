@@ -5,6 +5,7 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
@@ -31,7 +32,8 @@ object Chime {
   /** How long the listening chime sounds before it has faded enough to record over. */
   const val LISTEN_MS = 300L
 
-  private val play = Executors.newSingleThreadExecutor()
+  private val play = Executors.newSingleThreadScheduledExecutor()
+  private var last: AudioTrack? = null
   private val rendered = ConcurrentHashMap<Sound, ShortArray>()
   private val attributes = AudioAttributes.Builder()
     .setUsage(AudioAttributes.USAGE_ASSISTANT)
@@ -56,12 +58,24 @@ object Chime {
     return ShortArray(length) { (out[it] / peak * LEVEL * 32767).toInt().toShort() }
   }
 
-  /** Plays a sound without waiting for it; sounds asked for at once play one after another. */
+  /** Works the sounds out ahead, so the first of them does not wait for it. */
+  fun ready() = play.execute { Sound.entries.forEach(::pcm) }
+
+  private fun pcm(sound: Sound) = rendered.getOrPut(sound) { render(sound) }
+
+  private fun let(track: AudioTrack?) {
+    if (track == null || track !== last) return
+    last = null
+    track.release()
+  }
+
+  /** Plays a sound at once and without waiting for it. One still fading gives way to the next. */
   fun play(sound: Sound) {
     play.execute {
-      val pcm = rendered.getOrPut(sound) { render(sound) }
-      val track = try {
-        AudioTrack.Builder()
+      val pcm = pcm(sound)
+      let(last)
+      try {
+        val track = AudioTrack.Builder()
           .setAudioAttributes(attributes)
           .setAudioFormat(
             AudioFormat.Builder().setSampleRate(RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -70,19 +84,15 @@ object Chime {
           .setTransferMode(AudioTrack.MODE_STATIC)
           .setBufferSizeInBytes(pcm.size * 2)
           .build()
-      } catch (_: Exception) {
-        return@execute
-      }
-      try {
+        last = track
         // Where he speaks, so a chime never comes from the earpiece while his voice comes from the speaker.
         track.preferredDevice = Route.device(null)
         track.write(pcm, 0, pcm.size)
         track.play()
-        Thread.sleep(pcm.size * 1000L / RATE + 50)
+        play.schedule({ let(track) }, pcm.size * 1000L / RATE + 100, TimeUnit.MILLISECONDS)
       } catch (_: Exception) {
         // A sound that could not play is only a missing cue.
-      } finally {
-        track.release()
+        let(last)
       }
     }
   }

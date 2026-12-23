@@ -4,11 +4,6 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.SocketTimeoutException
-import java.net.URL
 import java.net.URLEncoder
 import java.util.UUID
 
@@ -26,7 +21,8 @@ object HubLink {
   /** No hub can take it yet: down, restarting, a standby that takes no turns, or the same line still running. */
   class Wait(message: String) : Failure(message)
 
-  private val WAIT_CODES = setOf(409, 429, 502, 503, 504)
+  /** The hub does not take it: an older one that does not know the way answers so. */
+  class Unknown(val code: Int) : Failure("The hub answered $code.")
 
   fun save(context: Context, hubs: List<String>, token: String?) {
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
@@ -44,6 +40,9 @@ object HubLink {
   private fun token(context: Context): String? =
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("token", null)
 
+  /** The way to the hubs, for one line and all that belongs to it. */
+  fun wire(context: Context): Wire = Wire(hubs(context), token(context) ?: throw Failure(Wire.UNPAIRED))
+
   fun paired(context: Context) = token(context) != null && hubs(context).isNotEmpty()
 
   @Volatile private var placeSection: String? = null
@@ -60,7 +59,39 @@ object HubLink {
    * question), and who gave it: "diablo" or "milim".
    */
   /** quiet: he only said a practice line to himself, so nothing is said and he is heard again. question: the practice question it leaves open. */
-  data class Reply(val text: String, val asks: Boolean, val persona: String? = null, val quiet: Boolean = false, val id: Long? = null, val question: Question? = null)
+  data class Reply(
+    val text: String,
+    val asks: Boolean,
+    val persona: String? = null,
+    val quiet: Boolean = false,
+    val id: Long? = null,
+    val question: Question? = null,
+    val expressive: String = "",
+    /** What is left to say when its first sentences went out while it was written, and null when none did. */
+    val rest: String? = null,
+    val restExpressive: String = "",
+    val timing: JSONObject? = null,
+  ) {
+    companion object {
+      fun from(out: JSONObject): Reply {
+        val reply = out.optString("reply", "")
+        val coach = out.optJSONObject("coach")
+        val practising = coach?.optString("status") == "asking"
+        return Reply(
+          reply,
+          asks = practising || asksQuestion(out.optJSONArray("objects")) || reply.trimEnd().endsWith("?"),
+          persona = out.optString("persona", "").ifBlank { null },
+          quiet = practising && out.optBoolean("quiet"),
+          id = out.optLong("id").takeIf { it > 0 },
+          question = Question.from(coach),
+          expressive = out.optString("expressive", ""),
+          rest = if (out.optString("spoken_first", "").isEmpty()) null else out.optString("rest", ""),
+          restExpressive = out.optString("rest_expressive", ""),
+          timing = out.optJSONObject("timing"),
+        )
+      }
+    }
+  }
 
   /**
    * One line he said, fixed when he said it: its client id stays the same on every try, so the
@@ -137,8 +168,7 @@ object HubLink {
     keep(context, held(context).filter { it.clientId != clientId })
   }
 
-  /** One turn in the main conversation. Returns the reply. Blocks: call it off the main thread. */
-  fun chat(context: Context, line: Line, screen: ScreenRead?): Reply {
+  private fun turn(line: Line, screen: ScreenRead?, base: String): JSONObject {
     val body = JSONObject()
       .put("text", line.text)
       .put("source", "phone")
@@ -152,18 +182,39 @@ object HubLink {
     if (line.where.isNotEmpty()) body.put("where", JSONArray(line.where))
     screen?.let {
       if (it.lines.isNotEmpty()) body.put("context", JSONArray(it.lines))
-      it.jpeg?.let { shot ->
-        body.put("images", JSONArray().put(JSONObject().put("data", shot).put("media_type", "image/jpeg")))
-      }
+      it.picture?.let { picture -> body.put("images", JSONArray().put(picture.json(base))) }
     }
-    val out = JSONObject(post(context, "/v1/chat", "application/json", body.toString().toByteArray(), readMs = 10 * 60_000))
-    val reply = out.optString("reply", "")
-    val who = out.optString("persona", "").ifBlank { null }
-    val coach = out.optJSONObject("coach")
-    val practising = coach?.optString("status") == "asking"
-    val asks = practising || asksQuestion(out.optJSONArray("objects")) || reply.trimEnd().endsWith("?")
-    return Reply(reply, asks, who, quiet = practising && out.optBoolean("quiet"), id = out.optLong("id").takeIf { it > 0 }, question = Question.from(coach))
+    return body
   }
+
+  /** One turn in the main conversation, its reply whole. Blocks. */
+  fun chat(wire: Wire, line: Line): Reply =
+    Reply.from(JSONObject(wire.post("/v1/chat", JSON, TURN_MS) { turn(line, null, it).toString().toByteArray() }.toString(Charsets.UTF_8)))
+
+  /**
+   * The same turn read while it is written: on gets every line before the last (docs/api.md, Chat). ahead is the hub
+   * a head start goes to, which holds the turn back until settle(). Blocks until the reply is whole.
+   */
+  fun follow(wire: Wire, line: Line, screen: ScreenRead?, ahead: String? = null, grip: Wire.Grip? = null, on: (JSONObject) -> Unit): Reply =
+    wire.open("/v1/chat", JSON, TURN_MS, at = ahead, grip = grip) { base ->
+      turn(line, screen, base).put("stream", true).apply { if (ahead != null) put("tentative", true) }.toString().toByteArray()
+    }.use { Reply.from(Answer.lines(it.source, on)) }
+
+  /**
+   * What becomes of a line sent ahead: kept with the words he ended on, or dropped. True when the hub goes on with it;
+   * false sends it the ordinary way. Blocks.
+   */
+  fun settle(wire: Wire, base: String, line: Line, keep: Boolean, endedAgoMs: Long? = null): Boolean {
+    val body = JSONObject().put("client_id", line.clientId).put("keep", keep)
+    if (keep) body.put("text", line.text)
+    endedAgoMs?.let { body.put("speech_end_ms_ago", it) }
+    val out = wire.post("/v1/chat/settle", JSON, SETTLE_MS, retrySlow = false, at = base) { body.toString().toByteArray() }
+    return JSONObject(out.toString(Charsets.UTF_8)).optString("state") == "kept"
+  }
+
+  private const val JSON = "application/json"
+  private const val TURN_MS = 10 * 60_000
+  private const val SETTLE_MS = 4_000
 
   private fun asksQuestion(objects: JSONArray?): Boolean {
     if (objects == null) return false
@@ -175,54 +226,101 @@ object HubLink {
   }
 
   /**
-   * The reply in his own voice, the one the hub and the desk speak with, as a wav. message is the
-   * reply's id, so the hub adds the expression cues it was written with. felt takes what the face shows
-   * through it: where in the clip each feeling starts, from 0 to 1.
+   * A line in his own voice, the one the hub and the desk speak with, into the sound while the hub makes it
+   * (hub/speechframes.py). message is the reply's id and client the line it answers, for the cues it was written with
+   * and what is kept of it. A hub from before that sends a wav, whole. The sound is finished whatever happens. Blocks.
    */
-  fun speech(context: Context, text: String, persona: String? = null, readMs: Int = 60_000, message: Long? = null, felt: (List<Pair<Float, String>>) -> Unit = {}): ByteArray {
-    val body = JSONObject().put("text", text).apply {
-      persona?.let { put("persona", it) }
-      message?.let { put("message", it) }
-    }.toString().toByteArray()
-    return postBytes(context, "/v1/speech", "application/json", body, readMs = readMs, retrySlow = false) { header -> felt(feelings(header("X-Face-Feelings"))) }
+  fun speech(wire: Wire, piece: Lines.Piece, persona: String?, into: Sound, client: String? = null, readMs: Int = 60_000, grip: Wire.Grip? = null) {
+    var whole = false
+    try {
+      val body = JSONObject().put("text", piece.text).apply {
+        persona?.let { put("persona", it) }
+        piece.message?.let { put("message", it) }
+        client?.let { put("client_id", it) }
+        if (piece.expressive.isNotEmpty()) put("expressive", piece.expressive)
+      }.toString().toByteArray()
+      whole = try {
+        wire.open("/v1/speech/stream", JSON, readMs, retrySlow = false, grip = grip) { body }.use { Frames.into(it.source, into) }
+      } catch (e: Unknown) {
+        if (e.code != 404 && e.code != 405) throw e
+        var felt = emptyList<Pair<Float, String>>()
+        val wav = wire.post("/v1/speech", JSON, readMs, retrySlow = false, grip = grip, answered = { felt = feelings(it("X-Face-Feelings")) }) { body }
+        into.felt = felt
+        into.take(wav)
+      }
+    } finally {
+      into.finish(whole)
+    }
   }
 
-  private fun feelings(header: String?): List<Pair<Float, String>> = try {
-    JSONArray(header ?: "[]").let { all -> (0 until all.length()).map { all.getJSONArray(it).let { one -> one.getDouble(0).toFloat() to one.getString(1) } } }
+  internal fun feelings(raw: String?): List<Pair<Float, String>> = try {
+    JSONArray(raw ?: "[]").let { all -> (0 until all.length()).map { all.getJSONArray(it).let { one -> one.getDouble(0).toFloat() to one.getString(1) } } }
   } catch (_: JSONException) {
     emptyList()
   }
 
   /** What a line Marcus said stirs in the one he said it to, for the face while it thinks, or empty. Blocks. */
-  fun feeling(context: Context, text: String, persona: String): String {
-    val body = JSONObject().put("text", text).put("persona", persona).toString().toByteArray()
-    return JSONObject(post(context, "/v1/feeling", "application/json", body, readMs = 4_000, retrySlow = false)).optString("feeling", "")
+  fun feeling(wire: Wire, text: String, persona: String): String {
+    val body = JSONObject().put("text", text).put("persona", persona)
+    return wire.json("/v1/feeling", body, readMs = 4_000).optString("feeling", "")
   }
 
   /** What to say for a reply too long to read out, or empty when the hub has nothing. Blocks. */
-  fun sumUp(context: Context, text: String, persona: String?): String {
+  fun sumUp(wire: Wire, text: String, persona: String?): String {
     val body = JSONObject().put("text", text).put("place", "phone").apply { persona?.let { put("persona", it) } }
-    return JSONObject(post(context, "/v1/voice/sum-up", "application/json", body.toString().toByteArray(), readMs = 25_000, retrySlow = false)).optString("say", "").trim()
+    return wire.json("/v1/voice/sum-up", body, readMs = 25_000).optString("say", "").trim()
+  }
+
+  private fun Wire.json(path: String, body: JSONObject, readMs: Int, retrySlow: Boolean = false, only: Int = Int.MAX_VALUE) =
+    JSONObject(post(path, JSON, readMs, retrySlow = retrySlow, only = only) { body.toString().toByteArray() }.toString(Charsets.UTF_8))
+
+  /** Where the time of one spoken turn went, for the hub's log (hub/voicetimes.py). Blocks. */
+  fun timing(wire: Wire, points: Map<String, Long>, hub: JSONObject?, outcome: String) {
+    val at = JSONObject().apply { points.forEach { (name, ms) -> put(name, ms) } }
+    wire.json("/v1/voice/timing", JSONObject().put("kind", "phone").put("points", at).put("outcome", outcome).put("hub", hub ?: JSONObject.NULL), readMs = 8_000)
   }
 
   /** How much of a reply was played here: all, part, short, cut or none, and the words heard. Blocks. */
-  fun played(context: Context, message: Long, state: String, said: String) {
+  fun played(wire: Wire, message: Long, state: String, said: String) {
     val body = JSONObject().put("message", message.toString()).put("state", state).put("over", state == "all")
       .put("said", JSONArray().apply { if (said.isNotEmpty()) put(said) })
-    post(context, "/v1/voice/place", "application/json", body.toString().toByteArray(), readMs = 8_000)
+    wire.json("/v1/voice/place", body, readMs = 8_000, retrySlow = true)
   }
 
-  /** A clip transcribed by the hub's speech to text, in the order the hub keeps for phones. question is the practice question it answers. */
-  fun transcribe(context: Context, wav: ByteArray, question: Question? = null): Read =
-    read(post(context, "/v1/stt", "audio/wav", wav, readMs = 60_000 + wav.size / 32, extra = clipHeaders(question), retrySlow = false))
+  /** What the hub takes: kinds are what a line may be sent as while he says it, none on a hub from before that. shortMs is the quiet that ends a short command. */
+  class Opening(val kinds: Set<String>, val shortMs: Int?)
+
+  /** He is about to speak: the hub's speech to text loads its model and says what it takes. Blocks. */
+  fun warm(wire: Wire): Opening {
+    val out = wire.json("/v1/stt/warm", JSONObject(), readMs = EARLY_MS, only = 1)
+    val kinds = out.optJSONArray("lines") ?: JSONArray()
+    return Opening((0 until kinds.length()).map { kinds.optString(it) }.toSet(), out.optInt("short_ms").takeIf { it > 0 })
+  }
+
+  /** Whether the hub takes a line before he is surely done with it. Blocks. */
+  fun takesAhead(wire: Wire): Boolean =
+    JSONObject(wire.get("/v1/health", readMs = EARLY_MS, only = 1).toString(Charsets.UTF_8)).optBoolean("tentative")
+
+  /** A piece of a line, and with read what the hub hears in all of it so far (Upload). Blocks. */
+  fun piece(wire: Wire, name: String, kind: String, at: Int, data: ByteArray, read: String, question: Question?): Upload.Answer {
+    val extra = clipHeaders(question) - "X-Filename" + mapOf("X-Stt-At" to "$at", "X-Stt-Kind" to kind) + if (read.isEmpty()) emptyMap() else mapOf("X-Stt-Read" to read)
+    val readMs = if (read == "last") 60_000 else EARLY_MS
+    val out = JSONObject(wire.post("/v1/stt/line/$name", "application/octet-stream", readMs, extra, retrySlow = false, only = 1) { data }.toString(Charsets.UTF_8))
+    val missing = out.optBoolean("missing")
+    return Upload.Answer(out.optInt("have"), missing, if (read.isEmpty() || missing || !out.optBoolean("early", true)) null else read(out))
+  }
+
+  /** A clip transcribed by the hub's speech to text, in the order the hub keeps for phones. question is the practice question it answers. Blocks. */
+  fun transcribe(wire: Wire, wav: ByteArray, question: Question? = null): Read =
+    read(JSONObject(wire.post("/v1/stt", "audio/wav", 60_000 + wav.size / 32, clipHeaders(question), retrySlow = false) { wav }.toString(Charsets.UTF_8)))
 
   /**
-   * What he said so far of an answer in practice, or null when the hub's own speech to text is away. Asks the
-   * first hub only, and not for long: whatever comes of it, the whole clip can still go. Blocks.
+   * What he said so far, or null when the hub's own speech to text is away. Asks the first hub only, and not for
+   * long: whatever comes of it, the whole clip can still go. Blocks.
    */
-  fun readEarly(context: Context, wav: ByteArray, question: Question): Read? {
-    val out = post(context, "/v1/stt", "audio/wav", wav, readMs = EARLY_MS, extra = clipHeaders(question) + ("X-Stt-Early" to "1"), retrySlow = false, only = 1)
-    return if (JSONObject(out).optBoolean("early", true)) read(out) else null
+  fun readEarly(wire: Wire, wav: ByteArray, question: Question): Read? {
+    val out = JSONObject(wire.post("/v1/stt", "audio/wav", EARLY_MS, clipHeaders(question) + ("X-Stt-Early" to "1"), retrySlow = false, only = 1) { wav }.toString(Charsets.UTF_8))
+    return if (out.optBoolean("early", true)) read(out) else null
   }
 
   private const val EARLY_MS = 4_000
@@ -230,19 +328,17 @@ object HubLink {
   private fun clipHeaders(question: Question?) =
     mapOf("X-Filename" to "phone.wav", "X-Stt-For" to "phone") + (question?.let { mapOf("X-Practice" to it.id) } ?: emptyMap())
 
-  private fun read(raw: String): Read = JSONObject(raw).let { out ->
+  private fun read(out: JSONObject) =
     Read(out.optString("text", "").trim(), out.optString("backend", ""), out.optString("settled", "").isNotEmpty(), out.optInt("quiet_ms", 0))
-  }
-
-  /** An answer in practice is about to be said: the hub's speech to text loads its model. Blocks. */
-  fun warm(context: Context) {
-    post(context, "/v1/stt/warm", "application/json", "{}".toByteArray(), readMs = EARLY_MS, retrySlow = false, only = 1)
-  }
 
   /** The recording of an answer the phone had to write down itself, for the look at how he says it. Blocks. */
-  fun recording(context: Context, text: String, wav: ByteArray) {
-    post(context, "/v1/coach/voice", "audio/wav", wav, readMs = 20_000, extra = mapOf("X-Text" to URLEncoder.encode(text, "UTF-8").replace("+", "%20")), retrySlow = false, only = 1)
+  fun recording(wire: Wire, text: String, wav: ByteArray) {
+    wire.post("/v1/coach/voice", "audio/wav", 20_000, mapOf("X-Text" to URLEncoder.encode(text, "UTF-8").replace("+", "%20")), retrySlow = false, only = 1) { wav }
   }
+
+  /** The screenshot of a line's session, ahead of the line: the name the hub keeps it under for a while. Blocks. */
+  fun picture(wire: Wire, base: String, data: ByteArray, type: String): String =
+    JSONObject(wire.post("/v1/chat/picture", type, 20_000, retrySlow = false, at = base) { data }.toString(Charsets.UTF_8)).getString("ref")
 
   /** Words speech to text gets wrong: the right forms to listen for, and the fix for what was heard. */
   class Words(private val rules: List<Pair<String, List<Regex>>>) {
@@ -283,97 +379,11 @@ object HubLink {
 
   /** Asks the hub for the words again and keeps them for the sessions that hear without it. Blocks. */
   fun fetchWords(context: Context) {
-    val out = JSONObject(get(context, "/v1/hearing"))
+    val out = JSONObject(getBytes(context, "/v1/hearing").toString(Charsets.UTF_8))
     val list = out.optJSONArray("words") ?: return
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("words", list.toString()).apply()
   }
 
-  private fun get(context: Context, path: String): String = getBytes(context, path).toString(Charsets.UTF_8)
-
   /** A GET on the first hub that answers. Blocks: call it off the main thread. */
-  fun getBytes(context: Context, path: String, readMs: Int = 8000): ByteArray {
-    val token = token(context) ?: throw Failure("Pair me in the app first, sir.")
-    var last: Exception? = null
-    for (base in hubs(context)) {
-      val conn = (URL(base + path).openConnection() as HttpURLConnection)
-      try {
-        conn.connectTimeout = 4000
-        conn.readTimeout = readMs
-        conn.setRequestProperty("X-Diablo-Token", token)
-        if (conn.responseCode !in 200..299) throw Failure("The hub answered ${conn.responseCode}.")
-        return conn.inputStream.use { it.readBytes() }
-      } catch (e: IOException) {
-        last = e
-      } finally {
-        conn.disconnect()
-      }
-    }
-    throw Failure(if (last != null) "I cannot reach the hub right now." else "No hub answered.")
-  }
-
-  private fun post(
-    context: Context,
-    path: String,
-    type: String,
-    data: ByteArray,
-    readMs: Int,
-    extra: Map<String, String> = emptyMap(),
-    retrySlow: Boolean = true,
-    only: Int = Int.MAX_VALUE,
-  ): String = postBytes(context, path, type, data, readMs, extra, retrySlow, only).toString(Charsets.UTF_8)
-
-  private fun postBytes(
-    context: Context,
-    path: String,
-    type: String,
-    data: ByteArray,
-    readMs: Int,
-    extra: Map<String, String> = emptyMap(),
-    retrySlow: Boolean = true,
-    only: Int = Int.MAX_VALUE,
-    answered: ((String) -> String?) -> Unit = {},
-  ): ByteArray {
-    val token = token(context) ?: throw Failure("Pair me in the app first, sir.")
-    val bases = hubs(context).take(only)
-    if (bases.isEmpty()) throw Failure("Pair me in the app first, sir.")
-    var last: Exception? = null
-    for (base in bases) {
-      val conn = (URL(base + path).openConnection() as HttpURLConnection)
-      try {
-        conn.requestMethod = "POST"
-        conn.connectTimeout = 4000
-        conn.readTimeout = readMs
-        conn.doOutput = true
-        conn.setRequestProperty("Content-Type", type)
-        conn.setRequestProperty("X-Diablo-Token", token)
-        extra.forEach { (k, v) -> conn.setRequestProperty(k, v) }
-        conn.outputStream.use { it.write(data) }
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val bytes = stream?.use { s -> ByteArrayOutputStream().also { s.copyTo(it) }.toByteArray() } ?: ByteArray(0)
-        if (code == 403) throw Failure("The hub no longer knows this phone. Pair me again in the app.")
-        // 409 is this hub still running the same line: only it may answer it, so no other hub is asked.
-        if (code == 409) throw Wait("I cannot reach the hub right now.")
-        if (code == 502 && bytes.toString(Charsets.UTF_8).contains("the agent failed")) throw Failure("That failed, sir.")
-        if (code in WAIT_CODES) {
-          last = Wait("I cannot reach the hub right now.")
-          continue
-        }
-        if (code !in 200..299) throw Failure("The hub answered $code.")
-        answered(conn::getHeaderField)
-        return bytes
-      } catch (e: SocketTimeoutException) {
-        // A hub that took the request but answered too slowly may still be doing it: asking the next would do it twice.
-        val connecting = e.message?.contains("connect", ignoreCase = true) == true
-        if (!retrySlow && !connecting) throw Failure("The hub took too long.")
-        last = Wait("I cannot reach the hub right now.")
-      } catch (e: IOException) {
-        // This hub did not answer: try the next one.
-        last = Wait("I cannot reach the hub right now.")
-      } finally {
-        conn.disconnect()
-      }
-    }
-    throw last ?: Wait("No hub answered.")
-  }
+  fun getBytes(context: Context, path: String, readMs: Int = 8_000): ByteArray = wire(context).get(path, readMs)
 }

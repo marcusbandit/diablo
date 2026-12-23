@@ -40,7 +40,9 @@ class Endpoint(
   /** Counts the stretches of speech: one more each time he speaks again after quiet. */
   var stretch = 0
     private set
-  private var voiced = 0
+  /** Loud time since he started, in ms. */
+  var voiced = 0
+    private set
   /** Time since the last loud frame, whatever the recognizer heard after it. */
   var sinceLoud = 0
     private set
@@ -50,7 +52,11 @@ class Endpoint(
   private var runMs = 0
   private var runGap = 0
   private val tail = ArrayDeque<Double>()
-  private var drawnOut = false
+  /** Whether the last loud stretch ended on one long, flat sound. */
+  var drawnOut = false
+    private set
+  /** How long he has been loud without a break now, in ms, 0 while he is quiet. */
+  val run get() = runMs
 
   /**
    * One frame. [newWords] is true when the live recognizer's word count just grew, [anyWords]

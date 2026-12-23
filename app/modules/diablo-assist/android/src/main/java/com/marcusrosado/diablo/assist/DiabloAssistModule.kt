@@ -127,6 +127,11 @@ class DiabloAssistModule : Module() {
 
     AsyncFunction("talkStopSpeaking") { Talk.stopSpeaking() }.runOnQueue(Queues.MAIN)
 
+    // Whether his replies here are said or only shown. Kept on the device, also for replies while the app is closed.
+    Function("talkAloud") { Talk.talkAloud(context) }
+
+    Function("talkSetAloud") { on: Boolean -> Talk.setTalkAloud(context, on) }
+
     AsyncFunction("talkQuiet") { Talk.quiet() }.runOnQueue(Queues.MAIN)
 
     Function("talkLevel") {

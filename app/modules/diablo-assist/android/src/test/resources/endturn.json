@@ -1,0 +1,562 @@
+[
+{
+"text": "next song",
+"open": false,
+"command": true
+},
+{
+"text": "lights off",
+"open": false,
+"command": true
+},
+{
+"text": "workspace 3",
+"open": false,
+"command": true
+},
+{
+"text": "pause",
+"open": false,
+"command": true
+},
+{
+"text": "What time is it?",
+"open": false,
+"command": true
+},
+{
+"text": "Turn off the lights in the kitchen.",
+"open": false,
+"command": false
+},
+{
+"text": "turn off the",
+"open": true,
+"command": false
+},
+{
+"text": "turn off the lights and",
+"open": true,
+"command": false
+},
+{
+"text": "I was thinking.",
+"open": true,
+"command": false
+},
+{
+"text": "First, the.",
+"open": true,
+"command": false
+},
+{
+"text": "um",
+"open": true,
+"command": false
+},
+{
+"text": "so um",
+"open": true,
+"command": false
+},
+{
+"text": "hmm",
+"open": true,
+"command": false
+},
+{
+"text": "Remind me at ten to",
+"open": true,
+"command": false
+},
+{
+"text": "I want to",
+"open": true,
+"command": false
+},
+{
+"text": "I want to go home.",
+"open": false,
+"command": false
+},
+{
+"text": "can you",
+"open": true,
+"command": false
+},
+{
+"text": "can you please",
+"open": true,
+"command": false
+},
+{
+"text": "Can you dim the lights?",
+"open": false,
+"command": false
+},
+{
+"text": "if you see the package",
+"open": true,
+"command": false
+},
+{
+"text": "If it rains, close the window.",
+"open": false,
+"command": false
+},
+{
+"text": "if it rains close the window",
+"open": false,
+"command": false
+},
+{
+"text": "when I get home turn on the lights",
+"open": false,
+"command": false
+},
+{
+"text": "when I get home",
+"open": true,
+"command": false
+},
+{
+"text": "Here is the short version.",
+"open": true,
+"command": false
+},
+{
+"text": "here's the thing",
+"open": true,
+"command": false
+},
+{
+"text": "the problem is",
+"open": true,
+"command": false
+},
+{
+"text": "let me think",
+"open": true,
+"command": false
+},
+{
+"text": "let me think for a second",
+"open": true,
+"command": false
+},
+{
+"text": "hold on",
+"open": true,
+"command": false
+},
+{
+"text": "wait, one second",
+"open": true,
+"command": false
+},
+{
+"text": "just a moment please",
+"open": true,
+"command": false
+},
+{
+"text": "I have three things.",
+"open": true,
+"command": false
+},
+{
+"text": "I have two questions. First, when is lunch?",
+"open": true,
+"command": false
+},
+{
+"text": "I have two questions. First, when is lunch? Second, who cooks?",
+"open": false,
+"command": false
+},
+{
+"text": "There are two things: milk and bread.",
+"open": true,
+"command": false
+},
+{
+"text": "first we need milk",
+"open": true,
+"command": false
+},
+{
+"text": "First we need milk, then bread.",
+"open": false,
+"command": false
+},
+{
+"text": "First of all, thanks.",
+"open": true,
+"command": false
+},
+{
+"text": "lastly the bins",
+"open": false,
+"command": true
+},
+{
+"text": "last one is the door",
+"open": false,
+"command": false
+},
+{
+"text": "I have an idea",
+"open": true,
+"command": false
+},
+{
+"text": "I had a question",
+"open": true,
+"command": false
+},
+{
+"text": "tell me something",
+"open": false,
+"command": true
+},
+{
+"text": "let me ask you something",
+"open": true,
+"command": false
+},
+{
+"text": "sort of",
+"open": true,
+"command": false
+},
+{
+"text": "I mean",
+"open": true,
+"command": false
+},
+{
+"text": "you know what",
+"open": true,
+"command": false
+},
+{
+"text": "what I mean is",
+"open": true,
+"command": false
+},
+{
+"text": "thank you",
+"open": false,
+"command": true
+},
+{
+"text": "thanks",
+"open": false,
+"command": true
+},
+{
+"text": "again",
+"open": false,
+"command": true
+},
+{
+"text": "yes",
+"open": false,
+"command": true
+},
+{
+"text": "no",
+"open": false,
+"command": true
+},
+{
+"text": "who is it",
+"open": false,
+"command": true
+},
+{
+"text": "where are you from",
+"open": true,
+"command": false
+},
+{
+"text": "it's about",
+"open": true,
+"command": false
+},
+{
+"text": "play something from",
+"open": true,
+"command": false
+},
+{
+"text": "is it going to rain because",
+"open": true,
+"command": false
+},
+{
+"text": "add milk, eggs,",
+"open": true,
+"command": false
+},
+{
+"text": "add milk...",
+"open": true,
+"command": false
+},
+{
+"text": "add milk …",
+"open": true,
+"command": false
+},
+{
+"text": "the train leaves at eight",
+"open": false,
+"command": false
+},
+{
+"text": "Every time I open the door",
+"open": false,
+"command": false
+},
+{
+"text": "every time I open the door please ring the bell",
+"open": false,
+"command": false
+},
+{
+"text": "the next time we go there",
+"open": true,
+"command": false
+},
+{
+"text": "although it is late",
+"open": true,
+"command": false
+},
+{
+"text": "As soon as you can, call the bank.",
+"open": false,
+"command": false
+},
+{
+"text": "okay",
+"open": false,
+"command": true
+},
+{
+"text": "well",
+"open": true,
+"command": false
+},
+{
+"text": "so",
+"open": true,
+"command": false
+},
+{
+"text": "basically",
+"open": true,
+"command": false
+},
+{
+"text": "We need another thing",
+"open": true,
+"command": false
+},
+{
+"text": "one more question",
+"open": true,
+"command": false
+},
+{
+"text": "a few things to do tomorrow",
+"open": true,
+"command": false
+},
+{
+"text": "I got a couple of ideas for the garden",
+"open": true,
+"command": false
+},
+{
+"text": "number one is the roof",
+"open": true,
+"command": false
+},
+{
+"text": "step one, open the box",
+"open": true,
+"command": false
+},
+{
+"text": "on the one hand",
+"open": true,
+"command": false
+},
+{
+"text": "finally, that's it",
+"open": false,
+"command": true
+},
+{
+"text": "That's all.",
+"open": false,
+"command": true
+},
+{
+"text": "og",
+"open": true,
+"command": false
+},
+{
+"text": "jeg vil gerne have kaffe og",
+"open": true,
+"command": false
+},
+{
+"text": "fordi",
+"open": true,
+"command": false
+},
+{
+"text": "tænd lyset",
+"open": false,
+"command": true
+},
+{
+"text": "øhm",
+"open": true,
+"command": false
+},
+{
+"text": "こんにちは",
+"open": false,
+"command": true
+},
+{
+"text": "猫",
+"open": false,
+"command": true
+},
+{
+"text": "\"I want to go.\"",
+"open": false,
+"command": true
+},
+{
+"text": "(thanks)",
+"open": false,
+"command": true
+},
+{
+"text": "I’m thinking",
+"open": true,
+"command": false
+},
+{
+"text": "I’ve got an idea",
+"open": true,
+"command": false
+},
+{
+"text": "seven items on the list",
+"open": true,
+"command": false
+},
+{
+"text": "10 steps",
+"open": true,
+"command": false
+},
+{
+"text": "the second door on the left",
+"open": false,
+"command": false
+},
+{
+"text": "give me a second",
+"open": true,
+"command": false
+},
+{
+"text": "wait a sec",
+"open": true,
+"command": false
+},
+{
+"text": "a second opinion would be nice",
+"open": false,
+"command": false
+},
+{
+"text": "next week works",
+"open": false,
+"command": true
+},
+{
+"text": "first, next week works",
+"open": true,
+"command": false
+},
+{
+"text": "what are we",
+"open": false,
+"command": true
+},
+{
+"text": "would you",
+"open": true,
+"command": false
+},
+{
+"text": "maybe",
+"open": true,
+"command": false
+},
+{
+"text": "I think that",
+"open": true,
+"command": false
+},
+{
+"text": "like",
+"open": true,
+"command": false
+},
+{
+"text": "it was like",
+"open": true,
+"command": false
+},
+{
+"text": "do it now",
+"open": false,
+"command": true
+},
+{
+"text": "now",
+"open": false,
+"command": true
+},
+{
+"text": "now please",
+"open": false,
+"command": true
+},
+{
+"text": "",
+"open": false,
+"command": false
+},
+{
+"text": "...",
+"open": false,
+"command": false
+},
+{
+"text": "  ",
+"open": false,
+"command": false
+}
+]

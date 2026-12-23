@@ -32,6 +32,25 @@ object Spoken {
     return if (end > most / 2) cut.substring(0, end + 1).trim() else cut.substringBeforeLast(' ').trim()
   }
 
+  /** The words in pieces the voice can take one after another, each ending with a sentence where it can. */
+  fun pieces(words: String, most: Int = PIECE): List<String> {
+    val out = ArrayList<String>()
+    var left = words.trim()
+    while (left.isNotEmpty()) {
+      val next = upTo(left, most).ifEmpty { left.take(most) }
+      out.add(next)
+      left = left.substring(next.length).trim()
+    }
+    return out
+  }
+
+  /** The sentences of a reply that were not said yet, by their words alone (Thought.key). */
+  fun unsaid(text: String, said: Set<String>): String =
+    text.split(SENTENCE).filter { Thought.key(it).isNotEmpty() && Thought.key(it) !in said }.joinToString(" ") { it.trim() }
+
+  private const val PIECE = 500
+  private val SENTENCE = Regex("(?<=[.!?])\\s+|(?<=[.!?][\"')\\]])\\s+|\\n+")
+
   /** The words said by the time `share` of the clip had played, rounded down. */
   fun heard(words: String, share: Float): String {
     val all = words.split(Regex("\\s+")).filter { it.isNotEmpty() }
