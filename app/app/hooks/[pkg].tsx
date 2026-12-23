@@ -5,21 +5,18 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import type { AppHooks, Component } from "../../modules/diablo-phone";
-import { useAsks } from "../../src/answers";
-import { doing } from "../../src/engine/derive";
 import { MAIN } from "../../src/engine/engine";
 import { actionId, actionIntent, addPrompt, appFile, componentId, componentIntent, shortcutId, shortcutIntent, shortName, uris, type HookIntent, type HookKind } from "../../src/hooks";
 import { useSplit } from "../../src/layout";
-import { mood } from "../../src/mood";
 import { MoodBlock } from "../../src/MoodBlock";
 import { S } from "../../src/strings";
 import { color, font, radius, space, state, type } from "../../src/tokens";
 import { audits, useAudit } from "../../src/useAudit";
 import { engine, useEngine } from "../../src/useEngine";
+import { useMood } from "../../src/useMood";
 import { hookNames, useHookNames } from "../../src/useHookNames";
 import { recipes, useRecipes } from "../../src/useRecipes";
 import { HookRow, type HookAction } from "../../src/ui/HookRow";
-import { cause } from "../../src/engine/hubload";
 
 const back = () => (router.canGoBack() ? router.back() : router.replace("/hooks"));
 const GREEN = { fill: state.speaking, ink: "#0c1f15" };
@@ -85,9 +82,7 @@ export default function AppHooksPage() {
   const split = useSplit();
   const { pkg } = useLocalSearchParams<{ pkg: string }>();
   const a = useAudit();
-  const s = useEngine((x) => x);
-  const asks = useAsks();
-  const m = mood(doing(s, false), asks.length, s.link, cause(s.hubWatch, Date.now()));
+  const m = useMood();
   const [send, setSend] = useState<Send>("idle");
   const names = useHookNames();
   const added = useRecipes()[pkg ?? ""] ?? NONE;

@@ -549,7 +549,8 @@ object Bubble {
   /** What the card holds: his line, and under it what Marcus is saying while he listens or thinks. */
   private fun cardText(now: Talk.Now): Pair<String, String> {
     val said = when (now.phase) {
-      Talk.Phase.LISTENING, Talk.Phase.THINKING -> now.heard
+      Talk.Phase.LISTENING -> now.heard
+      Talk.Phase.THINKING -> if (now.reply.isEmpty()) now.heard else ""
       else -> ""
     }
     return Pair(now.reply, said)
@@ -796,18 +797,15 @@ object Bubble {
       addView(scroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
 
-    private var shown = ""
+    private val reply = Growing(his, scroll)
 
     fun set(line: String, heard: String, queued: Boolean = false) {
-      val fresh = shown != line
-      shown = line
-      his.text = Talk.readable(line)
+      if (line.isEmpty()) reply.plain("") else reply.reply(line)
       his.visibility = if (line.isEmpty()) GONE else VISIBLE
       said.text = heard
       said.visibility = if (heard.isEmpty()) GONE else VISIBLE
       said.alpha = if (queued) 0.5f else 1f
       (said.layoutParams as LinearLayout.LayoutParams).topMargin = if (line.isEmpty()) 0 else dp(6f)
-      if (fresh) scroll.post { scroll.scrollTo(0, 0) }
     }
 
     private fun font(context: Context, name: String): Typeface? {

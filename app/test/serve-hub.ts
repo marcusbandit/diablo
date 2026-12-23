@@ -15,9 +15,12 @@
 // is what the next reply says, and what the app tells of a reply it read aloud is printed.
 // The hook audit's upload is taken and dropped. Hook names are invented, or with --real-names made by the
 // real hub/parts/phone/hooknames.py through this box's claude login and kept in a temporary folder.
+// --latency 120 holds every answer back that long; --history 300 puts that many turns before the newest line.
+// --write 40 writes each reply out piece by piece, one every 40 ms, so its words stream; a line with the word
+// long in it gets a long reply, and one with the word note in it is told what he is doing first.
 // --release 0.13.1=path/to.apk offers that APK as the newest app release, served at about 4 MB/s
 // so the download's progress can be seen.
-import { fakeSay, FakeHub, seed, seedCues, seedDays, seedFlight, seedGroups, seedJapanese, seedLong, seedMail, seedMilim, seedPlaces, seedWork } from "./fakehub";
+import { fakeSay, FakeHub, LONG_REPLY, seed, seedCues, seedDays, seedFlight, seedGroups, seedHistory, seedJapanese, seedLong, seedMail, seedMilim, seedPlaces, seedWork } from "./fakehub";
 import { USAGE_MODES, type UsageMode } from "./fakeusage";
 
 const port = Number(process.argv.find((a) => /^\d+$/.test(a)) ?? 8799);
@@ -76,6 +79,12 @@ const arg = (flag: string) => {
   return at < 0 ? null : (process.argv[at + 1] ?? null);
 };
 const wakeDir = arg("--wake");
+const latency = Number(arg("--latency") ?? 0);
+if (arg("--history")) seedHistory(hub, Number(arg("--history")));
+if (arg("--write")) {
+  hub.writeMs = Number(arg("--write"));
+  hub.chatDelayMs = 0;
+}
 const realNames = process.argv.includes("--real-names");
 const repo = new URL("../..", import.meta.url).pathname;
 const namesDir = realNames ? (await import("node:fs")).mkdtempSync(`${(await import("node:os")).tmpdir()}/fake-hook-names-`) : "";
@@ -288,6 +297,12 @@ Bun.serve({
         hub.push({ kind: "task", change: "updated", task: t });
       }
       return Response.json({ ok: true });
+    }
+    if (latency && url.pathname.startsWith("/v1/")) await Bun.sleep(latency);
+    if (hub.writeMs && url.pathname === "/v1/chat" && req.method === "POST") {
+      const { text } = (await req.clone().json()) as { text?: string };
+      if (/\blong\b/i.test(text ?? "")) hub.replies.push(LONG_REPLY);
+      if (/\bnote\b/i.test(text ?? "")) hub.noteFirst = "Let me look at the shelf plan first.";
     }
     const out = await fetch(hub.base + url.pathname + url.search, { method: req.method, headers: req.headers, body: req.body, signal: req.signal });
     if (process.env.DEBUG_HUB && out.status >= 400) console.log(new Date().toISOString(), req.method, url.pathname, out.status);

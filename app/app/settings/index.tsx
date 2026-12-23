@@ -19,7 +19,7 @@ const open = (page: string) => () => router.push(`/settings/${page}`);
 
 /** The categories, everyday first: what he hears and does on the phone, then the hub and the app itself. */
 export default function Settings() {
-  const s = useEngine((x) => x);
+  const s = useEngine(({ claude, hubWatch, link }) => ({ claude, hubWatch, link }));
   const u = useUpdate();
   const ears = useEars();
   const body = useBody();

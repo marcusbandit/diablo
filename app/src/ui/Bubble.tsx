@@ -2,6 +2,8 @@ import { type ReactNode, useEffect, useState } from "react";
 import { Pressable, type StyleProp, Text, View, type ViewStyle } from "react-native";
 import Animated, { Easing, FadeIn, cancelAnimation, useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withRepeat, withTiming } from "react-native-reanimated";
 
+import type { Work } from "../engine/turns";
+import { stepWords } from "../live";
 import { S } from "../strings";
 import { color, font, motion, radius, space, type } from "../tokens";
 
@@ -92,4 +94,27 @@ export function Working({ words }: { words: string }) {
       </Text>
     </Animated.View>
   );
+}
+
+export function WorkList({ work }: { work: Work[] }) {
+  return (
+    <View style={{ gap: space(1.5) }}>
+      {work.map((w, i) =>
+        "note" in w ? (
+          <Text key={i} style={{ color: color.sub, fontFamily: font.body, ...type.sub }}>
+            {w.note}
+          </Text>
+        ) : (
+          <Text key={i} numberOfLines={1} style={{ color: color.dim, fontFamily: font.body, ...type.small }}>
+            {stepLine(w.step, w.tool)}
+          </Text>
+        ),
+      )}
+    </View>
+  );
+}
+
+function stepLine(step: string, tool: string): string {
+  const words = stepWords(step) || tool;
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }

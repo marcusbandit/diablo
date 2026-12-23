@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
 import type { Language, Words } from "./practice";
+import { readWords } from "./practice";
 import { colourMap, wordsLoader } from "./practiceWords";
 import { engine, useEngine } from "./useEngine";
 
@@ -17,6 +18,11 @@ const subscribe = (fn: () => void) => {
 };
 const get = () => words;
 const loader = wordsLoader(() => engine.practiceWords(), set);
+
+engine.rooms.whenOpen(() => {
+  const last = readWords(engine.rooms.get("practice-words"));
+  if (last && !words) set(last);
+});
 
 /** Loads his words again, after one was added. */
 export const reloadPracticeWords = () => loader.again();

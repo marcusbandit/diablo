@@ -2,21 +2,27 @@ import { router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
 import { AppState, PermissionsAndroid, Platform, Pressable, Text, View } from "react-native";
-import Animated, { FadeIn, FadeOut, useSharedValue, withTiming } from "react-native-reanimated";
+import Animated, { FadeIn, FadeOut, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { assist, type TalkNow } from "../modules/diablo-assist";
+import { Ink } from "../modules/diablo-ink";
 import { useSplit } from "../src/layout";
+import { steady } from "../src/markdown";
 import { S } from "../src/strings";
 import { color, font, space, state as stateColor, type } from "../src/tokens";
 import { Faded } from "../src/ui/Faded";
-import { Cross, Mic, Speaker, SpeakerOff } from "../src/ui/Icon";
+import { Cross, Mic, Speaker, SpeakerOff, TextLines } from "../src/ui/Icon";
 import { Markdown } from "../src/ui/Markdown";
 import { VoiceDots } from "../src/ui/VoiceDots";
+import { setTextOnly, useTextOnly } from "../src/useAloud";
 
 /** A beat after he stops speaking before he listens again, so his own last word is not heard. */
 const AGAIN_MS = 450;
 const LEVEL_MS = 50;
+const READ_MS = 2000;
+const PER_CHAR_MS = 50;
+const MOST_READ_MS = 10_000;
 const ROUND = 64;
 
 const leave = () => (router.canGoBack() ? router.back() : router.replace("/"));
@@ -40,6 +46,11 @@ export default function Voice() {
   const level = useSharedValue(0);
   const last = useRef(now.phase);
   const open = useRef(true);
+  const quiet = useTextOnly();
+  const quietly = useRef(quiet);
+  quietly.current = quiet;
+  const still = useReducedMotion();
+  const [lastReply, setLastReply] = useState("");
   const [loud, setLoud] = useState(() => assist.route.speaker());
 
   useEffect(() => {
@@ -62,10 +73,14 @@ export default function Voice() {
   }, [level]);
 
   useEffect(() => {
+    if (now.reply && now.phase !== "listening" && now.phase !== "trouble") setLastReply(now.reply);
+  }, [now.reply, now.phase]);
+
+  useEffect(() => {
     const was = last.current;
     last.current = now.phase;
     if (was !== "speaking" || now.phase !== "resting") return;
-    const timer = setTimeout(() => open.current && assist.talk.now().phase === "resting" && assist.talk.hear(), AGAIN_MS);
+    const timer = setTimeout(() => open.current && assist.talk.now().phase === "resting" && assist.talk.hear(), quietly.current ? Math.min(READ_MS + now.reply.length * PER_CHAR_MS, MOST_READ_MS) : AGAIN_MS);
     return () => clearTimeout(timer);
   }, [now.phase]);
 
@@ -83,8 +98,13 @@ export default function Voice() {
   };
 
   const listening = now.phase === "listening";
-  const hearing = listening || now.phase === "thinking";
-  const words = hearing ? now.heard : now.reply;
+  const heard = listening || (now.phase === "thinking" && !now.reply) ? now.heard : "";
+  const kept = quiet && !heard && (listening || now.phase === "resting") ? lastReply : "";
+  const reply = listening ? kept : now.reply || kept;
+  const words = heard || reply;
+  const hearing = Boolean(heard);
+  const growing = now.phase === "thinking" || now.phase === "speaking";
+  const what = hearing ? "heard" : now.phase === "trouble" ? "trouble" : "reply";
 
   return (
     <View style={{ flex: 1, flexDirection: split ? "row" : "column", backgroundColor: color.voice, paddingTop: insets.top, paddingBottom: insets.bottom + space(6) }}>
@@ -96,8 +116,8 @@ export default function Voice() {
       <View style={{ flex: 1, justifyContent: split ? "center" : "flex-end", paddingHorizontal: space(8) }}>
         <View style={{ flex: 1, maxHeight: split ? 520 : undefined, width: "100%", maxWidth: 560, alignSelf: "center", marginBottom: space(4) }}>
           {words ? (
-            <Animated.View key={hearing ? "heard" : "reply"} entering={FadeIn.duration(220)} exiting={FadeOut.duration(160)} style={{ flex: 1 }}>
-              <Faded bg={color.voice} follow={hearing} start={hearing ? "" : now.reply}>
+            <Animated.View key={what} entering={FadeIn.duration(220)} exiting={FadeOut.duration(160)} style={{ flex: 1 }}>
+              <Faded bg={color.voice} follow={hearing} grows={what === "reply" && growing} start={what === "trouble" ? words : ""}>
                 {hearing ? (
                   <Pressable onPress={tap} style={{ flexGrow: 1 }}>
                     <Text style={{ color: queued ? color.dim : color.text, fontFamily: font.body, ...type.voice, textAlign: "center" }}>{words}</Text>
@@ -106,7 +126,9 @@ export default function Voice() {
                   <Text style={{ color: stateColor.trouble, fontFamily: font.body, ...type.chat, textAlign: "center" }}>{words}</Text>
                 ) : (
                   <Pressable onPress={tap} style={{ flexGrow: 1 }}>
-                    <Markdown text={words} />
+                    <Ink live={growing} still={still}>
+                      <Markdown text={growing ? steady(words) : words} live={growing} />
+                    </Ink>
                   </Pressable>
                 )}
               </Faded>
@@ -117,7 +139,7 @@ export default function Voice() {
             </Pressable>
           )}
         </View>
-        <View style={{ flexDirection: "row", justifyContent: "center", gap: space(10) }}>
+        <View style={{ flexDirection: "row", justifyContent: "center", gap: space(6), marginHorizontal: -space(4) }}>
           <Pressable
             onPress={tap}
             disabled={now.phase === "thinking" && !queued}
@@ -129,14 +151,26 @@ export default function Voice() {
           </Pressable>
           {assist.available ? (
             <Pressable
+              onPress={() => setTextOnly(!quiet)}
+              accessibilityRole="switch"
+              accessibilityLabel={S.textOnly}
+              accessibilityState={{ checked: quiet }}
+              style={({ pressed }) => ({ width: ROUND, height: ROUND, borderRadius: ROUND / 2, alignItems: "center", justifyContent: "center", backgroundColor: quiet ? stateColor.listening : color.raised, opacity: pressed ? 0.75 : 1 })}
+            >
+              <TextLines ink={quiet ? color.bg : color.text} />
+            </Pressable>
+          ) : null}
+          {assist.available ? (
+            <Pressable
               onPress={flipSpeaker}
+              disabled={quiet}
               accessibilityRole="switch"
               accessibilityLabel={S.voice.speaker}
-              accessibilityState={{ checked: loud }}
+              accessibilityState={{ checked: loud, disabled: quiet }}
               accessibilityValue={{ text: loud ? S.voice.speakerOn : S.voice.speakerOff }}
-              style={({ pressed }) => ({ width: ROUND, height: ROUND, borderRadius: ROUND / 2, alignItems: "center", justifyContent: "center", backgroundColor: loud ? stateColor.speaking : color.raised, opacity: pressed ? 0.75 : 1 })}
+              style={({ pressed }) => ({ width: ROUND, height: ROUND, borderRadius: ROUND / 2, alignItems: "center", justifyContent: "center", backgroundColor: loud && !quiet ? stateColor.speaking : color.raised, opacity: quiet ? 0.4 : pressed ? 0.75 : 1 })}
             >
-              {loud ? <Speaker ink={color.bg} /> : <SpeakerOff ink={color.text} />}
+              {loud && !quiet ? <Speaker ink={color.bg} /> : <SpeakerOff ink={color.text} />}
             </Pressable>
           ) : null}
           <Pressable

@@ -7,9 +7,7 @@ import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { health } from "../modules/diablo-health";
-import { doing, needsYou } from "../src/engine/derive";
 import { HubError } from "../src/engine/hub";
-import { cause } from "../src/engine/hubload";
 import { newClientId } from "../src/engine/store";
 import {
   type Amounts,
@@ -33,7 +31,6 @@ import {
 } from "../src/meals";
 import type { GoalKey } from "../src/goals";
 import { readMealHistory } from "../src/mealdays";
-import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { addDays, rangeOf } from "../src/periods";
 import { pickPhotos } from "../src/pick";
@@ -48,6 +45,8 @@ import { Group, Line as SettingLine } from "../src/ui/SettingsRows";
 import { Button, Sheet } from "../src/ui/Sheet";
 import { useStored } from "../src/ui/Stored";
 import { engine, useEngine } from "../src/useEngine";
+import { useDoing, useMood } from "../src/useMood";
+import { recall, remember } from "../src/useRoom";
 import { localDay, useHeld, usePeriod, type View as PeriodView } from "../src/usePeriod";
 import { type Counts, readWorkoutHistory, setsByGroup } from "../src/workoutdays";
 
@@ -80,9 +79,10 @@ type Editing = {
 type Pending = { key: string; what: string };
 
 /** A day comes with its entries and what matters most on it, a week or month with its averages. */
-async function readHistory({ span, day }: PeriodView, today: string) {
+async function readHistory(view: PeriodView, today: string) {
+  const { span, day } = view;
   const { since, until } = rangeOf(span, day, today);
-  return readMealHistory(await engine.mealDays(since, until, span === "day" ? { detail: day } : { average: since }));
+  return readMealHistory(remember("meals", view, await engine.mealDays(since, until, span === "day" ? { detail: day } : { average: since })));
 }
 
 /** His sets of the last seven training days by muscle group, for the fat loss card. */
@@ -91,6 +91,8 @@ async function readSets() {
   const history = readWorkoutHistory(await engine.workoutDays(addDays(today, -6), today));
   return history && setsByGroup(history.days);
 }
+
+const lastHistory = recall("meals", readMealHistory);
 
 const hasNutrients = (n: Amounts | null) => !!n && Object.keys(n).some((k) => k !== "creatine_g");
 const label = (k: Key) => T.nutrients[k] ?? k;
@@ -263,15 +265,15 @@ export default function MealsRoom() {
   const { width: windowWidth } = useWindowDimensions();
   const [width, setWidth] = useState(windowWidth);
   const wide = width >= WIDE;
-  const s = useEngine((x) => x);
-  const now = doing(s, false);
-  const m = mood(now, needsYou(s), s.link, cause(s.hubWatch, Date.now()));
-  const tick = s.panelTick[SECTION] ?? 0;
+  const s = useEngine(({ link }) => ({ link }));
+  const now = useDoing();
+  const m = useMood();
+  const tick = useEngine((x) => x.panelTick[SECTION] ?? 0);
 
   const [known, setKnown] = useState<{ today: string; first: string | null | undefined }>({ today: localDay(DAY_ROLL), first: undefined });
   const period = usePeriod("day", known.today, known.first, true);
   const { span, day } = period;
-  const held = useHeld({ span, day }, (view) => readHistory(view, known.today), `${tick}/${s.link}`);
+  const held = useHeld({ span, day }, (view) => readHistory(view, known.today), `${tick}/${s.link}`, lastHistory);
   const data = held.data;
   useEffect(() => {
     if (data) setKnown((cur) => (cur.today === data.today && cur.first === data.first ? cur : { today: data.today, first: data.first }));

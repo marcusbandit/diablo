@@ -7,7 +7,9 @@ import { emptyWatch, LOAD_EVERY_MS, loaded, missed, reached, readWatch, restarti
 import { flush, judge, turnMessages, type Verdict } from "./outbox";
 import { hubList, hubUrl, readPairing } from "./pair";
 import { newClientId, Store, type Device, type Outgoing } from "./store";
+import { Kept } from "./kept";
 import { Talks } from "./talks";
+import { LiveReplies, type LiveReply } from "./turns";
 import { S } from "../strings";
 import { arrived, elsewhere, hidden, left, reach, said, seenTo, startAt, type Arrival, type Mark } from "./unread";
 import type { WebTouch, WebView, AppRelease, ApprovalRule, Attached, CameraStatus, ChatReply, ClaudeAuth, Block, BusyTurn, Fact, FactDetail, HubEvent, LiveWords, MemoryExport, MemoryFact, MemoryPage, Message, Need, Leaving, Question, Reason, Reminder, ReplyLink, Resolved, Section, Task, Trip } from "./wire";
@@ -31,6 +33,8 @@ export const convOf = (section: string) => (section === MAIN ? "main" : `sec-${s
 const SHARE_MS = 1000;
 const LEAVE_MS = 1000;
 const FROZEN_MS = 150_000;
+const HEARD_MS = 25_000;
+const HANDOVER_MS = 5000;
 
 export type Look = { section: string; seeing: boolean; atEnd: boolean; who: string | null };
 
@@ -59,6 +63,7 @@ export type Shown = {
   error: string | null;
   /** It waits for a hub that can take it: the one answering takes no files. */
   held?: boolean;
+  turn?: string;
   expressive?: string | null;
   voice?: Voice | null;
 };
@@ -142,6 +147,8 @@ export type EngineOptions = {
   source: string;
   /** Rounds while online; the event stream does the real work in between. */
   pollMs?: number;
+  slackMs?: number;
+  handoverMs?: number;
   /** Rounds while no hub answers. */
   retryMs?: number;
   /** A dropped event stream comes back after this. */
@@ -185,6 +192,8 @@ const unique = (list: string[]) => [...new Set(list.map((h) => h.replace(/\/+$/,
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+const keep = <T>(was: T, next: T): T => (was === next || JSON.stringify(was) === JSON.stringify(next) ? was : next);
+
 const quietly = (q: Question, answer: { choices?: number[]; text?: string; always?: boolean }) =>
   !answer.always && !answer.text?.trim() && !!answer.choices?.length && answer.choices.every((c) => q.quiet?.includes(c));
 
@@ -206,6 +215,8 @@ export class Engine {
   /** Called when the hub asks the phone to report its status and location now. */
   onPhoneRequest: (() => void) | null = null;
   readonly talks = new Talks();
+  readonly written = new LiveReplies();
+  readonly rooms: Kept;
   private store!: Store;
   private token: string | null = null;
   private listeners = new Set<() => void>();
@@ -257,9 +268,15 @@ export class Engine {
   private answering = 0;
   private nudging = 0;
   private readonly o: Required<EngineOptions>;
+  private isOpen = false;
   private markOpen!: () => void;
   /** Resolves once the store is read. Everything he does waits for it, so nothing is dropped. */
-  private readonly opened = new Promise<void>((resolve) => (this.markOpen = resolve));
+  private readonly opened = new Promise<void>((resolve) => {
+    this.markOpen = () => {
+      this.isOpen = true;
+      resolve();
+    };
+  });
 
   private looks = new Map<string, Look>();
   private leaving = new Map<string, ReturnType<typeof setTimeout>>();
@@ -268,6 +285,14 @@ export class Engine {
   private ticked = Date.now();
   private attended = true;
   private reads: Record<string, number> | null = null;
+  private pulls = new Map<string, { now: Promise<void>; next: Promise<void> | null; wanted: number[] | null }>();
+  private replyKeys = new Map<number, string>();
+  private wordy = new Map<string, string>();
+  private newestAt = new Map<string, number>();
+  private handovers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readingTurns = false;
+  private denTick = 0;
+  private rows = new WeakMap<Message, Shown>();
   private shareTimer: ReturnType<typeof setTimeout> | null = null;
 
   state: EngineState = {
@@ -297,7 +322,8 @@ export class Engine {
   };
 
   constructor(options: EngineOptions) {
-    this.o = { pollMs: 60_000, retryMs: 15_000, streamRetryMs: 3000, pingS: 30, speakMs: 2500, leaveMs: LEAVE_MS, shareMs: SHARE_MS, aloud: SILENT, vault: { out: memoryShelf(), seen: null }, later: () => undefined, stuckMs: STUCK_MS, learnHubs: false, ...options };
+    this.o = { pollMs: 60_000, slackMs: 8 * 60_000, handoverMs: HANDOVER_MS, retryMs: 15_000, streamRetryMs: 3000, pingS: 30, speakMs: 2500, leaveMs: LEAVE_MS, shareMs: SHARE_MS, aloud: SILENT, vault: { out: memoryShelf(), seen: null }, later: () => undefined, stuckMs: STUCK_MS, learnHubs: false, ...options };
+    this.rooms = new Kept(this.o.disk);
   }
 
   subscribe = (fn: () => void) => {
@@ -317,21 +343,17 @@ export class Engine {
   async start(): Promise<void> {
     if (this.started) return;
     this.started = true;
-    const [store, token, watch] = await Promise.all([
-      Store.open(this.o.disk),
-      this.o.secrets.get().catch(() => null),
-      this.o.disk.read(WATCH_KEY).catch(() => null),
-    ]);
+    const reading = this.o.secrets.get().catch(() => null);
+    void this.rooms.open().catch(() => undefined);
+    const [store, watch] = await Promise.all([Store.open(this.o.disk), this.o.disk.read(WATCH_KEY).catch(() => null)]);
     this.store = store;
-    this.token = token;
     for (const [section, mark] of Object.entries(store.marks)) this.mark(section, hidden(mark));
     for (const { id } of store.sections) if (!store.marks[id] && store.messages(id).length) this.mark(id, startAt(this.newest(id)));
-    this.markOpen();
     this.set({
       ready: true,
       hubs: this.hubs(),
       answered: store.answered.map((a) => a.key),
-      device: token ? store.device : null,
+      device: store.device,
       sections: store.sections,
       questions: store.questions.filter(answerable),
       tasks: store.tasks,
@@ -339,6 +361,10 @@ export class Engine {
       hubWatch: readWatch(watch),
     });
     this.showAll();
+    this.token = await reading;
+    if (!this.token && store.device) this.set({ device: null });
+    this.markOpen();
+    void store.rest().then(() => this.showAll(), () => undefined);
     if (this.foreground) this.tellLater();
     this.kick();
   }
@@ -347,8 +373,9 @@ export class Engine {
   async stop(): Promise<void> {
     this.stopped = true;
     this.stopStream();
-    for (const t of [this.timer, this.saveTimer, this.speakTimer, this.flushTimer, this.shareTimer, ...this.leaving.values()]) if (t) clearTimeout(t);
+    for (const t of [this.timer, this.saveTimer, this.speakTimer, this.flushTimer, this.shareTimer, ...this.leaving.values(), ...this.handovers.values()]) if (t) clearTimeout(t);
     if (this.store) await this.store.save();
+    await this.rooms.save().catch(() => undefined);
   }
 
   /** The app came to the front or went away. Away, it holds no stream and runs no rounds. */
@@ -366,13 +393,14 @@ export class Engine {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     void this.store?.save();
+    void this.rooms.save().catch(() => undefined);
     this.told = false;
     this.tellLater();
   }
 
   /** Runs a round now, or right after the one running. */
   kick() {
-    if (!this.started || this.stopped || !this.foreground || !this.store) return;
+    if (!this.started || this.stopped || !this.foreground || !this.store || !this.isOpen) return;
     if (this.running) {
       this.again = true;
       return;
@@ -430,7 +458,7 @@ export class Engine {
   }
 
   private unread(): Record<string, number | null> {
-    return Object.fromEntries(Object.entries(this.store.marks).map(([section, m]) => [section, m.line]));
+    return keep(this.state.unread, Object.fromEntries(Object.entries(this.store.marks).map(([section, m]) => [section, m.line])));
   }
 
   private newest(section: string): number {
@@ -517,16 +545,17 @@ export class Engine {
   async send(text: string, section = MAIN, answers?: string, files: Leaving[] = [], where: string[] = [], reply?: ReplyLink, agent?: Persona | null): Promise<void> {
     const line = text.trim();
     if (!line && !files.length) return;
-    await this.opened;
+    if (!this.isOpen) await this.opened;
     const clientId = newClientId(this.o.source);
     if (answers) {
       this.store.addAnswered(answers, clientId);
       this.set({ answered: this.store.answered.map((a) => a.key) });
     }
     for (const f of files) if (f.id && f.local) this.copies.set(f.id, f.local);
-    await this.store.enqueue(section, line, clientId, files, undefined, where, reply, agent);
+    this.store.queue(section, line, clientId, files, undefined, where, reply, agent);
     this.change(section, said);
     this.show(section);
+    await this.store.writeOutbox().catch(() => undefined);
     this.tellLater();
     this.awaitAloud();
     void this.flushOutbox();
@@ -720,9 +749,22 @@ export class Engine {
     }
   }
 
+  remember(key: string, value: unknown) {
+    this.rooms.put(key, value);
+    this.saveSoon();
+  }
+
+  private async held<T>(key: string, read: (hub: Hub) => Promise<T>): Promise<T | null> {
+    const { hub, wipes } = this;
+    const value = (hub && (await read(hub).catch(() => null))) ?? null;
+    if (value == null || wipes !== this.wipes) return null;
+    this.saveSoon();
+    return this.rooms.put(key, value);
+  }
+
   /** What he will remind you of, soonest first as the hub lists it. Null when no hub answers. */
   async reminders(): Promise<Reminder[] | null> {
-    return (await this.hub?.reminders().catch(() => null)) ?? null;
+    return this.held("reminders", (hub) => hub.reminders());
   }
 
   /** What he ate today, from the hub's meal log; null when the hub does not answer. */
@@ -735,14 +777,16 @@ export class Engine {
     const hub = this.hub;
     if (!hub) return undefined;
     try {
-      return await hub.nextTrip();
+      const trip = await hub.nextTrip();
+      this.remember("trip", { trip });
+      return trip;
     } catch (error) {
       return error instanceof HubError && error.status === 404 ? null : undefined;
     }
   }
 
   async usage(days: number): Promise<unknown> {
-    return (await this.hub?.usage(days).catch(() => null)) ?? null;
+    return this.held(`usage:${days}`, (hub) => hub.usage(days));
   }
 
   async setUsageLeft(service: string, value: number | null): Promise<boolean> {
@@ -784,23 +828,17 @@ export class Engine {
   }
 
   async panel(section: string): Promise<Block[] | null> {
-    return (await this.hub?.panel(section).catch(() => null)) ?? null;
+    return this.held(`panel:${section}`, (hub) => hub.panel(section));
   }
 
   /** Questions that no longer wait, newest first: answered, expired, withdrawn or replaced. Null offline. */
   async settled(): Promise<Question[] | null> {
-    const hub = this.hub;
-    if (!hub) return null;
-    try {
-      return (await hub.questions(["answered", "expired", "cancelled", "superseded"])).filter((q) => !String(q.conv ?? "").startsWith("web-"));
-    } catch {
-      return null;
-    }
+    return this.held("settled", async (hub) => (await hub.questions(["answered", "expired", "cancelled", "superseded"])).filter((q) => !String(q.conv ?? "").startsWith("web-")));
   }
 
   /** His standing approvals, newest first, or null while no hub answers. */
   async rules(): Promise<ApprovalRule[] | null> {
-    return (await this.hub?.rules().catch(() => null)) ?? null;
+    return this.held("rules", (hub) => hub.rules());
   }
 
   /** Revokes a standing approval. Null when it went, else why not. */
@@ -821,13 +859,14 @@ export class Engine {
   }
 
   /** The last memory page the hub sent with no search, so the page draws at once when opened again. */
-  memoryShown: MemoryPage | null = null;
+  get memoryShown(): MemoryPage | null {
+    return this.rooms.get("memory") as MemoryPage | null;
+  }
 
   /** His memory by stage, searched on the hub. Null while no hub answers. */
   async memory(q = ""): Promise<MemoryPage | null> {
-    const page = (await this.hub?.memory(q).catch(() => null)) ?? null;
-    if (page && !q) this.memoryShown = page;
-    return page;
+    if (!q) return this.held("memory", (hub) => hub.memory(q));
+    return (await this.hub?.memory(q).catch(() => null)) ?? null;
   }
 
   /** One fact with the lines it came from; "gone" when the hub has no such fact, null when it did not answer. */
@@ -865,6 +904,7 @@ export class Engine {
   /** Fetches older pages of a section until message `id` is held. False when it never turns up. */
   async reach(section: string, id: number, pages = 30): Promise<boolean> {
     await this.opened;
+    await this.store.rest().catch(() => undefined);
     for (let i = 0; i < pages; i++) {
       const oldest = this.store.oldest(section);
       if (oldest != null && oldest <= id) return this.store.messages(section).some((m) => m.id === id);
@@ -886,6 +926,7 @@ export class Engine {
   /** Fetches the page of messages before the oldest one held. False when there are none. */
   async older(section = MAIN): Promise<boolean> {
     await this.opened;
+    await this.store.rest().catch(() => undefined);
     const hub = this.hub;
     const oldest = this.store.oldest(section);
     if (!hub || oldest == null) return false;
@@ -1058,14 +1099,12 @@ export class Engine {
 
   /** The practice session as the hub has it, or null while no hub answers. */
   async practice(): Promise<unknown> {
-    if (!this.hub || !this.token) return null;
-    return this.hub.practice().catch(() => null);
+    return this.token ? this.held("practice", (hub) => hub.practice()) : null;
   }
 
   /** His words by colour as the hub has them, or null while no hub answers. */
   async practiceWords(): Promise<unknown> {
-    if (!this.hub || !this.token) return null;
-    return this.hub.practiceWords().catch(() => null);
+    return this.token ? this.held("practice-words", (hub) => hub.practiceWords()) : null;
   }
 
   /** What the coach says to begin, or null when no hub took it. */
@@ -1099,8 +1138,7 @@ export class Engine {
 
   /** The practice settings, or null while no hub answers. */
   async practiceSettings(): Promise<unknown> {
-    if (!this.hub || !this.token) return null;
-    return this.hub.practiceSettings().catch(() => null);
+    return this.token ? this.held("practice-settings", (hub) => hub.practiceSettings()) : null;
   }
 
   /** Changes practice settings; all of them as the hub now has them, or null when no hub took it. */
@@ -1330,6 +1368,8 @@ export class Engine {
       if (before && before.hub !== base) {
         this.store.forgetHub();
         this.talks.clear();
+        this.written.clear();
+        await this.rooms.clear().catch(() => undefined);
         await empty(this.o.vault.seen).catch(() => undefined);
       }
       this.store.setHubs(this.o.learnHubs ? hubList(paired.hubs) : this.o.hubs.includes(base) ? [] : [base]);
@@ -1392,8 +1432,11 @@ export class Engine {
     const { handed } = this.store;
     this.store.forgetHub();
     for (const f of handed.flatMap((l) => l.files ?? [])) if (f.local) this.letGo(f.local);
+    this.written.clear();
+    this.wordy.clear();
     this.set({ sections: [], questions: [], tasks: [], needs: null, turns: {}, busy: [], sending: null });
     this.showAll();
+    await this.rooms.clear().catch(() => undefined);
     this.denied.clear();
     await this.store.save();
     await empty(this.o.vault.seen).catch(() => undefined);
@@ -1434,7 +1477,7 @@ export class Engine {
       return;
     }
     if (this.stopped || !this.foreground) return;
-    this.timer = setTimeout(() => this.kick(), this.state.link === "online" ? this.o.pollMs : this.o.retryMs);
+    this.timer = setTimeout(() => this.kick(), this.state.link === "online" ? (this.stream ? this.o.slackMs : this.o.pollMs) : this.o.retryMs);
   }
 
   /** The first hub that answers, in order. */
@@ -1482,7 +1525,7 @@ export class Engine {
       return;
     }
     const away = this.away;
-    const hub = await this.pick();
+    const [hub] = await Promise.all([this.pick(), this.store.rest().catch(() => undefined)]);
     if (!hub) {
       this.dropInflight();
       this.hub = null;
@@ -1501,23 +1544,25 @@ export class Engine {
     if (this.hub?.base !== hub.base) this.stopStream();
     this.hub = hub;
     try {
-      await this.syncSections(hub);
-      await this.syncReads(hub);
+      await Promise.all([this.syncSections(hub), this.syncReads(hub)]);
       void this.flushOutbox();
-      for (const s of this.state.sections.filter(visible)) {
-        try {
-          await this.pull(hub, s.id);
-        } catch (error) {
-          // One section the hub cannot give, a deleted one say, is that section's problem. Only
-          // a refusal or a silent hub is the link's.
-          const status = error instanceof HubError ? error.status : 0;
-          if (status === 0 || status === 401 || status === 403) throw error;
-        }
-      }
+      this.listen(hub);
+      const den = this.syncDen(hub);
+      den.catch(() => undefined);
+      await Promise.all(
+        this.state.sections.filter(visible).map((s) =>
+          this.pullNow(hub, s.id, true).catch((error) => {
+            // One section the hub cannot give, a deleted one say, is that section's problem. Only
+            // a refusal or a silent hub is the link's.
+            const status = error instanceof HubError ? error.status : 0;
+            if (status === 0 || status === 401 || status === 403) throw error;
+          }),
+        ),
+      );
       await this.askHanded(hub);
       if (away === this.away) this.behind = false;
       this.shareSoon();
-      await this.syncDen(hub);
+      await den;
       void this.syncClaude(hub);
       void this.learnHubs(hub);
       if (this.token) void this.syncLoad(hub, back);
@@ -1541,15 +1586,18 @@ export class Engine {
     const list = await hub.sections();
     if (!list.length) return;
     this.store.setSections(list);
-    this.set({ sections: this.store.sections });
+    this.set({ sections: keep(this.state.sections, this.store.sections) });
   }
 
-  private async syncDen(hub: Hub) {
+  private async syncDen(hub: Hub, again = false): Promise<void> {
+    const tick = this.denTick;
     const [questions, tasks, busy, needs] = await Promise.all([hub.questions(), hub.tasks(), hub.busy(), hub.needs()]);
+    if (tick !== this.denTick && !again) return this.syncDen(hub, true);
     this.store.setQuestions(questions);
     this.store.setTasks(tasks);
     this.store.setNeeds(needs);
-    this.set({ questions: questions.filter(answerable), tasks, busy, needs });
+    const s = this.state;
+    this.set({ questions: keep(s.questions, questions.filter(answerable)), tasks: keep(s.tasks, tasks), busy: keep(s.busy, busy), needs: keep(s.needs, needs) });
   }
 
   private takeNeeds(needs: Need[] | null) {
@@ -1587,26 +1635,52 @@ export class Engine {
   private async syncClaude(hub: Hub) {
     try {
       const claude = await hub.claudeAuth();
-      if (this.hub === hub) this.set({ claude });
+      if (this.hub === hub) this.set({ claude: keep(this.state.claude, claude) });
     } catch (error) {
       if (error instanceof HubError && error.status === 404 && this.hub === hub) this.set({ claude: null });
     }
   }
 
+  private pull(hub: Hub, section: string, id?: number): Promise<void> {
+    const key = `${hub.base} ${section}`;
+    const going = this.pulls.get(key);
+    if (!going) return this.pullNow(hub, section);
+    going.wanted = id == null || !going.wanted ? null : [...going.wanted, id];
+    return (going.next ??= going.now
+      .catch(() => undefined)
+      .then(() => {
+        if (!going.wanted?.every((m) => this.store.has(section, m))) return this.pullNow(hub, section);
+        if (this.pulls.get(key) === going) this.pulls.delete(key);
+      }));
+  }
+
+  private pullNow(hub: Hub, section: string, voices = false): Promise<void> {
+    const key = `${hub.base} ${section}`;
+    const entry = { now: this.fetchPast(hub, section, voices), next: null as Promise<void> | null, wanted: [] as number[] | null };
+    this.pulls.set(key, entry);
+    const over = () => void (this.pulls.get(key) === entry && !entry.next && this.pulls.delete(key));
+    entry.now.then(over, over);
+    return entry.now;
+  }
+
+  private wants(hub: Hub, section: string, id: unknown): Promise<void> {
+    if (typeof id !== "number") return this.pull(hub, section);
+    return this.store.has(section, id) ? Promise.resolve() : this.pull(hub, section, id);
+  }
+
   /** Fetches a section past its cursor; the first pull takes the newest page. */
-  private async pull(hub: Hub, section: string) {
+  private async fetchPast(hub: Hub, section: string, voices: boolean): Promise<void> {
     const held = this.store.cursor(section);
     const first = held == null;
-    const unvoiced = this.unvoiced(section);
+    const unvoiced = voices ? this.unvoiced(section) : null;
     let cursor = held != null && unvoiced != null ? Math.min(held, unvoiced - 1) : held;
     let fresh = false;
     for (let page = 0; page < 10; page++) {
       const batch = await hub.messages(section, cursor == null ? { limit: 200 } : { after: cursor, limit: 200 });
       if (!batch.length) break;
-      const before = new Set(this.store.messages(section).map((m) => m.id));
+      if (batch.some((m) => m.role === "assistant" && !this.store.has(section, m.id))) fresh = true;
       this.store.addMessages(section, batch);
       for (const [id, p] of this.posts) if (!this.store.outbox.some((l) => l.clientId === id)) p.taken();
-      if (batch.some((m) => m.role === "assistant" && !before.has(m.id))) fresh = true;
       cursor = Math.max(...batch.map((m) => m.id));
       this.store.setCursor(section, Math.max(cursor, held ?? 0));
       if (batch.length < 200) break;
@@ -1689,8 +1763,7 @@ export class Engine {
     const answered = this.chat(hub, post).then(
       async (reply): Promise<"taken"> => {
         // What the hub already sent of this turn knows more than the line does, such as when it came.
-        const held = new Set(this.store.messages(line.section).map((m) => m.id));
-        if (!post.gone) this.store.addMessages(line.section, turnMessages(post.line, reply).filter((m) => !held.has(m.id)));
+        if (!post.gone) this.store.addMessages(line.section, turnMessages(post.line, reply).filter((m) => !this.store.has(line.section, m.id)));
         await this.store.drop(id);
         this.settle(post, "taken");
         if (!post.gone) {
@@ -1905,14 +1978,26 @@ export class Engine {
     const controller = new AbortController();
     const stream = { controller, base: hub.base, watchdog: null as ReturnType<typeof setTimeout> | null };
     this.stream = stream;
+    this.readTurns(hub);
     // A connection that went quiet without closing, like a phone that changed networks, is
     // only noticed by the keepalives stopping.
+    let heard = Date.now();
     const alive = () => {
+      const now = Date.now();
+      if (now - this.ticked > FROZEN_MS && this.stream === stream) {
+        this.fallBehind();
+        this.kick();
+      }
+      this.ticked = now;
+      if (now - heard > HEARD_MS && this.stream === stream) {
+        heard = now;
+        this.set({ hubWatch: reached(this.state.hubWatch, now) });
+      }
       if (stream.watchdog) clearTimeout(stream.watchdog);
       stream.watchdog = setTimeout(() => controller.abort(), this.o.pingS * 2500);
     };
     hub
-      .events((event) => this.onEvent(hub, event), { ping: this.o.pingS, signal: controller.signal, alive })
+      .events((event) => this.onEvent(hub, event), { ping: this.o.pingS, text: true, signal: controller.signal, alive })
       .catch(() => undefined)
       .finally(() => {
         if (stream.watchdog) clearTimeout(stream.watchdog);
@@ -1924,6 +2009,65 @@ export class Engine {
         this.forgetLive();
         if (!this.stopped && this.foreground) setTimeout(() => this.kick(), this.o.streamRetryMs);
       });
+  }
+
+  private readTurns(hub: Hub) {
+    if (this.readingTurns) return;
+    this.readingTurns = true;
+    const asked = Date.now() / 1000;
+    void hub
+      .turns()
+      .then((live) => this.hub?.base !== hub.base || !this.stream || this.written.load(live, asked), () => true)
+      .then((whole) => {
+        this.readingTurns = false;
+        this.followWords();
+        if (!whole) this.readTurns(hub);
+      });
+  }
+
+  private followWords() {
+    const now = new Map<string, string>();
+    for (const t of this.written.list()) {
+      if (!this.newestAt.has(t.id)) this.newestAt.set(t.id, t.message ?? this.newest(t.section));
+      if (this.written.text(t.id)) now.set(t.id, t.section);
+      if (t.state === "done" && !this.handovers.has(t.id)) this.handovers.set(t.id, setTimeout(() => this.letGoOfWords(t.id), this.o.handoverMs));
+    }
+    for (const id of this.newestAt.keys()) if (!this.written.one(id)) this.forgetTurn(id);
+    const was = this.wordy;
+    this.wordy = now;
+    const changed = new Set([...now].filter(([id]) => !was.has(id)).concat([...was].filter(([id]) => !now.has(id))).map(([, section]) => section));
+    for (const section of changed) this.show(section);
+  }
+
+  private letGoOfWords(id: string) {
+    const turn = this.written.one(id);
+    if (turn) this.written.settle(turn);
+    this.forgetTurn(id);
+    this.followWords();
+  }
+
+  private forgetTurn(id: string) {
+    clearTimeout(this.handovers.get(id));
+    this.handovers.delete(id);
+    this.newestAt.delete(id);
+  }
+
+  private handOver(section: string): LiveReply[] {
+    return this.written.list().filter((t) => {
+      if (t.section !== section || !this.written.text(t.id)) return false;
+      const from = this.newestAt.get(t.id) ?? Infinity;
+      const m = this.store.messages(section).findLast((x) => x.role === "assistant" && (x.id === t.reply || (x.id > from && t.clientId != null && String(x.meta?.client_id) === t.clientId)));
+      if (m) this.replyKeys.set(m.id, `t${t.id}`);
+      return m != null;
+    });
+  }
+
+  private settleWords(turns: LiveReply[]) {
+    for (const t of turns) {
+      this.wordy.delete(t.id);
+      this.forgetTurn(t.id);
+      this.written.settle(t);
+    }
   }
 
   private stopStream(forget = true) {
@@ -1980,9 +2124,14 @@ export class Engine {
 
   private onEvent(hub: Hub, event: HubEvent) {
     const section = typeof (event as { section?: unknown }).section === "string" ? ((event as { section: string }).section) : null;
+    if (event.kind === "turn" || event.kind === "turn_text") {
+      if (!this.written.apply(event, Date.now() / 1000)) this.readTurns(hub);
+      this.followWords();
+    }
+    if (event.kind === "question" || event.kind === "task" || event.kind === "needs" || event.kind === "busy") this.denTick += 1;
     switch (event.kind) {
       case "message":
-        if (section) void this.pull(hub, section).catch(() => undefined);
+        if (section) void this.wants(hub, section, (event as { id?: unknown }).id).catch(() => undefined);
         break;
       case "voiced": {
         // The desk says which voice spoke a reply after the reply itself is stored.
@@ -2020,8 +2169,10 @@ export class Engine {
             tool: typeof e.tool === "string" ? e.tool : (was?.tool ?? ""),
           });
         } else {
-          this.setTurn(section, null);
-          void this.pull(hub, section)
+          const other = this.written.list().find((t) => t.section === section && t.state !== "done");
+          const last = other?.steps.at(-1);
+          this.setTurn(section, other ? { state: last ? "doing" : "thinking", step: last?.step ?? "", tool: last?.tool ?? "" } : null);
+          void this.wants(hub, section, (event as { id?: unknown }).id)
             .then(() => this.askHanded(hub))
             .catch(() => undefined);
         }
@@ -2115,18 +2266,23 @@ export class Engine {
       this.takeIn(id);
       conversations[id] = this.lines(id);
     }
+    const over = [...ids].flatMap((id) => this.handOver(id));
+    if (over.length) for (const id of new Set(over.map((t) => t.section))) conversations[id] = this.lines(id, over);
     this.set({ conversations, unread: this.unread() });
+    this.settleWords(over);
     for (const id of ids) this.see(id);
   }
 
   private show(section: string) {
     this.takeIn(section);
-    this.set({ conversations: { ...this.state.conversations, [section]: this.lines(section) }, unread: this.unread() });
+    const over = this.handOver(section);
+    this.set({ conversations: { ...this.state.conversations, [section]: this.lines(section, over) }, unread: this.unread() });
+    this.settleWords(over);
     this.see(section);
   }
 
   /** A section's messages, minus the ones a later edit replaced, then his lines still waiting. */
-  private lines(section: string): Shown[] {
+  private lines(section: string, over: LiveReply[] = []): Shown[] {
     const out: Shown[] = [];
     for (const m of this.store.messages(section)) {
       const meta = m.meta ?? null;
@@ -2140,7 +2296,10 @@ export class Engine {
         this.live.delete(clientId!);
         this.wasLive.add(clientId!);
       }
-      out.push({ key: his && this.wasLive.has(clientId) ? `w${clientId}` : his && this.mine.has(clientId) ? `o${clientId}` : `m${m.id}`, id: m.id, role: m.role, text: m.text, ts: m.ts, meta, persona, state: "sent", clientId, error: null, expressive: m.expressive ?? null, voice: m.voice ?? null });
+      const key = his && this.wasLive.has(clientId) ? `w${clientId}` : his && this.mine.has(clientId) ? `o${clientId}` : (this.replyKeys.get(m.id) ?? `m${m.id}`);
+      let row = this.rows.get(m);
+      if (row?.key !== key) this.rows.set(m, (row = { key, id: m.id, role: m.role, text: m.text, ts: m.ts, meta, persona, state: "sent", clientId, error: null, expressive: m.expressive ?? null, voice: m.voice ?? null }));
+      out.push(row!);
     }
     for (const l of this.store.outbox) {
       if (l.section !== section) continue;
@@ -2152,6 +2311,10 @@ export class Engine {
       if (w.section !== section) continue;
       out.push({ key: `w${w.id}`, id: null, role: "user", text: w.text, ts: w.since, meta: null, persona: w.persona || null, state: "live", clientId: w.id, error: null });
     }
+    for (const t of this.written.list()) {
+      if (t.section !== section || !this.written.text(t.id) || over.includes(t)) continue;
+      out.push({ key: `t${t.id}`, id: null, role: "assistant", text: "", ts: t.since, meta: null, persona: t.persona ?? null, state: "live", clientId: null, error: null, turn: t.id });
+    }
     return out;
   }
 
@@ -2160,6 +2323,7 @@ export class Engine {
     this.saveTimer = setTimeout(() => {
       this.saveTimer = null;
       void this.store.save().catch(() => undefined);
+      void this.rooms.save().catch(() => undefined);
     }, 400);
   }
 }

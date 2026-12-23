@@ -652,7 +652,7 @@ describe("the event stream", () => {
     const hub = fakeHub();
     const e = engine([hub.base]);
     await e.start();
-    await until(() => hub.streaming === 1);
+    await until(() => e.state.link === "online" && hub.streaming === 1);
     hub.push({ kind: "busy", turns: [{ id: 1, conv: "telegram", origin: "telegram", since: 1, words: "thinking", step: "" }], at: 1 });
     await until(() => doing(e.state) === "thinking");
     hub.push({ kind: "busy", turns: [], at: 2 });
@@ -663,7 +663,7 @@ describe("the event stream", () => {
     const hub = fakeHub();
     const e = engine([hub.base]);
     await e.start();
-    await until(() => hub.streaming === 1);
+    await until(() => e.state.link === "online" && hub.streaming === 1);
     hub.push({ kind: "turn", section: MAIN, state: "thinking" });
     hub.push({ kind: "busy", turns: [{ id: 1, conv: "main", origin: "voice", since: 1, words: "thinking", step: "" }], at: 1 });
     await until(() => doing(e.state) === "thinking");
@@ -690,7 +690,7 @@ describe("the event stream", () => {
     hub.questions = [question("q00000001")];
     const e = engine([hub.base]);
     await e.start();
-    await until(() => hub.streaming === 1);
+    await until(() => e.state.link === "online" && hub.streaming === 1);
     expect(needsYou(e.state)).toBe(1);
     hub.tasks = [task("task-1", "waiting")];
     hub.push({ kind: "task", change: "updated", task: hub.tasks[0] });
@@ -729,7 +729,7 @@ describe("the event stream", () => {
     const disk = memoryDisk();
     const first = engine([hub.base], { disk });
     await first.start();
-    await until(() => hub.streaming === 1);
+    await until(() => first.state.link === "online" && hub.streaming === 1);
     expect(needsYou(first.state)).toBe(2);
     hub.push({ kind: "task", change: "done", task: Object.assign(hub.tasks[0], { state: "done" }) });
     await until(() => needsYou(first.state) === 1);

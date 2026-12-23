@@ -10,10 +10,8 @@ import { phone } from "../modules/diablo-phone";
 import { useAsks } from "../src/answers";
 import { doing } from "../src/engine/derive";
 import { MAIN } from "../src/engine/engine";
-import { cause } from "../src/engine/hubload";
 import { useSplit } from "../src/layout";
 import { liveLine } from "../src/live";
-import { mood } from "../src/mood";
 import { useChosenPersona } from "../src/persona";
 import { BarButton, Face, WorkLine } from "../src/MoodBlock";
 import { assistIntro, bedtimeIntro, callsIntro, healthIntro, mealsIntro, tripIntro, welcome } from "../src/platform";
@@ -28,7 +26,8 @@ import { Overview, useAssistLeft } from "../src/ui/Overview";
 import { TalkPane } from "../src/ui/TalkPane";
 import { offered, UpdateOffer, WhatChanged } from "../src/ui/Update";
 import { engine, useEngine } from "../src/useEngine";
-import { useDraft } from "../src/useDraft";
+import { useMood } from "../src/useMood";
+import { useTyping } from "../src/useDraft";
 import { useNow } from "../src/useNow";
 import { useUpdate } from "../src/useUpdate";
 import { useWhatChanged } from "../src/useWhatChanged";
@@ -52,14 +51,13 @@ let mealsOpened = false;
 function Top({ onMenu }: { onMenu: () => void }) {
   const insets = useSafeAreaInsets();
   const reduce = useReducedMotion();
-  const s = useEngine((x) => x);
+  const s = useEngine(({ busy, link, turns }) => ({ busy, link, turns }));
   const asks = useAsks();
   const who = useChosenPersona();
-  const typed = useDraft(MAIN).text;
+  const typing = useTyping(MAIN);
   const working = s.busy.length > 0 || Object.keys(s.turns).length > 0;
   const now = useNow(working);
-  const state = doing(s, typed.length > 0);
-  const m = mood(state, asks.length, s.link, cause(s.hubWatch, Date.now()));
+  const m = useMood(typing);
   const live = liveLine(s.busy, s.turns, now);
   const [width, setWidth] = useState(0);
   // Starting, nothing is known yet: no line rather than a guess in the attention colour.
@@ -104,7 +102,7 @@ function Top({ onMenu }: { onMenu: () => void }) {
 
 /** What waits above the field: an update or what the last one changed, Claude's sign-in, a pairing to confirm, and how many asks need you. */
 function Notices() {
-  const s = useEngine((x) => x);
+  const s = useEngine(({ claude, link, pairing }) => ({ claude, link, pairing }));
   const asks = useAsks();
   const update = useUpdate();
   const changed = useWhatChanged();

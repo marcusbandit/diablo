@@ -1,6 +1,7 @@
 import { useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 
+import type { Block } from "./engine/wire";
 import type { Glance } from "./glance";
 import { readGroceries } from "./groceries";
 import { readUsage } from "./usage";
@@ -11,6 +12,19 @@ const EVERY_MS = 5 * 60_000;
 
 /** The last answers, so the den comes back with its panels drawn instead of empty. */
 let kept: Glance = { reminders: null, groceries: null, trip: null, usage: null };
+let recalled = false;
+
+function recall(): Glance {
+  if (recalled) return kept;
+  recalled = true;
+  kept = {
+    reminders: kept.reminders ?? (engine.rooms.get("reminders") as Glance["reminders"]),
+    groceries: kept.groceries ?? readGroceries(engine.rooms.get("panel:groceries") as Block[] | null),
+    trip: kept.trip ?? (engine.rooms.get("trip") as { trip: Glance["trip"] } | null)?.trip ?? null,
+    usage: kept.usage ?? readUsage(engine.rooms.get("usage:1")),
+  };
+  return kept;
+}
 
 /**
  * The den's panels: reminders, the grocery list, the next trip and today's usage, read from the hub whenever
@@ -22,6 +36,7 @@ export function useGlance(): Glance {
   const online = useEngine((s) => s.link === "online");
   const reminderTick = useEngine((s) => s.panelTick.reminders ?? 0);
   const groceryTick = useEngine((s) => s.panelTick.groceries ?? 0);
+  useEffect(() => engine.rooms.whenOpen(() => setGlance(recall())), []);
   const [focused, setFocused] = useState(false);
 
   const put = useCallback((part: Partial<Glance>) => {

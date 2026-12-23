@@ -6,9 +6,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { phone } from "../../modules/diablo-phone";
 import { search, type AppRow } from "../../src/hooks";
-import { useAsks } from "../../src/answers";
-import { doing } from "../../src/engine/derive";
-import { mood } from "../../src/mood";
 import { MoodBlock } from "../../src/MoodBlock";
 import { S } from "../../src/strings";
 import { color, font, radius, space, state, type } from "../../src/tokens";
@@ -16,8 +13,8 @@ import { AppIcon } from "../../src/ui/AppIcon";
 import { Chevron } from "../../src/ui/Icon";
 import { audits, useAudit } from "../../src/useAudit";
 import { useEngine } from "../../src/useEngine";
+import { useMood } from "../../src/useMood";
 import { hookNames, useHookNames } from "../../src/useHookNames";
-import { cause } from "../../src/engine/hubload";
 
 const back = () => (router.canGoBack() ? router.back() : router.replace("/settings/app"));
 
@@ -60,9 +57,7 @@ export default function Hooks() {
   const insets = useSafeAreaInsets();
   const { run } = useLocalSearchParams<{ run?: string }>();
   const a = useAudit();
-  const s = useEngine((x) => x);
-  const asks = useAsks();
-  const m = mood(doing(s, false), asks.length, s.link, cause(s.hubWatch, Date.now()));
+  const m = useMood();
   const [query, setQuery] = useState("");
   const deferred = useDeferredValue(query);
   const names = useHookNames();

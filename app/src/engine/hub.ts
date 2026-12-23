@@ -1,4 +1,4 @@
-import type { WebTouch, WebView, AppRelease, ApprovalRule, CameraStatus, ClaudeAuth, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, LoadSnapshot, MemoryExport, MemoryFact, MemoryPage, Message, Need, Paired, Question, Reason, Reminder, Resolved, Section, StandbyStatus, Talk, TalkEntry, Task, Trip, WhoAmI } from "./wire";
+import type { WebTouch, WebView, AppRelease, ApprovalRule, CameraStatus, ClaudeAuth, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, LiveTurn, LoadSnapshot, MemoryExport, MemoryFact, MemoryPage, Message, Need, Paired, Question, Reason, Reminder, Resolved, Section, StandbyStatus, Talk, TalkEntry, Task, Trip, WhoAmI } from "./wire";
 import type { Persona } from "../persona";
 import type { Spoken } from "../practiceVoice.types";
 
@@ -384,6 +384,15 @@ export class Hub {
     return this.call("GET", "/v1/load", undefined, { timeoutMs: 5000 });
   }
 
+  async turns(): Promise<LiveTurn[]> {
+    try {
+      return (await this.call<{ turns?: LiveTurn[] }>("GET", "/v1/turns")).turns ?? [];
+    } catch (error) {
+      if (error instanceof HubError && error.status === 404) return [];
+      throw error;
+    }
+  }
+
   async busy(): Promise<BusyTurn[]> {
     return (await this.call<{ turns?: BusyTurn[] }>("GET", "/v1/busy")).turns ?? [];
   }
@@ -500,8 +509,9 @@ export class Hub {
    * Holds the event stream open until `signal` aborts or the hub closes it, calling `onEvent`
    * per event. Resolves when it ends and rejects on an HTTP error; the caller reconnects.
    */
-  async events(onEvent: (event: HubEvent) => void, opts: { ping?: number; signal?: AbortSignal; alive?: () => void } = {}): Promise<void> {
-    const response = await this.fetchFn(`${this.base}/v1/events${opts.ping ? `?ping=${opts.ping}` : ""}`, {
+  async events(onEvent: (event: HubEvent) => void, opts: { ping?: number; text?: boolean; signal?: AbortSignal; alive?: () => void } = {}): Promise<void> {
+    const query = [opts.ping ? `ping=${opts.ping}` : "", opts.text ? "text=1" : ""].filter(Boolean).join("&");
+    const response = await this.fetchFn(`${this.base}/v1/events${query ? `?${query}` : ""}`, {
       headers: this.headers(true),
       signal: opts.signal,
     });

@@ -6,16 +6,15 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAsks } from "../src/answers";
 import { fromQuestion, settledLine } from "../src/asks";
-import { doing } from "../src/engine/derive";
 import type { Question, Task } from "../src/engine/wire";
-import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { S } from "../src/strings";
 import { stack } from "../src/tasks";
 import { color, font, space, type } from "../src/tokens";
 import { AskRow } from "../src/ui/Ask";
 import { engine, useEngine } from "../src/useEngine";
-import { cause } from "../src/engine/hubload";
+import { useDoing, useMood } from "../src/useMood";
+import { useRoom } from "../src/useRoom";
 
 type Tab = "open" | "done";
 
@@ -55,16 +54,16 @@ function Settled({ kind, question, end }: { kind: string; question: string; end:
 export default function NeedsYou() {
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState<Tab>("open");
-  const [settled, setSettled] = useState<Question[] | null>(null);
-  const s = useEngine((x) => x);
+  const [settled, setSettled] = useRoom<Question[]>("settled", (raw: Question[]) => raw);
+  const s = useEngine(({ link, questions, tasks }) => ({ link, questions, tasks }));
   const asks = useAsks();
-  const state = doing(s, false);
-  const m = mood(state, asks.length, s.link, cause(s.hubWatch, Date.now()));
+  const state = useDoing();
+  const m = useMood();
   const finished = useMemo<Task[]>(() => stack(s.tasks, Date.now() / 1000).finished, [s.tasks]);
 
   useEffect(() => {
     if (tab !== "done") return;
-    void engine.settled().then(setSettled);
+    void engine.settled().then((got) => got && setSettled(got));
   }, [tab, s.link, s.questions]);
 
   useFocusEffect(

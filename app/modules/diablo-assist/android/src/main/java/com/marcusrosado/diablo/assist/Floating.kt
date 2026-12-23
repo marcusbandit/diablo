@@ -79,6 +79,8 @@ class Floating(context: Context, private val host: Host) : FrameLayout(context) 
     visibility = GONE
   }
 
+  private val grown = Growing(cardText, card)
+
   private val face = OrbView(context, disc = 52f)
   private val orb = FrameLayout(context).apply {
     clipChildren = false
@@ -260,11 +262,10 @@ class Floating(context: Context, private val host: Host) : FrameLayout(context) 
       now.phase == Talk.Phase.LISTENING || now.phase == Talk.Phase.THINKING -> now.heard
       else -> ""
     }
-    cardText.text = if (now.reply.isNotEmpty()) Talk.readable(text) else text
+    if (now.reply.isNotEmpty()) grown.reply(text) else grown.plain(text)
     cardText.setTextColor(if (now.reply.isEmpty()) DIM else INK)
     cardText.typeface = if (now.reply.isEmpty()) medium else regular
     card.visibility = if (text.isEmpty() || docked) GONE else VISIBLE
-    if (now.reply.isNotEmpty() && !docked) card.post { card.scrollTo(0, 0) }
     if (shown != now.phase) {
       shown = now.phase
       face.phase = now.phase

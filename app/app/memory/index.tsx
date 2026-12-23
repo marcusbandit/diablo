@@ -6,19 +6,16 @@ import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useAsks } from "../../src/answers";
-import { doing } from "../../src/engine/derive";
 import type { MemoryFact, MemoryGroup, MemoryPage, Stage } from "../../src/engine/wire";
-import { liveLine } from "../../src/live";
 import { ago, OPEN_AT_FIRST, sections, when } from "../../src/memory";
-import { mood } from "../../src/mood";
-import { MoodBlock } from "../../src/MoodBlock";
+import { LiveBlock } from "../../src/ui/LiveBlock";
 import { shareText } from "../../src/platform";
 import { S } from "../../src/strings";
 import { color, font, radius, space, type } from "../../src/tokens";
 import { engine, useEngine } from "../../src/useEngine";
+import { useMood } from "../../src/useMood";
+import { useRoom } from "../../src/useRoom";
 import { useNow } from "../../src/useNow";
-import { cause } from "../../src/engine/hubload";
 
 const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 const SEARCH_WAIT_MS = 250;
@@ -62,14 +59,11 @@ function Header({ g, open, onPress, first }: { g: MemoryGroup; open: boolean; on
  */
 export default function Memory() {
   const insets = useSafeAreaInsets();
-  const s = useEngine((x) => x);
-  const asks = useAsks();
-  const working = s.busy.length > 0 || Object.keys(s.turns).length > 0;
-  const now = useNow(working);
-  const state = doing(s, false);
-  const m = mood(state, asks.length, s.link, cause(s.hubWatch, Date.now()));
+  const s = useEngine(({ link, memoryTick }) => ({ link, memoryTick }));
+  const now = useNow(true, 60_000);
+  const m = useMood();
   const [q, setQ] = useState("");
-  const [page, setPage] = useState<MemoryPage | null>(engine.memoryShown);
+  const [page, setPage] = useRoom<MemoryPage>("memory", (raw: MemoryPage) => raw);
   const [missing, setMissing] = useState(false);
   const [open, setOpen] = useState(OPEN_AT_FIRST);
   const [sharing, setSharing] = useState(false);
@@ -81,7 +75,7 @@ export default function Memory() {
       void engine.memory(term).then((p) => {
         if (!live) return;
         if (p) setPage(p);
-        setMissing(!p);
+        setMissing(!p && engine.getState().link !== "starting");
       });
     }, term ? SEARCH_WAIT_MS : 0);
     return () => {
@@ -124,9 +118,8 @@ export default function Memory() {
   return (
     <Animated.View style={[{ flex: 1, backgroundColor: color.bg }, lift]}>
       <StatusBar style={m.fill === color.attention ? "dark" : "light"} />
-      <MoodBlock
-        mood={{ ...m, headline: S.memory.title }}
-        label={liveLine(s.busy, s.turns, now) ?? S.state[state]}
+      <LiveBlock
+        headline={S.memory.title}
         height={118}
         inset={insets.top}
         onBack={back}
