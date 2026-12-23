@@ -24,6 +24,7 @@ internal class Hearing(
   private var opus: OpusIn? = null
   private val upload = Upload { at, data, read -> HubLink.piece(wire, name, kind ?: PCM, at, data, read, question) }
 
+  private var closed = false
   @Volatile private var here = false
   @Volatile private var pushing = false
   @Volatile private var shortMs: Int? = null
@@ -37,6 +38,10 @@ internal class Hearing(
     go {
       val made = if (question == null) OpusIn.open(upload::add) else null
       synchronized(this) {
+        if (closed) {
+          made?.finish(0)
+          return@go
+        }
         opus = made
         kind = if (made != null) OPUS else PCM
         before.forEach(::put)
@@ -105,7 +110,9 @@ internal class Hearing(
     return HubLink.transcribe(wire, clip, question)
   }
 
+  @Synchronized
   fun close() {
+    closed = true
     opus?.finish(0)
   }
 
