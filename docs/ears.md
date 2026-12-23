@@ -897,14 +897,20 @@ that stand in the line he is saying are his own line heard back and count as not
 Whose voice it is: resemblyzer, which the wake check uses, needs over a second. This is CAM++ from 3D-Speaker (30 MB, ONNX, one
 thread, about 50 ms a look), against a print made on the box from the owner's dictations. `deploy/talkover-install.sh` fetches the
 one and makes the other. It is given the speech alone, with the silences cut out: the quiet round a word makes any voice less
-its own. At a bar that 0.3% of strangers' short words clear, 66% of the owner's do that way, and 49% with the silences in. The shorter the talk, the
-lower the bar for the owner and the harder it is to be called somebody else (`BARS`). After 1.1 s of speech 97% of 232 clips of the owner
-are over the bar and none of 559 of 40 strangers.
+its own. At a bar that 0.3% of strangers' short words clear, 66% of the owner's do that way, and 49% with the silences in. The more he
+says the higher he comes out, and a voice much like his hardly does, so the bar rises from 0.40 to 0.50 in the first second and a half
+(`BARS`). Heard through the whole path, canceller and all, 88% of the owner's clips get over it in the first dip, 76% with music in the
+room and 56% said quietly. Of 146 public speakers one scene in 293 did. A voice closer than theirs, a brother's say, may still pass.
+
+Two people can talk in one dip: a "yeah" of his and somebody's answer, or their question and his "yeah". The two together sound enough
+like him, so a dip is cut at every pause of 0.2 s, and longer talk into pieces of 0.8 s (`PIECE_S`), and each is judged by itself too. The
+last piece has to sound like him, and what counts begins at the first pause after the last piece that does not. So somebody else's words
+are not judged together with his, but for a few tenths of a second when there is no pause at all between the two.
 
 One word on its own is the hard case. A stop and nothing else, with a pause after it, so needs only 0.28 (`STOP_BAR`), which 66% of
 181 short words of the owner clear and 0.3% of 1036 "stop", "no" and the like from strangers. One that did not is remembered for 6 s:
-said again, the two are judged together, and at half a second of speech 72% clear it, from 0.65 s on 88%. A line he begins in two goes
-the same way: what a dip could not decide counts with what comes next.
+said again, the two are judged together, and at half a second of speech 72% clear it, from 0.65 s on 88%. Only a bare stop is
+remembered like that. Somebody else's "no" within those 6 s can then be the second one, after a "stop" the owner did say.
 
 - **After a reply** the window stays open past its 4 s, up to 2.6 s more, while he is talking, and a small pause does not close it.
 - **On its guard.** Once somebody else goes on talking although he went quiet, or two dips came to nothing, he keeps talking until a
@@ -924,8 +930,54 @@ the same way: what a dip could not decide counts with what comes next.
   one of these begins just after he went quiet, he goes on.
 - Nothing of it leaves the box: the words come from the local Whisper, never from the hub's cloud fallback.
 
-`ears.talk_over` 1 turns it on (0, the default, leaves it to the name), and `ears.barge` 0 turns both off. Without the model or
-the print, or with `talkover = false` under `[modules]`, the name is what stops him.
+`ears.talk_over` 1 turns it on (Interrupt him just by talking in Settings; 0, the default, leaves it to the name), and `ears.barge` 0
+turns both off. Without the model or the print, or with `talkover = false` under `[modules]`, the name is what stops him.
+
+### How well it works
+
+It is off because it does not catch enough yet. The bar was nine of ten cut-ins for every kind and no false stop in ten hours.
+**No kind reached nine of ten, and the first three here are far below it.** Over all of them 423 of 535 were caught, 79%.
+
+| The owner talks over him | Stopped | Stopped too late |
+|---|---|---|
+| Music in the room from something other than the computer | 25 of 45 (56%) | 8 |
+| Somebody else talking in the room | 29 of 45 (64%) | 7 |
+| The owner's voice at about a sixth of its loudness | 30 of 44 (68%) | 3 |
+| Just after a reply, recordings of all ages | 48 of 59 (81%) | 0 |
+| On his guard, as after a video in the room | 37 of 45 (82%) | 3 |
+| Just after a reply, recordings of the last three weeks | 50 of 60 (83%) | 1 |
+| Noises in the room | 38 of 45 (84%) | 1 |
+| Over a reply, recordings of all ages | 50 of 59 (85%) | 4 |
+| Over a reply, recordings of the last three weeks | 76 of 88 (86%) | 3 |
+| Music from the computer | 40 of 45 (89%) | 1 |
+
+A single "stop" and nothing else works about two times in three: 54 of 77 (70%) at the first try and 70 of 77 (91%) when said again
+within 6 s, with 27 public speakers in the owner's place (#1095). The name stops him either way.
+
+What must not stop him:
+
+| | Stopped |
+|---|---|
+| 11.3 hours of other sound over his replies, about an hour each: people talking, music with people talking, singing in the room, music in the room, a video and music from the computer, single words such as "stop" from strangers, coughing, typing, noises in the room and his own voice alone | 0 times |
+| The owner's "yeah" and somebody else's words, in either order, 111 of them less than 0.16 s apart | 0 of 153 |
+| "Mm", "yeah" and the like from the owner | 0 of 8 |
+
+Going quiet for nothing is not rare: about 130 times an hour in all that sound, half a second each, and about 50 times an hour of talk with
+only his own voice in the room.
+
+Measured on 2026-12-22 on the desk box: the owner's kept dictations said over his replies in simulated rooms, through the real
+playback, canceller, noise filter and watch. A cut-in counts when he stops within 4 s. He goes quiet 0.36 s after the first word
+(0.62 s in nine of ten) and has stopped for good after 1.8 s (2.6 s). Of the first three words 1154 of 1268 are kept, so the canceller
+does not swallow them. The box was busy, with a load of 9 to 17, but the bench keeps its own clock.
+
+Before somebody else's words were kept apart from the owner's it caught 9 of 10 in most kinds, and stopped for the wrong voice. What
+is missing is a voice check that knows the owner better: under music, beside another voice and when quiet the owner's score comes out
+between 0.36 and 0.44, where the closest strangers are. Two models judging together got 9% more of quiet speech over the bar and
+nothing more under music (#1096).
+
+Limits the bench does not show: the owner talking to somebody else in the room while he speaks stops him, since it is the owner's voice
+with real words in it, words said just between two parts of one answer can be lost, and of a line said in two only the second half is
+sent when the first was too little to tell his voice by.
 
 ## Other sound goes quiet while he talks
 
