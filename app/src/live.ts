@@ -120,12 +120,14 @@ export type ReceiptLine = { key: string; role: string; state: string; ts: number
 
 /**
  * The line that gets "Got it, after this step.": his newest line, once the hub has it and
- * while a turn that started before it still runs. A line that started its own turn gets none.
+ * while a turn that started before it still runs, whatever that turn has written so far. A line
+ * that started its own turn gets none.
  */
 export function receiptFor(lines: ReceiptLine[], since: number | null): string | null {
   if (since == null) return null;
   for (let i = lines.length - 1; i >= 0; i--) {
     const l = lines[i];
+    if (l.role === "assistant" && l.state === "live") continue;
     if (l.role === "assistant") return null;
     if (l.role === "user" && l.state === "sent") return l.ts > since + 0.5 ? l.key : null;
   }
