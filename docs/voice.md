@@ -39,6 +39,31 @@ rest with a 429 and names no time to come back, and each refused piece went to t
 - A line made ahead is made in the voice in front or not at all, and it is only used in a reply that is in
   that voice. What another voice said is never kept as the chosen one (voice/spoken.py).
 
+## Speech for the phone
+
+`POST /v1/speech/stream` answers a line while it is still being made (hub/speechframes.py, hub/tts.py `stream`,
+hub/oggopus.py). Fish is asked for Opus at 32 kbit/s and its packets go on as they come; any other voice is turned into Opus
+by ffmpeg as a whole. The body is frames, each a letter, its length in two bytes (big endian) and that many bytes:
+
+| Frame | Holds |
+| --- | --- |
+| `h` | once, first: `{"codec": "opus" or "pcm", "rate", "skip"}`, where `skip` is the samples to leave out at the start |
+| `s` | one 20 ms Opus packet, or a piece of 16 bit mono samples |
+| `f` | once, when they are known: `[[share, feeling]]`, for the face |
+| `e` | the line is whole; a stream that stops without it broke off |
+
+The phone (app/modules/diablo-assist) reads the reply as it is written, `POST /v1/chat` with `stream`: each `say` is shown at
+once and asked for at once, with one more line being fetched while one plays (Lines.kt). Short sentences go together, up to
+300 characters. One AudioTrack plays the whole reply (Speaker.kt). Reel.kt cuts the silence before the first sound and after
+the last of every line, leaves 160 ms between two, and so the microphone opens again when he is really quiet. A hub
+without the endpoint is asked for the wav of `POST /v1/speech`.
+
+On 2026-12-23 on the hub's own box, with made-up lines and Fish: the first playable sound after 0.13 to 0.18 s, the whole of a
+4.7 s line after 0.63 to 0.79 s, 25 KB where the wav took 220 KB or more.
+
+The phone keeps on its own whether replies are said there (`assist.talk.setTalkAloud`, on by default). When it is off nothing asks for speech
+and nothing takes the sound from other apps. Practice clips he taps still play.
+
 ## Clips at the desk never sit under a reply
 
 A sound Diablo plays on the desk, such as a voice sample, is his own, and he never talks over it

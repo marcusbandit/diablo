@@ -12,7 +12,7 @@ Every path that turns Diablo's audio into words, and where its model runs.
 | Ears on a box without a GPU, `stt_via = "hub"` in its config.toml | the hub, `POST /v1/stt`, which uses hub/stt.py below | diablo-stt on the desktop box, or Groq when it is not up |
 | Wake word (voice/wake.py) | in process on the desktop box | openWakeWord features and diablo.onnx, no transcript |
 | Telegram voice notes (hub/parts/telegram/bot.py, hub/stt.py) | diablo-stt on the desktop box, Groq when it is not up | large-v3-turbo int8_float16, or Groq whisper-large-v3-turbo |
-| Phone assistant (bubble and overlay, app/modules/diablo-assist Talk.kt) | records until 4.5 s of real quiet, a tap, or 8 minutes (app/modules/diablo-assist Endpoint.kt), then the hub, `POST /v1/stt` with `X-Stt-For: phone`; Android's on-device recognizer hears the same audio only to show the words live | `transcription.phone.backends`, then the desk's order |
+| Phone assistant (bubble and overlay, app/modules/diablo-assist Talk.kt) | records until 1.2 s of real quiet, 2.2 s when the words leave something open, a tap, or 8 minutes (app/modules/diablo-assist Endpoint.kt). The sound goes to the hub while he speaks ("A line that comes in as he talks" below); Android's on-device recognizer hears the same audio only to show the words live | Whisper on the desk box while he speaks; a line it did not read, `transcription.phone.backends`, then the desk's order |
 | An answer in practice said to the phone (the same, and the practice page) | the hub, while he still talks and again at the end ("An answer said to a phone" below); Google's speech model on the phone, or Android's recognizer, shows the words live in the language the question expects | Whisper on the desk box, Whisper at Groq, then ElevenLabs |
 | Phone and desktop app screens | they send text | none |
 
@@ -222,6 +222,34 @@ The two readings go out side by side, and the whole step, with the readings it a
 from the desk box itself. The old way, 15 clips from 2026-12-13 to 15 by ElevenLabs, took 3.3 s at the median and 14.9 s at
 most, after the pause. The hub logs each answer said to a phone: `practice answer heard by local: words after 1040 ms, reply after 1310 ms, right`, counted from
 the end of his speech. The phone logs the same under DiabloTalk.
+
+## A line that comes in as he talks
+
+A line said to the phone is written down by the time he is done with it (app/modules/diablo-assist, Upload.kt, Hearing.kt,
+Coached.kt; hub/sttlines.py):
+
+- Opening the microphone asks `POST /v1/stt/warm`, which has the desk box's Whisper load its model and names what a line may be
+  sent as. An older hub names nothing, and then the whole clip goes at the end as before.
+- The sound goes up about every half second to `POST /v1/stt/line/{line}`, as 20 ms Opus packets at 24 kbit/s, about a tenth of the
+  wav. A practice answer goes as samples, since its recording is judged for how he said it (docs/pronunciation.md). Each piece
+  says which byte it starts at, so one sent twice changes nothing and a lost one is sent again. A hub without the start of the line,
+  after a restart or on the standby, says `missing` and gets it all.
+- At a pause of 0.3 s the phone asks for a reading of the line so far (0.8 s once he has talked for 20 s). Only Whisper on
+  his own box reads early. When he says nothing after it, that reading is the line, and nothing is sent or read again.
+- What was read also says when he is done, by the rules of voice/endturn.py, ported to Thought.kt: words that leave something
+  open wait 2.2 s, a short complete command ends after `ears.silence_short_s` (kept between 0.5 and 1.2 s), and every other
+  line ends after the 1.2 s it always did. tests/test_phone_endturn.py and ThoughtTest.kt read the same made-up lines,
+  app/modules/diablo-assist/android/src/test/resources/endturn.json, so the two ports cannot drift apart unseen.
+- Without an early reading the last piece asks for one, from `transcription.phone.backends` as before. When the pieces do not add up, the whole
+  clip goes to `POST /v1/stt`.
+
+### The head start
+
+At a pause of 0.35 s, with a reading of everything so far that leaves nothing open, the phone sends the line ahead of his being
+done (Ahead.kt): `POST /v1/chat` with `stream` and `tentative`, only to a hub whose health says `tentative`. Nothing of the
+answer is shown or said until his turn has ended by the ordinary waits and `POST /v1/chat/settle` answered `kept`. When he goes on, the
+line is dropped at once. It is tried twice a line at most, and never in practice, dictation or a line with long pauses. A hub that
+says `gone` gets the line the ordinary way, under the same client id.
 
 ## hub/stt.py
 

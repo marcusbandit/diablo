@@ -97,7 +97,15 @@ A clip that answers a practice question names it in `X-Practice`, the id of the 
 `settled`, the verdict when the words already answer the question, else empty, and `quiet_ms`, how much quiet ends his turn
 after them. `X-Stt-Early: 1` beside it says he may still be talking: only Whisper on his own box is asked, and
 `"early": false` with no text comes back when that is away or the question is gone. `POST /v1/stt/warm` has that Whisper load
-its model for a line that is about to come. docs/stt.md, "An answer said to a phone".
+its model for a line that is about to come and answers `{"ok", "lines", "short_ms"}`: what a line may be sent as while he says
+it (`opus`, `pcm`), and the quiet that ends a short command. docs/stt.md, "An answer said to a phone".
+
+`POST /v1/stt/line/{line}` takes a piece of a line he is still saying; `line` is an id the client makes up. `X-Stt-At` is the
+byte the piece starts at and `X-Stt-Kind` `opus` (20 ms packets of 16 kHz mono, each behind its length in two bytes, big endian) or `pcm`
+(16 kHz mono 16 bit). It answers `{"have"}`, the bytes of the line that are here. With `X-Stt-Read: early` or `last` it
+also answers what `POST /v1/stt` does for the line up to the end of the piece, `early` as with `X-Stt-Early`, and
+`"missing": true` instead when a piece before it never came. Lines live in memory, for three minutes after their last
+piece. docs/stt.md, "A line that comes in as he talks".
 
 `POST /v1/speech {"text", "language", "persona", "expressive", "message"}` with a token answers the reply as `audio/wav`,
 rendered with the voice the desk speaks with for that persona (`tts_provider`, `speech_rate`, and
@@ -110,6 +118,15 @@ provider failing a 502, an empty text a 400 and over 4000 characters a 413. The
 header `X-Face-Feelings` carries what the one who speaks feels through the line, `[[share, feeling], ...]`
 with where in the clip each feeling starts from 0 to 1 (hub/feelings.py), for the drawn face. It is left out when
 it is not known by the time the voice is.
+
+`POST /v1/speech/stream` takes the same body and answers the line while it is being made, as `application/x-diablo-speech` frames
+(docs/voice.md, Speech for the phone). `client_id` names the line it answers, for a sentence said before its reply is stored. A
+failure before the first sound has the status codes above; after it the stream ends without its last frame. A standby hub
+answers it too.
+
+`POST /v1/chat/picture` takes a picture as the raw body with its `Content-Type` and answers `{"ref"}`. `images` of a chat turn
+then takes `{"ref"}` in the place of the bytes, for ten minutes; one that is gone is left out of the turn. The phone sends its screenshot that
+way while he speaks.
 
 `POST /v1/feeling {"text", "persona"}` with a token answers `{"feeling"}`: what a line the owner said stirs in
 the one he said it to, for the face while the answer is worked on, or an empty string when it stirs nothing.
