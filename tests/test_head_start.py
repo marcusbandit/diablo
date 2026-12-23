@@ -192,6 +192,8 @@ class TestKept(Ahead):
         self.assertEqual(self.seen, [])
 
     def test_it_is_sent_what_an_ordinary_turn_would_have_sent(self):
+        settings.set_setting("voice.vibes", "off")
+
         async def run():
             ahead, plain = FakeClaude(), FakeClaude()
             with self.claude(ahead):

@@ -225,7 +225,7 @@ class Start:
         line, text, origin, persona = self.line, self.line.text, self.line.origin, self.persona
         if not (line.plain and line.conv == MAIN):
             raise Halt("more than a plain line")
-        if brains.turn_backend(origin, None) != "claude" or not rolling.enabled() or settings.get(f"handover.{line.conv}"):
+        if brains.turn_backend(origin, None) != "claude" or not rolling.enabled() or brains.handed_over(line.conv):
             raise Halt("not a line for the main session")
         if brains.busy(line.conv) or threads.command(text) or await asyncio.to_thread(awaited, line):
             raise Halt("it may be for something else")

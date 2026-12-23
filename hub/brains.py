@@ -1217,6 +1217,12 @@ def give_back_handover(conv, note):
     settings.set_setting(key, f"{note}\n{newer}" if newer else note)
 
 
+def handed_over(conv):
+    """Whether a note waits for the next turn of this conversation."""
+    key = f"handover.{conv}"
+    return bool(settings.get(key))
+
+
 def take_handover(conv):
     key = f"handover.{conv}"
     note = settings.get(key)
