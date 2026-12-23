@@ -12,6 +12,8 @@ export class Kept {
   private gone = new Set<string>();
   private listeners = new Set<() => void>();
   private wipes = 0;
+  private opened = false;
+  private waiting = new Set<() => void>();
 
   constructor(private readonly disk: Disk) {}
 
@@ -20,7 +22,23 @@ export class Kept {
     return () => void this.listeners.delete(fn);
   };
 
+  whenOpen(fn: () => void): () => void {
+    if (this.opened) fn();
+    else this.waiting.add(fn);
+    return () => void this.waiting.delete(fn);
+  }
+
   async open(): Promise<void> {
+    try {
+      await this.readAll();
+    } finally {
+      this.opened = true;
+      for (const fn of [...this.waiting]) fn();
+      this.waiting.clear();
+    }
+  }
+
+  private async readAll(): Promise<void> {
     const wipes = this.wipes;
     const keys = read<string[]>(await this.disk.read(INDEX)) ?? [];
     const texts = await Promise.all(keys.map((key) => this.disk.read(`kept:${key}`)));

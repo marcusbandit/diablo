@@ -6,18 +6,15 @@ import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useAsks } from "../src/answers";
-import { doing } from "../src/engine/derive";
 import type { Failed } from "../src/engine/engine";
 import { useSplit } from "../src/layout";
-import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { opener } from "../src/opener";
 import { S } from "../src/strings";
 import { color, font, radius, space, tone, type } from "../src/tokens";
 import { Chip } from "../src/ui/Ask";
 import { engine, useEngine } from "../src/useEngine";
-import { cause } from "../src/engine/hubload";
+import { useMood } from "../src/useMood";
 
 const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 
@@ -33,9 +30,8 @@ const say = (f: Failed) => (f.status === 0 ? S.claude.offline : f.status === 409
 export default function ClaudeSignIn() {
   const insets = useSafeAreaInsets();
   const split = useSplit();
-  const s = useEngine((x) => x);
-  const asks = useAsks();
-  const m = mood(doing(s, false), asks.length, s.link, cause(s.hubWatch, Date.now()));
+  const s = useEngine(({ claude, link }) => ({ claude, link }));
+  const m = useMood();
   const auth = s.claude;
   const [step, setStep] = useState<Step>(() => (auth?.signing_in && auth.url ? { at: "code", url: auth.url } : { at: "start" }));
   const [code, setCode] = useState("");

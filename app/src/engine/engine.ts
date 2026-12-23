@@ -749,6 +749,11 @@ export class Engine {
     }
   }
 
+  remember(key: string, value: unknown) {
+    this.rooms.put(key, value);
+    this.saveSoon();
+  }
+
   private async held<T>(key: string, read: (hub: Hub) => Promise<T>): Promise<T | null> {
     const { hub, wipes } = this;
     const value = (hub && (await read(hub).catch(() => null))) ?? null;
@@ -772,7 +777,9 @@ export class Engine {
     const hub = this.hub;
     if (!hub) return undefined;
     try {
-      return await hub.nextTrip();
+      const trip = await hub.nextTrip();
+      this.remember("trip", { trip });
+      return trip;
     } catch (error) {
       return error instanceof HubError && error.status === 404 ? null : undefined;
     }
@@ -826,13 +833,7 @@ export class Engine {
 
   /** Questions that no longer wait, newest first: answered, expired, withdrawn or replaced. Null offline. */
   async settled(): Promise<Question[] | null> {
-    const hub = this.hub;
-    if (!hub) return null;
-    try {
-      return (await hub.questions(["answered", "expired", "cancelled", "superseded"])).filter((q) => !String(q.conv ?? "").startsWith("web-"));
-    } catch {
-      return null;
-    }
+    return this.held("settled", async (hub) => (await hub.questions(["answered", "expired", "cancelled", "superseded"])).filter((q) => !String(q.conv ?? "").startsWith("web-")));
   }
 
   /** His standing approvals, newest first, or null while no hub answers. */
@@ -858,13 +859,14 @@ export class Engine {
   }
 
   /** The last memory page the hub sent with no search, so the page draws at once when opened again. */
-  memoryShown: MemoryPage | null = null;
+  get memoryShown(): MemoryPage | null {
+    return this.rooms.get("memory") as MemoryPage | null;
+  }
 
   /** His memory by stage, searched on the hub. Null while no hub answers. */
   async memory(q = ""): Promise<MemoryPage | null> {
-    const page = (await this.hub?.memory(q).catch(() => null)) ?? null;
-    if (page && !q) this.memoryShown = page;
-    return page;
+    if (!q) return this.held("memory", (hub) => hub.memory(q));
+    return (await this.hub?.memory(q).catch(() => null)) ?? null;
   }
 
   /** One fact with the lines it came from; "gone" when the hub has no such fact, null when it did not answer. */
@@ -1097,14 +1099,12 @@ export class Engine {
 
   /** The practice session as the hub has it, or null while no hub answers. */
   async practice(): Promise<unknown> {
-    if (!this.hub || !this.token) return null;
-    return this.hub.practice().catch(() => null);
+    return this.token ? this.held("practice", (hub) => hub.practice()) : null;
   }
 
   /** His words by colour as the hub has them, or null while no hub answers. */
   async practiceWords(): Promise<unknown> {
-    if (!this.hub || !this.token) return null;
-    return this.hub.practiceWords().catch(() => null);
+    return this.token ? this.held("practice-words", (hub) => hub.practiceWords()) : null;
   }
 
   /** What the coach says to begin, or null when no hub took it. */
@@ -1138,8 +1138,7 @@ export class Engine {
 
   /** The practice settings, or null while no hub answers. */
   async practiceSettings(): Promise<unknown> {
-    if (!this.hub || !this.token) return null;
-    return this.hub.practiceSettings().catch(() => null);
+    return this.token ? this.held("practice-settings", (hub) => hub.practiceSettings()) : null;
   }
 
   /** Changes practice settings; all of them as the hub now has them, or null when no hub took it. */

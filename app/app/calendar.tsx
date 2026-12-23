@@ -5,13 +5,12 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { bar, type Calendar, coming, type Course, type CourseState, dayText, type Entry, planOf, type Plan, readCalendar, type Term, within } from "../src/calendar";
-import { doing, needsYou } from "../src/engine/derive";
-import { cause } from "../src/engine/hubload";
-import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { S } from "../src/strings";
 import { color, font, learned, radius, space, state as hue, tone, type } from "../src/tokens";
 import { engine, useEngine } from "../src/useEngine";
+import { useDoing, useMood } from "../src/useMood";
+import { useRoom } from "../src/useRoom";
 import { useWhere } from "../src/where";
 
 const SECTION = "calendar";
@@ -168,12 +167,12 @@ function Group({ title, side, courses }: { title: string; side?: string; courses
  */
 export default function CalendarRoom() {
   const insets = useSafeAreaInsets();
-  const s = useEngine((x) => x);
-  const now = doing(s, false);
-  const m = mood(now, needsYou(s), s.link, cause(s.hubWatch, Date.now()));
-  const tick = s.panelTick[SECTION] ?? 0;
+  const s = useEngine(({ link }) => ({ link }));
+  const now = useDoing();
+  const m = useMood();
+  const tick = useEngine((x) => x.panelTick[SECTION] ?? 0);
 
-  const [c, setC] = useState<Calendar | null>(null);
+  const [c, setC] = useRoom<Calendar>(`panel:${SECTION}`, readCalendar);
   const [failed, setFailed] = useState(false);
   const [picked, setPicked] = useState(0);
 
@@ -198,7 +197,7 @@ export default function CalendarRoom() {
       <StatusBar style={m.fill === color.attention ? "dark" : "light"} />
       <MoodBlock mood={{ ...m, headline: S.rooms.calendar }} label={S.state[now]} height={118} inset={insets.top} onBack={back} backLabel={S.back} />
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: space(3.5), paddingBottom: space(6) + insets.bottom, gap: space(6), width: "100%", maxWidth: MAX, alignSelf: "center" }}>
-        {failed ? (
+        {failed && s.link !== "starting" ? (
           <Pressable onPress={load} accessibilityRole="button">
             <Text style={{ color: color.attention, fontFamily: font.regular, ...type.body }}>{T.offline}</Text>
           </Pressable>

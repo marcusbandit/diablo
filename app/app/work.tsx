@@ -5,7 +5,6 @@ import { ScrollView, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAsks, useTasks } from "../src/answers";
-import { doing } from "../src/engine/derive";
 import { cause } from "../src/engine/hubload";
 import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
@@ -16,6 +15,7 @@ import { Away, EndedRow, Group, NeedsCard, Nothing, RunningRow } from "../src/ui
 import { LiveStrip } from "../src/ui/Talking";
 import { useSplit } from "../src/layout";
 import { useEngine } from "../src/useEngine";
+import { useMood } from "../src/useMood";
 import { useNow } from "../src/useNow";
 
 /** From this width of the page in dp, what ended stands beside what is open instead of under it. */
@@ -30,12 +30,12 @@ export default function Work() {
   const insets = useSafeAreaInsets();
   const split = useSplit();
   const [width, setWidth] = useState(0);
-  const s = useEngine((x) => x);
+  const s = useEngine(({ hubWatch, link }) => ({ hubWatch, link }));
   const asks = useAsks();
   const cards = useTasks();
   const away = s.link !== "online" && s.link !== "starting";
   const why = cause(s.hubWatch, Date.now());
-  const m = mood(doing(s, false), asks.length, s.link, why);
+  const m = useMood();
   const tick = useNow(true, young(cards, Date.now() / 1000) ? 1000 : 30_000);
   // Away, a running card's time stands at the last word from the hub.
   const heard = away && s.hubWatch.okAt != null ? Math.min(tick, s.hubWatch.okAt / 1000) : tick;

@@ -6,13 +6,12 @@ import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller
 import Animated, { useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { doing, needsYou } from "../src/engine/derive";
 import { addAct, apply, applyAdd, type Change, changeAct, cleanName, type Groceries, type Item, readGroceries } from "../src/groceries";
-import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { color, font, radius, space, type, type State } from "../src/tokens";
 import { engine, useEngine } from "../src/useEngine";
-import { cause } from "../src/engine/hubload";
+import { useDoing, useMood } from "../src/useMood";
+import { useRoom } from "../src/useRoom";
 
 const SECTION = "groceries";
 const WIDE = 600;
@@ -127,12 +126,12 @@ export default function GroceriesRoom() {
   const { width: windowWidth } = useWindowDimensions();
   const [width, setWidth] = useState(windowWidth);
   const wide = width >= WIDE;
-  const s = useEngine((x) => x);
-  const now = doing(s, false);
-  const m = mood(now, needsYou(s), s.link, cause(s.hubWatch, Date.now()));
-  const tick = s.panelTick[SECTION] ?? 0;
+  const s = useEngine(({ link }) => ({ link }));
+  const now = useDoing();
+  const m = useMood();
+  const tick = useEngine((x) => x.panelTick[SECTION] ?? 0);
 
-  const [g, setG] = useState<Groceries | null>(null);
+  const [g, setG] = useRoom<Groceries>(`panel:${SECTION}`, readGroceries);
   const [failed, setFailed] = useState(false);
   const [error, setError] = useState("");
   const [draft, setDraft] = useState("");
@@ -260,7 +259,7 @@ export default function GroceriesRoom() {
 
   const notes = (
     <>
-      {failed ? (
+      {failed && s.link !== "starting" ? (
         <Pressable onPress={load} accessibilityRole="button">
           <Text style={{ color: color.attention, fontFamily: font.regular, ...type.body }}>{T.offline}</Text>
         </Pressable>

@@ -32,3 +32,8 @@ export function useDraft(section: string): Draft {
   const read = () => drafts.get(section);
   return useSyncExternalStore(drafts.subscribe, read, read);
 }
+
+export function useTyping(section: string): boolean {
+  const read = () => drafts.get(section).text.length > 0;
+  return useSyncExternalStore(drafts.subscribe, read, read);
+}

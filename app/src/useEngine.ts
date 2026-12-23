@@ -7,6 +7,7 @@ import { health } from "../modules/diablo-health";
 import { phone } from "../modules/diablo-phone";
 import { reportPhone, syncHealth } from "./healthSync";
 import { assistLink, platform } from "./platform";
+import { alike } from "./same";
 import { aloud } from "./useAloud";
 
 /** The one engine the whole app shares. */
@@ -74,16 +75,14 @@ export function useEngineLifecycle() {
   }, []);
 }
 
-/**
- * A slice of the engine's state; the component draws again when that slice changes. The slice
- * is worked out once per state, so a pick may build a new array or object; such a pick draws
- * again on every change of state.
- */
 export function useEngine<T>(pick: (s: EngineState) => T): T {
-  const held = useRef<{ state: EngineState; value: T } | null>(null);
+  const held = useRef<{ state: EngineState; value: T; pick: unknown } | null>(null);
   const read = () => {
     const state = engine.getState();
-    if (held.current?.state !== state) held.current = { state, value: pick(state) };
+    const was = held.current;
+    if (was && was.state === state && was.pick === pick) return was.value;
+    const value = pick(state);
+    held.current = { state, value: was && alike(was.value, value) ? was.value : value, pick };
     return held.current.value;
   };
   return useSyncExternalStore(engine.subscribe, read, read);

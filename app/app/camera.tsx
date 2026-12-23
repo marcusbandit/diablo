@@ -5,23 +5,20 @@ import { Modal, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { fit, useCameraFeed } from "../src/camera";
-import { doing, needsYou } from "../src/engine/derive";
-import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { S } from "../src/strings";
 import { color, radius, space } from "../src/tokens";
 import { Frames, PowerToggle, SightToggle, useSight } from "../src/ui/Camera";
 import { Cross } from "../src/ui/Icon";
 import { useEngine } from "../src/useEngine";
-import { cause } from "../src/engine/hubload";
+import { useMood } from "../src/useMood";
 
 const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 
 /** The room camera, live, as large as the page allows; a tap shows it full screen. */
 export default function Camera() {
   const insets = useSafeAreaInsets();
-  const s = useEngine((x) => x);
-  const m = mood(doing(s, false), needsYou(s), s.link, cause(s.hubWatch, Date.now()));
+  const m = useMood();
   const feed = useCameraFeed();
   const [full, setFull] = useState(false);
   const [sight, toggleSight] = useSight();

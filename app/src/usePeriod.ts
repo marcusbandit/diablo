@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { addDays, holds, periodTitle, type Range, rangeOf, type Span, startsLog, step } from "./periods";
 
+import { alike } from "./same";
+import { engine } from "./useEngine";
+
 export type View = { span: Span; day: string };
 type Place = { span: Span; day: string | null };
 
@@ -74,8 +77,8 @@ export function usePeriod(start: Span, today: string, first: string | null | und
  * `view` is the period the held data belongs to. `reload` reads the period on screen when it
  * runs, also when it was asked for before he stepped to another one.
  */
-export function useHeld<T>(view: View, read: (view: View) => Promise<T | null>, again: unknown): { view: View; data: T | null; stale: boolean; failed: boolean; reload: () => Promise<void> } {
-  const [held, setHeld] = useState<{ view: View; data: T } | null>(null);
+export function useHeld<T>(view: View, read: (view: View) => Promise<T | null>, again: unknown, recall?: (span: Span) => { view: View; data: T } | null): { view: View; data: T | null; stale: boolean; failed: boolean; reload: () => Promise<void> } {
+  const [held, setHeld] = useState<{ view: View; data: T } | null>(() => recall?.(view.span) ?? null);
   const [failed, setFailed] = useState(false);
   const turn = useRef(0);
   const reader = useRef(read);
@@ -86,12 +89,15 @@ export function useHeld<T>(view: View, read: (view: View) => Promise<T | null>, 
   const reload = useCallback(async () => {
     const mine = ++turn.current;
     const asked = wanted.current;
+    const last = recall?.(asked.span);
+    if (last) setHeld((now) => (now && (alike(now.view, asked) || !alike(last.view, asked)) ? now : last));
     const data = await reader.current(asked).catch(() => null);
     if (mine !== turn.current) return;
     setFailed(data === null);
     if (data !== null) setHeld({ view: asked, data });
   }, []);
   useEffect(() => void reload(), [reload, span, day, again]);
+  useEffect(() => (recall ? engine.rooms.whenOpen(() => setHeld((now) => now ?? recall(wanted.current.span))) : undefined), []);
   const same = held !== null && held.view.span === span && held.view.day === day;
   return { view: held?.view ?? view, data: held && (same || !failed) ? held.data : null, stale: held !== null && !same, failed, reload };
 }

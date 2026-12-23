@@ -5,11 +5,8 @@ import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 
-import { doing, needsYou } from "../src/engine/derive";
-import { cause } from "../src/engine/hubload";
 import { countdown } from "../src/glance";
 import { headTime } from "../src/groups";
-import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { S } from "../src/strings";
 import { color, font, radius, space, type } from "../src/tokens";
@@ -19,6 +16,7 @@ import { SetupNotice } from "../src/ui/SetupNotice";
 import { UsageChart } from "../src/ui/UsageChart";
 import { amountIn, calls, compact, type Counted, costText, type Limit, METRICS, type Metric, meterLook, modelRows, money, overLook, pace, planText, ranked, readUsage, type Service, serviceText, slots, slotText, SPANS, stopped, tintOf, type Usage } from "../src/usage";
 import { engine, useEngine } from "../src/useEngine";
+import { useDoing, useMood } from "../src/useMood";
 import { useNow } from "../src/useNow";
 import { useWhere } from "../src/where";
 
@@ -268,16 +266,22 @@ function Limits({ u, reload }: { u: Usage; reload: () => void }) {
   );
 }
 
+const shown = (days: number): Usage | null => {
+  const last = kept.get(days) ?? readUsage(engine.rooms.get(`usage:${days}`));
+  if (last) kept.set(days, last);
+  return last;
+};
+
 export default function UsageRoom() {
   const insets = useSafeAreaInsets();
-  const s = useEngine((x) => x);
-  const now = doing(s, false);
-  const m = mood(now, needsYou(s), s.link, cause(s.hubWatch, Date.now()));
+  const s = useEngine(({ link }) => ({ link }));
+  const now = useDoing();
+  const m = useMood();
   const online = s.link === "online";
 
   const [metric, setMetric] = useState<Metric>(choice.metric);
   const [days, setDays] = useState(choice.days);
-  const [got, setGot] = useState<Usage | null>(() => kept.get(choice.days) ?? null);
+  const [got, setGot] = useState<Usage | null>(() => shown(choice.days));
   const [failed, setFailed] = useState(false);
   const [width, setWidth] = useState(0);
   const asked = useRef(0);
@@ -296,13 +300,14 @@ export default function UsageRoom() {
 
   useFocusEffect(
     useCallback(() => {
-      const had = kept.get(days);
+      const had = shown(days);
       if (had) setGot(had);
       load();
       const timer = setInterval(load, EVERY_MS);
       return () => clearInterval(timer);
     }, [load, days]),
   );
+  useEffect(() => engine.rooms.whenOpen(() => setGot((now) => now ?? shown(choice.days))), []);
   useEffect(() => {
     if (online) load();
   }, [online, load]);

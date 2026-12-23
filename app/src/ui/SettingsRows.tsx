@@ -4,14 +4,11 @@ import { Children, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useAsks } from "../answers";
-import { doing } from "../engine/derive";
-import { cause } from "../engine/hubload";
-import { mood } from "../mood";
 import { MoodBlock } from "../MoodBlock";
 import { S } from "../strings";
 import { color, font, radius, space, type } from "../tokens";
 import { useEngine } from "../useEngine";
+import { useMood } from "../useMood";
 import { Chevron } from "./Icon";
 
 const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
@@ -19,9 +16,7 @@ const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 /** A settings page: his block with the page's name, back to where it was opened from, then the cards. */
 export function SettingsPage({ title, label, onBack = back, children }: { title: string; label?: string; onBack?: () => void; children: ReactNode }) {
   const insets = useSafeAreaInsets();
-  const s = useEngine((x) => x);
-  const asks = useAsks();
-  const m = mood(doing(s, false), asks.length, s.link, cause(s.hubWatch, Date.now()));
+  const m = useMood();
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
       <StatusBar style="light" />

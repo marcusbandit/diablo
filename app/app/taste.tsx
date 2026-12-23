@@ -6,9 +6,6 @@ import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller
 import Animated, { FadeIn, FadeOut, useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { doing, needsYou } from "../src/engine/derive";
-import { cause } from "../src/engine/hubload";
-import { mood } from "../src/mood";
 import { MoodBlock } from "../src/MoodBlock";
 import { S } from "../src/strings";
 import {
@@ -30,6 +27,8 @@ import {
 } from "../src/taste";
 import { color, font, radius, space, state as stateColor, tone, type } from "../src/tokens";
 import { engine, useEngine } from "../src/useEngine";
+import { useDoing, useMood } from "../src/useMood";
+import { useRoom } from "../src/useRoom";
 
 const SECTION = "taste";
 const ROW = 52;
@@ -203,12 +202,12 @@ function Editor({ draft, set, onSave, onRemove, onCancel, inset }: { draft: Draf
 
 export default function TasteRoom() {
   const insets = useSafeAreaInsets();
-  const s = useEngine((x) => x);
-  const now = doing(s, false);
-  const m = mood(now, needsYou(s), s.link, cause(s.hubWatch, Date.now()));
-  const tick = s.panelTick[SECTION] ?? 0;
+  const s = useEngine(({ link }) => ({ link }));
+  const now = useDoing();
+  const m = useMood();
+  const tick = useEngine((x) => x.panelTick[SECTION] ?? 0);
 
-  const [t, setT] = useState<Taste | null>(null);
+  const [t, setT] = useRoom<Taste>(`panel:${SECTION}`, readTaste);
   const [failed, setFailed] = useState(false);
   const [error, setError] = useState("");
   const [quick, setQuick] = useState("");
@@ -323,7 +322,7 @@ export default function TasteRoom() {
             <Text style={{ color: color.text, fontFamily: font.display, ...type.big, letterSpacing: -1 }}>{n}</Text>
             <Text style={{ color: color.sub, fontFamily: font.medium, ...type.body }}>{T.count(n)}</Text>
           </View>
-          {failed ? (
+          {failed && s.link !== "starting" ? (
             <Pressable onPress={load} accessibilityRole="button">
               <Text style={{ color: color.attention, fontFamily: font.regular, ...type.body }}>{T.offline}</Text>
             </Pressable>

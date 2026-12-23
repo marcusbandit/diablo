@@ -10,14 +10,13 @@ import { MAIN } from "../engine/engine";
 import { focusLine } from "../focus";
 import { countdown, nextLeg, shopping, upcoming } from "../glance";
 import { liveLine } from "../live";
-import { mood } from "../mood";
-import { cause } from "../engine/hubload";
 import { useChosenPersona } from "../persona";
 import { BarButton, Face } from "../MoodBlock";
 import { S } from "../strings";
 import { board, boardLine, stack } from "../tasks";
 import { color, font, learned, radius, space, type } from "../tokens";
 import { engine, useEngine } from "../useEngine";
+import { useDoing, useMood } from "../useMood";
 import { costText, stillToday } from "../usage";
 import { useGlance } from "../useGlance";
 import { glanceOf } from "../practiceWords";
@@ -102,7 +101,7 @@ export function useAssistLeft(): boolean {
  */
 export function Overview({ variant, go, open = false, close }: { variant: "drawer" | "page"; go: (href: string) => void; open?: boolean; close?: () => void }) {
   const insets = useSafeAreaInsets();
-  const s = useEngine((x) => x);
+  const s = useEngine(({ busy, claude, link, pairing, turns }) => ({ busy, claude, link, pairing, turns }));
   const asks = useAsks();
   const glance = useGlance();
   const learning = glanceOf(usePracticeWords());
@@ -116,9 +115,9 @@ export function Overview({ variant, go, open = false, close }: { variant: "drawe
   const working = s.busy.length > 0 || Object.keys(s.turns).length > 0;
   // The drawer stays mounted while shut: its clock runs only while it shows.
   const now = useNow(variant === "page" || working || open, 30_000);
-  const state = doing(s, false);
+  const state = useDoing();
   const spent = stillToday(glance.usage, now)?.total;
-  const m = mood(state, asks.length, s.link, cause(s.hubWatch, Date.now()));
+  const m = useMood();
   const cards = useTasks();
   const tasks = useMemo(() => stack(cards, now), [cards, now]);
   const live = working ? liveLine(s.busy, s.turns, now) : null;
