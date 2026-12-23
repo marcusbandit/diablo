@@ -58,6 +58,16 @@ def every_component_on(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def nobody_else_writes_the_reply(request, monkeypatch):
+    """Tests get a reply as the model of the turn ends on it. tests/test_finalwords.py sets REAL_WRITER."""
+    from hub import finalwords
+
+    if not getattr(request.module, "REAL_WRITER", False):
+        monkeypatch.setattr(finalwords, "brain", lambda: None)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def every_desk_module_on(request, monkeypatch):
     """Tests run with every module of the desk on, whatever this box has or switched off. tests/test_desk_modules.py
     sets REAL_MODULES and reads the real state."""

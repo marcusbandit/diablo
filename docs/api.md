@@ -1258,6 +1258,14 @@ hub/brainlist.py, served by hub/brainroutes.py.
 - `PUT /v1/brain/parts/{id} {"model", "effort"?}` gives one part its own Claude Code model: the router's tiers and
   spoken lines (group `auto`), and mail, scheduled tasks and the rest (group `work`). An empty body puts the default
   back. A part with `can_follow` and no `model` runs on whatever answers the chat.
+- Who writes the final message: the model of a turn thinks and works, and ends on a draft. The part `reply` (setting
+  `reply.model`, `claude-opus-5-5|medium`) then writes the message he gets from that draft and what the turn was asked
+  (hub/finalwords.py), with the persona's charter and no tools. The draft is neither shown nor said; `turn_text` and the
+  spoken sentences are the written message as it comes. This holds for typed and spoken turns, scheduled work, background
+  runs, T3 events and standing orders, for both personas. It does not touch what goes to somebody else (the other
+  persona, the mail agent), text a tool sends such as `notify`, or a reply of the api brain. When the writer fails,
+  takes over 30 s to begin or drops a link or code, the draft goes out. `reply.model` set to `off` turns it off. The
+  timing of a turn has `drafted_ms` and `writing_ms`, and its row in usage.jsonl has `writer`.
 - `PUT /v1/brain/fallbacks/{failed|signed_out} {"interface", "model"}` says who answers when a Claude turn fails, and
   while Claude waits for a sign-in. It has to give a real reply first. An empty body means nobody. With no key for the
   sign-in one, `signed_out` is the same as `failed`.

@@ -9,7 +9,7 @@ import secrets
 import sys
 import time
 
-from ... import brains, claudecli, outside, owner, persona, settings, think
+from ... import brains, claudecli, finalwords, outside, owner, persona, settings, think
 from ..reminders import schedules
 from . import authority, doing, gateway, quiet, store, taking
 from .words import JUDGE, ORDER, RULES, SAID, WHY
@@ -103,6 +103,8 @@ async def worked(row, order, event, resumed):
     if text.strip(" .\n*`").upper() == NOTHING:
         text = "" if lines else SAID["nothing"]
         options = options if lines else {**options, "lands": "history", "notify": False}
+    elif not error and finalwords.writes_after(model):
+        text = await finalwords.whole(None, asked, text)
     if options is not row["options"]:
         schedules._set_run(run.id, options=options)
     return brains.Turn(text="\n".join([*filter(None, [text[:REPLY_CHARS]]), *lines]), steps=run.steps, model=model, error=error, acted=run.acted, brought=source)

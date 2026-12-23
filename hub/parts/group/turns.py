@@ -246,7 +246,7 @@ async def from_session(member, asked):
     try:
         turn = await brains.run_side(CONV, brains.prefix(origin, notes) + "\n" + read_by(member, asked, asked.note if member.id == asked.asker else ""), None, step, origin=origin,
                                      persona=member.id, guard=guard, key=key, recap=asked.text, out_of=brains.MAIN,
-                                     order="" if asked.by else asked.text, untrusted=outside.told_him(brains.MAIN))
+                                     order="" if asked.by else asked.text, untrusted=outside.told_him(brains.MAIN), writes=asked.by is None)
     except BaseException:
         withdraw(turn=key)
         raise
