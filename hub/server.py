@@ -585,7 +585,7 @@ async def written_down(request, data, name, early=None):
     if early and named and clip is None:
         return {"text": "", "language": "en", "backend": "", "early": False}
     if clip and data[:4] == b"OggS":
-        data, name = await asyncio.to_thread(tts.wav_from, data), "phone.wav"
+        data, name = await asyncio.to_thread(tts.wav_from, data), "line.wav"
     try:
         readings = []
         text, language, backend = await asyncio.to_thread(stt.transcribe_from, data, name, skip, caller, own=early, **(clip.asks(readings) if clip else {}))
@@ -607,15 +607,15 @@ SHORT_S = (0.5, 1.2)
 @app.post("/v1/stt/warm")
 def stt_warm(_: dict = Depends(require_token)):
     """He is about to speak: the Whisper of his own box loads its model now. lines names what a line may be sent as while he
-    says it (POST /v1/stt/line), and short_ms is the quiet that ends a short command, ears.silence_short_s, for a phone
-    that has read one."""
+    says it (POST /v1/stt/line), and short_ms is the quiet that ends a short command, for a phone
+    that has read one, while voice.short_quiet is on."""
     stt.warm()
     readiness.ready()
-    try:
-        short = float(app_settings.get("ears.silence_short_s") or 1.0)
-    except ValueError:
-        short = 1.0
-    return {"ok": True, "lines": list(sttlines.KINDS), "short_ms": round(min(max(short, SHORT_S[0]), SHORT_S[1]) * 1000)}
+    ready = {"ok": True, "lines": list(sttlines.KINDS)}
+    if app_settings.get("voice.short_quiet") != "on":
+        return ready
+    short = parts.ask("short quiet") or 1.0
+    return {**ready, "short_ms": round(min(max(short, SHORT_S[0]), SHORT_S[1]) * 1000)}
 
 
 @app.post("/v1/chat/picture")

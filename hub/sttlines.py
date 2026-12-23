@@ -54,10 +54,10 @@ def clip(owner, name, kind, end):
         data = bytes(line["data"][:end]) if line else b""
     if kind == "opus":
         packets, _ = oggopus.split(data)
-        return (oggopus.ogg(packets, rate=RATE) if packets else b""), "phone.ogg"
+        return (oggopus.ogg(packets, rate=RATE) if packets else b""), "line.ogg"
     data = data[:len(data) - len(data) % 2]
     return (struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(data), b"WAVE", b"fmt ", 16, 1, 1, RATE, RATE * 2, 2, 16,
-                        b"data", len(data)) + data if data else b""), "phone.wav"
+                        b"data", len(data)) + data if data else b""), "line.wav"
 
 
 def drop(owner, name):

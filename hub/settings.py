@@ -80,6 +80,7 @@ DEFAULTS = {
     "voice.intro": "on",
     "voice.intro_budget_ms": "2000",
     "voice.say_early": "on",
+    "voice.short_quiet": "off",
     "headstart.enabled": "on",
     "headstart.dropped_per_hour": "20",
     "headstart.limit_share": "80",

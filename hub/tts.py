@@ -232,7 +232,7 @@ def sound_of(wav):
     yield from _small(iter([pcm]), rate)
 
 
-def stream(text, language="en", origin="phone", persona=None, sent=None):
+def stream(text, language="en", origin="voice note", persona=None, sent=None):
     """speak() as it is made: ({"codec", "rate", "skip"}, [packets]) again and again, the first as soon as a voice
     has a sound. The voices of tts.order hand the line on until then; after that it stays where it began."""
     text, persona, names = _to_say(text, persona)

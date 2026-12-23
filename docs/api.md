@@ -108,7 +108,7 @@ A clip that answers a practice question names it in `X-Practice`, the id of the 
 after them. `X-Stt-Early: 1` beside it says he may still be talking: only Whisper on his own box is asked, and
 `"early": false` with no text comes back when that is away or the question is gone. `POST /v1/stt/warm` has that Whisper load
 its model for a line that is about to come and answers `{"ok", "lines", "short_ms"}`: what a line may be sent as while he says
-it (`opus`, `pcm`), and the quiet that ends a short command. docs/stt.md, "An answer said to a phone".
+it (`opus`, `pcm`), and, while `voice.short_quiet` is on (it is off), the quiet that ends a short command on the phone, never more than its own 1.2 s. docs/stt.md, "An answer said to a phone".
 
 `POST /v1/stt/line/{line}` takes a piece of a line he is still saying; `line` is an id the client makes up. `X-Stt-At` is the
 byte the piece starts at and `X-Stt-Kind` `opus` (20 ms packets of 16 kHz mono, each behind its length in two bytes, big endian) or `pcm`

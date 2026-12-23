@@ -2,7 +2,7 @@
 
 import asyncio
 
-from ... import answering, approval, db, parts, personas, questions
+from ... import answering, approval, db, parts, personas, questions, settings
 from . import deskcards, interview, ownwords, proactive, showcase, waiting
 
 
@@ -59,3 +59,11 @@ def asked_else(offer, line):
 def awaits(line):
     """Whether something here waits for what he says next, or the line asks for the tour."""
     return bool(interview.waits() or waiting.open_ask() or proactive.pending_offer() or showcase.asks(line.conv, line.text))
+
+
+def short_quiet():
+    """The quiet in seconds that ends a short command at his desk (ears.silence_short_s)."""
+    try:
+        return float(settings.get("ears.silence_short_s"))
+    except (TypeError, ValueError):
+        return None

@@ -118,7 +118,7 @@ class LineCase(Server):
             last = self.piece(len(first), rest, "last").json()
         self.assertEqual((early["text"], early["backend"], early["have"]), ("lights off", "local", len(first)))
         self.assertEqual(last["have"], len(first) + len(rest))
-        self.assertEqual([one[:3] for one in heard], [("phone.ogg", "phone", True), ("phone.ogg", "phone", False)])
+        self.assertEqual([one[:3] for one in heard], [("line.ogg", "phone", True), ("line.ogg", "phone", False)])
         self.assertAlmostEqual((len(heard[1][3]) - len(heard[0][3])) / 32000, 0.6, delta=0.05)
 
     def test_a_piece_sent_twice_changes_nothing_and_a_lost_one_is_asked_for(self):
@@ -133,7 +133,7 @@ class LineCase(Server):
             self.piece(len(tone(0.2)), tone(0.1), "last", kind="pcm")
         data, name = asked.call_args.args[:2]
         with wave.open(io.BytesIO(data)) as clip:
-            self.assertEqual((clip.getframerate(), clip.getnframes(), name), (16000, 4800, "phone.wav"))
+            self.assertEqual((clip.getframerate(), clip.getnframes(), name), (16000, 4800, "line.wav"))
 
     def test_without_a_whisper_of_his_own_nothing_is_read_early(self):
         with mock.patch.object(stt, "configured", return_value=[]):
@@ -155,12 +155,15 @@ class LineCase(Server):
     def test_the_phone_is_told_what_it_may_send_and_when_a_command_is_over(self):
         settings.set_setting("ears.silence_short_s", "0.7")
         with mock.patch.object(stt, "warm") as warmed:
+            still = self.client.post("/v1/stt/warm").json()
+            settings.set_setting("voice.short_quiet", "on")
             answer = self.client.post("/v1/stt/warm").json()
             settings.set_setting("ears.silence_short_s", "0.1")
             low = self.client.post("/v1/stt/warm").json()
+        self.assertEqual(still, {"ok": True, "lines": ["opus", "pcm"]})
         self.assertEqual(answer, {"ok": True, "lines": ["opus", "pcm"], "short_ms": 700})
         self.assertEqual(low["short_ms"], 500)
-        self.assertEqual(warmed.call_count, 2)
+        self.assertEqual(warmed.call_count, 3)
 
 
 class PictureCase(Server):

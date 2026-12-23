@@ -42,6 +42,7 @@ PART = Part(
         "turn note": ".turns:note",
         "tour": ".showcase:note",
         "awaits his line": ".said:awaits",
+        "short quiet": ".said:short_quiet",
         "drawing draw_diagram": ".diagram:page",
         "at desk": ".checkins:at_desk",
         "desk questions": ".commands:questions",

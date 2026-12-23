@@ -191,6 +191,7 @@ reference, `".file:name"` in the same folder:
     turn answered him, and where the line's words are from when somebody else wrote them, as `brings` says it.
   - `awaits his line`, `(line)`: whether something of the part may take this line before the brain does, a hisline.Line. It is asked before
     he is known to be done, so it only looks (hub/headstart.py).
+  - `short quiet`, `()`: the seconds of quiet that end a short command, for a phone (`POST /v1/stt/warm`).
   - `tour`, `(conv, text)`: a note that turns the line into a tour of what the hub can do.
   - `written beside`, `(given, withdrawn)`: what a line written beside something he has open is about: the `link` its
     message keeps, the `note` for the brain, `closed` in its place on a desk that is shut, the `persona` whose it is, and the
