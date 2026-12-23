@@ -17,6 +17,8 @@ class WireTest {
   private fun Wire.ask(path: String = "/x", retrySlow: Boolean = true, readMs: Int = 2_000) =
     post(path, "application/json", readMs, retrySlow = retrySlow) { "{}".toByteArray() }.toString(Charsets.UTF_8)
 
+  private fun fields(o: JSONObject) = o.keys().asSequence().associateWith { o[it] }
+
   @Test
   fun aLineAndAllThatBelongsToItShareOneConnection() = FakeHub { FakeHub.Answered("ok") }.use { hub ->
     val wire = wire(hub)
@@ -215,7 +217,7 @@ class WireTest {
     val (chat, kept, dropped) = hub.asked.map { it.json }
     assertEquals(true, chat["tentative"])
     assertEquals(listOf("one", true, "Lights off.", 900), listOf(kept["client_id"], kept["keep"], kept["text"], kept["speech_end_ms_ago"]))
-    assertEquals(setOf("client_id", "keep"), dropped.keySet())
+    assertEquals(setOf("client_id", "keep"), fields(dropped).keys)
   }
 
   @Test
@@ -245,7 +247,7 @@ class WireTest {
       assertArrayEquals(samples, ShortArray(sound.size).also { sound.copy(0, it.size, it, 0) })
       assertEquals(listOf(0f to "happy", 0.5f to "calm"), sound.felt)
       assertEquals(listOf(true, false), listOf(sound.over, sound.broken))
-      assertEquals(JSONObject("{\"text\":\"Off.\",\"persona\":\"milim\",\"client_id\":\"one\",\"expressive\":\"[calm] Off.\"}").toMap(), hub.asked.single().json.toMap())
+      assertEquals(fields(JSONObject("{\"text\":\"Off.\",\"persona\":\"milim\",\"client_id\":\"one\",\"expressive\":\"[calm] Off.\"}")), fields(hub.asked.single().json))
       val torn = Sound("torn")
       HubLink.speech(wire(hub), Lines.Piece("torn"), null, torn)
       assertTrue(torn.broken && torn.size == 960)
