@@ -168,6 +168,9 @@ export type EngineOptions = {
   shareMs?: number;
 };
 
+/** What changed here while the lists of what needs him were being read: ids, and whole lists the stream sent. */
+type DenRead = { questions: Set<string>; tasks: Set<string>; dealt: Set<string>; needs: boolean; busy: boolean };
+
 /** A line the hub has been handed and has not answered yet. */
 type Post = { line: Outgoing; abort: AbortController; taken: () => void; gone: boolean };
 
@@ -176,6 +179,7 @@ const DENIED_MS = 10 * 60_000;
 const LEFT_S = 24 * 3600;
 /** How soon a send asks whether the hub has its line, and how long it waits between asking at most. */
 const TAKEN_MS = 700;
+const TURNS_MS = 250;
 const TAKEN_MOST_MS = 5000;
 const DELIVER_MS = 9 * 60_000;
 /** A send from before the app was closed gets this long to come through before it starts over. */
@@ -193,6 +197,13 @@ const unique = (list: string[]) => [...new Set(list.map((h) => h.replace(/\/+$/,
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const keep = <T>(was: T, next: T): T => (was === next || JSON.stringify(was) === JSON.stringify(next) ? was : next);
+/** The list as read, with what changed here since as it is here: a new one in front, one that left stays gone. */
+const newer = <T extends { id: string }>(read: T[], here: T[], changed: Set<string>): T[] => {
+  if (!changed.size) return read;
+  const mine = new Map(here.filter((x) => changed.has(x.id)).map((x) => [x.id, x]));
+  const known = new Set(read.map((x) => x.id));
+  return [...[...mine.values()].filter((x) => !known.has(x.id)), ...read.flatMap((x) => (changed.has(x.id) ? (mine.get(x.id) ?? []) : x))];
+};
 
 const quietly = (q: Question, answer: { choices?: number[]; text?: string; always?: boolean }) =>
   !answer.always && !answer.text?.trim() && !!answer.choices?.length && answer.choices.every((c) => q.quiet?.includes(c));
@@ -291,8 +302,12 @@ export class Engine {
   private wordy = new Map<string, string>();
   private newestAt = new Map<string, number>();
   private handovers = new Map<string, ReturnType<typeof setTimeout>>();
-  private readingTurns = false;
-  private denTick = 0;
+  private readingTurns: object | null = null;
+  private denReads = new Set<DenRead>();
+  /** What he just dealt with: a list the hub sent before it heard of that does not bring it back. */
+  private dealing = new Set<string>();
+  private denAsked = 0;
+  private denTaken = 0;
   private rows = new WeakMap<Message, Shown>();
   private shareTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -638,12 +653,14 @@ export class Engine {
     this.set({ questions: this.state.questions.filter((q) => q.id !== question.id) });
     const need = this.unneed(question.id);
     const { wipes } = this;
+    this.dealing.add(question.id);
     const restore = () => {
+      this.dealing.delete(question.id);
       if (wipes !== this.wipes) return;
       if (had && !this.state.questions.some((q) => q.id === question.id)) this.set({ questions: [question, ...this.state.questions] });
       need();
     };
-    if (quietly(question, answer)) return this.tapped(hub, () => hub.answer(question.id, answer, newClientId(this.o.source), this.o.source), restore);
+    if (quietly(question, answer)) return this.tapped(hub, () => hub.answer(question.id, answer, newClientId(this.o.source), this.o.source), question.id, restore);
     this.setTurn(section, { state: "thinking", step: "", tool: "" });
     this.answering += 1;
     this.awaitAloud();
@@ -661,6 +678,7 @@ export class Engine {
       void this.syncDen(hub).catch(() => undefined);
       return error instanceof HubError ? error.message : "The hub did not take the answer.";
     } finally {
+      this.dealing.delete(question.id);
       this.setTurn(section, null);
       this.answering -= 1;
       this.settleAloud();
@@ -670,13 +688,17 @@ export class Engine {
   async dismissTask(id: string): Promise<string | null> {
     const hub = this.hub;
     if (!hub) return "The hub has to be there to take an answer.";
-    return this.tapped(hub, () => hub.dismissTask(id), this.unneed(id));
+    const need = this.unneed(id);
+    this.dealing.add(id);
+    return this.tapped(hub, () => hub.dismissTask(id), id, () => (this.dealing.delete(id), need()));
   }
 
-  private async tapped(hub: Hub, send: () => Promise<unknown>, restore: () => void): Promise<string | null> {
+  private async tapped(hub: Hub, send: () => Promise<unknown>, id: string, restore: () => void): Promise<string | null> {
     try {
       await send();
-      void this.syncDen(hub).catch(() => undefined);
+      void this.syncDen(hub)
+        .catch(() => undefined)
+        .finally(() => this.dealing.delete(id));
       return null;
     } catch (error) {
       restore();
@@ -927,6 +949,7 @@ export class Engine {
     const task = this.store?.tasks.find((t) => t.id === taskId);
     if (!task) return;
     this.store.patchTask({ ...task, seen_at: Date.now() / 1000 });
+    this.noteDen((read) => read.tasks.add(taskId));
     this.set({ tasks: this.store.tasks });
     void this.hub?.taskSeen(taskId).catch(() => undefined);
     this.saveSoon();
@@ -1441,6 +1464,7 @@ export class Engine {
     this.wordy.clear();
     for (const id of [...this.newestAt.keys()]) this.forgetTurn(id);
     this.replyKeys.clear();
+    this.dealing.clear();
     this.pulls.clear();
     this.fetching.clear();
     this.denied.clear();
@@ -1622,15 +1646,34 @@ export class Engine {
     this.set({ sections: keep(this.state.sections, this.store.sections) });
   }
 
-  private async syncDen(hub: Hub, again = false): Promise<void> {
-    const tick = this.denTick;
-    const [questions, tasks, busy, needs] = await Promise.all([hub.questions(), hub.tasks(), hub.busy(), hub.needs()]);
-    if (tick !== this.denTick && !again) return this.syncDen(hub, true);
-    this.store.setQuestions(questions);
-    this.store.setTasks(tasks);
-    this.store.setNeeds(needs);
+  /** What the stream or he changed while the lists were on their way is newer than the lists, and stays. */
+  private async syncDen(hub: Hub): Promise<void> {
+    const since: DenRead = { questions: new Set(), tasks: new Set(), dealt: new Set(), needs: false, busy: false };
+    const turn = ++this.denAsked;
+    this.denReads.add(since);
+    let read;
+    try {
+      read = await Promise.all([hub.questions(), hub.tasks(), hub.busy(), hub.needs()]);
+    } finally {
+      this.denReads.delete(since);
+    }
+    if (turn < this.denTaken) return;
+    this.denTaken = turn;
+    const [questions, tasks, busy, needs] = read;
+    this.store.setQuestions(newer(questions, this.store.questions, since.questions));
+    this.store.setTasks(newer(tasks, this.store.tasks, since.tasks));
+    if (!since.needs) this.store.setNeeds(needs && since.dealt.size ? needs.filter((n) => !since.dealt.has(n.id)) : needs);
     const s = this.state;
-    this.set({ questions: keep(s.questions, questions.filter(answerable)), tasks: keep(s.tasks, tasks), busy: keep(s.busy, busy), needs: keep(s.needs, needs) });
+    this.set({
+      questions: keep(s.questions, this.store.questions.filter((q) => answerable(q) && !since.dealt.has(q.id))),
+      tasks: keep(s.tasks, this.store.tasks),
+      busy: since.busy ? s.busy : keep(s.busy, busy),
+      needs: keep(s.needs, this.store.needs),
+    });
+  }
+
+  private noteDen(change: (read: DenRead) => void) {
+    this.denReads.forEach(change);
   }
 
   private takeNeeds(needs: Need[] | null) {
@@ -1642,8 +1685,10 @@ export class Engine {
   private unneed(id: string): () => void {
     const gone = this.state.needs?.find((n) => n.id === id);
     const { wipes } = this;
+    this.noteDen((read) => read.dealt.add(id));
     if (gone) this.takeNeeds(this.state.needs!.filter((n) => n.id !== id));
     return () => {
+      this.noteDen((read) => read.dealt.delete(id));
       if (gone && wipes === this.wipes && this.state.needs && !this.state.needs.some((n) => n.id === id)) this.takeNeeds([...this.state.needs, gone]);
     };
   }
@@ -1683,7 +1728,7 @@ export class Engine {
     return (going.next ??= going.now
       .catch(() => undefined)
       .then(() => {
-        if (!going.wanted?.every((m) => this.store.has(section, m))) return this.pullNow(hub, section);
+        if (!going.wanted?.every((m) => this.pulled(section, m))) return this.pullNow(hub, section);
         if (this.pulls.get(key) === going) this.pulls.delete(key);
       }));
   }
@@ -1697,9 +1742,14 @@ export class Engine {
     return entry.now;
   }
 
+  /** Whether the hub's own copy came. The one made from the answer to his line has no persona, steps or notes. */
+  private pulled(section: string, id: number): boolean {
+    return id <= (this.store.cursor(section) ?? 0);
+  }
+
   private wants(hub: Hub, section: string, id: unknown): Promise<void> {
     if (typeof id !== "number") return this.pull(hub, section);
-    return this.store.has(section, id) ? Promise.resolve() : this.pull(hub, section, id);
+    return this.pulled(section, id) ? Promise.resolve() : this.pull(hub, section, id);
   }
 
   /** Fetches a section past its cursor; the first pull takes the newest page. */
@@ -2046,18 +2096,24 @@ export class Engine {
       });
   }
 
+  /** Reads what is being written right now, again and ever less often until it is whole, as long as this stream is open. */
   private readTurns(hub: Hub) {
-    if (this.readingTurns) return;
-    this.readingTurns = true;
-    const asked = Date.now() / 1000;
-    void hub
-      .turns()
-      .then((live) => this.hub?.base !== hub.base || !this.stream || this.written.load(live, asked), () => true)
-      .then((whole) => {
-        this.readingTurns = false;
+    const { stream } = this;
+    if (!stream || this.readingTurns === stream) return;
+    this.readingTurns = stream;
+    void (async () => {
+      for (let wait = TURNS_MS; ; wait = Math.min(wait * 2, this.o.retryMs)) {
+        const asked = Date.now() / 1000;
+        const live = await hub.turns().catch(() => null);
+        if (this.stream !== stream) break;
+        const whole = live !== null && this.written.load(live, asked);
         this.followWords();
-        if (!whole) this.readTurns(hub);
-      });
+        if (whole) break;
+        await sleep(wait);
+        if (this.stream !== stream) break;
+      }
+      if (this.readingTurns === stream) this.readingTurns = null;
+    })();
   }
 
   private followWords() {
@@ -2163,7 +2219,6 @@ export class Engine {
       if (!this.written.apply(event, Date.now() / 1000)) this.readTurns(hub);
       this.followWords();
     }
-    if (event.kind === "question" || event.kind === "task" || event.kind === "needs" || event.kind === "busy") this.denTick += 1;
     switch (event.kind) {
       case "message":
         if (section) void this.wants(hub, section, (event as { id?: unknown }).id).catch(() => undefined);
@@ -2218,6 +2273,7 @@ export class Engine {
         if (!q || typeof q.id !== "string") break;
         const asked = { ...q, section: q.section ?? section, message: q.message ?? ((event as { message?: number }).message ?? null) };
         this.store.patchQuestion(asked);
+        this.noteDen((read) => (read.questions.add(asked.id), read.dealt.delete(asked.id)));
         const rest = this.store.questions.filter((x) => x.id !== q.id);
         this.store.setQuestions(answerable(asked) ? [asked, ...rest] : rest);
         this.set({ questions: this.store.questions.filter(answerable) });
@@ -2228,13 +2284,16 @@ export class Engine {
       }
       case "needs": {
         const needs = (event as { needs?: unknown }).needs;
-        if (Array.isArray(needs)) this.takeNeeds(needs as Need[]);
+        if (!Array.isArray(needs)) break;
+        this.noteDen((read) => (read.needs = true));
+        this.takeNeeds((needs as Need[]).filter((n) => !this.dealing.has(n.id)));
         break;
       }
       case "task": {
         const task = (event as { task?: Task }).task;
         if (!task || typeof task.id !== "string") break;
         this.store.patchTask(task);
+        this.noteDen((read) => read.tasks.add(task.id));
         this.set({ tasks: this.store.tasks });
         this.saveSoon();
         break;
@@ -2249,7 +2308,9 @@ export class Engine {
       }
       case "busy": {
         const turns = (event as { turns?: unknown }).turns;
-        if (Array.isArray(turns)) this.set({ busy: turns as BusyTurn[] });
+        if (!Array.isArray(turns)) break;
+        this.noteDen((read) => (read.busy = true));
+        this.set({ busy: turns as BusyTurn[] });
         break;
       }
       case "live_words":
