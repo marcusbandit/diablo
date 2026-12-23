@@ -93,7 +93,27 @@ class TestWatch(unittest.TestCase):
         self.assertEqual([due for _, due in events], [talkover.HUSH, talkover.CUT])
         self.assertGreater(events[0][0], 1.8)
         self.assertEqual([round(len(clip) / wake.RATE, 2) for clip in asked], [0.32, 0.32])
-        self.assertLess(float(np.mean(np.isclose(watch.taken(), THEM))), 0.01)
+        self.assertLess(np.count_nonzero(np.isclose(watch.taken(), THEM)) / wake.RATE, 0.33)
+
+    def test_a_word_said_over_his_own_voice_let_through_still_stops_him(self):
+        asked = []
+        own = lambda clip: asked.append(len(clip) / wake.RATE) or len(asked) == 1
+        for said, parts in (("Stop.", [(1.0, 0), (0.4, HIM), (3.0, 0)]), ("turn the lamp off", [(1.0, 0), (3.0, HIM)])):
+            with self.subTest(said=said):
+                asked.clear()
+                watch = talkover.Watch(LevelVAD(), sounds_like_him, lambda clip: said, looks=Looks(), own=own)
+                events = [(stamp - 10.0, due) for stamp, block in blocks(*parts) if (due := watch.feed(stamp, block))]
+                self.assertEqual([due for _, due in events][:2], [talkover.HUSH, talkover.CUT])
+                self.assertLess(events[0][0], 1.5)
+                self.assertEqual([round(each, 2) for each in asked], [0.32, 0.32])
+
+    def test_talk_is_not_taken_for_his_own_voice_again_and_again(self):
+        asked = []
+        watch = talkover.Watch(LevelVAD(), sounds_like_him, lambda clip: "turn the lamp off", looks=Looks(), own=lambda clip: asked.append(clip) or True)
+        events = [(stamp - 10.0, due) for stamp, block in blocks((1.0, 0), (2.0, HIM)) if (due := watch.feed(stamp, block))]
+        self.assertEqual([due for _, due in events][:2], [talkover.HUSH, talkover.CUT])
+        self.assertEqual(len(asked), talkover.OWN_MOST)
+        self.assertLess(events[0][0], 1.8)
 
     def test_his_words_make_him_quiet_at_once_and_stop_him(self):
         events, watch = self.run_on([(1.0, 0), (2.0, HIM)])

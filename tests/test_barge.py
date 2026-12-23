@@ -131,6 +131,21 @@ class TestEcho(unittest.TestCase):
                 self.assertFalse(cleaner.own(noise(5120, seed=8)))
                 self.assertEqual(cleaner.canceller.resets, 0)
 
+    def test_a_mic_that_loses_sound_meanwhile_keeps_no_line_up(self):
+        lead = int(round(echo.LEAD_S * 16000))
+        with mock.patch.object(echo, "CHECK_S", 1e9), mock.patch.object(echo, "SLIP_S", 1e9):
+            cleaner, _, _ = self.run_echo(skew=0.0, lost=(16000 * 7 - 4800 - 960, 960))
+        measured = echo.alike
+
+        def meanwhile(*args):
+            cleaner.lost()
+            return measured(*args)
+
+        self.assertEqual(cleaner.offset, -700 + lead)
+        with mock.patch.object(echo, "alike", side_effect=meanwhile):
+            cleaner.own(noise(5120, seed=8))
+        self.assertIsNone(cleaner.offset)
+
     def test_what_the_canceller_lets_through_is_his_own_voice(self):
         cleaner, _, mic = self.run_echo(skew=0.0)
         used, tail, talk = cleaner.offset, mic[-6400:-1280], noise(5120, seed=8)

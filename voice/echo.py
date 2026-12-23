@@ -304,6 +304,7 @@ class Echo:
         self._playing = self._dropped = False
         self._wake = threading.Event()
         self._busy = False
+        self._lining = threading.Lock()
         if worker:
             threading.Thread(target=self._work, name="echo-align", daemon=True).start()
 
@@ -313,8 +314,9 @@ class Echo:
 
     def lost(self):
         """Mic samples went missing: line the streams up again."""
-        self.offset = self.seen = None
-        self.mic.restart()
+        with self._lining:
+            self.offset = self.seen = None
+            self.mic.restart()
 
     def drop(self):
         """Throws the waiting pieces away with the next one that comes, so no thread touches them but the mic's."""
@@ -398,17 +400,19 @@ class Echo:
         return (None if far is None or _db(far) < ALIGN_FAR_DB else far), end
 
     def _slid(self, used, span, least):
-        rate, search = self.rate, int(SLID_MOST_S * self.rate)
+        rate, search, epoch = self.rate, int(SLID_MOST_S * self.rate), self.mic.epoch
         far, end = self._around(used, span, search)
         near = None if far is None else self.mic.take(end - span, span)
         if near is None or _db(near) < ALIGN_MIN_DB:
             return False
         shift, sharp = lag(near, far, search, rate)
         offset, give = used + shift - search, int(0.002 * rate)
-        if (sharp < SLID_SHARP or self._covers(offset) or self.offset != used
-                or np.max(alike(near, far, rate)[max(0, shift - give):shift + give + 1]) < least):
+        if sharp < SLID_SHARP or np.max(alike(near, far, rate)[max(0, shift - give):shift + give + 1]) < least:
             return False
-        self.offset, self.seen = offset, None
+        with self._lining:
+            if self.offset != used or self.mic.epoch != epoch or self._covers(offset):
+                return False
+            self.offset, self.seen = offset, None
         log.info("the mic lost %.0f ms, lined up again", (offset - used) * 1000 / rate)
         return True
 
