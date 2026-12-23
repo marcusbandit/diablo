@@ -1,14 +1,12 @@
-import type { BrainInfo, HubEvent, PartScreen, PartsShown, Section } from "@diablo/hub";
+import type { BrainInfo, HubEvent, PartsShown, Section } from "@diablo/hub";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { answerable } from "../lib/asks";
-import { errorText, useHub, useHubEvents, type Link } from "../lib/hub";
+import { errorText, useHub, useHubEvents } from "../lib/hub";
 import { roomsKept, roomsShown, wakesRoom } from "../lib/rooms";
 import { parseRoute, routeHash, type Route } from "../lib/route";
 import { hubAnswers, secureAddress } from "../lib/secure";
 import { applyTheme, readSidebarCollapsed, readTheme, writeSidebarCollapsed, type Theme } from "../lib/theme";
 import { useToast } from "../lib/toast";
-import { WORDS } from "../lib/words";
-import { Brand } from "../ui/Brand";
 import { Icon } from "../ui/Icon";
 import { Approvals } from "./Approvals";
 import { ArtifactAlone, BesideChat } from "./artifacts/Host";
@@ -17,21 +15,19 @@ import { Devices } from "./Devices";
 import { Memory } from "./memory/Memory";
 import { IntroAgain } from "./Onboarding";
 import { NotifyHost } from "./notify/NotifyHost";
-import { NotifySwitch } from "./notify/NotifySwitch";
 import { useReadMarks } from "./notify/reading";
 import { useNotifications } from "./notify/store";
-import { PaletteButton, PaletteHost } from "./palette/Palette";
+import { PaletteHost } from "./palette/Palette";
 import { Search } from "./search/Search";
-import { drawn, MEMORY, SCREENS } from "./parts";
+import { drawn, SCREENS } from "./parts";
 import { SectionView } from "./Section";
-import { SpeakingSwitch } from "./Speaking";
 import { Permissions } from "./Permissions";
 import { Standing } from "./Standing";
 import { Tasks } from "./Tasks";
 import { Settings } from "./settings/Settings";
+import { LINK_WORDS, Sidebar } from "./sidebar/Sidebar";
 import { Usage } from "./Usage";
 import { LiveStrip } from "./talk/LiveStrip";
-import { runningIn, turnWords } from "./turns";
 import { useTurns } from "./useTurns";
 
 const MAIN = "diablo";
@@ -50,8 +46,6 @@ function useRoute(): [Route, (r: Route) => void] {
   }, []);
   return [route, go];
 }
-
-const LINK_WORDS: Record<Link, string> = { live: "live", connecting: "connecting", down: "offline" };
 
 export function Shell() {
   const { hub, link } = useHub();
@@ -241,15 +235,6 @@ export function Shell() {
       />
     );
 
-  const screenLink = (s: PartScreen) => (
-    <li key={s.id}>
-      <a href={routeHash({ view: "part", id: s.id })} className={`nav-link ${screen === s ? "on" : ""}`} title={s.hint || s.title}>
-        <Icon name={s.icon} size={16} />
-        <span className="nav-label">{s.title}</span>
-      </a>
-    </li>
-  );
-
   if (route.view === "artifact")
     return <ArtifactAlone key={route.id} id={route.id} version={route.version ?? null} section={route.section ?? MAIN} onLeave={() => goSection(MAIN)} />;
 
@@ -269,130 +254,26 @@ export function Shell() {
         <span className={`linkdot ${link}`} title={LINK_WORDS[link]} />
       </header>
       <div className="scrim" onClick={() => setDrawer(false)} />
-      <nav className="sidebar" aria-label="Workspace navigation">
-        <div className="sidehead">
-          <a href={routeHash({ view: "section", id: MAIN })} title="Diablo">
-            <Brand compact={collapsed} />
-          </a>
-          <button
-            type="button"
-            className="ghost collapse-btn"
-            onClick={toggleCollapse}
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          >
-            <Icon name="sidebar" size={16} />
-          </button>
-          <button type="button" className="ghost drawerclose" onClick={() => setDrawer(false)} aria-label="Close menu" title="Close">
-            <Icon name="close" />
-          </button>
-        </div>
-
-        <PaletteButton />
-        <div className="sidegroup">Workspace</div>
-        <ul className="nav-list">
-          <li>
-            <a
-              href={routeHash({ view: "approvals" })}
-              className={`nav-link ${route.view === "approvals" ? "on" : ""}`}
-              title="Approvals and pending questions"
-            >
-              <Icon name="shield" size={16} />
-              <span className="nav-label">Approvals</span>
-              {pendingCount > 0 ? <span className="nav-badge warn">{pendingCount}</span> : null}
-            </a>
-          </li>
-          <li>
-            <a
-              href={routeHash({ view: "tasks" })}
-              className={`nav-link ${route.view === "tasks" ? "on" : ""}`}
-              title="Watched T3 threads and background tasks"
-            >
-              <Icon name="tasks" size={16} />
-              <span className="nav-label">Tasks</span>
-              {activeTasks > 0 ? <span className="nav-badge">{activeTasks}</span> : null}
-            </a>
-          </li>
-          {screens.filter((s) => s.place < MEMORY).map(screenLink)}
-          <li>
-            <a
-              href={routeHash({ view: "memory" })}
-              className={`nav-link ${route.view === "memory" ? "on" : ""}`}
-              title="What Diablo remembers"
-            >
-              <Icon name="memory" size={16} />
-              <span className="nav-label">Memory</span>
-            </a>
-          </li>
-          {screens.filter((s) => s.place >= MEMORY).map(screenLink)}
-          <li>
-            <a
-              href={routeHash({ view: "usage" })}
-              className={`nav-link ${route.view === "usage" ? "on" : ""}`}
-              title="Spend, models, and rate limits"
-            >
-              <Icon name="usage" size={16} />
-              <span className="nav-label">Usage</span>
-            </a>
-          </li>
-        </ul>
-
-        <div className="sidegroup">Rooms</div>
-        <ul className="sections">
-          {rooms.map((s) => {
-            const turn = runningIn(turns, s.id);
-            const on = openId === s.id;
-            return (
-              <li key={s.id}>
-                <a
-                  href={routeHash({ view: "section", id: s.id })}
-                  className={`sectionlink ${on ? "on" : ""}`}
-                  style={{ "--section": s.accent } as React.CSSProperties}
-                  title={turn ? `${s.name}: ${turnWords(turn)}` : s.brief ? `${s.name}: ${s.brief}` : s.name}
-                  aria-current={on ? "page" : undefined}
-                >
-                  <span className="accent" />
-                  <Icon name={s.icon} size={16} />
-                  <span className="sectionname">{s.name}</span>
-                  {turn ? <span className="pulse" /> : !on && unread(s.id) ? <span className="unread" aria-label="new" /> : null}
-                </a>
-              </li>
-            );
-          })}
-        </ul>
-
-        <div className="sidefoot">
-          {secure ? (
-            <a href={secure} className="sidelink offer" title={WORDS.secure.open}>
-              <Icon name="lock" size={16} />
-              <span className="nav-label">{WORDS.secure.open}</span>
-            </a>
-          ) : null}
-          <a href={routeHash({ view: "settings" })} className={`sidelink ${route.view === "settings" ? "on" : ""}`} title="Settings">
-            <Icon name="settings" size={16} />
-            <span className="nav-label">Settings</span>
-          </a>
-          <a href={routeHash({ view: "devices" })} className={`sidelink ${route.view === "devices" ? "on" : ""}`} title="Pair or revoke devices">
-            <Icon name="devices" size={16} />
-            <span className="nav-label">Devices</span>
-          </a>
-          <a href={routeHash({ view: "character" })} className={`sidelink ${route.view === "character" ? "on" : ""}`} title="Diablo's character">
-            <Icon name="sparkles" size={16} />
-            <span className="nav-label">Character</span>
-          </a>
-          <SpeakingSwitch />
-          <NotifySwitch />
-          <button type="button" className="sidelink" onClick={toggleTheme} title="Switch theme">
-            <Icon name={theme === "dark" ? "sun" : "moon"} size={16} />
-            <span className="nav-label">{theme === "dark" ? "Light mode" : "Dark mode"}</span>
-          </button>
-          <div className="hubline" title={hubName ? `${hubName}: ${LINK_WORDS[link]}` : LINK_WORDS[link]}>
-            <span className={`linkdot ${link}`} />
-            <span className="nav-label">{hubName || "hub"}</span>
-            <span className="mono nav-label">{LINK_WORDS[link]}</span>
-          </div>
-        </div>
-      </nav>
+      <Sidebar
+        route={route}
+        main={MAIN}
+        screens={screens}
+        screen={screen}
+        rooms={rooms}
+        openId={openId}
+        turns={turns}
+        unread={unread}
+        pendingCount={pendingCount}
+        activeTasks={activeTasks}
+        collapsed={collapsed}
+        onCollapse={toggleCollapse}
+        onClose={() => setDrawer(false)}
+        theme={theme}
+        onTheme={toggleTheme}
+        hubName={hubName}
+        link={link}
+        secure={secure}
+      />
       <main className="main">
         <LiveStrip route={routeHash(route)} />
         <BesideChat place={routeHash(route)} section={openId ?? MAIN} chat={openId !== null}>{main}</BesideChat>
