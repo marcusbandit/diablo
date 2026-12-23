@@ -76,6 +76,13 @@ LATER_S = 0.03
 # A crowded box loses mic samples without an overflow: 95 ms in five minutes at a load of 14 (2026-12-22). The clocks
 # are too rough to line up by, but when they move this much the line up is checked at once.
 SLIP_S = 0.01
+# Somebody seems to talk: is it the speakers, out of step since the mic lost some sound? This much of it is looked at, and
+# less when the gap is newer than that, this far either way, for a peak this sharp where the two are this much alike.
+# After a gap they were 0.40 alike or more, and for a person in the room 0.19 at most (2026-12-23).
+SLID_S = (0.3, 0.2)
+SLID_MOST_S = 0.2
+SLID_SHARP = 8.0
+SLID_ALIKE = 0.3
 
 _LIB = {}
 
@@ -250,6 +257,17 @@ def lag(near, far, search, rate=RATE, likely=()):
     return best, float(corr[best]) / spread
 
 
+def alike(near, far, rate=RATE, give_s=0.002):
+    """How much of near is far, from 0 to 1, over the speech band, wherever in give_s the two fit best."""
+    size = 2 * max(len(near), len(far))
+    freqs = np.fft.rfftfreq(size, 1.0 / rate)
+    band = (freqs > BAND[0]) & (freqs < BAND[1])
+    one, other = np.fft.rfft(near, size) * band, np.fft.rfft(far, size) * band
+    fits, give = np.abs(np.fft.irfft(one * np.conj(other), size)), int(give_s * rate)
+    power = np.sqrt(np.sum(np.fft.irfft(one, size) ** 2) * np.sum(np.fft.irfft(other, size) ** 2))
+    return float(max(fits[:give + 1].max(), fits[-give:].max()) / (power + 1e-12))
+
+
 class Echo:
     """Cleans the mic against a Reference. Feed every mic piece in order, active or not, so the
     two streams stay counted; only active pieces are cleaned.
@@ -351,6 +369,29 @@ class Echo:
         mic, ref = self.mic.origin(), self.reference.origin()
         return None if mic is None or ref is None else mic - ref
 
+    def slid(self):
+        """Whether what the mic hears now is mostly the speakers, out of step since the mic lost some sound. The line up is
+        then moved by that much at once, and the canceller keeps what it learned, since the room is the same."""
+        return any(self._slid(int(span_s * self.rate)) for span_s in SLID_S)
+
+    def _slid(self, span):
+        used, rate = self.offset, self.rate
+        if used is None:
+            return False
+        search = int(SLID_MOST_S * rate)
+        place = used - int(round(self.lead_s * rate)) - search
+        end = min(self.mic.count, self.reference.count - place - 2 * search)
+        near, far = self.mic.take(end - span, span), self.reference.take(end - span + place, span + 2 * search)
+        if near is None or far is None or _db(far) < ALIGN_FAR_DB or _db(near) < ALIGN_MIN_DB:
+            return False
+        shift, sharp = lag(near, far, search, rate)
+        offset = used + shift - search
+        if sharp < SLID_SHARP or self._covers(offset) or alike(near, far[shift:shift + span], rate) < SLID_ALIKE or self.offset != used:
+            return False
+        self.offset, self.seen = offset, None
+        log.info("the mic lost %.0f ms, lined up again", (offset - used) * 1000 / rate)
+        return True
+
     def _take_out(self, first, piece):
         """piece, the mic from sample first, with the speakers taken out, or None when it could not be cleaned."""
         offset = self.offset
@@ -419,7 +460,7 @@ class Echo:
         if moved:
             log.info("mic lined up with the speakers, %+.0f ms from the clocks (sharpness %.0f)",
                      (offset - lead - guess) * 1000 / rate, sharp)
-            if self.offset is not None and self.canceller:
+            if self.offset is not None and self.canceller and abs(offset - self.offset) > SLID_MOST_S * rate:
                 self.canceller.reset()
             self.offset = offset
         return True

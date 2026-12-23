@@ -65,14 +65,14 @@ class Subtract:
     """Stands in for Speex: takes the reference straight out."""
 
     def __init__(self):
-        self.calls = 0
+        self.calls = self.resets = 0
 
     def process(self, mic, ref):
         self.calls += 1
         return mic - ref
 
     def reset(self):
-        pass
+        self.resets += 1
 
 
 class TestEcho(unittest.TestCase):
@@ -119,6 +119,30 @@ class TestEcho(unittest.TestCase):
     def test_mic_samples_lost_on_the_way_are_noticed_within_two_seconds(self):
         cleaner, _, _ = self.run_echo(skew=0.78, seconds=9, lost=(16000 * 7, 960))
         self.assertEqual(cleaner.offset, -700 + 960 + int(round(echo.LEAD_S * 16000)))
+
+    def test_speakers_out_of_step_after_lost_sound_are_lined_up_at_once(self):
+        for ago, lost in ((4800, 960), (3520, 640), (16000, 1600)):
+            with self.subTest(ago=ago, lost=lost), mock.patch.object(echo, "CHECK_S", 1e9), mock.patch.object(echo, "SLIP_S", 1e9):
+                cleaner, _, _ = self.run_echo(skew=0.0, lost=(16000 * 7 - ago - lost, lost))
+                self.assertEqual(cleaner.offset, -700 + int(round(echo.LEAD_S * 16000)))
+                self.assertTrue(cleaner.slid())
+                self.assertEqual(cleaner.offset, -700 + lost + int(round(echo.LEAD_S * 16000)))
+                self.assertFalse(cleaner.slid())
+                self.assertEqual(cleaner.canceller.resets, 0)
+
+    def test_nothing_slid_when_all_is_there_or_somebody_talks(self):
+        cleaner, _, _ = self.run_echo(skew=0.0)
+        self.assertFalse(cleaner.slid())
+        used, own = cleaner.offset, cleaner.mic.take(cleaner.mic.count - 6400, 6400)
+        for talk in (noise(6400, seed=8), noise(6400, seed=9) + 0.2 * np.roll(own, 960)):
+            with mock.patch.object(cleaner.mic, "take", side_effect=lambda start, n, talk=talk: talk[-n:]):
+                self.assertFalse(cleaner.slid())
+        self.assertEqual(cleaner.offset, used)
+        self.assertFalse(echo.Echo(reference=echo.Reference(), canceller=Subtract(), worker=False).slid())
+
+    def test_the_canceller_keeps_the_room_unless_the_line_up_was_far_off(self):
+        self.assertEqual(self.run_echo(skew=0.0, seconds=9, lost=(16000 * 7, 960))[0].canceller.resets, 0)
+        self.assertGreater(self.run_echo(skew=0.0, seconds=14, astray=(16000 * 6, 8000))[0].canceller.resets, 0)
 
     def test_a_chime_that_rings_twice_is_not_taken_for_the_first_one(self):
         for gap in (24000, 32000):

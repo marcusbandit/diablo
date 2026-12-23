@@ -155,10 +155,11 @@ class Threaded:
 
 class Watch:
     """voice(clip) is how much the speech in clip sounds like the owner, or None. read(clip) is its words, line() what
-    he is saying now, away() whether the owner is talking to somebody else."""
+    he is saying now, away() whether the owner is talking to somebody else, own() whether what the mic hears is only his own
+    voice, which the echo canceller let through."""
 
-    def __init__(self, vad, voice, read, line=lambda: "", looks=None, away=lambda: False, lately=None):
-        self.vad, self.voice, self.read, self.line, self.away = vad, voice, read, line, away
+    def __init__(self, vad, voice, read, line=lambda: "", looks=None, away=lambda: False, lately=None, own=lambda: False):
+        self.vad, self.voice, self.read, self.line, self.away, self.own = vad, voice, read, line, away, own
         self.looks = looks or Threaded()
         self.lately = {} if lately is None else lately
         self.wary = None
@@ -225,8 +226,12 @@ class Watch:
         self.loud.append(level_db(chunk) if speech else -120.0)
         started = sum(self.flags) >= START and max(self.loud) >= FLOOR_DB
         if not self.wary:
+            if not started:
+                return None
+            if self.own():
+                return self._forget()
             before = list(self.kept)[-int(PRE_ROLL_S / STEP_S):]
-            return self._hush(at, before, len(before) - START_OF - int(0.2 / STEP_S), sum(self.flags)) if started else None
+            return self._hush(at, before, len(before) - START_OF - int(0.2 / STEP_S), sum(self.flags))
         self.quiet = 0 if speech else self.quiet + 1
         if speech:
             self.speech.append(chunk)
@@ -419,7 +424,7 @@ def _score():
     return score
 
 
-def watch(cfg, read, line=lambda: "", away=lambda: False):
+def watch(cfg, read, line=lambda: "", away=lambda: False, own=lambda: False):
     """The watch on one reply, or None before the owner's print is made. It hears nothing until away() has said that
     the owner is not talking to somebody else, which is asked on a thread since it may take a moment."""
     score = _score()
@@ -429,7 +434,7 @@ def watch(cfg, read, line=lambda: "", away=lambda: False):
         from ...vad import SileroVAD
 
         _kept["vad"] = SileroVAD(cfg["silero_path"])
-    made = Watch(_kept["vad"], score, read, line=line, away=away, lately=_LATELY)
+    made = Watch(_kept["vad"], score, read, line=line, away=away, lately=_LATELY, own=own)
     made.off = True
 
     def ask():

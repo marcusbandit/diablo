@@ -860,7 +860,10 @@ to the default sink's monitor, the exact audio going out, through `parec`.
   (`NEAR_S`), and any other has to be found twice in sound that shares nothing. Until 2026-12-22 it did not: 10 of 64 replays of two
   chimes moved to the wrong one, and 6 of those stayed there for the whole next reply, since it was only looked for around the wrong
   place. Now it is 4 of 60, right again within a second and a half of the next reply. Both are PipeWire streams
-  on one clock, so counting samples keeps them lined up; a mic overflow or a reopened tap starts over. The
+  on one clock, so counting samples keeps them lined up; a mic overflow or a reopened tap starts over. When he is about to go quiet for
+  somebody talking over him, the last 0.3 s are checked first (`Echo.slid`): sound that is mostly the speakers, 20 to 200 ms out of step,
+  is his own voice after lost sound. The line up then moves by that much at once and nothing else happens. The canceller keeps what it
+  learned, since the room is the same. The
   canceller is given the tap 20 ms ahead of the echo it measured (`LEAD_S`), since it cannot take out a sound
   that reaches it before its reference. Until 2026-12-22 it was given 50 ms behind, which took out nothing:
   0.2 dB in the room. A mic piece whose reference is not here yet waits for it, about 100 ms at most: the tap comes in

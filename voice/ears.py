@@ -3607,7 +3607,7 @@ def _say_answer(mic, speaker, words, cfg, detector, tap, tl=None, first=False):
             tl.mark(marks[1])
             return False
         return speak_until_named(mic, speaker, words, cfg, detector, tap, tl, marks, on_heard=heard, on_done=done,
-                                 **over_reply(cfg, speaker))
+                                 **over_reply(cfg, speaker, mic))
     finally:
         with _state_lock:
             if LIVE is not None and _last_state != "speaking":
@@ -4383,7 +4383,7 @@ def after_reply(mic, stamp, block, cfg):
     return {"audio": over.taken(), "until": stamp, "tl": OVER["tl"], "why": over.why, "at": time.monotonic()}
 
 
-def watch_over(cfg, speaker):
+def watch_over(cfg, speaker, mic=None):
     """What listens for him talking over this reply without the name, or None while that is off."""
     if not modules.on("talkover") or not talkover.wanted(cfg) or not barge_on(cfg):
         return None
@@ -4392,16 +4392,20 @@ def watch_over(cfg, speaker):
         text = transcribe(clip, cfg)
         return "" if stt.is_noise(text) else text
 
+    def own():
+        canceller = getattr(mic, "echo", None)
+        return canceller is not None and canceller.slid()
+
     try:
         return talkover.watch(cfg, read, line=lambda: getattr(speaker, "line", ""),
-                              away=lambda: among_people(OVER["dictation"]))
+                              away=lambda: among_people(OVER["dictation"]), own=own)
     except Exception:
         log.exception("nothing listens for him talking over this reply")
         return None
 
 
-def over_reply(cfg, speaker):
-    over = watch_over(cfg, speaker)
+def over_reply(cfg, speaker, mic=None):
+    over = watch_over(cfg, speaker, mic)
     return {} if over is None else {"over": over}
 
 
