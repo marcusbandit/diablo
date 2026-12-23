@@ -157,7 +157,7 @@ class TestGuard(unittest.TestCase):
     def guard(self, *answers, where="away", fails=0, looks=()):
         box = FakeDesk(*(answers or [(screen.LOCKED, False)]), looks=looks)
         settings = service.Settings({"HOME": str(self.path.parent), "DIABLO_GUARD_STATE": str(self.path),
-                                     "DIABLO_GUARD_DESK": "deskbox", "DIABLO_GUARD_IGNORE": WINDOW})
+                                     "DIABLO_GUARD_DESK": "deskbox", "DIABLO_GUARD_TOKEN": "invented", "DIABLO_GUARD_IGNORE": WINDOW})
         guard = service.Guard(settings, FakeHub(box, fails), box, clock=self.clock, sleep=lambda s: time.sleep(0.001))
         self.addCleanup(guard.power, False)
         if where:
@@ -199,7 +199,7 @@ class TestGuard(unittest.TestCase):
         self.assertEqual(guard.desk.calls.count("lock"), 5)
 
     def test_a_silent_desktop_and_one_locked_already_are_said_so(self):
-        for answer, key in (((screen.SILENT, False), "silent"), ((screen.LOCKED, True), "was")):
+        for answer, key in (((screen.SILENT, False), "silent"), ((screen.LOCKED, True), "was"), ((screen.NOBODY, False), "nobody")):
             with self.subTest(key=key):
                 guard = self.guard(answer)
                 self.see(guard, IN_ROOM)
@@ -290,7 +290,7 @@ class TestGuard(unittest.TestCase):
         self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
         port = str(httpd.server_address[1])
-        with mock.patch.dict("os.environ", {"DIABLO_CAMERA_BIND": "127.0.0.1", "DIABLO_GUARD_PORT": port}):
+        with mock.patch.dict("os.environ", {"DIABLO_CAMERA_BIND": "127.0.0.1", "DIABLO_GUARD_PORT": port, "DIABLO_GUARD_TOKEN": "invented"}):
             said = {}
             for action in ("off", "status", "on"):
                 out = io.StringIO()
@@ -299,8 +299,36 @@ class TestGuard(unittest.TestCase):
                 said[action] = out.getvalue()
         self.assertEqual((said["off"], said["status"]), ("off\n", "off\n"))
         self.assertIn("on, armed: his phone is away", said["on"])
-        with self.assertRaises(urllib.error.HTTPError):
-            service.ask(f"http://127.0.0.1:{port}/power", {"on": "yes"})
+        for body, token, code in (({"on": "yes"}, "invented", 400), ({"on": False}, "", 403), ({"on": False}, "wrong", 403)):
+            with self.subTest(code=code, token=token), self.assertRaises(urllib.error.HTTPError) as refused:
+                service.ask(f"http://127.0.0.1:{port}/power", body, token)
+            self.assertEqual(refused.exception.code, code)
+        self.assertTrue(guard.on)
+
+    def test_a_restart_goes_on_with_the_lock_and_the_message(self):
+        guard = self.guard()
+        with mock.patch.object(service.threading, "Thread"):
+            self.see(guard, IN_ROOM)
+        self.assertEqual(guard.desk.calls, [])
+        again = self.guard(where=None)
+        again.resume()
+        self.until(lambda: again.last["told"])
+        self.assertEqual((again.desk.calls[0], again.hub.said[0][0]), ("lock", service.SAYS["locked"]))
+        once_more = self.guard(where=None)
+        once_more.resume()
+        self.assertEqual((once_more.desk.calls, once_more.hub.said), ([], []))
+
+    def test_an_older_message_never_marks_a_newer_entry(self):
+        guard = self.guard(fails=10 ** 6)
+        self.see(guard, IN_ROOM)
+        self.until(lambda: guard.hub.seen)
+        first = guard.last
+        self.see(guard, seconds=70)
+        self.see(guard, IN_ROOM)
+        guard.note(first, told=True)
+        self.assertFalse(guard.last["told"])
+        guard.hub.fails = 0
+        self.until(lambda: guard.last["told"])
 
 
 class TestDesk(unittest.TestCase):
@@ -322,16 +350,17 @@ class TestDesk(unittest.TestCase):
         self.assertEqual(self.ask("lock", "", 255)[0], (screen.SILENT, False))
         self.assertEqual(self.ask("lock", error=subprocess.TimeoutExpired("ssh", 10))[0], (screen.SILENT, False))
         self.assertEqual(self.ask("look", "open\n")[0], screen.OPEN)
+        self.assertEqual(self.ask("lock", "nobody\n")[0], (screen.NOBODY, False))
 
-    def box(self, script, hint_after_lock):
+    def box(self, script, hint_after_lock, active="yes", seat="seat0"):
         """Runs a script for real against a loginctl and a hyprctl of its own."""
         with tempfile.TemporaryDirectory() as folder:
             room = Path(folder)
             (room / "loginctl").write_text(f"""#!/bin/sh
 case "$1" in
-  list-sessions) echo "1 1000 $(id -un) - 1 manager"; echo "2 1000 $(id -un) seat0 9 user"; echo "7 1000 $(id -un) - 8 user"; echo "4 0 other seat0 9 user" ;;
+  list-sessions) echo "1 1000 $(id -un) - 1 manager"; echo "2 1000 $(id -un) {seat} 9 user"; echo "7 1000 $(id -un) - 8 user"; echo "4 0 other seat0 9 user" ;;
   lock-session) echo "$2" >> {room}/locked ;;
-  show-session) [ -e {room}/locked ] && echo {hint_after_lock} || echo no ;;
+  show-session) [ "$4" = Active ] && echo {active} && exit; [ -e {room}/locked ] && echo {hint_after_lock} || echo no ;;
 esac
 """)
             (room / "hyprctl").write_text("#!/bin/sh\necho false\n")
@@ -346,6 +375,13 @@ esac
         self.assertEqual(self.box(screen.LOCK, "yes"), (["locked"], ["2"]))
         self.assertEqual(self.box(screen.LOCK, "no"), (["open"], ["2"]))
         self.assertEqual(self.box(screen.LOOK, "yes"), (["open"], []))
+
+    def test_a_session_not_on_show_proves_nothing(self):
+        self.assertEqual(self.box(screen.LOCK, "yes", active="no"), (["open"], ["2"]))
+
+    def test_nobody_at_the_seat_is_no_open_screen(self):
+        self.assertEqual(self.box(screen.LOCK, "yes", seat="-"), (["nobody"], []))
+        self.assertEqual(self.box(screen.LOOK, "yes", seat="-"), (["nobody"], []))
 
     def test_nothing_in_it_can_unlock(self):
         for path in (ROOT / "guard").glob("*.py"):
@@ -403,6 +439,11 @@ class TestHub(unittest.TestCase):
                 self.assertEqual(asked[0][:2], ("/v1/phone/home?fresh=1", "t"))
         self.assertEqual(service.Hub(["http://127.0.0.1:1"], "t").where(False), "unknown")
 
+    def test_an_answer_that_breaks_off_is_only_an_error(self):
+        with mock.patch.object(service.urllib.request, "urlopen", side_effect=service.http.client.IncompleteRead(b"")):
+            self.assertFalse(service.Hub(["http://hub.example.com"], "t").tell("hello", "key"))
+            self.assertEqual(service.Hub(["http://hub.example.com"], "t").where(True), "unknown")
+
     def test_the_standby_takes_a_message_the_main_hub_does_not(self):
         url, asked = self.serve(lambda path: (200, {"ok": True}))
         self.assertTrue(service.Hub(["http://127.0.0.1:1", url], "t").tell("hello", "key"))
@@ -432,11 +473,12 @@ class TestTool(unittest.TestCase):
         calls = []
 
         def handler(request):
-            calls.append((request.method, str(request.url), request.content))
+            calls.append((request.method, str(request.url), request.content, request.headers.get("x-diablo-token")))
             return answer(request)
 
         real = httpx.Client
-        with mock.patch.dict("os.environ", {"DIABLO_CAMERA_URL": "http://camerabox.example.com:8759"}), \
+        with mock.patch.object(tool, "get_config", return_value={"hub_token": "invented"}), \
+                mock.patch.dict("os.environ", {"DIABLO_CAMERA_URL": "http://camerabox.example.com:8759"}), \
                 mock.patch.object(tool.httpx, "Client", lambda **kw: real(transport=httpx.MockTransport(handler), **kw)):
             return tool.tool({"action": action}), calls
 
@@ -446,7 +488,7 @@ class TestTool(unittest.TestCase):
         self.assertEqual(said, "the room guard is on and armed: his phone is away")
         self.assertEqual(calls[0][:2], ("GET", "http://camerabox.example.com:8770/status"))
         said, calls = self.run_tool("off", lambda r: httpx.Response(200, json={"on": False}))
-        self.assertEqual((said, calls[0][2]), ("the room guard is off", b'{"on":false}'))
+        self.assertEqual((said, *calls[0][2:]), ("the room guard is off", b'{"on":false}', "invented"))
         self.assertIn("too dark", self.run_tool("on", lambda r: httpx.Response(200, json=up | {"sees": False, "dark": True}))[0])
 
     def test_what_goes_wrong_is_said(self):

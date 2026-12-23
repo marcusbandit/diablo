@@ -17,7 +17,7 @@ def lines(status):
     last = status.get("last")
     if last:
         when = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(last["at"]))
-        out.append(f"last entry: {when}, screen {last['lock']} in {last['took_s']} s, {'told' if last['told'] else 'not told'}")
+        out.append(f"last entry: {when}, screen {last['lock']}, {'told' if last['told'] else 'not told'}")
     return out
 
 
@@ -28,7 +28,7 @@ def main(argv=None):
     settings = service.Settings()
     url = f"http://{settings.bind or service.tailscale_ip() or '127.0.0.1'}:{settings.port}"
     try:
-        status = service.ask(f"{url}/status") if action == "status" else service.ask(f"{url}/power", {"on": action == "on"})
+        status = service.ask(f"{url}/status") if action == "status" else service.ask(f"{url}/power", {"on": action == "on"}, settings.token)
     except (OSError, ValueError) as error:
         print(f"the room guard does not answer: {error}", file=sys.stderr)
         return 1

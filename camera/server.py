@@ -100,9 +100,9 @@ def in_group(args, device):
 
     A desktop session opens the camera through an ACL that logind hands to whoever sits at the box, and
     it is gone at logout. The user may be in the device's group all the same, but a user manager started
-    before he was added does not know it until the next boot. newgrp takes the group from /etc/group.
+    before he was added does not know it until the next boot. sg, or util-linux' newgrp where there is no sg, takes the group from /etc/group.
     """
-    if os.access(device, os.R_OK | os.W_OK) or not shutil.which("newgrp"):
+    if os.access(device, os.R_OK | os.W_OK):
         return args
     try:
         group = grp.getgrgid(os.stat(device).st_gid)
@@ -111,7 +111,10 @@ def in_group(args, device):
         return args
     if name not in group.gr_mem:
         return args
-    return ["newgrp", "-c", "exec " + shlex.join(args), group.gr_name]
+    line = "exec " + shlex.join(args)
+    if shutil.which("sg"):
+        return ["sg", group.gr_name, "-c", line]
+    return ["newgrp", "-c", line, group.gr_name] if shutil.which("newgrp") else args
 
 
 def controls_args(s):

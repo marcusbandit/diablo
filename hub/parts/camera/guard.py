@@ -5,6 +5,7 @@ from urllib.parse import urlparse
 import httpx
 
 from ... import localenv, owner
+from ...config import get_config
 from . import camera
 
 PORT = 8770
@@ -42,7 +43,8 @@ def room_guard(action="status"):
             if action == "status":
                 response = client.get(f"{base()}/status")
             else:
-                response = client.post(f"{base()}/power", json={"on": action == "on"})
+                response = client.post(f"{base()}/power", json={"on": action == "on"},
+                                       headers={"X-Diablo-Token": str(get_config().get("hub_token") or "")})
             response.raise_for_status()
             out = response.json()
     except (httpx.HTTPError, ValueError) as error:

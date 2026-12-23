@@ -86,7 +86,7 @@ deploy/camera-install.sh
 It copies `camera/` to `~/.local/share/diablo-camera`, installs and starts the user unit. Run it
 again after a change to `camera/`. The user needs the `video` group. Someone logged in at the box opens the camera
 through the seat instead, and that ends at logout; from then on the service runs ffmpeg and v4l2-ctl through
-`newgrp`, since a user manager started before the group was added does not have it until the next boot.
+`sg` or `newgrp`, since a user manager started before the group was added does not have it until the next boot.
 
 ## The detector
 

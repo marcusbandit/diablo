@@ -5,6 +5,8 @@ It runs on the box the room camera hangs on and reads what the detector saw from
 for the hub, the phone or the message. docs/room-guard.md.
 """
 
+import hmac
+import http.client
 import json
 import logging
 import os
@@ -33,11 +35,13 @@ TRIES = 3
 RETRY_S = 5.0
 UNLOCK_S = 10.0
 TELL_S = 6 * 3600
+SAFE = (screen.LOCKED, screen.NOBODY)
 
 SAYS = {
     "locked": "Someone is in your room. I locked your screen.",
     "was": "Someone is in your room. Your screen was already locked.",
     "open": "Someone is in your room. Your screen is still open. I could not lock it.",
+    "nobody": "Someone is in your room. No one is logged in on your desktop.",
     "silent": "Someone is in your room. Your desktop did not answer, so I do not know if it is locked.",
     "blind": "I cannot guard your room right now. The camera shows nothing. No one has been seen.",
     "dark": "Your room is too dark for me to see if anyone is there.",
@@ -86,8 +90,11 @@ def token(home):
 def ask(url, body=None, token="", timeout=5.0):
     headers = {"Content-Type": "application/json"} | ({"X-Diablo-Token": token} if token else {})
     data = None if body is None else json.dumps(body).encode()
-    with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers), timeout=timeout) as answer:
-        return json.loads(answer.read())
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers), timeout=timeout) as answer:
+            return json.loads(answer.read())
+    except http.client.HTTPException as error:
+        raise OSError(f"the answer broke off: {type(error).__name__}") from error
 
 
 class Hub:
@@ -189,12 +196,14 @@ class Guard:
             came = self.watch.saw(count, now) and self.on
             if came:
                 self.visit += 1
-                visit = self.visit
+                visit, began = self.visit, time.time()
+                entry = self.last = {"at": round(began), "key": f"room-guard-{int(began * 1000)}", "lock": screen.SILENT,
+                                     "was_locked": False, "took_s": None, "told": False}
             if self.watch.armed != armed:
                 log.info("armed: %s", self.watch.why)
         if came:
             log.info("somebody came in")
-            threading.Thread(target=self.answer, args=(visit,), name="guard-lock", daemon=True).start()
+            threading.Thread(target=self.answer, args=(visit, entry), name="guard-lock", daemon=True).start()
         self.keep()
         return came
 
@@ -202,40 +211,56 @@ class Guard:
         with self.lock:
             return self.on and self.watch.entry and self.visit == visit
 
-    def answer(self, visit):
+    def resume(self):
+        """Finishes what a restart cut off: a lock not yet proven, a message not yet sent."""
+        with self.lock:
+            entry = self.last
+            if not self.on or not entry or entry.get("told") or not entry.get("key") or time.time() - entry.get("at", 0) > TELL_S:
+                return
+            visit, inside = self.visit, self.watch.entry
+        log.info("going on with the last entry")
+        run, args = (self.answer, (visit, entry)) if inside else (self.report, (entry,))
+        threading.Thread(target=run, args=args, daemon=True).start()
+
+    def note(self, entry, **more):
+        with self.lock:
+            entry.update(more)
+        self.keep()
+
+    def answer(self, visit, entry):
         """Locks, checks, tries again, tells him once, and keeps at a screen that would not lock."""
-        at = time.time()
+        began = time.monotonic()
         state, was = screen.SILENT, False
         for _ in range(TRIES):
             state, was = self.desk.lock()
-            if state == screen.LOCKED:
+            if state in SAFE:
                 break
-        took = time.time() - at
-        log.info("the screen is %s after %.1f s", state, took)
-        with self.lock:
-            self.last = {"at": round(at), "lock": state, "was_locked": was, "took_s": round(took, 2), "told": False}
-        self.keep()
-        said = "was" if state == screen.LOCKED and was else state
-        threading.Thread(target=self.tell, args=(SAYS[said], f"room-guard-{int(at * 1000)}", True), daemon=True).start()
-        while state != screen.LOCKED and self.here(visit):
+        took = round(time.monotonic() - began, 2)
+        log.info("the screen is %s after %s s", state, took)
+        self.note(entry, lock=state, was_locked=was, took_s=took)
+        threading.Thread(target=self.report, args=(dict(entry), entry), daemon=True).start()
+        while state not in SAFE and self.here(visit):
             self.sleep(RETRY_S)
             state, _ = self.desk.lock()
-            if state == screen.LOCKED:
-                log.info("the screen locked on a later try")
-                with self.lock:
-                    self.last["lock"] = state
-                self.keep()
-        while state == screen.LOCKED and self.here(visit):
+            if state in SAFE:
+                log.info("the screen is %s on a later try", state)
+                self.note(entry, lock=state)
+        while self.here(visit):
             self.sleep(UNLOCK_S)
             if self.desk.look() == screen.OPEN:
                 with self.lock:
                     stood_down = self.here(visit) and self.watch.unlocked()
-                if stood_down:
-                    log.info("disarmed: %s", self.watch.why)
-                    self.keep()
+                log.info("the screen was unlocked, %s", "standing down" if stood_down else "with his phone away")
+                self.keep()
                 return
 
-    def tell(self, text, key, entry=False):
+    def report(self, went, entry=None):
+        """Tells him how an entry went, as it stood when the first tries were over."""
+        said = "was" if went["lock"] == screen.LOCKED and went["was_locked"] else went["lock"]
+        if self.tell(SAYS[said], went["key"]):
+            self.note(went if entry is None else entry, told=True)
+
+    def tell(self, text, key):
         """Sends one message, trying again for hours when no hub answers."""
         end, pause = self.clock() + TELL_S, 2.0
         while not self.hub.tell(text, key):
@@ -245,11 +270,6 @@ class Guard:
             self.sleep(pause)
             pause = min(pause * 2, 60.0)
         log.info("told him")
-        if entry:
-            with self.lock:
-                if self.last:
-                    self.last["told"] = True
-            self.keep()
         return True
 
     def lost(self):
@@ -272,7 +292,7 @@ class Guard:
         asked = None
         while True:
             now = self.clock()
-            fresh = asked is None or now - asked >= ASK_S
+            fresh = self.on and (asked is None or now - asked >= ASK_S)
             if fresh:
                 asked = now
             try:
@@ -350,6 +370,10 @@ def handler_for(guard):
             if self.path != "/power":
                 self.answer(404, {"detail": "not found"})
                 return
+            given = (self.headers.get("X-Diablo-Token") or "").encode()
+            if not guard.s.token or not hmac.compare_digest(given, guard.s.token.encode()):
+                self.answer(403, {"detail": "the machine token turns the guard on and off"})
+                return
             try:
                 length = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(length)) if 0 < length <= 1024 else None
@@ -378,6 +402,7 @@ def main():
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     threading.Thread(target=guard.follow_phone, daemon=True).start()
+    guard.resume()
     log.info("guarding %s, %s zones ignored, %s", settings.desk, len(settings.ignore), "on" if guard.on else "off")
     guard.follow_camera(settings.camera or f"http://{bind}:{settings.camera_port}")
 

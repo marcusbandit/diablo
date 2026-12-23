@@ -25,7 +25,8 @@ old. Reminders also take a hand at the desk as him being home; the guard never d
 may be the reason it is there. The guard asks every minute, and has the phone send a new location every three.
 
 An unlock while somebody is in the room took his password. Unless his phone is away it is him, and the
-guard stands down until the room has been empty for 10 minutes again.
+guard stands down until the room has been empty for 10 minutes again. With his phone away it stays armed, but this
+entry has had its lock and its message, so the screen is not locked again before the next one.
 
 A phone that says home for up to five minutes after he left keeps the guard down for that long.
 
@@ -42,7 +43,7 @@ locked once the compositor or logind says so, as in locked mode (hub/lockguard.p
 then he is told how it went, and a screen still open is tried again every 5 seconds while somebody is there.
 
 One entry is one message, until the room has been empty for a minute. A message no hub takes is sent again for six
-hours under the same key, so it never arrives twice.
+hours under the same key, so it never arrives twice. A restart in the middle goes on with the lock and the message.
 
 ## When it cannot see
 
@@ -72,7 +73,7 @@ diablo-guard on
 ```
 
 Off lasts through a restart. Diablo has the same three as his `room_guard` tool, refused while the desktop is locked.
-On the tailnet it is `GET /status` and `POST /power` with `{"on": false}` on port 8770.
+On the tailnet it is `GET /status` and, with the machine token, `POST /power` with `{"on": false}` on port 8770.
 
 | Key | Default | |
 |---|---|---|
