@@ -1,5 +1,5 @@
-.sidebar .toggle,
-.sidebar .sidelink {
+.sidebar.tidy .toggle,
+.sidebar.tidy .sidelink {
   padding: 8px 10px;
   gap: 10px;
   font-size: 14px;
@@ -7,7 +7,7 @@
   border-radius: var(--nod-radius-sm);
 }
 
-.sidebar .toggle .knob {
+.sidebar.tidy .toggle .knob {
   margin-left: auto;
 }
 
@@ -51,8 +51,14 @@
   transition: transform 140ms ease;
 }
 
-.navgroup.open > .navgroup-head {
+.navgroup.open > .navgroup-head,
+.navgroup-head.holds {
   color: var(--nod-ink);
+}
+
+.navgroup:not(.open) > .navgroup-head.holds {
+  background: var(--press);
+  font-weight: 600;
 }
 
 .navgroup.open .navgroup-chevron {
@@ -85,11 +91,11 @@
   color: var(--nod-muted);
 }
 
-.sidefoot .hubline {
+.sidebar.tidy .sidefoot .hubline {
   padding: 8px 10px 4px;
 }
 
-.sidefoot .hubline .mono {
+.sidebar.tidy .sidefoot .hubline .mono {
   margin-left: auto;
 }
 

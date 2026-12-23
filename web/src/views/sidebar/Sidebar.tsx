@@ -54,17 +54,16 @@ function NavLink({ href, icon, label, title, on, end }: { href: string; icon: st
   );
 }
 
-function Folder({ id, icon, flat, open, onToggle, children }: { id: string; icon: string; flat: boolean; open: boolean; onToggle: (open: boolean) => void; children: ReactNode }) {
+function Folder({ id, icon, flat, open, holds, onToggle, children }: { id: string; icon: string; flat: boolean; open: boolean; holds: boolean; onToggle: (open: boolean) => void; children: ReactNode }) {
   const name = WORD[id];
   if (flat) return <ul className="nav-list">{children}</ul>;
   return (
     <div className={`navgroup ${open ? "open" : ""}`} data-group={id}>
       <button
         type="button"
-        className="navgroup-head"
+        className={`navgroup-head ${holds ? "holds" : ""}`}
         aria-expanded={open}
         aria-controls={`navgroup-${id}`}
-        aria-label={fill(open ? W.hide : W.show, { name })}
         title={fill(open ? W.hide : W.show, { name })}
         onClick={() => onToggle(!open)}
       >
@@ -103,16 +102,15 @@ export function Sidebar(p: SidebarProps) {
   const groups = tidy ? grouped(p.screens) : [];
   const flat = !tidy;
   const isOpen = (id: string) => opened.has(id);
+  const offer = p.secure ? (
+    <a href={p.secure} className="sidelink offer" title={WORDS.secure.open}>
+      <Icon name="lock" size={16} />
+      <span className="nav-label">{WORDS.secure.open}</span>
+    </a>
+  ) : null;
   const more = (
-    <Folder id="more" icon="more" flat={flat} open={isOpen("more")} onToggle={(on) => setOpened("more", on)}>
-      {p.secure ? (
-        <li>
-          <a href={p.secure} className="sidelink offer" title={WORDS.secure.open}>
-            <Icon name="lock" size={16} />
-            <span className="nav-label">{WORDS.secure.open}</span>
-          </a>
-        </li>
-      ) : null}
+    <Folder id="more" icon="more" flat={flat} open={isOpen("more")} holds={here === "more"} onToggle={(on) => setOpened("more", on)}>
+      {p.secure && !flat ? <li>{offer}</li> : null}
       <li>
         <a href={routeHash({ view: "devices" })} className={`sidelink ${route.view === "devices" ? "on" : ""}`} title="Pair or revoke devices">
           <Icon name="devices" size={16} />
@@ -219,7 +217,7 @@ export function Sidebar(p: SidebarProps) {
       {groups.length ? (
         <div className="navgroups">
           {groups.map((g) => (
-            <Folder key={g.id} id={g.id} icon={g.icon} flat={false} open={isOpen(g.id)} onToggle={(on) => setOpened(g.id, on)}>
+            <Folder key={g.id} id={g.id} icon={g.icon} flat={false} open={isOpen(g.id)} holds={here === g.id} onToggle={(on) => setOpened(g.id, on)}>
               {g.items.map(link)}
             </Folder>
           ))}
@@ -227,6 +225,7 @@ export function Sidebar(p: SidebarProps) {
       ) : null}
 
       <div className="sidefoot">
+        {flat ? offer : null}
         <a href={routeHash({ view: "settings" })} className={`sidelink ${route.view === "settings" ? "on" : ""}`} title="Settings">
           <Icon name="settings" size={16} />
           <span className="nav-label">Settings</span>
@@ -235,7 +234,7 @@ export function Sidebar(p: SidebarProps) {
         <div className="hubline" title={p.hubName ? `${p.hubName}: ${LINK_WORDS[p.link]}` : LINK_WORDS[p.link]}>
           <span className={`linkdot ${p.link}`} />
           <span className="nav-label">{p.hubName || "hub"}</span>
-          {p.link !== "live" ? <span className="mono nav-label">{LINK_WORDS[p.link]}</span> : null}
+          {p.link !== "live" || flat ? <span className="mono nav-label">{LINK_WORDS[p.link]}</span> : null}
         </div>
       </div>
     </nav>

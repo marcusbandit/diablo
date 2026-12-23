@@ -63,6 +63,8 @@ describe("sidebar spend", () => {
     expect(spentWords(0)).toBe("$0");
     expect(spentWords(0.004)).toBe("<$0.01");
     expect(spentWords(0.42)).toBe("$0.42");
+    expect(spentWords(9.996)).toBe("$10.0");
+    expect(spentWords(99.96)).toBe("$100");
     expect(spentWords(12.34)).toBe("$12.3");
     expect(spentWords(123.4)).toBe("$123");
   });

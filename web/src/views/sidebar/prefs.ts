@@ -6,7 +6,12 @@ const OPEN = "diablo.sidebar.groups";
 const listeners = new Set<() => void>();
 const subscribe = (on: () => void) => {
   listeners.add(on);
-  return () => void listeners.delete(on);
+  const other = (e: StorageEvent) => (e.key === null || e.key === TIDY || e.key === OPEN) && on();
+  window.addEventListener("storage", other);
+  return () => {
+    listeners.delete(on);
+    window.removeEventListener("storage", other);
+  };
 };
 
 function read(key: string): string {

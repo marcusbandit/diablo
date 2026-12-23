@@ -10,9 +10,11 @@ export function spentToday(report: UsageReport): number | null {
 
 export function spentWords(value: number): string {
   if (value === 0) return "$0";
-  if (value < 0.01) return "<$0.01";
-  if (value < 10) return `$${value.toFixed(2)}`;
-  if (value < 100) return `$${value.toFixed(1)}`;
+  if (value < 0.005) return "<$0.01";
+  const cents = Math.round(value * 100) / 100;
+  if (cents < 10) return `$${cents.toFixed(2)}`;
+  const tenths = Math.round(value * 10) / 10;
+  if (tenths < 100) return `$${tenths.toFixed(1)}`;
   return `$${Math.round(value)}`;
 }
 
@@ -23,7 +25,10 @@ export function useSpentToday(on: boolean): string | null {
   const { hub, link } = useHub();
   const [spent, setSpent] = useState<number | null>(null);
   useEffect(() => {
-    if (!on || link !== "live") return;
+    if (!on || link !== "live") {
+      setSpent(null);
+      return;
+    }
     let gone = false;
     const load = () => {
       if (document.visibilityState !== "visible") return;
