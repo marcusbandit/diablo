@@ -8,7 +8,7 @@ canceller and the noise filter, into the same watch the ears use. Every reply is
 which is when a wrong stop is likeliest. A stop later than run.LATE_S is told as late and counts as missed. --sounds takes a folder with a folder of recordings per kind of sound (coughing, typing,
 music, ...), which are played in the room and through the speakers in turn. --kept lets the owner's kept dictations do the
 talking, those the print is never made from, against the owner's own print. A word alone is told without the takes of how
-the owner says it, which only a box where he has said it a few times has. The ears keep only those that sounded like the
+the owner says it, which may come from the very same recordings; over the other sounds --kept judges with those too, as the ears do. The ears keep only those that sounded like the
 owner at the time. No bare stop is among them, so every word that stands alone in them is taken for one: whose voice it is
 is what a short word makes hard, and that it reads as "stop" is given. A clip nobody can read a word in is left out. It runs
 on the box that keeps them, and only numbers come out. The computer voices are few and say few things, so ten hours of them are the same few minutes over and over:
@@ -229,6 +229,8 @@ def main(argv=None):
     results.append({"kind": "a word of his, then somebody else", "tries": len(lent), "stops": sum(each["stops"] for each in lent)})
     wrong += results[-1]["stops"]
     print(json.dumps(results[-1]), flush=True)
+    if args.kept:
+        score.known = said.known
     among = kinds(args.sounds)
     total = {}
     for at in range(max(len(among), round(args.minutes * 60 / STRETCH_S))):
