@@ -511,8 +511,9 @@ def voice_host(caller, host):
     return host if selfrestart.ears_known(host) else ""
 
 
-async def sound_in(request, most=STT_MAX_BYTES):
+async def sound_in(request, most=None):
     """The body of a request that carries sound, or the refusal of one too long."""
+    most = STT_MAX_BYTES if most is None else most
     try:
         declared = int(request.headers.get("content-length") or 0)
     except ValueError:
