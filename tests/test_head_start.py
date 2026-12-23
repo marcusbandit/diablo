@@ -444,6 +444,22 @@ class TestNothingHappensYet(Ahead):
         early, _, _ = self.with_tool("mcp__diablo__now", {}, True)
         self.assertEqual(early, [("mcp__diablo__now", False)])
 
+    def test_what_it_read_from_outside_counts_for_the_kept_turn_and_not_after_a_drop(self):
+        for keep, left in ((True, ["a mail of alex@example.com"]), (False, [])):
+            outside.path("main").unlink(missing_ok=True)
+
+            async def run():
+                cli = FakeClaude()
+                with self.claude(cli):
+                    async with self.begun(client_id=f"c{keep}") as (_, task):
+                        await self.until(lambda: cli.held)
+                        outside.mark("main", "a mail of alex@example.com")
+                        await self.settle(keep, client_id=f"c{keep}")
+                        await asyncio.wait_for(task, 5)
+
+            asyncio.run(run())
+            self.assertEqual(outside.marks("main"), left)
+
     def test_what_a_tool_of_somebody_else_does_is_not_known(self):
         self.assertFalse(lockguard.looks("mcp__elsewhere__now"))
         self.assertFalse(lockguard.looks("WebFetch"))
