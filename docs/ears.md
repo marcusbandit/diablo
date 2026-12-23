@@ -576,9 +576,12 @@ timer), or for an order to the computer (`for_the_hub`). `ears.head_start` 0 tur
 `head_start: {"ahead_ms", "said_ms"}` in `turns.jsonl`: how long before the end of the line it was sent, and how long
 before it the first sentence was in.
 
-Two more things moved into the pause. The voice check runs beside the first transcription, and a line longer than 1.2 s
-is read again while he is quiet, up to 60 s of it (`AHEAD_LONG_S`, `AHEAD_MOST_S`), so the words are there when
-the line ends. Neither decides when that is.
+Two more things moved into the pause: the voice check runs beside the first transcription, and the words of a line of
+more than 3 s of talk, up to 60 s of it (`AHEAD_MOST_S`), are read 1 s (`READ_AHEAD_S`) before the quiet at which they
+are asked for. Neither decides when that is. Anything heard after that read, a word the voice detector is 0.3 sure of or
+a sound twice as loud as the pause so far, and the words are read anew at the moment they always were, so a soft "and
+uh" keeps his turn open. An earlier read, 0.35 s into the pause (1.2 s after long talk, `AHEAD_LONG_S`), is for the
+head start alone. tests/test_turn_end.py holds the times and words of a table of lines to what they were before.
 
 ## Text only
 
