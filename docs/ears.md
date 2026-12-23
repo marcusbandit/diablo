@@ -1051,7 +1051,7 @@ What must not stop him:
 Going quiet for nothing is not rare: about 107 times an hour in all that sound, half a second each. With only his own voice in the room it
 is about 11 times an hour. It was about 50 before #1111, all of them where a crowded box had lost a piece of the mic's sound.
 
-Measured on 2026-12-23 on the desk box, the two rows with "yeah" the day before: the owner's kept dictations said over his replies in
+Measured on 2026-12-23 on the desk box, the two rows with "yeah" the day before, when a lone word was still told by the plain voiceprint: the owner's kept dictations said over his replies in
 simulated rooms, through the real playback, canceller, noise filter and watch. A cut-in counts when he stops within 4 s. Off his guard he
 goes quiet 0.37 s after the first word (0.9 s in nine of ten) and has stopped for good after 1.7 s (2.8 s). Of the first three words
 1099 of 1218 are kept, so the canceller does not swallow them. The box was busy, with a load of 2 to 11, but the bench keeps its own clock.
