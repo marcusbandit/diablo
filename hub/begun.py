@@ -17,5 +17,4 @@ async def make_way(conv):
     mine = CURRENT.get()
     for start in [each for each in starts.values() if each is not mine and each.line.conv == conv]:
         start.settle("gone")
-        if start.holding:
-            await start.task
+        await start.release()

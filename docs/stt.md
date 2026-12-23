@@ -242,6 +242,8 @@ Coached.kt; hub/sttlines.py):
   app/modules/diablo-assist/android/src/test/resources/endturn.json, so the two ports cannot drift apart unseen.
 - Without an early reading the last piece asks for one, from `transcription.phone.backends` as before. When the pieces do not add up, the whole
   clip goes to `POST /v1/stt`.
+- The hub keeps the sound in memory until its last reading is answered or the line comes in as a chat turn with `"input": "voice"`,
+  which also ends one whose early reading was the last. Anything else goes when nothing came of it for 180 s and the next line begins.
 
 ### The head start
 

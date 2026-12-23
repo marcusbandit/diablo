@@ -135,8 +135,11 @@ failure before the first sound has the status codes above; after it the stream e
 answers it too.
 
 `POST /v1/chat/picture` takes a picture as the raw body with its `Content-Type` and answers `{"ref"}`. `images` of a chat turn
-then takes `{"ref"}` in the place of the bytes, for ten minutes; one that is gone is left out of the turn. The phone sends its screenshot that
-way while he speaks.
+then takes `{"ref"}` in the place of the bytes, for ten minutes. The phone sends its screenshot that way while he speaks. The hub keeps the
+last four, in memory, so a restart or a switch to the standby loses them. A line that names one the hub does not have is refused with 409 and
+the detail `no such picture`, before anything of it is stored or run and, with `stream` or `tentative` too, before the stream begins: it is an
+ordinary error answer and no ndjson line. The client then sends the same line, under the same `client_id`, with the bytes. The other 409 of a
+chat turn, `still answering this message`, means to wait.
 
 `POST /v1/feeling {"text", "persona"}` with a token answers `{"feeling"}`: what a line the owner said stirs in
 the one he said it to, for the face while the answer is worked on, or an empty string when it stirs nothing.
@@ -372,7 +375,12 @@ may have their sound made, and shows and plays nothing of them until it has sett
 - `kept`, for `keep` true: it is an ordinary turn from here on, and the stream goes on to its `done`.
 - `dropped`, for `keep` false: the turn is stopped and nothing is left of it. The stream ends with `{"dropped": true}`.
 - `gone`: there is no such turn, or `text`, the words he said in the end, are others than it was begun with. Punctuation and
-  capitals do not count. The client sends the line the ordinary way.
+  capitals do not count. It is also `gone` when another line of his is being worked on by now, or when the other persona would answer. The
+  client sends the line the ordinary way, uses nothing of what it got, and may keep the `client_id`.
+
+A settle may be sent again. For a minute the hub knows what came of a line and answers the same, so a client whose settle failed or got no
+answer asks once more. What was settled first stands: a `keep` true after a drop is `gone`, and a `keep` false after a keep is `kept`,
+since the turn runs.
 
 Only the client that sent the line settles it. Without a settle within 20 s, when the connection closes before it, or when another line
 of his comes first, the turn is dropped.
@@ -382,6 +390,9 @@ out. A tool that only looks something up runs at once, under the limits of the t
 and lets no model begin when the line may be for something else: a plain order, an open question, a reminder that waits for a
 word, practice, an interview, a busy conversation, a locked desk, a line with a file, a reply or an edit. It is then answered as usual after
 the settle, with what was read of it already there.
+
+A dropped line is taken out of Claude's session. When that fails, or the hub stops while one is under way, the next message that session reads
+says that the line does not count. `brain.leftover.<conversation>` in the settings holds the session's id until one that stays has said it.
 
 A dropped start costs the model's reading of the conversation, from the cache, and what it wrote until then. `headstart.enabled`
 (`on`) switches it off. `headstart.dropped_per_hour` (20) is how many may be dropped in an hour before the hub only reads ahead, and

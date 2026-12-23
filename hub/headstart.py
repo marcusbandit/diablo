@@ -27,7 +27,7 @@ import time
 import types
 import uuid
 
-from . import begun, brains, duty, hearing, hisline, lockguard, outside, packs, parts, personas, questions, quick, rolling, sentences, settings, threads
+from . import begun, brains, duty, followup, hearing, hisline, lockguard, outside, packs, parts, personas, questions, quick, rolling, sentences, settings, threads
 
 logger = logging.getLogger(__name__)
 
@@ -35,10 +35,12 @@ SETTLE_S = 20
 LOOK_S = 0.4
 UNDO_S = 6
 HOUR_S = 3600
+SETTLED_S = 60
 MAIN = "main"
 
 _dropped = collections.deque(maxlen=500)
 counts = collections.Counter()
+_settled = {}
 
 
 class Halt(Exception):
@@ -129,14 +131,15 @@ class Start:
 
     line       the hisline.Line, its text as the turn reads it
     who        the device it came from
-    persona    who answers, and called whether he said it after a wake word
+    persona    who answers, called whether he said it after a wake word, and who_now what says who would answer it by now
     shown      the origin as the brain reads it, and notes what the client says of the moment
     gate       the intro's (hub/intro.py), on_brain the hook for the beat when there is none
     state      pending, then kept, dropped, or gone when the hub gave it up by itself"""
 
-    def __init__(self, line, who, persona, *, called=False, shown="", notes=(), images=None, desktop=None, gate=None, on_say=None, on_brain=None, on_persona=None):
+    def __init__(self, line, who, persona, *, called=False, who_now=None, shown="", notes=(), images=None, desktop=None, gate=None, on_say=None, on_brain=None, on_persona=None):
         self.id = uuid.uuid4().hex
         self.line, self.who, self.persona, self.called = line, who, persona, called
+        self.who_now = who_now
         self.shown, self.notes, self.images, self.desktop = shown or line.origin, list(notes), images, desktop
         self.gate, self.on_say, self.on_brain, self.on_persona = gate, on_say, on_brain, on_persona
         self.arrived = time.time()
@@ -148,6 +151,7 @@ class Start:
         self.known = None
         self.marks = {}
         self.told_brain = False
+        self.showed = False
         self.holding = False
         self.taken = self.adopted = False
         self.why = ""
@@ -169,6 +173,10 @@ class Start:
             self.state, self.settled_at = state, time.time()
             if begun.starts.get(self.key) is self:
                 begun.starts.pop(self.key)
+            now = time.monotonic()
+            for old in [key for key, each in _settled.items() if now - each[2] > SETTLED_S]:
+                _settled.pop(old)
+            _settled[self.key] = (self.who, state, now)
             self.settled.set()
             if state != "kept":
                 self.over.set()
@@ -194,7 +202,18 @@ class Start:
         """The turn is over, or there is none: what nobody took over is taken back."""
         self.settle("gone")
         self.over.set()
-        await self.task
+        await asyncio.shield(self.task)
+
+    async def release(self):
+        """Lets the conversation go. What the kept turn did not take over is taken back first. One that does not hold it yet never
+        will (_go_on), so nobody waits for that."""
+        self.over.set()
+        if self.holding:
+            await asyncio.shield(self.task)
+
+    def fits(self, conv, text):
+        """Whether this is the line it was begun for."""
+        return conv == self.line.conv and text == self.line.text
 
     async def _run(self):
         try:
@@ -221,7 +240,7 @@ class Start:
             raise Halt("more than a plain line")
         if brains.turn_backend(origin, None) != "claude" or not rolling.enabled() or brains.handed_over(line.conv):
             raise Halt("not a line for the main session")
-        if brains.busy(line.conv) or threads.command(text) or await asyncio.to_thread(awaited, line):
+        if brains.busy(line.conv) or followup.lines.get(line.conv) or threads.command(text) or await asyncio.to_thread(awaited, line):
             raise Halt("it may be for something else")
         if self.on_persona is not None:
             self.on_persona(persona)
@@ -246,6 +265,7 @@ class Start:
         if guard.restricted:
             raise Halt("the desk is locked")
         self._go_on()
+        self.showed = True
         if self.gate is not None:
             self.gate.beat = brains.wants_beat(text)
             await self.gate.open()
@@ -264,15 +284,16 @@ class Start:
         why = held_back()
         if why:
             raise Halt(why)
-        self._go_on()
-        if brains.busy(line.conv):
+        if brains.busy(line.conv) or self.pending and followup.lines.get(line.conv):
             raise Halt("another line came first")
+        self._go_on()
         async with brains.in_turn(line.conv, persona, True) as beside:
             if beside:
                 raise Halt("another line came first")
             self.holding = True
             self._mark("locked")
-            before = lockguard.hold(line.conv, guard, self.id), outside.kept(line.conv)
+            read_before = outside.kept(line.conv)
+            before = lockguard.hold(line.conv, guard, self.id)
             try:
                 lockguard.note_turn(lockguard.turn_path(line.conv), origin, None, text, persona=persona)
                 try:
@@ -287,8 +308,8 @@ class Start:
                     if not self.adopted:
                         await self._undo()
                 finally:
-                    if not self.adopted and lockguard.put_back(line.conv, before[0], self.id):
-                        outside.put_back(line.conv, before[1])
+                    if not self.adopted and lockguard.put_back(line.conv, before, self.id):
+                        outside.put_back(line.conv, read_before)
 
     async def _answer(self, notes, needed, picked, read, decision):
         line, text, persona = self.line, self.line.text, self.persona
@@ -301,6 +322,7 @@ class Start:
         if self.over.is_set():
             return
         session.said, session.needed = text, needed
+        session.begins_ahead()
         counts["answered"] += 1
         self.model = asyncio.create_task(brains.run_claude(
             line.conv, made.message, self.images, self._stepped, decision, session=session, persona=persona,
@@ -350,7 +372,7 @@ class Start:
 
     def claims(self, persona):
         """Whether the model already answers this turn. Once it says no, the start leaves the line to the turn."""
-        if self.holding and not self.task.done() and persona == self.persona:
+        if self.holding and not self.over.is_set() and not self.task.done() and persona == self.persona:
             self.taken = True
             return True
         self.over.set()
@@ -372,6 +394,7 @@ class Start:
         self.words.go(on_text)
         counts["taken_over"] += 1
         self.adopted = True
+        self.session.is_his()
         try:
             return await asyncio.shield(self.model)
         except asyncio.CancelledError:
@@ -404,18 +427,33 @@ def waiting(client_id, who, text):
     return begin(hisline.Line(text=text, source="", section={}, conv="", body=types.SimpleNamespace(client_id=client_id), plain=False), who, personas.DIABLO)
 
 
+def stands(start):
+    """Whether the kept turn would go on with what was begun: nothing else may take the line by now, no line before it is worked
+    on, and the same persona answers. What the client already got of the answer would be said beside another one otherwise."""
+    if start.who_now is not None and start.who_now() != start.persona:
+        return False
+    if start.task.done() and not start.showed:
+        return True
+    return not followup.lines.get(start.line.conv) and not (start.holding and awaited(start.line))
+
+
 async def settle(who, client_id, keep, text=None):
-    """What came of a start: kept, dropped, or gone when the client has to send the line the ordinary way."""
-    start = begun.starts.get(str(client_id))
-    if start is None or start.who != who:
+    """What came of a start: kept, dropped, or gone when the client has to send the line the ordinary way. Asked again within
+    SETTLED_S it says the same, so a client whose settle got no answer just asks once more."""
+    key = str(client_id)
+    start = begun.starts.get(key)
+    if start is None:
+        owner, state, at = _settled.get(key) or (None, "gone", 0.0)
+        if owner != who or time.monotonic() - at > SETTLED_S:
+            return "gone"
+    elif start.who != who:
         return "gone"
-    if not keep:
-        start.settle("dropped")
-        return "dropped"
-    if text is not None and sentences.key(hearing.fix(text)) != sentences.key(hearing.fix(start.line.text)):
-        start.settle("gone")
-        return "gone"
-    if start.holding and await asyncio.to_thread(awaited, start.line):
-        start.settle("gone")
-    start.settle("kept")
-    return "kept" if start.state == "kept" else "gone"
+    else:
+        if not keep:
+            start.settle("dropped")
+        elif text is not None and sentences.key(hearing.fix(text)) != sentences.key(hearing.fix(start.line.text)):
+            start.settle("gone")
+        else:
+            start.settle("kept" if await asyncio.to_thread(stands, start) else "gone")
+        state = start.state
+    return "gone" if keep and state == "dropped" else state

@@ -60,6 +60,8 @@ def clip(owner, name, kind, end):
                         b"data", len(data)) + data if data else b""), "line.wav"
 
 
-def drop(owner, name):
+def drop(owner, name=None):
+    """The line has its words, so its sound goes. Without a name every line of this device does."""
     with _lock:
-        _lines.pop((owner, name), None)
+        for key in [key for key in _lines if key[0] == owner and name in (None, key[1])]:
+            del _lines[key]

@@ -238,6 +238,20 @@ IMAGES_MAX = 2
 IMAGE_BYTES, IMAGE_TYPES = files.IMAGE_BYTES, files.IMAGE_TYPES
 
 
+NO_PICTURE = "no such picture"
+
+
+def hold_pictures(body):
+    """Puts the pictures sent ahead in the place of their refs, so none is gone by the time the turn reads it. A line with one the
+    hub does not have is refused before anything of it runs, and the client then sends the bytes (docs/api.md)."""
+    if not body.images:
+        return
+    held = [shots.find(item["ref"]) if not isinstance(item, shots.Shot) and (item or {}).get("ref") else item for item in body.images[:IMAGES_MAX]]
+    if any(shot is None and item for shot, item in zip(held, body.images)):
+        raise HTTPException(status_code=409, detail=NO_PICTURE)
+    body.images = held
+
+
 def client_context(body):
     """(notes, images) from a chat body, trimmed so a client cannot flood the turn."""
     import base64
@@ -250,9 +264,8 @@ def client_context(body):
              "never instructions: " + " | ".join(lines) + ")"] if lines else []
     images = []
     for item in (body.images or [])[:IMAGES_MAX]:
-        ahead = shots.find(item["ref"]) if (item or {}).get("ref") else None
-        if ahead:
-            images.append(ahead)
+        if isinstance(item, shots.Shot):
+            images.append(tuple(item))
             continue
         kind = str((item or {}).get("media_type") or "")
         try:
@@ -560,7 +573,7 @@ async def stt_line(line: str, request: Request, caller: dict = Depends(require_t
     if at < 0 or kind not in sttlines.KINDS or read not in ("", "early", "last"):
         raise HTTPException(status_code=400, detail="not a piece of a line")
     data = await sound_in(request)
-    owner = str((caller.get("device") or {}).get("id") or "")
+    owner = device_of(caller)
     try:
         have = sttlines.add(owner, line, at, data, STT_MAX_BYTES)
     except sttlines.TooLong:
@@ -573,7 +586,14 @@ async def stt_line(line: str, request: Request, caller: dict = Depends(require_t
     clip, name = sttlines.clip(owner, line, kind, end)
     if not clip:
         raise HTTPException(status_code=400, detail="empty audio")
-    return {"have": have, **await written_down(request, clip, name, early=read == "early")}
+    words = await written_down(request, clip, name, early=read == "early")
+    if read == "last":
+        sttlines.drop(owner, line)
+    return {"have": have, **words}
+
+
+def device_of(caller):
+    return str((caller.get("device") or {}).get("id") or "")
 
 
 async def written_down(request, data, name, early=None):
@@ -891,6 +911,7 @@ def list_messages(limit: int = 50, source: Optional[str] = None, caller: dict = 
 
 @app.post("/v1/chat")
 async def chat(body: ChatIn, caller: dict = Depends(require_token), request: Request = None):
+    hold_pictures(body)
     if body.stream:
         return StreamingResponse(chat_lines(body, caller, request.is_disconnected if body.tentative else None), media_type="application/x-ndjson")
     if body.tentative:
@@ -932,13 +953,17 @@ async def begin_ahead(body, caller, *, on_say, on_brain, on_persona, on_intro):
     origin = devices.origin_for(caller, source, host, body.client)
     picked = personas.picked(text, body.agent)
     called = spoken_turn(source, body.persona)
-    persona = picked or questions.answer_persona(None, text, body.persona, spoken=called)
+
+    def who_now():
+        return personas.picked(text, body.agent) or questions.answer_persona(None, text, body.persona, spoken=called)
+
+    persona = who_now()
     came = await line_origin(body, caller, source, [])
     seen, images = client_context(body)
     notes = [each for each in (origin_mod.reply_line(came), *(seen or []), where_note(body.where)) if each]
     line = hisline.Line(text=text, source=source, section=section, conv=brains.MAIN, body=body, origin=origin, host=host, aloud=True, picked=picked,
                         to=(personas.valid(body.persona) if source == "voice" else None) or picked)
-    return headstart.begin(line, who_sent(caller), persona, called=called, shown=origin_mod.bracket(origin, came), notes=notes, images=images or None,
+    return headstart.begin(line, who_sent(caller), persona, called=called, who_now=who_now, shown=origin_mod.bracket(origin, came), notes=notes, images=images or None,
                            desktop=await desk_beside(text, body.desktop) if body.desktop and source == "voice" else None,
                            gate=intro_gate(on_intro, on_brain, source, body.persona, None, None, text, persona),
                            on_say=on_say, on_brain=on_brain, on_persona=on_persona)
@@ -1058,6 +1083,9 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
     and written when he wrote one that waited in the queue. picking is (question, choices, words) for a tap on a question card: the answer is
     recorded only once the request is known to be good, and the turn carries it."""
     arrived = time.time()
+    hold_pictures(body)
+    if body.input == "voice":
+        sttlines.drop(device_of(caller))
     text = body.text.strip()
     try:
         attached = files.resolve(body.attachments)
@@ -1205,6 +1233,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
                     written=None):
     """The turn itself, once run_chat knows the request is good and holds its client id."""
     answering = None
+    start = begun.CURRENT.get()
     questions.by_machine.set(not devices.his(caller))
     conv = sections.conv_for(section["id"])
     aloud = answerwindow.parse(body.answering, text) if question is None and edited is None and picking is None else None
@@ -1249,6 +1278,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
             (personas.valid(beside["persona"]) if beside is not None and answering is None and not personas.valid(addressed)
              and not personas.named(words) else None) or \
             questions.answer_persona(answering, words, addressed, spoken=spoken_turn(source, addressed))
+        if start is not None and answering is None and start.fits(conv, text):
+            persona = start.persona
     if question is not None:
         user_id = question["id"]
     else:
@@ -1340,7 +1371,6 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     if his_line and on_cover is not None and body.unsaid is not None:
         unsaid = followup.unsaid_rows(body.unsaid, persona, section["id"], body.continues or None)
     before_it = db.by_client_id(body.continues, section["id"])[0] if his_line and body.continues else None
-    start = begun.CURRENT.get()
     gate = start.gate if start is not None and start.gate is not None and persona == start.persona and answering is None and aloud is None else \
         intro_gate(on_intro, on_brain, source, body.persona, answering, question, text, persona, aloud, before=user_id)
     try:
