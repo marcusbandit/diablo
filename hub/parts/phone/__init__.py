@@ -15,9 +15,9 @@ PART = Part(
     packs=(
         Pack(
             name="phone",
-            what="making his phone act, calls, alarms, navigation, the running trip, the camera in his room",
-            when="the line wants his phone to do something: call or text someone, navigate, set an alarm or timer, open an app, asks how long the drive or ride he is on right now takes, or wants the camera in his room off or on",
-            tools=("phone_trip", "phone_command", "phone_recipe*", "phone_hooks", "desk_call", "room_camera"),
+            what="making his phone act, calls, alarms, navigation, the running trip, the camera and the guard in his room",
+            when="the line wants his phone to do something: call or text someone, navigate, set an alarm or timer, open an app, asks how long the drive or ride he is on right now takes, or wants the camera or the guard in his room off or on",
+            tools=("phone_trip", "phone_command", "phone_recipe*", "phone_hooks", "desk_call", "room_camera", "room_guard"),
             text=".charter:pack",
             order=30,
         ),

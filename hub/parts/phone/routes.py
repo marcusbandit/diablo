@@ -7,7 +7,7 @@ import time
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 
-from ... import clock, closing, components, settings as app_settings
+from ... import athome, clock, closing, components, settings as app_settings
 from . import hooknames
 from . import phone
 from ...events import publish
@@ -40,6 +40,12 @@ async def phone_report_v1(request: Request, caller: dict = Depends(require_token
     if sender is not None:
         app_settings.set_setting("phone.report_device", str(sender))
     return {"ok": True}
+
+
+@router.get("/v1/phone/home")
+def phone_at_home(fresh: bool = False, _: dict = Depends(require_token)):
+    """Whether his phone is at home, never where it is."""
+    return athome.phone_says(fresh)
 
 
 @router.get("/v1/phone/trip")

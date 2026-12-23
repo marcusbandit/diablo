@@ -38,7 +38,7 @@ def test_every_module_says_what_it_is():
     assert {"live", "hands", "dictation", "nearmiss"} <= set(modules.found())
 
 
-FOLDERS = ("accent", "camera", "people", "presence", "pushup", "room", "vision")
+FOLDERS = ("accent", "camera", "guard", "people", "presence", "pushup", "room", "vision")
 IN_THE_EARS = ("voice/modules/dictation", "voice/modules/live", "voice/modules/nearmiss")
 
 

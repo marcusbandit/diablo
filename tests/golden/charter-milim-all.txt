@@ -70,7 +70,7 @@ The rules and exact tools for one kind of work come as a pack. The hub puts the 
 - t3: handing code or project work to T3 Code, and following or steering its threads
 - calendar: his calendars
 - mail: his mail, calendar, Drive, bookings and flights
-- phone: making his phone act, calls, alarms, navigation, the running trip, the camera in his room
+- phone: making his phone act, calls, alarms, navigation, the running trip, the camera and the guard in his room
 - food: what he eats and should eat, ordering food
 - health: training, sleep, steps and other health numbers
 - study: his courses, ECTS and exams, the Diablo calendar

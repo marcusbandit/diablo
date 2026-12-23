@@ -1,0 +1,6 @@
+#!/bin/sh
+cd "${DIABLO_GUARD_DIR:-$HOME/.local/share/diablo-room-guard}" || exit 1
+set -a
+[ -f "${DIABLO_LOCAL_ENV:-$HOME/.config/diablo/local.env}" ] && . "${DIABLO_LOCAL_ENV:-$HOME/.config/diablo/local.env}"
+set +a
+exec /usr/bin/python3 -m guard "$@"

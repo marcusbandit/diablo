@@ -1,0 +1,14 @@
+#compdef diablo-guard
+
+_diablo-guard() {
+  local -a commands
+  commands=(
+    'status:whether it is on and armed, and the last entry'
+    'on:guard the room'
+    'off:stop until it is turned on again'
+  )
+  _arguments '(-h --help)'{-h,--help}'[show the usage]' '1:command:->command'
+  [[ $state == command ]] && _describe -t commands 'diablo-guard command' commands
+}
+
+_diablo-guard "$@"

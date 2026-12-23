@@ -68,6 +68,25 @@ class TestPieces(unittest.TestCase):
             ["v4l2-ctl", "-d", "/dev/cam", "-c", "focus_absolute=9"],
         ])
 
+    def test_the_device_group_opens_a_camera_the_seat_let_go(self):
+        args, device = ["ffmpeg", "-i", "/dev/a cam"], "/dev/a cam"
+        has, group = {"newgrp"}, mock.Mock(gr_mem=["me"], gr_name="video")
+        with mock.patch.object(server.os, "stat"), mock.patch.object(server.os, "access", return_value=False) as access, \
+                mock.patch.object(server.pwd, "getpwuid", return_value=mock.Mock(pw_name="me")), \
+                mock.patch.object(server.grp, "getgrgid", return_value=group), \
+                mock.patch.object(server.shutil, "which", side_effect=lambda name: name in has):
+            self.assertEqual(server.in_group(args, device), ["newgrp", "-c", "exec ffmpeg -i '/dev/a cam'", "video"])
+            has.add("sg")
+            self.assertEqual(server.in_group(args, device), ["sg", "video", "-c", "exec ffmpeg -i '/dev/a cam'"])
+            has.clear()
+            self.assertEqual(server.in_group(args, device), args)
+            has.add("sg")
+            group.gr_mem = ["someone"]
+            self.assertEqual(server.in_group(args, device), args)
+            group.gr_mem = ["me"]
+            access.return_value = True
+            self.assertEqual(server.in_group(args, device), args)
+
     def test_own_box_only(self):
         self.assertTrue(server.own("127.0.0.1", "100.64.0.7"))
         self.assertTrue(server.own("100.64.0.7", "100.64.0.7"))

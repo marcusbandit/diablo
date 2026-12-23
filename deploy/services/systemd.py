@@ -9,7 +9,7 @@ def _lines(service):
     """The [Service] lines in the order the units write them; a value of None leaves its line out."""
     limited = service.memory or None
     found = [
-        ("Type", "oneshot" if service.once else "simple" if service.explicit else None),
+        ("Type", "oneshot" if service.once else "notify" if service.watchdog_s else "simple" if service.explicit else None),
         ("User", "@USER@" if service.system else None),
         ("WorkingDirectory", service.folder or None),
         *(("EnvironmentFile", path) for path in service.env_files),
@@ -19,6 +19,7 @@ def _lines(service):
         ("TimeoutStopSec", service.stop_s or None),
         ("Restart", None if service.once else service.restart),
         ("RestartSec", None if service.once else service.restart_s),
+        ("WatchdogSec", service.watchdog_s or None),
         ("MemoryMax", limited),
         ("MemorySwapMax", limited and 0),
         ("CPUQuota", service.cpu or None),

@@ -21,6 +21,7 @@
    "now",
    "update_task",
    "room_camera",
+   "room_guard",
    "list_tasks",
    "workout_log",
    "workout_card",
@@ -178,6 +179,7 @@
    "now",
    "update_task",
    "room_camera",
+   "room_guard",
    "list_tasks",
    "workout_log",
    "workout_card",
@@ -344,6 +346,7 @@
    "now",
    "update_task",
    "room_camera",
+   "room_guard",
    "list_tasks",
    "workout_log",
    "workout_card",
@@ -1346,6 +1349,26 @@
   {
    "name": "room_camera",
    "description": "The camera in Alex's room. action off stops it on its box: the device is let go, no frames, no detection, and it stays off through restarts until turned on. on lets it stream again; status says whether it is on. Use it when he asks to turn the camera off or on, or whether it is on.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "on",
+       "off",
+       "status"
+      ]
+     }
+    },
+    "required": [
+     "action"
+    ]
+   }
+  },
+  {
+   "name": "room_guard",
+   "description": "The guard on the camera in Alex's room: while he is out, somebody in the room locks the desktop's screen and pings his phone. on, off (stays off until on) or status. Turn it off only when he asks.",
    "inputSchema": {
     "type": "object",
     "properties": {

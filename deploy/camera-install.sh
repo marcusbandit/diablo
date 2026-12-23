@@ -9,7 +9,7 @@ dest="$HOME/.local/share/diablo-camera"
 mkdir -p "$dest/camera"
 cp "$repo/camera/__init__.py" "$repo/camera/server.py" "$dest/camera/"
 "$repo/deploy/install-units.sh" --enable --restart diablo-camera.service
-if ! id -nG | tr ' ' '\n' | grep -qx video; then
+if ! id -nG "$(id -un)" | tr ' ' '\n' | grep -qx video; then
   echo "warning: $(id -un) is not in the video group; the camera opens only with an ACL on the device" >&2
 fi
 echo "diablo-camera installed on port 8759, tailnet only."

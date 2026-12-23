@@ -65,6 +65,7 @@ build.gradle.kts and both `scripts/run.sh`), the released app's id when it is le
 | --- | --- | --- |
 | `diablo-camera.service` | `deploy/camera-install.sh` | `DIABLO_CAMERA_*` |
 | `diablo-vision.service` | `deploy/vision-install.sh` | `DIABLO_VISION_*` |
+| `diablo-room-guard.service` | `deploy/room-guard-install.sh` | `DIABLO_GUARD_*` |
 | `diablo-accent.service` | `deploy/accent-install.sh` | `DIABLO_ACCENT_*` |
 
 ## How the deploy scripts find the other boxes

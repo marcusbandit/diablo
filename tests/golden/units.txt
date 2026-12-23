@@ -223,6 +223,27 @@ MemorySwapMax=0
 
 [Install]
 WantedBy=graphical-session.target
+=== diablo-room-guard.service
+[Unit]
+Description=Diablo room guard: somebody in the room while he is out locks the desktop and pings his phone
+After=diablo-camera.service diablo-vision.service
+Wants=diablo-camera.service diablo-vision.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+WorkingDirectory=%h/.local/share/diablo-room-guard
+EnvironmentFile=-%h/.config/diablo/local.env
+ExecStart=/usr/bin/python3 -m guard.service
+Restart=always
+RestartSec=3
+WatchdogSec=60
+MemoryMax=128M
+MemorySwapMax=0
+CPUQuota=50%
+
+[Install]
+WantedBy=default.target
 === diablo-stagehand.service
 [Unit]
 Description=Diablo stagehand, keeps the stage standing

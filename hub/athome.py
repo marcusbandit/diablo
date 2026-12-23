@@ -110,5 +110,16 @@ def look(now=None):
         return dict(_last)
 
 
+def phone_says(fresh=False, now=None):
+    """{state, why} by his phone alone, for the room guard (docs/room-guard.md). look() also takes a hand at
+    the desk for him, and the guard is there for the hand that is not his. `fresh` asks the phone for a new
+    report first, which blocks for up to WAIT_S."""
+    report = None
+    if home():
+        report = (parts.ask("phone report", WAIT_S) or (None,))[0] if fresh else parts.ask("last phone report")
+    state, why = judge(report, time.time() if now is None else now)
+    return {"state": state, "why": why}
+
+
 def is_home():
     return look()["state"] == HOME

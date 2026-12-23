@@ -1,8 +1,9 @@
 """One program that runs by itself on a box, as every way of running it reads it (docs/install.md).
 
 Paths may hold @REPO@, the checkout the desk runs from, @HOME@ and @USER@; %h is the home folder too, the
-way systemd writes it. `notes` keep the reason beside a line of the unit, by the name of that line, with a number
-behind it for the second of the same name."""
+way systemd writes it. A service with `watchdog_s` tells systemd that it is alive and is started again once it
+stops doing so. `notes` keep the reason beside a line of the unit, by the name of that line, with a number behind
+it for the second of the same name."""
 
 from dataclasses import dataclass, field
 
@@ -40,6 +41,7 @@ class Service:
     restart_s: int = 3
     gives_up: bool = True
     stop_s: int = 0
+    watchdog_s: int = 0
     memory: str = ""
     cpu: str = ""
     cpu_weight: int = 0

@@ -1769,6 +1769,9 @@ Any block can carry two layout hints that older clients ignore: `bare` asks a cl
 without a card around it, and `wide` keeps a `list` out of a two column layout. The panel's
 `generated` is the hub's clock when it built the page; a client shows it as how old the data is.
 
+`GET /v1/phone/home` answers `{"state", "why"}`, state `home`, `away` or `unknown`, by the phone alone and never with a
+place; `fresh=1` has the phone report first and can take 15 seconds. The room guard reads it (docs/room-guard.md).
+
 ## Phone: trips, commands and hooks
 
 hub/parts/phone/phone.py, module `phone`. Every route takes a device token; hub_token also works.
