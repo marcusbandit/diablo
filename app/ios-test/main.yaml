@@ -16,8 +16,15 @@ appId: com.marcusrosado.diablo.next
     timeout: 60000
 - tapOn: "ABCD-EFGH"
 - inputText: ${LINK}
+- repeat:
+    times: 5
+    while:
+      notVisible: "${SEEN} ?"
+    commands:
+      - eraseText: 80
+      - inputText: ${LINK}
 - extendedWaitUntil:
-    visible: ".*code=....-.... ?"
+    visible: "${SEEN} ?"
     timeout: 60000
 - takeScreenshot: 02-pair
 - tapOn: { text: "Pair", enabled: true, retryTapIfNoChange: true }
