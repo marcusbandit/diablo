@@ -367,6 +367,24 @@ class TestHeSpeaksWhileItIsMade(unittest.TestCase):
         self.assertLess(duration, 2.2)
         self.assertEqual([word for word, _, _ in self.keep_soon.call_args.args[2].words], LINE.split())
 
+    def test_a_line_that_cannot_be_put_together_still_ends(self):
+        import httpx
+
+        words = word_times()
+        for broken_by, again, missed in (("rest_of", [Slow(event(tone(1.8), words))], [LINE]), ("without_silence", [], [])):
+            with self.subTest(broken_by=broken_by), mock.patch.object(growing, broken_by, side_effect=ValueError("no")):
+                self.speaker.missed.clear()
+                first = Slow(event(tone(0.5), words[:2]), *([httpx.ReadError("gone")] if again else [event(tone(1.0), words)]))
+                for stream in (first, *again):
+                    stream.go[0].set()
+                saying = self.say(Client(first, *again))
+                self.assertTrue(next(saying).wait(2))
+                with self.assertLogs("diablo.tts", "ERROR"):
+                    first.go[1].set()
+                    state, _, duration = next(saying)
+                self.assertEqual((state, self.speaker.missed), ("done", missed))
+                self.assertGreater(duration, 0.45)
+
     def test_nothing_at_all_hands_the_line_on_as_before(self):
         import httpx
 
