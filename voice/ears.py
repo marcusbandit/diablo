@@ -4392,9 +4392,9 @@ def watch_over(cfg, speaker, mic=None):
         text = transcribe(clip, cfg)
         return "" if stt.is_noise(text) else text
 
-    def own():
+    def own(clip):
         canceller = getattr(mic, "echo", None)
-        return canceller is not None and canceller.slid()
+        return canceller is not None and canceller.own(clip)
 
     try:
         return talkover.watch(cfg, read, line=lambda: getattr(speaker, "line", ""),

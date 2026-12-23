@@ -121,24 +121,41 @@ class TestEcho(unittest.TestCase):
         self.assertEqual(cleaner.offset, -700 + 960 + int(round(echo.LEAD_S * 16000)))
 
     def test_speakers_out_of_step_after_lost_sound_are_lined_up_at_once(self):
+        lead = int(round(echo.LEAD_S * 16000))
         for ago, lost in ((4800, 960), (3520, 640), (16000, 1600)):
             with self.subTest(ago=ago, lost=lost), mock.patch.object(echo, "CHECK_S", 1e9), mock.patch.object(echo, "SLIP_S", 1e9):
                 cleaner, _, _ = self.run_echo(skew=0.0, lost=(16000 * 7 - ago - lost, lost))
-                self.assertEqual(cleaner.offset, -700 + int(round(echo.LEAD_S * 16000)))
-                self.assertTrue(cleaner.slid())
-                self.assertEqual(cleaner.offset, -700 + lost + int(round(echo.LEAD_S * 16000)))
-                self.assertFalse(cleaner.slid())
+                self.assertEqual(cleaner.offset, -700 + lead)
+                self.assertTrue(cleaner.own(noise(5120, seed=8)))
+                self.assertEqual(cleaner.offset, -700 + lost + lead)
+                self.assertFalse(cleaner.own(noise(5120, seed=8)))
                 self.assertEqual(cleaner.canceller.resets, 0)
 
-    def test_nothing_slid_when_all_is_there_or_somebody_talks(self):
-        cleaner, _, _ = self.run_echo(skew=0.0)
-        self.assertFalse(cleaner.slid())
-        used, own = cleaner.offset, cleaner.mic.take(cleaner.mic.count - 6400, 6400)
-        for talk in (noise(6400, seed=8), noise(6400, seed=9) + 0.2 * np.roll(own, 960)):
-            with mock.patch.object(cleaner.mic, "take", side_effect=lambda start, n, talk=talk: talk[-n:]):
-                self.assertFalse(cleaner.slid())
+    def test_what_the_canceller_lets_through_is_his_own_voice(self):
+        cleaner, _, mic = self.run_echo(skew=0.0)
+        used, tail, talk = cleaner.offset, mic[-6400:-1280], noise(5120, seed=8)
+        for heard, want in ((tail, True), (0.2 * tail, True), (tail + 0.8 * talk, True), (talk, False), (talk + 0.2 * tail, False), (tail[:0], False),
+                            (np.zeros(5120, dtype=np.float32), False)):
+            self.assertIs(cleaner.own(heard), want)
         self.assertEqual(cleaner.offset, used)
-        self.assertFalse(echo.Echo(reference=echo.Reference(), canceller=Subtract(), worker=False).slid())
+
+    def test_a_person_moves_no_line_up_and_quiet_speakers_let_nothing_through(self):
+        cleaner, _, mic = self.run_echo(skew=0.0)
+        used = cleaner.offset
+        for talk in (noise(6400, seed=8), noise(6400, seed=9) + 0.15 * np.roll(mic[-6400:], 960)):
+            with mock.patch.object(cleaner.mic, "take", side_effect=lambda start, n, talk=talk: talk[-n:]):
+                self.assertFalse(cleaner.own(talk[-5120:]))
+        self.assertEqual(cleaner.offset, used)
+        with mock.patch.object(echo, "ALIGN_FAR_DB", 0.0):
+            self.assertFalse(cleaner.own(mic[-6400:-1280]))
+        self.assertFalse(echo.Echo(reference=echo.Reference(), canceller=Subtract(), worker=False).own(mic[-5120:]))
+
+    def test_how_alike_two_sounds_are_and_where(self):
+        far = noise(16000, seed=5)
+        found = echo.alike(0.1 * far[3000:8000], far)
+        self.assertEqual((len(found), int(np.argmax(found))), (11001, 3000))
+        self.assertGreater(found[3000], 0.98)
+        self.assertLess(float(np.max(echo.alike(noise(5000, seed=6), far))), 0.2)
 
     def test_the_canceller_keeps_the_room_unless_the_line_up_was_far_off(self):
         self.assertEqual(self.run_echo(skew=0.0, seconds=9, lost=(16000 * 7, 960))[0].canceller.resets, 0)

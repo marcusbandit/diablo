@@ -155,10 +155,10 @@ class Threaded:
 
 class Watch:
     """voice(clip) is how much the speech in clip sounds like the owner, or None. read(clip) is its words, line() what
-    he is saying now, away() whether the owner is talking to somebody else, own() whether what the mic hears is only his own
-    voice, which the echo canceller let through."""
+    he is saying now, away() whether the owner is talking to somebody else, own(clip) whether the clip is only his
+    own voice, which the echo canceller let through."""
 
-    def __init__(self, vad, voice, read, line=lambda: "", looks=None, away=lambda: False, lately=None, own=lambda: False):
+    def __init__(self, vad, voice, read, line=lambda: "", looks=None, away=lambda: False, lately=None, own=lambda clip: False):
         self.vad, self.voice, self.read, self.line, self.away, self.own = vad, voice, read, line, away, own
         self.looks = looks or Threaded()
         self.lately = {} if lately is None else lately
@@ -228,7 +228,7 @@ class Watch:
         if not self.wary:
             if not started:
                 return None
-            if self.own():
+            if self.own(np.concatenate([each for each, _ in list(self.kept)[-START_OF - 2:]])):
                 return self._forget()
             before = list(self.kept)[-int(PRE_ROLL_S / STEP_S):]
             return self._hush(at, before, len(before) - START_OF - int(0.2 / STEP_S), sum(self.flags))
@@ -424,7 +424,7 @@ def _score():
     return score
 
 
-def watch(cfg, read, line=lambda: "", away=lambda: False, own=lambda: False):
+def watch(cfg, read, line=lambda: "", away=lambda: False, own=lambda clip: False):
     """The watch on one reply, or None before the owner's print is made. It hears nothing until away() has said that
     the owner is not talking to somebody else, which is asked on a thread since it may take a moment."""
     score = _score()
