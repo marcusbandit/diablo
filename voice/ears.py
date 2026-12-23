@@ -83,9 +83,7 @@ INTERRUPT_QUIET_S = 0.5
 # A piece this likely to be speech already holds a ready answer back: the first syllable of his
 # next line often scores under SPEECH_PROB.
 ONSET_PROB = 0.3
-# A streamed answer can be quiet between its first line and its end for as long as a hub turn
-# may run (hub/brains.py TURN_SECONDS), plus a margin.
-TURN_READ_S = 960
+TURN_READ_S = headstart.READ_S
 # Streamed sentences are spoken as one reply while the next keeps coming within this long. A tool
 # starting ends the reply once the lines in hand are said: the ears never sit in speaking while
 # the work runs, and what the turn says after it comes as its own reply (2026-11-22, #114).

@@ -31,7 +31,9 @@ log = logging.getLogger("diablo.headstart")
 MOST = 2
 SETTLE_S = 3.0
 DROPPED_S = 1.0
-READ_S = 180
+READ_S = 960
+"""A streamed answer can be quiet between its first line and its end for as long as a hub turn may run (hub/brains.py
+TURN_SECONDS), plus a margin."""
 _client = {}
 _client_lock = threading.Lock()
 

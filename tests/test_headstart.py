@@ -18,7 +18,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from hub import cues, fishaudio, sentences
+from hub import brains, cues, fishaudio, sentences
 from voice import captions, ears, headstart, playback, timeline, tts, wake
 from tests.test_growing import Pump, event, tone, word_times
 from tests.test_playback import Capture
@@ -159,6 +159,10 @@ class TestHead(HubCase):
         head = self.head(hub)
         with mock.patch.object(head, "_settle", side_effect=ValueError("no")):
             self.assertFalse(head.keep(ASKED))
+
+    def test_a_long_tool_step_is_waited_out_as_in_an_ordinary_turn(self):
+        self.assertEqual(headstart.READ_S, ears.TURN_READ_S)
+        self.assertGreater(headstart.READ_S, brains.TURN_SECONDS)
 
     def test_a_drop_lets_the_sound_go_and_is_told_once(self):
         hub, gone = self.hub(pace=(0.02, 0.5)), []
