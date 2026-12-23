@@ -201,6 +201,7 @@ class Start:
             await self._prepare()
         except Halt as why:
             self.why = str(why)
+            logger.info("a line from %s was not answered ahead: %s", self.line.source, why)
         except Exception:
             logger.exception("a head start failed")
             self.why = "failed"

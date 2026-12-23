@@ -2,6 +2,7 @@
 invented, and only the claude CLI behind the hub is a stand-in."""
 
 import asyncio
+import base64
 import contextlib
 import json
 import socket
@@ -9,6 +10,7 @@ import sys
 import unittest
 from pathlib import Path
 
+import httpx
 import uvicorn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -110,6 +112,34 @@ class TestTheTwoTogether(Whole):
                 await asyncio.to_thread(head._hang_up)
                 await self.until(lambda: not brains.busy("main") and not cli.held)
                 self.nothing_left()
+
+        asyncio.run(run())
+
+    def test_the_phones_own_line_is_answered_ahead_with_the_picture_it_sent_before(self):
+        picture = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+
+        def asks(cfg):
+            with httpx.Client(base_url=cfg["hub_url"], headers={"X-Diablo-Token": cfg["hub_token"]}, timeout=20) as phone:
+                ref = phone.post("/v1/chat/picture", content=picture, headers={"Content-Type": "image/png"}).json()["ref"]
+                line = {"text": LINE, "source": "phone", "client": "assist", "input": "voice", "transcript": "hub", "section": "diablo", "client_id": "assist-1",
+                        "where": ["Meals"], "context": ["The meals page is open"], "images": [{"ref": ref}], "stream": True, "tentative": True}
+                got = []
+                with phone.stream("POST", "/v1/chat", json=line) as answer:
+                    for each in answer.iter_lines():
+                        got.append(json.loads(each))
+                        if "say" in got[-1]:
+                            got.append({"kept": phone.post("/v1/chat/settle", json={"client_id": "assist-1", "keep": True, "text": LINE}).json()["state"]})
+                return got
+
+        async def run():
+            cli = FakeClaude()
+            async with self.hub(cli) as cfg:
+                got = await asyncio.to_thread(asks, cfg)
+            self.assertEqual([each["say"] for each in got if "say" in each], [REPLY])
+            self.assertEqual([each["kept"] for each in got if "kept" in each], ["kept"])
+            self.assertIn("done", got[-1])
+            self.assertEqual(len(cli.held), 1)
+            self.assertIn("image", [each.get("type") for each in cli.held[0]["text"]])
 
         asyncio.run(run())
 

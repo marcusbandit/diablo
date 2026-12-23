@@ -150,7 +150,7 @@ object Talk {
     /** A sentence of the answer itself came, not only the opening one that buys time. */
     var real = false
     var over = false
-    /** Marcus stopped it: it goes on in writing only. */
+    /** He stopped it: it goes on in writing only. */
     var stopped = false
     /** It cannot be heard, or was not to be. */
     var silent = false
