@@ -439,6 +439,7 @@ export class Store {
     const rows = keys.map((key) => [key, this.serialize(key)] as const);
     const old = ([key]: readonly [string, string]) => key.startsWith("messages:");
     await Promise.all(rows.filter(old).map(([key, text]) => this.disk.write(key, text)));
+    if (wipes !== this.wipes) return this.save();
     await Promise.all([...rows.filter((row) => !old(row)).map(([key, text]) => this.disk.write(key, text)), this.dirty.has("outbox") ? this.writeOutbox() : undefined]);
   }
 

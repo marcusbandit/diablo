@@ -66,6 +66,32 @@ describe("a long conversation on disk", () => {
     expect(ids.length).toBeGreaterThanOrEqual(KEEP - 1);
   });
 
+  test("a save on its way when the hub is forgotten writes nothing of it back", async () => {
+    const disk = memoryDisk({ sections: JSON.stringify([section(MAIN, "Diablo", 0)]) });
+    let free = () => undefined as void;
+    const slow = new Promise<void>((resolve) => (free = resolve));
+    let held = false;
+    const store = await Store.open({
+      ...disk,
+      write: async (key, text) => {
+        const first = key.startsWith("messages:") && !held;
+        if (first) {
+          held = true;
+          await disk.write(key, text);
+          await slow;
+        } else await disk.write(key, text);
+      },
+    });
+    store.addMessages(MAIN, lines(1, 400));
+    const saving = store.save();
+    await until(() => held);
+    store.forgetHub();
+    await store.save();
+    free();
+    await saving;
+    expect([...disk.data.values()].join()).not.toContain("Line 4");
+  });
+
   test("forgetting the hub leaves nothing to read back", async () => {
     const disk = old(400);
     await (await Store.open(disk)).save();
