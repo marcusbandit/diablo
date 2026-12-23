@@ -1497,7 +1497,7 @@ async def run_task(approval_id, resumed=False):
     write("UPDATE approvals SET status = 'running' WHERE id = ?", (row["id"],))
     panel_changed()
     try:
-        turn = await brains.ask(conv, prompt, origin="approved mail task", on_step=on_step, order=row["task"], untrusted=tools.MAIL)
+        turn = await brains.ask(conv, prompt, origin="approved mail task", on_step=on_step, order=row["task"], untrusted=tools.MAIL, writes=False)
     except Exception as error:
         log.exception("mail task %s failed", row["id"])
         await finish(row, "failed", str(error)[:300])

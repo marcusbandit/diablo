@@ -189,7 +189,7 @@ class TestRepliesStayWithTheirLine(DbCase):
                            "Opened the link."], unprompted="The dictation fix is in.")
         session = self.session(fake)
         delivered = []
-        with mock.patch.object(brains, "unprompted", lambda conv, persona, text: delivered.append(text)):
+        with mock.patch.object(brains, "unprompted", lambda conv, persona, text, model: delivered.append(text)):
             async def run():
                 return [await session.turn(line, "m", "medium") for line in
                         ("What does a kilo cost?", "Tell me when things fail.", "Open that link.")]
@@ -244,7 +244,7 @@ class TestRepliesStayWithTheirLine(DbCase):
         fake = FakeClaude(["Started."], unprompted="The background job finished.")
         session = self.session(fake)
         delivered = []
-        with mock.patch.object(brains, "unprompted", lambda conv, persona, text: delivered.append(text)):
+        with mock.patch.object(brains, "unprompted", lambda conv, persona, text, model: delivered.append(text)):
             async def run():
                 await session.turn("start it", "m", "medium")
                 await session.drain()

@@ -69,6 +69,8 @@ The hub on the always-on box no longer runs its own model loop by default. hub/b
 - claude (default): one warm `claude -p --input-format stream-json` process per conversation, resumed by session id after the 15 minute idle reaper closes it. Subscription login on the Pi, no API key. Model and effort in brain.claude.model and brain.claude.effort. Each line goes in with a uuid that the CLI echoes back (`--replay-user-messages`), and a turn reads only what comes after its own echo: a background task or agent that finishes between lines makes the CLI run a turn of its own, and that reply goes to the app as a report instead of being read as the answer to his next line (#308).
 - api: the tool loop in hub/agent.py on any OpenAI-compatible provider (`brain.api.provider`, `provider.<name>.*`), also the fallback when a CLI turn fails.
 
+The final message is written by another model than the one that worked: hub/finalwords.py, `reply.model`, Opus 5.5. A turn's own session ends on a draft, and every path that brings him a claude reply goes through `ClaudeSession.turn` or `finalwords.whole`; a reply meant for somebody else passes `writes=False`. docs/api.md, Interfaces and models.
+
 What can answer him, and his pick of it, is hub/brainlist.py: interfaces, their models and levels, the parts with a model of their own, and the fallbacks. A picked model turns the router's model choice off (`route.enabled`), so it answers every line; docs/api.md, Interfaces and models.
 A setting worth showing gets a row in its part's `page` (hub/part.py), or in hub/settingsinfo.py when it is the core's, and a service with a key gets one in hub/keys.py, which tries a key before it stores it; docs/api.md, Settings and keys.
 

@@ -65,6 +65,7 @@ DEFAULTS = {
     "brain.api.effort": "low",
     "route.max_tier": "chat",
     "brain.scheduled": "",
+    "reply.model": "claude-opus-5-5|medium",
     "provider.openrouter.base_url": "https://openrouter.ai/api/v1",
     "provider.openai.base_url": "https://api.openai.com/v1",
     "provider.gemini.base_url": "https://generativelanguage.googleapis.com/v1beta/openai",

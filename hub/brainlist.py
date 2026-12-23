@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from . import brains, claudeauth, components, events, llm, models, route, settings
+from . import brains, claudeauth, components, events, finalwords, llm, models, route, settings
 
 logger = logging.getLogger(__name__)
 
@@ -486,6 +486,7 @@ PARTS = (
     Part("spoken.quick", "auto", "Quick voice requests", "route.spoken_quick", **_both(route.SPOKEN_QUICK_DEFAULT)),
     Part("spoken.think", "auto", "Longer voice requests", "route.spoken", **_both(route.SPOKEN_DEFAULT)),
     Part("scheduled", "work", "Scheduled tasks", brains.SCHEDULED_KEY, model="", effort="", same=""),
+    Part("reply", "work", "Final messages", finalwords.KEY, model=finalwords.MODEL, effort=finalwords.EFFORT),
     *(Part(use.id, "work", use.label, use.key, use.effort_key, use.model, use.effort, part=use.beside or part.id)
       for part in components.COMPONENTS for use in part.uses),
 )

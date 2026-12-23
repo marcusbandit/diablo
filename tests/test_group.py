@@ -280,7 +280,7 @@ class TestApart(Case):
     def test_it_is_a_fork_of_their_own_session_in_the_main_conversation(self):
         folder, forks = lockguard.STATE, []
 
-        async def turn(session, *args):
+        async def turn(session, *args, **more):
             files = lockguard.turn_path(turns.CONV, session.turn_key), lockguard.state_path(lockguard.guard_key(turns.CONV, session.turn_key))
             forks.append((session.conv, session.persona, session.fork_from, [path.exists() for path in files]))
             return brains.Turn(text="Fine.", backend="claude", session_id="a-new-one")
@@ -298,7 +298,7 @@ class TestApart(Case):
     def test_what_one_read_from_outside_counts_for_all_who_read_the_room(self):
         folder, seen = lockguard.STATE, []
 
-        async def turn(session, *args):
+        async def turn(session, *args, **more):
             guard = lockguard.guard_key(turns.CONV, session.turn_key)
             seen.append((session.persona, outside.marks(guard), outside.his_lines(guard)))
             if session.persona == D and len(seen) == 1:
