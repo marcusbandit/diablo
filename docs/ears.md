@@ -963,12 +963,13 @@ are not judged together with his, but for a few tenths of a second when there is
 One word on its own is the hard case: a stop and nothing else, with a pause after it. A third of a second of voice says more about the
 word than about who said it, so `takes.py` takes the word out. The mean print of the "no" and "stop" of a thousand strangers is subtracted
 from what was heard and the mean print of strangers' talk from the owner's, and only then are the two compared. Two models do that, CAM++
-and ERes2NetV2, and the mean of both has to reach 0.24 (`takes.BAR`), which no more strangers do than under the one bar of 0.28 that was here before.
+and ERes2NetV2, and the mean of both has to reach 0.225 (`takes.BAR`), or 0.195 for a "stop" he has taught (`TAUGHT_BAR`). No more strangers get
+over that than over the one bar of 0.28 that was here before.
 A word that did not is remembered for 6 s: said again, the two are judged together too. Only a bare stop is remembered like that. Somebody
 else's "no" within those 6 s can then be the second one, after a "stop" the owner did say.
 
-**How he says it** is learned word by word: "stop", "no" and "nej". From three takes of a word on (`FEWEST`), their mean counts for a
-quarter of the score of that word, and the newest 20 count. The takes come from two places:
+**How he says it** is learned word by word: "stop", "no" and "nej". From three takes of a word on (`FEWEST`), their mean counts for 0.4
+of the score of that word (`TAKEN`), and the newest 20 count. The takes come from two places:
 
 - **What he says anyway.** A recording the ears keep, a line he said to Diablo or a dictation, that opens with one of the words before a pause
   gives a take when the talk after it is surely his. The ears record nothing for this and keep nothing longer. They go through what is there

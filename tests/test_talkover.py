@@ -545,11 +545,11 @@ class TestTakes(Store):
         score = lambda word: takes.score(said(), takes._his(word))
         before = score("stop")
         for n in range(takes.FEWEST):
-            self.assertAlmostEqual(score("stop"), before, delta=0.05)
+            self.assertAlmostEqual(score("stop"), before, delta=0.2)
             self.assertEqual(takes.add("stop", [said()], time.time()), 1)
-        self.assertGreater(score("stop"), before + 0.1)
+        self.assertGreater(score("stop"), before + 0.5)
         for word in ("no", None):
-            self.assertAlmostEqual(score(word), before, delta=0.05)
+            self.assertAlmostEqual(score(word), before, delta=0.2)
 
     def test_only_prints_are_kept_and_for_nobody_else_to_read(self):
         takes.add("no", [self.said()], time.time())

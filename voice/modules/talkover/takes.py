@@ -3,7 +3,8 @@
 A word alone is over in a third of a second, and a voiceprint of so little says more about the word than about who said
 it. So the word is taken out of it: what the short words of strangers have in common is subtracted, and what is left is
 held against the owner's print, by both voice models (voice.py). Once he has said the word FEWEST times it is held
-against those as well, for a quarter of the score (docs/ears.md, Talking over him).
+against those as well, for TAKEN of the score (docs/ears.md, Talking over him). The bars are set
+so that strangers get over them no more often than over the one bar on the plain voiceprint there was before.
 
 Only the voiceprint of a word is kept, 704 numbers with when it came, never the sound, and only on this box. The takes come
 from two places: the recordings the ears keep anyway, when one opens with the word alone before a pause and the talk after
@@ -36,8 +37,9 @@ log = logging.getLogger("diablo.talkover")
 WORDS = ("stop", "no", "nej")
 FEWEST = 3
 MOST = 20
-BAR = 0.24
-TAKEN = 0.25
+BAR = 0.225
+TAUGHT_BAR = {"stop": 0.195}
+TAKEN = 0.4
 SIZES = 512, 192
 SAME = 0.95
 TAKE_S = (0.13, 0.8)
@@ -158,23 +160,25 @@ def _his(word=None):
 
 @functools.cache
 def _print(word):
-    return against(np.concatenate([voice.his(name) for name in voice.MODELS]), Kept().of(word) if word else ())
+    return against(np.concatenate([voice.his(name) for name in voice.MODELS]), Kept().of(word) if word else (), word)
 
 
-def against(mine, found=()):
+def against(mine, found=(), word=None):
     """What the print of a word is held against: the owner's own print, and with FEWEST takes of that word or more their
-    mean for TAKEN of it, all of them without what strangers have in common."""
+    mean for TAKEN of it, all of them without what strangers have in common, so long that 1.0 is just over the bar."""
     said, voices = _strangers()
-    his = _unit(mine - voices)
-    return his if len(found) < FEWEST else (1 - TAKEN) * his + TAKEN * _unit(_unit(found).mean(axis=0) - said)
+    his, bar = _unit(mine - voices), BAR
+    if len(found) >= FEWEST:
+        his, bar = (1 - TAKEN) * his + TAKEN * _unit(_unit(found).mean(axis=0) - said), TAUGHT_BAR.get(word, BAR)
+    return (his / (bar * len(SIZES))).astype(np.float32)
 
 
 def is_his(found, his):
-    return score(found, his) >= BAR
+    return score(found, his) >= 1.0
 
 
 def score(found, his):
-    return float(_unit(found - _strangers()[0]) @ his) / len(SIZES)
+    return float(_unit(found - _strangers()[0]) @ his)
 
 
 def known(text, clip):
