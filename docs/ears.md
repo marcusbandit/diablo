@@ -1015,8 +1015,9 @@ What must not stop him:
 | The owner's "yeah" and somebody else's words, in either order, 111 of them less than 0.16 s apart | 0 of 153 |
 | "Mm", "yeah" and the like from the owner | 0 of 8 |
 
-Going quiet for nothing is not rare: about 130 times an hour in all that sound, half a second each, and about 50 times an hour of talk with
-only his own voice in the room.
+Going quiet for nothing is not rare: about 130 times an hour in all that sound, half a second each. With only his own voice in the room it
+was about 50 times an hour of talk, all of them where a crowded box had lost a piece of the mic's sound. Since #1111 it is 1 time in the
+same 27 minutes where it was 27 times, with sound lost about once a minute.
 
 Measured on 2026-12-22 on the desk box: the owner's kept dictations said over his replies in simulated rooms, through the real
 playback, canceller, noise filter and watch. A cut-in counts when he stops within 4 s. He goes quiet 0.36 s after the first word
