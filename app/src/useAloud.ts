@@ -7,11 +7,25 @@ import { readAloud } from "./platform";
 
 let on = false;
 let touched = false;
+let quiet = !assist.talk.aloud();
 const listeners = new Set<() => void>();
+
+const reads = () => on && !quiet;
 
 function set(next: boolean) {
   if (next === on) return;
   on = next;
+  listeners.forEach((fn) => fn());
+}
+
+export function setTextOnly(next: boolean) {
+  if (next === quiet) return;
+  quiet = next;
+  assist.talk.setTalkAloud(!next);
+  if (next) {
+    if (assist.talk.aloud()) assist.talk.stopSpeaking();
+    assist.aloud.off();
+  }
   listeners.forEach((fn) => fn());
 }
 
@@ -31,13 +45,14 @@ const subscribe = (fn: () => void) => {
 
 /** The engine's way to it. */
 export const aloud: ReadAloud = {
-  on: () => on && assist.available,
+  on: () => reads() && assist.available,
   waiting: assist.aloud.waiting,
   say: assist.aloud.say,
 };
 
 export function setReadAloud(next: boolean) {
   touched = true;
+  if (next) setTextOnly(false);
   set(next);
   void readAloud.write(next).catch(() => undefined);
   if (!next) return assist.aloud.off();
@@ -49,7 +64,11 @@ export function setReadAloud(next: boolean) {
 
 /** Whether replies to what he sends from this phone are read out loud. Kept on this device, off until he turns it on. */
 export function useReadAloud(): boolean {
-  return useSyncExternalStore(subscribe, () => on, () => on);
+  return useSyncExternalStore(subscribe, reads, reads);
+}
+
+export function useTextOnly(): boolean {
+  return useSyncExternalStore(subscribe, () => quiet, () => quiet);
 }
 
 const watchPhase = (fn: () => void) => {

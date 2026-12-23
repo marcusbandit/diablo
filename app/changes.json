@@ -1,4 +1,11 @@
 {
+  "0.85.0": [
+    "Replies appear word by word while he writes them",
+    "Pages open with what they last showed, then refresh",
+    "Text only: replies are shown and never spoken",
+    "On the voice page the reply shows as it comes",
+    "The app opens faster and long chats scroll smoother"
+  ],
   "0.84.0": [
     "Follow a call live while Diablo is on the phone",
     "Type a line for him to say, or hang up"

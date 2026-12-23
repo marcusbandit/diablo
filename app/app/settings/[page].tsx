@@ -9,7 +9,7 @@ import { S } from "../../src/strings";
 import { color, font, space, state, type } from "../../src/tokens";
 import { Group, Line, SettingsPage } from "../../src/ui/SettingsRows";
 import { UpdateOffer } from "../../src/ui/Update";
-import { setReadAloud, useReadAloud } from "../../src/useAloud";
+import { setReadAloud, setTextOnly, useReadAloud, useTextOnly } from "../../src/useAloud";
 import { engine, useEngine } from "../../src/useEngine";
 import { useNow } from "../../src/useNow";
 import { useEars, useFocused, usePhoneLines } from "../../src/useSettings";
@@ -36,6 +36,7 @@ function Voice() {
   const ears = useEars();
   const cues = useVoiceCues();
   const aloud = useReadAloud();
+  const quiet = useTextOnly();
   return (
     <SettingsPage title={S.settings.voice} label={S.settings.title} onBack={back}>
       {assist.available ? (
@@ -51,6 +52,13 @@ function Voice() {
         </Group>
       ) : null}
       <Group>
+        {assist.available ? (
+          <Line
+            label={S.textOnly}
+            right={<Switch value={quiet} onValueChange={setTextOnly} trackColor={{ false: color.press, true: state.listening }} thumbColor={quiet ? color.text : color.sub} accessibilityLabel={S.textOnly} />}
+            onPress={() => setTextOnly(!quiet)}
+          />
+        ) : null}
         {assist.available ? (
           <Line
             label={S.aloud.title}
@@ -82,10 +90,11 @@ function Phone() {
 }
 
 function Hub() {
-  const s = useEngine((x) => x);
+  const s = useEngine(({ claude, hubWatch, link }) => ({ claude, hubWatch, link }));
   const claude = s.claude;
   useEffect(() => {
     void engine.refreshClaude();
+    engine.kick();
   }, []);
   return (
     <SettingsPage title={S.settings.hub} label={S.settings.title} onBack={back}>
@@ -100,7 +109,7 @@ function Hub() {
 }
 
 function App() {
-  const s = useEngine((x) => x);
+  const s = useEngine(({ link }) => ({ link }));
   const u = useUpdate();
   const installed = u.installed;
   const busy = u.phase === "checking" || u.phase === "downloading";

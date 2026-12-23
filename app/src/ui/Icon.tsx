@@ -211,6 +211,14 @@ export const SpeakerOff = ({ ink }: { ink: string }) => (
   </Glyph>
 );
 
+export const TextLines = ({ ink }: { ink: string }) => (
+  <Glyph ink={ink}>
+      <Path d="M4 7h16" />
+      <Path d="M4 12h16" />
+      <Path d="M4 17h9" />
+  </Glyph>
+);
+
 /** A ring with an exclamation mark, for what needs you. */
 export const Alert = ({ ink }: { ink: string }) => (
   <Glyph ink={ink}>
