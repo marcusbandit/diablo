@@ -22,6 +22,9 @@ class Sound(val words: String = "", val rate: Int = RATE) {
   /** It broke off, or never came. */
   @Volatile var broken = false
     private set
+  /** Something in it can be heard. */
+  @Volatile var audible = false
+    private set
   @Volatile var felt: List<Pair<Float, String>> = emptyList()
 
   /** The loudest STEP_MS so far, for a mouth that opens as wide in a quiet line as in a loud one. */
@@ -38,6 +41,7 @@ class Sound(val words: String = "", val rate: Int = RATE) {
       more.copyInto(samples, size, 0, count)
       val most = rate * STEP_MS / 1000
       for (at in 0 until count) {
+        if (abs(more[at].toInt()) >= AUDIBLE) audible = true
         step += more[at].toDouble() * more[at]
         if (++stepped < most) continue
         top = maxOf(top, sqrt(step / most))

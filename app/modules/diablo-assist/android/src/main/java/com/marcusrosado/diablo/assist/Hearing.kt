@@ -94,6 +94,14 @@ internal class Hearing(
     else -> null
   }
 
+  /**
+   * Whether the live recognizer has a word more than before that says he is still talking. count is how many it has, before
+   * how many it had. In practice, once the hub has read it all, a recognizer that only catches up says nothing new, and a
+   * word well after the last loud frame is him, speaking softly. An ordinary line stays open for every word.
+   */
+  fun news(end: Endpoint, count: Int, before: Int): Boolean =
+    count > before && (question == null || early.holds(end.stretch) == null || end.sinceLoud >= Endpoint.LATE_WORD_MS)
+
   /** The line written down now that he is done, sending only what the hub does not have yet. Blocks. */
   fun read(clip: ByteArray): Read {
     if (here && opus?.finish(FINISH_MS) != false) {

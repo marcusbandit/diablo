@@ -166,11 +166,33 @@ class ReelTest {
   }
 
   @Test
+  fun aLineOfOnlySilenceDoesNotHoldUpTheNext() {
+    lines.add(Lines.Piece("One."))
+    lines.add(Lines.Piece("Two."))
+    lines.add(Lines.Piece("Three."))
+    asked[0].second.apply {
+      add(still(400))
+      finish()
+    }
+    lines.look()
+    assertEquals(listOf("One.", "Two. Three."), asked.map { it.first.text })
+    val reel = Reel(rate)
+    queued.forEach(reel::add)
+    came(1)
+    lines.add(Lines.Piece("Four."))
+    assertEquals(2, asked.size)
+    reel.all()
+    assertEquals(1, reel.started(1))
+    lines.begun(1)
+    assertEquals(3, asked.size)
+  }
+
+  @Test
   fun aReplyIsSaidInPiecesThatEndWithASentence() {
     val text = "One two three. ".repeat(80).trim()
     val pieces = Spoken.pieces(text)
     assertTrue(pieces.all { it.length <= 500 && it.endsWith(".") })
     assertEquals(text, pieces.joinToString(" "))
-    assertEquals("And then this!", Spoken.unsaid("It is done. \"Sure.\" And then this!", setOf(Thought.key("It is done."), Thought.key("Sure."))))
+    assertEquals("And then this!", Spoken.unsaid("It is done. \"Sure.\" And then this!", listOf("It is done.", "Sure.").flatMap(Spoken::keys)))
   }
 }

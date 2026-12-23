@@ -32,6 +32,11 @@ class Picture(private val data: ByteArray, private val type: String) {
     }
   }
 
+  /** The hub may have lost it: a line carries it along from now on. */
+  fun forget() {
+    kept = null
+  }
+
   private fun holds(base: String) = kept?.takeIf { it.base == base && System.nanoTime() - it.at < KEPT_NS }?.ref
 
   /** What a line says of it. One that is nearly there is waited for: sending it again would take longer. */

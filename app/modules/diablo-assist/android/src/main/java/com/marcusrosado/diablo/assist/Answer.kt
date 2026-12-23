@@ -1,5 +1,6 @@
 package com.marcusrosado.diablo.assist
 
+import java.io.IOException
 import java.util.concurrent.LinkedBlockingQueue
 import org.json.JSONException
 import org.json.JSONObject
@@ -43,12 +44,16 @@ class Answer(go: (() -> Unit) -> Unit, private val read: (on: (JSONObject) -> Un
 
   companion object {
     /**
-     * Reads the lines of a streamed turn up to its last, which is returned. One that stops before it is a Wait: the
-     * hub answers the same line again under its client id.
+     * Reads the lines of a streamed turn up to its last, which is returned. One that stops before it, also because the
+     * connection broke, is a Wait: the hub answers the same line again under its client id.
      */
     fun lines(source: BufferedSource, on: (JSONObject) -> Unit): JSONObject {
       while (true) {
-        val raw = source.readUtf8Line() ?: throw HubLink.Wait(Wire.AWAY)
+        val raw = try {
+          source.readUtf8Line()
+        } catch (_: IOException) {
+          null
+        } ?: throw HubLink.Wait(Wire.AWAY)
         if (raw.isBlank()) continue
         val line = try {
           JSONObject(raw)

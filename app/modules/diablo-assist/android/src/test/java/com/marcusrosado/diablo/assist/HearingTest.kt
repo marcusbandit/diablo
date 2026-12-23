@@ -193,6 +193,66 @@ class HearingTest {
     assertTrue(sent[0].dropped)
   }
 
+  /** Hears a line with the hub's reading of it along the way, and says after how many ms it ended. words are when the live recognizer got one more. */
+  private fun ended(loud: (Int) -> Boolean, words: List<Int>, readAfter: Int?, reading: String, question: Question? = null): Int {
+    val end = Endpoint()
+    val hearing = Hearing({ it() }, Wire(emptyList(), "t"), question, plain = question == null)
+    if (readAfter != null) hearing.early.reached()
+    val readings = ArrayDeque<Pair<Int, Int>>()
+    var had = 0
+    while (true) {
+      val at = end.totalMs
+      while (readings.isNotEmpty() && readings.first().first <= at) hearing.early.came(readings.removeFirst().second, Read(reading, "local", quietMs = 1_200))
+      val count = words.count { it <= at }
+      val news = if (readAfter == null) count > had else hearing.news(end, count, had)
+      val step = end.frame(if (loud(at)) 3_000.0 + at % 700 else 20.0, newWords = news, anyWords = count > 0, needed = if (readAfter == null) null else hearing.ends(end, false))
+      if (step != Endpoint.Step.GO) return end.totalMs
+      if (readAfter != null && hearing.early.due(end.spoke, end.quiet, end.stretch, count)) readings.add(at + readAfter to end.stretch)
+      had = maxOf(had, count)
+    }
+  }
+
+  @Test
+  fun aLateWordKeepsAnOrdinaryLineOpenAsItDidWithoutAHubThatReadsAlong() {
+    val loud = { at: Int -> at in 200..1_400 }
+    val words = listOf(900, 2_300)
+    val alone = ended(loud, words, null, "")
+    assertEquals(alone, ended(loud, words, 200, "What is on my list for tomorrow"))
+    val question = Question("q", "ja")
+    assertTrue(ended(loud, words, 200, "What is on my list for tomorrow", question) < alone)
+  }
+
+  @Test
+  fun noOrdinaryLineEndsSoonerBecauseTheHubReadsAlong() {
+    val dice = java.util.Random(7)
+    repeat(400) {
+      var at = 200
+      val spells = List(1 + dice.nextInt(4)) { (at until at + 160 + dice.nextInt(1_500)).also { at = it.last + 100 + dice.nextInt(1_100) } }
+      val words = spells.flatMap { spell -> List(1 + dice.nextInt(4)) { spell.first + dice.nextInt(spell.last - spell.first + 1) + dice.nextInt(1_400) } }.sorted()
+      val loud = { ms: Int -> spells.any { ms in it } }
+      val reading = listOf("Lights off.", "What is on my list for tomorrow", "Put it on the list and")[dice.nextInt(3)]
+      val alone = ended(loud, words, null, "")
+      val along = ended(loud, words, 60 + dice.nextInt(900), reading)
+      assertTrue("$along ms and not $alone for $spells $words", along >= alone)
+    }
+  }
+
+  @Test
+  fun theScreenshotGoesOnceHeBeganToSpeak() {
+    val picture = Picture(byteArrayOf(1), "image/webp")
+    val shots = Shots()
+    assertNull(shots.take(picture))
+    assertEquals(picture, shots.spoke())
+    assertNull(shots.spoke())
+    shots.fresh()
+    assertNull(shots.spoke())
+    assertEquals(picture, shots.take(picture))
+    shots.fresh()
+    assertNull(shots.spoke())
+    shots.sent()
+    assertNull(shots.take(picture))
+  }
+
   @Test
   fun hisWordsSayWhenAnOrdinaryLineIsOver() {
     fun ends(text: String, sound: Boolean = false, talked: Int = 900, short: Int? = 700): Int? {

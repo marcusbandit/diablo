@@ -2,7 +2,7 @@ package com.marcusrosado.diablo.assist
 
 /**
  * The lines of one reply on their way to being said. The first is asked for at once, each next one when the line before
- * it starts to sound, so there is always one ready and little is made for nothing when he stops it. Lines that wait
+ * it starts to sound (one of only silence never does and is stepped over), so there is always one ready and little is made for nothing when he stops it. Lines that wait
  * together are asked for together, which reads better. open starts to fetch a line and returns its sound at once; ready
  * gets the sounds in order. One thread only; when a fetch ends the caller calls look().
  */
@@ -43,7 +43,7 @@ class Lines(private val open: (Piece) -> Sound, private val ready: (Sound) -> Un
   fun look() {
     while (waiting.isNotEmpty()) {
       val last = made.lastOrNull()
-      if (last != null && (!last.over || made.count { it.size > 0 } > started)) return
+      if (last != null && (!last.over || made.count { it.audible } > started)) return
       val sound = open(if (made.isEmpty()) waiting.removeFirst() else together())
       made.add(sound)
       ready(sound)
