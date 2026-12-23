@@ -14,7 +14,7 @@ from pathlib import Path
 
 import httpx
 
-from . import captions, clips, hubclient, interrupt, jevfast, kokoro, mouth, ownsound, platform, playback, spoken, tls
+from . import captions, clips, growing, hubclient, interrupt, jevfast, kokoro, mouth, ownsound, platform, playback, spoken, tls
 from . import state as vstate
 from hub import cues, feelings, fishaudio, personas, pronunciation, saying, slots, speechjoin, voices
 
@@ -81,6 +81,24 @@ class TimedWav(bytes):
         self.sent = {"text": text, "engine": engine, "model": model}
         return self
 
+    def tight(self):
+        """The same clip without the silence around it (growing.without_silence), itself when it cannot be read."""
+        try:
+            with wave.open(io.BytesIO(self)) as handle:
+                rate, channels, width = handle.getframerate(), handle.getnchannels(), handle.getsampwidth()
+                if channels != 1 or width != 2:
+                    return self
+                pcm = handle.readframes(handle.getnframes())
+        except (OSError, EOFError, ValueError, wave.Error):
+            return self
+        cut, words = growing.without_silence(pcm, rate, self.words)
+        if len(cut) == len(pcm):
+            return self
+        out = TimedWav(_wav(cut, rate))
+        out.__dict__.update(self.__dict__)
+        out.words = words
+        return out
+
 
 def scrubbed(text):
     """A line without what a voice would read out wrongly, its cues in place."""
@@ -89,14 +107,7 @@ def scrubbed(text):
     return interrupt.scrub(text)
 
 
-def _wav(pcm, rate):
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as handle:
-        handle.setnchannels(1)
-        handle.setsampwidth(2)
-        handle.setframerate(rate)
-        handle.writeframes(pcm)
-    return buf.getvalue()
+_wav = growing.as_wav
 
 
 cartesia_events = speechjoin.cartesia_events
@@ -243,6 +254,14 @@ class Speaker:
     def _reply(self):
         return getattr(self._bound, "reply", None)
 
+    def may_grow(self):
+        """What this thread makes meanwhile is played next, so it may be handed out while it is still being made."""
+        return self._with(grows=True)
+
+    def _may_grow(self, cfg):
+        """Whether the line at hand may be played while it is still being made (voice/growing.py)."""
+        return bool(getattr(self._bound, "grows", False) and getattr(self._output, "grows", False) and growing.on(cfg))
+
     def _is_ahead(self):
         turn = getattr(self._bound, "turn", None)
         return turn is not None and turn.ahead
@@ -302,9 +321,25 @@ class Speaker:
         """He has spoken since the last line, so the next one needs no pause before it."""
         self._clear_at = 0.0
 
-    def _ready_key(self, line, cfg):
-        voiced = self.voiced(cfg)
+    def _ready_key(self, line, cfg, named=None):
+        voiced = {**self.voiced(cfg), **(named or {})}
         return self.persona, line, voiced.get("fish.voice_id"), voiced.get("tts_voice_id")
+
+    def make_ahead(self, line, cfg, named=None):
+        """Makes the audio of the first line of an answer that may never be said (voice/headstart.py): fetch_face()
+        finds it by its words, as it does the lines of keep_ready(). named, the voice the hub picked for it,
+        is used without being taken as the persona's. Gives what let_go() takes."""
+        key = self._ready_key(line, cfg, named)
+        made = self._make_ready(line, cfg, grows=True, named=named)
+        self._ready = {**self._ready, key: made}
+        return key, made
+
+    def let_go(self, ahead):
+        """A line of make_ahead() is not going to be said."""
+        key, made = ahead
+        if self._ready.get(key) is made:
+            self._ready = {other: kept for other, kept in self._ready.items() if other != key}
+        fishaudio.PLACES.drop(made["turn"])
 
     def keep_ready(self, lines, cfg):
         """Makes the audio of lines likely to be said next, on threads of their own, so saying one of them
@@ -342,14 +377,14 @@ class Speaker:
         self._ready = {**self._ready, self._ready_key(line, cfg): made}
         threading.Thread(target=get, daemon=True, name="recording").start()
 
-    def _make_ready(self, line, cfg):
+    def _make_ready(self, line, cfg, grows=False, named=None):
         made, who = {"done": threading.Event(), "face": None, "turn": slots.Turn(ahead=True)}, self.persona
-        named = dict(self.voices.get(who, {}))
+        named = dict(self.voices.get(who, {}) if named is None else named)
 
         def make():
             reply = Reply(named)
             try:
-                with self.speaking_for(who), self._with(reply=reply), self.in_advance(made["turn"]):
+                with self.speaking_for(who), self._with(reply=reply, grows=grows), self.in_advance(made["turn"]):
                     made["face"] = self.fetch_face(line, cfg, made_ready=False)
             except slots.Dropped:
                 pass
@@ -583,27 +618,92 @@ class Speaker:
                       else pronunciation.whole(str(text), base))
         rate, loud = fishaudio.speed(get), fishaudio.volume(get)
         stats = {}
+        turn = getattr(self._bound, "turn", None)
+
+        def make(on_audio=None):
+            try:
+                pcm, words = fishaudio.speak(transcript, api_key, voice, base,
+                                             rate if base.startswith("en") else 1.0, lag, name, stats=stats,
+                                             volume=loud, turn=turn,
+                                             **({"on_audio": on_audio} if on_audio is not None else {}))
+            except fishaudio.Error as error:
+                if error.credits:
+                    _fish_out["until"] = time.monotonic() + OUT_SKIP_S
+                hubclient.report_usage(cfg, "fish", name, "bytes", fishaudio.bytes_of(transcript), "desk", ok=False,
+                                       failure="credits" if error.credits else "")
+                raise
+            used, said = stats.get("model") or name, stats.get("text") or transcript
+            hubclient.report_usage(cfg, "fish", used, "bytes", fishaudio.bytes_of(said), "desk", ok=True)
+            waited, tries = stats.get("waited_s") or 0, stats.get("tries") or 1
+            log.info("fish (%s) said %d bytes in one request, first audio %.0f ms, whole line %.0f ms%s%s", used,
+                     fishaudio.bytes_of(said), (stats.get("first_audio_s") or 0) * 1000,
+                     (stats.get("total_s") or 0) * 1000, f", waited {waited * 1000:.0f} ms" if waited >= 0.01 else "",
+                     f", {tries} tries" if tries > 1 else "")
+            wav = TimedWav(_wav(pcm, speechjoin.RATE)).by("fish", used, said)
+            wav.words = words
+            wav.model = used
+            return wav
+
+        if not self._may_grow(cfg):
+            return make()
+        return self._grown(text, cfg, make, stats, turn)
+
+    def _grown(self, text, cfg, make, stats, turn):
+        """The line as soon as growing.START_S of it is in, filled by a thread of its own; the whole line when
+        that was as quick, and the failure when nothing came."""
+        line, who, reply = growing.Growing(speechjoin.RATE), self.persona, self._reply()
+
+        def heard(pcm, words):
+            if line.sent is None:
+                line.model = stats.get("model")
+                line.sent = {"text": stats.get("text") or str(text), "engine": "fish", "model": line.model}
+            line.add(pcm, words)
+
+        def done(wav, pcm, words):
+            cut, words = growing.without_silence(pcm, line.rate, words, head=False)
+            whole = TimedWav(_wav(cut, line.rate))
+            whole.__dict__.update(wav.__dict__)
+            whole.words = words
+            line.finish(whole, cut)
+
+        def fill():
+            try:
+                wav = make(heard)
+            except Exception as error:
+                if not line.ready.is_set():
+                    line.failed(error)
+                    return
+                log.warning("a line broke off after %.1f s of it (%s), it is made once more", line.seconds,
+                            getattr(error, "status", None) or type(error).__name__)
+                self._mend(line, text, cfg, who, reply, turn, done)
+                return
+            done(wav, mouth.pcm_of(wav)[0], wav.words)
+
+        threading.Thread(target=fill, daemon=True, name="growing").start()
+        line.ready.wait()
+        if line.error is not None:
+            raise line.error
+        return line.whole if line.whole is not None else line
+
+    def _mend(self, line, text, cfg, who, reply, turn, done):
+        """A line that broke off goes on from another take of it, from the first word that was not all there."""
+        again = None
         try:
-            pcm, words = fishaudio.speak(transcript, api_key, voice, base,
-                                         rate if base.startswith("en") else 1.0, lag, name, stats=stats,
-                                         volume=loud, turn=getattr(self._bound, "turn", None))
-        except fishaudio.Error as error:
-            if error.credits:
-                _fish_out["until"] = time.monotonic() + OUT_SKIP_S
-            hubclient.report_usage(cfg, "fish", name, "bytes", fishaudio.bytes_of(transcript), "desk", ok=False,
-                                   failure="credits" if error.credits else "")
-            raise
-        used, transcript = stats.get("model") or name, stats.get("text") or transcript
-        hubclient.report_usage(cfg, "fish", used, "bytes", fishaudio.bytes_of(transcript), "desk", ok=True)
-        waited, tries = stats.get("waited_s") or 0, stats.get("tries") or 1
-        log.info("fish (%s) said %d bytes in one request, first audio %.0f ms, whole line %.0f ms%s%s", used,
-                 fishaudio.bytes_of(transcript), (stats.get("first_audio_s") or 0) * 1000,
-                 (stats.get("total_s") or 0) * 1000, f", waited {waited * 1000:.0f} ms" if waited >= 0.01 else "",
-                 f", {tries} tries" if tries > 1 else "")
-        wav = TimedWav(_wav(pcm, speechjoin.RATE)).by("fish", used, transcript)
-        wav.words = words
-        wav.model = used
-        return wav
+            with self.speaking_for(who), self._with(reply=reply, turn=turn, grows=False):
+                again = self._fetch(text, cfg)
+        except Exception:
+            log.exception("the rest of a line could not be made")
+        part = TimedWav(b"").by("fish", line.model, (line.sent or {}).get("text"))
+        part.model = line.model
+        if not again:
+            self.missed.append(str(text))
+            done(part, line.pcm, line.words)
+            return
+        pcm, rate = mouth.pcm_of(again)
+        if rate != line.rate:
+            pcm = mouth.at_rate(pcm, rate, line.rate)
+        pcm, words = growing.rest_of(line.pcm, line.words, line.played(), pcm, getattr(again, "words", None), line.rate)
+        done(part, pcm, words)
 
     def _piper_wav(self, text, cfg):
         piper_dir = Path(cfg["piper_dir"])
@@ -706,6 +806,22 @@ class Speaker:
             log.exception("the face could not go quiet with him")
 
     @staticmethod
+    def _word_starts(clip, track):
+        caption = track.get("caption") if isinstance(track, dict) else None
+        if caption:
+            clip.starts = [each[-2] for each in caption.get("parts") or caption.get("words") or []]
+
+    @staticmethod
+    def _more_known(track, clip, quiet):
+        """The mouth and the card take what is known now of a line that is still being made."""
+        try:
+            if not quiet:
+                mouth.playing(track, clip.seconds, at=clip.heard_wall)
+            captions.retimed(track.get("caption"))
+        except Exception:
+            log.exception("the face could not follow a line still being made")
+
+    @staticmethod
     def _again(track, seconds, at):
         try:
             mouth.playing(track, seconds, at=at)
@@ -719,20 +835,26 @@ class Speaker:
                 return self._play_out(wav_bytes, interruptible, duration, track, on_heard)
             except playback.Unavailable:
                 log.exception("the voice stream failed, playing this clip through pw-play")
+        if isinstance(wav_bytes, growing.Growing):
+            wav_bytes.over.wait(HOLD_MOST_S)
+            wav_bytes, track = wav_bytes.whole or TimedWav(_wav(wav_bytes.pcm, wav_bytes.rate)), wav_bytes.face or track
+            duration = _wav_seconds_bytes(wav_bytes)
         return self._play_spawned(wav_bytes, interruptible, duration, track, on_heard)
 
     def _play_out(self, wav_bytes, interruptible, duration, track, on_heard):
         """Plays on the stream and follows its clock: the mouth is anchored to the moment the
         first sample is heard, on_heard runs at that moment, and this returns once the last
         sample (or the cut) has been heard."""
+        grows = isinstance(wav_bytes, growing.Growing)
         try:
-            samples, rate = mouth._pcm(wav_bytes)
-            clip = self._output.play(samples, rate)
+            if grows:
+                version, track = wav_bytes.version, wav_bytes.face or track
+                clip = wav_bytes.play(self._output)
+            else:
+                clip = self._output.play(*mouth._pcm(wav_bytes))
         except Exception as error:
             raise playback.Unavailable(str(error)) from error
-        caption = track.get("caption") if isinstance(track, dict) else None
-        if caption:
-            clip.starts = [each[-2] for each in caption.get("parts") or caption.get("words") or []]
+        self._word_starts(clip, track)
         asked = moved = self._clock()
         while not clip.started.wait(0.02):
             if self._cut(interruptible):
@@ -764,6 +886,12 @@ class Speaker:
             elif quiet:
                 quiet = False
                 self._again(track, clip.seconds, clip.heard_wall)
+            if grows and wav_bytes.version != version:
+                version, track = wav_bytes.version, wav_bytes.face
+                self._word_starts(clip, track)
+                self._more_known(track, clip, quiet)
+            if clip.growing:
+                moved = self._clock()
             if self._holding(since):
                 moved = self._clock()
                 since = moved if since is None else since
@@ -781,6 +909,10 @@ class Speaker:
             self._until(clip.ended_at)
         if clip.cut:
             state = "interrupted"
+        if grows:
+            duration = clip.seconds
+            if clip.dries:
+                log.warning("a line ran dry %d times while it was made", clip.dries)
         heard_at = clip.heard_at if clip.heard_at is not None else asked
         return state, max(0.0, (clip.ended_at or self._clock()) - heard_at), duration
 
@@ -844,7 +976,7 @@ class Speaker:
                 wav = wav if isinstance(wav, TimedWav) else TimedWav(wav)
                 wav.local = True
                 self._took(wav, "piper")
-        if isinstance(wav, TimedWav) and wav.engine:
+        if isinstance(wav, (TimedWav, growing.Growing)) and wav.engine:
             wav.standin = wav.engine not in voices.order(cfg.get)[:1]
         if wav is None and self._held() in voices.LOCAL:
             # The local voice that took the reply over is gone too, so the cloud ones get another chance.
@@ -868,7 +1000,25 @@ class Speaker:
             log.exception("holding other sound failed, speaking anyway")
             return None
 
-    def _speak(self, wavs, interruptible, cfg=None, on_heard=None, on_done=None, pause=None, handed=False):
+    def _hold_soon(self, cfg):
+        """_enter_hold() on a thread of its own: call what it returns for the hold once it is in."""
+        got, done = [], threading.Event()
+
+        def take():
+            try:
+                got.append(self._enter_hold(cfg))
+            finally:
+                done.set()
+
+        threading.Thread(target=take, daemon=True, name="hold").start()
+
+        def held():
+            done.wait()
+            return got[0] if got else None
+
+        return held
+
+    def _speak(self, wavs, interruptible, cfg=None, on_heard=None, on_done=None, pause=None, handed=False, soon=False):
         """Plays WAV byte strings back to back inside one turn.
 
         The mic is muted from the first clip to the last, a short pause sits
@@ -879,10 +1029,11 @@ class Speaker:
         on_heard runs when the first sample of the first clip reaches the speakers, on_done when
         the last one has, before the mouth is cleared. Before each one it waits while a clip plays
         beside the ears (voice/clips.py). handed marks clips handed to the ears, which go first and
-        stop at his name (cut_clips).
+        stop at his name (cut_clips). soon says the first line is still being made: the other sound is held
+        meanwhile, so the line does not wait for that once it is there.
         """
         state, elapsed, duration = "unspoken", 0.0, 0.0
-        held = None
+        held = holding = None
         self._take_turn(handed)
         try:
             self._wait_for_turn()
@@ -895,6 +1046,8 @@ class Speaker:
                 self._clipping = True
             began = False
             first_line = None
+            if soon and not vstate.is_muted():
+                holding = self._hold_soon(cfg)
             try:
                 for item in wavs:
                     wav, track = item if isinstance(item, tuple) else (item, None)
@@ -914,8 +1067,9 @@ class Speaker:
                         self.capture.begin_playback()
                         self.speaking = True
                         began = True
-                        held = self._enter_hold(cfg)
-                    clip = _wav_seconds_bytes(wav) or len(wav) / 48000.0
+                        if holding is None:
+                            held = self._enter_hold(cfg)
+                    clip = wav.seconds if isinstance(wav, growing.Growing) else _wav_seconds_bytes(wav) or len(wav) / 48000.0
                     if track is None:
                         track = mouth.by_loudness(wav)
                     self.line = line
@@ -954,6 +1108,8 @@ class Speaker:
                     mouth.stopped()
                     self.capture.end_playback()
                     self._clear_at = self._clock() + self._gap()
+                if holding is not None:
+                    held = holding()
                 if held is not None:
                     try:
                         held.__exit__(None, None, None)
@@ -971,11 +1127,8 @@ class Speaker:
             return ("unspoken", 0.0, 0.0)
         self.cfg = cfg
         self.prime()
-        self._bound.opens = True
-        try:
+        with self._with(opens=True, grows=True):
             fetched = self.fetch_face(text, cfg)
-        finally:
-            self._bound.opens = False
         if fetched is None:
             captions.unheard(interrupt.scrub(text))
             return ("unspoken", 0.0, 0.0)
@@ -1020,13 +1173,33 @@ class Speaker:
                 wav = self._fetch(text, self.voiced(cfg))
             if not wav:
                 return None
+            if isinstance(wav, growing.Growing):
+                wav.follow(lambda now: self._face_so_far(text, line, now, said, felt),
+                           then=lambda whole: spoken.keep_soon(line, persona, whole))
+                return wav, wav.face
+            wav = wav.tight() if isinstance(wav, TimedWav) else wav
             spoken.keep_soon(line, persona, wav)
-        wait = 0.0 if self._killed.is_set() else eyes_wait
+        else:
+            wav = wav.tight()
+        return wav, self._face(text, line, wav, said, felt(0.0 if self._killed.is_set() else eyes_wait))
+
+    def _face(self, text, line, wav, said, felt):
         face = dict(mouth.face_for(line, wav, load=False))
         times = captions.timed(line, mouth.seconds(wav), face.get("pieces"), getattr(wav, "words", None))
+        return self._captioned(face, text, line, wav, times, said, felt)
+
+    def _face_so_far(self, text, line, wav, said, felt):
+        """The face track of a line still being made, from what there is of it; the measured one once it is whole."""
+        if wav.whole is not None:
+            return self._face(text, line, wav.whole, said, felt(0.0))
+        length = captions.expected(line, wav.seconds, wav.words)
+        face = mouth.rough(line, _wav(wav.pcm, wav.rate), length)
+        return self._captioned(face, text, line, wav, captions.timed(line, length, None, wav.words, part=True), said, felt(0.0))
+
+    def _captioned(self, face, text, line, wav, times, said, felt):
         face["caption"] = {"text": line, **times, **self._acted(text, wav)}
-        face["feelings"] = feelings.timed(said, felt(wait), times["words"])
-        return wav, face
+        face["feelings"] = feelings.timed(said, felt, times["words"])
+        return face
 
     def _feels(self, persona, feeling):
         """The face is in the feeling of the first sentence before its sound starts."""
@@ -1107,7 +1280,7 @@ class Speaker:
                     # Measured here, ahead of playback, while the previous line plays.
                     self._bound.opens = first
                     try:
-                        with self.speaking_for(who), self._with(reply=reply):
+                        with self.speaking_for(who), self._with(reply=reply, grows=first):
                             fetched = self.fetch_face(text, cfg, eyes_wait=0.0 if first else EYES_WAIT)
                     except Exception:
                         log.exception("a line of a reply could not be made")
@@ -1156,6 +1329,6 @@ class Speaker:
                 yield item
 
         try:
-            return self._speak(wavs(), interruptible, cfg, on_heard=on_heard, on_done=on_done)
+            return self._speak(wavs(), interruptible, cfg, on_heard=on_heard, on_done=on_done, soon=True)
         finally:
             stop.set()

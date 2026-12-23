@@ -18,6 +18,7 @@ one of asleep, waking, listening, thinking, speaking, untrained, training, off.
 
 import atexit
 import collections
+import contextlib
 import functools
 import itertools
 import json
@@ -4173,7 +4174,8 @@ def speak_until_named(mic, speaker, words, cfg, detector, tap, tl=None, marks=("
                 return
             # Fetch, then play, so a cut during the fetch means nothing plays at all.
             speaker.prime()
-            fetched = speaker.fetch_face(words, cfg, eyes_wait=0.0)
+            with getattr(speaker, "may_grow", contextlib.nullcontext)():
+                fetched = speaker.fetch_face(words, cfg, eyes_wait=0.0)
             if tl is not None:
                 tl.mark(marks[0])
             if fetched and not cancel.is_set():
