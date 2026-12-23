@@ -378,6 +378,9 @@ may have their sound made, and shows and plays nothing of them until it has sett
   capitals do not count. It is also `gone` when another line of his is being worked on by now, or when the other persona would answer. The
   client sends the line the ordinary way, uses nothing of what it got, and may keep the `client_id`.
 
+Once a line is `kept` what came of its answer stands: the turn goes on with it, whatever else comes in meanwhile, and nothing on the stream says
+it anew.
+
 A settle may be sent again. For a minute the hub knows what came of a line and answers the same, so a client whose settle failed or got no
 answer asks once more. What was settled first stands: a `keep` true after a drop is `gone`, and a `keep` false after a keep is `kept`,
 since the turn runs.

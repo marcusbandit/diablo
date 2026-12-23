@@ -4,6 +4,7 @@ left of it when he was not. Every line here is invented."""
 import asyncio
 import contextlib
 import json
+import re
 import sys
 import threading
 import time
@@ -218,7 +219,7 @@ class TestKept(Ahead):
                 [line async for line in server.chat_lines(body, HUB)]
             return ahead.held[0]["text"], plain.held[0]["text"]
 
-        ahead, plain = asyncio.run(run())
+        ahead, plain = (re.sub(r"\b\d\d:\d\d\]", "]", text) for text in asyncio.run(run()))
         self.assertEqual(ahead, plain)
         self.assertIn("Meals", ahead)
 
@@ -481,10 +482,113 @@ class TestTheConversationIsNeverHeld(Ahead):
 
         return asyncio.run(run())
 
+    def heard_once(self, state, got, reply=REPLY):
+        """What was said of the start is all he hears, and it is what the chat holds."""
+        done = got[-1]["done"]
+        self.assertEqual((state, " ".join(said(got)), done["reply"], done["rest"]), ("kept", reply, reply, ""))
+        self.assertTrue(done["spoken_first"])
+        self.assertEqual([each["text"] for each in db.get_messages(10)].count(LINE), 1)
+        self.assertEqual(followup.lines, {})
+
     def test_a_kept_turn_that_answers_by_itself_gets_the_conversation(self):
+        def refuses(start, persona):
+            start.over.set()
+            return False
+
+        with mock.patch.object(headstart.Start, "claims", refuses):
+            state, got, cli = self.kept_but_not_taken_over(lambda: None)
+        self.heard_once(state, got)
+        self.assertEqual((len(cli.held), headstart.report()["taken_over"]), (2, 0))
+        self.assertIn("already heard", cli.held[0]["text"])
+
+    def test_a_line_that_comes_right_after_the_settle_changes_nothing(self):
         state, got, cli = self.kept_but_not_taken_over(self.an_earlier_line)
-        self.assertEqual((state, got[-1]["done"]["reply"], len(cli.held)), ("kept", REPLY, 2))
-        self.assertEqual(headstart.report()["taken_over"], 0)
+        self.heard_once(state, got)
+        self.assertEqual((len(cli.held), headstart.report()["taken_over"]), (2, 1))
+
+    def test_a_line_after_the_kept_one_finds_it_before_its_turn_begins(self):
+        long = "It is ninety metres tall. A stair goes up inside. It opens at nine. It closes at five."
+
+        async def run():
+            cli = FakeClaude(long)
+            cli.go.clear()
+            with self.claude(cli):
+                async with self.begun() as (got, task):
+                    await self.until(lambda: said(got))
+                    state = await self.settle(True)
+                    self.assertEqual([each.said for each in followup.lines["main"]], [LINE])
+                    second = asyncio.create_task(self.say(MORE, "c2"))
+                    await self.until(lambda: len(followup.lines["main"]) == 2)
+                    self.assertEqual(followup.earlier(followup.lines["main"][1]).said, LINE)
+                    cli.go.set()
+                    await asyncio.wait_for(task, 5)
+                later = await asyncio.wait_for(second, 5)
+            return state, got, later
+
+        state, got, later = asyncio.run(run())
+        self.heard_once(state, got, long)
+        self.assertEqual(" ".join(said(later)), long)
+
+    def test_nothing_else_takes_a_line_whose_answer_is_being_said(self):
+        async def a_part(line):
+            return {"reply": "Something else.", "backend": "example"}
+
+        turned = mock.patch.object(brains, "turn_backend", return_value="api")
+        taken = mock.patch.object(server.hisline, "answer", a_part)
+        asked = mock.patch.object(server.answering_mod, "match", side_effect=AssertionError("no question is his line's any more"))
+
+        def between():
+            for patch in (turned, taken, asked):
+                patch.start()
+                self.addCleanup(patch.stop)
+
+        async def run():
+            cli = FakeClaude()
+            with self.claude(cli):
+                async with self.begun() as (got, task):
+                    await self.until(lambda: said(got))
+                    state = await self.settle(True)
+                    between()
+                    await asyncio.wait_for(task, 5)
+            return state, got
+
+        self.heard_once(*asyncio.run(run()))
+
+    def test_one_that_comes_while_the_settle_is_looked_at_makes_it_gone(self):
+        came = []
+
+        def stands(start):
+            came.append(self.an_earlier_line())
+            return True
+
+        async def run():
+            with self.claude(FakeClaude()):
+                async with self.begun() as (got, task):
+                    await self.until(lambda: said(got))
+                    with mock.patch.object(headstart, "stands", stands):
+                        state = await self.settle(True)
+                followup.end(came[0])
+            return state, got
+
+        state, got = asyncio.run(run())
+        self.assertEqual((state, got[-1]), ("gone", {"dropped": True}))
+        self.assertEqual(followup.lines, {})
+
+    def test_a_kept_line_whose_turn_never_comes_is_not_waited_for(self):
+        async def run():
+            with self.claude(FakeClaude()):
+                with mock.patch.object(server, "run_chat", side_effect=server.HTTPException(status_code=409, detail="no")):
+                    async with self.begun() as (got, task):
+                        await self.until(lambda: said(got))
+                        state = await self.settle(True)
+                        line = followup.lines["main"][0]
+                self.assertEqual(await self.answered(), REPLY)
+            return state, got, line
+
+        state, got, line = asyncio.run(run())
+        self.assertEqual((state, got[-1]["error"]["status"]), ("kept", 409))
+        self.assertTrue(line.over.is_set() and line.replied.is_set())
+        self.assertEqual(followup.lines, {})
 
     def test_a_kept_turn_that_fails_lets_go(self):
         with mock.patch.object(brains, "pick_tier", side_effect=[brains.pick_tier("main", LINE, None, "voice", None, tentative=True), RuntimeError("no"), None]):

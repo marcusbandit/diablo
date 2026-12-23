@@ -1669,6 +1669,10 @@ LEFTOVER = ("(The line before this one was caught before he had finished it, and
             "do not answer it or go back to it.)\n")
 
 
+ALREADY_HEARD = ('(He already heard this much of the answer to this line, and hears no more of it: "{said}" Begin with those very words '
+                 "and write on from there. What you write is only for the chat.)")
+
+
 def after_leftover(note, content):
     return note + content if isinstance(content, str) else [{"type": "text", "text": note}, *content]
 
@@ -2233,7 +2237,7 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
     pre = {}
     order = order if order is not None else "" if machine else text
     looking = asyncio.create_task(asyncio.to_thread(lockguard.for_turn, origin))
-    chosen = turn_backend(origin, pick)
+    chosen = "claude" if start is not None and start.running else turn_backend(origin, pick)
     said = text
     decision = None
     event = None
@@ -2280,7 +2284,9 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             logger.info("%s: %r answers a question, no %s", conv, text[:80], decision.direct.get("kind"))
             decision.direct = None
     picked = threads.close_pick(opened, answer) if opened is not None else None
-    order = None if tour else quick.of(decision)
+    begun_on = start is not None and start.holding
+    asked = None if begun_on else asked
+    order = None if tour or begun_on else quick.of(decision)
 
     async def ordered():
         turn = await run_quick(order, conv, text, decision, event, origin)
@@ -2338,9 +2344,15 @@ async def _ask(conv, text, origin="telegram", images=None, on_step=None, notes=N
             logger.exception("the brain hook failed")
     guard = await looking
     pre["guarded"] = time.time()
-    ahead = start is not None and chosen == "claude" and not quiet and earlier is None and not unsaid and start.claims(persona)
-    if start is not None and not ahead:
+    ahead = start is not None and start.claims(persona)
+    if ahead:
+        earlier = unsaid = None
+        carries_on = False
+    elif start is not None:
         await start.release()
+        if start.said:
+            on_say = None
+            notes = list(notes or []) + [ALREADY_HEARD.format(said=" ".join(start.said))]
     if ahead and start.known is not None:
         known = start.known
         background(asyncio.to_thread(turnnotes.gather, turnnotes.Asked(

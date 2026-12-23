@@ -1244,7 +1244,10 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     to = window or (personas.valid(body.persona) if source == "voice" else None) or picked
     came = await line_origin(body, caller, source, attached)
     LINE_ORIGIN.set(came if question is None else None)
-    if picking is None and question is None and edited is None and replied is None:
+    begun_on = start is not None and start.fits(conv, text) and start.running
+    if begun_on:
+        pass
+    elif picking is None and question is None and edited is None and replied is None:
         alone = not attached and not body.continues and not body.caught and beside is None
         host = voice_host(caller, body.host)
         found = await hisline.answer(hisline.Line(
@@ -1260,7 +1263,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
                                          always=bool(picking[3]) if len(picking) > 3 else False)
         except questions.Problem as problem:
             raise HTTPException(status_code=problem.status, detail=problem.detail)
-    elif question is None and edited is None and not attached and not body.continues and not body.caught and beside is None:
+    elif not begun_on and question is None and edited is None and not attached and not body.continues and not body.caught and beside is None:
         found, verdict = await answering_mod.match(conv, text, judged=source in approval.HIS,
                                                    spoken=spoken_turn(source, body.persona), to=body.persona or (aloud.persona if aloud is not None else None) or picked,
                                                    about=(replied.get("text") if replied is not None else aloud.question if aloud is not None else "") or "",
@@ -1352,7 +1355,10 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     theirs = outside.FILE if attached and written else outside.theirs(replied)
     his_line = question is None and edited is None and spoken_turn(source, body.persona)
     # What his Stop marks. The desk's own spoken lines stop through the ears.
-    watched = followup.Line(conv, text, persona, user_id, origin) if source != "voice" else None
+    kept = start.entry if start is not None and start.fits(conv, text) else None
+    if kept is not None:
+        kept.message_id = user_id
+    watched = (kept or followup.Line(conv, text, persona, user_id, origin)) if source != "voice" else None
     live = liveturns.Live(section["id"], source, body.client_id, user_id, persona, quiet=joins is not None, line=watched,
                           joins=watched is not None and not his_line and question is None and brains.backend() == "claude")
 
@@ -1380,7 +1386,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
                                 **({"shown_origin": shown} if shown != origin else {}),
                                 **({"thread_hint": hint} if hint else {}),
                                 **({"intro_gate": gate} if gate is not None else {}),
-                                **({"his_line": watched or True} if his_line else {}),
+                                **({"his_line": watched or kept or True} if his_line else {}),
                                 **({"continues": before_it["id"]} if before_it else {}),
                                 **({"unsaid": unsaid, "on_cover": on_cover} if unsaid is not None else {}),
                                 **({"needs": beside["packs"]} if beside is not None else {}),
@@ -1431,10 +1437,11 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     keep_cut_off(turn, live)
     reply = turn.text.strip() or (f"That failed: {turn.error[:400]}" if turn.error else agent.FALLBACK)
     intro_said = gate.said if gate is not None else ""
-    said_early = list(turn.said) if early else []
+    cut_short = start is not None and start.fits(conv, text) and bool(start.said) and not start.adopted
+    said_early = list(start.said if cut_short else turn.said) if early else []
     first = intro_said or (said_early[0] if said_early else "")
     # The chat keeps the answer; the voice says only the sentences no streamed line carried.
-    rest = sentences.unsaid(reply, said_early + ([intro_said] if intro_said else [])) if first else ""
+    rest = sentences.unsaid(reply, said_early + ([intro_said] if intro_said else [])) if first and not cut_short else ""
     meta = {"section": section["id"], "client_id": body.client_id, "objects": turn.objects, "backend": turn.backend,
             "did": turn.did, "persona": persona}
     if intro_said:
