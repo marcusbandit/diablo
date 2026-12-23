@@ -137,6 +137,7 @@ def test_the_draft_goes_out_when_the_writer_fails(written):
 def test_a_message_that_loses_a_link_or_code_is_not_used():
     assert finalwords.lost("See https://example.com/a.", "See the page.")
     assert finalwords.lost("Run\n```\nls\n```", "Run ls.")
+    assert finalwords.lost("![desk](/tmp/shot.png) Here.", "Here.")
     assert not finalwords.lost("See https://example.com/a.", "It is at https://example.com/a, sir.")
 
 
@@ -172,7 +173,7 @@ def test_nobody_writes_what_goes_to_somebody_else_or_what_the_writer_wrote_alrea
 
 def test_a_failed_turn_is_not_written():
     out = run([[{"type": "result", "subtype": "error", "is_error": True, "result": "usage limit reached"}]], WRITTEN)
-    assert "usage limit reached" in out.turns[0].error and out.writers[0].heard == []
+    assert "usage limit reached" in out.turns[0].error and out.writers == []
 
 
 def test_he_picks_the_writer_or_turns_it_off():
@@ -187,3 +188,33 @@ def test_the_writer_has_no_tools():
     argv = finalwords.Writing().quick.argv("claude")
     assert argv[argv.index("--tools") + 1] == "" and argv[argv.index("--model") + 1] == "claude-opus-5-5"
     assert "--include-partial-messages" in argv and argv[argv.index("--system-prompt") + 1].endswith(finalwords.JOB)
+
+
+def test_a_spoken_reply_that_loses_a_link_is_the_draft_and_is_said_once():
+    draft = "It is merged, see https://example.com/1 for more."
+    out = run([message(draft)], WRITTEN)
+    assert str(out.turns[0].text) == draft and out.said == [draft]
+
+
+def test_a_draft_in_another_language_is_not_said_before_it_was_checked():
+    draft = "Der Termin ist um neun und dann ist das Essen für Sie auch noch da."
+    german = "Natürlich. Der Termin ist um neun und dann ist das Essen für Sie da."
+    with mock.patch.object(brains.replycheck, "rewrite", mock.AsyncMock(return_value="The appointment is at nine.")):
+        out = run([message(draft)], [*words("Natürlich. ", german[11:]), *ended(german)])
+    assert out.said == ["The appointment is at nine."] and str(out.turns[0].text) == "The appointment is at nine."
+
+
+def test_a_later_message_of_the_same_turn_is_the_one_that_counts():
+    first = message("Half of it.")[:-1]
+    out = run([[*first, *message("All of it.")]], WRITTEN)
+    assert len(out.writers) == 2 and "All of it." in out.writers[1].heard[0]
+    assert str(out.turns[0].text) == "The call is at nine. Then lunch."
+
+
+def test_a_writer_that_died_while_it_waited_is_started_again():
+    async def go():
+        dead, alive = Process(lambda _: []), Process(lambda _: WRITTEN)
+        dead.returncode = 1
+        with mock.patch.object(finalwords.Writer, "_spawn", mock.AsyncMock(side_effect=[dead, alive])):
+            return await finalwords.whole(None, "", "Draft.")
+    assert asyncio.run(go()) == "The call is at nine. Then lunch."

@@ -128,7 +128,7 @@ class TestLeftRunning(Case):
                 session.proc = None
 
             with mock.patch.object(brains.ClaudeSession, "turn", turn), mock.patch.object(brains.ClaudeSession, "close", close), \
-                    mock.patch.object(brains, "unprompted", lambda conv, persona, text: told.append(text)), \
+                    mock.patch.object(brains, "unprompted", lambda conv, persona, text, model: told.append(text)), \
                     mock.patch.object(brains.usage, "record_claude", lambda spent, event: spent):
                 answer = await brains.run_side("main", "build it", None, None, guard=lockguard.Guard(), key=key)
                 self.assertEqual(answer.text, "Building it.")

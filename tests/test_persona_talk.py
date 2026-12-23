@@ -99,13 +99,14 @@ class TestBrainTurn(Case):
     def test_it_runs_in_a_fork_of_her_own_session_and_says_nothing_aloud(self):
         seen = {}
 
-        async def side(conv, text, images, on_step, decision=None, on_say=None, origin="", message_id=None, persona=None, under=None, recap=None):
-            seen.update(conv=conv, text=text, on_say=on_say, origin=origin, persona=persona)
+        async def side(conv, text, images, on_step, decision=None, on_say=None, origin="", message_id=None, persona=None, under=None, recap=None, writes=True):
+            seen.update(conv=conv, text=text, on_say=on_say, origin=origin, persona=persona, writes=writes)
             return SimpleNamespace(text="Of course.", error="")
 
         with mock.patch.object(brains, "run_side", side), mock.patch.object(brains, "backend", return_value="claude"):
             reply, error = asyncio.run(brains.persona_turn("main", "diablo", "milim", "Remind him at nine?"))
         self.assertEqual((reply, error), ("Of course.", ""))
+        self.assertFalse(seen["writes"])
         self.assertEqual(seen["persona"], "milim")
         self.assertIsNone(seen["on_say"])
         self.assertFalse(doors.spoken(seen["origin"]))

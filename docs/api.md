@@ -1264,7 +1264,7 @@ hub/brainlist.py, served by hub/brainroutes.py.
   spoken sentences are the written message as it comes. This holds for typed and spoken turns, scheduled work, background
   runs, T3 events and standing orders, for both personas. It does not touch what goes to somebody else (the other
   persona, the mail agent), text a tool sends such as `notify`, or a reply of the api brain. When the writer fails,
-  takes over 30 s to begin or drops a link or code, the draft goes out. `reply.model` set to `off` turns it off. The
+  takes over 30 s to begin or drops a link, picture or code, the draft goes out. `reply.model` set to `off` turns it off. The
   timing of a turn has `drafted_ms` and `writing_ms`, and its row in usage.jsonl has `writer`.
 - `PUT /v1/brain/fallbacks/{failed|signed_out} {"interface", "model"}` says who answers when a Claude turn fails, and
   while Claude waits for a sign-in. It has to give a real reply first. An empty body means nobody. With no key for the

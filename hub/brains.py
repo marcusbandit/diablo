@@ -668,14 +668,13 @@ class ClaudeSession:
             self.proc.stdin.write((json.dumps(message) + "\n").encode())
             await self.proc.stdin.drain()
             result.mark("sent")
-            if self.writing is not None:
-                self.writing.prepare()
             await asyncio.wait_for(self._read(result, on_step, on_say, mine, on_text), timeout=TURN_SECONDS)
             if self.writing is not None and result.text and not result.error:
                 if not self.writing.begun:
                     result.text = await finalwords.whole(self.persona, self.was_asked(), result.text, self.writing)
                 if self.writing.text:
                     result.writer, self.sent = self.writing.model, str(result.text)
+                result.cost += self.writing.cost
         except asyncio.TimeoutError:
             broke = not self.stopping
             self.kill()
@@ -844,7 +843,7 @@ class ClaudeSession:
             logger.warning("%s: claude ran a turn of its own between turns (%s): %r", self.key,
                            "failed" if failed else "kept apart", text[:160])
             if text and not failed and (self.lingers or not self.side):
-                unprompted(self.conv, self.persona, text)
+                unprompted(self.conv, self.persona, text, self.model)
 
     async def linger(self):
         """Keeps a session that answered beside another turn until the commands it left in the background
@@ -960,6 +959,17 @@ class ClaudeSession:
             held.clear()
             await say([line for line in map(reader.line, ready) if line])
 
+        def drafting():
+            """A piece of a draft came. One after a message that was written already is of another message, which counts instead."""
+            nonlocal writing, wrote
+            if writing is None:
+                return
+            if writing.begun:
+                background(writing.close())
+                writing = self.writing = finalwords.Writing(self.persona)
+                wrote = ""
+            writing.prepare()
+
         async def piece(text):
             if on_text is not None:
                 on_text.target.add(text)
@@ -969,13 +979,15 @@ class ClaudeSession:
 
         async def write(draft):
             """Has the final message written from the draft. When that fails the draft is the message."""
-            nonlocal wrote
+            nonlocal wrote, whole
             result.mark("drafted")
+            # Words that were said cannot be taken back, so what has to be checked as a whole is not said before it is.
+            whole = whole or bool(finalwords.KEPT.search(draft)) or replycheck.foreign(draft) is not None
             spoken = list(held)
             held.clear()
             try:
                 written = await writing.write(self.was_asked(), draft, piece)
-                if finalwords.lost(draft, written) and not result.said:
+                if finalwords.lost(draft, written):
                     raise RuntimeError("a link or code of the draft was missing")
                 wrote = written
                 hold(splitter.flush())
@@ -1074,6 +1086,7 @@ class ClaudeSession:
                     if delta.get("type") == "text_delta" and delta.get("text"):
                         result.mark("first_text_token")
                         hold(splitter.feed(delta["text"]))
+                        drafting()
                         drafted.append(delta["text"])
                         if on_text is not None:
                             on_text.add(delta["text"])
@@ -1158,11 +1171,12 @@ class ClaudeSession:
                 return
 
 
-def unprompted(conv, persona, text):
+def unprompted(conv, persona, text, model=""):
     """Puts the reply of a turn claude ran on its own in the app, as a report from its persona."""
     async def send():
         try:
-            await deliver.deliver(await replycheck.whole(await finalwords.whole(persona, "", text)), "report", origin="a turn claude ran on its own",
+            message = await finalwords.whole(persona, "", text) if finalwords.writes_after(model) else text
+            await deliver.deliver(await replycheck.whole(message), "report", origin="a turn claude ran on its own",
                                    meta={"pushed": False, "unprompted": True, "persona": personas.of(persona)})
         except Exception:
             logger.exception("could not deliver an unprompted reply for %s", conv)
