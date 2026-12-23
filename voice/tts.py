@@ -674,6 +674,7 @@ class Speaker:
         """The line as soon as growing.START_S of it is in, filled by a thread of its own; the whole line when
         that was as quick, and the failure when nothing came."""
         line, who, reply = growing.Growing(speechjoin.RATE), self.persona, self._reply()
+        all_in = []
 
         def heard(pcm, words):
             if line.sent is None:
@@ -690,6 +691,22 @@ class Speaker:
 
         def fill():
             try:
+                made()
+            except Exception as error:
+                log.exception("a line still being made broke")
+                if not line.ready.is_set():
+                    line.failed(error)
+            finally:
+                if not line.over.is_set():
+                    # What waits for the whole line waits for ever otherwise.
+                    if not all_in and str(text) not in self.missed:
+                        self.missed.append(str(text))
+                    whole = self._part(line, _wav(line.pcm, line.rate))
+                    whole.words = line.words
+                    line.finish(whole, line.pcm)
+
+        def made():
+            try:
                 wav = make(heard)
             except Exception as error:
                 if not line.ready.is_set():
@@ -699,6 +716,7 @@ class Speaker:
                             getattr(error, "status", None) or type(error).__name__)
                 self._mend(line, text, cfg, who, reply, turn, done)
                 return
+            all_in.append(True)
             done(wav, mouth.pcm_of(wav)[0], wav.words)
 
         threading.Thread(target=fill, daemon=True, name="growing").start()
@@ -715,8 +733,7 @@ class Speaker:
                 again = self._fetch(text, cfg)
         except Exception:
             log.exception("the rest of a line could not be made")
-        part = TimedWav(b"").by("fish", line.model, (line.sent or {}).get("text"))
-        part.model = line.model
+        part = self._part(line)
         if not again:
             self.missed.append(str(text))
             done(part, line.pcm, line.words)
@@ -726,6 +743,11 @@ class Speaker:
             pcm = mouth.at_rate(pcm, rate, line.rate)
         pcm, words = growing.rest_of(line.pcm, line.words, line.played(), pcm, getattr(again, "words", None), line.rate)
         done(part, pcm, words)
+
+    def _part(self, line, sound=b""):
+        part = TimedWav(sound).by("fish", line.model, (line.sent or {}).get("text"))
+        part.model = line.model
+        return part
 
     def _piper_wav(self, text, cfg):
         piper_dir = Path(cfg["piper_dir"])

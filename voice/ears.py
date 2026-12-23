@@ -83,9 +83,11 @@ INTERRUPT_QUIET_S = 0.5
 # A piece this likely to be speech already holds a ready answer back: the first syllable of his
 # next line often scores under SPEECH_PROB.
 ONSET_PROB = 0.3
-# A streamed answer can be quiet between its first line and its end for as long as a hub turn
-# may run (hub/brains.py TURN_SECONDS), plus a margin.
-TURN_READ_S = 960
+TURN_READ_S = headstart.READ_S
+# How often a line that had a head start is asked for again while the hub works on it, and how many
+# lost connections that survives.
+AGAIN_S = 1.0
+AGAIN_MOST = 3
 # Streamed sentences are spoken as one reply while the next keeps coming within this long. A tool
 # starting ends the reply once the lines in hand are said: the ears never sit in speaking while
 # the work runs, and what the turn says after it comes as its own reply (2026-11-22, #114).
@@ -168,10 +170,15 @@ EARLY_S = 0.35
 STALL_GRACE_S = 5.0
 EARLY_TALK_S = 3.0
 EARLY_SURE = 0.9
-# A longer line is only read in the pause, never ended by it: right away, and after long talk, whose pauses are
-# many and whose end is 4.5 s off, once the pause is no breath. Past AHEAD_MOST_S of talk it is read at the end.
+# A longer line is read in the pause as well. For the head start alone right away, or after long talk, whose pauses
+# are many and whose end is 4.5 s off, once the pause is no breath. The words that decide are read READ_AHEAD_S before
+# they are asked for, and only count when nothing was heard since: no piece the detector is ONSET_PROB of, and none
+# LOUDER times the quietest tenth of the pause, so a word too soft to break the quiet is still in them. Past
+# AHEAD_MOST_S of talk they are read when they are asked for.
 AHEAD_LONG_S = 1.2
+READ_AHEAD_S = 1.0
 AHEAD_MOST_S = 60.0
+LOUDER, FAINTEST = 2.0, 0.0006
 # A mode word ("dictate", "stop") ends the line once this much quiet follows it, not at EARLY_S:
 # "dictate [a breath] a mail to Alex" is still one request.
 EARLY_LOCAL_S = 0.8
@@ -727,9 +734,9 @@ def record(mic, cfg, after, vad, start_audio=None, probe=None, hold=None, no_spe
     asked at, in place of the policy's.
     live, a livewords.LiveWords, is handed every block as well, for the words on the screens, and keeps the line
     through a crash; line, a caught.Line, does only that, for a recording with no live words.
-    ahead reads the words of a longer line in the pause as well, on that same thread: they decide no sooner than
-    they did, they are only there when they are asked for. check(audio), the voice check, runs beside it. tries, a
-    headstart.Tries, is given words that leave nothing open, and told at once when he goes on talking.
+    ahead reads the words of a longer line a little before they are asked for, so they are there by then; any
+    sound since and they are read anew. check(audio), the voice check, runs beside it. tries, a headstart.Tries, is
+    given words that leave nothing open, and told at once when he goes on talking.
     """
     policy = endturn.Policy.from_cfg(cfg)
     early_talk_s = EARLY_TALK_S if early_talk_s is None else early_talk_s
@@ -753,19 +760,32 @@ def record(mic, cfg, after, vad, start_audio=None, probe=None, hold=None, no_spe
     last_speech = None
     sound_at = began
     job, found = None, None
+    guess = near = None
+    room = []
     until = after
     frames, seen, his_end = 0, 0, 0
     trim = judge.trim if judge is not None else (lambda clip: clip)
 
+    def forget():
+        # What was read is of other audio than the line has now.
+        nonlocal text, checked, job, guess, near
+        text, checked = None, False
+        for each in (job, guess, near):
+            if each is not None:
+                each["stale"] = True
+        job = guess = near = None
+
+    def read(early=None, check=None):
+        found = _start_early(trim(np.concatenate(pieces)), probe, early, noise, check)
+        found["loud"] = max(LOUDER * float(np.percentile(room, 10)) if room else 0.0, FAINTEST)
+        return found
+
     def went_on():
         # He went on talking: the words checked so far are stale, and so is the hold.
-        nonlocal text, checked, job, held
-        text, checked = None, False
+        nonlocal held
+        forget()
         if tries is not None:
             tries.off()
-        if job is not None:
-            job["stale"] = True
-            job = None
         if held:
             held = False
             if hold is not None:
@@ -805,6 +825,14 @@ def record(mic, cfg, after, vad, start_audio=None, probe=None, hold=None, no_spe
             speech = prob >= SPEECH_PROB
             his = judge.feed(frames, chunk, speech, until) if judge is not None else speech
             frames += 1
+            level = float(np.sqrt(np.mean(np.square(chunk))))
+            for each in (job, near):
+                if each is not None and (prob >= ONSET_PROB or level > each["loud"]):
+                    each["sounded"] = True
+            if speech:
+                room.clear()
+            else:
+                room.append(level)
             talk, mine = talk or speech, mine or his
             if speech:
                 heard_s += step
@@ -833,22 +861,26 @@ def record(mic, cfg, after, vad, start_audio=None, probe=None, hold=None, no_spe
             if judge.version != seen:
                 # The cuts changed: the words read so far are of other audio.
                 seen = judge.version
-                text, checked = None, False
-                if job is not None:
-                    job["stale"] = True
-                    job = None
+                forget()
             if judge.his_end() > his_end:
                 # A window gave him back talk that had counted as someone else's.
                 went_on()
             his_end = judge.his_end()
             quiet, talk_s = judge.quiet(frames, quiet_s), judge.his_seconds()
-        if (probe is not None and spoke and job is None and not checked
-                and (early is not None and quiet >= EARLY_S and talk_s <= early_talk_s
-                     or ahead and policy.adaptive and quiet >= ahead_s(policy, talk_s))):
-            job = _start_early(trim(np.concatenate(pieces)), probe, early if talk_s <= early_talk_s else None, noise, check)
-        if (tries is not None and job is not None and job["text"] and not job["tried"] and not job["stale"]
-                and not backlog() > 2):
-            job["tried"] = bool(noise(job["text"]) or endturn.mid_thought(job["text"]) or tries.begin(job["text"]))
+        if probe is not None and spoke and job is None and not checked:
+            if early is not None and quiet >= EARLY_S and talk_s <= early_talk_s:
+                job = read(early, check)
+            elif ahead and policy.adaptive and near is None and talk_s <= AHEAD_MOST_S:
+                long_talk = endturn.long_talk(policy, talk_s)
+                asked_at = policy.long_s if long_talk else endturn.first_check_s(policy, talk_s)
+                soon = max(asked_at - READ_AHEAD_S, EARLY_S)
+                if soon <= quiet < asked_at:
+                    near = read(check=check)
+                elif tries is not None and guess is None and (AHEAD_LONG_S if long_talk else EARLY_S) <= quiet < soon - EARLY_S:
+                    guess = read()
+        words = job or near or guess
+        if (tries is not None and words is not None and words["text"] and not words["tried"] and not backlog() > 2):
+            words["tried"] = bool(noise(words["text"]) or endturn.mid_thought(words["text"]) or tries.begin(words["text"]))
         if job is not None and job["done"].is_set() and not job["stale"]:
             if job["text"] is not None and not checked:
                 # The read doubles as the end-of-turn check: no second speech to text.
@@ -868,6 +900,14 @@ def record(mic, cfg, after, vad, start_audio=None, probe=None, hold=None, no_spe
             continue
         if (policy.adaptive and probe is not None and not checked
                 and (quiet >= policy.long_s or not endturn.long_talk(policy, talk_s))):
+            if near is not None and not near["sounded"]:
+                if not near["done"].is_set():
+                    continue
+                if near["text"] is not None:
+                    text, checked = near["text"], True
+                    if tl is not None:
+                        tl.add_ms("probe_ms", near["ms"])
+                    continue
             checked = True
             probed = time.monotonic()
             try:
@@ -906,20 +946,15 @@ def record(mic, cfg, after, vad, start_audio=None, probe=None, hold=None, no_spe
             tl.mark("speech_end", at=last_speech)
         tl.mark("turn_end")
     local = (found or {}).get("local")
+    judged = next((each["voice"] for each in (job, near) if each is not None and not each["sounded"]), None)
     return Heard(audio, spoke, text if spoke else None, None if local else found, local=local, until=until,
-                 full=full, cut_s=cut_s, voice=job["voice"] if job is not None and not job["stale"] else None)
-
-
-def ahead_s(policy, talk_s):
-    """The quiet after which the words of a longer line are read ahead of being needed."""
-    if talk_s > AHEAD_MOST_S:
-        return float("inf")
-    return AHEAD_LONG_S if endturn.long_talk(policy, talk_s) else EARLY_S
+                 full=full, cut_s=cut_s, voice=judged)
 
 
 def _start_early(clip, probe, early, noise=stt.is_noise, check=None):
     """The words so far and Jev's read of them, on a thread, and beside it the voice check."""
-    job = {"done": threading.Event(), "stale": False, "text": None, "found": None, "ms": 0, "voice": None, "tried": False}
+    job = {"done": threading.Event(), "stale": False, "text": None, "found": None, "ms": 0, "voice": None,
+           "tried": False, "sounded": False, "loud": 0.0}
 
     def judge():
         try:
@@ -1019,36 +1054,107 @@ def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=
     the line answers (voice/practice.py), and heard every way that line was written down. continues is the
     client id of the line this one goes straight on from (voice/goeson.py), and caught_line what was caught of a line a crash
     cut off, never answered, which the hub hands the brain beside this one. head is the head start the line has
-    (voice/headstart.py), whose answer is the one when the hub keeps it, and ended_ms_ago how long he has been quiet."""
+    (voice/headstart.py), whose answer is the one when the hub keeps it, and ended_ms_ago how long he has been quiet.
+    With one, a connection lost on the way costs no answer: send_again() gets the one the hub is making."""
     named = personas.named(text)
     if SPEAKER["speaker"] is not None:
         SPEAKER["speaker"].settle(named or CALLED["persona"] or (answering or {}).get("persona") or ADDRESSED["persona"])
-    if head is not None and head.keep(text, ended_ms_ago):
-        caught.handled(head.client_id)
-        return read_lines(head.lines(), on_say, on_brain, on_work, on_persona, on_expect, on_intro, on_cover)
-    body = chat_body(text, context, shot, desktop, client_id=client_id, answering=answering, practised=practised, heard=heard,
-                     continues=continues, caught_line=caught_line)
-    if on_say is not None:
-        body["stream"] = True
-    if on_cover is not None:
-        body["unsaid"] = [each for each in PENDING.unsaid() if each != body["client_id"]]
-    with httpx.stream(
-        "POST",
-        f"{cfg['hub_url'].rstrip('/')}/v1/chat",
-        headers={"X-Diablo-Token": cfg.get("hub_token", "")},
-        json=body,
-        timeout=httpx.Timeout(600, read=TURN_READ_S),
-        verify=tls.context(),
-    ) as response:
-        response.raise_for_status()
-        caught.handled(body["client_id"])
-        if "ndjson" not in response.headers.get("content-type", ""):
-            response.read()
-            found = response.json()
-            if isinstance(found, dict):
-                hear_voice(found.get("voice"))
-            return found if isinstance(found, dict) else {}
-        return read_lines(response.iter_lines(), on_say, on_brain, on_work, on_persona, on_expect, on_intro, on_cover)
+    said = []
+
+    def listen(lines):
+        # What an answer that broke off has said is not said again when it comes another way.
+        gone = {sentences.key(each) for each in said}
+
+        def told(say, intro=False):
+            def tell(line):
+                if gone and (intro or sentences.key(line) in gone):
+                    return
+                said.append(line)
+                say(line)
+
+            return tell if say is not None else None
+
+        return read_lines(lines, told(on_say), on_brain, on_work, on_persona, on_expect, told(on_intro, intro=True), on_cover)
+
+    def send():
+        body = chat_body(text, context, shot, desktop, client_id=client_id, answering=answering, practised=practised, heard=heard,
+                         continues=continues, caught_line=caught_line)
+        if on_say is not None:
+            body["stream"] = True
+        if on_cover is not None:
+            body["unsaid"] = [each for each in PENDING.unsaid() if each != body["client_id"]]
+        with httpx.stream(
+            "POST",
+            f"{cfg['hub_url'].rstrip('/')}/v1/chat",
+            headers={"X-Diablo-Token": cfg.get("hub_token", "")},
+            json=body,
+            timeout=httpx.Timeout(600, read=TURN_READ_S),
+            verify=tls.context(),
+        ) as response:
+            try:
+                response.raise_for_status()
+            except httpx.HTTPStatusError as error:
+                if error.response.status_code == 409:
+                    raise StillAnswering("the hub is still answering this line") from error
+                raise
+            caught.handled(body["client_id"])
+            if "ndjson" not in response.headers.get("content-type", ""):
+                response.read()
+                found = response.json()
+                if isinstance(found, dict):
+                    hear_voice(found.get("voice"))
+                return found if isinstance(found, dict) else {}
+            return listen(response.iter_lines())
+
+    if head is None:
+        return send()
+    client_id = head.client_id
+    kept = head.keep(text, ended_ms_ago)
+    if kept:
+        caught.handled(client_id)
+        try:
+            return listen(head.lines())
+        except (httpx.HTTPError, EndedEarly) as error:
+            log.warning("the answer to a head start broke off (%s), the hub is asked for it again", type(error).__name__)
+    return send_again(send, listen, head if kept is None else None, 0 if kept is False else AGAIN_MOST)
+
+
+def send_again(send, listen, head, lost_most):
+    """The answer to a line the hub may be working on already, sent the ordinary way under the same client id, which it
+    never runs twice: still working on it (409) is no failure. The answer is then the one that comes down the head
+    start (head, None when that is over), or it is asked for until the hub has it. lost_most: how many lost
+    connections are tried again."""
+    until, lost = time.monotonic() + TURN_READ_S, 0
+    try:
+        while True:
+            try:
+                return send()
+            except StillAnswering:
+                if time.monotonic() > until:
+                    raise
+                if head is not None and head.alive and not lost:
+                    log.info("the hub kept the head start after all, its answer is the one")
+                    coming, head = head, None
+                    try:
+                        return listen(coming.lines())
+                    except (httpx.HTTPError, EndedEarly) as error:
+                        log.warning("that answer broke off (%s), the hub is asked for it again", type(error).__name__)
+            except (httpx.TransportError, EndedEarly):
+                lost += 1
+                if lost > lost_most or time.monotonic() > until:
+                    raise
+            time.sleep(AGAIN_S)
+    finally:
+        if head is not None:
+            head.leave()
+
+
+class StillAnswering(ValueError):
+    """The hub runs this line already (409)."""
+
+
+class EndedEarly(ValueError):
+    """The hub's answer stopped before its end."""
 
 
 def read_lines(lines, on_say, on_brain=None, on_work=None, on_persona=None, on_expect=None, on_intro=None, on_cover=None):
@@ -1091,8 +1197,10 @@ def read_lines(lines, on_say, on_brain=None, on_work=None, on_persona=None, on_e
                 hear_voice(found.get("voice"))
             return found if isinstance(found, dict) else {}
         elif "error" in item:
+            if isinstance(item["error"], dict) and item["error"].get("status") == 409:
+                raise StillAnswering("the hub is still answering this line")
             raise ValueError(f"hub chat failed: {item['error']}")
-    raise ValueError("the hub's answer ended early")
+    raise EndedEarly("the hub's answer ended early")
 
 
 PENDING = burst.Burst()
