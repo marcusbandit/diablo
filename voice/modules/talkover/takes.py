@@ -84,9 +84,12 @@ class Kept:
     """The takes on file: word, when and print of each, the moment of the last forget, and up to when the recordings
     of each kind have been gone through. OSError when the file is there and the disk does not give it."""
 
-    def __init__(self):
+    def __init__(self, afresh=False):
         self.word, self.at, self.prints = [], [], np.zeros((0, sum(SIZES)), dtype=np.float32)
         self.since, self.upto = 0.0, {"turns": 0.0, "dictations": 0.0}
+        if afresh:
+            self.clear()
+            return
         try:
             with np.load(path()) as held:
                 self.word, self.at, self.prints = held["word"].tolist(), held["at"].tolist(), held["prints"].astype(np.float32)
@@ -141,9 +144,7 @@ def add(word, prints, at):
 def forget():
     """Drops every take, and nothing said until now is learned again."""
     with _lock:
-        kept = Kept()
-        kept.clear()
-        kept.save()
+        Kept(afresh=True).save()
 
 
 def summary():
@@ -313,7 +314,7 @@ def heard(audio, text):
 
 
 def _began(kept, seconds):
-    """When a line was begun at the latest: it is kept once it is written down, which takes WRITTEN_S at most."""
+    """When a line was begun at the latest: it is kept once it is written down, which hardly ever takes WRITTEN_S."""
     return kept - seconds - WRITTEN_S
 
 

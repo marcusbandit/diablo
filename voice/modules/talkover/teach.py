@@ -3,6 +3,7 @@ learned at once (takes.py). It runs as a setup of the ears (voice/ears_train.py)
 is written down: only the voiceprint of each word is kept.
 """
 
+import logging
 import time
 
 import numpy as np
@@ -11,11 +12,14 @@ from ... import chime, ears_api, speakers
 from ...ears_train import PAUSED_LINE, Session
 from . import takes, voice
 
+log = logging.getLogger("diablo.talkover")
+
 TIMES = 8
 QUIET_S = 1.2
 ASKS = (("stop", "Say “stop” eight times. Leave a short pause between each."), ("no", "Now say “no” eight times, the same way."))
 NONE_HEARD = "I did not hear either word. Nothing has changed."
 LEARNED = "Done. I know how you say them now."
+UNSAVED = "I could not save what I learned."
 
 
 class Teach(Session):
@@ -51,6 +55,11 @@ class Teach(Session):
         found = list(takes.said_again(np.concatenate(blocks), self.vad)) if blocks else []
         prints = [each for each, _ in found if each is not None]
         self._set(names=len(prints), takes=[{"ok": each is not None, "why": "", "seconds": round(seconds, 2)} for each, seconds in found])
+        try:
+            new = takes.add(word, prints, began)
+        except OSError as error:
+            log.warning("how he says %s could not be saved: %s", word, error)
+            raise RuntimeError(UNSAVED) from error
         if prints:
             chime.play("done")
-        return takes.add(word, prints, began)
+        return new

@@ -615,6 +615,9 @@ class TestTakes(Store):
                 np.testing.assert_array_equal(takes._his("stop"), own)
         np.testing.assert_array_equal(takes._his("stop"), learned)
         self.assertEqual(takes.summary()["words"]["stop"], 5)
+        with mock.patch.object(takes.np, "load", side_effect=PermissionError):
+            takes.forget()
+        self.assertEqual(takes.summary()["words"]["stop"], 0)
 
     def test_a_line_said_before_a_forget_and_written_down_after_it_is_not_learned(self):
         clip = clip_of((0.3, 0), (0.4, HIM), (0.3, 0), (2.0, HIM))
@@ -750,6 +753,11 @@ class TestTeach(Store):
             word = [(0.4, HIM), (0.5, 0)]
             self.teach((0.5, 0), *word * teach.TIMES, (1.5, 0), *word * teach.TIMES, (1.5, 0))
         self.assertEqual(sum(takes.summary()["words"].values()), 0)
+
+    def test_a_disk_that_does_not_save_is_told_in_plain_words(self):
+        with mock.patch.object(takes, "add", side_effect=PermissionError("words.npz")), self.assertLogs("diablo.talkover", "WARNING"):
+            state, _ = self.teach((0.5, 0), *[(0.4, HIM), (0.5, 0)] * teach.TIMES, (1.5, 0))
+        self.assertEqual((state["stage"], state["error"]), ("failed", teach.UNSAVED))
 
     def test_somebody_else_saying_them_teaches_nothing(self):
         state, said = self.teach((0.5, 0), *[(0.4, THEM), (0.5, 0)] * (2 * teach.TIMES + 2), (1.5, 0))
