@@ -12,6 +12,7 @@ import { UpdateOffer } from "../../src/ui/Update";
 import { setReadAloud, setTextOnly, useReadAloud, useTextOnly } from "../../src/useAloud";
 import { engine, useEngine } from "../../src/useEngine";
 import { useNow } from "../../src/useNow";
+import { useProducts } from "../../src/useProducts";
 import { useEars, useFocused, usePhoneLines } from "../../src/useSettings";
 import { updates, useUpdate } from "../../src/useUpdate";
 import { showVoiceCues, useVoiceCues } from "../../src/useVoiceCues";
@@ -28,6 +29,7 @@ export default function SettingsCategory() {
   if (page === "voice") return <Voice />;
   if (page === "phone" && phone.available) return <Phone />;
   if (page === "hub") return <Hub />;
+  if (page === "meals") return <Meals />;
   if (page === "app") return <App />;
   return <Redirect href="/settings" />;
 }
@@ -85,6 +87,24 @@ function Phone() {
         <Line label={S.calls.settings} value={lines.calls} onPress={() => router.push("/calls")} />
         <Line label={S.bedtime.settings} value={lines.bedtime} onPress={() => router.push("/bedtime")} />
       </Group>
+    </SettingsPage>
+  );
+}
+
+function Meals() {
+  const { module, turn } = useProducts();
+  const on = !!module?.enabled;
+  return (
+    <SettingsPage title={S.rooms.meals} label={S.settings.title} onBack={back}>
+      {module?.has ? (
+        <Group>
+          <Line
+            label={S.products.setting}
+            right={<Switch value={on} onValueChange={turn} trackColor={{ false: color.press, true: state.listening }} thumbColor={on ? color.text : color.sub} accessibilityLabel={S.products.setting} {...WEB_THUMB} />}
+            onPress={() => turn(!on)}
+          />
+        </Group>
+      ) : null}
     </SettingsPage>
   );
 }

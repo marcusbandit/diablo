@@ -37,7 +37,7 @@ import { pickPhotos } from "../src/pick";
 import { S } from "../src/strings";
 import { color, font, radius, space, type } from "../src/tokens";
 import { Card, SpanSwitch, Stepper } from "../src/ui/Charts";
-import { Cross, Picture, Plus } from "../src/ui/Icon";
+import { Barcode, Cross, Picture, Plus } from "../src/ui/Icon";
 import { DayGoals, FocusLine, GapLine, PeriodGoals } from "../src/ui/Goals";
 import { BodySheet, GoalSheet } from "../src/ui/GoalSheet";
 import { count, DayCreatine, DayEnergy, EnergyTrend, FatLoss } from "../src/ui/MealCharts";
@@ -46,6 +46,7 @@ import { Button, Sheet } from "../src/ui/Sheet";
 import { useStored } from "../src/ui/Stored";
 import { engine, useEngine } from "../src/useEngine";
 import { useDoing, useMood } from "../src/useMood";
+import { useProducts } from "../src/useProducts";
 import { recall, remember } from "../src/useRoom";
 import { localDay, useHeld, useLogDay, usePeriod, type View as PeriodView } from "../src/usePeriod";
 import { type Counts, readWorkoutHistory, setsByGroup } from "../src/workoutdays";
@@ -187,10 +188,10 @@ function FoodLine({ line, set, onRemove }: { line: Line; set: (l: Line) => void;
           value={line.grams}
           onChangeText={(grams) => set({ ...line, grams: grams.replace(/[^0-9.,]/g, "") })}
           keyboardType="number-pad"
-          accessibilityLabel={`${line.name} ${T.grams}`}
+          accessibilityLabel={`${line.name} ${line.base?.unit ?? T.grams}`}
           style={[field, { width: 64, textAlign: "right", paddingRight: space(1) }]}
         />
-        <Text style={{ color: color.dim, fontFamily: font.regular, ...type.body }}>{T.grams}</Text>
+        <Text style={{ color: color.dim, fontFamily: font.regular, ...type.body }}>{line.base?.unit ?? T.grams}</Text>
       </View>
       <Text style={{ width: 52, textAlign: "right", color: f.kcal === null ? color.dim : color.sub, fontFamily: font.medium, ...type.sub }}>{f.kcal === null ? "" : `${f.kcal}`}</Text>
       <Pressable onPress={onRemove} accessibilityRole="button" accessibilityLabel={`${T.remove} ${line.name}`} hitSlop={space(2)} style={({ pressed }) => ({ width: 32, height: 40, alignItems: "center", justifyContent: "center", opacity: pressed ? 0.5 : 1 })}>
@@ -306,6 +307,7 @@ export default function MealsRoom() {
   );
 
   const load = held.reload;
+  const scans = useProducts().module?.on === true;
 
   const send = async (act: Record<string, unknown>): Promise<boolean> => {
     setError("");
@@ -560,6 +562,16 @@ export default function MealsRoom() {
         >
           <Picture ink={color.text} />
         </Pressable>
+        {scans ? (
+          <Pressable
+            onPress={() => router.push("/scan")}
+            accessibilityRole="button"
+            accessibilityLabel={S.products.scan}
+            style={({ pressed }) => ({ width: 48, alignItems: "center", justifyContent: "center", backgroundColor: color.raised, borderRadius: radius.field, opacity: pressed ? 0.7 : 1 })}
+          >
+            <Barcode ink={color.text} />
+          </Pressable>
+        ) : null}
         <TextInput
           value={text}
           onChangeText={setText}

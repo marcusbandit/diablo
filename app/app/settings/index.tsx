@@ -11,6 +11,7 @@ import { Group, Line, SettingsPage } from "../../src/ui/SettingsRows";
 import { UpdateOffer } from "../../src/ui/Update";
 import { engine, useEngine } from "../../src/useEngine";
 import { useNow } from "../../src/useNow";
+import { useProducts } from "../../src/useProducts";
 import { hubLine, useBody, useEars, useFocused } from "../../src/useSettings";
 import { useUpdate } from "../../src/useUpdate";
 import { versionName } from "../../src/version";
@@ -23,6 +24,7 @@ export default function Settings() {
   const u = useUpdate();
   const ears = useEars();
   const body = useBody();
+  const { module } = useProducts();
   const now = useNow(useFocused(), 5000) * 1000;
   const hub = hubLine(s.hubWatch, s.link, !!s.claude?.needed, now);
   useEffect(() => {
@@ -41,6 +43,7 @@ export default function Settings() {
         <Line label={S.settings.voice} value={assist.available ? ears.hearing : null} warn={assist.available && ears.trouble} onPress={open("voice")} />
         {phone.available ? <Line label={S.settings.phone} onPress={open("phone")} /> : null}
         {health.available && body ? <Line label={S.health.settings} value={body} onPress={() => router.push("/health")} /> : null}
+        {module?.has ? <Line label={S.rooms.meals} onPress={open("meals")} /> : null}
       </Group>
       <Group>
         <Line label={S.settings.hub} value={hub.value} warn={hub.warn} onPress={open("hub")} />

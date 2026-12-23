@@ -1,4 +1,10 @@
 {
+  "0.86.0": [
+    "Scan a barcode or QR code in Meals to log a product",
+    "Photograph a nutrition label and he fills in the numbers",
+    "Log grams, millilitres, servings or whole packs",
+    "He remembers products you add for next time"
+  ],
   "0.85.0": [
     "He answers sooner after you stop talking",
     "Replies appear word by word while he writes them",

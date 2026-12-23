@@ -162,6 +162,26 @@ export function Check({ on, ink, mark }: { on: boolean; ink: string; mark: strin
   );
 }
 
+const STRIPES = [2.2, 1.2, 2.2, 1.2];
+
+/** A barcode between the corners of a viewfinder, for scanning a package. */
+export function Barcode({ ink, size = 22 }: { ink: string; size?: number }) {
+  const k = size / 22;
+  const corner = { position: "absolute", width: 6 * k, height: 6 * k, borderColor: ink } as const;
+  const line = 2 * k;
+  return (
+    <View style={{ width: size, height: size, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 1.6 * k }}>
+      <View style={[corner, { top: 1 * k, left: 0, borderTopWidth: line, borderLeftWidth: line, borderTopLeftRadius: 2.5 * k }]} />
+      <View style={[corner, { top: 1 * k, right: 0, borderTopWidth: line, borderRightWidth: line, borderTopRightRadius: 2.5 * k }]} />
+      <View style={[corner, { bottom: 1 * k, left: 0, borderBottomWidth: line, borderLeftWidth: line, borderBottomLeftRadius: 2.5 * k }]} />
+      <View style={[corner, { bottom: 1 * k, right: 0, borderBottomWidth: line, borderRightWidth: line, borderBottomRightRadius: 2.5 * k }]} />
+      {STRIPES.map((w, i) => (
+        <View key={i} style={{ width: w * k, height: 10 * k, backgroundColor: ink }} />
+      ))}
+    </View>
+  );
+}
+
 /** A framed picture with a hill and the sun, for photos. */
 export function Picture({ ink }: { ink: string }) {
   return (

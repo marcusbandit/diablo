@@ -1630,6 +1630,22 @@ meals section's panel. The desktop meal card (meals/) reads and writes through `
 the same log through `meal_log`, `meal_status`, `meal_kind` and `meal_remove`. Act `kind` `{id?, kind}` says what an entry was, the
 newest one without an id, the same as `meal_kind`.
 
+Food off a package (docs/products.md), all 404 while the part `products` is off:
+`POST /v1/products/scan` `{"text", "kind"?}` takes what a scanner read, or a typed number, and answers `{"state"}`: `no_code`
+or `wrong_code` alone, else with `code` and `own` (a number a shop made up): `missing`, `offline` or `busy` when there is no
+product, `found` or `incomplete` with `product` and `logged_at`, when the same product went in the log within 15
+minutes. A product is `{id, code, name, brand, basis: "g"|"ml"|"serving", serving, pack, values, source, source_title,
+link, units, missing}`; `serving` and `pack` are `{amount, unit}` or null, `values` are for 100 g, 100 ml or a serving, `units` the ways
+to give an amount and `missing` the main numbers nobody knows.
+`POST /v1/products/label` `{"file", "code"?}` reads a stored photo of a nutrition label and keeps nothing: `{"state": "label",
+"belongs": "scan"|"code"|"name"|"ask", "product": id|null, "choices": [{id, name, brand}], "draft": {name, brand, basis,
+serving, pack, values, doubts, code, photo}}`, or `{"state": "code", "code"}` for a photo of only a barcode. `ask` means it is unclear whose
+label it is. No label in the photo is a 422 with the reason.
+`POST /v1/products` `{"id"?, "code"?, "name", "brand"?, "basis", "serving"?, "pack"?, "values", "photo"?}` keeps a product he checked and answers
+`{"product"}`; no name or no number is a 400.
+`POST /v1/products/{id}/log` `{"amount", "unit", "client_id"?, "source"?, "minutes_ago"?}` logs what he had of it, `unit` one of
+`g`, `ml`, `serving` and `pack`, and answers `{"meal"}`. The same `client_id` twice logs once.
+
 `GET /v1/meals/days?since=YYYY-MM-DD&until=YYYY-MM-DD&detail=YYYY-MM-DD&average=YYYY-MM-DD` is the history behind the Meals
 room's day, week and month: `{"today", "first", "targets", "estimated": true, "now", "days", "goals", "pace", "detail"?, "average"?}`.
 `days` holds every day from `since` to `until` (at most today, at most 120 days), logged or not:

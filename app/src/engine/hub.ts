@@ -29,6 +29,8 @@ const RESOLVE_MS = 15_000;
 const UPLOAD = 3 * 60_000;
 /** The hub gives Claude up to 90 s to look at a food photo. */
 const MEAL_PHOTO = 120_000;
+/** The hub gives the product database eight seconds. */
+const PRODUCT = 20_000;
 /** A practice answer no list settles goes past a model first. */
 const PRACTICE = 20_000;
 /** A big app is named in a few calls of up to two minutes each; past this the saved names are read instead. */
@@ -449,6 +451,30 @@ export class Hub {
   /** What is on a stored food photo, as a draft to correct; nothing is logged yet. */
   async mealPhoto(file: string): Promise<unknown> {
     return (await this.call<{ draft?: unknown }>("POST", "/v1/meals/photo", { file }, { timeoutMs: MEAL_PHOTO })).draft ?? null;
+  }
+
+  /** The parts of the hub, each with whether it is on. */
+  components(): Promise<unknown> {
+    return this.call("GET", "/v1/components");
+  }
+
+  /** The product behind a scanned or typed code. */
+  scanProduct(text: string, kind: string): Promise<unknown> {
+    return this.call("POST", "/v1/products/scan", { text, kind }, { timeoutMs: PRODUCT });
+  }
+
+  /** What a stored photo of a nutrition label says, to check; nothing is kept yet. `code` is the product just scanned. */
+  productLabel(file: string, code: string | null): Promise<unknown> {
+    return this.call("POST", "/v1/products/label", { file, ...(code ? { code } : null) }, { timeoutMs: MEAL_PHOTO });
+  }
+
+  async saveProduct(product: Record<string, unknown>): Promise<unknown> {
+    return (await this.call<{ product?: unknown }>("POST", "/v1/products", product)).product ?? null;
+  }
+
+  /** Logs what he ate of a product. The same client id twice logs once. */
+  async logProduct(id: number, amount: number, unit: string, clientId: string): Promise<void> {
+    await this.call("POST", `/v1/products/${id}/log`, { amount, unit, client_id: clientId, source: "app" }, { timeoutMs: PRODUCT });
   }
 
   /** The food log by day, from since to until, with the entries of one day, or the averages from one day on. Dates are YYYY-MM-DD. */

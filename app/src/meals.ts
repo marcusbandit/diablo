@@ -10,7 +10,7 @@ export const REST = ["fibre_g", "sugar_g", "saturated_fat_g", "salt_g", "potassi
 /** kcal in a gram of each macro, for how much of the day each one gave. */
 const KCAL_PER_G: Record<(typeof MACROS)[number], number> = { protein_g: 4, carbs_g: 4, fat_g: 9 };
 
-export type Food = { name: string; grams: number | null; kcal: number | null; n: Amounts | null; confidence?: "high" | "medium" | "low" };
+export type Food = { name: string; grams: number | null; kcal: number | null; n: Amounts | null; confidence?: "high" | "medium" | "low"; unit?: "ml"; product?: number };
 /** `day` is the start of the meal day it counts for, from the hub; `partial` when some food has no kcal. `app` is the app it came from
  * through Health Connect, and `twin` the entry logged here that may be the same food. */
 export type Meal = { id: number; ts: number; day: number | null; what: string; kcal: number | null; items: Food[]; nutrients: Amounts | null; estimated: boolean; partial: boolean; photo: string | null; app: string | null; twin: number | null };
@@ -44,6 +44,8 @@ export function food(v: unknown): Food | null {
     kcal: num(o.kcal),
     n: amounts(o.n),
     ...(c === "high" || c === "medium" || c === "low" ? { confidence: c } : null),
+    ...(o.unit === "ml" ? { unit: "ml" as const } : null),
+    ...(typeof o.product === "number" ? { product: o.product } : null),
   };
 }
 
@@ -132,7 +134,7 @@ export function lineFood(line: Line): Food {
   const grams = gramsOf(line);
   const base = line.base;
   if (base && base.grams && nameKey(base.name) === nameKey(line.name) && nameKey(line.name)) return scale({ ...base, name: line.name.trim() }, grams ?? base.grams);
-  if (base && !base.grams && !grams && nameKey(base.name) === nameKey(line.name)) return { ...base, name: line.name.trim() };
+  if (base && !base.grams && (base.product || !grams) && nameKey(base.name) === nameKey(line.name)) return { ...base, name: line.name.trim() };
   return { name: line.name.trim(), grams, kcal: null, n: null };
 }
 
