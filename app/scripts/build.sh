@@ -48,11 +48,12 @@ if [ "$variant" = release ]; then
   case ",$archs," in *,arm64-v8a,*) ;; *) archs="arm64-v8a,$archs" ;; esac
 fi
 # Gradle gets 3 GB, the Kotlin daemon, CMake and aapt2 the rest; a release build also runs Metro.
+# On a small box DIABLO_BUILD_MEM, DIABLO_BUILD_HEAP and DIABLO_BUILD_WORKERS make it smaller.
 cd android
 # A GitHub runner has no user systemd and nothing else to protect, so the cap only applies on a box.
 cap=(systemd-run --user --scope -q -p MemoryMax="${DIABLO_BUILD_MEM:-7000}M" -p MemorySwapMax=0 -p CPUQuota=400%)
 [ -n "${GITHUB_ACTIONS:-}" ] && cap=()
-exec "${cap[@]}" ./gradlew --no-daemon --console=plain --max-workers=3 \
-    -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m" \
+exec "${cap[@]}" ./gradlew --no-daemon --console=plain --max-workers="${DIABLO_BUILD_WORKERS:-3}" \
+    -Dorg.gradle.jvmargs="-Xmx${DIABLO_BUILD_HEAP:-3g} -XX:MaxMetaspaceSize=768m" \
     -PreactNativeArchitectures="$archs" \
     "$task" "$@"
