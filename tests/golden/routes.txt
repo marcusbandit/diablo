@@ -268,6 +268,10 @@ POST /v1/phone/report phone_report_v1 require_token
 POST /v1/phone/trip phone_trip_report require_token
 POST /v1/pictures/make make require_token
 POST /v1/proactive proactive_change require_token
+POST /v1/products products_save require_token
+POST /v1/products/label products_label require_token
+POST /v1/products/scan products_scan require_token
+POST /v1/products/{product_id}/log products_log require_token
 POST /v1/proxy/completions proxy_completions require_api_token
 POST /v1/publish/connect connect require_token
 POST /v1/publish/disconnect disconnect require_token

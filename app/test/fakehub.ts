@@ -625,7 +625,7 @@ export class FakeHub {
     if (!P.on) return this.json({ detail: "Not Found" }, 404);
     if (P.delayMs) await Bun.sleep(P.delayMs);
     if (path === "/v1/products/scan") {
-      const code = String(body.text).match(/(?:^|\/01\/0?)([0-9]{13})$/)?.[1];
+      const code = String(body.text).match(/(?:^|\/01\/0?)([0-9]{13})(?:\?.*)?$/)?.[1];
       if (!code) return this.json({ state: /[a-z]/i.test(String(body.text)) ? "no_code" : "wrong_code" });
       const product = P.list.find((p) => p.code === code);
       if (!product) return this.json({ code, own: code.startsWith("2"), state: P.away ? "offline" : "missing" });
