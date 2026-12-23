@@ -7,6 +7,7 @@ it and he would be signed out each time.
 
 import asyncio
 import contextlib
+import contextvars
 import json
 import logging
 import os
@@ -17,7 +18,7 @@ from urllib.parse import urlsplit
 
 from playwright.async_api import Error, TimeoutError as Slow, async_playwright
 
-from . import acts, live, page as reading
+from . import acts, live, page as reading, shop, till, vault
 from .kept import write
 from .outside import Refused, WayOut
 
@@ -30,7 +31,7 @@ PAGES, POPUPS = 3, 2
 SIZE = {"width": 1280, "height": 900}
 OPEN_S, SETTLE_S, QUIET_S = 25, 5, 1.5
 SNAPSHOT_S, READ_S = 12, 25
-ACT_S = 60
+ACT_S, BUY_S = 60, 110
 TOUCH_S = 30
 SITES, HOSTS = 400, 60
 WAIT_S = 3600
@@ -38,7 +39,8 @@ PICTURE_QUALITY = 70
 WHOLE_PIXELS = 6000
 ADDRESS_CHARS = 2000
 FLAGS = ["--disable-quic", "--disable-dev-shm-usage", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--renderer-process-limit=3",
-         "--disable-background-networking", "--disable-component-update", "--disable-sync", "--no-first-run", "--disable-features=Translate,OptimizationHints,MediaRouter,AutofillServerCommunication"]
+         "--disable-background-networking", "--disable-component-update", "--disable-sync", "--no-first-run", "--disk-cache-size=48000000", "--disable-features=Translate,OptimizationHints,MediaRouter,AutofillServerCommunication"]
+IN_MEMORY = ("Sessions", "Sessions_Encrypted", "Cache")
 PREFERENCES = {"https_only_mode_enabled": False, "https_first_balanced_mode_enabled": False, "credentials_enable_service": False, "credentials_enable_autosignin": False,
                "profile": {"password_manager_enabled": False}, "autofill": {"profile_enabled": False, "credit_card_enabled": False}}
 SECRETS = "input[type=password], [data-was-secret], input:is([name*=passw i], [id*=passw i], [name*=passcode i], [id*=passcode i], [name*=adgangskode i], [id*=adgangskode i], [name*=kodeord i], [id*=kodeord i], [name*=pwd i], [id*=pwd i], [name*=cvc i], [id*=cvc i], [name*=cvv i], [id*=cvv i]):not([type=checkbox], [type=submit], [type=button], [type=hidden]), [autocomplete*='cc-' i], [autocomplete*='one-time-code' i], [autocomplete*='current-password' i], [autocomplete*='new-password' i]"
@@ -54,6 +56,21 @@ class Trouble(Exception):
 
 def program():
     return next((found for name in PROGRAMS if (found := shutil.which(name))), "")
+
+
+def forget_typed(profile):
+    """Takes away what Chrome wrote down of the pages it had open and where it was, with all that was typed into them. outfit.sh keeps the new
+    of it in memory, on top of these folders."""
+    for name in ("History", "History-journal", "Favicons", "Favicons-journal", *IN_MEMORY):
+        path = profile / "Default" / name
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        else:
+            path.unlink(missing_ok=True)
+        if name in IN_MEMORY:
+            path.mkdir(mode=0o700)
+        if name == "Favicons":
+            path.symlink_to("/tmp/Favicons")
 
 
 def prefer(profile):
@@ -88,6 +105,7 @@ class Tab:
         self.status = 0
         self.answer = None
         self.wheel = None
+        self.shop, self.before, self.links, self.pressed, self.due = "", set(), set(), False, None
         self.watch(page)
 
     def watch(self, page):
@@ -124,7 +142,9 @@ class Tab:
 
     @contextlib.contextmanager
     def answering(self, answer):
-        self.answer = answer
+        """The browser tells of a question from outside of the request that waits for it, which has the key to what he saved (sealed.py)."""
+        here = contextvars.copy_context()
+        self.answer = lambda dialog: asyncio.create_task(answer(dialog), context=here)
         try:
             yield
         finally:
@@ -143,12 +163,14 @@ class Tab:
 
 
 class Window:
-    def __init__(self, home, way_out=None, trust_any=False):
+    def __init__(self, home, way_out=None, trust_any=False, plain=False):
         self.home = Path(home)
         self.way_out = way_out or WayOut()
         self.trust_any = trust_any
         self.signed, self.been = live.Signed(self.home), live.Signed(self.home, "hosts")
         self.hosts = self.been.every()
+        self.vault = vault.Vault(self.home)
+        self.plain = plain
         self.playwright = self.context = None
         self.tabs = {}
         self.turn, self.making = asyncio.Lock(), asyncio.Lock()
@@ -175,6 +197,7 @@ class Window:
             for left in profile.glob("Singleton*"):
                 left.unlink(missing_ok=True)
             await asyncio.to_thread(prefer, profile)
+            await asyncio.to_thread(forget_typed, profile)
             await self.way_out.start(str(run / "proxy.sock"))
             self.playwright = await async_playwright().start()
             try:
@@ -341,7 +364,7 @@ class Window:
         async with tab.lock:
             try:
                 self.free(tab)
-                tab.waits = 0.0
+                tab.waits, tab.shop = 0.0, ""
                 await self.go(tab, address)
                 await self.settle(tab)
                 await self.stay(tab, sites)
@@ -356,6 +379,8 @@ class Window:
             with contextlib.suppress(Error):
                 await tab.page.goto("about:blank")
             raise Trouble("site", host)
+        if host and not vault.is_till(host):
+            tab.shop = host.removeprefix("www.")
 
     async def act(self, who, steps, sites=None, yes=""):
         """Takes steps on the page that is open, and stops at the first that waits for a yes or does not work. `yes` counts
@@ -368,7 +393,7 @@ class Window:
             async def follow(tab, address):
                 await self.go(tab, await self.allowed(address, sites))
 
-            hands = acts.Hands(tab, follow, self.settle)
+            hands = acts.Hands(tab, follow, self.settle, self.vault.clean)
             try:
                 async with asyncio.timeout(ACT_S):
                     for at, step in enumerate(steps[:acts.STEPS]):
@@ -386,12 +411,14 @@ class Window:
                 out = {"stuck": "slow"}
             except Error:
                 out = {"stuck": "crashed" if tab.page.is_closed() else "covered"}
-            try:
-                page = await self.read(tab)
-            except Trouble as trouble:
-                page = {"address": tab.page.url, "title": "", "text": "", "part": 1, "parts": 1}
-                out = {"stuck": trouble.code, "detail": trouble.detail, **out}
-            return {**page, "done": done, "pressed": tab.acted, **out}
+            return await self.after(tab, "stuck", done=done, pressed=tab.acted, **out)
+
+    async def after(self, tab, said, **out):
+        """What came of something, and the page as it is then. One that cannot be read does not hide what was done: why stands under `said`."""
+        try:
+            return {**await self.read(tab), **out}
+        except Trouble as trouble:
+            return {"address": tab.page.url, "title": "", "text": "", "part": 1, "parts": 1, said: trouble.code, "detail": trouble.detail, **out}
 
     async def go(self, tab, address):
         """Takes a page to an address. From an error page Chrome starts the way there a second time, when https did not answer,
@@ -433,8 +460,8 @@ class Window:
             raise Trouble("slow") from None
         except Error:
             raise Trouble("stopped" if page.is_closed() else "crashed") from None
-        found = reading.lines(tree, address, secret)
-        about = {"address": address, "title": reading.words(title)[:200], "status": tab.status, "wall": await live.wall(page)}
+        found = reading.lines(tree, address, secret, self.vault.clean)
+        about = {"address": address, "title": self.vault.clean([reading.words(title)])[0][:200], "status": tab.status, "wall": await live.wall(page)}
         if find:
             text, hits = reading.finds(found, find)
             return {**about, "text": text, "hits": hits}
@@ -459,11 +486,66 @@ class Window:
                 if whole:
                     height = min(await page.evaluate("document.documentElement.scrollHeight"), WHOLE_PIXELS)
                     clip = {"full_page": True, "clip": {"x": 0, "y": 0, "width": SIZE["width"], "height": max(height, 1)}}
-                return await page.screenshot(type="jpeg", quality=PICTURE_QUALITY, mask=masks, animations="disabled", timeout=SNAPSHOT_S * 1000, **clip)
+                return await self.vault.picture(page, lambda covers, style: page.screenshot(type="jpeg", quality=PICTURE_QUALITY, mask=masks + covers, style=style, animations="disabled", timeout=SNAPSHOT_S * 1000, **clip))
         except Slow:
             raise Trouble("slow") from None
+        except vault.Refused as refused:
+            raise Trouble(str(refused)) from None
         except Error:
             raise Trouble("stopped" if page.is_closed() else "crashed") from None
+
+    async def sign_in(self, who, site, sites=None):
+        """Signs in on the page that is open with what he saved for it. What came of it, and the page as it is then."""
+        tab = await self.tab(who)
+        async with tab.lock:
+            self.free(tab)
+            await self.stay(tab, sites)
+            await tab.guard.off()
+            try:
+                async with asyncio.timeout(ACT_S):
+                    out = await vault.Typist(self.vault, tab, self.settle, self.plain).sign_in(site)
+            except vault.Refused as refused:
+                out = {"signed": False, "why": str(refused)}
+            except (Slow, TimeoutError):
+                out = {"signed": False, "typed": True, "why": "slow"}
+            except Error:
+                out = {"signed": False, "typed": True, "why": "crashed" if tab.page.is_closed() else "covered"}
+            if out["signed"]:
+                self.signed.add(live.site_of(urlsplit(tab.page.url).hostname))
+            await self.keep()
+            try:
+                await self.stay(tab, sites)
+            except Trouble as trouble:
+                out = {**out, "signed": False, "why": trouble.code, "detail": trouble.detail}
+            return await self.after(tab, "why", **out)
+
+    async def buy(self, who, how, digest=""):
+        """Reads what the page would sell (`how` is "read"), pays for exactly that ("pay"), or looks how it went ("after")."""
+        tab = await self.tab(who)
+        async with tab.lock:
+            self.free(tab)
+            tab.waits = time.monotonic() + WAIT_S
+            shopper = shop.Shopper(tab, vault.Typist(self.vault, tab, self.settle, self.plain), self.settle)
+            try:
+                if how == "pay":
+                    tab.pressed = False
+                    try:
+                        async with self.within(tab, BUY_S):
+                            return await shopper.pay(digest)
+                    except Trouble:
+                        if tab.pressed:
+                            return shopper.his("stuck")
+                        raise
+                    finally:
+                        await self.keep()
+                async with self.within(tab, READ_S):
+                    return await (shopper.look_after() if how == "after" else shopper.read())
+            except (till.Unclear, vault.Refused) as unclear:
+                raise Trouble(str(unclear)) from None
+            except Slow:
+                raise Trouble("slow") from None
+            except Error:
+                raise Trouble("stopped" if tab.page.is_closed() else "crashed") from None
 
     async def hold(self, who):
         """Keeps a page open while the owner is asked to take over. What stands in the way on it."""
@@ -511,6 +593,9 @@ class Window:
         async with self.within(tab, READ_S):
             await wheel.end()
             tab.waits = time.monotonic() + WAIT_S
+            host = urlsplit(tab.page.url).hostname
+            if host and not vault.is_till(host):
+                tab.shop = host.removeprefix("www.")
         await self.keep()
 
     async def done(self, who, hold=None):

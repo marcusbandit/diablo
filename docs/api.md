@@ -692,6 +692,11 @@ option he `recommended` (an index from 0, or null), whether more than one may be
 whether the owner may answer in his own words (`allow_text`), and whether it is `harmless` enough to
 answer from a locked desktop. The hub keeps it with an `id` (`q` and eight hex digits).
 
+Every question says what it is about (`questions.describes`): three words or more, one of them naming something,
+so "Do this?", "Go ahead?" or "Shall I?" is refused with a 400 that says to write one full sentence on what will
+happen, to what and where. That holds for every card the hub puts up, its own included; a question somebody
+else wrote, such as one from a T3 thread, gets what it comes from in front (`questions.framed`).
+
 The reply that asked carries it in `objects` as a block of kind `question` (see Block kinds), with
 its `state`: `pending`, then `answered` (with `answer: {choices, labels, text, source, at}`),
 `expired` (an `ask_user` question after 36 hours, any other after `questions.ttl_s`, an hour by default,
@@ -918,6 +923,8 @@ Pages, documents, drawings, charts, tables, code, pictures and videos Diablo mad
 - `GET /v1/artifacts/{id}?version=` is the summary with `content`, `shown` (the version the content is) and
   `versions`, newest first: `{version, note, by, restored, created, size}`. `by` is `diablo`, `milim` or
   `owner`, and `restored` is the version it put back.
+- `GET /v1/artifacts/{id}/page` is the newest version as one HTML page that stands by itself, for the desktop:
+  `{id, title, kind, version, shown, page}`. `page` is empty when there is nothing in it to show. A deleted one is a 404.
 - `PATCH /v1/artifacts/{id}` with any of `{"title", "pinned", "deleted"}` renames, pins, or marks deleted and back.
 - `POST /v1/artifacts/{id}/restore {"version", "base_version"?}` puts an old version back as a new one. With
   `base_version` it is a 409 when that is no longer the newest.
@@ -979,6 +986,14 @@ Diablo's own browser (docs/browser.md, hub/parts/browser). Every change answers 
   `key`, `back`, `reload` or `answer`; `x` and `y` run from 0 to 1.
 - `POST /v1/browser/live/done` with `{conv, hold}` gives it back.
 - `GET /v1/browser/logins` answers `{logins: [{site, since, used}]}`, and `DELETE /v1/browser/logins/{site}` signs that site out for good.
+- `GET /v1/browser/vault` answers `{logins: [{id, site, name, code, refused}], cards: [{id, name, until}]}`, where `name` is only the start of it or the last four
+  digits, `code` says whether codes are worked out too, and `refused` whether the site did not take it. `broken` instead means that the file cannot be read,
+  and `lost` with it that the hub does not have its key.
+- `POST /v1/browser/vault` with one of `{login: {site, name?, password, seed?}}`, `{card: {number, month, year, holder?}}` and `{csv}` saves it on the browser's
+  machine and answers the same list, for a file with `kept` and `found`. `DELETE /v1/browser/vault/{id}` removes one, and with `unread` for the id puts a
+  broken file aside. All three are for paired devices only.
+- `POST /v1/purchases/page` with `{tool, arguments, conv, guard, turn, persona}` runs purchase_quote and purchase_confirm of a session for the web shop
+  (docs/purchases.md) and answers `{text}`.
 
 ## Pictures
 
@@ -992,6 +1007,49 @@ Pictures and videos he makes (docs/pictures.md, hub/parts/pictures). What was ma
 - `PUT /v1/pictures` with any of `{on, model, video_model, day_cap}` answers with the same. Only devices he approved, except
   `{"on": false}`. 409 when there is no key for it.
 - `POST /v1/pictures/make` with `{arguments, conv, turn, persona}` makes a picture and answers `{text}`, for hub/mcp_server.py.
+
+## Talking to others
+
+Conversations with somebody who is not him (docs/dialogue.md, hub/parts/dialogue). Every change publishes `{"kind": "dialogue", "id"}`,
+without a word of what was said. A talk is `{id, kind, title, about, language, state, created, began, ended, why, result, kept, live}`:
+`state` is `open` or `over`, `kept` false once its words were deleted. A line is `{id, at, who, name, text}` with `who` one of `they`,
+`he`, `owner` and `note`.
+
+- `GET /v1/dialogues?kind=&limit=` answers `{dialogues}`, newest first.
+- `GET /v1/dialogues/live` answers the ones going on, each with its `lines` and `now`, `{who, name, text}` of what is being said.
+- `GET /v1/dialogues/{id}` answers one the same way.
+- `POST /v1/dialogues/{id}/say` with `{text, client_id}` has Diablo say it word for word, once for each `client_id`. Only devices he approved. 409 once it is
+  over. A line it ended before he could say stands in the talk as a `note`.
+- `POST /v1/dialogues/{id}/hang-up` ends it at once.
+- `DELETE /v1/dialogues/{id}/words` deletes its words and keeps what came of it. Only devices he approved.
+
+## Calls
+
+Phone calls Diablo makes (docs/calls.md, hub/parts/calls). Every change publishes `{"kind": "calls"}`. No answer holds the password. What is said in a call is
+a talk, see Talking to others: a call names it in `dialogue`.
+
+- `GET /v1/calls` answers `{on, ready, account, provider, user, caller, host, price, providers, checked, speech_minute, month_cap, most_minutes, spent, abroad,
+  lacks, recent}`. `account` says whether he signed in, `spent` is this month in euros, `abroad` lists `{number, price}`. A provider is `{id, name, own, locked,
+  month, minute, page}`. A call is `{id, state, number, who, why, dialogue, expected, cost, problem, result, created, answered, ended}` with `state` one of `waiting`,
+  `calling`, `talking`, `done` and `failed`, and `cost` null while nobody knows it.
+- `PUT /v1/calls` with any of `{on, month_cap, most_minutes, abroad}` changes them. Only from a device he approved, but anybody may turn calls off.
+- `PUT /v1/calls/account` with `{provider, user, password, caller, host, price}` signs in to see that it works and keeps it only then. 400 with the reason when
+  it does not. An empty `password` means the one that is kept. `host` and `price` are for `other`.
+- `DELETE /v1/calls/account` forgets it and turns calls off. Both only from a device he approved.
+- `POST /v1/calls/hang-up` ends the call that goes on, or the one being dialled. 409 when there is none.
+
+## Meetings
+
+Online meetings Diablo sits in (docs/meetings.md, hub/parts/meetings). Every change publishes `{"kind": "meetings"}`. No answer holds the key of the seat or the
+link of a meeting. What is said in one is a talk of the kind `meeting`, see Talking to others: a line has the `name` of who said it where the page showed it.
+
+- `GET /v1/meetings` answers `{on, ready, set_up, browser, box, step, steps, problem, name, most_hours, lacks, coming, recent}`. `browser` says whether his browser is set up,
+  which has to come first, `step` is what setting up does now, one of `steps` or empty, and `name` is what the others see. A meeting is `{id, state, title, service, at, dialogue,
+  artifact, people, problem, result, joined, ended}` with `state` one of `coming`, `joining`, `there`, `done`, `failed` and `called off`. `artifact` holds the notes.
+- `PUT /v1/meetings` with any of `{on, most_hours}` changes them. Only from a device he approved, but anybody may turn meetings off.
+- `POST /v1/meetings/setup` puts the seat beside his browser. Only from a device he approved. 409 while that is under way or his browser is not set up.
+- `POST /v1/meetings/leave` leaves the one that goes on, or stops waiting to be let in. 409 when there is none.
+- `DELETE /v1/meetings/coming/{id}` calls one off that has not begun, and answers with the same as `GET`. 404 when it is not coming.
 
 ## Online
 
@@ -1229,6 +1287,7 @@ and the `may` of the list is what an order can be given, `[{do, title}]`.
 - `POST /v1/orders {"text", "kind", "title"?, "filters"?, "only_if"?, "look"?, "may"?, "cap"?, "model"?, "effort"?, "lands"?, "notify"?}`
   adds one and `PATCH /v1/orders/{id}` changes any of it. 400 says what does not fit. A grant is `{"do", "to"}`: `to` is an address or
   `sender` for `send_mail`, a project for `start_work`, or empty for the one the event is about.
+  `call_make` and `meeting_join` have `given` instead, all of the call or the meeting as his yes fixed it, and `to` is its name.
 - `POST /v1/orders/{id}/pause`, `/resume` and `/try`, and `DELETE /v1/orders/{id}`. A try runs it at once on `newest`; 409 when there is none.
 - `GET /v1/orders/{id}/runs?before=&limit=` is its history.
 - With the hub token, an order that may send a mail or start work cannot be added, changed, resumed or tried: 403. That takes a device that counts as his, and one he has not approved yet gets the same 403.

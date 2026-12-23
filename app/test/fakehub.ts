@@ -2,7 +2,7 @@
 // it is invented.
 import type { Server } from "bun";
 
-import type { ApprovalRule, Attached, Block, ClaudeAuth, BusyTurn, FactSource, LoadSnapshot, MemoryFact, Message, Need, Question, Reminder, Section, Stage, Task, Trip } from "../src/engine/wire";
+import type { ApprovalRule, Attached, Block, ClaudeAuth, BusyTurn, FactSource, LoadSnapshot, MemoryFact, Message, Need, Question, Reminder, Section, Stage, Talk, Task, Trip } from "../src/engine/wire";
 
 import { NO_WORDS } from "../src/engine/wire";
 import library from "./exercises.json";
@@ -278,6 +278,12 @@ export class FakeHub {
   /** Standing approvals, newest first, revoked ones too. */
   rules: ApprovalRule[] = [];
   tasks: Task[] = [];
+  talks: Talk[] = [];
+  saidInTalks: { id: string; text: string }[] = [];
+  private saidIds = new Set<string>();
+  /** Held back by a test: each line of his waits for it before the hub answers. */
+  holdSay: Promise<void> | null = null;
+  talksRead = 0;
   busy: BusyTurn[] = [];
   /** What GET /v1/load answers; invented numbers for a Pi. */
   load: LoadSnapshot = loadSnapshot("calm");
@@ -692,6 +698,25 @@ export class FakeHub {
       return this.json({ rule: r });
     }
     if (path === "/v1/tasks") return this.json({ tasks: this.tasks });
+    if (path === "/v1/dialogues") return this.json({ dialogues: this.talks.map(({ lines: _, now: __, ...entry }) => entry) });
+    if (path.startsWith("/v1/dialogues/")) {
+      const [id, what] = path.slice("/v1/dialogues/".length).split("/");
+      const talk = this.talks.find((t) => t.id === id);
+      if (!talk) return this.json({ detail: "There is no such talk." }, 404);
+      if (!what) {
+        this.talksRead += 1;
+        return this.json(talk);
+      }
+      if (!talk.live) return this.json({ detail: "It is over." }, 409);
+      if (what === "say") {
+        const { text, client_id } = (await req.json()) as { text: string; client_id: string };
+        if (!this.saidIds.has(client_id)) this.saidInTalks.push({ id, text });
+        this.saidIds.add(client_id);
+        await this.holdSay;
+      } else Object.assign(talk, { live: false, state: "over", ended: (talk.began ?? talk.created) + 60, now: {} });
+      this.push({ kind: "dialogue", id });
+      return this.json({ ok: true });
+    }
     if (path === "/v1/camera") return this.json(this.cameraStatus());
     if (path === "/v1/camera/stream") return this.cameraStream();
     if (path === "/v1/camera/power" && req.method === "POST") {

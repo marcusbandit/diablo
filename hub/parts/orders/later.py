@@ -1,5 +1,5 @@
-"""What a run left for after it: the cards of what it may not do on its own, and the ring of his phone. None goes out in his
-quiet hours, and no card before the run has said what it did."""
+"""What a run left for after it: the cards of what it may not do on its own, the ring of his phone, and a call that had to wait for the morning or
+for the line. None goes out in his quiet hours, and no card before the run has said what it did."""
 
 import asyncio
 import logging
@@ -7,12 +7,13 @@ import time
 
 from ... import closing, components, deliver, loops, questions
 from ..reminders import schedules
-from . import authority, cards, doing, gateway, quiet, store
-from .words import STEP
+from . import authority, cards, doing, gateway, quiet, store, taking
+from .words import SAID, STEP
 
 logger = logging.getLogger(__name__)
 LOOK_S = 15
 PRUNE_S = 86400
+LOST_S = 2 * 86400
 
 
 async def run():
@@ -21,6 +22,7 @@ async def run():
         try:
             now = time.time()
             if components.main_hub() and not closing.closing():
+                await lost(now)
                 await due(now)
                 if now - pruned >= PRUNE_S:
                     pruned = now
@@ -29,6 +31,22 @@ async def run():
             logger.exception("the standing orders loop failed")
         if not await loops.rest(LOOK_S):
             return
+
+
+async def lost(now):
+    """Tells him of a call or a seat that a stop of the hub cut off right when it was to be made, and that no run is left to tell of. The run itself tells of
+    the ones it finds (running.py)."""
+    for each in await asyncio.to_thread(store.claims, authority.WHOLE, now - LOST_S):
+        run, order, part = schedules.get_run(each["run"]), store.get(each["order_id"]), authority.doer(each["tool"])
+        waited = store.held("run = ? AND what = 'whole'", (each["run"],))
+        if order is None or part is None or gateway.going(each["run"]) or run and run["state"] in schedules.LIVE or any(row["state"] == "held" for row in waited):
+            continue
+        if (waited or run and run["state"] != "done") and not part.began(each["run"]):
+            await tell(order, SAID["unsure"][each["tool"]].format(to=authority.whole_name(order, each["tool"])), f"order-lost-{each['run']}")
+
+
+async def tell(order, line, name):
+    await deliver.deliver(line, taking.KIND, client_id=name, meta={"schedule": {"id": -order["id"], "title": order["title"]}})
 
 
 async def due(now):
@@ -42,8 +60,22 @@ async def due(now):
         if row["what"] == "ping":
             if store.move(row["id"], "held", "done") and held_by:
                 await schedules.ping(held_by, row["data"]["text"])
+        elif row["what"] == "whole":
+            if store.move(row["id"], "held", "done"):
+                await whole(row)
         elif store.move(row["id"], "held", "asked"):
             await put_up(row, held_by)
+
+
+async def whole(row):
+    """Makes the call that had to wait, or tells him that none will come. When it has to wait once more, that is put by anew."""
+    order, do = store.get(row["order_id"]), row["data"]["do"]
+    if order is None or not authority.given(order, do) or order["status"] != store.ACTIVE and not store.by_hand(row["run"]):
+        return store.release(row["run"], do, do)
+    try:
+        await asyncio.to_thread(doing.begin, do, order, row["data"]["event"], row["run"])
+    except doing.Missed as missed:
+        await tell(order, missed.line, f"order-whole-{row['id']}")
 
 
 async def put_up(row, held_by):

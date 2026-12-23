@@ -99,6 +99,7 @@ PUSH_TEXT = 400
 
 LINES = {
     "header": "Reminder",
+    "framed": "Your reminder: {text}",
     "push_title": "Reminder due",
     "done": "Very good, sir. Marked done.",
     "snoozed": "I will remind you again in {when}.",
@@ -273,8 +274,9 @@ def arrive(client_id, said, now=None, path=None, at_home=False, late=False):
                **({"repeats": True} if repeats else {}), **({"home_only": True} if at_home else {})}
     if late or moments.over(text, due, now, ZONE):
         return arrive_late(kept_as, now, path, asks=late and not row)
+    lasting = moments.lasting(text, due, ZONE)
     asked = questions.ask(f"{CONV}-{reminder_id}-{due}", {
-        "header": LINES["header"], "question": moments.lasting(text, due, ZONE)[:300], "allow_text": True, "harmless": True,
+        "header": LINES["header"], "question": (lasting if questions.describes(lasting) else LINES["framed"].format(text=lasting))[:300], "allow_text": True, "harmless": True,
         "options": [{"label": label} for label in LABELS], "recommended": None,
     }, now=now, ttl_s=QUESTION_TTL_S, action={"kind": KIND, "client_id": str(client_id)}, origin="reminder")
     made = {**kept_as, "question": asked["id"], "state": "waiting"}

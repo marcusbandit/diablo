@@ -137,7 +137,7 @@ class AskingCase(Base):
         self.assertEqual(db.get_task("task-1")["state"], "done")
 
     def test_a_thread_question_is_read_with_its_options_and_answered_in_t3(self):
-        self.thread(state="asking", ask={"id": "req-1", "question": "Ship it?", "options": ["Now", "Later"]})
+        self.thread(state="asking", ask={"id": "req-1", "question": "Shall I ship the lamp fix?", "options": ["Now", "Later"]})
         sent = []
 
         def call_tool(env, name, args, timeout=0):
@@ -145,11 +145,11 @@ class AskingCase(Base):
                 return {"requestIds": ["req-1"]}
             if args["action"] == "respond":
                 sent.append(args["answers"])
-            return {"questions": [{"id": "q", "question": "Ship it?", "options": [{"label": "Now"}, {"label": "Later"}]}]}
+            return {"questions": [{"id": "q", "question": "Shall I ship the lamp fix?", "options": [{"label": "Now"}, {"label": "Later"}]}]}
 
         with mock.patch("hub.parts.t3.t3link.call_tool", side_effect=call_tool):
             said = self.run_for(120)
-            self.assertEqual(said, ["Timer app in T3 asks: Ship it? Option one, Now. Option two, Later. Which shall it be?"])
+            self.assertEqual(said, ["Timer app in T3 asks: Shall I ship the lamp fix? Option one, Now. Option two, Later. Which shall it be?"])
             self.assertIn("Now", self.answer("Now"))
             self.assertEqual(sent, [{"q": "Now"}])
             self.assertEqual(self.run_for(3600), [])
@@ -173,7 +173,7 @@ class AskingCase(Base):
         self.assertEqual(len(self.run_for(checkins.RETRY_S + 30)), 1)
 
     def test_a_question_that_cannot_be_read_never_holds_up_the_next(self):
-        self.thread("mcp:a", "Timer app", "asking", {"id": "req-1", "question": "Ship it?", "options": ["Now", "Later"]})
+        self.thread("mcp:a", "Timer app", "asking", {"id": "req-1", "question": "Shall I ship the lamp fix?", "options": ["Now", "Later"]})
         self.now += 5
         self.thread("mcp:b", "Garden lights")
         with mock.patch("hub.parts.t3.t3link.call_tool", side_effect=OSError("off")):
@@ -182,11 +182,11 @@ class AskingCase(Base):
         self.assertIn("Garden lights", said[0])
 
     def test_more_options_than_a_card_holds_are_left_for_t3(self):
-        self.thread(state="asking", ask={"id": "req-1", "question": "Which one?", "options": ["A1", "B2", "C3", "D4"]})
+        self.thread(state="asking", ask={"id": "req-1", "question": "Which one shall I build?", "options": ["A1", "B2", "C3", "D4"]})
         options = [{"label": f"Plan {n}"} for n in range(5)]
 
         def call_tool(env, name, args, timeout=0):
-            return {"requestIds": ["req-1"]} if args["action"] == "list" else {"questions": [{"question": "Which one?", "options": options}]}
+            return {"requestIds": ["req-1"]} if args["action"] == "list" else {"questions": [{"question": "Which one shall I build?", "options": options}]}
 
         with mock.patch("hub.parts.t3.t3link.call_tool", side_effect=call_tool):
             self.assertEqual(self.run_for(90), [waiting.LINES["t3_many"].format(title="Timer app")])
@@ -235,7 +235,7 @@ class HeldBackCase(Base):
         self.assertEqual(len(self.run_for(45)), 1)
 
     def test_an_open_offer_goes_first(self):
-        offer = questions.ask(deskcards.CONV, {"question": "Music?", "options": ["Yes", "No"]}, ttl_s=600,
+        offer = questions.ask(deskcards.CONV, {"question": "Shall I put some music on?", "options": ["Yes", "No"]}, ttl_s=600,
                               action={"kind": deskcards.KIND, "goal": "music"})
         self.card()
         self.assertEqual(self.run_for(300), [])
@@ -449,8 +449,8 @@ class QueueCase(Base):
                  (dict(yes, question="Send the monthly invoice mail to Alex today?"),
                   dict(yes, question="Send the monthly invoice mail to Robin today?")),
                  (VENUE, dict(VENUE, options=["Hall B", "Online"])),
-                 (dict(yes, question="Merge it?", approval={"fields": [{"label": "Pull request", "value": "12"}]}),
-                  dict(yes, question="Merge it?", approval={"fields": [{"label": "Pull request", "value": "14"}]})))
+                 (dict(yes, question="Shall I merge the lamp fix?", approval={"fields": [{"label": "Pull request", "value": "12"}]}),
+                  dict(yes, question="Shall I merge the lamp fix?", approval={"fields": [{"label": "Pull request", "value": "14"}]})))
         for one, other in cases:
             with self.subTest(one=one["question"]):
                 first, second = self.ask(one), self.ask(other)
@@ -631,7 +631,7 @@ class ServerCase(Base):
         self.assertEqual(db.get_task("task-1")["state"], "waiting")
 
     def test_a_thread_that_asks_stays_until_t3_answers_it(self):
-        self.thread(state="asking", ask={"id": "req-1", "question": "Ship it?", "options": ["Now", "Later"]})
+        self.thread(state="asking", ask={"id": "req-1", "question": "Shall I ship the lamp fix?", "options": ["Now", "Later"]})
         reply = self.client.post("/v1/tasks/mcp:a/dismiss", headers=HEADERS)
         self.assertEqual(reply.status_code, 409)
         self.assertEqual([need["id"] for need in needs.listed()], ["mcp:a"])

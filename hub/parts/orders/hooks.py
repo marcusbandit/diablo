@@ -87,6 +87,12 @@ def known(wanted, before=None):
         raise Problem(400, f"there is no web address called {missing[0]}; he makes them on the Schedules page. There is: {', '.join(names.values()) or 'none yet'}")
 
 
+def vouched(names):
+    """Whether each of these addresses, by commas, only takes calls that are signed."""
+    keys = {hook["name"].casefold(): kept(hook["id"]).get("key") for hook in every()}
+    return all(keys.get(each.strip().casefold()) for each in str(names or "").split(",") if each.strip())
+
+
 def base():
     return devices.https_url() or devices.public_url()
 

@@ -6,7 +6,9 @@ import { sseParser } from "./sse";
 import type { Artifact, ArtifactAbout, ArtifactHead, ArtifactListed } from "./artifacts";
 import type { BrainChoices, BrainPart, BrainPatch, FallbackCase, Fallbacks, KeyRow, ModelInfo, SettingRow, SettingsInfo } from "./settings";
 import type { ChatApp, ChatApps, ChatCode, ChatStep } from "./chats";
-import type { BrowserLogin, BrowserTouch, BrowserView, OwnBrowser } from "./browser";
+import type { BrowserKeep, BrowserLogin, BrowserTouch, BrowserVault, BrowserView, OwnBrowser } from "./browser";
+import type { Calls, CallsChange, PhoneAccount, Talk } from "./calls";
+import type { Meetings, MeetingsChange } from "./meetings";
 import type { Online, OnlineLook } from "./online";
 import type { Pictures, PicturesChange } from "./pictures";
 import type { Agenda, CalendarAccount, Door, NewCalendarAccount } from "./calendars";
@@ -629,6 +631,72 @@ export class Hub {
     return this.request("PUT", "/v1/pictures", change);
   }
 
+  calls(): Promise<Calls> {
+    return this.request("GET", "/v1/calls");
+  }
+
+  changeCalls(change: CallsChange): Promise<Calls> {
+    return this.request("PUT", "/v1/calls", change);
+  }
+
+  /** Signs in to the phone account to see that it works, and keeps it only then. */
+  signInToPhone(account: PhoneAccount): Promise<Calls> {
+    return this.request("PUT", "/v1/calls/account", account, { timeoutMs: 40_000 });
+  }
+
+  signOutOfPhone(): Promise<Calls> {
+    return this.request("DELETE", "/v1/calls/account");
+  }
+
+  /** Ends the call, also while it still rings. */
+  async hangUpPhone(): Promise<void> {
+    await this.request("POST", "/v1/calls/hang-up");
+  }
+
+  meetings(): Promise<Meetings> {
+    return this.request("GET", "/v1/meetings");
+  }
+
+  changeMeetings(change: MeetingsChange): Promise<Meetings> {
+    return this.request("PUT", "/v1/meetings", change);
+  }
+
+  /** Puts his seat in meetings beside his browser. How far it is comes with a `meetings` event. */
+  setUpMeetings(): Promise<Meetings> {
+    return this.request("POST", "/v1/meetings/setup");
+  }
+
+  /** Leaves the meeting, also while he waits to be let in. */
+  async leaveMeeting(): Promise<void> {
+    await this.request("POST", "/v1/meetings/leave", undefined, { timeoutMs: 40_000 });
+  }
+
+  callOffMeeting(id: string): Promise<Meetings> {
+    return this.request("DELETE", `/v1/meetings/coming/${encodeURIComponent(id)}`);
+  }
+
+  /** The conversations with others that go on right now. A `dialogue` event comes with every change. */
+  async liveTalks(): Promise<Talk[]> {
+    return (await this.request<{ dialogues: Talk[] }>("GET", "/v1/dialogues/live")).dialogues;
+  }
+
+  talk(id: string): Promise<Talk> {
+    return this.request("GET", `/v1/dialogues/${encodeURIComponent(id)}`);
+  }
+
+  /** Has Diablo say this to the other one, word for word. */
+  async sayInTalk(id: string, text: string): Promise<void> {
+    await this.request("POST", `/v1/dialogues/${encodeURIComponent(id)}/say`, { text });
+  }
+
+  async endTalk(id: string): Promise<void> {
+    await this.request("POST", `/v1/dialogues/${encodeURIComponent(id)}/hang-up`);
+  }
+
+  async forgetTalk(id: string): Promise<void> {
+    await this.request("DELETE", `/v1/dialogues/${encodeURIComponent(id)}/words`);
+  }
+
   browser(): Promise<OwnBrowser> {
     return this.request("GET", "/v1/browser");
   }
@@ -662,6 +730,18 @@ export class Hub {
   /** The page as a multipart stream of JPEGs, with a BrowserView in JSON whenever that changed, read with a fetch whose body streams (parts.ts). */
   browserStream(conv: string, hold: string): { uri: string; headers: Record<string, string> } {
     return { uri: `${this.base}/v1/browser/live?conv=${encodeURIComponent(conv)}&hold=${encodeURIComponent(hold)}`, headers: this.headers(true) };
+  }
+
+  browserVault(): Promise<BrowserVault> {
+    return this.request("GET", "/v1/browser/vault", undefined, { timeoutMs: 30_000 });
+  }
+
+  keepInBrowser(what: BrowserKeep): Promise<BrowserVault> {
+    return this.request("POST", "/v1/browser/vault", what, { timeoutMs: 40_000 });
+  }
+
+  dropFromBrowser(id: string): Promise<BrowserVault> {
+    return this.request("DELETE", `/v1/browser/vault/${encodeURIComponent(id)}`, undefined, { timeoutMs: 30_000 });
   }
 
   async browserLogins(): Promise<BrowserLogin[]> {

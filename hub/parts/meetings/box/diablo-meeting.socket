@@ -1,0 +1,10 @@
+[Unit]
+Description=Diablo's seat in an online meeting: waits here for his hub
+
+[Socket]
+ListenStream=@ADDRESS@
+FreeBind=true
+Service=diablo-meeting.service
+
+[Install]
+WantedBy=sockets.target

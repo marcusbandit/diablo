@@ -13,6 +13,7 @@ LINES = {
     "t3_recommended": "{option}, recommended",
     "t3_which": "Which shall it be?",
 }
+TITLED = "{title} in T3"
 NUMBERS = ("one", "two", "three", "four", "five", "six")
 
 
@@ -70,12 +71,13 @@ def read_out(question, asks=None):
 def pick_block(action, index, now=None):
     """The card for question number index of the request, and the line that reads it out."""
     question = action["questions"][index]
+    framed = questions.framed(question["question"], TITLED.format(title=action.get("title") or "A thread"))
     asked = questions.ask(CONV, {
-        "header": question.get("header") or "T3", "question": question["question"], "allow_text": False,
+        "header": question.get("header") or "T3", "question": framed, "allow_text": False,
         "options": [{"label": label} for label in question["labels"]], "recommended": question.get("recommended"),
     }, now=now, ttl_s=OFFER_TTL_S, action=dict(action, kind=KIND, checkin="t3_pick", index=index,
                                       recommended=question.get("recommended")), origin="checkin")
-    return read_out(question), questions.public(asked)
+    return read_out(question, None if framed == question["question"] else framed), questions.public(asked)
 
 
 def respond(env, thread_id, request_id, answers):

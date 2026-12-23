@@ -299,6 +299,14 @@
   align-self: flex-start;
 }
 
+.web-recent .plan-trouble {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
 .web-recent li.web-login {
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
@@ -440,4 +448,59 @@
   .web-where + .button {
     margin-left: auto;
   }
+}
+
+.web-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 10px;
+}
+
+.web-heading h2 {
+  margin: 0;
+}
+
+.web-heading .web-actions {
+  order: 0;
+  flex-basis: auto;
+  padding: 0;
+}
+
+.web-form {
+  display: grid;
+  gap: 14px;
+  padding: 22px;
+}
+
+.web-form h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.web-form label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.web-form .input {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--nod-radius-md);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.web-form .buttons {
+  display: flex;
+  gap: 8px;
 }

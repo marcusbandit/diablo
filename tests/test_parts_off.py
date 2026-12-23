@@ -20,10 +20,15 @@ TOKEN = "test-token"
 ROUTED = [part for part in parts.PARTS if part.routes or part.open_routes]
 
 
+def called(path):
+    """A path as somebody calls it: a word in place of every name in it."""
+    return re.sub(r"\{(\w+)(:\w+)?\}", "1", path)
+
+
 def routes(part):
-    """(method, path) of each of its routes, a word in place of every name in a path."""
+    """(method, path) of each of its routes, as somebody calls them."""
     routers = [part.load(ref) for ref in (part.routes, part.open_routes) if ref]
-    return [(method, re.sub(r"\{(\w+)(:\w+)?\}", "1", route.path)) for router in routers for route in router.routes
+    return [(method, called(route.path)) for router in routers for route in router.routes
             for method in sorted(route.methods - {"HEAD"})]
 
 
@@ -47,7 +52,7 @@ class TestOff(unittest.TestCase):
         for part in ROUTED:
             self.switch(part.id)
             for method, path in routes(part):
-                if path in part.kept:
+                if path in map(called, part.kept):
                     continue
                 with self.subTest(part=part.id, route=f"{method} {path}"):
                     reply = self.client.request(method, path)
@@ -115,7 +120,7 @@ class TestOff(unittest.TestCase):
         self.assertEqual(self.client.post("/v1/artifacts/take", json={"artifact": {}}).status_code, 400)
 
     def test_a_card_waits_for_the_part_that_carries_it_out(self):
-        card = deliver.choice("act-1", "Mail", "Send it?", ("Send", "No"), {"kind": "mail", "id": 7})
+        card = deliver.choice("act-1", "Mail", "Shall I send the mail to Alex?", ("Send", "No"), {"kind": "mail", "id": 7})
         self.switch("mail")
         reply = self.client.post(f"/v1/questions/{card['id']}/answer", json={"choices": [0]})
         self.assertEqual((reply.status_code, reply.json()["detail"]), (409, components.off_reason("mail")))

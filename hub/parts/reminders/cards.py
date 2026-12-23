@@ -63,7 +63,7 @@ def propose(draft, number=None, origin="", persona=None):
     for old in _same(draft) if row is None else replaced:
         questions.cancel(question_id=old["id"])
     asked = questions.ask(f"schedule-card-{uuid.uuid4().hex[:12]}", {
-        "header": said["header"], "question": said["question_new" if new else "question_change"],
+        "header": said["header"], "question": said["question_new" if new else "question_change"].format(title=title_of(options, text)),
         "options": [{"label": said["yes_new" if new else "yes_change"]}, {"label": said["no"]}], "allow_text": False,
         "approval": {"fields": [{"label": label, "value": value} for label, value in fields if value], "body": text, "approve": 0},
     }, ttl_s=CARD_S, action={"kind": KIND, "id": number, "draft": draft, "was": as_shown(row)}, origin=origin, turn="",

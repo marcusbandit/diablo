@@ -1,0 +1,316 @@
+/* The Calls page and a conversation he has with somebody else. The cards share the look of the pictures and the browser. */
+
+.call-setup {
+  align-items: start;
+}
+
+.call-card {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+}
+
+.call-card div,
+.talk-live header,
+.call-signed {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.call-card div {
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.call-card div span:last-child {
+  color: var(--ink);
+  text-align: right;
+}
+
+.call-account {
+  display: grid;
+  gap: 16px;
+}
+
+.pic-card .call-account,
+.pic-card .call-signed {
+  padding: 4px 8px 10px;
+}
+
+.call-steps {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding-left: 22px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.call-steps li::marker {
+  color: var(--ink);
+}
+
+.call-steps .button {
+  display: flex;
+  width: max-content;
+  margin-top: 8px;
+}
+
+.call-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr));
+  gap: 12px;
+}
+
+.call-signed {
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.call-signed span {
+  flex: 1 1 180px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.web-recent .call-row {
+  display: block;
+  padding: 0;
+}
+
+.call-open {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 92px 13px;
+  align-items: center;
+  gap: 2px 16px;
+  width: 100%;
+  padding: 12px 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.call-open .web-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  grid-column: auto;
+}
+
+.call-open > .icon {
+  color: var(--faint);
+  transition: transform var(--sweep-fast) ease-out;
+}
+
+.call-open[aria-expanded="true"] > .icon {
+  transform: rotate(90deg);
+}
+
+.call-said {
+  display: grid;
+  justify-items: start;
+  gap: 14px;
+  padding: 2px 0 16px;
+}
+
+.call-said p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.call-said .talk-lines {
+  width: 100%;
+  padding: 14px;
+  border-radius: var(--nod-radius-md);
+  background: var(--bg);
+}
+
+.call-abroad form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 150px) auto;
+  grid-column: 1 / -1;
+  gap: 10px;
+}
+
+.web-recent.call-abroad li {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+}
+
+.call-abroad .input,
+.talk-say .input {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--nod-radius-md);
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 14.5px;
+}
+
+.talk-live {
+  display: grid;
+  gap: 14px;
+  margin-bottom: 18px;
+  padding: 16px 18px;
+}
+
+.talk-live header b {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.talk-live header .button {
+  margin-left: auto;
+}
+
+.talk-lasted {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.talk-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: min(52vh, 520px);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.talk-lines .talk-line {
+  display: grid;
+  grid-template-columns: minmax(0, auto);
+  gap: 2px;
+  max-width: 82%;
+  padding: 9px 14px;
+  border-radius: var(--nod-radius-lg);
+  border: 0;
+  background: var(--nod-surface-subtle);
+  overflow-wrap: anywhere;
+}
+
+.talk-line b {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.talk-lines .they {
+  align-self: flex-start;
+}
+
+.talk-lines .he {
+  align-self: flex-end;
+  background: color-mix(in srgb, var(--diablo) 20%, transparent);
+}
+
+.talk-lines .owner {
+  background: color-mix(in srgb, var(--listening) 20%, transparent);
+}
+
+.talk-line.now span {
+  color: var(--muted);
+}
+
+.talk-lines .talk-note {
+  display: block;
+  padding: 0;
+  border: 0;
+  align-self: center;
+  color: var(--faint);
+  font-size: 13px;
+}
+
+.talk-say {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+
+.talk-say .button {
+  min-height: 40px;
+}
+
+.talk-strip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  margin: 10px auto 0;
+  max-width: min(560px, calc(100% - 32px));
+  padding: 9px 16px;
+  border-radius: var(--nod-radius-full);
+  background: color-mix(in srgb, var(--nod-good) 18%, var(--nod-surface));
+  color: var(--ink);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.talk-strip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.talk-strip b {
+  font-weight: 600;
+}
+
+@media (max-width: 560px) {
+  .call-open {
+    grid-template-columns: minmax(0, 1fr) auto 13px;
+  }
+
+  .call-open time {
+    display: none;
+  }
+
+  .call-abroad form {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .call-abroad form .input:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+/* The Meetings page has the notes of one where the Calls page has a card. */
+.meet-card section {
+  display: grid;
+  gap: 4px;
+}
+
+.meet-card h3 {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.meet-card ul {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13.5px;
+}
+
+.web-recent.meet-coming li {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+}

@@ -70,7 +70,7 @@ gives these per component as `lacks`, `{tool: [what it lacks]}`, and `python -m 
 | phone | His phone | a phone whose Diablo app has checked in | panel phone and its tools; tool phone_status; pack phone; bedtime and wake-up |
 | health | Health from the phone and watch | phone | panel health and its tools; meals from Health Connect |
 | food | Food delivery | `DIABLO_DELIVERY_AT`, or phone | panel food and its tools |
-| purchases | Buying for him | food | panel purchase and its tools; order tracking; the buying rules in the charter |
+| purchases | Buying for him | food, or his own browser | panel purchase and its tools; order tracking; the buying rules in the charter |
 | practice | Language practice | the `practice.language` setting, `ja` by default | tools japanese_level, japanese_coach; pack japanese; the practice loop |
 | accent | Pronunciation check | practice; `DIABLO_ACCENT_URL`, or `DIABLO_STANDBY_URL` | the check on practice answers |
 | people | People in his photos | the `people.host` setting or a desktop in `DIABLO_FLEET`; ssh | panel people and its tools; pack people |
@@ -91,6 +91,9 @@ gives these per component as `lacks`, `{tool: [what it lacks]}`, and `python -m 
 | orders | Standing orders | the reminders part | work he starts by himself when something happens: the tools order_add and order_change (docs/orders.md) |
 | browser | His own browser | connections; set up once on the Browser page: a machine in `DIABLO_FLEET` with Chrome or Chromium and bubblewrap | tools browser_*, pack browser, the Browser page (docs/browser.md) |
 | pictures | Pictures and videos | artifacts; switched on on the Pictures page, with an OpenRouter or Gemini key | tools picture_make and video_make, pack pictures, the Pictures page, three rows in Settings, the loop that brings videos home (docs/pictures.md) |
+| calls | Phone calls | dialogue, connections; a phone account given on the Calls page | calls somebody for him and does the talking: tools call_make and call_follow, pack calls, the Calls page (docs/calls.md) |
+| meetings | Online meetings | dialogue, connections, browser; its seat set up once on the Meetings page, beside his browser | sits in a Google Meet, Zoom or Teams meeting for him, answers when its name is said and brings the notes as an artifact: tools meeting_join and meeting_follow, pack meetings, the Meetings page (docs/meetings.md) |
+| dialogue | Talking to others | nothing | the conversation calls and meetings are held with: ears, mind, voice, what may be said, and the words that are kept (docs/dialogue.md) |
 | publish | Online | artifacts, connections; a Cloudflare token given on the Online page | puts an artifact online at an address of its own: tools publish_put, publish_down and publish_list, pack publish, the Online page (docs/publish.md) |
 | calendar | Calendars | connections; a calendar account he connected, or `DIABLO_CALENDAR_ICS` | a copy of his own calendars for what comes up, and the `calendar_agenda`, `calendar_find`, `calendar_create`, `calendar_move`, `calendar_cancel` and `calendar_answer` tools (docs/calendar.md) |
 | study | Study plan and calendar | nothing | panel calendar and its tools; pack study |
@@ -353,6 +356,11 @@ reference, `".file:name"` in the same folder:
   argument on it; after his yes the brain makes the same call again and it runs once. His yes holds for exactly those
   arguments and that card, for an hour. A plain "yes" said or typed is one; a yes with a change in it is none. `MONEY`, `PUBLISH` and `SIGN_IN` take his yes only from a device of his or
   Telegram. Such a call runs in the hub's own process, not in the session's.
+  The card's question is one sentence that says what is about to happen, to what and where, never a bare "Do this?"
+  (gate.asked): a command is asked about in its own `description` and the machines it reaches, such as "Shall I
+  uninstall Blender and Steam on laptop?", or the command itself when it is short; a long one with no description that
+  says anything is sent back to the brain to describe. Any other call is named by its tool and its first short arguments.
+  The description only words the question: his yes holds for the command, as the card shows it.
 - `to` says whom or what the call reaches: the name of an argument, or a function of the arguments that gives an
   address, a site or a number, always written the same way. With it the card offers Always, which holds for this tool and
   exactly that one. `MONEY` never has it.

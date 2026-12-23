@@ -184,7 +184,7 @@ def parse(text):
     known, out, held, inside = zones(lines), [], None, 0
     for line in lines:
         if line == "BEGIN:VEVENT":
-            held, inside = {"uid": "", "title": "", "place": "", "note": "", "link": "", "rule": "", "extra": [], "except": set(), "moved": None,
+            held, inside = {"uid": "", "title": "", "place": "", "note": "", "link": "", "online": "", "rule": "", "extra": [], "except": set(), "moved": None,
                             "cancelled": False, "maybe": False, "free": False, "people": [], "host": None, "length": None, "end": None, "start": None}, 0
             continue
         if held is None:
@@ -207,6 +207,8 @@ def _take(held, name, params, value, known):
         held["start" if name == "DTSTART" else "end"] = moment(params, value, known)
     elif name in ("SUMMARY", "LOCATION", "DESCRIPTION"):
         held[{"SUMMARY": "title", "LOCATION": "place", "DESCRIPTION": "note"}[name]] = unescape(value[:TEXT_MOST])
+    elif name in ("X-GOOGLE-CONFERENCE", "X-MICROSOFT-SKYPETEAMSMEETINGURL"):
+        held["online"] = value.strip()
     elif name in ("UID", "URL", "RRULE"):
         held[{"UID": "uid", "URL": "link", "RRULE": "rule"}[name]] = value.strip()
     elif name == "DURATION":
@@ -310,5 +312,5 @@ def expand(events, first_day, last_day, me=(), room=None):
             out.append(event(
                 key=f"{name}/{named}" if repeating else held["uid"] or f"{held['title']}/{named}", uid=held["uid"], title=held["title"], start=start, end=end, place=held["place"], note=held["note"],
                 people=people, host=host, his=host is None or host["mail"].lower() in mine, series=name if repeating else "",
-                maybe=held["maybe"], free=held["free"], link=held["link"]))
+                maybe=held["maybe"], free=held["free"], link=held["link"], online=held["online"]))
     return out, whole

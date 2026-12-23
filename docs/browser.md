@@ -47,6 +47,7 @@ keys of the hub first and refused when it holds one.
 | `browser_open` | opens an address and answers with the page |
 | `browser_read` | another part of the page, or the lines around a word |
 | `browser_act` | clicks, types, picks, presses a key, scrolls or goes back, up to 12 steps, and answers with the page after them |
+| `browser_fill_login` | signs in with a login the owner saved, after his yes to that site |
 | `browser_hand_over` | gives the page to the owner, to sign in, to show a site that he is a person, or for something only he can do |
 | `browser_look` | a picture of it, for when the look is the question |
 
@@ -105,8 +106,60 @@ and the page after it has no field for one. The Browser page lists those sites w
 stored under any of its hosts. Where everybody can have a page under one name, as at github.io, each of them is a site
 (`publicsuffixlist`).
 
+## Logins and cards he saves
+
+The owner can save logins, the seed of a code from an authenticator, and cards on the Browser page, one at a time or logins as the CSV file of a password
+manager. The hub hands them on to the browser's machine and keeps none of them. They stand there in `vault.json`, encrypted, and never come back:
+the hub is told the site and the first two letters of the name, or the last four digits of a card. The browser itself runs in a sandbox that cannot see that file.
+
+`browser_fill_login` needs a yes through the gate, and his Always holds for one site. The browser's machine then types
+(`box/vault.py`), with these rules:
+
+- The page, the frame that holds the field and the address the form is sent to are all on the very host the login was saved for, over https. Only
+  `www.` makes no difference: under a host may stand the page of a stranger. This is checked for every value, on the field it is about to go into,
+  and once more before the form is sent. While he is signed in, a page with a saved value on its way to any other host is stopped as well, whatever the form
+  and its button say, and also when the site itself sends it on there. The card he says yes to names that host. When the way in leads to a site he does not let the browser on, it is left at once.
+- A password goes in once. A site that still asks, or says that it is wrong, did not take it. The Browser page says so, and it is not used until he saves it
+  anew. One that nobody knows the end of goes in twice an hour at most, also after the browser was off.
+- He counts as signed in only when the page after it says so, with a way to sign out for example. When it says neither, Diablo has to look.
+- A form with two passwords, a newsletter and a registration get nothing.
+- A code is worked out on that machine at the moment it is needed.
+- Everything that leaves for the hub is searched for the values first, however an address or a page wrote them, and each is replaced before anything is
+  cut or searched. A picture covers every place that shows one, also when the page moves it. There is no picture when the page keeps making
+  new ones, when one stands where no script can look, or when a part of the page cannot be checked. A password needs four characters for that, one of digits alone six. The user name is not treated as a secret.
+- A file that cannot be read, or whose key is missing, lets no page through, since nobody knows then what may not be shown. The Browser page says which of the
+  two it is and offers to start over, which puts the file aside as `vault-unread.json` and never over an older one.
+- The security code of a card is not saved. He types it himself.
+
+### The key to them
+
+`vault.json` is sealed with AES-256-GCM (`box/sealed.py`). The hub makes the key the first time it is needed, one for each machine, and keeps it in its keyring,
+where no backup and no standby has it. It belongs to the browser's own key on that machine, so another name or address of the machine changes nothing. It goes along with every request that types a value or answers with something of a page, because every page is searched for
+the saved values before Diablo gets it. That is more often than only while a value is typed. The requests that need neither, such as closing or signing a site
+out, go without. The service drops the key when the request ends and never writes it down, and a request without it reads nothing that was saved.
+
+A key that is lost cannot be made again, for example when the hub's disk is gone. The file is not touched then, so it opens again if the old key comes back. Otherwise he
+starts over and saves his logins again. A file an older version wrote unencrypted, also one that is damaged or was put aside, is sealed at the first request with the key and replaced.
+An older version that comes back refuses the sealed file, lets no page through and does not write over it.
+
+Chrome would write down on its own what is typed into a page, to open it again later, and its cache keeps pages that may repeat it, and its
+list of icons the full address of each page. Those are in memory only (`box/outfit.sh`, `forget_typed` in `box/window.py`), the cache with 48 MB at most, and it
+keeps no history of addresses.
+
+What this keeps out is a program of the same user on that machine that reads the folder or a copy of it. It does not keep out everything:
+
+- While Diablo uses the browser, a program of the same user that may look into the memory of others can find the key and the values in that of the service, the
+  Playwright driver and Chrome. Python does not wipe memory, so they can stay there until the service ends, ten minutes after the last request. Linux often
+  allows this only for a program's own children (`kernel.yama.ptrace_scope`), and root is never kept out. No crash dump is written.
+- Such a program can also change the service's files, or stop it and listen on its port, and is then handed the key with the next request and all he saves after that.
+- It can take the cookies of the sites he is signed in to from Chrome's profile, which are not under this key, and whatever a site itself keeps there, also
+  if that is something he typed.
+- It can delete the file or put an older one back.
+- Where that user can log in to the hub, or where the browser runs on the hub's own machine, key and file are in reach of the same user.
+
 ## Who may do what
 
-Only a device that counts as the owner's (`devices.his`) may set it up, switch it on, or see and touch a page in his hands. One that still
-waits for his approval may not. The hub's own token, which a session can reach, may switch it off and close it, and sign a site out. It can neither
-see that page nor type on it, and it can not change any setting under `browser.` (Part.his in hub/part.py). Switching it off closes what is open at once.
+Only a device that counts as the owner's (`devices.his`) may set it up, switch it on, see and touch a page in his hands, or save and remove
+logins and cards. One that still waits for his approval may not. The hub's own token, which a session can reach, may switch it off and close it, and sign a
+site out. It can neither see that page nor type on it, and it can not change any setting under `browser.` (Part.his in hub/part.py). Switching it off closes what
+is open at once.

@@ -19,9 +19,9 @@ sys.path.insert(0, str(ROOT))
 from fastapi.testclient import TestClient
 
 from hub import components, db, devices, duty, gate, owner, outside, questions, server, settings, streamer, toolcall
-from hub.parts.artifacts import artifacts
+from hub.parts.artifacts import artifacts, chart
 from hub.parts.connections import keyring
-from hub.parts.publish import chart, cloudflare, hosts, online, pages, scan, store, tool
+from hub.parts.publish import cloudflare, hosts, online, pages, scan, store, tool
 from hub.parts.publish.tools import TOOLS
 
 REAL_COMPONENTS = True
@@ -512,7 +512,7 @@ class What(Case):
         self.assertNotEqual(online.named("0" * 12, "x"), online.named("1" * 12, "x"))
 
     def test_the_brain_cannot_name_a_page_on_a_card_of_its_own(self):
-        asked = questions.clean({"question": "Do it?", "options": ["Yes", "No"], "approval": {"fields": [{"label": "A", "value": "b"}], "page": {"artifact": "0" * 12, "version": 1}}})
+        asked = questions.clean({"question": "Shall I put the lamp page online?", "options": ["Yes", "No"], "approval": {"fields": [{"label": "A", "value": "b"}], "page": {"artifact": "0" * 12, "version": 1}}})
         self.assertNotIn("page", asked["approval"])
 
 

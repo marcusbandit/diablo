@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { parseRoute, routeHash } from "../src/lib/route";
-import { newer, pressed, sizeFor, TouchLine } from "../src/views/browser/touch";
+import { newer, pressed, sizeFor, TouchLine, until } from "../src/views/browser/touch";
 import { WORDS } from "../src/views/browser/words";
 
 describe("his own browser", () => {
@@ -29,6 +29,11 @@ test("what he types goes to the page and his own shortcuts do not", () => {
   expect(pressed(key("@", { altKey: true }))).toEqual({ do: "type", text: "@" });
   expect(pressed(key("Enter"))).toEqual({ do: "key", text: "Enter" });
   for (const mine of [key("r", { ctrlKey: true }), key("c", { metaKey: true }), key("F5"), key("Shift"), key("a", { isComposing: true })]) expect(pressed(mine)).toBeNull();
+});
+
+test("a card's date is read the ways it is printed", () => {
+  for (const text of ["08/39", "0839", "8/39", "08/2039", "08 / 39", "08-39"]) expect(until(text)).toEqual({ month: 8, year: 2039 });
+  for (const text of ["", "13/39", "00/39", "39"]) expect(until(text)).toBeNull();
 });
 
 test("a tap waits for the scrolling before it, which goes out as one", async () => {

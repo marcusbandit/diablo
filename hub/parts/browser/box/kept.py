@@ -10,4 +10,6 @@ def write(path, held):
     temp.unlink(missing_ok=True)
     with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
         json.dump(held, handle)
+        handle.flush()
+        os.fsync(handle.fileno())
     temp.replace(path)

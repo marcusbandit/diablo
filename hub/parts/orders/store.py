@@ -181,6 +181,34 @@ def claim(order, run, tool, event, ref):
             (order["id"], run, tool, str(ref or ""), event["kind"], event["about"], time.time(), run, tool, str(ref or ""))).rowcount == 1
 
 
+def reclaim(run, tool, ref):
+    """Moves a claim() to now, since only now it was done."""
+    with db.write() as conn:
+        conn.execute("UPDATE order_made SET at = ? WHERE run = ? AND tool = ? AND ref = ?", (time.time(), run, tool, ref))
+
+
+TRY = "-try-"
+WAITS = "EXISTS (SELECT 1 FROM order_later WHERE order_later.run = order_made.run AND what = 'whole' AND state = 'held')"
+
+
+def by_hand(run):
+    """Whether he tried this run by hand."""
+    return TRY in run
+
+
+def did(number, tool, since, but, waits=False):
+    """Whether another run of an order did this since then, one he tried by hand left out. What only waits to be done counts with `waits`, however old."""
+    when = f"(at >= ? OR {WAITS})" if waits else f"at >= ? AND NOT {WAITS}"
+    with db.read() as conn:
+        return conn.execute(f"SELECT 1 FROM order_made WHERE order_id = ? AND tool = ? AND run != ? AND run NOT LIKE '%{TRY}%' AND {when}", (number, tool, but, since)).fetchone() is not None
+
+
+def claims(tools, since):
+    """What orders wrote down of these since then, with the runs that did."""
+    with db.read() as conn:
+        return [dict(row) for row in conn.execute(f"SELECT order_id, run, tool FROM order_made WHERE tool IN ({', '.join('?' for _ in tools)}) AND ref = tool AND at >= ? ORDER BY id", (*tools, since))]
+
+
 def release(run, tool, ref):
     """Takes a claim() back when nothing came of it."""
     with db.write() as conn:

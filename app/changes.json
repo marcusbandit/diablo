@@ -1,4 +1,8 @@
 {
+  "0.84.0": [
+    "Follow a call live while Diablo is on the phone",
+    "Type a line for him to say, or hang up"
+  ],
   "0.83.0": [
     "Sign in or pass a captcha for Diablo on the live web page",
     "Tap, scroll and type on it, then press Done"

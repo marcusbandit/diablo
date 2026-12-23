@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import approval, brains, chatapps, db, deliver, doors, origin, outside, parts, questions, sections, stt, tts
 
-PICK = {"header": "Lamp", "question": "Which lamp?", "options": ["Desk", "Shelf", "Hall"]}
+PICK = {"header": "Lamp", "question": "Which lamp shall I turn on?", "options": ["Desk", "Shelf", "Hall"]}
 BUY = {"header": "Buy it?", "question": "Buy a lamp for 120 kr?", "options": ["Buy it", "No"], "allow_text": False, "money": True,
        "approval": {"approve": 1, "fields": [{"label": "Total", "value": "120 kr"}]}}
 
@@ -253,12 +253,11 @@ class TestMoney(Case):
         self.assertTrue(questions.public(questions.ask("main", BUY))["money"])
 
     def test_the_card_of_a_purchase_says_it_spends_money(self):
-        flow = parts.other("purchases", "flow") if any("flow" in part.offers for part in parts.PARTS if part.id == "purchases") else None
-        if flow is None:
-            from hub.parts.purchases.purchase import flow
-        cart = mock.Mock(total=12000, merchant="Example Lamps", eta="", lines=[], fees=[], subtotal=12000)
-        with mock.patch.object(flow, "items_text", return_value="1 lamp"), mock.patch.object(flow, "total_text", return_value="120 kr"):
-            self.assertTrue(questions.clean(flow._ask_card("pq1", mock.Mock(TITLE="Example"), cart))["money"])
+        from hub.parts.purchases.purchase import base, flow, providers
+
+        cart = base.Cart(merchant="Example Lamps", total=12000, subtotal=12000, fees=[], lines=[base.Line(title="Lamp", quantity=1, price=12000)])
+        for name in ("ubereats", "web"):
+            self.assertTrue(questions.clean(flow._ask_card("pq1", providers.get(name), cart))["money"], name)
 
 
 class TestHisWords(Case):

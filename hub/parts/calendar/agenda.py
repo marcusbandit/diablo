@@ -41,7 +41,7 @@ def entries(first=None, last=None):
     for each in between(first or "0001-01-01", last or "9999-12-31"):
         start, end = (dt.datetime.fromtimestamp(each[name], zone) if each["start"] is not None else None for name in ("start", "end"))
         out.append({"kind": "event", "title": each["title"], "day": each["day"], "until": each["last"] if each["last"] != each["day"] else "",
-                    "at": f"{start:%H:%M}" if start else "", "end": f"{end:%H:%M}" if end and end > start else "", "starts": each["start"], "source": each["in"], "repeats": bool(each["series"]), "color": each["color"],
+                    "at": f"{start:%H:%M}" if start else "", "end": f"{end:%H:%M}" if end and end > start else "", "starts": each["start"], "uid": each["uid"] or each["series"] or each["key"], "one": each["key"], "source": each["in"], "repeats": bool(each["series"]), "color": each["color"],
                     "ref": "", "note": each["place"], "unconfirmed": each["maybe"] or each["answer"] in ("open", "maybe"),
                     "asked": not each["his"] and each["answer"] not in ("yes", "maybe"), "theirs": not each["his"] and each["answer"] in ("yes", "maybe")})
     return out

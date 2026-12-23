@@ -82,7 +82,7 @@ class TestHisYes(Case):
         self.assertIn("Not run yet", said)
         self.assertEqual(DONE, [])
         shown = questions.public(self.card())
-        self.assertEqual(shown["question"], "Send this to Alex Example?")
+        self.assertEqual(shown["question"], "Shall I send this to Alex Example with kettle send (the kettle)?")
         self.assertEqual(shown["approval"]["fields"], [{"label": "To", "value": "Alex Example"}, {"label": "Text", "value": "Tea at four?"}])
         self.assertTrue(shown["approval"]["always"])
 
@@ -180,7 +180,7 @@ class TestHisYes(Case):
         self.assertIn("Not run yet", self.run_tool(arguments={"to": "Alex Example", "text": "A third"}))
 
     def test_the_brain_cannot_offer_an_always_for_a_tool(self):
-        asked = questions.ask("main", {"question": "Tea?", "options": ["Yes", "No"], "approval": {"kind": "speak", "target": "kettle_send", "detail": "Alex Example", "fields": [{"label": "To", "value": "x"}]}})
+        asked = questions.ask("main", {"question": "Shall I ask Alex over for tea?", "options": ["Yes", "No"], "approval": {"kind": "speak", "target": "kettle_send", "detail": "Alex Example", "fields": [{"label": "To", "value": "x"}]}})
         self.assertFalse(asked["approval"]["always"])
 
     def test_one_card_a_turn(self):

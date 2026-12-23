@@ -41,8 +41,9 @@ async def turn(row, resumed):
         if row["options"].get("met") != order["only_if"]:
             if order["only_if"] and not await asyncio.to_thread(meets, order, event):
                 return passed(row, order, event)
-            if not row["manual"] and taking.begun(order, row["client_id"]) >= order["cap"]:
-                taking.over(order, event, row["client_id"], order["cap"])
+            full = None if row["manual"] else taking.full(order, row["client_id"])
+            if full:
+                taking.over(order, event, row["client_id"], full)
                 return None
             row = {**row, "options": {**row["options"], "met": order["only_if"]}}
             schedules._set_run(row["client_id"], options=row["options"])
@@ -75,7 +76,9 @@ async def worked(row, order, event, resumed):
     run = gateway.Run(row["client_id"], order, event, bool(row["manual"]))
     model, effort = order["options"].get("model") or claudecli.model(), order["options"].get("effort") or claudecli.effort()
     system = "\n\n".join(filter(None, (persona.persona_text(), owner.fill(RULES))))
-    asked = prompt(order, event, authority.words(order["may"]), done=store.made_by(run.id) if resumed or row["attempt"] > 1 else [])
+    done = store.made_by(run.id) if resumed or row["attempt"] > 1 else []
+    run.lines = {do: doing.what_came(do, order, run.id) for do in done if do in authority.WHOLE}
+    asked = prompt(order, event, authority.words(order["may"]), done=done)
     outside.end(doing.room(order))
     outside.mark(doing.room(order), doing.source(order, event))
     key, servers = gateway.begin(run)
@@ -93,10 +96,16 @@ async def worked(row, order, event, resumed):
         gateway.end(key)
     source = doing.of(order) if outside.marks(doing.room(order)) else ""
     outside.end(doing.room(order))
+    dropped = store.held("run = ? AND what = 'whole' AND state = 'dropped'", (run.id,))
+    lines, options = [line for do, line in run.lines.items() if line and not any(each["data"]["do"] == do for each in dropped)], row["options"]
+    if lines:
+        options = {**options, "lands": "room", "vain": not store.made_by(run.id)}
     if text.strip(" .\n*`").upper() == NOTHING:
-        text = SAID["nothing"]
-        schedules._set_run(run.id, options={**row["options"], "lands": "history", "notify": False})
-    return brains.Turn(text=text[:REPLY_CHARS], steps=run.steps, model=model, error=error, acted=run.acted, brought=source)
+        text = "" if lines else SAID["nothing"]
+        options = options if lines else {**options, "lands": "history", "notify": False}
+    if options is not row["options"]:
+        schedules._set_run(run.id, options=options)
+    return brains.Turn(text="\n".join([*filter(None, [text[:REPLY_CHARS]]), *lines]), steps=run.steps, model=model, error=error, acted=run.acted, brought=source)
 
 
 def prompt(order, event, may=(), done=()):

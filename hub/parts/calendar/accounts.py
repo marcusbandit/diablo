@@ -112,6 +112,7 @@ def add(kind, address, *, name="", user="", password=""):
 
 def kept(about, key, known=None):
     """Keeps a new account and reads it. One that cannot be read is let go again."""
+    secret.usable()
     account = store.add_account(**about)
     try:
         secret.put(account, key, known)
@@ -183,6 +184,7 @@ def remove(account_id):
     if account_id == secret.FEED:
         raise Problem("feed")
     with _changing:
+        secret.usable()
         store.remove_account(account_id)
         signing.let_go(account) if account["kind"] in signing.DOORS else secret.drop(account)
     changed_now()

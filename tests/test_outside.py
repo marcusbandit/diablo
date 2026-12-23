@@ -351,7 +351,7 @@ class TestWhatAPageMayDo(unittest.TestCase):
 
 class TestHisBrowser(unittest.TestCase):
     def test_every_page_it_reads_marks_and_a_telling_address_is_no_plain_look(self):
-        for name in ("browser_open", "browser_read", "browser_look"):
+        for name in ("browser_open", "browser_read", "browser_look", "browser_fill_login"):
             self.assertEqual(tools.BY_NAME[name].brings, outside.PAGE)
         opened = tools.BY_NAME["browser_open"]
         self.assertEqual(gate.does(opened, {"address": "https://example.com/menu"}), "read")
@@ -380,11 +380,11 @@ class TestTheHub(Case):
     def test_a_command_shows_as_it_is_and_runs_once_after_his_yes(self):
         self.say("What does that page say?")
         outside.mark("main", outside.PAGE)
-        call = {"command": "cd /srv/lamp\nrm -rf build", "description": "clean"}
+        call = {"command": "cd /srv/lamp\nrm -rf build", "description": "Delete the lamp build folder"}
         self.assertFalse(self.check("Bash", call)["run"])
         self.assertEqual(self.card()["approval"]["body"], call["command"])
         questions.choose(self.card(), [0], source="phone")
-        self.assertTrue(self.check("Bash", dict(call, description="other words"))["run"])
+        self.assertTrue(self.check("Bash", dict(call, description="Remove the lamp build output"))["run"])
         self.assertFalse(self.check("Bash", call)["run"])
 
     def test_a_session_asks_the_hub_and_runs_the_change_itself(self):

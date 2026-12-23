@@ -77,6 +77,18 @@ ALIKE = 0.7
 ASKED_ALIKE = 0.6
 PARKED_LIMIT = 50
 ALWAYS_SOURCE = "always"
+WORDS_MIN = 3
+UNSPACED = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
+UNSPACED_MIN = 5
+VAGUE = set("""a an the this that these those it its them they here there now then again so just please also yet
+do does doing done did shall should will would can could may might must i we you me us yours mine ours
+go ahead proceed continue confirm approve allow accept ok okay sure yes no really right fine good
+run execute perform apply make take start try use send pay publish sign in on to for with of at by from into about
+up out off over and or as is are be am was were what thing things stuff command commands action actions call
+step steps change changes task request one ones want like need it's that's sir""".split())
+BARE = ('the question does not say what it is about: write one full sentence that says what will happen, to what and where, '
+        'like "Shall I uninstall Blender and Steam on the laptop?", and keep the short words for the option labels')
+
 
 listeners = []
 
@@ -132,6 +144,22 @@ def _flat(value, limit):
     return text if len(text) <= limit else text[: limit - 3].rstrip() + "..."
 
 
+def describes(text):
+    """Whether a question says what it is about, rather than a bare "Do this?": three words or more, and one of them
+    names something. Writing that puts no spaces between words counts its letters instead."""
+    text = str(text or "")
+    if UNSPACED.search(text):
+        return len(re.findall(r"\w", text)) >= UNSPACED_MIN
+    words = re.findall(r"[\w']+", text.lower().replace("\u2019", "'"))
+    return len(words) >= WORDS_MIN and any(word not in VAGUE for word in words)
+
+
+def framed(question, title):
+    """A question somebody else wrote, with what it comes from in front of it when it does not say that itself."""
+    question = " ".join(str(question or "").split())
+    return question if describes(question) else f'{" ".join(str(title or "").split()) or "A task"} asks: {question}'
+
+
 def _truthy(value):
     if isinstance(value, str):
         return value.strip().lower() in ("1", "true", "yes", "on")
@@ -146,6 +174,8 @@ def clean(arguments, kinds=standing.ASKED, exact=False):
     question = _flat(arguments.get("question"), QUESTION_CHARS)
     if not question:
         raise ValueError("the question is missing")
+    if not describes(question):
+        raise ValueError(BARE)
     raw = arguments.get("options")
     if isinstance(raw, str):
         try:
@@ -242,6 +272,8 @@ def clean_command(arguments):
         raise ValueError("the question is missing")
     if len(question) > QUESTION_CHARS:
         raise ValueError(f"the question is over {QUESTION_CHARS} characters; ask it in one ordinary sentence, the command itself is kept beside it")
+    if not describes(question):
+        raise ValueError(BARE)
     if arguments.get("options") or arguments.get("approval"):
         raise ValueError("a question with a command is a plain yes or no: leave options and approval out. When he really has a choice to "
                          "make, ask that first without command")
@@ -1438,18 +1470,19 @@ HOST_TOOL = next((tool.name for tool in tools.LISTED if tool.shell == "host"), "
 TOOLS = owner.fill_all([{
     "name": "ask_user",
     "description": (
-        "Ask {owner} one question with two to four choices and wait for his pick, the way a form does, instead of "
+        "Ask {owner} one question with two to four choices and wait for his pick, instead of "
         "asking in prose. Use it when a choice is genuinely his. The hub shows it wherever he is and reads it aloud on "
         "a spoken turn; his answer comes back as a new turn "
         "[answer to question <id>: <label>]. It stays open until he answers, and the hub asks him again when he is back, "
-        "so never repeat it yourself. A new question goes first and an older open one waits its turn: withdraw what no "
-        "longer matters with cancel_question. After calling it, end your turn with at most one short line. "
-        "For a command as root give only question and command: no card shows, you end your reply with the question and his next line answers it."
+        "so never repeat it yourself. A new question goes first and an older one waits its turn: withdraw what no "
+        "longer matters with cancel_question. "
+        "For a command as root give only question and command: no card shows, you end your reply with the question and his next line answers it. "
+        "The question says in a full sentence what will happen, to what and where; a bare \"Do this?\" is refused."
     ),
     "inputSchema": {
         "type": "object",
         "properties": {
-            "question": {"type": "string", "description": "one sentence ending in a question mark; with command, what it changes and where"},
+            "question": {"type": "string", "description": "one sentence, like Shall I uninstall Blender on the laptop?"},
             "command": {"type": "string", "description": "a command as root, the whole line as you will run it, with full paths"},
             "machine": {"type": "string", "description": f"with command, the host {HOST_TOOL} gets"},
             "header": {"type": "string", "description": "a label of one to three words, like Ship it"},

@@ -17,6 +17,12 @@ router = hookroutes.router
 Number = Annotated[int, Field(ge=1, le=2 ** 63 - 1)]
 
 
+class GrantIn(BaseModel):
+    do: str = ""
+    to: str = ""
+    given: Optional[dict[str, str | float]] = None
+
+
 class OrderIn(BaseModel):
     title: Optional[str] = None
     text: Optional[str] = None
@@ -24,7 +30,7 @@ class OrderIn(BaseModel):
     filters: Optional[dict[str, str]] = None
     only_if: Optional[str] = None
     look: Optional[dict] = None
-    may: Optional[list[dict[str, str]]] = None
+    may: Optional[list[GrantIn]] = None
     cap: Optional[int] = None
     model: Optional[str] = None
     effort: Optional[str] = None
@@ -48,7 +54,7 @@ async def told(call, *args, **kwargs):
 def his(caller, *lists):
     """Only a device that counts as his may let something out. The hub's token, which his brain can reach, may not, nor a device
     he has not approved."""
-    if not devices.his(caller) and any(authority.outward(may) for may in lists):
+    if not devices.his(caller) and any(authority.outward(each if isinstance(each, dict) else each.model_dump() for each in may) for may in lists):
         raise HTTPException(status_code=403, detail=CARD["device"])
 
 

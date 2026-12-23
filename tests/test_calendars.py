@@ -15,7 +15,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from hub import components, db, devices, duty, lockguard, owner, server, settings, streamer, upcoming
-from hub.parts.calendar import accounts, agenda, ics, net, repeats, secret, store, syncing
+from hub.parts.calendar import accounts, agenda, google, ics, net, outlook, repeats, secret, store, syncing
 from hub.parts.connections import keyring
 from tests.fakecaldav import Caldav, Services
 from tests.fakecaldav import ics as feed
@@ -328,6 +328,17 @@ class TestAccounts(Case):
         self.assertEqual((store.calendars(), self.titles(), keyring._load()), ([], [], {}))
         self.ask("DELETE", f"/{account}", status=404)
 
+    def test_while_the_keys_cannot_be_read_no_account_comes_or_goes(self):
+        self.dav.add("Home")
+        account = self.caldav()["accounts"][0]["id"]
+        kept = keyring.path().read_text()
+        keyring.path().write_text("{")
+        self.ask("DELETE", f"/{account}", status=400)
+        self.ask("POST", status=400, kind="caldav", address=ADDRESS, user="sam@example.com", password=KEY)
+        self.assertEqual([each["id"] for each in store.accounts()], [account])
+        keyring.path().write_text(kept)
+        self.assertEqual(self.ask("DELETE", f"/{account}")["accounts"], [])
+
     def test_a_standby_answers_from_its_copy_and_changes_nothing(self):
         self.dav.add("Home", ["UID:a", "DTSTART;TZID=Europe/Berlin:20261219T130000", "SUMMARY:Dentist"])
         account = self.caldav()["accounts"][0]
@@ -527,6 +538,33 @@ class TestUpcoming(Case):
         with mock.patch.dict("os.environ", {"DIABLO_CALENDAR_ICS": FEED}):
             components.forget()
             self.assertIsNone(upcoming.sleep_words(NOW.timestamp(), rows=[]))
+
+
+class TheWayIn(unittest.TestCase):
+    """The link of an online meeting stands in the note, wherever its calendar keeps it."""
+
+    LINK = "https://meet.google.com/abc-defg-hij"
+
+    def test_google(self):
+        raw = {"id": "a", "summary": "Plan", "start": {"dateTime": "2026-12-17T10:00:00+01:00"}, "end": {"dateTime": "2026-12-17T11:00:00+01:00"}, "description": "Bring numbers."}
+        self.assertEqual(google.shaped({**raw, "hangoutLink": self.LINK})["note"], f"Bring numbers.\n\n{self.LINK}")
+        zoom = "https://example-org.zoom.us/j/12345678901"
+        ways = {"entryPoints": [{"entryPointType": "phone", "uri": "tel:+4500000000"}, {"entryPointType": "video", "uri": zoom}]}
+        self.assertEqual(google.shaped({**raw, "conferenceData": ways, "description": ""})["note"], zoom)
+        self.assertEqual(google.shaped({**raw, "hangoutLink": self.LINK, "description": f"Join: {self.LINK}"})["note"], f"Join: {self.LINK}")
+        self.assertEqual(google.shaped({**raw, "hangoutLink": self.LINK, "location": self.LINK})["note"], "Bring numbers.")
+
+    def test_outlook(self):
+        teams = "https://teams.microsoft.com/l/meetup-join/19%3ameeting_x%40thread.v2/0"
+        raw = {"id": "a", "subject": "Plan", "start": {"dateTime": "2026-12-17T10:00:00", "timeZone": "UTC"}, "end": {"dateTime": "2026-12-17T11:00:00", "timeZone": "UTC"}}
+        self.assertEqual(outlook.shaped({**raw, "onlineMeeting": {"joinUrl": teams}})["note"], teams)
+        self.assertEqual(outlook.shaped({**raw, "onlineMeeting": None})["note"], "")
+
+    def test_a_file(self):
+        for way, note in ((self.LINK, self.LINK), ("javascript:alert(1)", "")):
+            text = feed(["DTSTART:20261217T100000Z", "DTEND:20261217T110000Z", "SUMMARY:Plan", f"X-GOOGLE-CONFERENCE:{way}"])
+            (held,), _ = ics.expand(ics.parse(text), day("2026-12-17"), day("2026-12-18"))
+            self.assertEqual(held["note"], note)
 
 
 if __name__ == "__main__":
