@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { addDays, daysBetween, daysIn, isDay, mean, periodTitle, rangeOf, scaleOf, startsLog, step, weekdayOf } from "../src/periods";
+import { addDays, dayNow, daysBetween, daysIn, isDay, mean, periodTitle, rangeOf, scaleOf, standsFor, startsLog, step, weekdayOf } from "../src/periods";
 
 describe("periods", () => {
   test("a week runs Monday to Sunday, across months and years", () => {
@@ -84,5 +84,35 @@ describe("weeks that end today", () => {
     expect(rangeOf("week", step("week", back, 1, today), today).until).toBe(today);
     expect(periodTitle("week", today, today, today)).toBe("Last 7 days");
     expect(periodTitle("week", back, today, today)).toBe("24 Feb to 2 Mar");
+  });
+});
+
+describe("what a page showed last, under the title it opens with", () => {
+  const day = (d: string) => ({ span: "day", day: d }) as const;
+  const week = (d: string) => ({ span: "week", day: d }) as const;
+
+  test("yesterday's meals never open as today's", () => {
+    expect(standsFor(day("2026-03-10"), "2026-03-10", day("2026-03-11"), "2026-03-11")).toBe(false);
+    expect(standsFor(day("2026-03-11"), "2026-03-11", day("2026-03-11"), "2026-03-11")).toBe(true);
+  });
+
+  test("a day read while it still ran does not stand for the finished one, a finished one does", () => {
+    expect(standsFor(day("2026-03-10"), "2026-03-10", day("2026-03-10"), "2026-03-11")).toBe(false);
+    expect(standsFor(day("2026-03-09"), "2026-03-10", day("2026-03-09"), "2026-03-11")).toBe(true);
+    expect(standsFor(week("2026-03-02"), "2026-03-10", week("2026-03-05"), "2026-03-11")).toBe(true);
+    expect(standsFor(week("2026-03-09"), "2026-03-10", week("2026-03-11"), "2026-03-11")).toBe(false);
+    expect(standsFor(week("2026-03-09"), "2026-03-11", week("2026-03-11"), "2026-03-11")).toBe(true);
+  });
+
+  test("another span or another week does not stand in, and seven days up to today move with it", () => {
+    expect(standsFor(week("2026-03-11"), "2026-03-11", day("2026-03-11"), "2026-03-11")).toBe(false);
+    expect(standsFor(week("2026-03-02"), "2026-03-10", week("2026-03-10"), "2026-03-10")).toBe(false);
+    expect(standsFor(week("2026-03-11"), "2026-03-11", week("2026-03-11"), "2026-03-11", true)).toBe(true);
+    expect(standsFor(week("2026-03-04"), "2026-03-10", week("2026-03-04"), "2026-03-11", true)).toBe(false);
+  });
+
+  test("the hub's day counts until the day here turns over", () => {
+    expect(dayNow({ today: "2026-03-10", heard: "2026-03-11" }, "2026-03-11")).toBe("2026-03-10");
+    expect(dayNow({ today: "2026-03-10", heard: "2026-03-10" }, "2026-03-11")).toBe("2026-03-11");
   });
 });

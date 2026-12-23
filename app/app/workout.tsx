@@ -22,7 +22,7 @@ import { useAgent } from "../src/useAgent";
 import { engine, useEngine } from "../src/useEngine";
 import { useDoing, useMood } from "../src/useMood";
 import { recall, remember, useRoom } from "../src/useRoom";
-import { localDay, useHeld, usePeriod, type View as PeriodView } from "../src/usePeriod";
+import { localDay, useHeld, useLogDay, usePeriod, type View as PeriodView } from "../src/usePeriod";
 import { useWhere } from "../src/where";
 import {
   amount,
@@ -31,6 +31,7 @@ import {
   type Exercise,
   formatWeight,
   logAct,
+  loggerOn,
   readLogger,
   searchExercises,
   type Session,
@@ -273,7 +274,9 @@ export default function Workout() {
   const m = useMood();
   const tick = useEngine((x) => x.panelTick[SECTION] ?? 0);
 
-  const [blocks, setBlocks] = useRoom<Block[]>(`panel:${SECTION}`, (raw: Block[]) => raw);
+  const [blocks, keepBlocks] = useRoom<Block[]>(`panel:${SECTION}`, (raw: Block[]) => raw);
+  const [answeredOn, setAnsweredOn] = useState("");
+  const setBlocks = useCallback((got: Block[]) => (keepBlocks(got), setAnsweredOn(localDay(DAY_ROLL))), []);
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
   const [asked, setAsked] = useState<Asked | null>(null);
@@ -293,14 +296,15 @@ export default function Workout() {
   const [error, setError] = useState("");
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
 
-  const logger = useMemo(() => readLogger(blocks), [blocks]);
-  const [known, setKnown] = useState<{ today: string; first: string | null | undefined }>({ today: localDay(DAY_ROLL), first: undefined });
+  const known = useLogDay(DAY_ROLL);
+  const read = useMemo(() => readLogger(blocks), [blocks]);
+  const logger = read && loggerOn(read, known.today, answeredOn === localDay(DAY_ROLL));
   const period = usePeriod("week", known.today, known.first);
-  const held = useHeld({ span: period.span, day: period.day }, readHistory, `${tick}/${s.link}`, lastHistory);
+  const held = useHeld({ span: period.span, day: period.day }, readHistory, `${tick}/${s.link}`, (view) => lastHistory(view, known.today));
   const past = held.data;
   useEffect(() => {
-    if (past) setKnown((cur) => (cur.today === past.today && cur.first === past.first ? cur : { today: past.today, first: past.first }));
-  }, [past]);
+    if (held.fresh) known.hear(held.fresh);
+  }, [held.fresh]);
   const [width, setWidth] = useState(0);
   const wide = width >= WIDE;
   /** Where the history starts on the page, so opening a day from a chart further down shows it. */

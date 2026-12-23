@@ -426,20 +426,21 @@ export class Store {
     await this.save();
   }
 
-  /** Writes every change since the last save. */
+  /** Writes every change since the last save. The outbox goes as it is at that moment, never as it was when the save began. */
   async save(): Promise<void> {
     const wipes = this.wipes;
     await this.rest().catch(() => undefined);
     if (wipes !== this.wipes) return this.save();
     if (this.resting) this.roll();
-    const keys = [...this.dirty].filter((key) => this.resting || !key.startsWith("messages:"));
+    const keys = [...this.dirty].filter((key) => key !== "outbox" && (this.resting || !key.startsWith("messages:")));
     const held = [...this.dirty].filter((key) => !keys.includes(key));
     this.dirty.clear();
     for (const key of held) this.dirty.add(key);
     const rows = keys.map((key) => [key, this.serialize(key)] as const);
     const old = ([key]: readonly [string, string]) => key.startsWith("messages:");
     await Promise.all(rows.filter(old).map(([key, text]) => this.disk.write(key, text)));
-    await Promise.all(rows.filter((row) => !old(row)).map(([key, text]) => this.disk.write(key, text)));
+    if (wipes !== this.wipes) return this.save();
+    await Promise.all([...rows.filter((row) => !old(row)).map(([key, text]) => this.disk.write(key, text)), this.dirty.has("outbox") ? this.writeOutbox() : undefined]);
   }
 
   private roll(): void {

@@ -1,7 +1,7 @@
 import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
 
+import { standsFor, type View } from "./periods";
 import { engine } from "./useEngine";
-import type { View } from "./usePeriod";
 
 export function useRoom<T>(key: string, read: (raw: never) => T | null): [T | null, Dispatch<SetStateAction<T | null>>] {
   const last = () => {
@@ -10,6 +10,7 @@ export function useRoom<T>(key: string, read: (raw: never) => T | null): [T | nu
   };
   const [value, set] = useState<T | null>(last);
   useEffect(() => engine.rooms.whenOpen(() => set((now) => now ?? last())), [key]);
+  useEffect(() => engine.whenWiped(() => set(null)), []);
   return [value, set];
 }
 
@@ -20,10 +21,10 @@ export function remember(name: string, view: View, raw: unknown): unknown {
   return raw;
 }
 
-export function recall<T>(name: string, read: (raw: never) => T | null) {
-  return (span: View["span"]): { view: View; data: T } | null => {
-    const last = engine.rooms.get(`${name}:${span}`) as Last | null;
+export function recall<T extends { today: string }>(name: string, read: (raw: never) => T | null, rolling = false) {
+  return (view: View, today: string): { view: View; data: T } | null => {
+    const last = engine.rooms.get(`${name}:${view.span}`) as Last | null;
     const data = last && read(last.raw as never);
-    return data ? { view: last.view, data } : null;
+    return data && standsFor(last.view, data.today, view, today, rolling) ? { view, data } : null;
   };
 }

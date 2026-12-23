@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { memoryDisk, memorySecrets, type Disk } from "../src/engine/disk";
 import { Engine, MAIN } from "../src/engine/engine";
+import type { Store } from "../src/engine/store";
 import { LiveReplies, workOf } from "../src/engine/turns";
 import type { HubEvent, LiveTurn } from "../src/engine/wire";
 import { FakeHub, until } from "./fakehub";
@@ -55,6 +56,16 @@ describe("the words of a running reply", () => {
     store.apply(turn(1, { state: "thinking", turn: "t3" }), 7);
     store.load([], 5);
     expect(store.list().map((t) => [t.id, t.state])).toEqual([["t1", "done"], ["t3", "thinking"]]);
+  });
+
+  test("a turn with a gap that ended while nobody listened asks for no more snapshots", () => {
+    const store = new LiveReplies();
+    store.apply(turn(1, { state: "thinking" }), 1);
+    store.apply(text(2, 0, "Half"), 1);
+    expect(store.apply(text(4, 9, " more"), 1)).toBe(false);
+    expect(store.load([], 5)).toBe(true);
+    expect(store.list()).toMatchObject([{ id: "t1", state: "done" }]);
+    expect(store.load([live({ n: 9 })], 6)).toBe(true);
   });
 
   test("a settled reply never comes back, and a failed one goes at once", () => {
@@ -177,6 +188,59 @@ describe("a reply drawn while it is written", () => {
     await until(() => hub.streaming === 1 && words(e).join() === "One two ");
     t.write("three.");
     await until(() => words(e).join() === "One two three.");
+  });
+
+  async function patchy(hub: FakeHub, fails: (path: string) => boolean): Promise<Engine> {
+    const e = new Engine({
+      disk: memoryDisk(), secrets: memorySecrets("tok-known"), hubs: [hub.base], deviceName: "Test phone", source: "phone", retryMs: 40, streamRetryMs: 40, pingS: 5, speakMs: 60,
+      fetch: async (i, o) => (fails(new URL(String(i)).pathname) ? new Response("busy", { status: 500 }) : fetch(i, o)),
+    });
+    engines.push(e);
+    await e.start();
+    await until(() => e.state.link === "online" && hub.streaming === 1);
+    return e;
+  }
+
+  test("a snapshot that fails after a reconnect is asked for again", async () => {
+    const hub = fakeHub();
+    let failing = 0;
+    let failed = 0;
+    const e = await patchy(hub, (path) => path === "/v1/turns" && failing > 0 && (failing--, failed++, true));
+    const t = hub.begin(MAIN, "c-1");
+    t.write("One ");
+    await until(() => words(e).join() === "One ");
+    failing = 2;
+    hub.closeStreams();
+    t.write("two.");
+    await until(() => words(e).join() === "One two.");
+    expect(failed).toBe(2);
+  });
+
+  test("a hub that cannot say what runs is not asked in a tight loop, and not at all once the stream is gone", async () => {
+    const hub = fakeHub();
+    let asked = 0;
+    const e = await patchy(hub, (path) => path === "/v1/turns" && (asked++, true));
+    await Bun.sleep(200);
+    expect(asked).toBeLessThan(8);
+    e.setForeground(false);
+    await Bun.sleep(20);
+    const then = asked;
+    await Bun.sleep(150);
+    expect(asked).toBe(then);
+  });
+
+  test("the hub's own copy of a reply replaces the one its answer made", async () => {
+    const hub = fakeHub();
+    const asked = hub.say("Plan the shelf", MAIN, "user", { client_id: "c-1" });
+    const e = await online(hub);
+    const reply = hub.say("Oak, three boards.", MAIN, "assistant", { client_id: "c-1", persona: "milim", steps: [{ step: "WebSearch: oak", tool: "the web" }] });
+    const { store } = e as unknown as { store: Store };
+    store.addMessages(MAIN, [{ id: reply.id, role: "assistant", text: reply.text, ts: reply.ts, meta: { section: MAIN, client_id: "c-1", objects: [] } }]);
+    expect(store.cursor(MAIN)).toBe(asked.id);
+    hub.push({ kind: "message", section: MAIN, id: reply.id });
+    await until(() => rows(e)[0]?.persona === "milim");
+    expect(rows(e)[0].meta?.steps).toHaveLength(1);
+    expect(rows(e)).toHaveLength(1);
   });
 
   test("words whose message never comes go away", async () => {

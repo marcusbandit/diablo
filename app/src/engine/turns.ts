@@ -104,7 +104,7 @@ export class LiveReplies {
       if (this.text(turn.id)) this.set({ ...turn, state: "done" }, turn);
       else this.drop(turn);
     }
-    for (const id of this.torn.keys()) if (!named.has(id) && !this.one(id)) this.torn.delete(id);
+    for (const id of this.torn.keys()) if (this.gone.includes(id) || (!named.has(id) && !this.one(id))) this.torn.delete(id);
     for (const t of live) {
       const was = this.one(t.turn);
       const late = this.torn.get(t.turn);

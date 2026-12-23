@@ -168,6 +168,8 @@ export type EngineOptions = {
   shareMs?: number;
 };
 
+type DenRead = { questions: Set<string>; tasks: Set<string>; dealt: Set<string>; needs: boolean; busy: boolean };
+
 /** A line the hub has been handed and has not answered yet. */
 type Post = { line: Outgoing; abort: AbortController; taken: () => void; gone: boolean };
 
@@ -176,6 +178,7 @@ const DENIED_MS = 10 * 60_000;
 const LEFT_S = 24 * 3600;
 /** How soon a send asks whether the hub has its line, and how long it waits between asking at most. */
 const TAKEN_MS = 700;
+const TURNS_MS = 250;
 const TAKEN_MOST_MS = 5000;
 const DELIVER_MS = 9 * 60_000;
 /** A send from before the app was closed gets this long to come through before it starts over. */
@@ -193,6 +196,13 @@ const unique = (list: string[]) => [...new Set(list.map((h) => h.replace(/\/+$/,
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const keep = <T>(was: T, next: T): T => (was === next || JSON.stringify(was) === JSON.stringify(next) ? was : next);
+
+const newer = <T extends { id: string }>(read: T[], here: T[], changed: Set<string>): T[] => {
+  if (!changed.size) return read;
+  const mine = new Map(here.filter((x) => changed.has(x.id)).map((x) => [x.id, x]));
+  const known = new Set(read.map((x) => x.id));
+  return [...[...mine.values()].filter((x) => !known.has(x.id)), ...read.flatMap((x) => (changed.has(x.id) ? (mine.get(x.id) ?? []) : x))];
+};
 
 const quietly = (q: Question, answer: { choices?: number[]; text?: string; always?: boolean }) =>
   !answer.always && !answer.text?.trim() && !!answer.choices?.length && answer.choices.every((c) => q.quiet?.includes(c));
@@ -252,8 +262,9 @@ export class Engine {
   /** The device is sending with the app closed, and that run's own answer says whether to come again. */
   private delivering = 0;
   private delivery: Promise<boolean> | null = null;
-  /** Bumped when pictures are wiped, so one on its way into the store then does not stay. */
+  /** Bumped when what a hub sent is wiped, so an answer or a picture on its way then does not stay. */
   private wipes = 0;
+  private wiped = new Set<() => void>();
   /** Bumped by reconnect: a send run from before it can no longer touch the outbox. */
   private flushRun = 0;
   private hubsFrom: string | null = null;
@@ -290,8 +301,11 @@ export class Engine {
   private wordy = new Map<string, string>();
   private newestAt = new Map<string, number>();
   private handovers = new Map<string, ReturnType<typeof setTimeout>>();
-  private readingTurns = false;
-  private denTick = 0;
+  private readingTurns: object | null = null;
+  private denReads = new Set<DenRead>();
+  private dealing = new Set<string>();
+  private denAsked = 0;
+  private denTaken = 0;
   private rows = new WeakMap<Message, Shown>();
   private shareTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -331,6 +345,11 @@ export class Engine {
     return () => {
       this.listeners.delete(fn);
     };
+  };
+
+  whenWiped = (fn: () => void) => {
+    this.wiped.add(fn);
+    return () => void this.wiped.delete(fn);
   };
 
   getState = () => this.state;
@@ -630,11 +649,15 @@ export class Engine {
     const had = this.state.questions.some((q) => q.id === question.id);
     this.set({ questions: this.state.questions.filter((q) => q.id !== question.id) });
     const need = this.unneed(question.id);
+    const { wipes } = this;
+    this.dealing.add(question.id);
     const restore = () => {
+      this.dealing.delete(question.id);
+      if (wipes !== this.wipes) return;
       if (had && !this.state.questions.some((q) => q.id === question.id)) this.set({ questions: [question, ...this.state.questions] });
       need();
     };
-    if (quietly(question, answer)) return this.tapped(hub, () => hub.answer(question.id, answer, newClientId(this.o.source), this.o.source), restore);
+    if (quietly(question, answer)) return this.tapped(hub, () => hub.answer(question.id, answer, newClientId(this.o.source), this.o.source), question.id, restore);
     this.setTurn(section, { state: "thinking", step: "", tool: "" });
     this.answering += 1;
     this.awaitAloud();
@@ -652,6 +675,7 @@ export class Engine {
       void this.syncDen(hub).catch(() => undefined);
       return error instanceof HubError ? error.message : "The hub did not take the answer.";
     } finally {
+      this.dealing.delete(question.id);
       this.setTurn(section, null);
       this.answering -= 1;
       this.settleAloud();
@@ -661,13 +685,17 @@ export class Engine {
   async dismissTask(id: string): Promise<string | null> {
     const hub = this.hub;
     if (!hub) return "The hub has to be there to take an answer.";
-    return this.tapped(hub, () => hub.dismissTask(id), this.unneed(id));
+    const need = this.unneed(id);
+    this.dealing.add(id);
+    return this.tapped(hub, () => hub.dismissTask(id), id, () => (this.dealing.delete(id), need()));
   }
 
-  private async tapped(hub: Hub, send: () => Promise<unknown>, restore: () => void): Promise<string | null> {
+  private async tapped(hub: Hub, send: () => Promise<unknown>, id: string, restore: () => void): Promise<string | null> {
     try {
       await send();
-      void this.syncDen(hub).catch(() => undefined);
+      void this.syncDen(hub)
+        .catch(() => undefined)
+        .finally(() => this.dealing.delete(id));
       return null;
     } catch (error) {
       restore();
@@ -918,6 +946,7 @@ export class Engine {
     const task = this.store?.tasks.find((t) => t.id === taskId);
     if (!task) return;
     this.store.patchTask({ ...task, seen_at: Date.now() / 1000 });
+    this.noteDen((read) => read.tasks.add(taskId));
     this.set({ tasks: this.store.tasks });
     void this.hub?.taskSeen(taskId).catch(() => undefined);
     this.saveSoon();
@@ -1365,26 +1394,24 @@ export class Engine {
       }
       const before = this.store.device;
       const oldToken = this.token;
-      if (before && before.hub !== base) {
-        this.store.forgetHub();
-        this.talks.clear();
-        this.written.clear();
-        await this.rooms.clear().catch(() => undefined);
-        await empty(this.o.vault.seen).catch(() => undefined);
-      }
+      await this.o.secrets.set(paired.token);
+      this.restartSends();
+      this.stopStream();
+      this.hub = null;
+      const cleared = before && before.hub !== base ? this.forget(false) : null;
       this.store.setHubs(this.o.learnHubs ? hubList(paired.hubs) : this.o.hubs.includes(base) ? [] : [base]);
       this.hubsFrom = null;
       this.pairings += 1;
-      await this.o.secrets.set(paired.token);
       this.token = paired.token;
       const device: Device = { id: paired.device.id, name: paired.device.name, hub: base };
       this.store.setDevice(device);
       this.store.addTriedLink(linkKey(code, host));
+      this.set({ device, hubs: this.hubs(), link: "starting" });
+      await cleared;
       await this.store.save();
       // The old pairing goes, so the hub keeps one device per phone.
       if (before && oldToken && before.id !== device.id) void new Hub(before.hub, oldToken, this.o.fetch).revokeDevice(before.id).catch(() => undefined);
-      this.stopStream();
-      this.set({ device, hubs: this.hubs(), link: "starting", sections: this.store.sections, pairing: { working: false, error: null, confirm: null } });
+      this.set({ pairing: { working: false, error: null, confirm: null } });
       this.showAll();
       this.kick();
       return;
@@ -1405,13 +1432,9 @@ export class Engine {
     }
     await this.o.secrets.set(null);
     this.token = null;
-    for (const p of this.posts.values()) p.gone = true;
-    this.dropInflight();
-    this.hub = null;
+    this.wipe();
     if (device && this.o.learnHubs) this.store.setHubs(unique([...this.store.hubs, device.hub]));
     this.pairings += 1;
-    this.stopStream();
-    this.talks.clear();
     await this.store.forgetAll();
     await this.forget(true);
     this.set({ device: null, hubs: this.hubs(), link: "unpaired", answered: [] });
@@ -1426,18 +1449,35 @@ export class Engine {
   /** Called when everything he wrote here goes, so what he had not sent yet goes too. */
   onForget: (() => void) | null = null;
 
-  /** Takes what the hub sent off this device: the conversations, what needs him and the pictures. */
-  private async forget(his: boolean) {
+  private wipe() {
     this.wipes += 1;
-    const { handed } = this.store;
-    this.store.forgetHub();
-    for (const f of handed.flatMap((l) => l.files ?? [])) if (f.local) this.letGo(f.local);
+    this.hub = null;
+    for (const p of this.posts.values()) p.gone = true;
+    this.restartSends();
+    this.stopStream();
+    this.talks.clear();
     this.written.clear();
     this.wordy.clear();
-    this.set({ sections: [], questions: [], tasks: [], needs: null, turns: {}, busy: [], sending: null });
-    this.showAll();
-    await this.rooms.clear().catch(() => undefined);
+    for (const id of [...this.newestAt.keys()]) this.forgetTurn(id);
+    this.replyKeys.clear();
+    this.dealing.clear();
+    this.pulls.clear();
+    this.fetching.clear();
     this.denied.clear();
+    this.reads = null;
+  }
+
+  /** Takes what the hub sent off this device: the conversations, what needs him and the pictures. */
+  private async forget(his: boolean) {
+    const { handed } = this.store;
+    this.wipe();
+    this.store.forgetHub();
+    for (const f of handed.flatMap((l) => l.files ?? [])) if (f.local) this.letGo(f.local);
+    this.set({ sections: [], questions: [], tasks: [], needs: null, turns: {}, busy: [], sending: null, claude: null, practiceLive: null });
+    this.showAll();
+    const cleared = this.rooms.clear().catch(() => undefined);
+    for (const fn of [...this.wiped]) fn();
+    await cleared;
     await this.store.save();
     await empty(this.o.vault.seen).catch(() => undefined);
     if (!his) return;
@@ -1480,15 +1520,23 @@ export class Engine {
     this.timer = setTimeout(() => this.kick(), this.state.link === "online" ? (this.stream ? this.o.slackMs : this.o.pollMs) : this.o.retryMs);
   }
 
+  private staleness(): () => boolean {
+    const { wipes, pairings } = this;
+    return () => wipes !== this.wipes || pairings !== this.pairings;
+  }
+
   /** The first hub that answers, in order. */
   private async pick(): Promise<Hub | null> {
     const bases = this.hubs();
+    const stale = this.staleness();
+    const { wipes } = this;
     for (let i = 0; i < bases.length; i++) {
-      const hub = new Hub(bases[i], this.token, this.o.fetch);
+      const hub = new Hub(bases[i], this.token, this.o.fetch, undefined, () => wipes === this.wipes);
       try {
         await hub.ping();
-        return hub;
+        return stale() ? null : hub;
       } catch (error) {
+        if (stale()) return null;
         if (!this.o.learnHubs || !(error instanceof HubError) || error.status !== 503 || bases[i] !== this.store.device?.hub) continue;
         const primary = hubUrl((await hub.standbyStatus().catch(() => null))?.primary);
         if (primary && !bases.includes(primary)) bases.push(primary);
@@ -1525,7 +1573,9 @@ export class Engine {
       return;
     }
     const away = this.away;
+    const stale = this.staleness();
     const [hub] = await Promise.all([this.pick(), this.store.rest().catch(() => undefined)]);
+    if (stale()) return;
     if (!hub) {
       this.dropInflight();
       this.hub = null;
@@ -1563,6 +1613,7 @@ export class Engine {
       if (away === this.away) this.behind = false;
       this.shareSoon();
       await den;
+      if (stale()) return;
       void this.syncClaude(hub);
       void this.learnHubs(hub);
       if (this.token) void this.syncLoad(hub, back);
@@ -1571,6 +1622,7 @@ export class Engine {
       void this.talks.load(hub);
       void this.keepAhead(hub);
     } catch (error) {
+      if (stale()) return;
       const status = error instanceof HubError ? error.status : 0;
       if (status === 401 || status === 403) this.refuse(hub);
       else this.stopStream();
@@ -1589,15 +1641,33 @@ export class Engine {
     this.set({ sections: keep(this.state.sections, this.store.sections) });
   }
 
-  private async syncDen(hub: Hub, again = false): Promise<void> {
-    const tick = this.denTick;
-    const [questions, tasks, busy, needs] = await Promise.all([hub.questions(), hub.tasks(), hub.busy(), hub.needs()]);
-    if (tick !== this.denTick && !again) return this.syncDen(hub, true);
-    this.store.setQuestions(questions);
-    this.store.setTasks(tasks);
-    this.store.setNeeds(needs);
+  private async syncDen(hub: Hub): Promise<void> {
+    const since: DenRead = { questions: new Set(), tasks: new Set(), dealt: new Set(), needs: false, busy: false };
+    const turn = ++this.denAsked;
+    this.denReads.add(since);
+    let read;
+    try {
+      read = await Promise.all([hub.questions(), hub.tasks(), hub.busy(), hub.needs()]);
+    } finally {
+      this.denReads.delete(since);
+    }
+    if (turn < this.denTaken) return;
+    this.denTaken = turn;
+    const [questions, tasks, busy, needs] = read;
+    this.store.setQuestions(newer(questions, this.store.questions, since.questions));
+    this.store.setTasks(newer(tasks, this.store.tasks, since.tasks));
+    if (!since.needs) this.store.setNeeds(needs && since.dealt.size ? needs.filter((n) => !since.dealt.has(n.id)) : needs);
     const s = this.state;
-    this.set({ questions: keep(s.questions, questions.filter(answerable)), tasks: keep(s.tasks, tasks), busy: keep(s.busy, busy), needs: keep(s.needs, needs) });
+    this.set({
+      questions: keep(s.questions, this.store.questions.filter((q) => answerable(q) && !since.dealt.has(q.id))),
+      tasks: keep(s.tasks, this.store.tasks),
+      busy: since.busy ? s.busy : keep(s.busy, busy),
+      needs: keep(s.needs, this.store.needs),
+    });
+  }
+
+  private noteDen(change: (read: DenRead) => void) {
+    this.denReads.forEach(change);
   }
 
   private takeNeeds(needs: Need[] | null) {
@@ -1608,9 +1678,12 @@ export class Engine {
 
   private unneed(id: string): () => void {
     const gone = this.state.needs?.find((n) => n.id === id);
+    const { wipes } = this;
+    this.noteDen((read) => read.dealt.add(id));
     if (gone) this.takeNeeds(this.state.needs!.filter((n) => n.id !== id));
     return () => {
-      if (gone && this.state.needs && !this.state.needs.some((n) => n.id === id)) this.takeNeeds([...this.state.needs, gone]);
+      this.noteDen((read) => read.dealt.delete(id));
+      if (gone && wipes === this.wipes && this.state.needs && !this.state.needs.some((n) => n.id === id)) this.takeNeeds([...this.state.needs, gone]);
     };
   }
 
@@ -1649,7 +1722,7 @@ export class Engine {
     return (going.next ??= going.now
       .catch(() => undefined)
       .then(() => {
-        if (!going.wanted?.every((m) => this.store.has(section, m))) return this.pullNow(hub, section);
+        if (!going.wanted?.every((m) => this.pulled(section, m))) return this.pullNow(hub, section);
         if (this.pulls.get(key) === going) this.pulls.delete(key);
       }));
   }
@@ -1663,9 +1736,13 @@ export class Engine {
     return entry.now;
   }
 
+  private pulled(section: string, id: number): boolean {
+    return id <= (this.store.cursor(section) ?? 0);
+  }
+
   private wants(hub: Hub, section: string, id: unknown): Promise<void> {
     if (typeof id !== "number") return this.pull(hub, section);
-    return this.store.has(section, id) ? Promise.resolve() : this.pull(hub, section, id);
+    return this.pulled(section, id) ? Promise.resolve() : this.pull(hub, section, id);
   }
 
   /** Fetches a section past its cursor; the first pull takes the newest page. */
@@ -1712,6 +1789,7 @@ export class Engine {
       if (out === "unpaired") {
         this.refuse(hub);
         this.set({ link: "refused" });
+        this.settleAloud();
       }
     } finally {
       if (mine()) {
@@ -1997,7 +2075,7 @@ export class Engine {
       stream.watchdog = setTimeout(() => controller.abort(), this.o.pingS * 2500);
     };
     hub
-      .events((event) => this.onEvent(hub, event), { ping: this.o.pingS, text: true, signal: controller.signal, alive })
+      .events((event) => this.stream === stream && this.onEvent(hub, event), { ping: this.o.pingS, text: true, signal: controller.signal, alive })
       .catch(() => undefined)
       .finally(() => {
         if (stream.watchdog) clearTimeout(stream.watchdog);
@@ -2012,17 +2090,22 @@ export class Engine {
   }
 
   private readTurns(hub: Hub) {
-    if (this.readingTurns) return;
-    this.readingTurns = true;
-    const asked = Date.now() / 1000;
-    void hub
-      .turns()
-      .then((live) => this.hub?.base !== hub.base || !this.stream || this.written.load(live, asked), () => true)
-      .then((whole) => {
-        this.readingTurns = false;
+    const { stream } = this;
+    if (!stream || this.readingTurns === stream) return;
+    this.readingTurns = stream;
+    void (async () => {
+      for (let wait = TURNS_MS; ; wait = Math.min(wait * 2, this.o.retryMs)) {
+        const asked = Date.now() / 1000;
+        const live = await hub.turns().catch(() => null);
+        if (this.stream !== stream) break;
+        const whole = live !== null && this.written.load(live, asked);
         this.followWords();
-        if (!whole) this.readTurns(hub);
-      });
+        if (whole) break;
+        await sleep(wait);
+        if (this.stream !== stream) break;
+      }
+      if (this.readingTurns === stream) this.readingTurns = null;
+    })();
   }
 
   private followWords() {
@@ -2128,7 +2211,6 @@ export class Engine {
       if (!this.written.apply(event, Date.now() / 1000)) this.readTurns(hub);
       this.followWords();
     }
-    if (event.kind === "question" || event.kind === "task" || event.kind === "needs" || event.kind === "busy") this.denTick += 1;
     switch (event.kind) {
       case "message":
         if (section) void this.wants(hub, section, (event as { id?: unknown }).id).catch(() => undefined);
@@ -2183,6 +2265,7 @@ export class Engine {
         if (!q || typeof q.id !== "string") break;
         const asked = { ...q, section: q.section ?? section, message: q.message ?? ((event as { message?: number }).message ?? null) };
         this.store.patchQuestion(asked);
+        this.noteDen((read) => (read.questions.add(asked.id), read.dealt.delete(asked.id)));
         const rest = this.store.questions.filter((x) => x.id !== q.id);
         this.store.setQuestions(answerable(asked) ? [asked, ...rest] : rest);
         this.set({ questions: this.store.questions.filter(answerable) });
@@ -2193,13 +2276,16 @@ export class Engine {
       }
       case "needs": {
         const needs = (event as { needs?: unknown }).needs;
-        if (Array.isArray(needs)) this.takeNeeds(needs as Need[]);
+        if (!Array.isArray(needs)) break;
+        this.noteDen((read) => (read.needs = true));
+        this.takeNeeds((needs as Need[]).filter((n) => !this.dealing.has(n.id)));
         break;
       }
       case "task": {
         const task = (event as { task?: Task }).task;
         if (!task || typeof task.id !== "string") break;
         this.store.patchTask(task);
+        this.noteDen((read) => read.tasks.add(task.id));
         this.set({ tasks: this.store.tasks });
         this.saveSoon();
         break;
@@ -2214,7 +2300,9 @@ export class Engine {
       }
       case "busy": {
         const turns = (event as { turns?: unknown }).turns;
-        if (Array.isArray(turns)) this.set({ busy: turns as BusyTurn[] });
+        if (!Array.isArray(turns)) break;
+        this.noteDen((read) => (read.busy = true));
+        this.set({ busy: turns as BusyTurn[] });
         break;
       }
       case "live_words":

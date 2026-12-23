@@ -66,6 +66,32 @@ describe("a long conversation on disk", () => {
     expect(ids.length).toBeGreaterThanOrEqual(KEEP - 1);
   });
 
+  test("a save on its way when the hub is forgotten writes nothing of it back", async () => {
+    const disk = memoryDisk({ sections: JSON.stringify([section(MAIN, "Diablo", 0)]) });
+    let free = () => undefined as void;
+    const slow = new Promise<void>((resolve) => (free = resolve));
+    let held = false;
+    const store = await Store.open({
+      ...disk,
+      write: async (key, text) => {
+        const first = key.startsWith("messages:") && !held;
+        if (first) {
+          held = true;
+          await disk.write(key, text);
+          await slow;
+        } else await disk.write(key, text);
+      },
+    });
+    store.addMessages(MAIN, lines(1, 400));
+    const saving = store.save();
+    await until(() => held);
+    store.forgetHub();
+    await store.save();
+    free();
+    await saving;
+    expect([...disk.data.values()].join()).not.toContain("Line 4");
+  });
+
   test("forgetting the hub leaves nothing to read back", async () => {
     const disk = old(400);
     await (await Store.open(disk)).save();
@@ -79,6 +105,44 @@ describe("a long conversation on disk", () => {
     const again = await Store.open(disk);
     await again.rest();
     expect(again.messages(MAIN)).toEqual([]);
+  });
+});
+
+describe("the outbox on disk", () => {
+  test("a save on its way never puts an older outbox over a newer one", async () => {
+    const disk = memoryDisk({ sections: JSON.stringify([section(MAIN, "Diablo", 0)]) });
+    let free = () => undefined as void;
+    const slow = new Promise<void>((resolve) => (free = resolve));
+    let held = false;
+    const store = await Store.open({
+      ...disk,
+      write: async (key, text) => {
+        if (key.startsWith("messages:")) {
+          held = true;
+          await slow;
+        }
+        await disk.write(key, text);
+      },
+    });
+    store.queue(MAIN, "First", "c-1");
+    store.addMessages(MAIN, lines(1, 400));
+    const saving = store.save();
+    await until(() => held);
+    await store.enqueue(MAIN, "Second", "c-2");
+    free();
+    await saving;
+    const again = await Store.open(disk);
+    expect(again.outbox.map((l) => l.text)).toEqual(["First", "Second"]);
+  });
+
+  test("a line the hub took is saved as taken", async () => {
+    const disk = memoryDisk({ sections: JSON.stringify([section(MAIN, "Diablo", 0)]) });
+    const store = await Store.open(disk);
+    await store.enqueue(MAIN, "First", "c-1");
+    store.addMessages(MAIN, [line(1, { meta: { client_id: "c-1" } })]);
+    await store.save();
+    const again = await Store.open(disk);
+    expect([again.outbox.length, again.handed.length]).toEqual([0, 1]);
   });
 });
 
@@ -104,6 +168,26 @@ describe("what a room showed last", () => {
     expect(next.get("k0")).toBeNull();
     expect(next.get("k59")).toEqual({ i: 59 });
     expect(await disk.read("kept:k0")).toBeNull();
+  });
+
+  test("an answer too big to keep takes the older one off the disk", async () => {
+    const disk = memoryDisk();
+    const kept = new Kept(disk);
+    kept.put("usage:90", { of: "last week" });
+    kept.put("trip", { to: "Sometown" });
+    await kept.save();
+    const big = { of: "x".repeat(600_001) };
+    kept.put("usage:90", big);
+    await kept.save();
+    expect(kept.get("usage:90")).toBe(big);
+    expect(await disk.read("kept:usage:90")).toBeNull();
+    const next = new Kept(disk);
+    await next.open();
+    expect(next.get("usage:90")).toBeNull();
+    expect(next.get("trip")).toEqual({ to: "Sometown" });
+    kept.put("usage:90", { of: "today" });
+    await kept.save();
+    expect(await disk.read("kept:usage:90")).toBe(JSON.stringify({ of: "today" }));
   });
 
   test("an answer that came before the disk was read wins", async () => {

@@ -16,6 +16,8 @@ function set(next: Added, write = false) {
   listeners.forEach((l) => l());
 }
 
+engine.whenWiped(() => set({}, true));
+
 /** The hooks added to Diablo one by one, as the hub keeps them. */
 export const recipes = {
   get: () => added,

@@ -24,7 +24,7 @@ export function turnMessages(line: Outgoing, reply: ChatReply, now = Date.now() 
   const meta = { section: line.section, client_id: line.clientId };
   const mine = { ...meta, ...(line.files ? { attachments: line.files.map(({ local: _, ...f }) => f) } : {}), ...(line.reply ? { reply_to: line.reply } : {}) };
   if (reply.user_id > 0) out.push({ id: reply.user_id, role: "user", text: line.text, ts: line.created, meta: mine });
-  if (reply.id > 0) out.push({ id: reply.id, role: "assistant", text: reply.reply, ts: now, meta: { ...meta, objects: reply.objects } });
+  if (reply.id > 0) out.push({ id: reply.id, role: "assistant", text: reply.reply, ts: now, ...(reply.persona ? { persona: reply.persona } : {}), meta: { ...meta, objects: reply.objects } });
   return out;
 }
 

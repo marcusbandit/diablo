@@ -81,21 +81,23 @@ export class Kept {
 
   async save(): Promise<void> {
     if (!this.dirty.size && !this.gone.size) return;
-    const put = [...this.dirty].filter((key) => (this.held.get(key)?.text.length ?? Infinity) <= BIGGEST);
-    const drop = [...this.gone];
+    const small = (key: string) => (this.held.get(key)?.text.length ?? Infinity) <= BIGGEST;
+    const put = [...this.dirty].filter(small);
+    const drop = [...this.gone, ...[...this.dirty].filter((key) => this.held.has(key) && !small(key))];
     this.dirty.clear();
     this.gone.clear();
     await Promise.all(put.map((key) => this.disk.write(`kept:${key}`, this.held.get(key)!.text)));
-    await this.disk.write(INDEX, JSON.stringify([...this.held.keys()]));
+    await this.disk.write(INDEX, JSON.stringify([...this.held.keys()].filter(small)));
     await Promise.all(drop.map((key) => this.disk.remove(`kept:${key}`)));
   }
 
   async clear(): Promise<void> {
     this.wipes += 1;
-    for (const key of [...this.held.keys(), ...(read<string[]>(await this.disk.read(INDEX)) ?? [])]) this.gone.add(key);
+    for (const key of this.held.keys()) this.gone.add(key);
     this.held.clear();
     this.dirty.clear();
     this.tell();
+    for (const key of read<string[]>(await this.disk.read(INDEX)) ?? []) if (!this.held.has(key)) this.gone.add(key);
     await this.save();
   }
 

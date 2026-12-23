@@ -189,6 +189,7 @@ describe("the receipt", () => {
     const since = turnSince([busy({ since: 95 })], {}, "diablo");
     expect(receiptFor([...lines.slice(0, 2), { ...lines[2], state: "sending" }], since)).toBeNull();
     expect(receiptFor([...lines, { key: "d", role: "assistant", state: "sent", ts: 100 }], since)).toBeNull();
+    expect(receiptFor([...lines, { key: "t1", role: "assistant", state: "live", ts: 95 }], since)).toBe("c");
   });
 
   test("a line that started its own turn gets none", () => {

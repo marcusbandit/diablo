@@ -10,9 +10,14 @@ import { engine, useEngine } from "./useEngine";
 /** How often the den reads its panels again while it is in front, beside the hub's panel events. */
 const EVERY_MS = 5 * 60_000;
 
+const NONE: Glance = { reminders: null, groceries: null, trip: null, usage: null };
+
 /** The last answers, so the den comes back with its panels drawn instead of empty. */
-let kept: Glance = { reminders: null, groceries: null, trip: null, usage: null };
+let kept = NONE;
 let recalled = false;
+engine.whenWiped(() => {
+  kept = NONE;
+});
 
 function recall(): Glance {
   if (recalled) return kept;
@@ -37,6 +42,7 @@ export function useGlance(): Glance {
   const reminderTick = useEngine((s) => s.panelTick.reminders ?? 0);
   const groceryTick = useEngine((s) => s.panelTick.groceries ?? 0);
   useEffect(() => engine.rooms.whenOpen(() => setGlance(recall())), []);
+  useEffect(() => engine.whenWiped(() => setGlance(NONE)), []);
   const [focused, setFocused] = useState(false);
 
   const put = useCallback((part: Partial<Glance>) => {

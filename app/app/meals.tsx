@@ -47,7 +47,7 @@ import { useStored } from "../src/ui/Stored";
 import { engine, useEngine } from "../src/useEngine";
 import { useDoing, useMood } from "../src/useMood";
 import { recall, remember } from "../src/useRoom";
-import { localDay, useHeld, usePeriod, type View as PeriodView } from "../src/usePeriod";
+import { localDay, useHeld, useLogDay, usePeriod, type View as PeriodView } from "../src/usePeriod";
 import { type Counts, readWorkoutHistory, setsByGroup } from "../src/workoutdays";
 
 const SECTION = "meals";
@@ -92,7 +92,7 @@ async function readSets() {
   return history && setsByGroup(history.days);
 }
 
-const lastHistory = recall("meals", readMealHistory);
+const lastHistory = recall("meals", readMealHistory, true);
 
 const hasNutrients = (n: Amounts | null) => !!n && Object.keys(n).some((k) => k !== "creatine_g");
 const label = (k: Key) => T.nutrients[k] ?? k;
@@ -270,14 +270,14 @@ export default function MealsRoom() {
   const m = useMood();
   const tick = useEngine((x) => x.panelTick[SECTION] ?? 0);
 
-  const [known, setKnown] = useState<{ today: string; first: string | null | undefined }>({ today: localDay(DAY_ROLL), first: undefined });
+  const known = useLogDay(DAY_ROLL);
   const period = usePeriod("day", known.today, known.first, true);
   const { span, day } = period;
-  const held = useHeld({ span, day }, (view) => readHistory(view, known.today), `${tick}/${s.link}`, lastHistory);
+  const held = useHeld({ span, day }, (view) => readHistory(view, known.today), `${tick}/${s.link}`, (view) => lastHistory(view, known.today));
   const data = held.data;
   useEffect(() => {
-    if (data) setKnown((cur) => (cur.today === data.today && cur.first === data.first ? cur : { today: data.today, first: data.first }));
-  }, [data]);
+    if (held.fresh) known.hear(held.fresh);
+  }, [held.fresh]);
   /** Entries he just removed, or said are two meals, until the hub's answer is read again. */
   const [removed, setRemoved] = useState<number[]>([]);
   const [settled, setSettled] = useState<number[]>([]);

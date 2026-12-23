@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { addDays, holds, periodTitle, type Range, rangeOf, type Span, startsLog, step } from "./periods";
+import { addDays, dayNow, holds, localDay, periodTitle, type Range, rangeOf, type Span, startsLog, step, type View } from "./periods";
 
 import { alike } from "./same";
 import { engine } from "./useEngine";
 
-export type View = { span: Span; day: string };
+export { localDay, type View };
 type Place = { span: Span; day: string | null };
 
 export type Period = {
@@ -74,39 +74,60 @@ export function usePeriod(start: Span, today: string, first: string | null | und
 
 /**
  * The history for a period, the last one held on screen until the next is in, so a step never blinks.
- * `view` is the period the held data belongs to. `reload` reads the period on screen when it
- * runs, also when it was asked for before he stepped to another one.
+ * `view` is the period the held data belongs to, and `fresh` the last answer the hub gave this
+ * page. `reload` reads the period on screen when it runs, also when it was asked for before he
+ * stepped to another one.
  */
-export function useHeld<T>(view: View, read: (view: View) => Promise<T | null>, again: unknown, recall?: (span: Span) => { view: View; data: T } | null): { view: View; data: T | null; stale: boolean; failed: boolean; reload: () => Promise<void> } {
-  const [held, setHeld] = useState<{ view: View; data: T } | null>(() => recall?.(view.span) ?? null);
+export function useHeld<T>(view: View, read: (view: View) => Promise<T | null>, again: unknown, recall: (view: View) => { view: View; data: T } | null): { view: View; data: T | null; fresh: T | null; stale: boolean; failed: boolean; reload: () => Promise<void> } {
+  const [held, setHeld] = useState<{ view: View; data: T } | null>(() => recall(view));
+  const [fresh, setFresh] = useState<T | null>(null);
   const [failed, setFailed] = useState(false);
   const turn = useRef(0);
   const reader = useRef(read);
   reader.current = read;
+  const last = useRef(recall);
+  last.current = recall;
   const { span, day } = view;
   const wanted = useRef(view);
   wanted.current = view;
   const reload = useCallback(async () => {
     const mine = ++turn.current;
     const asked = wanted.current;
-    const last = recall?.(asked.span);
-    if (last) setHeld((now) => (now && (alike(now.view, asked) || !alike(last.view, asked)) ? now : last));
+    const kept = last.current(asked);
+    if (kept) setHeld((now) => (now && alike(now.view, asked) ? now : kept));
     const data = await reader.current(asked).catch(() => null);
     if (mine !== turn.current) return;
     setFailed(data === null);
-    if (data !== null) setHeld({ view: asked, data });
+    if (data === null) return;
+    setFresh(data);
+    setHeld({ view: asked, data });
   }, []);
   useEffect(() => void reload(), [reload, span, day, again]);
-  useEffect(() => (recall ? engine.rooms.whenOpen(() => setHeld((now) => now ?? recall(wanted.current.span))) : undefined), []);
+  useEffect(() => engine.rooms.whenOpen(() => setHeld((now) => now ?? last.current(wanted.current))), []);
+  useEffect(
+    () =>
+      engine.whenWiped(() => {
+        turn.current += 1;
+        setHeld(null);
+        setFresh(null);
+      }),
+    [],
+  );
   const same = held !== null && held.view.span === span && held.view.day === day;
-  return { view: held?.view ?? view, data: held && (same || !failed) ? held.data : null, stale: held !== null && !same, failed, reload };
+  return { view: held?.view ?? view, data: held && (same || !failed) ? held.data : null, fresh, stale: held !== null && !same, failed, reload };
 }
 
-/** The day a clock reads when days roll at `hour`, until the hub has said which day it is on. */
-export function localDay(hour: number, now = Date.now()): string {
-  const d = new Date(now - hour * 3_600_000);
-  const two = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+export function useLogDay(roll: number) {
+  const local = localDay(roll);
+  const [known, setKnown] = useState<{ today: string; first: string | null | undefined; heard: string }>({ today: local, first: undefined, heard: local });
+  const hear = useCallback(
+    ({ today, first }: { today: string; first: string | null }) => {
+      const heard = localDay(roll);
+      setKnown((cur) => (cur.today === today && cur.first === first && cur.heard === heard ? cur : { today, first, heard }));
+    },
+    [roll],
+  );
+  return { today: dayNow(known, local), first: known.first, hear };
 }
 
 export const before = (range: Range, span: Span): Range => rangeOf(span, addDays(range.since, -1));

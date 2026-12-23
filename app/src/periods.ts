@@ -18,6 +18,7 @@ export const weekdayOf = (day: string) => (new Date(at(day)).getUTCDay() + 6) % 
 export const dateOf = (day: string) => Number(day.slice(8));
 
 export type Range = { since: string; until: string };
+export type View = { span: Span; day: string };
 
 /** The day, the week from Monday to Sunday, or the calendar month that holds `day`. With `ending`, weeks are seven days up to it instead. */
 export function rangeOf(span: Span, day: string, ending?: string): Range {
@@ -46,6 +47,22 @@ export function daysIn(range: Range): string[] {
 
 /** Nothing lies before this period: the log begins in it, or is empty. Not so while `first` is still unknown. */
 export const startsLog = (range: Range, first: string | null | undefined) => first === null || (first !== undefined && range.since <= first);
+
+export function standsFor(last: View, read: string, asked: View, today: string, rolling = false): boolean {
+  if (last.span !== asked.span) return false;
+  const was = rangeOf(last.span, last.day, rolling ? read : undefined);
+  const now = rangeOf(asked.span, asked.day, rolling ? today : undefined);
+  return was.since === now.since && was.until === now.until && (read === today || was.until < read);
+}
+
+/** The day a clock reads when days roll at `hour`, until the hub has said which day it is on. */
+export function localDay(hour: number, now = Date.now()): string {
+  const d = new Date(now - hour * 3_600_000);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+
+export const dayNow = (known: { today: string; heard: string }, local: string) => (known.heard === local ? known.today : local);
 
 export const holds = (range: Range, day: string) => range.since <= day && day <= range.until;
 

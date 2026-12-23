@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { Engine } from "../src/engine/engine";
 import { memoryDisk, memorySecrets } from "../src/engine/disk";
-import { amount, type Exercise, logAct, readLogger, searchExercises, type Session, suggestNext, vague } from "../src/workout";
+import { amount, type Exercise, logAct, loggerOn, readLogger, searchExercises, type Session, suggestNext, vague } from "../src/workout";
 import { FakeHub, until } from "./fakehub";
 import library from "./exercises.json";
 
@@ -55,6 +55,11 @@ describe("logging", () => {
       expect(logger.library.length).toBe(all.length);
       expect(logger.defaults.map((e) => e.id)).not.toContain("squats");
       expect(readLogger([{ kind: "goal" }])).toBeNull();
+      const kept = readLogger(hub.workoutPanel())!;
+      expect(loggerOn(kept, kept.plan!.day, false)).toBe(kept);
+      expect(loggerOn(kept, "2099-01-01", false)).toBeNull();
+      expect(loggerOn(kept, "2099-01-01", true)).toBe(kept);
+      expect(loggerOn({ ...kept, plan: null }, kept.plan!.day, false)).toBeNull();
       expect(readLogger(null)).toBeNull();
     } finally {
       hub.stop();
