@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { bar, coming, dayText, planOf, readCalendar, within } from "../src/calendar";
+import { asOf, bar, coming, dayText, planOf, readCalendar, within } from "../src/calendar";
 import { S } from "../src/strings";
 import { calendarBlock } from "./fakehub";
 
@@ -42,6 +42,13 @@ describe("what is shown", () => {
     expect(coming({ ...c, today: "2030-12-10" }).map((e) => e.id)).toEqual([2, 3]);
     expect(coming({ ...c, today: "2031-04-03" }).map((e) => e.id)).toEqual([3]);
     expect(coming({ ...c, today: "2031-04-04" })).toEqual([]);
+  });
+
+  test("a calendar kept from an earlier day counts from the day it is", () => {
+    const c = { ...read(), today: "2030-12-10" };
+    expect(coming(asOf(c, "2031-04-03")).map((e) => e.id)).toEqual([3]);
+    expect(asOf(c, "2030-12-10")).toBe(c);
+    expect(asOf(c, "2030-12-09")).toBe(c);
   });
 
   test("the bar fills by share and never past the end", () => {

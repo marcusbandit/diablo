@@ -140,6 +140,9 @@ export function readLogger(blocks: Block[] | null): Logger | null {
   };
 }
 
+/** The logger when it is of the day it is: just answered, or kept from a plan for this same day. */
+export const loggerOn = (l: Logger, today: string, answered: boolean): Logger | null => (answered || l.plan?.day === today ? l : null);
+
 /** What to log next for one exercise: the last session's size, one more when it felt easy, the same when hard. */
 export function suggestNext(history: Session[] | undefined, timed: boolean, openSets = 0): { sets: number; reps: number; weight: string } {
   const last = history?.find((s) => !s.open) ?? history?.[0];

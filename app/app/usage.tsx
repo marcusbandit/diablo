@@ -14,7 +14,7 @@ import { Meter } from "../src/ui/Charts";
 import { LeftControl } from "../src/ui/LeftControl";
 import { SetupNotice } from "../src/ui/SetupNotice";
 import { UsageChart } from "../src/ui/UsageChart";
-import { amountIn, calls, compact, type Counted, costText, type Limit, METRICS, type Metric, meterLook, modelRows, money, overLook, pace, planText, ranked, readUsage, type Service, serviceText, slots, slotText, SPANS, stopped, tintOf, type Usage } from "../src/usage";
+import { amountIn, calls, compact, type Counted, costText, type Limit, METRICS, type Metric, meterLook, modelRows, money, overLook, pace, planText, ranked, readUsage, type Service, serviceText, slots, slotText, SPANS, stopped, tintOf, underSpan, type Usage } from "../src/usage";
 import { engine, useEngine } from "../src/useEngine";
 import { useDoing, useMood } from "../src/useMood";
 import { useNow } from "../src/useNow";
@@ -31,6 +31,7 @@ const midline = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
 const back = () => (router.canGoBack() ? router.back() : router.replace("/"));
 
 const kept = new Map<number, Usage>();
+engine.whenWiped(() => kept.clear());
 const choice: { metric: Metric; days: number } = { metric: "cost", days: 30 };
 
 function Segments<K extends string | number>({ options, value, label, onPick }: { options: { key: K; name: string }[]; value: K; label: string; onPick: (key: K) => void }) {
@@ -308,6 +309,7 @@ export default function UsageRoom() {
     }, [load, days]),
   );
   useEffect(() => engine.rooms.whenOpen(() => setGot((now) => now ?? shown(choice.days))), []);
+  useEffect(() => engine.whenWiped(() => setGot(null)), []);
   useEffect(() => {
     if (online) load();
   }, [online, load]);
@@ -321,7 +323,7 @@ export default function UsageRoom() {
   const wide = width >= TWO_COLUMNS;
   const other = !!got && got.days !== days;
   const starting = s.link === "starting";
-  const show = got && !(other && failed && metric !== "limits") ? got : null;
+  const show = got && (metric === "limits" || (!(other && failed) && underSpan(got, Date.now()))) ? got : null;
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
       <StatusBar style={m.fill === color.attention ? "dark" : "light"} />

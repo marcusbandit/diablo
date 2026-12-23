@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { across, compact, costText, heightOn, logScale, meterLook, modelRows, money, overLook, pace, parseLeft, planText, ranked, readUsage, runs, type Service, slots, stillToday, stopped, tintOf, ticks, tightest, type Usage } from "../src/usage";
+import { across, compact, costText, heightOn, logScale, meterLook, modelRows, money, overLook, pace, parseLeft, planText, ranked, readUsage, runs, type Service, slots, stillToday, stopped, tintOf, ticks, tightest, underSpan, type Usage } from "../src/usage";
 import { Hub } from "../src/engine/hub";
 import { CODE, FakeHub } from "./fakehub";
 import { usageReport } from "./fakeusage";
@@ -163,6 +163,10 @@ test("a cost kept past midnight is not today's any more", () => {
   expect(stillToday(u, NOON * 1000)).toBe(u);
   expect(stillToday(u, (NOON + 12 * 3600) * 1000)).toBeNull();
   expect(stillToday(null, NOON * 1000)).toBeNull();
+  const old = (NOON + 12 * 3600) * 1000;
+  expect(underSpan({ ...u, days: 1 }, NOON * 1000)).toBe(true);
+  expect(underSpan({ ...u, days: 1 }, old)).toBe(false);
+  expect(underSpan({ ...u, days: 7 }, old)).toBe(true);
 });
 
 test("the daily share sits right above the week, and a hub that does not know it yet is read too", () => {

@@ -131,6 +131,9 @@ export function readUsage(body: unknown): Usage | null {
 
 export const stillToday = (u: Usage | null, now: number) => (u && now < u.chart.end * 1000 ? u : null);
 
+/** Whether it may stand under the name of its span: one day is only Today until midnight. */
+export const underSpan = (u: Usage, now: number) => u.days !== 1 || stillToday(u, now) !== null;
+
 function grouped(n: number, digits = 0): string {
   const [whole, rest] = n.toFixed(digits).split(".");
   const commas = whole.replace(/\B(?=(\d{3})+$)/g, ",");

@@ -4,8 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { bar, type Calendar, coming, type Course, type CourseState, dayText, type Entry, planOf, type Plan, readCalendar, type Term, within } from "../src/calendar";
+import { asOf, bar, type Calendar, coming, type Course, type CourseState, dayText, type Entry, planOf, type Plan, readCalendar, type Term, within } from "../src/calendar";
 import { MoodBlock } from "../src/MoodBlock";
+import { localDay } from "../src/periods";
 import { S } from "../src/strings";
 import { color, font, learned, radius, space, state as hue, tone, type } from "../src/tokens";
 import { engine, useEngine } from "../src/useEngine";
@@ -172,7 +173,7 @@ export default function CalendarRoom() {
   const m = useMood();
   const tick = useEngine((x) => x.panelTick[SECTION] ?? 0);
 
-  const [c, setC] = useRoom<Calendar>(`panel:${SECTION}`, readCalendar);
+  const [got, setC] = useRoom<Calendar>(`panel:${SECTION}`, readCalendar);
   const [failed, setFailed] = useState(false);
   const [picked, setPicked] = useState(0);
 
@@ -185,6 +186,7 @@ export default function CalendarRoom() {
   }, []);
   useEffect(load, [load, tick, s.link]);
 
+  const c = got && asOf(got, localDay(0));
   const plan = c ? planOf(c, picked) : null;
   const named = plan && !plan.real ? plan.name : "";
   // A line he sends from here says which what-if he is looking at, so a change lands in that one.
