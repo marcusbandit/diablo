@@ -65,6 +65,12 @@ def offer():
     _offered["at"] = time.monotonic()
 
 
+def offered(now=None):
+    """Whether an offer waits on his answer, without taking it."""
+    now = time.monotonic() if now is None else now
+    return bool(_offered["at"]) and now - _offered["at"] <= OFFER_SECONDS
+
+
 def answer(text, now=None):
     """"yes" or "no" to an offer made in the last OFFER_SECONDS, else None. Taken once."""
     now = time.monotonic() if now is None else now

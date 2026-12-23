@@ -57,6 +57,7 @@ PART = Part(
     tables=".store:TABLES",
     routes=".routes:router",
     page=(
+        Row("ears.speak", "voice", "Says his answers aloud"),
         Row("voice.intro", "voice", "Opening line before a long answer"),
         Row("ears.barge", "voice", "Interrupt him by saying his name"),
         Row("ears.talk_over", "voice", "Interrupt him just by talking"),

@@ -9,7 +9,8 @@ reply then carries meta.voice_place, and loses it again once it is read to the e
 before the hub has stored the reply, so it waits here for up to PENDING_S.
 
 The report also says how much of the reply was played: all, part (some of it was left to the chat, or no
-voice could say it), short (summed up), cut (he stopped it) or none. The reply keeps that as meta.aloud, the
+voice could say it), short (summed up), cut (he stopped it), none, or shown when the desk is set to text only and
+he was to read it (voice/textonly.py). The reply keeps that as meta.aloud, the
 only thing a client may call it spoken by. A later report never takes back what was heard before. A reply
 he cut off by calling the other persona goes on later (voice/floor.py): once he has heard it to its end,
 and every question in it whole, it is no longer cut off (hub/cutoffs.py). Until then the mark stays, since a yes may lean on it (questions.astray).
@@ -23,7 +24,7 @@ import time
 from . import db
 
 PENDING_S = 900
-STATES = {"none": 0, "cut": 1, "short": 1, "part": 1, "all": 2}
+STATES = {"none": 0, "cut": 1, "short": 1, "part": 1, "shown": 2, "all": 3}
 LINES = 200
 TAIL = 6
 NEAR = 4
@@ -133,7 +134,7 @@ def _say(message_id, state, now, said=()):
     if had == state or had and STATES[had] > STATES[state]:
         return False
     db.set_aloud(message_id, {"state": state, "at": now})
-    over = state == "all" or state == "part" and to_the_end(message["text"], said)
+    over = state in ("all", "shown") or state == "part" and to_the_end(message["text"], said)
     if over and (message["meta"] or {}).get("cut_off") and questions_heard(message["text"], said):
         db.clear_message_cut(message_id)
     return True

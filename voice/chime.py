@@ -4,9 +4,15 @@ Both are soft bell tones made here from sine partials, so nothing is downloaded 
 pitch can be tuned in code. Listening rises a fifth, done falls back down it, which is the
 same up-then-down shape phones use for "mic on" and "mic off". Never is a short low note
 for a wake that heard nothing.
+
+A player started for every sound takes 70 to 330 ms to be heard. The ears keep a silent stream of their own open
+for a while around each turn instead (install, ready): a chime goes into it and is out with the next buffer. No
+stream open, or one that takes nothing in LATE_S, and the player says it as before.
 """
 
+import functools
 import logging
+import threading
 import time
 import wave
 from pathlib import Path
@@ -105,8 +111,80 @@ START_S = 0.35
 PLAYER = ["pw-play", "-P", '{ application.name = "%s" }' % APP]
 
 
+IDLE_S = 30.0
+LATE_S = 0.4
+_output = None
+
+
+def install(output):
+    """The playback.Output the chimes go into from now on, None for the player alone."""
+    global _output
+    _output = output
+
+
+def ready():
+    """Has the stream open by the time a chime is wanted. On a thread, so nobody waits for the device."""
+    output = _output
+    if output is None or output.ready:
+        return
+
+    def run():
+        try:
+            output.prime(RATE)
+        except Exception:
+            log.exception("the chimes have no stream, a player says them")
+
+    threading.Thread(target=run, daemon=True, name="chime-ready").start()
+
+
+@functools.lru_cache(maxsize=None)
+def _samples(name):
+    return np.clip(render(name), -1, 1).astype(np.float32)
+
+
+class InStream:
+    """A chime in the stream, with the player's wait(). One still ringing makes way for it."""
+
+    def __init__(self, output, name):
+        self.output, self.name = output, name
+        before = output.playing()
+        if before is not None:
+            output.cut(before)
+        self.clip = output.play(_samples(name), RATE)
+        threading.Thread(target=self._watch, daemon=True, name="chime-watch").start()
+
+    def _watch(self):
+        if self.clip.started.wait(LATE_S) and (self.clip.heard_at is not None or self.clip.cut):
+            return
+        log.warning("the chimes' stream takes nothing, a player says this one")
+        self.output.close()
+        try:
+            _player(self.name)
+        except OSError:
+            log.exception("no chime")
+
+    def wait(self, timeout=None):
+        self.clip.finished.wait(LATE_S + seconds(self.name) if timeout is None else timeout)
+        return 0
+
+
 def play(name, wait=False):
-    """Plays a sound. Returns the player so a caller can wait on it, None on a platform that cannot play one."""
+    """Plays a sound. Returns what a caller can wait on, None on a platform that cannot play one."""
+    output = _output
+    if output is not None and output.ready:
+        try:
+            sound = InStream(output, name)
+        except Exception:
+            log.exception("the chimes' stream failed, a player says this one")
+        else:
+            if wait:
+                sound.wait()
+            return sound
+    ready()
+    return _player(name, wait)
+
+
+def _player(name, wait=False):
     now = time.monotonic()
     try:
         proc = platform.standing().audio.play_file(path(name))

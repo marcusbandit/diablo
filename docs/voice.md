@@ -64,6 +64,25 @@ On 2026-12-23 on the hub's own box, with made-up lines and Fish: the first playa
 The phone keeps on its own whether replies are said there (`assist.talk.setTalkAloud`, on by default). When it is off nothing asks for speech
 and nothing takes the sound from other apps. Practice clips he taps still play.
 
+## The first sentence plays while it is made
+
+Fish has the first piece of a line after about 140 ms and the last one after 680 ms (medians of 2021 lines), and the desk used
+to wait for the last. The first sentence of a reply now starts once 0.3 s of it is in (voice/growing.py, `START_S`), and
+the rest is added to the clip as it plays (`playback.Output.add`). The lines after it are fetched ahead and come whole.
+
+- The mouth and the caption follow the pieces: loudness and the word times so far, then the aligner's once the line is whole.
+- When the network runs dry the sound fades out over 10 ms (`DRY_S`), waits until 0.25 s more is in (`REFILL_S`) and goes on
+  from the sample it stopped at, as after a hold. No word is lost.
+- When the connection breaks off part way, the line is asked for again from the first word that was not all there.
+- Only Fish's lines grow. A line from the clip cache or of another voice comes whole, as before.
+- `tts.grow` 0 waits for every line whole.
+
+Every line loses the silence around it: Fish leaves about 0.3 s at the end of a clip. 0.06 s of it stay, and the
+0.25 s of breath between two lines are the ears' own. So the state, the other sound and the mic all come back when the
+last word is over.
+
+The connection to Fish opens at the wake (`fishaudio.warm`): a cold one costs about 260 ms on the first line.
+
 ## Clips at the desk never sit under a reply
 
 A sound Diablo plays on the desk, such as a voice sample, is his own, and he never talks over it

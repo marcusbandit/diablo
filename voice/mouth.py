@@ -95,6 +95,19 @@ def _pcm(wav_bytes):
     return samples, rate
 
 
+def pcm_of(wav_bytes):
+    """Mono 16 bit samples as bytes and the rate, from WAV bytes."""
+    samples, rate = _pcm(wav_bytes)
+    return np.clip(np.rint(samples * 32768), -32768, 32767).astype("<i2").tobytes(), rate
+
+
+def at_rate(pcm, rate, wanted):
+    """16 bit samples at another rate, in between the ones there are."""
+    samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32)
+    places = np.arange(0, len(samples), rate / wanted)
+    return np.interp(places, np.arange(len(samples)), samples).astype("<i2").tobytes()
+
+
 def seconds(wav_bytes):
     """The clip's length from its header, bounded by the bytes present (streamed WAVs claim a
     day of audio), without decoding the samples."""
@@ -513,6 +526,16 @@ def face_for(text, wav_bytes, looks=None, lang="en", load=True):
     looks = looks or [eyes.NEUTRAL] * len(eyes.clauses(text))
     return {"mouth": mouth_cues, "eyes": eyes.cues(text, looks, word_starts, duration) if text else [],
             "starts": word_starts, "pieces": pieces}
+
+
+def rough(text, wav_bytes, duration):
+    """The face track of a line still being made, from the sound so far, with the eyes laid over the length
+    it is expected to have."""
+    from . import eyes
+
+    looks = [eyes.NEUTRAL] * len(eyes.clauses(text))
+    return {"mouth": by_loudness(wav_bytes), "eyes": eyes.cues(text, looks, None, duration) if text else [],
+            "starts": None, "pieces": None}
 
 
 _warming = []

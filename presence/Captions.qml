@@ -56,6 +56,7 @@ Item {
         while (same < rows.count && same < lines.length && rows.get(same).at === lines[same].at
             && (rows.get(same).text === lines[same].text || lines[same].growing === true)) {
             rows.setProperty(same, "text", String(lines[same].text ?? ""));
+            rows.setProperty(same, "words", JSON.stringify(lines[same].words ?? []));
             same += 1;
         }
         if (same === 0 && rows.count > 0)

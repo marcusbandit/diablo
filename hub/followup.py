@@ -259,6 +259,8 @@ def heard_words(reply):
             "; he never heard the rest"
     if state == "none":
         return "it was never said aloud, so he has heard none of it"
+    if state == "shown":
+        return f"it was shown to him, not said: \"{clip(reply['text'], HEARD_CHARS)}\""
     if state == "short":
         return f"he heard only this short version: \"{clip(sent, HEARD_CHARS)}\"" if sent else "he heard only a short version of it"
     if state in ("part", "cut"):

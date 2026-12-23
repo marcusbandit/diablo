@@ -75,6 +75,24 @@ def _client():
         return _shared["client"]
 
 
+WARM_S = 60.0
+_warmed = {"at": 0.0}
+
+
+def warm(client=None, clock=time.monotonic):
+    """Opens the kept-alive connection now, so the next line does not pay for the TLS handshake (about a
+    quarter of a second). Once every WARM_S at most. True when Fish was reached."""
+    if _warmed["at"] and clock() - _warmed["at"] < WARM_S:
+        return False
+    _warmed["at"] = clock()
+    try:
+        (client or _client()).get(f"{BASE}/", timeout=5)
+        return True
+    except (httpx.HTTPError, OSError):
+        _warmed["at"] = 0.0
+        return False
+
+
 class Error(Exception):
     """Fish refused or broke off a line. status is the HTTP status when there was one."""
 
@@ -209,10 +227,24 @@ def retry_in(error, tries, since):
     return wait if wait <= left else None
 
 
-def events(lines, clock=time.monotonic, started=None):
+def _placed(snapshots):
+    """[(word, start, end)] of the newest snapshot of every chunk, from the start of the line."""
+    words = []
+    for seq in sorted(snapshots):
+        offset, segments = snapshots[seq]
+        for segment in segments:
+            text = str(segment.get("text") or "").strip()
+            if text:
+                words.append((text, float(segment.get("start") or 0.0) + offset,
+                              float(segment.get("end") or 0.0) + offset))
+    return words
+
+
+def events(lines, clock=time.monotonic, started=None, on_audio=None):
     """(pcm, [(word, start, end)], first_audio_s) out of the stream's lines. Audio chunks are
     joined in arrival order; the alignment kept per chunk_seq is the newest snapshot, shifted by
-    its chunk's offset. first_audio_s is the time from `started` to the first audio chunk."""
+    its chunk's offset. first_audio_s is the time from `started` to the first audio chunk. on_audio
+    gets (all the pcm so far, the words so far) with every chunk, for a line played while it is made."""
     pcm, snapshots, first = bytearray(), {}, None
     for line in lines:
         if not line or not line.startswith("data:"):
@@ -234,17 +266,11 @@ def events(lines, clock=time.monotonic, started=None):
         if isinstance(aligned, dict):
             snapshots[int(event.get("chunk_seq") or 0)] = (float(event.get("chunk_audio_offset_sec") or 0.0),
                                                            aligned.get("segments") or [])
+        if chunk and on_audio is not None:
+            on_audio(bytes(pcm[:len(pcm) - len(pcm) % 2]), _placed(snapshots))
     if not pcm:
         raise Error("the speech stream ended with no audio")
-    words = []
-    for seq in sorted(snapshots):
-        offset, segments = snapshots[seq]
-        for segment in segments:
-            text = str(segment.get("text") or "").strip()
-            if text:
-                words.append((text, float(segment.get("start") or 0.0) + offset,
-                              float(segment.get("end") or 0.0) + offset))
-    return bytes(pcm[:len(pcm) - len(pcm) % 2]), words, first
+    return bytes(pcm[:len(pcm) - len(pcm) % 2]), _placed(snapshots), first
 
 
 def body(text, voice, language="en", speed=1.0, lag="balanced", rate=speechjoin.RATE, volume=0.0, opus=False):
@@ -298,7 +324,7 @@ def _refused(response):
 
 
 def say(text, api_key, voice, language="en", speed=1.0, lag="balanced", name=MODEL, timeout=60,
-        client=None, stats=None, volume=0.0):
+        client=None, stats=None, volume=0.0, on_audio=None):
     """(pcm, words) of one line at speechjoin.RATE. Raises Error on a refusal or a broken stream
     and httpx.HTTPError when Fish cannot be reached. stats, a dict, gets first_audio_s and
     total_s."""
@@ -310,7 +336,7 @@ def say(text, api_key, voice, language="en", speed=1.0, lag="balanced", name=MOD
     with stream as response:
         if response.status_code >= 400:
             raise _refused(response)
-        pcm, words, first = events(response.iter_lines(), started=started)
+        pcm, words, first = events(response.iter_lines(), started=started, on_audio=on_audio)
     if stats is not None:
         stats.update(first_audio_s=first, total_s=time.monotonic() - started)
     return pcm, words
@@ -366,14 +392,21 @@ def tiers(name, now=None):
 
 
 def speak(text, api_key, voice, language="en", speed=1.0, lag="balanced", name=MODEL, timeout=None, client=None,
-          stats=None, now=None, volume=0.0, turn=None):
+          stats=None, now=None, volume=0.0, turn=None, on_audio=None):
     """say() in one of PLACES, again after a passing refusal (retry_in), on the models of tiers(name). turn,
     a slots.Turn, says whether the line is spoken now or made ahead. stats gets the model that spoke, the
     text it was sent, how many tries it took and waited_s, the time before the try that worked. Raises the
     last refusal, its credits flag set when the paid model was refused for want of credit, when none of
-    them would say the line."""
+    them would say the line. on_audio, as in events(), is only called for the paid model, and a line that
+    breaks off after its first call is not tried again here: some of it may have been heard."""
     turn = turn or slots.Turn()
     asked, first_refusal, tries, broke = time.monotonic(), None, 0, False
+    begun = []
+
+    def growing(pcm, words):
+        begun.append(True)
+        on_audio(pcm, words)
+
     try:
         while True:
             tries += 1
@@ -381,7 +414,7 @@ def speak(text, api_key, voice, language="en", speed=1.0, lag="balanced", name=M
                 with PLACES.place(turn):
                     began = time.monotonic()
                     said = _by_tier(text, api_key, voice, language, speed, lag, name, timeout, client, stats, now,
-                                    volume)
+                                    volume, growing if on_audio is not None else None)
                 if stats is not None:
                     stats.update(tries=tries, waited_s=began - asked)
                 return said
@@ -389,7 +422,7 @@ def speak(text, api_key, voice, language="en", speed=1.0, lag="balanced", name=M
                 broke = broke or getattr(error, "unpaid", False)
                 first_refusal = first_refusal or time.monotonic()
                 wait = retry_in(error, tries, time.monotonic() - first_refusal)
-                if wait is None:
+                if wait is None or begun:
                     if broke and isinstance(error, Error):
                         error.credits = True
                     raise
@@ -471,15 +504,18 @@ def _pieces(text, api_key, voice, language, speed, lag, name, stats, volume):
     raise last
 
 
-def _by_tier(text, api_key, voice, language, speed, lag, name, timeout, client, stats, now, volume):
+def _by_tier(text, api_key, voice, language, speed, lag, name, timeout, client, stats, now, volume, on_audio=None):
     """One try on the models of tiers(name): a credit refusal or a fair-use 429 of a free model moves to the
     next. The refusal raised has unpaid set when the paid model wanted credit."""
     last, unpaid = None, False
     for model in tiers(name, now):
         sent = cues.for_model(text, model)
+        if stats is not None:
+            stats.update(model=model, text=sent)
         try:
             said = say(sent, api_key, voice, language, speed, "balanced" if free(model) and lag == "low" else lag,
-                       model, timeout or (FREE_TIMEOUT if free(model) else TIMEOUT), client, stats, volume)
+                       model, timeout or (FREE_TIMEOUT if free(model) else TIMEOUT), client, stats, volume,
+                       **({"on_audio": on_audio} if on_audio is not None and not free(model) else {}))
         except Error as error:
             last = error
             if model == name and error.credits:
@@ -492,8 +528,6 @@ def _by_tier(text, api_key, voice, language, speed, lag, name, timeout, client, 
             raise
         if model == name:
             _paid["refused_until"] = 0.0
-        if stats is not None:
-            stats.update(model=model, text=sent)
         return said
     if last is None:
         raise Error("no fish model to ask")

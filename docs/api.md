@@ -192,7 +192,7 @@ the reply was stored already; a report that comes first waits up to 15 minutes. 
 `{"kind": "voice_place", "section", "id", "place", "aloud"}` event.
 
 `state` is how much of the reply was really played: `all`, `part` (some of it was left to the chat, or no voice
-could say it), `short` (summed up), `cut` (he stopped it) or `none`. The reply keeps it as `meta.aloud`
+could say it), `short` (summed up), `cut` (he stopped it), `shown` (the desk is set to text only, so he read it) or `none`. The reply keeps it as `meta.aloud`
 (`{"state", "at"}`), and `/v1/messages`, `/v1/search` and `/v1/history` give it as `aloud`, null when no desk told. A later
 report never takes back what was heard before, and reading the message aloud lifts it to `all`. Only `all` may be
 called spoken: in `/v1/history` the `spoken` of a reply is true for that alone, and of his own line when he said it.
