@@ -81,9 +81,10 @@ class Line:
 
 def begin(conv, said, persona, message_id=None, place="", line=None):
     """place: the client and device he said it to, as the turn's bracket names them. line: one made already, for a
-    turn his Stop has to find before this."""
+    turn his Stop has to find before this, or one that stands here since its settle (hub/headstart.py)."""
     line = line or Line(conv, said, persona, message_id, place)
-    lines[conv].append(line)
+    if line not in lines[conv]:
+        lines[conv].append(line)
     return line
 
 

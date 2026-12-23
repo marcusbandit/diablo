@@ -152,6 +152,8 @@ class Start:
         self.marks = {}
         self.told_brain = False
         self.showed = False
+        self.entry = None
+        self.said = []
         self.holding = False
         self.taken = self.adopted = False
         self.why = ""
@@ -168,9 +170,21 @@ class Start:
     def pending(self):
         return self.state == "pending"
 
+    @property
+    def running(self):
+        """Whether the model answers the line, or may do so yet. A kept one is then the brain's and nobody else's."""
+        return not self.task.done()
+
+    def alone(self):
+        """Whether no line before it is worked on, which its turn would go into."""
+        return not (self.running or self.showed) or not followup.lines.get(self.line.conv)
+
     def settle(self, state):
+        """A kept line stands among those that are worked on from here on, so whatever he says next finds it."""
         if self.pending:
             self.state, self.settled_at = state, time.time()
+            if state == "kept" and self.called and self.line.conv:
+                self.entry = followup.begin(self.line.conv, self.line.text, self.persona, place=self.line.origin)
             if begun.starts.get(self.key) is self:
                 begun.starts.pop(self.key)
             now = time.monotonic()
@@ -202,6 +216,9 @@ class Start:
         """The turn is over, or there is none: what nobody took over is taken back."""
         self.settle("gone")
         self.over.set()
+        if self.entry is not None:
+            self.entry.stored(None)
+            followup.end(self.entry)
         await asyncio.shield(self.task)
 
     async def release(self):
@@ -334,6 +351,7 @@ class Start:
             if self.gate.repeats(text):
                 return
             self.gate.answer_first()
+        self.said.append(text)
         await self.on_say(text)
 
     async def _stepped(self, label):
@@ -428,13 +446,11 @@ def waiting(client_id, who, text):
 
 
 def stands(start):
-    """Whether the kept turn would go on with what was begun: nothing else may take the line by now, no line before it is worked
-    on, and the same persona answers. What the client already got of the answer would be said beside another one otherwise."""
+    """Whether the kept turn would go on with what was begun: nothing else may take the line by now, and the same persona
+    answers. What the client already got of the answer would be said beside another one otherwise."""
     if start.who_now is not None and start.who_now() != start.persona:
         return False
-    if start.task.done() and not start.showed:
-        return True
-    return not followup.lines.get(start.line.conv) and not (start.holding and awaited(start.line))
+    return not (start.running and start.line.conv and awaited(start.line))
 
 
 async def settle(who, client_id, keep, text=None):
@@ -454,6 +470,7 @@ async def settle(who, client_id, keep, text=None):
         elif text is not None and sentences.key(hearing.fix(text)) != sentences.key(hearing.fix(start.line.text)):
             start.settle("gone")
         else:
-            start.settle("kept" if await asyncio.to_thread(stands, start) else "gone")
+            same = await asyncio.to_thread(stands, start)
+            start.settle("kept" if same and start.alone() else "gone")
         state = start.state
     return "gone" if keep and state == "dropped" else state
