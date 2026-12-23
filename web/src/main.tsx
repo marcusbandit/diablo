@@ -10,6 +10,7 @@ import { applyTheme, readTheme } from "./lib/theme";
 import { tokensCss, type TokenFile } from "./lib/tokens";
 import "./styles/app.css";
 import "./styles/nod-shell.css";
+import "./styles/sidebar.css";
 import "./styles/places.css";
 import "./styles/chat.css";
 import "./styles/blocks.css";

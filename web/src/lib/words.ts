@@ -118,6 +118,16 @@ export const WORDS = {
     next: "Next picture",
     previous: "Previous picture",
   },
+  sidebar: {
+    work: "Workspace",
+    talk: "Talk",
+    setup: "Setup",
+    more: "More",
+    spent: "Spent today",
+    switch: "Grouped sidebar",
+    show: "Show {name}",
+    hide: "Hide {name}",
+  },
   notifications: {
     on: "Notifications on",
     off: "Notifications off",

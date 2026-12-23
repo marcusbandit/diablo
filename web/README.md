@@ -56,6 +56,7 @@ change.
 | `src/lib/desktop.ts` | what the page may ask of the app for Mac, Windows and Linux around it (docs/desktop-app.md) |
 | `src/lib/` | token bootstrap, the hub context and event stream, routes, message merging |
 | `src/views/` | onboarding, the shell and sidebar, a section's chat, Devices |
+| `src/views/sidebar/` | the navigation: `groups.ts` puts each page of the hub's parts in a folding group (a new page gets a line there, a test fails until it has one), `spend.ts` is today's total on the Usage row, `prefs.ts` keeps the open groups and the "Grouped sidebar" switch (Settings, App) on this device. Off, the list is flat as it was |
 | `src/views/palette/` | Ctrl+K and the shortcut list; `sources.ts` holds its groups, one line adds another |
 | `src/views/search/` | search over everything said |
 | `src/views/schedules/` | scheduled work: the list, the form and what became of each run |

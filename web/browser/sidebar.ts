@@ -57,20 +57,84 @@ for (const { name, path } of BROWSERS) {
       await page.waitForFunction((collapsed) => document.querySelector(".shell")!.classList.contains("sidebar-collapsed") === collapsed, {}, collapsed);
     };
 
+    const again = async () => {
+      const here = page.url();
+      await page.goto("about:blank");
+      await page.goto(here, { waitUntil: "domcontentloaded" });
+    };
+
+    const unfold = () =>
+      page.$$eval(".navgroup-head", (heads) => heads.forEach((head) => head.getAttribute("aria-expanded") === "false" && (head as HTMLElement).click()));
+
+    const fresh = async (width: number, height: number) => {
+      await page.close();
+      page = await browser.newPage();
+      page.setDefaultTimeout(10_000);
+      await page.setViewport({ width, height });
+      await page.goto(`${HUB}/app/?token=${TOKEN}`);
+      await page.waitForSelector(".sidefoot .toggle:not(:disabled)");
+      await page.evaluate(() => {
+        for (const key of Object.keys(localStorage)) if (key.startsWith("diablo.sidebar")) localStorage.removeItem(key);
+      });
+      await again();
+      await page.waitForSelector(".sidefoot .toggle:not(:disabled)");
+    };
+
     for (const height of [1000, 700]) {
       test(`collapsed, every entry shows its icon and nothing else, ${height} px high`, async () => {
         await open(true, 1000, height);
         const seen = await look(page);
         expect(seen).toMatchObject({ sideways: 0, out: [], offCentre: [], words: 0, unreachable: [] });
-        expect(seen.foot).toBeGreaterThan(5);
+        expect(seen.foot).toBeGreaterThan(2);
+        expect(seen.entries).toBeGreaterThan(25);
       }, 30_000);
 
       test(`open, every entry has its words and can be reached, ${height} px high`, async () => {
         await open(false, 1000, height);
+        await unfold();
         const seen = await look(page);
         expect(seen).toMatchObject({ sideways: 0, out: [], words: seen.entries, unreachable: [] });
       }, 30_000);
     }
+
+    test("a fresh sidebar shows few entries, and every page is still one click away", async () => {
+      await fresh(1440, 900);
+      await page.waitForSelector(".navgroup-head");
+      const shown = await page.$$eval(".sidebar a, .sidebar button.navgroup-head", (all) => all.filter((el) => el.getBoundingClientRect().width > 0).length);
+      expect(shown).toBeLessThanOrEqual(22);
+      const before = await page.$$eval(".sidebar .nav-link, .sidebar .sidelink", (all) => all.filter((el) => el.getBoundingClientRect().width > 0).length);
+      await unfold();
+      const labels = await page.$$eval(".sidebar a.nav-link, .sidebar a.sidelink", (all) => all.map((el) => el.querySelector(".nav-label")!.textContent!.trim()));
+      expect(await page.$$eval(".sidebar a.nav-link, .sidebar a.sidelink", (all) => all.filter((el) => el.getBoundingClientRect().width > 0).length)).toBeGreaterThan(before);
+      for (const name of ["Approvals", "Tasks", "Memory", "Usage", "Schedules", "Calendars", "Skills", "Connections", "Chat apps", "Browser", "Artifacts", "Calls", "Meetings", "Pictures", "Online", "Group room", "Japanese", "Settings", "Devices", "Character"])
+        expect(labels).toContain(name);
+    }, 30_000);
+
+    test("opening a page opens its group, and the open groups are remembered", async () => {
+      await fresh(1440, 900);
+      await page.waitForSelector(".navgroup-head");
+      await page.evaluate(() => (location.hash = "#/calls"));
+      await page.waitForSelector('.navgroup[data-group="talk"].open');
+      expect(await page.$eval('.nav-link[href$="calls"]', (a) => a.classList.contains("on"))).toBe(true);
+      await again();
+      await page.waitForSelector('.navgroup[data-group="talk"].open');
+      await page.click('.navgroup[data-group="talk"] .navgroup-head');
+      await page.waitForSelector('.navgroup[data-group="talk"]:not(.open)');
+      await page.evaluate(() => (location.hash = "#/s/diablo"));
+      await again();
+      await page.waitForSelector('.navgroup[data-group="work"]');
+      expect(await page.$('.navgroup[data-group="talk"].open')).toBeNull();
+    }, 30_000);
+
+    test("with the grouped sidebar off, every page is in the list as before", async () => {
+      await fresh(1440, 900);
+      await page.evaluate(() => localStorage.setItem("diablo.sidebar.tidy", "off"));
+      await again();
+      await page.waitForSelector('.sidebar a.nav-link[href="#/calls"]');
+      expect(await page.$(".navgroup-head")).toBeNull();
+      const labels = await page.$$eval(".sidebar a.nav-link, .sidebar a.sidelink", (all) => all.map((el) => el.querySelector(".nav-label")!.textContent!.trim()));
+      for (const name of ["Approvals", "Schedules", "Skills", "Calls", "Japanese", "Usage", "Settings", "Devices", "Character"]) expect(labels).toContain(name);
+    }, 30_000);
 
     test("collapsed, a room with something new keeps its icon in line", async () => {
       await open(true, 1000, 700);
@@ -84,6 +148,7 @@ for (const { name, path } of BROWSERS) {
     test("the drawer of a narrow window keeps its words, collapsed before or not", async () => {
       await open(true, 1000, 700);
       await page.setViewport({ width: 400, height: 700 });
+      await unfold();
       const seen = await look(page);
       expect(seen).toMatchObject({ sideways: 0, words: seen.entries });
     }, 30_000);

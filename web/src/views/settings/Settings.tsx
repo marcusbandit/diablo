@@ -5,6 +5,8 @@ import { BrainSettings } from "./BrainSettings";
 import { DesktopSettings } from "./DesktopSettings";
 import { KeySettings } from "./KeySettings";
 import { Card, Failed, Line, Setting, Switch, useSettings } from "./rows";
+import { WORDS } from "../../lib/words";
+import { useTidy } from "../sidebar/prefs";
 import { W } from "./words";
 
 const LINKS: [Route, string][] = [
@@ -14,10 +16,12 @@ const LINKS: [Route, string][] = [
 ];
 
 function AppSettings({ theme, onTheme }: { theme: Theme; onTheme: () => void }) {
+  const [tidy, setTidy] = useTidy();
   return (
     <>
       <Card>
         <Switch label={W.darkMode} on={theme === "dark"} onFlip={onTheme} />
+        <Switch label={WORDS.sidebar.switch} on={tidy} onFlip={() => setTidy(!tidy)} />
         {LINKS.map(([route, label]) => (
           <Line key={label} label={label}>
             <a className="button small" href={routeHash(route)} aria-label={`${W.open} ${label}`}>
