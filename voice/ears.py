@@ -4495,6 +4495,7 @@ def run():
     # gap ends and the old reply plays over the next turn.
     speaker._gap = lambda: 0.0
     LIVE = live = ears_api.Live()
+    chime.install(playback.Output(idle_s=chime.IDLE_S))
     speakers.Hold.recover()
     duck.DUCK.start()
     atexit.register(mouth.close)
@@ -5304,6 +5305,8 @@ def loop(mic, settings, speaker, vad, controller, ears, reload, live, cfg, dicta
         history = (history + [block])[-25:]
         woke = detector.feed(wake.to_int16(block))
         highs = (highs + [detector.last >= detector.threshold])[-25:]
+        if highs[-1] and not woke:
+            chime.ready()
         live.score(detector.last, detector.threshold)
         if controller.playing() or (dictation is not None and dictation.busy()):
             near.drop()

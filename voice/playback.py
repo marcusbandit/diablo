@@ -173,6 +173,11 @@ class Output:
     def held(self):
         return self._held
 
+    @property
+    def ready(self):
+        """Whether the stream is open, so a clip handed over now is heard with the next buffer."""
+        return self._stream is not None
+
     def hold(self):
         """Quiet from the next buffer on, the place kept. False when no stream is open to hold."""
         if self._stream is None:
