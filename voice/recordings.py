@@ -13,6 +13,8 @@ from . import wake
 
 DIR = Path.home() / ".local" / "share" / "diablo" / "turns"
 KEEP = 200
+# Each is called with the audio and the text of a recording that was just kept.
+TOLD = []
 
 
 def keep(audio, text, kind="wake", early=False):
@@ -29,6 +31,8 @@ def keep(audio, text, kind="wake", early=False):
             old.with_suffix(".json").unlink(missing_ok=True)
     except (OSError, ValueError):
         return None
+    for tell in list(TOLD):
+        tell(audio, text)
     return clip
 
 

@@ -85,10 +85,12 @@ def level_db(audio):
 
 class Answer:
     """What a look at the speech so far came to. voice is HIS, OTHER or None when it cannot be told, from what was said
-    between since and upto, spoken_s of it speech, both the score of a stop together with the one just before."""
+    between since and upto, spoken_s of it speech, both the score of a stop together with the one just before. known is
+    whether a word like "stop" sounds as the owner says it, None while nobody knows how that is."""
 
-    def __init__(self, voice=None, score=None, text="", upto=0.0, since=0.0, spoken_s=0.0, both=None):
+    def __init__(self, voice=None, score=None, text="", upto=0.0, since=0.0, spoken_s=0.0, both=None, known=None):
         self.voice, self.score, self.text, self.upto, self.since, self.spoken_s, self.both = voice, score, text, upto, since, spoken_s, both
+        self.known = known
 
 
 class Piece:
@@ -158,10 +160,12 @@ class Threaded:
 class Watch:
     """voice(clip) is how much the speech in clip sounds like the owner, or None. read(clip) is its words, line() what
     he is saying now, away() whether the owner is talking to somebody else, own(clip) whether the clip is only his
-    own voice, which the echo canceller let through."""
+    own voice, which the echo canceller let through, known(text, clip) whether a word alone sounds as the owner says that
+    word, or None when it cannot be told (takes.py)."""
 
-    def __init__(self, vad, voice, read, line=lambda: "", looks=None, away=lambda: False, lately=None, own=lambda clip: False):
-        self.vad, self.voice, self.read, self.line, self.away, self.own = vad, voice, read, line, away, own
+    def __init__(self, vad, voice, read, line=lambda: "", looks=None, away=lambda: False, lately=None, own=lambda clip: False,
+                 known=lambda text, clip: None):
+        self.vad, self.voice, self.read, self.line, self.away, self.own, self.known = vad, voice, read, line, away, own, known
         self.looks = looks or Threaded()
         self.lately = {} if lately is None else lately
         self.wary = None
@@ -348,10 +352,20 @@ class Watch:
             score, spoken_s = self._score(heard), sum(piece.spoken_s for piece in heard)
             voice = whose(score, spoken_s, sure=self.wary)
         both = self._score([before, *heard]) if before is not None and voice is None else None
-        return Answer(voice, score, self.read(clip) if voice != OTHER else "", at, at - len(clip) / RATE, spoken_s, both)
+        text = self.read(clip) if voice != OTHER else ""
+        known = self._known(text, heard, before) if voice is None and only_stop(text) else None
+        return Answer(voice, score, text, at, at - len(clip) / RATE, spoken_s, both, known)
 
     def _score(self, heard):
-        return self.voice(np.concatenate([piece.voiced for piece in heard])[-int(VOICE_S * RATE):])
+        return self.voice(self._voiced(heard))
+
+    def _voiced(self, heard):
+        return np.concatenate([piece.voiced for piece in heard])[-int(VOICE_S * RATE):]
+
+    def _known(self, text, heard, before):
+        """Whether the word sounds as he says it, by itself or together with the one just before."""
+        said = [self.known(text, self._voiced(each)) for each in ([heard] if before is None else [heard, [before, *heard]])]
+        return None if None in said else any(said)
 
     def _like_him(self, piece):
         score = self.voice(piece.voiced)
@@ -373,10 +387,11 @@ class Watch:
 
     def _stops(self, answer):
         """CUT for a word like "stop" with nothing before or after it, which is too short to be sure whose it is: it takes
-        less of a voice than anything else he says, and one said again is judged together with the first."""
+        less of a voice than anything else he says, and one said again is judged together with the first. Once it is known
+        how the owner says that word, that decides instead."""
         if self.wary or not self._bare(answer) or self.quiet * STEP_S < PAUSE_S or self.spoken > self.covered:
             return None
-        if max(answer.score, answer.both or 0.0) < STOP_BAR:
+        if not (max(answer.score, answer.both or 0.0) >= STOP_BAR if answer.known is None else answer.known):
             return None
         self.why = words.STOP
         return CUT
@@ -443,6 +458,8 @@ def _score():
 def watch(cfg, read, line=lambda: "", away=lambda: False, own=lambda clip: False):
     """The watch on one reply, or None before the owner's print is made. It hears nothing until away() has said that
     the owner is not talking to somebody else, which is asked on a thread since it may take a moment."""
+    from . import takes
+
     score = _score()
     if score is None:
         return None
@@ -450,7 +467,7 @@ def watch(cfg, read, line=lambda: "", away=lambda: False, own=lambda clip: False
         from ...vad import SileroVAD
 
         _kept["vad"] = SileroVAD(cfg["silero_path"])
-    made = Watch(_kept["vad"], score, read, line=line, away=away, lately=_LATELY, own=own)
+    made = Watch(_kept["vad"], score, read, line=line, away=away, lately=_LATELY, own=own, known=takes.known)
     made.off = True
 
     def ask():

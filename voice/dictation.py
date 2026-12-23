@@ -45,7 +45,8 @@ OWN_VOICE = 0.70
 HELD_EVERY = 5
 
 
-def _start(path):
+def began(path):
+    """When the recording was made, by its name, or None."""
     try:
         return datetime.strptime(path.stem, "%Y%m%d-%H%M%S").timestamp()
     except ValueError:
@@ -54,7 +55,7 @@ def _start(path):
 
 def transcripts(files):
     """Clip name to its text, by time: a clip owns the lines written before the next began."""
-    starts = [(_start(p), p.name) for p in files]
+    starts = [(began(p), p.name) for p in files]
     starts = sorted((s, n) for s, n in starts if s is not None)
     texts = {n: [] for _, n in starts}
     try:

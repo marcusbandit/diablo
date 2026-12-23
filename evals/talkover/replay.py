@@ -7,6 +7,7 @@ import numpy as np
 
 from voice import playback
 from voice.modules.talkover import talkover
+from voice.modules.talkover.voice import MODELS
 
 from .room import BLOCK, RATE, STEP, MicPath
 
@@ -41,15 +42,20 @@ class NoGate:
 class Looks:
     """The looks of a watch, each due after as long as it took on the desk box: the work is done at once, and the
     answer handed over late. delay(read) is how long, by whether the words were read or only the voice was heard, and each
-    time a voice was heard after the first takes VOICE_S more."""
+    time a voice was heard after the first takes VOICE_S more. voice.known, when there is one, is how a word alone is told."""
 
     def __init__(self, delay, read, voice):
         self.delay, self._read, self._voice, self.answer, self.due = delay, read, voice, None, 0.0
+        self._known = getattr(voice, "known", lambda text, clip: None)
         self.count = self.reads = self.heard = 0
 
     def voice(self, clip):
         self.heard += 1
         return self._voice(clip)
+
+    def known(self, text, clip):
+        self.heard += len(MODELS)
+        return self._known(text, clip)
 
     def read(self, clip):
         self.reads += 1
@@ -155,7 +161,8 @@ def play(replies, near, vad, voice, read, ir, delay, seconds=None, media=None, m
             watch = over = None
         if talking and watch is None:
             looks.take(float("inf"))
-            watch, since, watches = make(vad, looks.voice, looks.read, line=player.line, looks=looks, lately={"others": stamp} if wary else {}, own=path.echo.own), stamp, watches + 1
+            watch = make(vad, looks.voice, looks.read, line=player.line, looks=looks, lately={"others": stamp} if wary else {}, own=path.echo.own, known=looks.known)
+            since, watches = stamp, watches + 1
         if watch is None:
             continue
         usable = cleaned or not gated

@@ -7,7 +7,8 @@ Everybody is a computer voice (voices.py) and the reply plays through the ears' 
 canceller and the noise filter, into the same watch the ears use. Every reply is met off its guard, as after a quiet minute,
 which is when a wrong stop is likeliest. A stop later than run.LATE_S is told as late and counts as missed. --sounds takes a folder with a folder of recordings per kind of sound (coughing, typing,
 music, ...), which are played in the room and through the speakers in turn. --kept lets the owner's kept dictations do the
-talking, those the print is never made from, against the owner's own print. The ears keep only those that sounded like the
+talking, those the print is never made from, against the owner's own print. A word alone is told without the takes of how
+the owner says it, which only a box where he has said it a few times has. The ears keep only those that sounded like the
 owner at the time. No bare stop is among them, so every word that stands alone in them is taken for one: whose voice it is
 is what a short word makes hard, and that it reads as "stop" is given. A clip nobody can read a word in is left out. It runs
 on the box that keeps them, and only numbers come out. The computer voices are few and say few things, so ten hours of them are the same few minutes over and over:
@@ -168,26 +169,32 @@ def main(argv=None):
     args = parser.parse_args(argv)
     from voice import ears, stt
     from voice.config import load_config
-    from voice.modules.talkover import voice
+    from voice.modules.talkover import takes as said, voice
     from voice.vad import SileroVAD
 
     cfg, rng = load_config(), np.random.default_rng(args.seed)
     vad, listen = SileroVAD(cfg["silero_path"]), SileroVAD(cfg["silero_path"])
-    if not voice.MODEL.exists():
-        sys.exit("the voice model is missing: run deploy/talkover-install.sh")
+    if not all(voice.model(name).exists() for name in voice.MODELS):
+        sys.exit("a voice model is missing: run deploy/talkover-install.sh")
     if args.kept:
-        mine = voice.his()
+        prints = [voice.his(name) for name in voice.MODELS]
         talks, backs = his_clips(rng, 40), []
         stops = [word for clip in talks for word in alone(listen, clip)]
     else:
-        mine = voice.mean([voice.embed(voices.say(line, voices.OWNER)["audio"]) for line in voices.LEARNED])
+        prints = [voice.mean([voice.embed(voices.say(line, voices.OWNER)["audio"], name) for line in voices.LEARNED]) for name in voice.MODELS]
         talks, stops, backs = ([voices.say(line, voices.OWNER)["audio"] for line in lines] for lines in (voices.SAYS, voices.STOPS, voices.BACKS))
-    if mine is None:
+    if any(each is None for each in prints):
         sys.exit("there is no print of the owner's voice yet: run deploy/talkover-install.sh")
 
     def score(clip):
         found = voice.embed(clip)
-        return None if found is None else float(mine @ found)
+        return None if found is None else float(prints[0] @ found)
+
+    def known(text, clip):
+        found = said.print_of(clip)
+        return None if found is None else said.is_his(found, against)
+
+    against, score.known = said.against(np.concatenate(prints)), known
 
     def read(clip):
         text = ears.transcribe(clip, cfg)

@@ -51,6 +51,7 @@ from .platform import standing
 
 clap, livedesk, nearmiss = modules.Later("modules.live.clap"), modules.Later("modules.live.livedesk"), modules.Later("modules.nearmiss.nearmiss")
 talkover = modules.Later("modules.talkover.talkover")
+teach = modules.Later("modules.talkover.teach")
 
 # Either name as Whisper spells it: Diablo's spellings, and Milim's (Melim, Mellim, Milym...).
 SAID_NAME = re.compile(f"(?:{DIABLO_SAID.pattern})|(?:{personas.SAID[personas.MILIM].pattern})", re.I)
@@ -4630,6 +4631,8 @@ def run():
             if not retrain:
                 set_state("training")
             own = Speaker(cfg, _Quiet(), gap=lambda: 0.3, turn=speaker._turn)
+            if word == ears_api.STOPS:
+                return teach.Teach(cfg, mic, settings, live=live, tap=ears["tap"], speaker=own).start()
             own.persona = wake.word_of(word).name
             return Session(cfg, mic, settings, live=live, tap=ears["tap"], fresh=fresh, retrain=retrain,
                            speaker=own, quiet=quiet, word=word).start()

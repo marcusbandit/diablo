@@ -20,6 +20,7 @@
     POST /v1/ears/review             {"action", "id"} one step through the near misses, sounds that came
                                      close to a name and woke nobody (voice/modules/nearmiss/nearmiss.py): next, yes,
                                      no, skip, again, stop or status; yes, no and skip name the clip
+    POST /v1/ears/stops/forget       drops every take of how he says "stop" and "no" (voice/modules/talkover/takes.py)
     POST /v1/ears/duck               {"on", "level"} the setting for turning other sound down
                                      while he talks; {"keep_up": bool} keeps it up for this
                                      conversation (voice/duck.py)
@@ -67,6 +68,9 @@ CLIPS_KEPT = WAKES_KEPT * 2
 _ID_RE = re.compile(r"^[0-9]{10,16}$")
 # The dictation check plays this much of his talk before and after the wake.
 TALK_BEFORE_S, TALK_AFTER_S = 3.2, 0.8
+# The word to train for the step that learns how he says "stop" and "no", which is no name of anybody's.
+STOPS = "stops"
+takes = modules.Later("modules.talkover.takes")
 
 
 def keep_clip(audio, at=None):
@@ -236,6 +240,8 @@ class Controller:
             "wakes": live["wakes"],
             # Every name he wakes on, Diablo and Milim, each with its own model and takes.
             "words": words,
+            # How often he has been heard to say "stop" and "no", None while talking over him is not set up here.
+            "stops": takes.summary() if modules.on("talkover") else None,
             "session": self.session_snapshot(),
             "duck": duck.DUCK.status(),
         }
@@ -257,8 +263,12 @@ class Controller:
                     return 409, {"error": "He is still learning from the last recording."}
                 return 409, {"error": "A setup is already running."}
             word = str(body.get("word") or "diablo").strip().lower()
-            if word not in wake.WORDS:
+            if word not in (*wake.WORDS, STOPS) or word == STOPS and not modules.on("talkover"):
                 return 400, {"error": f"No name {word!r} to learn."}
+            if word == STOPS and not takes.ready():
+                return 400, {"error": "He does not know your voice yet. Dictate a little first."}
+            if word == STOPS:
+                body = {}
             if body.get("retrain") and ears_samples_short(word):
                 return 400, {"error": "Not enough saved takes to learn from yet. Record them first."}
             asked = {"fresh": bool(body.get("fresh")), "retrain": bool(body.get("retrain")), "word": word}
@@ -320,6 +330,13 @@ class Controller:
                 log.info("learning %s from the wakes saved since %s", word, wake.meta(word).get("trained_at"))
                 return True
             return False
+
+    @staticmethod
+    def forget_stops():
+        if not modules.on("talkover"):
+            return 404, {"error": "not found"}
+        takes.forget()
+        return 200, {"ok": True}
 
     def stop(self):
         with self.lock:
@@ -635,6 +652,8 @@ def handler_for(controller):
                     return self._send(*controller.live_mute(body))
                 if path == "/v1/ears/live/mode":
                     return self._send(*controller.live_mode(body))
+                if path == "/v1/ears/stops/forget":
+                    return self._send(*controller.forget_stops())
                 if path == "/v1/ears/play":
                     return self._send(*controller.play(body))
                 if path == "/v1/ears/clips/delete":

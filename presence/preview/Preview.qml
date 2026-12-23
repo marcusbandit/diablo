@@ -241,6 +241,8 @@ Window {
         "panel-voice": { mood: "asleep", panel: { view: "settings", page: "voice", short: true } },
         "panel-voice-recordings": { mood: "asleep", screen: [2000, 1250], panel: { view: "settings", page: "voice" } },
         "panel-voice-training": { mood: "asleep", screen: [2000, 1250], panel: { view: "settings", page: "voice", keys: [Qt.Key_PageDown] } },
+        "panel-voice-stops": { mood: "asleep", screen: [2000, 1250], panel: { view: "settings", page: "voice", keys: [Qt.Key_End] } },
+        "panel-teaching": { mood: "listening", panel: { view: "settings", page: "voice" } },
         "panel-voice-waiting": { mood: "speaking", panel: { view: "settings", page: "voice", short: true } },
         "panel-training": { mood: "listening", panel: { view: "settings", page: "voice" } },
         "panel-learning": { mood: "listening", panel: { view: "settings", page: "voice" } },
