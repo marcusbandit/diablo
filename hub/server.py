@@ -22,7 +22,7 @@ from . import answering as answering_mod
 from . import replies
 from . import deviceask, pairask
 from . import talk
-from . import agent, answerwindow, approval, brains, busy, character, claudeauth, closing, components, cutoffs, db, deskcan, devices, duty, events, feelings, files, flights, furigana, grams, headstart, hearing, hisline, intro, jev, llm, load, lockguard, loops, memory, modules, needs, outside, permissions, personas, questions, readmarks, releases, revision, sections, selfrestart, sentences, standing, stt, sumup, tasks, threads, tts, usage, voicetimes
+from . import agent, answerwindow, approval, brains, busy, character, claudeauth, closing, components, cutoffs, db, deskcan, devices, duty, events, feelings, files, flights, furigana, grams, headstart, hearing, hisline, intro, jev, lighter, llm, load, lockguard, loops, memory, modules, needs, outside, permissions, personas, questions, readmarks, releases, revision, sections, selfrestart, sentences, standing, stt, sumup, tasks, threads, tts, usage, voicetimes
 from . import backup, cues, fleet, transcripts
 from . import notices
 from . import owner
@@ -57,6 +57,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(lighter.Lighter)
 app.include_router(brainroutes.router)
 app.include_router(toolroutes.router)
 app.include_router(settingsroutes.router)

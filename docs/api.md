@@ -61,6 +61,14 @@ A watch pairs with no typing, by one of two paths:
   Telegram does not get these questions; the phone, web and desktop apps do. A standby hub
   refuses the ask with 503, as it does `POST /v1/pair`, so a watch pairs only with the main hub.
 
+## Less on the wire
+
+Every JSON answer and the files of `/app` come gzipped to a client that says `Accept-Encoding: gzip` (hub/lighter.py). A
+JSON answer to a GET also carries an `ETag`. Sent back in `If-None-Match` it gets an empty 304 for as long as the answer
+is the same, so a client that reads the same lists every minute keeps the tag and its last answer beside each other. A client
+that sends neither header gets what it always got. Streams (`/v1/events`, the lines of `/v1/chat`, pictures, sound)
+are never held back or squeezed.
+
 ## Health
 
 `GET /v1/health` needs no token, may be read by a page of any origin and answers `{"ok", "role", "stt", "revision"}`. `revision` is the short commit in hub/REVISION, and, where `stt` names the speech to
