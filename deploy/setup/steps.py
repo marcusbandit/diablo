@@ -991,6 +991,14 @@ def camera(ctx):
             ui.ok(t("camera.vision_ok"))
         else:
             problems.append(t("camera.vision_failed"))
+        if ran.ok and offers(ctx, "guard") and ui.confirm("camera.guard", t("camera.guard"), False):
+            ask_prefix(ctx, "DIABLO_GUARD_", skip={"DIABLO_GUARD_URL"})
+            ctx.save_env()
+            ran = system.run([ctx.paths.repo / "deploy" / "room-guard-install.sh"], cwd=ctx.paths.repo, timeout=600)
+            if ran.ok:
+                ui.ok(t("camera.guard_ok"))
+            else:
+                problems.append(t("camera.guard_failed"))
     if ctx.plays("hub") or ui.confirm("camera.url", t("camera.url_ask"), False):
         ctx.ask_key("DIABLO_CAMERA_URL", describe=True)
         ctx.save_env()

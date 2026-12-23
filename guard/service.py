@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from camera.server import allowed, tailscale_ip
-from guard import desk, watch
+from guard import screen, watch
 
 log = logging.getLogger("diablo.guard")
 
@@ -205,29 +205,29 @@ class Guard:
     def answer(self, visit):
         """Locks, checks, tries again, tells him once, and keeps at a screen that would not lock."""
         at = time.time()
-        state, was = desk.SILENT, False
+        state, was = screen.SILENT, False
         for _ in range(TRIES):
             state, was = self.desk.lock()
-            if state == desk.LOCKED:
+            if state == screen.LOCKED:
                 break
         took = time.time() - at
         log.info("the screen is %s after %.1f s", state, took)
         with self.lock:
             self.last = {"at": round(at), "lock": state, "was_locked": was, "took_s": round(took, 2), "told": False}
         self.keep()
-        said = "was" if state == desk.LOCKED and was else state
+        said = "was" if state == screen.LOCKED and was else state
         threading.Thread(target=self.tell, args=(SAYS[said], f"room-guard-{int(at * 1000)}", True), daemon=True).start()
-        while state != desk.LOCKED and self.here(visit):
+        while state != screen.LOCKED and self.here(visit):
             self.sleep(RETRY_S)
             state, _ = self.desk.lock()
-            if state == desk.LOCKED:
+            if state == screen.LOCKED:
                 log.info("the screen locked on a later try")
                 with self.lock:
                     self.last["lock"] = state
                 self.keep()
-        while state == desk.LOCKED and self.here(visit):
+        while state == screen.LOCKED and self.here(visit):
             self.sleep(UNLOCK_S)
-            if self.desk.look() == desk.OPEN:
+            if self.desk.look() == screen.OPEN:
                 with self.lock:
                     stood_down = self.here(visit) and self.watch.unlocked()
                 if stood_down:
@@ -373,7 +373,7 @@ def main():
         raise SystemExit("no desktop to lock: set DIABLO_GUARD_DESK, or give a box the desktop role in DIABLO_FLEET")
     if not settings.hubs or not settings.token:
         log.warning("no hub address or token: the screen still locks, but nobody is told")
-    guard = Guard(settings, Hub(settings.hubs, settings.token), desk.Desk(settings.desk))
+    guard = Guard(settings, Hub(settings.hubs, settings.token), screen.Desk(settings.desk))
     server = ThreadingHTTPServer((bind, settings.port), handler_for(guard))
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()

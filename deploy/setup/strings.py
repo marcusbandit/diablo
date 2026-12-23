@@ -334,6 +334,9 @@ TEXT = {
     "camera.vision": "Also run pose and object detection on this machine?",
     "camera.vision_ok": "Vision service is running.",
     "camera.vision_failed": "vision service failed to start",
+    "camera.guard": "Lock the desktop when somebody comes into the room while you are out?",
+    "camera.guard_ok": "Room guard is running.",
+    "camera.guard_failed": "room guard failed to start",
     "camera.url_ask": "Configure the camera URL on the hub?",
 
     "t3.title": "T3 Code",

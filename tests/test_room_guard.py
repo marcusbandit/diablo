@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from guard import __main__ as command
-from guard import desk, service, watch
+from guard import screen, service, watch
 from hub import athome, parts
 from hub.parts.camera import guard as tool
 
@@ -131,7 +131,7 @@ class FakeDesk:
 
     def look(self):
         self.calls.append("look")
-        return self.looks.pop(0) if self.looks else desk.LOCKED
+        return self.looks.pop(0) if self.looks else screen.LOCKED
 
 
 class FakeHub:
@@ -155,7 +155,7 @@ class TestGuard(unittest.TestCase):
         self.clock = Clock()
 
     def guard(self, *answers, where="away", fails=0, looks=()):
-        box = FakeDesk(*(answers or [(desk.LOCKED, False)]), looks=looks)
+        box = FakeDesk(*(answers or [(screen.LOCKED, False)]), looks=looks)
         settings = service.Settings({"HOME": str(self.path.parent), "DIABLO_GUARD_STATE": str(self.path),
                                      "DIABLO_GUARD_DESK": "deskbox", "DIABLO_GUARD_IGNORE": WINDOW})
         guard = service.Guard(settings, FakeHub(box, fails), box, clock=self.clock, sleep=lambda s: time.sleep(0.001))
@@ -192,14 +192,14 @@ class TestGuard(unittest.TestCase):
         self.assertEqual(guard.desk.calls, [])
 
     def test_a_screen_that_will_not_lock_is_tried_again_and_told(self):
-        guard = self.guard((desk.OPEN, False), (desk.OPEN, False), (desk.OPEN, False), (desk.OPEN, False), (desk.LOCKED, False))
+        guard = self.guard((screen.OPEN, False), (screen.OPEN, False), (screen.OPEN, False), (screen.OPEN, False), (screen.LOCKED, False))
         self.see(guard, IN_ROOM)
-        self.until(lambda: guard.last and guard.last["lock"] == desk.LOCKED and guard.last["told"])
+        self.until(lambda: guard.last and guard.last["lock"] == screen.LOCKED and guard.last["told"])
         self.assertEqual([text for text, _ in guard.hub.said], [service.SAYS["open"]])
         self.assertEqual(guard.desk.calls.count("lock"), 5)
 
     def test_a_silent_desktop_and_one_locked_already_are_said_so(self):
-        for answer, key in (((desk.SILENT, False), "silent"), ((desk.LOCKED, True), "was")):
+        for answer, key in (((screen.SILENT, False), "silent"), ((screen.LOCKED, True), "was")):
             with self.subTest(key=key):
                 guard = self.guard(answer)
                 self.see(guard, IN_ROOM)
@@ -277,7 +277,7 @@ class TestGuard(unittest.TestCase):
         self.assertFalse(guard.watch.armed)
 
     def test_an_unlock_during_the_entry_stands_it_down(self):
-        guard = self.guard(where="unknown", looks=[desk.LOCKED, desk.SILENT, desk.OPEN])
+        guard = self.guard(where="unknown", looks=[screen.LOCKED, screen.SILENT, screen.OPEN])
         guard.watch.armed = True
         self.see(guard, IN_ROOM)
         self.until(lambda: not guard.watch.armed)
@@ -313,15 +313,15 @@ class TestDesk(unittest.TestCase):
                 raise error
             return subprocess.CompletedProcess(args, code, stdout=out, stderr="")
 
-        return getattr(desk.Desk("deskbox", run), method)(), seen
+        return getattr(screen.Desk("deskbox", run), method)(), seen
 
     def test_what_the_desktop_answers(self):
-        self.assertEqual(self.ask("lock", "locked\n")[0], (desk.LOCKED, False))
-        self.assertEqual(self.ask("lock", "was\nlocked\n")[0], (desk.LOCKED, True))
-        self.assertEqual(self.ask("lock", "open\n")[0], (desk.OPEN, False))
-        self.assertEqual(self.ask("lock", "", 255)[0], (desk.SILENT, False))
-        self.assertEqual(self.ask("lock", error=subprocess.TimeoutExpired("ssh", 10))[0], (desk.SILENT, False))
-        self.assertEqual(self.ask("look", "open\n")[0], desk.OPEN)
+        self.assertEqual(self.ask("lock", "locked\n")[0], (screen.LOCKED, False))
+        self.assertEqual(self.ask("lock", "was\nlocked\n")[0], (screen.LOCKED, True))
+        self.assertEqual(self.ask("lock", "open\n")[0], (screen.OPEN, False))
+        self.assertEqual(self.ask("lock", "", 255)[0], (screen.SILENT, False))
+        self.assertEqual(self.ask("lock", error=subprocess.TimeoutExpired("ssh", 10))[0], (screen.SILENT, False))
+        self.assertEqual(self.ask("look", "open\n")[0], screen.OPEN)
 
     def box(self, script, hint_after_lock):
         """Runs a script for real against a loginctl and a hyprctl of its own."""
@@ -343,9 +343,9 @@ esac
         return done.stdout.split(), asked
 
     def test_locks_the_session_at_the_seat_and_checks_it(self):
-        self.assertEqual(self.box(desk.LOCK, "yes"), (["locked"], ["2"]))
-        self.assertEqual(self.box(desk.LOCK, "no"), (["open"], ["2"]))
-        self.assertEqual(self.box(desk.LOOK, "yes"), (["open"], []))
+        self.assertEqual(self.box(screen.LOCK, "yes"), (["locked"], ["2"]))
+        self.assertEqual(self.box(screen.LOCK, "no"), (["open"], ["2"]))
+        self.assertEqual(self.box(screen.LOOK, "yes"), (["open"], []))
 
     def test_nothing_in_it_can_unlock(self):
         for path in (ROOT / "guard").glob("*.py"):

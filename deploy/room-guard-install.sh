@@ -9,7 +9,7 @@ zsh="$HOME/.local/share/zsh/site-functions"
 bash="$HOME/.local/share/bash-completion/completions"
 
 mkdir -p "$dest/guard" "$dest/camera" "$HOME/.local/bin" "$zsh" "$bash"
-cp "$repo"/guard/*.py "$dest/guard/"
+cp "$repo/guard/__init__.py" "$repo/guard/__main__.py" "$repo/guard/screen.py" "$repo/guard/service.py" "$repo/guard/watch.py" "$dest/guard/"
 cp "$repo/camera/__init__.py" "$repo/camera/server.py" "$dest/camera/"
 install -m 755 "$repo/deploy/diablo-guard" "$HOME/.local/bin/diablo-guard"
 cp "$repo/guard/completions/_diablo-guard" "$zsh/_diablo-guard"
