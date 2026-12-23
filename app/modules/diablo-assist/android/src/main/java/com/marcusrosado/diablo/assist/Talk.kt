@@ -91,7 +91,8 @@ object Talk {
   private var shot: Picture? = null
   /** The screen goes with the first line of a session only; later lines are about the talk. */
   @Volatile private var screenSent = false
-  @Volatile private var turn = 0
+  private val turns = Turns(::silence)
+  private val turn get() = turns.now
 
   /** True while the line being heard is dictation for the app's field. */
   @Volatile var dictating = false
@@ -146,9 +147,9 @@ object Talk {
 
   /** One line of his and the reply to it as it comes. Main thread only. */
   private class Telling(val mine: Int, val line: HubLink.Line, val wire: Wire, val points: Points?) {
+    val answer = Told()
+    /** The reply as the card shows it. */
     var text = ""
-    /** A sentence of the answer itself came, not only the opening one that buys time. */
-    var real = false
     var over = false
     /** He stopped it: it goes on in writing only. */
     var stopped = false
@@ -156,14 +157,12 @@ object Talk {
     var silent = false
     var asks = false
     var voice: Voice? = null
-    val said = HashSet<String>()
-    /** What was said before the hub had to be asked for the answer again. */
-    var before: Set<String> = emptySet()
     var hub: JSONObject? = null
     var told = false
   }
 
   private var telling: Telling? = null
+  private val shots = Shots()
   private var trouble: Voice? = null
   /** The client ids of lines whose answer has not come whole yet. */
   private val open = ConcurrentHashMap.newKeySet<String>()
@@ -191,6 +190,7 @@ object Talk {
     screen = null
     shot = null
     screenSent = false
+    shots.fresh()
     // A question he is still waiting on stays: the session may open again just to hear the answer.
     if (!busy && !now.asks) set(Now(Phase.RESTING, "", ""))
   }
@@ -199,18 +199,20 @@ object Talk {
     screen = read.with(shot)
   }
 
-  /** The screenshot, once it is small enough to go. It goes at once, so his line does not have to carry it. */
+  /** The screenshot, once it is small enough to go. It goes as he begins to speak, so his line does not have to carry it. */
   fun shot(context: Context, picture: Picture) {
     shot = picture
     screen = screen?.with(picture) ?: ScreenRead(emptyList(), picture)
-    if (!screenSent) voice.execute {
-      try {
-        val wire = HubLink.wire(context)
-        HubLink.warm(wire)
-        wire.near?.let { near -> picture.send(near) { data, type -> HubLink.picture(wire, near, data, type) } }
-      } catch (_: Exception) {
-        // It goes along with his line then.
-      }
+    shots.take(picture)?.let { carry(context, it) }
+  }
+
+  private fun carry(context: Context, picture: Picture) = voice.execute {
+    try {
+      val wire = HubLink.wire(context)
+      HubLink.warm(wire)
+      wire.near?.let { near -> picture.send(near) { data, type -> HubLink.picture(wire, near, data, type) } }
+    } catch (_: Exception) {
+      // It goes along with his line then.
     }
   }
 
@@ -247,7 +249,7 @@ object Talk {
     // Listening for the answer to his question keeps the question on screen.
     asked = if (now.asks && now.reply.isNotEmpty() && now.phase != Phase.THINKING) now.reply else ""
     // Talking over a reply still being worked out replaces that line.
-    if (now.phase == Phase.THINKING || telling?.over == false) turn++
+    if (now.phase == Phase.THINKING || telling?.over == false) turns.next()
     micLevel = 0f
     freshWords(context.applicationContext)
     Route.attach(context)
@@ -269,7 +271,7 @@ object Talk {
     }
     stopHearing()
     stopSpeaking()
-    if (telling?.over == false) turn++
+    if (telling?.over == false) turns.next()
     dictation++
     dictating = true
     patience = patient
@@ -638,17 +640,12 @@ object Talk {
   /** He is done and the line that went ahead is the one he said: the hub goes on with it. Null when it has to go again. Blocks. */
   private fun counts(wire: Wire, sent: Hearing.Sent, text: String, endedAt: Long): Hearing.Sent? {
     val line = sent.line.copy(text = text)
-    val kept = try {
-      HubLink.settle(wire, sent.base, line, keep = true, endedAgoMs = System.currentTimeMillis() - endedAt)
-    } catch (_: Exception) {
-      // Nobody knows whether the hub heard: the same line goes again, and it runs that once.
-      sent.grip.cancel()
-      return Hearing.Sent(line, sent.base, sent.grip, null, System.currentTimeMillis())
-    }
-    Log.i(TAG, "a line sent ahead was ${if (kept) "kept" else "gone"}")
-    if (kept) return Hearing.Sent(line, sent.base, sent.grip, sent.answer, sent.at)
+    val kept = HubLink.kept(wire, sent.base, line, endedAt)
+    Log.i(TAG, "a line sent ahead: ${kept.name.lowercase()}")
+    if (kept == HubLink.Kept.YES) return Hearing.Sent(line, sent.base, sent.grip, sent.answer, sent.at)
     sent.grip.cancel()
-    return null
+    // Nobody knows whether the hub went on: the same line goes again under its id, and it runs that once.
+    return if (kept == HubLink.Kept.UNSURE) Hearing.Sent(line, sent.base, sent.grip, null, System.currentTimeMillis()) else null
   }
 
   /** In practice the hub gets a moment to come back before the phone's own words stand in: they may be tidier than what he said. */
@@ -723,6 +720,7 @@ object Talk {
     else Endpoint(chimeMs = Chime.LISTEN_MS.toInt())
     val early = hearing.early
     var wordsBefore = 0
+    var begun = false
     var why = "stopped"
     var peak = 0
     rec.startRecording()
@@ -751,14 +749,16 @@ object Talk {
         val step = end.frame(
           rms,
           n * 1000 / RATE,
-          // Once the hub has read it all, a recognizer that only catches up says nothing new. A word well after the
-          // last loud frame is him, speaking softly.
-          newWords = count > wordsBefore && (early.holds(end.stretch) == null || end.sinceLoud >= Endpoint.LATE_WORD_MS),
+          newWords = hearing.news(end, count, wordsBefore),
           anyWords = count > 0,
           trailingFiller = filler,
           needed = hearing.ends(end, filler),
         )
         hearing.push(end.spoke, end.quiet)
+        if (end.spoke && !begun && !dictating) {
+          begun = true
+          shots.spoke()?.let { carry(context, it) }
+        }
         if (step == Endpoint.Step.GO) {
           val pause = if (answering == null && end.voiced > EarlyRead.LONG_MS) EarlyRead.LONG_PAUSE_MS else EarlyRead.PAUSE_MS
           if (early.due(end.spoke, end.quiet, end.stretch, count, pause)) readEarly(context, answering, hearing, end.stretch, me) { wav(synchronized(feeding) { pcm.toByteArray() }) }
@@ -816,10 +816,11 @@ object Talk {
     stopHearing()
     stopSpeaking()
     val app = context.applicationContext
-    val mine = ++turn
+    val mine = turns.next()
     asked = ""
     val withScreen = if (screenSent) null else screen
     screenSent = true
+    shots.sent()
     val way = try {
       wire ?: HubLink.wire(app)
     } catch (e: Exception) {
@@ -853,7 +854,7 @@ object Talk {
     }
     try {
       val reply = patiently(t.mine, t.line.created + LINE_PATIENCE_MS) {
-        if (tries++ > 0) main.post { t.before = t.said.toSet() }
+        if (tries++ > 0) main.post { t.answer.again() }
         val first = ahead
         ahead = null
         if (first != null) first.follow(on) else HubLink.follow(t.wire, t.line, screen, on = on)
@@ -881,20 +882,17 @@ object Talk {
   private fun told(app: Context, t: Telling, line: JSONObject) {
     if (t.mine != turn || t.over) return
     line.optString("persona").ifBlank { null }?.let { persona = it }
-    val text = line.optString("say").trim()
-    val key = Thought.key(text)
-    if (key.isEmpty() || key in t.before) return
-    t.said.add(key)
+    val whole = line.optString("say").trim()
+    val text = t.answer.take(whole, opening = line.optBoolean("intro"))
+    if (text.isEmpty()) return
     t.points?.mark("first_sentence")
-    val opening = line.optBoolean("intro")
-    t.text = if (opening) t.text.ifEmpty { text } else if (t.real) t.text + " " + text else text
-    if (!opening) t.real = true
+    t.text = t.answer.text
     if (t.stopped) {
       if (now.phase == Phase.RESTING) set(now.copy(reply = t.text))
       return
     }
     set(Now(Phase.SPEAKING, now.heard, t.text))
-    speak(app, t, Lines.Piece(Spoken.plain(text), line.optString("expressive")))
+    speak(app, t, Lines.Piece(Spoken.plain(text), if (text == whole) line.optString("expressive") else ""))
   }
 
   private fun speak(app: Context, t: Telling, piece: Lines.Piece) {
@@ -917,12 +915,7 @@ object Talk {
       if (now.phase == Phase.RESTING) set(now.copy(reply = t.text, asks = t.asks))
       return
     }
-    val (rest, cued) = when {
-      t.text.isEmpty() -> "" to ""
-      !t.real -> t.text to reply.expressive
-      reply.rest != null -> reply.rest to reply.restExpressive
-      else -> Spoken.unsaid(t.text, t.said) to ""
-    }
+    val (rest, cued) = t.answer.rest(reply, t.text)
     val words = Spoken.upTo(Spoken.plain(rest), SPOKEN_MAX)
     if (t.text.isNotEmpty()) set(Now(Phase.SPEAKING, now.heard, t.text, t.asks))
     Spoken.pieces(words).forEach { speak(app, t, Lines.Piece(it, if (reply.id == null) cued else "", reply.id)) }
@@ -990,6 +983,14 @@ object Talk {
         }
       }
     }
+  }
+
+  /** Nothing of the turn before is heard from here on, also when its voice is still being made. */
+  private fun silence() {
+    val t = telling ?: return
+    t.silent = true
+    t.voice?.stop()
+    t.voice = null
   }
 
   /** The rest of it is only shown. */
@@ -1158,11 +1159,11 @@ object Talk {
 
   /** He was sent away: whatever he was hearing, thinking or saying ends here, and a late reply stays unsaid. */
   fun quiet() {
-    turn++
-    asked = ""
-    left = null
     stopHearing()
     stopSpeaking()
+    turns.next()
+    asked = ""
+    left = null
     set(Now(Phase.RESTING, "", ""))
   }
 

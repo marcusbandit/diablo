@@ -10,6 +10,19 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
+/** What a look at a codec's output came to: nothing in time, a piece, or the last one. */
+internal enum class Out { NOTHING, SOME, LAST }
+
+/**
+ * Takes what a codec still holds and says whether its last piece came. next() waits a little for each. On a busy phone a
+ * piece may take longer than that, so nothing in time is not the end: only the last piece is, or limitMs.
+ */
+internal fun toTheLast(limitMs: Long, clock: () -> Long = { System.nanoTime() / 1_000_000 }, next: () -> Out): Boolean {
+  val until = clock() + limitMs
+  do if (next() == Out.LAST) return true while (clock() < until)
+  return false
+}
+
 /** Opus packets of 20 ms to samples, one channel. */
 class OpusOut(private val rate: Int, skip: Int) : Decoder {
   private val codec = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_AUDIO_OPUS)
@@ -39,7 +52,6 @@ class OpusOut(private val rate: Int, skip: Int) : Decoder {
   private fun nanos(value: Long): ByteBuffer = ByteBuffer.allocate(8).order(ByteOrder.nativeOrder()).putLong(value).apply { flip() }
 
   private fun put(data: ByteArray, flags: Int): ShortArray {
-    var out = ShortArray(0)
     while (true) {
       val at = codec.dequeueInputBuffer(WAIT_US)
       if (at >= 0) {
@@ -51,32 +63,40 @@ class OpusOut(private val rate: Int, skip: Int) : Decoder {
         fed += PACKET_US
         break
       }
-      out += drain(0)
+      while (next(0) == Out.SOME) continue
     }
-    return out + drain(0)
+    while (next(0) == Out.SOME) continue
+    return taken()
   }
 
-  private fun drain(waitUs: Long): ShortArray {
-    var out = ShortArray(0)
-    while (true) {
-      val at = codec.dequeueOutputBuffer(info, waitUs)
-      if (at == MediaCodec.INFO_TRY_AGAIN_LATER) return out
-      if (at < 0) continue
-      val more = ShortArray(info.size / 2)
-      codec.getOutputBuffer(at)!!.apply {
-        position(info.offset)
-        limit(info.offset + info.size)
-        order(ByteOrder.nativeOrder()).asShortBuffer().get(more)
-      }
-      codec.releaseOutputBuffer(at, false)
-      out += more
-      if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return out
+  private var made = ShortArray(0)
+  private var over = false
+
+  private fun next(waitUs: Long): Out {
+    val at = codec.dequeueOutputBuffer(info, waitUs)
+    if (at == MediaCodec.INFO_TRY_AGAIN_LATER) return Out.NOTHING
+    if (at < 0) return Out.SOME
+    val more = ShortArray(info.size / 2)
+    codec.getOutputBuffer(at)!!.apply {
+      position(info.offset)
+      limit(info.offset + info.size)
+      order(ByteOrder.nativeOrder()).asShortBuffer().get(more)
     }
+    codec.releaseOutputBuffer(at, false)
+    made += more
+    over = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
+    return if (over) Out.LAST else Out.SOME
   }
+
+  private fun taken() = made.also { made = ShortArray(0) }
 
   override fun feed(data: ByteArray) = put(data, 0)
 
-  override fun end() = put(ByteArray(0), MediaCodec.BUFFER_FLAG_END_OF_STREAM) + drain(END_US)
+  override fun end(): ShortArray {
+    val out = put(ByteArray(0), MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+    if (!over && !toTheLast(END_MS) { next(END_US) }) Log.w("DiabloSpeaker", "the end of a line did not come out of its codec")
+    return out + taken()
+  }
 
   override fun close() = try {
     codec.stop()
@@ -89,6 +109,7 @@ class OpusOut(private val rate: Int, skip: Int) : Decoder {
   private companion object {
     const val WAIT_US = 5_000L
     const val END_US = 50_000L
+    const val END_MS = 1_000L
     const val PACKET_US = 20_000L
     const val SEEK_NS = 80_000_000L
   }
@@ -136,9 +157,13 @@ class OpusIn(private val codec: MediaCodec, private val out: (ByteArray) -> Unit
             fed += pcm.size
             break
           }
-          drain(info, 0)
+          while (next(info, 0) == Out.SOME) continue
         }
-        if (drain(info, if (last) END_US else 0) || last) return
+        if (last) {
+          failed = !toTheLast(END_MS) { next(info, END_US) }
+          return
+        }
+        while (next(info, 0) == Out.SOME) continue
       }
     } catch (e: Exception) {
       failed = true
@@ -154,25 +179,22 @@ class OpusIn(private val codec: MediaCodec, private val out: (ByteArray) -> Unit
     }
   }
 
-  /** True once the last packet is out. */
-  private fun drain(info: MediaCodec.BufferInfo, waitUs: Long): Boolean {
-    while (true) {
-      val at = codec.dequeueOutputBuffer(info, waitUs)
-      if (at == MediaCodec.INFO_TRY_AGAIN_LATER) return false
-      if (at < 0) continue
-      if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
-        val packet = ByteArray(info.size + 2)
-        packet[0] = (info.size shr 8).toByte()
-        packet[1] = info.size.toByte()
-        codec.getOutputBuffer(at)!!.apply {
-          position(info.offset)
-          get(packet, 2, info.size)
-        }
-        out(packet)
+  private fun next(info: MediaCodec.BufferInfo, waitUs: Long): Out {
+    val at = codec.dequeueOutputBuffer(info, waitUs)
+    if (at == MediaCodec.INFO_TRY_AGAIN_LATER) return Out.NOTHING
+    if (at < 0) return Out.SOME
+    if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+      val packet = ByteArray(info.size + 2)
+      packet[0] = (info.size shr 8).toByte()
+      packet[1] = info.size.toByte()
+      codec.getOutputBuffer(at)!!.apply {
+        position(info.offset)
+        get(packet, 2, info.size)
       }
-      codec.releaseOutputBuffer(at, false)
-      if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return true
+      out(packet)
     }
+    codec.releaseOutputBuffer(at, false)
+    return if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) Out.LAST else Out.SOME
   }
 
   companion object {
@@ -180,6 +202,7 @@ class OpusIn(private val codec: MediaCodec, private val out: (ByteArray) -> Unit
     private const val BITRATE = 24_000
     private const val WAIT_US = 5_000L
     private const val END_US = 50_000L
+    private const val END_MS = 1_000L
 
     /** An encoder for the microphone's sound, or null on a phone that has none (before Android 10). */
     fun open(out: (ByteArray) -> Unit): OpusIn? {

@@ -96,6 +96,115 @@ class WireTest {
   }
 
   @Test
+  fun anAnswerWhoseConnectionIsCutIsAskedForAgainUnderTheSameId() {
+    var times = 0
+    FakeHub {
+      if (++times == 1) FakeHub.Answered { out ->
+        out.write("{\"say\":\"The kitchen is dark.\"}\n{\"say\":\"So is".toByteArray())
+        throw FakeHub.Cut()
+      } else FakeHub.Answered("{\"done\":{\"reply\":\"The kitchen is dark. So is the hall.\",\"id\":7}}\n")
+    }.use { hub ->
+      val told = Told()
+      val aloud = ArrayList<String>()
+      val on = { it: JSONObject -> told.take(it.optString("say")).ifEmpty { null }?.let(aloud::add); Unit }
+      val wire = wire(hub)
+      assertThrows(HubLink.Wait::class.java) { HubLink.follow(wire, line, null, on = on) }
+      told.again()
+      val reply = HubLink.follow(wire, line, null, on = on)
+      aloud.add(told.rest(reply, reply.text).first)
+      assertEquals(listOf("The kitchen is dark.", "So is the hall."), aloud)
+      assertEquals(listOf("one", "one"), hub.asked.map { it.json["client_id"] })
+    }
+  }
+
+  @Test
+  fun anAnswerThatWasLetGoIsNotAskedForAgain() {
+    val grip = Wire.Grip()
+    FakeHub { FakeHub.Answered { out -> out.write("{\"say\":\"Off.\"}\n".toByteArray()); Thread.sleep(500) } }.use { hub ->
+      val why = assertThrows(HubLink.Failure::class.java) { HubLink.follow(wire(hub), line, null, grip = grip) { grip.cancel() } }
+      assertFalse(why is HubLink.Wait)
+    }
+  }
+
+  private val endedAt get() = System.currentTimeMillis() - 900
+
+  @Test
+  fun aKeepWhoseAnswerWasLostIsAskedOnceMoreAndCounts() {
+    var times = 0
+    FakeHub { FakeHub.Answered { out -> if (++times == 1) throw FakeHub.Cut() else out.write("{\"state\":\"kept\"}".toByteArray()) } }.use { hub ->
+      assertEquals(HubLink.Kept.YES, HubLink.kept(wire(hub), hub.base, line, endedAt))
+      assertEquals(listOf("one", "one"), hub.asked.map { it.json["client_id"] })
+    }
+  }
+
+  @Test
+  fun aLineOnlyGoesUnderANewIdWhenTheFirstKeepSaidGone() {
+    FakeHub { FakeHub.Answered("{\"state\":\"gone\"}") }.use { hub ->
+      val wire = wire(hub)
+      assertEquals(HubLink.Kept.GONE, HubLink.kept(wire, hub.base, line, endedAt))
+      assertEquals(1, hub.asked.size)
+    }
+    var times = 0
+    FakeHub { FakeHub.Answered { out -> if (++times == 1) throw FakeHub.Cut() else out.write("{\"state\":\"gone\"}".toByteArray()) } }.use { hub ->
+      assertEquals(HubLink.Kept.UNSURE, HubLink.kept(wire(hub), hub.base, line, endedAt))
+      assertEquals(2, hub.asked.size)
+    }
+    FakeHub { FakeHub.Answered { throw FakeHub.Cut() } }.use { hub ->
+      assertEquals(HubLink.Kept.UNSURE, HubLink.kept(wire(hub), hub.base, line, endedAt))
+      assertEquals(2, hub.asked.size)
+    }
+  }
+
+  @Test
+  fun aKeepIsNeverRepeatedUnseenOnAConnectionThatDied() {
+    var settles = 0
+    FakeHub {
+      if (it.path != "/v1/chat/settle") FakeHub.Answered("{}")
+      else if (++settles == 1) throw FakeHub.Cut()
+      else FakeHub.Answered("{\"state\":\"gone\"}")
+    }.use { hub ->
+      val wire = wire(hub)
+      wire.ask()
+      assertEquals(HubLink.Kept.UNSURE, HubLink.kept(wire, hub.base, line, endedAt))
+    }
+  }
+
+  @Test
+  fun aPictureTheHubNoLongerHasGoesWithTheLine() {
+    for (streamed in listOf(false, true)) FakeHub {
+      val image = it.takeIf { it.path == "/v1/chat" }?.json?.getJSONArray("images")?.getJSONObject(0)
+      when {
+        image == null -> FakeHub.Answered("{\"ref\":\"abc\"}")
+        image.has("data") -> FakeHub.Answered("{\"done\":{\"reply\":\"Seen.\"}}\n")
+        streamed -> FakeHub.Answered("{\"error\":{\"status\":409,\"detail\":\"no such picture\"}}\n")
+        else -> FakeHub.Answered("{\"detail\":\"no such picture\"}", 409)
+      }
+    }.use { hub ->
+      val wire = wire(hub)
+      val picture = Picture(byteArrayOf(1, 2), "image/webp")
+      picture.send(hub.base) { data, type -> HubLink.picture(wire, hub.base, data, type) }
+      assertEquals("Seen.", HubLink.follow(wire, line, ScreenRead(emptyList(), picture)) {}.text)
+      assertEquals(3, hub.asked.size)
+    }
+  }
+
+  @Test
+  fun afterAHubWentAwayThePictureGoesWithTheLine() {
+    var times = 0
+    FakeHub {
+      if (it.path == "/v1/chat/picture") FakeHub.Answered("{\"ref\":\"abc\"}")
+      else if (++times == 1) FakeHub.Answered("no", 503) else FakeHub.Answered("{\"done\":{}}\n")
+    }.use { hub ->
+      val wire = wire(hub)
+      val screen = ScreenRead(emptyList(), Picture(byteArrayOf(1, 2), "image/webp"))
+      screen.picture!!.send(hub.base) { data, type -> HubLink.picture(wire, hub.base, data, type) }
+      assertThrows(HubLink.Wait::class.java) { HubLink.follow(wire, line, screen) {} }
+      HubLink.follow(wire, line, screen) {}
+      assertEquals("AQI=", hub.asked.last().json.getJSONArray("images").getJSONObject(0).optString("data"))
+    }
+  }
+
+  @Test
   fun aLineSentAheadSaysSoAndIsSettledWhereItWent() = FakeHub {
     FakeHub.Answered(if (it.path == "/v1/chat/settle") "{\"state\":\"kept\"}" else "{\"done\":{\"reply\":\"Off.\"}}\n")
   }.use { hub ->

@@ -52,7 +52,10 @@ class Wire(private val bases: List<String>, private val token: String) {
 
   private fun order(only: Int) = bases.take(only).let { asked -> asked.filter { it == near } + asked.filter { it != near } }
 
-  /** A POST, answered whole. data is made for the hub it goes to; answered gets the headers. at names the one hub to ask. */
+  /**
+   * A POST, answered whole. data is made for the hub it goes to; answered gets the headers. at names the one hub to ask.
+   * unseen: a request whose connection died under it may go out again by itself, without the caller knowing.
+   */
   fun post(
     path: String,
     type: String,
@@ -62,9 +65,10 @@ class Wire(private val bases: List<String>, private val token: String) {
     only: Int = Int.MAX_VALUE,
     at: String? = null,
     grip: Grip? = null,
+    unseen: Boolean = true,
     answered: ((String) -> String?) -> Unit = {},
     data: (String) -> ByteArray,
-  ): ByteArray = ask(path, type, readMs, extra, retrySlow, only, at, grip, data) { _, response ->
+  ): ByteArray = ask(path, type, readMs, extra, retrySlow, only, at, grip, unseen, data) { _, response ->
     response.use {
       val bytes = it.body?.bytes() ?: ByteArray(0)
       answered { name -> it.header(name) }
@@ -81,7 +85,7 @@ class Wire(private val bases: List<String>, private val token: String) {
     at: String? = null,
     grip: Grip? = null,
     data: (String) -> ByteArray,
-  ): Open = ask(path, type, readMs, emptyMap(), retrySlow, Int.MAX_VALUE, at, grip, data) { base, response -> Open(base, response) }
+  ): Open = ask(path, type, readMs, emptyMap(), retrySlow, Int.MAX_VALUE, at, grip, true, data) { base, response -> Open(base, response) }
 
   private fun <T> ask(
     path: String,
@@ -92,11 +96,12 @@ class Wire(private val bases: List<String>, private val token: String) {
     only: Int,
     at: String?,
     grip: Grip?,
+    unseen: Boolean,
     data: (String) -> ByteArray,
     take: (String, Response) -> T,
   ): T {
     if (bases.isEmpty()) throw HubLink.Failure(UNPAIRED)
-    val http = client.newBuilder().readTimeout(readMs.toLong(), TimeUnit.MILLISECONDS).build()
+    val http = client.newBuilder().readTimeout(readMs.toLong(), TimeUnit.MILLISECONDS).retryOnConnectionFailure(unseen).build()
     var last: Exception? = null
     for (base in if (at != null) listOf(at) else order(only)) {
       val request = Request.Builder().url(base + path).header("X-Diablo-Token", token)
@@ -159,6 +164,7 @@ class Wire(private val bases: List<String>, private val token: String) {
     fun refused(code: Int, said: String): HubLink.Failure = when {
       code == 403 -> HubLink.Failure("The hub no longer knows this phone. Pair me again in the app.")
       code == 502 && said.contains("the agent failed") -> HubLink.Failure("That failed, sir.")
+      code == RUNNING && said.contains("no such picture") -> HubLink.NoPicture()
       code in WAIT_CODES -> HubLink.Wait(AWAY)
       else -> HubLink.Unknown(code)
     }

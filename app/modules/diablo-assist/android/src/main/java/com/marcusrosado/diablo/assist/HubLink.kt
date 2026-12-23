@@ -24,6 +24,9 @@ object HubLink {
   /** The hub does not take it: an older one that does not know the way answers so. */
   class Unknown(val code: Int) : Failure("The hub answered $code.")
 
+  /** The hub no longer has the screenshot the line named. */
+  class NoPicture : Failure("The hub lost the screenshot.")
+
   fun save(context: Context, hubs: List<String>, token: String?) {
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
       .putString("hubs", JSONArray(hubs).toString())
@@ -195,10 +198,24 @@ object HubLink {
    * The same turn read while it is written: on gets every line before the last (docs/api.md, Chat). ahead is the hub
    * a head start goes to, which holds the turn back until settle(). Blocks until the reply is whole.
    */
-  fun follow(wire: Wire, line: Line, screen: ScreenRead?, ahead: String? = null, grip: Wire.Grip? = null, on: (JSONObject) -> Unit): Reply =
-    wire.open("/v1/chat", JSON, TURN_MS, at = ahead, grip = grip) { base ->
-      turn(line, screen, base).put("stream", true).apply { if (ahead != null) put("tentative", true) }.toString().toByteArray()
-    }.use { Reply.from(Answer.lines(it.source, on)) }
+  fun follow(wire: Wire, line: Line, screen: ScreenRead?, ahead: String? = null, grip: Wire.Grip? = null, on: (JSONObject) -> Unit): Reply {
+    val ask = {
+      wire.open("/v1/chat", JSON, TURN_MS, at = ahead, grip = grip) { base ->
+        turn(line, screen, base).put("stream", true).apply { if (ahead != null) put("tentative", true) }.toString().toByteArray()
+      }.use { Reply.from(Answer.lines(it.source, on)) }
+    }
+    return try {
+      ask()
+    } catch (_: NoPicture) {
+      screen?.picture?.forget()
+      ask()
+    } catch (e: Wait) {
+      if (grip?.gone == true) throw Failure("Let go.")
+      // A hub that restarts loses the screenshot too, so the next try carries it along.
+      screen?.picture?.forget()
+      throw e
+    }
+  }
 
   /**
    * What becomes of a line sent ahead: kept with the words he ended on, or dropped. True when the hub goes on with it;
@@ -208,8 +225,28 @@ object HubLink {
     val body = JSONObject().put("client_id", line.clientId).put("keep", keep)
     if (keep) body.put("text", line.text)
     endedAgoMs?.let { body.put("speech_end_ms_ago", it) }
-    val out = wire.post("/v1/chat/settle", JSON, SETTLE_MS, retrySlow = false, at = base) { body.toString().toByteArray() }
+    val out = wire.post("/v1/chat/settle", JSON, SETTLE_MS, retrySlow = false, at = base, unseen = false) { body.toString().toByteArray() }
     return JSONObject(out.toString(Charsets.UTF_8)).optString("state") == "kept"
+  }
+
+  /** What is known of a line sent ahead once he is done: the hub goes on with it, let it go, or nobody knows. */
+  enum class Kept { YES, GONE, UNSURE }
+
+  /**
+   * Tells the hub that he is done with a line it already has, and what came of that. A keep whose answer was lost is asked
+   * once more: the hub answers it the same way. After one, only YES is sure, since a hub that restarted in between says
+   * gone of a line it may have run. The line then goes again under the id it has, never under a new one. Blocks.
+   */
+  fun kept(wire: Wire, base: String, line: Line, endedAt: Long): Kept {
+    repeat(2) { lost ->
+      try {
+        if (settle(wire, base, line, keep = true, endedAgoMs = System.currentTimeMillis() - endedAt)) return Kept.YES
+        return if (lost == 0) Kept.GONE else Kept.UNSURE
+      } catch (_: Exception) {
+        // Nobody knows whether the hub heard it.
+      }
+    }
+    return Kept.UNSURE
   }
 
   private const val JSON = "application/json"

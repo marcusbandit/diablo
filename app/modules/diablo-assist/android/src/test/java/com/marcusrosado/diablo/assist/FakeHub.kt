@@ -10,8 +10,13 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import org.json.JSONObject
 
-/** A hub on a real socket that answers what a test tells it to and keeps connections open like the real one. */
+/**
+ * A hub on a real socket that answers what a test tells it to and keeps connections open like the real one. A write that
+ * throws Cut breaks the connection there, in the middle of the answer.
+ */
 class FakeHub(private val answer: (Asked) -> Answered) : AutoCloseable {
+  class Cut : Exception()
+
   class Asked(val path: String, val headers: Map<String, String>, val body: ByteArray) {
     val json get() = JSONObject(body.toString(Charsets.UTF_8))
   }
