@@ -49,6 +49,8 @@ Item {
         takesKept: "Kept {kept} of {total} takes", takesAll: "Kept all {total} takes", learning: "Learning your voice",
         noOutages: "None", lastContact: "Last contact", labelSwitch: "Label drawings and cards",
         groupActivation: "Activation recordings", groupTraining: "Training recordings", take: "Take {n}",
+        groupStops: "Stopping him", stopWord: "“{word}”", stopLearned: "Learned, {n} heard", stopLearning: "Learning, {n} of {fewest}",
+        stopTeach: "Teach him", stopTeachButton: "Start", stopForget: "What he learned", stopForgetButton: "Forget", stopForgetSure: "Yes, forget",
         noneYet: "None yet", showMore: "Show {n} more", deleteClip: "Delete",
         dockRow: "Dock position", dragged: "Dragged here",
         textPanel: "Keep replies at the top", textPlace: "Reply placement", textCorners: ["Left", "Middle", "Right"] })
@@ -77,7 +79,10 @@ Item {
     property real hubNow: Date.now() / 1000
     readonly property var session: settings.ears?.session ?? null
     readonly property bool training: !!settings.session?.active
-    readonly property string trainingWord: settings.session?.word ?? "diablo"
+    // Whose setup it is; the step for "stop" and "no" is Diablo's.
+    readonly property string trainingWord: settings.session?.word === "milim" ? "milim" : "diablo"
+    // How often each of his short words was heard, one row each; "nej" only once he has said it.
+    readonly property var stopRows: Object.entries(settings.ears?.stops?.words ?? {}).filter(([word, n]) => n > 0 || word !== "nej").map(([word, n]) => ({ word: word, n: n }))
     // Each name's recordings from GET /v1/ears/clips: {diablo: {activation, training}, milim: ...}.
     property var clips: ({})
     // The recording playing back, "word/group/id", until it has had time to finish.
@@ -567,6 +572,56 @@ Item {
                         current: settings.ears?.duck?.level ?? -1
                         unit: "%"
                         onPicked: value => settings.act("/v1/ears/duck", { level: value }, false)
+                    }
+                }
+
+                Group {
+                    width: pane.half
+                    visible: settings.stopRows.length > 0
+                    title: settings.words.groupStops
+
+                    Repeater {
+                        model: settings.stopRows
+
+                        ValueRow {
+                            required property var modelData
+                            required property int index
+
+                            first: index === 0
+                            label: settings.words.stopWord.replace("{word}", modelData.word)
+                            value: modelData.n === 0 ? settings.words.noneYet : (modelData.n < settings.ears.stops.fewest ? settings.words.stopLearning : settings.words.stopLearned)
+                                .replace("{n}", modelData.n).replace("{fewest}", settings.ears.stops.fewest)
+                        }
+                    }
+
+                    ButtonRow {
+                        label: settings.words.stopTeach
+                        button: settings.words.stopTeachButton
+                        enabled: !settings.training
+                        onPressed: settings.act("/v1/ears/train", { word: "stops" }, true)
+                    }
+
+                    ButtonRow {
+                        visible: settings.stopRows.some(row => row.n > 0)
+                        label: settings.words.stopForget
+                        button: settings.words.stopForgetButton
+                        sure: settings.words.stopForgetSure
+                        enabled: !settings.training
+                        onPressed: settings.act("/v1/ears/stops/forget", {}, false)
+                    }
+
+                    Item {
+                        visible: settings.voiceError !== "" && settings.voiceErrorWord === "stops"
+                        width: parent.width
+                        height: visible ? stopsError.implicitHeight + 24 : 0
+
+                        ErrorLine {
+                            id: stopsError
+
+                            x: 20
+                            width: parent.width - 40
+                            text: settings.voiceError
+                        }
                     }
                 }
             }
@@ -1184,6 +1239,9 @@ Item {
 
         property string label
         property string button
+        // What the button asks after the first press, for one that cannot be undone.
+        property string sure: ""
+        property bool armed: false
         signal pressed
 
         implicitHeight: 66
@@ -1208,8 +1266,19 @@ Item {
             anchors.right: parent.right
             anchors.rightMargin: 14
             anchors.verticalCenter: parent.verticalCenter
-            text: buttonRow.button
-            onClicked: buttonRow.pressed()
+            text: buttonRow.armed ? buttonRow.sure : buttonRow.button
+            fill: buttonRow.armed ? settings.style.trouble : "transparent"
+            onClicked: {
+                if (buttonRow.sure === "" || buttonRow.armed)
+                    buttonRow.pressed();
+                buttonRow.armed = buttonRow.sure !== "" && !buttonRow.armed;
+            }
+        }
+
+        Timer {
+            running: buttonRow.armed
+            interval: 4000
+            onTriggered: buttonRow.armed = false
         }
     }
 

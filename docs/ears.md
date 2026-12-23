@@ -949,7 +949,7 @@ that stand in the line he is saying are his own line heard back and count as not
 
 Whose voice it is: resemblyzer, which the wake check uses, needs over a second. This is CAM++ from 3D-Speaker (30 MB, ONNX, one
 thread, about 50 ms a look), against a print made on the box from the owner's dictations. `deploy/talkover-install.sh` fetches the
-one and makes the other. It is given the speech alone, with the silences cut out: the quiet round a word makes any voice less
+one, with a second model for a word alone, and makes the other. It is given the speech alone, with the silences cut out: the quiet round a word makes any voice less
 its own. At a bar that 0.3% of strangers' short words clear, 66% of the owner's do that way, and 49% with the silences in. The more he
 says the higher he comes out, and a voice much like his hardly does, so the bar rises from 0.40 to 0.50 in the first second and a half
 (`BARS`). Heard through the whole path, canceller and all, 88% of the owner's clips get over it in the first dip, 76% with music in the
@@ -960,10 +960,27 @@ like him, so a dip is cut at every pause of 0.2 s, and longer talk into pieces o
 last piece has to sound like him, and what counts begins at the first pause after the last piece that does not. So somebody else's words
 are not judged together with his, but for a few tenths of a second when there is no pause at all between the two.
 
-One word on its own is the hard case. A stop and nothing else, with a pause after it, so needs only 0.28 (`STOP_BAR`), which 66% of
-181 short words of the owner clear and 0.3% of 1036 "stop", "no" and the like from strangers. One that did not is remembered for 6 s:
-said again, the two are judged together, and at half a second of speech 72% clear it, from 0.65 s on 88%. Only a bare stop is
-remembered like that. Somebody else's "no" within those 6 s can then be the second one, after a "stop" the owner did say.
+One word on its own is the hard case: a stop and nothing else, with a pause after it. A third of a second of voice says more about the
+word than about who said it, so `takes.py` takes the word out. The mean print of the "no" and "stop" of a thousand strangers is subtracted
+from what was heard and the mean print of strangers' talk from the owner's, and only then are the two compared. Two models do that, CAM++
+and ERes2NetV2, and the mean of both has to reach 0.225 (`takes.BAR`), or 0.195 for a "stop" he has taught (`TAUGHT_BAR`). No more strangers get
+over that than over the one bar of 0.28 that was here before.
+A word that did not is remembered for 6 s: said again, the two are judged together too. Only a bare stop is remembered like that. Somebody
+else's "no" within those 6 s can then be the second one, after a "stop" the owner did say.
+
+**How he says it** is learned word by word: "stop", "no" and "nej". From three takes of a word on (`FEWEST`), their mean counts for 0.4
+of the score of that word (`TAKEN`), and the newest 20 count. The takes come from two places:
+
+- **What he says anyway.** A recording the ears keep, a line he said to Diablo or a dictation, that opens with one of the words before a pause
+  gives a take when the talk after it is surely his. The ears record nothing for this and keep nothing longer. They go through what is there
+  at a start, then learn from each line said to Diablo as it is kept, and from his dictations at the next start after a name was trained. All of
+  it only while the switch is on; turned on later, the first line brings those before it along.
+- **A step of a minute.** Start, beside Teach him under Your voice, asks him to say "stop" and then "no" eight times each. It
+  runs as the setup does, but writes down no sound at all. Each word has to sound like him without any take, and when most of them do not,
+  none of them count.
+
+A take is 704 numbers in `~/.local/share/diablo/talkover/words.npz`, readable by him alone, never the sound, and never leaves the box. Your voice shows
+how many he has of each word, and Forget drops them all; nothing said before that moment is learned again. `GET /v1/ears` carries the counts as `stops`.
 
 - **After a reply** the window stays open past its 4 s, up to 2.6 s more, while he is talking, and a small pause does not close it.
 - **On its guard.** Once somebody else goes on talking although he went quiet, or two dips came to nothing, he keeps talking until a
@@ -989,40 +1006,55 @@ turns both off. Without the model or the print, or with `talkover = false` under
 ### How well it works
 
 It is off because it does not catch enough yet. The bar was nine of ten cut-ins for every kind and no false stop in ten hours.
-**No kind reached nine of ten, and the first three here are far below it.** Over all of them 423 of 535 were caught, 79%.
+**No kind reached nine of ten, and the first three here are far below it.** Over all of them 406 of 524 were caught, 77%.
 
 | The owner talks over him | Stopped | Stopped too late |
 |---|---|---|
-| Music in the room from something other than the computer | 25 of 45 (56%) | 8 |
-| Somebody else talking in the room | 29 of 45 (64%) | 7 |
-| The owner's voice at about a sixth of its loudness | 30 of 44 (68%) | 3 |
-| Just after a reply, recordings of all ages | 48 of 59 (81%) | 0 |
-| On his guard, as after a video in the room | 37 of 45 (82%) | 3 |
-| Just after a reply, recordings of the last three weeks | 50 of 60 (83%) | 1 |
-| Noises in the room | 38 of 45 (84%) | 1 |
-| Over a reply, recordings of all ages | 50 of 59 (85%) | 4 |
-| Over a reply, recordings of the last three weeks | 76 of 88 (86%) | 3 |
-| Music from the computer | 40 of 45 (89%) | 1 |
+| Somebody else talking in the room | 23 of 44 (52%) | 6 |
+| Music in the room from something other than the computer | 27 of 44 (61%) | 5 |
+| The owner's voice at about a sixth of its loudness | 28 of 44 (64%) | 5 |
+| On his guard, as after a video in the room | 34 of 44 (77%) | 5 |
+| Over a reply, recordings of all ages | 49 of 59 (83%) | 5 |
+| Just after a reply, recordings of all ages | 49 of 59 (83%) | 0 |
+| Noises in the room | 37 of 44 (84%) | 4 |
+| Music from the computer | 37 of 44 (84%) | 5 |
+| Over a reply, recordings of the last three weeks | 70 of 83 (84%) | 5 |
+| Just after a reply, recordings of the last three weeks | 52 of 59 (88%) | 0 |
 
-A single "stop" and nothing else works about two times in three: 54 of 77 (70%) at the first try and 70 of 77 (91%) when said again
-within 6 s, with 27 public speakers in the owner's place (#1095). The name stops him either way.
+One word and nothing else, with the plain voiceprint from before and as it is told now (#1095). The takes are never from the recording
+the word itself came from:
+
+| | At the first try | Said again within 6 s |
+|---|---|---|
+| The owner's own "no" and "stop", plain voiceprint | 30 of 94 (32%) | 48 of 94 (51%) |
+| The same, the word taken out, without takes | 42 of 94 (45%) | 58 of 94 (62%) |
+| The same, with takes of the word | 48 of 94 (51%) | 70 of 94 (74%) |
+| 19 public speakers, plain voiceprint | 40 of 48 (83%) | 42 of 48 (88%) |
+| The same, the word taken out, without takes | 43 of 48 (90%) | 44 of 48 (92%) |
+
+So nine of ten at the first try is not reached for the owner. His words there are 26 the ears had kept, most of them the quick first word
+of a dictation, and only four are "stop". Words said on purpose, as in the step under Your voice, should do better, which is still to be
+measured. The name stops him either way.
+
+Strangers do not get through more often than before. Over his voice, 1402 times "no" passed 0.2% before and 0.2% now, and 1359 times
+"stop" 1.6% before and 1.5% now. The bars were set on these same words. In the hours below, which played no part in that, strangers said a
+word the check was asked about 33 times, and it let none through.
 
 What must not stop him:
 
 | | Stopped |
 |---|---|
-| 11.3 hours of other sound over his replies, about an hour each: people talking, music with people talking, singing in the room, music in the room, a video and music from the computer, single words such as "stop" from strangers, coughing, typing, noises in the room and his own voice alone | 0 times |
+| 11.8 hours of other sound over his replies, about an hour each, judged with three takes of "stop" and six of "no": people talking, music with people talking, singing in the room, music in the room, a video and music from the computer, single words such as "stop" from strangers, coughing, typing, noises in the room and his own voice alone | 0 times |
 | The owner's "yeah" and somebody else's words, in either order, 111 of them less than 0.16 s apart | 0 of 153 |
 | "Mm", "yeah" and the like from the owner | 0 of 8 |
 
-Going quiet for nothing is not rare: about 130 times an hour in all that sound, half a second each. With only his own voice in the room it
-was about 50 times an hour of talk, all of them where a crowded box had lost a piece of the mic's sound. Since #1111 it is 1 time in the
-same 27 minutes where it was 27 times, with sound lost about once a minute.
+Going quiet for nothing is not rare: about 107 times an hour in all that sound, half a second each. With only his own voice in the room it
+is about 11 times an hour. It was about 50 before #1111, all of them where a crowded box had lost a piece of the mic's sound.
 
-Measured on 2026-12-22 on the desk box: the owner's kept dictations said over his replies in simulated rooms, through the real
-playback, canceller, noise filter and watch. A cut-in counts when he stops within 4 s. He goes quiet 0.36 s after the first word
-(0.62 s in nine of ten) and has stopped for good after 1.8 s (2.6 s). Of the first three words 1154 of 1268 are kept, so the canceller
-does not swallow them. The box was busy, with a load of 9 to 17, but the bench keeps its own clock.
+Measured on 2026-12-23 on the desk box, the two rows with "yeah" the day before, when a lone word was still told by the plain voiceprint: the owner's kept dictations said over his replies in
+simulated rooms, through the real playback, canceller, noise filter and watch. A cut-in counts when he stops within 4 s. Off his guard he
+goes quiet 0.37 s after the first word (0.9 s in nine of ten) and has stopped for good after 1.7 s (2.8 s). Of the first three words
+1099 of 1218 are kept, so the canceller does not swallow them. The box was busy, with a load of 2 to 11, but the bench keeps its own clock.
 
 Before somebody else's words were kept apart from the owner's it caught 9 of 10 in most kinds, and stopped for the wrong voice. What
 is missing is a voice check that knows the owner better: under music, beside another voice and when quiet the owner's score comes out
@@ -1130,6 +1162,8 @@ control panel, `voice/ears_api.py`:
 |---|---|
 | `GET /v1/ears` | state, model numbers, live levels, last wakes, wakes kept since the last learning, the session |
 | `POST /v1/ears/train` | `{"fresh", "retrain"}` starts a session; during a turn it starts once he has finished his reply |
+| `POST /v1/ears/train` with `{"word": "stops"}` | starts the step that learns how he says "stop" and "no" |
+| `POST /v1/ears/stops/forget` | forgets how he says them |
 | `POST /v1/ears/train/done` | ends the name step and keeps every name it heard |
 | `POST /v1/ears/train/stop` | stops it, or the start still waiting, takes kept |
 | `POST /v1/ears/listen` | `{"on"}` turns listening for the name on or off |

@@ -6,13 +6,18 @@ with what speech to text made of it. `diablo-ears recordings` lists them and
 """
 
 import json
+import logging
 import time
 from pathlib import Path
 
 from . import wake
 
+log = logging.getLogger("diablo.recordings")
+
 DIR = Path.home() / ".local" / "share" / "diablo" / "turns"
 KEEP = 200
+# Each is called with the audio and the text of a recording that was just kept.
+TOLD = []
 
 
 def keep(audio, text, kind="wake", early=False):
@@ -29,6 +34,11 @@ def keep(audio, text, kind="wake", early=False):
             old.with_suffix(".json").unlink(missing_ok=True)
     except (OSError, ValueError):
         return None
+    for tell in list(TOLD):
+        try:
+            tell(audio, text)
+        except Exception:
+            log.exception("a kept recording was not told of")
     return clip
 
 

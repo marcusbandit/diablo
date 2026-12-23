@@ -5,7 +5,10 @@ then. This one is CAM++ (3D-Speaker, trained on VoxCeleb, Apache 2.0) on onnxrun
 1.6 s of speech and 30 MB on disk. On 0.8 s of the owner and of 40 strangers it is wrong 1.8% of the time where
 resemblyzer is 5.5% (docs/ears.md, Talking over him).
 
-The owner's print is the mean over his dictations and is made once, by enrol(). It never leaves the box.
+A single word is too short even for that, so it is judged by both of MODELS (takes.py): this one and ERes2NetV2, of
+3D-Speaker too and trained on 200,000 other voices, about 40 ms for a word. They are wrong about different words.
+
+The owner's print of each is the mean over his dictations and is made once, by enrol(). It never leaves the box.
 """
 
 import functools
@@ -20,8 +23,7 @@ log = logging.getLogger("diablo.talkover")
 
 RATE = 16000
 FOLDER = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "diablo" / "talkover"
-MODEL = FOLDER / "voice.onnx"
-PRINT = FOLDER / "his.npy"
+MODELS = "voice", "words"
 CLIPS = 60
 CLIP_S = 4.0
 FEWEST = 10
@@ -56,29 +58,37 @@ def features(audio):
 
 
 @functools.cache
-def _session():
+def _session(path):
     import onnxruntime
 
     options = onnxruntime.SessionOptions()
     options.intra_op_num_threads = options.inter_op_num_threads = 1
     options.enable_cpu_mem_arena = False
-    return onnxruntime.InferenceSession(str(MODEL), sess_options=options, providers=["CPUExecutionProvider"])
+    return onnxruntime.InferenceSession(str(path), sess_options=options, providers=["CPUExecutionProvider"])
 
 
-def embed(audio):
+def model(name=MODELS[0]):
+    return FOLDER / f"{name}.onnx"
+
+
+def print_file(name=MODELS[0]):
+    return FOLDER / ("his.npy" if name == MODELS[0] else f"his-{name}.npy")
+
+
+def embed(audio, name=MODELS[0]):
     """The unit voiceprint of the audio, or None for less than a fifth of a second."""
     if len(audio) < RATE // 5:
         return None
     with _lock:
-        session = _session()
+        session = _session(model(name))
         found = session.run(None, {session.get_inputs()[0].name: features(audio)[None]})[0][0]
     return found / (float(np.linalg.norm(found)) + 1e-9)
 
 
-def his():
+def his(name=MODELS[0]):
     """The owner's print, or None before enrol()."""
     try:
-        return np.load(PRINT)
+        return np.load(print_file(name))
     except (OSError, ValueError):
         return None
 
@@ -88,25 +98,46 @@ def mean(prints):
     return middle / (float(np.linalg.norm(middle)) + 1e-9)
 
 
-def enrol(clips=None):
-    """Makes the owner's print from his dictations, cleaned as the mic is. The number of clips it is made of, 0 when
-    there are too few to go by."""
-    prints = [found for found in (embed(clip) for clip in (dictated() if clips is None else clips)) if found is not None]
-    if len(prints) < FEWEST:
+def missing():
+    """The models that are here and the owner has no print of yet."""
+    return [name for name in MODELS if model(name).exists() and not print_file(name).exists()]
+
+
+def ready():
+    """Whether a word alone can be told by all of the models."""
+    return all(model(name).exists() and print_file(name).exists() for name in MODELS)
+
+
+def rest():
+    """Lets go of the models, which are read again when they are next asked."""
+    with _lock:
+        _session.cache_clear()
+
+
+def enrol(clips=None, names=MODELS):
+    """Makes the owner's print of each model from his dictations, cleaned as the mic is. The number of clips they are made
+    of, 0 when there are too few to go by."""
+    clips = [clip for clip in (dictated() if clips is None else clips) if len(clip) >= RATE // 5]
+    if len(clips) < FEWEST:
         return 0
+    for name in names:
+        _keep([embed(clip, name) for clip in clips], print_file(name))
+    return len(clips)
+
+
+def _keep(prints, path):
     middle = mean(prints)
     near = np.stack(prints) @ middle
     middle = mean([each for each, score in zip(prints, near) if score >= np.percentile(near, 20)])
     FOLDER.mkdir(parents=True, exist_ok=True)
-    fresh = PRINT.with_suffix(".new.npy")
+    fresh = path.with_suffix(".new.npy")
     np.save(fresh, middle.astype(np.float32))
-    os.replace(fresh, PRINT)
-    return len(prints)
+    os.replace(fresh, path)
 
 
 def enrol_soon():
     try:
-        made = enrol()
+        made = enrol(names=missing())
         log.info("the owner's voice learned from %d dictations" if made else "too few dictations to learn the owner's voice from", *([made] if made else []))
     except Exception:
         log.exception("the owner's voice could not be learned from his dictations")

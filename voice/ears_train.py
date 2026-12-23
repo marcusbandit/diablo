@@ -106,6 +106,9 @@ class _Loudness:
 class Session:
     """One setup run. The service hands it the mic while holds_mic is true, and only then."""
 
+    STOPPED = "Stopped. Every name so far is kept."
+    NO_MIC = "No audio from the microphone. Any names so far are kept."
+
     def __init__(self, cfg, mic, settings, live=None, tap=None, fresh=False, retrain=False,
                  speaker=None, learn=None, quiet=False, word=None):
         from .ears import _Quiet
@@ -212,10 +215,20 @@ class Session:
         n = max((int(p.stem) for p in names if p.stem.isdigit()), default=-1) + 1
         self._set(names=0, heard_s=0.0, takes=[])
         self.say(NAMES_INTRO)
+        blocks, first, lost = self.hear(NAMES_ENOUGH, NAMES_QUIET_S)
+        kept = self._save_names(blocks, first, n)
+        if lost is not None:
+            raise lost
+        self._check()
+        return kept
+
+    def hear(self, enough, quiet_s):
+        """One open recording of a word said again and again, until Done, or quiet_s of silence once there are enough of
+        them. The mic's blocks, when the first came, and what went wrong with the mic, if anything."""
         self.mic.drain()
         self.began = began = time.monotonic()
         loud = _Loudness()
-        blocks, first, counted, spans, lost = [], None, 0.0, [], None
+        blocks, first, counted, lost = [], None, 0.0, None
         self.done.clear()
         self._set(stage="names", recording=True)
         try:
@@ -238,16 +251,12 @@ class Session:
                 found = wake.name_takes(db, live=True)
                 kept = sum(t["ok"] for t in found)
                 self._set(names=kept, heard_s=round(heard, 1), takes=[_take(t) for t in found])
-                if (heard >= NAMES_MAX_S or (kept >= NAMES_ENOUGH and wake.quiet_s(db) >= NAMES_QUIET_S)
+                if (heard >= NAMES_MAX_S or (kept >= enough and wake.quiet_s(db) >= quiet_s)
                         or (not kept and heard >= NAMES_NONE_S)):
                     break
         finally:
             self._set(recording=False)
-        kept = self._save_names(blocks, first, n)
-        if lost is not None:
-            raise lost
-        self._check()
-        return kept
+        return blocks, first, lost
 
     def _save_names(self, blocks, first, n):
         if not blocks:
@@ -324,37 +333,39 @@ class Session:
 
     # ------------------------------------------------------------ the run
 
-    def _run(self):
+    def _steps(self):
         from . import speakers
 
+        if not self.retrain:
+            if self.fresh:
+                # Set aside, never deleted: a start over that gets stopped loses nothing.
+                for kind in ("pos", "recordings"):
+                    old = self.word.samples / kind
+                    if old.exists() and any(old.iterdir()):
+                        old.rename(self.word.samples / f"{kind}.before-{time.strftime('%Y%m%d-%H%M%S')}")
+            have = saved(self.word)["pos"]
+            with speakers.Hush() as hush:
+                self._set(paused=list(hush.paused), stage="intro")
+                if hush.paused:
+                    self.say(PAUSED_LINE)
+                self.say(MORE_INTRO.format(have=have) if have else FIRST_INTRO)
+                if not self.record_names():
+                    self.say(NONE_HEARD)
+                    return
+                chime.play("done")
+                self.say(LEARN_LINE)
+            # From here on the ears have the mic back and answer as usual.
+            self._set(holds_mic=False)
+        self.run_learning()
+
+    def _run(self):
         try:
-            if not self.retrain:
-                if self.fresh:
-                    # Set aside, never deleted: a start over that gets stopped loses nothing.
-                    for kind in ("pos", "recordings"):
-                        old = self.word.samples / kind
-                        if old.exists() and any(old.iterdir()):
-                            old.rename(self.word.samples / f"{kind}.before-{time.strftime('%Y%m%d-%H%M%S')}")
-                have = saved(self.word)["pos"]
-                with speakers.Hush() as hush:
-                    self._set(paused=list(hush.paused), stage="intro")
-                    if hush.paused:
-                        self.say(PAUSED_LINE)
-                    self.say(MORE_INTRO.format(have=have) if have else FIRST_INTRO)
-                    if not self.record_names():
-                        self.say(NONE_HEARD)
-                        self._set(stage="done")
-                        return
-                    chime.play("done")
-                    self.say(LEARN_LINE)
-                # From here on the ears have the mic back and answer as usual.
-                self._set(holds_mic=False)
-            self.run_learning()
+            self._steps()
             self._set(stage="done")
         except Stopped:
-            self._set(stage="stopped", said="Stopped. Every name so far is kept.")
+            self._set(stage="stopped", said=self.STOPPED)
         except queue.Empty:
-            self._set(stage="failed", error="No audio from the microphone. Any names so far are kept.")
+            self._set(stage="failed", error=self.NO_MIC)
         except Exception as error:
             log.exception("setup failed")
             self._set(stage="failed", error=str(error))

@@ -523,6 +523,28 @@ class TestApi(unittest.TestCase):
         self.assertEqual(self.started, [(True, False)])
         self.assertEqual(self.call("/v1/ears")[1]["session"], {"stage": "intro"})
 
+    def test_how_he_says_stop_is_counted_taught_and_forgotten(self):
+        learned = {"fewest": 3, "words": {"stop": 4, "no": 0, "nej": 0}}
+        takes = mock.Mock(summary=mock.Mock(return_value=learned), ready=mock.Mock(return_value=True))
+        with mock.patch.object(ears_api, "takes", takes), mock.patch.object(ears_api.modules, "on", lambda mid: mid == "talkover"):
+            self.assertEqual(self.call("/v1/ears")[1]["stops"], learned)
+            self.assertEqual(self.call("/v1/ears/stops/forget", {}, header=False)[0], 403)
+            takes.forget.assert_not_called()
+            self.assertEqual(self.call("/v1/ears/stops/forget", {}), (200, {"ok": True}))
+            takes.forget.assert_called_once_with()
+            takes.ready.return_value = False
+            self.assertEqual(self.call("/v1/ears/train", {"word": "stops"})[0], 400)
+            takes.ready.return_value = True
+            self.assertEqual(self.call("/v1/ears/train", {"word": "stops", "fresh": True, "retrain": True})[0], 200)
+        self.assertEqual(self.started, [(False, False, "stops")])
+
+    def test_without_the_module_there_is_nothing_to_teach(self):
+        with mock.patch.object(ears_api.modules, "on", lambda mid: False):
+            self.assertIsNone(self.call("/v1/ears")[1]["stops"])
+            self.assertEqual(self.call("/v1/ears/stops/forget", {})[0], 404)
+            self.assertEqual(self.call("/v1/ears/train", {"word": "stops"})[0], 400)
+        self.assertEqual(self.started, [])
+
     def test_a_waiting_start_that_fails_shows_why_and_keeps_the_ears_up(self):
         self.live.set_state("speaking")
         self.call("/v1/ears/train", {})

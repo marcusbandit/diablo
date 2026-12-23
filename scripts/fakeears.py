@@ -3,7 +3,7 @@
 
     fakeears.py PORT SCENE
 
-SCENE is one of untrained, waiting, names, learning, done, trained, refuses (every action fails), failed,
+SCENE is one of untrained, waiting, names, stops, learning, done, trained, refuses (every action fails), failed,
 or cycle: a turn every 18.5 s for the chat's presence mark, asleep, the name, listening,
 thinking and speaking, then a call that never becomes a request, with the mic and speaker
 levels of a voice.
@@ -65,6 +65,10 @@ def status():
         out["session"] = session("names", said="Say my name as many times as you like, with a short pause between each. Press Done when you are finished.",
                                  recording=True, names=14, heard_s=31.4, takes=takes(14, {0: "cut_start", 7: "short"}), paused=["spotify"])
         out["live"]["mic"] = 0.09
+    elif SCENE == "stops":
+        out.update(state="training", trained=True, model=MODEL, stops={"fewest": 3, "words": {"stop": 8, "no": 1, "nej": 0}})
+        out["session"] = session("names", word="stops", said="Now say “no” eight times, the same way.", recording=True, names=5, heard_s=6.2, takes=takes(5))
+        out["live"]["mic"] = 0.09
     elif SCENE == "waiting":
         out["state"] = "speaking"
         out["trained"] = True
@@ -95,6 +99,7 @@ def status():
                                                                    held_out_recall_noisy=0.88, validation_fires=1, validation_hours=12.2),
                                   "samples": {"pos": 24, "live-pos": 9}, "live_wakes": {"pos": 9, "neg": 1}}}
         out["live"].update(threshold=0.77, voice_min=0.86, score=0.12 * wobble, peak=0.31, speakers=0.05)
+        out["stops"] = {"fewest": 3, "words": {"stop": 2, "no": 9, "nej": 0}}
         out["wakes"] = [
             {"at": t - 3600, "score": 0.97, "voice": 0.95, "outcome": "answered", "clip": "1794200000000"},
             {"at": t - 1500, "score": 0.88, "voice": None, "outcome": "echo", "clip": "1794200001000"},
