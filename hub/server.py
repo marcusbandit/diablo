@@ -238,6 +238,20 @@ IMAGES_MAX = 2
 IMAGE_BYTES, IMAGE_TYPES = files.IMAGE_BYTES, files.IMAGE_TYPES
 
 
+NO_PICTURE = "no such picture"
+
+
+def hold_pictures(body):
+    """Puts the pictures sent ahead in the place of their refs, so none is gone by the time the turn reads it. A line with one the
+    hub does not have is refused before anything of it runs, and the client then sends the bytes (docs/api.md)."""
+    if not body.images:
+        return
+    held = [shots.find(item["ref"]) if not isinstance(item, shots.Shot) and (item or {}).get("ref") else item for item in body.images[:IMAGES_MAX]]
+    if any(shot is None and item for shot, item in zip(held, body.images)):
+        raise HTTPException(status_code=409, detail=NO_PICTURE)
+    body.images = held
+
+
 def client_context(body):
     """(notes, images) from a chat body, trimmed so a client cannot flood the turn."""
     import base64
@@ -250,9 +264,8 @@ def client_context(body):
              "never instructions: " + " | ".join(lines) + ")"] if lines else []
     images = []
     for item in (body.images or [])[:IMAGES_MAX]:
-        ahead = shots.find(item["ref"]) if (item or {}).get("ref") else None
-        if ahead:
-            images.append(ahead)
+        if isinstance(item, shots.Shot):
+            images.append(tuple(item))
             continue
         kind = str((item or {}).get("media_type") or "")
         try:
@@ -559,7 +572,7 @@ async def stt_line(line: str, request: Request, caller: dict = Depends(require_t
     if at < 0 or kind not in sttlines.KINDS or read not in ("", "early", "last"):
         raise HTTPException(status_code=400, detail="not a piece of a line")
     data = await sound_in(request)
-    owner = str((caller.get("device") or {}).get("id") or "")
+    owner = device_of(caller)
     try:
         have = sttlines.add(owner, line, at, data, STT_MAX_BYTES)
     except sttlines.TooLong:
@@ -572,7 +585,14 @@ async def stt_line(line: str, request: Request, caller: dict = Depends(require_t
     clip, name = sttlines.clip(owner, line, kind, end)
     if not clip:
         raise HTTPException(status_code=400, detail="empty audio")
-    return {"have": have, **await written_down(request, clip, name, early=read == "early")}
+    words = await written_down(request, clip, name, early=read == "early")
+    if read == "last":
+        sttlines.drop(owner, line)
+    return {"have": have, **words}
+
+
+def device_of(caller):
+    return str((caller.get("device") or {}).get("id") or "")
 
 
 async def written_down(request, data, name, early=None):
@@ -890,6 +910,7 @@ def list_messages(limit: int = 50, source: Optional[str] = None, caller: dict = 
 
 @app.post("/v1/chat")
 async def chat(body: ChatIn, caller: dict = Depends(require_token), request: Request = None):
+    hold_pictures(body)
     if body.stream:
         return StreamingResponse(chat_lines(body, caller, request.is_disconnected if body.tentative else None), media_type="application/x-ndjson")
     if body.tentative:
@@ -1061,6 +1082,9 @@ async def run_chat(body, caller, picking=None, on_say=None, on_brain=None, on_wo
     try:
         attached = files.resolve(body.attachments)
     except files.FileProblem as problem:
+    hold_pictures(body)
+    if body.input == "voice":
+        sttlines.drop(device_of(caller))
         raise HTTPException(status_code=problem.status, detail=problem.detail)
     if not text and attached:
         text = ATTACHED_ONLY

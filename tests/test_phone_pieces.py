@@ -140,6 +140,27 @@ class LineCase(Server):
             answer = self.piece(0, b"\0\1a", "early")
         self.assertEqual((answer.status_code, answer.json()["early"]), (200, False))
 
+    def test_a_line_that_was_read_to_its_end_is_not_kept(self):
+        with mock.patch.object(stt, "transcribe_from", side_effect=stt.TranscriptionError("no backend")):
+            self.assertEqual(self.piece(0, b"\0\1a", "last").status_code, 503)
+        self.assertEqual(len(sttlines._lines), 1, "nobody has its words yet")
+        with mock.patch.object(stt, "transcribe_from", return_value=("hm", "en", "local")):
+            self.piece(3, b"\0\1b", "early")
+            self.assertEqual(len(sttlines._lines), 1, "he may go on")
+            self.assertEqual(self.piece(6, b"\0\1c", "last").json()["text"], "hm")
+        self.assertEqual(sttlines._lines, {})
+        self.assertEqual(self.piece(9, b"\0\1d", "last").json(), {"have": 0, "missing": True})
+
+    def test_a_line_whose_words_came_as_a_turn_is_not_kept(self):
+        sttlines.add("7", "one", 0, b"abc", 100)
+        sttlines.add("8", "one", 0, b"abc", 100)
+        line = {"text": "lights off", "source": "phone", "client_id": "p1"}
+        with mock.patch.object(self.server, "chat_turn", return_value={"reply": "Done."}):
+            self.client.post("/v1/chat", json=line)
+            self.assertEqual(len(sttlines._lines), 2, "a typed line ends none")
+            self.assertEqual(self.client.post("/v1/chat", json={**line, "input": "voice", "client_id": "p2"}).status_code, 200)
+        self.assertEqual(list(sttlines._lines), [("8", "one")])
+
     def test_a_line_is_the_devices_own_and_goes_after_a_while(self):
         sttlines.add("7", "one", 0, b"abc", 100, now=0.0)
         self.assertEqual(sttlines.clip("8", "one", "pcm", 3)[0], b"")
@@ -169,11 +190,27 @@ class LineCase(Server):
 class PictureCase(Server):
     def test_a_picture_sent_ahead_goes_with_the_line_that_names_it(self):
         ref = self.client.post("/v1/chat/picture", content=b"jpeg bytes", headers={"Content-Type": "image/jpeg"}).json()["ref"]
-        body = self.server.ChatIn(text="what is this", images=[{"ref": ref}, {"ref": "gone"}])
+        body = self.server.ChatIn(text="what is this", images=[{"ref": ref}])
+        self.server.hold_pictures(body)
+        shots._shots.clear()
         _, images = self.server.client_context(body)
         self.assertEqual(images, [(b"jpeg bytes", "image/jpeg")])
         self.assertEqual(self.client.post("/v1/chat/picture", content=b"x", headers={"Content-Type": "text/html"}).status_code, 415)
+        shots._shots[ref] = (b"jpeg bytes", "image/jpeg", 0.0)
         self.assertIsNone(shots.find(ref, now=10 ** 9))
+
+    def test_a_line_with_a_picture_the_hub_does_not_have_is_refused_before_anything_runs(self):
+        from hub import headstart
+
+        for more in ({}, {"stream": True}, {"stream": True, "tentative": True}):
+            with mock.patch.object(self.server, "chat_turn") as turn, mock.patch.object(headstart, "begin") as begin:
+                answer = self.client.post("/v1/chat", json={"text": "what is this", "source": "phone", "input": "voice", "client_id": "p1",
+                                                            "images": [{"ref": "gone"}], **more})
+            self.assertEqual((answer.status_code, answer.json()), (409, {"detail": "no such picture"}), more)
+            turn.assert_not_called()
+            begin.assert_not_called()
+        self.assertEqual(db.get_messages(10), [])
+        self.assertEqual(self.server.RUNNING, set())
 
 
 class SpeechCase(Server):

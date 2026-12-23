@@ -191,6 +191,7 @@ POST /v1/calls/hang-up hang_up require_token
 POST /v1/camera/power camera_power require_token
 POST /v1/chat chat require_token
 POST /v1/chat/completions chat_completions require_api_token
+POST /v1/chat/picture chat_picture require_token
 POST /v1/chat/ready chat_ready require_token
 POST /v1/chat/settle settle_line require_token
 POST /v1/chatapps/{app_id} set_up require_token
@@ -300,10 +301,12 @@ POST /v1/skills/install install require_token
 POST /v1/skills/look look require_token
 POST /v1/skills/{name}/restore bring_back require_token
 POST /v1/speech speech require_token
+POST /v1/speech/stream speech_stream require_token
 POST /v1/standby/replay standby_replay require_token
 POST /v1/streamer streamer_change require_token
 POST /v1/streamer/obs streamer_obs require_token
 POST /v1/stt stt_transcribe require_token
+POST /v1/stt/line/{line} stt_line require_token
 POST /v1/stt/warm stt_warm require_token
 POST /v1/t3/refresh t3_refresh require_token
 POST /v1/tasks save_task require_token
