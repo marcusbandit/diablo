@@ -83,6 +83,7 @@ gives these per component as `lacks`, `{tool: [what it lacks]}`, and `python -m 
 | autoship | Updates after a merge | `DIABLO_REPO`; the hub running as a systemd unit | autoship (docs/api.md) |
 | workout | Workouts | nothing | panel workout and its tools; pack health |
 | meals | Meals | nothing | panel meals and its tools; pack food; the meal sorter |
+| products | Product scanning | meals | the barcode button and scan page in Meals, products by their number, nutrition labels from photos (docs/products.md) |
 | groceries | Shopping list | nothing | panel groceries and its tools |
 | taste | His taste | nothing | panel taste and its tools |
 | artifacts | Artifacts | nothing | tools artifact_*, pack artifacts (docs/artifacts.md) |

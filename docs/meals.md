@@ -8,10 +8,12 @@ or a month and logs by text or photo. API: docs/api.md, Panels.
 
 A meal row keeps `kcal` and a JSON `detail`. The detail holds the foods (`items`, each
 `{name, grams, kcal, n}` where `n` holds the nutrients), their sum (`nutrients`), `estimated: true`,
-the model, `from` (text, items, photo or health) and the photo's file id when there was one. Nutrients are
+the model, `from` (text, items, photo, product or health) and the photo's file id when there was one. Nutrients are
 protein, carbohydrate, fat, saturated fat, fibre, sugar and salt in grams, and calcium, iron,
 potassium and vitamin C in milligrams. All of them are estimates from typical food composition data,
-and the data says so; the UI marks nothing.
+and the data says so; the UI marks nothing. A food off a scanned package is the exception: it carries its
+`product`, its numbers are the label's, and an entry of only such foods has `estimated: false`
+(docs/products.md).
 
 Meals logged before nutrients keep `nutrients` empty. Nothing rewrites them: the day's sums count
 them as meals without nutrients, and Estimate nutrients in the room (act `reestimate`) reads the

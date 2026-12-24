@@ -35,11 +35,11 @@ export function Button({ text, onPress, kind = "plain", disabled = false }: { te
   );
 }
 
-/** A number he types, its name before it and its unit after it. */
-export function NumberField({ name, unit, value, onChange, onSubmit }: { name: string; unit: string; value: string; onChange: (s: string) => void; onSubmit?: () => void }) {
+/** A number he types, its name before it and its unit after it. `warn` marks one to look at. */
+export function NumberField({ name, unit, value, onChange, onSubmit, warn = false }: { name: string; unit: string; value: string; onChange: (s: string) => void; onSubmit?: () => void; warn?: boolean }) {
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: space(3) }}>
-      <Text style={{ flex: 1, minWidth: 0, color: color.text, fontFamily: font.regular, ...type.body }}>{name}</Text>
+      <Text style={{ flex: 1, minWidth: 0, color: warn ? color.attention : color.text, fontFamily: font.regular, ...type.body }}>{name}</Text>
       <View style={{ flexDirection: "row", alignItems: "center", backgroundColor: color.raised, borderRadius: radius.field, paddingRight: space(3) }}>
         <TextInput
           value={value}

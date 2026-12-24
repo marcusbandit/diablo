@@ -975,6 +975,17 @@ export class Engine {
     return this.hub.mealPhoto(file);
   }
 
+  /** The parts of the hub and whether each is on, or null while no hub answers. */
+  async components(): Promise<unknown> {
+    return this.held("components", (hub) => hub.components());
+  }
+
+  /** The hub for a scanned product: its calls reject with the reason, which the scan page shows. */
+  get products(): Pick<Hub, "scanProduct" | "productLabel" | "saveProduct" | "logProduct"> {
+    if (!this.hub) throw new HubError(0, "no hub answers");
+    return this.hub;
+  }
+
   /** The food log by day, or null while no hub answers. */
   async mealDays(since: string, until: string, more?: { detail?: string; average?: string }): Promise<unknown> {
     return (await this.hub?.mealDays(since, until, more).catch(() => null)) ?? null;

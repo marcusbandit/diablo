@@ -32,9 +32,7 @@ that looks like an entry he logged himself is kept beside it and flagged (twins)
 """
 
 import asyncio
-import base64
 import bisect
-import concurrent.futures
 import datetime as dt
 import json
 import logging
@@ -44,7 +42,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from ... import clock, images, loops, owner, parts, settings, think
+from ... import clock, images, loops, owner, parts, seeing, settings, think
 from . import creatine, deficit, goals, store
 from .entries import KEYS, KINDS, MAX_WHAT, MEAL, NUTRIENTS, clean, day_sums, imported, kind_of, places, shape, short, sum_amounts
 from .mealdays import day_rows, recent_days
@@ -343,6 +341,16 @@ def item(raw):
         out["n"] = found
     if raw.get("confidence") in CONFIDENCE:
         out["confidence"] = raw["confidence"]
+    out.update(of_product(raw))
+    return out
+
+
+def of_product(raw):
+    """What a food off a package carries beside its numbers: the product it is, and ml when it is measured in that."""
+    out = {"unit": "ml"} if raw.get("unit") == "ml" else {}
+    product = raw.get("product")
+    if isinstance(product, int) and not isinstance(product, bool) and product > 0:
+        out["product"] = product
     return out
 
 
@@ -366,6 +374,7 @@ def scale(food, grams):
         out["n"] = {k: round(min(v * factor, MAX_AMOUNT), places(k)) for k, v in food["n"].items()}
     if food.get("confidence"):
         out["confidence"] = food["confidence"]
+    out.update(of_product(food))
     return out
 
 
@@ -419,7 +428,8 @@ def estimate_items(foods):
 def settle(raw_items):
     """The foods he confirmed, each with its numbers. One that still carries the name of the item it came
     from (base) keeps that item's numbers, per gram at its new weight or as they are without one; a new or
-    renamed one is estimated again, all of them in one call. One the estimate missed is kept with unknown calories."""
+    renamed one is estimated again, all of them in one call. One the estimate missed is kept with unknown calories. One off a
+    package (product) is never estimated while it keeps its name: what its label does not say stays unknown."""
     ready, ask = [], []
     for raw in (raw_items or [])[:MAX_ITEMS]:
         if not isinstance(raw, dict):
@@ -429,7 +439,9 @@ def settle(raw_items):
             continue
         grams = _int(raw.get("grams"), 1, MAX_GRAMS)
         base = item(raw.get("base"))
-        if base and _key(base["name"]) == _key(name) and base.get("grams") and base.get("kcal") is not None:
+        if base and base.get("product") and _key(base["name"]) == _key(name):
+            ready.append(scale(dict(base, name=name), grams) if grams else dict(base, name=name))
+        elif base and _key(base["name"]) == _key(name) and base.get("grams") and base.get("kcal") is not None:
             ready.append(scale(dict(base, name=name), grams or base["grams"]))
         elif base and _key(base["name"]) == _key(name) and not grams and base.get("kcal") is not None:
             ready.append(dict(base, name=name))
@@ -513,7 +525,12 @@ def note_creatine(meal_id, ts, text, guess=None):
 
 
 def foods_text(foods):
-    return ", ".join(f"{f['name']} {f['grams']} g" if f.get("grams") else f["name"] for f in foods)
+    return ", ".join(f"{f['name']} {f['grams']} {f.get('unit') or 'g'}" if f.get("grams") else f["name"] for f in foods)
+
+
+def printed(foods):
+    """Whether every number comes off a package, so none of them is an estimate."""
+    return bool(foods) and all(f.get("product") for f in foods)
 
 
 def log_items(raw_items, source="app", now=None, ago_min=None, client_id=None, what=None, photo=None, kind=None):
@@ -529,7 +546,8 @@ def log_items(raw_items, source="app", now=None, ago_min=None, client_id=None, w
     if not foods:
         raise MealError("nothing to log: name at least one food")
     what = short(what) or short(", ".join(f["name"] for f in foods))
-    detail = {"what": what, "items": foods, "estimated": True, "from": "photo" if photo else "items",
+    detail = {"what": what, "items": foods, "estimated": not printed(foods),
+              "from": "photo" if photo else "product" if printed(foods) else "items",
               "partial": partial(foods)}
     model = MODEL if asked else (photo_model()[0] if photo else None)
     if model:
@@ -565,7 +583,7 @@ def edit(meal_id, raw_items, what=None, now=None):
         raise MealError("a meal needs at least one food; remove it instead")
     row = _row(meal_id)
     detail = dict(row.get("detail") or {})
-    detail.update({"items": foods, "estimated": True, "partial": partial(foods),
+    detail.update({"items": foods, "estimated": not printed(foods), "partial": partial(foods),
                    "edited": time.time() if now is None else now})
     if asked:
         detail["model"] = MODEL
@@ -747,36 +765,19 @@ def photo_model():
 
 def look(data):
     """What Claude sees on the plate, through the claude CLI on the subscription."""
-    from ... import threads
-
-    kind = images.media_type(data)
-    if not kind:
+    if not images.media_type(data):
         raise MealError("that is not a photo I can read")
     model, effort = photo_model()
-    quick = threads.Quick(PHOTO_SYSTEM, model=model, effort=effort)
-    content = [
-        {"type": "image", "source": {"type": "base64", "media_type": kind, "data": base64.b64encode(data).decode()}},
-        {"type": "text", "text": "What is on this plate, and how much?"},
-    ]
-
-    async def ask():
-        try:
-            return await asyncio.wait_for(quick.ask(content), PHOTO_TIMEOUT_S)
-        finally:
-            await asyncio.sleep(0.2)
-
-    with concurrent.futures.ThreadPoolExecutor(1) as pool:
-        try:
-            answer = pool.submit(asyncio.run, ask()).result()
-        except Exception as error:
-            log_.warning("the meal photo look failed: %s", error)
-            raise MealError("I could not look at the photo just now; try again")
+    try:
+        answer = seeing.ask(PHOTO_SYSTEM, "What is on this plate, and how much?", data, model, effort, PHOTO_TIMEOUT_S)
+    except seeing.NoSight as error:
+        log_.warning("the meal photo look failed: %s", error)
+        raise MealError("I could not look at the photo just now; try again")
     return parse(answer)
 
 
-def recognise(file_id, vision=None):
-    """A draft meal from a stored photo: what Claude saw, each food with its weight and numbers. Nothing
-    is logged; the app shows it for him to correct and confirm."""
+def stored_photo(file_id):
+    """(record, bytes) of a photo in the hub's file store, small enough to look at."""
     from ... import files
 
     record = files.get(file_id)
@@ -784,7 +785,13 @@ def recognise(file_id, vision=None):
         raise MealError("no such photo; send it again")
     if not str(record.get("media_type") or "").startswith("image/"):
         raise MealError("that file is not a photo")
-    data = shrink(Path(record["path"]).read_bytes())
+    return record, shrink(Path(record["path"]).read_bytes())
+
+
+def recognise(file_id, vision=None):
+    """A draft meal from a stored photo: what Claude saw, each food with its weight and numbers. Nothing
+    is logged; the app shows it for him to correct and confirm."""
+    record, data = stored_photo(file_id)
     found = (vision or look)(data)
     foods = items_of(found.get("items"))
     if found.get("food") is False or not foods:

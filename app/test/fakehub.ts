@@ -6,6 +6,7 @@ import type { ApprovalRule, Attached, Block, ClaudeAuth, BusyTurn, FactSource, L
 
 import { NO_WORDS } from "../src/engine/wire";
 import library from "./exercises.json";
+import { eaten, readProduct, type Unit } from "../src/products";
 import { type FakeBody, fakeFoods, fakeGoals, type FakeTargets } from "./fakegoals";
 import { type FakeMeal, fakeMeals, mealDays, workoutHistory } from "./fakehistory";
 import { type UsageFixes, type UsageMode, usageReport } from "./fakeusage";
@@ -23,6 +24,21 @@ export const section = (id: string, name: string, position: number): Section => 
   deleted: false,
   updated: 0,
 });
+
+type FakeProduct = {
+  id: number; code: string | null; name: string; brand: string; basis: string; serving: { amount: number; unit: string } | null; pack: { amount: number; unit: string } | null;
+  values: Record<string, number>; source: string; source_title: string | null; link: string | null; units: string[]; missing: string[];
+};
+
+/** 5700000000011 is whole, 5700000000028 lacks its fat and salt, 5700000000035 is a drink. Any other code is unknown. */
+const fakeProducts = (): FakeProduct[] => {
+  const off = { source: "openfoodfacts", source_title: "Open Food Facts", link: "https://world.openfoodfacts.org/" };
+  return [
+    { id: 1, code: "5700000000011", name: "Vanilla skyr", brand: "Example Dairy", basis: "g", serving: { amount: 150, unit: "g" }, pack: { amount: 450, unit: "g" }, values: { kcal: 63, protein_g: 10.6, carbs_g: 4.1, sugar_g: 3.9, fat_g: 0.2, saturated_fat_g: 0.1, fibre_g: 0, salt_g: 0.1, calcium_mg: 130 }, ...off, units: ["serving", "g", "pack"], missing: [] },
+    { id: 2, code: "5700000000028", name: "Oat biscuits", brand: "Example Bakery", basis: "g", serving: null, pack: { amount: 300, unit: "g" }, values: { kcal: 455, protein_g: 7.8, carbs_g: 64, sugar_g: 21 }, ...off, units: ["g", "pack"], missing: ["fat_g"] },
+    { id: 3, code: "5700000000035", name: "Orange juice", brand: "", basis: "ml", serving: { amount: 200, unit: "ml" }, pack: { amount: 1000, unit: "ml" }, values: { kcal: 43, protein_g: 0.7, carbs_g: 9.2, sugar_g: 8.9, fat_g: 0.1, saturated_fat_g: 0, salt_g: 0 }, ...off, units: ["serving", "ml", "pack"], missing: [] },
+  ];
+};
 
 const STAGES: Stage[] = ["mentioned", "learned", "confirmed", "let_go"];
 const STAGE_LABEL: Record<Stage, string> = { mentioned: "Mentioned once", learned: "Learned", confirmed: "Confirmed", let_go: "Let go" };
@@ -350,6 +366,8 @@ export class FakeHub {
   /** The food log by day, and targets only when a test sets them. */
   meals: FakeMeal[] = fakeMeals(daysAgo(0));
   mealTargets: FakeTargets = {};
+  /** Product scanning: whether the switch is on, what the products are, and what the next label photo says. Invented, like the codes. */
+  products = { on: true, away: false, asks: true, delayMs: 0, list: fakeProducts() as FakeProduct[], logged: [] as { id: number; amount: number; unit: string; client_id: string }[], saved: [] as Record<string, unknown>[] };
   body: FakeBody = { waist: [], weight: [], goal: null };
   /** The workout room's sessions, newest last: invented sets and reps. */
   workout: FakeSession[] = [
@@ -602,6 +620,55 @@ export class FakeHub {
     return this.streams.size;
   }
 
+  private async productsCall(path: string, body: Record<string, unknown>): Promise<Response> {
+    const P = this.products;
+    if (!P.on) return this.json({ detail: "Not Found" }, 404);
+    if (P.delayMs) await Bun.sleep(P.delayMs);
+    if (path === "/v1/products/scan") {
+      const code = String(body.text).match(/(?:^|\/01\/0?)([0-9]{13})(?:\?.*)?$/)?.[1];
+      if (!code) return this.json({ state: /[a-z]/i.test(String(body.text)) ? "no_code" : "wrong_code" });
+      const product = P.list.find((p) => p.code === code);
+      if (!product) return this.json({ code, own: code.startsWith("2"), state: P.away ? "offline" : "missing" });
+      const again = P.logged.some((x) => x.id === product.id);
+      return this.json({ code, own: false, state: product.missing.length ? "incomplete" : "found", product, logged_at: again ? Date.now() / 1000 - 60 : null });
+    }
+    if (path === "/v1/products/label") {
+      const code = body.code ? String(body.code) : null;
+      const product = code ? P.list.find((p) => p.code === code) : undefined;
+      return this.json({
+        state: "label", belongs: code ? "scan" : P.asks ? "ask" : "name", product: product?.id ?? null,
+        choices: code || !P.asks ? [] : P.list.map(({ id, name, brand }) => ({ id, name, brand })),
+        draft: { name: product?.name ?? (P.asks || code ? "" : "Rye crackers"), brand: product?.brand ?? "", basis: "g", serving: { amount: 25, unit: "g" }, pack: null, values: { kcal: 402, protein_g: 11, carbs_g: 62.5, sugar_g: 1.8, fat_g: 9.4, saturated_fat_g: 1.1, salt_g: 1.2 }, doubts: ["sugar_g"], code, photo: String(body.file) },
+      });
+    }
+    const id = Number(path.match(/^\/v1\/products\/(\d+)\/log$/)?.[1]);
+    if (id) {
+      const p = P.list.find((x) => x.id === id);
+      if (!p) return this.json({ detail: "no such product" }, 400);
+      const sum = eaten(readProduct(p)!, String(body.amount), body.unit as Unit);
+      if (!sum) return this.json({ detail: "that is no amount" }, 400);
+      const key = String(body.client_id);
+      if (!P.logged.some((x) => x.client_id === key)) {
+        P.logged.push({ id, amount: Number(body.amount), unit: String(body.unit), client_id: key });
+        this.meals.push({ id: Date.now(), day: daysAgo(0), hour: 15, minute: 20, what: p.name, kind: "snack", kcal: sum.kcal, nutrients: sum.n as Record<string, number> });
+      }
+      this.push({ kind: "panel", modules: ["meals", "today"] });
+      return this.json({ meal: { id: this.meals.at(-1)!.id } });
+    }
+    P.saved.push(body);
+    const values = body.values as Record<string, number>;
+    if (!body.name || !Object.keys(values).length) return this.json({ detail: "the product needs a name" }, 400);
+    const old = P.list.find((p) => p.id === body.id || (!!body.code && p.code === body.code));
+    const basis = String(body.basis);
+    const product: FakeProduct = {
+      id: old?.id ?? P.list.length + 1, code: (body.code as string) ?? old?.code ?? null, name: String(body.name), brand: String(body.brand ?? ""), basis, serving: body.serving as FakeProduct["serving"], pack: body.pack as FakeProduct["pack"],
+      values, source: "label", source_title: null, link: null, units: [...(body.serving || basis === "serving" ? ["serving"] : []), ...(basis === "serving" ? [] : [basis]), ...(body.pack ? ["pack"] : [])],
+      missing: ["kcal", "protein_g", "carbs_g", "fat_g"].filter((k) => !(k in values)),
+    };
+    P.list = [...P.list.filter((p) => p !== old), product];
+    return this.json({ product });
+  }
+
   private json(body: unknown, status = 200) {
     return Response.json(body, { status });
   }
@@ -797,6 +864,12 @@ export class FakeHub {
       return this.json(fakeResolve(String(body.text ?? ""), this.workoutRecent));
     }
     if (path === "/v1/sections/workout/panel") return this.json({ section: "workout", objects: this.workoutPanel(), generated: Date.now() / 1000 });
+    if (path === "/v1/components") return this.json({ components: [{ id: "meals", title: "Meals", enabled: true, on: true }, { id: "products", title: "Product scanning", enabled: this.products.on, on: this.products.on }] });
+    if (path === "/v1/settings/components.products" && req.method === "PUT") {
+      this.products.on = ((await req.json()) as { value: string }).value === "on";
+      return this.json({ ok: true });
+    }
+    if (path.startsWith("/v1/products")) return this.productsCall(path, (await req.json()) as Record<string, unknown>);
     if (path === "/v1/meals/days") {
       const q = url.searchParams;
       return this.json(mealDays(this.meals, daysAgo(0), { since: q.get("since") ?? "", until: q.get("until") ?? "", detail: q.get("detail"), average: q.get("average") }, this.mealTargets, this.body));

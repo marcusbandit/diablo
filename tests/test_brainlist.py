@@ -276,7 +276,7 @@ class TestParts(Case):
         runs = {"mail.people": (mailstore.DEFAULTS["mail.model.priority"], mailstore.DEFAULTS["mail.effort.priority"]),
                 "mail.machines": (mailstore.DEFAULTS["mail.model.default"], mailstore.DEFAULTS["mail.effort.default"]),
                 "mail.replies": (mailstore.DEFAULTS["mail.model.reply"], mailstore.DEFAULTS["mail.effort.reply"]),
-                "meals.photos": (meals.MODEL, meals.EFFORT), "food.orders": (pizza.MODEL, pizza.EFFORT),
+                "meals.photos": (meals.MODEL, meals.EFFORT), "products.labels": (models.OPUS, models.EFFORT), "food.orders": (pizza.MODEL, pizza.EFFORT),
                 "group.added": (models.OPUS, models.EFFORT),
                 "orders.judge": (settings.DEFAULTS["orders.judge.model"], settings.DEFAULTS["orders.judge.effort"]),
                 "dialogue.mind": (settings.DEFAULTS["dialogue.model"], settings.DEFAULTS["dialogue.effort"]),
