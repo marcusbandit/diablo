@@ -34,9 +34,28 @@ xcrun simctl install "$id" ios-build/Diablo.app
 hub=$!
 trap 'kill $hub 2>/dev/null || true' EXIT
 for _ in $(seq 90); do curl -sf "http://127.0.0.1:$port/v1/health" >/dev/null && break; sleep 1; done
-code=$(curl -sf -X POST -H "X-Diablo-Token: $token" "http://127.0.0.1:$port/v1/pair/code" | python3 -c 'import json, sys; print(json.load(sys.stdin)["code"])')
-
 echo "$(date +%T) the hub is up"
+
+# A simulator that has just started works for minutes on things of its own. On a small Mac a link then
+# takes a minute to open and the hub ten seconds to answer, longer than the app waits (#1120). The
+# test starts once both are quick three times in a row, or after seven minutes.
+idle=0
+quiet() {
+  local from=$SECONDS
+  xcrun simctl openurl "$id" diablo-next:///needs 2>/dev/null || return 1
+  [ $((SECONDS - from)) -le 5 ] || return 1
+  curl -sf -m 1 "http://127.0.0.1:$port/v1/health" >/dev/null || return 1
+  idle=$(top -l 2 -n 0 -s 2 | awk '/^CPU usage/ { free = $7 } END { print int(free) }')
+  [ "$idle" -ge 35 ]
+}
+calm=0
+until=$((SECONDS + 420))
+while [ "$calm" -lt 3 ] && [ "$SECONDS" -lt "$until" ]; do
+  if quiet; then calm=$((calm + 1)); else calm=0; sleep 5; fi
+done
+xcrun simctl terminate "$id" com.marcusrosado.diablo.next 2>/dev/null || true
+echo "$(date +%T) quiet $calm times in a row, $idle% of the processor free"
+code=$(curl -sf -X POST -H "X-Diablo-Token: $token" "http://127.0.0.1:$port/v1/pair/code" | python3 -c 'import json, sys; print(json.load(sys.stdin)["code"])')
 
 cd "$shots"
 maestro --device "$id" test -e LINK="diablo://pair?host=http://127.0.0.1:$port&code=$code" -e SEEN="diablo://pair.host=http://127.0.0.1:$port&code=$code" --debug-output "$shots/debug" --flatten-debug-output ../../ios-test/main.yaml
