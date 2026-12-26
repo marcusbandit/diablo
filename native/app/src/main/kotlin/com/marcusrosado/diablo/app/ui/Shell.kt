@@ -105,6 +105,34 @@ fun Shell(modifier: Modifier = Modifier, typingInTalk: Boolean = false, talk: @C
     }
 }
 
+@Composable
+fun Twin(modifier: Modifier = Modifier, share: Float = 0.6f, first: @Composable () -> Unit, second: @Composable () -> Unit) {
+    val fold = LocalFold.current
+    val density = LocalDensity.current
+    val insets = WindowInsets.bars
+    val ime = WindowInsets.ime
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val split = maxWidth >= WIDE || (fold.seam == Seam.LEVEL && fold.bent)
+        val halves = if (split) halves(width, height, maxWidth >= WIDE, fold, false) else (height * share).toInt().let { Halves(IntRect(0, 0, width, it), IntRect(0, it, width, height)) }
+        val a = glide(halves.page)
+        val b = glide(halves.talk)
+        fun edges(of: IntRect): Edges = with(density) {
+            Edges(max(0, insets.left - of.left).toDp(), max(0, insets.top - of.top).toDp(), max(0, of.right - (width - insets.right)).toDp(), max(0, of.bottom - (height - insets.bottom)).toDp())
+        }
+        val under by rememberUpdatedState(halves)
+        val keys = remember(density, height) { { max(0, under.talk.bottom - (height - ime.getBottom(density))) } }
+        Layout(content = {
+            Box(Modifier.clipToBounds()) { CompositionLocalProvider(LocalEdges provides edges(halves.page)) { first() } }
+            Box { CompositionLocalProvider(LocalEdges provides edges(halves.talk), LocalKeys provides keys) { second() } }
+        }) { slots, _ ->
+            val placed = slots.zip(listOf(a, b)).map { (slot, at) -> slot.measure(Constraints.fixed(at.width.coerceAtLeast(0), at.height.coerceAtLeast(0))) to at }
+            layout(width, height) { placed.forEach { (slot, at) -> slot.place(at.left, at.top) } }
+        }
+    }
+}
+
 fun Modifier.layoutAbove(keys: () -> Int): Modifier = layout { measurable, constraints ->
     val pad = keys()
     val placed = measurable.measure(constraints.offset(vertical = -pad))

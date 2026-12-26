@@ -102,7 +102,7 @@ private fun Body(log: TrainLog, group: Group?, onPick: (Group) -> Unit) {
 }
 
 @Composable
-private fun Days(week: List<TrainDay>, log: TrainLog) {
+fun Days(week: List<TrainDay>, log: TrainLog) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for (day in daysFrom(log.today.minusDays(6), log.today)) {
             val done = week.firstOrNull { it.day == day }

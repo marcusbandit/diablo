@@ -19,6 +19,9 @@ import androidx.work.WorkerParameters
 import com.marcusrosado.diablo.app.chat.Answers
 import com.marcusrosado.diablo.app.chat.Drafts
 import com.marcusrosado.diablo.app.chat.Ear
+import com.marcusrosado.diablo.app.japanese.Lesson
+import com.marcusrosado.diablo.app.japanese.Voice
+import com.marcusrosado.diablo.app.meals.Kitchen
 import com.marcusrosado.diablo.app.ui.S
 import com.marcusrosado.diablo.assist.Aloud
 import com.marcusrosado.diablo.assist.HubLink
@@ -30,10 +33,12 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.MainScope
 
-class Diablo(val engine: Engine, val drafts: Drafts, val choices: Choices, val ear: Ear) {
+class Diablo(val engine: Engine, val drafts: Drafts, val choices: Choices, val ear: Ear, voice: Voice) {
     private val scope = MainScope()
     val rooms = Rooms(engine)
     val answers = Answers(engine, scope)
+    val kitchen = Kitchen(engine, rooms, scope)
+    val lesson = Lesson(engine, rooms, choices, ear, voice, scope)
 }
 
 class DiabloApp : Application() {
@@ -72,7 +77,7 @@ class DiabloApp : Application() {
                     linked = { hubs, token -> HubLink.save(app, hubs, token) }, later = { left -> Deliver.plan(app, left) }, notSent = S.Chat.notSent,
                 ),
             )
-            return Diablo(engine, Drafts(app, engine, home), choices, Ear(app))
+            return Diablo(engine, Drafts(app, engine, home), choices, Ear(app), Voice(app))
         }
     }
 }
