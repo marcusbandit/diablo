@@ -107,10 +107,12 @@ private fun MealTile(onClick: () -> Unit) {
     val side = gap?.let(::sideOf)
     Tile(Glyph.CUTLERY, S.meals, onClick, trailing = {
         if (gap != null && side != null) {
-            Say(thousands(abs(gap)), Type.number(20).ink(if (side == Side.EVEN) Tint.text else side.ink))
-            Say(side.label, Type.small.strong.quiet)
+            val usual = usualBurn(log!!)
+            val calm = side == Side.EVEN || side == Side.SURPLUS && usual != null && day!!.kcal!! <= usual
+            Say(thousands(abs(gap)), Type.number(20).ink(if (calm) Tint.text else side.ink))
+            Say(S.Food.judged(S.Food.soFar(side.label)), Type.small.strong.quiet)
         }
-    }) { if (log != null) Against(day?.kcal.takeIf { day?.known == true }, day?.nutrients.orEmpty(), day?.burned?.kcal, side, null, tall = 14.dp) }
+    }) { if (log != null) Against(day?.kcal.takeIf { day?.known == true }, day?.nutrients.orEmpty(), day?.burned?.kcal, side.takeIf { usualBurn(log).let { u -> u == null || side != Side.SURPLUS || day!!.kcal!! > u } }, null, tall = 14.dp, usual = usualBurn(log)?.takeIf { it > (day?.burned?.kcal ?: Int.MAX_VALUE) }) }
 }
 
 @Composable

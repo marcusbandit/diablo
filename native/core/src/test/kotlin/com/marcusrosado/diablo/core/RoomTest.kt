@@ -61,6 +61,8 @@ class RoomTest {
         val log = readMealLog(json(meals))!!
         assertEquals(Average(1, 2100, 2500), averageOf(log.days))
         assertEquals(-400, averageOf(log.days)!!.balance)
+        assertEquals(2400, usualBurn(log))
+        assertNull(usualBurn(log.copy(days = log.days.drop(1))))
         assertNull(averageOf(log.days.filter { it.state != "whole" }))
         assertEquals(listOf(Side.DEFICIT, Side.EVEN, Side.EVEN, Side.SURPLUS), listOf(-50, -49, 49, 50).map(::sideOf))
     }
@@ -148,11 +150,11 @@ class RoomTest {
     @Test
     fun `one set and several sets are told apart`() {
         val dips = Exercise("dips", "Dips", Group.PUSH, false, emptyList(), "")
-        val one = setsAct(dips, 1, 8, null, "", null)
+        val one = setsAct(dips, listOf(8), null, "", null)
         assertEquals("set", one.text("action"))
         assertNull(one.obj("args")!!["weight_kg"])
-        val three = setsAct(dips, 3, 8, 5.0, "", "easy").obj("args")!!
-        assertEquals(3, three["reps"].list.size)
+        val three = setsAct(dips, listOf(8, 8, 7), 5.0, "", "easy").obj("args")!!
+        assertEquals(listOf(8.0, 8.0, 7.0), three["reps"].list.map { it.number })
         assertEquals("total", three.text("weight_kind"))
     }
 

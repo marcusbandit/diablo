@@ -111,9 +111,9 @@ fun IconButton(glyph: Glyph, label: String, modifier: Modifier = Modifier, tint:
 
 @Composable
 fun Chip(label: String, modifier: Modifier = Modifier, strong: Boolean = false, enabled: Boolean = true, glyph: Glyph? = null, fill: Color = Tint.press, onClick: () -> Unit) {
-    val ink = if (strong) Tint.attentionInk else Tint.text
+    val ink = if (strong) Tint.attention else Tint.text
     Row(
-        modifier.heightIn(min = 40.dp).clip(Shape.control).background(if (strong) Tint.attention else fill).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        modifier.heightIn(min = 40.dp).clip(Shape.control).background(if (strong) Tint.attention.copy(alpha = 0.2f) else fill).clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .graphicsLayer { alpha = if (enabled) 1f else 0.5f }.padding(horizontal = 16.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -143,8 +143,8 @@ fun Modifier.bleed(by: Dp): Modifier = layout { measurable, limits ->
 fun Modifier.touch(by: Dp = 10.dp, role: Role = Role.Button, onClick: () -> Unit): Modifier = bleed(by).clip(Shape.field).clickable(role = role, onClick = onClick).padding(horizontal = by)
 
 @Composable
-fun Shelf(modifier: Modifier = Modifier, by: Dp = 16.dp, gap: Dp = 10.dp, content: @Composable RowScope.() -> Unit) {
-    Row(modifier.bleed(by).fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = by), horizontalArrangement = Arrangement.spacedBy(gap), content = content)
+fun Shelf(modifier: Modifier = Modifier, state: androidx.compose.foundation.ScrollState = rememberScrollState(), by: Dp = 16.dp, gap: Dp = 10.dp, content: @Composable RowScope.() -> Unit) {
+    Row(modifier.bleed(by).fillMaxWidth().horizontalScroll(state).padding(horizontal = by), horizontalArrangement = Arrangement.spacedBy(gap), content = content)
 }
 
 @Composable

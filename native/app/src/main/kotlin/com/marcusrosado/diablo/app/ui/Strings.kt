@@ -119,6 +119,8 @@ object S {
         const val more = "One more"
         val effort = listOf("easy" to "Easy", "normal" to "Good", "hard" to "Hard")
         val kinds = listOf("total" to "Total", "added" to "Added", "assisted" to "Assisted")
+        fun lastTime(sets: String) = "Last time $sets"
+        fun setNumber(n: Int) = "Set $n"
         fun count(n: Int) = if (n == 1) "1 set" else "$n sets"
         fun unit(n: Int) = if (n == 1) "set" else "sets"
         fun minutes(n: Int) = if (n < 60) "$n min" else if (n % 60 == 0) "${n / 60} h" else "${n / 60} h ${n % 60} min"
@@ -137,6 +139,11 @@ object S {
         const val surplus = "Surplus"
         const val even = "Even"
         fun soFar(word: String) = "$word so far"
+        fun judged(word: String) = "kcal ${word.lowercase()}"
+        fun usually(now: String, full: String) = "$now of about $full kcal"
+        fun of(aim: String) = "of $aim"
+        const val enough = "Get enough"
+        const val under = "Stay under"
         fun until(clock: String) = "until $clock"
         const val nothing = "Nothing logged"
         const val incomplete = "Incomplete"

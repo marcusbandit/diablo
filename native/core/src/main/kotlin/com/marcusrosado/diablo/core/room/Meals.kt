@@ -125,6 +125,8 @@ fun averageOf(days: List<MealDay>): Average? {
     return Average(full.size, full.map { it.kcal!! }.average().roundToInt(), full.map { it.burned!!.kcal }.average().roundToInt())
 }
 
+fun usualBurn(log: MealLog): Int? = log.days.filter { it.day != log.today && it.burned?.state == "whole" }.map { it.burned!!.kcal }.takeIf { it.size >= 2 }?.average()?.roundToInt()
+
 data class Reach(val part: Float, val aim: Float, val over: Boolean, val met: Boolean)
 
 fun reachOf(goal: Goal, value: Double, running: Boolean): Reach {

@@ -36,7 +36,7 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(application = android.app.Application::class, sdk = [36], qualifiers = "w1000dp-h1000dp-xhdpi")
+@Config(application = android.app.Application::class, sdk = [36], qualifiers = "w1000dp-h2200dp-xhdpi")
 class ActsTest {
     @get:Rule val rule = createComposeRule()
 
@@ -137,6 +137,27 @@ class ActsTest {
         assertEquals("dips", act.obj("args")!!.text("exercise"))
         assertEquals("hard", act.obj("args")!!.text("effort"))
         assertTrue(act.obj("args")!!["reps"].list.isNotEmpty())
+    }
+
+    @Test
+    fun oneSetCanDifferFromTheRest() = on("oneset", Nav(listOf(Place.WORKOUT)), { gives("/v1/act", """{"message":"ok"}""") }) {
+        wait("the week") { sees(S.Train.week) }
+        tap(S.Train.log)
+        field(S.Train.exercise).performTextInput("pull-up")
+        play(400)
+        rule.onAllNodesWithText("Pull-ups").onLast().performClick()
+        play()
+        rule.onNodeWithText(S.Train.lastTime("6, 6, 5")).assertIsDisplayed()
+        rule.onNodeWithContentDescription(S.Train.setNumber(3)).performClick()
+        play(400)
+        rule.onAllNodesWithContentDescription(S.Train.more).onLast().performClick()
+        play()
+        shot()
+        tap(S.Train.log)
+        val reps = sent("/v1/act").obj("args")!!["reps"].list.map { it.number!!.toInt() }
+        assertEquals(3, reps.size)
+        assertEquals(reps[0], reps[1])
+        assertEquals(reps[0] + 1, reps[2])
     }
 
     @Test

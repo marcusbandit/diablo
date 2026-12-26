@@ -1,5 +1,6 @@
 package com.marcusrosado.diablo.app.chat
 
+import android.content.ClipData
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -14,7 +15,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -272,7 +275,12 @@ private fun Mail(b: JsonObject) {
         }
         if (b.say("subject").isNotEmpty() && b.say("subject") != b.say("summary")) Say(b.say("subject"), Type.sub.quiet)
         if (b.say("summary").isNotEmpty()) Say(b.say("summary"), Type.body)
-        if (b.say("code").isNotEmpty()) Text(b.say("code"), style = Type.head.copy(fontFamily = FontFamily.Monospace, letterSpacing = 4.sp))
+        if (b.say("code").isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(b.say("code"), Modifier.weight(1f), style = Type.head.copy(fontFamily = FontFamily.Monospace, letterSpacing = 4.sp))
+            val clip = LocalClipboard.current
+            val scope = rememberCoroutineScope()
+            Chip(S.Chat.copy) { scope.launch { clip.setClipEntry(ClipData.newPlainText("Diablo", b.say("code")).toClipEntry()) } }
+        }
         val due = b.say("due_words")
         if (due.isNotEmpty() || b.say("note").isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (due.isNotEmpty()) Tag(if (b.text("due_state") == "past") S.Mail.past(due) else S.Mail.due(due), if (b.text("due_state") == "past") Tint.trouble else Tint.attention)

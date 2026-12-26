@@ -3,6 +3,7 @@ package com.marcusrosado.diablo.app.workout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -12,6 +13,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.marcusrosado.diablo.app.LocalDiablo
@@ -52,8 +55,8 @@ private fun Amounts(logger: Logger, exercise: Exercise, next: Next?, onOther: ()
     val rooms = LocalDiablo.current.rooms
     val scope = rememberCoroutineScope()
     val start = remember(exercise.id) { suggest(logger.history[exercise.id], exercise.timed) }
-    var sets by remember { mutableIntStateOf(next?.sets ?: start.sets) }
-    var reps by remember { mutableIntStateOf(next?.reps ?: start.reps) }
+    var each by remember { mutableStateOf(List((next?.sets ?: start.sets).coerceIn(1, 10)) { next?.reps ?: start.reps }) }
+    var one by remember { mutableStateOf<Int?>(null) }
     var kg by remember { mutableStateOf(start.kg?.let(::plainNumber).orEmpty()) }
     var kind by remember { mutableStateOf(start.kind.ifEmpty { "total" }) }
     var effort by remember { mutableStateOf<String?>(null) }
@@ -65,17 +68,34 @@ private fun Amounts(logger: Logger, exercise: Exercise, next: Next?, onOther: ()
         Say(exercise.name, Type.title, Modifier.weight(1f))
         Icon(Glyph.CHEVRON, tint = Tint.dim)
     }
-    Row(Modifier.fillMaxWidth().height(92.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.Bottom) {
-        val before = logger.history[exercise.id]?.firstOrNull()?.sets.orEmpty()
-        val top = maxOf(reps, before.maxOrNull() ?: 1).toFloat()
-        for (i in 0 until maxOf(sets, before.size).coerceAtMost(10)) Box(Modifier.weight(1f, fill = false).widthIn(max = 44.dp).fillMaxHeight(), contentAlignment = Alignment.BottomCenter) {
-            before.getOrNull(i)?.let { Box(Modifier.fillMaxWidth().fillMaxHeight((it / top).coerceIn(0.04f, 1f)).clip(Shape.tick).background(Tint.press)) }
-            if (i < sets) Box(Modifier.fillMaxWidth(0.62f).fillMaxHeight(eased((reps / top).coerceIn(0.04f, 1f))).clip(Shape.tick).background(ink))
+    val before = logger.history[exercise.id]?.firstOrNull()?.sets.orEmpty()
+    if (before.isNotEmpty()) Say(S.Train.lastTime(before.joinToString(", ")), Type.sub.quiet)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+        val top = maxOf(each.max(), before.maxOrNull() ?: 1).toFloat()
+        each.forEachIndexed { i, n ->
+            val on = one == null || one == i
+            Column(
+                Modifier.weight(1f, fill = false).widthIn(max = 52.dp).clip(Shape.field).background(if (one == i) Tint.press else Color.Transparent).selectable(one == i, role = Role.Button) { one = if (one == i) null else i }.semantics { contentDescription = S.Train.setNumber(i + 1) }.padding(vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(Modifier.fillMaxWidth().height(80.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.BottomCenter) {
+                    before.getOrNull(i)?.let { Box(Modifier.fillMaxWidth().fillMaxHeight((it / top).coerceIn(0.04f, 1f)).clip(Shape.tick).background(Tint.hisLine)) }
+                    Box(Modifier.fillMaxWidth(0.62f).fillMaxHeight(eased((n / top).coerceIn(0.04f, 1f))).clip(Shape.tick).background(if (on) ink else ink.copy(alpha = 0.5f)))
+                }
+                Say("$n", Type.row.strong.tabular)
+            }
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Count(S.Train.sets, sets, 1..10, 1, Modifier.weight(1f)) { sets = it }
-        Count(if (exercise.timed) S.Train.seconds else S.Train.reps, reps, 1..600, if (exercise.timed) 5 else 1, Modifier.weight(1f)) { reps = it }
+        Count(S.Train.sets, each.size, 1..10, 1, Modifier.weight(1f)) { n ->
+            each = List(n) { each.getOrElse(it) { each.last() } }
+            one = null
+        }
+        val unit = if (exercise.timed) S.Train.seconds else S.Train.reps
+        Count(one?.let { "${S.Train.setNumber(it + 1)}, ${unit.lowercase()}" } ?: unit, one?.let { each[it] } ?: each.max(), 1..600, if (exercise.timed) 5 else 1, Modifier.weight(1f)) { n ->
+            val by = n - (one?.let { each[it] } ?: each.max())
+            each = each.mapIndexed { i, r -> if (one == null || one == i) (r + by).coerceIn(1, 600) else r }
+        }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((id, label) in S.Train.effort) {
@@ -99,7 +119,7 @@ private fun Amounts(logger: Logger, exercise: Exercise, next: Next?, onOther: ()
         busy = true
         fault = null
         scope.launch {
-            val out = engine.act(setsAct(exercise, sets, reps, typed(kg), kind, effort), "workout")
+            val out = engine.act(setsAct(exercise, each, typed(kg), kind, effort), "workout")
             busy = false
             if (out is Said.No) fault = out.why.ifEmpty { S.offline } else {
                 close()

@@ -11,8 +11,8 @@ everything it does.
 |---|---|
 | Home | The conversation: messages as they are written, cards, questions, files, voice in. Narrow, the overview is the drawer; from 600 dp, or half folded, it stands beside or above the talk. |
 | Overview | The first ask with its answers, then today's food against today's burn, the week's training, the words, reminders and work. |
-| Meals | What was eaten against what was burned, for the day and the last seven. The hub's fixed calorie goal is never shown or used. A day without food is empty, not zero, and a day with a part of its food or burn is faint and gets no verdict. Under it the day's clock, each meal as a pie of its macros, the nutrients against their aims, and the pace. Log by words, photo, barcode or label. |
-| Workout | The body coloured by the sets of the last seven days, today's plan, sets a week, and the best set over time. A tap on a muscle group narrows every graph to it. |
+| Meals | What was eaten against what was burned, for the day and the last seven. The hub's fixed calorie goal is never shown or used. A day without food is empty, not zero, and a day with a part of its food or burn is faint and gets no verdict. Under it the day's clock, each meal as a bar of its macros, the nutrients to reach and the ones to stay under, and the pace. Log by words, photo, barcode or label. |
+| Workout | The body coloured by the sets of the last seven days, today's plan, sets a week, and the best set over time. Each set is logged with its own reps. A tap on a muscle group narrows every graph to it. |
 | Japanese | Practice by voice or typing with the pitch drawn, and his words by colour. |
 | Welcome | First launch, and again from Settings. |
 

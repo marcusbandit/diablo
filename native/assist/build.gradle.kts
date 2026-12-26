@@ -83,6 +83,7 @@ android {
         }
         getByName("test") {
             kotlin.directories.add(File(shared, "src/test/java").path)
+            resources.directories.add(File(shared, "src/test/resources").path)
         }
     }
     compileOptions {

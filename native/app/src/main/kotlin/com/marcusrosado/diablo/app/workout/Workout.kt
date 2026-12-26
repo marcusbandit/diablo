@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -48,11 +49,12 @@ fun Workout(onBack: () -> Unit) {
         S.workout, onBack,
         foot = { BigButton(S.Train.log, Modifier.fillMaxWidth(), enabled = logger != null, glyph = Glyph.PLUS) { open(null, null) } },
         first = {
+            logger?.notice?.takeIf { it.isNotEmpty() }?.let { Say(it, Type.row.strong.ink(Tint.attention), Modifier.padding(horizontal = 6.dp)) }
             if (log == null) Waits() else Body(log, group) { group = if (group == it) null else it }
             if (logger != null) Today(logger) { next -> open(logger.exercise(next.exercise), next) }
         },
         second = {
-            if (log != null && log.days.isNotEmpty()) {
+            if (log != null && log.days.any { it.sets > 0 }) {
                 Weeks(log, group)
                 Climb(log, group)
             }
@@ -91,9 +93,10 @@ private fun Body(log: TrainLog, group: Group?, onPick: (Group) -> Unit) {
                         }
                     }
                 }
-                if (minutes > 0) Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Glyph.CLOCK, tint = Tint.dim, size = 16.dp)
-                    Say(S.Train.minutes(minutes), Type.sub.quiet)
+                if (minutes > 0) Row(Modifier.fillMaxWidth().padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(9.dp).background(Group.CARDIO.ink, CircleShape))
+                    Say(S.Train.groups.getValue(Group.CARDIO), Type.sub.strong, Modifier.weight(1f), lines = 1)
+                    Say(S.Train.minutes(minutes), Type.sub.strong.tabular)
                 }
             }
         }
@@ -124,7 +127,10 @@ private fun Today(logger: Logger, onNext: (Next) -> Unit) {
     if (logger.today.isEmpty() && logger.next.isEmpty() && plan == null) return
     Titled(plan?.let { if (it.rest) S.Train.rest else it.label } ?: S.Train.today) {
         if (plan != null && plan.hurting.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { for (h in plan.hurting) com.marcusrosado.diablo.app.chat.Tag(h, Tint.trouble) }
-        Shelf {
+        val along = rememberScrollState()
+        val past = with(LocalDensity.current) { ((logger.today.size - 1).coerceAtLeast(0) * 158).dp.roundToPx() }
+        LaunchedEffect(past, along.maxValue) { if (logger.next.isNotEmpty()) along.scrollTo(minOf(past, along.maxValue)) }
+        Shelf(state = along) {
             for (d in logger.today.sortedBy { it.at }) Slot(d.at, d.name, d.sets, d.timed, logger.exercise(d.exercise)?.group ?: Group.OTHER, true, null)
             for (n in logger.next) Slot(n.at, n.name, List(n.sets) { n.reps }, n.timed, n.group, false) { onNext(n) }
         }

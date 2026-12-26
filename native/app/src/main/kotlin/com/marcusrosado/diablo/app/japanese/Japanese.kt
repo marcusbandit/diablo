@@ -307,7 +307,7 @@ private fun Mosaic(words: WordList) {
     val sheet = LocalSheet.current
     var shade by rememberSaveable { mutableStateOf<Shade?>(null) }
     var whole by rememberSaveable { mutableStateOf(false) }
-    val list = remember(words, shade) { if (shade == null) listOf(Shade.RED, Shade.YELLOW, Shade.NEW, Shade.GREEN).flatMap(words::of) else words.of(shade!!) }
+    val list = remember(words, shade) { if (shade == null) listOf(Shade.RED, Shade.YELLOW).flatMap(words::of).ifEmpty { words.words } else words.of(shade!!) }
     Card(Modifier.fillMaxWidth(), gap = 14.dp) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             Say("${words.words.size}", Type.number(48))
@@ -398,7 +398,7 @@ private fun AnswerBar(open: Asked) {
                 hears == null && lesson.draft.isNotBlank() -> IconButton(Glyph.SEND, S.send, fill = Tint.text, tint = Tint.bg, size = 44.dp, enabled = !lesson.busy) { lesson.type(open) }
                 else -> {
                     if (hears != null) IconButton(Glyph.CLOSE, S.cancel, size = 44.dp) { lesson.quiet() }
-                    Mic(hears) { if (hears != Hears.THINKING && !lesson.busy) if (ear.allowed) lesson.tapMic(open) else may.launch(Manifest.permission.RECORD_AUDIO) }
+                    Mic(hears, size = 52.dp, rest = Tint.listening) { if (hears != Hears.THINKING && !lesson.busy) if (ear.allowed) lesson.tapMic(open) else may.launch(Manifest.permission.RECORD_AUDIO) }
                 }
             }
         }

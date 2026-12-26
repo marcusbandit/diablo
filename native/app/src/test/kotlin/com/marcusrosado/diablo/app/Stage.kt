@@ -40,7 +40,7 @@ import kotlinx.serialization.json.JsonObject
 import org.robolectric.Shadows.shadowOf
 
 enum class Posture(val wide: Int, val high: Int, val seam: Seam = Seam.NONE, val bent: Boolean = false) {
-    SLAB(411, 891), SIDEWAYS(891, 411), OPEN(840, 860, Seam.UPRIGHT), BOOK(840, 860, Seam.UPRIGHT, true), TABLE(860, 840, Seam.LEVEL, true);
+    SLAB(411, 891), SIDEWAYS(891, 411), OPEN(840, 860, Seam.UPRIGHT), BOOK(840, 860, Seam.UPRIGHT, true), TABLE(860, 840, Seam.LEVEL, true), LONG(411, 2_100);
 
     fun fold(density: Float): Fold {
         val at = ((if (seam == Seam.LEVEL) high else wide) * density / 2).toInt()
@@ -142,12 +142,15 @@ class Stage(private val rule: ComposeContentTestRule, private val name: String) 
     }
 
     fun everywhere(state: String = "", check: (Posture) -> Unit = {}) {
-        for (one in Posture.entries) {
+        for (one in Posture.entries - Posture.LONG) {
             posture = one
             play()
             check(one)
             shot(state)
         }
+        posture = Posture.LONG
+        play()
+        shot(state)
         posture = Posture.SLAB
         play(600)
     }

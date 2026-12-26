@@ -86,7 +86,7 @@ data class Next(val at: String, val exercise: String, val name: String, val grou
 
 data class Plan(val day: LocalDate?, val label: String, val focus: String, val rest: Boolean, val gentle: Boolean, val sore: List<String>, val hurting: List<String>)
 
-data class Logger(val today: List<Done>, val recent: List<Exercise>, val library: List<Exercise>, val plan: Plan?, val next: List<Next>, val history: Map<String, List<Done>>) {
+data class Logger(val today: List<Done>, val recent: List<Exercise>, val library: List<Exercise>, val plan: Plan?, val next: List<Next>, val history: Map<String, List<Done>>, val notice: String = "") {
     fun exercise(id: String): Exercise? = library.firstOrNull { it.id == id } ?: recent.firstOrNull { it.id == id }
 }
 
@@ -104,7 +104,7 @@ fun readLogger(o: JsonObject?): Logger? {
         b.objects("today").mapNotNull(::done), (b.objects("recent") + b.objects("defaults")).mapNotNull(::exercise).distinctBy { it.id }, b.objects("library").mapNotNull(::exercise),
         p?.takeIf { it.text("focus").isNotEmpty() }?.let { Plan(isoDay(it.text("day")), it.text("label").ifEmpty { it.text("focus") }, it.text("focus"), it.flag("rest"), it.flag("gentle"), it.texts("sore_parts"), (it.objects("hurting_muscles") + it.objects("hurting_tendons")).map { h -> h.text("label").ifEmpty { h.text("name") } }) },
         b.objects("next").filter { it.text("exercise").isNotEmpty() }.map { Next(it.text("at"), it.text("exercise"), it.text("name"), Group.of(it.text("group")), it.whole("sets")?.toInt() ?: 3, it.whole("reps")?.toInt() ?: 10, it.flag("timed")) },
-        b.obj("history").orEmpty().mapValues { (_, v) -> v.objects.mapNotNull(::done) },
+        b.obj("history").orEmpty().mapValues { (_, v) -> v.objects.mapNotNull(::done) }, o.objects("objects").firstOrNull { it.text("kind") == "notice" }?.text("title").orEmpty(),
     )
 }
 
@@ -144,9 +144,9 @@ fun searchExercises(library: List<Exercise>, query: String, limit: Int = 12): Li
     }.sortedWith(compareBy({ it.first }, { it.second.name.length }, { it.second.name })).take(limit).map { it.second }
 }
 
-fun setsAct(exercise: Exercise, sets: Int, reps: Int, kg: Double?, kind: String, effort: String?): JsonObject {
+fun setsAct(exercise: Exercise, reps: List<Int>, kg: Double?, kind: String, effort: String?): JsonObject {
     val weight = kg?.takeIf { it > 0 }
     val more = arrayOf<Pair<String, Any?>>("effort" to effort, "group" to exercise.group.name.lowercase(), "timed" to exercise.timed, "weight_kg" to weight, "weight_kind" to kind.ifEmpty { "total" }.takeIf { weight != null })
-    val args = if (sets == 1) jsonOf("exercise" to exercise.id, "did" to reps, *more) else jsonOf("exercise" to exercise.id, "reps" to List(sets) { reps }, *more)
-    return jsonOf("module" to "workout", "action" to if (sets == 1) "set" else "sets", "args" to args)
+    val args = if (reps.size == 1) jsonOf("exercise" to exercise.id, "did" to reps[0], *more) else jsonOf("exercise" to exercise.id, "reps" to reps, *more)
+    return jsonOf("module" to "workout", "action" to if (reps.size == 1) "set" else "sets", "args" to args)
 }
