@@ -82,6 +82,7 @@ val TextStyle.tabular: TextStyle get() = copy(fontFeatureSettings = "tnum")
 fun TextStyle.ink(color: Color): TextStyle = copy(color = color)
 
 object Shape {
+    val tick = RoundedCornerShape(5.dp)
     val field = RoundedCornerShape(14.dp)
     val control = RoundedCornerShape(18.dp)
     val card = RoundedCornerShape(20.dp)

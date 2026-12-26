@@ -50,6 +50,14 @@ class Rooms(private val engine: Engine) {
         held[key] = Room(value)
     }
 
+    private val asked = mutableStateMapOf<String, Int>()
+
+    fun asked(panel: String?): Int = panel?.let { asked[it] } ?: 0
+
+    fun again(panel: String) {
+        asked[panel] = asked(panel) + 1
+    }
+
     fun clear() = held.clear()
 }
 
@@ -60,7 +68,8 @@ fun room(key: String, path: String?, panel: String? = null, again: Any? = null):
     val rooms = LocalDiablo.current.rooms
     val online = pick { it.link == Link.ONLINE }
     val tick = pick { s -> panel?.let { s.panels[it] } ?: 0 }
-    LaunchedEffect(key, path, online, tick, again) {
+    val mine = rooms.asked(panel)
+    LaunchedEffect(key, path, online, tick, mine, again) {
         if (!online || path == null) return@LaunchedEffect
         while (true) {
             rooms.read(key, path)

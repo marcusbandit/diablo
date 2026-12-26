@@ -1,5 +1,7 @@
 package com.marcusrosado.diablo.app.ui
 
+import com.marcusrosado.diablo.core.room.Group
+
 object S {
     const val back = "Back"
     const val close = "Close"
@@ -96,6 +98,31 @@ object S {
         const val terminal = "Terminal"
         const val gate = "Gate"
         const val seat = "Seat"
+    }
+
+    object Train {
+        val groups = mapOf(Group.PUSH to "Push", Group.PULL to "Pull", Group.LEGS to "Legs", Group.CORE to "Core", Group.CARDIO to "Cardio", Group.OTHER to "Other")
+        const val week = "Last 7 days"
+        const val weeks = "Sets a week"
+        const val progress = "Best set"
+        const val today = "Today"
+        const val log = "Log sets"
+        const val exercise = "Exercise"
+        const val sets = "Sets"
+        const val reps = "Reps"
+        const val seconds = "Seconds"
+        const val weight = "Weight"
+        const val rest = "Rest day"
+        const val empty = "No sets yet"
+        const val fewer = "One less"
+        const val more = "One more"
+        val effort = listOf("easy" to "Easy", "normal" to "Good", "hard" to "Hard")
+        val kinds = listOf("total" to "Total", "added" to "Added", "assisted" to "Assisted")
+        fun count(n: Int) = if (n == 1) "1 set" else "$n sets"
+        fun unit(n: Int) = if (n == 1) "set" else "sets"
+        fun minutes(n: Int) = if (n < 60) "$n min" else if (n % 60 == 0) "${n / 60} h" else "${n / 60} h ${n % 60} min"
+        fun weekOf(day: String) = "Week of $day"
+        fun since(change: String, day: String) = if (change == "0") "Same as $day" else "$change since $day"
     }
 
     object Pair {
