@@ -22,6 +22,7 @@ class FakeHub(var role: String = "primary") : AutoCloseable {
     var code = "ABCD-EFGH"
     var hubs: List<String> = listOf(base)
     var hold: CountDownLatch? = null
+    var slow: CountDownLatch? = null
     @Volatile var chatStatus = 200
     @Volatile var chatDetail = ""
     val asked = CopyOnWriteArrayList<Asked>()
@@ -102,6 +103,10 @@ class FakeHub(var role: String = "primary") : AutoCloseable {
                 answer(x, 200, jsonOf("messages" to messages.filter { it.text("section") == section && it.whole("id")!! > after && it.whole("id")!! < (query["before"]?.toLong() ?: Long.MAX_VALUE) }))
             }
             path == "/v1/chat" -> chat(x, body)
+            path == "/v1/files" -> {
+                slow?.await()
+                answer(x, 200, jsonOf("id" to "f${ids.incrementAndGet()}", "name" to query["name"], "media_type" to "image/jpeg", "size" to 3))
+            }
             path == "/v1/questions" -> answer(x, 200, jsonOf("questions" to questions.toList()))
             path.startsWith("/v1/questions/") -> {
                 questions.removeIf { it.text("id") == path.split("/")[3] }

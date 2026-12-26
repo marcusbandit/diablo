@@ -81,6 +81,7 @@ class Kitchen(private val engine: Engine, private val rooms: Rooms, private val 
                 val up = hub.upload("photo.jpg", "image/jpeg", photo)
                 hub.send("POST", "/v1/meals/photo", jsonOf("file" to up.id), LOG_MS)
             }
+            photo.delete()
             work = null
             val draft = (said as? Said.Ok)?.value?.obj("draft")
             val foods = draft?.objects("items").orEmpty().mapNotNull(::readFood)

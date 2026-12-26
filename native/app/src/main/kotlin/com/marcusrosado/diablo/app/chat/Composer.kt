@@ -106,7 +106,7 @@ fun Composer(section: String, hint: String, modifier: Modifier = Modifier, where
     }
     DisposableEffect(section) { onDispose { ear.drop(section) } }
 
-    val add = { uris: List<Uri> ->
+    val add = { uris: List<Uri>, from: File? ->
         if (uris.isNotEmpty()) scope.launch {
             fault = when (diablo.drafts.add(section, uris)) {
                 Refused.TOO_BIG -> S.Attach.tooBig
@@ -114,13 +114,14 @@ fun Composer(section: String, hint: String, modifier: Modifier = Modifier, where
                 Refused.TOO_MANY -> S.Attach.tooMany
                 null -> null
             }
+            from?.delete()
         }
         Unit
     }
     var shot by rememberSaveable { mutableStateOf<String?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { took ->
         val at = shot
-        if (took && at != null) add(listOf(FileProvider.getUriForFile(context, "${context.packageName}.files", File(at))))
+        if (took && at != null) add(listOf(FileProvider.getUriForFile(context, "${context.packageName}.files", File(at))), File(at))
     }
     val shoot = {
         val at = diablo.engine.copyFor("photo.jpg")
@@ -129,8 +130,8 @@ fun Composer(section: String, hint: String, modifier: Modifier = Modifier, where
         Unit
     }
     val mayShoot = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) shoot() else fault = S.Attach.cameraFailed }
-    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(Drafts.MOST)) { add(it) }
-    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { add(it) }
+    val photos = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(Drafts.MOST)) { add(it, null) }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { add(it, null) }
     val dictate = {
         ear.open(section) { heard ->
             if (heard.text.isNotEmpty()) diablo.drafts.change(section) { it.copy(text = joined(it.text, heard.text)) } else if (!heard.why.isNullOrEmpty()) fault = heard.why

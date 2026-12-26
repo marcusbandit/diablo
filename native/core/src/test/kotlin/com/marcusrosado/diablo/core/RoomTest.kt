@@ -30,6 +30,7 @@ class RoomTest {
             val s = scaleOf(max)
             assertTrue("$max under ${s.top}", s.top >= max)
             assertTrue("${s.marks}", s.marks.size in 2..4)
+            assertTrue(scaleOf(max, whole = true).let { w -> w.top >= max && w.marks.all { it % 1.0 == 0.0 } })
         }
     }
 
@@ -260,6 +261,9 @@ class RoomTest {
         assertFalse(d.copy(values = d.values + ("fat_g" to "1.2.3")).ready)
         assertFalse(blankDraft("5700000000028").copy(name = "Rye crackers").ready)
         assertEquals(setOf("kcal", "fat_g"), bodyOf(d).obj("values")!!.keys)
+        val faint = skyr.copy(n = mapOf("salt_g" to 0.04, "protein_g" to 10.6))
+        assertEquals(0.04, bodyOf(draftOf(faint)).obj("values")!!.number("salt_g")!!, 0.0)
+        assertEquals("10.6", draftOf(faint).values["protein_g"])
         assertEquals(0.0, bodyOf(d.copy(values = d.values + ("salt_g" to "0,0"))).obj("values")!!.number("salt_g")!!, 0.0)
     }
 }

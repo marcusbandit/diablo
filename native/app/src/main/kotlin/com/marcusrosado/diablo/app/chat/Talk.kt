@@ -44,6 +44,7 @@ import com.marcusrosado.diablo.core.chat.liveLine
 import com.marcusrosado.diablo.core.chat.plain
 import com.marcusrosado.diablo.core.chat.receiptFor
 import com.marcusrosado.diablo.core.chat.turnSince
+import com.marcusrosado.diablo.core.engine.Link
 import com.marcusrosado.diablo.core.engine.Shown
 import com.marcusrosado.diablo.core.engine.ShownState
 import com.marcusrosado.diablo.core.hub.Attached
@@ -89,8 +90,9 @@ fun TalkPane(modifier: Modifier = Modifier, section: String = MAIN, hint: String
         if (newest != last || working) if (atEnd || mine || list.firstVisibleItemIndex <= 2) list.animateScrollToItem(0)
         last = newest
     }
-    LaunchedEffect(list, section) {
-        var more = true
+    val online = pick { it.link == Link.ONLINE }
+    LaunchedEffect(list, section, online) {
+        var more = online
         snapshotFlow { list.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 8 && it.totalItemsCount > 0 } }.distinctUntilChanged().collect { near ->
             while (near && more && list.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 8 }) {
                 more = engine.older(section)
@@ -207,8 +209,8 @@ private fun ColumnScope.LineSheet(line: Shown, reply: (Shown) -> Unit, close: ()
         if (line.id != null) Do(Glyph.REPLY, S.Chat.reply) { act { reply(line) } }
         if (words.isNotEmpty()) Do(Glyph.COPY, S.Chat.copy) { act { scope.launch { clip.setClipEntry(ClipData.newPlainText("Diablo", words).toClipEntry()) } } }
         if (line.role == "assistant" && line.id != null && words.isNotEmpty()) Do(Glyph.SPEAKER, S.Chat.readAloud) { act { Aloud.replay(context, Aloud.Reply(line.id!!, line.text, line.persona, System.currentTimeMillis())) } }
-        if (waits != null) {
-            if (line.state != ShownState.SENDING) Do(Glyph.AGAIN, S.retry) { act { diablo.engine.retry(waits) } }
+        if (waits != null && (line.state == ShownState.QUEUED || line.state == ShownState.FAILED)) {
+            Do(Glyph.AGAIN, S.retry) { act { diablo.engine.retry(waits) } }
             Do(Glyph.TRASH, S.remove) { act { diablo.engine.discard(waits) } }
         }
     }

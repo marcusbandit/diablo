@@ -100,6 +100,7 @@ data class EngineState(
     val panels: Map<String, Int> = emptyMap(),
     val practice: Int = 0,
     val practiceLive: LiveWords? = null,
+    val wipes: Int = 0,
 ) {
     val working: Boolean get() = busy.isNotEmpty() || turns.isNotEmpty()
 }
@@ -366,7 +367,7 @@ class Engine(private val o: EngineOptions) {
         kept.clear()
         keptKeys().forEach { o.disk.remove(it) }
         o.disk.remove(KEPT)
-        set { it.copy(sections = emptyList(), questions = emptyList(), tasks = emptyList(), needs = null, turns = emptyMap(), busy = emptyList(), practiceLive = null) }
+        set { it.copy(sections = emptyList(), questions = emptyList(), tasks = emptyList(), needs = null, turns = emptyMap(), busy = emptyList(), practiceLive = null, wipes = it.wipes + 1) }
         showAll()
     }
 
@@ -566,6 +567,7 @@ class Engine(private val o: EngineOptions) {
             }
             return means
         }
+        if (store.line(id) == null) return Verdict.TAKEN
         val post = Post(packed)
         posts[id] = post
         set { it.copy(sending = true) }
@@ -576,6 +578,7 @@ class Engine(private val o: EngineOptions) {
                 val reply = chat(hub, post)
                 store.addMessages(line.section, turnMessages(post.line, reply, now()).filter { store.message(line.section, it.id) == null })
                 store.drop(id)
+                given(post.line)
                 settle(post, Verdict.TAKEN)
                 speak()
                 readAloud(reply, line.created)
@@ -668,7 +671,24 @@ class Engine(private val o: EngineOptions) {
                 }
             }
             store.drop(line.clientId)
-            line.files.forEach { f -> f.local?.let { File(it).delete() } }
+            given(line)
+        }
+    }
+
+    private fun given(line: Outgoing) = line.files.forEach { f ->
+        val local = f.local?.let(::File) ?: return@forEach
+        if (f.id.isEmpty() || !local.renameTo(seenAt(f.id).apply { parentFile?.mkdirs() })) local.delete()
+    }
+
+    private fun seenAt(id: String) = File(File(o.files, "seen"), id.filter { it.isLetterOrDigit() || it in "-_." })
+
+    fun sweep(named: Set<String>) {
+        scope.launch {
+            opened.await()
+            val held = named + (store.outbox + store.handed).flatMap { l -> l.files.mapNotNull { it.local } }.map { File(it).name }
+            val old = { file: File, ms: Long -> file.lastModified() < System.currentTimeMillis() - ms }
+            copies.listFiles().orEmpty().filter { it.name !in held && old(it, COPY_MS) }.forEach { it.delete() }
+            File(o.files, "seen").listFiles().orEmpty().filter { old(it, SEEN_MS) }.forEach { it.delete() }
         }
     }
 
@@ -769,7 +789,7 @@ class Engine(private val o: EngineOptions) {
     suspend fun file(attached: Attached): File? {
         attached.local?.let(::File)?.takeIf { it.exists() }?.let { return it }
         if (attached.id.isEmpty()) return null
-        val at = File(File(o.files, "seen"), attached.id.filter { it.isLetterOrDigit() || it in "-_." })
+        val at = seenAt(attached.id)
         if (at.exists()) return at
         return ask { it.download(attached.id, at) }?.let { at }
     }
@@ -1193,7 +1213,9 @@ class Engine(private val o: EngineOptions) {
 
     companion object {
         const val PRACTICE = "practice"
-        private const val OFFLINE_ANSWER = "Can't reach the hub"
+        private const val COPY_MS = 24 * 3_600_000L
+private const val SEEN_MS = 30 * 24 * 3_600_000L
+private const val OFFLINE_ANSWER = "Can't reach the hub"
         private const val KEPT = "kept"
         private const val KEPT_MOST = 48
         private const val TAKEN_MS = 700L

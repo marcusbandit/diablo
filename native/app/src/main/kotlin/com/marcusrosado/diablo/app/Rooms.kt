@@ -26,28 +26,32 @@ fun <T> pick(how: (EngineState) -> T): T {
     return value
 }
 
-data class Room(val data: JsonObject?, val failed: Boolean = false)
+data class Room(val data: JsonObject?, val failed: Boolean = false, val wipes: Int = 0)
 
 class Rooms(private val engine: Engine) {
     private val held = mutableStateMapOf<String, Room>()
 
-    operator fun get(key: String): Room = held[key] ?: Room(engine.kept(key))
+    private val wipes: Int get() = engine.state.value.wipes
+
+    operator fun get(key: String): Room = held[key]?.takeIf { it.wipes == wipes } ?: Room(engine.kept(key), wipes = wipes)
 
     suspend fun read(key: String, path: String): JsonObject? {
+        val at = wipes
         val said = engine.tell { it.get(path, 15_000) }
-        val was = held[key]?.data ?: engine.kept(key)
+        if (at != wipes) return null
+        val was = get(key).data
         if (said is Said.Ok) {
             engine.keep(key, said.value)
-            held[key] = Room(said.value)
+            held[key] = Room(said.value, wipes = at)
             return said.value
         }
-        held[key] = Room(was, failed = true)
+        held[key] = Room(was, failed = true, wipes = at)
         return null
     }
 
     fun put(key: String, value: JsonObject) {
         engine.keep(key, value)
-        held[key] = Room(value)
+        held[key] = Room(value, wipes = wipes)
     }
 
     private val asked = mutableStateMapOf<String, Int>()
@@ -57,8 +61,6 @@ class Rooms(private val engine: Engine) {
     fun again(panel: String) {
         asked[panel] = asked(panel) + 1
     }
-
-    fun clear() = held.clear()
 }
 
 private const val EVERY_MS = 5 * 60_000L
@@ -69,7 +71,8 @@ fun room(key: String, path: String?, panel: String? = null, again: Any? = null):
     val online = pick { it.link == Link.ONLINE }
     val tick = pick { s -> panel?.let { s.panels[it] } ?: 0 }
     val mine = rooms.asked(panel)
-    LaunchedEffect(key, path, online, tick, mine, again) {
+    val wipes = pick { it.wipes }
+    LaunchedEffect(key, path, online, tick, mine, again, wipes) {
         if (!online || path == null) return@LaunchedEffect
         while (true) {
             rooms.read(key, path)

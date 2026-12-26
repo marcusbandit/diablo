@@ -144,6 +144,9 @@ class ChatTest {
         assertEquals("http://198.51.100.7:8765", link?.host)
         assertNull(readPairing("other://pair?code=ABCD-EFGH"))
         assertNull(readPairing("diablo://pair?host=notaurl&code=ABCD-EFGH"))
+        assertNull(readPairing("diablo://pair?host=http://hub:99999&code=ABCD-EFGH"))
+        assertNull(readPairing("http://hub:abc/pair?code=ABCD-EFGH"))
+        assertEquals("http://198.51.100.7:8765", readPairing("http://198.51.100.7:8765/pair?code=ABCD-EFGH")?.host)
     }
 
     @Test

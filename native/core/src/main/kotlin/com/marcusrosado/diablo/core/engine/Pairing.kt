@@ -2,6 +2,7 @@ package com.marcusrosado.diablo.core.engine
 
 import java.net.URI
 import java.net.URLDecoder
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 data class Pairing(val host: String?, val code: String)
 
@@ -13,7 +14,7 @@ fun pairCode(input: String): String? {
     return if (letters.length == 8) "${letters.take(4)}-${letters.drop(4)}" else null
 }
 
-fun hubUrl(raw: String?): String? = raw?.trim()?.trimEnd('/')?.takeIf { HUB.matches(it) }
+fun hubUrl(raw: String?): String? = raw?.trim()?.trimEnd('/')?.takeIf { HUB.matches(it) && it.toHttpUrlOrNull() != null }
 
 fun hubList(raw: List<String>): List<String> = raw.mapNotNull(::hubUrl).distinct()
 
@@ -29,6 +30,6 @@ fun readPairing(raw: String): Pairing? {
         val named = query["host"]?.ifEmpty { null } ?: return Pairing(null, code)
         return hubUrl(named)?.let { Pairing(it, code) }
     }
-    if (scheme == "http" || scheme == "https") return Pairing("$scheme://${uri.rawAuthority}", code)
+    if (scheme == "http" || scheme == "https") return hubUrl("$scheme://${uri.rawAuthority}")?.let { Pairing(it, code) }
     return null
 }

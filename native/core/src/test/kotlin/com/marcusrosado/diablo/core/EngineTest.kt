@@ -10,6 +10,7 @@ import com.marcusrosado.diablo.core.engine.MemorySecrets
 import com.marcusrosado.diablo.core.engine.PairingFault
 import com.marcusrosado.diablo.core.engine.ShownState
 import com.marcusrosado.diablo.core.hub.Attached
+import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.delay
@@ -216,6 +217,46 @@ class EngineTest {
         assertEquals("File no longer on phone", l.error)
     }
 
+    private fun photo(name: String) = File(dir, "sent/$name").apply {
+        parentFile.mkdirs()
+        writeText("abc")
+    }
+
+    @Test
+    fun aLineRemovedDuringItsUploadIsNotSent() = runBlocking {
+        val e = paired()
+        hub.slow = CountDownLatch(1)
+        e.send("look", files = listOf(Attached(name = "photo.jpg", mediaType = "image/jpeg", local = photo("a.jpg").path)))
+        eventually("no upload") { hub.asked.any { it.path == "/v1/files" } }
+        e.discard(e.state.value.talk().last().clientId!!)
+        e.until("gone") { it.talk().isEmpty() }
+        hub.slow!!.countDown()
+        e.send("after")
+        e.until("the next line") { it.talk().any { l -> l.text == "You said after, sir." } }
+        assertTrue(hub.asked.none { it.path == "/v1/chat" && it.body.text("text") == "look" })
+    }
+
+    @Test
+    fun aSentFileLeavesNoCopy() = runBlocking {
+        val e = paired()
+        val file = photo("b.jpg")
+        e.send("look", files = listOf(Attached(name = "photo.jpg", mediaType = "image/jpeg", local = file.path)))
+        e.until("reply") { it.talk().any { l -> l.text == "You said look, sir." } }
+        eventually("the copy stays") { !file.exists() }
+        assertEquals(1, File(dir, "seen").listFiles()!!.size)
+    }
+
+    @Test
+    fun oldCopiesNothingNamesAreSwept() = runBlocking {
+        val lost = photo("lost.jpg").apply { setLastModified(0) }
+        val drafted = photo("drafted.jpg").apply { setLastModified(0) }
+        val fresh = photo("fresh.jpg")
+        engine().sweep(setOf("drafted.jpg"))
+        eventually("the lost copy stays") { !lost.exists() }
+        assertTrue(drafted.exists())
+        assertTrue(fresh.exists())
+    }
+
     @Test
     fun deliversInTheBackground() = runBlocking {
         val e = paired()
@@ -239,6 +280,7 @@ class EngineTest {
         e.unpair()
         assertNull(secrets.get())
         assertNull(e.kept("meals"))
+        assertEquals(1, e.state.value.wipes)
         assertEquals(Link.UNPAIRED, e.state.value.link)
         assertTrue(e.state.value.talk().isEmpty())
     }

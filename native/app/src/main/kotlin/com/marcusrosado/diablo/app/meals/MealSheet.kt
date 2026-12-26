@@ -30,9 +30,14 @@ import kotlin.math.roundToInt
 @Composable
 fun ColumnScope.PlateSheet(plate: Plate, close: () -> Unit) {
     val kitchen = LocalDiablo.current.kitchen
-    val id = remember { "meal-${UUID.randomUUID()}" }
+    var sent by remember { mutableStateOf<Triple<String, List<Edit>, String>?>(null) }
     Foods(plate.what, plate.foods, plate.photo, null) { what, edits ->
-        BigButton(S.Food.logIt, Modifier.fillMaxWidth(), enabled = ready(edits) && kitchen.work == null) { kitchen.act(MealActs.items(edits, what, plate.photo, id)) { if (it) close() } }
+        BigButton(S.Food.logIt, Modifier.fillMaxWidth(), enabled = ready(edits) && kitchen.work == null) { 
+            val now = edits.toList()
+            val id = sent?.takeIf { it.first == what && it.second == now }?.third ?: "meal-${UUID.randomUUID()}"
+            sent = Triple(what, now, id)
+            kitchen.act(MealActs.items(now, what, plate.photo, id)) { if (it) close() }
+        }
     }
 }
 

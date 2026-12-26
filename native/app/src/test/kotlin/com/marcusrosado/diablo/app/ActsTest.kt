@@ -24,6 +24,7 @@ import com.marcusrosado.diablo.core.obj
 import com.marcusrosado.diablo.core.list
 import com.marcusrosado.diablo.core.text
 import com.marcusrosado.diablo.core.room.Shade
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -158,6 +159,14 @@ class ActsTest {
         assertEquals(3, reps.size)
         assertEquals(reps[0], reps[1])
         assertEquals(reps[0] + 1, reps[2])
+    }
+
+    @Test
+    fun unpairingForgetsWhatTheRoomsHeld() = on("forget", Nav(listOf(Place.WORKOUT))) {
+        wait("the panel") { diablo.rooms["workout-panel"].data != null }
+        val job = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Default).launch { engine.unpair() }
+        wait("unpaired") { job.isCompleted }
+        assertNull(diablo.rooms["workout-panel"].data)
     }
 
     @Test

@@ -2,10 +2,10 @@ name: native
 
 on:
   pull_request:
-    paths: ["native/**", "app/modules/**", "app/assets/images/**", "app/test/*.json", ".github/workflows/native.yml"]
+    paths: ["native/**", "app/modules/**", "app/assets/images/**", "app/assets/fonts/**", "assets/faces/**", "app/test/*.json", ".github/workflows/native.yml"]
   push:
     branches: [main]
-    paths: ["native/**", "app/modules/**", "app/assets/images/**", "app/test/*.json", ".github/workflows/native.yml"]
+    paths: ["native/**", "app/modules/**", "app/assets/images/**", "app/assets/fonts/**", "assets/faces/**", "app/test/*.json", ".github/workflows/native.yml"]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}

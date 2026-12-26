@@ -57,7 +57,7 @@ object S {
         const val empty = "Empty file"
         const val tooMany = "Up to 8 per message"
         const val cameraFailed = "Couldn't open the camera"
-        const val noApp = "No app opens this file"
+        const val noApp = "No app can open this file"
         fun remove(name: String) = "Remove $name"
     }
 
@@ -108,18 +108,18 @@ object S {
         const val progress = "Best set"
         const val today = "Today"
         const val log = "Log sets"
-        const val exercise = "Exercise"
+        const val exercise = "Search exercises"
         const val sets = "Sets"
         const val reps = "Reps"
         const val seconds = "Seconds"
         const val weight = "Weight"
         const val rest = "Rest day"
         const val empty = "No sets yet"
-        const val fewer = "One less"
-        const val more = "One more"
+        const val fewer = "Less"
+        const val more = "More"
         val effort = listOf("easy" to "Easy", "normal" to "Good", "hard" to "Hard")
         val kinds = listOf("total" to "Total", "added" to "Added", "assisted" to "Assisted")
-        fun lastTime(sets: String) = "Last time $sets"
+        fun lastTime(sets: String) = "Last time: $sets"
         fun setNumber(n: Int) = "Set $n"
         fun count(n: Int) = if (n == 1) "1 set" else "$n sets"
         fun unit(n: Int) = if (n == 1) "set" else "sets"
@@ -139,12 +139,12 @@ object S {
         const val surplus = "Surplus"
         const val even = "Even"
         fun soFar(word: String) = "$word so far"
-        fun judged(word: String) = "kcal ${word.lowercase()}"
+        fun judged(word: String) = if (word.startsWith(even)) "kcal, ${word.lowercase()}" else "kcal ${word.lowercase()}"
         fun usually(now: String, full: String) = "$now of about $full kcal"
         fun of(aim: String) = "of $aim"
         const val enough = "Get enough"
         const val under = "Stay under"
-        fun until(clock: String) = "until $clock"
+        fun until(clock: String) = "by $clock"
         const val nothing = "Nothing logged"
         const val incomplete = "Incomplete"
         const val burnedPart = "Burned calories incomplete"
@@ -257,8 +257,8 @@ object S {
         const val language = "Language"
         const val length = "Questions"
         const val level = "Level"
-        const val kinds = "Kinds"
-        const val endless = "Endless"
+        const val kinds = "Question types"
+        const val endless = "No limit"
         const val yours = "Your pitch"
         const val play = "Play"
         const val all = "All"
@@ -269,7 +269,7 @@ object S {
         fun question(n: Int, of: Int?) = if (of == null) "Question $n" else "Question $n of $of"
         fun moved(from: String, to: String) = "$from to $to"
         fun days(n: Int, need: Int) = "$n of $need days"
-        fun more(n: Int) = "$n more"
+        fun more(n: Int) = "Show $n more"
         fun minutes(n: Int) = if (n < 1) "Under a minute" else "$n min"
     }
 
@@ -291,8 +291,8 @@ object S {
 
     object Welcome {
         const val chat = "Ask anything, hand off tasks"
-        const val food = "See what you eat against what you burn"
-        const val train = "Watch your training add up"
+        const val food = "Track what you eat and burn"
+        const val train = "Log your workouts"
         const val learn = "Practise Japanese every day"
         const val next = "Next"
         const val skip = "Skip"
@@ -300,7 +300,7 @@ object S {
         const val close = "Close introduction"
         const val again = "Show introduction"
         const val sampleAsk = "Move my dentist to Thursday"
-        const val sampleReply = "Done, sir. Thursday at 14:30, and I told them why."
+        const val sampleReply = "Done, sir. Thursday at 14:30."
     }
 
     object Settings {

@@ -55,10 +55,7 @@ fun SettingsPage(onBack: () -> Unit, onWelcome: () -> Unit) {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 BigButton(S.cancel, Modifier.weight(1f), fill = Tint.press, ink = Tint.text, onClick = close)
                                 BigButton(S.Settings.unpairYes, Modifier.weight(1f), fill = Tint.trouble, ink = Tint.bg) {
-                                    scope.launch {
-                                        diablo.engine.unpair()
-                                        diablo.rooms.clear()
-                                    }
+                                    scope.launch { diablo.engine.unpair() }
                                     close()
                                 }
                             }

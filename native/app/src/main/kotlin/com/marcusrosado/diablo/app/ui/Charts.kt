@@ -32,6 +32,7 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.marcusrosado.diablo.core.room.plainNumber
 import com.marcusrosado.diablo.core.room.scaleOf
 import com.marcusrosado.diablo.core.room.thousands
 import kotlin.math.roundToInt
@@ -91,7 +92,7 @@ fun Columns(
     gap: ((Stack, Float, Float) -> Color?)? = null, onPick: ((Int) -> Unit)? = null,
 ) {
     val m = rememberTextMeasurer()
-    val scale = scaleOf(columns.maxOfOrNull { c -> maxOf(c.parts.sumOf { it.second.toDouble() }, (c.line ?: 0f).toDouble()) } ?: 0.0)
+    val scale = scaleOf(columns.maxOfOrNull { c -> maxOf(c.parts.sumOf { it.second.toDouble() }, (c.line ?: 0f).toDouble()) } ?: 0.0, whole = true)
     val grow = grown()
     val sides = 38.dp
     Canvas(
@@ -110,7 +111,7 @@ fun Columns(
         fun y(v: Double) = floor - (v / scale.top * tall).toFloat()
         for (mark in listOf(0.0) + scale.marks) {
             drawLine(Tint.line, Offset(left, y(mark)), Offset(size.width, y(mark)), 1.dp.toPx())
-            words(m, thousands(mark.roundToInt()), Type.small.dim.tabular, left - 8.dp.toPx(), y(mark), 1f, 0.5f)
+            words(m, if (mark % 1.0 == 0.0) thousands(mark.roundToInt()) else plainNumber(mark), Type.small.dim.tabular, left - 8.dp.toPx(), y(mark), 1f, 0.5f)
         }
         val slot = (size.width - left) / columns.size
         val w = minOf(thickest.toPx(), slot * 0.62f)
@@ -188,7 +189,7 @@ fun Lines(dots: List<Dot>, color: Color, modifier: Modifier = Modifier, height: 
         fun y(v: Double) = floor - ((v - base) / (scale.top - base) * (floor - roof)).toFloat()
         for (mark in (listOf(0.0) + scale.marks).filter { it >= base }) {
             drawLine(Tint.line, Offset(left, y(mark)), Offset(size.width, y(mark)), 1.dp.toPx())
-            words(m, thousands(mark.roundToInt()), Type.small.dim.tabular, left - 8.dp.toPx(), y(mark), 1f, 0.5f)
+            words(m, if (mark % 1.0 == 0.0) thousands(mark.roundToInt()) else plainNumber(mark), Type.small.dim.tabular, left - 8.dp.toPx(), y(mark), 1f, 0.5f)
         }
         val span = size.width - left - 14.dp.toPx()
         val at = dots.mapIndexed { i, d -> Offset(if (dots.size == 1) left + span / 2 else left + span * i / (dots.size - 1), y(base + (d.value - base) * grow)) }

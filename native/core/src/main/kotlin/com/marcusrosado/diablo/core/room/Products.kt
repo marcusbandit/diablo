@@ -74,12 +74,12 @@ fun startAmount(p: Product, unit: String): String = if (unit == "serving" || uni
 
 fun blankDraft(code: String?) = Draft(null, code, "", "", "g", null, null, emptyMap(), emptySet(), null)
 
-fun draftOf(p: Product) = Draft(p.id, p.code, p.name, p.brand, p.basis, p.serving, p.pack, FIELDS.mapNotNull { k -> (if (k == "kcal") p.kcal else p.n[k])?.let { k to plainNumber(it) } }.toMap(), emptySet(), null)
+fun draftOf(p: Product) = Draft(p.id, p.code, p.name, p.brand, p.basis, p.serving, p.pack, FIELDS.mapNotNull { k -> (if (k == "kcal") p.kcal else p.n[k])?.let { k to fineNumber(it) } }.toMap(), emptySet(), null)
 
 fun readLabel(o: JsonObject?): Draft? {
     val d = o?.obj("draft") ?: return null
     val values = d.obj("values")
-    return Draft(o.whole("product"), d.text("code").ifEmpty { null }, d.text("name"), d.text("brand"), d.text("basis").ifEmpty { "g" }, size(d.obj("serving")), size(d.obj("pack")), FIELDS.mapNotNull { k -> values?.number(k)?.let { k to plainNumber(it) } }.toMap(), d.texts("doubts").toSet(), d.text("photo").ifEmpty { null },
+    return Draft(o.whole("product"), d.text("code").ifEmpty { null }, d.text("name"), d.text("brand"), d.text("basis").ifEmpty { "g" }, size(d.obj("serving")), size(d.obj("pack")), FIELDS.mapNotNull { k -> values?.number(k)?.let { k to fineNumber(it) } }.toMap(), d.texts("doubts").toSet(), d.text("photo").ifEmpty { null },
         if (o.text("belongs") == "ask") o.objects("choices").mapNotNull { c -> c.whole("id")?.let { Owner(it, c.text("name"), c.text("brand")) } }.filter { it.name.isNotEmpty() } else null)
 }
 

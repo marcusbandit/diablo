@@ -51,7 +51,7 @@ fun rememberShots(onFault: (String) -> Unit, onPhoto: (File) -> Unit): Shots {
                 runCatching {
                     val file = from() ?: return@runCatching null
                     val image = decode(file) ?: return@runCatching null
-                    engine.copyFor("plate.jpg").also { out -> out.outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it) } }
+                    engine.copyFor("plate.jpg").also { out -> out.outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it) } }.also { file.delete() }
                 }.getOrNull()
             }
             if (small == null) failed(S.Food.photoFailed) else done(small)

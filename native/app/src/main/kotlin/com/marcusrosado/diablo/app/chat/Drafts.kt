@@ -38,6 +38,7 @@ class Drafts(private val context: Context, private val engine: Engine, dir: File
     init {
         val kept = runCatching { json.decodeFromString(how, file.readText()) }.getOrNull().orEmpty()
         kept.forEach { (section, d) -> held[section] = d.copy(files = d.files.filter { f -> f.local?.let { File(it).exists() } == true }) }
+        engine.sweep(held.values.flatMap { d -> d.files.mapNotNull { f -> f.local?.let { File(it).name } } }.toSet())
     }
 
     operator fun get(section: String): Draft = held[section] ?: Draft()
