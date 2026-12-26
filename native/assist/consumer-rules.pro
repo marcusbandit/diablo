@@ -1,0 +1,2 @@
+-dontwarn ai.onnxruntime.**
+-keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }
