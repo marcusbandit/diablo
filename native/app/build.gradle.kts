@@ -85,9 +85,11 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.maxHeapSize = "1536m"
+                it.maxParallelForks = 2
                 it.systemProperty("robolectric.graphicsMode", "NATIVE")
                 it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
                 it.systemProperty("diablo.shots", System.getenv("DIABLO_SHOTS").orEmpty())
+                it.systemProperty("roborazzi.test.record", (System.getenv("DIABLO_SHOTS") != null).toString())
                 it.inputs.property("shots", System.getenv("DIABLO_SHOTS").orEmpty())
             }
         }
@@ -130,6 +132,7 @@ dependencies {
     implementation(libs.compose.animation)
     implementation(libs.compose.material3)
     implementation(libs.kotlinx.coroutines.android)
+    testImplementation(testFixtures(project(":core")))
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)

@@ -836,7 +836,7 @@ class Engine(private val o: EngineOptions) {
             hubsFrom = null
             token = paired.token
             o.secrets.set(paired.token)
-            store.setHubs(hubList(paired.hubs).ifEmpty { listOf(base) })
+            store.setHubs((hubList(paired.hubs) + base).distinct())
             val device = Device(paired.deviceId, paired.deviceName, base)
             store.setDevice(device)
             store.addTriedLink(linkKey(link))

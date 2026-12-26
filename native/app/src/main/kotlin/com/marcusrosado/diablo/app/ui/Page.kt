@@ -5,8 +5,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.marcusrosado.diablo.app.LocalDiablo
+import com.marcusrosado.diablo.app.pick
+import com.marcusrosado.diablo.app.welcome.PairSheet
+import com.marcusrosado.diablo.core.chat.Doing
+import com.marcusrosado.diablo.core.engine.Link
 
 @Composable
 fun RoomPage(title: String, onBack: () -> Unit, actions: @Composable RowScope.() -> Unit = {}, foot: (@Composable () -> Unit)? = null, first: @Composable ColumnScope.(wide: Boolean) -> Unit, second: @Composable ColumnScope.(wide: Boolean) -> Unit) {
@@ -26,6 +32,21 @@ fun RoomPage(title: String, onBack: () -> Unit, actions: @Composable RowScope.()
             }
         }
         if (foot != null) Box(Modifier.fillMaxWidth().padding(start = 14.dp + edges.left, end = 14.dp + edges.right, top = 8.dp, bottom = 10.dp)) { foot() }
+    }
+}
+
+@Composable
+fun Waits() {
+    val engine = LocalDiablo.current.engine
+    val sheet = LocalSheet.current
+    val link = pick { it.link }
+    Column(Modifier.fillMaxWidth().padding(vertical = 72.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(40.dp)) {
+        Head(if (link == Link.ONLINE || link == Link.STARTING) Doing.THINKING else Doing.TROUBLE, "diablo", size = 96.dp)
+        when (link) {
+            Link.OFFLINE -> BigButton(S.Link.reconnect, onClick = engine::reconnect)
+            Link.UNPAIRED, Link.REFUSED -> BigButton(S.Pair.pair) { sheet.open { close -> PairSheet(close) } }
+            else -> Dots(Tint.thinking)
+        }
     }
 }
 

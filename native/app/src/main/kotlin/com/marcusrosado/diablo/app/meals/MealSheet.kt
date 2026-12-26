@@ -13,6 +13,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -84,7 +86,7 @@ private fun ColumnScope.Foods(what: String, foods: List<Food>, photo: String?, a
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(end = 12.dp)) {
                     Shares(food.kcal?.roundToInt(), food.n, ((food.kcal ?: 0.0) / most).toFloat(), 7.dp, Modifier.weight(1f))
-                    Say(food.kcal?.let { "${it.roundToInt()}" } ?: "-", Type.small.strong.tabular.copy(textAlign = TextAlign.End), Modifier.width(40.dp))
+                    Say(food.kcal?.let { thousands(it.roundToInt()) } ?: "-", Type.small.strong.tabular.copy(textAlign = TextAlign.End), Modifier.width(40.dp))
                 }
             }
         }
@@ -108,6 +110,6 @@ private fun ColumnScope.Foods(what: String, foods: List<Food>, photo: String?, a
 private fun Line(value: String, hint: String, modifier: Modifier, number: Boolean = false, onChange: (String) -> Unit) {
     Box(modifier.padding(vertical = 10.dp)) {
         if (value.isEmpty()) Say(hint, Type.body.dim, lines = 1)
-        BasicTextField(value, onChange, Modifier.fillMaxWidth(), textStyle = Type.body.strong, cursorBrush = SolidColor(Tint.listening), maxLines = if (number) 1 else 2, keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Decimal) else KeyboardOptions.Default)
+        BasicTextField(value, onChange, Modifier.fillMaxWidth().semantics { contentDescription = if (number) S.Food.weight else hint }, textStyle = Type.body.strong, cursorBrush = SolidColor(Tint.listening), maxLines = if (number) 1 else 2, keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Decimal) else KeyboardOptions.Default)
     }
 }

@@ -16,6 +16,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -286,7 +288,7 @@ private fun Much(step: Step.Amount, at: Scanning) {
         Row(Modifier.fillMaxWidth().clip(Shape.control).background(Tint.press).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(Glyph.MINUS, S.Train.fewer) { nudge(-step1) }
             BasicTextField(
-                step.amount, { t -> change(t.filter { it.isDigit() || it == '.' || it == ',' }.take(7), step.unit) }, Modifier.weight(1f).padding(vertical = 10.dp), textStyle = Type.number(32).copy(textAlign = TextAlign.Center),
+                step.amount, { t -> change(t.filter { it.isDigit() || it == '.' || it == ',' }.take(7), step.unit) }, Modifier.weight(1f).padding(vertical = 10.dp).semantics { contentDescription = S.Pack.amount }, textStyle = Type.number(32).copy(textAlign = TextAlign.Center),
                 singleLine = true, cursorBrush = SolidColor(Tint.listening), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
             )
             IconButton(Glyph.PLUS, S.Train.more) { nudge(step1) }
@@ -362,7 +364,7 @@ private fun Value(name: String, value: String, unit: String, warn: Boolean = fal
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Say(name, Type.body.strong.ink(if (warn) Tint.attention else Tint.text), Modifier.weight(1f))
         Box(Modifier.width(92.dp).clip(Shape.field).background(if (warn) Tint.attention.copy(alpha = 0.2f) else Tint.press).padding(horizontal = 12.dp, vertical = 11.dp)) {
-            BasicTextField(value, { t -> onChange(t.filter { it.isDigit() || it == '.' || it == ',' }.take(7)) }, Modifier.fillMaxWidth(), textStyle = Type.body.strong.tabular.copy(textAlign = TextAlign.End), singleLine = true, cursorBrush = SolidColor(Tint.listening), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+            BasicTextField(value, { t -> onChange(t.filter { it.isDigit() || it == '.' || it == ',' }.take(7)) }, Modifier.fillMaxWidth().semantics { contentDescription = name }, textStyle = Type.body.strong.tabular.copy(textAlign = TextAlign.End), singleLine = true, cursorBrush = SolidColor(Tint.listening), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
         }
         Box(Modifier.width(38.dp).clip(Shape.field).clickable(enabled = onUnit != null, role = Role.Button) { onUnit?.invoke() }.padding(vertical = 8.dp)) { Say(unit, Type.sub.strong.ink(if (onUnit != null) Tint.listening else Tint.sub)) }
     }

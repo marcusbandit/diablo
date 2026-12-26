@@ -48,11 +48,11 @@ fun Workout(onBack: () -> Unit) {
         S.workout, onBack,
         foot = { BigButton(S.Train.log, Modifier.fillMaxWidth(), enabled = logger != null, glyph = Glyph.PLUS) { open(null, null) } },
         first = {
-            if (log != null) Body(log, group) { group = if (group == it) null else it }
+            if (log == null) Waits() else Body(log, group) { group = if (group == it) null else it }
             if (logger != null) Today(logger) { next -> open(logger.exercise(next.exercise), next) }
         },
         second = {
-            if (log != null) {
+            if (log != null && log.days.isNotEmpty()) {
                 Weeks(log, group)
                 Climb(log, group)
             }
@@ -80,7 +80,7 @@ private fun Body(log: TrainLog, group: Group?, onPick: (Group) -> Unit) {
                 for (g in Group.entries) {
                     val n = counts[g] ?: 0
                     if (n == 0 && g.ordinal > Group.CORE.ordinal) continue
-                    Column(Modifier.fillMaxWidth().clip(Shape.field).clickable(role = Role.Button) { onPick(g) }.padding(vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(Modifier.fillMaxWidth().touch(8.dp) { onPick(g) }.padding(vertical = 5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         val quiet = group != null && g != group
                         Row {
                             Say(S.Train.groups.getValue(g), Type.sub.strong.ink(if (quiet) Tint.dim else Tint.text), Modifier.weight(1f), lines = 1)
@@ -124,7 +124,7 @@ private fun Today(logger: Logger, onNext: (Next) -> Unit) {
     if (logger.today.isEmpty() && logger.next.isEmpty() && plan == null) return
     Titled(plan?.let { if (it.rest) S.Train.rest else it.label } ?: S.Train.today) {
         if (plan != null && plan.hurting.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { for (h in plan.hurting) com.marcusrosado.diablo.app.chat.Tag(h, Tint.trouble) }
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Shelf {
             for (d in logger.today.sortedBy { it.at }) Slot(d.at, d.name, d.sets, d.timed, logger.exercise(d.exercise)?.group ?: Group.OTHER, true, null)
             for (n in logger.next) Slot(n.at, n.name, List(n.sets) { n.reps }, n.timed, n.group, false) { onNext(n) }
         }
@@ -161,11 +161,11 @@ private fun Weeks(log: TrainLog, group: Group?) {
     var pick by remember(weeks) { mutableIntStateOf(weeks.lastIndex) }
     val on = weeks[pick]
     Titled(S.Train.weeks, trailing = { Say(S.Train.weekOf(shortDate(on.monday)), Type.sub.quiet) }) {
-        val shown = weeks.map { w ->
+        val shown = weeks.mapIndexed { i, w ->
             val parts = Group.entries.filter { group == null || it == group }.mapNotNull { g -> w.counts?.get(g)?.let { g.ink to it.toFloat() } }
-            Stack("${w.monday.dayOfMonth}", parts, "${S.Train.weekOf(shortDate(w.monday))}, ${S.Train.count(w.total)}", faint = false)
+            Stack(if (i == 0 || w.monday.dayOfMonth <= 7) shortMonth(w.monday) else "", parts, "${S.Train.weekOf(shortDate(w.monday))}, ${S.Train.count(w.total)}", faint = false)
         }
-        Columns(shown, chosen = pick, every = 2, thickest = 22.dp) { pick = it }
+        Columns(shown, chosen = pick, thickest = 22.dp) { pick = it }
         Legend(Group.entries.filter { g -> (group == null || g == group) && weeks.any { (it.counts?.get(g) ?: 0) > 0 } }.map { Key(S.Train.groups.getValue(it), it.ink, "${on.counts?.get(it) ?: 0}") })
     }
 }
@@ -181,7 +181,7 @@ private fun Climb(log: TrainLog, group: Group?) {
     val at = points[pick]
     val unit = if (on.timed) "s" else S.Train.reps.lowercase()
     Titled(S.Train.progress, trailing = { Say(shortDate(at.day), Type.sub.quiet) }) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Shelf(gap = 8.dp) {
             for (e in all) {
                 val chosen = e.id == id
                 Row(

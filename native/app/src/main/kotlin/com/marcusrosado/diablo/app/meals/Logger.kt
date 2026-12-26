@@ -19,6 +19,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -99,7 +101,7 @@ fun Logger(onScan: () -> Unit) {
                 Box(Modifier.weight(1f).padding(vertical = 15.dp)) {
                     if (kitchen.words.isEmpty()) Say(S.Food.placeholder, Type.row.dim, lines = 1)
                     BasicTextField(
-                        kitchen.words, { kitchen.words = it }, Modifier.fillMaxWidth(), textStyle = Type.row, cursorBrush = SolidColor(Tint.listening), maxLines = 4,
+                        kitchen.words, { kitchen.words = it }, Modifier.fillMaxWidth().semantics { contentDescription = S.Food.placeholder }, textStyle = Type.row, cursorBrush = SolidColor(Tint.listening), maxLines = 4,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() }),
                     )
                 }

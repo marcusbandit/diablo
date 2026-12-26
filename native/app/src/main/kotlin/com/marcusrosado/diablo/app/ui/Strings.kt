@@ -153,6 +153,7 @@ object S {
         const val estimating = "Estimating"
         const val addFood = "Add food"
         const val foodName = "Food name"
+        const val weight = "Weight"
         const val what = "Meal"
         const val twin = "Possible duplicate"
         const val keepBoth = "Keep both"
@@ -176,12 +177,14 @@ object S {
     object Glance {
         const val work = "Work"
         const val nothing = "Nothing set"
+        fun more(n: Int) = "$n more"
         fun inTime(time: String) = "in $time"
         const val now = "Now"
         val states = mapOf("failed" to "Failed", "done" to "Done", "waiting" to "Needs you", "queued" to "Queued")
     }
 
     object Pack {
+        const val amount = "Amount"
         const val scan = "Scan a product"
         const val product = "Log a product"
         const val label = "Nutrition label"

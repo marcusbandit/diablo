@@ -3,6 +3,9 @@ package com.marcusrosado.diablo.app.home
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -28,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.marcusrosado.diablo.app.LocalDiablo
@@ -125,10 +129,10 @@ private fun Rooms(onWelcome: () -> Unit) {
             drawerState = drawer, gesturesEnabled = !split && (nav.stack.isEmpty() || drawer.isOpen), scrimColor = Tint.scrim,
         ) {
             Shell(
-                typingInTalk = nav.talking,
+                typingInTalk = nav.talking, covered = nav.stack.isNotEmpty(),
                 talk = { apart ->
                     Pane {
-                        TalkPane(seeing = apart || nav.stack.isEmpty(), hint = hintFor(nav.top.takeIf { apart }), where = whereOf(nav.top.takeIf { apart }), onTyping = { nav.talking = it }) {
+                        TalkPane(seeing = apart || nav.stack.isEmpty(), asks = !apart || nav.stack.isNotEmpty(), hint = hintFor(nav.top.takeIf { apart }), where = whereOf(nav.top.takeIf { apart }), onTyping = { nav.talking = it }) {
                             Top(if (apart) null else ({
                                 focus.clearFocus()
                                 scope.launch { drawer.open() }
@@ -162,7 +166,7 @@ fun Pane(content: @Composable BoxScope.() -> Unit) {
     val host = remember { SheetHost() }
     CompositionLocalProvider(LocalSheet provides host) {
         Box(Modifier.fillMaxSize()) {
-            content()
+            Box(Modifier.fillMaxSize().then(if (host.shown != null) Modifier.clearAndSetSemantics {} else Modifier), content = content)
             Sheets(host)
         }
     }
@@ -189,8 +193,8 @@ private fun Page(split: Boolean, onWelcome: () -> Unit) {
     AnimatedContent(
         nav.top, Modifier.fillMaxSize(),
         transitionSpec = {
-            val way = if (deeper) 1 else -1
-            (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 8 * way } + fadeIn(tween(200))) togetherWith (slideOutHorizontally(tween(200)) { -it / 8 * way } + fadeOut(tween(160)))
+            if (deeper) (slideInHorizontally(tween(240, easing = FastOutSlowInEasing)) { it / 8 } + fadeIn(tween(200))) togetherWith ExitTransition.KeepUntilTransitionsFinished
+            else ContentTransform(EnterTransition.None, slideOutHorizontally(tween(200)) { it / 8 } + fadeOut(tween(160)), targetContentZIndex = -nav.stack.size - 1f)
         },
         label = "page",
     ) { place ->
@@ -235,8 +239,8 @@ private fun Top(onMenu: (() -> Unit)?, onWelcome: () -> Unit) {
                 IconButton(Glyph.MENU, S.menuOpen, onClick = onMenu)
                 if (asks.isNotEmpty()) Box(Modifier.align(Alignment.TopEnd).padding(9.dp).size(9.dp).background(Tint.attention, CircleShape))
             } else Spacer(Modifier.width(10.dp))
-            Head(mood, "diablo", size = 36.dp)
-            Column(Modifier.weight(1f).padding(start = 12.dp, end = 10.dp)) {
+            Head(mood, "diablo", Modifier.padding(start = 6.dp), size = 36.dp)
+            Column(Modifier.weight(1f).padding(start = 18.dp, end = 10.dp)) {
                 Say("Diablo", Type.title.copy(fontSize = 18.sp, lineHeight = 22.sp), lines = 1)
                 if (working && link == Link.ONLINE) liveLine(busy, turns, now)?.let { Say(it, Type.small.quiet.tabular, lines = 1) }
             }

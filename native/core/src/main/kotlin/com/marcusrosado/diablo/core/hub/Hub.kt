@@ -139,12 +139,13 @@ class Hub(
         val request = Request.Builder().url("$base/v1/events?ping=$pingS&text=1").apply { token?.let { header(TOKEN_HEADER, it) } }.build()
         val call = http.newBuilder().readTimeout(pingS * 2_500L, TimeUnit.MILLISECONDS).callTimeout(0, TimeUnit.MILLISECONDS).build().newCall(request)
         val response = await(call)
+        val turn = Any()
         try {
             if (!response.isSuccessful) throw HubError(response.code, "events ${response.code}")
             val source = response.body?.source() ?: return
             while (true) {
                 currentCoroutineContext().ensureActive()
-                val line = line(call) { source.readUtf8Line() } ?: return
+                val line = line(call) { synchronized(turn) { source.readUtf8Line() } } ?: return
                 onAlive()
                 if (!line.startsWith("data:")) continue
                 val event = parseJson(line.substring(5).trim()).obj ?: continue
@@ -152,7 +153,7 @@ class Hub(
             }
         } finally {
             call.cancel()
-            response.close()
+            streams.execute { synchronized(turn) { runCatching { response.close() } } }
         }
     }
 

@@ -111,7 +111,7 @@ fun Meals(onBack: () -> Unit, onScan: () -> Unit) {
         },
         foot = { Logger(onScan) },
         first = {
-            if (log != null) {
+            if (log == null) Waits() else {
                 Hero(log, day, until) { back = (today.toEpochDay() - it.toEpochDay()).toInt() }
                 if (log.detail == day && log.meals.isNotEmpty()) Eaten(log, day) { meal -> sheet.open { close -> MealSheet(meal, close) } }
             }
@@ -145,10 +145,11 @@ private fun Hero(log: MealLog, day: LocalDate, until: LocalDate, onPick: (LocalD
                 }
             }
         }
+        if (days.none { log.on(it)?.let { d -> d.known || d.burned != null } == true }) return@Card
         Against(on?.kcal.takeIf { on?.known == true }, on?.nutrients.orEmpty(), burned?.kcal, side.takeIf { judged }, burned?.takeIf { running || it.state != "whole" }?.let { clock(it.until) }, faint = !judged)
         val shown = days.map { d ->
             val m = log.on(d)
-            val eaten = m?.kcal.takeIf { m?.known == true }
+            val eaten = m?.kcal?.takeIf { m.known }
             val both = eaten != null && m?.burned != null
             Stack(
                 letterOf(d), kcalParts(eaten, m?.nutrients.orEmpty()),

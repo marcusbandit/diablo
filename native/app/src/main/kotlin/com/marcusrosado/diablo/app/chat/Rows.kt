@@ -265,7 +265,7 @@ private fun His(line: Shown, at: Placed, now: Double, focused: Boolean, doer: Do
     val who = if (at.sender == Sender.MILIM) "milim" else "diablo"
     val blocks = remember(line.objects) { drawn(line.objects) }
     val said = line.text.isNotBlank() && !carriesMail(blocks)
-    Column(Modifier.fillMaxWidth().clip(Shape.field).background(if (focused) Tint.raised else Tint.bg).stripe(inkOf(who)), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().background(if (focused) Tint.raised else Tint.bg, Shape.field).stripe(inkOf(who)), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (at.head) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Say(Words.name(who), Type.sub.strong.ink(inkOf(who)))
             Say(headTime(line.ts, now), Type.small.dim.tabular)

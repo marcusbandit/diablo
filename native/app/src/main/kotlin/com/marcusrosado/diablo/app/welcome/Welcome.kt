@@ -105,14 +105,14 @@ private val TENKI = listOf(Phrase(listOf(Mora("て", true), Mora("ん", false), 
 @Composable
 private fun Picture(step: Step, short: Boolean) {
     when (step) {
-        Step.CHAT -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (short) 12.dp else 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Step.CHAT -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (short) 16.dp else 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Head(Doing.SPEAKING, "diablo", size = if (short) 72.dp else 132.dp)
             Box(Modifier.align(Alignment.End).clip(Shape.bubble).background(Tint.mine).padding(horizontal = 16.dp, vertical = 11.dp)) { Say(S.Welcome.sampleAsk, Type.chat) }
             Box(Modifier.align(Alignment.Start).stripe(Tint.diablo).padding(start = 14.dp)) { Say(S.Welcome.sampleReply, Type.chat) }
         }
         Step.FOOD -> Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
             Against(1660, PLATE, 2150, Side.DEFICIT, null)
-            if (!short) Columns(WEEK.mapIndexed { i, (ate, burnt) -> Stack("MTWTFSS"[i].toString(), kcalParts(ate, PLATE), "$ate", line = burnt.toFloat()) }, height = 190.dp, thickest = 30.dp, lineColor = BURNED, chosen = 6, gap = { _, a, b -> sideOf((a - b).toInt()).takeIf { it == Side.DEFICIT }?.ink })
+            if (!short) Columns(WEEK.mapIndexed { i, (ate, burnt) -> Stack("MTWTFSS"[i].toString(), kcalParts(ate, PLATE.mapValues { it.value * ate / 1660 }), "$ate", line = burnt.toFloat()) }, height = 190.dp, thickest = 30.dp, lineColor = BURNED, chosen = 6, gap = { _, a, b -> sideOf((a - b).toInt()).takeIf { it == Side.DEFICIT }?.ink })
         }
         Step.TRAIN -> BodyMap(SETS, Modifier.fillMaxHeight(0.96f))
         Step.LEARN -> Column(verticalArrangement = Arrangement.spacedBy(if (short) 14.dp else 28.dp)) {

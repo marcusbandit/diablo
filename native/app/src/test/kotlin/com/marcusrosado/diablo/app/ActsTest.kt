@@ -1,0 +1,244 @@
+package com.marcusrosado.diablo.app
+
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performTextInput
+import com.marcusrosado.diablo.app.home.Home
+import com.marcusrosado.diablo.app.home.Nav
+import com.marcusrosado.diablo.app.home.Place
+import com.marcusrosado.diablo.app.ui.S
+import com.marcusrosado.diablo.core.number
+import com.marcusrosado.diablo.core.obj
+import com.marcusrosado.diablo.core.list
+import com.marcusrosado.diablo.core.text
+import com.marcusrosado.diablo.core.room.Shade
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(application = android.app.Application::class, sdk = [36], qualifiers = "w1000dp-h1000dp-xhdpi")
+class ActsTest {
+    @get:Rule val rule = createComposeRule()
+
+    private fun on(name: String, nav: Nav, set: Stage.() -> Unit = {}, paired: Boolean = true, act: Stage.() -> Unit) = Stage(rule, name).use { stage ->
+        stage.full()
+        stage.set()
+        stage.diablo.choices.setWelcomed()
+        stage.show(paired) { Home(nav) }
+        stage.act()
+    }
+
+    private fun sees(text: String) = rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+    private fun field(name: String) = rule.onNode(hasSetTextAction() and hasContentDescription(name))
+    private fun Stage.tap(text: String) {
+        rule.onAllNodesWithText(text).onLast().performClick()
+        play(700)
+    }
+
+    @Test
+    fun aMealIsLoggedInWords() = on("meals-said", Nav(listOf(Place.MEALS)), { gives("/v1/act", """{"message":"ok"}""") }) {
+        field(S.Food.placeholder).performTextInput("Two eggs and toast")
+        play(300)
+        rule.onNodeWithContentDescription(S.Food.log).performClick()
+        val act = sent("/v1/act")
+        assertEquals(listOf("meals", "log", "Two eggs and toast"), listOf(act.text("module"), act.text("action"), act.obj("args")!!.text("text")))
+        wait("the line to empty") { sees(S.Food.placeholder) }
+    }
+
+    @Test
+    fun aMealOpensAndBackClosesItBeforeThePage() {
+        val nav = Nav(listOf(Place.MEALS))
+        on("meals-sheet", nav, { gives("/v1/act", """{"message":"ok"}""") }) {
+            wait("the meals") { sees("Vegetable curry with rice") }
+            rule.onNodeWithText("Vegetable curry with rice").performSemanticsAction(SemanticsActions.OnClick)
+            play()
+            rule.onNodeWithText(S.Food.addFood).assertExists()
+            everywhere()
+            back()
+            assertEquals(Place.MEALS, nav.top)
+            rule.onAllNodesWithText(S.Food.addFood).assertCountEquals(0)
+            back()
+            assertNull(nav.top)
+        }
+    }
+
+    private val skyr = """{"state":"found","logged_at":null,"product":{"id":1,"code":"5700000000011","name":"Vanilla skyr","brand":"Example Dairy","basis":"g","serving":{"amount":150,"unit":"g"},"pack":{"amount":450,"unit":"g"},"values":{"kcal":63,"protein_g":10.6,"carbs_g":4.1,"sugar_g":4,"fat_g":0.2,"saturated_fat_g":0.1,"salt_g":0.1},"units":["serving","g","pack"],"missing":["fibre_g"]}}"""
+
+    @Test
+    fun aScannedProductIsLogged() {
+        val nav = Nav(listOf(Place.MEALS, Place.SCAN))
+        on("scan", nav, {
+            gives("/v1/products/scan", skyr)
+            gives("/v1/products/1/log", """{"id":9}""")
+        }) {
+            shot("look")
+            field(S.Pack.code).performTextInput("5700000000011")
+            play(300)
+            tap(S.Pack.find)
+            assertEquals("5700000000011", sent("/v1/products/scan").text("text"))
+            wait("the product") { sees("Vanilla skyr") }
+            everywhere("amount")
+            rule.onNodeWithText(S.Pack.edit).performSemanticsAction(SemanticsActions.OnClick)
+            play()
+            everywhere("label")
+            back()
+            rule.onNodeWithText(S.Pack.log).performClick()
+            val log = sent("/v1/products/1/log")
+            assertEquals(1.0, log.number("amount")!!, 0.0)
+            assertEquals("serving", log.text("unit"))
+            wait("the food log again") { nav.top == Place.MEALS }
+        }
+    }
+
+    @Test
+    fun anUnknownProductOffersItsLabel() = on("scan-unknown", Nav(listOf(Place.SCAN)), { gives("/v1/products/scan", """{"state":"missing","code":"5700000000028","own":false}""") }) {
+        field(S.Pack.code).performTextInput("5700000000028")
+        play(300)
+        tap(S.Pack.find)
+        wait("why not") { sees(S.Pack.trouble.getValue("missing")) }
+        shot()
+        rule.onNodeWithText(S.Pack.byHand).assertIsDisplayed()
+    }
+
+    @Test
+    fun setsAreLogged() = on("sets", Nav(listOf(Place.WORKOUT)), { gives("/v1/act", """{"message":"ok"}""") }) {
+        wait("the week") { sees(S.Train.week) }
+        tap(S.Train.log)
+        shot("pick")
+        field(S.Train.exercise).performTextInput("dip")
+        play(400)
+        rule.onAllNodesWithText("Dips").onFirst().performClick()
+        play()
+        everywhere("amounts")
+        tap(S.Train.effort.toMap().getValue("hard"))
+        tap(S.Train.log)
+        val act = sent("/v1/act")
+        assertEquals("workout", act.text("module"))
+        assertEquals("dips", act.obj("args")!!.text("exercise"))
+        assertEquals("hard", act.obj("args")!!.text("effort"))
+        assertTrue(act.obj("args")!!["reps"].list.isNotEmpty())
+    }
+
+    @Test
+    fun wordsAreFilteredByTheirColour() = on("words", Nav(listOf(Place.JAPANESE))) {
+        wait("the words") { sees(S.Learn.last) }
+        val green = S.Learn.shades.getValue(Shade.GREEN)
+        rule.onAllNodesWithText(green).onLast().performSemanticsAction(SemanticsActions.OnClick)
+        play(500)
+        shot("green")
+        rule.onNodeWithText("ありがとう").performSemanticsAction(SemanticsActions.OnClick)
+        play()
+        shot("one")
+    }
+
+    @Test
+    fun anAnswerIsTyped() = on("answer", Nav(listOf(Place.JAPANESE)), {
+        room("/v1/coach", "coach-asking")
+        gives("/v1/coach/answer", """{"reply":"Just so.","verdict":"right"}""")
+    }) {
+        wait("the question") { sees(S.Learn.hint) }
+        shot()
+        field(S.Learn.placeholder).performTextInput("weather")
+        play(300)
+        rule.onAllNodesWithContentDescription(S.send).onFirst().performClick()
+        assertEquals("weather", sent("/v1/coach/answer").text("text"))
+    }
+
+    @Test
+    fun practiceIsSetUp() = on("practice-settings", Nav(listOf(Place.JAPANESE))) {
+        wait("the page") { sees(S.Learn.last) }
+        rule.onNodeWithContentDescription(S.Learn.settings).performClick()
+        play()
+        wait("the settings") { sees(S.Learn.length) }
+        everywhere()
+    }
+
+    @Test
+    fun aQuestionIsAnsweredFromTheOverview() = on("asks", Nav()) {
+        wait("the asks") { sees(S.needs(4)) }
+        tap(S.needs(4))
+        play()
+        shot()
+        back()
+        rule.onAllNodesWithText(S.needs).assertCountEquals(0)
+    }
+
+    @Test
+    fun aHubWithNothingYetIsCalm() {
+        val nav = Nav()
+        on("empty", nav, { hub.rooms.clear() }) {
+            everywhere("chat")
+            for (place in listOf(Place.MEALS, Place.WORKOUT, Place.JAPANESE)) {
+                nav.open(place)
+                play()
+                shot(place.name.lowercase())
+            }
+        }
+    }
+
+    @Test
+    fun aNewLogStartsEmpty() {
+        val nav = Nav(listOf(Place.MEALS))
+        on("new", nav, {
+            hub.rooms["GET /v1/meals/days"] = com.marcusrosado.diablo.core.jsonOf("today" to com.marcusrosado.diablo.core.room.dayAt(4).toString(), "days" to emptyList<Any>(), "goals" to emptyList<Any>())
+            hub.rooms["GET /v1/workout/days"] = com.marcusrosado.diablo.core.jsonOf("today" to com.marcusrosado.diablo.core.room.dayAt(7).toString(), "days" to emptyList<Any>())
+            hub.rooms["GET /v1/coach"] = com.marcusrosado.diablo.core.jsonOf("on" to false, "language" to com.marcusrosado.diablo.core.jsonOf("name" to "Japanese"))
+            hub.rooms["GET /v1/coach/words"] = com.marcusrosado.diablo.core.jsonOf("words" to com.marcusrosado.diablo.core.jsonOf())
+        }) {
+            wait("a day with nothing") { sees(S.Food.nothing) }
+            play()
+            shot("meals")
+            nav.open(Place.WORKOUT)
+            wait("a week with nothing") { sees(S.Train.week) }
+            play()
+            shot("workout")
+            nav.open(Place.JAPANESE)
+            wait("no practice") { sees(S.Learn.empty) }
+            play()
+            shot("japanese")
+        }
+    }
+
+    @Test
+    fun withoutAHubEveryPageSaysHowToPair() {
+        val nav = Nav()
+        on("unpaired", nav, paired = false) {
+            rule.onNodeWithText(S.Link.unpaired).assertIsDisplayed()
+            nav.open(Place.MEALS)
+            play()
+            play()
+            shot("meals")
+            tap(S.Pair.pair)
+            shot("sheet")
+        }
+    }
+
+    @Test
+    fun aLineIsSentAndAnswered() = on("sent", Nav(), { hub.rooms.clear() }) {
+        field(S.Chat.talkTo("Diablo")).performTextInput("Hello")
+        play(300)
+        rule.onNodeWithContentDescription(S.send).performClick()
+        wait("his answer") { sees("You said Hello, sir.") }
+        shot()
+    }
+}

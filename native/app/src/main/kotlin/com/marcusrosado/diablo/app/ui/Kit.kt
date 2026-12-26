@@ -8,6 +8,9 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.offset
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
@@ -128,6 +131,20 @@ fun BigButton(label: String, modifier: Modifier = Modifier, enabled: Boolean = t
         glyph?.let { Icon(it, tint = if (enabled) ink else Tint.dim) }
         Say(label, Type.row.strong.ink(if (enabled) ink else Tint.dim), lines = 1)
     }
+}
+
+fun Modifier.bleed(by: Dp): Modifier = layout { measurable, limits ->
+    val out = by.roundToPx()
+    val laid = measurable.measure(limits.offset(horizontal = out * 2))
+    layout((laid.width - out * 2).coerceAtLeast(0), laid.height) { laid.place(-out, 0) }
+}
+
+@Composable
+fun Modifier.touch(by: Dp = 10.dp, role: Role = Role.Button, onClick: () -> Unit): Modifier = bleed(by).clip(Shape.field).clickable(role = role, onClick = onClick).padding(horizontal = by)
+
+@Composable
+fun Shelf(modifier: Modifier = Modifier, by: Dp = 16.dp, gap: Dp = 10.dp, content: @Composable RowScope.() -> Unit) {
+    Row(modifier.bleed(by).fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = by), horizontalArrangement = Arrangement.spacedBy(gap), content = content)
 }
 
 @Composable

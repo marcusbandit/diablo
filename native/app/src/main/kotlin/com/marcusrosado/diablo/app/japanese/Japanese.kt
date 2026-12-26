@@ -38,6 +38,7 @@ import com.marcusrosado.diablo.app.home.LocalSplit
 import com.marcusrosado.diablo.app.pick
 import com.marcusrosado.diablo.app.room
 import com.marcusrosado.diablo.app.ui.*
+import com.marcusrosado.diablo.core.chat.Doing
 import com.marcusrosado.diablo.core.room.*
 import java.time.Instant
 import java.time.LocalDate
@@ -94,22 +95,25 @@ fun Japanese(onBack: () -> Unit) {
             }
         },
         first = {
-            if (round != null) {
+            if (coach == null) Waits() else if (round != null) {
                 Pips(round)
                 if (open != null) Question(open, round, coach)
                 round.tone?.takeIf { it.result.isNotEmpty() || open == null }?.let { Told(it, coach.standard) }
                 round.was?.let { Before(it) }
             } else {
-                coach?.last?.let { Recap(it) }
-                if (coach != null && coach.last == null && words?.words.isNullOrEmpty()) Say(S.Learn.empty, Type.head, Modifier.padding(vertical = 24.dp))
-                if (words != null && words.words.isNotEmpty()) Share(words)
+                coach.last?.let { Recap(it) }
+                if (coach.last == null && words?.words.isNullOrEmpty()) Column(Modifier.fillMaxWidth().padding(vertical = 72.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(36.dp)) {
+                    Head(Doing.RESTING, "diablo", size = 96.dp)
+                    Say(S.Learn.empty, Type.head)
+                }
+                if (coach.last == null && words != null && words.words.isNotEmpty()) Mosaic(words)
             }
         },
         second = {
             if (round != null) {
                 val said = exchangesOf(round.lines + listOfNotNull(live?.let { Spoken(true, it.text, "", it.id, null) }))
                 if (said.isNotEmpty()) Said(said)
-            } else if (words != null && words.words.isNotEmpty()) Mosaic(words)
+            } else if (coach?.last != null && words != null && words.words.isNotEmpty()) Mosaic(words)
         },
     )
 }
@@ -299,40 +303,27 @@ fun ShadeBar(words: WordList, tall: Dp, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun Share(words: WordList) {
+private fun Mosaic(words: WordList) {
+    val sheet = LocalSheet.current
+    var shade by rememberSaveable { mutableStateOf<Shade?>(null) }
+    var whole by rememberSaveable { mutableStateOf(false) }
+    val list = remember(words, shade) { if (shade == null) listOf(Shade.RED, Shade.YELLOW, Shade.NEW, Shade.GREEN).flatMap(words::of) else words.of(shade!!) }
     Card(Modifier.fillMaxWidth(), gap = 14.dp) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             Say("${words.words.size}", Type.number(48))
             Say(S.Learn.words.lowercase(), Type.sub.quiet, Modifier.padding(bottom = 9.dp))
         }
         ShadeBar(words, 26.dp)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            for (shade in ORDER) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.size(11.dp).background(shade.ink, CircleShape))
-                Say("${words.of(shade).size}", Type.row.strong.tabular)
-                Say(S.Learn.shades.getValue(shade), Type.small.quiet)
-            }
-        }
-    }
-}
-
-@Composable
-private fun Mosaic(words: WordList) {
-    val sheet = LocalSheet.current
-    var shade by rememberSaveable { mutableStateOf<Shade?>(null) }
-    var whole by rememberSaveable { mutableStateOf(false) }
-    val list = remember(words, shade) { if (shade == null) listOf(Shade.RED, Shade.YELLOW, Shade.NEW, Shade.GREEN).flatMap(words::of) else words.of(shade!!) }
-    Titled(S.Learn.words) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (one in listOf(null) + ORDER.filter { words.of(it).isNotEmpty() }) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (one in ORDER) {
                 val on = one == shade
-                val ink = one?.ink ?: Tint.text
-                Row(
-                    Modifier.height(38.dp).clip(Shape.control).background(if (on) ink.copy(alpha = 0.24f) else Tint.press).clickable(role = Role.Tab) { shade = one }.padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp),
+                val n = words.of(one).size
+                Column(
+                    Modifier.weight(1f).clip(Shape.control).background(if (on) one.ink.copy(alpha = 0.26f) else Tint.press).clickable(enabled = n > 0, role = Role.Tab) { shade = if (on) null else one }.padding(vertical = 9.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    if (one != null) Box(Modifier.size(9.dp).background(ink, CircleShape))
-                    Say(one?.let(S.Learn.shades::getValue) ?: S.Learn.all, Type.sub.strong.ink(if (on) Tint.text else Tint.sub))
+                    Say("$n", Type.row.strong.tabular.ink(if (n > 0) one.ink else Tint.dim))
+                    Say(S.Learn.shades.getValue(one), Type.small.quiet, lines = 1)
                 }
             }
         }
@@ -396,7 +387,7 @@ private fun AnswerBar(open: Asked) {
                     else -> {
                         if (lesson.draft.isEmpty()) Say(S.Learn.placeholder, Type.row.dim, lines = 1)
                         BasicTextField(
-                            lesson.draft, { lesson.draft = it }, Modifier.fillMaxWidth(), textStyle = Type.row, cursorBrush = SolidColor(Tint.listening), maxLines = 3,
+                            lesson.draft, { lesson.draft = it }, Modifier.fillMaxWidth().semantics { contentDescription = S.Learn.placeholder }, textStyle = Type.row, cursorBrush = SolidColor(Tint.listening), maxLines = 3,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { lesson.type(open) }),
                         )
                     }

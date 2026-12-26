@@ -14,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.marcusrosado.diablo.app.LocalDiablo
@@ -79,7 +81,7 @@ fun AskRow(ask: Ask, modifier: Modifier = Modifier, kind: Boolean = true) {
     val busy = answers.busy[ask.key] == true
     val open = { at: Int? -> sheet.open { close -> AskSheet(ask, at, close) } }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column(Modifier.fillMaxWidth().clip(Shape.field).clickable(role = Role.Button) { open(null) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.fillMaxWidth().touch { open(null) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (kind) Say(ask.kind, Type.small.strong.ink(Tint.attention), lines = 1)
             Say(ask.question, Type.row.strong)
             ask.approval?.let { Approves(it, brief = true) }
@@ -99,7 +101,7 @@ fun Field(value: String, onChange: (String) -> Unit, hint: String, modifier: Mod
     Row(modifier.fillMaxWidth().heightIn(min = 52.dp).clip(Shape.control).background(fill).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f).padding(vertical = 12.dp)) {
             if (value.isEmpty()) Say(hint, style.dim, lines = 1)
-            BasicTextField(value, onChange, Modifier.fillMaxWidth(), textStyle = style, cursorBrush = SolidColor(Tint.listening), maxLines = lines)
+            BasicTextField(value, onChange, Modifier.fillMaxWidth().semantics { contentDescription = hint }, textStyle = style, cursorBrush = SolidColor(Tint.listening), maxLines = lines)
         }
         trailing()
     }

@@ -8,6 +8,8 @@ The same screens run on an iPhone, without the ones about what only Android lets
 Assistant setup, Over any app, Health, Google Health, Trips, Bedtime, Hooks and Update. docs/iphone.md has
 the list, the build and the way onto a real iPhone.
 
+The native Android app in `native/` has its own, shorter list of pages: docs/native.md.
+
 The approved pictures live in `docs/app/design/`. Plan and history: #91.
 
 ## The three jobs

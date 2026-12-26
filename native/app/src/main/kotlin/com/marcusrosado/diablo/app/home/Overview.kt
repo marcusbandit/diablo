@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.marcusrosado.diablo.app.chat.AskRow
+import com.marcusrosado.diablo.app.chat.AsksSheet
 import com.marcusrosado.diablo.app.chat.rememberAsks
 import com.marcusrosado.diablo.app.japanese.ORDER
 import com.marcusrosado.diablo.app.japanese.ShadeBar
@@ -40,6 +41,18 @@ fun Overview(shown: Boolean, onOpen: (Place) -> Unit) {
     val edges = LocalEdges.current
     val asks = rememberAsks()
     val today = LocalDate.now()
+    val sheet = LocalSheet.current
+    BoxWithConstraints {
+    val wide = maxWidth >= TWO_COLUMNS
+    val needs: @Composable () -> Unit = {
+        if (asks.isNotEmpty()) Card(Modifier.fillMaxWidth(), fill = Tint.attention.copy(alpha = 0.13f), gap = 16.dp) {
+            AskRow(asks[0], Modifier.fillMaxWidth())
+            if (asks.size > 1) Row(Modifier.fillMaxWidth().touch { sheet.open { close -> AsksSheet(close) } }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Say(S.Glance.more(asks.size - 1), Type.sub.strong.ink(Tint.attention), Modifier.weight(1f))
+                Icon(Glyph.CHEVRON, tint = Tint.attention, size = 18.dp)
+            }
+        }
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 14.dp + edges.left, end = 14.dp + edges.right, top = 8.dp + edges.top, bottom = 18.dp + edges.bottom),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -48,14 +61,28 @@ fun Overview(shown: Boolean, onOpen: (Place) -> Unit) {
             Say(dayTitle(today, today.minusYears(1)).substringBeforeLast(' '), Type.title, Modifier.weight(1f), lines = 1)
             IconButton(Glyph.SLIDERS, S.settings, tint = Tint.sub) { onOpen(Place.SETTINGS) }
         }
-        if (asks.isNotEmpty()) Card(Modifier.fillMaxWidth(), fill = Tint.attention.copy(alpha = 0.13f), gap = 18.dp) { for (ask in asks.take(3)) AskRow(ask, Modifier.fillMaxWidth()) }
-        if (shown) {
-            MealTile { onOpen(Place.MEALS) }
-            TrainTile { onOpen(Place.WORKOUT) }
-            LearnTile { onOpen(Place.JAPANESE) }
-            ReminderTile()
-            WorkTile()
+        if (wide) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                needs()
+                MealTile { onOpen(Place.MEALS) }
+                ReminderTile()
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                TrainTile { onOpen(Place.WORKOUT) }
+                LearnTile { onOpen(Place.JAPANESE) }
+                WorkTile()
+            }
+        } else {
+            needs()
+            if (shown) {
+                MealTile { onOpen(Place.MEALS) }
+                TrainTile { onOpen(Place.WORKOUT) }
+                LearnTile { onOpen(Place.JAPANESE) }
+                ReminderTile()
+                WorkTile()
+            }
         }
+    }
     }
 }
 
@@ -83,7 +110,7 @@ private fun MealTile(onClick: () -> Unit) {
             Say(thousands(abs(gap)), Type.number(20).ink(if (side == Side.EVEN) Tint.text else side.ink))
             Say(side.label, Type.small.strong.quiet)
         }
-    }) { Against(day?.kcal.takeIf { day?.known == true }, day?.nutrients.orEmpty(), day?.burned?.kcal, side, null, tall = 14.dp) }
+    }) { if (log != null) Against(day?.kcal.takeIf { day?.known == true }, day?.nutrients.orEmpty(), day?.burned?.kcal, side, null, tall = 14.dp) }
 }
 
 @Composable
@@ -92,8 +119,10 @@ private fun TrainTile(onClick: () -> Unit) {
     val week = remember(log) { log?.let { it.between(it.today.minusDays(6), it.today) }.orEmpty() }
     val counts = remember(week) { setsBy(week) }
     Tile(Glyph.DUMBBELL, S.workout, onClick, trailing = {
-        Say("${counts.values.sum()}", Type.number(20))
-        Say(S.Train.unit(counts.values.sum()), Type.small.strong.quiet)
+        if (log != null) {
+            Say("${counts.values.sum()}", Type.number(20))
+            Say(S.Train.unit(counts.values.sum()), Type.small.strong.quiet)
+        }
     }) {
         if (log != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             BodyMap(counts, Modifier.width(104.dp)) { onClick() }

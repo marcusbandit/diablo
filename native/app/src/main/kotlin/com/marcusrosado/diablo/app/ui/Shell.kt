@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlin.math.max
 
 val WIDE = 600.dp
@@ -73,7 +74,7 @@ private fun glide(to: IntRect): IntRect {
 }
 
 @Composable
-fun Shell(modifier: Modifier = Modifier, typingInTalk: Boolean = false, talk: @Composable (split: Boolean) -> Unit, page: @Composable (split: Boolean) -> Unit) {
+fun Shell(modifier: Modifier = Modifier, typingInTalk: Boolean = false, covered: Boolean = false, talk: @Composable (split: Boolean) -> Unit, page: @Composable (split: Boolean) -> Unit) {
     val fold = LocalFold.current
     val density = LocalDensity.current
     val insets = WindowInsets.bars
@@ -96,7 +97,7 @@ fun Shell(modifier: Modifier = Modifier, typingInTalk: Boolean = false, talk: @C
         val talkKeys = remember(density, height) { { max(0, under.talk.bottom - (height - ime.getBottom(density))) } }
         val pageKeys = remember(density, height) { { max(0, under.page.bottom - (height - ime.getBottom(density))) } }
         Layout(content = {
-            Box(Modifier.clipToBounds()) { CompositionLocalProvider(LocalEdges provides edges(halves.talk), LocalKeys provides talkKeys) { talk(split) } }
+            Box(Modifier.clipToBounds().then(if (covered && !split) Modifier.clearAndSetSemantics {} else Modifier)) { CompositionLocalProvider(LocalEdges provides edges(halves.talk), LocalKeys provides talkKeys) { talk(split) } }
             Box(Modifier.clipToBounds()) { CompositionLocalProvider(LocalEdges provides edges(halves.page), LocalKeys provides pageKeys) { page(split) } }
         }) { slots, _ ->
             val placed = slots.zip(listOf(talkAt, pageAt)).map { (slot, at) -> slot.measure(Constraints.fixed(at.width.coerceAtLeast(0), at.height.coerceAtLeast(0))) to at }

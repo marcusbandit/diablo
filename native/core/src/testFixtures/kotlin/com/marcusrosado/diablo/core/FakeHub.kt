@@ -25,6 +25,7 @@ class FakeHub(var role: String = "primary") : AutoCloseable {
     @Volatile var chatStatus = 200
     @Volatile var chatDetail = ""
     val asked = CopyOnWriteArrayList<Asked>()
+    val rooms = ConcurrentHashMap<String, JsonObject>()
     val messages = CopyOnWriteArrayList<JsonObject>()
     val questions = CopyOnWriteArrayList<JsonObject>()
     val read = ConcurrentHashMap<String, Long>()
@@ -77,7 +78,9 @@ class FakeHub(var role: String = "primary") : AutoCloseable {
             return answer(x, 200, jsonOf("device" to jsonOf("id" to 7, "name" to body.text("name")), "token" to token, "hubs" to hubs))
         }
         if (x.requestHeaders.getFirst("X-Diablo-Token") != token) return answer(x, 401, jsonOf("detail" to "unknown device"))
+        val room = rooms["${x.requestMethod} $path"]
         when {
+            room != null -> answer(x, 200, room)
             path == "/v1/events" -> {
                 x.responseHeaders.add("Content-Type", "text/event-stream")
                 x.sendResponseHeaders(200, 0)

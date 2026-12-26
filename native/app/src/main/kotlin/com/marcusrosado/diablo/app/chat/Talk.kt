@@ -56,7 +56,7 @@ import kotlinx.coroutines.launch
 private val NONE = emptyList<Shown>()
 
 @Composable
-fun TalkPane(modifier: Modifier = Modifier, section: String = MAIN, hint: String = S.Chat.talkTo("Diablo"), seeing: Boolean = true, where: List<String> = emptyList(), onTyping: (Boolean) -> Unit = {}, top: @Composable () -> Unit) {
+fun TalkPane(modifier: Modifier = Modifier, section: String = MAIN, hint: String = S.Chat.talkTo("Diablo"), seeing: Boolean = true, asks: Boolean = true, where: List<String> = emptyList(), onTyping: (Boolean) -> Unit = {}, top: @Composable () -> Unit) {
     val diablo = LocalDiablo.current
     val engine = diablo.engine
     val edges = LocalEdges.current
@@ -145,7 +145,7 @@ fun TalkPane(modifier: Modifier = Modifier, section: String = MAIN, hint: String
                 }
             }
             Column(Modifier.align(Alignment.CenterHorizontally).widthIn(max = MOST + 32.dp).padding(horizontal = 10.dp).padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                AskChip()
+                if (asks) AskChip()
                 Composer(section, hint, where = where, working = since != null, onFocus = onTyping) { scope.launch { list.scrollToItem(0) } }
             }
         }
