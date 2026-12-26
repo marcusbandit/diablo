@@ -1,0 +1,11 @@
+<resources>
+    <color name="ground">#131416</color>
+    <color name="icon_ground">#A58BF5</color>
+    <style name="Theme.Diablo" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ground</item>
+        <item name="android:colorBackground">@color/ground</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

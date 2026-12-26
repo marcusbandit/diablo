@@ -1,0 +1,45 @@
+package com.marcusrosado.diablo.app
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import com.marcusrosado.diablo.core.engine.Secrets
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+class Vault(context: Context) : Secrets {
+    private val prefs = context.getSharedPreferences("vault", Context.MODE_PRIVATE)
+
+    private fun key(): SecretKey {
+        val store = KeyStore.getInstance(STORE).apply { load(null) }
+        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        val spec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build()
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, STORE).apply { init(spec) }.generateKey()
+    }
+
+    override fun get(): String? {
+        val kept = prefs.getString("token", null)?.split(".") ?: return null
+        return runCatching {
+            val (iv, body) = kept.map { Base64.decode(it, Base64.NO_WRAP) }
+            Cipher.getInstance(HOW).apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv)) }.doFinal(body).toString(Charsets.UTF_8)
+        }.getOrNull()
+    }
+
+    override fun set(value: String?) {
+        if (value == null) return prefs.edit().remove("token").apply()
+        val cipher = Cipher.getInstance(HOW).apply { init(Cipher.ENCRYPT_MODE, key()) }
+        val body = cipher.doFinal(value.toByteArray())
+        prefs.edit().putString("token", listOf(cipher.iv, body).joinToString(".") { Base64.encodeToString(it, Base64.NO_WRAP) }).commit()
+    }
+
+    private companion object {
+        const val STORE = "AndroidKeyStore"
+        const val ALIAS = "hub"
+        const val HOW = "AES/GCM/NoPadding"
+    }
+}

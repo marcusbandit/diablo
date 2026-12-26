@@ -1,0 +1,4 @@
+<paths>
+    <files-path name="sent" path="hub/sent/" />
+    <files-path name="seen" path="hub/seen/" />
+</paths>
