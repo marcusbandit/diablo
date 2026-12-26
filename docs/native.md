@@ -1,0 +1,53 @@
+# The native Android app
+
+`native/` is Diablo's phone app written again in Kotlin and Jetpack Compose (#1122), on the same hub.
+It installs beside the Expo app in `app/` as `com.marcusrosado.diablo.droid`, under the name Diablo
+native, so the two can be compared on one phone. `app/` stays the released app until this one can do
+everything it does.
+
+## What is in it
+
+| Page | For |
+|---|---|
+| Home | The conversation: messages as they are written, cards, questions, files, voice in. Narrow, the overview is the drawer; from 600 dp, or half folded, it stands beside or above the talk. |
+| Overview | The first ask with its answers, then today's food against today's burn, the week's training, the words, reminders and work. |
+| Meals | What was eaten against what was burned, for the day and the last seven. The hub's fixed calorie goal is never shown or used. A day without food is empty, not zero, and a day with a part of its food or burn is faint and gets no verdict. Under it the day's clock, each meal as a bar of its macros, the nutrients to reach and the ones to stay under, and the pace. Log by words, photo, barcode or label. |
+| Workout | The body coloured by the sets of the last seven days, today's plan, sets a week, and the best set over time. Each set is logged with its own reps. A tap on a muscle group narrows every graph to it. |
+| Japanese | Practice by voice or typing with the pitch drawn, and his words by colour. |
+| Welcome | First launch, and again from Settings. |
+
+What `app/` has and this does not yet: Voice, the assistant role and wake words, the floating face,
+notifications, reminders and tasks as pages, groceries, calendar, usage, health and location, the
+updater, and readings over the kanji in the conversation.
+
+## How it is built
+
+- `native/core`: no Android in it. `hub/` is the client, `engine/` keeps the lines, the outbox and the
+  stream, `chat/` turns lines into rows, `room/` reads what the rooms' endpoints answer and does the
+  sums behind every graph.
+- `native/assist`: the Kotlin of `app/modules/diablo-assist`, compiled from where it lies: the face,
+  the recorder and speech to text. The Expo bridge in it is left out.
+- `native/app`: the screens. `ui/Look.kt` holds colours and type, `ui/Charts.kt` the graphs, `ui/Shell.kt`
+  the two slots that every posture arranges, `ui/Fold.kt` the hinge.
+
+A page is written once. `RoomPage` puts its two columns beside or under each other by width, and `Shell`
+slides the talk and the page to their halves when the phone bends, so nothing crosses the hinge.
+
+## Build, test, look
+
+    native/scripts/build.sh            debug APK
+    native/scripts/build.sh release    minified APK
+    native/scripts/build.sh test       every test
+    native/scripts/run.sh              build, install and open it on the emulator
+    native/scripts/run.sh release      the same with the minified APK
+
+The tests run unminified code. Start the release build once before it goes to a phone: what R8 strips
+shows only there.
+
+The page tests run the real screens against a hub inside the test, with invented data, in five shapes:
+folded, sideways, open, half open like a book and half open like a table. With `DIABLO_SHOTS=<folder>`
+they also save a picture of each. The `native` workflow keeps those pictures and a release APK for a week.
+That APK is signed with the runner's own key, so it does not update one built elsewhere.
+
+To pair: `/pair` in the conversation gives a code; type it, or open
+`diablo-native://pair?host=<hub>&code=<code>`.
