@@ -105,14 +105,15 @@ private fun MealTile(onClick: () -> Unit) {
     val day = log?.on(today)
     val gap = if (day?.known == true && day.burned != null) day.kcal!! - day.burned!!.kcal else null
     val side = gap?.let(::sideOf)
+    val running = today == log?.today
+    val usual = if (running) log?.let(::usualBurn)?.takeIf { it > (day?.burned?.kcal ?: Int.MAX_VALUE) } else null
+    val calm = side == Side.EVEN || side == Side.SURPLUS && usual != null && day!!.kcal!! <= usual
     Tile(Glyph.CUTLERY, S.meals, onClick, trailing = {
         if (gap != null && side != null) {
-            val usual = usualBurn(log!!)
-            val calm = side == Side.EVEN || side == Side.SURPLUS && usual != null && day!!.kcal!! <= usual
             Say(thousands(abs(gap)), Type.number(20).ink(if (calm) Tint.text else side.ink))
-            Say(S.Food.judged(S.Food.soFar(side.label)), Type.small.strong.quiet)
+            Say(S.Food.judged(if (running) S.Food.soFar(side.label) else side.label), Type.small.strong.quiet)
         }
-    }) { if (log != null) Against(day?.kcal.takeIf { day?.known == true }, day?.nutrients.orEmpty(), day?.burned?.kcal, side.takeIf { usualBurn(log).let { u -> u == null || side != Side.SURPLUS || day!!.kcal!! > u } }, null, tall = 14.dp, usual = usualBurn(log)?.takeIf { it > (day?.burned?.kcal ?: Int.MAX_VALUE) }) }
+    }) { if (log != null) Against(day?.kcal.takeIf { day?.known == true }, day?.nutrients.orEmpty(), day?.burned?.kcal, side.takeIf { !(calm && side == Side.SURPLUS) }, null, tall = 14.dp, usual = usual) }
 }
 
 @Composable

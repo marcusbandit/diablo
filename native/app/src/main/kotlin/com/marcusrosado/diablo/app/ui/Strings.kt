@@ -270,7 +270,7 @@ object S {
         fun moved(from: String, to: String) = "$from to $to"
         fun days(n: Int, need: Int) = "$n of $need days"
         fun more(n: Int) = "Show $n more"
-        fun minutes(n: Int) = if (n < 1) "Under a minute" else "$n min"
+        fun minutes(n: Int) = if (n < 1) "under a minute" else "$n min"
     }
 
     object Pair {

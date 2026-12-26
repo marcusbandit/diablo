@@ -3,3 +3,4 @@
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
 -dontwarn ai.onnxruntime.**
+-keep class * extends androidx.room.RoomDatabase { void <init>(); }

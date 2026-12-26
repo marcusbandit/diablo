@@ -39,6 +39,10 @@ slides the talk and the page to their halves when the phone bends, so nothing cr
     native/scripts/build.sh release    minified APK
     native/scripts/build.sh test       every test
     native/scripts/run.sh              build, install and open it on the emulator
+    native/scripts/run.sh release      the same with the minified APK
+
+The tests run unminified code. Start the release build once before it goes to a phone: what R8 strips
+shows only there.
 
 The page tests run the real screens against a hub inside the test, with invented data, in five shapes:
 folded, sideways, open, half open like a book and half open like a table. With `DIABLO_SHOTS=<folder>`
