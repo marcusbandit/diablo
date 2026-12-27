@@ -36,7 +36,7 @@ PART = Part(
     used=("meals",),
     page=(
         Row("meals.photos", "himself", "Logs meals from photos"),
-        Row("meals.photo_max", "himself", "Photos per meal", NUMBER, low=1, high=10, step=1),
+        Row("meals.photo_max", "himself", "Max photos per meal", NUMBER, low=1, high=10, step=1),
     ),
     settings=SETTINGS,
     offers={
