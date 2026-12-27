@@ -23,6 +23,7 @@ import com.marcusrosado.diablo.core.number
 import com.marcusrosado.diablo.core.obj
 import com.marcusrosado.diablo.core.list
 import com.marcusrosado.diablo.core.text
+import com.marcusrosado.diablo.core.texts
 import com.marcusrosado.diablo.core.room.Shade
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
@@ -64,6 +65,65 @@ class ActsTest {
         val act = sent("/v1/act")
         assertEquals(listOf("meals", "log", "Two eggs and toast"), listOf(act.text("module"), act.text("action"), act.obj("args")!!.text("text")))
         wait("the line to empty") { sees(S.Food.placeholder) }
+    }
+
+    private fun Stage.photo(): java.io.File = engine.copyFor("plate.jpg").also { file ->
+        rule.runOnUiThread {
+            val image = android.graphics.Bitmap.createBitmap(40, 30, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(200, 120, 60)) }
+            file.outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, it) }
+            com.marcusrosado.diablo.app.chat.decode(file)
+        }
+    }
+
+    private val Stage.uploads get() = hub.asked.count { it.method == "POST" && it.path == "/v1/files" }
+
+    private val plate = """{"draft":{"what":"Curry and rice","seen":"two plates","kcal":550,"estimated":true,"photo":"p1","photos":["p1","p2"],"model":"test",
+        "items":[{"name":"Rice","grams":180,"kcal":230,"n":{"carbs_g":50}},{"name":"Curry","grams":250,"kcal":320,"n":{"protein_g":14}}]}}"""
+
+    @Test
+    fun severalPhotosMakeOneMeal() = on("meals-photos", Nav(listOf(Place.MEALS)), { gives("/v1/act", """{"message":"ok"}""") }) {
+        wait("the meals") { sees("Vegetable curry with rice") }
+        rule.onNodeWithContentDescription(S.Food.photo).assertExists()
+        rule.onNodeWithContentDescription(S.Food.choose).assertExists()
+        val extra = photo()
+        rule.runOnUiThread { diablo.kitchen.gather(listOf(photo(), photo()), 6) }
+        play()
+        rule.onNodeWithContentDescription(S.Food.removePhoto(2)).assertExists()
+        rule.runOnUiThread { diablo.kitchen.gather(listOf(extra), 2) }
+        play()
+        assertTrue(sees(S.Food.most(2)))
+        assertTrue(!extra.exists())
+        assertEquals(2, diablo.kitchen.tray.size)
+        field(S.Food.note).performTextInput("Half the rice")
+        play(300)
+        shot("tray")
+        tap(S.Food.estimate)
+        wait("the photos kept with the fault") { sees(S.Food.photoFailed) }
+        assertEquals(2, uploads)
+        assertEquals(2, diablo.kitchen.tray.size)
+        assertTrue(sees("Half the rice"))
+        hub.rooms["POST /v1/meals/photo"] = com.marcusrosado.diablo.core.parseJson(plate).obj!!
+        tap(S.Food.estimate)
+        wait("the plate") { sees(S.Food.logIt) }
+        assertEquals(2, uploads)
+        val asked = sent("/v1/meals/photo")
+        assertEquals(2, asked.texts("files").distinct().size)
+        assertEquals("Half the rice", asked.text("note"))
+        assertTrue(diablo.kitchen.tray.isEmpty())
+        shot("plate")
+        tap(S.Food.logIt)
+        val args = sent("/v1/act").obj("args")!!
+        assertEquals("p1", args.text("photo"))
+        assertEquals(listOf("p1", "p2"), args.texts("photos"))
+    }
+
+    @Test
+    fun photosSwitchedOffHideTheCamera() = on("meals-nophotos", Nav(listOf(Place.MEALS)), {
+        hub.rooms["GET /v1/meals/days"] = kotlinx.serialization.json.JsonObject(sample("meals") + ("photos" to com.marcusrosado.diablo.core.jsonOf("on" to false, "most" to 6)))
+    }) {
+        wait("the meals") { sees("Vegetable curry with rice") }
+        rule.onAllNodesWithContentDescription(S.Food.photo).assertCountEquals(0)
+        rule.onAllNodesWithContentDescription(S.Food.choose).assertCountEquals(0)
     }
 
     @Test

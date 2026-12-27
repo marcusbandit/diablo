@@ -69,6 +69,28 @@ class RoomTest {
     }
 
     @Test
+    fun `a meal keeps every photo, and a hub that says nothing still offers photos`() {
+        assertEquals(PhotoRule(true, 6), readMealLog(json(meals))!!.photos)
+        assertEquals(PhotoRule(false, 10), readMealLog(json(meals.replaceFirst("{", """{"photos":{"on":false,"most":40},""")))!!.photos)
+        assertEquals(PhotoRule(true, 3), readPhotoRule(json("""{"most":3}""")))
+        assertEquals(PhotoRule(true, 1), readPhotoRule(json("""{"on":true,"most":0}""")))
+        assertEquals(listOf("a", "b"), readMeal(json("""{"id":1,"ts":1,"photo":"a","photos":["a","b"]}"""))!!.photos)
+        assertEquals(listOf("a"), readMeal(json("""{"id":1,"ts":1,"photo":"a"}"""))!!.photos)
+        assertNull(readMeal(json("""{"id":1,"ts":1}"""))!!.photo)
+        val rice = listOf(Edit("Rice", "100", null))
+        val args = MealActs.items(rice, "Lunch", listOf("a", "b"), "meal-1").obj("args")!!
+        assertEquals("a", args.text("photo"))
+        assertEquals(listOf("a", "b"), args.texts("photos"))
+        val bare = MealActs.items(rice, "Lunch", emptyList(), "meal-2").obj("args")!!
+        assertNull(bare["photo"])
+        assertNull(bare["photos"])
+        val asked = photoAsk(listOf("a", "b"), "  half the rice ")
+        assertEquals(listOf("a", "b"), asked.texts("files"))
+        assertEquals("half the rice", asked.text("note"))
+        assertNull(photoAsk(listOf("a"), " ")["note"])
+    }
+
+    @Test
     fun `the energy of a meal splits into macros that add up to it`() {
         val even = sharesOf(500, mapOf("protein_g" to 25.0, "carbs_g" to 55.0, "fat_g" to 20.0))
         assertEquals(500.0, even.sumOf { it.second }, 0.01)
