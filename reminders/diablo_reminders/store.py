@@ -11,7 +11,8 @@ A reminder's status: active, paused (nothing comes due until it is resumed), don
 kind says what comes due: remind (said to Marcus), task (Diablo does it) or message (his own words, sent to
 Diablo at that time). options is a small JSON object the hub reads and this store only carries. conditions is what
 has to hold before a reminder may go out (conditions.py); a row from before there were any gets its own at the start.
-did_at is when he last said that he did it, so the hub closes what is open of it.
+did_at is when he last said that he did it, so the hub closes what is open of it. purpose is why it exists (purpose.py), and plan
+where the time to come was moved to, for that time only: the series goes on from the slot it had. A delivery keeps the plan it came by.
 
 Delivery states: pending (waiting for its first or next attempt), sending (an
 attempt is in flight), sent, failed (gave up), cancelled (the reminder was
@@ -29,7 +30,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import conditions as rules
-from . import moments, schedule
+from . import moments, purpose as purposes, schedule
 
 log = logging.getLogger("diablo.reminders")
 
@@ -42,6 +43,8 @@ REPLACED = "a later run took its place"
 MOVED = "it was given another time"
 PAUSED = "it was paused"
 DONE = "he had done it already"
+NO_PURPOSE = "a task says itself what it is for"
+WHY_MOST = 300
 HIDDEN = "promise"
 
 SCHEMA = """
@@ -85,6 +88,9 @@ ADDED = (
     ("reminders", "options", "TEXT NOT NULL DEFAULT '{}'"),
     ("reminders", "conditions", "TEXT NOT NULL DEFAULT ''"),
     ("reminders", "did_at", "REAL"),
+    ("reminders", "purpose", "TEXT NOT NULL DEFAULT ''"),
+    ("reminders", "plan", "TEXT NOT NULL DEFAULT ''"),
+    ("deliveries", "plan", "TEXT NOT NULL DEFAULT ''"),
     ("deliveries", "held", "INTEGER NOT NULL DEFAULT 0"),
     ("deliveries", "manual", "INTEGER NOT NULL DEFAULT 0"),
     ("deliveries", "stale", "INTEGER NOT NULL DEFAULT 0"),
@@ -164,7 +170,7 @@ class Store:
     # Reminders
 
     def add(self, text, wall, recurrence="none", source=None, now=None, kind="remind", home_only=False,
-            options=None, conditions=None):
+            options=None, conditions=None, purpose=None):
         text = str(text or "").strip()
         if not text:
             raise ValueError("a reminder needs some text")
@@ -174,6 +180,9 @@ class Store:
             raise ValueError(TASK_AT_HOME)
         if conditions and kind != "remind":
             raise ValueError(NO_CONDITIONS)
+        if purpose and kind != "remind":
+            raise ValueError(NO_PURPOSE)
+        purpose = purposes.dump(purposes.clean(purpose)) if purpose else ""
         options = clean_options(options)
         held_to = rules.changed(rules.defaults(text, kind, home_only), conditions or {})
         home_only = bool(held_to.get("home"))
@@ -183,10 +192,10 @@ class Store:
         stamp = now.timestamp()
         with self.transaction() as conn:
             cur = conn.execute(
-                "INSERT INTO reminders (text, anchor_local, tz, recurrence, next_local, next_due, status, source, created_at, updated_at, kind, home_only, options, conditions)"
-                " VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO reminders (text, anchor_local, tz, recurrence, next_local, next_due, status, source, created_at, updated_at, kind, home_only, options, conditions, purpose)"
+                " VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?)",
                 (text, schedule.format_wall(anchor), schedule.TZ_NAME, recurrence, *self._columns(following),
-                 source, stamp, stamp, kind, int(bool(home_only)), options, rules.dump(held_to)),
+                 source, stamp, stamp, kind, int(bool(home_only)), options, rules.dump(held_to), purpose),
             )
         return self.get(cur.lastrowid)
 
@@ -266,6 +275,52 @@ class Store:
             conn.execute("UPDATE deliveries SET next_attempt_at = ? WHERE reminder_id = ? AND status = 'pending'", (stamp, row["id"]))
         return self.get(reminder_id)
 
+    def set_purpose(self, reminder_id, found, now=None):
+        """Keeps why a reminder exists. Its text and its times stay as they are. Raises ValueError."""
+        found = purposes.clean(found)
+        with self.transaction() as conn:
+            row = self._changeable(conn, reminder_id, "active", "paused", "done")
+            if row["kind"] != "remind":
+                raise ValueError(NO_PURPOSE)
+            conn.execute("UPDATE reminders SET purpose = ?, updated_at = ? WHERE id = ?",
+                         (purposes.dump(found), (now or datetime.now(timezone.utc)).timestamp(), row["id"]))
+        return self.get(reminder_id)
+
+    def move(self, reminder_id, at, why, slot=None, now=None):
+        """Has one occurrence come at another moment, that one only. slot is the epoch it had of its own, left out for the one
+        that comes next, and given for one that came due already and goes back. A series goes on from the slot, and never
+        gets one moved up to or past the time after it. Raises ValueError and changes nothing when it does not fit."""
+        now = now or datetime.now(timezone.utc)
+        wall = schedule.to_wall(datetime.fromtimestamp(int(at) // 60 * 60, timezone.utc))
+        at = schedule.epoch(wall)
+        with self.transaction() as conn:
+            row = self._in_his_zone(conn, self._changeable(conn, reminder_id, "active", "done"), now)
+            if row["kind"] != "remind":
+                raise ValueError("only a reminder can be moved for one time; edit a task instead")
+            before = purposes.plan(dict(row))
+            slot = float(slot if slot is not None else before.get("slot") or row["next_due"] or 0)
+            if not slot:
+                raise ValueError(f"#{row['id']} has no time to come")
+            if at <= now.timestamp():
+                raise ValueError("that time has passed")
+            following = schedule.next_after(schedule.parse_wall(row["anchor_local"]), row["recurrence"], datetime.fromtimestamp(slot, timezone.utc))
+            if following is not None and at >= schedule.epoch(following):
+                raise ValueError("it comes again before that")
+            if conn.execute("SELECT 1 FROM deliveries WHERE reminder_id = ? AND due_at = ?", (row["id"], at)).fetchone():
+                raise ValueError("it came at that time already")
+            moves = int(before.get("moves") or 0) + 1 if before.get("slot") == slot else self._moves(conn, row["id"], slot) + 1
+            plan = {"slot": slot, "at": at, "why": " ".join(str(why or "").split())[:WHY_MOST], "moves": moves}
+            conn.execute("UPDATE reminders SET status = 'active', next_local = ?, next_due = ?, plan = ?, updated_at = ? WHERE id = ?",
+                         (schedule.format_wall(wall), at, purposes.dump(plan), now.timestamp(), row["id"]))
+        return self.get(reminder_id)
+
+    @staticmethod
+    def _moves(conn, reminder_id, slot):
+        """How often an occurrence that came due already was moved before."""
+        found = [purposes.plan(dict(row)) for row in conn.execute(
+            "SELECT plan FROM deliveries WHERE reminder_id = ? ORDER BY id DESC LIMIT 20", (reminder_id,))]
+        return max([int(plan.get("moves") or 0) for plan in found if plan.get("slot") == slot], default=0)
+
     def did(self, reminder_id, now=None):
         """He has done what it asks. What came due and never went out goes, a single one is done with it, and of a
         series the time still to come today is left out. Returns (the row, whether anything was left out)."""
@@ -284,11 +339,16 @@ class Store:
                 gone += 1
             elif row["next_due"] is not None and not gone and not moments.day_over(stamp - moments.PAST_S, row["next_due"], schedule.TZ):
                 following = schedule.next_after(schedule.parse_wall(row["anchor_local"]), row["recurrence"],
-                                                datetime.fromtimestamp(row["next_due"], timezone.utc))
-                conn.execute("UPDATE reminders SET next_local = ?, next_due = ?, updated_at = ? WHERE id = ?",
+                                                datetime.fromtimestamp(self._passed_by(row, row["next_due"]), timezone.utc))
+                conn.execute("UPDATE reminders SET next_local = ?, next_due = ?, plan = '', updated_at = ? WHERE id = ?",
                              (*self._columns(following), stamp, row["id"]))
                 gone += 1
         return self.get(reminder_id), bool(gone)
+
+    @staticmethod
+    def _passed_by(row, at):
+        """The epoch a series goes on from: at, or the slot of the occurrence at hand when that is later."""
+        return max(at, float(purposes.plan(dict(row)).get("slot") or 0))
 
     def waits(self, reminder_id):
         """Whether an occurrence of it has come due and is still on its way."""
@@ -304,7 +364,7 @@ class Store:
                 return None
             if row["status"] in ("active", "paused", "broken") or (row["status"] == "done" and self.waits(row["id"])):
                 conn.execute(
-                    "UPDATE reminders SET status = 'cancelled', next_local = NULL, next_due = NULL, updated_at = ? WHERE id = ?",
+                    "UPDATE reminders SET status = 'cancelled', next_local = NULL, next_due = NULL, plan = '', updated_at = ? WHERE id = ?",
                     (stamp, row["id"]),
                 )
             conn.execute(
@@ -327,7 +387,7 @@ class Store:
         stamp = (now or datetime.now(timezone.utc)).timestamp()
         with self.transaction() as conn:
             row = self._changeable(conn, reminder_id, "active", "paused")
-            conn.execute("UPDATE reminders SET status = 'paused', next_local = NULL, next_due = NULL, updated_at = ? WHERE id = ?",
+            conn.execute("UPDATE reminders SET status = 'paused', next_local = NULL, next_due = NULL, plan = '', updated_at = ? WHERE id = ?",
                          (stamp, row["id"]))
             conn.execute("UPDATE deliveries SET status = 'dropped', last_error = ? WHERE reminder_id = ? AND status IN ('pending', 'sending')",
                          (PAUSED, row["id"]))
@@ -385,6 +445,8 @@ class Store:
                 fields["text"] = str(text).strip()
                 if not fields["text"]:
                     raise ValueError("a reminder needs some text")
+                if fields["text"] != row["text"]:
+                    fields["purpose"] = ""
                 fields["conditions"] = rules.dump(rules.reworded(rules.read(dict(row)), row["text"], fields["text"]))
             if options is not None:
                 fields["options"] = clean_options(options)
@@ -393,7 +455,7 @@ class Store:
                 raise ValueError(f"#{row['id']} is already done; give it a new time")
             if due is not None or repeats != row["recurrence"]:
                 anchor, following = self._times(self.moved(row, due, repeats, now), repeats, now)
-                fields.update(anchor_local=schedule.format_wall(anchor), recurrence=repeats, tz=schedule.TZ_NAME)
+                fields.update(anchor_local=schedule.format_wall(anchor), recurrence=repeats, tz=schedule.TZ_NAME, plan="")
                 if row["status"] == "done":
                     fields["status"] = "active"
                 if row["recurrence"] == "none":
@@ -440,7 +502,9 @@ class Store:
             log.error("reminder %s is in the unknown zone %s; left as it is", row["id"], row["tz"])
             return row
         following = schedule.to_wall(datetime.fromtimestamp(row["next_due"], timezone.utc)) if row["next_due"] else None
-        anchor = following or schedule.to_wall(schedule.parse_wall(row["anchor_local"]).replace(tzinfo=zone))
+        slot = purposes.plan(dict(row)).get("slot")
+        own = schedule.to_wall(datetime.fromtimestamp(slot, timezone.utc)) if slot else following
+        anchor = own or schedule.to_wall(schedule.parse_wall(row["anchor_local"]).replace(tzinfo=zone))
         conn.execute("UPDATE reminders SET anchor_local = ?, next_local = ?, tz = ?, updated_at = ? WHERE id = ?",
                      (schedule.format_wall(anchor), schedule.format_wall(following) if following else None, schedule.TZ_NAME,
                       now.timestamp(), row["id"]))
@@ -516,21 +580,21 @@ class Store:
                 if row["kind"] != "remind":
                     missed += self._replace_waiting(conn, row["id"])
                 cur = conn.execute(
-                    "INSERT OR IGNORE INTO deliveries (reminder_id, due_local, due_at, missed, claimed_at, status, next_attempt_at)"
-                    " VALUES (?, ?, ?, ?, ?, 'pending', ?)",
-                    (row["id"], schedule.format_wall(due), due_instant.timestamp(), missed, stamp, stamp),
+                    "INSERT OR IGNORE INTO deliveries (reminder_id, due_local, due_at, missed, claimed_at, status, next_attempt_at, plan)"
+                    " VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)",
+                    (row["id"], schedule.format_wall(due), due_instant.timestamp(), missed, stamp, stamp, "" if missed else row["plan"]),
                 )
                 if cur.rowcount:
                     claimed.append(cur.lastrowid)
-                following = schedule.next_after(anchor, row["recurrence"], now)
+                following = schedule.next_after(anchor, row["recurrence"], datetime.fromtimestamp(self._passed_by(row, stamp), timezone.utc))
                 if following is None:
                     conn.execute(
-                        "UPDATE reminders SET status = 'done', next_local = NULL, next_due = NULL, updated_at = ? WHERE id = ?",
+                        "UPDATE reminders SET status = 'done', next_local = NULL, next_due = NULL, plan = '', updated_at = ? WHERE id = ?",
                         (stamp, row["id"]),
                     )
                 else:
                     conn.execute(
-                        "UPDATE reminders SET next_local = ?, next_due = ?, updated_at = ? WHERE id = ?",
+                        "UPDATE reminders SET next_local = ?, next_due = ?, plan = '', updated_at = ? WHERE id = ?",
                         (schedule.format_wall(following), schedule.epoch(following), stamp, row["id"]),
                     )
         return claimed
@@ -555,7 +619,7 @@ class Store:
         return cur.rowcount
 
     _DELIVERY = ("SELECT d.*, r.text, r.recurrence, r.anchor_local, r.next_local, r.status AS reminder_status, r.kind, r.source,"
-                 " r.home_only, r.options, r.conditions FROM deliveries d JOIN reminders r ON r.id = d.reminder_id WHERE d.status = 'pending'")
+                 " r.home_only, r.options, r.conditions, r.purpose FROM deliveries d JOIN reminders r ON r.id = d.reminder_id WHERE d.status = 'pending'")
 
     def ready(self, now):
         rows = self.conn.execute(f"{self._DELIVERY} AND d.next_attempt_at <= ? ORDER BY d.due_at, d.id", (now.timestamp(),))
@@ -591,13 +655,14 @@ class Store:
                 (str(error)[:500], next_attempt_at, delivery_id),
             )
 
-    def mark_held(self, delivery_id, why, next_attempt_at, now):
-        """He is not known to be home. Tried again later, or at once when it may come wherever he is by now."""
+    def mark_held(self, delivery_id, why, next_attempt_at, now, thinking=False):
+        """He is not known to be home. Tried again later, or at once when it may come wherever he is by now. thinking: the
+        hub is still judging it, which has nothing to do with where he is."""
         with self.transaction() as conn:
             conn.execute(
                 "UPDATE deliveries SET status = 'pending', held = 1, last_error = ?, next_attempt_at = CASE WHEN"
-                " (SELECT home_only FROM reminders WHERE id = reminder_id) THEN ? ELSE ? END WHERE id = ? AND status = 'sending'",
-                (str(why)[:500], next_attempt_at, now.timestamp(), delivery_id),
+                " (? OR (SELECT home_only FROM reminders WHERE id = reminder_id)) THEN ? ELSE ? END WHERE id = ? AND status = 'sending'",
+                (str(why)[:500], int(thinking), next_attempt_at, now.timestamp(), delivery_id),
             )
 
     def mark_dropped(self, delivery_id, why=None):

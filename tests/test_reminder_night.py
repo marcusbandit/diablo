@@ -2,7 +2,9 @@
 
 import io
 import json
+import re
 import sys
+import threading
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -19,9 +21,9 @@ from diablo_reminders import cli, schedule, scheduler, telegram
 from diablo_reminders.store import Store
 sys.path.remove(str(Path(__file__).resolve().parent.parent / "reminders"))
 
-from hub import character, db, deskbox, devices, duty, gatekeeper, jev, questions, server, settings
+from hub import character, db, deskbox, devices, duty, gatekeeper, jev, questions, server, settings, think
 from hub.parts.phone import phone, wakeup
-from hub.parts.reminders import duereminders, ledger, promised, promises, reminders
+from hub.parts.reminders import duereminders, judging, ledger, promised, promises, reminders
 
 HEADERS = {"X-Diablo-Token": "test-token"}
 PLANTS, BINS, WAKE = "Water the plants.", "Take the bins out.", "Wake up, the taxi is here at 07:00."
@@ -35,6 +37,7 @@ class World:
         self.asleep = False
         self.pings, self.said = [], []
         self.client = None
+        self.judged = True
 
     def at(self):
         return datetime.fromtimestamp(self.now, timezone.utc)
@@ -59,6 +62,12 @@ class World:
         self.now += minutes * 60
         scheduler.tick(self.store, telegram.HubSender(), self.at())
         self.client.portal.call(settle)
+        judges = [each for each in threading.enumerate() if each.name == "judge reminder"] if self.judged else []
+        for judge in judges:
+            judge.join(5)
+        if judges:
+            scheduler.tick(self.store, telegram.HubSender(), self.at() + timedelta(seconds=31))
+            self.client.portal.call(settle)
         return [d["status"] for d in self.store.deliveries()]
 
     def flush(self):
@@ -85,12 +94,18 @@ class World:
             loop.tick(self.now + 30 * step)
 
 
+def as_it_is(system, prompt, schema, model, effort, timeout=0):
+    """A model that lets every reminder come as it is."""
+    return {"bedtime": "", "items": [{"id": int(number), "verdict": "say", "at": "", "text": "", "why": ""} for number in re.findall(r"^id (\d+):", prompt, re.M)]}
+
+
 async def settle():
     import asyncio
 
     for _ in range(3):
         while duereminders._pushes:
             await asyncio.gather(*list(duereminders._pushes))
+            await asyncio.sleep(0)
         await asyncio.sleep(0)
 
 
@@ -103,6 +118,9 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(ledger, "STATE", tmp_path / "due.json")
     monkeypatch.setattr(wakeup, "STATE", tmp_path / "wake.json")
     monkeypatch.setattr(wakeup, "_loop", None)
+    monkeypatch.setattr(judging, "STATE", tmp_path / "replan.json")
+    monkeypatch.setattr(think, "ask", as_it_is)
+    judging.forget()
     monkeypatch.setattr(reminders, "run", world.run)
     reminders._cache.clear()
     monkeypatch.setattr(gatekeeper, "asleep", lambda now=None: world.asleep)

@@ -136,7 +136,8 @@ class Held(Exception):
 
 
 class Skipped(Exception):
-    """The hub saw that a condition no longer holds: he has done it, or it came too late. Nothing was or will be said."""
+    """The hub saw that a condition no longer holds: he has done it, or it came too late. Or it moved this one to a better
+    moment with `remind move`. Nothing was or will be said."""
 
 
 class HubDown(SendError):
@@ -261,7 +262,8 @@ class HubSender:
 class Fallback:
     """The app through the hub first; Telegram when the hub cannot have it or keeps failing. Only the hub knows
     whether he is home, so a reminder that is only for then never goes to Telegram: it waits for the hub. So does one
-    whose moment has passed (passed), since only the hub knows when to ask how it went."""
+    whose moment has passed (passed), since only the hub knows when to ask how it went. One that may move waits a while for a
+    hub that is just starting again, which can judge it."""
 
     def __init__(self, first, then):
         self.first, self.then = first, then
@@ -270,7 +272,7 @@ class Fallback:
         try:
             return self.first.send(text, meta)
         except HubDown:
-            if (meta or {}).get("home_only") or (meta or {}).get("passed"):
+            if any((meta or {}).get(name) for name in ("home_only", "passed", "can_wait")):
                 raise
             return self.then.send(text, meta)
 

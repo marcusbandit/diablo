@@ -9,7 +9,7 @@ PART = Part(
     modules=(Module("meals", ".meals", order=30),),
     tools=TOOLS,
     charter=".charter:CHARTER",
-    hooks={"packs needed": ".packs:needed"},
+    hooks={"packs needed": ".packs:needed", "day records": ".records:since"},
     packs=(
         Pack(
             name="food",

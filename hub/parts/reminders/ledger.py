@@ -16,10 +16,19 @@ logger = logging.getLogger(__name__)
 STATE = Path(os.environ.get("DIABLO_DUE_REMINDERS_STATE") or Path.home() / ".local" / "state" / "diablo" / "due-reminders.json")
 ZONE = owner.zone()
 PASSED = "passed"
+CLIENT_RE = re.compile(r"^remind-task-(\d+)-(\d+)-(\d+)(?:-now)?$")
 KEEP_S = 14 * 24 * 3600
 KEEP_MOST = 300
 
 _lock = threading.RLock()
+
+
+def parse_client(client_id):
+    """(reminder id, due epoch) from the reminder service's client id, or None for anything else."""
+    found = CLIENT_RE.match(str(client_id or ""))
+    if not found:
+        return None
+    return int(found.group(1)), int(found.group(2))
 
 
 def load(path=None):
@@ -91,6 +100,8 @@ def outcome(found):
             answered = f"snoozed {found.get('snoozed_min')} min" + (f" to #{found['snoozed_to']}" if found.get("snoozed_to") else "")
         elif answered == "up":
             answered = "cleared, he was already up"
+        elif found.get("because"):
+            answered = found["because"] if answered == "moved" else f"dropped, {found['because']}"
         elif answered == PASSED:
             follow = found.get("follow") or {}
             answered = "closed, its moment had passed" + (f", asked after it {local_time(follow['asked_at'])}" if follow.get("asked_at") else "")

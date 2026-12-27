@@ -2883,7 +2883,7 @@
   },
   {
    "name": "add_reminder",
-   "description": "Set a reminder for Alex. At the due time it is said at his desk, shown as a card and pinged to his phone. It waits while he sleeps and goes unsaid once he did it. Use this for every remind me order, never a cron job. When he only says he will do something soon himself, set nothing: the hub asks him once. Weekly repeats on the weekday of due. Confirm the time the tool returns.",
+   "description": "Set a reminder for Alex. It is said at his desk, shown and pinged to his phone. It waits while he sleeps, moves by itself when his day slips and goes unsaid once he did it. For every remind me order, never a cron job. When he only says he will do something soon himself, set nothing: the hub asks him once. Weekly repeats on the weekday of due. Confirm the time the tool returns.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -2891,9 +2891,13 @@
       "type": "string",
       "description": "what he hears: one short natural sentence, no greeting. Name an event's clock time"
      },
+     "why": {
+      "type": "string",
+      "description": "his goal, what its time hangs on, if the minute matters. Never ask him"
+     },
      "due": {
       "type": "string",
-      "description": "when, as his local time in ISO 8601 like 2026-11-08T13:00 (an offset is honoured if given), or relative like +20m or +2h"
+      "description": "when, his local time as 2026-11-08T13:00 (an offset is honoured), or relative like +20m or +2h"
      },
      "recurrence": {
       "type": "string",
@@ -2903,15 +2907,15 @@
        "weekly",
        "weekdays"
       ],
-      "description": "defaults to none"
+      "description": "default none"
      },
      "task": {
       "type": "boolean",
-      "description": "true when Alex wants you to DO something at that time rather than be reminded: the text is then your own instruction, run as a turn of yours at the due time, and Alex gets one line with the result. Write it so you can act on it cold, with every name, address and detail."
+      "description": "true when Alex wants you to DO something then rather than be reminded: the text is your own instruction, run as a turn of yours at that time, and he gets one line with the result. Write it so you can act on it cold, with every name and detail."
      },
      "home_only": {
       "type": "boolean",
-      "description": "true when he says it is only for home: held in silence while his phone is out, sent once he is home that day, dropped at 21:00. Not for a task."
+      "description": "true when he says only at home: silent while his phone is out, sent once he is home that day, dropped at 21:00. Not for a task."
      },
      "awake": {
       "type": "boolean",
@@ -2926,7 +2930,7 @@
   },
   {
    "name": "list_reminders",
-   "description": "The reminders that are set, with their ids and next times. include_past also shows fired and cancelled ones with how and where their last delivery reached him and what he answered. When you tell him when one comes next, say tonight, tomorrow, on Thursday or next Monday, a short date only past a week, and no clock time for a repeating one unless he asks.",
+   "description": "The reminders set, with ids and next times. include_past adds fired and cancelled ones, how the last delivery reached him and what he answered. A moved one says why. Of when one comes next, say tonight, tomorrow, on Thursday or next Monday, a short date only past a week, and no clock time for a repeating one unless he asks.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -2938,7 +2942,7 @@
   },
   {
    "name": "update_reminder",
-   "description": "Change a reminder that is set, by its id from list_reminders, without cancelling it: home_only true makes it come only when he is home, false makes it come wherever he is. awake false lets it wake him. did true when he has done it already: the one still to come today is left out, a single one is over. Its text, time and repeats stay.",
+   "description": "Change a reminder that is set, by its id from list_reminders, without cancelling it: home_only true makes it come only when he is home, false makes it come wherever he is. awake false lets it wake him. did true when he has done it already: the one still to come today is left out, a single one is over. why says anew what it is for. Its text, time and repeats stay.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -2957,6 +2961,9 @@
      },
      "did": {
       "type": "boolean"
+     },
+     "why": {
+      "type": "string"
      }
     },
     "required": [
