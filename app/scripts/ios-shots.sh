@@ -6,6 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 want="${1:-iPhone}"
 port=8799
+opener_port=8798
 token=fake-hub-master-token-0123456789abcdef
 shots="$PWD/captures/ios"
 rm -rf "$shots"; mkdir -p "$shots"
@@ -66,5 +67,9 @@ xcrun simctl terminate "$id" com.marcusrosado.diablo.next 2>/dev/null || true
 echo "$(date +%T) quiet $calm times in a row, $idle% of the processor free"
 code=$(curl -sf -X POST -H "X-Diablo-Token: $token" "http://127.0.0.1:$port/v1/pair/code" | python3 -c 'import json, sys; print(json.load(sys.stdin)["code"])')
 
+python3 ios-test/opener.py "$opener_port" "$id" > "$shots/links.log" 2>&1 &
+opener=$!
+trap 'kill $hub $opener 2>/dev/null || true' EXIT
+
 cd "$shots"
-maestro --device "$id" test -e LINK="diablo://pair?host=http://127.0.0.1:$port&code=$code" -e SEEN="diablo://pair.host=http://127.0.0.1:$port&code=$code" --debug-output "$shots/debug" --flatten-debug-output ../../ios-test/main.yaml
+maestro --device "$id" test -e OPENER="http://127.0.0.1:$opener_port" -e LINK="diablo://pair?host=http://127.0.0.1:$port&code=$code" -e SEEN="diablo://pair.host=http://127.0.0.1:$port&code=$code" --debug-output "$shots/debug" --flatten-debug-output ../../ios-test/main.yaml
