@@ -29,7 +29,7 @@ import time
 import uuid
 from pathlib import Path
 
-from ... import deskbox, loops, parts, settings
+from ... import deskbox, gatekeeper, loops, parts, settings
 
 log = logging.getLogger(__name__)
 
@@ -446,7 +446,7 @@ def tick(now=None, path=None, desk=None, say=None):
     if where != "free":
         return None, finished
     line = opening(item)
-    said = (say or (lambda text: deskbox.call(["ask", text], persona="diablo")))(line)
+    said = (say or (lambda text: gatekeeper.speak(text, KIND, "ask", persona="diablo", anew=True, now=now)))(line)
     if not said.get("ok"):
         log.info("interview %s: not asked: %s", item["id"], said.get("why"))
         return None, finished

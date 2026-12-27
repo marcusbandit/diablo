@@ -39,7 +39,7 @@ import re
 import threading
 import time
 from pathlib import Path
-from ... import deskbox, loops, owner, parts, personas, settings, upcoming
+from ... import deskbox, gatekeeper, loops, owner, parts, personas, settings, upcoming
 
 logger = logging.getLogger(__name__)
 
@@ -279,7 +279,8 @@ class Loop:
         self.last = why
         if which:
             line = await asyncio.to_thread(nudge_line, which, now, self.plan, self.rng)
-            answer = await self.send({"op": "notify", "title": TITLE, "text": line, "label": "bedtime nudge"})
+            answer = await gatekeeper.ping({"op": "notify", "title": TITLE, "text": line, "label": "bedtime nudge"}, "bedtime",
+                                           send=self.send, up=True)
             answer = answer if isinstance(answer, dict) else {}
             if answer.get("state") == "failed":
                 state["refused"] = f"the phone would not show the nudge tonight: {answer.get('detail') or 'no reason given'}"

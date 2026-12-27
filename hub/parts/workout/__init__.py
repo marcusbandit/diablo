@@ -17,7 +17,7 @@ PART = Part(
     tools=TOOLS,
     charter=".charter:CHARTER",
     offers={"cardwords": ".cardwords"},
-    hooks={"awaits his line": ".said:awaits", "packs needed": ".packs:needed"},
+    hooks={"awaits his line": ".said:awaits", "packs needed": ".packs:needed", "already done": ".reminded:already"},
     packs=(
         Pack(
             name="health",

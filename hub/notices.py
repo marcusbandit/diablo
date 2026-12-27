@@ -11,7 +11,9 @@ from . import deliver, parts
 
 @dataclass
 class Notice:
-    """`mirror` says this hub only mirrors the main one. `again` marks one that was held back before and goes out now."""
+    """`mirror` says this hub only mirrors the main one. `again` marks one that was held back before and goes out now, and
+    `gather` that it does so with others in one message. `conditions` is what has to hold for a reminder, and `urgent` one that
+    reaches him also while he sleeps."""
 
     text: str
     kind: str = "report"
@@ -21,6 +23,9 @@ class Notice:
     passed: bool = False
     mirror: bool = False
     again: bool = False
+    gather: bool = False
+    urgent: bool = False
+    conditions: dict | None = None
     objects: list = field(default_factory=list)
     then: list = field(default_factory=list)
 
@@ -31,7 +36,9 @@ async def send(notice):
         if answer is not None:
             return {"ok": True, "id": None, "telegram": False, "repeat": False, **answer}
     done = await deliver.deliver(notice.text, notice.kind, objects=notice.objects or None, origin=notice.origin,
-                                 client_id=notice.client_id)
+                                 client_id=notice.client_id, urgent=notice.urgent, gather=notice.gather)
+    if done.get("bundled"):
+        return {"ok": True, **done}
     for follow in notice.then:
         follow()
     return {"ok": True, "id": done["id"], "telegram": done["telegram"], "repeat": done["repeat"], **({"app": done["app"]} if done.get("app") else {})}

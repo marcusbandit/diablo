@@ -17,8 +17,8 @@ Is he asleep (look, judge):
     asleep        at home (hub/athome.py), his phone answered with its screen off, and no awake sign for
                   wake.still_min minutes. He fell asleep at the last sign, so slept is the time since it
     unknown       the phone did not answer, home cannot be told, or nothing of him was seen for a day.
-                  Unknown never wakes him and never holds a reminder: the old behaviour stands, and it is
-                  logged
+                  Unknown never wakes him, and it is logged. It does not end a night either: once he was seen
+                  asleep he counts as asleep until a sign of him, or until the wake time
 
 Every look is kept in STATE with the newest awake sign, so a restart keeps the night. The looks run from
 wake.night_from until two hours after wake.latest, every wake.look_min minutes, every wake.recheck_min from
@@ -41,11 +41,13 @@ Reminders (intercept, from POST /v1/notify):
     wake          his daily reminder to get up, known by its id, is the routine's. Up on his own, it is
                   dropped. Asleep, or being woken, it is held and said once he is up, never before. Unknown,
                   it goes as before
-    asleep        any other reminder that comes due while he is asleep at home is held and delivered once
+    wakes him     any other reminder that may wake him (its awake condition is off) goes out at its minute
+    asleep        the rest that comes due while he is asleep at home is held and delivered once
                   he is not (wake.hold_reminders). One about going to bed is dropped: he is there already
 
 Held reminders sit in STATE and go out through the same road as any due reminder, with their own client id,
-so the reminder service's ledger and the hub's stay one. One that is only for when he is home and finds him
+so the reminder service's ledger and the hub's stay one. They are gathered into one message with whatever else
+was kept overnight (hub/gatekeeper.py, which asks asleep() here before it lets anything through). One that is only for when he is home and finds him
 out is tried again later, and given up after GIVE_UP_S.
 
 Night (night_step): from an hour before lights out until the wake time, asleep at home with a lamp on, every
@@ -64,7 +66,7 @@ import re
 import threading
 import time
 from pathlib import Path
-from ... import loops, origin as origins, owner, parts, settings
+from ... import gatekeeper, loops, origin as origins, owner, parts, settings
 from . import bedtime
 
 logger = logging.getLogger(__name__)
@@ -81,6 +83,7 @@ RING_S = 60
 PLAY_AFTER_S = 5
 STEPS_MIN = 20
 GIVE_UP_S = 14 * 3600
+EARLY_S = 15 * 60
 RETRY_S = 300
 DEFAULT_WAKE = dt.time(11, 0)
 LEVEL_START, LEVEL_STEP, LEVEL_MAX = 15, 15, 70
@@ -268,6 +271,15 @@ def hold_decision(wake, text, look, morning, now, cfg, night=None):
     return "hold" if cfg["hold"] else "deliver"
 
 
+def settled(look, sure, night, now):
+    """The look to go by between bed and the wake time: when it says nothing, or is old, what the last one that did say
+    something said, if that was asleep."""
+    fresh = look is not None and 0 <= now - look.get("at", 0) <= LOOK_FRESH_S
+    if night is None or fresh and look["state"] != UNKNOWN or now >= night["wake"].timestamp():
+        return look
+    return dict(look or {}, state=ASLEEP, at=now) if (sure or {}).get("state") == ASLEEP else look
+
+
 def level_for(morning, now, cfg):
     """How bright the wake light is now: LEVEL_START, one LEVEL_STEP more for each recheck since it came on."""
     lit = morning.get("lights_at") or now
@@ -380,7 +392,10 @@ def _reminder_rows():
 
 
 class Loop:
-    """One look at a time. send runs a phone command spec; release delivers a held reminder and returns the answer."""
+    """One look at a time. send runs a phone command spec; release hands a held reminder on and returns the answer, and
+    flush sends what was handed on, as one message."""
+
+    flush = None
 
     def __init__(self, send, release=None, path=None, rows=None, signs=None, home=None, lamps=None, switch=None,
                  sleep=asyncio.sleep):
@@ -460,7 +475,7 @@ class Loop:
             self.keep_look(state)
         gap = (cfg["recheck_min"] if now >= night["wake"].timestamp() else cfg["look_min"]) * 60
         if now - float((state.get("look") or {}).get("at") or 0) < gap:
-            if state.get("held") and (state.get("look") or {}).get("state") != ASLEEP:
+            if state.get("held") and not self.sleeps(state, night, now):
                 await self.release_all(now, "he is not asleep")
             return self.last
         look = await self.look(state, now, cfg)
@@ -468,9 +483,28 @@ class Loop:
         await self.night_step(state, look, now, night, cfg)
         await self.morning_step(state, morning, look, now, night, cfg)
         self.keep_look(state)
-        if look["state"] != ASLEEP:
+        if not self.sleeps(state, night, now):
             await self.release_all(now, look["why"])
         return self.last
+
+    def sleeps(self, state, night, now):
+        look = settled(state.get("look"), state.get("sure"), night, now)
+        return (look or {}).get("state") == ASLEEP
+
+    def asleep(self, now=None):
+        """Whether he sleeps now, by the newest look and by any line of his since."""
+        now = time.time() if now is None else now
+        cfg = config()
+        if not cfg["enabled"] or not cfg["hold"]:
+            return False
+        night, _ = self.night_of(cfg, now)
+        state = self.state()
+        if night is None or state.get("night") != night["key"] or now < night["bed"].timestamp():
+            return False
+        look = settled(state.get("look"), state.get("sure"), night, now)
+        if hold_decision(False, "", look, state.get("morning"), now, cfg, night) != "hold":
+            return False
+        return not said_since(float((state.get("look") or {}).get("at") or now), now)
 
     def new_night(self, state, key):
         old = state.get("morning")
@@ -502,6 +536,8 @@ class Loop:
         state["lamp_signs"] = []
         found["at"] = now
         state["look"] = found
+        if found["state"] != UNKNOWN:
+            state["sure"] = {"state": found["state"], "at": now}
         self.last = f"{found['state']}: {found['why']}"
         if found["state"] == UNKNOWN:
             logger.info("wake: cannot tell whether he sleeps, so nothing is done: %s", found["why"])
@@ -576,22 +612,29 @@ class Loop:
             answer = None
         if opened(answer):
             return "alarm"
-        answer = await self.send({"op": "notify", "title": LINES["title"], "text": LINES["notify"], "label": "wake-up"})
+        answer = await gatekeeper.ping({"op": "notify", "title": LINES["title"], "text": LINES["notify"], "label": "wake-up"},
+                                       "wake-up", send=self.send, urgent=True)
         return "notification" if isinstance(answer, dict) and answer.get("state") == "done" else "nothing reached the phone"
 
-    def intercept(self, client_id, text, home_only=False, origin="", now=None):
-        """What POST /v1/notify does with a due reminder: deliver, hold or drop. A held one is kept for release."""
+    def intercept(self, client_id, text, home_only=False, origin="", now=None, conditions=None):
+        """What POST /v1/notify does with a due reminder: deliver, hold or drop. A held one is kept for release. One set to wake
+        him goes out at its minute unless it is the daily one the routine stands in for, and one well before the routine's own
+        time is not that, whatever its words."""
         now = time.time() if now is None else now
         cfg = config()
         night, wake_id = self.night_of(cfg, now)
         wake = is_wake(client_id, text, wake_id)
+        early = wake_id is None and night is not None and now < night["wake"].timestamp() - EARLY_S
+        if (early or not wake) and (conditions or {}).get("awake") is False:
+            return "deliver"
         with self.lock:
             if any(h.get("client_id") == client_id for h in load(self.path).get("held") or []):
                 return "hold"
             state = load(self.path)
             same = night is not None and state.get("night") == night["key"]
             morning = state.get("morning") if same else {}
-            what = hold_decision(wake, text, state.get("look") if same else None, morning, now, cfg,
+            look = settled(state.get("look"), state.get("sure"), night, now) if same else None
+            what = hold_decision(wake, text, look, morning, now, cfg,
                                  night if same else None)
             if what == "drop":
                 if wake:
@@ -604,7 +647,7 @@ class Loop:
             elif what == "hold":
                 held = list(state.get("held") or [])
                 held.append({"client_id": client_id, "text": text, "home_only": bool(home_only), "origin": origin or "",
-                             "at": now, "wake": wake})
+                             "at": now, "wake": wake, **({"conditions": conditions} if conditions else {})})
                 state["held"] = held[-HELD_MOST:]
                 save(state, self.path)
                 logger.info("wake: a reminder is held while he sleeps")
@@ -645,6 +688,8 @@ class Loop:
                 state = load(self.path)
                 state["held"] = (list(state.get("held") or []) + back)[-HELD_MOST:]
                 save(state, self.path)
+        if sent and self.flush is not None:
+            await self.flush(now)
         logger.info("wake: %d held reminder(s) released, %d kept: %s", sent, len(back), why)
 
     async def let_go(self):
@@ -668,16 +713,27 @@ def status():
     return _loop.last if _loop else ""
 
 
-def intercept(client_id, text, home_only=False, origin=""):
+def asleep(now=None):
+    """For the gatekeeper: whether he sleeps now. A hub that does not run the routine never knows."""
+    return _loop is not None and _loop.asleep(now)
+
+
+def said_since(at, now):
+    from ... import db
+
+    return any(m.get("role") == "user" and origins.is_turn(m) and at < float(m.get("ts") or 0) <= now for m in db.messages_since(at))
+
+
+def intercept(client_id, text, home_only=False, origin="", conditions=None):
     """For POST /v1/notify: deliver when the routine does not run."""
     if _loop is None:
         return "deliver"
-    return _loop.intercept(client_id, text, home_only, origin)
+    return _loop.intercept(client_id, text, home_only, origin, conditions=conditions)
 
 
 async def due(notice):
     """What a reminder that comes due asks first: nothing when it may go out, or why it does not."""
-    what = await asyncio.to_thread(intercept, notice.client_id, notice.text, notice.home_only, notice.origin)
+    what = await asyncio.to_thread(intercept, notice.client_id, notice.text, notice.home_only, notice.origin, notice.conditions)
     return {"drop": {"skipped": "he was already up"}, "hold": {"asleep": True}}.get(what)
 
 
@@ -687,7 +743,8 @@ async def release(item):
     from ... import notices
 
     return await notices.send(notices.Notice(text=item["text"].strip(), kind="reminder", origin=item.get("origin") or "",
-                                             client_id=item["client_id"], home_only=bool(item.get("home_only")), again=True))
+                                             client_id=item["client_id"], home_only=bool(item.get("home_only")), conditions=item.get("conditions"),
+                                             again=True, gather=True))
 
 
 async def run():
@@ -697,6 +754,7 @@ async def run():
 
     with _lock:
         _loop = Loop(phone.send, release)
+        _loop.flush = gatekeeper.flush
     while True:
         try:
             await _loop.tick()

@@ -36,7 +36,7 @@ import socket
 import threading
 import time
 
-from ... import agent, brains, closing, components, db, events, loops, models, owner, parts, questions, sections
+from ... import agent, brains, closing, components, db, events, gatekeeper, loops, models, owner, parts, questions, sections
 from ... import deliver as delivery
 from . import reminders
 from .words import IDEAS as IDEA_WORDS
@@ -451,11 +451,13 @@ async def _finish(row, turn, error):
 
 
 async def ping(row, text):
-    """The phone notification a schedule asks for when a run ends."""
+    """The phone notification a schedule asks for when a run ends. One whose outcome is in no conversation waits with its words
+    while he sleeps; any other is there to read when he wakes."""
     if not components.main_hub():
         return
     try:
-        await delivery.phone({"op": "notify", "title": row["title"], "text": " ".join(text.split())[:PING_CHARS], "label": "schedule"})
+        await gatekeeper.ping({"op": "notify", "title": row["title"], "text": " ".join(text.split())[:PING_CHARS], "label": "schedule"},
+                              "schedule", keep="" if lands_in_room(row) else f"{row['title']}: {text}")
     except Exception as error:
         logger.warning("scheduled run %s: the phone ping failed: %s", row["client_id"], error)
 

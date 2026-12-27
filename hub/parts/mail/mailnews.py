@@ -40,7 +40,7 @@ import re
 import threading
 import time
 
-from ... import deskbox, loops, owner, settings
+from ... import deskbox, gatekeeper, loops, owner, settings
 from . import mailack, mailstore, mailwords
 
 log = logging.getLogger(__name__)
@@ -273,12 +273,13 @@ def push_text(row, account_email, link):
 
 
 async def push(text, mail=None):
+    """A mail with a sign-in code he waits for comes at any hour."""
     from ... import deliver
 
     try:
         if mail is not None:
             return bool(await deliver.deliver(mailwords.mail_text(mail), "mail", objects=[mail], telegram_text=text, meta=mailwords.THEIRS,
-                                              markup="html"))
+                                              markup="html", urgent=bool(mail.get("code"))))
         return bool(await deliver.deliver(text, "mail", markup="html", meta=mailwords.THEIRS))
     except Exception:
         log.exception("mail news: push failed")
@@ -357,7 +358,7 @@ def still_news(item):
 
 
 def say(line):
-    return deskbox.call(["tell", line], persona="diablo")
+    return gatekeeper.speak(line, "mail", "tell", persona="diablo")
 
 
 def tick(now=None, rng=random):

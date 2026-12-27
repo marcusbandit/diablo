@@ -601,11 +601,9 @@ class CreatineTickCase(StoreBase):
         from reminders.diablo_reminders import voice
 
         now = dt.datetime(2026, 12, 8, 10, tzinfo=dt.timezone.utc)
-        for number in range(len(voice.ON_TIME)):
-            for late in (0, 600):
-                row = {"text": "Take your creatine", "due_at": now.timestamp() - late, "due_local": "2026-12-08T10:00",
-                       "reminder_id": number}
-                self.assertTrue(checkins.creatine_reminder(voice.render(row, now)), (number, late))
+        for late, day in ((0, 8), (600, 8), (86400, 7), (4 * 86400, 4)):
+            row = {"text": "Take your creatine", "due_at": now.timestamp() - late, "due_local": f"2026-12-{day:02}T10:00", "reminder_id": 1}
+            self.assertTrue(checkins.creatine_reminder(voice.render(row, now)), late)
 
     def test_only_a_bare_creatine_reminder_goes_quiet(self):
         for text in ("A word, as promised. Take your creatine, sir.", "As you requested, a gentle reminder: creatine 5 g",

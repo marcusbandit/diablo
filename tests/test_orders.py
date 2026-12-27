@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient
 
-from hub import components, db, deliver, devices, gate, happened, outside, permissions, questions, server, think, toolcall, tools
+from hub import components, db, deliver, devices, gate, gatekeeper, happened, outside, permissions, questions, server, think, toolcall, tools
 from hub.parts.mail import mailbox, mailtools
 from hub.parts.orders import authority, cards, chat, gateway, later, orders, quiet, running, store, taking
 from hub.parts.reminders import schedules
@@ -61,7 +61,7 @@ class Case(unittest.TestCase):
         self.patch(toolcall, "run", self.run_tool)
         self.patch(components, "tool_on", lambda name: True)
         self.patch(components, "on", lambda name: True)
-        self.patch(deliver, "phone", self.ping)
+        self.patch(gatekeeper, "phone", self.ping)
         self.patch(mailbox, "send", lambda account, raw: self.sent.append(raw))
         self.patch(mailbox, "accounts", lambda: {"home": "me@example.com"})
         self.patch(mailtools, "opened", lambda value: ("home", "inbox", "1", {"from": SHOP, "subject": "Your parcel", "message-id": "<1@example.com>"}, ""))

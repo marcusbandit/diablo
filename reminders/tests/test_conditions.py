@@ -199,6 +199,11 @@ class Promise(Conditions):
         self.assertEqual(self.sender.sent, ["Have you done it?"])
         self.assertEqual(self.remind("overview", now=SUNDAY_UTC)["result"]["runs"], [])
 
+    def test_it_asks_in_the_same_words_when_it_comes_late(self):
+        self.add("Have you done it?", source="promise", conditions={"late": 180})
+        scheduler.tick(self.store, self.sender, SUNDAY_UTC + timedelta(hours=1))
+        self.assertEqual(self.sender.sent, ["Have you done it?"])
+
 
 class AtNight(Base):
     def test_telegram_is_quiet_at_night_except_for_a_wake_up(self):

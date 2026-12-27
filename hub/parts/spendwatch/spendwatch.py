@@ -32,7 +32,7 @@ import os
 import time
 from pathlib import Path
 
-from ... import deskbox, loops, settings
+from ... import deskbox, gatekeeper, loops, settings
 
 logger = logging.getLogger(__name__)
 
@@ -228,7 +228,7 @@ async def tell(notices, deliver, desk=None, say=None):
     await deliver(text, "usage", client_id=client)
     line = spoken(notices)
     if line and await asyncio.to_thread(desk or deskbox.free):
-        said = await asyncio.to_thread(say or (lambda: deskbox.call(["tell", line])))
+        said = await asyncio.to_thread(say or (lambda: gatekeeper.speak(line, "usage", "tell")))
         if not said.get("ok"):
             logger.info("spend line not said: %s", said.get("why"))
     return True

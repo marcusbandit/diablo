@@ -247,7 +247,7 @@ through `deploy/ship-hub.sh`.
 
 | tool | arguments |
 | --- | --- |
-| `add_reminder` | `text`, `due` (ISO like `2026-11-08T13:00`, or `+20m`), `recurrence` (`none`, `daily`, `weekly`, `weekdays`), `home_only`, `awake`, `late_minutes` |
+| `add_reminder` | `text`, `due` (ISO like `2026-11-08T13:00`, or `+20m`), `recurrence` (`none`, `daily`, `weekly`, `weekdays`), `home_only`, `awake` |
 | `update_reminder` | `id`, `home_only`, `awake`, `late_minutes`, `did` |
 | `list_reminders` | `include_past` (optional) |
 | `cancel_reminder` | `id` |

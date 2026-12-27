@@ -2883,13 +2883,13 @@
   },
   {
    "name": "add_reminder",
-   "description": "Set a reminder for Alex. It is stored on disk and survives restarts. At the due time you say it aloud at his desk when he is there, it shows as a card on his desktop and in the app, and his phone pings. One missed while the Pi was down arrives late. Use this for every remind me order, never a session cron job, which dies with the hub. Weekly repeats on the weekday of due. Confirm the time the tool returns.",
+   "description": "Set a reminder for Alex. At the due time it is said at his desk, shown as a card and pinged to his phone. It waits while he sleeps and goes unsaid once he did it. Use this for every remind me order, never a cron job. When he only says he will do something soon himself, set nothing: the hub asks him once. Weekly repeats on the weekday of due. Confirm the time the tool returns.",
    "inputSchema": {
     "type": "object",
     "properties": {
      "text": {
       "type": "string",
-      "description": "what to remind him of, written as you want him to read it. Name an event's clock time"
+      "description": "what he hears: one short natural sentence, no greeting. Name an event's clock time"
      },
      "due": {
       "type": "string",
@@ -2912,6 +2912,10 @@
      "home_only": {
       "type": "boolean",
       "description": "true when he says it is only for home: held in silence while his phone is out, sent once he is home that day, dropped at 21:00. Not for a task."
+     },
+     "awake": {
+      "type": "boolean",
+      "description": "false when it may wake him"
      }
     },
     "required": [
@@ -2934,7 +2938,7 @@
   },
   {
    "name": "update_reminder",
-   "description": "Change a reminder that is set, by its id from list_reminders, without cancelling it: home_only true makes it come only when he is home, false makes it come wherever he is. Its text, time and repeats stay.",
+   "description": "Change a reminder that is set, by its id from list_reminders, without cancelling it: home_only true makes it come only when he is home, false makes it come wherever he is. awake false lets it wake him. did true when he has done it already: the one still to come today is left out, a single one is over. Its text, time and repeats stay.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -2943,11 +2947,20 @@
      },
      "home_only": {
       "type": "boolean"
+     },
+     "awake": {
+      "type": "boolean"
+     },
+     "late_minutes": {
+      "type": "integer",
+      "description": "minutes past due it still counts, only when he says so"
+     },
+     "did": {
+      "type": "boolean"
      }
     },
     "required": [
-     "id",
-     "home_only"
+     "id"
     ]
    }
   },

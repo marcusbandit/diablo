@@ -27,7 +27,7 @@ import threading
 import time
 from pathlib import Path
 
-from ... import deskbox, needs, origin as origins, parts, personas, questions, snooze
+from ... import gatekeeper, needs, origin as origins, parts, personas, questions, snooze
 from . import choices, interview, t3ask
 from .deskcards import CONV, KIND, PICK_WORDS, pick_choice, plain, reply_choice as yes_or_no, short
 
@@ -468,7 +468,7 @@ def speak(item, now, path=None):
     if asks:
         line = f"{LINES['again']} {line}"
     persona = (questions.asked_by(question) if own else None) or personas.DIABLO
-    said = deskbox.call(["say", line], persona=persona, key=f"{item['key']}-{asks}-{int(record.get('asked_at') or 0)}")
+    said = gatekeeper.speak(line, "question", persona=persona, key=f"{item['key']}-{asks}-{int(record.get('asked_at') or 0)}", now=now)
     if not said.get("ok"):
         if not own:
             questions.cancel(question_id=question["id"], now=now)

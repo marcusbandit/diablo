@@ -1,6 +1,7 @@
 """The words a reminder goes out in: his own, with nothing around them. No dashes, ever."""
 
 from . import moments, schedule
+from .store import HIDDEN
 
 LATE_AFTER_SECONDS = 120
 
@@ -18,7 +19,7 @@ def render(delivery, now):
     """The text for one delivery row joined with its reminder."""
     text = moments.now_words(delivery["text"], delivery["due_at"], now.timestamp(), schedule.TZ)
     text = moments.capital(text) if text != str(delivery["text"]).strip() else text
-    if not delivery.get("held") and is_late(delivery["due_at"], now):
+    if not delivery.get("held") and delivery.get("source") != HIDDEN and is_late(delivery["due_at"], now):
         text = LINES["late"].format(when=schedule.earlier(schedule.parse_wall(delivery["due_local"]), now), text=text)
     return clean(text)
 

@@ -70,7 +70,7 @@ import threading
 import time
 from pathlib import Path
 
-from ... import clock, deskbox, happened, localenv, loops, origin as origins, owner, parts, personas, settings, snooze
+from ... import clock, deskbox, gatekeeper, happened, localenv, loops, origin as origins, owner, parts, personas, settings, snooze
 from . import choices, proactive, t3ask, waiting
 from .deskcards import CONV, KIND, OFFER_TTL_S, TOKEN_RE, pick_choice, plain, reply_choice as yes_or_no, short
 
@@ -864,7 +864,7 @@ CREATINE_REMINDER_WORDS = {
 REMINDER_LATE = "My apologies, this reminder arrives late."
 REMINDER_OPENING_RE = re.compile(
     r"^(?:Pardon the interruption\. You asked me to remind you:|The hour you named has arrived\.|"
-    r"As you requested, a gentle reminder:|A word, as promised\.)\s*")
+    r"As you requested, a gentle reminder:|A word, as promised\.|This was due (?:(?:yesterday|on \w+(?: \w+)?) )?at \d\d:\d\d:)\s*")
 TAKEN_WHY = "he already told us he took it today"
 
 
@@ -998,8 +998,8 @@ def meal_ask_line(now=None, path=None):
                  f"been long, before {dt.datetime.fromtimestamp(begins):%a %H:%M}.")
 
 
-def say(line, persona, ask):
-    return deskbox.call(["say" if ask else "tell", line], persona=persona)
+def say(line, persona, ask, now=None):
+    return gatekeeper.speak(line, KIND, "say" if ask else "tell", persona=persona, now=now)
 
 
 def offer(kind, line, question, action, now):
@@ -1010,7 +1010,7 @@ def offer(kind, line, question, action, now):
         "header": HEADERS[kind], "question": question, "allow_text": False, "harmless": True,
         "options": [{"label": label} for label in LABELS[kind]], "recommended": None,
     }, now=now, ttl_s=OFFER_TTL_S, action=dict(action, kind=KIND, checkin=kind), origin="checkin")
-    said = say(line, PERSONA[kind], True)
+    said = say(line, PERSONA[kind], True, now)
     if not said.get("ok"):
         questions.cancel(question_id=asked["id"])
         logger.info("check-in %s not said: %s", kind, said.get("why"))

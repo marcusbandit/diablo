@@ -1417,6 +1417,14 @@ whether he is home (docs/proactive.md, Only when he is home), which can take 20 
 nobody can tell, nothing is stored or sent and the answer is `{"ok": true, "held": true, "why", "retry_s"}`. The reminder service, the MCP server's
 `notify` and the desktop's task-notify use it.
 
+`conditions` on a due reminder is `{"awake", "home", "done", "late"}`, what has to hold before it reaches him (docs/proactive.md, What
+has to hold); one he has done or that is too late answers `skipped`. `urgent: true` lets a message through while he
+sleeps. Without it the hub keeps the message until he is up and answers `{"ok": true, "id": null, "bundled": true}`.
+
+`GET /v1/gatekeeper?limit=50` answers `{"rulings": [{"ts", "way", "kind", "why", "text"}], "held": [{"kind", "text", "at"}]}`: what the
+hub sent him by itself or kept back, newest first, and what waits until he is up. `way` is `speak`, `show`, `ping`,
+`bundle`, `hold` or `drop`.
+
 A due reminder (`kind: "reminder"` with the reminder service's client id) also gets a question with Done,
 In 10 minutes and Dismiss in `meta.objects`, pings the phone and is said at the desk (Due reminders in
 docs/proactive.md). It is answered through `POST /v1/questions/<id>/answer`, or just after it was said by

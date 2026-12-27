@@ -538,7 +538,7 @@ class SettledCase(Base):
         with mock.patch.object(deskbox, "call", side_effect=self.desk):
             self.assertTrue(duereminders.say_again(CLIENT, later))
             self.assertIsNone(duereminders.say_again(CLIENT, later + 10))
-        self.assertEqual(self.said[-1], ("say", "Still open from earlier: Water the plants.", "diablo"))
+        self.assertEqual(self.said[-1], ("say", "From earlier: Water the plants.", "diablo"))
         self.assertEqual(self.keys[-1], f"{CLIENT}-again")
         self.assertEqual(duereminders.bring_back(later + 9 * 3600), [])
         self.assertTrue(duereminders.awaiting_reply(later + 30, self.state, "done"))
@@ -629,7 +629,7 @@ class PassedCase(Base):
         client = self.stored("Meeting with Alex at 14:30, in 2 hours.")
         duereminders.note(client, self.state, state="away")
         self.assertTrue(self.again(client, HALF_PAST_TWELVE + 75 * MINUTE))
-        self.assertEqual(self.lines(), ["Still open from earlier: Meeting with Alex at 14:30, in 45 minutes."])
+        self.assertEqual(self.lines(), ["From earlier: Meeting with Alex at 14:30, in 45 minutes."])
         self.assertEqual(self.cards()[-1]["card"]["lines"], ["Meeting with Alex at 14:30."])
 
     def test_the_card_and_the_question_hold_no_time_that_runs_out(self):
@@ -691,7 +691,7 @@ class PassedCase(Base):
         evening = HALF_PAST_TWELVE + 8 * HOUR
         self.ticks([evening])
         self.assertTrue(self.again(client, evening))
-        self.assertEqual(self.lines(), [f"Still open from earlier: {CHORE}"])
+        self.assertEqual(self.lines(), [f"From earlier: {CHORE}"])
         late = self.stored(CHORE, HALF_PAST_TWELVE + 10 * HOUR, repeats="every day at 22:30")
         duereminders.note(late, self.state, state="away")
         morning = HALF_PAST_TWELVE + 20 * HOUR
@@ -878,7 +878,7 @@ class ServerCase(Base):
         with mock.patch.object(reminders, "run", return_value={"ok": True, "message": "Reminder #40 set for 14:12"}) as run:
             body, ask = self.chat("remind me again in ten minutes", NOON + 40)
         ask.assert_not_called()
-        self.assertEqual(body["reply"], "I will remind you again in 10 minutes.")
+        self.assertEqual(body["reply"], "In 10 minutes, then.")
         argv = run.call_args.args[0]
         self.assertEqual(argv[:2], ["add", "--repeat"])
         self.assertEqual(argv[-2:], ["+10m", "Stretch your legs."])

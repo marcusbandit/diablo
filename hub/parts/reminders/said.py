@@ -4,7 +4,7 @@ import asyncio
 
 from fastapi import HTTPException
 
-from ... import answering, deliver, personas, questions, snooze
+from ... import answering, deliver, personas, questions
 from . import duereminders
 from ...origin import LINE_ORIGIN
 
@@ -17,7 +17,7 @@ async def reminded(line):
     found = await asyncio.to_thread(duereminders.awaiting_reply, None, None, line.text)
     if found is None:
         return None
-    choice, minutes = snooze.reply_choice(line.text)
+    choice, minutes = duereminders.read_reply(duereminders.entry((found.get("action") or {}).get("client_id")), line.text)
     out = await line.settle(found, choice, f"in {minutes} minutes" if minutes else "")
     return out and dict(out, backend="reminder", threads=[], persona=personas.spoke(personas.DIABLO))
 
