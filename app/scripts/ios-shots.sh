@@ -31,9 +31,9 @@ echo "$(date +%T) the simulator is up"
 xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batteryLevel 100 || true
 xcrun simctl install "$id" ios-build/Diablo.app
 
-if curl -s -m 5 -o /dev/null "http://127.0.0.1:$port/"; then
-  echo "ios-shots.sh: something already answers on port $port" >&2; exit 1
-fi
+for taken in "$port" "$opener_port"; do
+  if nc -z 127.0.0.1 "$taken" 2>/dev/null; then echo "ios-shots.sh: something already answers on port $taken" >&2; exit 1; fi
+done
 (cd .. && exec uv run -q --python 3.12 --no-project --with-requirements requirements.txt web/dev/fakehub.py --port "$port" --pace 0.3) > "$shots/hub.log" 2>&1 &
 hub=$!
 trap 'kill $hub 2>/dev/null || true' EXIT
@@ -70,6 +70,8 @@ code=$(curl -sf -X POST -H "X-Diablo-Token: $token" "http://127.0.0.1:$port/v1/p
 python3 ios-test/opener.py "$opener_port" "$id" > "$shots/links.log" 2>&1 &
 opener=$!
 trap 'kill $hub $opener 2>/dev/null || true' EXIT
+sleep 1
+kill -0 "$opener" 2>/dev/null || { echo "ios-shots.sh: the link opener did not start" >&2; cat "$shots/links.log" >&2; exit 1; }
 
 cd "$shots"
 maestro --device "$id" test -e OPENER="http://127.0.0.1:$opener_port" -e LINK="diablo://pair?host=http://127.0.0.1:$port&code=$code" -e SEEN="diablo://pair.host=http://127.0.0.1:$port&code=$code" --debug-output "$shots/debug" --flatten-debug-output ../../ios-test/main.yaml

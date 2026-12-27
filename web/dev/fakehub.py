@@ -17,6 +17,7 @@ import json
 import os
 import re
 import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -628,3 +629,7 @@ if __name__ == "__main__":
         uvicorn.run(server.app, host=args.host, port=args.port, log_level="warning")
     finally:
         scheduler.terminate()
+        try:
+            scheduler.wait(5)
+        except subprocess.TimeoutExpired:
+            scheduler.kill()

@@ -57,7 +57,7 @@ appId: com.marcusrosado.diablo.next
 - runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///practice-settings", SEES: "Practice", SHOT: "11-practice-settings" } }
 - runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///calendar", SEES: "Calendar", SHOT: "12-calendar" } }
 - runFlow: { file: page.yaml, env: { PAGE: "diablo:///usage", SEES: "Usage", SHOT: "13-usage" } }
-- runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///memory", SEES: "What I know", SHOT: "14-memory" } }
+- runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///memory", SEES: "Search [1-9].* memories", SHOT: "14-memory" } }
 - runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///settings", SEES: "Settings", SHOT: "15-settings" } }
 - runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///settings/voice", SEES: "Voice cues.*", SHOT: "16-settings-voice" } }
 - runFlow: { file: page.yaml, env: { PAGE: "diablo-next:///settings/app", SEES: "Version.*", SHOT: "17-settings-app" } }
