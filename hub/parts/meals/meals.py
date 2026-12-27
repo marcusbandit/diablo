@@ -8,9 +8,11 @@ summary, and how long ago he ate when he said so. Every number is an estimate, a
 says so (estimated true). When the estimate fails the meal is kept anyway, with no calories, so a
 log is never lost.
 
-A meal can also come from a photo (docs/meals.md): the app stores it with POST /v1/files, POST
-/v1/meals/photo has Claude name each food on it with its weight, judged from the plate, cutlery and
-hands around it, and nothing is logged until he confirms or corrects that list in the app. An item
+A meal can also come from photos (docs/meals.md): the app stores each with POST /v1/files, POST
+/v1/meals/photo has Claude name each food on them with its weight, judged from the plate, cutlery and
+hands around it, and nothing is logged until he confirms or corrects that list in the app. Several
+photos of one entry are one meal: different dishes add up, and a dish seen twice counts once.
+meals.photos switches photo logging off and meals.photo_max is how many photos one meal may have. An item
 whose name he kept keeps its numbers per gram, scaled to the weight he set; a new or renamed item is
 estimated again. A logged meal is corrected the same way (act edit).
 
@@ -50,6 +52,14 @@ from ...modules.common import ActFailed, Wrong as MealError
 
 log_ = logging.getLogger(__name__)
 
+
+class PhotosOff(MealError):
+    """Photo logging is switched off (meals.photos)."""
+
+
+class TooMany(MealError):
+    """More photos, or more bytes of them, than one meal may have."""
+
 ID = "meals"
 TITLE = "Meals"
 CACHES = ()
@@ -61,6 +71,12 @@ PHOTO_TIMEOUT_S = 90
 PHOTO_EDGE = 1568
 PHOTO_KEEP_BYTES = 1_200_000
 PHOTO_MAX_BYTES = 3_750_000
+PHOTOS_KEY = "meals.photos"
+PHOTO_MOST_KEY = "meals.photo_max"
+PHOTO_MOST = 6
+PHOTO_MOST_CAP = 10
+PHOTOS_TOTAL_BYTES = 15_000_000
+PHOTO_NOTE_CHARS = 300
 MAX_KCAL = 10000
 MAX_GRAMS = 5000
 MAX_AMOUNT = 100000
@@ -142,16 +158,20 @@ ITEMS_SYSTEM = (
 )
 
 PHOTO_SYSTEM = (
-    "You look at a photo of a meal someone is eating or just ate, and list what is on it so it can be "
-    "logged. Give each distinct food or drink as one item: a short name in sentence case that says what "
+    "You look at photos of one meal someone is eating or just ate, and list what is in it so it can be "
+    "logged. There may be one photo or several, and together they are one meal. Food that shows in more "
+    "than one photo, from another angle, closer up or half eaten, is the same food and counts once. "
+    "Different dishes, plates, courses or drinks across the photos add up. When a note from him comes "
+    "with the photos, trust it about what the food is and how much over what you see. "
+    "Give each distinct food or drink as one item: a short name in sentence case that says what "
     "it is and how it is cooked, with a count where you can count pieces (\"2 fried eggs\", \"3 slices of "
     "salami\"), and its weight in grams as served. Judge weight from the scale in the picture: a dinner "
     "plate is about 26 cm across, a side plate 20 cm, a cereal bowl 15 cm, a fork 19 cm long, a teaspoon "
     "14 cm, a drinks can 6.6 cm wide, a hand about 9 cm across the knuckles. Count sauces, dressings, oil "
     f"and drinks you can see. For each item give its {AMOUNTS}, and confidence high, medium or low for "
     f"how sure you are of both what it is and how much there is. {CREATINE_RULE} what is a short summary of the meal, "
-    "sentence case, at most 60 characters. seen says in a few words what the photo shows. food is false "
-    "when the photo shows no food or drink, and then items is empty.\n\n"
+    "sentence case, at most 60 characters. seen says in a few words what the photos show. food is false "
+    "when no photo shows food or drink, and then items is empty.\n\n"
     "Answer with one JSON object and nothing else:\n"
     "{\"food\": true, \"what\": \"...\", \"seen\": \"...\", \"items\": [{\"name\": \"...\", \"grams\": 150, "
     "\"kcal\": 200, \"protein_g\": 4.5, \"carbs_g\": 40, \"fat_g\": 1.2, \"saturated_fat_g\": 0.3, "
@@ -533,9 +553,20 @@ def printed(foods):
     return bool(foods) and all(f.get("product") for f in foods)
 
 
-def log_items(raw_items, source="app", now=None, ago_min=None, client_id=None, what=None, photo=None, kind=None):
-    """A meal from a list of foods he confirmed, from a photo or typed in the app."""
+def photo_ids(photo=None, photos=None):
+    """The stored photos of one meal, in order, each once, at most PHOTO_MOST_CAP."""
+    out = []
+    for one in ([photos] if isinstance(photos, str) else list(photos or ())) + ([photo] if photo else []):
+        one = str(one or "").strip()[:64]
+        if one and one not in out:
+            out.append(one)
+    return out[:PHOTO_MOST_CAP]
+
+
+def log_items(raw_items, source="app", now=None, ago_min=None, client_id=None, what=None, photo=None, kind=None, photos=None):
+    """A meal from a list of foods he confirmed, from photos or typed in the app."""
     now = time.time() if now is None else now
+    shots = photo_ids(photo, photos)
     kind = wanted_kind(kind)
     client_id = _client(client_id)
     seen = already(client_id, now)
@@ -547,16 +578,17 @@ def log_items(raw_items, source="app", now=None, ago_min=None, client_id=None, w
         raise MealError("nothing to log: name at least one food")
     what = short(what) or short(", ".join(f["name"] for f in foods))
     detail = {"what": what, "items": foods, "estimated": not printed(foods),
-              "from": "photo" if photo else "product" if printed(foods) else "items",
+              "from": "photo" if shots else "product" if printed(foods) else "items",
               "partial": partial(foods)}
-    model = MODEL if asked else (photo_model()[0] if photo else None)
+    model = MODEL if asked else (photo_model()[0] if shots else None)
     if model:
         detail["model"] = model
     found = sum_amounts(foods)
     if found:
         detail["nutrients"] = found
-    if photo:
-        detail["photo"] = str(photo)[:64]
+    if shots:
+        detail["photo"] = shots[0]
+        detail["photos"] = shots
     if client_id:
         detail["client_id"] = client_id
     text = clean(foods_text(foods)) or what
@@ -763,13 +795,37 @@ def photo_model():
     return str(settings.get("meals.photo_model") or MODEL), str(settings.get("meals.photo_effort") or EFFORT)
 
 
-def look(data):
-    """What Claude sees on the plate, through the claude CLI on the subscription."""
-    if not images.media_type(data):
+def photos_on():
+    return settings.is_on(settings.get(PHOTOS_KEY) or "on")
+
+
+def photo_most():
+    """How many photos one meal may have: meals.photo_max, between 1 and PHOTO_MOST_CAP."""
+    try:
+        most = int(float(settings.get(PHOTO_MOST_KEY) or PHOTO_MOST))
+    except ValueError:
+        most = PHOTO_MOST
+    return min(max(most, 1), PHOTO_MOST_CAP)
+
+
+def photo_rules():
+    """What the apps need to offer photo logging: whether it is on and how many photos one meal may have."""
+    return {"on": photos_on(), "most": photo_most()}
+
+
+def question(count, note=""):
+    asked = "What is on this plate, and how much?" if count == 1 else f"These {count} photos are one meal. What is in it, and how much?"
+    return f"{asked}\n\nHis note: {note}" if note else asked
+
+
+def look(shots, note=""):
+    """What Claude sees on the plates, through the claude CLI on the subscription."""
+    shots = [shots] if isinstance(shots, (bytes, bytearray)) else list(shots)
+    if not shots or not all(images.media_type(data) for data in shots):
         raise MealError("that is not a photo I can read")
     model, effort = photo_model()
     try:
-        answer = seeing.ask(PHOTO_SYSTEM, "What is on this plate, and how much?", data, model, effort, PHOTO_TIMEOUT_S)
+        answer = seeing.ask(PHOTO_SYSTEM, question(len(shots), note), shots, model, effort, PHOTO_TIMEOUT_S)
     except seeing.NoSight as error:
         log_.warning("the meal photo look failed: %s", error)
         raise MealError("I could not look at the photo just now; try again")
@@ -788,14 +844,26 @@ def stored_photo(file_id):
     return record, shrink(Path(record["path"]).read_bytes())
 
 
-def recognise(file_id, vision=None):
-    """A draft meal from a stored photo: what Claude saw, each food with its weight and numbers. Nothing
-    is logged; the app shows it for him to correct and confirm."""
-    record, data = stored_photo(file_id)
-    found = (vision or look)(data)
+def recognise(file_ids, vision=None, note=None):
+    """A draft meal from stored photos of one meal: what Claude saw, each food once with its weight and
+    numbers. Nothing is logged; the app shows it for him to correct and confirm."""
+    if not photos_on():
+        raise PhotosOff("meal photos are switched off")
+    asked = [file_ids] if isinstance(file_ids, str) else list(file_ids or ())
+    wanted = list(dict.fromkeys(str(one or "").strip()[:64] for one in asked if str(one or "").strip()))
+    if not wanted:
+        raise MealError("send at least one photo")
+    if len(wanted) > photo_most():
+        raise TooMany(f"at most {photo_most()} photos for one meal")
+    stored = [stored_photo(file_id) for file_id in wanted]
+    if sum(len(data) for _, data in stored) > PHOTOS_TOTAL_BYTES:
+        raise TooMany("the photos are too big together; send fewer")
+    note = clean(note, PHOTO_NOTE_CHARS) if note else ""
+    found = (vision or look)([data for _, data in stored], note)
     foods = items_of(found.get("items"))
     if found.get("food") is False or not foods:
-        raise MealError("I see no food in that photo")
+        raise MealError("I see no food in that photo" if len(stored) == 1 else "I see no food in those photos")
+    record = stored[0][0]
     return {
         "what": short(found.get("what")) or short(", ".join(f["name"] for f in foods)),
         "seen": clean(found.get("seen"), 160),
@@ -804,6 +872,7 @@ def recognise(file_id, vision=None):
         "nutrients": sum_amounts(foods),
         "estimated": True,
         "photo": record["id"],
+        "photos": [r["id"] for r, _ in stored],
         "model": photo_model()[0],
     }
 
@@ -1045,7 +1114,7 @@ def act(action, args):
             if args.get("items"):
                 meal = log_items(args.get("items"), source=source, ago_min=args.get("minutes_ago"),
                                  client_id=args.get("client_id"), what=args.get("what"), photo=args.get("photo"),
-                                 kind=args.get("kind"))
+                                 kind=args.get("kind"), photos=args.get("photos"))
             else:
                 meal = log(args.get("text"), source=source, ago_min=args.get("minutes_ago"),
                            client_id=args.get("client_id"), kind=args.get("kind"))
@@ -1126,6 +1195,7 @@ def days(since, until, detail=None, average=None, now=None):
         "today": today.isoformat(), "first": clock.day_of(oldest).isoformat() if oldest is not None else None,
         "targets": targets(), "estimated": True, "now": now,
         "days": rows, "goals": list(aims.values()), "pace": deficit.pace(recent, now),
+        "photos": photo_rules(),
     }
     if detail:
         [day] = wanted_days(detail, detail, today) or [None]

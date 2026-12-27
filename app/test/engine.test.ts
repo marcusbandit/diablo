@@ -279,6 +279,24 @@ describe("the outbox", () => {
     expect(bare.status).toBe(403);
   });
 
+  test("the photos of one meal go to the hub together with his note, and an older hub still gets the first", async () => {
+    const hub = fakeHub();
+    const e = engine([hub.base]);
+    await e.start();
+    await until(() => e.state.link === "online");
+    const one = await e.upload("plate.jpg", "image/jpeg", new Uint8Array([255, 216, 1]));
+    const two = await e.upload("dessert.jpg", "image/jpeg", new Uint8Array([255, 216, 2]));
+    const draft = (await e.mealPhoto([one.id, two.id], " the rice was half ")) as { photos: string[]; items: unknown[] };
+    expect(hub.mealPhotos.at(-1)).toEqual({ file: one.id, files: [one.id, two.id], note: "the rice was half" });
+    expect(draft.photos).toEqual([one.id, two.id]);
+    expect(draft.items).toHaveLength(3);
+    await e.mealPhoto([one.id]);
+    expect(hub.mealPhotos.at(-1)).toEqual({ file: one.id, files: [one.id] });
+    hub.photoRules.most = 1;
+    const refused = await e.mealPhoto([one.id, two.id]).catch((x: unknown) => x as { status: number; message: string });
+    expect(refused).toMatchObject({ status: 413 });
+  });
+
   test("lines leave in the order he wrote them", async () => {
     const hub = fakeHub();
     hub.down = true;

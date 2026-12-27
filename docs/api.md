@@ -1626,12 +1626,17 @@ entry and `kinds` splits it: `{meal, snack, drink}`.
 `iron_mg`, `potassium_mg`, `vitamin_c_mg`, `creatine_g`; an item keeps them under `n`, the meal's sum is `nutrients`),
 and back-dates the meal when the text says when he ate. Every number is an estimate: `estimated` is
 true on every estimated meal. A meal from before nutrients has `nutrients` null. An empty text is a 400.
-With `items` instead of text (`[{name, grams, base?}]`, plus `what`? and `photo`?) it logs foods he
+With `items` instead of text (`[{name, grams, base?}]`, plus `what`?, `photo`? and `photos`?) it logs foods he
 confirmed: an item whose name matches its `base` keeps the base's numbers per gram, any other is
-estimated again; no named item is a 400.
-`POST /v1/meals/photo` `{"file"}` takes a photo stored with `POST /v1/files` and answers
-`{"draft": {what, seen, items, kcal, nutrients, estimated, photo, model}}`, what Claude sees on the
-plate, without logging anything; no food, or a file that is not a photo, is a 422 with the reason.
+estimated again; no named item is a 400. `photos` lists every stored photo of the meal and `photo` is the
+first, which older apps send alone; a meal answers both, `photos` as `[photo]` for one logged before.
+`POST /v1/meals/photo` `{"files", "note"?}` takes the photos of one meal stored with `POST /v1/files`
+and answers `{"draft": {what, seen, items, kcal, nutrients, estimated, photo, photos, model}}`, what
+Claude sees on them as one meal, without logging anything. Older apps send `{"file"}` with one photo,
+which still works. More photos than `meals.photo_max` (default 6, at most 10), or more than 15 MB of
+them after shrinking, is a 413; photo logging switched off (`meals.photos`) is a 403; no food, or a
+file that is not a photo, is a 422 with the reason. `GET /v1/meals/days` carries
+`photos: {on, most}` so the apps offer it within those limits.
 docs/meals.md has the design. The app's Meals room logs, corrects (act `edit`, `{id, items, what?}`) and
 re-estimates an old meal (act `reestimate`, `{id}`) through `/v1/act`, and reads the `meals` block of the
 meals section's panel. The desktop meal card (meals/) reads and writes through `/v1/meals`; the brain has

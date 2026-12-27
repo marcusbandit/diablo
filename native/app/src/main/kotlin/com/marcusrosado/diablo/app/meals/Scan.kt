@@ -170,7 +170,7 @@ fun Scan(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val leave by rememberUpdatedState(onBack)
     val at = remember { Scanning(diablo.engine, diablo.rooms, scope) { leave() } }
-    val shots = rememberShots({ at.note = it }, at::read)
+    val shots = rememberShots(1, { at.note = it }) { at.read(it.first()) }
     val step = at.step
     BackHandler(at.steps.size > 1 || at.work == Scanning.Work.FINDING || at.work == Scanning.Work.READING) { at.undo() }
     val title = when (step) {

@@ -1,6 +1,6 @@
 import { type Average, type Focus, type Goal, type GoalKey, type Marks, type Pace, readAverage, readFocus, readGoals, readMarks, readPace } from "./goals";
-import type { Amounts, Key, Meal } from "./meals";
-import { amounts, readMealList } from "./meals";
+import type { Amounts, Key, Meal, PhotoRules } from "./meals";
+import { amounts, readMealList, readPhotoRules } from "./meals";
 import { isDay } from "./periods";
 
 /** `part` covers only some of a finished day; `running` is today, still counting. */
@@ -27,7 +27,7 @@ export type MealDay = {
 /** One day's creatine, all estimates: the powder in ml and grams, what the food held, and both together. */
 export type Creatine = { day: string; ml: number; doses: number; supplementG: number; foodG: number; totalG: number };
 export type MealHistory = {
-  today: string; first: string | null; days: MealDay[]; goals: Goal[]; pace: Pace | null; average: Average | null;
+  today: string; first: string | null; days: MealDay[]; goals: Goal[]; pace: Pace | null; average: Average | null; photos: PhotoRules;
   detail: { day: string; meals: Meal[]; focus: Focus | null; creatine: Creatine | null } | null;
 };
 
@@ -78,6 +78,7 @@ export function readMealHistory(v: unknown): MealHistory | null {
     goals: readGoals(o.goals),
     pace: readPace(o.pace),
     average: readAverage(o.average),
+    photos: readPhotoRules(o.photos),
     detail: detail && isDay(detail.day) ? { day: detail.day, meals: readMealList(detail.meals), focus: readFocus(detail.focus), creatine: readCreatine(detail.creatine) } : null,
   };
 }

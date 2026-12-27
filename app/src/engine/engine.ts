@@ -970,9 +970,9 @@ export class Engine {
   }
 
   /** What the hub sees on a stored food photo. Rejects with the hub's reason when it sees nothing. */
-  async mealPhoto(file: string): Promise<unknown> {
+  async mealPhoto(files: string[], note = ""): Promise<unknown> {
     if (!this.hub) throw new HubError(0, "no hub answers");
-    return this.hub.mealPhoto(file);
+    return this.hub.mealPhoto(files, note);
   }
 
   /** The parts of the hub and whether each is on, or null while no hub answers. */

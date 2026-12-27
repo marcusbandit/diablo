@@ -117,6 +117,7 @@ def shape(row):
         "estimated": bool(detail.get("estimated")),
         "partial": bool(detail.get("partial")),
         "photo": detail.get("photo"),
+        "photos": detail.get("photos") or ([detail["photo"]] if detail.get("photo") else []),
         "text": row["text"],
         "source": row["source"],
         "app": (detail["health"].get("app") or "Health Connect") if imported(row) else None,

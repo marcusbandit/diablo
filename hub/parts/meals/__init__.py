@@ -1,4 +1,4 @@
-from ...part import Loop, Module, Pack, Part, Room, Topic, Uses
+from ...part import NUMBER, Loop, Module, Pack, Part, Room, Row, Topic, Uses
 from .settings import SETTINGS
 from .tools import TOOLS
 
@@ -34,6 +34,10 @@ PART = Part(
     ),
     uses=(Uses("meals.photos", "Meal photos", "meals.photo_model", "meals.photo_effort", beside="phone"),),
     used=("meals",),
+    page=(
+        Row("meals.photos", "himself", "Logs meals from photos"),
+        Row("meals.photo_max", "himself", "Max photos per meal", NUMBER, low=1, high=10, step=1),
+    ),
     settings=SETTINGS,
     offers={
         "meals": ".meals", "mealdays": ".mealdays", "goals": ".goals", "deficit": ".deficit", "mealsync": ".mealsync",

@@ -18,3 +18,5 @@ export const pickPhotos = (_room: number) => pickFiles();
 export const takePhoto = async (): Promise<Picked | null | "refused" | "failed"> => (await pickFiles())[0] ?? null;
 
 export const takenWhileAway = (_since: number): Picked | null => null;
+
+export const shrinkPhoto = async (p: Picked, _edge: number): Promise<Picked> => p;

@@ -109,7 +109,7 @@ fun Meals(onBack: () -> Unit, onScan: () -> Unit) {
             IconButton(Glyph.CHEVRON_LEFT, S.Food.earlier, enabled = log?.first?.isBefore(until.minusDays(6)) == true, tint = if (log?.first?.isBefore(until.minusDays(6)) == true) Tint.text else Tint.hisLine) { go(1) }
             IconButton(Glyph.CHEVRON, S.Food.later, enabled = weeks > 0, tint = if (weeks > 0) Tint.text else Tint.hisLine) { go(-1) }
         },
-        foot = { Logger(onScan) },
+        foot = { Logger(log?.photos ?: PhotoRule(), onScan) },
         first = {
             if (log == null) Waits() else {
                 Hero(log, day, until) { back = (today.toEpochDay() - it.toEpochDay()).toInt() }
@@ -233,7 +233,7 @@ private fun Eaten(log: MealLog, day: LocalDate, onOpen: (Meal) -> Unit) {
                 if ((meal.kcal ?: 0) > 0) Shares(meal.kcal, meal.nutrients, (meal.kcal ?: 0) / most.toFloat(), 10.dp)
                 if (meal.twin) Say(S.Food.twin, Type.small.strong.ink(Tint.attention))
             }
-            meal.photo?.let { Thumb(it, 44.dp) }
+            meal.photos.firstOrNull()?.let { Thumb(it, 44.dp) }
         }
         Spacer(Modifier.height(6.dp))
     }

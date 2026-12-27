@@ -3,6 +3,8 @@ package com.marcusrosado.diablo.app.meals
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -31,12 +33,12 @@ import kotlin.math.roundToInt
 fun ColumnScope.PlateSheet(plate: Plate, close: () -> Unit) {
     val kitchen = LocalDiablo.current.kitchen
     var sent by remember { mutableStateOf<Triple<String, List<Edit>, String>?>(null) }
-    Foods(plate.what, plate.foods, plate.photo, null) { what, edits ->
+    Foods(plate.what, plate.foods, plate.photos, null) { what, edits ->
         BigButton(S.Food.logIt, Modifier.fillMaxWidth(), enabled = ready(edits) && kitchen.work == null) { 
             val now = edits.toList()
             val id = sent?.takeIf { it.first == what && it.second == now }?.third ?: "meal-${UUID.randomUUID()}"
             sent = Triple(what, now, id)
-            kitchen.act(MealActs.items(now, what, plate.photo, id)) { if (it) close() }
+            kitchen.act(MealActs.items(now, what, plate.photos, id)) { if (it) close() }
         }
     }
 }
@@ -45,7 +47,7 @@ fun ColumnScope.PlateSheet(plate: Plate, close: () -> Unit) {
 fun ColumnScope.MealSheet(meal: Meal, close: () -> Unit) {
     val kitchen = LocalDiablo.current.kitchen
     val free = kitchen.work == null
-    Foods(meal.what, meal.items, meal.photo, clock(meal.ts)) { what, edits ->
+    Foods(meal.what, meal.items, meal.photos, clock(meal.ts)) { what, edits ->
         val changed = what != meal.what || edits != meal.items.map(::editOf)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (meal.twin) Chip(S.Food.keepBoth, strong = true, enabled = free) { kitchen.act(MealActs.keep(meal.id)) { if (it) close() } }
@@ -59,14 +61,14 @@ fun ColumnScope.MealSheet(meal: Meal, close: () -> Unit) {
 private fun ready(edits: List<Edit>) = edits.any { it.name.isNotBlank() } && edits.none { it.grams.isNotBlank() && it.weight == null }
 
 @Composable
-private fun ColumnScope.Foods(what: String, foods: List<Food>, photo: String?, at: String?, actions: @Composable ColumnScope.(String, List<Edit>) -> Unit) {
+private fun ColumnScope.Foods(what: String, foods: List<Food>, photos: List<String>, at: String?, actions: @Composable ColumnScope.(String, List<Edit>) -> Unit) {
     var name by remember { mutableStateOf(what) }
     val edits = remember { mutableStateListOf(*foods.map(::editOf).toTypedArray()) }
     val kitchen = LocalDiablo.current.kitchen
     val now = edits.map(::foodOf)
     val kcal = now.sumOf { it.kcal ?: 0.0 }.roundToInt()
     val sum = Macro.entries.associate { m -> m.key to now.sumOf { it.n[m.key] ?: 0.0 } }
-    if (photo != null) rememberPicture(Attached(id = photo, name = "photo.jpg", mediaType = "image/jpeg")).image?.let { Image(it, null, Modifier.fillMaxWidth().height(200.dp).clip(Shape.card), contentScale = ContentScale.Crop) }
+    Pictures(photos)
     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Fit(thousands(kcal), Type.number(44))
         Say("kcal", Type.sub.quiet, Modifier.padding(bottom = 7.dp))
@@ -109,6 +111,17 @@ private fun ColumnScope.Foods(what: String, foods: List<Food>, photo: String?, a
     }
     kitchen.fault?.let { Say(it, Type.sub.strong.ink(Tint.attention)) }
     actions(name, edits.toList())
+}
+
+@Composable
+private fun Pictures(photos: List<String>) {
+    if (photos.size == 1) rememberPicture(Attached(id = photos[0], name = "photo.jpg", mediaType = "image/jpeg")).image?.let { Image(it, null, Modifier.fillMaxWidth().height(200.dp).clip(Shape.card), contentScale = ContentScale.Crop) }
+    if (photos.size > 1) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (photo in photos) {
+            val image = rememberPicture(Attached(id = photo, name = "photo.jpg", mediaType = "image/jpeg"), 640).image
+            if (image != null) Image(image, null, Modifier.size(148.dp).clip(Shape.card), contentScale = ContentScale.Crop) else Box(Modifier.size(148.dp).clip(Shape.card).background(Tint.press))
+        }
+    }
 }
 
 @Composable

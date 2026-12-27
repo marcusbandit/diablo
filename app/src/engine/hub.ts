@@ -448,9 +448,13 @@ export class Hub {
     return { message: out.message ?? "", panel: out.panel?.objects ?? null };
   }
 
-  /** What is on a stored food photo, as a draft to correct; nothing is logged yet. */
-  async mealPhoto(file: string): Promise<unknown> {
-    return (await this.call<{ draft?: unknown }>("POST", "/v1/meals/photo", { file }, { timeoutMs: MEAL_PHOTO })).draft ?? null;
+  /**
+   * What is on the stored photos of one meal, as a draft to correct; nothing is logged yet. `file` is for a hub
+   * from before several photos, which looks at the first.
+   */
+  async mealPhoto(files: string[], note = ""): Promise<unknown> {
+    const body = { file: files[0], files, ...(note.trim() ? { note: note.trim() } : null) };
+    return (await this.call<{ draft?: unknown }>("POST", "/v1/meals/photo", body, { timeoutMs: MEAL_PHOTO })).draft ?? null;
   }
 
   /** The parts of the hub, each with whether it is on. */

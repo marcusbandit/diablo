@@ -6,6 +6,7 @@ import com.marcusrosado.diablo.core.number
 import com.marcusrosado.diablo.core.obj
 import com.marcusrosado.diablo.core.objects
 import com.marcusrosado.diablo.core.text
+import com.marcusrosado.diablo.core.texts
 import com.marcusrosado.diablo.core.whole
 import java.time.LocalDate
 import kotlin.math.abs
@@ -54,12 +55,25 @@ data class Meal(
     val items: List<Food>,
     val nutrients: Amounts,
     val partial: Boolean,
-    val photo: String?,
+    val photos: List<String>,
     val app: String,
     val twin: Boolean,
-)
+) {
+    val photo: String? get() = photos.firstOrNull()
+}
 
-data class MealLog(val today: LocalDate, val first: LocalDate?, val days: List<MealDay>, val goals: List<Goal>, val pace: Pace?, val detail: LocalDate?, val meals: List<Meal>) {
+const val PHOTO_MOST = 6
+const val PHOTO_CAP = 10
+
+data class PhotoRule(val on: Boolean = true, val most: Int = PHOTO_MOST)
+
+fun readPhotoRule(o: JsonObject?): PhotoRule = if (o == null) PhotoRule() else PhotoRule(o["on"] == null || o.flag("on"), (o.whole("most")?.toInt() ?: PHOTO_MOST).coerceIn(1, PHOTO_CAP))
+
+fun photosOf(o: JsonObject): List<String> = o.texts("photos").filter { it.isNotEmpty() }.ifEmpty { listOfNotNull(o.text("photo").ifEmpty { null }) }.distinct()
+
+fun photoAsk(files: List<String>, note: String) = jsonOf("file" to files.firstOrNull(), "files" to files, "note" to note.trim().ifEmpty { null })
+
+data class MealLog(val today: LocalDate, val first: LocalDate?, val days: List<MealDay>, val goals: List<Goal>, val pace: Pace?, val detail: LocalDate?, val meals: List<Meal>, val photos: PhotoRule = PhotoRule()) {
     fun on(day: LocalDate): MealDay? = days.firstOrNull { it.day == day }
     fun goal(key: String): Goal? = goals.firstOrNull { it.key == key }
 }
@@ -81,7 +95,7 @@ fun readFood(o: JsonObject): Food? {
 
 fun readMeal(o: JsonObject): Meal? = Meal(
     o.whole("id") ?: return null, o.number("ts") ?: return null, o.text("what"), o.number("kcal")?.roundToInt(), o.objects("items").mapNotNull(::readFood), amounts(o.obj("nutrients")),
-    o.flag("partial"), o.text("photo").ifEmpty { null }, o.text("app"), o.number("twin") != null,
+    o.flag("partial"), photosOf(o), o.text("app"), o.number("twin") != null,
 )
 
 fun readMealLog(o: JsonObject?): MealLog? {
@@ -93,7 +107,7 @@ fun readMealLog(o: JsonObject?): MealLog? {
         o.objects("goals").filter { it.text("key") != "kcal" }.map { Goal(it.text("key"), it.text("kind"), it.text("unit"), it.number("low"), it.number("high"), it.text("why")) },
         p?.takeIf { it.whole("days") != null && it.number("balance") != null && it.number("kg_week") != null }
             ?.let { Pace(it.whole("days")!!.toInt(), (it.number("eaten") ?: 0.0).roundToInt(), (it.number("burned") ?: 0.0).roundToInt(), it.number("balance")!!.roundToInt(), it.number("kg_week")!!, it.flag("rough")) },
-        isoDay(detail?.text("day")), detail?.objects("meals").orEmpty().mapNotNull(::readMeal).sortedBy { it.ts },
+        isoDay(detail?.text("day")), detail?.objects("meals").orEmpty().mapNotNull(::readMeal).sortedBy { it.ts }, readPhotoRule(o.obj("photos")),
     )
 }
 
@@ -166,7 +180,8 @@ fun itemsOf(edits: List<Edit>): List<JsonObject> = edits.filter { it.name.isNotB
 object MealActs {
     private fun act(action: String, vararg args: Pair<String, Any?>) = jsonOf("module" to "meals", "action" to action, "args" to jsonOf(*args))
     fun say(text: String, clientId: String) = act("log", "text" to text.trim(), "client_id" to clientId)
-    fun items(edits: List<Edit>, what: String, photo: String?, clientId: String) = act("log", "items" to itemsOf(edits), "what" to what.trim(), "client_id" to clientId, "photo" to photo)
+    fun items(edits: List<Edit>, what: String, photos: List<String>, clientId: String) =
+        act("log", "items" to itemsOf(edits), "what" to what.trim(), "client_id" to clientId, "photo" to photos.firstOrNull(), "photos" to photos.takeIf { it.isNotEmpty() })
     fun edit(id: Long, edits: List<Edit>, what: String) = act("edit", "id" to id, "items" to itemsOf(edits), "what" to what.trim())
     fun remove(id: Long) = act("remove", "id" to id)
     fun keep(id: Long) = act("keep", "id" to id)

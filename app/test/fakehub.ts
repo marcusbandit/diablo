@@ -365,6 +365,10 @@ export class FakeHub {
   broken = new Set<string>();
   /** The food log by day, and targets only when a test sets them. */
   meals: FakeMeal[] = fakeMeals(daysAgo(0));
+  /** Every request to look at meal photos, and the rules the meals room reads. */
+  mealPhotos: Record<string, unknown>[] = [];
+  photoRules = { on: true, most: 6 };
+  photoMs = 0;
   mealTargets: FakeTargets = {};
   /** Product scanning: whether the switch is on, what the products are, and what the next label photo says. Invented, like the codes. */
   products = { on: true, away: false, asks: true, delayMs: 0, list: fakeProducts() as FakeProduct[], logged: [] as { id: number; amount: number; unit: string; client_id: string }[], saved: [] as Record<string, unknown>[] };
@@ -872,7 +876,25 @@ export class FakeHub {
     if (path.startsWith("/v1/products")) return this.productsCall(path, (await req.json()) as Record<string, unknown>);
     if (path === "/v1/meals/days") {
       const q = url.searchParams;
-      return this.json(mealDays(this.meals, daysAgo(0), { since: q.get("since") ?? "", until: q.get("until") ?? "", detail: q.get("detail"), average: q.get("average") }, this.mealTargets, this.body));
+      return this.json({ ...mealDays(this.meals, daysAgo(0), { since: q.get("since") ?? "", until: q.get("until") ?? "", detail: q.get("detail"), average: q.get("average") }, this.mealTargets, this.body), photos: this.photoRules });
+    }
+    if (path === "/v1/meals/photo" && req.method === "POST") {
+      const body = (await req.json()) as { file?: string; files?: string[]; note?: string };
+      this.mealPhotos.push(body);
+      if (this.photoMs) await Bun.sleep(this.photoMs);
+      if (!this.photoRules.on) return this.json({ detail: "meal photos are switched off" }, 403);
+      const files = body.files?.length ? [...new Set(body.files)] : body.file ? [body.file] : [];
+      if (!files.length) return this.json({ detail: "send at least one photo" }, 422);
+      if (files.length > this.photoRules.most) return this.json({ detail: `at most ${this.photoRules.most} photos for one meal` }, 413);
+      if (files.some((f) => !this.files.has(f))) return this.json({ detail: "no such photo; send it again" }, 422);
+      const dishes = [
+        { name: "Chicken curry", grams: 300, kcal: 420, protein_g: 32, carbs_g: 18, fat_g: 24 },
+        { name: "Basmati rice", grams: 180, kcal: 230, protein_g: 4.5, carbs_g: 50, fat_g: 0.5 },
+        { name: "Naan", grams: 90, kcal: 260, protein_g: 8, carbs_g: 45, fat_g: 5 },
+        { name: "Mango lassi", grams: 250, kcal: 180, protein_g: 6, carbs_g: 32, fat_g: 3 },
+      ];
+      const items = dishes.slice(0, Math.min(dishes.length, files.length + 1)).map(({ name, grams, kcal, ...n }) => ({ name, grams, kcal, n, confidence: "medium" }));
+      return this.json({ draft: { what: "Curry dinner", seen: "", items, kcal: items.reduce((a, x) => a + x.kcal, 0), estimated: true, photo: files[0], photos: files } });
     }
     if (path === "/v1/meals/goal") {
       const q = url.searchParams;
