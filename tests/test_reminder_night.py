@@ -62,10 +62,9 @@ class World:
         self.now += minutes * 60
         scheduler.tick(self.store, telegram.HubSender(), self.at())
         self.client.portal.call(settle)
-        judges = [each for each in threading.enumerate() if each.name == "judge reminder"] if self.judged else []
-        for judge in judges:
-            judge.join(5)
-        if judges:
+        if self.judged and any(d["status"] == "pending" and d["last_error"] == judging.THINKING for d in self.store.deliveries()):
+            for judge in [each for each in threading.enumerate() if each.name == "judge reminder"]:
+                judge.join(5)
             scheduler.tick(self.store, telegram.HubSender(), self.at() + timedelta(seconds=31))
             self.client.portal.call(settle)
         return [d["status"] for d in self.store.deliveries()]

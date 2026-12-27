@@ -1,9 +1,10 @@
 """His day as the reminders are judged by it (planner.py): what was logged, what is planned, his bedtime, where he is and
 what was said.
 
-A day runs from 04:00 to 04:00 (hub/clock.py). Every part adds what it logged through the "day records" hook. marks() is the
-part of it that may change the time of a reminder, and changed() tells whether anything in it has since a judgement. Time going
-by is no change: a plan that is over and a reminder that came due drop out without a word.
+A day runs from 04:00 to 04:00 by his own clock, whatever clock the hub's box keeps. Every part adds what it logged through
+the "day records" hook. marks() is the part of it that may change the time of a reminder, and changed() tells whether anything
+in it has since a judgement. Time going by is no change: a plan that is over and a reminder that came due drop out without a
+word.
 """
 
 import datetime as dt
@@ -23,22 +24,32 @@ LINE_CHARS = 300
 _where = {"state": athome.UNKNOWN}
 
 
+def day_of(at):
+    """The day a moment counts for by his clock, as a date."""
+    return (dt.datetime.fromtimestamp(float(at), ZONE) - dt.timedelta(hours=clock.DAY_ROLL_H)).date()
+
+
+def start_of(date):
+    """When that day begins, as epoch seconds."""
+    return dt.datetime.combine(date, dt.time(clock.DAY_ROLL_H), ZONE).timestamp()
+
+
 def on_its_day(text, at):
     """The epoch of a clock time like 01:00 on the day a moment belongs to, a night counting to the day before it."""
     hour, minute = (int(each) for each in text.split(":"))
-    day = clock.day_of(at) + dt.timedelta(days=1 if hour < clock.DAY_ROLL_H else 0)
+    day = day_of(at) + dt.timedelta(days=1 if hour < clock.DAY_ROLL_H else 0)
     return dt.datetime.combine(day, dt.time(hour, minute), ZONE).timestamp()
 
 
 def bed_at(text, now):
     """When he goes to bed today by a clock time. One in the morning is the end of the day, never its start."""
     at = on_its_day(text, now)
-    return at + DAY_S if at < clock.day_start(now) + MORNING_S else at
+    return at + DAY_S if at < start_of(day_of(now)) + MORNING_S else at
 
 
 def last_minute(at):
     """The last minute of the day a moment belongs to."""
-    return clock.start_of(clock.day_of(at) + dt.timedelta(days=1)) - 60
+    return start_of(day_of(at) + dt.timedelta(days=1)) - 60
 
 
 def clock_text(at):
@@ -47,7 +58,7 @@ def clock_text(at):
 
 def look(rows, now, ask_phone=False):
     """What is known at this moment. rows are the reminders of the store. ask_phone waits up to athome.WAIT_S for where he is."""
-    start = clock.day_start(now)
+    start = start_of(day_of(now))
     lines = talk(now)
     before = max((int((row.get("purpose") or {}).get("apart_min") or 0) for row in rows), default=0) * 60
     logged = records(min(start, now - before), now)
@@ -72,7 +83,7 @@ def records(start, now):
 def calendar(start, now):
     """What his calendars hold for the rest of his day: what he is in the middle of, what is to come, and what takes the whole day."""
     found, unread = upcoming.gather(now, rows=[])
-    today = clock.day_of(now)
+    today = day_of(now)
     out = [{"at": each["at"].timestamp() if each["at"] else None, "end": each["ends"].timestamp() if each.get("ends") else None, "what": each["title"]}
            for each in found if each["at"] or each["day"] <= today <= each.get("last", each["day"])]
     out = [each for each in out if not each["at"] or each["at"] < start + DAY_S and (each["end"] or each["at"]) >= now]

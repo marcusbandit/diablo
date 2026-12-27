@@ -206,9 +206,23 @@ class TestTwoScoopsADay:
         life.judge.says[self.id] = {"verdict": "say"}
         due(life)
         go(life, 3, 50)
-        assert [each["what"] for each in day.records(day.clock.day_start(life.now), life.now)]
+        assert [each["what"] for each in day.records(day.start_of(day.day_of(life.now)), life.now)]
         go(life, 4, 5, days=1)
-        assert day.records(day.clock.day_start(life.now), life.now) == []
+        assert day.records(day.start_of(day.day_of(life.now)), life.now) == []
+
+
+@pytest.mark.parametrize("box", ["UTC", "America/Los_Angeles", "Asia/Tokyo"])
+def test_his_day_turns_by_his_clock_and_not_the_box_s(monkeypatch, box):
+    monkeypatch.setenv("TZ", box)
+    time.tzset()
+    try:
+        for hour in (4, 12, 23, 3):
+            assert day.start_of(day.day_of(at(hour).timestamp())) == at(4).timestamp()
+            assert day.last_minute(at(hour).timestamp()) == at(3, 59).timestamp()
+        assert day.bed_at("02:00", at(4, 30).timestamp()) == at(2).timestamp()
+    finally:
+        monkeypatch.undo()
+        time.tzset()
 
 
 def test_a_meal_nudge_after_a_late_meal(life):
