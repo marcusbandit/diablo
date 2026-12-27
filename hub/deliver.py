@@ -109,7 +109,8 @@ async def deliver(text, kind="report", objects=None, origin="", client_id=None, 
     message = {"text": shown, "kind": kind, "objects": objects, "origin": origin, "client_id": client_id, "buttons": buttons,
                "markup": markup, "source": source, "meta": meta, "telegram_text": telegram_text or text}
     ruling = await asyncio.to_thread(gatekeeper.rule, shown, kind, urgent=urgent, client_id=client_id,
-                                     answer=bool(origin) or (meta or {}).get("pushed") is False)
+                                     answer=bool(origin) or (meta or {}).get("pushed") is False,
+                                     asks=any(block.get("kind") == "question" for block in objects or []))
     if gather and ruling.way == gatekeeper.PING:
         ruling = gatekeeper.Ruling(gatekeeper.BUNDLE, "it goes out with the others")
     gatekeeper.log(ruling.way, kind, shown, ruling.why)

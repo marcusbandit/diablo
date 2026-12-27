@@ -182,20 +182,22 @@ def tick(now=None, ask=None):
             if character.guests() or answers_one(message, state["kept"]):
                 state["read"] = message["ts"]
                 continue
+            made = None
             try:
                 found = read(message, pending, now, ask)
+                if found:
+                    made = promised.set_question(found["question"], found["due"], now)
+                    if made is None:
+                        raise RuntimeError("the reminder store took no question")
             except Exception as error:
                 tries = int(state["tries"].get(str(message["id"])) or 0) + 1
-                logger.warning("a line of his could not be read for a promise: %s", error)
+                logger.warning("what he said he would do could not be kept: %s", error)
                 state["tries"] = {str(message["id"]): tries}
                 if tries < TRIES:
                     break
                 found = None
             state["read"] = message["ts"]
             if found is None:
-                continue
-            made = promised.set_question(found["question"], found["due"], now)
-            if made is None:
                 continue
             state["kept"] = [*state["kept"], {"reminder": made, "question": found["question"], "due": found["due"]}][-KEPT:]
             save(state)

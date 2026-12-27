@@ -5,7 +5,7 @@ import os
 import subprocess
 
 REMIND = os.environ.get("DIABLO_REMIND_BIN", os.path.expanduser("~/.local/bin/remind"))
-from ... import owner, parts, session
+from ... import owner, session
 from . import ledger
 from ...modules.common import ActFailed, Cache, unavailable
 
@@ -16,7 +16,7 @@ _cache = Cache(10, keep_none=True)
 CACHES = (_cache,)
 HELD = "When you are home"
 LATE = {"type": "integer", "description": "minutes past due it still counts, only when he says so"}
-SWITCHES = {"home_only": "--home", "awake": "--awake"}
+SWITCHES = {"home_only": "--home", "awake": "--awake", "done": "--done"}
 
 TOOLS = owner.fill_all([
     {
@@ -100,7 +100,7 @@ def _argv(name, arguments):
         repeat = str(arguments.get("recurrence") or "none")
         task = ["--task"] if arguments.get("task") else []
         at_home = ["--home-only"] if arguments.get("home_only") else []
-        return ["add", "--repeat", repeat, *task, *at_home, *_limits(arguments, ("awake",)), "--source", "diablo", "--",
+        return ["add", "--repeat", repeat, *task, *at_home, *_limits(arguments, ("awake", "done")), "--source", "diablo", "--",
                 str(arguments.get("due") or ""), str(arguments.get("text") or "")]
     if name == "list_reminders":
         return ["list", "--all"] if arguments.get("include_past") else ["list"]
@@ -128,7 +128,7 @@ def _limits(arguments, names):
         out += [SWITCHES[name], "on" if value else "off"]
     late = arguments.get("late_minutes")
     if late is not None:
-        if isinstance(late, bool) or not str(late).isdigit() or not int(late):
+        if late != "never" and (isinstance(late, bool) or not str(late).isdigit() or not int(late)):
             raise ValueError("late_minutes must be a number of minutes")
         out += ["--late", str(late)]
     return out
@@ -173,9 +173,6 @@ def call(name, arguments):
     if not reply.get("ok"):
         return f"not set: {reply.get('error')}"
     message = reply.get("message") or "done"
-    if name == "update_reminder" and arguments.get("did") is True:
-        for done in parts.hooks("reminder done"):
-            done(int(arguments["id"]))
     if name in ("add_reminder", "update_reminder") and (arguments or {}).get("home_only"):
         from ... import athome
 

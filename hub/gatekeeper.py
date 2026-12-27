@@ -38,7 +38,7 @@ FOLDER = Path.home() / ".local" / "state" / "diablo"
 STATE = Path(os.environ.get("DIABLO_GATEKEEPER_STATE") or FOLDER / "gatekeeper.json")
 LOG = Path(os.environ.get("DIABLO_GATEKEEPER_LOG") or FOLDER / "gatekeeper.jsonl")
 SPEAK, SHOW, PING, BUNDLE, DROP = "speak", "show", "ping", "bundle", "drop"
-URGENT = ("guard", "device")
+URGENT = ("guard", "device", "pair_ask")
 TOLD_APART = ("reminder",)
 LOOSE_META = {"pushed", "persona", "brought", "did"}
 REPEAT_S = 30 * 60
@@ -157,8 +157,9 @@ def note_told(kind, text, now=None, message=None):
     update(noted)
 
 
-def rule(text, kind, urgent=False, answer=False, client_id=None, now=None):
-    """How a message may reach him. Blocking, so off the loop."""
+def rule(text, kind, urgent=False, answer=False, client_id=None, now=None, asks=False):
+    """How a message may reach him. asks: a question hangs on it, which may have the words of one about something else.
+    Blocking, so off the loop."""
     now = time.time() if now is None else now
     state = load()
     if client_id and (client_id in state["sent"] or any(each.get("client_id") == client_id for each in state["held"])):
@@ -167,7 +168,7 @@ def rule(text, kind, urgent=False, answer=False, client_id=None, now=None):
         return Ruling(PING, "urgent")
     if answer:
         return Ruling(SHOW, "he asked for it")
-    if kind not in TOLD_APART:
+    if kind not in TOLD_APART and not asks:
         before = told_before(state, kind, text, now)
         if before:
             return Ruling(DROP, "the same words went out a moment ago", before.get("id"))

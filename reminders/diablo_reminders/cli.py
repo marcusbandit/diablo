@@ -43,6 +43,7 @@ def _view(row, store, now):
         "kind": row["kind"],
         "home_only": bool(row["home_only"]),
         "conditions": conditions.read(row),
+        "did_at": row["did_at"],
         "anchor_local": row["anchor_local"],
         "source": row["source"],
         "created_at": row["created_at"],

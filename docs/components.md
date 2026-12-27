@@ -211,7 +211,6 @@ reference, `".file:name"` in the same folder:
   - `rows replaced`, `()`: a standby got rows from the main hub, so what a part keeps in memory of them is old.
   - `phone command`, `async (spec)`: gives his phone a command and says how it went (hub/deliver.py).
   - `reminder`, `async (Notice)`: before a reminder that comes due goes out (hub/parts/reminders/duereminders.py).
-  - `reminder done`, `(id)`: he told one of the two that he did what a reminder asks, so what is open of it goes.
   - `already done`, `(text, now)`: why a reminder can stay quiet, when the part knows he has done what it asks, else "".
   - `asleep`, `(now)`: whether he sleeps, for what may go out (hub/gatekeeper.py).
   - `no longer needed`, `(item)`: why a message kept while he slept need not reach him any more, or "".

@@ -229,6 +229,37 @@ def test_the_time_left_is_counted_from_when_he_is_up(world):
     assert "Meeting with Alex, in 90 minutes" not in text and "Meeting with Alex" in text and BINS in text
 
 
+def test_a_reminder_beside_other_news_keeps_its_buttons(world):
+    world.add(PLANTS)
+    world.asleep = True
+    world.tick(2)
+    world.client.post("/v1/notify", headers=HEADERS, json={"text": "The backup is done."})
+    world.flush()
+    [ping] = world.pings
+    assert ping["choices"] == list(duereminders.LABELS) and PLANTS in ping["text"]
+
+
+def test_one_he_told_a_session_he_did_goes_from_his_desk(world):
+    first = world.add(PLANTS, recurrence="daily")
+    world.tick(2)
+    [found] = duereminders.open_ones(world.now)
+    world.now += 60
+    assert not reminders.call("update_reminder", {"id": f"#{first}", "did": True}).startswith("not set")
+    duereminders.Loop().drop_cancelled(world.now)
+    assert duereminders.entry(found["client_id"])["answer"] == "done"
+    assert [q for q in questions.pending() if q["id"] == found["question"]] == []
+
+
+def test_a_snooze_keeps_its_conditions(world):
+    world.add("Take the pill.", conditions={"awake": False, "late": 90, "done": False})
+    world.asleep = True
+    world.tick(2)
+    [found] = duereminders.open_ones(world.now)
+    duereminders.answer({"action": {"client_id": found["client_id"]}, "answer": {"choices": [1], "text": ""}}, world.now)
+    [again] = world.run(["list"])["result"]
+    assert again["conditions"] == {"awake": False, "home": False, "done": False, "late": 90}
+
+
 def test_told_with_others_a_bare_done_is_not_taken_for_one_of_them(world):
     world.add(PLANTS)
     world.add(BINS)
@@ -275,6 +306,7 @@ class TestTheWakeRoutineHoldsThem:
 
         for text in (PLANTS, BINS):
             world.add(text, minutes=12)
+        ticked = world.add("Call the dentist.", minutes=12)
         world.add(WAKE, minutes=40)
         tick(1)
         assert gatekeeper.asleep()
@@ -283,12 +315,13 @@ class TestTheWakeRoutineHoldsThem:
         tick(11)
         assert world.texts() == [] and world.pings == []
         assert gatekeeper.asleep()
+        assert world.run(["did", str(ticked)])["ok"]
         tick(15)
         assert world.texts() == [WAKE]
         screen.update(answers=True, on=True)
         tick(11)
         assert world.texts()[-1] == f"{gatekeeper.LINES['many']}\n- {PLANTS}\n- {BINS}"
-        assert [d["status"] for d in world.store.deliveries()] == ["sent"] * 3
+        assert [d["status"] for d in world.store.deliveries()] == ["sent"] * 4
         assert not gatekeeper.asleep()
         assert len(world.pings) == 2
 
@@ -383,6 +416,20 @@ class TestPromise:
             assert len(world.store.list(include_past=True)) == before + 1 + rows
             questions.cancel(question_id=found["question"])
             world.now += 3600
+
+    def test_a_short_order_is_no_answer(self):
+        for text in ("No, play some music", "no, stop the timer", "I forgot my keys", "did I?"):
+            assert promised.reply_choice(text) == (None, None), text
+        for text, minutes in (("I forgot, in an hour", 60), ("Didn't, in ten minutes", 10), ("No, I forgot", None), ("nej, glemt", None), ("no", None)):
+            assert promised.reply_choice(text) == (1, minutes), text
+        assert promised.reply_choice("yes I did") == (0, None)
+
+    def test_a_store_that_fails_once_loses_nothing(self, world, monkeypatch):
+        run = reminders.run
+        monkeypatch.setattr(reminders, "run", lambda argv: {"ok": False, "error": "timed out"} if argv[0] == "add" else run(argv))
+        assert self.said(world, "I'll take the bins out in a bit", self.model()) == []
+        monkeypatch.setattr(reminders, "run", run)
+        assert promises.tick(world.now + 20, ask=self.model()) == ["Did you take the bins out?"]
 
     def test_soon_said_to_the_question_itself_brings_no_second_one(self, world):
         model = self.model()

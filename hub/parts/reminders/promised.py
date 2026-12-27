@@ -1,7 +1,6 @@
 """The question asked after something he said he would do (promises.py): how it is set, and what his answer comes to."""
 
 import logging
-import re
 
 from ... import snooze
 from . import reminders
@@ -12,7 +11,8 @@ PROMISE = "promise"
 LABELS = ("I did it", "No, I forgot")
 LATE_MIN = 180
 
-FORGOT_RE = re.compile(r"\b(?:forgot|forgotten|no|nope|not yet|didn['’]?t|haven['’]?t|glemt|glemte|nej|ikke)\b", re.I)
+FORGOT = {"forgot", "forgotten", "no", "nope", "nah", "not", "didn't", "didnt", "haven't", "havent", "glemt", "glemte", "nej", "ikke"}
+FORGOT_FILL = FORGOT | snooze.SNOOZE_FILL | {"did", "do", "done", "have", "oh", "sorry", "to", "totally", "completely", "damn", "still", "jeg", "det", "har"}
 
 LINES = {
     "forgot": "No harm done, sir.",
@@ -38,12 +38,15 @@ def not_kept(found, minutes, now):
 
 
 def reply_choice(text):
-    """What a short line right after the question answers: (the option, minutes or None), or (None, None) for the brain."""
+    """What a short line right after the question answers: (the option, minutes or None), or (None, None) for the brain. Every word
+    has to belong to the answer, so "no, stop the timer" is an order."""
     minutes = snooze.snooze_minutes(text)
     picked, _ = snooze.reply_choice(text)
     if picked == snooze.DONE:
         return 0, None
     if picked is not None:
         return (None, None) if snooze.vague(text) else (1, minutes)
-    short = len(snooze.plain(text)) <= 5 and not str(text).strip().endswith("?")
-    return (1, None) if short and FORGOT_RE.search(text) else (None, None)
+    words = snooze.plain(snooze.SPAN_RE.sub(" ", " ".join(str(text or "").replace("’", "'").lower().split())))
+    if not words or str(text).strip().endswith("?"):
+        return None, None
+    return (1, minutes) if FORGOT.intersection(words) and all(word in FORGOT_FILL for word in words) else (None, None)

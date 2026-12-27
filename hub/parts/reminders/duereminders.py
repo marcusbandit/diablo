@@ -259,6 +259,19 @@ def still_open(client_id, path=None):
     return next((found for found in open_ones(path=path) if found["client_id"] == client_id), None)
 
 
+def over_by_him(reminder_id, since):
+    """Why a reminder that waited need not come any more, as the store has it: he cancelled it, or said after that moment that
+    he did it. Else ""."""
+    row = own_row(reminder_id)
+    if row.get("status") == "cancelled":
+        return "the reminder was cancelled"
+    return conditions.DONE_WHY if ticked(row, since) else ""
+
+
+def ticked(row, since):
+    return float(row.get("did_at") or 0) > float(since)
+
+
 def arrive(client_id, said, now=None, path=None, at_home=False, late=False, held_to=None, gathered=False):
     """held_to: its conditions as the service sent them. gathered: it reaches him in one message with others, and nothing
     is said, shown or pinged before that is out. late: the service says its moment has passed, and said is the question it leaves. A due reminder from the reminder service. Its ledger entry and question, made once per client id:
@@ -435,14 +448,6 @@ def close(found, answer, why, now, path=None, **more):
     questions.cancel(question_id=found["question"], now=now)
     if found.get("shown_at"):
         drop_card(found)
-
-
-def did(reminder_id, now=None, path=None):
-    """He has done it, as he told one of the two: what is open of it goes."""
-    now = time.time() if now is None else now
-    for found in open_ones(now, path):
-        if found.get("reminder") == reminder_id:
-            close(found, "done", conditions.DONE_WHY, now, path)
 
 
 def bring_back(now=None, path=None):
@@ -936,6 +941,8 @@ class Loop:
             row = rows.get(found.get("reminder"), {})
             if row.get("status") == "cancelled":
                 close(found, "cancelled", "the reminder was cancelled", now, self.path)
+            elif ticked(row, found.get("at") or now):
+                close(found, "done", conditions.DONE_WHY, now, self.path)
             elif row.get("conditions") and row["conditions"] != found.get("conditions"):
                 note(found["client_id"], self.path, conditions=row["conditions"])
 
@@ -1057,9 +1064,16 @@ def read_reply(found, text):
     return promised.reply_choice(text)
 
 
-def set_again(text, minutes, home_only=False):
-    """A new reminder through the remind CLI. (id or None, the CLI's line)."""
-    said = reminders.call("add_reminder", {"text": text, "due": f"+{int(minutes)}m", **({"home_only": True} if home_only else {})})
+def kept_apart(found, text):
+    """The conditions a snoozed reminder takes along, as add_reminder takes them: those a new one with its text would not get."""
+    his, usual = conditions.of(found), conditions.defaults(text)
+    out = {name: his[name] for name in ("awake", "done") if his[name] != usual[name]}
+    return {**({"home_only": True} if home_only(found) else {}), **out, **({"late_minutes": his["late"]} if his["late"] != usual["late"] else {})}
+
+
+def set_again(text, minutes, **kept):
+    """A new reminder through the remind CLI. (id or None, the CLI's line). kept: conditions of its own (kept_apart)."""
+    said = reminders.call("add_reminder", {"text": text, "due": f"+{int(minutes)}m", **kept})
     if said.startswith("not set"):
         return None, said
     found = re.search(r"#(\d+)", said)
@@ -1093,7 +1107,7 @@ def answer(question, now=None, path=None, again=None):
     elif picked == snooze.SNOOZE:
         minutes = int(minutes or SNOOZE_DEFAULT_MIN)
         words_then = moments.now_words(found["text"], moment_of(found), now + minutes * 60, ZONE, anew=True)
-        made, said = (again or set_again)(words_then, minutes, **({"home_only": True} if home_only(found) else {}))
+        made, said = (again or set_again)(words_then, minutes, **kept_apart(found, words_then))
         if made is None and said.startswith("not set"):
             logger.warning("reminder %s could not be snoozed: %s", found.get("reminder"), said)
             raise questions.Problem(503, LINES["snooze_failed"].format(why=said.removeprefix("not set: ")))
@@ -1160,7 +1174,8 @@ async def notice(told):
             return {"held": True, "why": found["why"], "retry_s": athome.RETRY_S.get(found["state"], athome.RETRY_S[athome.UNKNOWN])}
     if first and not told.mirror and held_to:
         due_at = ours[1]
-        why = await asyncio.to_thread(conditions.done_already, {"client_id": told.client_id, "text": told.text, "due": due_at, "conditions": held_to},
+        why = await asyncio.to_thread(over_by_him, ours[0], due_at) if told.again else ""
+        why = why or await asyncio.to_thread(conditions.done_already, {"client_id": told.client_id, "text": told.text, "due": due_at, "conditions": held_to},
                                       time.time())
         if why:
             gatekeeper.log(gatekeeper.DROP, KIND, told.text, why)
@@ -1182,7 +1197,14 @@ async def notice(told):
 def settled_since(item):
     """Why a reminder kept for a message with others need not be in it (hub/gatekeeper.py), or ""."""
     found = entry(item.get("client_id")) if item.get("kind") == KIND else None
-    return "it was settled meanwhile" if found and found.get("answer") else ""
+    if found is None:
+        return ""
+    if found.get("answer"):
+        return "it was settled meanwhile"
+    why = over_by_him(found.get("reminder"), found["at"])
+    if why:
+        close(found, "done" if why == conditions.DONE_WHY else "cancelled", why, time.time())
+    return why
 
 
 def by_now(item, now):
@@ -1194,7 +1216,7 @@ def by_now(item, now):
 async def told_together(items):
     """What was kept is out: from now on each is said at the desk and pinged like any other, several of them as one."""
     ids = [item["client_id"] for item in items if item.get("kind") == KIND and entry(item.get("client_id"))]
-    if len(items) == 1:
+    if len(ids) <= 1:
         for client_id in ids:
             note(client_id, state="waiting")
             if not entry(client_id).get("promise"):

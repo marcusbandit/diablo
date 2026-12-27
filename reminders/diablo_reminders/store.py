@@ -11,6 +11,7 @@ A reminder's status: active, paused (nothing comes due until it is resumed), don
 kind says what comes due: remind (said to Marcus), task (Diablo does it) or message (his own words, sent to
 Diablo at that time). options is a small JSON object the hub reads and this store only carries. conditions is what
 has to hold before a reminder may go out (conditions.py); a row from before there were any gets its own at the start.
+did_at is when he last said that he did it, so the hub closes what is open of it.
 
 Delivery states: pending (waiting for its first or next attempt), sending (an
 attempt is in flight), sent, failed (gave up), cancelled (the reminder was
@@ -83,6 +84,7 @@ ADDED = (
     ("reminders", "home_only", "INTEGER NOT NULL DEFAULT 0"),
     ("reminders", "options", "TEXT NOT NULL DEFAULT '{}'"),
     ("reminders", "conditions", "TEXT NOT NULL DEFAULT ''"),
+    ("reminders", "did_at", "REAL"),
     ("deliveries", "held", "INTEGER NOT NULL DEFAULT 0"),
     ("deliveries", "manual", "INTEGER NOT NULL DEFAULT 0"),
     ("deliveries", "stale", "INTEGER NOT NULL DEFAULT 0"),
@@ -273,6 +275,7 @@ class Store:
             row = self._in_his_zone(conn, self._changeable(conn, reminder_id, "active", "paused", "done"), now)
             if row["kind"] != "remind":
                 raise ValueError("only a reminder can be done; cancel a task instead")
+            conn.execute("UPDATE reminders SET did_at = ? WHERE id = ?", (stamp, row["id"]))
             gone = conn.execute("UPDATE deliveries SET status = 'dropped', last_error = ? WHERE reminder_id = ?"
                                 " AND status IN ('pending', 'sending')", (DONE, row["id"])).rowcount
             if row["recurrence"] == "none" and row["status"] != "done":

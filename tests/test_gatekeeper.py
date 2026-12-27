@@ -255,3 +255,15 @@ def test_a_notice_that_is_kept_does_nothing_more_yet(him):
     follow = mock.Mock()
     answer = asyncio.run(notices.send(notices.Notice("A parcel.", kind="parcel", then=[follow])))
     assert answer["ok"] and answer["bundled"] and "held" not in answer and not follow.called
+
+
+def test_two_cards_with_the_same_words_both_go_out():
+    assert gatekeeper.rule("Shall I carry this out?", "order").way == gatekeeper.PING
+    gatekeeper.note_told("order", "Shall I carry this out?", message=1)
+    assert gatekeeper.rule("Shall I carry this out?", "order").way == gatekeeper.DROP
+    assert gatekeeper.rule("Shall I carry this out?", "order", asks=True).way == gatekeeper.PING
+
+
+def test_a_device_that_asks_to_pair_is_not_kept(monkeypatch):
+    monkeypatch.setattr(gatekeeper, "asleep", lambda now=None: True)
+    assert gatekeeper.rule("A watch wants in.", "pair_ask").way == gatekeeper.PING
