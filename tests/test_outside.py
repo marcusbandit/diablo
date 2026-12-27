@@ -29,7 +29,13 @@ def handler(name, arguments):
     return "done"
 
 
+def worded(arguments):
+    """Words of the brain's own for a test tool, as plain_question would keep them."""
+    return {"question": "Shall I boil the kettle for tea?", "yes": "Yes, boil the kettle", "no": "No, leave the kettle cold"}
+
+
 def tool(name, does, **more):
+    more.setdefault("card", "tests.test_outside:worded")
     return Tool(name=name, does=does, run="tests.test_outside:handler", label=more.pop("label", "the kettle"), private=False, locked=more.pop("locked", False), loaded=0, package="hub", **more)
 
 
@@ -369,7 +375,7 @@ class TestTheHub(Case):
     def test_his_yes_to_a_command_is_for_the_folder_on_the_card(self):
         self.say("What does that page say?")
         outside.mark("main", outside.PAGE)
-        call = {"command": "rm -rf build"}
+        call = {"command": "rm -rf build", "description": "Delete the build folder"}
         self.assertFalse(self.check("Bash", call, cwd="/srv/scratch")["run"])
         self.assertIn("/srv/scratch", json.dumps(self.card()["approval"]))
         self.assertIn("/srv/scratch", self.asked[-1])

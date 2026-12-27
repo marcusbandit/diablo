@@ -25,7 +25,13 @@ def handler(name, arguments):
     return "done"
 
 
+def worded(arguments):
+    """The words a test tool asks him in: a tool of the hub says what it does for him, never its own name."""
+    return {"question": "Shall I send the kettle's message?", "yes": "Yes, send the kettle's message", "no": "No, don't send it"}
+
+
 def tool(name="kettle_send", does=SPEAK, **more):
+    more.setdefault("card", "tests.test_gate:worded")
     return Tool(name=name, does=does, run="tests.test_gate:handler", label="the kettle", private=False, locked=False, loaded=0, package="hub", **more)
 
 
@@ -82,7 +88,8 @@ class TestHisYes(Case):
         self.assertIn("Not run yet", said)
         self.assertEqual(DONE, [])
         shown = questions.public(self.card())
-        self.assertEqual(shown["question"], "Shall I send this to Alex Example with kettle send (the kettle)?")
+        self.assertEqual(shown["question"], "Shall I send the kettle's message?")
+        self.assertEqual([option["label"] for option in shown["options"]], ["Yes, send the kettle's message", "No, don't send it"])
         self.assertEqual(shown["approval"]["fields"], [{"label": "To", "value": "Alex Example"}, {"label": "Text", "value": "Tea at four?"}])
         self.assertTrue(shown["approval"]["always"])
 
@@ -180,7 +187,7 @@ class TestHisYes(Case):
         self.assertIn("Not run yet", self.run_tool(arguments={"to": "Alex Example", "text": "A third"}))
 
     def test_the_brain_cannot_offer_an_always_for_a_tool(self):
-        asked = questions.ask("main", {"question": "Shall I ask Alex over for tea?", "options": ["Yes", "No"], "approval": {"kind": "speak", "target": "kettle_send", "detail": "Alex Example", "fields": [{"label": "To", "value": "x"}]}})
+        asked = questions.ask("main", {"question": "Shall I ask Alex over for tea?", "options": ["Yes, ask Alex over", "No, don't ask Alex"], "approval": {"kind": "speak", "target": "kettle_send", "detail": "Alex Example", "fields": [{"label": "To", "value": "x"}]}})
         self.assertFalse(asked["approval"]["always"])
 
     def test_one_card_a_turn(self):
@@ -228,7 +235,7 @@ class TestKinds(Case):
     def test_a_card_of_its_own_asks_again_when_it_reads_differently(self):
         total = {"now": "120"}
         self.have(tool(does=MONEY, card="tests.test_gate:priced"))
-        with mock.patch.object(sys.modules[__name__], "priced", lambda arguments: {"question": "Order the tea?", "fields": [{"label": "Total", "value": total["now"]}]}, create=True):
+        with mock.patch.object(sys.modules[__name__], "priced", lambda arguments: {"question": "Order the tea?", "yes": "Yes, order the tea", "no": "No, don't order it", "fields": [{"label": "Total", "value": total["now"]}]}, create=True):
             self.run_tool()
             self.assertEqual(self.card()["question"], "Order the tea?")
             self.yes()
@@ -272,7 +279,7 @@ class TestTheCard(Case):
         self.assertIn("cannot be asked", said)
 
     def test_a_question_that_would_be_cut_is_not_asked_and_what_a_card_hides_is_written_out(self):
-        own = {"question": "Order the tea?" + " and more" * 40, "fields": [{"label": "Total", "value": "120"}]}
+        own = {"question": "Order the tea?" + " and more" * 40, "yes": "Yes, order the tea", "no": "No, don't order it", "fields": [{"label": "Total", "value": "120"}]}
         self.have(tool(does=MONEY, card="tests.test_gate:priced"))
         with mock.patch.object(sys.modules[__name__], "priced", lambda arguments: own, create=True):
             self.assertIn("cannot be asked", self.run_tool())

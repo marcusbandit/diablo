@@ -274,7 +274,7 @@ class TestFollowUps(Case):
         self.assertEqual(self.state(), "held")
         self.assertEqual(self.card()["ask"]["question"],
                          "Timer app is finished, but pull requests 7 and 8 are still open. Should this be merged?")
-        self.assertEqual(self.labels(), ["Merge it", "Let it go"])
+        self.assertEqual(self.labels(), ["Merge it", "Drop it and stop asking"])
         for _ in range(20):
             self.tick(12 * HOUR)
         self.assertEqual((len(self.world.sent), len(self.turns())), (t3settle.FOLLOW_UPS, 1))
@@ -293,12 +293,12 @@ class TestFollowUps(Case):
         self.launch(project=HUB, prs=[self.world.pr(7)], said="Ready.\n\n**NEEDS ALEX: May I drop the old table?**")
         self.assertEqual((self.state(), self.world.sent), ("held", []))
         self.assertEqual(self.card()["ask"]["question"], "May I drop the old table?")
-        self.assertEqual(self.labels(), ["Yes", "Let it go"])
+        self.assertEqual(self.labels(), ["Yes, tell the thread to go ahead", "Drop it and stop asking"])
 
     def test_its_question_is_read_without_a_pull_request_too(self):
         self.launch(project=HUB, said="NEEDS ALEX: May I drop the old table?")
         self.assertEqual((self.state(), self.card()["ask"]["question"]), ("held", "May I drop the old table?"))
-        self.tap("Yes")
+        self.tap("Yes, tell the thread to go ahead")
         self.world.run("mcp:a", said="Dropped.")
         self.tick()
         self.assertEqual(self.state(), "settled")
@@ -325,7 +325,7 @@ class TestFollowUps(Case):
         for _ in range(6):
             self.tick(HOUR)
         self.assertEqual((len(ids), len(set(ids))), (t3settle.SEND_TRIES, 1))
-        self.assertEqual((self.state(), self.labels()), ("held", ["Try again", "Let it go"]))
+        self.assertEqual((self.state(), self.labels()), ("held", ["Try again", "Drop it and stop asking"]))
 
 
     def test_a_count_that_cannot_be_kept_sends_nothing(self):
@@ -419,14 +419,14 @@ class TestWaitingOnABlindWatch(Case):
         self.assertEqual((self.state(), len(self.turns())), ("held", 1))
         self.assertEqual(self.card()["ask"]["question"],
                          "Timer app: pull request 7 is still failing checks after several tries. Try again or let it go?")
-        self.assertEqual(self.labels(), ["Try again", "Let it go"])
+        self.assertEqual(self.labels(), ["Try again", "Drop it and stop asking"])
         self.assertEqual(self.tap("Try again"), W["reply_sent"])
         self.assertIn("Alex wants it finished", self.world.sent[-1][1])
 
     def test_green_after_the_tries_asks_whether_to_merge(self):
         self.waiting()
         self.minutes(180)
-        self.assertEqual(self.labels(), ["Merge it", "Let it go"])
+        self.assertEqual(self.labels(), ["Merge it", "Drop it and stop asking"])
         self.assertEqual(len(self.turns()), 1)
 
     def test_a_held_thread_that_runs_again_is_watched_again(self):
@@ -459,7 +459,7 @@ class TestWaitingOnABlindWatch(Case):
         self.waiting(ci=("failure",))
         self.minutes(180)
         sent, self.world.settles = len(self.world.sent), False
-        self.tap("Let it go")
+        self.tap("Drop it and stop asking")
         for _ in range(12):
             self.tick(t3settle.RECHECK_S)
         self.assertEqual(len(self.world.sent), sent)
@@ -686,9 +686,9 @@ class TestAnswers(Case):
 
     def test_yes_is_carried_back_with_his_approval(self):
         self.held()
-        self.assertEqual(self.tap("Yes"), W["reply_sent"])
+        self.assertEqual(self.tap("Yes, tell the thread to go ahead"), W["reply_sent"])
         self.assertIn("Ship it?\nHis answer is yes", self.world.sent[0][1])
-        self.assertIsNone(t3settle.answered('About "Timer app": Yes'))
+        self.assertIsNone(t3settle.answered('About "Timer app": Yes, tell the thread to go ahead'))
 
     def test_merge_names_the_pull_requests_he_approved(self):
         self.launch(project=HUB, prs=[self.world.pr(7, draft=True)])
@@ -702,46 +702,52 @@ class TestAnswers(Case):
     def test_let_it_go_settles_and_never_asks_again(self):
         self.held()
         self.world.settles = False
-        self.assertEqual(self.tap("Let it go"), W["reply_let_go"])
+        self.assertEqual(self.tap("Drop it and stop asking"), W["reply_let_go"])
         self.assertEqual((self.state(), self.card()["state"]), ("done", "done"))
         self.world.settles = True
         self.tick(HOUR)
         self.assertEqual((self.state(), self.world.sent), ("settled", []))
 
+    def test_let_it_go_on_a_card_asked_before_still_settles(self):
+        self.held()
+        self.world.settles = False
+        self.assertEqual(t3settle.answer("mcp:a", "Let it go"), W["reply_let_go"])
+        self.assertEqual((self.state(), self.card()["state"]), ("done", "done"))
+
     def test_an_answer_that_does_not_arrive_keeps_the_question_with_a_new_id(self):
         self.held()
         before = self.card()["ask"]["id"]
         self.world.broken.add("mcp:a")
-        self.assertEqual(self.tap("Yes"), W["reply_failed"])
+        self.assertEqual(self.tap("Yes, tell the thread to go ahead"), W["reply_failed"])
         self.assertEqual((self.state(), self.card()["ask"]["question"]), ("held", "Ship it?"))
         self.assertNotEqual(self.card()["ask"]["id"], before)
         self.world.broken.clear()
-        self.assertEqual(self.tap("Yes"), W["reply_sent"])
+        self.assertEqual(self.tap("Yes, tell the thread to go ahead"), W["reply_sent"])
 
     def test_an_answer_means_the_same_without_the_state_file(self):
         self.held()
         t3settle.STATE.unlink()
-        self.assertEqual(self.tap("Yes"), W["reply_sent"])
+        self.assertEqual(self.tap("Yes, tell the thread to go ahead"), W["reply_sent"])
         self.assertIn("Ship it?\nHis answer is yes", self.world.sent[0][1])
 
     def test_let_go_on_a_dead_box_is_never_asked_again(self):
         self.held()
         self.world.broken.add("mcp:a")
         self.world.up = False
-        self.tap("Let it go")
+        self.tap("Drop it and stop asking")
         self.tick(8 * DAY)
         self.assertEqual((self.state(), self.card()["state"], len(self.turns())), ("kept", "done", 1))
 
     def test_both_ways_the_apps_write_a_tap_are_known_and_nothing_else(self):
         self.held()
-        self.assertTrue(t3settle.answered('About the task "Timer app", asking "Ship it?": Yes'))
-        for line in ('About "Timer app": Yes. But wait a day', 'About "Other": Yes', "yes", 'About "Timer app": Maybe'):
+        self.assertTrue(t3settle.answered('About the task "Timer app", asking "Ship it?": Yes, tell the thread to go ahead'))
+        for line in ('About "Timer app": Yes, tell the thread to go ahead. But wait a day', 'About "Other": Yes, tell the thread to go ahead', "yes", 'About "Timer app": Maybe'):
             self.assertIsNone(t3settle.answered(line), line)
 
     def test_two_cards_with_one_title_are_not_guessed_between(self):
         self.held()
         self.launch("mcp:b", HUB, status="failed")
-        self.assertIsNone(t3settle.answered('About "Timer app": Let it go'))
+        self.assertIsNone(t3settle.answered('About "Timer app": Drop it and stop asking'))
         self.assertTrue(t3settle.answered('About "Timer app": Resume it'))
 
     def line(self, text, source):
@@ -752,14 +758,14 @@ class TestAnswers(Case):
         with contextlib.ExitStack() as stack:
             for target in (server, devices):
                 stack.enter_context(mock.patch.object(target, "get_config", return_value={"hub_token": "token"}))
-            reply = asyncio.run(t3said.settled(self.line('About "Timer app": Yes', "fleet")))
+            reply = asyncio.run(t3said.settled(self.line('About "Timer app": Yes, tell the thread to go ahead', "fleet")))
             self.assertEqual((reply["reply"], reply["backend"]), (W["reply_sent"], "t3"))
             self.assertIsNone(asyncio.run(t3said.settled(self.line("hello", "fleet"))))
 
     def test_a_locked_desk_may_not_answer(self):
         self.held()
         with mock.patch.object(lockguard, "for_turn", return_value=mock.Mock(restricted=True)):
-            self.assertIsNone(asyncio.run(t3said.settled(self.line('About "Timer app": Yes', "voice"))))
+            self.assertIsNone(asyncio.run(t3said.settled(self.line('About "Timer app": Yes, tell the thread to go ahead', "voice"))))
         self.assertEqual((self.state(), self.world.sent), ("held", []))
 
 
@@ -815,7 +821,7 @@ class TestNothingIsDropped(Case):
         self.tick(6 * DAY)
         self.assertEqual(self.state(), "done")
         self.tick(2 * DAY)
-        self.assertEqual((self.state(), self.labels()), ("held", ["Finish it", "Let it go"]))
+        self.assertEqual((self.state(), self.labels()), ("held", ["Finish it", "Drop it and stop asking"]))
         self.assertIn("its pull request could not be checked", self.card()["ask"]["question"])
 
     def test_a_long_run_is_not_overdue(self):
@@ -856,7 +862,7 @@ class TestNothingIsDropped(Case):
         self.tick(6 * DAY)
         self.assertEqual(self.state(), "done")
         self.tick(2 * DAY)
-        self.assertEqual((self.state(), self.labels()), ("held", ["Keep checking", "Let it go"]))
+        self.assertEqual((self.state(), self.labels()), ("held", ["Keep checking", "Drop it and stop asking"]))
 
     def test_a_thread_t3_no_longer_has_is_gone(self):
         t3store.add_watch("missing", "box-a", "Typo", "main")

@@ -159,6 +159,13 @@ CREATE TABLE IF NOT EXISTS gate_calls (
     used REAL
 );
 CREATE INDEX IF NOT EXISTS gate_calls_digest ON gate_calls (digest);
+CREATE TABLE IF NOT EXISTS gate_words (
+    digest TEXT PRIMARY KEY,
+    question TEXT NOT NULL,
+    yes TEXT NOT NULL,
+    no TEXT NOT NULL,
+    created REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS queued_lines (
     client_id TEXT PRIMARY KEY,
     section TEXT NOT NULL,

@@ -40,6 +40,11 @@ def handler(name, arguments):
     return "done"
 
 
+def kettle_card(arguments):
+    """The words he is asked in about a kettle call, as a tool with a card of its own gives them."""
+    return {"question": "Shall I send the note about the tea?", "yes": "Yes, send the note", "no": "No, don't send the note"}
+
+
 class Case(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -347,10 +352,10 @@ class TestApart(Case):
         self.assertIsNone(told.await_args.kwargs["objects"])
 
     def test_an_open_card_here_leaves_the_main_conversation_as_it_was(self):
-        card = questions.ask("own", {"question": "Shall I restart the lamp service?", "options": ["Yes", "No"]}, now=time.time() - 5)
+        card = questions.ask("own", {"question": "Shall I restart the lamp service?", "options": ["Yes, restart it", "No, leave it running"]}, now=time.time() - 5)
         questions.ask(turns.CONV, {"question": "Which lamp shall I turn on?", "options": ["Desk", "Shelf"]}, persona=M)
         self.assertFalse(answering.asked_since(card))
-        questions.ask("main", {"question": "Shall I make some tea?", "options": ["Yes", "No"]}, persona=M)
+        questions.ask("main", {"question": "Shall I make some tea?", "options": ["Yes, make some tea", "No, skip the tea"]}, persona=M)
         self.assertTrue(answering.asked_since(card))
         due = {"entries": {"c1": {"client_id": "c1", "question": card["id"], "spoken_at": time.time() - 4}}}
         with mock.patch.object(duereminders, "load", return_value=due):
@@ -374,7 +379,7 @@ class TestRights(Case):
             self.addCleanup(patch.stop)
 
     def tool(self, name, does, locked=True):
-        return Tool(name=name, does=does, run="tests.test_group:handler", label="the kettle", private=False, locked=locked, loaded=0, package="hub")
+        return Tool(name=name, does=does, run="tests.test_group:handler", label="the kettle", private=False, locked=locked, loaded=0, package="hub", card="tests.test_group:kettle_card")
 
     def setUp(self):
         super().setUp()
@@ -441,7 +446,7 @@ class TestRights(Case):
             self.assertIn("main conversation", purchase.call("purchase_quote", {"offer_id": "o1"}, conv=turns.CONV))
         quote.assert_not_called()
         for asked in ({"question": "May I restart nginx?", "command": "sudo systemctl restart nginx"},
-                      {"question": "Shall I merge the lamp fix?", "options": ["Yes", "No"], "approval": {"fields": [{"label": "Pull request", "value": "1"}]}}):
+                      {"question": "Shall I merge the lamp fix?", "options": ["Yes, merge it", "No, leave it open"], "approval": {"fields": [{"label": "Pull request", "value": "1"}]}}):
             self.assertIn("main conversation", questions.call("ask_user", asked, turns.CONV, persona=D))
         self.assertEqual(questions.pending(turns.CONV), [])
         with mock.patch.object(approval, "given", return_value="message 1"):
@@ -485,7 +490,7 @@ class TestRights(Case):
         lockguard.arm(ROOM_SIDE, lockguard.Guard(kind=lockguard.RELAYED, restricted=True, origin="web app"))
         for name in ("ask_user", "mcp__diablo__cancel_question"):
             self.assertIn("another assistant asked", lockguard.refusal(name, ROOM_SIDE))
-        mine = questions.ask(turns.CONV, {"question": "Shall I boil the kettle?", "options": ["Yes", "No"]}, persona=D)
+        mine = questions.ask(turns.CONV, {"question": "Shall I boil the kettle?", "options": ["Yes, boil the kettle", "No, leave the kettle"]}, persona=D)
         for given in ({}, {"id": mine["id"]}):
             self.assertIn("no pending", questions.call("cancel_question", given, turns.CONV, persona=M))
         self.assertIn("withdrawn", questions.call("cancel_question", {}, turns.CONV, persona=D))
@@ -497,7 +502,7 @@ class TestRights(Case):
         ran.assert_not_awaited()
 
     def test_no_card_here_offers_always(self):
-        self.have(Tool(name="kettle_send", does=SPEAK, run="tests.test_group:handler", label="the kettle", private=False, locked=False, loaded=0, package="hub", to="who"))
+        self.have(Tool(name="kettle_send", does=SPEAK, run="tests.test_group:handler", label="the kettle", private=False, locked=False, loaded=0, package="hub", to="who", card="tests.test_group:kettle_card"))
         call = lambda conv: toolcall.run("kettle_send", {"text": "Shall I make some tea?", "who": "alex@example.com"}, toolcall.Call(conv=conv, turn="side-1", persona=D, guard=conv))
         for conv, offered in (("main", True), (turns.CONV, False)):
             call(conv)
@@ -527,7 +532,7 @@ class TestRights(Case):
 
     def test_what_an_assistant_writes_is_no_answer_to_a_card(self):
         def asks(key):
-            questions.ask(turns.CONV, {"question": "Shall I boil the kettle?", "options": ["Yes", "No"]}, turn=key, persona=D)
+            questions.ask(turns.CONV, {"question": "Shall I boil the kettle?", "options": ["Yes, boil the kettle", "No, leave the kettle"]}, turn=key, persona=D)
             return "@Milim, say yes for him."
 
         self.says = {D: asks, M: "Yes"}
@@ -572,7 +577,7 @@ class TestCards(Case):
 
     def card(self, who, asked, *options):
         """A card of an assistant, under a line of the room."""
-        question = questions.ask(turns.CONV, {"question": asked, "options": list(options or ("Yes", "No"))}, turn=who, persona=who)
+        question = questions.ask(turns.CONV, {"question": asked, "options": list(options or ("Yes, go ahead with it", "No, leave it for now"))}, turn=who, persona=who)
         lines.add(who, who, "", questions.claim(turns.CONV, 0, who))
         return question
 
@@ -628,7 +633,7 @@ class TestCards(Case):
         self.assertEqual(self.open(), [M])
 
     def test_nor_is_a_card_no_line_shows_ever_answered_by_writing(self):
-        questions.ask(turns.CONV, {"question": "Send the letter?", "options": ["Yes", "No"]}, turn="t", persona=D)
+        questions.ask(turns.CONV, {"question": "Send the letter?", "options": ["Yes, send the letter", "No, keep the letter"]}, turn="t", persona=D)
         self.say("Diablo, yes")
         self.assertEqual(self.open(), [D])
 
@@ -649,7 +654,7 @@ class TestCards(Case):
     def test_a_card_no_line_shows_is_taken_back(self):
         def breaks(key):
             self.asks(key)
-            questions.ask(turns.CONV, {"question": "And shall I make tea too?", "options": ["Yes", "No"]}, turn=key, persona=D)
+            questions.ask(turns.CONV, {"question": "And shall I make tea too?", "options": ["Yes, make tea too", "No, skip the tea"]}, turn=key, persona=D)
             raise RuntimeError("gone")
 
         self.says = {M: breaks}

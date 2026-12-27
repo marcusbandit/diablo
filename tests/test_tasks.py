@@ -280,7 +280,7 @@ class TestWatchLoop(DbCase):
         self.assertEqual(delivered, ["Done, sir."])
         self.assertIn("what it needs from him", ask.call_args.args[1])
         task = db.get_task("t3")
-        self.assertEqual((task["state"], [o["label"] for o in task["ask"]["options"]]), ("waiting", ["Resume it", "Let it go"]))
+        self.assertEqual((task["state"], [o["label"] for o in task["ask"]["options"]]), ("waiting", ["Resume it", "Drop it and stop asking"]))
 
     def test_waiting_self_improvement_gets_a_turn(self):
         t3store.add_watch("t4", "sparebox", "Fix", "main")

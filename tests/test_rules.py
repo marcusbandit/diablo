@@ -53,7 +53,7 @@ class Case(unittest.TestCase):
         lockguard.note_turn(lockguard.turn_path(conv), "", said)
         return said
 
-    def asks(self, approval_block, pick=0, options=("Yes, do it", "No"), text="", question="Shall I run this on the hub?", source="phone", conv="main"):
+    def asks(self, approval_block, pick=0, options=("Yes, run it", "No, don't run it"), text="", question="Shall I run this on the hub?", source="phone", conv="main"):
         card = questions.ask(conv, {"question": question, "options": [{"label": label} for label in options], "approval": approval_block})
         return questions.choose(questions.get(card["id"]), None if pick is None else [pick], text, source)
 
@@ -184,11 +184,11 @@ class TestRoot(Case):
 
     def test_a_button_named_after_the_command_is_a_yes(self):
         block = {"fields": [{"label": "Command", "value": "sudo systemctl stop nginx"}]}
-        self.asks(block, options=("Stop nginx", "Leave it"))
+        self.asks(block, options=("Stop nginx", "Leave nginx running"))
         self.allowed("sudo systemctl stop nginx")
-        self.asks({"fields": [{"label": "Command", "value": "sudo systemctl restart nginx"}]}, options=("Stop", "Restart"))
+        self.asks({"fields": [{"label": "Command", "value": "sudo systemctl restart nginx"}]}, options=("Stop nginx", "Restart"))
         self.refused("sudo systemctl restart nginx")
-        self.asks({"fields": [{"label": "Command", "value": "sudo systemctl restart nginx"}]}, options=("Maybe later", "Restart"))
+        self.asks({"fields": [{"label": "Command", "value": "sudo systemctl restart nginx"}]}, options=("Restart it later", "Restart"))
         self.refused("sudo systemctl restart nginx")
 
     def test_a_card_for_another_machine_or_command_does_not(self):
@@ -205,7 +205,7 @@ class TestRoot(Case):
         self.refused("sudo id")
         self.asks(block, text="but not now, wait")
         self.refused("sudo id")
-        self.asks(block, options=("No, leave it", "Yes"))
+        self.asks(block, options=("No, leave the hub alone", "Yes, run it"))
         self.refused("sudo id")
         self.asks(block)
         db._conn.execute("UPDATE questions SET updated = updated - 7200, data = json_set(data, '$.answer.at', ?)", (time.time() - 7200,))
@@ -217,7 +217,7 @@ class TestRoot(Case):
         self.refused("sudo id")
 
     def test_a_question_without_an_approval_does_not_count(self):
-        self.asks(None, question="Shall I run sudo id?")
+        self.asks(None, question="Shall I run id as root on the hub?")
         self.refused("sudo id")
 
     def test_two_risky_commands_both_need_a_yes_and_spend_nothing_without_it(self):
@@ -291,7 +291,7 @@ class TestMergeAndDelete(Case):
             self.assertIsNotNone(self.merge(), text)
 
     def test_a_card_covers_the_one_it_shows(self):
-        self.asks({"kind": "merge_pr", "target": "acme/lamp", "fields": [{"label": "Pull request", "value": "#12 Warmer light"}]})
+        self.asks({"kind": "merge_pr", "target": "acme/lamp", "fields": [{"label": "Pull request", "value": "#12 Warmer light"}]}, options=("Yes, merge it", "No, don't merge it"))
         self.assertIsNotNone(self.merge(13))
         self.assertIsNotNone(self.merge(12, "acme/desk"))
         self.assertIsNone(self.merge(12))
@@ -307,7 +307,7 @@ class TestMergeAndDelete(Case):
         self.assertIsNotNone(self.merge(12))
 
     def test_a_card_the_hub_answered_itself_is_no_yes_of_his(self):
-        self.asks({"kind": "merge_pr", "target": "acme/lamp", "fields": [{"label": "Pull request", "value": "#12"}]}, source="always")
+        self.asks({"kind": "merge_pr", "target": "acme/lamp", "fields": [{"label": "Pull request", "value": "#12"}]}, options=("Yes, merge it", "No, don't merge it"), source="always")
         self.assertIsNotNone(self.merge())
 
     def test_deletes_on_every_t3_machine_are_refused(self):
@@ -332,7 +332,7 @@ class TestMergeAndDelete(Case):
             self.assertIsNotNone(call())
 
     def test_a_card_with_the_id_covers_a_delete(self):
-        self.asks({"fields": [{"label": "Project", "value": "Sandbox"}, {"label": "Delete", "value": "p1"}]})
+        self.asks({"fields": [{"label": "Project", "value": "Sandbox"}, {"label": "Delete", "value": "p1"}]}, options=("Yes, delete it", "No, keep the project"))
         with mock.patch.object(rules, "title", lambda action: ""):
             self.assertIsNotNone(rules.refusal("mcp__t3-deskbox__t3_project_delete", "main", {"projectId": "p2"}))
             self.assertIsNone(rules.refusal("mcp__t3-deskbox__t3_project_delete", "main", {"projectId": "p1"}))

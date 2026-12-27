@@ -148,7 +148,7 @@ def test_the_card_says_who_the_number_why_what_he_may_say_and_the_highest_price(
 def test_the_buttons_of_the_card_say_what_they_do():
     made_tool = tools.get("call_make")
     shown = gate.card(made_tool, ASKED, gate.MONEY)
-    assert [each["label"] for each in shown["options"]] == ["Call", "Don't call"] and shown["money"]
+    assert [each["label"] for each in shown["options"]] == ["Yes, make the call", "No, don't call"] and shown["money"]
 
 
 def test_nobody_is_called_for_a_name_nobody_gave(monkeypatch):

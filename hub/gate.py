@@ -34,50 +34,34 @@ PAIRED = (MONEY, PUBLISH, SIGN_IN)
 GOOD_S = 3600
 KEEP_S = 7 * 24 * 3600
 FIELDS_MOST = questions.FIELDS_MAX - 2
-LONG = ("text", "body", "message", "content", "command")
+LONGEST = ("text", "body", "message", "content", "command")
 UNSEEN = re.compile(r"[\x00-\x1f\x7f-\xa0\xad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2000-\u200f\u2028-\u202f\u205f-\u206f\u2800\u3000\u3164\ufe00-\ufe0f\ufeff\uffa0"
                     r"\ufff0-\ufffb\U0001bca0-\U0001bca3\U0001d173-\U0001d17a\U000e0000-\U000e0fff]")
-WORDS = {
-    ACT: {"yes": "Do it", "no": "Don't do it"},
-    SPEAK: {"yes": "Send it", "no": "Don't send"},
-    MONEY: {"yes": "Pay", "no": "Don't pay"},
-    PUBLISH: {"yes": "Publish it", "no": "Don't publish"},
-    SIGN_IN: {"yes": "Sign in", "no": "Don't sign in"},
-}
-ASKS = {
-    ACT: "Shall I {doing}{details}?",
-    SPEAK: "Shall I send this with {what}{details}?",
-    MONEY: "Shall I spend money with {what}{details}?",
-    PUBLISH: "Shall I publish this with {what}{details}?",
-    SIGN_IN: "Shall I sign in with {what}{details}?",
-}
-ASKS_TO = {
-    ACT: "Shall I {doing} for {to}?",
-    SPEAK: "Shall I send this to {to} with {what}?",
-    MONEY: "Shall I pay {to} with {what}?",
-    PUBLISH: "Shall I publish this on {to} with {what}?",
-    SIGN_IN: "Shall I sign in to {to} with {what}?",
-}
-OWN_ASKS = "Shall I {what}{details}?"
-OWN_ASKS_TO = "Shall I {what} for {to}?"
 SHELL_ASKS = "Shall I {said} on {where}?"
 SHELL_ASKS_THERE = "Shall I {said}?"
-COMMAND_ASKS = 'Shall I run the command "{command}" on {where}?'
-FILE_ASKS = {"Write": "Shall I write the file {path} on {where}?", "Edit": "Shall I edit the file {path} on {where}?",
-             "MultiEdit": "Shall I edit the file {path} on {where}?", "NotebookEdit": "Shall I edit the notebook {path} on {where}?"}
-PAGE_ASKS = "Shall I open the web page {address}?"
-NAMED_ASKS = "Shall I use the tool called {name}?"
+FILE_ASKS = {"Write": ("Shall I write the file {name} on {where}?", "write {name}"), "Edit": ("Shall I change the file {name} on {where}?", "change {name}"),
+             "MultiEdit": ("Shall I change the file {name} on {where}?", "change {name}"), "NotebookEdit": ("Shall I change the notebook {name} on {where}?", "change {name}")}
+A_FILE = {"Write": ("Shall I write a file on {where}?", "write the file"), "Edit": ("Shall I change a file on {where}?", "change the file"),
+          "MultiEdit": ("Shall I change a file on {where}?", "change the file"), "NotebookEdit": ("Shall I change a notebook on {where}?", "change the notebook")}
+PAGE_ASKS = ("Shall I open a page on {host}?", "open the page on {host}")
+YES, NO = "Yes, {doing}", "No, don't {doing}"
 SPEAKERS = {"i", "we", "let", "lets"}
-USE = "use {what}"
-DETAILS = ", with {pairs}"
 AND = " and "
-UNDESCRIBED = ("say in its description what this command does, to what and where, in a few plain words such as \"Uninstall Blender and Steam\", "
-               "and call it again: he is never asked a bare question")
+UNDESCRIBED = ("say in its description what this command does for him, in a few everyday words such as \"Play your Liked Songs in Spotify\", "
+               "and call it again: he is asked in those words, and the command is only shown beside them")
+TECHNICAL = ("its description reads like a command ({what}): say in everyday words what it does for him, such as \"Play your Liked Songs in Spotify\", "
+             "and call it again")
+LONG = ("its description is too long to name his options: say what it does for him in at most {most} characters, such as \"Play your Liked Songs in Spotify\", "
+        "and call it again")
+WORDLESS = ("he has to be asked about this first, and only you can say it in his words. Call plain_question with this tool's name, exactly these arguments, "
+            "a question about what will happen for him in everyday words, such as \"Should I add a reminder to call the dentist at nine?\", and two options that "
+            "each say what choosing it does, such as \"Yes, add the reminder\" and \"No, I will do it myself\". Then call this tool again with the same arguments")
+UNNAMED = ("the question has to name whom or what this reaches, {to}, as it stands in the arguments. Call plain_question again with it in the question, "
+           "then call this tool again")
+# The brain's words last as long as a card about them may still be answered and its yes used.
+WORDS_GOOD_S = KEEP_S
 SAID_CHARS = 160
-COMMAND_SAID = 100
-PATH_SAID = 120
-VALUE_SAID = 60
-PAIRS_MOST = 2
+NAME_SAID = 40
 
 
 class NotDone(Exception):
@@ -98,7 +82,7 @@ class Verdict:
 def does(tool, arguments):
     """What this call does. A tool that has not said so counts as one that changes something."""
     kind = tool.does(arguments) if callable(tool.does) else tool.does
-    if tool.shell and kind == ACT and reading.looks(str(arguments.get("command") or "")):
+    if tool.shell and kind == ACT and reading.harmless(str(arguments.get("command") or "")):
         return READ
     if kind and kind not in DOES:
         raise ValueError(f"{tool.name} says it does {kind!r}, which is none of {', '.join(DOES)}")
@@ -127,7 +111,7 @@ def waits(tool, arguments, guard):
         kind = does(tool, arguments)
         if strict(tool, kind):
             return True
-        return bool(outside.marks(guard)) and kind != READ and not (tool.asks and kind in ASKED)
+        return bool(outside.marks(guard)) and kind != READ and not (kind == ACT and tool.calm) and not (tool.asks and kind in ASKED)
     except Exception:
         return True
 
@@ -162,7 +146,7 @@ def laid_out(arguments):
     if len(lines) > FIELDS_MOST or len({label.lower() for label in labels.values()} - {outside.HOLDS.lower(), outside.WHY.lower()}) < len(labels):
         lines, rest = [], arguments
     fields = [{"label": labels[name], "value": texts[name]} for name in lines]
-    if len(rest) == 1 and next(iter(rest)) in LONG and isinstance(next(iter(rest.values())), str) and next(iter(rest.values())).strip():
+    if len(rest) == 1 and next(iter(rest)) in LONGEST and isinstance(next(iter(rest.values())), str) and next(iter(rest.values())).strip():
         return fields, spelled(next(iter(rest.values())))
     return fields, spelled(json.dumps(rest, indent=1, ensure_ascii=False)) if rest else ""
 
@@ -201,75 +185,122 @@ def said_by(text):
     return text if len(text) <= SAID_CHARS and questions.describes(text) else ""
 
 
-def named_as(tool):
-    """A tool's name as the question says it."""
-    if tool.name.startswith("mcp__"):
-        server, _, short = tool.name.removeprefix("mcp__").rpartition("__")
-        server, short = ("T3", short.removeprefix("t3_")) if server.startswith("t3-") else (server.removeprefix("claude_ai_"), short)
-        return f"{short.replace('_', ' ')} in {server.replace('_', ' ')}".strip()
-    words = tool.name.replace("_", " ")
-    return words if not tool.label or tool.label.lower() in words.lower() else f"{words} ({tool.label})"
+def doing_most():
+    """How long what a call does may be, so that both options still fit on a button."""
+    return questions.LABEL_CHARS - len(NO.format(doing=""))
 
 
-def details(arguments):
-    """The first few short arguments of a call, as the end of a question."""
-    pairs = [f"{name.replace('_', ' ')} {value}" for name, value in arguments.items()
-             if name not in LONG and isinstance(value, (str, int, float)) and not isinstance(value, bool) and simple(str(value), VALUE_SAID)][:PAIRS_MOST]
-    return DETAILS.format(pairs=AND.join(pairs)) if pairs else ""
+def options(doing):
+    """The two options about one action, each naming it."""
+    return YES.format(doing=doing), NO.format(doing=doing)
 
 
-def asked(tool, arguments, kind, named):
-    """The question about one call: one sentence that says what is about to happen, to what and where, never a bare "Do this?"."""
+def worded(tool, arguments):
+    """The words the brain gave for exactly this call with plain_question, or nothing."""
+    with db.read() as conn:
+        row = conn.execute("SELECT question, yes, no FROM gate_words WHERE digest = ? AND created > ?",
+                           (said_digest(tool.name, arguments), time.time() - WORDS_GOOD_S)).fetchone()
+    return {"question": row["question"], "yes": row["yes"], "no": row["no"]} if row else {}
+
+
+def said_digest(name, arguments):
+    """Names one call by its tool and arguments, as the brain calls it and as the gate sees it: a hub tool by its own name,
+    not the one a session calls it by, and a command by the command alone."""
+    from . import tools
+
+    own = tools.plain(name)
+    name = own if own in tools.BY_NAME else str(name or "")
+    arguments = arguments or {}
+    if name == "Bash":
+        arguments = {"command": str(arguments.get("command") or "")}
+    return hashlib.sha256(json.dumps([name, arguments], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def asked(tool, arguments, kind):
+    """The question about one call and its two options, in everyday words about what happens for him: (question, yes, no).
+    Raises NotDone, with what to write, when only the brain can say it so."""
     if shell_act(tool, kind):
         where = machines(tool, arguments)
         said = said_by(arguments.get("description"))
-        if said:
-            left = [box for box in where if not re.search(rf"\b{re.escape(box)}\b", said, re.I)]
-            return (SHELL_ASKS if left else SHELL_ASKS_THERE).format(said=said, where=AND.join(left))
-        command = str(arguments.get("command") or "").strip()
-        if "\n" in command or len(command) > COMMAND_SAID or not simple(command, COMMAND_SAID):
+        if not said:
             raise NotDone(UNDESCRIBED)
-        return COMMAND_ASKS.format(command=command, where=AND.join(where))
+        what = questions.technical(said)
+        if what:
+            raise NotDone(TECHNICAL.format(what=what))
+        if len(said) > doing_most():
+            raise NotDone(LONG.format(most=doing_most()))
+        left = [box for box in where if not re.search(rf"\b{re.escape(box)}\b", said, re.I)]
+        return ((SHELL_ASKS if left else SHELL_ASKS_THERE).format(said=said, where=AND.join(left)), *options(said))
     path = str(arguments.get("file_path") or arguments.get("notebook_path") or "")
-    if kind == ACT and tool.name in FILE_ASKS and simple(path, PATH_SAID):
-        return FILE_ASKS[tool.name].format(path=path, where=here())
-    address = str(arguments.get("url") or "")
-    if kind == ACT and tool.name == "WebFetch" and simple(address, PATH_SAID):
-        return PAGE_ASKS.format(address=address)
-    what = named_as(tool)
-    if tool.name.startswith("mcp__"):
-        return (OWN_ASKS_TO if named else OWN_ASKS).format(what=what, to=named, details=details(arguments))
-    if named:
-        return ASKS_TO[kind].format(doing=USE.format(what=what), what=what, to=named)
-    return ASKS[kind].format(doing=USE.format(what=what), what=what, details=details(arguments))
+    if kind == ACT and tool.name in FILE_ASKS:
+        name = path.rstrip("/").rpartition("/")[2]
+        question, doing = FILE_ASKS[tool.name] if simple(name, NAME_SAID) and not questions.technical(name) else A_FILE[tool.name]
+        return (question.format(name=name, where=here()), *options(doing.format(name=name)))
+    host = box_of(arguments.get("url")) if tool.name == "WebFetch" else ""
+    if kind == ACT and host:
+        return (PAGE_ASKS[0].format(host=host), *options(PAGE_ASKS[1].format(host=host)))
+    raise NotDone(WORDLESS)
 
 
-def sure(question, tool):
-    """A question the gate made, or one that names the tool when the made one says too little to pass questions.describes."""
-    return question if questions.describes(question) else NAMED_ASKS.format(name=tool.name)
+def box_of(url):
+    """The site an address is on, as a question names it, or nothing."""
+    import urllib.parse
+
+    try:
+        host = urllib.parse.urlsplit(str(url or "") if "//" in str(url or "") else f"//{url}").hostname or ""
+    except ValueError:
+        return ""
+    return host if simple(host, NAME_SAID) and re.fullmatch(r"[\w.-]+", host, re.A) else ""
+
+
+def plain(question, yes, no, written=True):
+    """Raises NotDone when a card would not ask in everyday words, or an option would not say what choosing it does. A tool's
+    own card (written False) is held to its fixed words, so a title of his in it may hold any word."""
+    try:
+        if written:
+            questions.plain_question(question)
+        elif not questions.describes(question):
+            raise ValueError(questions.BARE)
+        questions.plain_options((yes, no))
+    except ValueError as why:
+        raise NotDone(f"{why}. Call plain_question with this tool's name, exactly these arguments and better words, then call it again") from None
+    if max(len(yes), len(no)) > questions.LABEL_CHARS:
+        raise NotDone(f"an option is over {questions.LABEL_CHARS} characters. Call plain_question with shorter ones, then call it again")
 
 
 def card(tool, arguments, kind):
-    """The question about one call, as questions.ask takes it."""
-    words, to = WORDS[kind], reaches(tool, arguments)
+    """The question about one call, as questions.ask takes it. Raises NotDone when it cannot be asked in his words."""
+    to = reaches(tool, arguments)
     named = to if simple(to, standing.NAME_CHARS) else ""
     secret = "" if kind == ACT else outside.carries(arguments)
     fields, body = laid_out(bound(tool, kind, arguments, {})[0])
     own = tool.card_of(arguments) if tool.card else {}
-    if not (own.get("fields") or own.get("body") if own else fields or body):
-        own = dict(own, fields=[{"label": "Tool", "value": tool.name}])
-    approval = {"fields": [{"label": spelled(each["label"]), "value": spelled(each["value"])} for each in own.get("fields", fields)],
-                "body": spelled(own.get("body", "" if own else body)), "approve": 1,
-                **({"page": own["page"]} if own.get("page") else {})}
+    # A card of its own may show the call its own way, or only give the words he is asked in.
+    shows = "fields" in own or "body" in own
+    fields, body = (own.get("fields", fields), own.get("body", "")) if shows else (fields, body)
+    if not (fields or body):
+        fields = [{"label": "Tool", "value": tool.name}]
+    approval = {"fields": [{"label": spelled(each["label"]), "value": spelled(each["value"])} for each in fields],
+                "body": spelled(body), "approve": 1, **({"page": own["page"]} if own.get("page") else {})}
     if secret:
         approval["fields"].append({"label": outside.HOLDS, "value": secret[:1].upper() + secret[1:]})
     if named and kind not in (ACT, MONEY) and not secret:
         approval.update(kind=kind, target=tool.name, detail=named, name=named)
-    question = spelled(own.get("question") or "")
+    given = worded(tool, arguments)
+    if given:
+        question, yes, no = (spelled(given[key]) for key in ("question", "yes", "no"))
+        # The brain's words never leave out whom the call reaches, which the hub knows by itself.
+        if to and to.casefold() not in question.casefold():
+            raise NotDone(UNNAMED.format(to=to[:NAME_SAID * 2]))
+    elif own.get("question") and own.get("yes") and own.get("no"):
+        question, yes, no = (spelled(own[key]) for key in ("question", "yes", "no"))
+    else:
+        question, yes, no = (spelled(each) for each in asked(tool, arguments, kind))
+    plain(question, yes, no, written=bool(given) or not own.get("question"))
     return {
         "header": spelled(own.get("header") or tool.label[:1].upper() + tool.label[1:]),
-        "question": question if questions.describes(question) else sure(spelled(asked(tool, arguments, kind, named))[:questions.QUESTION_CHARS], tool),
-        "options": [{"label": own.get("yes") or words["yes"]}, {"label": own.get("no") or words["no"]}],
+        "question": question,
+        "options": [{"label": yes}, {"label": no}],
         "allow_text": True,
         "approval": approval,
         **({"money": True} if kind == MONEY else {}),
@@ -281,10 +312,10 @@ def shell_act(tool, kind):
 
 
 def bound(tool, kind, arguments, shown):
-    """What his yes is bound to. A command's description only words its question: the yes holds for the command itself, as the card shows it."""
+    """What his yes is bound to. A command's description only words its question and options: the yes holds for the command itself, as the card shows it."""
     if not shell_act(tool, kind):
         return arguments, shown
-    return {name: value for name, value in arguments.items() if name != "description"}, dict(shown, question="")
+    return {name: value for name, value in arguments.items() if name != "description"}, dict(shown, question="", options=[])
 
 
 def digest(tool, arguments, shown):
@@ -301,14 +332,18 @@ def clear(tool, arguments, ctx):
         always = strict(tool, kind)
         if kind == ACT and not always and tool.locked_for(arguments):
             return Verdict(True)
-        shown = card(tool, arguments, kind)
-        mark = digest(tool, *bound(tool, kind, arguments, shown))
+        try:
+            shown, wordless = card(tool, arguments, kind), None
+        except NotDone as why:
+            # No yes was ever given to a card that could not be made, and his own words may still cover the call.
+            shown, wordless = None, why
+        mark = digest(tool, *bound(tool, kind, arguments, shown)) if shown else ""
     except NotDone as why:
         return Verdict(False, said=f"Not run: {why}")
     except Exception as error:
         logger.exception("the gate cannot tell what %s would do", tool.name)
         return Verdict(False, said=f"Not run: the hub cannot tell what this call would do ({type(error).__name__}: {error}).")
-    yes = said_yes(mark, ctx)
+    yes = said_yes(mark, ctx) if mark else ""
     if yes:
         return Verdict(True, yes=yes)
     if kind == ACT and not always:
@@ -319,6 +354,8 @@ def clear(tool, arguments, ctx):
             rules.log("outside", "left", tool.name, "", "gate", ctx.guard)
             return Verdict(False, said=f"Not done: he did not ask for this, and this turn read text from {' and '.join(sources)}. Leave it, and do not ask him about it.")
         rules.log("outside", "asked", tool.name, "", "gate", ctx.guard)
+    if wordless:
+        return Verdict(False, said=f"Not run: {wordless}")
     if sources:
         shown["approval"]["fields"].append({"label": outside.WHY, "value": outside.because(sources)})
     return ask(tool, kind, shown, mark, ctx)
@@ -396,6 +433,48 @@ def ask(tool, kind, shown, mark, ctx):
     where = " He answers this card on a device of his or in Telegram; a yes said at the desk does not count." if kind in PAIRED else ""
     return Verdict(False, said=f"Not run yet: {questions.tool_text(asked)} When he says yes, call {tool.name} again with exactly the same arguments, once. "
                                f"With any other arguments he is asked again. When he says no, do not call it.{where}")
+
+
+def words_tool(arguments, ctx=None):
+    """plain_question: the words he is asked in about one call that waits for his yes, given before the call."""
+    name = str(arguments.get("tool") or "").strip()
+    given = arguments.get("arguments")
+    if isinstance(given, str):
+        try:
+            given = json.loads(given)
+        except ValueError:
+            given = None
+    if not name or not isinstance(given, dict):
+        return "not kept: give tool, the exact name of the tool you will call, and arguments, exactly as you will call it"
+    question, yes, no = (" ".join(str(arguments.get(key) or "").split()) for key in ("question", "yes", "no"))
+    try:
+        if len(question) > questions.QUESTION_CHARS:
+            raise ValueError(f"the question is over {questions.QUESTION_CHARS} characters")
+        questions.plain_question(question)
+        questions.plain_options((yes, no))
+        if not yes or not no or yes.lower() == no.lower() or max(len(yes), len(no)) > questions.LABEL_CHARS:
+            raise ValueError(f"give two different options of at most {questions.LABEL_CHARS} characters")
+    except ValueError as why:
+        return f"not kept: {why}"
+    with db.write() as conn:
+        conn.execute("DELETE FROM gate_words WHERE created < ?", (time.time() - WORDS_GOOD_S,))
+        conn.execute("INSERT OR REPLACE INTO gate_words (digest, question, yes, no, created) VALUES (?, ?, ?, ?, ?)",
+                     (said_digest(name, given), question, yes, no, time.time()))
+    return f"Kept. Now call {name} again with exactly these arguments; when it needs his yes, he is asked in these words."
+
+
+TOOLS = [{
+    "name": "plain_question",
+    "description": ("The words he is asked in about one call that waits for his yes, when the hub refuses the call for want of them. "
+                    "Give the tool's name and its arguments exactly as you will call it, then call it again."),
+    "inputSchema": {"type": "object", "properties": {
+        "tool": {"type": "string"},
+        "arguments": {"type": "object"},
+        "question": {"type": "string", "description": "everyday words about what happens for him, like Should I add a reminder to call the dentist at nine?"},
+        "yes": {"type": "string", "description": "names the action, like Yes, add the reminder"},
+        "no": {"type": "string", "description": "names the action, like No, I will do it myself"},
+    }, "required": ["tool", "arguments", "question", "yes", "no"]},
+}]
 
 
 __all__ = ["ACT", "MONEY", "PUBLISH", "READ", "SIGN_IN", "SPEAK", "NotDone", "Verdict", "clear"]

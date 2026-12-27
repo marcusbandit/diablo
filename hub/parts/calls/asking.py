@@ -111,8 +111,8 @@ def card(arguments, minutes=None):
     return {
         "header": "Phone call",
         "question": f"Shall I call {asked.who}?",
-        "yes": "Call",
-        "no": "Don't call",
+        "yes": "Yes, make the call",
+        "no": "No, don't call",
         "fields": [{"label": "Who", "value": asked.who}, {"label": "Number", "value": asked.phone.shown}, {"label": "Why", "value": asked.why},
                    {"label": "Language", "value": LANGUAGES[asked.language]}, {"label": "At most", "value": f"{asked.minutes} minutes"},
                    {"label": HIGHEST, "value": money(most)}],

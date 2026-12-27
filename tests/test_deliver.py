@@ -93,7 +93,7 @@ class TestDeliver(Case):
         self.assertEqual(copies.mode(), "replies")
 
     def test_a_question_rides_on_the_message_and_reaches_telegram_only_in_all(self):
-        q = questions.ask("main", {"question": "Shall I ship the lamp fix?", "options": ["Yes", "No"]})
+        q = questions.ask("main", {"question": "Shall I ship the lamp fix?", "options": ["Yes, ship it", "No, hold the fix back"]})
         block = questions.public(q)
         asyncio.run(deliver.deliver("A thread needs you.", "t3", objects=[block]))
         self.asks.assert_not_called()
@@ -223,7 +223,7 @@ class TestMailApprovals(Case):
         )
 
     def ask(self, approval_id):
-        offer = mailbox.choice(approval_id, ("Approve", "approve"), ("Deny", "deny"))
+        offer = mailbox.choice(approval_id, ("Yes, do what they ask", "approve"), ("No, turn down their request", "deny"))
         self.assertTrue(asyncio.run(mailbox.notify("<b>Robin asks</b>: Book the meeting room", offer)))
         return self.last()["meta"]["objects"][0]
 
@@ -239,7 +239,7 @@ class TestMailApprovals(Case):
         approval_id = self.approval()
         block = self.ask(approval_id)
         self.assertEqual(block["kind"], "question")
-        self.assertEqual([o["label"] for o in block["options"]], ["Approve", "Deny"])
+        self.assertEqual([o["label"] for o in block["options"]], ["Yes, do what they ask", "No, turn down their request"])
         self.assertFalse(block["allow_text"])
         self.assertEqual(self.last()["text"], "**Robin asks**: Book the meeting room")
         self.card.assert_not_called()
@@ -250,7 +250,7 @@ class TestMailApprovals(Case):
         self.assertEqual(body["answered"], block["id"])
         self.assertEqual(mailbox.deciding(approval_id), "approve")
         self.assertEqual(questions.get(block["id"])["state"], "answered")
-        self.assertEqual(db.get_message(body["user_id"])["text"], "Approve")
+        self.assertEqual(db.get_message(body["user_id"])["text"], "Yes, do what they ask")
         with mock.patch.object(mailbox, "start_task") as start:
             asyncio.run(mailbox.drain_decisions())
         start.assert_called_once_with(approval_id)
@@ -295,7 +295,7 @@ class TestMailApprovals(Case):
         approval_id = self.approval()
         self.ask(approval_id)
         self.card.assert_awaited_once()
-        self.assertEqual(self.card.call_args.args[1], [[("Approve", f"mail:approve:{approval_id}"), ("Deny", f"mail:deny:{approval_id}")]])
+        self.assertEqual(self.card.call_args.args[1], [[("Yes, do what they ask", f"mail:approve:{approval_id}"), ("No, turn down their request", f"mail:deny:{approval_id}")]])
 
     def test_a_decision_made_elsewhere_closes_the_card(self):
         approval_id = self.approval()
@@ -305,7 +305,7 @@ class TestMailApprovals(Case):
         self.assertEqual(questions.get(block["id"])["state"], "cancelled")
 
     def test_an_approval_card_never_replaces_his_question(self):
-        mine = questions.ask("main", {"question": "Shall I ship the lamp fix?", "options": ["Yes", "No"]})
+        mine = questions.ask("main", {"question": "Shall I ship the lamp fix?", "options": ["Yes, ship it", "No, hold the fix back"]})
         self.ask(self.approval())
         self.assertEqual(questions.get(mine["id"])["state"], "pending")
 

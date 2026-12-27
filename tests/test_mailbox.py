@@ -1002,9 +1002,9 @@ class TestApprovals(MailCase):
         self.baseline()
         row = self.request(2)
         self.assertEqual((row["task_kind"], row["status"]), ("share-file", "pending"))
-        self.assertEqual(self.pings[0][1], mailbox.choice(row["id"], ("Approve", "approve"), ("Deny", "deny")))
+        self.assertEqual(self.pings[0][1], mailbox.choice(row["id"], ("Yes, do what they ask", "approve"), ("No, turn down their request", "deny")))
         self.assertEqual(mailbox.buttons(self.pings[0][1]),
-                         [[("Approve", f"mail:approve:{row['id']}"), ("Deny", f"mail:deny:{row['id']}")]])
+                         [[("Yes, do what they ask", f"mail:approve:{row['id']}"), ("No, turn down their request", f"mail:deny:{row['id']}")]])
         self.assertIn("passed your request on to Alex", self.inbox.sent[0][1])
 
     def test_an_approved_task_runs_and_its_answer_is_mailed_back(self):
@@ -1079,7 +1079,7 @@ class TestApprovals(MailCase):
                 self.settle()
             offer = self.pings[-1]
             self.assertIn("3 times", offer[0])
-            self.assertEqual(offer[1].options[0], ("Always", "always"))
+            self.assertEqual(offer[1].options[0], ("Yes, always approve these requests", "always"))
             self.go(mailbox.decide(row["id"], "always"))
             before = len(self.pings)
             self.request(5, "[Agent] kit 5")
@@ -1134,7 +1134,7 @@ class TestStanding(MailCase):
         self.assertEqual((approval["kind"], approval["target"], approval["detail"]), ("mail.reply", PEER, "limit"))
         self.assertEqual(approval["fields"][1], {"label": "Subject", "value": "Re: [Agent] q5"})
         self.assertIn("Answer 5.", approval["body"])
-        self.assertEqual(mailbox.buttons(self.pings[-1][1], always=True)[0][-1], ("Always", f"mail:approve-always:{held['id']}"))
+        self.assertEqual(mailbox.buttons(self.pings[-1][1], always=True)[0][-1], ("Yes, and always allow it", f"mail:approve-always:{held['id']}"))
         self.assertEqual(self.go(mailbox.decide(held["id"], "approve-always")), "Sent.")
         self.assertEqual(len(self.inbox.sent), 4)
         self.assertIsNotNone(standing.match("mail.reply", PEER, "limit"))
@@ -1227,7 +1227,7 @@ class TestPanel(MailCase):
         self.assertEqual([b["kind"] for b in blocks][:2], ["asks", "stats"])
         self.assertNotIn("actions", [b["kind"] for b in blocks])
         item = blocks[0]["items"][0]
-        self.assertEqual([a["label"] for a in item["actions"]], ["Allow", "Deny"])
+        self.assertEqual([a["label"] for a in item["actions"]], ["Yes, do what they ask", "No, turn down their request"])
         self.assertEqual(item["actions"][0]["act"], {"module": "mail", "action": "approve", "args": {"id": 1}})
         shown = repr(blocks[:1])
         self.assertNotIn("#1", shown)
@@ -1264,7 +1264,7 @@ class TestPanel(MailCase):
         items = mail.panel({"id": "mail"})[0]["items"]
         self.assertEqual(len(items), 7)
         held = next(i for i in items if i["title"] == "Reply 0")
-        self.assertEqual([a["label"] for a in held["actions"]], ["Deny"])
+        self.assertEqual([a["label"] for a in held["actions"]], ["Do not send"])
 
     def test_ordinary_mail_is_listed_under_recent(self):
         self.baseline()
@@ -1343,7 +1343,7 @@ class TestPeerPanel(MailCase):
         self.assertEqual(asks["kind"], "asks")
         item = asks["items"][0]
         self.assertEqual((item["title"], item["from"], item["status"]), ("Send the design kit again", "Robin", "asks"))
-        self.assertEqual([a["label"] for a in item["actions"]], ["Allow", "Deny"])
+        self.assertEqual([a["label"] for a in item["actions"]], ["Yes, do what they ask", "No, turn down their request"])
         self.assertEqual(item["actions"][0]["act"], {"module": "jorbis", "action": "approve", "args": {"id": row["id"]}})
         self.assertTrue(item["actions"][0]["primary"])
         thread = blocks[1]

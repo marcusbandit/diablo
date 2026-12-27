@@ -125,7 +125,7 @@ class TestLine(Case):
 
     def test_a_card_shows_its_text_as_it_is(self):
         body = "Hi *Alex*, see [the plan](https://example.com/x)\n<!channel> ~now~"
-        q = questions.ask("main", {"header": "Shall I send the mail to Alex?", "question": "Shall I send this mail to Alex?", "options": ["Send it", "No"],
+        q = questions.ask("main", {"header": "Shall I send the mail to Alex?", "question": "Shall I send this mail to Alex?", "options": ["Send it", "No, don't send it"],
                                    "approval": {"fields": [{"label": "To", "value": "_alex_@example.com"}], "body": body, "approve": 1}})
         drawn = line.blocks(q)
         self.assertEqual([block["type"] for block in drawn], ["rich_text", "actions"])
@@ -150,7 +150,7 @@ class TestLine(Case):
         self.assertEqual((changed["ts"], len(changed["blocks"])), (questions.get(q["id"])["slack"]["message"], 1))
 
     def test_a_purchase_cannot_be_said_yes_to(self):
-        q = questions.ask("main", {**PICK, "options": ["Buy it", "No"], "money": True})
+        q = questions.ask("main", {**PICK, "options": ["Buy it", "No, don't buy it"], "money": True})
 
         async def then():
             await self.slack.says("interactive", {"type": "block_actions", "user": {"id": fake.HIM}, "channel": {"id": fake.DM}, "actions": [{"value": f"q:{q['id']}:0"}]})

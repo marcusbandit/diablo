@@ -24,7 +24,7 @@ T0 = time.time() - 3600
 DESK = {"client": "ears"}
 VENUE = {"question": "Where should the team demo happen?", "header": "Venue", "options": ["Hall A", "Online"], "recommended": 1}
 LUNCH = {"question": "Which colour suits the new logo?", "header": "Logo", "options": ["Teal", "Amber"], "recommended": 2}
-CARD_ASK = {"question": "Keep the old parser beside the new one?", "options": ["Keep it", "Drop it"], "recommended": 1}
+CARD_ASK = {"question": "Keep the old parser beside the new one?", "options": ["Keep it beside the new one", "Drop it"], "recommended": 1}
 
 
 class Base(unittest.TestCase):
@@ -96,7 +96,7 @@ class Base(unittest.TestCase):
     def thread(self, thread_id="mcp:a", title="Timer app", state="held", ask=None):
         t3store.add_watch(thread_id, "box-a", title, "main")
         t3store.set_watch(thread_id, state)
-        ask = ask or {"id": "finish-1", "question": t3settle.WORDS["failed"].format(title=title), "options": ["Resume it", "Let it go"]}
+        ask = ask or {"id": "finish-1", "question": t3settle.WORDS["failed"].format(title=title), "options": ["Resume it", questions.LET_GO]}
         return tasks.save(thread_id, {"title": title, "state": "waiting", "ask": ask, "source": f"t3:{thread_id}", "machine": "box-a"})
 
     def answer(self, label):
@@ -137,7 +137,7 @@ class AskingCase(Base):
         self.assertEqual(db.get_task("task-1")["state"], "done")
 
     def test_a_thread_question_is_read_with_its_options_and_answered_in_t3(self):
-        self.thread(state="asking", ask={"id": "req-1", "question": "Shall I ship the lamp fix?", "options": ["Now", "Later"]})
+        self.thread(state="asking", ask={"id": "req-1", "question": "Shall I ship the lamp fix?", "options": ["Ship it now", "Ship it later"]})
         sent = []
 
         def call_tool(env, name, args, timeout=0):
@@ -145,13 +145,13 @@ class AskingCase(Base):
                 return {"requestIds": ["req-1"]}
             if args["action"] == "respond":
                 sent.append(args["answers"])
-            return {"questions": [{"id": "q", "question": "Shall I ship the lamp fix?", "options": [{"label": "Now"}, {"label": "Later"}]}]}
+            return {"questions": [{"id": "q", "question": "Shall I ship the lamp fix?", "options": [{"label": "Ship it now"}, {"label": "Ship it later"}]}]}
 
         with mock.patch("hub.parts.t3.t3link.call_tool", side_effect=call_tool):
             said = self.run_for(120)
-            self.assertEqual(said, ["Timer app in T3 asks: Shall I ship the lamp fix? Option one, Now. Option two, Later. Which shall it be?"])
-            self.assertIn("Now", self.answer("Now"))
-            self.assertEqual(sent, [{"q": "Now"}])
+            self.assertEqual(said, ["Timer app in T3 asks: Shall I ship the lamp fix? Option one, Ship it now. Option two, Ship it later. Which shall it be?"])
+            self.assertIn("Ship it now", self.answer("Ship it now"))
+            self.assertEqual(sent, [{"q": "Ship it now"}])
             self.assertEqual(self.run_for(3600), [])
 
     def test_an_approval_is_named_but_never_given_by_voice(self):
@@ -173,7 +173,7 @@ class AskingCase(Base):
         self.assertEqual(len(self.run_for(checkins.RETRY_S + 30)), 1)
 
     def test_a_question_that_cannot_be_read_never_holds_up_the_next(self):
-        self.thread("mcp:a", "Timer app", "asking", {"id": "req-1", "question": "Shall I ship the lamp fix?", "options": ["Now", "Later"]})
+        self.thread("mcp:a", "Timer app", "asking", {"id": "req-1", "question": "Shall I ship the lamp fix?", "options": ["Ship it now", "Ship it later"]})
         self.now += 5
         self.thread("mcp:b", "Garden lights")
         with mock.patch("hub.parts.t3.t3link.call_tool", side_effect=OSError("off")):
@@ -235,7 +235,7 @@ class HeldBackCase(Base):
         self.assertEqual(len(self.run_for(45)), 1)
 
     def test_an_open_offer_goes_first(self):
-        offer = questions.ask(deskcards.CONV, {"question": "Shall I put some music on?", "options": ["Yes", "No"]}, ttl_s=600,
+        offer = questions.ask(deskcards.CONV, {"question": "Shall I put some music on?", "options": ["Yes, play some music", "No, keep it quiet"]}, ttl_s=600,
                               action={"kind": deskcards.KIND, "goal": "music"})
         self.card()
         self.assertEqual(self.run_for(300), [])
@@ -318,7 +318,7 @@ class AwayCase(Base):
 
     def test_the_second_thing_is_not_asked_of_an_empty_room(self):
         self.unanswered()
-        self.card("task-2", "Garden lights", {"question": "Order the long cable?", "options": ["Yes", "No"]})
+        self.card("task-2", "Garden lights", {"question": "Order the long cable?", "options": ["Yes, order the cable", "No, skip the cable"]})
         self.assertEqual(self.run_for(3600), [])
         self.present = True
         self.assertEqual(len(self.run_for(90)), 1)
@@ -376,7 +376,7 @@ class NoNaggingCase(Base):
 
 
     def test_a_time_may_be_the_answer_itself(self):
-        self.ask({"question": "When should I restart the server?", "options": ["Now", "Tonight"]}, persona=personas.MILIM)
+        self.ask({"question": "When should I restart the server?", "options": ["Restart it now", "Restart it tonight"]}, persona=personas.MILIM)
         self.run_for(90)
         for text in ("In an hour.", "Later tonight", "Later today"):
             self.assertIsNone(waiting.put_off(text, self.now), text)
@@ -416,7 +416,7 @@ class QueueCase(Base):
         second = self.run_for(60)
         self.assertEqual(len(second), 1)
         self.assertIn("Parser rewrite", second[0])
-        self.answer("Keep it")
+        self.answer("Keep it beside the new one")
         third = self.run_for(60)
         self.assertEqual(len(third), 1)
         self.assertIn("Timer app", third[0])
@@ -444,7 +444,7 @@ class QueueCase(Base):
         self.assertEqual([q["id"] for q in questions.unanswered()], [second["id"]])
 
     def test_another_number_name_or_choice_is_another_question(self):
-        yes = {"header": "Merge", "options": ["Merge", "Wait"]}
+        yes = {"header": "Merge", "options": ["Merge it", "Wait for a review"]}
         cases = ((dict(yes, question="Merge pull request 12 into main?"), dict(yes, question="Merge pull request 14 into main?")),
                  (dict(yes, question="Send the monthly invoice mail to Alex today?"),
                   dict(yes, question="Send the monthly invoice mail to Robin today?")),
@@ -486,7 +486,7 @@ class CountCase(Base):
         self.ask()
         self.card()
         self.thread()
-        questions.ask("reminder-1", {"question": "Water the plants", "options": ["Done", "Snooze"]}, action={"kind": "reminder"})
+        questions.ask("reminder-1", {"question": "Water the plants", "options": ["I watered them", "Snooze the reminder"]}, action={"kind": "reminder"})
         questions.ask("web-1", dict(LUNCH))
         self.assertEqual(sorted(n["kind"] for n in needs.listed()), ["question", "question", "task", "task"])
         self.assertEqual(len(waiting.items()), 3, "a reminder says itself, so it is not asked again from here")
@@ -520,9 +520,9 @@ class NeedsCase(Base):
         return [need["id"] for need in needs.listed()]
 
     def test_news_is_never_counted(self):
-        questions.ask("offers-1", {"question": "Shall I put some music on?", "options": ["Yes", "No"]},
+        questions.ask("offers-1", {"question": "Shall I put some music on?", "options": ["Yes, play some music", "No, keep it quiet"]},
                       action={"kind": "proactive", "goal": "music"})
-        questions.ask("offers-2", {"question": "Did you water the fern?", "options": ["Yes", "Not yet"]},
+        questions.ask("offers-2", {"question": "Did you water the fern?", "options": ["Yes, I watered it", "No, I haven't watered it"]},
                       action={"kind": "proactive", "checkin": "creatine"})
         tasks.save("task-done", {"title": "Index rebuilt", "state": "done", "step": "All files"})
         tasks.save("task-run", {"title": "Hub restarted", "state": "running"})
@@ -530,7 +530,7 @@ class NeedsCase(Base):
         self.assertTrue(tasks.spoken_listing().startswith("nothing waiting on Alex"))
 
     def test_each_open_decision_is_counted_and_carries_its_question(self):
-        made = [questions.ask(f"{kind}-1", {"question": f"Decide the {kind}?", "options": ["Yes", "No"]},
+        made = [questions.ask(f"{kind}-1", {"question": f"Decide the {kind.replace('_', ' ')}?", "options": ["Yes, send it", "No, throw it away"]},
                               action={"kind": kind}) for kind in ("reminder", "mail", "pair_ask")]
         self.assertEqual(sorted(self.ids()), sorted(question["id"] for question in made))
         for need in needs.listed():
@@ -567,7 +567,7 @@ class NeedsCase(Base):
         self.assertNotIn("paused", listing)
 
     def test_only_a_let_go_the_hub_offers_itself_clears_a_card(self):
-        self.card(ask={"question": "Retry the upload?", "options": ["Retry", "Let it go"]})
+        self.card(ask={"question": "Retry the upload?", "options": ["Retry the upload", questions.LET_GO]})
         self.assertNotIn("dismiss", tasks.public(db.get_task("task-1"))["ask"]["options"][1])
         self.run_for(90)
         self.assertEqual(questions.quiet_options(questions.get(self.drawn[-1])), [])
@@ -577,7 +577,7 @@ class NeedsCase(Base):
     def test_the_list_is_the_same_after_a_restart(self):
         self.ask()
         self.card()
-        questions.ask("reminder-1", {"question": "Water the plants", "options": ["Done", "Snooze"]}, action={"kind": "reminder"})
+        questions.ask("reminder-1", {"question": "Water the plants", "options": ["I watered them", "Snooze the reminder"]}, action={"kind": "reminder"})
         before = needs.listed()
         db.init(str(Path(self.tmp.name) / "diablo.db"))
         self.assertEqual(needs.listed(), before)
@@ -585,7 +585,7 @@ class NeedsCase(Base):
     def test_list_tasks_names_what_the_count_counts(self):
         self.ask()
         self.card()
-        questions.ask("reminder-1", {"question": "Water the plants", "options": ["Done", "Snooze"]}, action={"kind": "reminder"})
+        questions.ask("reminder-1", {"question": "Water the plants", "options": ["I watered them", "Snooze the reminder"]}, action={"kind": "reminder"})
         listing = tasks.spoken_listing()
         self.assertTrue(listing.startswith(f"{len(needs.listed())} waiting on Alex"), listing)
         for words in ("Where should the team demo happen?", "Water the plants", "Parser rewrite"):
@@ -631,7 +631,7 @@ class ServerCase(Base):
         self.assertEqual(db.get_task("task-1")["state"], "waiting")
 
     def test_a_thread_that_asks_stays_until_t3_answers_it(self):
-        self.thread(state="asking", ask={"id": "req-1", "question": "Shall I ship the lamp fix?", "options": ["Now", "Later"]})
+        self.thread(state="asking", ask={"id": "req-1", "question": "Shall I ship the lamp fix?", "options": ["Ship it now", "Ship it later"]})
         reply = self.client.post("/v1/tasks/mcp:a/dismiss", headers=HEADERS)
         self.assertEqual(reply.status_code, 409)
         self.assertEqual([need["id"] for need in needs.listed()], ["mcp:a"])
@@ -717,11 +717,11 @@ class ServerCase(Base):
         self.assertEqual(questions.get(self.drawn[-1])["state"], "pending")
 
     def test_the_question_asked_last_takes_the_yes(self):
-        self.ask(dict(VENUE, options=["Yes", "No"]))
+        self.ask(dict(VENUE, options=["Yes, in Hall A", "No, online"]))
         self.now += 30
-        self.card(ask={"question": "Order the long cable?", "options": ["Yes", "No"]})
+        self.card(ask={"question": "Order the long cable?", "options": ["Yes, order the cable", "No, skip the cable"]})
         self.run_for(90)
-        self.answer("Yes")
+        self.answer("Yes, in Hall A")
         self.run_for(60)
         self.assertEqual(answering.open_in("main")[0]["about"]["task"], "task-1")
 

@@ -19,13 +19,14 @@ LOOKS = (
     "ssh -o ConnectTimeout=5 deskbox 'journalctl --user -u lamp -n 20 --no-pager'", 'ping -c1 deskbox', "rg -n 'tea$' src | sort -t: -k2,2n", "sed -n -e 1,5p -e '$p' app.py",
     'docker logs --tail 20 lamp', 'systemctl --user show lamp -p ActiveState', 'xxd -l 16 a.bin', 'wget -q -O - https://example.com', 'TZ=UTC date',
     "gh search issues 'lamp flicker' --repo example/lamp", 'WAYLAND_DISPLAY=wayland-1 hyprctl clients', 'ls src/*.py', 'sed -n 1,5p src/*.py', 'cat "$HOME/notes.txt"', "# what is there\nls",
-    '/usr/bin/uptime',
+    '/usr/bin/uptime', 'export WAYLAND_DISPLAY=wayland-1; hyprctl clients',
+    'export XDG_RUNTIME_DIR=/run/user/$(id -u); hyprctl clients -j',
 )
 # These look too, in a way that takes a whole shell to be sure of.
 WEIGHED = (
     'cat x; exit $?', "printf '%.2f' 3.14", '[ -t 1 ] && ls', 'for f in a b; do [ -f $f ] || continue; cat $f; done', 'for f in *.md; do head -1 $f; done',
-    'export WAYLAND_DISPLAY=wayland-1; hyprctl clients', 'while read -r name; do cat $name; done < /srv/list.txt', 'x=notes.txt; grep tea $x', "ssh deskbox sh <<'EOF'\nls ~/Projects\nfree -h\nEOF",
-    'export XDG_RUNTIME_DIR=/run/user/$(id -u); hyprctl clients -j', 'builtin cd /srv/lamp && git status', 'for each in a b; do echo "$each"; done', 'echo "$(date +%H)"', 'echo ${#x} ${x%.md}',
+    'while read -r name; do cat $name; done < /srv/list.txt', 'x=notes.txt; grep tea $x', "ssh deskbox sh <<'EOF'\nls ~/Projects\nfree -h\nEOF",
+    'builtin cd /srv/lamp && git status', 'for each in a b; do echo "$each"; done', 'echo "$(date +%H)"', 'echo ${#x} ${x%.md}',
     '[ -f notes.txt ] && echo yes',
 )
 CHANGES = (

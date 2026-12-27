@@ -118,7 +118,7 @@ class TestHisYes(Case):
 
     def test_the_brain_cannot_say_a_card_shows_everything(self):
         body = "Restart the lamp service." + "\n" * 2900 + "sudo rm -rf /srv/photos"
-        card = questions.clean({"question": "Restart the lamp service?", "options": ["Yes", "No"], "approval": {"body": body, "exact": True, "approve": 1}})["approval"]
+        card = questions.clean({"question": "Restart the lamp service?", "options": ["Yes, restart it", "No, leave it running"], "approval": {"body": body, "exact": True, "approve": 1}})["approval"]
         self.assertIn("sudo rm -rf /srv/photos", card["body"])
         self.assertIn("whole", card)
 

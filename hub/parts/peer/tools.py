@@ -13,7 +13,7 @@ def shown(arguments):
     """The mail as it goes out, for his card."""
     from ..mail import mailbox
 
-    return {"question": f"Send this to {address(arguments)}?", "body": str(arguments.get("text") or "").strip(),
+    return {"question": f"Send this to {address(arguments)}?", "yes": "Yes, send the mail", "no": "No, don't send it", "body": str(arguments.get("text") or "").strip(),
             "fields": [{"label": "To", "value": address(arguments)}, {"label": "Subject", "value": mailbox.tagged(arguments.get("subject"))}]}
 
 

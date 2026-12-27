@@ -51,6 +51,7 @@ TOOLS = (
     Tool(name="hub_look", does=READ, looks=True, run=".looking:tool", brings=looked_up, label="the hub's records", private=True, locked=False, loaded=0, busy="looking it up", order=830),
     Tool(name="ask_user", does=READ, run=".questions:ask_tool", label="ask user", private=False, locked=True, loaded=6, busy="asking you", order=840),
     Tool(name="cancel_question", does=READ, run=".questions:ask_tool", label="cancel question", private=False, locked=True, loaded=0, order=850),
+    Tool(name="plain_question", does=READ, run=".gate:words_tool", label="the words he is asked in", private=False, locked=True, loaded=0, order=860),
     Tool(name="guests", does=ACT, run=".character:guests_tool", label="guests", private=False, locked=True, loaded=14, order=900),
     Tool(name="streamer_mode", does=ACT, run=".streamer:mode_tool", label="streamer mode", private=False, locked=True, loaded=0, order=910),
     Tool(name="notify", does=READ, run=".mcp_server:notify_tool", label="your app", private=False, locked=False, loaded=0, busy="messaging you",

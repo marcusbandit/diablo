@@ -27,7 +27,7 @@ import threading
 import time
 from pathlib import Path
 
-from ... import deskbox, needs, origin as origins, parts, personas, snooze
+from ... import deskbox, needs, origin as origins, parts, personas, questions, snooze
 from . import choices, interview, t3ask
 from .deskcards import CONV, KIND, PICK_WORDS, pick_choice, plain, reply_choice as yes_or_no, short
 
@@ -58,6 +58,8 @@ BACKEND = "waiting"
 LINES = {
     "t3_asks": "{title} in T3 asks: {question}",
     "t3_title": "{title} in T3",
+    "untitled": "A task",
+    "no_step": "no word on what it needs",
     "t3_approval": "{title} in T3 needs your approval, which can only be given there. Will you look, or shall I ask later?",
     "t3_multi": "{title} in T3 asks for more than one choice and must be answered there. Will you look, or shall I ask later?",
     "t3_many": "{title} in T3 has too many options to read aloud and must be answered there. Will you look, or shall I ask later?",
@@ -70,7 +72,7 @@ LINES = {
     "look": "Very well, I will leave it for you in T3.",
     "step_answered": "You answered: {label}",
 }
-LABELS = {"look": "I will look", "later": "Ask me later", "more": "Tell me more", "let_go": "Let it go"}
+LABELS = {"look": "I will look in T3", "later": "Ask me again later", "more": "Tell me more about it", "let_go": questions.LET_GO}
 
 LEAD = r"(?:(?:no|nope|ok|okay|maybe|please|sir|just|well|thanks|thank you) )*"
 TAIL = r"(?: (?:please|thanks|thank you|sir|for now|then))*"
@@ -241,7 +243,7 @@ def card_answered(item, question, record, now):
         return
     record["settled"] = True
     record["quiet_until"] = now + PASSED_S
-    if label == LABELS["let_go"] or (not labels and needs.is_let_go(label)):
+    if questions.lets_go(label) or (not labels and needs.is_let_go(label)):
         tasks.save(item["id"], {"state": "done", "step": tasks.LET_GO}, now)
     else:
         tasks.save(item["id"], {"state": "working", "step": LINES["step_answered"].format(label=label)}, now)
@@ -376,6 +378,17 @@ def holds(item, ctx, now):
     return out
 
 
+def askable(question):
+    """Whether a question written elsewhere can be put to him as it is: in everyday words, not a command or a tool call."""
+    from ... import questions
+
+    try:
+        questions.plain_question(question)
+    except ValueError:
+        return False
+    return True
+
+
 def prepare(item, now):
     """(line, question) to ask an item with, or None when it was settled meanwhile. A line about T3 or a card
     gets a question of its own, which says no more than the item and goes when the item does."""
@@ -384,18 +397,21 @@ def prepare(item, now):
     if item["kind"] == "question":
         return questions.spoken_text(item["question"]), item["question"]
     title, card = short(item["title"] or "A task", 60), item["card"]
+    if questions.technical(title):
+        title = LINES["untitled"]
     ask = card.get("ask") or {}
     if item["kind"] == "card":
         about = {"task": item["id"], "title": item["title"]}
         labels = ask.get("options") or []
         line = ""
-        if ask and questions.fits([o["label"] for o in labels]):
+        if ask and questions.fits([o["label"] for o in labels]) and askable(questions.framed(ask["question"], title)):
             body = {"question": questions.framed(ask["question"], title), "header": ask.get("header") or "Waiting", "options": labels,
                     "recommended": next((i + 1 for i, o in enumerate(labels) if o.get("recommended")), None), "multi": ask.get("multi")}
         else:
-            step = str(ask.get("question") or card.get("step") or "").rstrip(" .") or "no word on what it needs"
+            step = str(ask.get("question") or card.get("step") or "").rstrip(" .")
+            step = step if step and not questions.technical(step) else LINES["no_step"]
             line = LINES["card_bare"].format(title=title, step=step)
-            if ask:
+            if ask and askable(ask["question"]):
                 line = LINES["card"].format(title=title, question=ask["question"])
             body = {"question": line, "header": "Waiting", "options": [{"label": LABELS["more"]}, {"label": LABELS["let_go"]}]}
             about["let_go"] = True
@@ -404,15 +420,16 @@ def prepare(item, now):
             line = LINES["card"].format(title=title, question=questions.spoken_text(question)) if body["question"] == ask["question"] else questions.spoken_text(question)
         return line, question
     base = {"kind": KIND, "env": card.get("machine") or "", "thread_id": item["id"], "title": title}
-    if item["kind"] == "held":
+    held = questions.framed(ask.get("question"), LINES["t3_title"].format(title=title)) if item["kind"] == "held" else ""
+    if held and questions.fits([o.get("label") or "" for o in ask.get("options") or []]) and askable(held):
         question = questions.ask(CONV, {"question": questions.framed(ask["question"], LINES["t3_title"].format(title=title)), "header": "T3", "allow_text": False,
                                         "options": [{"label": o["label"]} for o in ask["options"]]},
                                  now=now, ttl_s=CARD_TTL_S, action=dict(base, checkin="t3_held"), origin="checkin")
         return question["question"], question
-    request_id, found = t3ask.read_request(base["env"], item["id"])
+    request_id, found = t3ask.read_request(base["env"], item["id"]) if not held else (None, "unread")
     if request_id is None and found == "gone":
         return None
-    if request_id is not None and not all(questions.fits(q["labels"]) for q in found):
+    if request_id is not None and not all(questions.fits(q["labels"]) and askable(questions.framed(q["question"], title)) for q in found):
         request_id, found = None, "many" if any(len(q["labels"]) > questions.OPTIONS_MAX for q in found) else "unread"
     if request_id is not None:
         line, block = t3ask.pick_block(dict(base, request_id=request_id, questions=found, answers={}, desk=True), 0, now=now)
@@ -497,11 +514,11 @@ def reply_choice(question, text):
             return 1
         return 0 if LOOK_WORDS.intersection(said) and not NO_RE.search(" ".join(said)) else None
     if needs.is_let_go(text):
-        return labels.index(LABELS["let_go"]) if LABELS["let_go"] in labels else None
+        return next((index for index, label in enumerate(labels) if questions.lets_go(label)), None)
     if NO_RE.search(" ".join(said)):
         return None
     picked = pick_choice(text, labels)
-    if picked is None and LABELS["let_go"].lower() not in str(question.get("question") or "").lower():
+    if picked is None and "let it go" not in str(question.get("question") or "").lower():
         picked = 0 if yes_or_no(text) == 0 else None
     return picked
 

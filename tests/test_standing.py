@@ -19,7 +19,7 @@ HEADERS = {"X-Diablo-Token": TOKEN}
 MERGE = {
     "question": "Merge #12 into main?",
     "header": "Merge",
-    "options": [{"label": "Merge it", "description": "Squash and merge now"}, {"label": "Not yet"}],
+    "options": [{"label": "Merge it", "description": "Squash and merge now"}, {"label": "Leave it open"}],
     "recommended": 1,
     "approval": {
         "kind": "merge_pr",
@@ -262,7 +262,7 @@ class TestServer(ServerCase):
 
 class TestActionCards(StoreCase):
     def test_always_on_an_action_card_keeps_the_rule_and_runs_the_yes(self):
-        block = deliver.choice("mail-approval-7", "Mail", "Agent asks: send the kit", ["Approve", "Deny"],
+        block = deliver.choice("mail-approval-7", "Mail", "Agent asks: send the kit", ["Yes, let it share the file", "No, don't let it share"],
                                {"kind": "mail", "id": 7, "decisions": ["approve", "deny"]},
                                approval={"kind": "mail.task", "target": "agent@example.com", "detail": "share-file",
                                          "name": "Agent", "approve": 1, "fields": [{"label": "Task", "value": "Send the kit"}]})
@@ -277,7 +277,7 @@ class TestActionCards(StoreCase):
 
     def test_an_action_card_is_always_asked_even_when_a_rule_covers_it(self):
         standing.add("mail.task", "agent@example.com", "share-file")
-        block = deliver.choice("mail-approval-8", "Mail", "Agent asks to share a file", ["Approve", "Deny"],
+        block = deliver.choice("mail-approval-8", "Mail", "Agent asks to share a file", ["Yes, let it share the file", "No, don't let it share"],
                                {"kind": "mail", "id": 8, "decisions": ["approve", "deny"]},
                                approval={"kind": "mail.task", "target": "agent@example.com", "detail": "share-file"})
         self.assertEqual(block["state"], "pending")

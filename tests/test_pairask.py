@@ -77,7 +77,7 @@ class TestAsk(PairAskCase):
         question = self.question()
         self.assertEqual(question["header"], "Pair a watch")
         self.assertEqual(question["question"], f"Pair the Pixel Watch showing {out['match']}?")
-        self.assertEqual([o["label"] for o in question["options"]], ["Pair it", "Decline"])
+        self.assertEqual([o["label"] for o in question["options"]], ["Yes, pair the watch", "No, don't pair the watch"])
         self.assertEqual(question["recommended"], 0)
         self.assertFalse(question["allow_text"])
         self.assertTrue(question["conv"].startswith("pair-ask-"))

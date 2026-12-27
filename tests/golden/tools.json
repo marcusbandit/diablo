@@ -99,6 +99,7 @@
    "self_test",
    "ask_user",
    "cancel_question",
+   "plain_question",
    "show_on_screen",
    "open_settings",
    "calendar_show",
@@ -257,6 +258,7 @@
    "self_test",
    "ask_user",
    "cancel_question",
+   "plain_question",
    "show_on_screen",
    "open_settings",
    "calendar_show",
@@ -424,6 +426,7 @@
    "self_test",
    "ask_user",
    "cancel_question",
+   "plain_question",
    "guests",
    "connection_propose",
    "streamer_mode",
@@ -3539,13 +3542,13 @@
   },
   {
    "name": "ask_user",
-   "description": "Ask Alex one question with two to four choices and wait for his pick, instead of asking in prose. Use it when a choice is genuinely his. The hub shows it wherever he is and reads it aloud on a spoken turn; his answer comes back as a new turn [answer to question <id>: <label>]. It stays open until he answers, and the hub asks him again when he is back, so never repeat it yourself. A new question goes first and an older one waits its turn: withdraw what no longer matters with cancel_question. For a command as root give only question and command: no card shows, you end your reply with the question and his next line answers it. The question says in a full sentence what will happen, to what and where; a bare \"Do this?\" is refused.",
+   "description": "Ask Alex one question with two to four choices and wait for his pick, instead of asking in prose. Use it when a choice is genuinely his. The hub shows it wherever he is and reads it aloud on a spoken turn; his answer comes back as a new turn [answer to question <id>: <label>]. It stays open until he answers, and the hub asks him again when he is back, so never repeat it yourself. A new question goes first and an older one waits its turn: withdraw what no longer matters with cancel_question. For a command as root give only question and command: no card shows, you end your reply with the question and his next line answers it. The question says in everyday words what will happen for him, to what and where; a bare \"Do this?\", a command line or a tool's name is refused. Every option says what choosing it does, like \"Yes, play the song\" and \"No, I will do it myself\"; a bare Yes, No, OK, Do it or Cancel is refused.",
    "inputSchema": {
     "type": "object",
     "properties": {
      "question": {
       "type": "string",
-      "description": "one sentence, like Shall I uninstall Blender on the laptop?"
+      "description": "one sentence in everyday words, like Should I play your Liked Songs?"
      },
      "command": {
       "type": "string",
@@ -3568,7 +3571,7 @@
        "properties": {
         "label": {
          "type": "string",
-         "description": "one to five words he can tap"
+         "description": "a few words naming what choosing it does, like Yes, play the song"
         },
         "description": {
          "type": "string",
@@ -3670,6 +3673,40 @@
       "type": "string"
      }
     }
+   }
+  },
+  {
+   "name": "plain_question",
+   "description": "The words he is asked in about one call that waits for his yes, when the hub refuses the call for want of them. Give the tool's name and its arguments exactly as you will call it, then call it again.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "tool": {
+      "type": "string"
+     },
+     "arguments": {
+      "type": "object"
+     },
+     "question": {
+      "type": "string",
+      "description": "everyday words about what happens for him, like Should I add a reminder to call the dentist at nine?"
+     },
+     "yes": {
+      "type": "string",
+      "description": "names the action, like Yes, add the reminder"
+     },
+     "no": {
+      "type": "string",
+      "description": "names the action, like No, I will do it myself"
+     }
+    },
+    "required": [
+     "tool",
+     "arguments",
+     "question",
+     "yes",
+     "no"
+    ]
    }
   },
   {

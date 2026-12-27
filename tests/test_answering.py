@@ -123,8 +123,8 @@ class Judge(unittest.TestCase):
         self.assertEqual((verdict.kind, verdict.by), ("unsure", "error"))
 
     def test_a_yes_that_could_cost_him_needs_a_surer_jev(self):
-        asked = ({"question": "Buy the blue lamp?", "options": ["Yes", "No"]}, {"question": "Merge the pull request?", "options": ["Go", "Wait"]},
-                 {"question": "Shall I go on with the lamp fix?", "options": ["Delete it", "Keep it"]}, {"question": "Send the reply to Alex?", "options": ["Fine", "No"]})
+        asked = ({"question": "Buy the blue lamp?", "options": ["Yes, buy it", "No, don't buy it"]}, {"question": "Merge the pull request?", "options": ["Merge it now", "Wait for a review"]},
+                 {"question": "Shall I go on with the lamp fix?", "options": ["Delete it", "Keep the fix"]}, {"question": "Send the reply to Alex?", "options": ["Fine, send it", "No, don't send it"]})
         for each in asked:
             question = questions.ask("main", each)
             self.assertTrue(answering.weighty(question), each)
@@ -183,8 +183,9 @@ class TestTwoWhoAsk(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         db.init(str(Path(self.tmp.name) / "diablo.db"))
-        yes_no = {"question": "Delete the old backup?", "options": ["Yes", "No"], "allow_text": True}
-        self.hers = questions.ask("main", dict(yes_no, question="Add soup to the list?"), persona=personas.MILIM)
+        yes_no = {"question": "Delete the old backup?", "options": ["Yes, delete it", "No, keep the backup"], "allow_text": True}
+        self.hers = questions.ask("main", dict(yes_no, question="Add soup to the list?", options=["Yes, add the soup", "No, leave it off"]),
+                                  persona=personas.MILIM)
         self.his = questions.ask("main", yes_no, persona=personas.DIABLO, now=self.hers["created"] + 5)
 
     def match(self, text, **more):

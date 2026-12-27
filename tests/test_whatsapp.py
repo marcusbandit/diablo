@@ -115,7 +115,7 @@ class TestSpareNumber(Case):
         self.assertEqual(questions.get(q["id"])["answer"]["labels"], ["Shelf"])
 
     def test_a_card_and_a_command_go_out_as_they_are_written(self):
-        q = questions.ask("main", {"header": "Run it", "question": "Remove hub/__init__.py and ~~old~~?", "options": ["Yes", "No"],
+        q = questions.ask("main", {"header": "Run it", "question": "Remove hub/__init__.py and ~~old~~?", "options": ["Yes, remove them", "No, keep the files"],
                                    "approval": {"fields": [], "body": "# See [the plan](https://example.com)", "approve": 1}})
 
         async def then():

@@ -92,7 +92,7 @@ GOALS = {
                "Quite still at your desk. Would you care for some music?",
                "You have been sitting in silence. May I play some music?",
                "Not a sound in here. Would you like some music?"),
-        yes="Yes, play music", no="Not now",
+        yes="Yes, play music", no="No, keep it quiet",
         started="Your music is playing. Much better.",
         failed="My apologies, the music would not start.",
         declined="Very well. Silence it is.",

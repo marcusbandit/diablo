@@ -889,12 +889,12 @@ class ServerCase(Base):
 
     def test_a_yes_to_a_newer_question_is_not_the_reminders(self):
         self.spoken()
-        questions.ask("main", {"question": "Shall I merge it?", "options": [{"label": "Yes"}, {"label": "No"}]}, now=NOON + 30)
+        questions.ask("main", {"question": "Shall I merge it?", "options": [{"label": "Yes, merge it"}, {"label": "No, leave it open"}]}, now=NOON + 30)
         self.assertIsNone(duereminders.awaiting_reply(NOON + 40, self.state, "yes"))
         self.assertIsNone(duereminders.awaiting_reply(NOON + 40, self.state, "done"))
 
     def test_an_older_question_leaves_done_to_the_reminder(self):
-        questions.ask("main", {"question": "Shall I merge it?", "options": [{"label": "Yes"}, {"label": "No"}]}, now=NOON - 30)
+        questions.ask("main", {"question": "Shall I merge it?", "options": [{"label": "Yes, merge it"}, {"label": "No, leave it open"}]}, now=NOON - 30)
         self.spoken()
         self.assertIsNone(duereminders.awaiting_reply(NOON + 40, self.state, "yes"))
         self.assertIsNotNone(duereminders.awaiting_reply(NOON + 40, self.state, "done"))

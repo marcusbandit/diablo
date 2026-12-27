@@ -1587,7 +1587,7 @@ def ask_question(body: QuestionIn, caller: dict = Depends(require_token)):
     except (TypeError, ValueError):
         ttl_s = None
     try:
-        return {"question": questions.public(questions.ask(conv, arguments, origin=origin, ttl_s=ttl_s, turn=turn, persona=persona, **outside.noted(arguments, guard)))}
+        return {"question": questions.public(questions.ask(conv, arguments, origin=origin, ttl_s=ttl_s, turn=turn, persona=persona, written=True, **outside.noted(arguments, guard)))}
     except ValueError as error:
         raise HTTPException(status_code=400, detail=str(error))
 

@@ -578,6 +578,9 @@ def adopt_always():
         always_rule(row["sender"], row["task_kind"])
 
 
+ASK_YES, ASK_NO = "Yes, do what they ask", "No, turn down their request"
+
+
 def keep_record(conv, head, labels, rule, approval, action=None):
     """An approval a standing rule gave, kept as an answered question so the record shows it."""
     from ... import questions
@@ -1264,7 +1267,7 @@ async def open_request(row, headers, body, verdict, link):
     approval = task_approval(row, headers, body, task, kind)
     rule = always_rule(sender, kind)
     if rule is not None:
-        keep_record(card_conv(approval_id), f"{row['sender_name']} asks: {task}", ("Approve", "Deny"), rule, approval,
+        keep_record(card_conv(approval_id), f"{row['sender_name']} asks: {task}", (ASK_YES, ASK_NO), rule, approval,
                     action={"kind": "mail", "id": approval_id, "decisions": ["approve", "deny"]})
     if rule is not None or legacy_always(sender, kind):
         await decide(approval_id, "approve", by="always")
@@ -1273,7 +1276,7 @@ async def open_request(row, headers, body, verdict, link):
     await notify(
         f"<b>{html.escape(row['sender_name'])} asks</b>: {html.escape(task)}\n"
         f"<a href=\"{html.escape(link)}\">Open the mail</a>",
-        choice(approval_id, ("Approve", "approve"), ("Deny", "deny")),
+        choice(approval_id, (ASK_YES, "approve"), (ASK_NO, "deny")),
         approval=approval,
     )
     await outgoing(row, headers, f"Hi {row['sender_name']},\n\nI've passed your request on to {owner.called()} for approval: "
@@ -1367,7 +1370,7 @@ async def decide(approval_id, decision, by=""):
             await notify(
                 f"You have approved <b>{html.escape(row['task_kind'])}</b> from {html.escape(agent_name(row['sender']))} "
                 f"{rule['approved']} times. Approve it always?",
-                choice(row["id"], ("Always", "always"), ("Keep asking", "keep-asking")),
+                choice(row["id"], ("Yes, always approve these requests", "always"), ("No, keep asking me", "keep-asking")),
             )
     start_task(row["id"])
     return said
