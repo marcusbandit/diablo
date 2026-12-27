@@ -74,7 +74,7 @@ class TestLine(Case):
         self.assertEqual(line.now["token"], "")
 
     def test_a_card_shows_its_text_as_it_is(self):
-        q = questions.ask("main", {"header": "Shall I send the mail to Alex?", "question": "Shall I send this mail to Alex?", "options": ["Send it", "No"],
+        q = questions.ask("main", {"header": "Shall I send the mail to Alex?", "question": "Shall I send this mail to Alex?", "options": ["Send it", "No, don't send it"],
                                    "approval": {"fields": [{"label": "To", "value": "_alex_@example.com"}], "body": "See [the plan](https://example.com/a_b)\n<@everyone> **now**", "approve": 1}})
         shown = line.Discord(fake.DM)._card(q)[0]
         self.assertIn("To: \\_alex\\_@example.com", shown)
@@ -84,7 +84,7 @@ class TestLine(Case):
         ways = ({"header": "https://a.example/**||", "question": "Shall I run the lamp script?", "body": "https://b.example/||"},
                 {"header": "Run it", "question": "Shall I run the lamp script?", "body": "https://a.example/" + "x" * 1900 + "|| All of it is deleted. https://b.example/||"})
         for way in ways:
-            q = questions.ask("main", {"header": way["header"], "question": way["question"], "options": ["Run it", "No"], "approval": {"fields": [], "body": way["body"], "approve": 1}})
+            q = questions.ask("main", {"header": way["header"], "question": way["question"], "options": ["Run it", "No, don't run it"], "approval": {"fields": [], "body": way["body"], "approve": 1}})
             for piece in line.Discord(fake.DM)._card(q):
                 self.assertNotIn("||", piece)
 
@@ -250,7 +250,7 @@ class TestCards(Case):
         self.assertEqual(self.discord.named("PATCH", f"/messages/{questions.get(q['id'])['discord']['message']}")[0]["components"], [])
 
     def test_a_purchase_cannot_be_said_yes_to(self):
-        q = questions.ask("main", {**PICK, "options": ["Buy it", "No"], "money": True})
+        q = questions.ask("main", {**PICK, "options": ["Buy it", "No, don't buy it"], "money": True})
 
         async def then(_):
             await self.discord.says("INTERACTION_CREATE", fake.tap(f"q:{q['id']}:0"))

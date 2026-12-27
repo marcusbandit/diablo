@@ -552,9 +552,9 @@ class ServerCase(LoopBase):
         ask.assert_called_once()
 
     def test_a_spoken_pick_waits_while_the_desk_is_locked(self):
-        questions.ask(deskcards.CONV, {"question": "Shall I ship the lamp fix?", "options": [{"label": "Now"}, {"label": "Later"}]},
+        questions.ask(deskcards.CONV, {"question": "Shall I ship the lamp fix?", "options": [{"label": "Ship it now"}, {"label": "Ship it later"}]},
                       action={"kind": deskcards.KIND, "checkin": "t3_pick", "env": "box", "thread_id": "t", "index": 0,
-                              "request_id": "r", "questions": [{"id": "q", "question": "Ship?", "labels": ["Now", "Later"]}]})
+                              "request_id": "r", "questions": [{"id": "q", "question": "Ship?", "labels": ["Ship it now", "Ship it later"]}]})
         turn = brains.Turn(text="It is locked.", backend="claude")
         with mock.patch.object(server.brains, "ask", mock.AsyncMock(return_value=turn)) as ask, \
                 mock.patch.object(server, "publish"), \

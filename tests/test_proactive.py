@@ -227,7 +227,7 @@ class LoopCase(LoopBase):
         self.assertEqual(len(self.said), 1)
         self.assertIn(self.said[0], proactive.GOALS["music"].lines)
         offer = proactive.pending_offer()
-        self.assertEqual([o["label"] for o in offer["options"]], ["Yes, play music", "Not now"])
+        self.assertEqual([o["label"] for o in offer["options"]], ["Yes, play music", "No, keep it quiet"])
         record = json.loads(self.state.read_text())["goals"]["music"]
         self.assertEqual((record["count"], record["question"]), (1, offer["id"]))
 
@@ -336,7 +336,7 @@ class ServerCase(LoopBase):
     def test_a_yes_while_diablo_asked_himself_is_his(self):
         self.run_ticks(self.quiet(21))
         offer = proactive.pending_offer()
-        questions.ask(brains.MAIN, {"question": "Shall I send the mail to Alex?", "options": [{"label": "Send"}, {"label": "Hold"}]})
+        questions.ask(brains.MAIN, {"question": "Shall I send the mail to Alex?", "options": [{"label": "Send"}, {"label": "Hold the mail"}]})
         turn = brains.Turn(text="Sent.", backend="claude")
         ask = mock.AsyncMock(return_value=turn)
         with mock.patch.object(server.brains, "ask", ask), mock.patch.object(server, "publish"), \
@@ -391,7 +391,7 @@ class ServerCase(LoopBase):
         self.run_ticks(self.quiet(21))
         offer = proactive.pending_offer()
         for conv, asked in (("web-c1", False), (brains.MAIN, True)):
-            questions.ask(conv, {"question": "Shall I send the mail to Alex?", "options": [{"label": "Send"}, {"label": "Hold"}]}, persona="milim")
+            questions.ask(conv, {"question": "Shall I send the mail to Alex?", "options": [{"label": "Send"}, {"label": "Hold the mail"}]}, persona="milim")
             self.assertEqual((answering.asked_since(offer), answering.asked_since(offer, to="milim"), answering.asked_since(offer, to="diablo")),
                              (asked, asked, False))
 
@@ -411,14 +411,14 @@ class ServerCase(LoopBase):
             return said.asked_else(card, mock.Mock(text=text, asked=None, to=None, section={"id": "diablo"}))
 
         self.assertEqual((in_doubt("yes"), in_doubt("option two")), (True, False))
-        questions.ask(brains.MAIN, {"question": "Which lamp shall I turn on?", "options": [{"label": "Left"}, {"label": "Right"}]})
+        questions.ask(brains.MAIN, {"question": "Which lamp shall I turn on?", "options": [{"label": "Left lamp"}, {"label": "Right lamp"}]})
         self.assertTrue(in_doubt("option two"))
 
     def test_a_command_question_read_after_the_offer_counts_as_asked_after_it(self):
         words = "Shall I restart the example service?"
         self.run_ticks(self.quiet(21))
         offer = proactive.pending_offer()
-        plain = questions.ask(brains.MAIN, {"header": "Command", "question": words, "options": ["Yes", "No"]}, now=questions.stamp(offer) - 1)
+        plain = questions.ask(brains.MAIN, {"header": "Command", "question": words, "options": ["Yes, restart it", "No, leave it running"]}, now=questions.stamp(offer) - 1)
         self.assertFalse(answering.asked_since(offer))
         questions._put(dict(plain, plain=True), expect="pending")
         self.assertLess(questions.stamp(plain), questions.stamp(offer))

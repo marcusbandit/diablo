@@ -21,8 +21,8 @@ PER_HOUR = 10
 HOUR_S = 3600
 NAME_CHARS = 60
 HEADER = "Pair a watch"
-YES = "Pair it"
-NO = "No, don't pair it"
+YES = "Yes, pair the watch"
+NO = "No, don't pair the watch"
 KIND = "pair_ask"
 DECISIONS = ["pair", "deny"]
 

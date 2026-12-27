@@ -54,6 +54,7 @@ index sqlite_autoindex_connections_1
 index sqlite_autoindex_devices_1
 index sqlite_autoindex_dialogues_1
 index sqlite_autoindex_gate_calls_1
+index sqlite_autoindex_gate_words_1
 index sqlite_autoindex_health_records_1
 index sqlite_autoindex_japanese_cards_1
 index sqlite_autoindex_japanese_words_1
@@ -113,6 +114,7 @@ CREATE TABLE dialogues ( id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT
 CREATE TABLE fact_marks ( fact_id INTEGER PRIMARY KEY, heard INTEGER, stated INTEGER, sources TEXT, let_go REAL, reason TEXT, replaced_by INTEGER, edited REAL )
 CREATE TABLE facts ( id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL, text TEXT, tags TEXT )
 CREATE TABLE gate_calls ( question TEXT PRIMARY KEY, digest TEXT NOT NULL, created REAL NOT NULL, used REAL )
+CREATE TABLE gate_words ( digest TEXT PRIMARY KEY, question TEXT NOT NULL, yes TEXT NOT NULL, no TEXT NOT NULL, created REAL NOT NULL )
 CREATE VIRTUAL TABLE gone_fts USING fts5(body, tokenize = 'unicode61 remove_diacritics 2')
 table gone_fts_config
 table gone_fts_content

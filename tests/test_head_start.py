@@ -873,7 +873,7 @@ class TestNothingHappensYet(Ahead):
         return got
 
     def test_a_line_that_may_answer_an_open_question_waits(self):
-        questions.ask("main", {"question": "Shall I book the example table?", "options": ["Yes", "No"]})
+        questions.ask("main", {"question": "Shall I book the example table?", "options": ["Yes, book the table", "No, don't book it"]})
         self.seen.clear()
         self.no_model_before_the_settle(text="Yes please.")
 

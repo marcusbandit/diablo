@@ -23,7 +23,7 @@ SHIP = {
     "options": [
         {"label": "Ship tonight", "description": "Restarts the hub now"},
         {"label": "Wait for morning", "description": "Ships at 8"},
-        {"label": "Skip it", "description": "Leave it unshipped"},
+        {"label": "Keep the old build", "description": "Leave it unshipped"},
     ],
     "recommended": 2,
 }
@@ -47,14 +47,14 @@ class TestClean(StoreCase):
     def test_a_good_question_is_kept_with_a_zero_based_recommendation(self):
         q = questions.clean(SHIP)
         self.assertEqual(q["header"], "Ship it")
-        self.assertEqual([o["label"] for o in q["options"]], ["Ship tonight", "Wait for morning", "Skip it"])
+        self.assertEqual([o["label"] for o in q["options"]], ["Ship tonight", "Wait for morning", "Keep the old build"])
         self.assertEqual(q["recommended"], 1)
         self.assertFalse(q["multi"])
         self.assertTrue(q["allow_text"])
         self.assertFalse(q["harmless"])
 
     def test_the_recommendation_may_name_a_label(self):
-        self.assertEqual(questions.clean(dict(SHIP, recommended="skip it"))["recommended"], 2)
+        self.assertEqual(questions.clean(dict(SHIP, recommended="keep the old build"))["recommended"], 2)
         self.assertIsNone(questions.clean(dict(SHIP, recommended=9))["recommended"])
 
     def test_bad_questions_are_refused_with_a_reason(self):
@@ -171,7 +171,7 @@ class TestStore(StoreCase):
         questions.attach_answer(said, questions.choose(q, [0]))
         meta = db.get_message(said)["meta"]
         self.assertEqual((meta["answers"], meta["chat"]), (q["id"], "scratch"))
-        self.assertEqual([o["label"] for o in meta["objects"][0]["passed"]], ["Wait for morning", "Skip it"])
+        self.assertEqual([o["label"] for o in meta["objects"][0]["passed"]], ["Wait for morning", "Keep the old build"])
 
 
 class TestChoose(StoreCase):
@@ -211,8 +211,8 @@ class TestChoose(StoreCase):
         self.assertEqual(questions.answer_line(one), f"[answer to question {q['id']}: Ship tonight]")
         q = questions.ask("main", dict(SHIP, multi_select=True))
         both = questions.choose(q, [0, 2], "but tell Sam")
-        self.assertEqual(questions.answer_line(both), f"[answer to question {q['id']}: Ship tonight; Skip it] He added: but tell Sam")
-        self.assertEqual(questions.shown_text(both), "Ship tonight, Skip it. but tell Sam")
+        self.assertEqual(questions.answer_line(both), f"[answer to question {q['id']}: Ship tonight; Keep the old build] He added: but tell Sam")
+        self.assertEqual(questions.shown_text(both), "Ship tonight, Keep the old build. but tell Sam")
         q = questions.ask("main", SHIP)
         own = questions.choose(q, [], "Ship on Friday")
         self.assertEqual(questions.answer_line(own), f"[answer to question {q['id']}, in his own words: Ship on Friday]")
@@ -230,7 +230,7 @@ class TestReplies(StoreCase):
 
     def test_labels_pick_an_option(self):
         q = self.question()
-        for text, want in (("Ship tonight", [0]), ("wait for morning please", [1]), ("skip it", [2]),
+        for text, want in (("Ship tonight", [0]), ("wait for morning please", [1]), ("keep the old build", [2]),
                            ("ok, ship tonight", [0])):
             self.assertEqual(questions.parse_reply(q, text), want, text)
 
@@ -396,7 +396,7 @@ class TestServer(ServerCase):
         self.assertEqual(response.json()["answered"], block["id"])
         choice = said["meta"]["objects"][0]
         self.assertEqual(([o["label"] for o in choice["picked"]], [o["label"] for o in choice["passed"]]),
-                         (["Ship tonight"], ["Wait for morning", "Skip it"]))
+                         (["Ship tonight"], ["Wait for morning", "Keep the old build"]))
 
     def test_a_locked_desktop_only_answers_harmless_questions(self):
         locked = lockguard.Guard(kind="desktop", screen="locked", restricted=True)
@@ -477,7 +477,7 @@ class TestTelegram(StoreCase):
         self.assertIn("2. <b>Wait for morning</b> (recommended): Ships at 8", card)
         self.assertIn("reply to this message", card)
         rows = bot.question_keyboard(q).inline_keyboard
-        self.assertEqual([r[0].text for r in rows], ["1. Ship tonight", "2. Wait for morning (recommended)", "3. Skip it"])
+        self.assertEqual([r[0].text for r in rows], ["1. Ship tonight", "2. Wait for morning (recommended)", "3. Keep the old build"])
         self.assertEqual(rows[1][0].callback_data, f"q:{q['id']}:1")
 
     def test_a_multi_select_keyboard_toggles_and_has_done(self):
@@ -518,7 +518,7 @@ class TestTelegram(StoreCase):
         self.assertEqual(answered["answer"]["text"], "Ship it on Friday instead")
         q = questions.ask("main", SHIP)
         answered = asyncio.run(bot.take_answer(mock.Mock(reply_to_message=None), "3"))[0]
-        self.assertEqual(answered["answer"]["labels"], ["Skip it"])
+        self.assertEqual(answered["answer"]["labels"], ["Keep the old build"])
         self.assertIsNone(asyncio.run(bot.take_answer(mock.Mock(reply_to_message=None), "what is the weather"))[0])
 
     def test_questions_from_other_turns_are_pushed_once(self):

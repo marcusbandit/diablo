@@ -28,7 +28,7 @@ from . import diagram, pointing
 logger = logging.getLogger(__name__)
 
 TITLE = 60
-LABEL = 48
+LABEL = 60
 DETAIL = 140
 LINGER = 120
 FONT = 20

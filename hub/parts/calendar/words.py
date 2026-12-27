@@ -48,8 +48,8 @@ CARD = {
     "no": "No, leave the calendar as it is",
     "ask": {
         "make": {"question": "Invite them to {title}?", "yes": "Yes, send the invitations"},
-        "move": {"question": "Change {title} for everyone?", "yes": "Yes, change it for everyone"},
-        "cancel": {"question": "Cancel {title} for everyone?", "yes": "Yes, cancel it for everyone"},
+        "move": {"question": "Change {title} for everyone?", "yes": "Yes, change the event for everyone"},
+        "cancel": {"question": "Cancel {title} for everyone?", "yes": "Yes, cancel the event for everyone"},
         "yes": {"question": "Shall I accept the invitation to {title}?", "yes": "Yes, accept the invitation"},
         "no": {"question": "Shall I decline the invitation to {title}?", "yes": "Yes, decline the invitation"},
         "maybe": {"question": "Shall I answer maybe to the invitation to {title}?", "yes": "Yes, answer maybe"},

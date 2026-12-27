@@ -578,7 +578,7 @@ def adopt_always():
         always_rule(row["sender"], row["task_kind"])
 
 
-ASK_YES, ASK_NO = "Yes, do what they ask", "No, turn it down"
+ASK_YES, ASK_NO = "Yes, do what they ask", "No, turn down their request"
 
 
 def keep_record(conv, head, labels, rule, approval, action=None):
@@ -1370,7 +1370,7 @@ async def decide(approval_id, decision, by=""):
             await notify(
                 f"You have approved <b>{html.escape(row['task_kind'])}</b> from {html.escape(agent_name(row['sender']))} "
                 f"{rule['approved']} times. Approve it always?",
-                choice(row["id"], ("Yes, always approve it", "always"), ("No, keep asking me", "keep-asking")),
+                choice(row["id"], ("Yes, always approve these requests", "always"), ("No, keep asking me", "keep-asking")),
             )
     start_task(row["id"])
     return said

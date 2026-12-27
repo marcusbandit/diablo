@@ -82,7 +82,7 @@ WORDS = {
     "opt_finish": "Finish it",
     "opt_retry": "Try again",
     "opt_keep": "Keep checking",
-    "opt_yes": "Yes, tell it to go ahead",
+    "opt_yes": "Yes, tell the thread to go ahead",
     "opt_let_go": questions.LET_GO,
     "step_waiting": "Waiting for your answer",
     "step_finishing": "Finishing {prs_short}",

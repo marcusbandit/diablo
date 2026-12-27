@@ -12,8 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from hub import brains, charter, components, footprint, guards, mcp_server, modules, personas, tools
 
-CHARTER_CHARS = 26300
-LOADED_TOOL_CHARS = 15500
+CHARTER_CHARS = 26900
+LOADED_TOOL_CHARS = 15800
 DEFERRED_NAME_CHARS = 5000
 SKILL_CHARS = 3500
 

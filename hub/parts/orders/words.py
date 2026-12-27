@@ -97,9 +97,9 @@ CARD = {
     "header": "Standing order",
     "question_new": "Shall I carry out the standing order \"{title}\" from now on?",
     "question_change": "Shall I change the standing order \"{title}\"?",
-    "yes_new": "Yes, from now on",
-    "yes_change": "Yes, change it",
-    "no": "No, leave the orders as they are",
+    "yes_new": "Yes, start this standing order",
+    "yes_change": "Yes, change this standing order",
+    "no": "No, leave the standing orders as they are",
     "field_when": "When",
     "field_inputs": "Inputs",
     "field_only_if": "Only if",
@@ -119,8 +119,8 @@ CARD = {
 HISTORY = "History only"
 STEP = {
     "question": "Shall I carry this out for {title}?",
-    "yes": "Yes, carry it out",
-    "no": "No, don't carry it out",
+    "yes": "Yes, carry out this step",
+    "no": "No, don't carry out this step",
     "field_does": "Action",
     "field_from": "From",
     "field_to": "To",

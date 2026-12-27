@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from hub import approval, brains, chatapps, db, deliver, doors, origin, outside, parts, questions, sections, stt, tts
 
 PICK = {"header": "Lamp", "question": "Which lamp shall I turn on?", "options": ["Desk", "Shelf", "Hall"]}
-BUY = {"header": "Buy it?", "question": "Buy a lamp for 120 kr?", "options": ["Buy it", "No"], "allow_text": False, "money": True,
+BUY = {"header": "Buy it?", "question": "Buy a lamp for 120 kr?", "options": ["Buy it", "No, don't buy it"], "allow_text": False, "money": True,
        "approval": {"approve": 1, "fields": [{"label": "Total", "value": "120 kr"}]}}
 
 
@@ -216,9 +216,9 @@ class TestMoney(Case):
         self.assertTrue(questions.clean({k: v for k, v in BUY.items() if k != "money"})["money"])
         self.assertNotIn("money", questions.clean(PICK))
         for label, value in (("Total price", "a lot"), ("amount_cents", "12000"), ("To", "120 kr"), ("To", "$12.50"), ("Beløb", "120")):
-            card = {**PICK, "options": ["Yes", "No"], "approval": {"approve": 1, "fields": [{"label": label, "value": value}]}}
+            card = {**PICK, "options": ["Yes, turn it on", "No, leave it off"], "approval": {"approve": 1, "fields": [{"label": label, "value": value}]}}
             self.assertTrue(questions.clean(card).get("money"), label)
-        plain = {**PICK, "options": ["Yes", "No"], "approval": {"approve": 1, "fields": [{"label": "Repo", "value": "example/lamp 12"}]}}
+        plain = {**PICK, "options": ["Yes, turn it on", "No, leave it off"], "approval": {"approve": 1, "fields": [{"label": "Repo", "value": "example/lamp 12"}]}}
         self.assertNotIn("money", questions.clean(plain))
 
     def test_a_card_from_before_the_mark_counts_too(self):

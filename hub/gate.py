@@ -264,11 +264,13 @@ def card(tool, arguments, kind):
     secret = "" if kind == ACT else outside.carries(arguments)
     fields, body = laid_out(bound(tool, kind, arguments, {})[0])
     own = tool.card_of(arguments) if tool.card else {}
-    if not (own.get("fields") or own.get("body") if own else fields or body):
-        own = dict(own, fields=[{"label": "Tool", "value": tool.name}])
-    approval = {"fields": [{"label": spelled(each["label"]), "value": spelled(each["value"])} for each in own.get("fields", fields)],
-                "body": spelled(own.get("body", "" if own else body)), "approve": 1,
-                **({"page": own["page"]} if own.get("page") else {})}
+    # A card of its own may show the call its own way, or only give the words he is asked in.
+    shows = "fields" in own or "body" in own
+    fields, body = (own.get("fields", fields), own.get("body", "")) if shows else (fields, body)
+    if not (fields or body):
+        fields = [{"label": "Tool", "value": tool.name}]
+    approval = {"fields": [{"label": spelled(each["label"]), "value": spelled(each["value"])} for each in fields],
+                "body": spelled(body), "approve": 1, **({"page": own["page"]} if own.get("page") else {})}
     if secret:
         approval["fields"].append({"label": outside.HOLDS, "value": secret[:1].upper() + secret[1:]})
     if named and kind not in (ACT, MONEY) and not secret:
@@ -280,7 +282,7 @@ def card(tool, arguments, kind):
     plain(question, yes, no)
     return {
         "header": spelled(own.get("header") or tool.label[:1].upper() + tool.label[1:]),
-        "question": question[:questions.QUESTION_CHARS],
+        "question": question,
         "options": [{"label": yes}, {"label": no}],
         "allow_text": True,
         "approval": approval,
@@ -293,10 +295,10 @@ def shell_act(tool, kind):
 
 
 def bound(tool, kind, arguments, shown):
-    """What his yes is bound to. A command's description only words its question: the yes holds for the command itself, as the card shows it."""
+    """What his yes is bound to. A command's description only words its question and options: the yes holds for the command itself, as the card shows it."""
     if not shell_act(tool, kind):
         return arguments, shown
-    return {name: value for name, value in arguments.items() if name != "description"}, dict(shown, question="")
+    return {name: value for name, value in arguments.items() if name != "description"}, dict(shown, question="", options=[])
 
 
 def digest(tool, arguments, shown):

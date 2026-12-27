@@ -685,7 +685,7 @@ class TestFromChat(Service):
         self.assertEqual(whole["code"], text)
 
     def test_a_yes_in_the_chat_counts_as_a_tap(self):
-        for line, count in (("yes", 1), ("Schedule it", 2), ("no", 2)):
+        for line, count in (("yes", 1), ("Put it on the schedule", 2), ("no", 2)):
             self.tool("schedule_work", kind="task", text=f"Sort the notes {count} {line}", due="08:00", repeat="daily")
             reply = self.client.post("/v1/chat", json={"text": line, "source": "fleet"})
             self.assertEqual((reply.status_code, reply.json()["backend"]), (200, "schedule"), reply.text)
@@ -711,7 +711,7 @@ class TestFromChat(Service):
         self.tool("schedule_work", kind="task", text="Sort the mail", due="08:00")
         self.assertEqual(answering.card_said("yes")[0], None)
         questions.cancel(question_id=schedulecards.waiting()[0]["id"])
-        questions.ask("main", {"header": "Lamp", "question": "Shall I turn it off?", "options": ["Yes", "No"]}, now=time.time() + 1)
+        questions.ask("main", {"header": "Lamp", "question": "Shall I turn it off?", "options": ["Yes, turn it off", "No, leave it on"]}, now=time.time() + 1)
         self.assertEqual(answering.card_said("yes")[0], None)
 
     def test_a_yes_to_a_later_question_in_plain_words_is_not_for_the_card(self):
@@ -739,7 +739,7 @@ class TestFromChat(Service):
 
     def test_a_command_question_counts_from_when_he_could_read_it(self):
         words = "Shall I restart the example service?"
-        plain = questions.ask("main", {"header": "Command", "question": words, "options": ["Yes", "No"]})
+        plain = questions.ask("main", {"header": "Command", "question": words, "options": ["Yes, restart it", "No, leave it running"]})
         questions._put(dict(plain, plain=True), expect="pending")
         time.sleep(0.01)
         self.tool("schedule_work", kind="task", text="Sort the notes", due="08:00")
@@ -782,7 +782,7 @@ class TestFromChat(Service):
         self.assertEqual(answering.card_said("yes")[1], 0)
 
     def test_a_question_that_hangs_under_the_reply_comes_after_the_card(self):
-        asks = {"header": "List", "question": "Shall I clear the list?", "options": ["Yes", "No"]}
+        asks = {"header": "List", "question": "Shall I clear the list?", "options": ["Yes, clear the list", "No, keep the list"]}
         self.assertEqual(self.says_yes("The card waits for your yes.", "diablo", asks), 0)
 
     def test_a_telegram_reply_to_an_older_message_is_not_for_the_card(self):
@@ -800,13 +800,13 @@ class TestFromChat(Service):
         self.assertEqual(len(self.listed()), 2)
 
     def test_a_yes_goes_to_what_he_was_asked_last(self):
-        offer = questions.ask(deskcards.CONV, {"header": "Music", "question": "Shall I play some?", "options": ["Yes", "No"]},
+        offer = questions.ask(deskcards.CONV, {"header": "Music", "question": "Shall I play some?", "options": ["Yes, play some music", "No, keep it quiet"]},
                               action={"kind": deskcards.KIND, "act": "none"}, now=time.time() - 5)
         self.tool("schedule_work", kind="task", text="Sort the notes", due="08:00")
         self.assertTrue(answering.asked_since(offer))
         self.assertEqual(answering.card_said("yes")[1], 0)
         questions.cancel(question_id=offer["id"])
-        questions.ask(deskcards.CONV, {"header": "Music", "question": "Shall I play some?", "options": ["Yes", "No"]},
+        questions.ask(deskcards.CONV, {"header": "Music", "question": "Shall I play some?", "options": ["Yes, play some music", "No, keep it quiet"]},
                       action={"kind": deskcards.KIND, "act": "none"}, now=time.time() + 1)
         self.assertEqual(answering.card_said("yes"), (None, None))
 

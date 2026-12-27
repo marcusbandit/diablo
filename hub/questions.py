@@ -57,7 +57,7 @@ TTL_S = 3600
 MOOT_MAX_MIN = 36 * 60
 QUESTION_CHARS = 300
 HEADER_CHARS = 24
-LABEL_CHARS = 48
+LABEL_CHARS = 60
 DESCRIPTION_CHARS = 140
 TEXT_CHARS = 1000
 OPTIONS_MIN, OPTIONS_MAX = 2, 4
@@ -651,7 +651,7 @@ def repeats(one, other):
 def fits(labels):
     """Whether these options can be put on one question: two to four, still distinct once cut to length, each saying what it does."""
     short = {_flat(label, LABEL_CHARS).lower() for label in labels} - {""}
-    return len(short) == len(labels) and OPTIONS_MIN <= len(labels) <= OPTIONS_MAX and not any(map(bare_option, labels))
+    return len(short) == len(labels) and OPTIONS_MIN <= len(labels) <= OPTIONS_MAX and not any(bare_option(label) and not lets_go(label) for label in labels)
 
 
 LET_GO = "Drop it and stop asking"
@@ -1378,8 +1378,9 @@ def shown_text(question):
 
 
 WORDS = {
-    "always": "Always",
+    "always": "Yes, and always allow it",
     "always_for": "Always {scope}",
+    "picked": "Send my choices",
     "always_said": "{labels}, always",
     "whole": "The whole command",
     "paired": "Answer this one in Telegram or on an approved device.",
@@ -1398,14 +1399,21 @@ FILLER = set("""the a an option number choice pick go with i'll ill take let's l
 choose please it one thanks thank you that's thats is yes ok okay sure and or i want would like
 diablo sir answer""".split())
 WORD_RE = re.compile(r"[a-z0-9æøå']+")
-# A reply that is only a yes or a no picks the one option that begins with Yes or No, like "Yes, play the song".
+# A reply that is only a yes or a no picks the one option that begins with Yes or No, like "Yes, play the song", but for money.
 SAYS = {"yes": {"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "ja", "jo", "do it", "go ahead", "yes do it", "yes go ahead", "yes please"},
         "no": {"no", "nope", "nah", "nej", "don't", "dont", "no don't", "no dont", "don't do it", "dont do it"}}
+NEGATIONS = {"no", "not", "don't", "dont", "never", "nope", "nah", "nej", "ikke", "neither", "nor", "without", "except", "but"}
 POLITE = {"please", "thanks", "thank", "you", "sir", "diablo", "milim", "then", "just", "oh", "well"}
 
 
 def _words(text):
     return WORD_RE.findall(str(text or "").lower())
+
+
+def _action(label):
+    """The word of an option that names what choosing it does: its first after a leading yes, like "send" in "Yes, send it"."""
+    words = _words(label)
+    return words[1] if words[:1] == ["yes"] and len(words) > 1 else (words[0] if words else "")
 
 
 def parse_reply(question, text):
@@ -1436,7 +1444,8 @@ def parse_reply(question, text):
         return numbers
     core = " ".join(w for w in words if w not in POLITE)
     for lead, said in SAYS.items():
-        if core in said:
+        # Money is never spent on a bare yes: he says what he buys.
+        if core in said and not (lead == "yes" and question.get("money")):
             named = [index for index, option in enumerate(options) if _words(option["label"])[:1] == [lead]]
             if len(named) == 1:
                 return named
@@ -1445,6 +1454,15 @@ def parse_reply(question, text):
         label = [w for w in _words(option["label"]) if w not in FILLER]
         if label and said == label:
             return [index]
+    # A few words out of one option that keep its action, like "send it" for "Yes, send the message": never with a no in it,
+    # never for an option that says no, and never without the word that names what it does, so "tonight" is no answer.
+    said = [w for w in said if w not in POLITE]
+    if said and not NEGATIONS.intersection(words):
+        named = [index for index, option in enumerate(options)
+                 if set(said) <= set(_words(option["label"])) and not NEGATIONS.intersection(_words(option["label"]))
+                 and _action(option["label"]) in said]
+        if len(named) == 1:
+            return named
     return None
 
 

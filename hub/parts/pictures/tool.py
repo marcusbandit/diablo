@@ -86,7 +86,7 @@ def video_card(arguments):
         fields.append({"label": "Starts from", "value": asked["starts"]})
     if asked["artifact"]:
         fields.append({"label": "New version of", "value": f"{asked['was'][:80]}, version {asked['base']}"})
-    return {"header": "Video", "question": f"Make this video for {money(expected)}?", "yes": "Yes, make the video", "no": "No, don't make it",
+    return {"header": "Video", "question": f"Make this video for {money(expected)}?", "yes": "Yes, make the video", "no": "No, don't make the video",
             "fields": fields, "body": asked["prompt"]}
 
 

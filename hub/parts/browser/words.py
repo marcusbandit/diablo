@@ -102,8 +102,8 @@ CARD = {
     "login": "Sign in to {site} so I can continue?",
     "captcha": "Pass the captcha on {site} so I can continue?",
     "other": "{what}, at {site}?",
-    "done": "I have done it",
-    "not_now": "Not now, ask me later",
+    "done": "I finished, continue on the site",
+    "not_now": "Ask me about the site later",
 }
 
 

@@ -123,7 +123,7 @@ export const AskRow = memo(function AskRow({ ask, showKind = true }: { ask: Ask;
           {ask.options.map((o, i) => (
             <Chip key={i} label={o.label} strong={o.recommended} disabled={busy} onPress={() => tap(i)} />
           ))}
-          {ask.always != null ? <Chip label={S.ask.always} disabled={busy} onPress={always} /> : null}
+          {ask.always != null ? <Chip label={ask.approval?.always_label || S.ask.always} disabled={busy} onPress={always} /> : null}
         </View>
       ) : null}
       {error ? <Text style={{ color: color.attention, fontFamily: font.regular, ...type.sub }}>{error}</Text> : null}

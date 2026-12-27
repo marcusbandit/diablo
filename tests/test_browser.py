@@ -466,12 +466,21 @@ class SavedForHim(Case):
         self.answers.update({"/sign-in": {**PAGE, "signed": True, "typed": True, "why": "", "name": "al…", "site": "bank.example.org"},
                              "/vault": {"logins": [], "cards": []}, "/vault/keep": {"logins": [{"id": "a1", "site": "bank.example.org", "name": "al…", "code": False}], "cards": []}, "/vault/drop": {"logins": [], "cards": []}})
 
+    def worded(self):
+        """The words the brain gives with plain_question for signing in to the bank, as the gate needs them to ask."""
+        kept = gate.words_tool({"tool": "browser_fill_login", "arguments": {"site": "bank.example.org"}, "question": "Shall I sign you in to bank.example.org?",
+                                "yes": "Yes, sign me in", "no": "No, don't sign in"})
+        self.assertTrue(kept.startswith("Kept."), kept)
+
     def test_signing_in_waits_for_his_yes_to_that_site(self):
+        self.assertIn("Call plain_question", self.tool("browser_fill_login", site="bank.example.org"))
+        self.assertEqual(questions.pending("main"), [])
+        self.worded()
         self.assertIn("Not run yet", self.tool("browser_fill_login", site="bank.example.org"))
         self.assertEqual(self.asked, [])
         question = questions.pending("main")[0]
         self.assertTrue(question["paired"])
-        self.assertEqual(question["question"], "Shall I sign in to bank.example.org with browser fill login (signing in)?")
+        self.assertEqual(question["question"], "Shall I sign you in to bank.example.org?")
         questions.choose(question, [0], source="app")
         self.assertIn("Signed in as al…", self.tool("browser_fill_login", site="bank.example.org"))
         self.assertEqual(self.asked, [("/sign-in", {"who": "main", "site": "bank.example.org", "sites": ANY})])
@@ -479,12 +488,14 @@ class SavedForHim(Case):
 
     def test_a_yes_is_kept_when_nothing_was_typed(self):
         self.answers["/sign-in"] = {**PAGE, "signed": False, "typed": False, "why": "no_form"}
+        self.worded()
         self.tool("browser_fill_login", site="bank.example.org")
         questions.choose(questions.pending("main")[0], [0], source="app")
         for _ in range(2):
             self.assertIn("There is no sign in on this page", self.tool("browser_fill_login", site="bank.example.org"))
 
     def test_a_turn_that_used_its_time_types_nothing(self):
+        self.worded()
         with mock.patch.object(acting, "used_up", return_value=True):
             self.tool("browser_fill_login", site="bank.example.org")
             questions.choose(questions.pending("main")[0], [0], source="app")
@@ -493,6 +504,7 @@ class SavedForHim(Case):
 
     def test_a_yes_is_used_up_when_nobody_knows_whether_it_was_typed(self):
         self.answers["/sign-in"] = httpx.ReadTimeout("slow")
+        self.worded()
         self.tool("browser_fill_login", site="bank.example.org")
         questions.choose(questions.pending("main")[0], [0], source="app")
         self.assertIn("Whether it signed in is not known", self.tool("browser_fill_login", site="bank.example.org"))

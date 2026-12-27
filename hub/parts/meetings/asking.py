@@ -102,7 +102,7 @@ def card(arguments):
         "header": "Online meeting",
         "question": f"Shall I join the online meeting {asked.title}?",
         "yes": "Yes, join the meeting",
-        "no": "No, don't join",
+        "no": "No, don't join the meeting",
         "fields": [{"label": "Where", "value": SERVICES[asked.service]}, {"label": "Link", "value": asked.link.partition("?")[0]}, {"label": "When", "value": when},
                    {"label": "Name they see", "value": asked.shown}, {"label": "Language", "value": LANGUAGES[asked.language]}],
         "body": "\n\n".join(f"{label}:\n{words}" for label, words in parts),

@@ -19,6 +19,7 @@ UNITS = "sudo pacman -Rns --noconfirm lampd lamp-themes"
 ASK = {"question": "Shall I remove the old lamp packages from this box?", "command": UNITS}
 COMPLAINT = ("Yes, and also remove them and also just figure out a fix for this in the future so that you don't have to rely on the commands "
              "in the cards, just run the commands, no?")
+RUN = ("Yes, run it on the hub", "No, don't run it")
 LONG = "sudo rm -f " + " ".join(f"/srv/lamp/cache/part-{n:03}.bin" for n in range(150))
 
 
@@ -157,14 +158,14 @@ class TestPlainYes(PlainCase):
             self.line("yes")
             self.refused(other, "another command")
             self.allowed(said)
-            self.asks({"fields": [{"label": "Command", "value": said}]})
+            self.asks({"fields": [{"label": "Command", "value": said}]}, options=RUN)
             self.refused(other)
             self.allowed(said)
 
     def test_what_a_group_or_a_list_file_feeds_a_card_is_part_of_it(self):
         for said, other in (("(cat /srv/good) | sudo tee /etc/lamp.conf", "(cat /srv/bad) | sudo tee /etc/lamp.conf"),
                             ("xargs -a /srv/good sudo rm", "xargs -a /srv/bad sudo rm")):
-            self.asks({"fields": [{"label": "Command", "value": said}, {"label": "Folder", "value": "/srv"}]})
+            self.asks({"fields": [{"label": "Command", "value": said}, {"label": "Folder", "value": "/srv"}]}, options=RUN)
             self.refused(other)
 
     def test_he_can_take_his_yes_back(self):
@@ -330,7 +331,7 @@ class TestPlainYes(PlainCase):
     def test_a_line_to_the_other_one_closes_it_and_still_answers_theirs(self):
         for said in ({"window": personas.MILIM, "about": "Add soup to the list?"}, {"called": personas.MILIM, "to": personas.MILIM}):
             with self.subTest(said):
-                hers = questions.ask("main", {"question": "Add soup to the list?", "options": ["Yes", "No"]}, persona=personas.MILIM)
+                hers = questions.ask("main", {"question": "Add soup to the list?", "options": ["Yes, add the soup", "No, leave it off"]}, persona=personas.MILIM)
                 card = questions.ask("main", ASK, persona=personas.DIABLO)
                 blocks = [block for block in questions.claim("main", 0) if block.get("question") == card["id"]]
                 db.add_message("voice", "assistant", questions.put("", blocks), {"objects": blocks, "persona": personas.DIABLO})
@@ -355,12 +356,12 @@ class TestAsking(PlainCase):
             said = questions.call("ask_user", {"question": "Shall I run this on the hub?", "command": command}, "main")
             self.assertTrue(said.startswith("not asked: "), command)
             self.assertIn(reason, said)
-        self.assertIn("leave options", questions.call("ask_user", {**ASK, "options": ["Yes", "No"]}, "main"))
+        self.assertIn("leave options", questions.call("ask_user", {**ASK, "options": list(RUN)}, "main"))
         self.assertEqual(questions.pending(), [])
 
     def test_a_card_that_could_never_be_approved_is_said_at_once(self):
         def ask(block):
-            return questions.call("ask_user", {"question": "Shall I run this on the hub?", "options": ["Yes", "No"], "approval": block}, "main")
+            return questions.call("ask_user", {"question": "Shall I run this on the hub?", "options": list(RUN), "approval": block}, "main")
 
         self.assertIn("write the whole path", ask({"fields": [{"label": "Command", "value": "sudo rm -r logs"}]}))
         self.assertIn("cannot be followed", ask({"fields": [{"label": "Command", "value": "sudo sh -c \"half"}]}))
@@ -368,7 +369,7 @@ class TestAsking(PlainCase):
         self.assertIn("its own label", ask({"fields": [{"label": "Command", "value": "sudo id"}, {"label": "Command", "value": "sudo reboot"}]}))
 
     def test_a_card_that_is_cut_shows_the_whole_command_below_it(self):
-        self.asks({"fields": [{"label": "Command", "value": LONG}]})
+        self.asks({"fields": [{"label": "Command", "value": LONG}]}, options=RUN)
         card = questions.listed()[0]
         self.assertTrue(card["approval"]["fields"][0]["value"].endswith("..."))
         self.assertNotIn("whole", questions.public(card)["approval"])
@@ -403,15 +404,15 @@ class TestAsking(PlainCase):
 
     def test_a_picked_yes_is_only_voided_by_a_limit(self):
         block = {"fields": [{"label": "Command", "value": UNITS}]}
-        self.asks(block, options=("Yes, remove them", "No"), text=COMPLAINT)
+        self.asks(block, options=("Yes, remove them", "No, keep the packages"), text=COMPLAINT)
         self.allowed(UNITS)
         for text in ("but not the themes", "wait until tonight", "only lampd"):
-            self.asks(block, options=("Yes, remove them", "No"), text=text)
+            self.asks(block, options=("Yes, remove them", "No, keep the packages"), text=text)
             self.refused(UNITS, text)
 
     def test_a_merge_is_as_strict_as_before(self):
         block = {"kind": "merge_pr", "target": "acme/lamp", "fields": [{"label": "Pull request", "value": "#12"}]}
-        self.asks(block, text=COMPLAINT)
+        self.asks(block, options=RUN, text=COMPLAINT)
         self.refused("gh pr merge 12 -R acme/lamp", "merge_pr")
 
 

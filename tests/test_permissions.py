@@ -16,10 +16,24 @@ from hub.part import ACT, MONEY, READ, SPEAK
 from tests.test_outside import DONE, HEADERS, Case, tool
 
 
+def boil_card(arguments):
+    return {"question": "Shall I boil the kettle?", "yes": "Yes, boil the kettle", "no": "No, leave the kettle off"}
+
+
+def light_card(arguments):
+    return {"question": "Shall I turn on the kitchen light?", "yes": "Yes, turn the light on", "no": "No, leave the light off"}
+
+
+def buy_card(arguments):
+    return {"question": "Shall I buy a new kettle?", "yes": "Yes, buy the kettle", "no": "No, don't buy it"}
+
+
 class TestPermissions(Case):
     def setUp(self):
         super().setUp()
-        self.enterContext(mock.patch.dict(tools.BY_NAME, {"kettle_buy": tool("kettle_buy", MONEY)}))
+        self.enterContext(mock.patch.dict(tools.BY_NAME, {"kettle_buy": tool("kettle_buy", MONEY, card="tests.test_permissions:buy_card"),
+                                                          "kettle_boil": tool("kettle_boil", ACT, card="tests.test_permissions:boil_card"),
+                                                          "kettle_light": tool("kettle_light", ACT, locked=True, card="tests.test_permissions:light_card")}))
         self.enterContext(mock.patch.object(tools, "LISTED", [tools.BY_NAME[name] for name in ("mail_look", "kettle_boil", "kettle_send", "kettle_buy", "kettle_light")]))
         self.client = TestClient(server.app, headers=HEADERS)
 

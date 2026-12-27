@@ -191,14 +191,14 @@ def buttons(row, module=ID):
     target = {"module": module, "args": {"id": row["id"]}}
     if row["what"] != "task":
         if row["status"] == "held":
-            return [dict(target, label="Deny", action="deny")]
+            return [dict(target, label="Do not send", action="deny")]
         return [dict(target, label="Send it", action="approve", primary=True), dict(target, label="Do not send", action="deny")]
     if row["status"] == "held":
         return [dict(target, label="Let it continue", action="continue", primary=True), dict(target, label="Stop it", action="deny")]
-    out = [dict(target, label="Allow", action="approve", primary=True), dict(target, label="Deny", action="deny")]
+    out = [dict(target, label=mailbox.ASK_YES, action="approve", primary=True), dict(target, label=mailbox.ASK_NO, action="deny")]
     rule = mailbox.rule_for(row["sender"], row["task_kind"])
     if rule and rule["offered"] and not mailbox.approved_always(row["sender"], row["task_kind"]):
-        out.append(dict(target, label="Always allow this", action="always"))
+        out.append(dict(target, label="Yes, always approve these requests", action="always"))
     return out
 
 

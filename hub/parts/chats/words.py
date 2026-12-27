@@ -17,7 +17,7 @@ WORDS = {
     "cancelled": "Withdrawn.",
     "superseded": "Replaced by a newer question.",
     "recommended": "recommended",
-    "done": "Done",
+    "done": "Send my choices",
     "tap": "Tap one.",
     "tap_more": "Tap the ones you want, then Done.",
     "own_words": "Or reply in your own words.",
