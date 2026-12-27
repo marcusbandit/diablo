@@ -7,6 +7,7 @@ import io
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -37,7 +38,8 @@ SONGS = ("timeout 25 ssh deskbox 'export XDG_RUNTIME_DIR=/run/user/$(id -u); pla
          "playerctl -p spotify status; playerctl -p spotify metadata --format \"{{artist}} - {{title}}\"; grep -rl \"\" /dev/null; "
          "ls ~/.config/spotify/Users; grep -m1 autologin.canonical ~/.config/spotify/prefs | wc -c'")
 # The second held call: a read-only look whose --include glob once made the whole line count as a change.
-SOURCE = (f"cd {ROOT}/hub; sed -n 200,350p outside.py; grep -rn \"q0000\" ~/.local/state/hub --include=*.json* -l 2>/dev/null | head; "
+# A folder of the hub's code with no git settings in it, as on the hub: a checkout may keep a program or a token there.
+SOURCE = ("cd {folder}; sed -n 200,350p outside.py; grep -rn \"q0000\" ~/.local/state/hub --include=*.json* -l 2>/dev/null | head; "
           "git log --oneline -8 -i --grep=question")
 BEFORE = {"question": "Shall I ask Spotify to play Liked Songs and check what is playing on deskbox?", "options": ["Do it", "Don't do it"]}
 BARE = ("Do it", "Don't do it", "Yes", "No", "OK", "Okay", "Cancel", "Approve", "Deny", "Allow", "Confirm", "Skip it", "Not now", "Yes, do it",
@@ -63,6 +65,15 @@ class Case(test_outside.Case):
     def check(self, arguments, **more):
         return self.client.post("/v1/gate/check", headers=test_outside.HEADERS, json={"tool": "Bash", "arguments": arguments, **more}).json()
 
+    def source(self):
+        # Outside /tmp, where anybody could have put a file, and outside a git checkout.
+        folder = tempfile.TemporaryDirectory(dir=Path.home())
+        self.addCleanup(folder.cleanup)
+        hub = Path(folder.name) / "hub"
+        hub.mkdir()
+        (hub / "outside.py").write_text("")
+        return SOURCE.format(folder=hub)
+
     def spoken(self, text):
         said = db.add_message("voice", "user", text, None)
         outside.lockguard.note_turn(outside.lockguard.turn_path("main"), "voice", said, text)
@@ -82,7 +93,7 @@ class TestTheTwoHeldCalls(Case):
 
     def test_the_hook_in_the_shell_lets_it_through_too(self):
         outside.mark("main", EARLIER)
-        for command in (SONGS, SOURCE):
+        for command in (SONGS, self.source()):
             event = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}})
             ran = subprocess.run(["sh", str(ROOT / "hub" / "outside.sh"), "bash", str(outside.path("main")), sys.executable, str(ROOT), "main"],
                                  input=event, text=True, capture_output=True)
@@ -90,8 +101,8 @@ class TestTheTwoHeldCalls(Case):
 
     def test_a_read_only_look_with_a_glob_in_an_option_is_a_look(self):
         outside.mark("main", EARLIER)
-        self.assertTrue(reading.looks(SOURCE))
-        self.assertEqual(self.hook(SOURCE), (0, []))
+        self.assertTrue(reading.looks(self.source()))
+        self.assertEqual(self.hook(self.source()), (0, []))
 
     def test_the_old_card_can_never_be_made_again(self):
         held = gate.card(tools.BY_NAME.get("Bash") or test_outside.tool("Bash", ACT, card=None), {"command": SONGS,
