@@ -33,7 +33,13 @@ xcrun simctl install "$id" ios-build/Diablo.app
 (cd .. && exec uv run -q --python 3.12 --no-project --with-requirements requirements.txt web/dev/fakehub.py --port "$port" --pace 0.3) > "$shots/hub.log" 2>&1 &
 hub=$!
 trap 'kill $hub 2>/dev/null || true' EXIT
-for _ in $(seq 90); do curl -sf "http://127.0.0.1:$port/v1/health" >/dev/null && break; sleep 1; done
+up=
+for _ in $(seq 180); do
+  if curl -sf -m 5 "http://127.0.0.1:$port/v1/health" >/dev/null; then up=1; break; fi
+  kill -0 "$hub" 2>/dev/null || break
+  sleep 1
+done
+[ -n "$up" ] || { echo "ios-shots.sh: the fake hub did not start" >&2; tail -n 30 "$shots/hub.log" >&2; exit 1; }
 echo "$(date +%T) the hub is up"
 
 # A simulator that has just started works for minutes on things of its own. On a small Mac a link then

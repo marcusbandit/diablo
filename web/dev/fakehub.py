@@ -548,7 +548,7 @@ def seed():
         "recommended": 2, "multi": True, "allow_text": False, "harmless": True})
     add("home", "assistant", "Before I set the timer:", now - 900, {"objects": [questions.public(lights)]})
     questions.ask("web-old", {"header": "Old chat", "question": "This one belongs to an old web chat",
-                              "options": ["Yes", "No"], "harmless": True})
+                              "options": ["Answer the old chat", "Leave the old chat alone"], "harmless": True})
 
     # A watched thread that waits on a question, and one that runs.
     tasks.save("thread-fake-1", {
