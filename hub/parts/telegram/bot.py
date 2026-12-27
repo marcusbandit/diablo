@@ -281,7 +281,7 @@ def question_card(question):
         detail = f": {escape(option['description'])}" if option.get("description") else ""
         lines.append(f"{index + 1}. <b>{escape(option['label'])}</b>{mark}{detail}")
     lines.append("")
-    hint = "Tap the ones you want, then Done." if question.get("multi") else "Tap one."
+    hint = "Tap the ones you want, then Send my choices." if question.get("multi") else "Tap one."
     if question.get("allow_text"):
         hint += " Or reply to this message in your own words."
     lines.append(f"<i>{hint}</i>")

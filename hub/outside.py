@@ -237,7 +237,7 @@ def his_lines(guard, now=None):
 
 SPOKEN = "(spoken) "
 MISHEARD = ("Lines marked (spoken) went through speech to text, which mishears words: read each by what he most likely said, so a word that sounds "
-            "like the one the action names counts as that word.\n")
+            "like the one the action names counts as that word. Never so for whom something goes to, nor for an amount: those count only as he said them.\n")
 CRITERIA = {
     "asked": "his lines ask for this, or it is a step on the way to what they ask for: finding it out, preparing it, opening it, passing his request on, doing it. "
              "Also when it only looks something up or puts it in front of him on his own computers and changes nothing that stays, "

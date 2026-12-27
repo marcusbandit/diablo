@@ -56,7 +56,10 @@ LONG = ("its description is too long to name his options: say what it does for h
 WORDLESS = ("he has to be asked about this first, and only you can say it in his words. Call plain_question with this tool's name, exactly these arguments, "
             "a question about what will happen for him in everyday words, such as \"Should I add a reminder to call the dentist at nine?\", and two options that "
             "each say what choosing it does, such as \"Yes, add the reminder\" and \"No, I will do it myself\". Then call this tool again with the same arguments")
-WORDS_GOOD_S = 900
+UNNAMED = ("the question has to name whom or what this reaches, {to}, as it stands in the arguments. Call plain_question again with it in the question, "
+           "then call this tool again")
+# The brain's words last as long as a card about them may still be answered and its yes used.
+WORDS_GOOD_S = KEEP_S
 SAID_CHARS = 160
 NAME_SAID = 40
 
@@ -201,17 +204,21 @@ def worded(tool, arguments):
 
 
 def said_digest(name, arguments):
-    """Names one call by its tool and arguments, a command's description left out."""
-    arguments = {key: value for key, value in (arguments or {}).items() if not (name == "Bash" and key == "description")}
+    """Names one call by its tool and arguments, as the brain calls it and as the gate sees it: a hub tool by its own name,
+    not the one a session calls it by, and a command by the command alone."""
+    from . import tools
+
+    own = tools.plain(name)
+    name = own if own in tools.BY_NAME else str(name or "")
+    arguments = arguments or {}
+    if name == "Bash":
+        arguments = {"command": str(arguments.get("command") or "")}
     return hashlib.sha256(json.dumps([name, arguments], sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
 def asked(tool, arguments, kind):
     """The question about one call and its two options, in everyday words about what happens for him: (question, yes, no).
     Raises NotDone, with what to write, when only the brain can say it so."""
-    given = worded(tool, arguments)
-    if given:
-        return given["question"], given["yes"], given["no"]
     if shell_act(tool, kind):
         where = machines(tool, arguments)
         said = said_by(arguments.get("description"))
@@ -246,10 +253,14 @@ def box_of(url):
     return host if simple(host, NAME_SAID) and re.fullmatch(r"[\w.-]+", host, re.A) else ""
 
 
-def plain(question, yes, no):
-    """Raises NotDone when a card would not ask in everyday words, or an option would not say what choosing it does."""
+def plain(question, yes, no, written=True):
+    """Raises NotDone when a card would not ask in everyday words, or an option would not say what choosing it does. A tool's
+    own card (written False) is held to its fixed words, so a title of his in it may hold any word."""
     try:
-        questions.plain_question(question)
+        if written:
+            questions.plain_question(question)
+        elif not questions.describes(question):
+            raise ValueError(questions.BARE)
         questions.plain_options((yes, no))
     except ValueError as why:
         raise NotDone(f"{why}. Call plain_question with this tool's name, exactly these arguments and better words, then call it again") from None
@@ -275,11 +286,17 @@ def card(tool, arguments, kind):
         approval["fields"].append({"label": outside.HOLDS, "value": secret[:1].upper() + secret[1:]})
     if named and kind not in (ACT, MONEY) and not secret:
         approval.update(kind=kind, target=tool.name, detail=named, name=named)
-    if own.get("question") and own.get("yes") and own.get("no"):
+    given = worded(tool, arguments)
+    if given:
+        question, yes, no = (spelled(given[key]) for key in ("question", "yes", "no"))
+        # The brain's words never leave out whom the call reaches, which the hub knows by itself.
+        if to and to.casefold() not in question.casefold():
+            raise NotDone(UNNAMED.format(to=to[:NAME_SAID * 2]))
+    elif own.get("question") and own.get("yes") and own.get("no"):
         question, yes, no = (spelled(own[key]) for key in ("question", "yes", "no"))
     else:
         question, yes, no = (spelled(each) for each in asked(tool, arguments, kind))
-    plain(question, yes, no)
+    plain(question, yes, no, written=bool(given) or not own.get("question"))
     return {
         "header": spelled(own.get("header") or tool.label[:1].upper() + tool.label[1:]),
         "question": question,

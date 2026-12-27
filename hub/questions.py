@@ -218,15 +218,21 @@ def _truthy(value):
     return bool(value)
 
 
-def clean(arguments, kinds=standing.ASKED, exact=False):
-    """The question as stored, from ask_user's arguments; exact as in clean_approval. Raises ValueError with a reason Diablo can act on."""
+def clean(arguments, kinds=standing.ASKED, exact=False, written=False):
+    """The question as stored, from ask_user's arguments; exact as in clean_approval. Raises ValueError with a reason Diablo can act on.
+
+    written is a question the brain wrote itself, which also may not read like a command or a tool call. The hub's own cards
+    are held to that by their fixed words, so a title of his with an odd word in it never stops one."""
     arguments = arguments if isinstance(arguments, dict) else {}
     if str(arguments.get("command") or "").strip():
         return {**clean_command(arguments), **({"money": True} if _truthy(arguments.get("money")) else {})}
     question = _flat(arguments.get("question"), QUESTION_CHARS)
     if not question:
         raise ValueError("the question is missing")
-    plain_question(question)
+    if written:
+        plain_question(question)
+    elif not describes(question):
+        raise ValueError(BARE)
     raw = arguments.get("options")
     if isinstance(raw, str):
         try:
@@ -730,7 +736,7 @@ turns = {}
 
 
 def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin="", kinds=standing.ASKED, persona=None,
-        about=None, paired=False, gate="", notes=(), once=False, exact=False, page=""):
+        about=None, paired=False, gate="", notes=(), once=False, exact=False, page="", written=False):
     """Store a new pending question in conv; the pending ones there are superseded, except those the other
     persona asked. Raises ValueError.
 
@@ -745,13 +751,14 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
     too, and its yes covers that call and nothing else. notes are fields the hub itself puts under the approval, and once
     takes Always off it, for what holds a key or a code (outside.noted). exact alone only shows everything
     as it is. page is the id of a part's page (hub/part.py Screen) he answers it on, and the card has a button that opens it.
+    written is a question the brain wrote itself (clean()).
 
     In a room with several assistants no card offers Always, since that holds for all of them.
 
     An approval with no action that a standing rule covers is not asked: it comes back answered by the
     rule (answered_by_rule()), and nothing pending is touched."""
     now = time.time() if now is None else now
-    body = clean(arguments, kinds)
+    body = clean(arguments, kinds, written=written)
     conv = str(conv or "main")
     turn = turn if turn is not None else turns.get(conv)
     if once and body.get("approval"):
@@ -764,7 +771,7 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
         if rule is not None:
             return record(conv, body, rule, now=now, turn=turn, origin=origin)
     if paired or gate or exact:
-        body = clean(arguments, kinds, exact=True)
+        body = clean(arguments, kinds, exact=True, written=written)
     if notes and body.get("approval"):
         body["approval"]["fields"] += notes
     if doors.room(conv) and body.get("approval"):
@@ -1540,7 +1547,7 @@ def call(name, arguments, conv, turn=None, persona=None, guard=""):
         from .outside import noted
 
         try:
-            return tool_text(ask(conv, arguments, turn=turn, persona=persona, **noted(arguments, guard or conv)))
+            return tool_text(ask(conv, arguments, turn=turn, persona=persona, written=True, **noted(arguments, guard or conv)))
         except ValueError as error:
             return f"not asked: {error}"
     if name == "cancel_question":

@@ -19,7 +19,7 @@ WORDS = {
     "recommended": "recommended",
     "done": "Send my choices",
     "tap": "Tap one.",
-    "tap_more": "Tap the ones you want, then Done.",
+    "tap_more": "Tap the ones you want, then Send my choices.",
     "own_words": "Or reply in your own words.",
     "number": "Reply with the number.",
 }

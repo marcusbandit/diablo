@@ -149,11 +149,11 @@ class TestHeldCalls(Case):
     def test_with_the_brains_words_every_kind_asks_in_them(self):
         for kind in (ACT, SPEAK, MONEY, PUBLISH, SIGN_IN):
             arguments = {"to": "Alex Example", "text": "Tea at four?"}
-            said = gate.words_tool({"tool": "kettle_boil", "arguments": arguments, "question": "Shall I ask Alex over for tea at four?",
+            said = gate.words_tool({"tool": "kettle_boil", "arguments": arguments, "question": "Shall I ask Alex Example over for tea at four?",
                                     "yes": "Yes, ask Alex over", "no": "No, I will ask Alex myself"})
             self.assertIn("Kept", said)
             card = gate.card(tool(does=kind, to="to"), arguments, kind)
-            self.assertEqual(card["question"], "Shall I ask Alex over for tea at four?")
+            self.assertEqual(card["question"], "Shall I ask Alex Example over for tea at four?")
             self.assertEqual([option["label"] for option in card["options"]], ["Yes, ask Alex over", "No, I will ask Alex myself"])
             self.assertIn({"label": "Text", "value": "Tea at four?"}, card["approval"]["fields"])
 

@@ -349,6 +349,8 @@ FOCUS = {"focuswindow", "focusmonitor", "workspace", "movefocus", "focusurgentor
 PLAYS = {"play", "pause", "play-pause", "stop", "next", "previous"}
 PLAYER = r"[\w.,%-]+"
 SINK = r"@DEFAULT_(?:SINK|SOURCE|AUDIO_SINK|AUDIO_SOURCE)@|[\w.-]+"
+# What the controls may turn up or down: only what he hears, never a microphone, and never which device is the default.
+OUTPUT = r"@DEFAULT_(?:AUDIO_)?SINK@"
 
 
 def _player(words, controls=False):
@@ -382,27 +384,25 @@ def _player(words, controls=False):
 
 
 def _pactl(words):
-    """pactl with controls: the volume and mute of a sink or source, and which one is the default."""
-    if len(words) == 3 and words[0] in ("set-sink-volume", "set-source-volume"):
-        return re.fullmatch(SINK, words[1], re.A) is not None and re.fullmatch(r"[+-]?\d+(?:\.\d+)?%?", words[2]) is not None
-    if len(words) == 3 and words[0] in ("set-sink-mute", "set-source-mute"):
-        return re.fullmatch(SINK, words[1], re.A) is not None and words[2] in ("0", "1", "toggle", "true", "false", "yes", "no")
-    if len(words) == 2 and words[0] in ("set-default-sink", "set-default-source"):
-        return re.fullmatch(SINK, words[1], re.A) is not None
+    """pactl with controls: the volume and mute of what he hears."""
+    if len(words) == 3 and words[0] == "set-sink-volume":
+        return re.fullmatch(OUTPUT, words[1], re.A) is not None and re.fullmatch(r"[+-]?\d+(?:\.\d+)?%?", words[2]) is not None
+    if len(words) == 3 and words[0] == "set-sink-mute":
+        return re.fullmatch(OUTPUT, words[1], re.A) is not None and words[2] in ("0", "1", "toggle", "true", "false", "yes", "no")
     return bool(OWN["pactl"](words))
 
 
 def _wpctl(words):
-    """wpctl: what plays, and with controls the volume and mute of a sink or source."""
+    """wpctl: what plays, and with controls the volume and mute of what he hears."""
     if words[:1] == ["status"] and all(word in ("-k", "--nick", "-n", "--name") for word in words[1:]):
         return True
     if len(words) == 2 and words[0] == "get-volume":
         return re.fullmatch(SINK, words[1], re.A) is not None
     if len(words) in (3, 5) and words[0] == "set-volume":
         limit = words[3:] == [] or words[3] in ("-l", "--limit") and re.fullmatch(r"\d+(?:\.\d+)?", words[4]) is not None
-        return limit and re.fullmatch(SINK, words[1], re.A) is not None and re.fullmatch(r"\d+(?:\.\d+)?%?[+-]?", words[2]) is not None
+        return limit and re.fullmatch(OUTPUT, words[1], re.A) is not None and re.fullmatch(r"\d+(?:\.\d+)?%?[+-]?", words[2]) is not None
     if len(words) == 3 and words[0] == "set-mute":
-        return re.fullmatch(SINK, words[1], re.A) is not None and words[2] in ("0", "1", "toggle")
+        return re.fullmatch(OUTPUT, words[1], re.A) is not None and words[2] in ("0", "1", "toggle")
     return False
 
 
