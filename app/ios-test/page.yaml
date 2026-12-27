@@ -1,8 +1,8 @@
 # Opens one page by its link, PAGE, and takes its picture once the words that page shows are there.
-# ios-shots.sh approves the links; should iOS ask all the same, this says yes.
+# opener.py opens the link. ios-shots.sh approves the links; should iOS ask all the same, this says yes.
 appId: com.marcusrosado.diablo.next
 ---
-- openLink: ${PAGE}
+- runScript: open.js
 - repeat:
     times: 5
     while:

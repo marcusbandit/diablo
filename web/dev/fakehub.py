@@ -16,6 +16,8 @@ import asyncio
 import json
 import os
 import re
+import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -548,7 +550,7 @@ def seed():
         "recommended": 2, "multi": True, "allow_text": False, "harmless": True})
     add("home", "assistant", "Before I set the timer:", now - 900, {"objects": [questions.public(lights)]})
     questions.ask("web-old", {"header": "Old chat", "question": "This one belongs to an old web chat",
-                              "options": ["Yes", "No"], "harmless": True})
+                              "options": ["Answer the old chat", "Leave the old chat alone"], "harmless": True})
 
     # A watched thread that waits on a question, and one that runs.
     tasks.save("thread-fake-1", {
@@ -620,8 +622,14 @@ async def seeded():
 if __name__ == "__main__":
     import uvicorn
 
+    # uvicorn sends itself the signal again once it has stopped, which would end the process before the finally below.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     scheduler = fakeschedules.start()
     try:
         uvicorn.run(server.app, host=args.host, port=args.port, log_level="warning")
     finally:
         scheduler.terminate()
+        try:
+            scheduler.wait(5)
+        except subprocess.TimeoutExpired:
+            scheduler.kill()

@@ -6,6 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 want="${1:-iPhone}"
 port=8799
+opener_port=8798
 token=fake-hub-master-token-0123456789abcdef
 shots="$PWD/captures/ios"
 rm -rf "$shots"; mkdir -p "$shots"
@@ -30,10 +31,19 @@ echo "$(date +%T) the simulator is up"
 xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batteryLevel 100 || true
 xcrun simctl install "$id" ios-build/Diablo.app
 
+for taken in "$port" "$opener_port"; do
+  if nc -z 127.0.0.1 "$taken" 2>/dev/null; then echo "ios-shots.sh: something already answers on port $taken" >&2; exit 1; fi
+done
 (cd .. && exec uv run -q --python 3.12 --no-project --with-requirements requirements.txt web/dev/fakehub.py --port "$port" --pace 0.3) > "$shots/hub.log" 2>&1 &
 hub=$!
 trap 'kill $hub 2>/dev/null || true' EXIT
-for _ in $(seq 90); do curl -sf "http://127.0.0.1:$port/v1/health" >/dev/null && break; sleep 1; done
+up=
+for _ in $(seq 180); do
+  if curl -sf -m 5 "http://127.0.0.1:$port/v1/health" >/dev/null; then up=1; break; fi
+  kill -0 "$hub" 2>/dev/null || break
+  sleep 1
+done
+[ -n "$up" ] || { echo "ios-shots.sh: the fake hub did not start" >&2; tail -n 30 "$shots/hub.log" >&2; exit 1; }
 echo "$(date +%T) the hub is up"
 
 # A simulator that has just started works for minutes on things of its own. On a small Mac a link then
@@ -57,5 +67,11 @@ xcrun simctl terminate "$id" com.marcusrosado.diablo.next 2>/dev/null || true
 echo "$(date +%T) quiet $calm times in a row, $idle% of the processor free"
 code=$(curl -sf -X POST -H "X-Diablo-Token: $token" "http://127.0.0.1:$port/v1/pair/code" | python3 -c 'import json, sys; print(json.load(sys.stdin)["code"])')
 
+python3 ios-test/opener.py "$opener_port" "$id" > "$shots/links.log" 2>&1 &
+opener=$!
+trap 'kill $hub $opener 2>/dev/null || true' EXIT
+sleep 1
+kill -0 "$opener" 2>/dev/null || { echo "ios-shots.sh: the link opener did not start" >&2; cat "$shots/links.log" >&2; exit 1; }
+
 cd "$shots"
-maestro --device "$id" test -e LINK="diablo://pair?host=http://127.0.0.1:$port&code=$code" -e SEEN="diablo://pair.host=http://127.0.0.1:$port&code=$code" --debug-output "$shots/debug" --flatten-debug-output ../../ios-test/main.yaml
+maestro --device "$id" test -e OPENER="http://127.0.0.1:$opener_port" -e LINK="diablo://pair?host=http://127.0.0.1:$port&code=$code" -e SEEN="diablo://pair.host=http://127.0.0.1:$port&code=$code" --debug-output "$shots/debug" --flatten-debug-output ../../ios-test/main.yaml
