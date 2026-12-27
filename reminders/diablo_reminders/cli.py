@@ -6,6 +6,8 @@
   remind add 14:00 "Water the plants" --repeat daily --home-only
   remind home 3 on      only when he is home, or off again
   remind only 3 --awake off --late 60     what has to hold before it goes out
+  remind why 3          what it is for, and why it came or comes when it does
+  remind move 3 01:00 --because "the first was late"     this one time only, the series stays
   remind did 3          he has done it: leaves out the one still to come today
   remind add now "Sort the notes" --task --repeat "cron 0 9 * * 1-5"
   remind list [--all]
@@ -24,7 +26,7 @@ import logging
 import sys
 from datetime import datetime, timezone
 
-from . import conditions, schedule
+from . import conditions, purpose, schedule
 from .store import Store, now_utc, run_id
 
 
@@ -36,6 +38,7 @@ def _view(row, store, now):
         "recurrence": row["recurrence"],
         "repeats": schedule.describe_recurrence(row["recurrence"], schedule.parse_wall(row["anchor_local"])),
         "next_local": row["next_local"],
+        "next_due": row["next_due"],
         "next_due_utc": None,
         "next": None,
         "next_words": None,
@@ -44,6 +47,8 @@ def _view(row, store, now):
         "home_only": bool(row["home_only"]),
         "conditions": conditions.read(row),
         "did_at": row["did_at"],
+        "purpose": purpose.read(row),
+        "plan": purpose.plan(row),
         "anchor_local": row["anchor_local"],
         "source": row["source"],
         "created_at": row["created_at"],
@@ -62,6 +67,8 @@ def _view(row, store, now):
             "late": bool(last["late"]),
             "attempts": last["attempts"],
             "error": last["last_error"],
+            "due_at": last["due_at"],
+            "plan": purpose.plan(last),
         }
     return view
 
@@ -74,6 +81,14 @@ def _home(view):
     return ", only when he is home" + (f" (the one from {last['due_local'].replace('T', ' ')} waits until then)" if waits else "")
 
 
+def _moved(plan):
+    """Where an occurrence was moved from and why, or ""."""
+    if not plan:
+        return ""
+    own = schedule.to_wall(datetime.fromtimestamp(plan["slot"], timezone.utc))
+    return f", moved from {own:%H:%M} because {plan.get('why') or 'it fits better'}"
+
+
 NOUNS = {"remind": "Reminder", "task": "Task", "message": "Message"}
 
 
@@ -82,13 +97,14 @@ def _line(view):
         kind = "" if view.get("kind") == "remind" else f"{view['kind']}, "
         repeat = "" if view["recurrence"] == "none" else view["repeats"]
         when = ", ".join(part for part in ("paused" if view["status"] == "paused" else view["next"], repeat) if part)
-        return f"#{view['id']} {kind}{when}{_home(view)}: {view['text']}"
+        return f"#{view['id']} {kind}{when}{_moved(view['plan'])}{_home(view)}: {view['text']}"
     last = view.get("last_delivery") or {}
     detail = view["status"]
     if last:
         detail += f", last delivery {last['status']}"
         if last.get("late"):
             detail += " late"
+        detail += _moved(last.get("plan"))
     return f"#{view['id']} {detail}{_home(view)}: {view['text']}"
 
 
@@ -131,6 +147,24 @@ def cmd_only(args, store, now):
     return view, f"#{args.id} comes {_holds(view['conditions'])}: {row['text']}"
 
 
+def cmd_why(args, store, now):
+    given = {"why": args.goal} if args.goal else args.set
+    row = store.set_purpose(args.id, given, now=now) if given else store.get(args.id)
+    if row is None:
+        raise ValueError(f"there is no reminder #{args.id}")
+    view = _view(row, store, now)
+    last = view.get("last_delivery") or {}
+    came = [f"This time{_moved(view['plan'])}"] if view["plan"] else []
+    came += [f"The last one, {last['due_local'].replace('T', ' ')}{_moved(last['plan'])}"] if last.get("plan") else []
+    return view, "\n".join([view["text"], purpose.in_words(view["purpose"]), *came])
+
+
+def cmd_move(args, store, now):
+    at = float(args.due[1:]) if args.due.startswith("@") else schedule.epoch(schedule.parse_due(args.due, now))
+    view = _view(store.move(args.id, at, args.because, slot=args.slot, now=now), store, now)
+    return view, f"Moved. {_line(view)}"
+
+
 def cmd_did(args, store, now):
     row, left_out = store.did(args.id, now=now)
     view = _view(row, store, now)
@@ -143,7 +177,8 @@ def cmd_did(args, store, now):
 def cmd_add(args, store, now):
     row = store.add(" ".join(args.text), _first(args.due, args.repeat, now), args.repeat, source=args.source, now=now,
                     kind="task" if args.task else "message" if args.message else "remind", home_only=args.home_only,
-                    options=args.options, conditions=_conditions(args))
+                    options=args.options, conditions=_conditions(args),
+                    purpose=args.purpose or ({"why": args.why} if args.why else None))
     view = _view(row, store, now)
     repeat = "once" if row["recurrence"] == "none" else view["repeats"]
     message = f"{NOUNS[row['kind']]} #{row['id']} {_set_for(row, now)}, {repeat}{_home(view)}: {row['text']}"
@@ -256,6 +291,8 @@ def parser():
     what.add_argument("--message", "-m", action="store_true", help="sent to Diablo at that time as your own message")
     add.add_argument("--options", help=argparse.SUPPRESS)
     add.add_argument("--home-only", "-H", action="store_true", help="deliver it only when Marcus is home")
+    add.add_argument("--why", help="what it is for, so it can be judged when the day slips")
+    add.add_argument("--purpose", help=argparse.SUPPRESS)
     _condition_options(add)
     add.add_argument("--source", default="cli", help=argparse.SUPPRESS)
     listing = sub.add_parser("list", help="show reminders")
@@ -287,6 +324,15 @@ def parser():
     only.add_argument("id", type=int)
     only.add_argument("--home", choices=("on", "off"), help="only while he is home")
     _condition_options(only)
+    why = sub.add_parser("why", help="what a reminder is for, and why it comes when it does")
+    why.add_argument("id", type=int)
+    why.add_argument("--goal", help="says anew what it is for")
+    why.add_argument("--set", help=argparse.SUPPRESS)
+    move = sub.add_parser("move", help="this one time at another moment, the series stays as it is")
+    move.add_argument("id", type=int)
+    move.add_argument("due", help="as for add")
+    move.add_argument("--because", default="", help="the reason, kept with it")
+    move.add_argument("--slot", type=float, help=argparse.SUPPRESS)
     sub.add_parser("did", help="he has done it: leaves out the one still to come today").add_argument("id", type=int)
     sub.add_parser("run", help="run the scheduler loop")
     return top
@@ -294,7 +340,7 @@ def parser():
 
 COMMANDS = {"add": cmd_add, "list": cmd_list, "edit": cmd_edit, "pause": cmd_pause, "resume": cmd_resume, "now": cmd_now, "when": cmd_when,
             "overview": cmd_overview, "cancel": cmd_cancel, "home": cmd_home,
-            "only": cmd_only, "did": cmd_did}
+            "only": cmd_only, "did": cmd_did, "why": cmd_why, "move": cmd_move}
 
 
 def main(argv=None, out=None):

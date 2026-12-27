@@ -30,6 +30,7 @@ PART = Part(
         "api prompt": ".charter:api",
         "meal asks": ".checkins:meal_asks",
         "creatine answers": ".checkins:creatine_log",
+        "day records": ".records:since",
         "question": ".choicecards:on_question",
         "asked aloud": ".waiting:asked_aloud",
         "still to ask": ".waiting:keeps",

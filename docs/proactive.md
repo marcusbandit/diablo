@@ -370,14 +370,49 @@ Every reminder keeps four conditions, old ones too, checked at every run and aga
 `update_reminder` sets them, and `did` ticks off a repeating one for this time only. By hand it is
 `remind only <id> --awake on|off --done on|off --late <minutes>|auto|never` and `remind did <id>`. A scheduled task has none of them and runs on time.
 
+### The day slips
+
+A reminder fixed at 21:00 asked for the second of two things a day that belong ten hours apart, under four hours after the first
+was logged. A time alone cannot know that. So every reminder keeps what it is for (Its purpose, in reminders/README.md), and the
+hub plans it again whenever his day turns out differently. He is never asked to decide it.
+
+`add_reminder` takes the goal as `why`, from what was said. hub/parts/reminders/planner.py has a model work out the rest, also
+for reminders from before: what it goes with, what makes a time good or bad, how far it may move, and any real limit. Until
+that is read a reminder comes at its time.
+
+Then a model judges each reminder against his day (hub/parts/reminders/day.py): what every part logged (the `day records` hook), his
+calendars, his bedtime, where he is, the other reminders and what was said in the last hours. It says one of four things: say it,
+say it in other words, move it, or drop it. One prompt serves them all, and no reminder has rules of its own. Plain code then
+holds the answer to the limits, whatever the model said:
+
+- It stays within the room it has, its clock limits and the least time after something logged.
+- One that repeats stays in its own day, which ends at 04:00, and only that day's moves.
+- Nothing is moved to where he sleeps. A time after his bedtime becomes a quarter of an hour before it.
+- One whose minute matters, or that may wake him, is never moved.
+
+A wish such as "ten hours apart" bends to fit the day. The first at 17:10 and bed at 02:00 give the second about 01:00, not
+03:10 and not nothing.
+
+hub/parts/reminders/replan.py looks every 20 seconds. A change in the day that has been quiet for 45 seconds has everything that
+can still move judged again, and what is open on his screen too: a card for something he has done since goes away. Talk counts when
+Jev says it bears on his day, such as an earlier bedtime. What comes due within ten minutes is judged ahead of its minute.
+
+When one comes due (hub/parts/reminders/judging.py) that judgement holds if nothing changed since. Without one, a reminder that may
+move is held while it is judged, for three minutes at most, and comes as it is when the model is slow or down. One whose minute
+matters never waits. It comes, unless a judgement that is ready calls it off.
+
+A move is silent. Its reason stays with the reminder: `list_reminders` and `remind why <id>` tell why it came when it did. Every
+move and drop is a line in the gatekeeper's log. A snooze is for the minute he named and is not moved. `python -m evals.replan` scores the
+judgement on invented days.
+
 ### What he said he would do
 
 "I'll do it soon" to either persona is no order, so nobody mentions it. hub/parts/reminders/promises.py reads such a line
 a minute and a half later, when the reply is in, and has a model say whether he promised something, what, and how long it takes. The
 question ("Did you take the bins out?") is a hidden row in the reminder service, so a restart changes nothing. It comes once, at
 the desk or on his phone when he is away, with "I did it" and "No, I forgot", and is never brought up again. A time he
-names in his answer asks once more then. Said about a reminder still open, it closes that one. A question more than three
-hours late is dropped.
+names in his answer asks once more then. Said about a reminder still open, it closes that one. A log that shows it is done ends
+it unasked. A question more than three hours late is dropped.
 
 ### Only when he is home
 

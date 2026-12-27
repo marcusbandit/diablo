@@ -10,6 +10,9 @@ it (duereminders.py). Each has one place that knows the answer:
     done    the parts, which keep his creatine and the like (the "already done" hook), and else what he said himself:
             Jev reads the talk since shortly before it came due, once for each new line of his. Only a plain yes counts, and no
             answer means it is not done
+
+A reminder whose purpose is known (purposed) is judged against the whole day first (judging.py). For one that repeats Jev then reads
+only what he said after it came: a thing meant to be done twice is not done because he did it once.
 """
 
 import datetime as dt
@@ -64,7 +67,7 @@ def done_already(found, now):
     if not conditions["done"] or wakes_him(conditions):
         return ""
     text = str(found.get("text") or "").strip()
-    said = parts.ask("already done", text, now)
+    said = "" if found.get("judged") else parts.ask("already done", text, now)
     if said:
         return str(said)
     return DONE_WHY if text and he_said_so(found, text, now) else ""
@@ -74,6 +77,8 @@ def he_said_so(found, text, now):
     from ... import db
 
     since = float(found.get("due") or found.get("at") or now) - BACK_S
+    if found.get("purposed") and found.get("repeats"):
+        since = float(found.get("at") or now)
     lines = [m for m in db.messages_since(since) if origins.is_turn(m) and float(m.get("ts") or 0) <= now]
     his = [m["id"] for m in lines if m.get("role") == "user"]
     if not his:

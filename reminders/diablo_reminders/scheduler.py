@@ -20,6 +20,9 @@ without a word.
 Before every try the conditions are looked at again (conditions.py): the scheduler drops what the clock says is too
 late, and the hub answers that one is held, or skipped because he has done it already.
 
+The hub also judges whether now serves what the reminder is for (purpose.py). When another moment does it moves that occurrence
+there (Store.move) and answers skipped. While it is still thinking it answers held.
+
 A reminder whose moment has passed by the time it can go out (moments.py: a
 meeting that is over, a wake-up from this morning) never goes out with its own
 words. It is dropped, or goes to the hub alone, which keeps the one question it
@@ -39,7 +42,7 @@ import os
 import signal
 import threading
 import time
-from . import conditions, moments, schedule
+from . import conditions, moments, purpose, schedule
 from . import store as store_mod
 from . import voice
 from .telegram import Held, Skipped
@@ -55,6 +58,7 @@ CATCH_UP_WITHIN = 7 * 24 * 3600
 LOOK_S = 1.0
 HOME_RETRY_MAX = 300
 LAST_LOOK_S = 60
+HUB_BACK_S = 10 * 60
 
 
 def backoff(attempts, retry_after=None):
@@ -75,7 +79,8 @@ def out_of_time(row, now):
     if (row.get("kind") or "remind") != "remind":
         return "", ""
     due, text, repeats = row["due_at"], str(row["text"]), (row.get("recurrence") or "none") != "none"
-    why = conditions.too_late(conditions.read(row), text, due, now.timestamp(), schedule.TZ, repeats and not row.get("manual"))
+    why = conditions.too_late(conditions.read(row), text, due, now.timestamp(), schedule.TZ, repeats and not row.get("manual"),
+                              purpose.plan(row).get("slot"))
     left = moments.follow_up(text, due, schedule.TZ) if why == conditions.MOMENT_OVER and not repeats else None
     return why, left[0] if left else ""
 
@@ -98,6 +103,11 @@ def about(row, now):
     return {"id": row["reminder_id"], "kind": row["kind"], "text": row["text"], "recurrence": row["recurrence"], "due_at": row["due_at"],
             "missed": int(row.get("missed") or 0), "manual": bool(row.get("manual")), "late": voice.is_late(row["due_at"], now),
             "source": row.get("source") or "", "options": options}
+
+
+def can_wait(row, now):
+    """Whether one may move, and is so fresh that a hub that is starting again may still judge it."""
+    return bool(purpose.read(row).get("room_min")) and now.timestamp() - row["due_at"] < HUB_BACK_S
 
 
 def deliver_ready(store, sender, now):
@@ -133,7 +143,7 @@ def deliver_ready(store, sender, now):
             meta = {"reminder": row["reminder_id"], "delivery": row["id"], "kind": kind,
                     "client_id": store_mod.run_id(row),
                     **({"conditions": conditions.read(row)} if kind == "remind" else {}),
-                    **({"home_only": True} if home_only else {}), **({"passed": True} if gone else {})}
+                    **({"home_only": True} if home_only else {}), **({"passed": True} if gone else {}), **({"can_wait": True} if can_wait(row, now) else {})}
             if stale:
                 message = voice.stale_task(row, now)
                 meta["kind"] = "remind"
@@ -145,7 +155,8 @@ def deliver_ready(store, sender, now):
             late = voice.is_late(row["due_at"], now)
             message_id = sender.send(message, meta)
         except Held as held:
-            store.mark_held(row["id"], held, now.timestamp() + before_limit(held.retry_after, until, now), now)
+            wait = before_limit(held.retry_after, until, now) if home_only else held.retry_after
+            store.mark_held(row["id"], held, now.timestamp() + wait, now, thinking=not home_only)
             if str(held) != row["last_error"]:
                 log.info("reminder %s held: %s", row["reminder_id"], held)
             continue

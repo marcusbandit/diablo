@@ -19,7 +19,7 @@ _remind() {
     '--db[reminders database]:database:_files' \
     '--json[print JSON instead of text]' \
     '(-h --help)'{-h,--help}'[show help]' \
-    '1:command:((add\:"set a reminder" list\:"show reminders" edit\:"change the text, the time or how it repeats" pause\:"nothing comes until it is resumed" resume\:"on again from now" now\:"one run at once" when\:"the next times a cadence gives" overview\:"every schedule and what came due lately" cancel\:"cancel a reminder by id" home\:"only when he is home, on or off" only\:"what has to hold before it goes out" did\:"he has done it already" run\:"run the scheduler loop"))' \
+    '1:command:((add\:"set a reminder" list\:"show reminders" edit\:"change the text, the time or how it repeats" pause\:"nothing comes until it is resumed" resume\:"on again from now" now\:"one run at once" when\:"the next times a cadence gives" overview\:"every schedule and what came due lately" cancel\:"cancel a reminder by id" home\:"only when he is home, on or off" only\:"what has to hold before it goes out" did\:"he has done it already" why\:"what it is for" move\:"this one time at another moment" run\:"run the scheduler loop"))' \
     '*::arg:->args' && return
   case $line[1] in
     add)
@@ -31,6 +31,7 @@ _remind() {
         '--awake[only while he is awake]:awake:(on off)' \
         '--done[not when he has done it already]:done:(on off)' \
         '--late[how late it may still come]:late:(auto never 30 60 240)' \
+        '--why[what it is for]:why:' \
         '1:due (2026-11-08T13\:00, 13\:00 or +20m):(+10m +20m +30m +1h +2h +1d now)' \
         '*:text:' ;;
     list)
@@ -58,6 +59,10 @@ _remind() {
         '--done[not when he has done it already]:done:(on off)' \
         '--late[how late it may still come]:late:(auto never 30 60 240)' \
         '1:reminder:_remind_ids' ;;
+    why)
+      _arguments '--goal[says anew what it is for]:goal:' '1:reminder:_remind_ids' ;;
+    move)
+      _arguments '--because[the reason, kept with it]:reason:' '1:reminder:_remind_ids' '2:due:(+10m +1h 21\:00)' ;;
     home)
       _arguments '1:reminder:_remind_ids' '2:only when he is home:(on off)' ;;
   esac

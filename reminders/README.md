@@ -105,6 +105,29 @@ the reason. While the hub is down, the Telegram fallback makes no sound between 
 `remind did <id>` is for one he has done already. What was on its way goes, a single one is done with it, and of a series the
 one still to come today is left out.
 
+## Its purpose
+
+Every reminder keeps why it exists beside its text and its time (`diablo_reminders/purpose.py`): the goal, what it hangs on, what
+makes a time good or bad, and the limits no judgement may break.
+
+| field | what it holds |
+| --- | --- |
+| `why`, `relates`, `timing` | the goal, what it goes with, and the wishes about its time, in words |
+| `room_min` | how far it may move from its own time. 0 means the minute itself matters |
+| `not_before`, `not_after` | clock limits on its own day, a night up to 04:00 counted with the day before |
+| `apart_of`, `apart_min` | never sooner than that long after the last logged thing of that name |
+| `by` | `asked` while only the goal is known, `read` once the hub has worked out the rest |
+
+`remind add --why` gives the goal and `remind why <id>` shows it all, with why the last one came when it did. The hub reads the rest
+from the words, the talk it was set in and how it went before, for old ones too. New words for a reminder have it read again.
+
+`remind move <id> <due> --because <reason>` has one occurrence come at another time. The series goes on from the time it had, a
+moved one never reaches the time after it, and `remind list` says from when it was moved and why. The hub does this when his day
+slips (The day slips, in docs/proactive.md). A reminder that may move waits up to ten minutes for a hub that cannot be reached
+before Telegram takes it, since only the hub can judge it. One whose minute matters goes there at once.
+
+## A question after a promise
+
 A row with the source `promise` is the question the hub asks once after he said he would do something soon
 (`hub/parts/reminders/promises.py`). It is kept here so a restart never loses it, and only `remind list --all` shows it.
 
@@ -213,6 +236,8 @@ remind now 3           # one run at once
 remind home 3 on       # only when he is home, off to undo
 remind only 3 --late 60    # its conditions
 remind did 3           # he has done it
+remind why 3           # what it is for, and why it came or comes when it does
+remind move 3 01:00 --because "the first was late"    # this one time only
 remind cancel 3
 remind run             # the scheduler loop, what the unit runs
 ```
@@ -247,8 +272,8 @@ through `deploy/ship-hub.sh`.
 
 | tool | arguments |
 | --- | --- |
-| `add_reminder` | `text`, `due` (ISO like `2026-11-08T13:00`, or `+20m`), `recurrence` (`none`, `daily`, `weekly`, `weekdays`), `home_only`, `awake` |
-| `update_reminder` | `id`, `home_only`, `awake`, `late_minutes`, `did` |
+| `add_reminder` | `text`, `due` (ISO like `2026-11-08T13:00`, or `+20m`), `recurrence` (`none`, `daily`, `weekly`, `weekdays`), `home_only`, `awake`, `why` |
+| `update_reminder` | `id`, `home_only`, `awake`, `late_minutes`, `did`, `why` |
 | `list_reminders` | `include_past` (optional) |
 | `cancel_reminder` | `id` |
 

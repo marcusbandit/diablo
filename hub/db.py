@@ -813,6 +813,14 @@ def messages_since(since, limit=500):
     return _message_rows(reversed(rows))
 
 
+def messages_around(at, seconds, limit=40):
+    """The stored messages from around a moment, oldest first, the newest of them when there are more."""
+    with _reading() as conn:
+        rows = conn.execute(f"SELECT {MESSAGE} FROM messages WHERE ts BETWEEN ? AND ? ORDER BY id DESC LIMIT ?",
+                            (at - seconds, at + seconds, limit)).fetchall()
+    return _message_rows(reversed(rows))
+
+
 STAGES = ("mentioned", "learned", "confirmed", "let_go")
 REASONS = ("replaced", "stale", "contradicted")
 SOURCES_KEPT = 8

@@ -212,6 +212,8 @@ reference, `".file:name"` in the same folder:
   - `phone command`, `async (spec)`: gives his phone a command and says how it went (hub/deliver.py).
   - `reminder`, `async (Notice)`: before a reminder that comes due goes out (hub/parts/reminders/duereminders.py).
   - `already done`, `(text, now)`: why a reminder can stay quiet, when the part knows he has done what it asks, else "".
+  - `day records`, `(start, until)`: what the part logged of his day between two moments, as a list of `{"at", "what"}`, `at` in epoch
+    seconds and `what` in words (hub/parts/reminders/day.py).
   - `asleep`, `(now)`: whether he sleeps, for what may go out (hub/gatekeeper.py).
   - `no longer needed`, `(item)`: why a message kept while he slept need not reach him any more, or "".
   - `words by now`, `(item, now)`: such a message in the words that are true now, or "" for as it is.

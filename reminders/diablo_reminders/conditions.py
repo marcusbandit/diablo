@@ -76,8 +76,8 @@ def dump(conditions):
     return json.dumps(conditions, sort_keys=True)
 
 
-def too_late(conditions, text, due, now, zone, repeats=False):
-    """Why a reminder may not go out any more by the clock, or ""."""
+def too_late(conditions, text, due, now, zone, repeats=False, slot=None):
+    """Why a reminder may not go out any more by the clock, or "". slot is the time it had before it was moved, whose day it keeps."""
     late = conditions.get("late", AUTO)
     if late == NEVER:
         return ""
@@ -85,4 +85,4 @@ def too_late(conditions, text, due, now, zone, repeats=False):
         return TOO_LATE if now >= due + int(late) * 60 else ""
     if moments.over(text, due, now, zone):
         return MOMENT_OVER
-    return DAY_OVER if repeats and moments.day_over(due, now, zone) else ""
+    return DAY_OVER if repeats and moments.day_over(slot or due, now, zone) else ""
