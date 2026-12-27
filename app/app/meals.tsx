@@ -24,6 +24,7 @@ import {
   logTextAct,
   MACROS,
   type Meal,
+  PHOTO_RULES,
   readDraft,
   reestimateAct,
   removeAct,
@@ -33,11 +34,13 @@ import type { GoalKey } from "../src/goals";
 import { readMealHistory } from "../src/mealdays";
 import { MoodBlock } from "../src/MoodBlock";
 import { addDays, rangeOf } from "../src/periods";
-import { pickPhotos } from "../src/pick";
+import type { Picked } from "../src/drafts";
+import { pickPhotos, shrinkPhoto, takePhoto } from "../src/pick";
+import { gather, roomFor, sendAll, type Shot, without } from "../src/plate";
 import { S } from "../src/strings";
 import { color, font, radius, space, type } from "../src/tokens";
 import { Card, SpanSwitch, Stepper } from "../src/ui/Charts";
-import { Barcode, Cross, Picture, Plus } from "../src/ui/Icon";
+import { Barcode, Camera, Cross, Picture, Plus } from "../src/ui/Icon";
 import { DayGoals, FocusLine, GapLine, PeriodGoals } from "../src/ui/Goals";
 import { BodySheet, GoalSheet } from "../src/ui/GoalSheet";
 import { count, DayCreatine, DayEnergy, EnergyTrend, FatLoss } from "../src/ui/MealCharts";
@@ -62,13 +65,21 @@ const ROW = 56;
 const MAX = 980;
 /** The hub gives the estimate a minute, so a log waits a little longer than that. */
 const LOG_MS = 120_000;
+/** The long edge of a photo as it goes up; the hub looks at them no bigger than this. */
+const SHOT_EDGE = 1568;
+const THUMB = 84;
 const T = S.meals;
 
+/**
+ * The sheet: `gather` while he takes and picks the photos of one meal, `photo` once the hub has said what is
+ * on them, `edit` for a logged meal. `shots` are the photos on the phone, `photos` the hub's copies.
+ */
 type Editing = {
-  mode: "photo" | "edit";
+  mode: "gather" | "photo" | "edit";
   meal: Meal | null;
-  uri: string | null;
-  photo: string | null;
+  shots: Shot[];
+  photos: string[];
+  note: string;
   looking: boolean;
   error: string;
   what: string;
@@ -162,11 +173,79 @@ function PendingRow({ p }: { p: Pending }) {
   );
 }
 
-function Photo({ uri, stored }: { uri: string | null; stored: string | null }) {
+function Photo({ uri, stored, size }: { uri: string | null; stored: string | null; size: number | null }) {
   const kept = useStored(uri ? null : stored);
   const source = uri ? { uri } : kept.source;
   if (!source) return null;
-  return <Image source={source} onLoad={kept.onLoad} resizeMode="cover" accessibilityIgnoresInvertColors style={{ width: "100%", height: 190, borderRadius: radius.card, backgroundColor: color.raised }} />;
+  const box = size === null ? { width: "100%" as const, height: 190 } : { width: size, height: size };
+  return <Image source={source} onLoad={kept.onLoad} resizeMode="cover" accessibilityIgnoresInvertColors style={{ ...box, borderRadius: radius.card, backgroundColor: color.raised }} />;
+}
+
+/** The photos of the meal: one wide, several in a row he can scroll. */
+function Photos({ shots, stored }: { shots: Shot[]; stored: string[] }) {
+  const all = shots.length ? shots.map((x) => ({ key: x.key, uri: x.uri, id: x.id })) : stored.map((id) => ({ key: id, uri: null, id }));
+  if (!all.length) return null;
+  if (all.length === 1) return <Photo uri={all[0].uri} stored={all[0].id} size={null} />;
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space(2) }}>
+      {all.map((x) => (
+        <Photo key={x.key} uri={x.uri} stored={x.id} size={120} />
+      ))}
+    </ScrollView>
+  );
+}
+
+function Tray({ sheet, set, most, onTake, onChoose, onLook, onCancel, inset }: { sheet: Editing; set: (s: Editing) => void; most: number; onTake: () => void; onChoose: () => void; onLook: () => void; onCancel: () => void; inset: number }) {
+  const room = roomFor(sheet.shots, most) > 0;
+  return (
+    <Sheet onClose={onCancel} inset={inset}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2) }}>
+        {sheet.shots.map((x, i) => (
+          <View key={x.key} style={{ width: THUMB, height: THUMB }}>
+            <Image source={{ uri: x.uri ?? undefined }} resizeMode="cover" accessibilityIgnoresInvertColors style={{ width: THUMB, height: THUMB, borderRadius: radius.field, backgroundColor: color.raised }} />
+            {sheet.looking ? null : (
+              <Pressable
+                onPress={() => set({ ...sheet, shots: without(sheet.shots, x.key), error: "" })}
+                accessibilityRole="button"
+                accessibilityLabel={T.removePhoto(i + 1)}
+                hitSlop={space(1.5)}
+                style={({ pressed }) => ({ position: "absolute", top: space(1), right: space(1), width: 26, height: 26, borderRadius: 13, alignItems: "center", justifyContent: "center", backgroundColor: color.bg, opacity: pressed ? 0.6 : 0.9 })}
+              >
+                <Cross ink={color.text} size={10} />
+              </Pressable>
+            )}
+          </View>
+        ))}
+      </View>
+      {sheet.looking ? (
+        <Text style={{ color: color.sub, fontFamily: font.medium, ...type.body }}>{T.looking}</Text>
+      ) : (
+        <>
+          {room ? (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2) }}>
+              <Button text={T.takePhoto} onPress={onTake} />
+              <Button text={T.choosePhotos} onPress={onChoose} />
+            </View>
+          ) : null}
+          <TextInput
+            value={sheet.note}
+            onChangeText={(note) => set({ ...sheet, note })}
+            placeholder={T.note}
+            placeholderTextColor={color.dim}
+            accessibilityLabel={T.note}
+            autoCapitalize="sentences"
+            multiline
+            style={{ backgroundColor: color.raised, borderRadius: radius.field, paddingHorizontal: space(3), paddingVertical: space(2.5), color: color.text, fontFamily: font.regular, ...type.body }}
+          />
+        </>
+      )}
+      {sheet.error ? <Text style={{ color: color.attention, fontFamily: font.regular, ...type.body }}>{sheet.error}</Text> : null}
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2) }}>
+        <Button text={T.cancel} onPress={onCancel} />
+        <Button text={T.look} kind="primary" onPress={onLook} disabled={sheet.looking || !sheet.shots.length} />
+      </View>
+    </Sheet>
+  );
 }
 
 function FoodLine({ line, set, onRemove }: { line: Line; set: (l: Line) => void; onRemove: () => void }) {
@@ -207,7 +286,7 @@ function MealSheet({ sheet, set, onSave, onKeep, onRemove, onCancel, inset }: { 
   const setLine = (key: string, l: Line) => set({ ...sheet, lines: sheet.lines.map((x) => (x.key === key ? l : x)) });
   return (
     <Sheet onClose={onCancel} inset={inset}>
-          <Photo uri={sheet.uri} stored={sheet.photo} />
+          <Photos shots={sheet.mode === "photo" ? sheet.shots : []} stored={sheet.photos} />
           {sheet.looking ? (
             <Text style={{ color: color.sub, fontFamily: font.medium, ...type.body }}>{T.looking}</Text>
           ) : (
@@ -339,21 +418,62 @@ export default function MealsRoom() {
     });
   };
 
-  const fromPhoto = async () => {
-    const [picked] = await pickPhotos(1).catch(() => []);
-    if (!picked) return;
+  const rules = data?.photos ?? PHOTO_RULES;
+  const shotKey = useRef(0);
+  const gathering = (cur: Editing | null): Editing =>
+    cur && cur.mode === "gather" ? cur : { mode: "gather", meal: null, shots: [], photos: [], note: "", looking: false, error: "", what: "", lines: [], clientId: newClientId("meal") };
+  const tooMany = T.tooMany(rules.most);
+
+  /** A word for him about the photos: in the tray when it is open, else over the log. */
+  const tellPhotos = (said: string) => {
+    if (sheet?.mode === "gather") setSheet((cur) => (cur && cur.mode === "gather" ? { ...cur, error: said } : cur));
+    else setError(said);
+  };
+
+  const addShots = async (picked: Picked[]) => {
+    if (!picked.length) return;
+    const small = await Promise.all(picked.map((x) => shrinkPhoto(x, SHOT_EDGE)));
+    setError("");
+    setSheet((cur) => {
+      const base = gathering(cur);
+      const out = gather(base.shots, small, rules.most, () => `s${++shotKey.current}`);
+      return { ...base, shots: out.shots, error: out.refused === "many" ? tooMany : out.refused === "big" ? T.tooBig : "" };
+    });
+  };
+
+  const have = sheet?.mode === "gather" ? sheet.shots.length : 0;
+
+  const takeShot = async () => {
+    if (have >= rules.most) return tellPhotos(tooMany);
+    const out = await takePhoto();
+    if (out === "refused") tellPhotos(S.attach.cameraRefused);
+    else if (out === "failed") tellPhotos(S.attach.cameraFailed);
+    else if (out) await addShots([out]);
+  };
+
+  const chooseShots = async () => {
+    const room = rules.most - have;
+    if (room <= 0) return tellPhotos(tooMany);
+    await addShots(await pickPhotos(room).catch(() => []));
+  };
+
+  const lookAtShots = async () => {
+    const at = sheet;
+    if (!at || at.mode !== "gather" || !at.shots.length || at.looking) return;
     const ticket = ++looking.current;
-    setSheet({ mode: "photo", meal: null, uri: picked.uri, photo: null, looking: true, error: "", what: "", lines: [], clientId: newClientId("meal") });
-    const update = (patch: Partial<Editing>) => setSheet((cur) => (cur && cur.mode === "photo" && looking.current === ticket ? { ...cur, ...patch } : cur));
-    let photo: string | null = null;
+    const update = (patch: Partial<Editing>) => setSheet((cur) => (cur && cur.mode === "gather" && looking.current === ticket ? { ...cur, ...patch } : cur));
+    update({ looking: true, error: "" });
+    const ids = await sendAll(at.shots, async (x) => (await engine.upload(x.name, x.type, await x.read())).id, (shots) => update({ shots }));
+    if (!ids) return update({ looking: false, error: T.uploadFailed });
     try {
-      photo = (await engine.upload(picked.name, picked.type, await picked.read())).id;
-      const draft: Draft | null = readDraft(await engine.mealPhoto(photo));
+      const draft: Draft | null = readDraft(await engine.mealPhoto(ids, at.note));
       if (!draft) throw new HubError(422, "no food");
-      update({ looking: false, photo, what: draft.what, lines: draft.items.map(lineOf) });
+      update({ mode: "photo", looking: false, photos: draft.photos, what: draft.what, lines: draft.items.map(lineOf) });
     } catch (e) {
-      const none = e instanceof HubError && e.status === 422 && /food/i.test(e.message);
-      update({ looking: false, photo, error: none ? T.noFood : T.photoFailed, lines: [lineOf(null)] });
+      const status = e instanceof HubError ? e.status : -1;
+      const why = e instanceof Error ? e.message : "";
+      if (status === 422 && /food/i.test(why)) return update({ mode: "photo", looking: false, photos: ids, error: T.noFood, lines: [lineOf(null)] });
+      update({ looking: false, error: status === 413 ? (/at most/i.test(why) ? tooMany : T.tooBig) : status === 0 ? T.offline : T.photoFailed });
     }
   };
 
@@ -361,8 +481,9 @@ export default function MealsRoom() {
     setSheet({
       mode: "edit",
       meal,
-      uri: null,
-      photo: meal.photo,
+      shots: [],
+      photos: meal.photos,
+      note: "",
       looking: false,
       error: "",
       what: meal.what,
@@ -391,7 +512,7 @@ export default function MealsRoom() {
     const p = { key: kept.clientId, what: kept.what.trim() || kept.lines.map((l) => l.name.trim()).filter(Boolean).join(", ") };
     setPending((cur) => [p, ...cur]);
     showToday();
-    void send(logItemsAct(kept.lines, kept.what, kept.photo, kept.clientId)).then((ok) => {
+    void send(logItemsAct(kept.lines, kept.what, kept.photos, kept.clientId)).then((ok) => {
       setPending((cur) => cur.filter((x) => x.key !== p.key));
       if (!ok) setSheet((cur) => cur ?? kept);
     });
@@ -554,14 +675,26 @@ export default function MealsRoom() {
         </View>
       </ScrollView>
       <Animated.View style={[{ flexDirection: "row", gap: space(2), paddingHorizontal: space(3.5), paddingTop: space(2), width: "100%", maxWidth: MAX, alignSelf: "center" }, bar]}>
-        <Pressable
-          onPress={() => void fromPhoto()}
-          accessibilityRole="button"
-          accessibilityLabel={T.library}
-          style={({ pressed }) => ({ width: 48, alignItems: "center", justifyContent: "center", backgroundColor: color.raised, borderRadius: radius.field, opacity: pressed ? 0.7 : 1 })}
-        >
-          <Picture ink={color.text} />
-        </Pressable>
+        {rules.on ? (
+          <>
+            <Pressable
+              onPress={() => void takeShot()}
+              accessibilityRole="button"
+              accessibilityLabel={T.takePhoto}
+              style={({ pressed }) => ({ width: 48, alignItems: "center", justifyContent: "center", backgroundColor: color.raised, borderRadius: radius.field, opacity: pressed ? 0.7 : 1 })}
+            >
+              <Camera ink={color.text} />
+            </Pressable>
+            <Pressable
+              onPress={() => void chooseShots()}
+              accessibilityRole="button"
+              accessibilityLabel={T.choosePhotos}
+              style={({ pressed }) => ({ width: 48, alignItems: "center", justifyContent: "center", backgroundColor: color.raised, borderRadius: radius.field, opacity: pressed ? 0.7 : 1 })}
+            >
+              <Picture ink={color.text} />
+            </Pressable>
+          </>
+        ) : null}
         {scans ? (
           <Pressable
             onPress={() => router.push("/scan")}
@@ -593,7 +726,11 @@ export default function MealsRoom() {
           <Text style={{ color: color.bg, fontFamily: font.heavy, ...type.body }}>{T.log}</Text>
         </Pressable>
       </Animated.View>
-      {sheet ? <MealSheet sheet={sheet} set={setSheet} onSave={save} onKeep={keep} onRemove={remove} onCancel={close} inset={inset} /> : null}
+      {sheet?.mode === "gather" ? (
+        <Tray sheet={sheet} set={setSheet} most={rules.most} onTake={() => void takeShot()} onChoose={() => void chooseShots()} onLook={() => void lookAtShots()} onCancel={close} inset={inset} />
+      ) : sheet ? (
+        <MealSheet sheet={sheet} set={setSheet} onSave={save} onKeep={keep} onRemove={remove} onCancel={close} inset={inset} />
+      ) : null}
       {goal && data ? (
         <GoalSheet
           key={goal.key}

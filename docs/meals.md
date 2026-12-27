@@ -163,19 +163,32 @@ Before the first meal goes either way the whole log is copied to `meals-before-h
 On the phone he allows nutrition and water once (the Google Health page in the app), and connects Google Health to
 Health Connect in Google Health itself. The backfill starts by itself with the first yes.
 
-## A meal from a photo
+## A meal from photos
 
-1. The app stores the photo with `POST /v1/files` (the same store chat attachments use, kept 90 days).
-2. `POST /v1/meals/photo` shrinks it to 1568 px on the long edge with ffmpeg when it is bigger, and
-   asks Claude (Opus at medium effort, `meals.photo_model` and `meals.photo_effort` to change) through
-   the claude CLI on the hub's subscription, the way pizza_size looks at menu photos. The prompt asks
-   for each food with its weight in grams, judged from the plate, cutlery, cans and hands, its numbers
-   and a confidence.
-3. The app shows the list in a sheet: name, grams and kcal per food, remove, Add food, and the total.
-   Nothing is logged yet.
-4. Log meal sends the foods with the item each came from. A food whose name he kept is scaled from
-   its numbers per gram, with no model call; a renamed or added one is estimated in one call. The
-   same sheet corrects a logged meal later (act `edit`).
+One entry can have several photos, say a main course and a dessert, or the same plate from two sides.
+They are looked at together as one meal: different dishes add up, and food that shows in two photos
+counts once. Photo logging is part of the meals component and has its own switch on the settings page,
+`meals.photos` (on), and a limit, `meals.photo_max` (6, at most 10).
+
+1. In the Meals room he taps Take photo or Choose photos, side by side beside the text field. The camera
+   opens at once, and after a shot he can take another, choose more or go on; the photo picker picks
+   several. Each photo is shrunk on the phone to 1568 px on its long edge and shown as a thumbnail he can
+   remove, with an optional note ("the rice was half").
+2. Estimate stores each photo with `POST /v1/files` (the same store chat attachments use, kept 90 days).
+   One that fails keeps every photo in the sheet, and trying again sends only the ones the hub lacks.
+3. `POST /v1/meals/photo` with `files` and `note` shrinks each to 1568 px with ffmpeg when it is still
+   bigger, and asks Claude (Opus at medium effort, `meals.photo_model` and `meals.photo_effort` to
+   change) through the claude CLI on the hub's subscription, every photo in one message, the way
+   pizza_size looks at menu photos. The prompt asks for each food once with its weight in grams, judged
+   from the plate, cutlery, cans and hands, its numbers and a confidence, and trusts his note.
+4. The app shows the list in a sheet: the photos, name, grams and kcal per food, remove, Add food, and
+   the total. Nothing is logged yet.
+5. Log meal sends the foods with the item each came from and every photo id. A food whose name he kept
+   is scaled from its numbers per gram, with no model call; a renamed or added one is estimated in one
+   call. The same sheet corrects a logged meal later (act `edit`).
+
+An app from before several photos sends `{"file"}` and `photo` with one photo, and the hub takes it as
+before.
 
 A test plate took about 8 s on Opus from upload to draft.
 

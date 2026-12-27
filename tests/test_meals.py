@@ -345,19 +345,84 @@ class MealCase(unittest.TestCase):
         seen = {"food": True, "what": "eggs on toast", "seen": "Two fried eggs on toast",
                 "items": [food("2 fried eggs", 100, 180, 13, 1, 14, confidence="high"),
                           food("toast", 40, 105, 3.5, 19, 1.3, confidence="medium"), {"name": ""}]}
-        draft = meals.recognise(record["id"], vision=lambda data: seen)
+        looked = []
+        draft = meals.recognise(record["id"], vision=lambda shots, note: looked.append((shots, note)) or seen)
+        self.assertEqual(looked, [([TINY_JPEG], "")])
         self.assertEqual(draft["what"], "Eggs on toast")
         self.assertEqual([i["name"] for i in draft["items"]], ["2 fried eggs", "Toast"])
-        self.assertEqual((draft["kcal"], draft["nutrients"]["protein_g"], draft["photo"]), (285, 16.5, record["id"]))
+        self.assertEqual((draft["kcal"], draft["nutrients"]["protein_g"], draft["photo"], draft["photos"]), (285, 16.5, record["id"], [record["id"]]))
         self.assertEqual(draft["items"][1]["confidence"], "medium")
         self.assertEqual(len(mealstore.meals()), 0)
         with self.assertRaises(meals.MealError):
-            meals.recognise(record["id"], vision=lambda data: {"food": False, "items": []})
+            meals.recognise(record["id"], vision=lambda shots, note: {"food": False, "items": []})
         with self.assertRaises(meals.MealError):
-            meals.recognise("0" * 24, vision=lambda data: seen)
+            meals.recognise("0" * 24, vision=lambda shots, note: seen)
         text = files.save(b"hello", "note.txt", "text/plain")
         with self.assertRaises(meals.MealError):
-            meals.recognise(text["id"], vision=lambda data: seen)
+            meals.recognise(text["id"], vision=lambda shots, note: seen)
+
+    def stored(self, count):
+        os_env = mock.patch.dict("os.environ", {"DIABLO_HUB_FILES": str(Path(self.tmp.name) / "files")})
+        os_env.start()
+        self.addCleanup(os_env.stop)
+        return [files.save(TINY_JPEG, f"plate{n}.jpg", "image/jpeg")["id"] for n in range(count)]
+
+    def test_several_photos_are_looked_at_together_as_one_meal(self):
+        ids = self.stored(2)
+        seen = {"food": True, "what": "Soup and bread", "seen": "A bowl of soup, then bread",
+                "items": [food("tomato soup", 300, 150, 4, 20, 6), food("bread roll", 60, 160, 5, 30, 2)]}
+        looked = []
+        draft = meals.recognise(ids + [ids[0], " "], note="the roll was buttered",
+                                vision=lambda shots, note: looked.append((len(shots), note)) or seen)
+        self.assertEqual(looked, [(2, "the roll was buttered")])
+        self.assertEqual((draft["photo"], draft["photos"], draft["kcal"]), (ids[0], ids, 310))
+        self.assertEqual(len(mealstore.meals()), 0)
+
+    def test_the_question_names_every_photo_and_his_note(self):
+        self.assertEqual(meals.question(1), "What is on this plate, and how much?")
+        asked = meals.question(3, "two portions")
+        self.assertIn("These 3 photos are one meal", asked)
+        self.assertTrue(asked.endswith("His note: two portions"))
+        self.assertIn("counts once", meals.PHOTO_SYSTEM)
+        with mock.patch.object(meals.seeing, "ask", return_value='{"food": true, "items": []}') as asked_model:
+            meals.look([TINY_JPEG, TINY_JPEG], "a note")
+        self.assertEqual(asked_model.call_args.args[2], [TINY_JPEG, TINY_JPEG])
+        self.assertIn("His note: a note", asked_model.call_args.args[1])
+
+    def test_photo_limits(self):
+        ids = self.stored(7)
+        seen = {"food": True, "items": [food("rice", 200, 260, 5, 56, 0.6)]}
+        with self.assertRaises(meals.TooMany):
+            meals.recognise(ids, vision=lambda shots, note: seen)
+        self.assertEqual(len(meals.recognise(ids[:6], vision=lambda shots, note: seen)["photos"]), 6)
+        meals.settings.set_setting("meals.photo_max", "2")
+        self.assertEqual(meals.photo_rules(), {"on": True, "most": 2})
+        with self.assertRaises(meals.TooMany):
+            meals.recognise(ids[:3], vision=lambda shots, note: seen)
+        for raw, most in (("0", 1), ("99", meals.PHOTO_MOST_CAP), ("lots", meals.PHOTO_MOST)):
+            meals.settings.set_setting("meals.photo_max", raw)
+            self.assertEqual(meals.photo_most(), most)
+        with mock.patch.object(meals, "PHOTOS_TOTAL_BYTES", len(TINY_JPEG)), self.assertRaises(meals.TooMany):
+            meals.recognise(ids[:2], vision=lambda shots, note: seen)
+        with self.assertRaises(meals.MealError):
+            meals.recognise([], vision=lambda shots, note: seen)
+        meals.settings.set_setting("meals.photos", "off")
+        self.assertFalse(meals.photo_rules()["on"])
+        with self.assertRaises(meals.PhotosOff):
+            meals.recognise(ids[:1], vision=lambda shots, note: seen)
+
+    def test_a_meal_keeps_all_its_photos(self):
+        base = meals.item(food("rice", 200, 260, 5, 56, 0.6))
+        meal = meals.log_items([{"name": "Rice", "grams": 200, "base": base}], now=at(12), photos=["a" * 24, "b" * 24, "a" * 24])
+        self.assertEqual((meal["photo"], meal["photos"]), ("a" * 24, ["a" * 24, "b" * 24]))
+        self.assertEqual(mealstore.meal(meal["id"])["detail"]["from"], "photo")
+        old = meals.log_items([{"name": "Rice", "grams": 100, "base": base}], now=at(13), photo="c" * 24)
+        self.assertEqual((old["photo"], old["photos"]), ("c" * 24, ["c" * 24]))
+        modules.act("meals", "log", {"items": [{"name": "Rice", "grams": 50, "base": base}], "photo": "d" * 24,
+                                     "photos": ["d" * 24, "e" * 24], "client_id": "two"})
+        self.assertEqual(meals.recent()[0]["photos"], ["d" * 24, "e" * 24])
+        typed = meals.log_items([{"name": "Rice", "grams": 100, "base": base}], now=at(14))
+        self.assertEqual((typed["photo"], typed["photos"]), (None, []))
 
     def test_a_small_photo_is_sent_as_it_is(self):
         self.assertIs(meals.shrink(TINY_JPEG), TINY_JPEG)
@@ -436,11 +501,44 @@ class MealApiCase(unittest.TestCase):
         with mock.patch.object(meals, "recognise", return_value=draft) as seen:
             out = self.client.post("/v1/meals/photo", headers=HEADERS, json={"file": "abc"})
         self.assertEqual(out.json(), {"draft": draft})
-        seen.assert_called_once_with("abc")
+        seen.assert_called_once_with("abc", note=None)
         with mock.patch.object(meals, "recognise", side_effect=meals.MealError("I see no food in that photo")):
             out = self.client.post("/v1/meals/photo", headers=HEADERS, json={"file": "abc"})
         self.assertEqual((out.status_code, out.json()["detail"]), (422, "I see no food in that photo"))
         self.assertEqual(self.client.post("/v1/meals/photo", json={"file": "abc"}).status_code, 403)
+
+    def test_photo_endpoint_takes_several_photos_and_a_note(self):
+        draft = {"what": "Soup and bread", "items": [], "kcal": 310}
+        with mock.patch.object(meals, "recognise", return_value=draft) as seen:
+            out = self.client.post("/v1/meals/photo", headers=HEADERS, json={"files": ["a", "b"], "note": "one bowl"})
+        self.assertEqual(out.json(), {"draft": draft})
+        seen.assert_called_once_with(["a", "b"], note="one bowl")
+        for error, status in ((meals.TooMany("at most 6 photos for one meal"), 413), (meals.PhotosOff("meal photos are switched off"), 403)):
+            with mock.patch.object(meals, "recognise", side_effect=error):
+                out = self.client.post("/v1/meals/photo", headers=HEADERS, json={"files": ["a"]})
+            self.assertEqual((out.status_code, out.json()["detail"]), (status, str(error)))
+
+    def test_photo_endpoint_end_to_end_old_and_new_requests(self):
+        os_env = mock.patch.dict("os.environ", {"DIABLO_HUB_FILES": str(Path(self.tmp.name) / "files")})
+        os_env.start()
+        self.addCleanup(os_env.stop)
+        ids = [files.save(TINY_JPEG, f"plate{n}.jpg", "image/jpeg")["id"] for n in range(7)]
+        seen = {"food": True, "what": "Rice", "items": [food("rice", 200, 260, 5, 56, 0.6)]}
+        looked = []
+        with mock.patch.object(meals, "look", side_effect=lambda shots, note: looked.append(len(shots)) or seen):
+            old = self.client.post("/v1/meals/photo", headers=HEADERS, json={"file": ids[0]})
+            new = self.client.post("/v1/meals/photo", headers=HEADERS, json={"files": ids[:3], "note": "x"})
+            over = self.client.post("/v1/meals/photo", headers=HEADERS, json={"files": ids})
+            empty = self.client.post("/v1/meals/photo", headers=HEADERS, json={})
+        self.assertEqual((old.status_code, old.json()["draft"]["photos"]), (200, ids[:1]))
+        self.assertEqual((new.status_code, new.json()["draft"]["photos"]), (200, ids[:3]))
+        self.assertEqual((over.status_code, over.json()["detail"]), (413, "at most 6 photos for one meal"))
+        self.assertEqual(empty.status_code, 422)
+        self.assertEqual(looked, [1, 3])
+        logged = self.client.post("/v1/meals", headers=HEADERS, json={"items": new.json()["draft"]["items"], "photo": ids[0], "photos": ids[:3]})
+        self.assertEqual(logged.json()["meal"]["photos"], ids[:3])
+        rules = self.client.get("/v1/meals/days", headers=HEADERS, params={"since": "2026-03-01", "until": "2026-03-02"}).json()["photos"]
+        self.assertEqual(rules, {"on": True, "most": 6})
 
     def test_act_log(self):
         out = self.client.post("/v1/act", headers=HEADERS, json={"module": "meals", "action": "log", "args": {"text": "pasta"}})

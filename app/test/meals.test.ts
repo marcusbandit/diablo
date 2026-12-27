@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { amount, canSave, editAct, itemsArg, keepAct, lineFood, lineOf, logItemsAct, readDraft, readMeals, readMealSync, scale, split, totals } from "../src/meals";
+import { amount, canSave, editAct, itemsArg, keepAct, lineFood, lineOf, logItemsAct, PHOTO_RULES, readDraft, readMeals, readMealSync, readPhotoRules, scale, split, totals } from "../src/meals";
 
 const rice = { name: "Rice", grams: 200, kcal: 260, n: { protein_g: 5, carbs_g: 56, fat_g: 0.6 } };
 
@@ -23,7 +23,8 @@ describe("the hub's meals block", () => {
     expect(m?.today).toEqual({ kcal: 650, meals: 2, nutrients: { protein_g: 20 }, withNutrients: 1, withoutNutrients: 1 });
     expect(m?.meals.map((x) => x.id)).toEqual([1, 2]);
     expect(m?.meals[0].items).toEqual([{ name: "Pasta", grams: 250, kcal: 500, n: { protein_g: 18 } }]);
-    expect(m?.meals[1]).toMatchObject({ kcal: null, nutrients: null, estimated: false, partial: false, photo: null, day: null });
+    expect(m?.meals[1]).toMatchObject({ kcal: null, nutrients: null, estimated: false, partial: false, photo: null, photos: [], day: null });
+    expect(m?.meals[0].photos).toEqual(["a".repeat(24)]);
     expect(readMeals([{ kind: "stats" }])).toBeNull();
     expect(readMeals(null)).toBeNull();
   });
@@ -32,6 +33,20 @@ describe("the hub's meals block", () => {
     expect(readDraft({ what: "Rice", seen: "a bowl", photo: "p", items: [rice] })?.items).toHaveLength(1);
     expect(readDraft({ photo: "p", items: [] })).toBeNull();
     expect(readDraft({ items: [rice] })).toBeNull();
+  });
+
+  test("a draft and a meal keep every photo, and an older hub's single photo stands alone", () => {
+    expect(readDraft({ photo: "a", photos: ["a", "b", "a", 3], items: [rice] })?.photos).toEqual(["a", "b"]);
+    expect(readDraft({ photo: "a", items: [rice] })?.photos).toEqual(["a"]);
+    const [meal] = readMeals([{ kind: "meals", meals: [{ id: 1, ts: 1, photo: "a", photos: ["a", "b"] }] }])!.meals;
+    expect(meal.photos).toEqual(["a", "b"]);
+  });
+
+  test("the photo rules come from the hub, and an older hub takes six photos", () => {
+    expect(readPhotoRules({ on: false, most: 3 })).toEqual({ on: false, most: 3 });
+    expect(readPhotoRules(undefined)).toEqual(PHOTO_RULES);
+    expect(readPhotoRules({ most: 0 })).toEqual({ on: true, most: 6 });
+    expect(readPhotoRules({ on: true, most: 2.7 })).toEqual({ on: true, most: 2 });
   });
 });
 
@@ -64,7 +79,8 @@ describe("correcting the foods", () => {
     const lines = [{ ...lineOf(rice), grams: "250" }, { ...lineOf(null), name: "Apple", grams: "x" }, lineOf(null)];
     expect(itemsArg(lines)).toEqual([{ name: "Rice", grams: 250, base: rice }, { name: "Apple", grams: null }]);
     expect(canSave([lineOf(null)])).toBe(false);
-    expect(logItemsAct(lines, " Lunch ", "p", "c1")).toEqual({ module: "meals", action: "log", args: { items: itemsArg(lines), what: "Lunch", client_id: "c1", photo: "p" } });
+    expect(logItemsAct(lines, " Lunch ", ["p", "q"], "c1")).toEqual({ module: "meals", action: "log", args: { items: itemsArg(lines), what: "Lunch", client_id: "c1", photo: "p", photos: ["p", "q"] } });
+    expect(logItemsAct(lines, "Lunch", [], "c1").args).not.toHaveProperty("photo");
     expect(editAct(4, lines, "").args).toEqual({ id: 4, items: itemsArg(lines), what: "" });
   });
 });

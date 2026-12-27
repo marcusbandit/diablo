@@ -1,7 +1,8 @@
 // Android's own pickers: the photo picker, which needs no permission, the file picker, and the phone's camera app.
 import { getDocumentAsync } from "expo-document-picker";
 import { Directory, File, Paths } from "expo-file-system";
-import { getCameraPermissionsAsync, type ImagePickerAsset, launchCameraAsync, launchImageLibraryAsync } from "expo-image-picker";
+import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
+import { getCameraPermissionsAsync, type ImagePickerAsset, launchCameraAsync, launchImageLibraryAsync, requestCameraPermissionsAsync } from "expo-image-picker";
 
 import type { Picked } from "./drafts";
 
@@ -22,18 +23,21 @@ export async function pickPhotos(room: number): Promise<Picked[]> {
 }
 
 /**
- * Opens the phone's camera and gives the picture taken, or null when he backed out or said no to the
- * permission. `refused` is when Android will not ask him again.
+ * Opens the phone's camera and gives the picture taken, or null when he backed out. The camera permission is
+ * asked first when it is not given yet; `refused` is when he said no or Android will not ask him again.
  */
 export async function takePhoto(): Promise<Picked | null | "refused" | "failed"> {
+  const asked = await getCameraPermissionsAsync().catch(() => null);
+  if (asked && !asked.granted) {
+    const now = asked.canAskAgain ? await requestCameraPermissionsAsync().catch(() => null) : null;
+    if (!now?.granted) return "refused";
+  }
   try {
     const out = await launchCameraAsync({ mediaTypes: ["images"], quality: 0.8 });
     if (out.canceled || !out.assets.length) return null;
     return photo(out.assets[0], taken());
   } catch {
-    const asked = await getCameraPermissionsAsync().catch(() => null);
-    if (!asked || asked.granted) return "failed";
-    return asked.canAskAgain ? null : "refused";
+    return "failed";
   }
 }
 
@@ -48,6 +52,19 @@ export function takenWhileAway(since: number): Picked | null {
     return last ? photo({ uri: last.uri, fileSize: last.size }, taken()) : null;
   } catch {
     return null;
+  }
+}
+
+/** A photo no longer than `edge` on its long side, as a JPEG, so it goes up fast; the photo as it was when that fails. */
+export async function shrinkPhoto(p: Picked, edge: number): Promise<Picked> {
+  if (!p.uri) return p;
+  try {
+    const image = await ImageManipulator.manipulate(p.uri, { maxWidth: edge, maxHeight: edge }).renderAsync();
+    const out = await image.saveAsync({ compress: 0.8, format: SaveFormat.JPEG });
+    const file = new File(out.uri);
+    return { name: `${p.name.replace(/\.[^.]+$/, "")}.jpg`, type: "image/jpeg", size: file.size || p.size, uri: out.uri, path: out.uri, read: read(out.uri) };
+  } catch {
+    return p;
   }
 }
 

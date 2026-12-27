@@ -13,15 +13,22 @@ const KCAL_PER_G: Record<(typeof MACROS)[number], number> = { protein_g: 4, carb
 export type Food = { name: string; grams: number | null; kcal: number | null; n: Amounts | null; confidence?: "high" | "medium" | "low"; unit?: "ml"; product?: number };
 /** `day` is the start of the meal day it counts for, from the hub; `partial` when some food has no kcal. `app` is the app it came from
  * through Health Connect, and `twin` the entry logged here that may be the same food. */
-export type Meal = { id: number; ts: number; day: number | null; what: string; kcal: number | null; items: Food[]; nutrients: Amounts | null; estimated: boolean; partial: boolean; photo: string | null; app: string | null; twin: number | null };
+export type Meal = { id: number; ts: number; day: number | null; what: string; kcal: number | null; items: Food[]; nutrients: Amounts | null; estimated: boolean; partial: boolean; photo: string | null; photos: string[]; app: string | null; twin: number | null };
 export type Sums = { kcal: number; meals: number; nutrients: Amounts; withNutrients: number; withoutNutrients: number };
 export type Meals = { dayStart: number; today: Sums; meals: Meal[]; now: number };
-/** What the hub saw on a photo, before it is logged. */
-export type Draft = { what: string; seen: string; items: Food[]; photo: string };
+/** What the hub saw on the photos of one meal, before it is logged. */
+export type Draft = { what: string; seen: string; items: Food[]; photo: string; photos: string[] };
+/** Whether the hub logs meals from photos, and how many one meal may have. */
+export type PhotoRules = { on: boolean; most: number };
+export const PHOTO_RULES: PhotoRules = { on: true, most: 6 };
 
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
+const ids = (many: unknown, one: unknown): string[] => {
+  const all = arr(many).filter((x): x is string => typeof x === "string" && !!x);
+  return all.length ? [...new Set(all)] : typeof one === "string" && one ? [one] : [];
+};
 
 export function amounts(v: unknown): Amounts | null {
   const o = obj(v);
@@ -65,6 +72,7 @@ function meal(v: unknown): Meal | null {
     estimated: o.estimated === true,
     partial: o.partial === true,
     photo: typeof o.photo === "string" && o.photo ? o.photo : null,
+    photos: ids(o.photos, o.photo),
     app: typeof o.app === "string" && o.app ? o.app : null,
     twin: num(o.twin),
   };
@@ -104,7 +112,14 @@ export function readDraft(v: unknown): Draft | null {
   if (!o || typeof o.photo !== "string") return null;
   const items = foods(o.items);
   if (!items.length) return null;
-  return { what: typeof o.what === "string" ? o.what : "", seen: typeof o.seen === "string" ? o.seen : "", items, photo: o.photo };
+  return { what: typeof o.what === "string" ? o.what : "", seen: typeof o.seen === "string" ? o.seen : "", items, photo: o.photo, photos: ids(o.photos, o.photo) };
+}
+
+/** The photo rules from GET /v1/meals/days; a hub from before them takes photos, six at most. */
+export function readPhotoRules(v: unknown): PhotoRules {
+  const o = obj(v);
+  const most = num(o?.most);
+  return { on: o?.on !== false, most: most !== null && most >= 1 ? Math.floor(most) : PHOTO_RULES.most };
 }
 
 const round1 = (x: number) => Math.round(x * 10) / 10;
@@ -160,10 +175,10 @@ export function itemsArg(lines: Line[]): Record<string, unknown>[] {
 export const canSave = (lines: Line[]) => usable(lines).length > 0;
 
 export const logTextAct = (text: string, clientId: string) => ({ module: "meals", action: "log", args: { text: text.trim(), client_id: clientId } });
-export const logItemsAct = (lines: Line[], what: string, photo: string | null, clientId: string) => ({
+export const logItemsAct = (lines: Line[], what: string, photos: string[], clientId: string) => ({
   module: "meals",
   action: "log",
-  args: { items: itemsArg(lines), what: what.trim(), client_id: clientId, ...(photo ? { photo } : null) },
+  args: { items: itemsArg(lines), what: what.trim(), client_id: clientId, ...(photos.length ? { photo: photos[0], photos } : null) },
 });
 export const editAct = (id: number, lines: Line[], what: string) => ({ module: "meals", action: "edit", args: { id, items: itemsArg(lines), what: what.trim() } });
 export const removeAct = (id: number) => ({ module: "meals", action: "remove", args: { id } });

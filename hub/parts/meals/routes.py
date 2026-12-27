@@ -20,12 +20,18 @@ class MealIn(BaseModel):
     # Foods he confirmed in the app, each {name, grams, base}; base is the item it was corrected from.
     items: Optional[list[dict]] = None
     what: Optional[str] = None
-    # The stored photo's id from POST /v1/files, when the foods came from a photo.
+    # The stored photo's id from POST /v1/files, when the foods came from a photo. Kept for older apps.
     photo: Optional[str] = None
+    # Every stored photo of the meal, in order.
+    photos: Optional[list[str]] = None
 
 
 class MealPhotoIn(BaseModel):
-    file: str
+    # One stored photo, as older apps send it.
+    file: Optional[str] = None
+    # Several stored photos of one meal.
+    files: Optional[list[str]] = None
+    note: Optional[str] = None
 
 
 @router.get("/v1/meals")
@@ -63,7 +69,7 @@ def meals_log(body: MealIn):
     try:
         if body.items:
             meal = meals.log_items(body.items, source=source, ago_min=body.minutes_ago,
-                                           client_id=body.client_id, what=body.what, photo=body.photo)
+                                           client_id=body.client_id, what=body.what, photo=body.photo, photos=body.photos)
         else:
             meal = meals.log(body.text, source=source, ago_min=body.minutes_ago, client_id=body.client_id)
     except meals.MealError as error:
@@ -75,8 +81,12 @@ def meals_log(body: MealIn):
 
 @router.post("/v1/meals/photo")
 def meals_photo(body: MealPhotoIn):
-    """What is on a stored food photo, as a draft he corrects and confirms; nothing is logged here."""
+    """What is on the stored photos of one meal, as a draft he corrects and confirms; nothing is logged here."""
     try:
-        return {"draft": meals.recognise(body.file)}
+        return {"draft": meals.recognise(body.files if body.files else body.file, note=body.note)}
+    except meals.PhotosOff as error:
+        raise HTTPException(status_code=403, detail=str(error))
+    except meals.TooMany as error:
+        raise HTTPException(status_code=413, detail=str(error))
     except meals.MealError as error:
         raise HTTPException(status_code=422, detail=str(error))

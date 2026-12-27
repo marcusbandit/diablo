@@ -1,4 +1,8 @@
 {
+  "0.87.0": [
+    "Take a photo of your meal straight from Meals",
+    "Log one meal from several photos at once"
+  ],
   "0.86.0": [
     "Scan a barcode or QR code in Meals to log a product",
     "Photograph a nutrition label and he fills in the numbers",
