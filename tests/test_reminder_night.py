@@ -96,7 +96,7 @@ class World:
 
 def as_it_is(system, prompt, schema, model, effort, timeout=0):
     """A model that lets every reminder come as it is."""
-    return {"bedtime": "", "items": [{"id": int(number), "verdict": "say", "at": "", "text": "", "why": ""} for number in re.findall(r"^id (\d+):", prompt, re.M)]}
+    return {"bedtime": "", "items": [{"number": int(number), "verdict": "say", "at": "", "text": "", "why": ""} for number in re.findall(r"^number (\d+):", prompt, re.M)]}
 
 
 async def settle():

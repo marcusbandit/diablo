@@ -101,6 +101,16 @@ def from_reminders(rows):
     return out
 
 
+def ends(entry, day):
+    """{"ends"} of a timed entry that says when it is over, else {}."""
+    clock = re.fullmatch(r"(\d{2}):(\d{2})", str(entry.get("end") or ""))
+    try:
+        last = dt.date.fromisoformat(str(entry.get("until") or day))
+    except ValueError:
+        last = day
+    return {"ends": dt.datetime(last.year, last.month, last.day, int(clock[1]), int(clock[2]), tzinfo=ZONE)} if clock else {}
+
+
 def from_calendar(entries):
     out = []
     for entry in entries or []:
@@ -116,13 +126,14 @@ def from_calendar(entries):
         if entry.get("source"):
             source, title = (clip(str(text).translate(PLAIN), limit) for text, limit in ((entry["source"], SOURCE_MOST), (title, TITLE_MOST)))
         repeats, theirs = bool(entry.get("repeats")), bool(entry.get("theirs"))
+        over = ends(entry, day)
         if entry.get("starts") is not None:
-            out.append(item(dt.datetime.fromtimestamp(entry["starts"], ZONE), title, source, repeats=repeats, theirs=theirs))
+            out.append(dict(item(dt.datetime.fromtimestamp(entry["starts"], ZONE), title, source, repeats=repeats, theirs=theirs), **over))
             continue
         clock = re.fullmatch(r"(\d{2}):(\d{2})", str(entry.get("at") or ""))
         if clock:
             at = dt.datetime(day.year, day.month, day.day, int(clock[1]), int(clock[2]), tzinfo=ZONE)
-            out.append(item(at, title, source, repeats=repeats, theirs=theirs))
+            out.append(dict(item(at, title, source, repeats=repeats, theirs=theirs), **over))
             continue
         try:
             last = dt.date.fromisoformat(str(entry.get("until") or "")) if entry.get("until") else day

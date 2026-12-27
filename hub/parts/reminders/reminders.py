@@ -181,6 +181,9 @@ def call(name, arguments):
     if name == "add_reminder" and (arguments or {}).get("task") and \
             session.told("DIABLO_CONVERSATION").startswith("mail-task-"):
         return f"not set: a turn started by a mail cannot schedule tasks of its own; ask {owner.called()}"
+    if name == "update_reminder" and (arguments or {}).get("why") and set(arguments) - {"id", "why"}:
+        said = call(name, {"id": arguments.get("id"), "why": arguments["why"]})
+        return said if said.startswith("not set") else call(name, {key: value for key, value in arguments.items() if key != "why"})
     try:
         argv = _argv(name, arguments or {})
     except ValueError as error:

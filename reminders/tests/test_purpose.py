@@ -34,6 +34,12 @@ class Kept(Purpose):
         self.store.edit(number, text="Water the cactus.", now=ADDED)
         self.assertEqual(purpose.read(self.store.get(number)), {})
 
+    def test_another_time_keeps_the_goal_and_asks_for_the_rest_again(self):
+        number = self.add(purpose={**GOAL, "not_after": "22:00"})["id"]
+        self.store.edit(number, due="23:00", now=ADDED)
+        found = purpose.read(self.store.get(number))
+        self.assertEqual((found["why"], found["by"], found["not_after"], found["room_min"]), (GOAL["why"], "asked", "", 0))
+
     def test_nonsense_is_refused(self):
         for bad in ("no json", [1], {"room_min": -5}, {"room_min": "a lot"}, {"not_after": "25:00"}, {"room_min": True}):
             with self.assertRaises(ValueError):
@@ -88,6 +94,18 @@ class Moved(Purpose):
         self.assertEqual((self.store.get(number)["next_due"], self.store.get(number)["plan"]), (OWN, ""))
         with self.assertRaises(ValueError):
             self.move(self.add("Mail them", kind="task")["id"], 30)
+
+    def test_a_slot_that_is_over_is_not_brought_back(self):
+        series, single, came = (self.add(recurrence=each)["id"] for each in ("daily", "none", "none"))
+        self.store.did(series, now=self.at(-60))
+        self.store.edit(single, due="2026-12-01T09:00", now=ADDED)
+        self.store.claim_due(self.at(0))
+        self.store.did(came, now=self.at(5))
+        for number in (series, single, came):
+            before = self.store.get(number)["next_due"]
+            with self.assertRaises(ValueError):
+                self.move(number, 60, now=self.at(6), slot=OWN)
+            self.assertEqual(self.store.get(number)["next_due"], before)
 
     def test_the_moves_are_counted_through_coming_due(self):
         number = self.add(recurrence="daily")["id"]

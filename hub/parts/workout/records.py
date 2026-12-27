@@ -5,4 +5,4 @@ from . import workout
 
 def since(start, until):
     return [{"at": session["end"], "what": f"trained: {workout.session_line(session)}"}
-            for session in workout.today_sessions(workout.inbox_lines(), until) if start <= session["end"] <= until]
+            for session in workout.sessions(workout.inbox_lines()) if start <= session["end"] <= until]

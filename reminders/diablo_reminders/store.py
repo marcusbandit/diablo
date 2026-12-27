@@ -298,9 +298,12 @@ class Store:
             if row["kind"] != "remind":
                 raise ValueError("only a reminder can be moved for one time; edit a task instead")
             before = purposes.plan(dict(row))
-            slot = float(slot if slot is not None else before.get("slot") or row["next_due"] or 0)
+            own = float(before.get("slot") or row["next_due"] or 0)
+            slot = own if slot is None else float(slot)
             if not slot:
                 raise ValueError(f"#{row['id']} has no time to come")
+            if slot != own and not self._came(conn, row, slot):
+                raise ValueError("that time of it is over: he did it, or it was given another one")
             if at <= now.timestamp():
                 raise ValueError("that time has passed")
             following = schedule.next_after(schedule.parse_wall(row["anchor_local"]), row["recurrence"], datetime.fromtimestamp(slot, timezone.utc))
@@ -313,6 +316,16 @@ class Store:
             conn.execute("UPDATE reminders SET status = 'active', next_local = ?, next_due = ?, plan = ?, updated_at = ? WHERE id = ?",
                          (schedule.format_wall(wall), at, purposes.dump(plan), now.timestamp(), row["id"]))
         return self.get(reminder_id)
+
+    @staticmethod
+    def _came(conn, row, slot):
+        """Whether the occurrence of that slot has come due and may still go back: he has not done it since, and a single one
+        was not given a new time."""
+        if row["recurrence"] == "none" and row["next_due"] is not None:
+            return False
+        claimed = [found["claimed_at"] for found in conn.execute("SELECT * FROM deliveries WHERE reminder_id = ? ORDER BY id DESC LIMIT 20", (row["id"],))
+                   if float(purposes.plan(dict(found)).get("slot") or found["due_at"]) == slot]
+        return bool(claimed) and float(row["did_at"] or 0) <= claimed[0]
 
     @staticmethod
     def _moves(conn, reminder_id, slot):
@@ -456,6 +469,8 @@ class Store:
             if due is not None or repeats != row["recurrence"]:
                 anchor, following = self._times(self.moved(row, due, repeats, now), repeats, now)
                 fields.update(anchor_local=schedule.format_wall(anchor), recurrence=repeats, tz=schedule.TZ_NAME, plan="")
+                goal = purposes.read(dict(row)).get("why")
+                fields.setdefault("purpose", purposes.dump(purposes.clean({"why": goal})) if goal else "")
                 if row["status"] == "done":
                     fields["status"] = "active"
                 if row["recurrence"] == "none":

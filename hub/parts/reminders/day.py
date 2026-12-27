@@ -49,7 +49,9 @@ def look(rows, now, ask_phone=False):
     """What is known at this moment. rows are the reminders of the store. ask_phone waits up to athome.WAIT_S for where he is."""
     start = clock.day_start(now)
     lines = talk(now)
-    return {"now": now, "start": start, "records": records(start, now), "calendar": calendar(start, now), "bed": bedtime(rows, now),
+    before = max((int((row.get("purpose") or {}).get("apart_min") or 0) for row in rows), default=0) * 60
+    logged = records(min(start, now - before), now)
+    return {"now": now, "start": start, "records": [each for each in logged if each["at"] >= start], "lately": logged, "calendar": calendar(start, now), "bed": bedtime(rows, now),
             "asleep": gatekeeper.asleep(now), "where": where(ask_phone, now), "talk": lines,
             "line": max((m["id"] for m in lines if m["role"] == "user"), default=0), "rows": rows}
 
@@ -68,11 +70,12 @@ def records(start, now):
 
 
 def calendar(start, now):
-    """What his calendars hold from now to the end of his day, and what takes the whole day."""
+    """What his calendars hold for the rest of his day: what he is in the middle of, what is to come, and what takes the whole day."""
     found, unread = upcoming.gather(now, rows=[])
     today = clock.day_of(now)
-    out = [{"at": each["at"].timestamp() if each["at"] else None, "what": each["title"]} for each in found
-           if (now <= each["at"].timestamp() < start + DAY_S if each["at"] else each["day"] <= today <= each.get("last", each["day"]))]
+    out = [{"at": each["at"].timestamp() if each["at"] else None, "end": each["ends"].timestamp() if each.get("ends") else None, "what": each["title"]}
+           for each in found if each["at"] or each["day"] <= today <= each.get("last", each["day"])]
+    out = [each for each in out if not each["at"] or each["at"] < start + DAY_S and (each["end"] or each["at"]) >= now]
     return sorted(out, key=lambda each: each["at"] or 0)
 
 
@@ -81,8 +84,7 @@ def bedtime(rows, now):
     phone = parts.other("phone", "bedtime")
     if phone is None:
         return None
-    own = [{**row, "next_local": dt.datetime.fromtimestamp(row["plan"]["slot"], ZONE).strftime("%Y-%m-%dT%H:%M")} if row.get("plan") else row for row in rows]
-    found = phone.lights_out_from(own)
+    found = phone.lights_out_from(rows)
     text = found.strftime("%H:%M") if found else phone.config()["lights_out"]
     try:
         return bed_at(text, now)
@@ -118,11 +120,10 @@ def said(lines):
 
 def marks(found):
     """What a judgement rests on, to hold a later look against. ahead has the moment each thing is over with."""
-    start, ahead = found["start"], {f"plan {each['what']} {each['at'] or ''}": each["at"] or 0 for each in found["calendar"]}
+    start, ahead = found["start"], {f"plan {each['what']} {each['at'] or ''} {each['end'] or ''}": each["end"] or each["at"] or 0 for each in found["calendar"]}
     for row in found["rows"]:
-        slot = (row.get("plan") or {}).get("slot") or row.get("next_due")
-        if slot and start <= slot < start + DAY_S:
-            ahead[f"reminder {row['id']} {slot:.0f} {row.get('text')} {(row.get('purpose') or {}).get('why', '')}"] = slot
+        if row.get("next_due") and start <= row["next_due"] < start + DAY_S:
+            ahead[f"reminder {row['id']} {row.get('anchor_local')} {row.get('repeats')} {row.get('text')} {(row.get('purpose') or {}).get('why', '')}"] = row["next_due"]
     return {"facts": [f"{int(each['at']) // 60} {each['what']}" for each in found["records"]] + [f"bed {found['bed']}", f"he is {found['where']}"],
             "ahead": ahead}
 

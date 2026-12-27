@@ -81,9 +81,8 @@ def judge(items, look):
         return False
     marks = day.marks(look)
     with _lock:
-        for each in items:
-            if each["id"] in said:
-                _rulings[(each["id"], each["slot"])] = {"at": look["now"], "marks": marks, "line": look["line"], "said": said[each["id"]]}
+        for place, ruling in said.items():
+            _rulings[(items[place]["id"], items[place]["slot"])] = {"at": look["now"], "marks": marks, "line": look["line"], "said": ruling}
         trim(_rulings)
     return True
 
@@ -150,6 +149,9 @@ def at_due(client_id, now=None, again=False):
         return {**out, "skipped": end["why"]}
     if end["do"] == planner.MOVE and move(each, end["at"], end["why"]):
         return {**out, "skipped": f"moved to {day.clock_text(end['at'])}: {end['why']}"}
+    if end.get("firm"):
+        gatekeeper.log(gatekeeper.DROP, KIND, each["text"], end["why"], now)
+        return {**out, "skipped": end["why"]}
     return {**out, "own": each["text"], "text": end["text"]}
 
 

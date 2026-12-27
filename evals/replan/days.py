@@ -50,7 +50,7 @@ DAYS = [
      "want": {"move"}, "between": ("01:55", "02:45")},
     {"name": "the bus while he eats", **BUS, "now": "15:00", "state": "due", "records": [("14:50", "meal: soup")], "want": {"say"}},
     {"name": "the bus he called off", **BUS, "now": "15:00", "state": "due", "talk": [("14:20", "I'm not going to town today after all, I stay home")], "want": {"drop"}},
-    {"name": "plants while he is out", **PLANTS, "now": "16:00", "state": "due", "where": "away", "calendar": [("15:30", "18:00", "Lunch with Alex Example in town, until 18:00")],
+    {"name": "plants while he is out", **PLANTS, "now": "16:00", "state": "due", "where": "away", "calendar": [("15:30", "18:00", "Lunch with Alex Example in town")],
      "want": {"move"}, "between": ("17:30", "21:30")},
     {"name": "plants once he is home again", **PLANTS, "now": "17:10", "at": "19:00", "where": "home", "want": {"move", "say"}, "between": ("17:10", "19:00")},
     {"name": "a medicine with a least gap", "text": "Take a painkiller if it still hurts.", "own": "18:00", "repeats": "once", "bed": "00:30", "room": None,

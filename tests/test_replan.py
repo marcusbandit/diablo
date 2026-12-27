@@ -1,11 +1,13 @@
 """Reminders that know what they are for, on days that slip: the real store, scheduler, remind CLI and hub, with a scripted judge.
 How a real model judges the same days is evals/replan."""
 
+import re
 import sys
 import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -17,6 +19,7 @@ from test_reminder_night import world  # noqa: F401
 from hub import athome, db, jev, settings, think
 from hub.parts.desktop import checkins
 from hub.parts.meals import store as meals
+from hub.parts.phone import bedtime
 from hub.parts.reminders import day, duereminders, judging, ledger, planner, promised, reminders, replan
 
 SCOOP = "Take your second scoop of creatine."
@@ -29,7 +32,8 @@ DAY = datetime(2026, 11, 10, tzinfo=day.ZONE)
 class Judge:
     """Stands in for the model. says holds a verdict for each reminder id, down has it fail."""
 
-    def __init__(self):
+    def __init__(self, world):
+        self.world = world
         self.says, self.purposes, self.prompts, self.bed, self.down, self.gate = {}, {}, [], "", False, None
 
     def ask(self, system, prompt, schema, model, effort, timeout=0):
@@ -40,14 +44,15 @@ class Judge:
         self.prompts.append(prompt)
         if system == planner.READER:
             return {"items": [{"id": number, **purpose} for number, purpose in self.purposes.items()]}
-        given = {number: found() if callable(found) else found for number, found in self.says.items() if f"id {number}:" in prompt}
-        return {"bedtime": self.bed, "items": [{"id": number, "at": "", "text": "", "why": "", **found} for number, found in given.items()]}
+        ids = {each["text"]: each["id"] for each in self.world.run(["list", "--all"])["result"]}
+        asked = [(int(number), ids[text]) for number, text in re.findall(r'^number (\d+): "(.*)"$', prompt, re.M)]
+        return {"bedtime": self.bed, "items": [{"number": number, "at": "", "text": "", "why": "", **self.says[which]} for number, which in asked if which in self.says]}
 
 
 @pytest.fixture
 def life(world, monkeypatch, tmp_path):
     """The world with a clock of its own, a home, and a judge."""
-    judge = world.judge = Judge()
+    judge = world.judge = Judge(world)
     world.judged = False
     monkeypatch.setattr(time, "time", lambda: world.now)
     monkeypatch.setattr(think, "ask", judge.ask)
@@ -96,7 +101,7 @@ def due(world):
 
 
 def row(world, number):
-    return world.run(["list", "--all"])["result"][[each["id"] for each in world.run(["list", "--all"])["result"]].index(number)]
+    return next(each for each in world.run(["list", "--all"])["result"] if each["id"] == number)
 
 
 def ate(what, hour, minute=0, doses=()):
@@ -338,6 +343,93 @@ class TestALimitForSafety:
         assert row(life, number)["next_local"] == "2026-11-10T20:30"
 
 
+    def test_a_night_does_not_forget_it(self, life):
+        number = life.store.add("Take a painkiller.", at(7, days=1).replace(tzinfo=None), now=life.at(), purpose=self.PURPOSE)["id"]
+        ate("painkiller", 3)
+        go(life, 7, days=1)
+        life.judge.down = True
+        assert due(life) == ["dropped"]
+        assert row(life, number)["next_local"] == "2026-11-11T09:00"
+
+    def test_no_room_before_the_next_one_leaves_it_out(self, life):
+        number = add(life, "Take a painkiller.", 16, purpose=self.PURPOSE, recurrence="cron 0 */4 * * *")
+        ate("painkiller", 15, 30)
+        life.judge.says[number] = {"verdict": "say"}
+        go(life, 16)
+        assert due(life) == ["dropped"] and life.texts() == []
+
+
+class TestWhileItIsJudged:
+    """What he does in the seconds the model takes is newer than its answer."""
+
+    def slowly(self, life, number, act):
+        moved, ask = {"verdict": "move", "at": "2026-11-11T01:00", "why": "so"}, life.judge.ask
+
+        def answer(*given, **more):
+            act()
+            return ask(*given, **more)
+
+        life.judge.says[number] = moved
+        with mock.patch.object(think, "ask", answer):
+            look(life)
+
+    def test_done_stays_done(self, life):
+        number = add(life, SCOOP, 21, purpose=TWICE, recurrence="daily")
+        self.slowly(life, number, lambda: life.run(["did", str(number)]))
+        assert row(life, number)["next_local"] == "2026-11-11T21:00"
+
+    def test_a_new_time_stays(self, life):
+        number = add(life, SCOOP, 21, purpose=TWICE)
+        self.slowly(life, number, lambda: life.store.edit(number, due="2026-11-12T09:00", now=life.at()))
+        assert row(life, number)["next_local"] == "2026-11-12T09:00"
+
+
+def test_a_plan_he_is_in_the_middle_of_is_known(life, monkeypatch):
+    lunch = {"kind": "event", "title": "Lunch with Alex", "day": "2026-11-10", "at": "15:30", "end": "18:00", "starts": at(15, 30).timestamp()}
+    monkeypatch.setattr(day.upcoming, "_calendar_rows", lambda *_: [lunch])
+    [plan] = day.calendar(at(4).timestamp(), at(16).timestamp())
+    assert (plan["what"], planner.when(plan)) == ("Lunch with Alex", "15:30 to 18:00")
+    assert day.calendar(at(4).timestamp(), at(18, 1).timestamp()) == []
+
+
+def test_one_moved_forward_does_not_wait_when_it_comes(life):
+    number = add(life, "Screens off.", 23, purpose={"why": "calm", "room_min": 180, "by": "read"}, recurrence="daily")
+    life.judge.says[number] = {"verdict": "move", "at": "2026-11-10T21:30", "why": "you go to bed early"}
+    look(life)
+    life.judge.says[number] = {"verdict": "say"}
+    go(life, 21, 25)
+    replan.tick(life.now)
+    asked = len(life.judge.prompts)
+    go(life, 21, 30)
+    assert "sent" in life.tick(0) and len(life.judge.prompts) == asked
+
+
+def test_his_bedtime_stays_when_its_reminder_moves(life):
+    number = add(life, "Lights out.", 2, purpose={"why": "sleep", "room_min": 180, "by": "read"}, recurrence="daily")
+    assert life.run(["move", str(number), "2026-11-11T00:30", "--because", "early"])["ok"]
+    assert bedtime.lights_out_from([row(life, number)]).strftime("%H:%M") == "02:00"
+
+
+def test_an_open_card_and_the_next_one_are_judged_apart(life):
+    number = add(life, "Drink some water.", 14, purpose={"why": "enough water", "room_min": 20, "by": "read"}, recurrence="cron 0 * * * *")
+    life.judge.says[number] = {"verdict": "say"}
+    go(life, 14)
+    due(life)
+    with mock.patch.object(think, "ask", lambda *_, **__: {"bedtime": "", "items": [
+            {"number": 1, "verdict": "say", "at": "", "text": "", "why": ""}, {"number": 2, "verdict": "drop", "at": "", "text": "", "why": "you drank"}]}):
+        ate("a glass of water", 14, 5)
+        go(life, 14, 6)
+        look(life)
+    assert duereminders.open_ones(life.now) == []
+    assert row(life, number)["next_local"] == "2026-11-10T15:00"
+
+
+def test_why_and_another_change_go_together(life):
+    number = add(life, "Water the plants.", 16)
+    assert not reminders.call("update_reminder", {"id": number, "home_only": True, "why": "the plants are at home"}).startswith("not set")
+    assert row(life, number)["home_only"] and row(life, number)["purpose"]["why"] == "the plants are at home"
+
+
 class TestItsPurpose:
     def test_one_from_before_is_read(self, life):
         number = add(life, SCOOP, 21, recurrence="daily")
@@ -433,7 +525,7 @@ class TestSettle:
     NOW = at(18).timestamp()
 
     def look(self, **more):
-        return {"now": self.NOW, "start": at(4).timestamp() - 86400, "records": [], "bed": at(2).timestamp(), "rows": [], **more}
+        return {"now": self.NOW, "start": at(4).timestamp(), "records": [], "lately": [], "bed": at(2).timestamp(), "rows": [], **more}
 
     def item(self, purpose, state=planner.AHEAD, hour=21, **more):
         base = {"id": 1, "text": SCOOP, "repeats": "every day", "purpose": {"by": "read", **purpose}, "conditions": {}, **more}
@@ -464,6 +556,11 @@ class TestSettle:
     def test_no_time_left_lets_it_go(self):
         found = planner.settle(None, self.item({"room_min": 600, "not_after": "17:00"}, planner.DUE, hour=16), self.look())
         assert (found["do"], found["why"]) == ("drop", planner.NO_ROOM)
+
+    def test_one_never_too_late_outlives_its_day(self):
+        for late, end in (("auto", "drop"), ("never", "say")):
+            found = planner.settle(None, self.item({"room_min": 0}, planner.DUE, conditions={"late": late}), self.look(now=at(8, days=1).timestamp()))
+            assert found["do"] == end
 
     def test_nonsense_from_the_model_changes_nothing(self):
         for at_text in ("", "soon", "2026-13-40T99:00"):

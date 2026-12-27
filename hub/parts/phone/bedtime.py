@@ -120,12 +120,14 @@ def _clock(text):
 
 def lights_out_from(rows):
     """The lights out time from his reminders: a daily one whose text says lights out. With several,
-    the latest in the night (counted from noon), so the last word of the evening wins. None without one."""
+    the latest in the night (counted from noon), so the last word of the evening wins. One that was moved for a day counts at its
+    own time. None without one."""
     found = []
     for row in rows or []:
         if not isinstance(row, dict) or row.get("recurrence") != "daily" or not LIGHTS_RE.search(str(row.get("text") or "")):
             continue
-        match = CLOCK_RE.search(str(row.get("next_local") or ""))
+        slot = (row.get("plan") or {}).get("slot")
+        match = CLOCK_RE.search(f"T{dt.datetime.fromtimestamp(slot, ZONE):%H:%M}" if slot else str(row.get("next_local") or ""))
         if match:
             found.append(dt.time(int(match.group(1)), int(match.group(2))))
     if not found:

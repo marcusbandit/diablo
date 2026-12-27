@@ -34,10 +34,10 @@ def row(each):
 
 
 def seen(each, rows):
-    now = at(each["now"])
+    now, logged = at(each["now"]), [{"at": at(when), "what": what} for when, what in each.get("records", ())]
     return {"now": now, "start": at("04:00"), "bed": at(each["bed"]), "asleep": False, "where": each.get("where", "home"), "rows": rows, "line": 0,
-            "records": [{"at": at(when), "what": what} for when, what in each.get("records", ())],
-            "calendar": [{"at": at(when), "what": what} for when, _, what in each.get("calendar", ()) if at(when) >= now - 3 * 3600],
+            "records": logged, "lately": logged,
+            "calendar": [{"at": at(when), "end": at(end), "what": what} for when, end, what in each.get("calendar", ()) if at(end) >= now],
             "talk": [{"id": number, "ts": at(when), "role": "user", "text": text} for number, (when, text) in enumerate(each.get("talk", ()), 1)]}
 
 
@@ -52,7 +52,7 @@ def run(each, purpose):
     state = each.get("state", planner.AHEAD)
     item = planner.item(mine, at(each.get("at", each["own"])), at(each["own"]), state)
     look = seen(each, [mine])
-    end = planner.settle(planner.judge([item], look).get(7), item, look)
+    end = planner.settle(planner.judge([item], look).get(0), item, look)
     told = f"{end['do']} {day.clock_text(end['at']) if end['at'] else ''} {end['text']!r} because {end['why']}"
     return wrong(each, end, purpose), told
 

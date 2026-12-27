@@ -74,9 +74,9 @@ JUDGED = {
         "bedtime": {"type": "string"},
         "items": {"type": "array", "items": {
             "type": "object",
-            "properties": {"id": {"type": "integer"}, "verdict": {"type": "string", "enum": [SAY, MOVE, DROP]}, "at": {"type": "string"},
+            "properties": {"number": {"type": "integer"}, "verdict": {"type": "string", "enum": [SAY, MOVE, DROP]}, "at": {"type": "string"},
                            "text": {"type": "string"}, "why": {"type": "string"}},
-            "required": ["id", "verdict", "at", "text", "why"],
+            "required": ["number", "verdict", "at", "text", "why"],
         }},
     },
     "required": ["bedtime", "items"],
@@ -120,7 +120,7 @@ def item(row, at, slot, state, moves=0, client_id=""):
     """One reminder as it is judged. at is the time it has now, slot the one it had of its own."""
     return {"id": row["id"], "text": str(row.get("text") or ""), "at": float(at), "slot": float(slot), "state": state, "moves": moves,
             "purpose": row.get("purpose") or {}, "repeats": row.get("repeats") or "once", "wakes": conditions.wakes_him(row.get("conditions")),
-            "home_only": bool(row.get("home_only")), "did_at": row.get("did_at"), "client_id": client_id}
+            "late": (row.get("conditions") or {}).get("late", conditions.AUTO), "home_only": bool(row.get("home_only")), "did_at": row.get("did_at"), "client_id": client_id}
 
 
 def known(row):
@@ -138,14 +138,15 @@ def soonest(each, found):
     if not purpose.get("apart_min"):
         return 0
     of = purpose["apart_of"].casefold()
-    times = [log["at"] for log in found["records"] if of in log["what"].casefold()] + ([float(each["did_at"])] if each["did_at"] else [])
+    times = [log["at"] for log in found["lately"] if of in log["what"].casefold()] + ([float(each["did_at"])] if each["did_at"] else [])
     return max(times) + purpose["apart_min"] * 60 if times else 0
 
 
 def latest(each):
-    """The last moment it may come whatever else holds: its clock limit, and the day of one that repeats. None for none."""
+    """The last moment it may come whatever else holds: its clock limit, and the day of one that repeats unless he set how late it
+    may be. None for none."""
     ends = [day.on_its_day(each["purpose"]["not_after"], each["slot"])] if each["purpose"].get("not_after") else []
-    ends += [day.last_minute(each["slot"])] if each["repeats"] != "once" else []
+    ends += [day.last_minute(each["slot"])] if each["repeats"] != "once" and each["late"] == conditions.AUTO else []
     return min(ends, default=None)
 
 
@@ -160,7 +161,8 @@ def span(each, found):
 
 
 def settle(ruling, each, found):
-    """What becomes of a reminder: the ruling of the model, or None for no ruling, held to the limits. {do, at, text, why}."""
+    """What becomes of a reminder: the ruling of the model, or None for no ruling, held to the limits. {do, at, text, why}, and
+    firm for a move it may not come before."""
     now, here = found["now"], each["state"] != AHEAD
     verdict = (ruling or {}).get("verdict") or SAY
     why = tidy((ruling or {}).get("why"), WHY_MOST)
@@ -179,7 +181,7 @@ def settle(ruling, each, found):
         return {"do": DROP, "at": None, "text": "", "why": NO_ROOM}
     if abs(at - planned) < NEAR_S and at >= first and planned >= first:
         return {"do": SAY, "at": planned, "text": reworded(ruling, each), "why": why}
-    return {"do": MOVE, "at": max(at, now + 60), "text": "", "why": why}
+    return {"do": MOVE, "at": max(at, now + 60), "text": "", "why": why, "firm": planned < first}
 
 
 def before_bed(at, bed, now):
@@ -206,14 +208,13 @@ def _epoch(text):
 
 
 def judge(items, found):
-    """The model's ruling for each item by its id. Raises what think.ask raises."""
+    """The model's ruling for each item, by its place in items. Raises what think.ask raises."""
     said = think.ask(JUDGE, prompt(items, found), JUDGED, models.OPUS, EFFORT, JUDGE_S)
     try:
         bed = day.bed_at(str(said.get("bedtime") or "").strip(), found["now"])
     except ValueError:
         bed = found["bed"]
-    asked = {each["id"] for each in items}
-    return {ruling["id"]: {**ruling, "bed": bed} for ruling in said.get("items") or [] if ruling.get("id") in asked}
+    return {ruling["number"] - 1: {**ruling, "bed": bed} for ruling in said.get("items") or [] if 1 <= int(ruling.get("number") or 0) <= len(items)}
 
 
 def prompt(items, found):
@@ -221,7 +222,7 @@ def prompt(items, found):
     taken = {each["id"] for each in items}
     others = [row for row in found["rows"] if row["id"] not in taken and row.get("next_due") and row["next_due"] < found["start"] + day.DAY_S]
     log = "\n".join(f"- {day.clock_text(each['at'])} {each['what']}" for each in found["records"])
-    plans = "\n".join(f"- {day.clock_text(each['at']) if each['at'] else 'all day'} {each['what']}" for each in found["calendar"])
+    plans = "\n".join(f"- {when(each)} {each['what']}" for each in found["calendar"])
     return "\n\n".join([
         f"It is {stamp(now)}. His day runs until 04:00.",
         f"His usual bedtime today: {stamp(found['bed']) if found['bed'] else 'not known'}. Right now he is {'asleep' if found['asleep'] else 'awake'}, "
@@ -230,14 +231,14 @@ def prompt(items, found):
         f"Planned for the rest of the day:\n{plans or 'nothing'}",
         "Other reminders today:\n" + ("\n".join(f"- {day.clock_text(row['next_due'])} {row.get('text')}" for row in others) or "none"),
         f"What was said lately:\n{day.said(found['talk']) or 'nothing'}",
-        "The reminders to judge:\n\n" + "\n\n".join(described(each, found) for each in items)])
+        "The reminders to judge:\n\n" + "\n\n".join(described(number, each, found) for number, each in enumerate(items, 1))])
 
 
-def described(each, found):
+def described(number, each, found):
     purpose, now = each["purpose"], found["now"]
     state = {DUE: "it is due now", AHEAD: f"it is to come at {day.clock_text(each['at'])}", OPEN: f"on his screen since {day.clock_text(each['at'])}, not answered"}
     moved = f", moved from its own time {day.clock_text(each['slot'])}" if abs(each["at"] - each["slot"]) >= 60 else ""
-    lines = [f"id {each['id']}: \"{each['text']}\"", f"{each['repeats']}, {state[each['state']]}{moved}"]
+    lines = [f"number {number}: \"{each['text']}\"", f"{each['repeats']}, {state[each['state']]}{moved}"]
     lines += [f"{title}: {purpose[name]}" for name, title in (("why", "What it is for"), ("relates", "Goes with"), ("timing", "Timing")) if purpose.get(name)]
     if movable(each):
         low, high = span(each, found)
@@ -251,6 +252,13 @@ def described(each, found):
     if each["did_at"] and float(each["did_at"]) >= found["start"]:
         lines.append(f"He said at {day.clock_text(each['did_at'])} that he had done it")
     return "\n".join(lines)
+
+
+def when(plan):
+    """The hours of a plan."""
+    if not plan["at"]:
+        return "all day"
+    return day.clock_text(plan["at"]) + (f" to {day.clock_text(plan['end'])}" if plan["end"] else "")
 
 
 def stamp(at):
