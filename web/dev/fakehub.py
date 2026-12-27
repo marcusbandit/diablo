@@ -16,6 +16,7 @@ import asyncio
 import json
 import os
 import re
+import signal
 import sys
 import tempfile
 import time
@@ -620,6 +621,8 @@ async def seeded():
 if __name__ == "__main__":
     import uvicorn
 
+    # uvicorn sends itself the signal again once it has stopped, which would end the process before the finally below.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     scheduler = fakeschedules.start()
     try:
         uvicorn.run(server.app, host=args.host, port=args.port, log_level="warning")

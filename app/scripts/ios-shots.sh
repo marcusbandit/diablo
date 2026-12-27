@@ -30,6 +30,9 @@ echo "$(date +%T) the simulator is up"
 xcrun simctl status_bar "$id" override --time 9:41 --batteryState charged --batteryLevel 100 || true
 xcrun simctl install "$id" ios-build/Diablo.app
 
+if curl -s -m 5 -o /dev/null "http://127.0.0.1:$port/"; then
+  echo "ios-shots.sh: something already answers on port $port" >&2; exit 1
+fi
 (cd .. && exec uv run -q --python 3.12 --no-project --with-requirements requirements.txt web/dev/fakehub.py --port "$port" --pace 0.3) > "$shots/hub.log" 2>&1 &
 hub=$!
 trap 'kill $hub 2>/dev/null || true' EXIT
