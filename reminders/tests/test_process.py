@@ -85,7 +85,7 @@ class SchedulerProcess(unittest.TestCase):
             proc.wait()
         [message] = self.sent()
         self.assertEqual(message["reminder"], row["id"])
-        self.assertIn("arrives late", message["text"])
+        self.assertIn("This was due ", message["text"])
 
     def test_kill_between_send_and_mark_resends_once(self):
         """The documented window: Telegram took it, the sent mark was not written yet."""

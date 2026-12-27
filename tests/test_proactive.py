@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import answering, brains, db, deskbox, devices, duty, events, questions, server, settings
+from hub import answering, brains, db, deskbox, devices, duty, events, gatekeeper, questions, server, settings
 from hub.parts.desktop import deskcards, proactive, said
 from voice import ears_api, quiet
 
@@ -353,6 +353,7 @@ class ServerCase(LoopBase):
         self.state.unlink(missing_ok=True)
         db.init(str(Path(self.tmp.name) / f"{time.time_ns()}.db"))
         settings.set_setting("proactive.night", "off")
+        gatekeeper.STATE.unlink(missing_ok=True)
         self.run_ticks(self.quiet(21))
         offer = proactive.pending_offer()
         if heard:

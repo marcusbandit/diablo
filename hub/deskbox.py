@@ -13,6 +13,7 @@ import shlex
 import time
 from dataclasses import dataclass
 
+from . import gatekeeper
 from .deskshell import Unreachable, copy, shell
 
 logger = logging.getLogger(__name__)
@@ -216,3 +217,6 @@ def free():
     if selfrestart.ears_view()["state"] not in EARS_FREE:
         return False
     return lockguard.screen() == "unlocked"
+
+
+gatekeeper.desk = lambda *given, **more: call(*given, **more)

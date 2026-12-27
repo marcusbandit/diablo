@@ -758,7 +758,7 @@ class DueReminderCase(Base):
         self.assertEqual([n["text"] for n in needs.listed(self.now)], ["Water the plants."])
         self.settle_in()
         said = self.run_for(600)
-        self.assertEqual(said, ["Still open from earlier: Water the plants."])
+        self.assertEqual(said, ["From earlier: Water the plants."])
         self.assertEqual(self.run_for(3 * 3600, step=60), [])
         found = duereminders.entry(client)
         self.assertEqual(questions.get(found["question"])["state"], "pending")

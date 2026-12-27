@@ -15,20 +15,22 @@ NAMES = ("add_reminder", "list_reminders", "update_reminder", "cancel_reminder")
 _cache = Cache(10, keep_none=True)
 CACHES = (_cache,)
 HELD = "When you are home"
+LATE = {"type": "integer", "description": "minutes past due it still counts, only when he says so"}
+SWITCHES = {"home_only": "--home", "awake": "--awake", "done": "--done"}
 
 TOOLS = owner.fill_all([
     {
         "name": "add_reminder",
         "description": (
-            "Set a reminder for {owner}. It is stored on disk and survives restarts. At the due time you say it aloud at "
-            "his desk when he is there, it shows as a card on his desktop and in the app, and his phone pings. One "
-            "missed while the Pi was down arrives late. Use this for every remind me order, never a session cron job, "
-            "which dies with the hub. Weekly repeats on the weekday of due. Confirm the time the tool returns."
+            "Set a reminder for {owner}. At the due time it is said at his desk, shown as a card and "
+            "pinged to his phone. It waits while he sleeps and goes unsaid once he did it. Use this for every remind me "
+            "order, never a cron job. When he only says he will do something soon himself, set nothing: "
+            "the hub asks him once. Weekly repeats on the weekday of due. Confirm the time the tool returns."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
-                "text": {"type": "string", "description": "what to remind him of, written as you want him to read it. Name an event's clock time"},
+                "text": {"type": "string", "description": "what he hears: one short natural sentence, no greeting. Name an event's clock time"},
                 "due": {
                     "type": "string",
                     "description": "when, as his local time in ISO 8601 like 2026-11-08T13:00 (an offset is honoured if given), or relative like +20m or +2h",
@@ -49,6 +51,7 @@ TOOLS = owner.fill_all([
                         "he is home that day, dropped at 21:00. Not for a task."
                     ),
                 },
+                "awake": {"type": "boolean", "description": "false when it may wake him"},
             },
             "required": ["text", "due"],
         },
@@ -70,12 +73,14 @@ TOOLS = owner.fill_all([
         "name": "update_reminder",
         "description": (
             "Change a reminder that is set, by its id from list_reminders, without cancelling it: home_only true makes "
-            "it come only when he is home, false makes it come wherever he is. Its text, time and repeats stay."
+            "it come only when he is home, false makes it come wherever he is. awake false lets it wake him. did true when he "
+            "has done it already: the one still to come today is left out, a single one is over. Its text, time and repeats stay."
         ),
         "inputSchema": {
             "type": "object",
-            "properties": {"id": {"type": "integer"}, "home_only": {"type": "boolean"}},
-            "required": ["id", "home_only"],
+            "properties": {"id": {"type": "integer"}, "home_only": {"type": "boolean"}, "awake": {"type": "boolean"},
+                           "late_minutes": LATE, "did": {"type": "boolean"}},
+            "required": ["id"],
         },
     },
     {
@@ -95,17 +100,38 @@ def _argv(name, arguments):
         repeat = str(arguments.get("recurrence") or "none")
         task = ["--task"] if arguments.get("task") else []
         at_home = ["--home-only"] if arguments.get("home_only") else []
-        return ["add", "--repeat", repeat, *task, *at_home, "--source", "diablo", "--",
+        return ["add", "--repeat", repeat, *task, *at_home, *_limits(arguments, ("awake", "done")), "--source", "diablo", "--",
                 str(arguments.get("due") or ""), str(arguments.get("text") or "")]
     if name == "list_reminders":
         return ["list", "--all"] if arguments.get("include_past") else ["list"]
     if name == "cancel_reminder":
         return ["cancel", _id(arguments)]
     if name == "update_reminder":
-        if not isinstance(arguments.get("home_only"), bool):
-            raise ValueError("home_only must be true or false")
-        return ["home", _id(arguments), "on" if arguments["home_only"] else "off"]
+        if arguments.get("did") is True:
+            return ["did", _id(arguments)]
+        changes = _limits(arguments, tuple(SWITCHES))
+        if not changes:
+            raise ValueError("say what changes: home_only, awake, late_minutes or did")
+        return ["home", _id(arguments), changes[1]] if changes[0] == "--home" and len(changes) == 2 else ["only", _id(arguments), *changes]
     raise LookupError(name)
+
+
+def _limits(arguments, names):
+    """The conditions a call sets, as the remind CLI takes them. Raises ValueError."""
+    out = []
+    for name in names:
+        value = arguments.get(name)
+        if value is None:
+            continue
+        if not isinstance(value, bool):
+            raise ValueError(f"{name} must be true or false")
+        out += [SWITCHES[name], "on" if value else "off"]
+    late = arguments.get("late_minutes")
+    if late is not None:
+        if late != "never" and (isinstance(late, bool) or not str(late).isdigit() or not int(late)):
+            raise ValueError("late_minutes must be a number of minutes")
+        out += ["--late", str(late)]
+    return out
 
 
 def _id(arguments):

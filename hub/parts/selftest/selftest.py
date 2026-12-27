@@ -47,7 +47,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from ... import deskbox, localenv, loops, owner, parts, settings
+from ... import deskbox, gatekeeper, localenv, loops, owner, parts, settings
 
 logger = logging.getLogger(__name__)
 
@@ -593,7 +593,7 @@ async def tell(new, deliver, speak=True, desk=None, say=None):
         text += "\n\n" + ("A fix thread is on it." if len(fixing) == 1 else f"{len(fixing)} fix threads are on it.")
     await deliver(text, "selftest", client_id="selftest-" + hashlib.sha1("|".join(sorted(f["key"] + str(f["first"]) for f in new)).encode()).hexdigest()[:16])
     if speak and await asyncio.to_thread(desk or deskbox.free):
-        said = await asyncio.to_thread(say or (lambda: deskbox.call(["tell", line])))
+        said = await asyncio.to_thread(say or (lambda: gatekeeper.speak(line, "selftest", "tell")))
         if not said.get("ok"):
             logger.info("self-test line not said: %s", said.get("why"))
     return True

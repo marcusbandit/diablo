@@ -22,7 +22,7 @@ from . import answering as answering_mod
 from . import replies
 from . import deviceask, pairask
 from . import talk
-from . import agent, answerwindow, approval, begun, brains, busy, character, claudeauth, closing, components, cutoffs, db, deskcan, devices, duty, events, feelings, files, flights, furigana, grams, headstart, hearing, hisline, intro, jev, lighter, llm, load, lockguard, loops, memory, modules, needs, outside, permissions, personas, questions, readmarks, releases, revision, sections, selfrestart, sentences, shots, speechframes, standing, stt, sttlines, sumup, tasks, threads, tts, usage, voicetimes
+from . import agent, answerwindow, approval, begun, brains, busy, character, claudeauth, closing, components, cutoffs, db, deskcan, devices, duty, events, feelings, files, flights, furigana, gatekeeper, grams, headstart, hearing, hisline, intro, jev, lighter, llm, load, lockguard, loops, memory, modules, needs, outside, permissions, personas, questions, readmarks, releases, revision, sections, selfrestart, sentences, shots, speechframes, standing, stt, sttlines, sumup, tasks, threads, tts, usage, voicetimes
 from . import backup, cues, fleet, transcripts
 from . import notices
 from . import owner
@@ -304,6 +304,8 @@ class NotifyIn(BaseModel):
     client_id: Optional[str] = None
     home_only: bool = False
     passed: bool = False
+    urgent: bool = False
+    conditions: Optional[dict] = None
 
 
 class FactIn(BaseModel):
@@ -2453,7 +2455,15 @@ async def notify(body: NotifyIn, _: None = Depends(require_token)):
         raise HTTPException(status_code=400, detail="empty text")
     kind = " ".join(body.kind.split())[:24] or "report"
     return await notices.send(notices.Notice(text=text, kind=kind, origin=body.origin, client_id=body.client_id,
-                                             home_only=body.home_only, passed=body.passed, mirror=duty.is_standby()))
+                                             home_only=body.home_only, passed=body.passed, mirror=duty.is_standby(),
+                                             urgent=body.urgent, conditions=body.conditions))
+
+
+@app.get("/v1/gatekeeper")
+def gatekeeper_rulings(limit: int = 50, _: None = Depends(require_token)):
+    """What the hub sent him by itself lately and what it kept back, each with the reason, and what waits until he is up."""
+    return {"rulings": gatekeeper.rulings(max(1, min(limit, 500))),
+            "held": [{"kind": each["kind"], "text": each["text"], "at": each["at"]} for each in gatekeeper.held()]}
 
 
 @app.get("/v1/facts")
@@ -2993,7 +3003,7 @@ async def on_startup():
         logger.warning("standby hub for %s: only the work of a standby runs", duty.primary_url())
     else:
         threads.busy = lambda: brains.any_busy() or selfrestart.ears_view()["state"] in EARS_BUSY or bool(selfrestart.ears_elsewhere(busy=EARS_BUSY))
-        keep += [threads.migrate(), threads.link_all(), transcripts.run(), grams.run(db._reading), backup.run(), tasks.run(), selfrestart.announce(delivery.event), sweep_questions()]
+        keep += [threads.migrate(), threads.link_all(), transcripts.run(), grams.run(db._reading), gatekeeper.run(), backup.run(), tasks.run(), selfrestart.announce(delivery.event), sweep_questions()]
     for loop in keep:
         task = asyncio.create_task(loop)
         _loops.add(task)

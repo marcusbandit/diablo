@@ -9,7 +9,9 @@ by two schedulers at once.
 
 A reminder's status: active, paused (nothing comes due until it is resumed), done, cancelled, broken.
 kind says what comes due: remind (said to Marcus), task (Diablo does it) or message (his own words, sent to
-Diablo at that time). options is a small JSON object the hub reads and this store only carries.
+Diablo at that time). options is a small JSON object the hub reads and this store only carries. conditions is what
+has to hold before a reminder may go out (conditions.py); a row from before there were any gets its own at the start.
+did_at is when he last said that he did it, so the hub closes what is open of it.
 
 Delivery states: pending (waiting for its first or next attempt), sending (an
 attempt is in flight), sent, failed (gave up), cancelled (the reminder was
@@ -26,17 +28,21 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import schedule
+from . import conditions as rules
+from . import moments, schedule
 
 log = logging.getLogger("diablo.reminders")
 
 DEFAULT_PATH = Path.home() / ".local/state/diablo/reminders.db"
 KINDS = ("remind", "task", "message")
 TASK_AT_HOME = "only when he is home is for reminders, not for tasks"
+NO_CONDITIONS = "a task runs on time, conditions are for reminders"
 OPTIONS_MOST = 4000
 REPLACED = "a later run took its place"
 MOVED = "it was given another time"
 PAUSED = "it was paused"
+DONE = "he had done it already"
+HIDDEN = "promise"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS reminders (
@@ -77,6 +83,8 @@ ADDED = (
     ("reminders", "kind", "TEXT NOT NULL DEFAULT 'remind'"),
     ("reminders", "home_only", "INTEGER NOT NULL DEFAULT 0"),
     ("reminders", "options", "TEXT NOT NULL DEFAULT '{}'"),
+    ("reminders", "conditions", "TEXT NOT NULL DEFAULT ''"),
+    ("reminders", "did_at", "REAL"),
     ("deliveries", "held", "INTEGER NOT NULL DEFAULT 0"),
     ("deliveries", "manual", "INTEGER NOT NULL DEFAULT 0"),
     ("deliveries", "stale", "INTEGER NOT NULL DEFAULT 0"),
@@ -128,6 +136,16 @@ class Store:
             except sqlite3.OperationalError as error:
                 if "duplicate column" not in str(error):
                     raise
+        self._give_conditions()
+
+    def _give_conditions(self):
+        """Every reminder stored before there were conditions gets the ones it would get today."""
+        if self.conn.execute("SELECT 1 FROM reminders WHERE conditions = '' LIMIT 1").fetchone() is None:
+            return
+        with self.transaction() as conn:
+            for row in conn.execute("SELECT id, text, kind, home_only FROM reminders WHERE conditions = ''").fetchall():
+                conn.execute("UPDATE reminders SET conditions = ? WHERE id = ?",
+                             (rules.dump(rules.defaults(row["text"], row["kind"], row["home_only"])), row["id"]))
 
     def close(self):
         self.conn.close()
@@ -146,7 +164,7 @@ class Store:
     # Reminders
 
     def add(self, text, wall, recurrence="none", source=None, now=None, kind="remind", home_only=False,
-            options=None):
+            options=None, conditions=None):
         text = str(text or "").strip()
         if not text:
             raise ValueError("a reminder needs some text")
@@ -154,17 +172,21 @@ class Store:
             raise ValueError(f"kind must be one of {', '.join(KINDS)}")
         if home_only and kind != "remind":
             raise ValueError(TASK_AT_HOME)
+        if conditions and kind != "remind":
+            raise ValueError(NO_CONDITIONS)
         options = clean_options(options)
+        held_to = rules.changed(rules.defaults(text, kind, home_only), conditions or {})
+        home_only = bool(held_to.get("home"))
         recurrence = schedule.normalize_recurrence(recurrence)
         now = now or datetime.now(timezone.utc)
         anchor, following = self._times(wall, recurrence, now)
         stamp = now.timestamp()
         with self.transaction() as conn:
             cur = conn.execute(
-                "INSERT INTO reminders (text, anchor_local, tz, recurrence, next_local, next_due, status, source, created_at, updated_at, kind, home_only, options)"
-                " VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO reminders (text, anchor_local, tz, recurrence, next_local, next_due, status, source, created_at, updated_at, kind, home_only, options, conditions)"
+                " VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?)",
                 (text, schedule.format_wall(anchor), schedule.TZ_NAME, recurrence, *self._columns(following),
-                 source, stamp, stamp, kind, int(bool(home_only)), options),
+                 source, stamp, stamp, kind, int(bool(home_only)), options, rules.dump(held_to)),
             )
         return self.get(cur.lastrowid)
 
@@ -203,6 +225,8 @@ class Store:
         return dict(row) if row else None
 
     def list(self, include_past=False, paused=False):
+        """The reminders in the order they come. The question a promise of his left is only among the past ones: it is
+        the hub's to ask, not a reminder he set."""
         if include_past:
             rows = self.conn.execute("SELECT * FROM reminders ORDER BY COALESCE(next_due, updated_at), id")
         elif paused:
@@ -213,11 +237,18 @@ class Store:
                 "SELECT * FROM reminders WHERE status = 'active' OR (home_only AND status = 'done' AND EXISTS"
                 " (SELECT 1 FROM deliveries d WHERE d.reminder_id = reminders.id AND d.status IN ('pending', 'sending')))"
                 " ORDER BY next_due IS NULL, next_due, id")
-        return [dict(row) for row in rows]
+        return [dict(row) for row in rows if include_past or row["source"] != HIDDEN]
 
     def set_home_only(self, reminder_id, home_only, now=None):
-        """Turns only when he is home on or off for an active reminder, and for an occurrence of it that is
-        still held. Its text, its times and its repeats stay as they are. Returns the row or None."""
+        """Turns only when he is home on or off. Returns the row or None."""
+        row = self.get(reminder_id)
+        if home_only and row is not None and row["kind"] != "remind":
+            raise ValueError(TASK_AT_HOME)
+        return self.set_conditions(reminder_id, {"home": home_only}, now)
+
+    def set_conditions(self, reminder_id, changes, now=None):
+        """Sets some conditions of an active reminder anew, also for an occurrence of it that is still held. Its text,
+        its times and its repeats stay as they are. Returns the row or None."""
         stamp = (now or datetime.now(timezone.utc)).timestamp()
         with self.transaction() as conn:
             row = conn.execute("SELECT * FROM reminders WHERE id = ?", (int(reminder_id),)).fetchone()
@@ -225,11 +256,39 @@ class Store:
                 return None
             if row["status"] not in ("active", "paused") and not self.waits(row["id"]):
                 raise ValueError(f"reminder #{row['id']} is already {row['status']}")
-            if home_only and row["kind"] != "remind":
-                raise ValueError(TASK_AT_HOME)
-            conn.execute("UPDATE reminders SET home_only = ?, updated_at = ? WHERE id = ?", (int(bool(home_only)), stamp, row["id"]))
+            if row["kind"] != "remind":
+                if any(changes.values()):
+                    raise ValueError(NO_CONDITIONS)
+                return dict(row)
+            held_to = rules.changed(rules.read(dict(row)), changes)
+            conn.execute("UPDATE reminders SET conditions = ?, home_only = ?, updated_at = ? WHERE id = ?",
+                         (rules.dump(held_to), int(held_to["home"]), stamp, row["id"]))
             conn.execute("UPDATE deliveries SET next_attempt_at = ? WHERE reminder_id = ? AND status = 'pending'", (stamp, row["id"]))
         return self.get(reminder_id)
+
+    def did(self, reminder_id, now=None):
+        """He has done what it asks. What came due and never went out goes, a single one is done with it, and of a
+        series the time still to come today is left out. Returns (the row, whether anything was left out)."""
+        now = now or datetime.now(timezone.utc)
+        stamp = now.timestamp()
+        with self.transaction() as conn:
+            row = self._in_his_zone(conn, self._changeable(conn, reminder_id, "active", "paused", "done"), now)
+            if row["kind"] != "remind":
+                raise ValueError("only a reminder can be done; cancel a task instead")
+            conn.execute("UPDATE reminders SET did_at = ? WHERE id = ?", (stamp, row["id"]))
+            gone = conn.execute("UPDATE deliveries SET status = 'dropped', last_error = ? WHERE reminder_id = ?"
+                                " AND status IN ('pending', 'sending')", (DONE, row["id"])).rowcount
+            if row["recurrence"] == "none" and row["status"] != "done":
+                conn.execute("UPDATE reminders SET status = 'done', next_local = NULL, next_due = NULL, updated_at = ? WHERE id = ?",
+                             (stamp, row["id"]))
+                gone += 1
+            elif row["next_due"] is not None and not gone and not moments.day_over(stamp - moments.PAST_S, row["next_due"], schedule.TZ):
+                following = schedule.next_after(schedule.parse_wall(row["anchor_local"]), row["recurrence"],
+                                                datetime.fromtimestamp(row["next_due"], timezone.utc))
+                conn.execute("UPDATE reminders SET next_local = ?, next_due = ?, updated_at = ? WHERE id = ?",
+                             (*self._columns(following), stamp, row["id"]))
+                gone += 1
+        return self.get(reminder_id), bool(gone)
 
     def waits(self, reminder_id):
         """Whether an occurrence of it has come due and is still on its way."""
@@ -326,6 +385,7 @@ class Store:
                 fields["text"] = str(text).strip()
                 if not fields["text"]:
                     raise ValueError("a reminder needs some text")
+                fields["conditions"] = rules.dump(rules.reworded(rules.read(dict(row)), row["text"], fields["text"]))
             if options is not None:
                 fields["options"] = clean_options(options)
             repeats = row["recurrence"] if recurrence is None else schedule.normalize_recurrence(recurrence)
@@ -394,7 +454,8 @@ class Store:
         """What came due since then, newest first, each with what it was."""
         rows = self.conn.execute(
             "SELECT d.*, r.text, r.kind, r.recurrence, r.options FROM deliveries d JOIN reminders r ON r.id = d.reminder_id"
-            " WHERE d.claimed_at >= ? AND d.status != 'cancelled' ORDER BY d.claimed_at DESC, d.id DESC LIMIT ?", (since, int(limit)))
+            " WHERE d.claimed_at >= ? AND d.status != 'cancelled' AND COALESCE(r.source, '') != ?"
+            " ORDER BY d.claimed_at DESC, d.id DESC LIMIT ?", (since, HIDDEN, int(limit)))
         return [dict(row) for row in rows]
 
     def last_delivery(self, reminder_id):
@@ -494,7 +555,7 @@ class Store:
         return cur.rowcount
 
     _DELIVERY = ("SELECT d.*, r.text, r.recurrence, r.anchor_local, r.next_local, r.status AS reminder_status, r.kind, r.source,"
-                 " r.home_only, r.options FROM deliveries d JOIN reminders r ON r.id = d.reminder_id WHERE d.status = 'pending'")
+                 " r.home_only, r.options, r.conditions FROM deliveries d JOIN reminders r ON r.id = d.reminder_id WHERE d.status = 'pending'")
 
     def ready(self, now):
         rows = self.conn.execute(f"{self._DELIVERY} AND d.next_attempt_at <= ? ORDER BY d.due_at, d.id", (now.timestamp(),))
@@ -540,9 +601,9 @@ class Store:
             )
 
     def mark_dropped(self, delivery_id, why=None):
-        """He was not home in time, or its moment had passed. Nothing was said, and nothing will be."""
+        """A condition did not hold in time. Nothing was said, and nothing will be."""
         with self.transaction() as conn:
-            conn.execute("UPDATE deliveries SET status = 'dropped', last_error = COALESCE(?, last_error) WHERE id = ? AND status = 'pending'",
+            conn.execute("UPDATE deliveries SET status = 'dropped', last_error = COALESCE(?, last_error) WHERE id = ? AND status IN ('pending', 'sending')",
                          (why, delivery_id))
 
     def mark_failed(self, delivery_id, error):

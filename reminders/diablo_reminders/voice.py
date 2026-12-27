@@ -1,15 +1,14 @@
-"""Diablo's words for a reminder: a refined, courteous butler. No dashes, ever."""
+"""The words a reminder goes out in: his own, with nothing around them. No dashes, ever."""
 
 from . import moments, schedule
+from .store import HIDDEN
 
 LATE_AFTER_SECONDS = 120
 
-ON_TIME = (
-    "Pardon the interruption. You asked me to remind you: {text}",
-    "The hour you named has arrived. {text}",
-    "As you requested, a gentle reminder: {text}",
-    "A word, as promised. {text}",
-)
+LINES = {
+    "late": "This was due {when}: {text}",
+    "missed": "I missed this {when}: {text}\nShall I still do it?",
+}
 
 
 def is_late(due_at, now):
@@ -17,28 +16,12 @@ def is_late(due_at, now):
 
 
 def render(delivery, now):
-    """The Telegram text for one delivery row joined with its reminder."""
+    """The text for one delivery row joined with its reminder."""
     text = moments.now_words(delivery["text"], delivery["due_at"], now.timestamp(), schedule.TZ)
     text = moments.capital(text) if text != str(delivery["text"]).strip() else text
-    due = schedule.parse_wall(delivery["due_local"])
-    if delivery.get("held") and delivery.get("home_only"):
-        lines = [f"I kept this one until you were home. {text}"]
-    elif not delivery.get("held") and is_late(delivery["due_at"], now):
-        when = schedule.describe(due, now)
-        lines = [f"My apologies, this reminder arrives late. It was due {when}, and I was not able to deliver it then.", text]
-        missed = int(delivery.get("missed") or 0)
-        if missed:
-            times = "once more" if missed == 1 else f"{missed} more times"
-            lines.append(f"It came due {times} while I was away; I bring it to you just this once.")
-    else:
-        template = ON_TIME[int(delivery["reminder_id"]) % len(ON_TIME)]
-        lines = [template.format(text=text)]
-    recurrence = delivery.get("recurrence") or "none"
-    if recurrence != "none" and delivery.get("reminder_status") == "active" and delivery.get("next_local"):
-        following = schedule.coming(schedule.parse_wall(delivery["next_local"]), now)
-        if following:
-            lines.append(f"I shall remind you again {following}.")
-    return clean("\n\n".join(lines))
+    if not delivery.get("held") and delivery.get("source") != HIDDEN and is_late(delivery["due_at"], now):
+        text = LINES["late"].format(when=schedule.earlier(schedule.parse_wall(delivery["due_local"]), now), text=text)
+    return clean(text)
 
 
 SOURCES = {"cli": "Marcus set it by hand", "diablo": "you set it in a conversation", "app": "Marcus set it in the app"}
@@ -64,9 +47,7 @@ def task(delivery, now):
 def stale_task(delivery, now):
     """A task more than two hours past its time is not run blind; Marcus hears it was missed instead."""
     due = schedule.parse_wall(delivery["due_local"])
-    noun = "message" if delivery.get("kind") == "message" else "task"
-    return clean(f"A {noun} you scheduled for {schedule.describe(due, now)} could not run in time, so I left it alone: "
-                 f"{str(delivery['text']).strip()}\nTell me if it should still happen.")
+    return clean(LINES["missed"].format(when=schedule.earlier(due, now), text=str(delivery["text"]).strip()))
 
 
 def clean(message):

@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 
 from fastapi.testclient import TestClient
 
-from hub import agent, answering, brains, closing, db, deliver, devices, duty, lockguard, questions, route, server
+from hub import agent, answering, brains, closing, db, deliver, devices, duty, gatekeeper, lockguard, questions, route, server
 from hub.parts.telegram import bot
 from hub.parts.desktop import deskcards
 from hub.parts.reminders import reminders
@@ -49,7 +49,7 @@ class Case(unittest.TestCase):
         schedules._read.update(at=0.0, ok=False, error="")
         self.asked = []
         self.answers = []
-        for target, name, fake in ((brains, "ask", self.ask), (brains, "reset", self.reset), (deliver, "phone", self.ping)):
+        for target, name, fake in ((brains, "ask", self.ask), (brains, "reset", self.reset), (gatekeeper, "phone", self.ping)):
             patch = mock.patch.object(target, name, new=fake)
             patch.start()
             self.addCleanup(patch.stop)
@@ -144,7 +144,7 @@ class TestRuns(Case):
         self.assertEqual(self.pings, [{"op": "notify", "title": "Notes", "text": "Sorted.", "label": "schedule"}])
 
     def test_a_ping_the_phone_never_takes_changes_nothing(self):
-        with mock.patch.object(deliver, "phone", new=mock.AsyncMock(side_effect=OSError("asleep"))):
+        with mock.patch.object(gatekeeper, "phone", new=mock.AsyncMock(side_effect=OSError("asleep"))):
             self.due(options={"notify": True})
         self.assertEqual(self.state()["state"], "done")
 

@@ -17,6 +17,9 @@ and the hub answers that it is held while his phone says he is out. It stays
 pending and is tried again until schedule.held_until, then it is dropped
 without a word.
 
+Before every try the conditions are looked at again (conditions.py): the scheduler drops what the clock says is too
+late, and the hub answers that one is held, or skipped because he has done it already.
+
 A reminder whose moment has passed by the time it can go out (moments.py: a
 meeting that is over, a wake-up from this morning) never goes out with its own
 words. It is dropped, or goes to the hub alone, which keeps the one question it
@@ -36,10 +39,10 @@ import os
 import signal
 import threading
 import time
-from . import moments, schedule
+from . import conditions, moments, schedule
 from . import store as store_mod
 from . import voice
-from .telegram import Held
+from .telegram import Held, Skipped
 
 log = logging.getLogger("diablo.reminders")
 
@@ -68,14 +71,13 @@ def before_limit(delay, until, now):
 
 
 def out_of_time(row, now):
-    """(whether its moment has passed, the question it leaves or "") for a delivery."""
+    """(why the clock no longer lets it go out or "", the question it leaves or "") for a delivery."""
     if (row.get("kind") or "remind") != "remind":
-        return False, ""
-    due, text = row["due_at"], str(row["text"])
-    if not moments.over(text, due, now.timestamp(), schedule.TZ):
-        return False, ""
-    left = moments.follow_up(text, due, schedule.TZ) if (row.get("recurrence") or "none") == "none" else None
-    return True, left[0] if left else ""
+        return "", ""
+    due, text, repeats = row["due_at"], str(row["text"]), (row.get("recurrence") or "none") != "none"
+    why = conditions.too_late(conditions.read(row), text, due, now.timestamp(), schedule.TZ, repeats and not row.get("manual"))
+    left = moments.follow_up(text, due, schedule.TZ) if why == conditions.MOMENT_OVER and not repeats else None
+    return why, left[0] if left else ""
 
 
 def too_late(row, now):
@@ -115,8 +117,8 @@ def deliver_ready(store, sender, now):
             continue
         gone, question = out_of_time(row, now)
         if gone and not question:
-            store.mark_dropped(row["id"])
-            log.info("reminder %s dropped: its moment had passed", row["reminder_id"])
+            store.mark_dropped(row["id"], gone)
+            log.info("reminder %s dropped: %s", row["reminder_id"], gone)
             continue
         stale = too_late(row, now)
         if stale and row["recurrence"] != "none":
@@ -130,6 +132,7 @@ def deliver_ready(store, sender, now):
             kind = row.get("kind") or "remind"
             meta = {"reminder": row["reminder_id"], "delivery": row["id"], "kind": kind,
                     "client_id": store_mod.run_id(row),
+                    **({"conditions": conditions.read(row)} if kind == "remind" else {}),
                     **({"home_only": True} if home_only else {}), **({"passed": True} if gone else {})}
             if stale:
                 message = voice.stale_task(row, now)
@@ -145,6 +148,10 @@ def deliver_ready(store, sender, now):
             store.mark_held(row["id"], held, now.timestamp() + before_limit(held.retry_after, until, now), now)
             if str(held) != row["last_error"]:
                 log.info("reminder %s held: %s", row["reminder_id"], held)
+            continue
+        except Skipped as skipped:
+            store.mark_dropped(row["id"], str(skipped))
+            log.info("reminder %s dropped by the hub: %s", row["reminder_id"], skipped)
             continue
         except Exception as error:
             if now.timestamp() - row["claimed_at"] >= (GIVE_UP_AFTER if row["kind"] == "remind" else CATCH_UP_WITHIN):

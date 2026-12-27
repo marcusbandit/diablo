@@ -12,7 +12,7 @@ PART = Part(
     modules=(Module("reminders", ".reminders", order=120, today=40),),
     tools=TOOLS,
     charter=".charter:CHARTER",
-    loops=(Loop("due reminders", ".duereminders:run"), Loop("schedules", ".schedules:run")),
+    loops=(Loop("due reminders", ".duereminders:run"), Loop("schedules", ".schedules:run"), Loop("promises", ".promises:run")),
     hooks={
         "turn note": ".turns:note",
         "awaits his line": ".said:awaits",
@@ -21,6 +21,9 @@ PART = Part(
         "card question": ".duereminders:card_question",
         "card goes": ".duereminders:goes",
         "question": ".duereminders:on_question",
+        "told together": ".duereminders:told_together",
+        "words by now": ".duereminders:by_now",
+        "no longer needed": ".duereminders:settled_since",
         "action reminder": ".duereminders:answer",
         "action schedule": ".cards:take",
         "own card": ".cards:own",

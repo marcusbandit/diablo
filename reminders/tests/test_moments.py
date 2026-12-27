@@ -40,7 +40,7 @@ class AfterAnOutage(Base):
 
     def test_one_still_ahead_counts_from_now(self):
         self.assertEqual(self.tick(MEETING, timedelta(minutes=18)), "sent")
-        self.assertIn("arrives late", self.sender.sent[0])
+        self.assertIn("This was due at 13:00", self.sender.sent[0])
         self.assertIn("in 12 minutes", self.sender.sent[0])
         self.assertNotIn("in 30 minutes", self.sender.sent[0])
 
@@ -50,7 +50,7 @@ class AfterAnOutage(Base):
 
     def test_a_task_is_none_of_this(self):
         row = {"kind": "task", "text": MEETING, "due_at": SUNDAY_UTC.timestamp()}
-        self.assertEqual(scheduler.out_of_time(row, SUNDAY_UTC + timedelta(hours=8)), (False, ""))
+        self.assertEqual(scheduler.out_of_time(row, SUNDAY_UTC + timedelta(hours=8)), ("", ""))
 
     def test_telegram_never_gets_a_passed_one(self):
         spare = Metas()

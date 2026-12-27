@@ -3,7 +3,8 @@
 Every proactive message (a T3 event, a scheduled task's result, a reminder, mail, the notify tool) goes
 through deliver(). It is stored in the main conversation as an assistant message with meta pushed and
 kind, so the phone and web apps show it and the db listener publishes the message event the phone's
-listener turns into a notification. A part that copies messages
+listener turns into a notification. hub/gatekeeper.py says first whether it goes out now, waits until he is up or goes
+unsaid. A part that copies messages
 out (the "copy out" hook, hub/chatapps.py) says itself which ones it takes.
 
 Buttons that used to be a Telegram keyboard are question objects here (choice()): the app draws them as
@@ -15,7 +16,7 @@ import html
 import logging
 import re
 
-from . import cues, db, doors, events, parts, questions, sections, standing, tasks
+from . import cues, db, doors, events, gatekeeper, parts, questions, sections, standing, tasks
 
 logger = logging.getLogger(__name__)
 
@@ -26,12 +27,6 @@ own_actions = {}
 SPAN_RE = re.compile(r"<a\s+href=\"([^\"]*)\"\s*>(.*?)</a>|</?b>", re.IGNORECASE | re.DOTALL)
 TAG_RE = re.compile(r"<[^>]+>")
 MARKDOWN_RE = re.compile(r"([\\`*\[\]<>])")
-
-
-async def phone(spec):
-    """Gives his phone a command, such as a notification of its own, and says how it went; None without a phone."""
-    for send in parts.hooks("phone command"):
-        return await send(spec)
 
 
 def _words(text, markdown):
@@ -95,9 +90,11 @@ async def event(text, watched):
 
 
 async def deliver(text, kind="report", objects=None, origin="", client_id=None, buttons=None, markup="plain",
-                  source=SOURCE, meta=None, telegram_text=None):
+                  source=SOURCE, meta=None, telegram_text=None, urgent=False, gather=False):
     """Put text in front of the owner. Returns {"id", "telegram", "repeat"}, or None for nothing to say, and with
-    "app" the name of another chat app that got it too.
+    "app" the name of another chat app that got it too. "bundled" says it is kept until he is up (hub/gatekeeper.py).
+
+    urgent goes out whatever he does. gather keeps it for the next gatekeeper.flush(), which the caller asks for.
 
     markup "html" is Telegram's HTML, shown in the app as Markdown. buttons are Telegram keyboard rows of
     (label, callback data), sent only when Telegram gets the message; the app gets the same choice as a
@@ -109,7 +106,27 @@ async def deliver(text, kind="report", objects=None, origin="", client_id=None, 
         _, earlier = db.by_client_id(client_id, sections.MAIN_ID)
         if earlier is not None:
             return {"id": earlier["id"], "telegram": False, "repeat": True}
-    message_id = store(shown, kind, objects, client_id, source, meta)
+    message = {"text": shown, "kind": kind, "objects": objects, "origin": origin, "client_id": client_id, "buttons": buttons,
+               "markup": markup, "source": source, "meta": meta, "telegram_text": telegram_text or text}
+    ruling = await asyncio.to_thread(gatekeeper.rule, shown, kind, urgent=urgent, client_id=client_id,
+                                     answer=bool(origin) or (meta or {}).get("pushed") is False,
+                                     asks=any(block.get("kind") == "question" for block in objects or []))
+    if gather and ruling.way == gatekeeper.PING:
+        ruling = gatekeeper.Ruling(gatekeeper.BUNDLE, "it goes out with the others")
+    gatekeeper.log(ruling.way, kind, shown, ruling.why)
+    if ruling.way == gatekeeper.DROP:
+        return {"id": ruling.earlier, "telegram": False, "repeat": True}
+    if ruling.way == gatekeeper.BUNDLE:
+        await asyncio.to_thread(gatekeeper.hold, {key: value for key, value in message.items() if value})
+        return {"id": None, "telegram": False, "repeat": False, "bundled": True}
+    return await send_out(**message)
+
+
+async def send_out(text, kind="report", objects=None, origin="", client_id=None, buttons=None, markup="plain", source=SOURCE,
+                   meta=None, telegram_text=None):
+    """Stores a message the gatekeeper let through and copies it out."""
+    message_id = store(text, kind, objects, client_id, source, meta)
+    gatekeeper.note_told(kind, text, message=message_id)
     went = []
     for copy in parts.hooks("copy out"):
         try:
@@ -118,6 +135,9 @@ async def deliver(text, kind="report", objects=None, origin="", client_id=None, 
             logger.exception("the copy of a %s message failed", kind)
     name = next((each for each in went if isinstance(each, str) and each), "")
     return {"id": message_id, "telegram": any(each and not isinstance(each, str) for each in went), "repeat": False, **({"app": name} if name else {})}
+
+
+gatekeeper.out = lambda **message: send_out(**message)
 
 
 async def card_out(question, origin):

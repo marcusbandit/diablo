@@ -23,7 +23,7 @@ PART = Part(
         ),
     ),
     loops=(Loop("bedtime", ".bedtime:run"), Loop("wake-up", ".wakeup:run")),
-    hooks={"reminder": ".wakeup:due", "phone command": ".phone:send", "phone report": ".status:ask_phone",
+    hooks={"reminder": ".wakeup:due", "asleep": ".wakeup:asleep", "phone command": ".phone:send", "phone report": ".status:ask_phone",
            "last phone report": ".reports:last", "phone that reports": ".reports:sender"},
     offers={"phone": ".phone", "bedtime": ".bedtime", "reports": ".reports"},
     settings=SETTINGS,

@@ -178,6 +178,8 @@ def notify(text, kind="report"):
                               timeout=20)
         if response.status_code == 200:
             told = response.json()
+            if told.get("bundled"):
+                return "kept: he is asleep, and it reaches him once he is up"
             also = "Telegram" if told.get("telegram") else told.get("app")
             return f"sent to {also} and the app" if also else "sent to his app"
         logger.info("hub refused the notify (%s): %s", response.status_code, response.text[:200])

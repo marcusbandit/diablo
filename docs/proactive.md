@@ -224,6 +224,23 @@ A thread whose last run failed is not asked about when its work landed first: ev
 merged or closed, at least one merged, and nobody gave it new work after that (`t3settle.work_landed`). Its
 card finishes quietly. A failed card whose thread was settled, deleted or completed later clears as well.
 
+## One gate for everything unasked
+
+Every message, line and ping nobody asked for goes through hub/gatekeeper.py. It speaks, shows, pings, bundles or drops it:
+
+- Urgent things pass at any hour: the guard in his room, a device that wants in, a code from his mail, a wake-up, and
+  what its sender marks `urgent`.
+- The same words of the same kind within half an hour are dropped.
+- While he is asleep (Waking up and sleeping, below) a message is kept, a line at the desk is refused and the phone stays
+  quiet. Once he is up it goes out: one thing as itself, several as one message that starts "While you slept:", with every
+  card, one ping and one spoken line. Reminders are told apart from the rest. What was settled or ran out by then is left
+  out, and a ping older than 14 hours is let go.
+- At the desk two lines stay 20 seconds apart, and none is said with guests over or on a stream.
+
+When nobody can tell whether he sleeps he counts as awake. What is kept is in `~/.local/state/diablo/gatekeeper.json`, so a
+restart loses none of it. Every ruling and its reason is a line in `gatekeeper.jsonl` beside it, and `GET /v1/gatekeeper`
+reads the newest.
+
 ## Due reminders
 
 A reminder he set himself is not a nudge. Until 2026-12-12 a due one only became a line in the main
@@ -258,7 +275,7 @@ It leaves the list once he has plainly dealt with it, however late and on whiche
 
 What is still open is brought up once more at his desk, by the same loop and gate as What waits on him above:
 one that came while he was away when he is back, one that was said and not answered half an hour later. It is
-said as "Still open from earlier" with its card, takes "done" by voice again, and is never raised a third
+said as "From earlier" with its card, takes "done" by voice again, and is never raised a third
 time. A creatine reminder has the creatine check-in for this instead. `reminders.speak` off keeps it quiet.
 
 The answer works by voice for three minutes after it was said, and from any card until it expires after
@@ -339,6 +356,29 @@ in every word about sleep (hub/upcoming.py):
   turn once a reminder tool wrote. His calendars are read from the hub's copy, so no turn waits for them.
 - `upcoming.enabled` off drops the line and those words.
 
+### What has to hold
+
+Every reminder keeps four conditions, old ones too, checked at every run and again before each time it is shown, said or pinged:
+
+- `awake`: he is awake. On by default. Off for one that wakes him (its words say so, or `awake: false`), which then goes
+  out at its minute.
+- `home`: he is home (next section).
+- `done`: he has not done it. The parts that know say so first: his creatine, a finished workout, his Japanese practice. Then Jev reads what
+  he said since six hours before it came due, and only a plain yes counts. Without an answer the reminder goes out.
+- `late`: minutes after its time when it is too late. By default its own words and its day decide.
+
+`update_reminder` sets them, and `did` ticks off a repeating one for this time only. By hand it is
+`remind only <id> --awake on|off --done on|off --late <minutes>|auto|never` and `remind did <id>`. A scheduled task has none of them and runs on time.
+
+### What he said he would do
+
+"I'll do it soon" to either persona is no order, so nobody mentions it. hub/parts/reminders/promises.py reads such a line
+a minute and a half later, when the reply is in, and has a model say whether he promised something, what, and how long it takes. The
+question ("Did you take the bins out?") is a hidden row in the reminder service, so a restart changes nothing. It comes once, at
+the desk or on his phone when he is away, with "I did it" and "No, I forgot", and is never brought up again. A time he
+names in his answer asks once more then. Said about a reminder still open, it closes that one. A question more than three
+hours late is dropped.
+
 ### Only when he is home
 
 A daily reminder that makes sense only at home went off while he was out. `add_reminder` takes `home_only`
@@ -408,7 +448,8 @@ over), so they cannot say he sleeps right now. A look reads the live signs inste
 - Asleep: at home (hub/athome.py), the phone answered with its screen off, and no sign for
   `wake.still_min` (45) minutes. He has slept since the last sign.
 - Unknown: the phone did not answer, home cannot be told, or no sign of him for a day. Unknown never
-  wakes him and never holds a reminder; it is logged.
+  wakes him; it is logged. Between bed and the wake time it does not end his sleep either: last seen asleep, he counts as
+  asleep until there is a sign of him.
 
 Asleep acts only from an hour before lights out (bedtime's time, from his reminders), so a quiet evening
 away from the phone is never taken for the night.
@@ -422,8 +463,8 @@ or two ahead, and when the phone cannot open screens, a notification.
 
 Reminders that reach `POST /v1/notify` go through it first. The reminder to get up, his daily one known by
 its id, is the routine's: up on his own, it is dropped; asleep or being woken, it waits until he is up. Any
-other reminder that comes due while he is asleep at home waits too (`wake.hold_reminders`) and goes out once
-he is not, with its own client id; one about going to bed is dropped, and one that is only for when he is
+other reminder that may wake him goes out at its minute. The rest that comes due while he is asleep at home waits too
+(`wake.hold_reminders`) and goes out once he is not, with its own client id and in one message with the others; one about going to bed is dropped, and one that is only for when he is
 home and finds him out is tried again until 14 hours have passed. From bed to the wake time, asleep at home
 with a lamp on, every lamp goes off (`wake.lights_off`). The night, the held reminders and the last 30 mornings are in
 `~/.local/state/diablo/wake.json`. `wake.routine` off stops all of it and lets the held ones out.

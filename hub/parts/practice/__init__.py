@@ -16,6 +16,7 @@ PART = Part(
         "awaits his line": ".said:awaits",
         "packs needed": ".packs:needed",
         "last heard": ".store:coach_last_line",
+        "already done": ".reminded:already",
         "clip judged": ".practice:heard_him",
         "coaching": ".coach:coaching",
         "opening line": ".turns:opened",

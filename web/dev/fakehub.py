@@ -47,6 +47,8 @@ os.environ.update({
     "DIABLO_HOME": str(data / "home"),
     "DIABLO_CONNECTION_KEYS": str(data / "keys" / "connection-keys.json"),
     "DIABLO_LOCAL_ENV": "/nonexistent/diablo-local.env",
+    **{f"DIABLO_{name}_STATE": str(data / f"{name.lower()}.json") for name in ("DUE_REMINDERS", "WAKE", "BEDTIME", "GATEKEEPER", "PROMISES")},
+    "DIABLO_GATEKEEPER_LOG": str(data / "gatekeeper.jsonl"),
     "DIABLO_AUTOSHIP": "0",
     "DIABLO_MAIL": "0",
     "DIABLO_TAILNET": "tailnet.example.ts.net",

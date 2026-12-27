@@ -18,11 +18,15 @@ import time
 import tomllib
 import urllib.error
 import urllib.request
+from datetime import datetime
+
+from . import schedule
 
 HUB_DB = os.environ.get("DIABLO_HUB_DB", os.path.expanduser("~/diablo-hub/diablo.db"))
 HUB_CONFIG = os.environ.get("DIABLO_HUB_CONFIG", os.path.expanduser("~/diablo-hub/config.toml"))
 PLACEHOLDERS = {"", "CHANGE_ME"}
 HELD_S, HELD_MIN_S = 300, 30
+NIGHT = (23, *range(0, 9))
 
 
 class SendError(Exception):
@@ -61,6 +65,13 @@ def credentials():
     return token, chat
 
 
+def quiet(meta, hour=None):
+    """Whether a message goes out without a sound: with the hub down nothing can tell whether he sleeps, so at night only
+    a wake-up rings."""
+    hour = datetime.now(schedule.TZ).hour if hour is None else hour
+    return bool(((meta or {}).get("conditions") or {}).get("awake")) and hour in NIGHT
+
+
 class TelegramSender:
     def __init__(self, timeout=20, record=True):
         self.timeout = timeout
@@ -70,7 +81,8 @@ class TelegramSender:
         """Send text to Marcus. Returns the Telegram message id or raises SendError."""
         token, chat = credentials()
         chat_id = int(chat) if str(chat).lstrip("-").isdigit() else str(chat)
-        body = json.dumps({"chat_id": chat_id, "text": text, "disable_web_page_preview": True}).encode()
+        body = json.dumps({"chat_id": chat_id, "text": text, "disable_web_page_preview": True,
+                           **({"disable_notification": True} if quiet(meta) else {})}).encode()
         request = urllib.request.Request(
             f"https://api.telegram.org/bot{token}/sendMessage",
             data=body,
@@ -121,6 +133,10 @@ class Held(Exception):
     def __init__(self, why, retry_after):
         super().__init__(why)
         self.retry_after = retry_after
+
+
+class Skipped(Exception):
+    """The hub saw that a condition no longer holds: he has done it, or it came too late. Nothing was or will be said."""
 
 
 class HubDown(SendError):
@@ -219,6 +235,7 @@ class HubSender:
         client_id = f"remind-{meta.get('client_id') or meta.get('delivery')}"
         home_only = bool(meta.get("home_only"))
         payload = {"text": text, "kind": "reminder", "client_id": client_id, **({"home_only": True} if home_only else {}),
+                   **({"conditions": meta["conditions"]} if meta.get("conditions") else {}),
                    **({"passed": True} if meta.get("passed") else {})}
         try:
             reply = post_hub("/v1/notify", payload, self.home_timeout if home_only else self.timeout)
@@ -236,6 +253,8 @@ class HubSender:
         self.failing.pop(client_id, None)
         if reply.get("held"):
             raise Held(str(reply.get("why") or "he is not home"), max(HELD_MIN_S, float(reply.get("retry_s") or HELD_S)))
+        if reply.get("skipped"):
+            raise Skipped(str(reply["skipped"]))
         return reply.get("id")
 
 

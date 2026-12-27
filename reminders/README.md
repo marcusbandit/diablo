@@ -80,6 +80,34 @@ the same road as a task, `POST /v1/scheduled`, with his words as they are.
 `remind --json overview` is what the hub reads: every schedule that can still run with its `options` (a small
 JSON object the store only carries), and what came due in the last 30 days with what became of it.
 
+## Conditions
+
+Every reminder carries what has to hold before it may reach him. A task or a message has none and runs on time.
+
+| condition | what it means | a new one gets |
+| --- | --- | --- |
+| `awake` | he is up | on, off for a wake-up |
+| `home` | he is home, the section below | off |
+| `done` | it goes unsaid once he has done what it asks | on |
+| `late` | how late it may still come: `auto`, `never` too late, or a number of minutes | `auto` |
+
+`late auto` drops one whose own words are over (`moments.py`) and one that repeats when its day is past. A single chore
+that names no time waits until he has seen it.
+
+`remind only <id>` shows them, `--awake`, `--home` and `--done` with `on` or `off` and `--late` change them, and `remind add`
+takes the same. A store from before there were conditions gets them when it is opened: only the new column is written, the
+text, the times and the repeats stay as they are.
+
+The scheduler judges `late` at every try. It sends the rest along, and the hub looks before each time it says, shows or pings
+the reminder (`hub/parts/reminders/conditions.py`). A hub that answers `skipped` ends that occurrence: it is marked `dropped` with
+the reason. While the hub is down, the Telegram fallback makes no sound between 23:00 and 09:00, except for a wake-up.
+
+`remind did <id>` is for one he has done already. What was on its way goes, a single one is done with it, and of a series the
+one still to come today is left out.
+
+A row with the source `promise` is the question the hub asks once after he said he would do something soon
+(`hub/parts/reminders/promises.py`). It is kept here so a restart never loses it, and only `remind list --all` shows it.
+
 ## Only when he is home
 
 `remind add --home-only`, or `remind home <id> on` and `off` for one that is already set, marks a reminder that
@@ -115,10 +143,11 @@ time, and the UTC instant is worked out per occurrence, so a daily reminder at
 
 What Marcus hears or reads about the next turn is plain words, all from `schedule.coming`: "later today" or
 "tonight", "tomorrow", "on Thursday" within the week, "next Monday" a week on, and a short date such as
-"on 4 January" further off. Days are the owner's calendar days. A delivered reminder that repeats closes with
-them and no clock time, and `--json` rows carry them as `next_words`. The exact date and time stay in `next`,
-`next_local`, `remind list` and the confirmation of `remind add`. The hub words the closing line again when it
-says or pings a reminder on a later day than it came due.
+"on 4 January" further off. Days are the owner's calendar days. `--json` rows carry them as `next_words`. The exact
+date and time stay in `next`, `next_local`, `remind list` and the confirmation of `remind add`.
+
+A reminder goes out in its own words with nothing around them. Only one that comes more than two minutes late says when it
+was due: "This was due at 17:08: Water the plants."
 
 ## Firing exactly once
 
@@ -133,12 +162,12 @@ Each occurrence goes through two committed steps:
    hub unreachable, Telegram), then marks it `sent`.
 
 Missed reminders: whatever came due while nothing ran is claimed on startup and
-sent marked as late, saying when it was due, with any time left counted from now. One
+sent late, saying when it was due, with any time left counted from now. One
 whose moment has passed (`moments.py`: a meeting that is over, a wake-up from this
 morning) never goes out with its own words. It is marked `dropped`, or, when it was
 about an event or a deadline, goes to the hub alone with one question about how it went. A recurring reminder that came due
 several times while the Pi was down is sent once, for the most recent missed
-time, and says how many more it missed; the series then carries on from the
+time, as long as that day is not over; the series then carries on from the
 next future time.
 
 A task or message that repeats is caught up on in the same way when only the hub was away: a new occurrence
@@ -182,6 +211,8 @@ remind edit 3 --due 08:00
 remind pause 3         # and resume 3
 remind now 3           # one run at once
 remind home 3 on       # only when he is home, off to undo
+remind only 3 --late 60    # its conditions
+remind did 3           # he has done it
 remind cancel 3
 remind run             # the scheduler loop, what the unit runs
 ```
@@ -189,7 +220,7 @@ remind run             # the scheduler loop, what the unit runs
 `--json` before the command prints JSON, which the hub shim uses. zsh
 completion is `_remind` in `~/.local/share/zsh/site-functions`, bash completion
 in `~/.local/share/bash-completion/completions/remind`; both complete
-subcommands, `--repeat` values and, for `cancel` and `home`, the live reminder ids.
+subcommands, `--repeat` values and, wherever one is asked for, the live reminder ids.
 
 ## Install on the hub box
 
@@ -216,8 +247,8 @@ through `deploy/ship-hub.sh`.
 
 | tool | arguments |
 | --- | --- |
-| `add_reminder` | `text`, `due` (ISO like `2026-11-08T13:00`, or `+20m`), `recurrence` (`none`, `daily`, `weekly`, `weekdays`), `home_only` |
-| `update_reminder` | `id`, `home_only` |
+| `add_reminder` | `text`, `due` (ISO like `2026-11-08T13:00`, or `+20m`), `recurrence` (`none`, `daily`, `weekly`, `weekdays`), `home_only`, `awake` |
+| `update_reminder` | `id`, `home_only`, `awake`, `late_minutes`, `did` |
 | `list_reminders` | `include_past` (optional) |
 | `cancel_reminder` | `id` |
 

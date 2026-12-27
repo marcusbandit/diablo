@@ -78,32 +78,16 @@ class OnTime(Base):
         with self.assertRaises(ValueError):
             self.store.add("too late", datetime(2026, 11, 1, 9, 0), now=ADDED)
 
-    def test_recurring_moves_on_and_says_when_next(self):
+    def test_recurring_moves_on_and_says_only_what_it_is(self):
         row = self.store.add("Stand up", datetime(2026, 11, 6, 8, 30), "weekdays", now=ADDED)
         scheduler.tick(self.store, self.sender, s.to_utc(datetime(2026, 11, 6, 8, 30)))
         self.assertEqual(self.store.get(row["id"])["next_local"], "2026-11-09T08:30")
-        self.assertTrue(self.sender.sent[0].endswith("\n\nI shall remind you again on Monday."), self.sender.sent[0])
+        self.assertEqual(self.sender.sent, ["Stand up"])
 
-    def closing(self, first, recurrence, delivered=None):
-        self.store.add("Stretch", first, recurrence, now=ADDED)
-        scheduler.tick(self.store, self.sender, s.to_utc(delivered or first))
-        return self.sender.sent[-1].split("\n\n")[-1]
-
-    def test_a_daily_one_comes_again_tomorrow(self):
-        self.assertEqual(self.closing(datetime(2026, 12, 14, 14, 0), "daily"), "I shall remind you again tomorrow.")
-
-    def test_a_weekly_one_comes_again_next_monday(self):
-        self.assertEqual(self.closing(datetime(2026, 12, 14, 14, 0), "weekly"), "I shall remind you again next Monday.")
-
-    def test_a_daily_one_delivered_after_midnight_comes_again_the_same_day(self):
-        self.assertEqual(self.closing(datetime(2026, 12, 14, 23, 59), "daily", datetime(2026, 12, 15, 0, 1)),
-                         "I shall remind you again tonight.")
-
-    def test_a_daily_one_over_the_clock_change_comes_again_tomorrow(self):
-        self.assertEqual(self.closing(datetime(2027, 3, 27, 14, 0), "daily"), "I shall remind you again tomorrow.")
-
-    def test_a_single_one_says_nothing_of_a_next_time(self):
-        self.assertNotIn("again", self.closing(datetime(2026, 12, 14, 14, 0), "none"))
+    def test_a_late_one_names_the_day_it_was_due(self):
+        for after, when in ((timedelta(minutes=10), "at 13:00"), (timedelta(days=1), "yesterday at 13:00"),
+                            (timedelta(days=3), "on Sunday at 13:00"), (timedelta(days=9), "on 8 November at 13:00")):
+            self.assertEqual(s.earlier(SUNDAY, SUNDAY_UTC + after), when)
 
 
 class RestartRecovery(Base):
@@ -112,21 +96,19 @@ class RestartRecovery(Base):
         self.reopen()  # the Pi was off from Saturday to Sunday evening
         scheduler.tick(self.store, self.sender, utc(2026, 11, 8, 18, 0))
         self.assertEqual(len(self.sender.sent), 1)
-        self.assertIn("arrives late", self.sender.sent[0])
-        self.assertIn("due Sunday 8 November at 13:00", self.sender.sent[0])
-        self.assertIn(DINNER, self.sender.sent[0])
+        self.assertEqual(self.sender.sent, [f"This was due at 13:00: {DINNER}"])
         [delivery] = self.store.deliveries()
         self.assertEqual(delivery["late"], 1)
 
-    def test_missed_daily_fires_once_and_counts_the_rest(self):
+    def test_missed_daily_fires_once(self):
         row = self.store.add("Pills", datetime(2026, 11, 4, 9, 0), "daily", now=ADDED)
         self.reopen()
         now = utc(2026, 11, 7, 12, 0)  # missed the 4th, 5th, 6th and 7th
         scheduler.tick(self.store, self.sender, now)
         scheduler.tick(self.store, self.sender, now + timedelta(minutes=1))
         self.assertEqual(len(self.sender.sent), 1)
-        self.assertIn("3 more times", self.sender.sent[0])
-        self.assertIn("due Saturday 7 November at 09:00", self.sender.sent[0])
+        self.assertEqual(self.sender.sent, ["This was due at 09:00: Pills"])
+        self.assertEqual(self.store.deliveries()[0]["missed"], 3)
         self.assertEqual(self.store.get(row["id"])["next_local"], "2026-11-08T09:00")
 
     def test_restart_between_claim_and_send(self):
@@ -202,7 +184,7 @@ class ExactlyOnce(Base):
         for thread in threads:
             thread.join()
         self.assertEqual(errors, [])
-        self.assertEqual(sorted(text.split("\n\n")[1] for text in self.sender.sent), sorted(f"r{m}" for m in range(20)))
+        self.assertEqual(sorted(text.rsplit(": ", 1)[1] for text in self.sender.sent), sorted(f"r{m}" for m in range(20)))
 
     def test_lock_allows_one_scheduler(self):
         first, second = scheduler.Lock(self.path), scheduler.Lock(self.path)
@@ -251,7 +233,7 @@ class Retry(Base):
             scheduler.tick(self.store, self.sender, now)
             now += timedelta(minutes=10)
         self.assertEqual(len(self.sender.sent), 1)
-        self.assertIn("arrives late", self.sender.sent[0])
+        self.assertEqual(self.sender.sent, [f"This was due at 13:00: {DINNER}"])
 
     def test_gives_up_after_a_day(self):
         self.sender.fail = 10**6
@@ -283,7 +265,7 @@ class Robustness(Base):
         self.store.add(DINNER, SUNDAY, now=ADDED)
         self.store.claim_due(SUNDAY_UTC)
         self.store.conn.execute("UPDATE deliveries SET due_local = 'garbage'")
-        scheduler.deliver_ready(self.store, self.sender, SUNDAY_UTC)
+        scheduler.deliver_ready(self.store, self.sender, SUNDAY_UTC + timedelta(minutes=5))
         self.assertEqual(self.store.deliveries()[0]["status"], "pending")
 
     def test_overlap_reminder_fires_at_the_second_instant(self):
@@ -338,13 +320,12 @@ class Voice(unittest.TestCase):
     def test_no_dashes_in_any_message(self):
         base = {"reminder_id": 0, "text": DINNER, "due_local": "2026-11-08T13:00", "due_at": SUNDAY_UTC.timestamp(),
                 "recurrence": "weekly", "reminder_status": "active", "next_local": "2026-11-15T13:00"}
-        for rid in range(len(voice.ON_TIME)):
-            for late in (0, 7200):
-                for missed in (0, 1, 4):
-                    message = voice.render({**base, "reminder_id": rid, "missed": missed}, SUNDAY_UTC + timedelta(seconds=late))
-                    self.assertNotIn("\u2014", message)
-                    self.assertNotIn("\u2013", message)
-                    self.assertIn(DINNER, message)
+        for late in (0, 7200):
+            for text in (DINNER, "Dinner \u2014 with Alex", "Dinner 18\u201319"):
+                message = voice.render({**base, "text": text}, SUNDAY_UTC + timedelta(seconds=late))
+                self.assertNotIn("\u2014", message)
+                self.assertNotIn("\u2013", message)
+                self.assertIn("inner", message)
 
 
 if __name__ == "__main__":
