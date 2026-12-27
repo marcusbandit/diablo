@@ -52,18 +52,20 @@ private const val LONG_EDGE = 1568
 class Shots(val take: () -> Unit, val choose: () -> Unit)
 
 @Composable
-fun rememberShots(room: Int, onFault: (String) -> Unit, onPhotos: (List<File>) -> Unit): Shots {
+fun rememberShots(room: Int, onFault: (String) -> Unit, onBusy: (Int) -> Unit = {}, onPhotos: (List<File>) -> Unit): Shots {
     val context = LocalContext.current
     val activity = LocalActivity.current
     val engine = LocalDiablo.current.engine
     val scope = rememberCoroutineScope()
     val done by rememberUpdatedState(onPhotos)
     val failed by rememberUpdatedState(onFault)
+    val busy by rememberUpdatedState(onBusy)
     val space by rememberUpdatedState(room)
     var at by rememberSaveable { mutableStateOf<String?>(null) }
     val shrink = { from: List<suspend () -> File?> ->
+        busy(1)
         scope.launch {
-            val small = withContext(Dispatchers.IO) {
+            val small = try { withContext(Dispatchers.IO) {
                 from.map { one ->
                     runCatching {
                         val file = one() ?: return@runCatching null
@@ -71,7 +73,7 @@ fun rememberShots(room: Int, onFault: (String) -> Unit, onPhotos: (List<File>) -
                         engine.copyFor("plate.jpg").also { out -> out.outputStream().use { image.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it) } }.also { file.delete() }
                     }.getOrNull()
                 }
-            }
+            } } finally { busy(-1) }
             val kept = small.filterNotNull()
             if (kept.isNotEmpty()) done(kept)
             if (kept.size < small.size) failed(S.Food.photoFailed)
@@ -113,7 +115,7 @@ fun Logger(rule: PhotoRule, onScan: () -> Unit) {
     val focus = LocalFocusManager.current
     val tray = kitchen.tray
     val room = rule.most - tray.size
-    val shots = rememberShots(room, kitchen::trouble) { kitchen.gather(it, rule.most) }
+    val shots = rememberShots(room, kitchen::trouble, kitchen::shrink) { kitchen.gather(it, rule.most) }
     val work = kitchen.work
     val scans = scansOn(room("components", "/v1/components").data)
     val gathering = tray.isNotEmpty()
@@ -165,7 +167,7 @@ private fun Tray(kitchen: Kitchen, most: Int) {
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             kitchen.tray.forEachIndexed { i, snap -> Tile(snap, i + 1, free) { kitchen.drop(snap) } }
         }
-        BigButton(S.Food.estimate, enabled = free) {
+        BigButton(S.Food.estimate, enabled = free && kitchen.shrinking == 0) {
             focus.clearFocus()
             kitchen.look(most)
         }

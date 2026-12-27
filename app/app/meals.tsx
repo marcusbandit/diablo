@@ -36,7 +36,7 @@ import { MoodBlock } from "../src/MoodBlock";
 import { addDays, rangeOf } from "../src/periods";
 import type { Picked } from "../src/drafts";
 import { pickPhotos, shrinkPhoto, takePhoto } from "../src/pick";
-import { gather, roomFor, sendAll, type Shot, without } from "../src/plate";
+import { forget, gather, roomFor, sendAll, type Shot, withIds, without } from "../src/plate";
 import { S } from "../src/strings";
 import { color, font, radius, space, type } from "../src/tokens";
 import { Card, SpanSwitch, Stepper } from "../src/ui/Charts";
@@ -195,7 +195,7 @@ function Photos({ shots, stored }: { shots: Shot[]; stored: string[] }) {
   );
 }
 
-function Tray({ sheet, set, most, onTake, onChoose, onLook, onCancel, inset }: { sheet: Editing; set: (s: Editing) => void; most: number; onTake: () => void; onChoose: () => void; onLook: () => void; onCancel: () => void; inset: number }) {
+function Tray({ sheet, set, most, shrinking, onTake, onChoose, onLook, onCancel, inset }: { sheet: Editing; set: (s: Editing) => void; most: number; shrinking: boolean; onTake: () => void; onChoose: () => void; onLook: () => void; onCancel: () => void; inset: number }) {
   const room = roomFor(sheet.shots, most) > 0;
   return (
     <Sheet onClose={onCancel} inset={inset}>
@@ -242,7 +242,7 @@ function Tray({ sheet, set, most, onTake, onChoose, onLook, onCancel, inset }: {
       {sheet.error ? <Text style={{ color: color.attention, fontFamily: font.regular, ...type.body }}>{sheet.error}</Text> : null}
       <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(2) }}>
         <Button text={T.cancel} onPress={onCancel} />
-        <Button text={T.look} kind="primary" onPress={onLook} disabled={sheet.looking || !sheet.shots.length} />
+        <Button text={T.look} kind="primary" onPress={onLook} disabled={sheet.looking || shrinking || !sheet.shots.length} />
       </View>
     </Sheet>
   );
@@ -430,9 +430,12 @@ export default function MealsRoom() {
     else setError(said);
   };
 
+  /** Photos still being made smaller; nothing is sent until they are in, so none is left behind. */
+  const [shrinking, setShrinking] = useState(0);
   const addShots = async (picked: Picked[]) => {
     if (!picked.length) return;
-    const small = await Promise.all(picked.map((x) => shrinkPhoto(x, SHOT_EDGE)));
+    setShrinking((n) => n + 1);
+    const small = await Promise.all(picked.map((x) => shrinkPhoto(x, SHOT_EDGE))).finally(() => setShrinking((n) => n - 1));
     setError("");
     setSheet((cur) => {
       const base = gathering(cur);
@@ -459,12 +462,14 @@ export default function MealsRoom() {
 
   const lookAtShots = async () => {
     const at = sheet;
-    if (!at || at.mode !== "gather" || !at.shots.length || at.looking) return;
+    if (!at || at.mode !== "gather" || !at.shots.length || at.looking || shrinking) return;
     const ticket = ++looking.current;
-    const update = (patch: Partial<Editing>) => setSheet((cur) => (cur && cur.mode === "gather" && looking.current === ticket ? { ...cur, ...patch } : cur));
+    const change = (next: (cur: Editing) => Partial<Editing>) => setSheet((cur) => (cur && cur.mode === "gather" && looking.current === ticket ? { ...cur, ...next(cur) } : cur));
+    const update = (patch: Partial<Editing>) => change(() => patch);
     update({ looking: true, error: "" });
-    const ids = await sendAll(at.shots, async (x) => (await engine.upload(x.name, x.type, await x.read())).id, (shots) => update({ shots }));
-    if (!ids) return update({ looking: false, error: T.uploadFailed });
+    const sent = await sendAll(at.shots, async (x) => (await engine.upload(x.name, x.type, await x.read())).id, (ids) => change((cur) => ({ shots: withIds(cur.shots, ids) })));
+    if ("failed" in sent) return update({ looking: false, error: sent.failed instanceof HubError && sent.failed.status === 0 ? T.offline : T.uploadFailed });
+    const { ids } = sent;
     try {
       const draft: Draft | null = readDraft(await engine.mealPhoto(ids, at.note));
       if (!draft) throw new HubError(422, "no food");
@@ -473,7 +478,9 @@ export default function MealsRoom() {
       const status = e instanceof HubError ? e.status : -1;
       const why = e instanceof Error ? e.message : "";
       if (status === 422 && /food/i.test(why)) return update({ mode: "photo", looking: false, photos: ids, error: T.noFood, lines: [lineOf(null)] });
-      update({ looking: false, error: status === 413 ? (/at most/i.test(why) ? tooMany : T.tooBig) : status === 0 ? T.offline : T.photoFailed });
+      if (status === 403) void load();
+      if (status === 422) change((cur) => ({ shots: forget(cur.shots) }));
+      update({ looking: false, error: status === 403 ? T.photosOff : status === 413 ? (/at most/i.test(why) ? tooMany : T.tooBig) : status === 0 ? T.offline : T.photoFailed });
     }
   };
 
@@ -727,7 +734,7 @@ export default function MealsRoom() {
         </Pressable>
       </Animated.View>
       {sheet?.mode === "gather" ? (
-        <Tray sheet={sheet} set={setSheet} most={rules.most} onTake={() => void takeShot()} onChoose={() => void chooseShots()} onLook={() => void lookAtShots()} onCancel={close} inset={inset} />
+        <Tray sheet={sheet} set={setSheet} most={rules.most} shrinking={shrinking > 0} onTake={() => void takeShot()} onChoose={() => void chooseShots()} onLook={() => void lookAtShots()} onCancel={close} inset={inset} />
       ) : sheet ? (
         <MealSheet sheet={sheet} set={setSheet} onSave={save} onKeep={keep} onRemove={remove} onCancel={close} inset={inset} />
       ) : null}

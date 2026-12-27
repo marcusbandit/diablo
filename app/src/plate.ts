@@ -19,21 +19,27 @@ export const without = (shots: Shot[], key: string) => shots.filter((s) => s.key
 
 export const roomFor = (shots: Shot[], most: number) => Math.max(0, most - shots.length);
 
+/** The hub's ids put on the photos they belong to, by key; a photo added meanwhile stays as it is. */
+export const withIds = (shots: Shot[], ids: Record<string, string | null>) => shots.map((s) => (s.key in ids ? { ...s, id: ids[s.key] } : s));
+
+/** Every photo sent again from scratch, when the hub no longer has the copies it was given. */
+export const forget = (shots: Shot[]) => shots.map((s) => ({ ...s, id: null }));
+
 /**
  * Sends every photo the hub does not have yet, one at a time since each is read whole into memory. The ones
  * that went up keep their id whatever happens to the rest, so the photos are never lost and a retry is short.
+ * `failed` is the error of the upload that stopped it.
  */
-export async function sendAll(shots: Shot[], upload: (shot: Shot) => Promise<string>, kept: (shots: Shot[]) => void): Promise<string[] | null> {
-  let now = shots;
+export async function sendAll(shots: Shot[], upload: (shot: Shot) => Promise<string>, kept: (ids: Record<string, string>) => void): Promise<{ ids: string[] } | { failed: unknown }> {
+  const ids: Record<string, string> = {};
   for (const shot of shots) {
     if (shot.id) continue;
     try {
-      const id = await upload(shot);
-      now = now.map((s) => (s.key === shot.key ? { ...s, id } : s));
-      kept(now);
-    } catch {
-      return null;
+      ids[shot.key] = await upload(shot);
+      kept({ ...ids });
+    } catch (failed) {
+      return { failed };
     }
   }
-  return now.map((s) => s.id!);
+  return { ids: shots.map((s) => s.id ?? ids[s.key]) };
 }

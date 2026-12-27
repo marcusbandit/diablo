@@ -40,6 +40,8 @@ class Kitchen(private val engine: Engine, private val rooms: Rooms, private val 
         private set
     var words by mutableStateOf("")
     val tray = mutableStateListOf<Snap>()
+    var shrinking by mutableStateOf(0)
+        private set
     private var job: Job? = null
     private var sent: Pair<String, String>? = null
 
@@ -54,6 +56,10 @@ class Kitchen(private val engine: Engine, private val rooms: Rooms, private val 
     fun stop() {
         job?.cancel()
         work = null
+    }
+
+    fun shrink(by: Int) {
+        shrinking = (shrinking + by).coerceAtLeast(0)
     }
 
     fun gather(files: List<File>, most: Int) {
@@ -96,7 +102,7 @@ class Kitchen(private val engine: Engine, private val rooms: Rooms, private val 
     }
 
     fun look(most: Int) {
-        if (work != null || tray.isEmpty()) return
+        if (work != null || tray.isEmpty() || shrinking > 0) return
         work = Work.LOOKING
         fault = null
         job = scope.launch {
@@ -129,6 +135,7 @@ class Kitchen(private val engine: Engine, private val rooms: Rooms, private val 
                 else -> null
             }
             if (said is Said.No && said.status == 403) rooms.again("meals")
+            if (said is Said.No && said.status == 422 && "no food" !in said.why) tray.indices.forEach { tray[it] = tray[it].copy(id = null) }
             if (foods.isNotEmpty()) {
                 plate = Plate(draft!!.text("what"), foods, photosOf(draft).ifEmpty { ids })
                 empty()

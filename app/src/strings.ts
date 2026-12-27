@@ -213,6 +213,7 @@ export const S = {
     tooMany: (n: number) => (n === 1 ? "One photo per meal" : `Up to ${n} photos per meal`),
     tooBig: "Those photos are too big. Try fewer.",
     uploadFailed: "Upload failed. Try again.",
+    photosOff: "Photo logging is off. Turn it on in Settings.",
     looking: "Looking at the plate",
     estimating: "Estimating",
     foods: "Foods",

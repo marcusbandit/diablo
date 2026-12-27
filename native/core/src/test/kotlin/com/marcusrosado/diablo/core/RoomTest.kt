@@ -86,6 +86,7 @@ class RoomTest {
         assertNull(bare["photos"])
         val asked = photoAsk(listOf("a", "b"), "  half the rice ")
         assertEquals(listOf("a", "b"), asked.texts("files"))
+        assertEquals("a", asked.text("file"))
         assertEquals("half the rice", asked.text("note"))
         assertNull(photoAsk(listOf("a"), " ")["note"])
     }

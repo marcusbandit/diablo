@@ -71,7 +71,7 @@ fun readPhotoRule(o: JsonObject?): PhotoRule = if (o == null) PhotoRule() else P
 
 fun photosOf(o: JsonObject): List<String> = o.texts("photos").filter { it.isNotEmpty() }.ifEmpty { listOfNotNull(o.text("photo").ifEmpty { null }) }.distinct()
 
-fun photoAsk(files: List<String>, note: String) = jsonOf("files" to files, "note" to note.trim().ifEmpty { null })
+fun photoAsk(files: List<String>, note: String) = jsonOf("file" to files.firstOrNull(), "files" to files, "note" to note.trim().ifEmpty { null })
 
 data class MealLog(val today: LocalDate, val first: LocalDate?, val days: List<MealDay>, val goals: List<Goal>, val pace: Pace?, val detail: LocalDate?, val meals: List<Meal>, val photos: PhotoRule = PhotoRule()) {
     fun on(day: LocalDate): MealDay? = days.firstOrNull { it.day == day }

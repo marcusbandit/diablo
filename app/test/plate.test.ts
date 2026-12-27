@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { FILE_BYTES, type Picked } from "../src/drafts";
-import { gather, roomFor, sendAll, type Shot, without } from "../src/plate";
+import { forget, gather, roomFor, sendAll, type Shot, withIds, without } from "../src/plate";
 
 const photo = (name: string, size = 1000): Picked => ({ name, type: "image/jpeg", size, uri: `file:///${name}`, read: async () => name });
 const counter = () => {
@@ -45,8 +45,8 @@ describe("sending them", () => {
   test("all go up in order and the ids come back in the same order", async () => {
     const { shots } = gather([], [photo("a"), photo("b")], 6, counter());
     const sent: string[] = [];
-    const ids = await sendAll(shots, async (s) => (sent.push(s.name), `id-${s.name}`), () => undefined);
-    expect(ids).toEqual(["id-a", "id-b"]);
+    const out = await sendAll(shots, async (s) => (sent.push(s.name), `id-${s.name}`), () => undefined);
+    expect(out).toEqual({ ids: ["id-a", "id-b"] });
     expect(sent).toEqual(["a", "b"]);
   });
 
@@ -54,15 +54,36 @@ describe("sending them", () => {
     let shots: Shot[] = gather([], [photo("a"), photo("b"), photo("c")], 6, counter()).shots;
     let down = true;
     const sent: string[] = [];
+    const offline = new Error("offline");
     const upload = async (s: Shot) => {
       sent.push(s.name);
-      if (s.name === "b" && down) throw new Error("offline");
+      if (s.name === "b" && down) throw offline;
       return `id-${s.name}`;
     };
-    expect(await sendAll(shots, upload, (now) => (shots = now))).toBeNull();
+    expect(await sendAll(shots, upload, (ids) => (shots = withIds(shots, ids)))).toEqual({ failed: offline });
     expect(shots.map((s) => [s.name, s.id])).toEqual([["a", "id-a"], ["b", null], ["c", null]]);
     down = false;
-    expect(await sendAll(shots, upload, (now) => (shots = now))).toEqual(["id-a", "id-b", "id-c"]);
+    expect(await sendAll(shots, upload, (ids) => (shots = withIds(shots, ids)))).toEqual({ ids: ["id-a", "id-b", "id-c"] });
     expect(sent).toEqual(["a", "b", "b", "c"]);
+  });
+
+  test("a photo added while the others go up keeps its place and goes next time", async () => {
+    const key = counter();
+    let shots: Shot[] = gather([], [photo("a")], 6, key).shots;
+    const first = shots;
+    const out = await sendAll(first, async (s) => {
+      shots = gather(shots, [photo("late")], 6, key).shots;
+      return `id-${s.name}`;
+    }, (ids) => (shots = withIds(shots, ids)));
+    expect(out).toEqual({ ids: ["id-a"] });
+    expect(shots.map((s) => [s.name, s.id])).toEqual([["a", "id-a"], ["late", null]]);
+  });
+
+  test("copies the hub has lost are sent again from scratch", async () => {
+    const shots = withIds(gather([], [photo("a"), photo("b")], 6, counter()).shots, { s1: "gone-1", s2: "gone-2" });
+    const sent: string[] = [];
+    const out = await sendAll(forget(shots), async (s) => (sent.push(s.name), `new-${s.name}`), () => undefined);
+    expect(out).toEqual({ ids: ["new-a", "new-b"] });
+    expect(sent).toEqual(["a", "b"]);
   });
 });
