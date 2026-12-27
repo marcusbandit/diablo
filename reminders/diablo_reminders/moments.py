@@ -279,6 +279,12 @@ def is_about(pattern, text):
     return False
 
 
+def wakes(text):
+    """Whether a reminder is there to get him out of bed. One about going to bed that only names the morning is not."""
+    text = squeeze(text)
+    return is_about(UP_RE, text) and not SLEEP_RE.search(text)
+
+
 def later_part(text, due, zone):
     """(the second thing a reminder asks, when the first is over) when that one has a later deadline of its own
     ("Dentist at 14:00, and pick up the parcel before 18:00"), else None."""

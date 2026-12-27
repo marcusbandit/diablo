@@ -285,7 +285,7 @@ class TestStaleTasks(Base):
         self.store.add(MAIL, DUE, now=ADDED, kind="task")
         scheduler.tick(self.store, Router(remind, task), now=utc(2026, 11, 9, 7, 0))
         self.assertEqual(task.sent, [])
-        self.assertIn("could not run in time", remind.sent[0][0])
+        self.assertIn("I missed this ", remind.sent[0][0])
         self.assertIn(MAIL, remind.sent[0][0])
 
 

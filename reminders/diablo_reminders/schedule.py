@@ -413,6 +413,18 @@ def coming(wall, now):
     return f"on {wall.day} {_MONTHS[wall.month - 1]}{year}"
 
 
+def earlier(wall, now):
+    """Plain words for a time that has passed: "at 17:08", "yesterday at 17:08", "on Thursday at 17:08"."""
+    wall = effective(wall)
+    days = (to_wall(now).date() - wall.date()).days
+    clock = f"at {wall.strftime('%H:%M')}"
+    if days <= 0:
+        return clock
+    if days == 1:
+        return f"yesterday {clock}"
+    return f"on {_WEEKDAYS[wall.weekday()] if days < 7 else f'{wall.day} {_MONTHS[wall.month - 1]}'} {clock}"
+
+
 def describe_recurrence(recurrence, anchor):
     if recurrence == "daily":
         return f"every day at {anchor.strftime('%H:%M')}"

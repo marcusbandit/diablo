@@ -102,7 +102,7 @@ class TestHolding(Base):
         self.house.home = True
         self.run_until(local(14, 17, 5), local(15, 13, 55))
         [(text, _)] = self.house.sent
-        self.assertTrue(text.startswith("I kept this one until you were home. " + TEXT), text)
+        self.assertEqual(text, TEXT)
         self.run_until(local(15, 14), local(15, 22))
         self.assertEqual(len(self.house.sent), 2)
 
@@ -165,8 +165,7 @@ class TestHolding(Base):
         self.house.down = False
         self.run_until(local(14, 14, 15), local(14, 14, 25))
         [(text, _)] = self.house.sent
-        self.assertNotIn("until you were home", text)
-        self.assertIn("arrives late", text)
+        self.assertEqual(text, f"This was due at 14:00: {TEXT}")
 
     def test_cancelling_ends_a_held_one(self):
         reminder = self.add()

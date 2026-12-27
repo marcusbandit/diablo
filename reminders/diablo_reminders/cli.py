@@ -5,6 +5,8 @@
   remind add +20m "Check the oven"
   remind add 14:00 "Water the plants" --repeat daily --home-only
   remind home 3 on      only when he is home, or off again
+  remind only 3 --awake off --late 60     what has to hold before it goes out
+  remind did 3          he has done it: leaves out the one still to come today
   remind add now "Sort the notes" --task --repeat "cron 0 9 * * 1-5"
   remind list [--all]
   remind edit 3 --due 08:00 --text "Water the plants"
@@ -22,7 +24,7 @@ import logging
 import sys
 from datetime import datetime, timezone
 
-from . import schedule
+from . import conditions, schedule
 from .store import Store, now_utc, run_id
 
 
@@ -40,6 +42,7 @@ def _view(row, store, now):
         "timezone": row["tz"],
         "kind": row["kind"],
         "home_only": bool(row["home_only"]),
+        "conditions": conditions.read(row),
         "anchor_local": row["anchor_local"],
         "source": row["source"],
         "created_at": row["created_at"],
@@ -104,9 +107,42 @@ def _set_for(row, now):
     return f"set for {schedule.describe(schedule.parse_wall(row['next_local']), now, with_year=True)} ({row['tz']} time)"
 
 
+def _conditions(args):
+    """The conditions named on the command line."""
+    given = {name: getattr(args, name) == "on" for name in conditions.SWITCHES if getattr(args, name, None)}
+    return {**given, **({"late": args.late} if args.late is not None else {})}
+
+
+def _holds(found):
+    """The conditions in words, the ones that are off left out."""
+    words = {"awake": "when he is awake", "home": "when he is home", "done": "unless he has done it"}
+    late = {conditions.AUTO: "while it still makes sense", conditions.NEVER: "however late"}
+    return ", ".join([words[name] for name in conditions.SWITCHES if found.get(name)]
+                     + [late.get(found["late"], f"within {found['late']} minutes")]) if found else "on time, whatever he does"
+
+
+def cmd_only(args, store, now):
+    changes = _conditions(args)
+    row = store.set_conditions(args.id, changes, now=now) if changes else store.get(args.id)
+    if row is None:
+        raise ValueError(f"there is no reminder #{args.id}")
+    view = _view(row, store, now)
+    return view, f"#{args.id} comes {_holds(view['conditions'])}: {row['text']}"
+
+
+def cmd_did(args, store, now):
+    row, left_out = store.did(args.id, now=now)
+    view = _view(row, store, now)
+    if not left_out:
+        return view, f"Nothing of #{args.id} was still to come today. {_line(view)}"
+    following = f", next {view['next']}" if view["next"] else ""
+    return view, f"Reminder #{args.id} is done{following}: {row['text']}"
+
+
 def cmd_add(args, store, now):
     row = store.add(" ".join(args.text), _first(args.due, args.repeat, now), args.repeat, source=args.source, now=now,
-                    kind="task" if args.task else "message" if args.message else "remind", home_only=args.home_only, options=args.options)
+                    kind="task" if args.task else "message" if args.message else "remind", home_only=args.home_only,
+                    options=args.options, conditions=_conditions(args))
     view = _view(row, store, now)
     repeat = "once" if row["recurrence"] == "none" else view["repeats"]
     message = f"{NOUNS[row['kind']]} #{row['id']} {_set_for(row, now)}, {repeat}{_home(view)}: {row['text']}"
@@ -198,8 +234,14 @@ def cmd_home(args, store, now):
     return view, f"Reminder #{args.id} now {how}. {_line(view)}"
 
 
+def _condition_options(command):
+    command.add_argument("--awake", choices=("on", "off"), help="only while he is awake; off for one that may wake him")
+    command.add_argument("--done", choices=("on", "off"), help="not when he has done it already")
+    command.add_argument("--late", help="auto, never, or how many minutes after its time it may still come")
+
+
 def parser():
-    top = argparse.ArgumentParser(prog="remind", description="Diablo's durable reminders, delivered on Telegram.")
+    top = argparse.ArgumentParser(prog="remind", description="Diablo's durable reminders.")
     top.add_argument("--db", help="reminders database (default $REMIND_DB or ~/.local/state/diablo/reminders.db)")
     top.add_argument("--json", action="store_true", help="print JSON instead of text")
     sub = top.add_subparsers(dest="command", required=True)
@@ -213,6 +255,7 @@ def parser():
     what.add_argument("--message", "-m", action="store_true", help="sent to Diablo at that time as your own message")
     add.add_argument("--options", help=argparse.SUPPRESS)
     add.add_argument("--home-only", "-H", action="store_true", help="deliver it only when Marcus is home")
+    _condition_options(add)
     add.add_argument("--source", default="cli", help=argparse.SUPPRESS)
     listing = sub.add_parser("list", help="show reminders")
     listing.add_argument("--all", "-a", action="store_true", help="include done and cancelled ones")
@@ -239,12 +282,18 @@ def parser():
     home = sub.add_parser("home", help="deliver a reminder only when Marcus is home, or wherever he is again")
     home.add_argument("id", type=int)
     home.add_argument("state", choices=("on", "off"))
+    only = sub.add_parser("only", help="show or change what has to hold before a reminder goes out")
+    only.add_argument("id", type=int)
+    only.add_argument("--home", choices=("on", "off"), help="only while he is home")
+    _condition_options(only)
+    sub.add_parser("did", help="he has done it: leaves out the one still to come today").add_argument("id", type=int)
     sub.add_parser("run", help="run the scheduler loop")
     return top
 
 
 COMMANDS = {"add": cmd_add, "list": cmd_list, "edit": cmd_edit, "pause": cmd_pause, "resume": cmd_resume, "now": cmd_now, "when": cmd_when,
-            "overview": cmd_overview, "cancel": cmd_cancel, "home": cmd_home}
+            "overview": cmd_overview, "cancel": cmd_cancel, "home": cmd_home,
+            "only": cmd_only, "did": cmd_did}
 
 
 def main(argv=None, out=None):
