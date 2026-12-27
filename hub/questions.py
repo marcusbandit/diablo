@@ -88,6 +88,25 @@ up out off over and or as is are be am was were what thing things stuff command 
 step steps change changes task request one ones want like need it's that's sir""".split())
 BARE = ('the question does not say what it is about: write one full sentence that says what will happen, to what and where, '
         'like "Shall I uninstall Blender and Steam on the laptop?", and keep the short words for the option labels')
+TECHNICAL = ('the question reads like a command or a tool call ({what}): ask in everyday words what will happen for him, like '
+             '"Should I play your Liked Songs?", and put the exact command in the approval\'s fields')
+BARE_OPTION = ('the option "{label}" does not say what choosing it does: name the action in every option, like "Yes, play the song" and '
+               '"No, I will do it myself", never a bare Yes, No, OK, Do it or Cancel')
+# Words that answer without saying what: an option made only of these is refused.
+ANSWER_ONLY = set("""yes no ok okay yeah yep yup nope nah sure fine alright right good cancel cancelled approve approved deny denied allow allowed
+confirm confirmed accept accepted reject rejected decline declined proceed continue go ahead do does don't dont not now stop skip done
+submit agree agreed later never maybe yet wait hold leave keep let dismiss ignore close back ja nej jo it this that these the a an please
+thanks thank you sir so just then all one them anyway""".split())
+PROGRAMS = set("""sudo ssh scp rsync rm rmdir mv chmod chown chgrp systemctl journalctl pacman yay paru apt apt-get dnf pkill killall playerctl
+pactl wpctl hyprctl curl wget sed awk grep xargs gh npm npx pnpm pip pip3 cargo python python3 bash zsh sh tmux adb xdg-open dd mkfs""".split())
+LOOKS_TECHNICAL = (
+    (re.compile(r"`|\$\(|\$\{|\$[A-Z_]{2,}|&&|\|\||\s\|\s|\s;\s|>>|\s>\s"), "a shell sign"),
+    (re.compile(r"(?:^|\s)--?[A-Za-z][\w-]*"), "an option"),
+    (re.compile(r"\bmcp__|\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b(?!\.\w)"), "a tool's name"),
+    (re.compile(r"(?:^|[\s\"'(])(?:~|/(?:home|etc|usr|var|tmp|opt|root|srv|run|dev|proc|sys|bin|mnt))/[\w./-]+"), "a path"),
+    (re.compile(r"\b(?:run|execute)\s+(?:the\s+|this\s+|a\s+)?(?:command|script|shell)\b|\b(?:use|call|calling)\s+(?:the\s+)?tool\b|\btool\s+called\b", re.I),
+     "a tool call"),
+)
 
 
 listeners = []
@@ -154,6 +173,39 @@ def describes(text):
     return len(words) >= WORDS_MIN and any(word not in VAGUE for word in words)
 
 
+def technical(text):
+    """What makes a question read like a command or a tool call rather than everyday words, or nothing."""
+    text = " ".join(str(text or "").split())
+    for pattern, what in LOOKS_TECHNICAL:
+        if pattern.search(text):
+            return what
+    if PROGRAMS.intersection(re.findall(r"(?<![\w'-])[a-z][\w-]*(?![\w'-])", text)):
+        return "a program's name"
+    return ""
+
+
+def bare_option(label):
+    """Whether an option only answers, like Yes, OK or Do it, without saying what choosing it does."""
+    words = re.findall(r"[\w']+", str(label or "").lower().replace("\u2019", "'"))
+    return all(word in ANSWER_ONLY for word in words)
+
+
+def plain_options(labels):
+    """Raises ValueError when an option does not say what choosing it does."""
+    for label in labels:
+        if bare_option(label):
+            raise ValueError(BARE_OPTION.format(label=" ".join(str(label or "").split())))
+
+
+def plain_question(text):
+    """Raises ValueError when a question is bare or reads like a command or a tool call."""
+    if not describes(text):
+        raise ValueError(BARE)
+    what = technical(text)
+    if what:
+        raise ValueError(TECHNICAL.format(what=what))
+
+
 def framed(question, title):
     """A question somebody else wrote, with what it comes from in front of it when it does not say that itself."""
     question = " ".join(str(question or "").split())
@@ -174,8 +226,7 @@ def clean(arguments, kinds=standing.ASKED, exact=False):
     question = _flat(arguments.get("question"), QUESTION_CHARS)
     if not question:
         raise ValueError("the question is missing")
-    if not describes(question):
-        raise ValueError(BARE)
+    plain_question(question)
     raw = arguments.get("options")
     if isinstance(raw, str):
         try:
@@ -197,6 +248,7 @@ def clean(arguments, kinds=standing.ASKED, exact=False):
         options.append({"label": label, "description": _flat(entry.get("description"), DESCRIPTION_CHARS)})
     if not OPTIONS_MIN <= len(options) <= OPTIONS_MAX:
         raise ValueError(f"give two to four options with distinct labels, not {len(options)}")
+    plain_options(option["label"] for option in options)
     recommended = recommended_index(arguments.get("recommended"), options)
     header = _flat(arguments.get("header"), HEADER_CHARS) or "Question"
     if exact and (question != str(arguments.get("question")) or header != str(arguments.get("header") or "Question")):
@@ -272,8 +324,7 @@ def clean_command(arguments):
         raise ValueError("the question is missing")
     if len(question) > QUESTION_CHARS:
         raise ValueError(f"the question is over {QUESTION_CHARS} characters; ask it in one ordinary sentence, the command itself is kept beside it")
-    if not describes(question):
-        raise ValueError(BARE)
+    plain_question(question)
     if arguments.get("options") or arguments.get("approval"):
         raise ValueError("a question with a command is a plain yes or no: leave options and approval out. When he really has a choice to "
                          "make, ask that first without command")
@@ -598,17 +649,23 @@ def repeats(one, other):
 
 
 def fits(labels):
-    """Whether these options can be put on one question: two to four, still distinct once cut to length."""
+    """Whether these options can be put on one question: two to four, still distinct once cut to length, each saying what it does."""
     short = {_flat(label, LABEL_CHARS).lower() for label in labels} - {""}
-    return len(short) == len(labels) and OPTIONS_MIN <= len(labels) <= OPTIONS_MAX
+    return len(short) == len(labels) and OPTIONS_MIN <= len(labels) <= OPTIONS_MAX and not any(map(bare_option, labels))
 
 
-LET_GO = "Let it go"
+LET_GO = "Drop it and stop asking"
+LET_GO_BEFORE = ("Let it go",)
+
+
+def lets_go(label):
+    """Whether an option is the one that lets the thing rest, in its words now or those of a card asked before."""
+    return label == LET_GO or label in LET_GO_BEFORE
 
 
 def let_go(question):
     """The places of the options that let the thing rest."""
-    return [i for i, option in enumerate(question.get("options") or []) if isinstance(option, dict) and option.get("label") == LET_GO]
+    return [i for i, option in enumerate(question.get("options") or []) if isinstance(option, dict) and lets_go(option.get("label"))]
 
 
 def goes(question):
@@ -1341,6 +1398,10 @@ FILLER = set("""the a an option number choice pick go with i'll ill take let's l
 choose please it one thanks thank you that's thats is yes ok okay sure and or i want would like
 diablo sir answer""".split())
 WORD_RE = re.compile(r"[a-z0-9æøå']+")
+# A reply that is only a yes or a no picks the one option that begins with Yes or No, like "Yes, play the song".
+SAYS = {"yes": {"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "ja", "jo", "do it", "go ahead", "yes do it", "yes go ahead", "yes please"},
+        "no": {"no", "nope", "nah", "nej", "don't", "dont", "no don't", "no dont", "don't do it", "dont do it"}}
+POLITE = {"please", "thanks", "thank", "you", "sir", "diablo", "milim", "then", "just", "oh", "well"}
 
 
 def _words(text):
@@ -1373,6 +1434,12 @@ def parse_reply(question, text):
         if len(numbers) > 1 and not question.get("multi"):
             return None
         return numbers
+    core = " ".join(w for w in words if w not in POLITE)
+    for lead, said in SAYS.items():
+        if core in said:
+            named = [index for index, option in enumerate(options) if _words(option["label"])[:1] == [lead]]
+            if len(named) == 1:
+                return named
     said = [w for w in words if w not in FILLER]
     for index, option in enumerate(options):
         label = [w for w in _words(option["label"]) if w not in FILLER]
@@ -1477,12 +1544,13 @@ TOOLS = owner.fill_all([{
         "so never repeat it yourself. A new question goes first and an older one waits its turn: withdraw what no "
         "longer matters with cancel_question. "
         "For a command as root give only question and command: no card shows, you end your reply with the question and his next line answers it. "
-        "The question says in a full sentence what will happen, to what and where; a bare \"Do this?\" is refused."
+        "The question says in everyday words what will happen for him, to what and where; a bare \"Do this?\", a command line or a tool's name is refused. "
+        "Every option says what choosing it does, like \"Yes, play the song\" and \"No, I will do it myself\"; a bare Yes, No, OK, Do it or Cancel is refused."
     ),
     "inputSchema": {
         "type": "object",
         "properties": {
-            "question": {"type": "string", "description": "one sentence, like Shall I uninstall Blender on the laptop?"},
+            "question": {"type": "string", "description": "one sentence in everyday words, like Should I play your Liked Songs?"},
             "command": {"type": "string", "description": "a command as root, the whole line as you will run it, with full paths"},
             "machine": {"type": "string", "description": f"with command, the host {HOST_TOOL} gets"},
             "header": {"type": "string", "description": "a label of one to three words, like Ship it"},
@@ -1493,7 +1561,7 @@ TOOLS = owner.fill_all([{
                 "items": {
                     "type": "object",
                     "properties": {
-                        "label": {"type": "string", "description": "one to five words he can tap"},
+                        "label": {"type": "string", "description": "a few words naming what choosing it does, like Yes, play the song"},
                         "description": {"type": "string", "description": "one line on what this choice does"},
                     },
                     "required": ["label"],

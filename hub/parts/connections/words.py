@@ -46,7 +46,7 @@ CARD = {
     "question": "Use {tool} from {name}?",
     "once": "Allow once",
     "always": "Always allow",
-    "no": "Don't allow",
+    "no": "No, don't use it",
     "name": "Name",
     "address": "Address",
     "program": "Runs",

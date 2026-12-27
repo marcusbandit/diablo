@@ -16,7 +16,8 @@ class Unplain(ValueError):
 
 class Command(NamedTuple):
     """words as the program gets them, and into, the files it writes. loose: a * or ? the shell still fills in, never at the
-    start of a word, so it never turns into an option."""
+    start of a word and never in an option before its =, so it never turns into another option. $(id -u) is read as the
+    number it gives."""
 
     words: tuple
     into: tuple = ()
@@ -24,6 +25,7 @@ class Command(NamedTuple):
 
 
 HOME = re.compile(r"\$HOME(?=/|\"|[\s;|]|$)")
+UID = "$(id -u)"
 SPACE = re.compile(r"[ \t]+")
 COMMENT = re.compile(r"#[^\n]*")
 BREAK = re.compile(r"&&|\|\||\||;|\n")
@@ -80,6 +82,9 @@ def _word(text, at, home):
         if HOME.match(text, at):
             pieces.append(home)
             at += len("$HOME")
+        elif text.startswith(UID, at):
+            pieces.append(str(os.getuid()))
+            at += len(UID)
         elif bare:
             piece = bare[0]
             if at == start:
@@ -97,7 +102,7 @@ def _word(text, at, home):
                 raise Unplain("a quoted text with something in it")
             pieces.append(double[1])
             at = text.index('"', at + 1) + 1
-        elif LOOSE.match(text, at) and at > start and pieces and "".join(pieces) and not "".join(pieces).startswith("-"):
+        elif LOOSE.match(text, at) and at > start and pieces and "".join(pieces) and _settled("".join(pieces)):
             pieces.append(text[at])
             loose, at = True, at + 1
         else:
@@ -105,6 +110,11 @@ def _word(text, at, home):
     if at == start:
         raise Unplain(f"a {text[at]}")
     return "".join(pieces), loose, at
+
+
+def _settled(before):
+    """Whether a * or ? after this cannot make the word another option: it is no option, or one given its value with =."""
+    return not before.startswith("-") or before.startswith("--") and "=" in before
 
 
 def _homely(text, at, home):

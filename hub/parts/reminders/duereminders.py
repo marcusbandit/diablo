@@ -113,7 +113,7 @@ LINES = {
              "One that told him to get up is over once he has clearly been up a while: withdraw it too, and when it also asked "
              "something else of him, tell him that part once before you do.]"),
 }
-LABELS = ("Done", "In 10 minutes", "Dismiss")
+LABELS = ("I did it", "Remind me in 10 minutes", "Dismiss the reminder")
 
 TAKE_CREATINE_RE = re.compile(r"\b(?:take|drink|have|tag|drik)\s+(?:(?:your|my|the|some|din|min)\s+)?(?:creatine|kreatin)\b"
                               r"|^\s*(?:creatine|kreatin)\W*$", re.IGNORECASE)

@@ -125,7 +125,7 @@ LINES = {
     "creatine_reminder": "Time to take your creatine.",
 }
 HEADERS = {"meal": "Meals", "creatine": "Creatine"}
-LABELS = {"meal": ("Yes, I ate", "Not yet"), "creatine": ("Yes, I took it", "Not yet")}
+LABELS = {"meal": ("Yes, I ate", "No, I haven't eaten"), "creatine": ("Yes, I took it", "No, I haven't taken it")}
 
 LIGHT_CHARS = 40
 LONG_AGO_S = 36 * 3600

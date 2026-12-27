@@ -94,16 +94,16 @@ CARD = {
     "open": "Open this address on {site}?",
     "sign_in": "Sign in to {site}?",
     "answer": "Confirm what {site} asks?",
-    "yes": "Go ahead",
-    "no": "No",
+    "yes": "Yes, do that on the site",
+    "no": "No, leave the site alone",
     "sends": "Sends:",
     "around": "On the page:",
     "dialog": "The site asks:",
     "login": "Sign in to {site} so I can continue?",
     "captcha": "Pass the captcha on {site} so I can continue?",
     "other": "{what}, at {site}?",
-    "done": "Done",
-    "not_now": "Not now",
+    "done": "I have done it",
+    "not_now": "Not now, ask me later",
 }
 
 

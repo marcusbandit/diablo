@@ -115,7 +115,7 @@ def clean_ask(ask):
         if pick is None and (marked or (wanted_name and wanted_name == full.lower())):
             pick = len(options)
         options.append({"label": label, "description": line(raw.get("description") or "", DESCRIPTION_CHARS),
-                        **({"dismiss": True} if held and label == questions.LET_GO else {})})
+                        **({"dismiss": True} if held and questions.lets_go(label) else {})})
     if pick is None and isinstance(wanted, int) and not isinstance(wanted, bool) and 0 <= wanted < len(options):
         pick = wanted
     for index, option in enumerate(options):
@@ -470,8 +470,11 @@ def update_tool(arguments, ctx):
             return "a question needs a list of two to four options"
         if fields.get("state", "waiting") != "waiting":
             return "a question goes on a waiting card; leave state out or give waiting"
-        if not questions.describes(arguments["question"]):
-            return questions.BARE
+        try:
+            questions.plain_question(arguments["question"])
+            questions.plain_options(str(each.get("label") if isinstance(each, dict) else each) for each in options)
+        except ValueError as why:
+            return str(why)
         ask = clean_ask({"question": arguments["question"], "options": options,
                                "recommended": arguments.get("recommended")})
         if not ask or len(ask["options"]) != len(options):

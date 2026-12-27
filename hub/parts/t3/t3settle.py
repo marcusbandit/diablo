@@ -39,7 +39,7 @@ import threading
 import time
 from pathlib import Path
 
-from ... import db, owner, parts, settings, tasks, watchlist
+from ... import db, owner, parts, questions, settings, tasks, watchlist
 from . import pulls, store, t3link, threadstate
 
 logger = logging.getLogger(__name__)
@@ -82,8 +82,8 @@ WORDS = {
     "opt_finish": "Finish it",
     "opt_retry": "Try again",
     "opt_keep": "Keep checking",
-    "opt_yes": "Yes",
-    "opt_let_go": "Let it go",
+    "opt_yes": "Yes, tell it to go ahead",
+    "opt_let_go": questions.LET_GO,
     "step_waiting": "Waiting for your answer",
     "step_finishing": "Finishing {prs_short}",
     "step_resumed": "Carrying on",
@@ -751,7 +751,7 @@ def answer(thread_id, label, now=None):
         record.setdefault("since", now)
         ask = (db.get_task(thread_id) or {}).get("ask") or {}
         reason = record.get("reason") or next((r for r, key in OPTION.items() if WORDS[key] == label), "overdue")
-        if label == WORDS["opt_let_go"]:
+        if questions.lets_go(label):
             record.update(let_go=now)
             _mark(watch, "done", record)
             tasks.save(thread_id, {"state": "done", "step": WORDS["step_let_go"]})

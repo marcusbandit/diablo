@@ -1,8 +1,11 @@
 """Whether a shell line only looks things up, and whether it brings in text from outside.
 
 Only a turn that read something from outside is held to this (hub/outside.py). A line counts as a look when it is plain
-(hub/plainline.py) and every command in it is on the lists here with options that only look. All the rest counts as a change:
-it is weighed against what he asked for, which takes a moment, and is never let through because nobody thought of it."""
+(hub/plainline.py) and every command in it is on the lists here with options that only look. It is harmless when every
+command in it looks or only plays, pauses or turns his media up and down, or moves the focus on his desktop: nothing that
+stays, nothing sent. All the rest counts as a change: it is weighed against what he asked for, which takes a moment, and is
+never let through because nobody thought of it. Each goes by the whole line, so a harmless command chained to another
+is only as harmless as the other."""
 
 import ipaddress
 import os
@@ -68,7 +71,16 @@ def looks(command, cwd=""):
         return False
 
 
-def _all_look(text, folders):
+def harmless(command, cwd=""):
+    """Whether every command in this shell line only looks, plays or pauses his media, sets its volume or moves the focus on
+    his desktop, here or on another machine of his."""
+    try:
+        return _all_look(command, [os.path.expanduser(cwd or "~")], True)
+    except (plainline.Unplain, ValueError, OSError):
+        return False
+
+
+def _all_look(text, folders, controls=False):
     """folders are all those the line may stand in by now, since a cd can fail. None on another machine."""
     found = plainline.read(text)
     for each in found:
@@ -84,7 +96,7 @@ def _all_look(text, folders):
                 return False
             folders = folders and list(dict.fromkeys([*folders, *(way(os.path.join(folder, words[1])) for folder in folders for way in (os.path.normpath, os.path.realpath))]))
             continue
-        if not words or not _looks(words, each, folders):
+        if not words or not _looks(words, each, folders, controls):
             return False
     return bool(found)
 
@@ -94,7 +106,7 @@ def _there(folders, target):
     return len(folders) <= FOLDERS_MOST and all(os.path.isdir(way(os.path.join(folder, target))) for folder in folders for way in (os.path.normpath, os.path.realpath))
 
 
-def _looks(words, command, folders):
+def _looks(words, command, folders, controls=False):
     name = re.sub(r"^/(?:usr/)?bin/(?=[\w.-]+$)", "", words[0])
     words = words[1:]
     if command.loose and (name not in LOOSE or name == "sed" and any(SED_LOOKS.match(word) and re.search(r"[*?]", word) for word in words)):
@@ -103,10 +115,10 @@ def _looks(words, command, folders):
         shown = SHOWS.get(name)
         return all(not word.startswith("-") or (shown.match(word) if shown else "pager" not in word) for word in words)
     if name == "ssh":
-        return folders is not None and _ssh(words)
+        return folders is not None and _ssh(words, controls)
     if name in ("git", "gh") and (folders is None or not all(map(_his_repository, _places(folders, words if name == "git" else [])))):
         return False
-    own = OWN.get(name)
+    own = (CONTROLS.get(name) if controls else None) or OWN.get(name)
     return own is not None and bool(own(words))
 
 
@@ -120,7 +132,7 @@ def his(host):
     return re.fullmatch(r"(?!0x)[A-Za-z][A-Za-z0-9_-]{0,62}", host) is not None
 
 
-def _ssh(words):
+def _ssh(words, controls=False):
     """A line for another machine of his, read like one of this machine. What git would go by over there cannot be seen."""
     while words and words[0].startswith("-"):
         if words[0] == "-o" and re.fullmatch(r"ConnectTimeout=\d+|BatchMode=yes", " ".join(words[1:2])):
@@ -129,7 +141,7 @@ def _ssh(words):
             words = words[1:]
         else:
             return False
-    return len(words) > 1 and "\\" not in " ".join(words[1:]) and his(words[0].rpartition("@")[2]) and not words[0].startswith("-") and _all_look(" ".join(words[1:]), None)
+    return len(words) > 1 and "\\" not in " ".join(words[1:]) and his(words[0].rpartition("@")[2]) and not words[0].startswith("-") and _all_look(" ".join(words[1:]), None, controls)
 
 
 def _xargs(words):
@@ -325,10 +337,73 @@ def _ip(words):
     return not words or re.match(r"^(?:a|addr|address|r|route|l|link|n|neigh|rule|maddr)$", words[0]) is not None and (len(words) == 1 or words[1] in ("show", "list", "ls", "get"))
 
 
-def _hyprctl(words):
+def _hyprctl(words, controls=False):
     """Its words go to the desktop as one line, in which a ; begins another command."""
     words = [word for word in words if word not in ("-j", "all")]
+    if controls and words[:1] == ["dispatch"] and len(words) in (3, 4) and words[1] in FOCUS:
+        return all(re.fullmatch(r"[\w:.+-]+", word, re.A) for word in words[2:])
     return bool(words) and words[0] in HYPRCTL and (len(words) == 1 or words[0] == "getoption" and len(words) == 2 and re.fullmatch(r"[\w:.-]+", words[1], re.A) is not None)
+
+
+FOCUS = {"focuswindow", "focusmonitor", "workspace", "movefocus", "focusurgentorlast", "focuscurrentorlast"}
+PLAYS = {"play", "pause", "play-pause", "stop", "next", "previous"}
+PLAYER = r"[\w.,%-]+"
+SINK = r"@DEFAULT_(?:SINK|SOURCE|AUDIO_SINK|AUDIO_SOURCE)@|[\w.-]+"
+
+
+def _player(words, controls=False):
+    """playerctl: what plays and how, and with controls also play, pause, skip, volume and opening something of Spotify's."""
+    words = list(words)
+    while words:
+        if words[0] in ("-a", "--all-players", "-s", "--no-messages"):
+            words = words[1:]
+        elif words[0] in ("-p", "--player", "-i", "--ignore-player") and len(words) > 1 and re.fullmatch(PLAYER, words[1], re.A):
+            words = words[2:]
+        elif re.fullmatch(rf"--(?:player|ignore-player)={PLAYER}", words[0], re.A):
+            words = words[1:]
+        else:
+            break
+    if not words:
+        return False
+    verb, rest = words[0], words[1:]
+    if verb in ("status", "metadata"):
+        return all(not word.startswith("-") or re.fullmatch(r"-f|--format(?:=.*)?", word, re.S) for word in rest)
+    if not controls:
+        return False
+    if verb in PLAYS:
+        return not rest
+    if verb == "shuffle":
+        return rest in ([], ["on"], ["off"], ["toggle"])
+    if verb == "loop":
+        return rest in ([], ["none"], ["track"], ["playlist"])
+    if verb in ("volume", "position"):
+        return len(rest) <= 1 and all(re.fullmatch(r"\d+(?:\.\d+)?[+-]?", word) for word in rest)
+    return verb == "open" and len(rest) == 1 and re.fullmatch(r"spotify:[\w:]+", rest[0], re.A) is not None
+
+
+def _pactl(words):
+    """pactl with controls: the volume and mute of a sink or source, and which one is the default."""
+    if len(words) == 3 and words[0] in ("set-sink-volume", "set-source-volume"):
+        return re.fullmatch(SINK, words[1], re.A) is not None and re.fullmatch(r"[+-]?\d+(?:\.\d+)?%?", words[2]) is not None
+    if len(words) == 3 and words[0] in ("set-sink-mute", "set-source-mute"):
+        return re.fullmatch(SINK, words[1], re.A) is not None and words[2] in ("0", "1", "toggle", "true", "false", "yes", "no")
+    if len(words) == 2 and words[0] in ("set-default-sink", "set-default-source"):
+        return re.fullmatch(SINK, words[1], re.A) is not None
+    return bool(OWN["pactl"](words))
+
+
+def _wpctl(words):
+    """wpctl: what plays, and with controls the volume and mute of a sink or source."""
+    if words[:1] == ["status"] and all(word in ("-k", "--nick", "-n", "--name") for word in words[1:]):
+        return True
+    if len(words) == 2 and words[0] == "get-volume":
+        return re.fullmatch(SINK, words[1], re.A) is not None
+    if len(words) in (3, 5) and words[0] == "set-volume":
+        limit = words[3:] == [] or words[3] in ("-l", "--limit") and re.fullmatch(r"\d+(?:\.\d+)?", words[4]) is not None
+        return limit and re.fullmatch(SINK, words[1], re.A) is not None and re.fullmatch(r"\d+(?:\.\d+)?%?[+-]?", words[2]) is not None
+    if len(words) == 3 and words[0] == "set-mute":
+        return re.fullmatch(SINK, words[1], re.A) is not None and words[2] in ("0", "1", "toggle")
+    return False
 
 
 def _date(words):
@@ -402,12 +477,15 @@ OWN = {
                        r"-[laqrn]+\d*|-[pto]|--(?:user|no-pager|full|all|plain|no-legend|failed|quiet|value)|--(?:property|type|state|lines|output)=.*"),
     "docker": _verb(CONTAINERS, after=r"-[aqsfnl]+\d*|--(?:all|quiet|no-trunc|no-stream|follow|timestamps|size)|--(?:format|filter|tail|since|until)(?:=.*)?"),
     "hyprctl": _hyprctl, "tailscale": _verb({"status", "ip", "version", "netcheck", "whois"}, after=r"--json|--peers(?:=.*)?|--active|-4|-6"),
-    "playerctl": _verb({"status", "metadata"}, "-a", "--format=.*|-f|-a"), "pactl": _verb({"list", "info", "get-default-sink", "get-default-source", "get-sink-volume", "get-sink-mute"}),
+    "playerctl": _player, "export": lambda words: bool(words) and all(QUIET_ENV.match(word) for word in words),
+    "wpctl": lambda words: bool(words) and words[0] in ("status", "get-volume") and _wpctl(words), "pactl": _verb({"list", "info", "get-default-sink", "get-default-source", "get-sink-volume", "get-sink-mute"}),
     "pacman": lambda words: bool(words) and re.match(r"^-(?:Q[a-z]*|S[si]+|F[lxq]*)$", words[0]) and not any(word.startswith("-") for word in words[1:]),
     "command": lambda words: words[:1] in (["-v"], ["-V"]),
     "grim": lambda words: bool(words) and _passing(words[-1]) and all(re.match(r"^(?:-[cgosqtl]|[\w,. x-]+)$", word) for word in words[:-1]),
 }
 OWN["podman"] = OWN["docker"]
+# What may also run in a harmless line: what plays, how loud, and where the focus is.
+CONTROLS = {"playerctl": lambda words: _player(words, True), "pactl": _pactl, "wpctl": _wpctl, "hyprctl": lambda words: _hyprctl(words, True)}
 
 
 def address(url):

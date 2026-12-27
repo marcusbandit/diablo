@@ -23,7 +23,7 @@ TOOLS = (
          brain="session", desk=("overlay",), order=880),
     Tool(name="keep_sound_up", does=ACT, run=".screentools:keep_sound_up", label="keep sound up", private=False, locked=True, loaded=0,
          brain="session", desk=("mixer",), order=890),
-    Tool(name="focus_window", does=ACT, run=".desktools:window_tool", label="your desktop", private=False, locked=False, loaded=0, brain="session",
+    Tool(name="focus_window", does=ACT, calm=True, run=".desktools:window_tool", label="your desktop", private=False, locked=False, loaded=0, brain="session",
          desk=("windows", "input"), order=920),
     Tool(name="desk_call", does=ACT, run=".desktools:desk_call", label="desk call", private=False, locked=False, loaded=0, brain="session",
          desk=("audio",), order=930),

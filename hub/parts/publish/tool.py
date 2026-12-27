@@ -88,7 +88,8 @@ def card_of(plan):
     if len(text) > room:
         text = f"{text[:room].rstrip()}\n{CARD['more'].format(n=f'{len(text) - len(text[:room].rstrip()):,}')}"
     body = "\n\n".join(part for part in (links, "\n".join(lines), f"{CARD['text']}:\n{text}" if text else "") if part)
-    return {"header": CARD["header"], "question": CARD["update"] if plan["online"] else CARD["new"], "fields": fields, "body": body,
+    which = "update" if plan["online"] else "new"
+    return {"header": CARD["header"], "question": CARD[which], "yes": CARD[f"{which}_yes"], "no": CARD[f"{which}_no"], "fields": fields, "body": body,
             "page": {"artifact": plan["artifact"], "version": plan["version"]}}
 
 
@@ -107,7 +108,8 @@ def down_card(arguments):
     row = next((row for row in online.listing() if row["artifact"] == _wanted(arguments)), None)
     if not row:
         raise gate.NotDone(words_of(Problem("not_online")))
-    return {"fields": [{"label": CARD["title"], "value": _short(row["title"])}, {"label": CARD["address"], "value": row["address"]}]}
+    return {"question": CARD["down"].format(title=_short(row["title"])), "yes": CARD["down_yes"], "no": CARD["down_no"],
+            "fields": [{"label": CARD["title"], "value": _short(row["title"])}, {"label": CARD["address"], "value": row["address"]}]}
 
 
 def put(arguments):
