@@ -6,7 +6,7 @@ import html
 import re
 import time
 
-from ... import owner, settings
+from ... import owner, parts
 
 ZONE = owner.zone()
 THEIRS = {"brought": "a mail you received"}
@@ -56,7 +56,8 @@ def never_surfaced(sender, subject, message_id="", headers=None):
     """GitHub mail the owner never hears about: a pull request, and a workflow run while failed builds are off."""
     if pull_request_mail(sender, subject, message_id):
         return True
-    return failed_run_mail(sender, subject, headers) and not settings.is_on(settings.get("checkins.github_builds"))
+    checkins = parts.other("desktop", "checkins")
+    return failed_run_mail(sender, subject, headers) and not (checkins and checkins.builds_told())
 
 
 def verified(headers, sender):

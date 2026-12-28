@@ -76,6 +76,7 @@ def on(key):
 
 
 def config():
+    checkins = parts.other("desktop", "checkins")
     return {
         "enabled": on("selftest.enabled"),
         "every_min": _number("selftest.every_min", 5.0),
@@ -90,7 +91,7 @@ def config():
         "fix_attempts": int(_number("selftest.fix_attempts", 1.0)),
         "quiet_h": _number("selftest.quiet_h"),
         "speak": on("selftest.speak"),
-        "tell_builds": on("checkins.github_builds"),
+        "tell_builds": bool(checkins and checkins.builds_told()),
     }
 
 

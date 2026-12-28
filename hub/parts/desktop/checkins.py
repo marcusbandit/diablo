@@ -153,6 +153,11 @@ def _number(key, low=0.0):
         return float(settings.DEFAULTS[key])
 
 
+def builds_told():
+    """Whether he hears about failed builds at all, for every part that could tell him of one."""
+    return settings.is_on(settings.get("checkins.github_builds"))
+
+
 def config():
     """The checkins.* settings, with the desk's activity window and the night from proactive.*, and whether
     the other things that wait on him are asked (asks)."""
@@ -160,7 +165,7 @@ def config():
         waiting.OWN: waiting.enabled(),
         "meal": settings.is_on(settings.get("checkins.meal")),
         "github": settings.is_on(settings.get("checkins.github")),
-        "github_builds": settings.is_on(settings.get("checkins.github_builds")),
+        "github_builds": builds_told(),
         "t3": settings.is_on(settings.get("checkins.t3")),
         "creatine": settings.is_on(settings.get("checkins.creatine")),
         "creatine_buffer_min": _number("checkins.creatine_buffer_min"),
