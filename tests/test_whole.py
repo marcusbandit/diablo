@@ -266,6 +266,8 @@ class EnglishAskedCase(unittest.TestCase):
         self.assertEqual(self.heard("and 聞く。", "Check it."), ("Check it.", ["Check it."]))
         self.assertEqual(self.heard("エケット。", "A kit."), ("A kit.", ["A kit."]))
         self.assertEqual(self.heard("高いはじめまして。", "A kit.")[0], "A kit.")
+        self.assertTrue(whole.prompted("買う。", "He says 水を買う. What is he going to do?"))
+        self.assertFalse(whole.prompted("売る。", "He says 水を買う. What is he going to do?"))
 
     def test_a_short_answer_is_not_looked_for_japanese(self):
         self.assertEqual(self.heard("Ticket.", "Ticket."), ("Ticket.", ["Ticket."]))

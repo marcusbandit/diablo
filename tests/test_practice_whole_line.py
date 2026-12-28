@@ -48,6 +48,7 @@ class HeardAsCase(unittest.TestCase):
         self.assertEqual(heardas.missing("うまい", "おまい、おまい、うまい"), [])
         self.assertEqual(heardas.missing("犬は大きいです", "犬は大きいです。"), [])
         self.assertEqual(heardas.missing("さむい", "サンドイッチ"), [])
+        self.assertEqual(heardas.missing("木", "これはトットの面倒ですか、木"), ["これはトットの面倒ですか"])
 
     def test_a_part_has_to_stand_in_the_line_and_leave_something(self):
         self.assertEqual(heardas.written(["トットの面倒", "ねこの手", "はい"], LONG), ["トットの面倒"])
@@ -169,13 +170,29 @@ class EnglishAnswerCase(Line):
         self.assertNotIn("listen", out["reply"])
         self.assertEqual(self.answer("Listen.", answer="right", next=True)["verdict"], "right")
 
+    def test_a_loanword_that_is_the_answer_is_right_after_an_unclear_try(self):
+        self.asks("水")
+        session, state = practice._open()
+        item = practice._item({"line": "寿司", "reading": "すし", "meaning": "sushi", "level": 0, "accept": ["sushi"], "words": [{"word": "寿司", "reading": "すし", "meaning": "sushi"}]},
+                              answers.MEAN, "寿司")
+        practice._ask(state, item, "He opens the box and says 寿司. What is in it, in English?", NOW, self.rng)
+        practicestore.coach_save(session, state["persona"], state)
+        self.answer("Shoes in.", answer="unclear", say="Once more?")
+        self.assertEqual(self.he_says("Sushi.")["verdict"], "right")
+
+    def test_a_part_of_the_line_is_no_other_word(self):
+        item = {"kind": answers.MEAN, "line": "水を飲みます", "target": "飲む", "words": [{"word": "水"}, {"word": "飲む"}]}
+        with mock.patch.object(practice, "_known_words", return_value=[{"word": "水", "meaning": "water"}, {"word": "切符", "meaning": "ticket"}]):
+            self.assertEqual((practice._japanese_for("Water.", item), practice._japanese_for("A ticket.", item)), ("", "切符"))
+
     def test_the_asked_word_at_once_is_only_said_to_himself(self):
         self.listens()
         out = self.answer("聞く。", answer="none", say="That is the word. And in English?")
         self.assertEqual(out["verdict"], "explain")
 
     def test_remarks_and_right_answers_are_left_alone(self):
-        for said, found, verdict in (("Listen.", {"answer": "right", "next": True}, "right"), ("Nice.", {"answer": "none"}, "explain"), ("Really?", {"answer": "none", "heard": "きく"}, "explain")):
+        for said, found, verdict in (("Listen.", {"answer": "right", "next": True}, "right"), ("Nice.", {"answer": "none"}, "explain"), ("Really?", {"answer": "none", "heard": "きく"}, "explain"),
+                                     ("Thank you.", {"answer": "none", "heard": "きく"}, "explain"), ("Pay attention.", {"answer": "right", "heard": "きく", "next": True}, "right")):
             with self.subTest(said):
                 self.listens()
                 self.assertEqual(self.answer(said, **found)["verdict"], verdict)
@@ -245,6 +262,20 @@ class OrderLikeCase(Line):
         item = {"kind": answers.MEAN, "accept": ["weather"], "meaning": "weather"}
         self.assertFalse(practice.fits("What's the weather?", item, "She looks up and says 天気. What is she talking about?"))
         self.assertTrue(practice.fits("The weather.", item, "She looks up and says 天気. What is she talking about?"))
+
+    def test_an_answer_the_tutor_took_for_the_end_stays(self):
+        self.buys()
+        self.assertEqual(self.answer("Buy some water.", answer="stop")["verdict"], "right")
+        self.assertNotEqual(self.state["status"], "ended")
+
+    def test_small_words_alone_are_only_the_bare_answer(self):
+        item = {"kind": answers.MEAN, "accept": ["to go", "go"], "meaning": "to go"}
+        asked = "He puts on his coat and says 行く. What does it mean?"
+        self.assertTrue(practice.fits("To go.", item, asked))
+        for said in ("I want to go now please.", "Will you go and do it for me now?"):
+            self.assertFalse(practice.fits(said, item, asked), said)
+        station = {"kind": answers.MEAN, "accept": ["station"], "meaning": "station"}
+        self.assertFalse(practice.fits("Where is the station?", station, "Where is he going when he says 駅?"))
 
     def test_a_name_takes_it_out(self):
         self.buys()

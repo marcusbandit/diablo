@@ -137,6 +137,7 @@ ORDER_WORDS = 3
 ASKING_WORDS = frozenset("what which who whose where when why how".split())
 SMALL_TALK = frozenset("a an the some any to it he she they we i you his her their our my your is are was will would going gonna go do does did be been of for "
                        "at in on and or so me us him them this that please now just let s ll re m want wants".split())
+REMARKS = frozenset("thanks thank sorry hello hi hey bye okay ok yes yeah no nope nice good great cool fine sure right really wow oh hm hmm well funny wait interesting damn".split())
 ASKING, PAUSED = "asking", "paused"
 HEARD_FROM = ("voice", "phone")
 FRESH = {"tries": 0, "fails": 0, "rounds": 0, "hinted": False, "guessing": False, "unclear": False, "shown": 0,
@@ -1172,8 +1173,11 @@ def fits(text, item, question):
     held = {row["word"]: row for row in [*_known_words(), *store.japanese_words(coach.language())]}
     words = {name for one in languages.active().tokenize(question) for name in (one["surface"], one["lemma"])} & set(held)
     meant = [question, item.get("meaning"), *item["accept"], *(held[word]["meaning"] for word in words)]
-    asks = ASKING_WORDS - {word for one in item["accept"] for word in _content(one)}
-    return _content(text) <= {word for one in meant for word in _content(answers.SCRIPT_RUN.sub(" ", str(one or "")))} - asks
+    said = _content(text)
+    if not said:
+        return any(len(answers.plain(text, fold=False).split()) <= len(answers.plain(one, fold=False).split()) + 1 for one in item["accept"])
+    asks = _content(" ".join(ASKING_WORDS)) - {word for one in item["accept"] for word in _content(one)}
+    return said <= {word for one in meant for word in _content(answers.SCRIPT_RUN.sub(" ", str(one or "")))} - asks
 
 
 def gone():
@@ -1905,8 +1909,8 @@ def _the_word_alone(item, text):
 
 def _japanese_for(text, item):
     """The word he has met that means what he said in English, or ""."""
-    said = _content(text)
-    return next((row["word"] for row in _known_words() if said and row["word"] not in (item["line"], item["target"])
+    said, own = _content(text), {item["line"], item["target"], *(word["word"] for word in item["words"])}
+    return next((row["word"] for row in _known_words() if said and row["word"] not in own
                  and any(_content(part) == said for part in re.split(r"[,;/]", str(row.get("meaning") or "")))), "")
 
 
@@ -1919,12 +1923,15 @@ def _another_word(state, text, rng):
 
 def _as_he_said_it(state, found, text, rng):
     """Holds the tutor to the English he answered with. A short answer that was heard as Japanese, or left open while it is
-    the English of a word he has met, is judged as it was written down: another word, and wrong."""
+    the English of a word he has met, is judged as it was written down: another word, and wrong. A remark to the coach is no answer, and what the tutor took as
+    right is only turned when it is the English of a word he has met."""
     item = state["item"]
     if not _in_english(item, text) or not answers.guesswork(text) or "?" in text or answers.about(text) or answers.judge(text, item)[0] != answers.UNSURE:
         return
-    turned = bool(answers.SCRIPT.search(found["heard"])) and found["answer"] in (answers.RIGHT, tutor.WRONG, UNCLEAR, tutor.NONE)
-    if not turned and not (found["answer"] == UNCLEAR and _japanese_for(text, item)):
+    japanese, another = bool(answers.SCRIPT.search(found["heard"])), _japanese_for(text, item)
+    remark = set(answers.plain(text, fold=False).split()) <= REMARKS | SMALL_TALK
+    turned = {answers.RIGHT: japanese and another, tutor.WRONG: japanese, UNCLEAR: another or japanese and not remark, tutor.NONE: japanese and not remark}
+    if not turned.get(found["answer"]):
         return
     clue = "" if item.get("hinted") or _last_go(item) else _hint(item, state, rng)
     item["hinted"] = item.get("hinted") or bool(clue)
@@ -2160,7 +2167,7 @@ async def _take(text, source="voice", client_id=None, now=None, rng=random, ask=
         return None
     if verdict == answers.UNSURE and answers.objects(fixed):
         return await asyncio.to_thread(_taken, session, item["id"], bare, source, client_id, OBJECTION, "", stamp, rng)
-    if item["kind"] == answers.MEAN and item.get("unclear") and not item.get("asked_back") and _the_word_alone(item, fixed):
+    if item["kind"] == answers.MEAN and verdict != answers.RIGHT and item.get("unclear") and not item.get("asked_back") and _the_word_alone(item, fixed):
         return await asyncio.to_thread(_taken, session, item["id"], bare, source, client_id, "", "", stamp, rng, False, lambda now_open: _asked_back(now_open, stamp, rng))
     if ask is None and tutor.ready() and not _plain(verdict, fixed, item) and not _elsewhere(answers.aside(verdict, bare, item)):
         begun = time.monotonic()
@@ -2180,9 +2187,10 @@ async def _tutored_take(found, session, item, text, source, client_id, readings,
     """What practice answers once the tutor has read his line, or False when it belongs to the main brain. A word or two
     is always his answer, whatever the tutor makes of it, and so is Japanese."""
     short = answers.guesswork(text) or bool(answers.SCRIPT.search(text))
-    if found["answer"] == tutor.STOP and (not short or answers.names_practice(text)):
+    fitting = found["answer"] in (tutor.OTHER, tutor.STOP) and not answers.names_practice(text) and fits(text, item, (_open()[1] or {}).get("question", ""))
+    if found["answer"] == tutor.STOP and not fitting and (not short or answers.names_practice(text)):
         return await asyncio.to_thread(_stopped, text, source, client_id, now, rng)
-    if found["answer"] in (tutor.OTHER, tutor.STOP) and fits(text, item, (_open()[1] or {}).get("question", "")):
+    if fitting:
         return await asyncio.to_thread(_taken, session, item["id"], text, source, client_id, answers.RIGHT, "", now, rng, False, None, readings)
     if found["answer"] == tutor.OTHER and not short:
         return False

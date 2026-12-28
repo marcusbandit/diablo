@@ -199,7 +199,7 @@ def missing(meant, transcript):
         return []
     kept = set()
     for block in difflib.SequenceMatcher(None, [unit["sound"] for unit in said], [unit["sound"] for unit in other], autojunk=False).get_matching_blocks():
-        if block.size > 1 or block.size == 1 and len(said) == 1:
+        if block.size > 1 or block.size == 1 and 1 in (len(said), len(other)):
             kept.update(range(block.a, block.a + block.size))
     if not kept:
         return []

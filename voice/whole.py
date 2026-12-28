@@ -99,10 +99,11 @@ def misheard(text):
 def prompted(text, said):
     """Whether the Japanese in a reading may come from the prompt and not from him: words that stand in it, or only a
     sound spelled in katakana. An unclear English word is easily written as the Japanese one the question holds."""
-    left = str(text or "")
+    left, told = str(text or ""), prompt(said)
     if not SCRIPT.search(left):
         return False
-    for word in sorted({found for found in _RUN.findall(prompt(said)) if len(found) > 1}, key=len, reverse=True):
+    left = _RUN.sub(lambda run: " " if len(run[0]) > 1 and run[0] in told else run[0], left)
+    for word in sorted({found for found in _RUN.findall(told) if len(found) > 1}, key=len, reverse=True):
         left = left.replace(word, " ")
     return not SCRIPT.search(_KATAKANA.sub(" ", left))
 
