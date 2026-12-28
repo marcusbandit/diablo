@@ -74,8 +74,8 @@ as another verb. The shared blockers and limits apply to every goal.
 The owner asked on 2026-12-09 to be talked to, not only shown cards: "have you eaten today, this thing
 on GitHub happened, something in T3 needs your input." hub/parts/desktop/checkins.py runs beside the goals, started
 with the hub (not on the standby), and looks every 15 seconds. Each kind has a switch under On his own
-in the central card's Settings (`checkins.meal`, `checkins.github`, `checkins.t3`, `checkins.creatine`,
-all on).
+in the central card's Settings (`checkins.meal`, `checkins.github`, `checkins.github_builds`, `checkins.t3`,
+`checkins.creatine`), all on but `checkins.github_builds`.
 
 - Meals, as Milim. She asks whether he has eaten by his last real meal, when he got up and his usual time
   together (`checkins.meal_from`), from whichever of these comes first:
@@ -114,12 +114,16 @@ all on).
   asks are used up. `meal_status` gives both personas that moment and when he got up, and their charters forbid
   asking, or saying it has been long, before it.
 - GitHub, as Diablo. Every `checkins.github_poll_min` (5) minutes the hub reads GitHub with its own
-  token (hub/releases.py): review requests from a person, issues a stranger opened on his own repos in
-  the last two days, and the newest completed run of each workflow on the default branch of a repo
-  pushed in the last day, when it failed in the last six hours. Bots, his own doing (and the logins in
-  `checkins.github_self`) and every other pull request stay quiet, and so does a failed run in Diablo's
-  own repo (`DIABLO_OWN_REPO`, else `DIABLO_REPO`), which is always fixed: the self-test starts a thread for it (docs/selftest.md). The first look after a fresh state
+  token (hub/releases.py): review requests from a person and issues a stranger opened on his own repos in
+  the last two days. Bots, his own doing (and the logins in `checkins.github_self`) and every other pull request stay quiet. The first look after a fresh state
   only marks what is there as seen. A line waits up to three hours for a moment and is kept in the app.
+- Failed builds, as Diablo, off by default (`checkins.github_builds`): the newest completed run of each workflow
+  on the default branch of a repo pushed in the last day, when it failed in the last six hours, read in the same
+  look. While it is off no failed run reaches him on any channel: a line already queued is dropped, not kept for
+  later, GitHub's mail about a run is filed without a ping (docs/mail.md) and the self-test keeps its notice about
+  red CI to itself (docs/selftest.md). A standing order that starts on a failed build still starts (docs/orders.md).
+  A failed run in Diablo's own repo (`DIABLO_OWN_REPO`, else `DIABLO_REPO`) is never told here, since it is always
+  fixed: the self-test starts a thread for it.
 - T3, as Diablo. A watched thread that waits on him is asked outright (What waits on him, below): the
   pending question and its numbered options, the recommended one marked, with the same options as cards.
   "Option one", "the second", "the recommended one" or a label answers it in T3 with `t3_pending_request`

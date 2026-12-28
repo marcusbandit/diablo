@@ -846,11 +846,42 @@ class TestAcknowledged(MailCase):
         self.go(mailbox.check_nudges(now=time.time() + 5 * 3600, every=0))
         self.assertEqual(len(self.pings), 1)
 
+    def failed_run(self, uid, subject="[owner/repo] Run failed: CI - main (abc123)", extra=""):
+        self.important(uid, subject, sender="notifications@github.com", extra=BULK + extra)
+
+    def test_mail_about_a_failed_run_somebody_else_started_is_never_surfaced(self):
+        self.baseline()
+        self.failed_run(2)
+        self.failed_run(3, "[owner/repo] CI is unhappy", "X-GitHub-Sender: someone-else\nX-GitHub-Reason: ci_activity\n")
+        self.poll()
+        self.assertEqual((self.calls, self.pings, mailbox.open_nudges()), ([], [], []))
+        self.assertEqual(mailbox.unread_note(), "")
+
+    def test_mail_about_a_failed_run_that_pinged_before_is_never_named(self):
+        self.baseline()
+        settings.set_setting("checkins.github_builds", "on")
+        self.failed_run(2)
+        self.poll()
+        self.assertEqual(len(self.pings), 1)
+        settings.set_setting("checkins.github_builds", "off")
+        self.assertEqual(mailbox.unread_note(), "")
+        self.go(mailbox.check_nudges(now=time.time() + 5 * 3600, every=0))
+        self.assertEqual(len(self.pings), 1)
+
+    def test_only_github_s_own_words_make_a_failed_run_mail(self):
+        github = "notifications@github.com"
+        for subject in ("[o/r] Run failed: CI - main (abc123)", "[o/r] PR run failed: CI - fix/x (abc123)", "Re: [o/r] Run cancelled: CI"):
+            self.assertTrue(mailwords.failed_run_mail(github, subject), subject)
+        for sender, subject in ((github, "[o/r] Run failed: help me (Issue #7)"), (github, "[o/r] The build failed for me (Issue #8)"),
+                                (github, "[o/r] Run failed on arm (Discussion #12)"),
+                                ("anna@example.com", "[o/r] Run failed: CI")):
+            self.assertFalse(mailwords.failed_run_mail(sender, subject), subject)
+
     def test_issue_mail_from_github_is_still_sorted(self):
-        self.assertFalse(mailbox.pull_request_mail("notifications@github.com", "[o/r] Sync broken (Issue #7)",
+        self.assertFalse(mailwords.pull_request_mail("notifications@github.com", "[o/r] Sync broken (Issue #7)",
                                                    "<o/r/issues/7@github.com>"))
-        self.assertTrue(mailbox.pull_request_mail("notifications@github.com", "[o/r] Merged", "<o/r/pull/7@github.com>"))
-        self.assertFalse(mailbox.pull_request_mail("anna@example.com", "My pull request idea"))
+        self.assertTrue(mailwords.pull_request_mail("notifications@github.com", "[o/r] Merged", "<o/r/pull/7@github.com>"))
+        self.assertFalse(mailwords.pull_request_mail("anna@example.com", "My pull request idea"))
 
 
 class TestFingerprint(unittest.TestCase):

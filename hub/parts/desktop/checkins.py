@@ -4,7 +4,8 @@ The owner asked on 2026-12-09: "I'd love for you to audibly ask me things from n
 today, this thing on GitHub happened, something in T3 needs your input. Make yourself useful
 without me having to call for you."
 
-Four kinds, each a switch under On his own (checkins.meal, checkins.github, checkins.t3, checkins.creatine):
+Five kinds, each a switch under On his own (checkins.meal, checkins.github, checkins.github_builds, checkins.t3,
+checkins.creatine), all on but github_builds:
 
     meal    Milim asks whether he has eaten from the moment meal_from gives, the earliest of three:
             the schedule, checkins.meal_grace_min minutes after the middle of when he ate on the last
@@ -21,10 +22,15 @@ Four kinds, each a switch under On his own (checkins.meal, checkins.github, chec
             second meal is due (it rolls at 04:00, as the meal log does). A yes or no answers the card;
             anything longer ("I had a sandwich") goes to the brain, which logs it with meal_log. meal_status
             gives the brains the same moment (meal_ask_line), so neither voice asks before it in a chat.
-    github  Diablo tells him about a failed CI run on the default branch of one of his own repos, an
-            issue a stranger opened on one, or a person asking for his review. Pull request mail and
-            his own activity never count, and neither does a failed run in Diablo's own repo, which is
-            always fixed by a thread the self-test starts (hub/parts/selftest/selftest.py). GitHub is read every checkins.github_poll_min minutes.
+    github  Diablo tells him about an issue a stranger opened on one of his own repos, or a person asking
+            for his review. Pull request mail and his own activity never count. GitHub is read every
+            checkins.github_poll_min minutes.
+    github_builds
+            Diablo tells him about a failed CI run on the default branch of one of his own repos. Off, no
+            failed run reaches him: not here, not from GitHub's mail (hub/parts/mail/mailwords.py) and not
+            from the self-test, and a line already queued is dropped. A run is still told as something that
+            happened, for work he asked for that waits on it (hub/happened.py). A failed run in Diablo's own
+            repo is never told here: a thread the self-test starts always fixes it (hub/parts/selftest/selftest.py).
     t3      A watched T3 thread waits on his answer, or the hub needs his word on one (hub/parts/desktop/waiting.py).
             Diablo asks it outright, options and all, even over a video with the sound ducked; "option one"
             answers it in T3 with t3_pending_request.
@@ -76,9 +82,9 @@ from .deskcards import CONV, KIND, OFFER_TTL_S, TOKEN_RE, pick_choice, plain, re
 
 logger = logging.getLogger(__name__)
 
-KINDS = ("meal", "github", "t3", "creatine")
+KINDS = ("meal", "github", "github_builds", "t3", "creatine")
 TALK_TOPIC = {"meal": "meal", "creatine": "creatine"}
-PERSONA = {"meal": personas.MILIM, "github": personas.DIABLO, "t3": personas.DIABLO, "creatine": personas.DIABLO}
+PERSONA = {"meal": personas.MILIM, "github": personas.DIABLO, "github_builds": personas.DIABLO, "t3": personas.DIABLO, "creatine": personas.DIABLO}
 STATE = Path(os.environ.get("DIABLO_CHECKINS_STATE") or Path.home() / ".local" / "state" / "diablo" / "checkins.json")
 CREATINE_LOG = Path(os.environ.get("DIABLO_CREATINE_LOG") or Path.home() / ".local" / "state" / "diablo" / "creatine.jsonl")
 ZONE = owner.zone()
@@ -98,6 +104,7 @@ REPOS_MAX = 8
 FAILED = ("failure", "timed_out", "startup_failure")
 GITHUB_API = "https://api.github.com"
 GITHUB_TIMEOUT_S = 15
+GITHUB_SWITCHES = ("github", "github_builds")
 GITHUB_KINDS = ("github.build", "github.review", "github.issue")
 RETRY_S = 120
 
@@ -146,6 +153,11 @@ def _number(key, low=0.0):
         return float(settings.DEFAULTS[key])
 
 
+def builds_told():
+    """Whether he hears about failed builds at all, for every part that could tell him of one."""
+    return settings.is_on(settings.get("checkins.github_builds"))
+
+
 def config():
     """The checkins.* settings, with the desk's activity window and the night from proactive.*, and whether
     the other things that wait on him are asked (asks)."""
@@ -153,6 +165,7 @@ def config():
         waiting.OWN: waiting.enabled(),
         "meal": settings.is_on(settings.get("checkins.meal")),
         "github": settings.is_on(settings.get("checkins.github")),
+        "github_builds": builds_told(),
         "t3": settings.is_on(settings.get("checkins.t3")),
         "creatine": settings.is_on(settings.get("checkins.creatine")),
         "creatine_buffer_min": _number("checkins.creatine_buffer_min"),
@@ -731,11 +744,16 @@ def repo_of_url(url):
     return parts[1] if len(parts) > 1 else ""
 
 
+def switch_of(event):
+    """The switch a queued line about GitHub follows: a failed run has its own."""
+    return "github_builds" if str(event.get("key") or "").startswith("ci:") else "github"
+
+
 def own_ci(event):
     """A queued line about a failed run in Diablo's own repo, which the self-test has fixed
     instead of telling him. It goes by the line, since one queued by an older hub carries nothing else that names the repo."""
     own = repo_name(localenv.own_repo())
-    return (bool(own) and str(event.get("key") or "").startswith("ci:")
+    return (bool(own) and switch_of(event) == "github_builds"
             and str(event.get("line") or "").endswith(f" in {own}."))
 
 
@@ -1088,15 +1106,12 @@ class Loop:
         from ... import questions
 
         meals = parts.other("meals", "meals")
-        state["github"]["queue"] = [i for i in state["github"]["queue"] if now - i["at"] <= GITHUB_TTL_S and not own_ci(i)]
+        state["github"]["queue"] = [i for i in state["github"]["queue"]
+                                    if cfg[switch_of(i)] and now - i["at"] <= GITHUB_TTL_S and not own_ci(i)]
         meal = state["meal"]
         if meal.get("question"):
             state["meal"] = meal = settle(meal, questions.get(meal["question"]), now)
-        out = []
-        if cfg["github"]:
-            out += [("github", item) for item in state["github"]["queue"]]
-        else:
-            state["github"]["queue"] = []
+        out = [(switch_of(item), item) for item in state["github"]["queue"]]
         if cfg["creatine"]:
             item = self.creatine_candidate(state, cfg, now)
             if item is not None:
@@ -1204,7 +1219,7 @@ class Loop:
         work = {}
         ready = waiting.look(now)
 
-        if cfg["github"] or any(map(happened.waited_for, GITHUB_KINDS)):
+        if cfg["github"] or cfg["github_builds"] or any(map(happened.waited_for, GITHUB_KINDS)):
             self.poll_github(cfg, now)
 
         def gather(state):
@@ -1256,8 +1271,8 @@ class Loop:
     def speak(self, kind, item, now):
         if kind in waiting.SWITCHES:
             return self.speak_waiting(kind, item, now)
-        if kind == "github":
-            return self.speak_github(item, now)
+        if kind in GITHUB_SWITCHES:
+            return self.speak_github(kind, item, now)
         if kind == "creatine":
             return self.speak_creatine(item, now)
         return self.speak_meal(item, now)
@@ -1314,7 +1329,7 @@ class Loop:
         self.done(asked_meal, now)
         return True
 
-    def speak_github(self, item, now):
+    def speak_github(self, kind, item, now):
         from ... import deliver
 
         said = say(item["line"], personas.DIABLO, False)
@@ -1324,8 +1339,8 @@ class Loop:
             state["github"]["queue"] = [i for i in state["github"]["queue"] if i.get("key") != item["key"]]
 
         if not said.get("ok"):
-            self.failed["github"] = now
-            logger.info("check-in github not said: %s", said.get("why"))
+            self.failed.update(dict.fromkeys(GITHUB_SWITCHES, now))
+            logger.info("check-in %s not said: %s", kind, said.get("why"))
             if drop:
                 update(dropped, self.path)
             return False

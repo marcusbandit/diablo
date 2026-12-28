@@ -6,7 +6,7 @@ import html
 import re
 import time
 
-from ... import owner
+from ... import owner, parts
 
 ZONE = owner.zone()
 THEIRS = {"brought": "a mail you received"}
@@ -15,6 +15,7 @@ MACHINE_RE = re.compile(r"^(no[-_.]?reply.*|do[-_.]?not[-_.]?reply.*|notificatio
                         r"|news(letter)?|updates?|marketing|offers?|promo|hello|info|support|alerts?|robots?|invoice"
                         r"|receipts?|billing|team|accounts?|security[-_.]?(notice|noreply)|.*[-_.]noreply)([-+_.].*)?$")
 GITHUB = "notifications@github.com"
+RUN_SUBJECT_RE = re.compile(r"^(?:re:\s*)?\[[^\]]+\]\s+(?:PR\s+)?run\s+(?:failed|cancell?ed|timed out)\b(?!.*\((?:Issue|Discussion) #\d+\))", re.I)
 PR_SUBJECT_RE = re.compile(r"\(PR #\d+\)|\bpull request\b|\bmerge request\b", re.I)
 
 
@@ -42,6 +43,21 @@ def pull_request_mail(sender, subject, message_id=""):
     if not str(sender or "").lower().endswith("@github.com"):
         return False
     return "/pull/" in str(message_id or "") or bool(PR_SUBJECT_RE.search(str(subject or "")))
+
+
+def failed_run_mail(sender, subject, headers=None):
+    """GitHub telling the owner how a workflow run went, whoever started it."""
+    if not str(sender or "").lower().endswith("@github.com"):
+        return False
+    return str((headers or {}).get("x-github-reason") or "").lower() == "ci_activity" or bool(RUN_SUBJECT_RE.match(str(subject or "")))
+
+
+def never_surfaced(sender, subject, message_id="", headers=None):
+    """GitHub mail the owner never hears about: a pull request, and a workflow run while failed builds are off."""
+    if pull_request_mail(sender, subject, message_id):
+        return True
+    checkins = parts.other("desktop", "checkins")
+    return failed_run_mail(sender, subject, headers) and not (checkins and checkins.builds_told())
 
 
 def verified(headers, sender):

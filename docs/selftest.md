@@ -41,7 +41,7 @@ threads.
   (`proactive.night`). `selftest.speak` off keeps it to the app.
 - Red CI on main is always fixed, not only kept quiet. Every red workflow gets a fix thread, started without
   a message, and the Machines panel lists it until it is green. He hears about it only when that thread fails or ends with a `NEEDS <NAME>:` line, his name in capitals (hub/parts/t3/t3settle.py), or once
-  when `selftest.fix_attempts` are spent and CI is still red.
+  when `selftest.fix_attempts` are spent and CI is still red, and that only while `checkins.github_builds` is on (off by default).
 - A fault that clears and comes back within `selftest.quiet_h` (6) is not told again.
 - A fault with a code cause gets one self_improvement T3 thread in the diablo project, on the
   first box of `selftest.fix_envs` (local.env `DIABLO_SELFTEST_FIX_ENVS`, else the T3 boxes in order) that has it, in a worktree from origin/main, on `selftest.fix_model` at `selftest.fix_effort` (Opus, high), with a

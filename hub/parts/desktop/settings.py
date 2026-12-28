@@ -10,6 +10,7 @@ SETTINGS = {
     "asks.desk": "on",
     "checkins.meal": "on",
     "checkins.github": "on",
+    "checkins.github_builds": "off",
     "checkins.t3": "on",
     "checkins.creatine": "on",
     "checkins.creatine_buffer_min": "4",

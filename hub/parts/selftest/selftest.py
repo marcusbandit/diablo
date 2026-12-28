@@ -27,7 +27,7 @@ selftest.fix_attempts. A fault that clears and comes back within selftest.quiet_
 
 Red CI on main is always fixed, not only kept quiet. It is Diablo's own job, so the fix thread starts
 without a message, and he hears only when that thread fails or asks him something (hub/parts/t3/watch.py), or once when every attempt is
-spent and CI is still red (gave_up).
+spent and CI is still red (gave_up), and that one only while checkins.github_builds is on.
 
 State lives in ~/.local/state/diablo/selftest.json. The Machines panel shows the last run and the open
 faults (hub/parts/selftest/panel.py), and the self_test tool runs one now. Never on the standby.
@@ -76,6 +76,7 @@ def on(key):
 
 
 def config():
+    checkins = parts.other("desktop", "checkins")
     return {
         "enabled": on("selftest.enabled"),
         "every_min": _number("selftest.every_min", 5.0),
@@ -90,6 +91,7 @@ def config():
         "fix_attempts": int(_number("selftest.fix_attempts", 1.0)),
         "quiet_h": _number("selftest.quiet_h"),
         "speak": on("selftest.speak"),
+        "tell_builds": bool(checkins and checkins.builds_told()),
     }
 
 
@@ -563,7 +565,7 @@ class Run:
                         break
             for key in current:
                 item = data["open"][key]
-                if silent(item) and not item.get("told") and gave_up(data["fixes"].get(key), now, cfg, self.task_of):
+                if cfg["tell_builds"] and silent(item) and not item.get("told") and gave_up(data["fixes"].get(key), now, cfg, self.task_of):
                     new.append(gave_up_item(item, data["fixes"][key]))
             data["last"] = {"at": now, "up": up, "open": len(data["open"]), "new": len(new)}
             save(data, self.path)

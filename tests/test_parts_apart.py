@@ -19,6 +19,7 @@ from hub import db, deskbox, needs, parts
 from hub.parts.t3 import watch
 from hub.parts.meals import creatinefill
 from hub.parts.reminders import duereminders, ledger, reminderfit
+from hub.parts.mail import mailwords
 from hub.parts.selftest import selftest
 from hub.parts.meals import deficit, goals, mealdays, meals, mealsync
 from hub.parts.workout import workout
@@ -105,6 +106,8 @@ class ApartTests(unittest.TestCase):
         self.without("phone", "t3", "autoship", "selftest", "desktop", "reminders", "accent")
         self.assertEqual(selftest.check_t3(["deskbox"]), [])
         self.assertEqual(selftest.check_ci(), [])
+        self.assertFalse(selftest.config()["tell_builds"])
+        self.assertTrue(mailwords.never_surfaced("notifications@github.com", "[owner/repo] Run failed: CI - main (abc123)"))
         self.assertIn("deskbox", selftest.fix_prompt({"what": "It is down", "host": "deskbox", "key": "x"}))
         self.assertTrue(watch.instruction("waiting"))
         self.assertNotIn("T3", bot.status_text())
