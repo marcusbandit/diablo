@@ -79,7 +79,7 @@ import time
 import uuid
 
 from ... import answers, cues, db, events, furigana, hearing, jev, loops, models, owner, parts, personas, romaji, route, sections, sentences, settings, threads
-from . import accent_lesson, coach, green, practice_lines as lines, practice_settings, practice_words, teaching, tutor
+from . import accent_lesson, asking, coach, green, practice_lines as lines, practice_settings, practice_words, teaching, tutor
 from . import confirmwords, pitch
 from . import language as languages
 from ...lang import ja
@@ -114,9 +114,12 @@ NAMED = 3
 KEPT_NAMES = 8
 UNCLEAR = "unclear"
 OBJECTION = "objection"
+VOID = "void"
+WISH_TAGS = {"practice", "coach", "coach mode"}
+WISHES = 8
 CORRECTED = "corrected"
 MARKS = {answers.RIGHT: "right", CORRECTED: "corrected", answers.CLOSE: "corrected", "wrong": "wrong", answers.ECHO: "wrong",
-         UNCLEAR: "unheard", "misheard": "unheard", answers.GIVE_UP: "open", answers.TELL: "open"}
+         UNCLEAR: "unheard", "misheard": "unheard", answers.GIVE_UP: "open", answers.TELL: "open", VOID: "open"}
 SPOKEN_BOX = 2
 RECENT_LINES = 6
 BANK_LOW = 6
@@ -133,7 +136,8 @@ SLOW_S = 2.0
 ORDER_WORDS = 3
 ASKING, PAUSED = "asking", "paused"
 HEARD_FROM = ("voice", "phone")
-FRESH = {"tries": 0, "fails": 0, "rounds": 0, "hinted": False, "guessing": False, "unclear": False, "shown": 0}
+FRESH = {"tries": 0, "fails": 0, "rounds": 0, "hinted": False, "guessing": False, "unclear": False, "shown": 0,
+         "tried": None, "readings": None, "same": None, "credited": None, "void": False}
 LEARNING = {"told": {}, "pool": [], "words": {}, "unclears": {}, "rest": [], "scenes": {}, "times": {}, "last": None}
 
 START = re.compile(
@@ -332,7 +336,29 @@ def _item(source, kind, target="", new=False, colour=""):
     item["answer"] = source.get("answer", "")
     item["english"] = list(source["accept"])
     item["accept"] = list(source["accept"]) if kind in (answers.MEAN, answers.REPLY) else [source["line"], source["reading"]]
+    item["whole"] = bool(source.get("whole"))
     return _coloured(item, colour)
+
+
+def _opened_to(item, question):
+    """The question with every word in accept that answers it as it was put, besides its own."""
+    if item["kind"] not in (answers.SAY, answers.SAY_AFTER):
+        return item
+    more = [one for word in item["words"] if word["word"] == item["target"] for one in (word["word"], word["reading"])] if item.get("whole") and item["kind"] == answers.SAY else []
+    item["also"] = asking.others(item, question, _known_words())
+    item["accept"] = [item["line"], item["reading"], *dict.fromkeys([*more, *(one for word in item["also"] for one in word)])]
+    return item
+
+
+def _fitted(state):
+    """The open question. One that was asked before the hub knew which words answer it as well gets them now."""
+    item = state["item"]
+    return item if "also" in item or item.get("tone") else _opened_to(item, state["question"])
+
+
+def _known_words():
+    single = ({"word": item["line"], "meaning": item["words"][0]["meaning"]} for item in coach.bank() if len(item["words"]) == 1)
+    return [*single, *store.japanese_words(coach.language())]
 
 
 def _as_kind(item, kind):
@@ -409,6 +435,8 @@ def _line_for(card, held, used, rng, may=lambda word: True):
     """A line that holds the card's word: the word alone, or once he has it, sometimes a short line he
     knows the rest of. may says whether another word may be asked now."""
     word, longer, alone = card["word"], [], None
+    if not asking.alone(word):
+        return asking.sentence(card, coach.bank(), teaching.of(word), used)
     for item in coach.bank():
         names = [part["word"] for part in item["words"]]
         if word not in names:
@@ -423,8 +451,9 @@ def _line_for(card, held, used, rng, may=lambda word: True):
 
 
 def choose(state, now, rng=random, held=None):
-    """The next question, of a kind he picked (_fit())."""
-    held = held or coach.cards()
+    """The next question, of a kind he picked (_fit()), never for a word that is not to be asked for."""
+    held = {how: {word: card for word, card in side.items() if asking.asked_for(word)} for how, side in (held or coach.cards()).items()}
+    state["again"] = [back for back in state["again"] if asking.sound_item(back["item"])]
     return _fit(_choose(state, now, rng, held), state, held, rng)
 
 
@@ -622,6 +651,8 @@ def _ask(state, item, question, now, rng):
         state["times"][item["target"]] = state["times"].get(item["target"], 0) + 1
     if item.get("resaid"):
         state["resaid"] = [*state.get("resaid", []), item["target"]]
+    item["prior"] = dict(state["words"].get(item["target"]) or {})
+    _opened_to(item, question)
     state.update(item=item, question=question, asked_at=now, silences=0, status=ASKING, aside=False)
     _plan(state, now, rng)
 
@@ -671,12 +702,17 @@ def _onwards(state, now, rng):
     asked all it was to."""
     plan, item = state["plan"], state["item"]
     following = plan["item"]
-    if not item.get("tone"):
+    if item.get("void"):
+        state["used"] = (state["used"] + [item["line"]])[-RECENT_LINES * 2:]
+    elif not item.get("tone"):
+        state["gone"] = {key: item.get(key) for key in ("target", "tried", "prior")} | {"missed": state["missed"] - (state.get("scored") or [0, state["missed"]])[1]}
         state["results"] = [*state.get("results", []), _outcome(state, item)]
         state["used"] = (state["used"] + [item["line"]])[-RECENT_LINES * 2:]
         state["count"] += 1
         if state.get("size") and state["count"] >= state["size"]:
             return _finished(state, rng)
+    if _just_said(item, following) or not asking.sound_item(following):
+        following = _instead(state, plan, following["target"], now, rng)
     colour = coach.colour_of(following["target"]) if following["target"] else ""
     if colour != following.get("colour", ""):
         _coloured(following, colour)
@@ -698,6 +734,27 @@ def _onwards(state, now, rng):
     return state["question"]
 
 
+def _just_said(item, following):
+    """Whether the next question asks him to say what he has only just said."""
+    words = [(word["word"], word["reading"]) for word in following["words"] if word["word"] == following["target"]] or [(following["line"], following["reading"])]
+    return following["kind"] in (answers.SAY, answers.SAY_AFTER) and bool(item.get("readings")) and asking.is_said(item["readings"], words)
+
+
+def _instead(state, plan, word, now, rng):
+    """Another question in the place of the one that was ready, which was for word. It goes in the plan. A word that was to come
+    back still does."""
+    ahead = json.loads(json.dumps({**state, "pool": plan.get("pool", state["pool"]), "since_new": plan["since_new"], "phrases": plan["phrases"],
+                                   "again": [back for back in plan["again"] if back["item"]["target"] != word]}))
+    ahead["rest"] = [*ahead.get("rest", []), word]
+    following = choose(ahead, now, rng)
+    kept = [back for back in plan["again"] if back["item"]["target"] == word]
+    if plan["item"].get("back"):
+        kept.append({"item": plan["item"], "at": now, "count": state["count"]})
+    plan.update(item=following, question=_question(following, ahead, rng), again=ahead["again"] + kept, phrases=ahead["phrases"], since_new=ahead["since_new"],
+                pool=ahead["pool"])
+    return following
+
+
 def _about(item, word):
     """Whether a question is about a word, so that saying or showing that word would answer it."""
     return word in (item["target"], item["line"]) or word in item["line"]
@@ -710,6 +767,13 @@ def _ask_tone(state, tone, plan, now, rng):
     state["plan"] = {**plan, "id": uuid.uuid4().hex[:12], "right": accent_lesson.line("heard", state["phrases"], rng), "kept": False, "explained": None,
                      "again": state["again"], "phrases": state["phrases"]}
     return state["question"]
+
+
+def _wishes():
+    """What he told the assistant to do in practice, newest first: the facts he stated himself under the language's name and one
+    of WISH_TAGS. The coach talks to him without the memory of the main conversation, so it would not know."""
+    facts = db.get_facts_tagged(languages.active().name.lower(), 200)
+    return [fact["text"] for fact in facts if fact["stated"] and WISH_TAGS & set(fact["tags"])][:WISHES]
 
 
 def _told_lately(state, word, now):
@@ -735,7 +799,8 @@ def _mark(state, right, now, used=False):
     words = item["words"] if right and not guessed and not used else [word for word in item["words"] if word["word"] == item["target"]] or item["words"][:1]
     for word in words:
         late = proven and _told_lately(state, word["word"], now)
-        coach.mark(word["word"], right, word["reading"], word["meaning"], soon[how] if late else how, now)
+        row = coach.mark(word["word"], right, word["reading"], word["meaning"], soon[how] if late else how, now)
+        item["tried"] = [*(item.get("tried") or []), row["tried"]]
     if item.get("new") and item["target"] and item["target"] not in state["new"]:
         state["new"].append(item["target"])
     if item["target"]:
@@ -1375,6 +1440,7 @@ def _told_tutor(session, state, readings):
     """The tutor's prompt for a line of his."""
     item, now = state["item"], time.time()
     learning, known = _his_words(state, coach.cards())
+    learning, known = ([card for card in cards if asking.asked_for(card.get("word") or card["line"])] for cards in (learning, known))
     speaking = item["kind"] in answers.SPEAKING
     close = speaking and not answers.clearly_other(readings, item["accept"]) and any(answers.near(one, item["accept"]) for one in readings)
     return tutor.prompt(item, state["question"], readings, state["plan"]["item"], _talk_before(session), _stands(state, now),
@@ -1382,7 +1448,7 @@ def _told_tutor(session, state, readings):
                         [{"word": card.get("word") or card["line"], "meaning": _brief(card["meaning"])} for card in known],
                         teaching.of(item["target"]), item["line"] if close else "", teaching.scene(item),
                         used=state["scenes"].get(item["target"], [])[:-1], used_next=state["scenes"].get(state["plan"]["item"]["target"], []),
-                        small=grammar.brief(state["question"], *readings))
+                        small=grammar.brief(state["question"], *readings), wishes=_wishes())
 
 
 def ahead_soon():
@@ -1401,7 +1467,7 @@ async def _think_ahead(session, state):
         _, known = _his_words(state, coach.cards())
         return tutor.ahead_prompt(item, state["question"], state["plan"]["item"], _talk_before(session),
                                   [{"word": card.get("word") or card["line"], "meaning": _brief(card["meaning"])} for card in known],
-                                  used_next=state["scenes"].get(state["plan"]["item"]["target"], []), small=grammar.brief(state["question"]))
+                                  used_next=state["scenes"].get(state["plan"]["item"]["target"], []), small=grammar.brief(state["question"]), wishes=_wishes())
 
     found = await tutor.ahead(state["persona"], await asyncio.to_thread(told))
     return bool(found) and await asyncio.to_thread(_ready_ahead, session, state["plan"].get("id"), found)
@@ -1414,8 +1480,9 @@ def _ready_ahead(session, plan, found):
         current, state = _open()
         if current != session or state["plan"].get("id") != plan:
             return False
-        if not state["plan"].get("kept"):
-            state["plan"].update(right=found["say"], explained=found["explained"])
+        right = asking.agreed(found["say"], state["item"].get("also") or (), own=True)
+        if right and not state["plan"].get("kept"):
+            state["plan"].update(right=right, explained=found["explained"])
         if tutor.opens(found["ask"], state["plan"]["item"]):
             state["plan"]["question"] = found["ask"]
         store.coach_save(session, state["persona"], state)
@@ -1524,6 +1591,11 @@ def _got_it(state, now, used=False, marked=True):
     """He has the open word right. marked is False when nothing of what was heard holds the word itself: the answer
     counts, the word is not recorded and comes back. Returns whether it is proven."""
     item = state["item"]
+    if item.get("same"):
+        state["right"] += 1
+        _credit_same(item, now)
+        _learned(state, True, now)
+        return False
     proven = _mark(state, True, now, used) if marked else False
     state["right"] += 1
     if proven:
@@ -1536,14 +1608,60 @@ def _got_it(state, now, used=False, marked=True):
     return proven
 
 
+def _credit_same(item, now):
+    """Records the word he answered with in place of the one the question was built on, when it is one he has met."""
+    met = {row["word"]: row for row in store.japanese_words(coach.language())}
+    for word in item["same"]:
+        if word in met and word not in (item.get("credited") or ()):
+            item["tried"] = [*(item.get("tried") or []), coach.mark(word, True, met[word]["reading"], met[word]["meaning"], coach.SAID, now)["tried"]]
+
+
+def _taken_back(state, gone):
+    """Takes a question out of the session: its answers count for nothing and its word stands as it did before."""
+    word = gone["target"]
+    if gone.get("tried"):
+        coach.void(gone["tried"])
+    state["missed"] = max(0, state["missed"] - (gone.get("missed") or 0))
+    if word:
+        state["words"].pop(word, None)
+        if gone.get("prior"):
+            state["words"][word] = gone["prior"]
+        state["times"][word] = max(0, state["times"].get(word, 0) - 1)
+        for back in ("again", "late"):
+            state[back] = [one for one in state[back] if one["item"]["target"] != word]
+        state["plan"]["again"] = [one for one in state["plan"].get("again", []) if one["item"]["target"] != word]
+
+
+def _void(state, now, rng, say=""):
+    """He says a question made no sense. It is the open one, unless he has not tried that yet and the one before it went wrong:
+    then it is that one, and the open question stands."""
+    item, before = state["item"], state.get("gone") or {}
+    state.update(status=ASKING, silences=0, asked_at=now)
+    said = say or _line(lines.VOIDED, item, state, rng)
+    touched = item["tries"] or item.get("rounds") or item.get("tried")
+    if not touched and before.get("missed"):
+        _taken_back(state, before)
+        state["gone"] = None
+        if state.get("results"):
+            state["results"][-1] = "help"
+        return [said, _again(state, rng)]
+    _taken_back(state, {**{key: item.get(key) for key in ("target", "tried", "prior")}, "missed": state["missed"] - (state.get("scored") or [0, state["missed"]])[1]})
+    item["void"], state["gone"] = True, None
+    return [said, _onwards(state, now, rng)]
+
+
 def settle(state, verdict, now, rng, aside="", used=False):
     """What to say for a verdict reached here or by the judge; moves the session along. aside is the answer
     to a question he put himself, and used says he put the word in a line of his own. There is always something to say."""
     item = state["item"]
     state.update(status=ASKING, silences=0, asked_at=now)
+    if verdict == VOID:
+        return _void(state, now, rng)
     if verdict == answers.RIGHT:
         proven = _got_it(state, now, used=used)
         right = state["plan"]["right"] if proven or not state["plan"].get("kept") else _praise(state, state["phrases"], rng)
+        if item.get("same"):
+            right = asking.agreed(right, _unsaid(item), own=True) or _praise(state, state["phrases"], rng)
         if used:
             right = _line(lines.OWN_LINE, item, state, rng)
         elif right == state["plan"]["right"]:
@@ -1612,9 +1730,42 @@ def _in_his_line(item, readings):
         answers.in_sentence(one, word["word"], word["reading"]) and answers.said_right(one, item["accept"]) != answers.RIGHT for one in readings)
 
 
+def _unsaid(item):
+    """The words that fit the question as well and that he did not choose, as (word, reading)."""
+    own = next(((one["word"], one["reading"]) for one in item["words"] if one["word"] == item["target"]), (item["line"], item["reading"]))
+    every = [own, *map(tuple, item.get("also") or ())]
+    return [one for one in every if not asking.is_said(item.get("readings") or (), [one]) and one[0] not in (item.get("same") or ())]
+
+
+def _as_good(item, readings, heard=""):
+    """The words he answered with that fit the question as well as its own, when he did not say that one. heard is what the
+    tutor made of his line: it counts where a reading comes close."""
+    if item["kind"] not in (answers.SAY, answers.SAY_AFTER) or _has_it(item, readings):
+        return []
+    also = [tuple(one) for one in item.get("also") or ()]
+    found = [word for word in also if asking.is_said(readings, [word])]
+    if not found and heard:
+        found = [word for word in also if asking.is_said([heard], [word]) and any(answers.near(one, word) for one in readings)]
+    return [word for word, _ in found]
+
+
+def _plainly_said(item, readings):
+    """Whether he said the word where the tutor may not say otherwise: one with another word beside it, a small word in any line
+    of his, or one that only lost its last sound on the way."""
+    if item["kind"] != answers.SAY or not _has_it(item, readings):
+        return False
+    return bool(item.get("also") or item.get("whole") or any(answers.clipped(one, item["accept"]) for one in readings))
+
+
 def _has_it(item, readings):
-    """Whether one of the readings holds the Japanese that was asked for."""
+    """Whether one of the readings holds the Japanese that was asked for, by itself or for a small word anywhere in his line."""
     word = next((one for one in item["words"] if one["word"] == item["target"]), None)
+    if item.get("whole") and item["kind"] == answers.SAY:
+        return any(asking.spoken_in(one, item["target"]) for one in readings)
+    if item.get("also"):
+        item = dict(item, accept=[item["line"], item["reading"]])
+        if asking.is_said(readings, [(item["line"], item["reading"])]):
+            return True
     return any(answers.said_right(one, item["accept"]) == answers.RIGHT or word and answers.holds_word(one, word["word"], word["reading"])
                for one in readings)
 
@@ -1644,13 +1795,29 @@ def _tells(text, item):
     return any(f" {answers.plain(one, fold=False)} " in words for one in item["accept"][:6] if answers.plain(one, fold=False))
 
 
+def _clipped(item, readings):
+    """The words of the question whose last sound is missing in what the recognisers wrote, as (word, reading) flat."""
+    kana = [furigana.hiragana(str(one)) for one in readings]
+    every = [(item["line"], item["reading"]), *map(tuple, item.get("also") or ())]
+    return [form for word, reading in every if len(reading) > 2 and any(re.search(re.escape(reading[:-1]) + f"(?!{answers.SCRIPT.pattern})", one) for one in kana)
+            for form in dict.fromkeys((word, reading))]
+
+
+def _known_to_the_tutor(item, found, readings):
+    """The word for the same that only the tutor knows of, when he said one and it was called right with nothing put right."""
+    if item["kind"] != answers.SAY or found.get("corrected") or _in_his_line(item, readings) or _has_it(item, readings):
+        return []
+    word = _for_the_same(item, found, readings)
+    return [word] if word and not answers.another(word, item["accept"]) else []
+
+
 def _for_the_same(item, found, readings):
-    """Whether the tutor heard him say another word than the one asked for that the readings hold: うまい for おいしい.
+    """The other word than the one asked for that the tutor heard him say and the readings hold, or "": うまい for おいしい.
     A word for the same sounds nothing like the answer; one that sounds like it, いらい for いくら, is a mishearing or a
     slip, never a word for the same."""
     words = [found.get("heard") or "", *(found.get("used") or ())]
-    return any(word and answers.said_right(word, item["accept"]) != answers.RIGHT and not _sounds_alike(word, item["accept"])
-               and answers.holds_word(one, word) for word in words for one in readings)
+    return next((word for word in words for one in readings if word and answers.said_right(word, item["accept"]) != answers.RIGHT
+                 and not _sounds_alike(word, item["accept"]) and answers.holds_word(one, word)), "")
 
 
 def _sounds_alike(word, accepted):
@@ -1697,8 +1864,17 @@ def _tutor_says(state, found, text, readings, now, rng):
     line is and what to reply; what is recorded for it is decided here, by what was heard."""
     item, verdict = state["item"], found["answer"]
     found["fresh"] = answers.wants_other(text) or verdict == tutor.NONE and "?" in str(text) and not answers.tells(text)
-    if verdict == answers.RIGHT:
+    item["readings"], item["same"] = list(readings), []
+    if verdict in (answers.RIGHT, tutor.WRONG, UNCLEAR):
+        item["same"] = _as_good(item, readings, found["heard"])
+        if verdict != answers.RIGHT and (item["same"] or _plainly_said(item, readings)):
+            verdict = found["answer"] = answers.RIGHT
+            found["say"] = found["say"] if _in_his_line(item, readings) else ""
+        if item["same"]:
+            found["corrected"] = False
+    if verdict == answers.RIGHT and not item["same"]:
         verdict = _put_right(state, found, readings, rng)
+        item["same"] = _known_to_the_tutor(item, found, readings) if verdict == answers.RIGHT else []
     speaking, gave_up = item["kind"] in answers.SPEAKING, answers.gives_up(text, item["target"] or item["line"], found["missed"])
     last, moving = _last_go(item), found["next"]
     state.update(status=ASKING, silences=0, asked_at=now)
@@ -1706,7 +1882,7 @@ def _tutor_says(state, found, text, readings, now, rng):
     count = "talks" if talk else "rounds"
     item[count] = item.get(count, 0) + 1
     last = last or item.get("talks", 0) >= TALKS
-    _credit(state, found["used"], readings, now)
+    item["credited"] = _credit(state, found["used"], readings, now)
     grammar.note(found.get("explained"), found.get("understood"), now)
     own = _in_his_line(item, readings)
     if verdict == answers.RIGHT or verdict == tutor.WRONG and own:
@@ -1715,14 +1891,17 @@ def _tutor_says(state, found, text, readings, now, rng):
             item["guessing"] = True
         heard = not speaking or own or _has_it(item, readings)
         tutor_say = found.get("tutor_say", found["say"])
-        if not heard and (found.get("corrected") or _tells(tutor_say, item) and (
+        if not heard and not item["same"] and (found.get("corrected") or _tells(tutor_say, item) and (
                 answers.clearly_other(readings, item["accept"]) or not any(answers.near(one, item["accept"]) for one in readings))):
             _corrected(state, now)
             return CORRECTED, [found["say"], _next_question(state, found, True, now, rng)]
         _got_it(state, now, used=own, marked=heard)
-        if not heard and item["target"] and _tells(tutor_say, item):
+        if not heard and not item["same"] and item["target"] and _tells(tutor_say, item):
             state["told"][item["target"]] = now
-        return verdict, [found["say"], _next_question(state, found, True, now, rng)]
+        bare = item["kind"] in (answers.SAY, answers.SAY_AFTER) and not own
+        unsaid = _unsaid(item) if bare and (heard or item["same"]) else item.get("also") or ()
+        say = asking.agreed(found["say"], unsaid, _clipped(item, readings), own=not bare) or _praise(state, state["phrases"], rng)
+        return verdict, [say, _next_question(state, found, True, now, rng)]
     missed = False
     if verdict == tutor.WRONG:
         missed = found.get("other") or (item["kind"] != answers.SAY_AFTER and answers.clearly_other(readings, item["accept"]) if speaking
@@ -1736,6 +1915,10 @@ def _tutor_says(state, found, text, readings, now, rng):
         missed = gave_up and (moving or last)
     if verdict == UNCLEAR:
         item["unclear"] = True
+    if verdict != "explain" or answers.control(text) == answers.HINT or "hint" in answers.plain(text).split():
+        found["say"], went = asking.true_examples(found["say"], lambda part: tutor.holds(part, item), sounds="" if item.get("whole") else item["reading"][:1])
+        if went and not (moving or last):
+            found["say"] = f"{found['say']} {_hint(item, state, rng)}".strip()
     moving = moving or (item.get("talks", 0) >= TALKS if verdict == "explain" and not gave_up else last)
     told = _tells(found["say"] if moving else f"{found['say']} {found['ask']}", item)
     if missed and not item["tries"]:
@@ -1776,7 +1959,10 @@ def _next_question(state, found, moving, now, rng, told=False):
     word; told, that the open word has been said, so the question may hold it."""
     ask = found["ask"]
     if moving:
+        expected = state["plan"]["item"]["id"]
         question = _onwards(state, now, rng)
+        if expected not in (state["item"]["id"], state["plan"]["item"]["id"]):
+            return question
         if state["status"] == "ended":
             return question
         if state["item"].get("tone"):
@@ -1784,18 +1970,21 @@ def _next_question(state, found, moving, now, rng, told=False):
                 state["plan"]["question"] = ask
         elif found["next"] and tutor.opens(ask, state["item"]):
             question = state["question"] = ask
+            _opened_to(state["item"], ask)
             _asked(state, state["item"]["target"], ask)
         return question
     if found["answer"] == UNCLEAR:
         return state["question"]
     if not ask and not told and found["answer"] == tutor.NONE and found["say"].endswith("?"):
         state["question"] = found["say"]
+        _opened_to(state["item"], found["say"])
         return ""
     if not found.get("fresh"):
         return state["question"]
     if not (ask and (told or tutor.opens(ask, state["item"]))):
         ask = _again(state, rng, other=True)
     state["question"] = ask
+    _opened_to(state["item"], ask)
     _asked(state, state["item"]["target"], ask)
     return ask
 
@@ -1832,10 +2021,14 @@ async def _take(text, source="voice", client_id=None, now=None, rng=random, ask=
         return _stale(state)
     if state is None or not state.get("item"):
         return None
-    item = state["item"]
+    item = _fitted(state)
     fixed = hearing.fix(bare) if source == "voice" else bare
     verdict, left = answers.judge(fixed, item)
     readings = _readings(text, fixed, heard)
+    if item.get("whole") and item["kind"] == answers.SAY and verdict in (answers.RIGHT, answers.CLOSE) and not _has_it(item, readings):
+        verdict = answers.UNSURE
+    if not item.get("tone") and verdict not in (answers.RIGHT, answers.STOP) and answers.faults(fixed) and not an_order(bare, item):
+        return await asyncio.to_thread(_taken, session, item["id"], bare, source, client_id, VOID, "", stamp, rng)
     if item.get("tone") and verdict != answers.STOP:
         if called or an_order(bare, item) or verdict == answers.UNSURE and not answers.SCRIPT.search(bare) and answers.about(bare):
             return None
@@ -1876,6 +2069,8 @@ async def _tutored_take(found, session, item, text, source, client_id, readings,
         return await asyncio.to_thread(_taken, session, item["id"], text, source, client_id, "misheard", "", now, rng)
 
     def talk(state):
+        if found.get("void") and found["answer"] == tutor.NONE:
+            return VOID, _void(state, now, rng, found["say"]), found["heard"]
         return *_tutor_says(state, found, text, readings, now, rng), found["heard"]
 
     return await asyncio.to_thread(_taken, session, item["id"], text, source, client_id, "", "", now, rng, False, talk)
@@ -1885,9 +2080,9 @@ async def _by_rule(session, item, state, verdict, bare, left, source, client_id,
     """His line settled without the tutor: by the matcher, and by decide() where that cannot tell, unless judge is False: then a
     long line that holds the answer in so many words is one."""
     if not judge and verdict in (answers.UNSURE, answers.CLOSE) and (
-            _has_it(item, readings) if item["kind"] in (answers.SAY, answers.SAY_AFTER) else item["kind"] == answers.MEAN and answers.mentions(bare, item["accept"])):
+            _has_it(item, readings) or _as_good(item, readings) if item["kind"] in (answers.SAY, answers.SAY_AFTER) else item["kind"] == answers.MEAN and answers.mentions(bare, item["accept"])):
         verdict = answers.RIGHT
-    if verdict in (answers.UNSURE, answers.CLOSE) and item["kind"] in (answers.SAY, answers.SAY_AFTER) and _has_it(item, readings) and not (answers.asked(bare)[1] or answers.about(bare)):
+    if verdict in (answers.UNSURE, answers.CLOSE) and item["kind"] in (answers.SAY, answers.SAY_AFTER) and (_has_it(item, readings) or _as_good(item, readings)) and not (answers.asked(bare)[1] or answers.about(bare)):
         verdict = answers.RIGHT
     asks, aside = answers.aside(verdict, bare, item), ""
     short = answers.guesswork(bare) or answers.names_practice(bare)
@@ -1933,7 +2128,7 @@ async def _by_rule(session, item, state, verdict, bare, left, source, client_id,
     if verdict == answers.GIVE_UP and answers.tells(bare):
         verdict = answers.TELL
     verdict = _misheard(item, verdict, readings)
-    return await asyncio.to_thread(_taken, session, item["id"], bare, source, client_id, verdict, aside, stamp, rng)
+    return await asyncio.to_thread(_taken, session, item["id"], bare, source, client_id, verdict, aside, stamp, rng, False, None, readings)
 
 
 def _stopped(text, source, client_id, now, rng):
@@ -1947,7 +2142,7 @@ def _stopped(text, source, client_id, now, rng):
         return stop(now, rng, source=source, client_id=client_id) or _stale(None)
 
 
-def _taken(session, item_id, text, source, client_id, verdict, aside, now, rng, passed=False, talk=None):
+def _taken(session, item_id, text, source, client_id, verdict, aside, now, rng, passed=False, talk=None, readings=()):
     """Settles his line. passed says the rest of it goes elsewhere, so nothing is said here; a line sent
     again goes there again. talk is what settles it instead of settle(), as talk(state) giving (verdict, lines, what the tutor heard)."""
     with _lock:
@@ -1957,7 +2152,10 @@ def _taken(session, item_id, text, source, client_id, verdict, aside, now, rng, 
         current, state = _open()
         if current != session or state["item"]["id"] != item_id:
             return _stale(state)
-        item, meant = state["item"], ""
+        item, meant = _fitted(state), ""
+        if not talk:
+            item["readings"] = list(readings) or [text]
+            item["same"] = _as_good(item, item["readings"]) if verdict == answers.RIGHT else []
         if verdict == answers.RIGHT and item.get("if_known") and answers.doubted(text, item["accept"]):
             item["guessing"] = True
         if talk:

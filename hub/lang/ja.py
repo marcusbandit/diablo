@@ -26,6 +26,18 @@ SAMPLES = (
     "雨は昼に止みます。傘を持って行ってください。After that it stays dry all afternoon.",
     "雨は昼に止みますよ。午後はずっと晴れです。散歩はその後にしましょう。",
 )
+ONE_FOR_ANOTHER = (
+    (("sorry", "i am sorry"), ("ごめん", "ごめんなさい", "すみません")),
+    (("thank you", "thanks", "thank you very much"), ("ありがとう", "ありがとうございます", "どうも")),
+    (("i understand", "understood", "got it"), ("分かりました", "了解", "了解です")),
+    (("i do not understand",), ("分からない", "わかりません", "分かりません")),
+    (("good morning",), ("おはよう", "おはようございます")),
+    (("good night",), ("おやすみ", "おやすみなさい")),
+    (("thank you for the meal", "thanks for the meal"), ("ごちそうさま", "ごちそうさまでした")),
+    (("house", "home"), ("家", "うち")),
+)
+ASKED_INSTEAD = (("うまい", "おいしい"),)
+LEANING = frozenset("は が を に で へ と も の から まで や か ね よ です ます でした ですね ですよ ですか この その あの".split())
 POINTS = ("は", "が", "を", "に", "で", "へ", "と", "も", "の", "から", "まで", "や", "か", "ね", "よ")
 
 
@@ -73,4 +85,7 @@ PROFILE = Profile(
     romanize=_romanize,
     romanized=_romanized,
     read=_read,
+    one_for_another=ONE_FOR_ANOTHER,
+    asked_instead=ASKED_INSTEAD,
+    leaning=LEANING,
 )

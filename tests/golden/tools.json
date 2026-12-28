@@ -642,7 +642,7 @@
   },
   {
    "name": "japanese_coach",
-   "description": "Coach mode, Alex's spoken Japanese practice, which runs by itself beside the chat. action on or off when he says coach mode on or off; after on, reply with a word or two and no question, since the first practice question follows by itself. words tells which of his words are green (learned), yellow (getting there), red (missed or just met) or new, all of them or one colour, or with word the colour of that one, given in Japanese, romaji or English. status says whether it is on, how many words have each colour, and the words due. mark records words checked outside practice: right true when he understood one (how heard) or said it correctly (how said), false when he missed it, with its reading in hiragana and its English meaning.",
+   "description": "Coach mode, Alex's spoken Japanese practice, which runs by itself beside the chat. action on or off when he says coach mode on or off; after on, reply with a word or two and no question: practice asks by itself. words tells which of his words are green (learned), yellow (nearly), red (missed or just met) or new, all or one colour, or with word the colour of that one, in Japanese, romaji or English. status says if it is on, words per colour and which are due. mark records words checked outside practice: right true when he understood one (how heard) or said it right (how said), false when he missed it, with its reading in hiragana and its English meaning. void takes back the last miss, or word's, if its question made no sense.",
    "inputSchema": {
     "type": "object",
     "properties": {
@@ -653,7 +653,8 @@
        "off",
        "status",
        "words",
-       "mark"
+       "mark",
+       "void"
       ]
      },
      "colour": {

@@ -437,7 +437,32 @@ nine in ten within 1.5 s.
 
 **Every question has a scene** (hub/parts/practice/practice_scenes.py, `teaching.scene`). He is in a shop, with a friend or in the rain, and
 the word has one clear form there. A bare word whose form hangs on what is counted or who is spoken to is never asked
-for. The scenes a word has had are kept for the session, and it gets another one the next time. Any answer right for the question as asked counts, another word for the same too, which marks nothing.
+for. The scenes a word has had are kept for the session, and it gets another one the next time.
+
+**Any word that answers the question is right** (hub/parts/practice/asking.py, #1136). It is decided in code, before and after the
+model:
+
+- The words that also fit are in what the question accepts: those the language profile names for the same English
+  (`one_for_another`), and any word he knows with just the same meaning. The try is recorded for the word he said. The word that
+  was asked for gets no miss and does not come back for it.
+- A reply to a right answer never takes it back (`asking.agreed`): a sentence that says another word was wanted, asks for it
+  again, or names the word he did not choose is taken out, whoever wrote it. The word he just said is not the next question either.
+- A word with another asked in its place (`asked_instead`, うまい for おいしい) is never a question, in either
+  direction, and never a new or due word. Its history stays, and it is right as an answer.
+- A last sound that the transcript lost (`answers.clipped`, おいし) is a right answer, and nothing is said about it.
+- A question that hints at which of two words is meant is not asked (`asking.sets_apart`).
+- What he has told Diablo about practice, facts he stated himself that are tagged `japanese` and `practice` or `coach`, goes into every prompt of the
+  tutor. A fact that was let go does not.
+
+**A small word or an ending is asked in a whole sentence.** Nobody says ですね or この alone, so the words the profile lists as
+`leaning` are only asked in a line that holds them (`asking.sentence`), and any natural line of his with the word in it is right. With no such
+line the word waits. An example in a hint has to hold what it shows, or it is left out and he gets how the answer starts.
+
+**A question can be taken back.** When he says that a question made no sense or was the coach's mistake (`answers.faults`, or the
+tutor's `void`), its tries no longer count: not in the colour, the counts, the cards or when the word is due, and it does not come back for
+it. It is the open question, or the one before when he has not tried the open one yet. In the chat the `japanese_coach` action `void` does the same, and so does
+`POST /v1/coach/void`. No try is deleted: `japanese_void` lists the ones that do not count, and the word is worked out again from the rest
+(`coach.void`).
 
 **Using a word is the best proof that he has it.** The word in a sentence of his own, inflected or negated, is kept as
 `used`: its card goes up two boxes instead of one, and it weighs double in the colour, though green still takes its

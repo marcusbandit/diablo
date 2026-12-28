@@ -65,6 +65,11 @@ CREATE TABLE IF NOT EXISTS japanese_cards (
     last_wrong REAL,
     PRIMARY KEY (lang, word, how)
 );
+CREATE TABLE IF NOT EXISTS japanese_void (
+    try INTEGER PRIMARY KEY,
+    at REAL NOT NULL,
+    why TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS coach_sessions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     started REAL NOT NULL,
@@ -132,6 +137,7 @@ def japanese_word(word, lang="ja"):
     return dict(row) if row else None
 
 
+COUNTS = " AND id NOT IN (SELECT try FROM japanese_void)"
 WORD_COLUMNS = ("word", "reading", "meaning", "box", "due", "right_count", "wrong_count", "last_right", "last_wrong", "added")
 CARD_COLUMNS = ("word", "how", "box", "due", "right_count", "wrong_count", "last_right", "last_wrong")
 
@@ -165,10 +171,25 @@ def japanese_mark(lang="ja"):
 
 
 def japanese_history(lang="ja"):
-    """{words, tries, cards}: everything kept about his words in a language, oldest first."""
+    """{words, tries, cards}: everything that counts about his words in a language, oldest first. The tries of a voided
+    question stay in the table and are not among them."""
     with db.read() as conn:
-        return {name: [dict(row) for row in conn.execute(f"SELECT * FROM japanese_{name} WHERE lang = ? ORDER BY {order}", (lang,))]
-                for name, order in (("words", "added, word"), ("tries", "at, id"), ("cards", "word, how"))}
+        return {name: [dict(row) for row in conn.execute(f"SELECT * FROM japanese_{name} WHERE lang = ?{where} ORDER BY {order}", (lang,))]
+                for name, where, order in (("words", "", "added, word"), ("tries", COUNTS, "at, id"), ("cards", "", "word, how"))}
+
+
+def japanese_voided(tries, why, words, cards, gone, now, lang="ja"):
+    """Marks tries as void and writes the words and cards as they stand without them, all of it or none. gone are the words
+    that were never asked now. No try is deleted."""
+    with db.write() as conn:
+        conn.executemany("INSERT OR IGNORE INTO japanese_void (try, at, why) VALUES (?, ?, ?)", [(one, now, why) for one in tries])
+        for word in [*gone, *(row["word"] for row in words)]:
+            conn.execute("DELETE FROM japanese_cards WHERE word = ? AND lang = ?", (word, lang))
+        conn.executemany("DELETE FROM japanese_words WHERE word = ? AND lang = ?", [(word, lang) for word in gone])
+        conn.executemany("UPDATE japanese_words SET right_count = ?, wrong_count = ?, last_right = ?, last_wrong = ? WHERE word = ? AND lang = ?",
+                          [(row["right_count"], row["wrong_count"], row["last_right"], row["last_wrong"], row["word"], lang) for row in words])
+        conn.executemany(f"INSERT INTO japanese_cards ({', '.join(CARD_COLUMNS)}, lang) VALUES ({', '.join('?' for _ in CARD_COLUMNS)}, ?)",
+                          [(*(card[column] for column in CARD_COLUMNS), lang) for card in cards])
 
 
 def japanese_settle(words, cards, moved, key, value, lang="ja"):
@@ -208,17 +229,17 @@ def japanese_try(word, reading, meaning, right, how, side, box, due, now, lang="
             f" {column}_count = {column}_count + 1, last_{column} = excluded.last_{column}",
             (word, side, box, due, now, lang),
         )
-        conn.execute("INSERT INTO japanese_tries (word, at, right, how, lang) VALUES (?, ?, ?, ?, ?)",
-                      (word, now, 1 if right else 0, how, lang))
+        tried = conn.execute("INSERT INTO japanese_tries (word, at, right, how, lang) VALUES (?, ?, ?, ?, ?)",
+                             (word, now, 1 if right else 0, how, lang)).lastrowid
         row = conn.execute(
             "SELECT c.*, w.reading, w.meaning, w.added FROM japanese_cards c JOIN japanese_words w ON w.word = c.word AND w.lang = c.lang"
             " WHERE c.word = ? AND c.how = ? AND c.lang = ?", (word, side, lang)).fetchone()
-    return dict(row)
+    return dict(row, tried=tried)
 
 
 def japanese_recent(limit, lang="ja"):
     with db.read() as conn:
-        rows = conn.execute("SELECT * FROM japanese_tries WHERE lang = ? ORDER BY id DESC LIMIT ?", (lang, limit)).fetchall()
+        rows = conn.execute(f"SELECT * FROM japanese_tries WHERE lang = ?{COUNTS} ORDER BY id DESC LIMIT ?", (lang, limit)).fetchall()
     return [dict(row) for row in rows]
 
 

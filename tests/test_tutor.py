@@ -513,7 +513,7 @@ class EvalCase(Case):
                                      or entry["title"] in OTHER_WORDS)
 
 
-OTHER_WORDS = ("another word for it",)
+OTHER_WORDS = ("the other word, heard badly", "another word for it")
 
 
 class ServerTutorCase(ServerCase):

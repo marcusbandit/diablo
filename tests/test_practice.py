@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from hub import answers, db, devices, duty, events, server, settings
 from hub.parts.desktop import proactive
-from hub.parts.practice import coach, green, practice, practice_aids, practice_lines, practice_scenes, practice_words, teaching, tutor
+from hub.parts.practice import asking, coach, green, practice, practice_aids, practice_lines, practice_scenes, practice_words, teaching, tutor
 from hub.parts.practice import said as practicesaid
 from hub.parts.practice import pitch
 from hub.parts.practice import store as practicestore
@@ -179,7 +179,7 @@ class SessionCase(Base):
                     self.assertEqual(tutor.usable(scene, tutor.ASK_WORDS), scene)
                     self.assertEqual(bool(answers.SCRIPT.search(scene)), kind == answers.MEAN)
         for line in (*practice_aids.AIDS, *practice_words.BY_LINE):
-            self.assertIn(line, practice_scenes.SCENES)
+            self.assertEqual(line in practice_scenes.SCENES, asking.asked_for(line) and asking.alone(line), line)
 
     def test_a_word_with_no_scene_is_asked_in_its_sentence(self):
         practicestore.coach_aids_add({"肉": {"sentence": "肉を食べます", "meaning": "I eat meat", "tip": "肉 sounds like a neat coo."}}, NOW)

@@ -53,6 +53,20 @@ def coach_word_add(body: PracticeWordIn):
     return {"ok": True, "colour": colour}
 
 
+class PracticeVoidIn(BaseModel):
+    word: str = ""
+    tries: list[int] = []
+
+
+@router.post("/v1/coach/void")
+def coach_void(body: PracticeVoidIn):
+    """Takes back the answers to a question that made no sense, so they count for nothing: the tries named, else the last miss."""
+    done = coach.void(body.tries, body.word)
+    if not done:
+        raise HTTPException(status_code=404, detail="no such answer")
+    return {"ok": True, "words": done}
+
+
 class PracticeSettingsIn(BaseModel):
     language: Optional[str] = None
     level: Optional[int] = None
