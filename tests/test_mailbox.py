@@ -873,6 +873,7 @@ class TestAcknowledged(MailCase):
         for subject in ("[o/r] Run failed: CI - main (abc123)", "[o/r] PR run failed: CI - fix/x (abc123)", "Re: [o/r] Run cancelled: CI"):
             self.assertTrue(mailwords.failed_run_mail(github, subject), subject)
         for sender, subject in ((github, "[o/r] Run failed: help me (Issue #7)"), (github, "[o/r] The build failed for me (Issue #8)"),
+                                (github, "[o/r] Run failed on arm (Discussion #12)"),
                                 ("anna@example.com", "[o/r] Run failed: CI")):
             self.assertFalse(mailwords.failed_run_mail(sender, subject), subject)
 

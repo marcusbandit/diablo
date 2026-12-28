@@ -15,7 +15,7 @@ MACHINE_RE = re.compile(r"^(no[-_.]?reply.*|do[-_.]?not[-_.]?reply.*|notificatio
                         r"|news(letter)?|updates?|marketing|offers?|promo|hello|info|support|alerts?|robots?|invoice"
                         r"|receipts?|billing|team|accounts?|security[-_.]?(notice|noreply)|.*[-_.]noreply)([-+_.].*)?$")
 GITHUB = "notifications@github.com"
-RUN_SUBJECT_RE = re.compile(r"^(?:re:\s*)?\[[^\]]+\]\s+(?:PR\s+)?run\s+(?:failed|cancell?ed|timed out)\b(?!.*\(Issue #\d+\))", re.I)
+RUN_SUBJECT_RE = re.compile(r"^(?:re:\s*)?\[[^\]]+\]\s+(?:PR\s+)?run\s+(?:failed|cancell?ed|timed out)\b(?!.*\((?:Issue|Discussion) #\d+\))", re.I)
 PR_SUBJECT_RE = re.compile(r"\(PR #\d+\)|\bpull request\b|\bmerge request\b", re.I)
 
 

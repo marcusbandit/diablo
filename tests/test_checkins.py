@@ -532,6 +532,18 @@ class GitHubLoopCase(LoopBase):
         self.ticks([T0 + 60, T0 + 200])
         self.assertEqual([line for _, line, _ in self.said], [issue["line"]])
 
+    def test_a_line_the_ears_refuse_does_not_take_the_next_one_with_it(self):
+        settings.set_setting("checkins.github", "on")
+        settings.set_setting("checkins.github_builds", "on")
+        settings.set_setting("checkins.meal", "off")
+        build = {"key": "ci:1", "line": "CI failed on main in kettle.", "at": T0 - 60}
+        issue = {"key": "issue:x", "line": "alex-example opened an issue on hub, New crash.", "at": T0 - 60}
+        self.state.write_text(json.dumps({"github": {"queue": [build, issue], "seen": [], "seeded": True, "polled_at": T0}}))
+        with mock.patch.object(checkins, "say", return_value={"ok": False, "why": "no voice"}) as say:
+            self.ticks([T0, T0 + 60])
+        self.assertEqual(say.call_count, 1)
+        self.assertEqual(json.loads(self.state.read_text())["github"]["queue"], [issue])
+
     def test_the_switches_show_and_change_apart(self):
         self.assertFalse(checkins.view()["github_builds"])
         self.assertTrue(checkins.change({"github_builds": True})["github_builds"])

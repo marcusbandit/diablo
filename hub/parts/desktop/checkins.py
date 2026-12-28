@@ -104,6 +104,7 @@ REPOS_MAX = 8
 FAILED = ("failure", "timed_out", "startup_failure")
 GITHUB_API = "https://api.github.com"
 GITHUB_TIMEOUT_S = 15
+GITHUB_SWITCHES = ("github", "github_builds")
 GITHUB_KINDS = ("github.build", "github.review", "github.issue")
 RETRY_S = 120
 
@@ -1265,7 +1266,7 @@ class Loop:
     def speak(self, kind, item, now):
         if kind in waiting.SWITCHES:
             return self.speak_waiting(kind, item, now)
-        if kind in ("github", "github_builds"):
+        if kind in GITHUB_SWITCHES:
             return self.speak_github(kind, item, now)
         if kind == "creatine":
             return self.speak_creatine(item, now)
@@ -1333,7 +1334,7 @@ class Loop:
             state["github"]["queue"] = [i for i in state["github"]["queue"] if i.get("key") != item["key"]]
 
         if not said.get("ok"):
-            self.failed[kind] = now
+            self.failed.update(dict.fromkeys(GITHUB_SWITCHES, now))
             logger.info("check-in %s not said: %s", kind, said.get("why"))
             if drop:
                 update(dropped, self.path)
