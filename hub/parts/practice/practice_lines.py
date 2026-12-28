@@ -102,6 +102,10 @@ WHAT_IS_WRONG = {
     personas.DIABLO: ("My mistake. What did I get wrong?", "I stand corrected. Where did I go wrong?", "My apologies. What did I miss?"),
     personas.MILIM: ("Oops. What did I get wrong?", "Good catch. What did I mix up?", "My bad. What did I miss?"),
 }
+VOIDED = {
+    personas.DIABLO: ("My mistake. That one does not count.", "A poor question, and mine. It is struck out.", "You are right, sir. That question is void."),
+    personas.MILIM: ("My mistake. That one doesn't count.", "Yeah, bad question. It's gone.", "You're right, that was on me. It doesn't count."),
+}
 WAIT = ("Take your time.", "No rush.", "Whenever you're ready.")
 RESUME = ("Back to it.", "Where were we.", "Right, onwards.")
 MISHEARD = ("I didn't catch that.", "Sorry, I missed that.", "That didn't come through.")

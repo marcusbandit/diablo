@@ -51,6 +51,7 @@ COUNTED = ("ひとつ", "ふたつ", "みっつ", "よっつ", "いつつ", "む
 NUMBERS = {"一": "いち", "二": "に", "三": "さん", "四": "よん", "五": "ご", "六": "ろく", "七": "なな", "八": "はち", "九": "きゅう"}
 CLOSE_SOUND = 0.6
 CLOSE_MORAE = 3
+CLIP_MORAE = 3
 FAR_SOUND = 0.45
 LONG_SOUND = 8
 LONG_RIGHT = 0.9
@@ -209,6 +210,13 @@ _OBJECTS = re.compile(
     r"that is not (?:right|true|correct|it|what i (?:said|meant|asked|mean))|i (?:did not|never) (?:say|said|mean|meant) that|you (?:misheard|misunderstood)(?: me)?|"
     r"you are not (?:listening|hearing me)|you did not (?:listen|hear me|understand)(?: me)?)"
     r"(?: (?:no|listen|listen to me|at all|again|please|there|to me|look|man|milim|diablo|i said))*$")
+_ASKED = r"(?:question|sentence|scene|example|one)"
+_FAULTS = re.compile(
+    rf"\b(?:that|this|the|your|it|which)(?: last| whole)?(?: {_ASKED})?(?: just| really| also)? (?:(?:made|makes|making) (?:absolutely |literally )?(?:no|zero)|(?:did|does) not (?:even |really )?make (?:any |much )?)(?: \w+)? ?sense\b(?! to me)|"
+    rf"\b(?:that|this|it|the {_ASKED}) (?:is|was) (?:all )?(?:your|the coach s|the coach's|the question's) (?:own )?(?:mistake|fault|error)\b|"
+    r"\b(?:that|this) (?:is|was) (?:such )?an? (?:\w+ )?(?:bad|broken|unfair|nonsense|nonsensical|terrible) question\b|"
+    rf"\b(?:void|scrap|strike|throw out|discount|do not count|take back) (?:that|this|the)(?: last)? (?:{_ASKED}|miss)\b|"
+    rf"\bthat(?: {_ASKED})? (?:should|does|must) not count\b")
 _EXPLAINED = r"(?:the )?(?:grammar|particles?)"
 _EXPLAINING = r"(?:explain\w*|tell\w*|teach\w*|go(?:ing)? (?:into|over)|talk\w*|break\w*)"
 _GRAMMAR_OFF = re.compile(
@@ -477,6 +485,11 @@ def objects(text):
     return bool(_OBJECTS.match(plain(text, fold=False)))
 
 
+def faults(text):
+    """Whether he says the question made no sense or was a mistake, so that it is not to count."""
+    return bool(_FAULTS.search(plain(text, fold=False)))
+
+
 def grammar_wish(text):
     """True when he asks to have the grammar explained from now on, False when he has had enough of it, else None."""
     words = plain(text, fold=False)
@@ -603,6 +616,8 @@ def said_right(text, accepted):
     answer said twice, or with a filler around it, is still the answer."""
     words = [word for word in _TOKEN.findall(str(text or "").lower()) if not _HUMMED.match(word)]
     heard = sound(" ".join(words))
+    if clipped(text, accepted):
+        return RIGHT
     best = 0.0
     for wanted in filter(None, {sound(answer) for answer in accepted or ()}):
         once = re.sub("(?:des|desne|desu|ne|yo)$", "", heard) or heard
@@ -618,6 +633,20 @@ def said_right(text, accepted):
         if _close_enough(heard, wanted) or _close_enough(once, wanted):
             best = max(best, ratio)
     return CLOSE if best >= CLOSE_SOUND else ""
+
+
+def clipped(text, accepted):
+    """The answer whose last sound the transcript lost, さむ for さむい, or "". What is left has to be long enough to know it by
+    and no word of practice itself, so いく is never いくら."""
+    words = [word for word in _TOKEN.findall(str(text or "").lower()) if not _HUMMED.match(word)]
+    heard = sound(" ".join(words))
+    for answer in accepted or ():
+        wanted = _morae(sound(answer))
+        left = "".join(wanted[:-1])
+        enough = len(wanted) > CLIP_MORAE or len(wanted) == CLIP_MORAE and wanted[-1] == "i"
+        if heard and enough and heard == left and heard not in _words_by_sound():
+            return answer
+    return ""
 
 
 def slipped(text, item):
@@ -649,6 +678,8 @@ def near(text, accepted):
 def settled(text, item):
     """The verdict when his words so far already answer the open question, else None."""
     found = judge(text, item)[0] if str(text or "").strip() else None
+    if item.get("kind") in SPEAKING and clipped(text, item.get("accept")):
+        return None
     if found not in SETTLED or may_guess(text, item, found) or aside(found, text, item) or found == RIGHT and slipped(text, item):
         return None
     return found

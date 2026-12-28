@@ -31,6 +31,7 @@ import time
 import httpx
 
 from ... import answers, furigana, personas, romaji, settings, threads, usage
+from . import asking
 
 logger = logging.getLogger("diablo.hub.tutor")
 
@@ -57,7 +58,8 @@ MANNER = {
 ASKING = """- Build it on a small scene or an exchange: a shop, a friend, the weather, his own day, or a short line you say to him in Japanese that he answers or explains. Vary the form. Do not fall back on "how do you say" or "what does it mean" line after line.
 - It says itself what he is to give you, so he never has to guess which language you want. When he is to understand a word, ask what it means, what it is in English, or what somebody is telling or asking with it. Never ask something about the scene that the Japanese word itself would answer, such as how the road runs when the word is まっすぐ. When he is to say a word, the question has the word Japanese in it.
 - It can be answered alone, without knowing what you have in mind. When he is to say a word, the scene makes clear which word and which form is wanted, and the question says the English of it. What he is to count must be counted with exactly the word given: 二つ is for orders and small things, not for cups, people, sheets or animals. Never ask which word follows another, or for a counter. Never put the Japanese answer, or a part of it, in the question.
-- When he is to understand a word, the Japanese is in the question, written exactly as given, and its English is nowhere in it.
+- When he is to understand a word, the Japanese is in the question, written exactly as given, and its English is nowhere in it: a scene for 猫 never has a cat in it.
+- When he is to say a word and another Japanese word fits that English too, both are right: never ask for the casual, polite, softer or other one of them, and never hint which you have in mind. Never ask for an ending, a particle or a piece of a line by itself.
 - Besides the word itself, only use Japanese he has met."""
 
 GRAMMAR = """Grammar: he wants the small words in Japanese sentences explained until he has them. You are told which ones stand in the line you were just talking about and how well he has each. Explain one in a plain clause when you are told to, such as を marks what the buying is done to, inside your reply and not as a lesson. Never in a way that answers a question still open. What he has is left alone."""
@@ -76,14 +78,17 @@ Reply with one JSON object and nothing else:
  "corrected": true | false,
  "explained": [the small words, such as を, that your reply explains],
  "understood": [the small words he explained rightly or used rightly in a line of his own],
+ "void": true | false,
  "next": true | false,
  "say": your reply to what he said,
  "ask": the question that follows it}}
 
 answer:
-- right: he did what the question asked, in any way that is right for it: another word for the same, a whole sentence, an inflected or negated form, or a reading that sounds like the answer with nothing else it could well be. A sentence that uses the word is a better answer than the bare word. It is right even when it says something else than the scene does, that it is not big or was cold yesterday: he may disagree, or joke, and you take up what he says. When the question leaves open what is counted or who is spoken to, every form that fits it is right. An answer with a question of his own behind it is still right.
+- right: he did what the question asked, in any way that is right for it: another word for the same, a whole sentence, an inflected or negated form, or a reading that sounds like the answer with nothing else it could well be. A sentence that uses the word is a better answer than the bare word. It is right even when it says something else than the scene does, that it is not big or was cold yesterday: he may disagree, or joke, and you take up what he says. When the question leaves open what is counted or who is spoken to, every form that fits it is right. An answer with a question of his own behind it is still right. When two words both answer the question, either is right, full stop: never say which one you meant, asked for or wanted, never compare the two, and never steer him from one to the other.
+- Your reply to a right answer takes it as right. It has no "but" in it, does not ask him to say it again or after you, and names no other word he could have used. A slip in a sentence of his gets the natural way to say it, as a plain sentence of its own.
+- A last sound that is missing in what the recognisers wrote, おいし for おいしい, was cut off by them. He said the whole word, so it is right, and you say nothing of it.
 - wrong: clearly heard, and it is another word or another meaning. A real word that differs from the answer in its sound is wrong, however near its meaning is to the opposite.
-- Never make his line right by changing what he said. When the readings agree on another word, or on the answer with a sound missing or changed, he did not say the answer: tell him what he said and give him the right word or sound, kindly, corrected true. A reading you would have to change to make it fit is no sign he said it.
+- Never make his line right by changing what he said. When the readings agree on another word, or on the answer with a sound changed or one missing from its middle, he did not say the answer: tell him what he said and give him the right word or sound, kindly, corrected true. A reading you would have to change to make it fit is no sign he said it.
 - Only what he said himself is right. When you have to give him the word or its right sound, because he said another word, a wrong sound of it such as nemu for のむ, or a heap of words it was not among, his answer is wrong, however kindly you put it. corrected is true whenever your reply does that.
 - A long answer that takes the line apart, says what its words do and asks something too, is an answer like any other: judge what he says the line means, and answer what he asks.
 - unclear: nothing that makes sense here, or only a little like the answer. Never call that wrong.
@@ -91,11 +96,13 @@ answer:
 - stop: he wants practice to end.
 - other: an order or a question for his assistant that has nothing to do with Japanese or this talk, such as the lights or his mail.
 
+void is true only when he says of the question you put to him that it made no sense, was a bad or unfair one, or should not count. Then own it in a few words, answer none, next true. It is false when he objects without saying to what, says you are wrong or have mixed something up, wants more context, or is annoyed, not heard or finds it hard.
+
 used holds every Japanese word he used rightly, the asked word too, also inside a sentence, inflected, negated, or said as part of a joke. missed holds a word only when he said he does not know it or gave a clear wrong answer for it; never after "unclear".
 
 next: true moves on to the next word, false stays with the open one. Never rush: he needs a moment to breathe before each new question.
 - Right: true.
-- Wrong: say plainly that what he said is another word, and what it means when you are sure, then give a small clue toward the right one that does not give it away, such as the situation it is used in or how it begins, false, so he can try again. Never tell him the word and never move on, until you are told this is the last go: then tell him the word with one thing to remember it by, then true.
+- Wrong: say plainly that what he said is another word, and what it means when you are sure, then give a small clue toward the right one that does not give it away, such as the situation it is used in or how it begins, false, so he can try again. An example you give in a clue holds the very thing it is to show, or you leave it out. Never tell him the word and never move on, until you are told this is the last go: then tell him the word with one thing to remember it by, then true.
 - He asks for a hint, or says he does not know: give him something to guess from, then false. A hint is not an answer; he still tries. Only when he has already had a hint and still cannot get it, or says "just tell me" after trying, tell him the word and true.
 - He complains a hint was bad or unclear: own it, give a better hint with a real clue, then false. A complaint about the hint is not a request to skip the word.
 - He says he understands part of it, or knows one piece but not another: stay with him, work through the part he is missing, then false. Only move on when the whole thing is clear.
@@ -118,7 +125,7 @@ AHEAD = f"""You are teaching him Japanese out loud, as a good private tutor does
 
 Reply with one JSON object and nothing else: {{"say": ..., "ask": ..., "explained": [the small words say explains]}}
 
-say: how you take the right answer, in two to seven words, and not the same as your last lines. Often it is best to answer in kind, as the person in the scene would, or with the meaning in a few words. When you are told to explain a small word, that goes after it, in one short clause. Leave the question out of it.
+say: how you take the right answer, in two to seven words, and not the same as your last lines. It takes the answer as right: no "but", no word he could have used instead, nothing to say again. Often it is best to answer in kind, as the person in the scene would, or with the meaning in a few words. When you are told to explain a small word, that goes after it, in one short clause. Leave the question out of it.
 
 ask: one question, at most 25 words, about the next word you are given, as told there. It follows from what you were just talking about when it can.
 {ASKING}
@@ -151,6 +158,8 @@ def about(item):
         task += f" Also right: {'; '.join(more)}."
     if item.get("target") and item["target"] != item["line"]:
         task += f" The word it is for is {item['target']}."
+    if item.get("whole") and item["kind"] == answers.SAY:
+        task += f" Nobody says {item['target']} alone, so any natural line of his that has it is right, whatever else it says."
     return task
 
 
@@ -158,11 +167,16 @@ def _listed(words):
     return ", ".join(f"{row['word']} ({row['meaning']})" if row.get("meaning") else row["word"] for row in words)
 
 
-def prompt(item, question, heard, following=None, lines=(), standing="", learning=(), known=(), aid=None, close="", scene="", used=(), used_next=(), small=""):
+def _wished(wishes):
+    return ["What he has told you about practice. It goes above everything else here:\n" + "\n".join(f"- {threads.clip(one, 300)}" for one in wishes)] if wishes else []
+
+
+def prompt(item, question, heard, following=None, lines=(), standing="", learning=(), known=(), aid=None, close="", scene="", used=(), used_next=(), small="", wishes=()):
     """What the model is told about his line. lines are the [(who, text)] before it, oldest first, close the
     word a reading sounds like, and scene a question for the open word that is known to work. used and used_next are the
-    questions put for the open and the next word before, and small is grammar.brief() of the line."""
-    parts = []
+    questions put for the open and the next word before, and small is grammar.brief() of the line. wishes is what he has told
+    the assistant about practice."""
+    parts = _wished(wishes)
     if lines:
         parts.append("The lines before:\n" + "\n".join(f"{who}: {threads.clip(text, 300)}" for who, text in lines))
     parts.append(f"The open question, as you put it: {question}\nIn it {about(item)}")
@@ -194,8 +208,9 @@ def _used(which, questions):
     return [f"Scenes you have used for {which}, so take another: " + " | ".join(threads.clip(one, 200) for one in questions)] if questions else []
 
 
-def ahead_prompt(item, question, following, lines=(), known=(), used_next=(), small=""):
-    parts = ["The lines before:\n" + "\n".join(f"{who}: {threads.clip(text, 300)}" for who, text in lines)] if lines else []
+def ahead_prompt(item, question, following, lines=(), known=(), used_next=(), small="", wishes=()):
+    parts = _wished(wishes)
+    parts += ["The lines before:\n" + "\n".join(f"{who}: {threads.clip(text, 300)}" for who, text in lines)] if lines else []
     parts.append(f"The open question, as you put it: {question}\nIn it {about(item)}")
     if small:
         parts.append(f"Small words in it: {small}")
@@ -246,11 +261,12 @@ def holds(text, item):
 
 def opens(question, item):
     """Whether a question of the model can be asked for item: it holds what he is to understand or repeat, says that it is
-    after its meaning, and never holds what he is to find himself."""
-    if not question:
+    after its meaning, and never holds what he is to find himself. A question that hints at which of two right words is meant is
+    never asked, and one for a small word is always the hub's own, a whole sentence."""
+    if not question or asking.names_unasked(question):
         return False
     if item["kind"] == answers.SAY:
-        return not holds(question, item)
+        return not (item.get("whole") or holds(question, item) or asking.sets_apart(question, item))
     if item["line"] not in question:
         return False
     if item["kind"] != answers.MEAN:
@@ -285,7 +301,7 @@ def read(raw):
     if answer not in ANSWERS:
         raise ValueError(f"answer is {answer[:30]!r}")
     out = {"heard": " ".join(str(found.get("heard") or "").split())[:300], "answer": answer, "used": _words(found.get("used")),
-           "missed": _words(found.get("missed")), "corrected": _yes(found.get("corrected")),
+           "missed": _words(found.get("missed")), "corrected": _yes(found.get("corrected")), "void": _yes(found.get("void")),
            "explained": _words(found.get("explained")), "understood": _words(found.get("understood")), "next": _yes(found.get("next")),
            "say": usable(found.get("say"), SAY_WORDS), "ask": usable(found.get("ask"), ASK_WORDS)}
     if not (out["say"] or out["ask"]) and answer not in (STOP, OTHER):

@@ -749,6 +749,8 @@ The coach mode session (docs/voice.md). Nothing of it is in the messages.
   the line was sent. It is only logged. `heard`, optional, is every way
   speech to text wrote the line down; a clip sent to `/v1/stt` is known by its text. `other` true means the
   line is not practice and belongs in the chat.
+- `POST /v1/coach/void` `{word, tries}` takes back answers to a question that made no sense: `tries` are their ids, or `word` alone for
+  the last miss of it. `{ok, words: [{word, colour, voided}]}`, 404 when there is no such answer that still counts.
 - `POST /v1/coach/silence` `{item, spoke}`: the ears heard nothing, or with `spoke` talk that no words came out of. `POST /v1/coach/peek` `{item, text, heard}`: what they
   have so far of an answer, so the reply can start.
 - `GET /v1/coach/ahead?item=`: `{ahead}`, what is said when that question is simply answered right, once the tutor has

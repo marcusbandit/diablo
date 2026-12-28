@@ -36,7 +36,7 @@ import time
 from ... import db, furigana, owner, romaji, settings
 from . import language as languages
 from . import japanese
-from . import green, practice_words
+from . import asking, green, practice_words
 from . import store
 
 logger = logging.getLogger("diablo.hub.coach")
@@ -310,8 +310,48 @@ def mark(word, right, reading="", meaning="", how=HEARD, now=None):
         return store.japanese_try(kept, reading, meaning, right, how, side, box, due, now, code)
 
 
+def void(tries=(), word="", now=None):
+    """Takes the tries of a question that made no sense out of everything that counts: the colour, the counts and when the word
+    comes back are as if it had not been asked. The tries stay in the table, marked void. tries are their ids; with none, it is
+    the last miss, of word when one is named. Answers the words it was about, [{word, colour, voided}]."""
+    now = time.time() if now is None else now
+    settle()
+    code = language()
+    with _lock:
+        rows = store.japanese_history(code)
+        word = spelling(str(word).strip()) if str(word or "").strip() else ""
+        mine = [one for one in rows["tries"] if not word or one["word"] == word]
+        wanted = {int(one) for one in tries}
+        chosen = [one for one in mine if one["id"] in wanted] if wanted else [one for one in mine if not one["right"]][-1:]
+        if not chosen:
+            return []
+        gone, names = {one["id"] for one in chosen}, list(dict.fromkeys(one["word"] for one in chosen))
+        shipped = {part["word"] for item in bank() for part in item["words"]}
+        words_, cards_, unmet = [], [], []
+        for name in names:
+            row = next(row for row in rows["words"] if row["word"] == name)
+            left = [one for one in rows["tries"] if one["word"] == name and one["id"] not in gone]
+            lost = [one for one in chosen if one["word"] == name]
+            held = {card["how"]: card for card in rows["cards"] if card["word"] == name}
+            if not left and name in shipped:
+                unmet.append(name)
+                continue
+            for key, right in (("right", True), ("wrong", False)):
+                row[f"{key}_count"] = max(0, row[f"{key}_count"] - sum(bool(one["right"]) == right for one in lost))
+                row[f"last_{key}"] = max((one["at"] for one in left if bool(one["right"]) == right), default=None)
+            words_.append(row)
+            missed = held[SAID]["wrong_count"] - sum(_side(one["how"]) == SAID and not one["right"] for one in lost) if SAID in held else 0
+            again = {card["how"]: card for card in from_tries(dict(row, due=now, box=0), left, max(0, missed))}
+            touched = {_side(one["how"]) for one in lost}
+            cards_ += [card for how, card in held.items() if how not in touched]
+            cards_ += [card for how, card in again.items() if how in touched or not left]
+        store.japanese_voided(sorted(gone), "", words_, cards_, unmet, now, code)
+        colours = {row["word"]: row["colour"] for row in words()}
+        return [{"word": name, "colour": colours.get(name, green.NEW), "voided": sorted(one["id"] for one in chosen if one["word"] == name)} for name in names]
+
+
 def due_cards(now, how=HEARD, held=None):
-    return [card for card in (held or cards())[how].values() if card["due"] <= now]
+    return [card for card in (held or cards())[how].values() if card["due"] <= now and asking.asked_for(card["word"])]
 
 
 def reach(held=None):
@@ -339,7 +379,7 @@ def bank():
             names, readings = {word["word"] for word in known}, green.by_reading(known)
             for item in written:
                 item["words"] = [word if word["word"] in names else dict(word, word=green.home(word, readings)) for word in item["words"]]
-            _lines.update(at=at, items=written)
+            _lines.update(at=at, items=[item for item in written if asking.asks(item)])
         return list(practice_words.BANK) + _lines["items"]
 
 
@@ -370,6 +410,9 @@ def working(held, pool=(), done=(), now=0.0, size=WORKING):
     order = sorted(reds, key=lambda word: (not reds[word][0], -reds[word][1]))
     fresh = [new_target(item, held) for item in new_items(held, limit=size * 3)]
     met = {word for side in held.values() for word in side}
+    pool = [word for word in pool if asking.asked_for(word)]
+    reds = {word: one for word, one in reds.items() if asking.asked_for(word)}
+    order = [word for word in order if word in reds]
     fresh = [*(word for word in pool if word not in met), *fresh]
     order = [*(word for word in pool if word in reds), *(word for word in order if reds[word][0]),
              *(fresh if len(reds) < MANY_LEARNING else []), *order, *fresh]
@@ -609,21 +652,25 @@ def tool(arguments, get=settings.get, put=settings.set_setting, now=None):
             done.append(f"{row['word']} right, back in {days} day{'' if days == 1 else 's'}"
                         if truthy(item.get("right")) else f"{row['word']} missed, back tomorrow")
         return "; ".join(done)
+    if action == "void":
+        done = void(word=arguments.get("word") or "", now=now)
+        return "; ".join(f"{one['word']} no longer carries {len(one['voided'])} answer{'' if len(one['voided']) == 1 else 's'} and is {one['colour']}"
+                         for one in done) or "there is no such answer to take back"
     if action == "words":
         return tell_words(arguments.get("word"), str(arguments.get("colour") or "").strip().lower(), get)
     if action == "status":
         return status(get, now)
-    return "action is on, off, status, words or mark"
+    return "action is on, off, status, words, mark or void"
 
 
 TOOLS = owner.fill_all([
     {
         "name": "japanese_coach",
-        "description": "Coach mode, {owner}'s spoken Japanese practice, which runs by itself beside the chat. action on or off when he says coach mode on or off; after on, reply with a word or two and no question, since the first practice question follows by itself. words tells which of his words are green (learned), yellow (getting there), red (missed or just met) or new, all of them or one colour, or with word the colour of that one, given in Japanese, romaji or English. status says whether it is on, how many words have each colour, and the words due. mark records words checked outside practice: right true when he understood one (how heard) or said it correctly (how said), false when he missed it, with its reading in hiragana and its English meaning.",
+        "description": "Coach mode, {owner}'s spoken Japanese practice, which runs by itself beside the chat. action on or off when he says coach mode on or off; after on, reply with a word or two and no question: practice asks by itself. words tells which of his words are green (learned), yellow (nearly), red (missed or just met) or new, all or one colour, or with word the colour of that one, in Japanese, romaji or English. status says if it is on, words per colour and which are due. mark records words checked outside practice: right true when he understood one (how heard) or said it right (how said), false when he missed it, with its reading in hiragana and its English meaning. void takes back the last miss, or word's, if its question made no sense.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["on", "off", "status", "words", "mark"]},
+                "action": {"type": "string", "enum": ["on", "off", "status", "words", "mark", "void"]},
                 "colour": {"type": "string", "enum": ["green", "yellow", "red", "new"]},
                 "word": {"type": "string"},
                 "marks": {

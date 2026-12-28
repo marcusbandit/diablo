@@ -208,6 +208,7 @@ POST /v1/coach/silence coach_silence require_token
 POST /v1/coach/start coach_start require_token
 POST /v1/coach/stop coach_stop require_token
 POST /v1/coach/voice coach_voice require_token
+POST /v1/coach/void coach_void require_token
 POST /v1/coach/words/add coach_word_add require_token
 POST /v1/connections add require_token
 POST /v1/connections/mcp mcp open
