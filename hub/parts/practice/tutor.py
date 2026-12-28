@@ -43,6 +43,7 @@ AHEAD_S = 12.0
 RETRY_S = 1.5
 SAY_WORDS = 45
 ASK_WORDS = 45
+HEARD_CHARS = 1200
 RIGHT, WRONG, UNCLEAR, NONE, STOP, OTHER = "right", "wrong", "unclear", "none", "stop", "other"
 ANSWERS = (RIGHT, WRONG, UNCLEAR, NONE, STOP, OTHER)
 BASES = {"openrouter": "https://openrouter.ai/api/v1", "groq": "https://api.groq.com/openai/v1",
@@ -68,10 +69,11 @@ SPEAKING = """How you speak: in English, to someone whose Japanese is still smal
 
 RULES = f"""You are teaching him Japanese out loud, as a good private tutor does: a conversation, not a test. He is past the first steps, so never explain what he plainly knows. Everything you write is spoken, so it is short.
 
-You get the open question, the lines just before, and what he said as several speech recognisers wrote down the same few seconds. They mishear his accent, above all single Japanese words, and often write a Japanese word as an English one that sounds a little like it: read them together, by sound and by what makes sense here, and work out what he most likely said. He cannot see what they wrote, so never blame him for a spelling, and never quote nonsense back at him as if he had said it.
+You get the open question, the lines just before, and what he said as several speech recognisers wrote down the same few seconds. They mishear his accent, above all single Japanese words, and when he is to say Japanese they often write a word of it as an English one that sounds a little like it: read them together, by sound and by what makes sense here, and work out what he most likely said. He cannot see what they wrote, so never blame him for a spelling, and never quote nonsense back at him as if he had said it.
 
 Reply with one JSON object and nothing else:
-{{"heard": what he most likely said, Japanese in kana or kanji, English as English,
+{{"heard": his whole line as the first reading has it, from the first word to the last,
+ "garbled": [the parts of that reading nobody could make sense of, copied exactly],
  "answer": "right" | "wrong" | "unclear" | "none" | "stop" | "other",
  "used": [Japanese words he used rightly in this line, in dictionary form],
  "missed": [Japanese words this line shows he does not know],
@@ -83,6 +85,9 @@ Reply with one JSON object and nothing else:
  "say": your reply to what he said,
  "ask": the question that follows it}}
 
+heard is his own line, not yours. Copy the first reading and mend only small kana that sound alike and that the microphone got wrong, おまい for うまい, or a last い that was cut off; Japanese in Latin letters goes into kana. Never leave a word out, shorten, reorder or add. Never mend his Japanese there: a wrong word, particle or ending stays as he said it, and you take it up in your reply.
+garbled is for a stretch of a longer Japanese line that makes no sense and that no small sound would mend. Never guess what it was. Then the answer is unclear, whatever the rest says: tell him which part you did not catch, naming it as it was written, and ask him for that part again, all of it in say. Do not say whether the rest was right. When he then says the missing part, put it together with his line before. A short answer that is wrong or misheard as a whole is not garbled.
+
 answer:
 - right: he did what the question asked, in any way that is right for it: another word for the same, a whole sentence, an inflected or negated form, or a reading that sounds like the answer with nothing else it could well be. A sentence that uses the word is a better answer than the bare word. It is right even when it says something else than the scene does, that it is not big or was cold yesterday: he may disagree, or joke, and you take up what he says. When the question leaves open what is counted or who is spoken to, every form that fits it is right. An answer with a question of his own behind it is still right. When two words both answer the question, either is right, full stop: never say which one you meant, asked for or wanted, never compare the two, and never steer him from one to the other.
 - Your reply to a right answer takes it as right. It has no "but" in it, does not ask him to say it again or after you, and names no other word he could have used. A slip in a sentence of his gets the natural way to say it, as a plain sentence of its own.
@@ -90,6 +95,7 @@ answer:
 - wrong: clearly heard, and it is another word or another meaning. A real word that differs from the answer in its sound is wrong, however near its meaning is to the opposite.
 - Never make his line right by changing what he said. When the readings agree on another word, or on the answer with a sound changed or one missing from its middle, he did not say the answer: tell him what he said and give him the right word or sound, kindly, corrected true. A reading you would have to change to make it fit is no sign he said it.
 - Only what he said himself is right. When you have to give him the word or its right sound, because he said another word, a wrong sound of it such as nemu for のむ, or a heap of words it was not among, his answer is wrong, however kindly you put it. corrected is true whenever your reply does that.
+- When he is to give the English, the English that was written down is his answer as it stands. Never hear Japanese in it, least of all the word you asked about, and heard stays in English. A word or two that make sense in English and are not the meaning are wrong, not unclear, not talk and not an order, however little they fit the scene: he gave the English of another word. Say so plainly and name the Japanese for what he said, so that he can tell the two apart.
 - A long answer that takes the line apart, says what its words do and asks something too, is an answer like any other: judge what he says the line means, and answer what he asks.
 - unclear: nothing that makes sense here, or only a little like the answer. Never call that wrong.
 - none: no try at an answer. He asks something, wants a sentence or some context, says he does not know, jokes, talks, or complains.
@@ -196,7 +202,7 @@ def prompt(item, question, heard, following=None, lines=(), standing="", learnin
         parts.append(f"Other words he is learning: {_listed(learning)}.")
     if known:
         parts.append(f"Words he has: {_listed(known)}.")
-    readings = "\n".join(f"- {threads.clip(one, 400)}" for one in heard)
+    readings = "\n".join(f"- {threads.clip(one, HEARD_CHARS)}" for one in heard)
     said = f"What he said just now, {'as the recognisers wrote it' if len(heard) > 1 else 'as it was written down'}:\n{readings}"
     if close:
         said += (f"\nOne of these sounds close to {close} and none is clearly another word, so he may have said {close}. A reading that "
@@ -300,7 +306,7 @@ def read(raw):
     answer = str(found.get("answer") or "").strip().lower()
     if answer not in ANSWERS:
         raise ValueError(f"answer is {answer[:30]!r}")
-    out = {"heard": " ".join(str(found.get("heard") or "").split())[:300], "answer": answer, "used": _words(found.get("used")),
+    out = {"heard": " ".join(str(found.get("heard") or "").split())[:HEARD_CHARS], "garbled": _words(found.get("garbled")), "answer": answer, "used": _words(found.get("used")),
            "missed": _words(found.get("missed")), "corrected": _yes(found.get("corrected")), "void": _yes(found.get("void")),
            "explained": _words(found.get("explained")), "understood": _words(found.get("understood")), "next": _yes(found.get("next")),
            "say": usable(found.get("say"), SAY_WORDS), "ask": usable(found.get("ask"), ASK_WORDS)}

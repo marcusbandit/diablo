@@ -50,6 +50,11 @@ that goes in circles, or is the prompt read back, is thrown away. In coach mode 
 reading; when diablo-stt is away or the GPU is full they show as they come. The finished line in coach mode is read the
 same way (`stt._mixed`), with the plain English reading kept beside it for the tutor.
 
+The prompt pulls towards the word in the question. An unclear "ticket", said when asked what 聞く means, came back as 聞く in 2 of 12 cuts of the
+clip with the question in the prompt, and in none without it (2026-12-28, #1138). Leaving the question out is no cure, since the examples in the
+prompt then leak in its place. So after a question for the English of something (`english`), a short answer is the plain English
+reading, which has no prompt. The whole reading of it stands only when it holds Japanese that is not from the prompt (`whole.prompted`).
+
 Whisper now and then leaves a phrase out, most often a Japanese one before or inside a long English sentence. The words it
 does write carry their times, so diablo-stt sees which speech no word covers, also under a short word that lasts far too
 long, reads that stretch on its own, as Japanese unless it is clearly English, and puts it in its place (`Engine._filled`). A stretch that is unsure, goes
@@ -157,7 +162,7 @@ The first reading that is the word asked for is taken. English stays English whe
 when SenseVoice told Japanese still heard English. Silence, noise and another word are never made into
 the right answer. Whisper told Japanese can translate an English word, so when the English heard is the
 meaning asked about, only the two local readers, which write down sounds, can still find Japanese in the clip. A
-question that expects the English meaning is heard as before.
+question that expects the English meaning is heard in English: "Read again as a whole" above.
 
 gvoice told Japanese is not enough alone: on short real recordings it made up a sign-off and missed words
 that SenseVoice told Japanese read in 0.1 to 0.2 s, while SenseVoice left English as English.
@@ -213,7 +218,8 @@ So while a question is open:
 - An English sentence that stands against a Japanese one is checked by a third reading that is told no language, and goes when that one is Japanese.
 - The matcher counts a long line with another particle or ending as right, since the ears mishear. Such a line is a slip
   (`answers.slipped`): it never ends the turn at once, and the tutor answers it, so he is told.
-- An unsettled line in answer to "what does it mean" is heard as Japanese too, for the tutor to read beside it.
+- An unsettled line in answer to "what does it mean" is heard as Japanese too, for the tutor to read beside it. A word or two is not: that is his
+  English answer, and Japanese would only be found in the sound of it (#1138).
 - Google's speech model on the phone (ML Kit, advanced mode) and Android's recognizer are only for the eye, and for when the hub has
   nothing. Whether they tidy what he says could not be checked without his phone: the model runs on no emulator. `HearProbe` (adb only)
   plays a wav through it and logs what it wrote and how late.

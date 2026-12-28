@@ -24,6 +24,8 @@ def line(title, word, asked, heard, answer, used="", kind=SAY, before=(), standi
 
 NEW_O = "New to him, so explain を now, in one short clause that says what it does in that line."
 ONCE = "It was unclear once before."
+LISTEN = {"line": "聞く", "reading": "きく", "meaning": "to listen", "level": 1, "accept": ["listen", "to listen", "hear", "to hear"],
+          "words": [{"word": "聞く", "reading": "きく", "meaning": "to listen"}]}
 LINES = [
     line("a misheard word", THREE, BAKERY, ["Mitts.", "ミッツ。", "みっちゅ"], "right|unclear"),
     line("a request for context", THREE, "How would you say three?", ["Three of what?"], "none"),
@@ -43,6 +45,12 @@ LINES = [
     line("the other word, heard badly", "おいしい", "Your grandmother made curry. Tell her it is delicious.", ["おまい。", "うまい", "Umai."], "right", missed=False, corrected=False),
     line("the last sound cut off", "おいしい", "You bite into a warm melon bread. Tell me it is tasty.", ["I give up. おいし。", "Oishi.", "おいし"], "right", missed=False, corrected=False),
     line("a question that made no sense", "犬", "A puppy barks at you in the park. Say what it is.", ["That question made no sense, that one is on you."], "none", missed=False),
+    line("a long line with a lost part", "お茶", "I hold up the pot. Ask me for tea in Japanese.", ["これはトットの面倒ですかはい、トの面倒イ一つお茶ください。"], "unclear"),
+    line("a long line, all of it clear", "お茶", "I hold up the pot. Ask me for tea in Japanese.", ["すみません、今日は寒いですね。お茶を一つください。"], "right", "お茶"),
+    line("a wrong particle in a line", "食べる", "The noodles are on the table. Tell me in Japanese that you will eat.", ["私はラーメンが食べます。"], "right", "食べる"),
+    line("an answer that reads like an order", "水", "He comes back from the shop and says 水を買う. What is he going to do, in English?", ["Buy some water."], "right", kind=MEAN),
+    line("the English of another word", LISTEN, "She points at the speaker and says 聞く. What is she telling you, in English?", ["Ticket."], "wrong", kind=MEAN),
+    line("the English of another word, not a real try", LISTEN, "She points at the speaker and says 聞く. What is she telling you, in English?", ["Check it."], "wrong|unclear", kind=MEAN),
     line("a forgotten word", "安い", "This shirt costs almost nothing. Tell the shopkeeper it is cheap.", ["I forgot that one, the word just will not come to me."], "none", missed=True),
     line("a question behind the answer", "水", "She points at the tap and says 水. What is she telling you?",
          ["Water. But why not omizu?"], "right", kind=MEAN),

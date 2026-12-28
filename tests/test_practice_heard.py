@@ -297,6 +297,8 @@ class HubCase(Case):
         self.assertEqual(self.clip("Right.", "ライト"), "Right.")
         self.assertEqual(self.asks, [("", ())])
         self.assertEqual(self.clip("Ready.", "レディ"), "Ready.")
+        self.assertEqual(self.asks, [("", ())])
+        self.clip("I think the last word in there is the polite bit at the end", "レディ")
         self.assertEqual(self.asks, [("", ()), ("ja", ())])
 
     def test_the_expected_word_goes_to_the_model_as_the_model_takes_it(self):

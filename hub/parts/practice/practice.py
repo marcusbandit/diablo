@@ -78,7 +78,7 @@ import threading
 import time
 import uuid
 
-from ... import answers, cues, db, events, furigana, hearing, jev, loops, models, owner, parts, personas, romaji, route, sections, sentences, settings, threads
+from ... import answers, cues, db, events, furigana, hearing, heardas, jev, loops, models, owner, parts, personas, romaji, route, sections, sentences, settings, threads
 from . import accent_lesson, asking, coach, green, practice_lines as lines, practice_settings, practice_words, teaching, tutor
 from . import confirmwords, pitch
 from . import language as languages
@@ -134,10 +134,14 @@ UNCLEAR_MAX = 2
 AHEAD_WAIT_S = 6.0
 SLOW_S = 2.0
 ORDER_WORDS = 3
+ASKING_WORDS = frozenset("what which who whose where when why how".split())
+SMALL_TALK = frozenset("a an the some any to it he she they we i you his her their our my your is are was will would going gonna go do does did be been of for "
+                       "at in on and or so me us him them this that please now just let s ll re m want wants".split())
+REMARKS = frozenset("thanks thank sorry hello hi hey bye okay ok yes yeah no nope nice good great cool fine sure right really wow oh hm hmm well funny wait interesting damn".split())
 ASKING, PAUSED = "asking", "paused"
 HEARD_FROM = ("voice", "phone")
 FRESH = {"tries": 0, "fails": 0, "rounds": 0, "hinted": False, "guessing": False, "unclear": False, "shown": 0,
-         "tried": None, "readings": None, "same": None, "credited": None, "void": False}
+         "part": False, "asked_back": False, "tried": None, "readings": None, "same": None, "credited": None, "void": False}
 LEARNING = {"told": {}, "pool": [], "words": {}, "unclears": {}, "rest": [], "scenes": {}, "times": {}, "last": None}
 
 START = re.compile(
@@ -161,7 +165,7 @@ JUDGE = owner.fill(
     "kind is \"answer\" when he tries to answer, a vague guess or a description included, \"lost\" only when he says "
     "that he does not know, \"unclear\" when his words as written are no right answer but, said aloud, sound much like one, so that the "
     "tool may have misheard him: \"whether vein\" for weather vane, \"fine a table\" for find a table. Such a line is never right and never wrong, \"sentence\" when he asks for an example or to hear it in a sentence, \"tell\" when he asks to be told the answer or does not want to guess, \"repeat\" when he only says the Japanese of the question back, also when the tool wrote it as English "
-    "words that sound like it, \"hint\" when he asks for help, \"explain\" when he asks something about this word, the line, Japanese or what he is to do, or complains that practice "
+    "words that sound like it, unless he is to give the English: then a word written down in English is his answer, \"hint\" when he asks for help, \"explain\" when he asks something about this word, the line, Japanese or what he is to do, or complains that practice "
     "does not answer him or is stuck, \"thinking\" when he is only thinking aloud or talking to himself, and \"other\" when it is "
     "not practice: an order, small talk, or a real question about his day or the world, also when it happens to hold the word, such "
     "as asking what the weather will be when the line means weather. While the question is open his line is his answer "
@@ -181,7 +185,7 @@ KINDS_MEAN = {
     "unclear": "his words as written are no right answer but, said aloud, sound much like one, so the tool may have misheard him",
     "sentence": "he asks for an example or to hear it in a sentence",
     "tell": "he asks to be told the answer or does not want to guess",
-    "repeat": "he only says the Japanese of the question back, also when the tool wrote it as English words that sound like it",
+    "repeat": "he only says the Japanese of the question back, also when the tool wrote it as English words that sound like it, unless he is to give the English: then a word written down in English is his answer",
     "hint": "he asks for help",
     "explain": ("he asks something about this word, the line, Japanese or what he is to do, alone or along with his answer, or complains that "
                 "practice does not answer him or is stuck"),
@@ -1134,7 +1138,7 @@ def an_order(text, item):
     """Whether an unsettled line is plainly for the main brain, so it goes there with no model asked
     first: an order, or a question about his day, his mail or his work, with none of the answer's own
     words in it."""
-    if answers.SCRIPT.search(text) or answers.guesswork(text):
+    if answers.SCRIPT.search(text) or answers.guesswork(text) or _shares(text, item) or item["accept"] and answers.wants_other(text):
         return False
     found = route.features(text)
     ordered = found["request"] and (found["actions"] or found["home"])
@@ -1143,6 +1147,37 @@ def an_order(text, item):
         return False
     mine = set(answers.plain(text).split())
     return not any(len(word) > 3 and word in mine for answer in item["accept"] for word in answers.plain(answer).split())
+
+
+def _content(text):
+    """The words of an English text that say something, plain and without their endings: buying, buys and buy are one."""
+    words = answers.plain(str(text or ""), fold=False).split()
+    return {re.sub(r"(?<=[a-z]{3})(?:ing|es|ed|s)$|(?<=[a-z]{2})e$", "", word) for word in words if word not in SMALL_TALK}
+
+
+def _shares(text, item):
+    """Whether his line has a word of the answer in it, however short: buy some water, asked what 買う is (#1138)."""
+    if item.get("kind") != answers.MEAN:
+        return False
+    his = _content(text) | set(answers.plain(text, fold=False).split())
+    return any(his & (_content(answer) or set(answers.plain(answer, fold=False).split()) - {"to", "a", "the", "i", "it"}) for answer in (*item["accept"], item.get("meaning") or ""))
+
+
+def fits(text, item, question):
+    """Whether his English answers a question about what something means, judged generously: it has a word of the answer, and
+    every other word that says something stands in the question or is what a Japanese word there means. Such a line is his
+    answer however much it reads like an order, so only a name takes it out of practice. The words the question asks with do
+    not count: what is the weather is a question of his own."""
+    if not _shares(text, item) or answers.SCRIPT.search(text):
+        return False
+    held = {row["word"]: row for row in [*_known_words(), *store.japanese_words(coach.language())]}
+    words = {name for one in languages.active().tokenize(question) for name in (one["surface"], one["lemma"])} & set(held)
+    meant = [question, item.get("meaning"), *item["accept"], *(held[word]["meaning"] for word in words)]
+    said = _content(text)
+    if not said:
+        return any(len(answers.plain(text, fold=False).split()) <= len(answers.plain(one, fold=False).split()) + 1 for one in item["accept"])
+    asks = _content(" ".join(ASKING_WORDS)) - {word for one in item["accept"] for word in _content(one)}
+    return said <= {word for one in meant for word in _content(answers.SCRIPT_RUN.sub(" ", str(one or "")))} - asks
 
 
 def gone():
@@ -1336,7 +1371,7 @@ def peek(item_id, text, ask=None, heard=()):
     if state is None or state["item"]["id"] != item_id:
         return False
     item, (bare, called) = state["item"], _unnamed(hearing.fix(text))
-    if called or an_order(bare, item):
+    if called or an_order(bare, item) and not fits(bare, item, state["question"]):
         return False
     verdict, left = answers.judge(bare, item)
     if tutor.ready():
@@ -1532,7 +1567,7 @@ def _missed_once(state, aside, now, rng):
     item["tries"] += 1
     hint = "" if item.get("hinted") else _hint(item, state, rng)
     item["hinted"] = True
-    return [_line(lines.TRY_AGAIN, item, state, rng), hint, aside, _again(state, rng)]
+    return [_line(lines.TRY_AGAIN, item, state, rng), aside, hint, _again(state, rng)]
 
 
 def _taught(state, rng):
@@ -1859,13 +1894,102 @@ def _put_right(state, found, readings, rng):
     return found["answer"]
 
 
+def _in_english(item, text):
+    """Whether his line is his English answer to what something means: no Japanese in it, not in Latin letters either."""
+    if item["kind"] != answers.MEAN or answers.SCRIPT.search(text) or _the_word_alone(item, text):
+        return False
+    return any(word in romaji.english() or not romaji.is_japanese(word) for word in answers.plain(text, fold=False).split() if word not in SMALL_TALK)
+
+
+def _the_word_alone(item, text):
+    """Whether his line is the word he was asked about and nothing else, once or a few times over."""
+    said = [answers.sound(part) for part in re.split(r"[\s、。,.!?]+", str(text)) if part]
+    return bool(said) and all(part in (answers.sound(item["line"]), answers.sound(item["reading"])) for part in said)
+
+
+def _japanese_for(text, item):
+    """The word he has met that means what he said in English, or ""."""
+    said, own = _content(text), {item["line"], item["target"], *(word["word"] for word in item["words"])}
+    return next((row["word"] for row in _known_words() if said and row["word"] not in own
+                 and any(_content(part) == said for part in re.split(r"[,;/]", str(row.get("meaning") or "")))), "")
+
+
+def _another_word(state, text, rng):
+    """What he hears when the English he gave is that of another word: which word that is, when he has met it."""
+    item, word = state["item"], _japanese_for(text, state["item"])
+    said = str(text).strip(" .,!?")
+    return _line(lines.NOT_THAT_MEANT if word else lines.NOT_THAT_ENGLISH, item, state, rng, said=said[:1].upper() + said[1:], line=word or item["line"])
+
+
+def _as_he_said_it(state, found, text, rng):
+    """Holds the tutor to the English he answered with. A short answer that was heard as Japanese, or left open while it is
+    the English of a word he has met, is judged as it was written down: another word, and wrong. A remark to the coach is no answer, and what the tutor took as
+    right is only turned when it is the English of a word he has met."""
+    item = state["item"]
+    if not _in_english(item, text) or not answers.guesswork(text) or "?" in text or answers.about(text) or answers.judge(text, item)[0] != answers.UNSURE:
+        return
+    japanese, another = bool(answers.SCRIPT.search(found["heard"])), _japanese_for(text, item)
+    remark = set(answers.plain(text, fold=False).split()) <= REMARKS | SMALL_TALK
+    turned = {answers.RIGHT: japanese and another, tutor.WRONG: japanese, UNCLEAR: another or japanese and not remark, tutor.NONE: japanese and not remark}
+    if not turned.get(found["answer"]):
+        return
+    clue = "" if item.get("hinted") or _last_go(item) else _hint(item, state, rng)
+    item["hinted"] = item.get("hinted") or bool(clue)
+    found.update(answer=tutor.WRONG, say=f"{_another_word(state, text, rng)} {clue}".strip(), ask="", next=False, heard=text, used=[], missed=[],
+                 garbled=[], corrected=False, void=False, other=True)
+
+
+def _asked_back(state, now, rng):
+    """The word he was asked about came back alone after a try that was not made out. That is more likely his English
+    misheard than the word said to himself, so he is asked what he said. Once for each question."""
+    state["item"]["asked_back"] = True
+    state.update(status=ASKING, silences=0, asked_at=now)
+    return "misheard", [_line(lines.WHAT_WAS_THAT, state["item"], state, rng)], ""
+
+
+def _understood(meant, text, readings=(), item=None):
+    """What his line is kept and shown as: what the tutor heard where that only mends a small sound, else his words as they were
+    written down (hub/heardas.py). An answer in English is never shown as Japanese."""
+    if item and answers.SCRIPT.search(meant or "") and _in_english(item, text):
+        return text
+    words = [reading for item in coach.bank() for word in item["words"] for reading in (word["word"], word["reading"])]
+    words += [reading for row in store.japanese_words(coach.language()) for reading in (row["word"], row["reading"])]
+    return heardas.faithful(meant, text, set(filter(None, words)), readings) if meant else ""
+
+
+def _not_caught(item, found, text):
+    """The parts of his Japanese line that could not be made out: those the tutor names, and for an answer it called right what it
+    left out of the line without a word."""
+    if found["answer"] not in (answers.RIGHT, tutor.WRONG, UNCLEAR) or not answers.SCRIPT.search(text):
+        return []
+    parts = heardas.written(found.get("garbled") or (), text)
+    if not parts and found["answer"] == answers.RIGHT and item["kind"] in answers.SPEAKING:
+        parts = heardas.missing(found["heard"], text)
+    return parts
+
+
+def _asks_again(state, found, parts, rng):
+    """Turns what the tutor made of the line into one thing: which part was not caught. The rest is not judged as if it had been
+    all he said (#1138). The second time the question is left there."""
+    item = state["item"]
+    again, item["part"] = item.get("part"), True
+    names = any(part[at:at + 3] in found["say"] for part in parts for at in range(max(1, len(part) - 2))) and re.search(r"\?|\b(?:again|once more)\b", found["say"])
+    if found["answer"] != UNCLEAR or again or not names or _tells(found["say"], item):
+        found["say"] = _line(lines.PART_LEFT if again else lines.PART_MISSED, item, state, rng, part=" and ".join(parts[:2]))
+    found.update(answer=UNCLEAR, used=[], missed=[], corrected=False, next=bool(again), ask=found["ask"] if again else "", part=True)
+
+
 def _tutor_says(state, found, text, readings, now, rng):
     """Moves the session along by what the tutor made of his line: (verdict, what to say). The tutor says what his
     line is and what to reply; what is recorded for it is decided here, by what was heard."""
     item, verdict = state["item"], found["answer"]
     found["fresh"] = answers.wants_other(text) or verdict == tutor.NONE and "?" in str(text) and not answers.tells(text)
     item["readings"], item["same"] = list(readings), []
-    if verdict in (answers.RIGHT, tutor.WRONG, UNCLEAR):
+    parts = _not_caught(item, found, text)
+    if parts:
+        _asks_again(state, found, parts, rng)
+        verdict = UNCLEAR
+    elif verdict in (answers.RIGHT, tutor.WRONG, UNCLEAR):
         item["same"] = _as_good(item, readings, found["heard"])
         if verdict != answers.RIGHT and (item["same"] or _plainly_said(item, readings)):
             verdict = found["answer"] = answers.RIGHT
@@ -1909,7 +2033,7 @@ def _tutor_says(state, found, text, readings, now, rng):
         item["fails"] = item.get("fails", item["tries"]) + 1
         verdict = "wrong" if missed else UNCLEAR
     elif verdict == UNCLEAR:
-        moving = moving or bool(item.get("unclear"))
+        moving = moving or bool(item.get("unclear")) and not found.get("part")
     else:
         verdict = answers.GIVE_UP if gave_up else "explain"
         missed = gave_up and (moving or last)
@@ -1919,7 +2043,7 @@ def _tutor_says(state, found, text, readings, now, rng):
         found["say"], went = asking.true_examples(found["say"], lambda part: tutor.holds(part, item), sounds="" if item.get("whole") else item["reading"][:1])
         if went and not (moving or last):
             found["say"] = f"{found['say']} {_hint(item, state, rng)}".strip()
-    moving = moving or (item.get("talks", 0) >= TALKS if verdict == "explain" and not gave_up else last)
+    moving = moving or not found.get("part") and (item.get("talks", 0) >= TALKS if verdict == "explain" and not gave_up else last)
     told = _tells(found["say"] if moving else f"{found['say']} {found['ask']}", item)
     if missed and not item["tries"]:
         _mark(state, False, now)
@@ -1974,7 +2098,7 @@ def _next_question(state, found, moving, now, rng, told=False):
             _asked(state, state["item"]["target"], ask)
         return question
     if found["answer"] == UNCLEAR:
-        return state["question"]
+        return "" if found.get("part") else state["question"]
     if not ask and not told and found["answer"] == tutor.NONE and found["say"].endswith("?"):
         state["question"] = found["say"]
         _opened_to(state["item"], found["say"])
@@ -2039,10 +2163,12 @@ async def _take(text, source="voice", client_id=None, now=None, rng=random, ask=
         await asyncio.to_thread(settings.set_setting, "japanese.grammar", "on" if wish else "off")
     if verdict == answers.STOP:
         return await asyncio.to_thread(_stopped, bare, source, client_id, stamp, rng)
-    if verdict == answers.UNSURE and (called or named or an_order(bare, item)):
+    if verdict == answers.UNSURE and (called or named or an_order(bare, item) and not fits(fixed, item, state["question"])):
         return None
     if verdict == answers.UNSURE and answers.objects(fixed):
         return await asyncio.to_thread(_taken, session, item["id"], bare, source, client_id, OBJECTION, "", stamp, rng)
+    if item["kind"] == answers.MEAN and verdict != answers.RIGHT and item.get("unclear") and not item.get("asked_back") and _the_word_alone(item, fixed):
+        return await asyncio.to_thread(_taken, session, item["id"], bare, source, client_id, "", "", stamp, rng, False, lambda now_open: _asked_back(now_open, stamp, rng))
     if ask is None and tutor.ready() and not _plain(verdict, fixed, item) and not _elsewhere(answers.aside(verdict, bare, item)):
         begun = time.monotonic()
         turn = _begin(session, state, readings)
@@ -2061,17 +2187,21 @@ async def _tutored_take(found, session, item, text, source, client_id, readings,
     """What practice answers once the tutor has read his line, or False when it belongs to the main brain. A word or two
     is always his answer, whatever the tutor makes of it, and so is Japanese."""
     short = answers.guesswork(text) or bool(answers.SCRIPT.search(text))
-    if found["answer"] == tutor.STOP and (not short or answers.names_practice(text)):
+    fitting = found["answer"] in (tutor.OTHER, tutor.STOP) and not answers.names_practice(text) and fits(text, item, (_open()[1] or {}).get("question", ""))
+    if found["answer"] == tutor.STOP and not fitting and (not short or answers.names_practice(text)):
         return await asyncio.to_thread(_stopped, text, source, client_id, now, rng)
+    if fitting:
+        return await asyncio.to_thread(_taken, session, item["id"], text, source, client_id, answers.RIGHT, "", now, rng, False, None, readings)
     if found["answer"] == tutor.OTHER and not short:
         return False
     if found["answer"] in (tutor.STOP, tutor.OTHER):
         return await asyncio.to_thread(_taken, session, item["id"], text, source, client_id, "misheard", "", now, rng)
 
     def talk(state):
+        _as_he_said_it(state, found, text, rng)
         if found.get("void") and found["answer"] == tutor.NONE:
-            return VOID, _void(state, now, rng, found["say"]), found["heard"]
-        return *_tutor_says(state, found, text, readings, now, rng), found["heard"]
+            return VOID, _void(state, now, rng, found["say"]), _understood(found["heard"], text, readings, item)
+        return *_tutor_says(state, found, text, readings, now, rng), _understood(found["heard"], text, readings, item)
 
     return await asyncio.to_thread(_taken, session, item["id"], text, source, client_id, "", "", now, rng, False, talk)
 
@@ -2097,10 +2227,14 @@ async def _by_rule(session, item, state, verdict, bare, left, source, client_id,
             verdict = "misheard"
         elif short and (found["kind"] in ("other", "thinking") or found["kind"] == "explain" and not answers.about(bare)):
             verdict = "wrong"
+        elif found["kind"] == "other" and fits(bare, item, state["question"]):
+            verdict = answers.RIGHT
         elif found["kind"] == "other":
             return None
         elif found["kind"] == "answer":
             verdict, aside = (answers.RIGHT if found["right"] else "wrong"), found["say"] if "?" in bare or answers.asked(bare)[1] else ""
+        elif found["kind"] == "repeat" and short and _in_english(item, bare):
+            verdict, aside = "wrong", _another_word(state, bare, rng)
         elif found["kind"] == "repeat":
             verdict = answers.ECHO if item["kind"] == answers.MEAN else "misheard"
         elif found["kind"] == "explain":
@@ -2174,8 +2308,8 @@ def _taken(session, item_id, text, source, client_id, verdict, aside, now, rng, 
 
 def _last(text, meant, verdict):
     """His last line for a screen: the words, what they were understood as when that is other Japanese, and what it came
-    to. English shows only when it sounds like what he said, wader for water: the tutor's summary of an English line is no
-    mishearing, so it is not shown (#811)."""
+    to. A line kept since #1138 is English as it was written down, so only one from before shows other English here, when it
+    sounds like what he said, wader for water (#811)."""
     other = meant and (answers.SCRIPT.search(meant) or _sounds_alike(meant, [text])) and answers.sound(meant) != answers.sound(text) and answers.plain(meant, fold=False) + answers.kana_only(meant) != answers.plain(text, fold=False) + answers.kana_only(text)
     return {"text": text, "understood": meant if other else "", "verdict": verdict, "mark": MARKS.get(verdict, "")}
 

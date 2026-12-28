@@ -59,14 +59,15 @@ def transcribe_file(path, cfg, fallback=True):
     return transcribe(path, cfg, fallback)[0]
 
 
-def transcribe(path, cfg, fallback=True, japanese=False, expect=(), meaning="", readings=None, said=None):
+def transcribe(path, cfg, fallback=True, japanese=False, expect=(), meaning="", readings=None, said=None, english=False):
     """(words, path) for a wav. stt_via gvoice asks the dictation daemon on this box, and when it
     fails, with fallback, sends the clip to the hub with local skipped, so Groq takes it. stt_via
     hub always sends it to the hub, which tries diablo-stt and then Groq. path names who
     transcribed it: local, or hub plus the hub's backend. japanese says a Japanese answer was asked
     for, so what is not clearly English is heard as Japanese, expect is that answer, which the
     Japanese readings are held against (hub/japanesefirst.py), meaning its English, and readings a list that gets every way it was heard. said is what he heard last in a
-    talk about Japanese, None in any other: such a line is read as a whole (voice/whole.py)."""
+    talk about Japanese, None in any other: such a line is read as a whole (voice/whole.py).
+    english says he was asked for the English of something, so a short answer is not looked for Japanese."""
     if str(cfg.get("stt_via") or "gvoice").strip().lower() == "hub":
         text, backend = transcribe_via_hub(path, cfg)
         return text, f"hub {backend}"
@@ -77,7 +78,7 @@ def transcribe(path, cfg, fallback=True, japanese=False, expect=(), meaning="", 
         reason = "local backed off"
     else:
         try:
-            text = _gvoice(path, cfg, japanese, expect, meaning, readings, said)
+            text = _gvoice(path, cfg, japanese, expect, meaning, readings, said, english)
         except (httpx.HTTPError, OSError, ValueError) as error:
             if not isinstance(error, Busy):
                 _local_failed(not isinstance(error, (httpx.HTTPStatusError, ValueError)))
@@ -243,13 +244,20 @@ def _as_a_whole(path, said):
     return text
 
 
-def _mixed(decoder, path, said, readings=None):
+def _mixed(decoder, path, said, readings=None, asked_english=False):
     """A line of a talk about Japanese that is not asked to be Japanese, or "": the whole reading, which writes his
     Japanese as Japanese, with the plain English one kept beside it. A word or two
-    without any Japanese in it is left to the reader that tells the languages apart by ear."""
+    without any Japanese in it is left to the reader that tells the languages apart by ear. asked_english says the question
+    was after the English of something: a short answer then stands as the plain English reading has it, unless the whole one holds Japanese that is his
+    own and not from the question (#1138)."""
     read = _as_a_whole(path, said)
     english = decoder.words("en").text
     text = read()
+    if asked_english and english and not whole.SCRIPT.search(english) and not whole.mostly_english(english) and not whole.mostly_english(text) \
+            and (not whole.SCRIPT.search(text) or whole.prompted(text, said)):
+        if readings is not None:
+            readings += [one for one in dict.fromkeys((english, text)) if one and not whole.SCRIPT.search(one)]
+        return english
     if not text:
         return ""
     try:
@@ -322,7 +330,7 @@ def _japanese_first(decoder, path, expect, meaning, readings=None, said=None):
     return text if whole.mostly_english(heard) else heard
 
 
-def _gvoice(path, cfg, japanese=False, expect=(), meaning="", readings=None, said=None):
+def _gvoice(path, cfg, japanese=False, expect=(), meaning="", readings=None, said=None, english=False):
     params = language_params(cfg)
     asked = japanese and bool(expect)
     if not second_look(cfg) or params["lang"] != "en" and not asked:
@@ -331,7 +339,7 @@ def _gvoice(path, cfg, japanese=False, expect=(), meaning="", readings=None, sai
     if asked:
         return _japanese_first(decoder, path, expect, meaning, readings, said)
     try:
-        mixed = _mixed(decoder, path, said, readings) if said is not None else ""
+        mixed = _mixed(decoder, path, said, readings, english) if said is not None else ""
         if mixed:
             return mixed
         text, how = bilingual.transcribe(decoder, japanese, names())
