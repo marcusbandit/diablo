@@ -454,6 +454,13 @@ model:
 - What he has told Diablo about practice, facts he stated himself that are tagged `japanese` and `practice` or `coach`, goes into every prompt of the
   tutor. A fact that was let go does not.
 
+**What he said is kept whole** (hub/heardas.py, #1138). What a line was understood as, shown under his words, may only mend small
+sounds the microphone got wrong: おまい for うまい, a last い that was cut off, a Japanese word written in English letters. It is lined up with
+the transcript mora by mora, by reading. With a word left out, added or moved, another particle, another ending, or another word than a
+real one he said, the transcript itself is kept, and the slip is for the reply. A part of a longer line that nobody can make out is
+named, by the tutor (`garbled`) or because a right answer left it out, and he is asked for that part again. The rest is not judged as if it were all
+he said. The second time the question is left there, and nothing is marked.
+
 **A small word or an ending is asked in a whole sentence.** Nobody says ですね or この alone, so the words the profile lists as
 `leaning` are only asked in a line that holds them (`asking.sentence`), and any natural line of his with the word in it is right. With no such
 line the word waits. An example in a hint has to hold what it shows, or it is left out and he gets how the answer starts.
@@ -482,7 +489,9 @@ it: four tries or unclear lines, or eight questions and remarks, and the tutor t
 
 **While a question is open, what he says is his answer.** A word or two is always a guess, whatever
 the model makes of it: "ready", "got it", "hold it" or "stop it" is judged, never run as a command, paused
-media or answered in the chat. Only these leave the question: asking for a hint, to skip or not knowing,
+media or answered in the chat. An English line with a word of the answer in it goes to the tutor
+first, however much it reads like an order, and one whose words all fit the question, "buy some water" for 水を買う, never leaves practice
+(`practice.fits`, #1138). Only these leave the question: asking for a hint, to skip or not knowing,
 asking for a moment or for the word in a sentence, ending practice in words that say so ("stop", "end coach
 mode"), a name (Diablo or Milim), or a whole request of its own.
 

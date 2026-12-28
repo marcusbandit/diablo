@@ -1,0 +1,172 @@
+"""What he said in practice is kept whole, and an answer that reads like an order stays in practice (#1138)."""
+
+import json
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from hub import answers, heardas
+from hub.parts.practice import practice, practice_words
+from hub.parts.practice import store as practicestore
+from tests.test_practice import HEADERS, NOW, ServerCase
+from tests.test_tutor import Case
+
+LONG = "これはトットの面倒ですかはい、トの面倒イ一つお茶ください。"
+SHORT = "はい、お茶ください。"
+KNOWN = ("あつい", "さむい", "たかい", "やすい", "おばさん", "おばあさん", "うまい", "おいしい", "みず")
+TEA = {"line": "お茶を飲みますか", "reading": "おちゃをのみますか", "meaning": "will you drink tea", "level": 1, "accept": ["will you drink tea"],
+       "answer": "はい、お願いします", "answers": ["はい", "いいえ", "おねがいします"], "words": [{"word": "お茶", "reading": "おちゃ", "meaning": "tea"}]}
+SHOP = "At the shop a friend says 水を買う. In English, what is he going to do?"
+
+
+class HeardAsCase(unittest.TestCase):
+    def test_a_line_is_never_shortened(self):
+        self.assertEqual(heardas.faithful(SHORT, LONG), LONG)
+        self.assertEqual(heardas.missing(SHORT, LONG), ["これはトットの面倒ですか", "トの面倒イ一つ"])
+
+    def test_a_small_sound_is_mended(self):
+        for transcript, meant in (("おまい。", "うまい"), ("おいし。", "おいしい"), ("さむ", "寒い"), ("ありがと", "ありがとう"), ("Umai.", "うまい"), ("Ni", "に"),
+                                  ("Mitts.", "みっつ"), ("サムイー", "寒い"), ("おまいですね", "うまいですね"), ("きゃっこです", "けっこうです"),
+                                  ("私は水がすきです", "わたしは水が好きです"), ("Kinou wa samukatta desu.", "昨日は寒かったです"), ("One more, おいし。", "One more, おいしい。")):
+            self.assertEqual(heardas.faithful(meant, transcript, KNOWN), meant, transcript)
+
+    def test_his_japanese_is_never_mended(self):
+        for transcript, meant in (("私はパンが食べます", "私はパンを食べます"), ("昨日は寒いでした", "昨日は寒かったです"), ("駅で行きます", "駅に行きます"), ("水は飲みます", "水を飲みます"),
+                                  ("食べて", "食べた"), ("飲むます", "飲みます"), ("寒いだ", "寒いです"), ("行きます", "行きました"), ("さむですね", "さむいですね"),
+                                  ("あつい", "さむい"), ("おばさん", "おばあさん"), ("おばあさん", "おばさん"), ("だれ", "どれ"), ("Yotsu.", "みっつ")):
+            self.assertEqual(heardas.faithful(meant, transcript, KNOWN), transcript)
+
+    def test_nothing_is_added_left_out_or_moved(self):
+        for transcript, meant in (("水", "水ください"), ("一つお茶", "お茶"), ("寒いですか", "寒いです"), ("寒いです", "寒いですね"), ("お茶ください、はい", "はい、お茶ください"),
+                                  ("One more, おいし。", "おいしい"), ("I think it is hot", "It is hot"), ("寒い", "")):
+            self.assertEqual(heardas.faithful(meant, transcript, KNOWN), transcript)
+
+    def test_another_go_at_the_same_word_is_not_missing(self):
+        self.assertEqual(heardas.missing("うまい", "おまい、おまい、うまい"), [])
+        self.assertEqual(heardas.missing("犬は大きいです", "犬は大きいです。"), [])
+
+    def test_a_part_has_to_stand_in_the_line_and_leave_something(self):
+        self.assertEqual(heardas.written(["トットの面倒", "ねこの手", "はい"], LONG), ["トットの面倒"])
+        self.assertEqual(heardas.written([LONG], LONG), [])
+
+
+class Line(Case):
+    def answer(self, said, **found):
+        self.model.side_effect = None
+        self.model.return_value = json.dumps({"heard": said, "used": [], "missed": [], "next": False, "say": "I see.", "ask": "", **found}, ensure_ascii=False)
+        return self.he_says(said)
+
+    def kept(self):
+        return [row for row in practicestore.coach_lines(practice._open()[0], 6) if row["role"] == "user"][-1]["meta"].get("heard")
+
+    def tea(self):
+        self.asks("お茶")
+        session, state = practice._open()
+        item = practice._item(TEA, answers.REPLY, "お茶")
+        practice._ask(state, item, "I pour you a cup and ask お茶を飲みますか, so what do you answer in Japanese?", NOW, self.rng)
+        practicestore.coach_save(session, state["persona"], state)
+        return self.state["item"]
+
+
+class WholeLineCase(Line):
+    def test_the_part_it_left_out_is_asked_for_and_the_rest_is_not_judged(self):
+        item = self.tea()
+        right = self.state["right"]
+        out = self.answer(LONG, heard=SHORT, answer="right", next=True, say="はい、お茶ください says it well. Your cup is poured.")
+        self.assertEqual((out["verdict"], out["coach"]["id"], self.state["right"]), ("unclear", item["id"], right))
+        self.assertIn("これはトットの面倒ですか", out["reply"])
+        self.assertNotIn("poured", out["reply"])
+        self.assertNotIn("お茶を飲みますか", out["reply"])
+        self.assertEqual((self.kept(), out["coach"]["last"]["understood"]), (LONG, ""))
+        self.assertEqual(self.tries("お茶"), [])
+
+    def test_the_coach_names_the_part_in_its_own_words(self):
+        self.tea()
+        say = "I got the tea, and lost トットの面倒. What was that part?"
+        out = self.answer(LONG, heard=LONG, answer="unclear", garbled=["トットの面倒"], say=say)
+        self.assertEqual((out["verdict"], out["reply"]), ("unclear", say))
+
+    def test_the_second_time_it_is_left_there_and_nothing_is_marked(self):
+        item = self.tea()
+        self.answer(LONG, answer="unclear", garbled=["トットの面倒"], say="What was トットの面倒?")
+        out = self.answer(LONG, answer="right", garbled=["トットの面倒"], say="Lovely.", next=True)
+        self.assertNotEqual(out["coach"]["id"], item["id"])
+        self.assertEqual((out["verdict"], self.state["missed"], self.tries("お茶")), ("unclear", 0, []))
+
+    def test_a_small_repair_is_shown(self):
+        self.asks("おいしい")
+        out = self.answer("おまい。", heard="うまい", answer="right", say="It is.", next=True)
+        self.assertEqual((out["verdict"], self.kept(), out["coach"]["last"]["understood"]), ("right", "うまい", "うまい"))
+
+    def test_a_grammar_mistake_stays_as_he_said_it(self):
+        self.asks("寒い")
+        out = self.answer("昨日は寒いでした", heard="昨日は寒かったです", answer="right", say="Yesterday it was cold, so 寒かったです.", next=True)
+        self.assertEqual((self.kept(), out["coach"]["last"]["understood"]), ("昨日は寒いでした", ""))
+        self.assertIn("寒かったです", out["reply"])
+
+
+class OrderLikeCase(Line):
+    def buys(self):
+        self.asks("水")
+        session, state = practice._open()
+        source = {"line": "買う", "reading": "かう", "meaning": "to buy", "level": 0, "accept": ["to buy", "buy", "purchase"], "words": [{"word": "買う", "reading": "かう", "meaning": "to buy"}]}
+        item = practice._item(source, answers.MEAN, "買う")
+        practice._ask(state, item, SHOP, NOW, self.rng)
+        practicestore.coach_save(session, state["persona"], state)
+        return self.state["item"]
+
+    def test_the_answer_that_reads_like_an_order_is_right(self):
+        for found in ({"answer": "right", "next": True, "say": "Yes, water."}, {"answer": "other"}):
+            item = self.buys()
+            nudged = practice.silence(item["id"], NOW + 20, self.rng)
+            self.assertEqual((nudged["coach"]["id"], self.state["status"]), (item["id"], "asking"))
+            out = self.answer("Buy some water.", **found)
+            self.assertEqual((out["verdict"], self.tries("買う")[-1]), ("right", ("heard", True)))
+
+    def test_other_answers_that_read_like_orders(self):
+        for word, meaning, accept, question, said in (
+                ("電話する", "to call", ["to call", "call"], "Your friend waves and says あとで電話する. What is she telling you, in English?", "Call me later."),
+                ("帰る", "to go home", ["to go home", "go home", "return"], "It is late and he says 帰る. What does he mean, in English?", "Let's go home."),
+                ("開ける", "to open", ["to open", "open"], "She points at the window and says 開ける. What is she going to do?", "Open the window.")):
+            with self.subTest(said=said):
+                self.asks("水")
+                session, state = practice._open()
+                item = practice._item({"line": word, "reading": word, "meaning": meaning, "level": 0, "accept": accept, "words": [{"word": word, "reading": word, "meaning": meaning}]},
+                                      answers.MEAN, word)
+                practice._ask(state, item, question, NOW, self.rng)
+                practicestore.coach_save(session, state["persona"], state)
+                self.assertFalse(practice.an_order(said, item))
+                self.assertEqual(self.answer(said, answer="right", next=True)["verdict"], "right")
+
+    def test_a_real_order_still_leaves_practice(self):
+        for said in ("Turn on the kitchen lights.", "Remind me to feed the cat at six.", "Milim, play some music."):
+            item = self.buys()
+            self.assertIsNone(self.answer(said, answer="other"), said)
+            self.assertEqual(self.state["item"]["id"], item["id"])
+        self.buys()
+        self.assertIsNone(self.answer("Buy two tickets for the concert on Friday.", answer="other"))
+
+
+class OrderRouteCase(ServerCase):
+    def say(self, text):
+        return self.client.post("/v1/chat", headers=HEADERS, json={"text": text, "source": "voice", "persona": "milim", "practice": self.open, "heard": [text]}).json()
+
+    def test_only_the_order_reaches_the_main_chat(self):
+        practice.start("milim", NOW, self.rng)
+        session, state = practice._open()
+        item = practice._item(practice_words.BY_LINE["水"], answers.MEAN, "水")
+        practice._ask(state, item, "He holds out an empty glass and says 水. What does he want, in English?", practice._now(None), self.rng)
+        practicestore.coach_save(session, state["persona"], state)
+        self.open = item["id"]
+        self.assertIsNone(self.brain.await_args)
+        out = self.say("Turn on the kitchen lights.")
+        self.assertNotEqual(out.get("backend"), practice.KIND)
+        self.assertEqual(self.brain.await_count, 1)
+        out = self.say("Get him some water.")
+        self.assertEqual((out.get("backend"), self.brain.await_count), (practice.KIND, 1))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -43,6 +43,7 @@ AHEAD_S = 12.0
 RETRY_S = 1.5
 SAY_WORDS = 45
 ASK_WORDS = 45
+HEARD_CHARS = 1200
 RIGHT, WRONG, UNCLEAR, NONE, STOP, OTHER = "right", "wrong", "unclear", "none", "stop", "other"
 ANSWERS = (RIGHT, WRONG, UNCLEAR, NONE, STOP, OTHER)
 BASES = {"openrouter": "https://openrouter.ai/api/v1", "groq": "https://api.groq.com/openai/v1",
@@ -71,7 +72,8 @@ RULES = f"""You are teaching him Japanese out loud, as a good private tutor does
 You get the open question, the lines just before, and what he said as several speech recognisers wrote down the same few seconds. They mishear his accent, above all single Japanese words, and often write a Japanese word as an English one that sounds a little like it: read them together, by sound and by what makes sense here, and work out what he most likely said. He cannot see what they wrote, so never blame him for a spelling, and never quote nonsense back at him as if he had said it.
 
 Reply with one JSON object and nothing else:
-{{"heard": what he most likely said, Japanese in kana or kanji, English as English,
+{{"heard": his whole line as the first reading has it, from the first word to the last,
+ "garbled": [the parts of that reading nobody could make sense of, copied exactly],
  "answer": "right" | "wrong" | "unclear" | "none" | "stop" | "other",
  "used": [Japanese words he used rightly in this line, in dictionary form],
  "missed": [Japanese words this line shows he does not know],
@@ -82,6 +84,9 @@ Reply with one JSON object and nothing else:
  "next": true | false,
  "say": your reply to what he said,
  "ask": the question that follows it}}
+
+heard is his own line, not yours. Copy the first reading and mend only small kana that sound alike and that the microphone got wrong, おまい for うまい, or a last い that was cut off; Japanese in Latin letters goes into kana. Never leave a word out, shorten, reorder or add. Never mend his Japanese there: a wrong word, particle or ending stays as he said it, and you take it up in your reply.
+garbled is for a stretch of a longer Japanese line that makes no sense and that no small sound would mend. Never guess what it was. Then the answer is unclear, whatever the rest says: tell him which part you did not catch, naming it as it was written, and ask him for that part again, all of it in say. Do not say whether the rest was right. When he then says the missing part, put it together with his line before. A short answer that is wrong or misheard as a whole is not garbled.
 
 answer:
 - right: he did what the question asked, in any way that is right for it: another word for the same, a whole sentence, an inflected or negated form, or a reading that sounds like the answer with nothing else it could well be. A sentence that uses the word is a better answer than the bare word. It is right even when it says something else than the scene does, that it is not big or was cold yesterday: he may disagree, or joke, and you take up what he says. When the question leaves open what is counted or who is spoken to, every form that fits it is right. An answer with a question of his own behind it is still right. When two words both answer the question, either is right, full stop: never say which one you meant, asked for or wanted, never compare the two, and never steer him from one to the other.
@@ -300,7 +305,7 @@ def read(raw):
     answer = str(found.get("answer") or "").strip().lower()
     if answer not in ANSWERS:
         raise ValueError(f"answer is {answer[:30]!r}")
-    out = {"heard": " ".join(str(found.get("heard") or "").split())[:300], "answer": answer, "used": _words(found.get("used")),
+    out = {"heard": " ".join(str(found.get("heard") or "").split())[:HEARD_CHARS], "garbled": _words(found.get("garbled")), "answer": answer, "used": _words(found.get("used")),
            "missed": _words(found.get("missed")), "corrected": _yes(found.get("corrected")), "void": _yes(found.get("void")),
            "explained": _words(found.get("explained")), "understood": _words(found.get("understood")), "next": _yes(found.get("next")),
            "say": usable(found.get("say"), SAY_WORDS), "ask": usable(found.get("ask"), ASK_WORDS)}

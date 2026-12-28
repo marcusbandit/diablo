@@ -108,6 +108,9 @@ VOIDED = {
 }
 WAIT = ("Take your time.", "No rush.", "Whenever you're ready.")
 RESUME = ("Back to it.", "Where were we.", "Right, onwards.")
+PART_MISSED = ("I did not catch the part that came through as {part}. Could you say that bit again?",
+               "One part got lost on the way, it came through as {part}. Say that bit once more for me.")
+PART_LEFT = ("I still cannot make out {part}, so let us leave that one there.",)
 MISHEARD = ("I didn't catch that.", "Sorry, I missed that.", "That didn't come through.")
 NO_ANSWER = ("I don't have an answer to that right now.",)
 HINT = {
