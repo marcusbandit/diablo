@@ -39,6 +39,8 @@ JAPANESE = ("We're talking about Japanese. What does はな mean? It's a flower.
             "「はじめまして」 is nice to meet you.")
 SCRIPT = re.compile("[぀-ヿ㐀-鿿々]")
 _WORD = re.compile("[぀-ヿ㐀-鿿々ー]+|[^\\W぀-ヿ㐀-鿿]+(?:'\\w+)?")
+_RUN = re.compile("[぀-ヿ㐀-鿿々ー]+")
+_KATAKANA = re.compile("[゠-ヿ]+")
 _ROUND = re.compile(r"(.{2,40}?)[\s,.、。!?…]*(?:\1[\s,.、。!?…]*){%d,}" % TURNS, re.S)
 _PARTICLES = {"o": "を", "wo": "を", "お": "を", "ga": "が", "wa": "は", "わ": "は", "ni": "に", "de": "で", "no": "の", "mo": "も", "と": "と"}
 _NAMED = re.compile(r"\b(particles?)(\s+)(%s)(?![\w])" % "|".join(name if name != "no" else r"no(?=\s*(?:[.,?!;:]|$|(?:is|means|goes|comes|between|marks)\b))" for name in _PARTICLES), re.I)
@@ -92,6 +94,17 @@ def mostly_english(text):
 def misheard(text):
     """Whether a reading may be a short Japanese answer taken for English: a word or two, none of it in Japanese script."""
     return bool(words(text)) and not SCRIPT.search(text) and not mostly_english(text)
+
+
+def prompted(text, said):
+    """Whether the Japanese in a reading may come from the prompt and not from him: words that stand in it, or only a
+    sound spelled in katakana. An unclear English word is easily written as the Japanese one the question holds."""
+    left = str(text or "")
+    if not SCRIPT.search(left):
+        return False
+    for word in sorted({found for found in _RUN.findall(prompt(said)) if len(found) > 1}, key=len, reverse=True):
+        left = left.replace(word, " ")
+    return not SCRIPT.search(_KATAKANA.sub(" ", left))
 
 
 def japanese_alone(text):

@@ -461,6 +461,11 @@ real one he said, the transcript itself is kept, and the slip is for the reply. 
 named, by the tutor (`garbled`) or because a right answer left it out, and he is asked for that part again. The rest is not judged as if it were all
 he said. The second time the question is left there, and nothing is marked.
 
+**An English answer stays English** (#1138). When he is asked what something means, a word or two of English is his answer. It is never shown or judged as
+Japanese that sounds like it (`practice._in_english`). When the tutor heard Japanese in it all the same, the hub judges it as it was written down: another word, and
+wrong, with its Japanese named when he has met it (`_as_he_said_it`). When the asked word comes back alone after a try that was not made out, it is more likely that
+answer misheard, so he is asked once what he said (`_asked_back`).
+
 **A small word or an ending is asked in a whole sentence.** Nobody says ですね or この alone, so the words the profile lists as
 `leaning` are only asked in a line that holds them (`asking.sentence`), and any natural line of his with the word in it is right. With no such
 line the word waits. An example in a hint has to hold what it shows, or it is left out and he gets how the answer starts.

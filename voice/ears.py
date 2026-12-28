@@ -982,11 +982,12 @@ def _start_early(clip, probe, early, noise=stt.is_noise, check=None):
     return job
 
 
-def transcribe(audio, cfg, tl=None, fallback=False, japanese=False, expect=(), meaning="", readings=None, said=None):
+def transcribe(audio, cfg, tl=None, fallback=False, japanese=False, expect=(), meaning="", readings=None, said=None, english=False):
     """The words in audio. fallback lets a failed gvoice hand the clip to Groq through the hub;
     only a request's final words ask for it, so checks, dictation and training never pay for a
     cloud call. japanese says a Japanese answer was asked for, expect which, meaning its English, and
     readings a list that gets every way it was heard, and said what he heard last in a talk about Japanese.
+    english says he was asked for the English of something.
     tl gets stt_via."""
     TMP.mkdir(exist_ok=True)
     with tempfile.NamedTemporaryFile(suffix=".wav", dir=TMP, delete=False) as handle:
@@ -995,7 +996,7 @@ def transcribe(audio, cfg, tl=None, fallback=False, japanese=False, expect=(), m
         stt.write_wav(audio, wake.RATE, path)
         heard_as = {"japanese": True, "expect": expect, "meaning": meaning, "readings": readings} if japanese else {}
         if said is not None:
-            heard_as.update(said=said, readings=readings)
+            heard_as.update(said=said, readings=readings, english=english)
         text, via = stt.transcribe(path, cfg, fallback, **heard_as)
         if tl is not None:
             tl.note(stt_via=via)
@@ -5170,7 +5171,7 @@ class PracticeDesk:
         set_state("listening", holding=False)
         self.seen = surroundings.Snapshot()
         item_who = personas.valid(item.get("persona")) or speaking_as(tl)
-        asked = {"japanese": True, "expect": item.get("accept") or (), "meaning": item.get("meaning") or ""} if practice.speaking(item) else {}
+        asked = {"japanese": True, "expect": item.get("accept") or (), "meaning": item.get("meaning") or ""} if practice.speaking(item) else {"english": item.get("kind") == practice.answers.MEAN}
         told = self.said or str(item.get("question") or "")
         self.readings = {}
 
@@ -5193,7 +5194,7 @@ class PracticeDesk:
                            ends=lambda quiet, words: practice.ends(item, quiet, words), early_talk_s=practice.EARLY_TALK_S,
                            noise=lambda words: False, no_speech_s=practice.LISTEN_S, interrupt=lambda: PENDING.has_speech(item_who) or not self.may(),
                            judge=own_voice(cfg, self.tap, 0.0),
-                           live=live_words(cfg, tl, section="practice", japanese=bool(asked), said=told))
+                           live=live_words(cfg, tl, section="practice", japanese=practice.speaking(item), said=told))
         audio, spoke = heard
         if not spoke:
             set_state("thinking", step="")

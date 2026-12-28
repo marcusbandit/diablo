@@ -241,10 +241,11 @@ def _quietly(b, data, filename, language="", words=()):
 def _heard(b, data, filename, expect, meaning, readings=None, enough=None, language=""):
     """(text, language, model) from one backend. While expect, the Japanese asked for, is open, the
     clip is heard as Japanese and as English side by side, so what was plainly English stays so. While he is asked for
-    a meaning, a line that is not enough by itself is heard as Japanese too, for the tutor to read beside it."""
+    a meaning, a longer line that is not enough by itself is heard as Japanese too, for the tutor to read beside it. A word or two is
+    his English answer, and Japanese told to a model would only be found in the sound of it (#1138)."""
     if not expect:
         heard = _biased(b, data, filename, language)
-        if enough is not None and readings is not None and not _tidies(b) and heard[0] and not enough(heard[0]):
+        if enough is not None and readings is not None and not _tidies(b) and heard[0] and not enough(heard[0]) and not answers.guesswork(heard[0]):
             japanese = _quietly(b, data, filename, "ja")
             if japanesefirst.believable(japanese) and japanese != heard[0]:
                 readings[:] = [heard[0], japanese]

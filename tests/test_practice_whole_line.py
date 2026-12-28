@@ -119,6 +119,80 @@ class WholeLineCase(Line):
         self.assertIn("寒かったです", out["reply"])
 
 
+class EnglishAnswerCase(Line):
+    """Asked what 聞く is in English he says ticket, and it reaches the hub as Ticket., Check it. and 聞く。"""
+
+    def listens(self):
+        store = practicestore.japanese_words("ja")
+        item = practice._item({"line": "聞く", "reading": "きく", "meaning": "to listen", "level": 0, "accept": ["listen", "to listen", "hear", "to hear", "to ask", "ask"],
+                               "words": [{"word": "聞く", "reading": "きく", "meaning": "to listen"}]}, answers.MEAN, "聞く")
+        self.asks("水")
+        session, state = practice._open()
+        practice._ask(state, item, "He points at the speaker and says 聞く. What is he telling you, in English?", NOW, self.rng)
+        practicestore.coach_save(session, state["persona"], state)
+        words = [*store, {"word": "切符", "reading": "きっぷ", "meaning": "ticket"}]
+        held = mock.patch.object(practice, "_known_words", return_value=words)
+        held.start()
+        self.addCleanup(held.stop)
+        return self.state["item"]
+
+    def test_it_is_judged_as_english_whatever_the_tutor_heard(self):
+        for found in ({"answer": "none", "say": "That was the word itself, きく.", "used": ["聞く"]}, {"answer": "unclear", "say": "Was that きく?"}, {"answer": "right", "say": "Yes."}):
+            with self.subTest(found["answer"]):
+                item = self.listens()
+                out = self.answer("Ticket.", **{"heard": "きく", **found})
+                self.assertEqual((out["verdict"], out["coach"]["id"], self.state["item"]["tries"]), ("wrong", item["id"], 1))
+                self.assertIn("切符", out["reply"])
+                self.assertIn("Ticket", out["reply"])
+                self.assertNotIn("きく", out["reply"])
+                self.assertEqual((self.kept() or "Ticket.", out["coach"]["last"]["understood"]), ("Ticket.", ""))
+
+    def test_the_tutors_own_words_stand_when_it_heard_english(self):
+        self.listens()
+        out = self.answer("Ticket.", answer="wrong", say="A ticket is 切符, another word. This one you do with music.")
+        self.assertEqual(out["verdict"], "wrong")
+        self.assertIn("This one you do with music.", out["reply"])
+
+    def test_a_word_he_has_not_met_is_only_another_word(self):
+        self.listens()
+        out = self.answer("Check it.", heard="きく", answer="none", say="That was きく.")
+        self.assertEqual(out["verdict"], "wrong")
+        self.assertIn("Check it is a", out["reply"].replace("is another", "is a"))
+
+    def test_the_asked_word_after_an_unclear_try_is_asked_about(self):
+        item = self.listens()
+        self.assertEqual(self.answer("Check it.", answer="unclear", say="I heard check it. Once more?")["verdict"], "unclear")
+        calls = self.model.await_count
+        out = self.he_says("聞く。")
+        self.assertEqual((self.model.await_count, out["verdict"], out["coach"]["id"], self.state["item"]["tries"]), (calls, "misheard", item["id"], 0))
+        self.assertIn("in English?", out["reply"])
+        self.assertNotIn("listen", out["reply"])
+        self.assertEqual(self.answer("Listen.", answer="right", next=True)["verdict"], "right")
+
+    def test_the_asked_word_at_once_is_only_said_to_himself(self):
+        self.listens()
+        out = self.answer("聞く。", answer="none", say="That is the word. And in English?")
+        self.assertEqual(out["verdict"], "explain")
+
+    def test_remarks_and_right_answers_are_left_alone(self):
+        for said, found, verdict in (("Listen.", {"answer": "right", "next": True}, "right"), ("Nice.", {"answer": "none"}, "explain"), ("Really?", {"answer": "none", "heard": "きく"}, "explain")):
+            with self.subTest(said):
+                self.listens()
+                self.assertEqual(self.answer(said, **found)["verdict"], verdict)
+
+    def test_it_is_judged_without_the_tutor_too(self):
+        self.listens()
+
+        async def repeated(*args, **more):
+            return {"kind": "repeat", "right": False, "say": ""}
+
+        self.model.side_effect = RuntimeError("away")
+        with mock.patch.object(practice, "decide", side_effect=repeated):
+            out = self.he_says("Ticket.")
+        self.assertEqual(out["verdict"], "wrong")
+        self.assertIn("切符", out["reply"])
+
+
 class OrderLikeCase(Line):
     def buys(self):
         self.asks("水")

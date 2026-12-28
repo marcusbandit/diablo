@@ -244,10 +244,11 @@ class SessionCase(Base):
         ask = mock.AsyncMock(side_effect=[RuntimeError("down"), json.dumps({"kind": "answer", "right": True, "say": ""})])
         self.assertEqual(self.take("how it is outside", ask)["verdict"], answers.RIGHT)
 
-    def test_the_judge_may_hear_a_repeat_in_english_words(self):
+    def test_an_english_word_is_his_answer_when_the_judge_hears_a_repeat(self):
         item = self.open("食べる")
         out = self.take("table", said("repeat"))
-        self.assertEqual((out["verdict"], out["coach"]["id"]), (answers.ECHO, item["id"]))
+        self.assertEqual((out["verdict"], out["coach"]["id"]), ("wrong", item["id"]))
+        self.assertIn("Table is ", out["reply"])
 
     def test_stuck_on_one_word(self):
         """こんにちは after three words to say after the coach, and the English

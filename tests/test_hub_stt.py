@@ -416,6 +416,26 @@ class TestNamePrompt(SttCase):
         self.assertNotIn('name="prompt"', self.sent()[1])
 
 
+class TestEnglishAnswer(SttCase):
+    """A clip that answers what something means, on the way in from a phone."""
+
+    def readings(self, text):
+        self.local.text = text
+        readings = []
+        stt.transcribe_from(b"wav", "line.wav", readings=readings, enough=lambda heard: False)
+        return self.local.posts
+
+    def test_a_short_one_is_not_heard_as_japanese(self):
+        for text in ("Ticket.", "Check it."):
+            self.assertEqual(len(self.readings(text)), 1, text)
+            self.local.posts.clear()
+
+    def test_a_long_one_is(self):
+        posts = self.readings("I think the last word in there is the polite bit at the end")
+        self.assertEqual(len(posts), 2)
+        self.assertIn(b'name="language"\r\n\r\nja', posts[1]["body"])
+
+
 class TestSpokenLanguage(SttCase):
     def test_every_backend_is_told_the_language_the_caller_knows(self):
         self.local.text = ""

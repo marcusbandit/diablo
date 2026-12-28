@@ -249,6 +249,37 @@ class FinishedLineCase(unittest.TestCase):
         self.assertEqual(readings, [])
 
 
+class EnglishAskedCase(unittest.TestCase):
+    """What 聞く is in English is the question, and the answer is a word that sounds a little like it."""
+
+    ASKED = "He points at the speaker and says 聞く. What is he telling you, in English?"
+
+    def heard(self, whole_reading, plain, asked=True):
+        decoder, readings = mock.Mock(), []
+        decoder.words.return_value = mock.Mock(text=plain)
+        decoder.rewritten.side_effect = lambda text: text
+        with mock.patch.object(stt, "_as_a_whole", return_value=lambda: whole_reading):
+            return stt._mixed(decoder, "clip.wav", self.ASKED, readings, asked), readings
+
+    def test_the_asked_word_from_the_prompt_is_not_his(self):
+        self.assertEqual(self.heard("聞く。", "Ticket."), ("Ticket.", ["Ticket."]))
+        self.assertEqual(self.heard("and 聞く。", "Check it."), ("Check it.", ["Check it."]))
+        self.assertEqual(self.heard("エケット。", "A kit."), ("A kit.", ["A kit."]))
+        self.assertEqual(self.heard("高いはじめまして。", "A kit.")[0], "A kit.")
+
+    def test_a_short_answer_is_not_looked_for_japanese(self):
+        self.assertEqual(self.heard("Ticket.", "Ticket."), ("Ticket.", ["Ticket."]))
+        self.assertEqual(self.heard("", "Ticket.")[0], "Ticket.")
+
+    def test_japanese_of_his_own_stays(self):
+        self.assertEqual(self.heard("もう一度", "Mo ichido")[0], "もう一度")
+        self.assertEqual(self.heard("聞く。", "聞く。")[0], "聞く。")
+        self.assertEqual(self.heard("I think 聞く is to listen", "I think kick is to listen")[0], "I think 聞く is to listen")
+
+    def test_any_other_talk_is_read_as_before(self):
+        self.assertEqual(self.heard("聞く。", "Ticket.", asked=False)[0], "聞く。")
+
+
 class CutsCase(unittest.TestCase):
     def test_a_short_clip_is_read_in_one_go(self):
         self.assertEqual(stt_server.cuts([], 20 * stt_server.RATE), [])
