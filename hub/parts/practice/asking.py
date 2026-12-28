@@ -17,7 +17,7 @@ wording of a prompt. What is particular to a language is in its profile (hub/lan
 import re
 from functools import lru_cache
 
-from ... import answers, furigana
+from ... import answers, furigana, romaji
 from . import language as languages
 
 _WANTED = re.compile(
@@ -69,7 +69,17 @@ def sound_item(item):
 
 def holds(line, word):
     """Whether a line has a word in it, a word of one kana as a word of its own."""
-    return word in line if len(word) > 1 else word in languages.active().tokenize(line)
+    return word in line if len(word) > 1 else any(one["surface"] == word for one in languages.active().tokenize(line))
+
+
+def spoken_in(text, word):
+    """Whether his line has a small word in it. A line in Latin letters counts when all of it spells Japanese."""
+    spelled = re.findall(r"[a-z]+", str(text or "").lower())
+    if spelled and not answers.SCRIPT.search(text):
+        kana = [romaji.to_kana(one) for one in spelled]
+        return all(kana) and (word in kana or len(word) > 1 and word in "".join(kana))
+    written = "".join(answers.SCRIPT.findall(str(text or "")))
+    return holds(written, word) or len(word) > 1 and word in furigana.hiragana(furigana.in_kana(written))
 
 
 def sentence(card, bank, aid=None, skip=()):
@@ -168,13 +178,19 @@ def agreed(say, unsaid=(), clipped=(), own=False):
     return " ".join(kept)
 
 
-def true_examples(say, shown):
-    """(the reply without the examples that lack what they are to show, whether one went). shown says whether a text holds it."""
+def true_examples(say, shown, sounds=""):
+    """(the reply without the examples that lack what they are to show, whether one went). shown says whether a text holds the
+    word asked for. An example of the Japanese named before it in the sentence shows that instead, and one of how the word
+    begins has to begin so: sounds is its first kana."""
     parts = [part.strip() for part in _SENTENCE.findall(str(say or "")) if part.strip()]
     kept = []
     for part in parts:
         cue = _SHOWS.search(part)
-        if cue and answers.SCRIPT.search(part[cue.start():]) and not shown(part[cue.start():]):
-            continue
+        if cue and answers.SCRIPT.search(part[cue.start():]):
+            before, example = part[:cue.start()], part[cue.start():]
+            runs = [furigana.hiragana(furigana.in_kana(one)) for one in answers.SCRIPT_RUN.findall(example)]
+            begins = sounds and re.search(r"\b(?:sounds?|begins?|starts?|first)\b", part, re.I) and any(one.startswith(furigana.hiragana(sounds)) for one in runs)
+            if not (shown(example) or begins or any(one in example for one in answers.SCRIPT_RUN.findall(before))):
+                continue
         kept.append(part)
     return " ".join(kept), len(kept) < len(parts)

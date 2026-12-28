@@ -344,7 +344,7 @@ def void(tries=(), word="", now=None):
             again = {card["how"]: card for card in from_tries(dict(row, due=now, box=0), left, max(0, missed))}
             touched = {_side(one["how"]) for one in lost}
             cards_ += [card for how, card in held.items() if how not in touched]
-            cards_ += [card for how, card in again.items() if how in touched or not left]
+            cards_ += [card for how, card in again.items() if how in touched or not left and how not in held]
         store.japanese_voided(sorted(gone), "", words_, cards_, unmet, now, code)
         colours = {row["word"]: row["colour"] for row in words()}
         return [{"word": name, "colour": colours.get(name, green.NEW), "voided": sorted(one["id"] for one in chosen if one["word"] == name)} for name in names]

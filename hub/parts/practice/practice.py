@@ -136,7 +136,8 @@ SLOW_S = 2.0
 ORDER_WORDS = 3
 ASKING, PAUSED = "asking", "paused"
 HEARD_FROM = ("voice", "phone")
-FRESH = {"tries": 0, "fails": 0, "rounds": 0, "hinted": False, "guessing": False, "unclear": False, "shown": 0}
+FRESH = {"tries": 0, "fails": 0, "rounds": 0, "hinted": False, "guessing": False, "unclear": False, "shown": 0,
+         "tried": None, "readings": None, "same": None, "credited": None, "void": False}
 LEARNING = {"told": {}, "pool": [], "words": {}, "unclears": {}, "rest": [], "scenes": {}, "times": {}, "last": None}
 
 START = re.compile(
@@ -356,7 +357,7 @@ def _fitted(state):
 
 
 def _known_words():
-    single = ({"word": item["line"], "meaning": item["meaning"]} for item in coach.bank() if len(item["words"]) == 1)
+    single = ({"word": item["line"], "meaning": item["words"][0]["meaning"]} for item in coach.bank() if len(item["words"]) == 1)
     return [*single, *store.japanese_words(coach.language())]
 
 
@@ -740,12 +741,15 @@ def _just_said(item, following):
 
 
 def _instead(state, plan, word, now, rng):
-    """Another question in the place of the one that was ready, which was for word. It goes in the plan."""
+    """Another question in the place of the one that was ready, which was for word. It goes in the plan. A word that was to come
+    back still does."""
     ahead = json.loads(json.dumps({**state, "pool": plan.get("pool", state["pool"]), "since_new": plan["since_new"], "phrases": plan["phrases"],
                                    "again": [back for back in plan["again"] if back["item"]["target"] != word]}))
     ahead["rest"] = [*ahead.get("rest", []), word]
     following = choose(ahead, now, rng)
     kept = [back for back in plan["again"] if back["item"]["target"] == word]
+    if plan["item"].get("back"):
+        kept.append({"item": plan["item"], "at": now, "count": state["count"]})
     plan.update(item=following, question=_question(following, ahead, rng), again=ahead["again"] + kept, phrases=ahead["phrases"], since_new=ahead["since_new"],
                 pool=ahead["pool"])
     return following
@@ -1642,7 +1646,7 @@ def _void(state, now, rng, say=""):
             state["results"][-1] = "help"
         return [said, _again(state, rng)]
     _taken_back(state, {**{key: item.get(key) for key in ("target", "tried", "prior")}, "missed": state["missed"] - (state.get("scored") or [0, state["missed"]])[1]})
-    item["void"] = True
+    item["void"], state["gone"] = True, None
     return [said, _onwards(state, now, rng)]
 
 
@@ -1757,7 +1761,7 @@ def _has_it(item, readings):
     """Whether one of the readings holds the Japanese that was asked for, by itself or for a small word anywhere in his line."""
     word = next((one for one in item["words"] if one["word"] == item["target"]), None)
     if item.get("whole") and item["kind"] == answers.SAY:
-        return any(answers.holds_word(one, item["target"]) or answers.sound(item["target"]) in answers.sound(one) for one in readings)
+        return any(asking.spoken_in(one, item["target"]) for one in readings)
     if item.get("also"):
         item = dict(item, accept=[item["line"], item["reading"]])
         if asking.is_said(readings, [(item["line"], item["reading"])]):
@@ -1912,7 +1916,7 @@ def _tutor_says(state, found, text, readings, now, rng):
     if verdict == UNCLEAR:
         item["unclear"] = True
     if verdict != "explain" or answers.control(text) == answers.HINT or "hint" in answers.plain(text).split():
-        found["say"], went = asking.true_examples(found["say"], lambda part: tutor.holds(part, item))
+        found["say"], went = asking.true_examples(found["say"], lambda part: tutor.holds(part, item), sounds="" if item.get("whole") else item["reading"][:1])
         if went and not (moving or last):
             found["say"] = f"{found['say']} {_hint(item, state, rng)}".strip()
     moving = moving or (item.get("talks", 0) >= TALKS if verdict == "explain" and not gave_up else last)
@@ -1973,12 +1977,14 @@ def _next_question(state, found, moving, now, rng, told=False):
         return state["question"]
     if not ask and not told and found["answer"] == tutor.NONE and found["say"].endswith("?"):
         state["question"] = found["say"]
+        _opened_to(state["item"], found["say"])
         return ""
     if not found.get("fresh"):
         return state["question"]
     if not (ask and (told or tutor.opens(ask, state["item"]))):
         ask = _again(state, rng, other=True)
     state["question"] = ask
+    _opened_to(state["item"], ask)
     _asked(state, state["item"]["target"], ask)
     return ask
 
@@ -2021,7 +2027,7 @@ async def _take(text, source="voice", client_id=None, now=None, rng=random, ask=
     readings = _readings(text, fixed, heard)
     if item.get("whole") and item["kind"] == answers.SAY and verdict in (answers.RIGHT, answers.CLOSE) and not _has_it(item, readings):
         verdict = answers.UNSURE
-    if not item.get("tone") and verdict not in (answers.RIGHT, answers.STOP) and answers.faults(fixed):
+    if not item.get("tone") and verdict not in (answers.RIGHT, answers.STOP) and answers.faults(fixed) and not an_order(bare, item):
         return await asyncio.to_thread(_taken, session, item["id"], bare, source, client_id, VOID, "", stamp, rng)
     if item.get("tone") and verdict != answers.STOP:
         if called or an_order(bare, item) or verdict == answers.UNSURE and not answers.SCRIPT.search(bare) and answers.about(bare):

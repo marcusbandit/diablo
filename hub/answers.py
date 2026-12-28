@@ -212,8 +212,8 @@ _OBJECTS = re.compile(
     r"(?: (?:no|listen|listen to me|at all|again|please|there|to me|look|man|milim|diablo|i said))*$")
 _ASKED = r"(?:question|sentence|scene|example|one)"
 _FAULTS = re.compile(
-    rf"\b(?:that|this|the|your|it|which)(?: last| whole)?(?: {_ASKED})?(?: just| really| also)? (?:(?:made|makes|making) (?:absolutely |literally )?(?:no|zero)|(?:did|does) not (?:even |really )?make (?:any |much )?)(?: \w+)? ?sense\b(?! to me)|"
-    rf"\b(?:that|this|it|the {_ASKED}) (?:is|was) (?:all )?(?:your|the coach s|the coach's|the question's) (?:own )?(?:mistake|fault|error)\b|"
+    rf"\b(?:that|this|the|your|which)(?: last| whole)? {_ASKED}(?: just| really| also)? (?:(?:made|makes|making) (?:absolutely |literally )?(?:no|zero)|(?:did|does) not (?:even |really )?make (?:any |much )?)(?: \w+)? ?sense\b(?! to me)|"
+    rf"\b(?:that|(?:that|this|the) {_ASKED}) (?:is|was) (?:all )?(?:your|the coach s|the coach's|the question's) (?:own )?(?:mistake|fault|error)\b|"
     r"\b(?:that|this) (?:is|was) (?:such )?an? (?:\w+ )?(?:bad|broken|unfair|nonsense|nonsensical|terrible) question\b|"
     rf"\b(?:void|scrap|strike|throw out|discount|do not count|take back) (?:that|this|the)(?: last)? (?:{_ASKED}|miss)\b|"
     rf"\bthat(?: {_ASKED})? (?:should|does|must) not count\b")
@@ -486,8 +486,10 @@ def objects(text):
 
 
 def faults(text):
-    """Whether he says the question made no sense or was a mistake, so that it is not to count."""
-    return bool(_FAULTS.search(plain(text, fold=False)))
+    """Whether he says the question made no sense or was a mistake, so that it is not to count. "It makes no sense" may be about
+    the grammar, and an order that brings a question up is an order."""
+    said = plain(text, fold=False)
+    return bool(_FAULTS.search(said)) and not _ORDER.match(said)
 
 
 def grammar_wish(text):

@@ -96,7 +96,7 @@ answer:
 - stop: he wants practice to end.
 - other: an order or a question for his assistant that has nothing to do with Japanese or this talk, such as the lights or his mail.
 
-void is true only when he says of the question you put to him that it made no sense, was a bad or unfair one, or should not count. Then own it in a few words, answer none, next true. It is false when he objects without saying to what, says you are wrong or have mixed something up, wants more context, or is annoyed, not heard or finds it hard.
+void is true only when he says of the question you put to him that it made no sense, was a bad or unfair one or your mistake, or should not count. Then own it in a few words, answer none, next true. It is false when he objects without saying to what, says you are wrong or have mixed something up, wants more context, or is annoyed, not heard or finds it hard.
 
 used holds every Japanese word he used rightly, the asked word too, also inside a sentence, inflected, negated, or said as part of a joke. missed holds a word only when he said he does not know it or gave a clear wrong answer for it; never after "unclear".
 

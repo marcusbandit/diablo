@@ -189,6 +189,26 @@ class NeverAskedCase(Coach):
         self.next_is(CASUAL, answers.SAY)
         self.assertNotEqual(self.he_says("水")["coach"]["line"], "うまい")
 
+    def test_a_missed_word_whose_return_gave_way_still_comes_back(self):
+        self.asks("水")
+        self.next_is("水", answers.SAY)
+        session, state = practice._open()
+        state["plan"]["item"]["back"] = True
+        practicestore.coach_save(session, state["persona"], state)
+        self.he_says("水")
+        self.assertIn("水", [back["item"]["line"] for back in [*self.state["again"], *self.state["plan"]["again"]]])
+
+    def test_a_question_put_another_way_takes_the_words_that_fit_it_now(self):
+        self.asks("すみません")
+        self.question("Someone stands in front of the train door. Which phrase means excuse me?")
+        self.he_says("Can you ask it another way?", answer="none", say="Sure.", ask="You step on her foot. Tell her sorry in Japanese.", moves=False)
+        self.assertIn("ごめん", self.state["item"]["accept"])
+
+    def test_a_meaning_set_apart_in_brackets_is_another_word(self):
+        coach.add_word("冷たい", "つめたい", "cold (to the touch)")
+        self.asks("寒い")
+        self.assertNotIn("冷たい", self.state["item"]["accept"])
+
     def test_no_question_hints_at_which_of_the_two(self):
         item = practice._item(practice_words.BY_LINE["おいしい"], answers.SAY, "おいしい")
         for question in ("Which polite word means delicious in Japanese?", "What is the softer word for tasty in Japanese?", "Not うまい, the other one in Japanese?"):
@@ -254,6 +274,15 @@ class SmallWordCase(Coach):
         said = item["line"].removesuffix("ね")
         out = self.he_says(said, answer="unclear", say="Nearly there.", moves=False)
         self.assertEqual((out["verdict"], out["coach"]["id"]), ("unclear", item["id"]))
+
+    def test_a_small_word_is_not_found_in_other_words(self):
+        for said, word, there in (("わかりません", "か", False), ("行きますか", "か", True), ("I have no idea what that is", "の", False), ("I made it", "まで", False),
+                                  ("駅まで行きます", "まで", True), ("それは私の本です", "の", True), ("Sou desu ne.", "ですね", True)):
+            self.assertEqual(asking.spoken_in(said, word), there, said)
+
+    def test_an_example_of_a_sound_or_of_his_own_word_stays(self):
+        for kept in ("You said 猫, as in 猫カフェ.", "It begins with the same sound as in いす."):
+            self.assertEqual(asking.true_examples(kept, lambda part: "犬" in part, sounds="い"), (kept, False))
 
     def test_an_example_in_a_hint_holds_what_it_shows(self):
         item = self.ending()
@@ -325,12 +354,43 @@ class VoidCase(Coach):
         self.assertEqual((out["say"][0], self.tries("犬")), ("Fair, I put that badly.", []))
 
     def test_only_a_plain_word_about_the_question_does_it(self):
-        for line in ("that question made no sense", "This sentence makes no sense.", "it didn't make any sense", "That was your mistake.",
+        for line in ("that question made no sense", "This sentence makes no sense.", "That was your mistake.", "That question was your mistake.",
                      "that was a bad question", "scrap that question", "That one shouldn't count, that question should not count"):
             self.assertTrue(answers.faults(line), line)
-        for line in ("does that make sense", "that makes sense", "this sentence makes no sense to me", "This is useless, you never hear me.",
+        for line in ("does that make sense", "It doesn't make sense to use は there", "it didn't make any sense", "tell Sam that was a bad question", "that makes sense", "this sentence makes no sense to me", "This is useless, you never hear me.",
                      "maybe a stupid question, what is it", "my mistake", "I don't know"):
             self.assertFalse(answers.faults(line), line)
+
+
+    def test_a_word_that_came_back_keeps_its_earlier_miss(self):
+        self.asks("犬")
+        self.he_says("猫", "ねこ", answer="wrong", say="That is a bird. It was 犬.", missed=["犬"])
+        session, state = practice._open()
+        back = next(one for one in [*state["again"], *state["late"], *state["plan"]["again"]] if one["item"]["target"] == "犬")
+        returned = dict(back["item"], id="back", back=True, **practice.FRESH)
+        practice._ask(state, returned, practice._question(returned, state, self.rng), NOW, self.rng)
+        practicestore.coach_save(session, state["persona"], state)
+        self.he_says("猫", "ねこ", answer="wrong", say="That is a cat.", missed=["犬"], moves=False)
+        self.he_says("That question made no sense.")
+        self.assertEqual(self.tries("犬"), [("said", False)])
+
+    def test_saying_it_twice_takes_back_one_question(self):
+        self.asks("犬")
+        self.he_says("鳥", "とり", answer="wrong", say="That is a bird. It was 犬.", missed=["犬"])
+        self.he_says("猿", "さる", answer="wrong", say="That is a monkey.", moves=False)
+        self.he_says("That question made no sense.")
+        self.he_says("Yeah, that question made no sense.")
+        self.assertEqual((self.tries("犬"), self.state["missed"]), ([("said", False)], 1))
+
+    def test_every_try_of_a_word_of_his_own_can_go(self):
+        coach.mark("琥珀", True, "こはく", "amber", coach.HEARD, NOW - DAY)
+        coach.void([practicestore.japanese_history()["tries"][-1]["id"]])
+        coach.mark("琥珀", False, how=coach.SAID, now=NOW)
+        self.assertEqual(coach.void(word="琥珀")[0]["voided"], [2])
+
+    def test_an_order_about_a_question_is_still_an_order(self):
+        self.asks("犬")
+        self.assertIsNone(self.he_says("Diablo, tell Sam that was a bad question"))
 
 
 class VoidRouteCase(ServerCase):
