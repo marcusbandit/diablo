@@ -490,7 +490,7 @@ it: four tries or unclear lines, or eight questions and remarks, and the tutor t
 **While a question is open, what he says is his answer.** A word or two is always a guess, whatever
 the model makes of it: "ready", "got it", "hold it" or "stop it" is judged, never run as a command, paused
 media or answered in the chat. An English line with a word of the answer in it goes to the tutor
-first, however much it reads like an order, and one whose words all fit the question, "buy some water" for 水を買う, never leaves practice
+first, however much it reads like an order, and one whose words all fit the question, "buy some water" for 水を買う, leaves practice only with his assistant's name before it
 (`practice.fits`, #1138). Only these leave the question: asking for a hint, to skip or not knowing,
 asking for a moment or for the word in a sentence, ending practice in words that say so ("stop", "end coach
 mode"), a name (Diablo or Milim), or a whole request of its own.

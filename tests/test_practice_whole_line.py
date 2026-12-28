@@ -4,6 +4,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -15,7 +16,7 @@ from tests.test_tutor import Case
 
 LONG = "これはトットの面倒ですかはい、トの面倒イ一つお茶ください。"
 SHORT = "はい、お茶ください。"
-KNOWN = ("あつい", "さむい", "たかい", "やすい", "おばさん", "おばあさん", "うまい", "おいしい", "みず")
+KNOWN = ("くろ", "あつい", "さむい", "たかい", "やすい", "おばさん", "おばあさん", "うまい", "おいしい", "みず")
 TEA = {"line": "お茶を飲みますか", "reading": "おちゃをのみますか", "meaning": "will you drink tea", "level": 1, "accept": ["will you drink tea"],
        "answer": "はい、お願いします", "answers": ["はい", "いいえ", "おねがいします"], "words": [{"word": "お茶", "reading": "おちゃ", "meaning": "tea"}]}
 SHOP = "At the shop a friend says 水を買う. In English, what is he going to do?"
@@ -35,7 +36,7 @@ class HeardAsCase(unittest.TestCase):
     def test_his_japanese_is_never_mended(self):
         for transcript, meant in (("私はパンが食べます", "私はパンを食べます"), ("昨日は寒いでした", "昨日は寒かったです"), ("駅で行きます", "駅に行きます"), ("水は飲みます", "水を飲みます"),
                                   ("食べて", "食べた"), ("飲むます", "飲みます"), ("寒いだ", "寒いです"), ("行きます", "行きました"), ("さむですね", "さむいですね"),
-                                  ("あつい", "さむい"), ("おばさん", "おばあさん"), ("おばあさん", "おばさん"), ("だれ", "どれ"), ("Yotsu.", "みっつ")):
+                                  ("あつい", "さむい"), ("おばさん", "おばあさん"), ("おばあさん", "おばさん"), ("だれ", "どれ"), ("Yotsu.", "みっつ"), ("この車はくろ", "この車はくろい"), ("Wader.", "Water.")):
             self.assertEqual(heardas.faithful(meant, transcript, KNOWN), transcript)
 
     def test_nothing_is_added_left_out_or_moved(self):
@@ -46,6 +47,7 @@ class HeardAsCase(unittest.TestCase):
     def test_another_go_at_the_same_word_is_not_missing(self):
         self.assertEqual(heardas.missing("うまい", "おまい、おまい、うまい"), [])
         self.assertEqual(heardas.missing("犬は大きいです", "犬は大きいです。"), [])
+        self.assertEqual(heardas.missing("さむい", "サンドイッチ"), [])
 
     def test_a_part_has_to_stand_in_the_line_and_leave_something(self):
         self.assertEqual(heardas.written(["トットの面倒", "ねこの手", "はい"], LONG), ["トットの面倒"])
@@ -95,6 +97,16 @@ class WholeLineCase(Line):
         self.assertNotEqual(out["coach"]["id"], item["id"])
         self.assertEqual((out["verdict"], self.state["missed"], self.tries("お茶")), ("unclear", 0, []))
 
+    def test_a_part_is_asked_for_once_whatever_came_before(self):
+        item = self.tea()
+        self.answer("んんん", answer="unclear", say="What was that?")
+        self.answer("ねこ", answer="wrong", say="That is a cat.")
+        out = self.answer(LONG, answer="unclear", garbled=["トットの面倒"], say="Hm.")
+        self.assertEqual(out["coach"]["id"], item["id"])
+        self.assertIn("トットの面倒", out["reply"])
+        self.assertEqual(len(out["say"]), 1)
+        self.assertNotEqual(self.answer(LONG, answer="unclear", garbled=["トットの面倒"], say="Again?")["coach"]["id"], item["id"])
+
     def test_a_small_repair_is_shown(self):
         self.asks("おいしい")
         out = self.answer("おまい。", heard="うまい", answer="right", say="It is.", next=True)
@@ -139,6 +151,30 @@ class OrderLikeCase(Line):
                 practicestore.coach_save(session, state["persona"], state)
                 self.assertFalse(practice.an_order(said, item))
                 self.assertEqual(self.answer(said, answer="right", next=True)["verdict"], "right")
+
+    def test_it_stays_when_no_tutor_answers(self):
+        self.buys()
+
+        async def other(*args, **more):
+            return {"kind": "other", "right": False, "say": ""}
+
+        self.model.side_effect = RuntimeError("away")
+        with mock.patch.object(practice, "decide", side_effect=other):
+            out = self.he_says("Buy some water.")
+        self.assertEqual(out["verdict"], "right")
+
+    def test_a_verb_of_two_letters_is_a_word_of_the_answer(self):
+        item = {"kind": answers.MEAN, "accept": ["to go", "go"], "meaning": "to go"}
+        self.assertFalse(practice.an_order("Go to the station and call me.", item))
+
+    def test_a_question_of_his_own_is_none(self):
+        item = {"kind": answers.MEAN, "accept": ["weather"], "meaning": "weather"}
+        self.assertFalse(practice.fits("What's the weather?", item, "She looks up and says 天気. What is she talking about?"))
+        self.assertTrue(practice.fits("The weather.", item, "She looks up and says 天気. What is she talking about?"))
+
+    def test_a_name_takes_it_out(self):
+        self.buys()
+        self.assertIsNone(self.answer("Milim, buy some water.", answer="right"))
 
     def test_a_real_order_still_leaves_practice(self):
         for said in ("Turn on the kitchen lights.", "Remind me to feed the cat at six.", "Milim, play some music."):

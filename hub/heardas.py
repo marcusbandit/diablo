@@ -130,6 +130,8 @@ def _repairs(said, meant, known):
             if other["word"] is None or beside is None:
                 return False
             if other["last"] and beside["last"] and other["sound"] in _CUT_OFF and other["word"]["kind"] != "particle":
+                if _known(beside["word"], known):
+                    return False
                 continue
             if not _only_length(meant, to) or _real(beside["word"], other["word"], known):
                 return False
@@ -159,7 +161,11 @@ def _real(one, other, known):
     form of the same word, or a word he knows."""
     if one["lemma"] == other["lemma"]:
         return one["surface"] != other["surface"]
-    forms = {furigana.hiragana(one["reading"]), furigana.hiragana(one["surface"])}
+    return _known(one, known)
+
+
+def _known(word, known):
+    forms = {furigana.hiragana(word["reading"]), furigana.hiragana(word["surface"])}
     return bool(forms & known) or any(map(_POINTING.fullmatch, forms))
 
 
@@ -186,7 +192,7 @@ def faithful(meant, transcript, known=(), readings=()):
 def missing(meant, transcript):
     """The stretches of Japanese in the transcript that the other line leaves out, as they were written, LOST morae or
     longer. One that sounds like something it does hold is only another try at it, and another form of a word it holds is
-    not left out."""
+    not left out. With nothing in common the whole line was heard as something else, and there is no part to name."""
     said, line = _units(transcript, _latin(meant))
     other, _ = _units(meant, _latin(transcript))
     if not other:
@@ -195,6 +201,8 @@ def missing(meant, transcript):
     for block in difflib.SequenceMatcher(None, [unit["sound"] for unit in said], [unit["sound"] for unit in other], autojunk=False).get_matching_blocks():
         if block.size > 1 or block.size == 1 and len(said) == 1:
             kept.update(range(block.a, block.a + block.size))
+    if not kept:
+        return []
     forms = {unit["word"]["lemma"] for unit in other if unit["word"]}
     out, run = [], []
     for at, unit in enumerate([*said, None]):

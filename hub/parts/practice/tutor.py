@@ -201,7 +201,7 @@ def prompt(item, question, heard, following=None, lines=(), standing="", learnin
         parts.append(f"Other words he is learning: {_listed(learning)}.")
     if known:
         parts.append(f"Words he has: {_listed(known)}.")
-    readings = "\n".join(f"- {threads.clip(one, 400)}" for one in heard)
+    readings = "\n".join(f"- {threads.clip(one, HEARD_CHARS)}" for one in heard)
     said = f"What he said just now, {'as the recognisers wrote it' if len(heard) > 1 else 'as it was written down'}:\n{readings}"
     if close:
         said += (f"\nOne of these sounds close to {close} and none is clearly another word, so he may have said {close}. A reading that "
