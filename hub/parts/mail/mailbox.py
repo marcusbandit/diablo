@@ -37,7 +37,7 @@ from typing import NamedTuple
 from ... import events, happened, loops, mailcode, models, owner, parts, settings, standing, think
 from . import mailack, mailnews, mailstore, tools
 from .mailstore import accounts, addresses, agent_name, mail_row, number, query, setting, write
-from .mailwords import SPAM, THEIRS, ZONE, automated, due_words, mail_object, mail_text, own_github, ping_text, plain, pull_request_mail, verified
+from .mailwords import SPAM, THEIRS, ZONE, automated, due_words, mail_object, mail_text, never_surfaced, own_github, ping_text, plain, verified
 
 log = logging.getLogger(__name__)
 
@@ -892,8 +892,8 @@ def first_verdict(sender, headers, body, level, box):
         return rule_verdict("other", f"Sent by {owner.called()} himself")
     if own_github(headers, sender):
         return rule_verdict("notifications", headers.get("subject", "") or "His own GitHub activity")
-    if pull_request_mail(sender, headers.get("subject", ""), headers.get("message-id", "")):
-        return rule_verdict("notifications", headers.get("subject", "") or "A pull request on GitHub")
+    if never_surfaced(sender, headers.get("subject", ""), headers.get("message-id", ""), headers):
+        return rule_verdict("notifications", headers.get("subject", "") or "Activity on GitHub")
     if box == SPAM and level == "plain" and automated(headers, sender):
         return rule_verdict("spam", headers.get("subject", "") or "Junk")
     return None
@@ -1086,14 +1086,14 @@ _held = {}
 
 
 def surfaced(row):
-    """Mail the owner must not hear about again: pull request mail, and mail he already heard about or saw."""
-    return pull_request_mail(row["sender"], row["subject"], row["message_id"]) or mailack.known(row)
+    """Mail the owner must not hear about again: pull request mail, a failed build while those are off, and mail he already heard about or saw."""
+    return never_surfaced(row["sender"], row["subject"], row["message_id"]) or mailack.known(row)
 
 
 def nudge_closed(row):
-    """A nudge ends for pull request mail, mail he saw, and mail already reminded of. A mail only named in passing
+    """A nudge ends for mail that is never surfaced, mail he saw, and mail already reminded of. A mail only named in passing
     keeps the ping before its deadline."""
-    if pull_request_mail(row["sender"], row["subject"], row["message_id"]):
+    if never_surfaced(row["sender"], row["subject"], row["message_id"]):
         return True
     hows = mailack.hows(row)
     return bool(hows - {"mentioned", "announced"}) or ("mentioned" in hows and not row["due"])

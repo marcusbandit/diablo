@@ -19,7 +19,7 @@ from hub.parts.t3 import store as t3store
 NOW = dt.datetime(2026, 12, 9, 14, 0, tzinfo=dt.timezone.utc).timestamp()
 CFG = {"enabled": True, "every_min": 45, "repeat": 3, "retest_s": 90, "disk_pct": 90, "mem_pct": 8,
        "phone_stale_h": 24, "fix": True, "fix_envs": ["workbox"], "fix_backoff_h": 6, "fix_attempts": 3,
-       "quiet_h": 6, "speak": True}
+       "quiet_h": 6, "speak": True, "tell_builds": True}
 
 PROBE = """@@selftest unit system:diablo-hub
 LoadState=loaded
@@ -307,6 +307,16 @@ class RunCase(unittest.TestCase):
                 self.assertEqual(told, [])
         self.assertEqual(self.launch.call_count, 3)
         self.assertEqual(told, ["CI web is red on main after 3 fix attempts"])
+
+    def test_red_ci_that_no_fix_cleared_is_not_told_while_failed_builds_are_off(self):
+        self.faults["hubbox"] = []
+        self.assertFalse(selftest.config()["tell_builds"])
+        for _ in range(60):
+            self.assertEqual(self.run_once(dict(CFG, tell_builds=False), extra=self.red()), [])
+            self.tasks["thread-1"] = {"state": "done"}
+            self.clock[0] += 3600
+        self.assertEqual(self.launch.call_count, 3)
+        self.assertIn("ci:web", json.loads(self.path.read_text())["open"])
 
     def test_red_ci_that_flaps_untold_is_still_told_when_its_fixes_give_up(self):
         self.faults["hubbox"] = []

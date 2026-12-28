@@ -24,7 +24,7 @@ NOON = dt.datetime(2026, 12, 7, 14, 0).timestamp()
 EVENING = dt.datetime(2026, 12, 7, 20, 30).timestamp()
 NIGHT = dt.datetime(2026, 12, 8, 2, 0).timestamp()
 T0 = time.time()
-CFG = {"meal": True, "github": True, "t3": True, "creatine": True, "meal_usual": "19:00", "meal_grace_min": 60,
+CFG = {"meal": True, "github": True, "github_builds": True, "t3": True, "creatine": True, "meal_usual": "19:00", "meal_grace_min": 60,
        "meal_gap_h": 12, "meal_long_h": 16, "meal_wake": "12:00", "meal_wake_h": 4, "meal_settle_h": 2, "meal_rest_h": 3,
        "meal_two_by": "13:00", "meal_second_h": 6, "meal_again_min": 120, "meal_daily_cap": 3, "github_poll_min": 5, "active_min": 5, "night": "23:00-09:00", "creatine_buffer_min": 4,
        "creatine_remind_min": 30}
@@ -492,8 +492,53 @@ class GitHubLoopCase(LoopBase):
         self.assertEqual(self.said, [("tell", "alex-example opened an issue on hub, New crash.", personas.DIABLO)])
 
 
-    def test_a_notice_queued_by_an_older_hub_is_dropped_and_another_repos_is_told(self):
+    def build_and_issue(self):
+        """A loop past its first look, with a failed run and a stranger's issue new on GitHub."""
+        settings.set_setting("checkins.meal", "off")
+        found = {}
+        self.github = lambda path, params=None: fake_github(T0, **found)(path, params)
+        _, loop = self.ticks([T0, T0 + 60])
+        found.update(runs=[run(7, "failure", now=T0)], issues=[item("alex-example", "New crash")])
+        return loop
+
+    def test_a_failed_build_is_never_told_by_default_and_not_later_either(self):
         settings.set_setting("checkins.github", "on")
+        loop = self.build_and_issue()
+        with mock.patch.object(checkins.happened, "waited_for", return_value=True):
+            self.ticks([T0 + 400 + 60 * i for i in range(8)], loop=loop)
+        self.assertEqual([line for _, line, _ in self.said], ["alex-example opened an issue on hub, New crash."])
+        self.assertEqual(json.loads(self.state.read_text())["github"]["queue"], [])
+        self.assertEqual([event.kind for event in loop.untold], ["github.issue", "github.build"])
+        self.assertNotIn("failed", " ".join(message["text"] for message in db.get_messages(20)))
+        settings.set_setting("checkins.github_builds", "on")
+        self.ticks([T0 + 1400 + 60 * i for i in range(8)], loop=loop)
+        self.assertEqual(len(self.said), 1)
+
+    def test_failed_builds_alone_can_be_on(self):
+        settings.set_setting("checkins.github_builds", "on")
+        loop = self.build_and_issue()
+        out, _ = self.ticks([T0 + 400 + 60 * i for i in range(4)], loop=loop)
+        self.assertEqual([line for _, line, _ in self.said], ["CI failed on main in hub."])
+        self.assertIn("github_builds", out)
+
+    def test_failed_builds_already_queued_are_dropped_and_an_issue_is_kept(self):
+        settings.set_setting("checkins.github", "on")
+        settings.set_setting("checkins.meal", "off")
+        issue = {"key": "issue:x", "line": "alex-example opened an issue on hub, New crash.", "at": T0 - 60}
+        queue = [{"key": f"ci:{n}", "line": f"CI {n} failed on main in kettle.", "at": T0 - 60} for n in range(6)]
+        self.state.write_text(json.dumps({"github": {"queue": [*queue, issue], "seen": [], "seeded": True, "polled_at": T0}}))
+        self.ticks([T0])
+        self.assertEqual(json.loads(self.state.read_text())["github"]["queue"], [issue])
+        self.ticks([T0 + 60, T0 + 200])
+        self.assertEqual([line for _, line, _ in self.said], [issue["line"]])
+
+    def test_the_switches_show_and_change_apart(self):
+        self.assertFalse(checkins.view()["github_builds"])
+        self.assertTrue(checkins.change({"github_builds": True})["github_builds"])
+        self.assertFalse(checkins.view()["github"])
+
+    def test_a_notice_queued_by_an_older_hub_is_dropped_and_another_repos_is_told(self):
+        settings.set_setting("checkins.github_builds", "on")
         settings.set_setting("checkins.meal", "off")
         patch = mock.patch.object(localenv, "own_repo", return_value=f"{ME}/hub")
         patch.start()
@@ -566,9 +611,9 @@ class ServerCase(LoopBase):
 
     def test_switches_round_trip(self):
         view = self.client.get("/v1/proactive", headers=HEADERS).json()
-        self.assertEqual(view["checkins"], {"meal": True, "github": False, "t3": True, "creatine": False})
+        self.assertEqual(view["checkins"], {"meal": True, "github": False, "github_builds": False, "t3": True, "creatine": False})
         changed = self.client.post("/v1/proactive", headers=HEADERS, json={"checkins": {"t3": False, "github": True}}).json()
-        self.assertEqual(changed["checkins"], {"meal": True, "github": True, "t3": False, "creatine": False})
+        self.assertEqual(changed["checkins"], {"meal": True, "github": True, "github_builds": False, "t3": False, "creatine": False})
         self.assertEqual(settings.get("checkins.t3"), "off")
 
     def test_the_meal_card_sees_the_spoken_ask(self):

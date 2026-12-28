@@ -71,6 +71,7 @@ PART = Part(
         Row("asks.desk", "speaks", "Asks unanswered questions aloud"),
         Row("checkins.meal", "speaks", "Asks about meals"),
         Row("checkins.github", "speaks", "Tells you about GitHub"),
+        Row("checkins.github_builds", "speaks", "Tells you when a build fails"),
     ),
     keys=("lock", "asks", "origin", "proactive", "checkins", "interview", "ears", "screen",
           "route.desktop_threshold", "route.desktop_light_threshold"),

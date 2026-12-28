@@ -695,6 +695,12 @@ Item {
                     }
 
                     SwitchRow {
+                        label: "Announce failed builds"
+                        on: settings.proactive?.checkins?.github_builds ?? false
+                        onToggled: on => settings.proactiveSet({ checkins: { github_builds: on } })
+                    }
+
+                    SwitchRow {
                         label: "Speak up when T3 needs you"
                         on: settings.proactive?.checkins?.t3 ?? false
                         onToggled: on => settings.proactiveSet({ checkins: { t3: on } })

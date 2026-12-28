@@ -56,7 +56,9 @@ own. Code: `hub/parts/mail/mailbox.py` (the handler), `hub/mailcode.py` and `hub
    named in passing keeps the ping before its deadline. The first time the store opens, every mail that already
    pinged goes in, so turning it on brings nothing old back.
 9. Pull request mail from GitHub (a `/pull/` Message-ID, `(PR #N)` or "pull request" in the subject) is filed
-   without a model and never pinged, nudged or named.
+   without a model and never pinged, nudged or named. So is GitHub's mail about a workflow run (`X-GitHub-Reason:
+   ci_activity`, or "Run failed" after the repo in the subject), whoever started the run, while
+   `checkins.github_builds` is off (docs/proactive.md).
 10. `agent` mail to the `mail.reply_from` account follows the
    mail protocol kept in a note in the brain vault:
    - an acknowledgement gets no answer and no ping
