@@ -538,13 +538,14 @@ def say_again(client_id, now=None, path=None):
         return None
     if still_open(client_id, path) is None or done_by_now(found, now, path) or not_yet(found, now, path):
         return None
-    text, stays = shown_text(found, now), shown_text(found, now, stays=True)
-    said = say(LINES["again"].format(text=text), f"{client_id}-again", now)
+    again = f"{client_id}-again"
+    text, stays = shown_text(found, now, by=again), shown_text(found, now, stays=True, by=again)
+    said = say(LINES["again"].format(text=text), again, now)
     if not said.get("ok"):
         logger.info("reminder %s not said again yet: %s", found.get("reminder"), said.get("why"))
         return False
     show_card(found, stays)
-    upcoming.told_him(client_id, text)
+    upcoming.told_him(again, text)
     note(client_id, path, state="spoken", spoken_at=now, again_at=now, shown_at=found.get("shown_at") or now, why=None)
     personas.spoke(personas.DIABLO)
     logger.info("reminder %s brought up again at the desk", found.get("reminder"))
@@ -592,11 +593,12 @@ def worded(found, now, stays=False):
     return moments.now_words(text, moment_of(found), now, ZONE)
 
 
-def shown_text(found, now, look=None, stays=False):
-    """The reminder's own words, true to the clock and fitted to the moment, for the card and the line said again."""
+def shown_text(found, now, look=None, stays=False, by=""):
+    """The reminder's own words, true to the clock and fitted to the moment, for the card and the line said again. by: who tells him
+    of his first plan with it (hub/upcoming.py), the reminder itself unless named."""
     text = worded(found, now, stays)
     text = text if text == own_words(found) else moments.capital(text)
-    return reminderfit.fit_now(text, look or look_now(now), now, by=str(found.get("client_id") or ""))
+    return reminderfit.fit_now(text, look or look_now(now), now, by=by or str(found.get("client_id") or ""))
 
 
 def as_now(found, said, now=None):

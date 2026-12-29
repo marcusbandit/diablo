@@ -15,11 +15,12 @@ from test_replan import MINUTE, add, at, due, go, life, look  # noqa: F401
 
 from hub import db, jev, lockguard, outside, planwords, toolcall, tools, upcoming
 from hub.parts.phone import bedtime
-from hub.parts.reminders import day, reminders
+from hub.parts.reminders import day, duereminders, judging, reminders
 
 BED = "Lights out."
 READ = [{"google": True, "whole": True, "late": []}]
 SAID = "Alex has a cold, so I doubt it"
+TEA, SLEEPY = "Five past two. Rinse the teapot and close the book.", "Five past two, time to get some sleep."
 NIGHT = ((1, 15), (1, 30), (2, 0))
 
 
@@ -56,6 +57,28 @@ def lights_out(life, hour, minute=0):
     [aloud], [ping] = life.said, life.pings
     assert ping["text"].partition(" hours ")[2] == aloud.partition(" hours ")[2]
     return aloud
+
+
+def reworded(life):
+    """A one-off reminder at 02:05 that the judge gives other words when it comes due, the only one that night."""
+    for each in life.run(["list"])["result"]:
+        life.run(["cancel", str(each["id"])])
+    number = add(life, TEA, 2, 5, purpose={**MINUTE, "timing": "about two", "room_min": 30})
+    life.judge.says[number] = {"verdict": "say", "text": SLEEPY}
+    reminders.changed()
+    return number
+
+
+def from_earlier(life, minutes):
+    """What is said when he left the last reminder open and it is brought up again so much later."""
+    life.now += minutes * 60
+    life.said.clear()
+    [found] = duereminders.bring_back(life.now)
+    if not duereminders.say_again(found["client_id"], life.now):
+        life.now += judging.HOLD_MOST_S
+        assert duereminders.say_again(found["client_id"], life.now)
+    [line] = life.said
+    return line
 
 
 def says(state, plan="Brunch", when="2026-11-11T10:00", said=SAID, **more):
@@ -121,6 +144,35 @@ class TestTheNight:
     def test_one_that_never_reached_him_leaves_it_to_the_next(self, night):
         assert "Brunch" in upcoming.evening_words("first", at(1).timestamp())
         assert "Brunch" in upcoming.evening_words("second", at(1, 15).timestamp())
+
+    @pytest.mark.parametrize("state, named", [("", True), ("uncertain", False), ("cancelled", False)])
+    def test_a_reworded_reminder_and_its_repeat_heed_it(self, night, state, named):
+        """Its own words are not about sleep. Those it comes in are."""
+        number = reworded(night)
+        if state:
+            says(state)
+        aloud, again = lights_out(night, 2, 5), from_earlier(night, 31)
+        assert aloud.startswith(SLEEPY) and ("Brunch" in aloud) is named
+        assert again == f"From earlier: {SLEEPY}"
+        assert reminders.by_id()[number]["text"] == TEA
+
+    @pytest.mark.parametrize("state", ["uncertain", "cancelled"])
+    def test_a_word_between_a_reminder_and_its_repeat_counts(self, night, state):
+        reworded(night)
+        assert "Brunch" in lights_out(night, 2, 5)
+        says(state)
+        restart()
+        assert from_earlier(night, 31) == f"From earlier: {SLEEPY}"
+        night.plans.append(REVIEW)
+        assert "Project review" in upcoming.evening_words("another", night.now)
+
+    def test_the_first_plan_left_after_his_word_is_in_the_repeat(self, night):
+        night.plans.append(REVIEW)
+        reworded(night)
+        assert "Brunch" in lights_out(night, 2, 5)
+        says("uncertain")
+        again = from_earlier(night, 31)
+        assert again.startswith(f"From earlier: {SLEEPY}") and "Project review" in again and "Brunch" not in again
 
     def test_another_evening_says_it_anew(self, night):
         lights_out(night, 1, 15)

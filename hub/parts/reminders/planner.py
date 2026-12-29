@@ -64,7 +64,7 @@ How to judge:
 at     local time as YYYY-MM-DDTHH:MM, inside the times the reminder may come between. Empty unless you move it
 text   its words, only when they should change for one that is said: they no longer fit, or its time was set by something that
        happened, which they then name in a few words, like "the first was at 17:10". One short natural sentence, no greeting, no
-       dash, nothing he did not already know was asked of him. Else empty
+       dash, nothing he did not already know was asked of him, and no plan the reminder does not name itself. Else empty
 why    the reason in one short plain clause, as he would be told it if he asked: "the first scoop was at 17:10 and you go to bed at 02:00"
 bedtime  when he goes to bed today as HH:MM, his usual time unless he said otherwise
 

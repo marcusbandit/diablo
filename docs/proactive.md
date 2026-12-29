@@ -371,6 +371,8 @@ A calendar does not know what he only says. What he says about a plan is kept (h
   such as a mail, Jev must find it in his own lines. While the desk is locked or he streams, its answer names no plans.
 - Off: no plan any more. The next real one counts instead, and the `[upcoming]` line only names it after "Called off". For a
   reminder that is `cancel_reminder`, which a locked desk refuses.
+- It holds for a reminder said again ("From earlier") and for one the judge reworded: the sentence about sleep is made anew each
+  time, and the judge names no plan the reminder does not name itself.
 - Uncertain: it stays on the line, marked as not certain with what he said. It is never the first plan, and with nothing else planned the
   morning counts as not known, not as free.
 - Moved: it counts at the new time. Without a new time it is uncertain.
