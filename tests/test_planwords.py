@@ -243,7 +243,7 @@ class TestTheReminders:
         add(night, "Call the bank.", 14)
         reminders.changed()
         for state in ("moved", "cancelled"):
-            assert "cancel_reminder takes it away" in says(state, "bank", "2026-11-10T14:00", to="2026-11-10T16:00")
+            assert "Cancel the reminder itself" in says(state, "bank", "2026-11-10T14:00", to="2026-11-10T16:00")
         assert says("uncertain", "bank", "2026-11-10T14:00").startswith("Kept")
         assert upcoming.first_plan(at(12).timestamp()) == (None, False)
 

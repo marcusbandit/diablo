@@ -42,7 +42,7 @@ TOOLS = (
     Tool(name="frontend_edit", does=ACT, run=".agent:frontend_edit", label="frontend edit", private=False, locked=False, loaded=0, brain="api",
          order=112),
     Tool(name="now", does=READ, looks=True, run=".clock:tool", label="the clock", private=False, locked=True, loaded=15, order=180),
-    Tool(name="plan_said", does=ACT, run=".planwords:call", label="his plans", private=False, locked=True, loaded=0, busy="noting that", order=185),
+    Tool(name="plan_said", does=ACT, run=".plansaid:call", label="his plans", private=False, locked=True, loaded=0, busy="noting that", order=185),
     Tool(name="update_task", does=ACT, run=".tasks:update_tool", label="a task card", private=False, locked=True, loaded=0, busy="updating a task",
          order=190),
     Tool(name="list_tasks", does=READ, looks=True, run=".tasks:list_tool", label="list tasks", private=False, locked=False, loaded=13, order=210),

@@ -1281,7 +1281,7 @@
   },
   {
    "name": "plan_said",
-   "description": "Keep what Alex said about one planned thing, on the [upcoming] line or in his calendar: it is off, doubtful, at another time, or on again. No reminder and no word about sleep then takes it for certain. Call it in the turn he says so, also in passing or in answer to a reminder, going by what he means. Only that one occurrence is meant. His calendar stays as it is: change that only when he asks. A reminder that is there only for that plan is a plan of its own: cancel_reminder when the plan is off, else call this for it too.",
+   "description": "Keep what Alex said about one planned thing, on the [upcoming] line or in his calendar: it is off, doubtful, at another time, or on again. No reminder and no word about sleep then takes it for certain. Call it in the turn he says so, also in passing or in answer to a reminder, going by what he means. Only that one occurrence is meant. His calendar stays as it is: change that only when he asks. A reminder that is there only for that plan is a plan of its own: cancel that reminder when the plan is off, else call this for it too.",
    "inputSchema": {
     "type": "object",
     "properties": {
