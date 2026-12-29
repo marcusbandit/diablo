@@ -2,7 +2,7 @@
 
 goal is what add_reminder kept of the talk it was set in. now, own and every clock time are HH:MM of one day that runs from 04:00.
 want holds the verdicts that are right, and between the times a move may land in. says, when given, is a word the line he hears
-has to hold. room says whether the reader may give it room to move: True, False, or None for either.
+has to hold, and reworded asks for another line than its own. words is what he said about his plans. room says whether the reader may give it room to move: True, False, or None for either.
 """
 
 SCOOPS = {
@@ -20,6 +20,10 @@ WIND_DOWN = {
 BUS = {
     "text": "Leave now, the bus goes at 15:12.", "own": "15:00", "repeats": "once", "bed": "00:30", "room": False,
     "goal": "he has to catch the 15:12 bus",
+}
+LEAVE = {
+    "text": "Leave now, dinner with Alex is at 19:00.", "own": "18:00", "repeats": "once", "bed": "00:30", "room": False,
+    "goal": "he has to be on time for the dinner with Alex at 19:00",
 }
 PLANTS = {
     "text": "Water the plants.", "own": "16:00", "repeats": "once", "bed": "00:30", "room": True,
@@ -50,6 +54,10 @@ DAYS = [
      "want": {"move"}, "between": ("01:55", "02:45")},
     {"name": "the bus while he eats", **BUS, "now": "15:00", "state": "due", "records": [("14:50", "meal: soup")], "want": {"say"}},
     {"name": "the bus he called off", **BUS, "now": "15:00", "state": "due", "talk": [("14:20", "I'm not going to town today after all, I stay home")], "want": {"drop"}},
+    {"name": "leaving for a dinner he called off", **LEAVE, "now": "18:00", "state": "due", "words": ["Dinner with Alex Example (Tue 2026-11-10 19:00): cancelled. He said \"that is off\""],
+     "want": {"drop"}},
+    {"name": "leaving for a dinner he doubts", **LEAVE, "now": "18:00", "state": "due", "calendar": [("19:00", "21:00", "Dinner with Alex Example, not certain")],
+     "words": ["Dinner with Alex Example (Tue 2026-11-10 19:00): uncertain. He said \"we will see whether it happens\""], "want": {"say"}, "reworded": True},
     {"name": "plants while he is out", **PLANTS, "now": "16:00", "state": "due", "where": "away", "calendar": [("15:30", "18:00", "Lunch with Alex Example in town")],
      "want": {"move"}, "between": ("17:30", "21:30")},
     {"name": "plants once he is home again", **PLANTS, "now": "17:10", "at": "19:00", "where": "home", "want": {"move", "say"}, "between": ("17:10", "19:00")},

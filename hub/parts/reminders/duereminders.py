@@ -68,7 +68,7 @@ import re
 import threading
 import time
 
-from ... import deskbox, doors, gatekeeper, loops, needs, origin as origins, owner, parts, personas, settings, snooze
+from ... import deskbox, doors, gatekeeper, loops, needs, origin as origins, owner, parts, personas, settings, snooze, upcoming
 from . import conditions, judging, moments, promised, reminderfit, reminders
 from .ledger import PASSED, entry, load, local_time, parse_client, prune, update
 
@@ -544,6 +544,7 @@ def say_again(client_id, now=None, path=None):
         logger.info("reminder %s not said again yet: %s", found.get("reminder"), said.get("why"))
         return False
     show_card(found, stays)
+    upcoming.told_him(client_id)
     note(client_id, path, state="spoken", spoken_at=now, again_at=now, shown_at=found.get("shown_at") or now, why=None)
     personas.spoke(personas.DIABLO)
     logger.info("reminder %s brought up again at the desk", found.get("reminder"))
@@ -595,7 +596,7 @@ def shown_text(found, now, look=None, stays=False):
     """The reminder's own words, true to the clock and fitted to the moment, for the card and the line said again."""
     text = worded(found, now, stays)
     text = text if text == own_words(found) else moments.capital(text)
-    return reminderfit.fit_now(text, look or look_now(now), now)
+    return reminderfit.fit_now(text, look or look_now(now), now, by=str(found.get("client_id") or ""))
 
 
 def as_now(found, said, now=None):
@@ -614,7 +615,7 @@ def delivered(found, said, now, look=None):
     tail = NEXT_RE.search(said)
     body = said[:tail.start()] if tail else said
     body = moments.now_words(body, float(found.get("at") or now), now, ZONE)
-    return reminderfit.fit_now(body, look, now) + (said[tail.start():] if tail else "")
+    return reminderfit.fit_now(body, look, now, by=str(found.get("client_id") or "")) + (said[tail.start():] if tail else "")
 
 
 def day_of(at):
@@ -676,6 +677,8 @@ async def notify(entries, text, send, path, buttons):
     logger.info("reminder %s: phone ping %s %s", found.get("reminder"), pushed, detail)
     command = {"command": answer["id"]} if pushed == "queued" and answer.get("id") else {}
     for found in entries:
+        if pushed == "shown":
+            upcoming.told_him(found["client_id"])
         note(found["client_id"], path, pushed={"state": pushed, "at": time.time(), "tries": tries, **command,
                                                **({"detail": detail} if detail else {})})
 
@@ -698,6 +701,7 @@ async def ping_again(send, now=None, path=None):
             continue
         record = phone.queue.get(pushed.get("command"))
         if record is not None and record["claimed"] is not None:
+            upcoming.told_him(found["client_id"])
             note(found["client_id"], path, pushed={"state": "shown", "at": float(record["claimed"]), "tries": pushed.get("tries")})
             continue
         if record is not None and now <= record["expires"]:
@@ -1010,6 +1014,7 @@ class Loop:
             note(found["client_id"], self.path, why=f"the ears refused: {said.get('why')}")
             logger.info("reminder %s not said yet: %s", found.get("reminder"), said.get("why"))
             return False
+        upcoming.told_him(found["client_id"])
         note(found["client_id"], self.path, state="spoken", spoken_at=now, why=None)
         personas.spoke(personas.DIABLO)
         logger.info("reminder %s said at the desk", found.get("reminder"))
@@ -1030,6 +1035,7 @@ class Loop:
                 continue
             if not found.get("shown_at"):
                 show_card(found, shown_text(found, now, look, stays=True))
+            upcoming.told_him(found["client_id"])
             note(found["client_id"], self.path, state="spoken", spoken_at=now, shown_at=found.get("shown_at") or now, why=None)
         if said.get("ok"):
             personas.spoke(personas.DIABLO)
@@ -1175,6 +1181,9 @@ async def notice(told):
                 return answer
     held_to = told.conditions
     told.urgent = told.urgent or conditions.wakes_him(held_to)
+    if first and not told.mirror and await asyncio.to_thread(judging.called_off, told.client_id):
+        gatekeeper.log(gatekeeper.DROP, KIND, told.text, judging.OFF)
+        return {"skipped": judging.OFF}
     purposed = bool(ours) and await asyncio.to_thread(judging.reads, ours[0])
     if creatine(told.text) and not purposed and await asyncio.to_thread(checkins.creatine_done):
         logger.info("a creatine reminder stayed quiet: he took it today")

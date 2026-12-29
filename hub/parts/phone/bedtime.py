@@ -20,7 +20,7 @@ The night's nudges are kept in STATE, so a restart never sends a third. A nudge 
 when its answer comes late; one the phone refuses (notifications off) stops the nudges for that night.
 
 When something is planned for the morning (hub/upcoming.py), a nudge ends on it and on how much sleep it
-leaves, and the line that promises a late morning is picked only when the morning is known to be free.
+leaves, unless he was told this evening already, and the line that promises a late morning is picked only when the morning is known to be free.
 
 Each answer is kept in STATE as front with when it came, so a due reminder at that hour is worded for the app
 in front (hub/parts/reminders/reminderfit.py).
@@ -230,7 +230,7 @@ class Loop:
     def __init__(self, send, path=None, rows=None, store=None, rng=random, plan=None):
         self.send = send
         self.path = path
-        self.plan = plan or upcoming.sleep_words
+        self.plan = plan or (lambda now: upcoming.evening_words(f"nudge {now}", now))
         self.rows = rows or _reminder_rows
         self.store = store or _store
         self.rng = rng
@@ -289,6 +289,7 @@ class Loop:
                 self.last = state["refused"]
             elif answer.get("state") == "done" or (answer.get("state") == "pending" and answer.get("claimed")):
                 state["nudges"] = nudges + [now]
+                await asyncio.to_thread(upcoming.told_him, f"nudge {now}")
                 self.last = f"nudged: {why}"
                 try:
                     await asyncio.to_thread(self.store, line)

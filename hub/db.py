@@ -166,6 +166,22 @@ CREATE TABLE IF NOT EXISTS gate_words (
     no TEXT NOT NULL,
     created REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS plan_words (
+    id INTEGER PRIMARY KEY,
+    start TEXT NOT NULL,
+    uid TEXT NOT NULL,
+    name TEXT NOT NULL,
+    title TEXT NOT NULL,
+    state TEXT NOT NULL,
+    said TEXT NOT NULL,
+    moved REAL,
+    until REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS plan_told (
+    night TEXT PRIMARY KEY,
+    plan TEXT NOT NULL,
+    teller TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS queued_lines (
     client_id TEXT PRIMARY KEY,
     section TEXT NOT NULL,

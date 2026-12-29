@@ -358,7 +358,28 @@ in every word about sleep (hub/upcoming.py):
   and promises a late morning only when the morning is known to be free.
 - Reminders are read at the first turn, again in the background every two minutes, and before the next
   turn once a reminder tool wrote. His calendars are read from the hub's copy, so no turn waits for them.
+- That sentence is said once an evening, whichever reminder or nudge brings it, and again only when the first plan has changed. It
+  counts once it was spoken or his phone showed it.
 - `upcoming.enabled` off drops the line and those words.
+
+### What he said about a plan
+
+A bedtime reminder named a plan of the morning, he answered that it was more or less called off, and the next one said the same
+sentence again. What he says about a plan is now kept (hub/planwords.py) and goes before his calendars, which stay as they are:
+
+- Both personas have the tool `plan_said`, on every channel and on a locked desk. The brain judges by what he means and calls it with
+  the plan's time, its name, his own words and one of four states. No keyword sets it.
+- Off: no plan any more. The next real one counts instead, and the `[upcoming]` line only names it after "Called off". A reminder
+  he called off this way does not come.
+- Uncertain: it stays on the line, marked as not certain with what he said. It is never the first plan, and with nothing else planned the
+  morning counts as not known, not as free.
+- Moved: it counts at the new time. Without a new time it is uncertain.
+- On again: as before.
+- A word is for one occurrence, found by its start with its uid or its title, so the other days of a repeating event stand. It
+  outlives a restart and goes once the event is over.
+- The judge of the reminders (The day slips) reads these words too, so a reminder to leave for a plan that is off is dropped, and one
+  for a plan in doubt is worded that way. A new word has the day judged again.
+- `calendar_agenda` and `calendar_find` say it beside the event.
 
 ### What has to hold
 

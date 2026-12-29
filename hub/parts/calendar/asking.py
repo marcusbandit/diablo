@@ -4,7 +4,7 @@ import datetime as dt
 
 import httpx
 
-from ... import devices, doors, outside, owner, upcoming
+from ... import devices, doors, outside, owner, planwords, upcoming
 from ...config import get_config
 from ...part import ACT
 from . import agenda as book
@@ -90,8 +90,16 @@ def _said(each, day, note=0):
         when = " to ".join(f"{at:%H:%M}" if at.date() == day else f"{at:%Y-%m-%d %H:%M}" for at in (start, end))
     others = [person["name"] or person["mail"] for person in who(each)]
     more = [each["place"] and f"at {each['place']}", others and f"with {', '.join(others[:8])}{f' and {len(others) - 8} more' if len(others) > 8 else ''}", each["series"] and "repeats",
-            not each["his"] and each["host"] and f"called by {each['host']['name'] or each['host']['mail']}", {"open": "he has not answered yet", "maybe": "he said maybe"}.get(each["answer"]), each["free"] and "leaves him free", each["note"] and not note and "has a note"]
+            not each["his"] and each["host"] and f"called by {each['host']['name'] or each['host']['mail']}", {"open": "he has not answered yet", "maybe": "he said maybe"}.get(each["answer"]), each["free"] and "leaves him free", each["note"] and not note and "has a note", _word(each, day)]
     return f"- {when}: {each['title']} ({each['in']}{'' if each['writes'] else ', read only'}{''.join(f'; {part}' for part in more if part)}) [{id_of(each['calendar'], each['key'])}]" + (f"\n  note: {_cut(each['note'], note)}" if note and each["note"] else "")
+
+
+def _word(each, day):
+    """What he said about it himself (hub/planwords.py)."""
+    start = each["start"] is not None and dt.datetime.fromtimestamp(each["start"], owner.zone()) or dt.date.fromisoformat(each["day"])
+    word = planwords.about({"start": planwords.start_of(start), "uid": each["uid"], "name": upcoming.bare(each["title"])}, planwords.live())
+    moved = f" to {dt.datetime.fromtimestamp(word['moved'], owner.zone()):%Y-%m-%d %H:%M}" if word and word["moved"] else ""
+    return word and f"{owner.called()} says it is {word['state']}{moved}" + (f": \"{word['said']}\"" if word["said"] else "")
 
 
 def _cut(note, limit):

@@ -19,6 +19,7 @@
    "fleet_power",
    "fleet_where",
    "now",
+   "plan_said",
    "update_task",
    "room_camera",
    "room_guard",
@@ -178,6 +179,7 @@
    "fleet_power",
    "fleet_where",
    "now",
+   "plan_said",
    "update_task",
    "room_camera",
    "room_guard",
@@ -346,6 +348,7 @@
    "fleet_power",
    "fleet_where",
    "now",
+   "plan_said",
    "update_task",
    "room_camera",
    "room_guard",
@@ -1274,6 +1277,47 @@
       "description": "optional city, region or country, like Quebec, Tokyo or Lisbon"
      }
     }
+   }
+  },
+  {
+   "name": "plan_said",
+   "description": "Keep what Alex said about one planned thing, on the [upcoming] line or in his calendar: it is off, doubtful, at another time, or on again. No reminder and no word about sleep then takes it for certain. Call it in the turn he says so, also in passing or in answer to a reminder, going by what he means. Only that one occurrence is meant. His calendar stays as it is: change that only when he asks. A reminder that is there only for that plan is a plan of its own: call this for it too, or cancel_reminder when the plan is off.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "at": {
+      "type": "string",
+      "description": "when it is planned now, his local time as 2026-11-08T13:00, or only the date when it takes the whole day"
+     },
+     "plan": {
+      "type": "string",
+      "description": "what it is called there"
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "cancelled",
+       "uncertain",
+       "moved",
+       "on"
+      ],
+      "description": "moved only with the new time, else uncertain"
+     },
+     "said": {
+      "type": "string",
+      "description": "his own words about it, short"
+     },
+     "to": {
+      "type": "string",
+      "description": "for moved: the new start, as 2026-11-08T15:00"
+     }
+    },
+    "required": [
+     "at",
+     "plan",
+     "state",
+     "said"
+    ]
    }
   },
   {

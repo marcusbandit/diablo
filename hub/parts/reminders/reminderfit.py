@@ -28,8 +28,8 @@ kept for CACHE_S, so the card, the spoken line and the ping agree. reminders.fit
 written.
 
 A reminder about going to bed also ends on the first thing planned for the morning and how much sleep that
-leaves (hub/upcoming.py, sleep_words), so lights out at 03:15 with a call at 09:45 says so. That part needs
-no moment and no model, and holds with reminders.fit off too.
+leaves (hub/upcoming.py, evening_words), so lights out at 03:15 with a call at 09:45 says so. That part needs
+no moment and no model, and holds with reminders.fit off too. Once one of them told him, the next ones of the evening leave it out.
 """
 
 import asyncio
@@ -331,17 +331,17 @@ def keep(key, words, now):
             _cache.pop(min(_cache, key=lambda k: _cache[k][0]))
 
 
-async def fit(text, look, now=None, model=None):
-    """The reminder's words for this moment, and for a bedtime one the morning's first plan after them."""
+async def fit(text, look, now=None, model=None, by=""):
+    """The reminder's words for this moment, and for a bedtime one the morning's first plan after them. by names the reminder."""
     text = str(text or "").strip()
-    return await asyncio.to_thread(ahead, await fit_moment(text, look, now, model), text, now)
+    return await asyncio.to_thread(ahead, await fit_moment(text, look, now, model), text, now, by)
 
 
-def ahead(words, text, now=None):
+def ahead(words, text, now=None, by=""):
     """A bedtime reminder's words with the sentence on the morning's first plan added; any other as it is."""
     if not words or not upcoming.about_sleep(text):
         return words
-    extra = upcoming.sleep_words(now)
+    extra = upcoming.evening_words(by, now)
     return f"{words} {extra}" if extra and extra not in words else words
 
 
@@ -392,10 +392,10 @@ async def fitted(text, moment, clashing, key, now, model):
     return words
 
 
-def fit_now(text, look, now=None, model=None):
+def fit_now(text, look, now=None, model=None, by=""):
     """fit() from a worker thread, such as the due reminder loop's tick."""
     try:
-        return asyncio.run(fit(text, look, now, model))
+        return asyncio.run(fit(text, look, now, model, by))
     except Exception:
         logger.exception("could not fit a reminder to the moment")
         return str(text or "").strip()

@@ -154,6 +154,17 @@ scenarios = [
         "good": "Done, the plants at eight tonight.",
     },
     {
+        "id": "plan-in-doubt",
+        "title": "A plan he doubts in passing is kept as uncertain",
+        "say": "yeah well, Sam kind of cancelled on me, so time will tell",
+        "history": [
+            {"role": "assistant", "text": "Lights out. You have about 8 and a half hours of sleep left before 10:00 this morning: Brunch with Sam.", "hoursAgo": 0.03},
+        ],
+        "maxWords": 45,
+        "tools": ["plan_said"],
+        "good": "Then I will not count on the brunch. Sleep as long as you like.",
+    },
+    {
         "id": "q-moon",
         "title": "A fact answered at once",
         "say": "how far away is the moon",

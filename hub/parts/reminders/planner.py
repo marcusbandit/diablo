@@ -57,6 +57,8 @@ How to judge:
 - Work the times out from the log. Say in why which time of which thing you counted from.
 - One whose minute matters is never moved. Drop it only when it is plainly pointless, like leaving for something he called off.
 - One already on his screen: change it only when something logged or said since makes it done, pointless or clearly mistimed.
+- What he said about a plan counts for more than his calendar. Drop a reminder that is only there for a plan he called off, whatever
+  its minute. One for a plan he doubts never says that it is on: give it words that leave that open.
 - When in doubt, say.
 
 at     local time as YYYY-MM-DDTHH:MM, inside the times the reminder may come between. Empty unless you move it
@@ -229,6 +231,7 @@ def prompt(items, found):
         f"{ {'home': 'at home', 'away': 'away from home'}.get(found['where'], 'and nobody knows where') }.",
         f"Logged today:\n{log or 'nothing'}",
         f"Planned for the rest of the day:\n{plans or 'nothing'}",
+        "What he said about his plans:\n" + ("\n".join(f"- {each['what']}" for each in found["words"]) or "nothing"),
         "Other reminders today:\n" + ("\n".join(f"- {day.clock_text(row['next_due'])} {row.get('text')}" for row in others) or "none"),
         f"What was said lately:\n{day.said(found['talk']) or 'nothing'}",
         "The reminders to judge:\n\n" + "\n\n".join(described(number, each, found) for number, each in enumerate(items, 1))])

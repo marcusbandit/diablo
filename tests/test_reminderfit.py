@@ -42,7 +42,7 @@ class FitBase(unittest.TestCase):
         db.init(str(Path(self.tmp.name) / "diablo.db"))
         reminderfit._cache.clear()
         self.addCleanup(reminderfit._cache.clear)
-        plan = mock.patch.object(upcoming, "sleep_words", return_value="")
+        plan = mock.patch.object(upcoming, "evening_words", return_value="")
         plan.start()
         self.addCleanup(plan.stop)
 
@@ -270,7 +270,7 @@ class DeliveryCase(Base):
         self.ask = model(self.FITTED)
         self.plan = ""
         for patch in (mock.patch.object(reminderfit, "ask_model", self.ask),
-                      mock.patch.object(upcoming, "sleep_words", side_effect=lambda now=None: self.plan),
+                      mock.patch.object(upcoming, "evening_words", side_effect=lambda by, now=None: self.plan),
                       mock.patch.object(reminderfit, "phone_scene", return_value=NO_PHONE)):
             patch.start()
             self.addCleanup(patch.stop)
