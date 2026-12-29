@@ -38,6 +38,7 @@ def seen(each, rows):
     return {"now": now, "start": at("04:00"), "bed": at(each["bed"]), "asleep": False, "where": each.get("where", "home"), "rows": rows, "line": 0,
             "records": logged, "lately": logged,
             "calendar": [{"at": at(when), "end": at(end), "what": what} for when, end, what in each.get("calendar", ()) if at(end) >= now],
+            "words": [{"what": what, "until": at("23:59")} for what in each.get("words", ())],
             "talk": [{"id": number, "ts": at(when), "role": "user", "text": text} for number, (when, text) in enumerate(each.get("talk", ()), 1)]}
 
 
@@ -66,6 +67,8 @@ def wrong(each, end, purpose):
         return f"at {day.clock_text(end['at'])}, outside {' to '.join(each['between'])}"
     if each.get("says") and each["says"] not in end["text"]:
         return f"the line does not say {each['says']}"
+    if each.get("reworded") and not end["text"]:
+        return "the line still says it as certain"
     return ""
 
 

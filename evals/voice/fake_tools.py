@@ -26,6 +26,7 @@ DEFAULTS = {
     "list_reminders": "No reminders.",
     "cancel_reminder": "Cancelled.",
     "update_reminder": "Changed.",
+    "plan_said": "Kept: it is uncertain, and nothing counts on it. His calendar is unchanged.",
     "mail_recent": "No new mail in either inbox.",
     "mail_search": "No mails found in gmail and rosado.",
     "mail_read": "not found: there is no mail with that id any more; search for it again",

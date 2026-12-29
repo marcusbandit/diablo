@@ -68,7 +68,7 @@ import re
 import threading
 import time
 
-from ... import deskbox, doors, gatekeeper, loops, needs, origin as origins, owner, parts, personas, settings, snooze
+from ... import deskbox, doors, gatekeeper, loops, needs, origin as origins, owner, parts, personas, settings, snooze, upcoming
 from . import conditions, judging, moments, promised, reminderfit, reminders
 from .ledger import PASSED, entry, load, local_time, parse_client, prune, update
 
@@ -538,12 +538,14 @@ def say_again(client_id, now=None, path=None):
         return None
     if still_open(client_id, path) is None or done_by_now(found, now, path) or not_yet(found, now, path):
         return None
-    text, stays = shown_text(found, now), shown_text(found, now, stays=True)
-    said = say(LINES["again"].format(text=text), f"{client_id}-again", now)
+    again = f"{client_id}-again"
+    text, stays = shown_text(found, now, by=again), shown_text(found, now, stays=True, by=again)
+    said = say(LINES["again"].format(text=text), again, now)
     if not said.get("ok"):
         logger.info("reminder %s not said again yet: %s", found.get("reminder"), said.get("why"))
         return False
     show_card(found, stays)
+    upcoming.told_him(again, text)
     note(client_id, path, state="spoken", spoken_at=now, again_at=now, shown_at=found.get("shown_at") or now, why=None)
     personas.spoke(personas.DIABLO)
     logger.info("reminder %s brought up again at the desk", found.get("reminder"))
@@ -591,11 +593,12 @@ def worded(found, now, stays=False):
     return moments.now_words(text, moment_of(found), now, ZONE)
 
 
-def shown_text(found, now, look=None, stays=False):
-    """The reminder's own words, true to the clock and fitted to the moment, for the card and the line said again."""
+def shown_text(found, now, look=None, stays=False, by=""):
+    """The reminder's own words, true to the clock and fitted to the moment, for the card and the line said again. by: who tells him
+    of his first plan with it (hub/upcoming.py), the reminder itself unless named."""
     text = worded(found, now, stays)
     text = text if text == own_words(found) else moments.capital(text)
-    return reminderfit.fit_now(text, look or look_now(now), now)
+    return reminderfit.fit_now(text, look or look_now(now), now, by=by or str(found.get("client_id") or ""))
 
 
 def as_now(found, said, now=None):
@@ -614,7 +617,7 @@ def delivered(found, said, now, look=None):
     tail = NEXT_RE.search(said)
     body = said[:tail.start()] if tail else said
     body = moments.now_words(body, float(found.get("at") or now), now, ZONE)
-    return reminderfit.fit_now(body, look, now) + (said[tail.start():] if tail else "")
+    return reminderfit.fit_now(body, look, now, by=str(found.get("client_id") or "")) + (said[tail.start():] if tail else "")
 
 
 def day_of(at):
@@ -676,6 +679,8 @@ async def notify(entries, text, send, path, buttons):
     logger.info("reminder %s: phone ping %s %s", found.get("reminder"), pushed, detail)
     command = {"command": answer["id"]} if pushed == "queued" and answer.get("id") else {}
     for found in entries:
+        if pushed == "shown":
+            upcoming.told_him(found["client_id"], text)
         note(found["client_id"], path, pushed={"state": pushed, "at": time.time(), "tries": tries, **command,
                                                **({"detail": detail} if detail else {})})
 
@@ -698,6 +703,7 @@ async def ping_again(send, now=None, path=None):
             continue
         record = phone.queue.get(pushed.get("command"))
         if record is not None and record["claimed"] is not None:
+            upcoming.told_him(found["client_id"])
             note(found["client_id"], path, pushed={"state": "shown", "at": float(record["claimed"]), "tries": pushed.get("tries")})
             continue
         if record is not None and now <= record["expires"]:
@@ -1004,12 +1010,14 @@ class Loop:
     def speak(self, found, now, look=None):
         if passed(found, now) or not self.settle([found], now) or done_by_now(found, now, self.path) or not_yet(found, now, self.path):
             return False
-        said = say(delivered(found, words(found, now), now, look or (lambda: self.moment(now))), found["client_id"], now,
+        line = delivered(found, words(found, now), now, look or (lambda: self.moment(now)))
+        said = say(line, found["client_id"], now,
                    wakes=conditions.wakes_him(conditions.of(found)))
         if not said.get("ok"):
             note(found["client_id"], self.path, why=f"the ears refused: {said.get('why')}")
             logger.info("reminder %s not said yet: %s", found.get("reminder"), said.get("why"))
             return False
+        upcoming.told_him(found["client_id"], line)
         note(found["client_id"], self.path, state="spoken", spoken_at=now, why=None)
         personas.spoke(personas.DIABLO)
         logger.info("reminder %s said at the desk", found.get("reminder"))
@@ -1023,13 +1031,15 @@ class Loop:
             return False
         if len(left) == 1:
             return self.speak(left[0], now, look)
-        said = say(said_together(left, now, look), left[0]["together"], now)
+        line = said_together(left, now, look)
+        said = say(line, left[0]["together"], now)
         for found in left:
             if not said.get("ok"):
                 note(found["client_id"], self.path, why=f"the ears refused: {said.get('why')}")
                 continue
             if not found.get("shown_at"):
                 show_card(found, shown_text(found, now, look, stays=True))
+            upcoming.told_him(found["client_id"], line)
             note(found["client_id"], self.path, state="spoken", spoken_at=now, shown_at=found.get("shown_at") or now, why=None)
         if said.get("ok"):
             personas.spoke(personas.DIABLO)

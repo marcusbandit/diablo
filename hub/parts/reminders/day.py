@@ -10,7 +10,7 @@ word.
 import datetime as dt
 import logging
 
-from ... import athome, clock, gatekeeper, origin as origins, owner, parts, upcoming
+from ... import athome, clock, gatekeeper, origin as origins, owner, parts, planwords, upcoming
 from . import ledger
 
 logger = logging.getLogger(__name__)
@@ -62,7 +62,7 @@ def look(rows, now, ask_phone=False):
     lines = talk(now)
     before = max((int((row.get("purpose") or {}).get("apart_min") or 0) for row in rows), default=0) * 60
     logged = records(min(start, now - before), now)
-    return {"now": now, "start": start, "records": [each for each in logged if each["at"] >= start], "lately": logged, "calendar": calendar(start, now), "bed": bedtime(rows, now),
+    return {"now": now, "start": start, "records": [each for each in logged if each["at"] >= start], "lately": logged, "calendar": calendar(start, now), "words": words(now), "bed": bedtime(rows, now),
             "asleep": gatekeeper.asleep(now), "where": where(ask_phone, now), "talk": lines,
             "line": max((m["id"] for m in lines if m["role"] == "user"), default=0), "rows": rows}
 
@@ -81,13 +81,29 @@ def records(start, now):
 
 
 def calendar(start, now):
-    """What his calendars hold for the rest of his day: what he is in the middle of, what is to come, and what takes the whole day."""
+    """What his calendars hold for the rest of his day: what he is in the middle of, what is to come, and what takes the whole day.
+    Nothing he called off, and what he doubts is marked."""
     found, unread = upcoming.gather(now, rows=[])
     today = day_of(now)
-    out = [{"at": each["at"].timestamp() if each["at"] else None, "end": each["ends"].timestamp() if each.get("ends") else None, "what": each["title"]}
-           for each in found if each["at"] or each["day"] <= today <= each.get("last", each["day"])]
+    out = [{"at": each["at"].timestamp() if each["at"] else None, "end": each["ends"].timestamp() if each.get("ends") else None, "what": each["title"] + (", not certain" if upcoming.state_of(each) == planwords.UNCERTAIN else "")}
+           for each in found if upcoming.state_of(each) != planwords.CANCELLED and (each["at"] or each["day"] <= today <= each.get("last", each["day"]))]
     out = [each for each in out if not each["at"] or each["at"] < start + DAY_S and (each["end"] or each["at"]) >= now]
     return sorted(out, key=lambda each: each["at"] or 0)
+
+
+def words(now):
+    """What he said himself about plans that are still to come: {what, until} of each."""
+    return [{"what": f"{word['title']} ({planned(word)}): {word['state']}" + (f", now at {day_and_time(word['moved'])}" if word["moved"] else "")
+             + (f". He said \"{word['said']}\"" if word["said"] else ""), "until": word["until"]} for word in planwords.live(now)]
+
+
+def planned(word):
+    """When the calendar has what he spoke of."""
+    return word["start"] if "-" in word["start"] else day_and_time(word["start"])
+
+
+def day_and_time(at):
+    return dt.datetime.fromtimestamp(float(at), ZONE).strftime("%a %Y-%m-%d %H:%M")
 
 
 def bedtime(rows, now):
@@ -132,6 +148,7 @@ def said(lines):
 def marks(found):
     """What a judgement rests on, to hold a later look against. ahead has the moment each thing is over with."""
     start, ahead = found["start"], {f"plan {each['what']} {each['at'] or ''} {each['end'] or ''}": each["end"] or each["at"] or 0 for each in found["calendar"]}
+    ahead.update({f"word {each['what']}": each["until"] for each in found["words"]})
     for row in found["rows"]:
         if row.get("next_due") and start <= row["next_due"] < start + DAY_S:
             ahead[f"reminder {row['id']} {row.get('anchor_local')} {row.get('repeats')} {row.get('text')} {(row.get('purpose') or {}).get('why', '')}"] = row["next_due"]
