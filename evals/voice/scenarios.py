@@ -156,7 +156,7 @@ scenarios = [
     {
         "id": "plan-in-doubt",
         "title": "A plan he doubts in passing is kept as uncertain",
-        "say": "yeah well, Sam kind of cancelled on me, so time will tell",
+        "say": "hm, Sam doesn't know any more if tomorrow works out, I'll hear in the morning",
         "history": [
             {"role": "assistant", "text": "Lights out. You have about 8 and a half hours of sleep left before 10:00 this morning: Brunch with Sam.", "hoursAgo": 0.03},
         ],

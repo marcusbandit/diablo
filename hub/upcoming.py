@@ -454,25 +454,25 @@ def evening_words(by, now=None, **sources):
     names the one that speaks, which hears the same however often it asks."""
     now = time.time() if now is None else now
     words, plan = _sleep(now, **sources)
+    _offered.pop(by, None)
     if not plan:
         return words
     told = planwords.told(night_of(now))
     if told and told[0] == plan and told[1] != by:
         return None
-    _offered.pop(by, None)
-    _offered[by] = (night_of(now), plan)
+    _offered[by] = (night_of(now), plan, words.partition(" before ")[2])
     for old in list(_offered)[:-OFFERED_MOST]:
         del _offered[old]
     return words
 
 
-def told_him(by):
-    """What evening_words() gave this one has reached him."""
-    offered = _offered.get(by)
-    if not offered:
+def told_him(by, text=None):
+    """What evening_words() gave this one has reached him. text: what went out, which may have left it out."""
+    night, plan, words = _offered.get(by) or ("", "", "")
+    if not plan or text is not None and words not in " ".join(text.split()):
         return
     try:
-        planwords.tell(*offered, by)
+        planwords.tell(night, plan, by)
     except Exception:
         logger.exception("upcoming: could not keep that he was told")
 

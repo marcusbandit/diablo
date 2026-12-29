@@ -544,7 +544,7 @@ def say_again(client_id, now=None, path=None):
         logger.info("reminder %s not said again yet: %s", found.get("reminder"), said.get("why"))
         return False
     show_card(found, stays)
-    upcoming.told_him(client_id)
+    upcoming.told_him(client_id, text)
     note(client_id, path, state="spoken", spoken_at=now, again_at=now, shown_at=found.get("shown_at") or now, why=None)
     personas.spoke(personas.DIABLO)
     logger.info("reminder %s brought up again at the desk", found.get("reminder"))
@@ -678,7 +678,7 @@ async def notify(entries, text, send, path, buttons):
     command = {"command": answer["id"]} if pushed == "queued" and answer.get("id") else {}
     for found in entries:
         if pushed == "shown":
-            upcoming.told_him(found["client_id"])
+            upcoming.told_him(found["client_id"], text)
         note(found["client_id"], path, pushed={"state": pushed, "at": time.time(), "tries": tries, **command,
                                                **({"detail": detail} if detail else {})})
 
@@ -1008,13 +1008,14 @@ class Loop:
     def speak(self, found, now, look=None):
         if passed(found, now) or not self.settle([found], now) or done_by_now(found, now, self.path) or not_yet(found, now, self.path):
             return False
-        said = say(delivered(found, words(found, now), now, look or (lambda: self.moment(now))), found["client_id"], now,
+        line = delivered(found, words(found, now), now, look or (lambda: self.moment(now)))
+        said = say(line, found["client_id"], now,
                    wakes=conditions.wakes_him(conditions.of(found)))
         if not said.get("ok"):
             note(found["client_id"], self.path, why=f"the ears refused: {said.get('why')}")
             logger.info("reminder %s not said yet: %s", found.get("reminder"), said.get("why"))
             return False
-        upcoming.told_him(found["client_id"])
+        upcoming.told_him(found["client_id"], line)
         note(found["client_id"], self.path, state="spoken", spoken_at=now, why=None)
         personas.spoke(personas.DIABLO)
         logger.info("reminder %s said at the desk", found.get("reminder"))
@@ -1028,14 +1029,15 @@ class Loop:
             return False
         if len(left) == 1:
             return self.speak(left[0], now, look)
-        said = say(said_together(left, now, look), left[0]["together"], now)
+        line = said_together(left, now, look)
+        said = say(line, left[0]["together"], now)
         for found in left:
             if not said.get("ok"):
                 note(found["client_id"], self.path, why=f"the ears refused: {said.get('why')}")
                 continue
             if not found.get("shown_at"):
                 show_card(found, shown_text(found, now, look, stays=True))
-            upcoming.told_him(found["client_id"])
+            upcoming.told_him(found["client_id"], line)
             note(found["client_id"], self.path, state="spoken", spoken_at=now, shown_at=found.get("shown_at") or now, why=None)
         if said.get("ok"):
             personas.spoke(personas.DIABLO)
@@ -1181,9 +1183,6 @@ async def notice(told):
                 return answer
     held_to = told.conditions
     told.urgent = told.urgent or conditions.wakes_him(held_to)
-    if first and not told.mirror and await asyncio.to_thread(judging.called_off, told.client_id):
-        gatekeeper.log(gatekeeper.DROP, KIND, told.text, judging.OFF)
-        return {"skipped": judging.OFF}
     purposed = bool(ours) and await asyncio.to_thread(judging.reads, ours[0])
     if creatine(told.text) and not purposed and await asyncio.to_thread(checkins.creatine_done):
         logger.info("a creatine reminder stayed quiet: he took it today")

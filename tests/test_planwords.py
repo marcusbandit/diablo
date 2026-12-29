@@ -13,13 +13,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_reminder_night import world  # noqa: F401
 from test_replan import MINUTE, add, at, due, go, life, look  # noqa: F401
 
-from hub import db, lockguard, outside, planwords, toolcall, tools, upcoming
+from hub import db, jev, lockguard, outside, planwords, toolcall, tools, upcoming
 from hub.parts.phone import bedtime
 from hub.parts.reminders import day, reminders
 
 BED = "Lights out."
 READ = [{"google": True, "whole": True, "late": []}]
-SAID = "they more or less called it off, we will see"
+SAID = "Alex has a cold, so I doubt it"
 NIGHT = ((1, 15), (1, 30), (2, 0))
 
 
@@ -154,11 +154,42 @@ class TestTheWord:
 
     def test_a_plan_the_hub_does_not_have_is_not_guessed(self, night):
         said = says("cancelled", when="2026-11-11T12:00")
-        assert said.startswith("Not kept: no plan is at that time") and "Brunch" in said
+        assert said.startswith("Not kept: no plan by that name at that time") and "Brunch" in said
         night.plans.append(event("Plumber", 10))
-        assert says("cancelled", "that thing").startswith("Not kept: more than one")
+        assert says("cancelled", "Gym").startswith("Not kept: no plan by that name")
+        night.plans.append(event("Call with Bo Example", 10))
+        assert says("cancelled", "Example").startswith("Not kept: more than one plan")
         assert says("cancelled", "plumber").startswith("Kept")
         assert upcoming.first_plan(at(1).timestamp())[0]["title"] == "Brunch with Alex Example"
+
+    def test_the_full_name_picks_one_of_two_that_share_words(self, night):
+        night.plans.append(event("Call with Bo Example", 10))
+        assert says("cancelled", "Brunch with Alex Example").startswith("Kept")
+        assert upcoming.first_plan(at(1).timestamp())[0]["title"] == "Call with Bo Example"
+
+    def test_moved_earlier_and_then_off_it_stays_off(self, night):
+        night.plans = [event("Brunch", 14)]
+        says("moved", when="2026-11-11T14:00", to="2026-11-11T09:00")
+        assert says("cancelled", when="2026-11-11T09:00").startswith("Kept")
+        assert upcoming.first_plan(at(10, 30, 1).timestamp()) == (None, True)
+
+    def test_an_old_offer_is_not_told_over_a_newer_one(self, night):
+        now = at(1).timestamp()
+        night.plans.append(REVIEW)
+        upcoming.evening_words("first", now)
+        says("cancelled")
+        upcoming.evening_words("second", now)
+        upcoming.told_him("second")
+        assert upcoming.evening_words("first", now) is None
+        upcoming.told_him("first")
+        assert upcoming.evening_words("third", now) is None
+
+    def test_a_locked_or_streamed_desk_hears_no_plans(self, night, monkeypatch):
+        with monkeypatch.context() as patch:
+            patch.setattr(lockguard, "armed", lambda guard: {"restricted": True})
+            assert "Brunch" not in says("cancelled", "Gym", "2026-11-11T12:00") and says("uncertain").startswith("Kept")
+        monkeypatch.setattr("hub.streamer.on", lambda: True)
+        assert "Brunch" not in says("cancelled", "Gym", "2026-11-11T12:00")
 
     def test_a_whole_day_can_be_off(self, night):
         night.plans = [{**event("Trip", 10), "at": "", "starts": None, "end": ""}]
@@ -170,11 +201,25 @@ class TestTheWord:
         line = upcoming.note(at(23).timestamp())
         assert "approved" in line and (line.count("["), line.count("]")) == (1, 1)
 
-    def test_it_is_kept_on_a_locked_desk_and_beside_a_strangers_title(self, night):
+    def test_every_desk_and_persona_has_it(self, night):
         tool = tools.get("plan_said")
         assert lockguard.allowed("plan_said", {}) and tool.offered_to("api") and tool.offered_to("session", "milim")
-        outside.mark("main", upcoming.THEIRS)
-        assert says("uncertain").startswith("Kept")
+
+    def test_beside_text_from_outside_only_his_own_lines_count(self, night, monkeypatch):
+        found, asked = {}, []
+        monkeypatch.setattr(jev, "choose", lambda state, questions, **more: asked.append(state) or found.get("answer"))
+        assert says("uncertain").startswith("Kept") and asked == []
+        says("on")
+        outside.mark("main", "a mail you received")
+        assert says("cancelled").startswith("Not kept: this turn read text from outside") and asked == []
+        monkeypatch.setattr(outside, "his_lines", lambda guard: ['"Alex has a cold"'])
+        for answer in (None, {"said": "not said", "said_confidence": 0.98}, {"said": "said", "said_confidence": 0.3}):
+            found["answer"] = answer
+            assert says("cancelled").startswith("Not kept: this turn read text from outside")
+        assert upcoming.first_plan(at(1).timestamp())[0]["title"] == BRUNCH["title"]
+        found["answer"] = {"said": "said", "said_confidence": 0.98}
+        assert says("cancelled").startswith("Kept")
+        assert '- "Alex has a cold"' in asked[-1] and '"Brunch with Alex Example", Wed 2026-11-11 10:00' in asked[-1]
 
 
 class TestTheReminders:
@@ -188,17 +233,24 @@ class TestTheReminders:
         assert [each["what"] for each in found["calendar"]] == ["Brunch with Alex Example, not certain"]
         says("cancelled")
         assert day.look([], night.now)["calendar"] == []
-        assert "Leave now for brunch. (reminder). Call this for one" in says("cancelled")
+        assert "Leave now for brunch. (reminder). For one that is only there" in says("cancelled")
         night.judge.says[number] = {"verdict": "drop", "why": "the brunch is off"}
         go(night, 8, 55, 1)
         look(night)
         assert f'Brunch with Alex Example (Wed 2026-11-11 10:00): cancelled. He said "{SAID}"' in night.judge.prompts[-1]
 
-    def test_a_reminder_he_called_off_stays_quiet(self, night):
+    def test_a_reminder_is_called_off_by_its_own_tool(self, night):
         add(night, "Call the bank.", 14)
         reminders.changed()
-        assert "cancel this one" in says("moved", "bank", "2026-11-10T14:00", to="2026-11-10T16:00")
-        assert says("cancelled", "bank", "2026-11-10T14:00").startswith("Kept")
-        go(night, 14)
-        due(night)
-        assert night.texts() == [] and night.pings == []
+        for state in ("moved", "cancelled"):
+            assert "cancel_reminder takes it away" in says(state, "bank", "2026-11-10T14:00", to="2026-11-10T16:00")
+        assert says("uncertain", "bank", "2026-11-10T14:00").startswith("Kept")
+        assert upcoming.first_plan(at(12).timestamp()) == (None, False)
+
+    def test_one_cut_from_a_long_message_is_not_counted_as_told(self, night):
+        now = at(1).timestamp()
+        words = upcoming.evening_words("first", now)
+        upcoming.told_him("first", "While you slept. Water the plants. And 2 more.")
+        assert upcoming.evening_words("second", now) == words
+        upcoming.told_him("first", f"Lights out.\n{words}")
+        assert upcoming.evening_words("second", now) is None

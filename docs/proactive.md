@@ -364,13 +364,13 @@ in every word about sleep (hub/upcoming.py):
 
 ### What he said about a plan
 
-A bedtime reminder named a plan of the morning, he answered that it was more or less called off, and the next one said the same
-sentence again. What he says about a plan is now kept (hub/planwords.py) and goes before his calendars, which stay as they are:
+A calendar does not know what he only says. What he says about a plan is kept (hub/planwords.py) and goes before his calendars, which stay as they are:
 
 - Both personas have the tool `plan_said`, on every channel and on a locked desk. The brain judges by what he means and calls it with
-  the plan's time, its name, his own words and one of four states. No keyword sets it.
-- Off: no plan any more. The next real one counts instead, and the `[upcoming]` line only names it after "Called off". A reminder
-  he called off this way does not come.
+  the plan's time, its name, his own words and one of four states. No keyword sets it. In a turn that read text from outside,
+  such as a mail, Jev must find it in his own lines. While the desk is locked or he streams, its answer names no plans.
+- Off: no plan any more. The next real one counts instead, and the `[upcoming]` line only names it after "Called off". For a
+  reminder that is `cancel_reminder`, which a locked desk refuses.
 - Uncertain: it stays on the line, marked as not certain with what he said. It is never the first plan, and with nothing else planned the
   morning counts as not known, not as free.
 - Moved: it counts at the new time. Without a new time it is uncertain.

@@ -16,7 +16,7 @@ import threading
 import time
 from pathlib import Path
 
-from ... import gatekeeper, planwords
+from ... import gatekeeper
 from . import day, planner, reminders
 from .ledger import parse_client
 
@@ -30,7 +30,6 @@ RETRY_S = 30
 HOLD_MOST_S = 150
 KEPT_MOST = 200
 THINKING = "it is being judged against his day"
-OFF = "he said it is off"
 
 _lock = threading.RLock()
 _rulings, _asked, _marks = {}, {}, {}
@@ -121,13 +120,6 @@ def move(each, at, why):
 def reads(reminder_id):
     """Whether it is known what a reminder is there for, so that it is judged when it comes due."""
     return planner.known(reminders.by_id().get(reminder_id, {}))
-
-
-def called_off(client_id):
-    """Whether he said himself that the plan this reminder is for him is off (hub/planwords.py), this one time of it."""
-    reminder_id, due = parse_client(client_id)
-    words = [word for word in planwords.live() if word["uid"] == f"reminder {reminder_id}" and word["state"] == planwords.CANCELLED]
-    return bool(words) and str(int(came(reminders.by_id().get(reminder_id, {}), due)[0])) in {word["start"] for word in words}
 
 
 def at_due(client_id, now=None, again=False):
