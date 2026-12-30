@@ -4,7 +4,7 @@ import Animated, { FadeIn, FadeOut, LinearTransition, useReducedMotion } from "r
 
 import type { Shown } from "../engine/engine";
 import { liveLine } from "../live";
-import type { Persona } from "../persona";
+import { known, type Persona } from "../persona";
 import { S } from "../strings";
 import { color, font, motion, radius, space, state, type } from "../tokens";
 import { engine, useEngine } from "../useEngine";
@@ -73,7 +73,9 @@ export function RoomTalk({ section, open, seeing, share = 0.45, onOpen, onClose 
 
   if (!lines.length && !working) return null;
   const doing = liveLine(busy, turns, now, section) ?? S.room.thinking;
-  const name = answer ? S.persona.name[who(answer)] : S.persona.name.diablo;
+  // While one works it is the one he wrote to; the last answer may be the other's.
+  const at = (working && known(asked?.persona ?? null)) || (answer ? who(answer) : "diablo");
+  const name = S.persona.name[at];
   const layout = reduce ? undefined : LinearTransition.duration(motion.glide);
 
   if (open) {

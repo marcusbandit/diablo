@@ -770,7 +770,7 @@ export class FakeHub {
       const reply_to = original
         ? { id: original.id, speaker: original.role === "user" ? "marcus" : ((original.meta?.persona as string) ?? "diablo"), ts: original.ts, source: "phone", excerpt: original.text.replace(/\s+/g, " ").slice(0, 160) }
         : null;
-      const user = this.say(body.text || NO_WORDS, body.section, "user", { client_id: body.client_id, origin: ORIGINS.phone, ...(files.length ? { attachments } : {}), ...(reply_to ? { reply_to } : {}) });
+      const user = this.say(body.text || NO_WORDS, body.section, "user", { client_id: body.client_id, ...(body.agent ? { persona: by } : {}), origin: ORIGINS.phone, ...(files.length ? { attachments } : {}), ...(reply_to ? { reply_to } : {}) });
       this.push({ kind: "message", section: body.section, id: user.id });
       const writing = this.writeMs ? this.begin(body.section, body.client_id, user.id, by) : null;
       const ended = this.chatDelayMs ? await this.slowTurn(body.section) : (_state: "done" | "failed") => undefined;

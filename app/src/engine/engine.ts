@@ -2404,7 +2404,7 @@ export class Engine {
       if (l.section !== section) continue;
       this.mine.add(l.clientId);
       const state = l.state === "failed" ? "failed" : this.posts.has(l.clientId) ? "sending" : "queued";
-      out.push({ key: `o${l.clientId}`, id: null, role: "user", text: l.text, ts: l.created, meta: l.files || l.reply ? { ...(l.files ? { attachments: l.files } : {}), ...(l.reply ? { reply_to: l.reply } : {}) } : null, persona: null, state, clientId: l.clientId, error: l.error, held: this.holds(this.hub, l) });
+      out.push({ key: `o${l.clientId}`, id: null, role: "user", text: l.text, ts: l.created, meta: l.files || l.reply ? { ...(l.files ? { attachments: l.files } : {}), ...(l.reply ? { reply_to: l.reply } : {}) } : null, persona: l.agent ?? null, state, clientId: l.clientId, error: l.error, held: this.holds(this.hub, l) });
     }
     for (const { words: w } of this.live.values()) {
       if (w.section !== section) continue;
