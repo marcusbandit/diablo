@@ -1,5 +1,6 @@
 package com.marcusrosado.diablo.app
 
+import android.os.Looper
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
@@ -28,6 +29,7 @@ import com.marcusrosado.diablo.core.texts
 import com.marcusrosado.diablo.assist.Talk
 import com.marcusrosado.diablo.core.room.Open
 import com.marcusrosado.diablo.core.room.Shade
+import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
@@ -37,6 +39,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -319,6 +322,7 @@ class ActsTest {
         rule.runOnUiThread { assertEquals("mitsu", diablo.lesson.held?.text) }
         dictate("mizu")
         rule.runOnUiThread { assertEquals("mizu", diablo.lesson.held?.text) }
+        rule.runOnUiThread { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2)) }
         assertEquals("mizu", sent("/v1/coach/answer").text("text"))
         assertEquals(1, hub.asked.count { it.path == "/v1/coach/answer" })
     }
