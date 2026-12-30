@@ -37,8 +37,8 @@ import java.time.ZoneId
 import kotlinx.coroutines.delay
 import com.marcusrosado.diablo.core.room.Open as Asked
 
-private const val HINT = "Give me a hint"
-private const val UNKNOWN = "I don't know"
+const val HINT = "Give me a hint"
+const val UNKNOWN = "I don't know"
 private const val TILES = 60
 
 @Composable

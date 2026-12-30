@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performTextInput
@@ -24,7 +25,10 @@ import com.marcusrosado.diablo.core.obj
 import com.marcusrosado.diablo.core.list
 import com.marcusrosado.diablo.core.text
 import com.marcusrosado.diablo.core.texts
+import com.marcusrosado.diablo.assist.Talk
+import com.marcusrosado.diablo.core.room.Open
 import com.marcusrosado.diablo.core.room.Shade
+import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -284,6 +288,55 @@ class ActsTest {
         play(300)
         rule.onAllNodesWithContentDescription(S.send).onFirst().performClick()
         assertEquals("weather", sent("/v1/coach/answer").text("text"))
+    }
+
+    private fun Stage.dictate(said: String) = rule.runOnUiThread {
+        diablo.lesson.hear(Open("q1", "say", "", "", "", "", "", null, "", null))
+        Talk.dictated!!.invoke(said, null, null)
+    }
+
+    private fun practising(name: String, handsFree: Boolean, act: Stage.() -> Unit) = on(name, Nav(listOf(Place.JAPANESE)), {
+        room("/v1/coach", "coach-asking")
+        gives("/v1/coach/answer", """{"reply":"Just so.","verdict":"right"}""")
+        diablo.choices.setIo(Io(listening = false, speaking = false, handsFree = handsFree))
+    }) {
+        wait("the question") { sees(S.Learn.hint) }
+        act()
+    }
+
+    @Test
+    fun whatIsSaidJoinsWhatWasTyped() = practising("answer-joined", handsFree = false) {
+        field(S.Learn.placeholder).performTextInput("mizu")
+        play(300)
+        dictate("wo kudasai")
+        play(300)
+        assertEquals("mizu wo kudasai", diablo.lesson.draft)
+    }
+
+    @Test
+    fun sayingItAgainReplacesTheHeldAnswer() = practising("answer-again", handsFree = true) {
+        dictate("mitsu")
+        rule.runOnUiThread { assertEquals("mitsu", diablo.lesson.held?.text) }
+        dictate("mizu")
+        rule.runOnUiThread { assertEquals("mizu", diablo.lesson.held?.text) }
+        assertEquals("mizu", sent("/v1/coach/answer").text("text"))
+        assertEquals(1, hub.asked.count { it.path == "/v1/coach/answer" })
+    }
+
+    @Test
+    fun anAnswerTypedAheadWaitsForTheLastOne() = practising("answer-ahead", handsFree = false) {
+        val gate = CountDownLatch(1)
+        hub.gates["/v1/coach/answer"] = gate
+        field(S.Learn.placeholder).performTextInput("mizu")
+        play(300)
+        field(S.Learn.placeholder).performImeAction()
+        wait("the first answer") { hub.asked.any { it.path == "/v1/coach/answer" } }
+        field(S.Learn.placeholder).performTextInput("tenki")
+        play(300)
+        field(S.Learn.placeholder).performImeAction()
+        play(300)
+        assertEquals("tenki", diablo.lesson.draft)
+        gate.countDown()
     }
 
     @Test

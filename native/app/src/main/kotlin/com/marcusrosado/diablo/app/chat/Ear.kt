@@ -11,7 +11,7 @@ import com.marcusrosado.diablo.assist.Timed
 enum class Hears { LISTENING, THINKING }
 
 class Ear(private val context: Context) {
-    class Heard(val text: String, val why: String?, val timed: Timed?)
+    class Heard(val text: String, val why: String?, val timed: Timed?, val cut: Boolean = false)
 
     var phase by mutableStateOf<Hears?>(null)
         private set
@@ -41,6 +41,10 @@ class Ear(private val context: Context) {
     val allowed: Boolean get() = Talk.micAllowed(context)
 
     fun open(by: Any, patient: Boolean = false, answers: Question? = null, waitMs: Int? = null, then: (Heard) -> Unit) {
+        val before = done?.takeIf { owner != by && words.isNotBlank() }
+        val said = words.trim()
+        end()
+        before?.invoke(Heard(said, null, null, cut = true))
         done = then
         owner = by
         begun = false

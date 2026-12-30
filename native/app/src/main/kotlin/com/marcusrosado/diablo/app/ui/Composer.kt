@@ -78,6 +78,7 @@ fun Composer(
     var field by remember { mutableStateOf(TextFieldValue(text, TextRange(text.length))) }
     if (field.text != text) field = TextFieldValue(text, TextRange(text.length))
     val hears = mike?.hears
+    val sends = ready && (!busy || onStop != null)
     val shown = if (locked) TextFieldValue() else if (mike != null && mike.words.isNotEmpty()) TextFieldValue(joined(text, mike.words)) else field
     var tall by remember { mutableStateOf(false) }
     if (shown.text.isEmpty() && tall) tall = false
@@ -108,12 +109,12 @@ fun Composer(
                         },
                         Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = hint }, readOnly = locked || hears != null,
                         textStyle = Type.chat.ink(if (hears != null) Tint.sub else Tint.text), cursorBrush = SolidColor(Tint.accent), maxLines = 7, interactionSource = touches,
-                        keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = if (sendKey) ImeAction.Send else ImeAction.Default), keyboardActions = KeyboardActions(onSend = { if (ready) onSend() }),
+                        keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = if (sendKey) ImeAction.Send else ImeAction.Default), keyboardActions = KeyboardActions(onSend = { if (sends) onSend() }),
                         onTextLayout = { if (it.lineCount > 1) tall = true },
                         decorationBox = { inner ->
                             TextFieldDefaults.DecorationBox(
                                 shown.text, inner, true, false, VisualTransformation.None, touches, placeholder = { Text(if (hears != null) S.Voice.listening else hint, maxLines = 1) },
-                                contentPadding = PaddingValues(start = if (add.isEmpty() || tall) 14.dp else 4.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), container = {},
+                                contentPadding = PaddingValues(start = if (add.isEmpty()) 14.dp else 4.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), container = {},
                             )
                         },
                     )
@@ -132,7 +133,7 @@ fun Composer(
                             if (mike != null && !locked) IconButton(Glyph.MIC, S.Voice.dictate, onClick = mike.tap)
                             if (busy && onStop != null && (locked || !ready)) IconButton(Glyph.STOP, S.Chat.stopTurn, tint = Tint.scheme.onSecondaryContainer, fill = Tint.scheme.secondaryContainer, onClick = onStop)
                             else if (busy && (locked || onStop == null)) Busy()
-                            else IconButton(Glyph.SEND, sendLabel, tint = Tint.scheme.onPrimary, fill = Tint.scheme.primary, enabled = ready, onClick = onSend)
+                            else IconButton(Glyph.SEND, sendLabel, tint = Tint.scheme.onPrimary, fill = Tint.scheme.primary, enabled = sends, onClick = onSend)
                         }
                     }
                 }) { (words, plus, right), limits ->
@@ -142,10 +143,11 @@ fun Composer(
                     val room = (limits.maxWidth - p.width - r.width).coerceAtLeast(0)
                     val apart = tall || room < LEAST.roundToPx()
                     val at = if (room < LEAST.roundToPx()) 1f else wrap
-                    val w = words.measure(Constraints.fixedWidth(if (apart) limits.maxWidth else room))
+                    val inset = if (add.isEmpty()) 0 else 10.dp.roundToPx()
+                    val w = words.measure(Constraints.fixedWidth(if (apart) limits.maxWidth - inset else room))
                     val h = lerp(maxOf(w.height, r.height), w.height + r.height, at)
                     layout(limits.maxWidth, h) {
-                        w.place(lerp(p.width, 0, at), if (apart) 0 else h - r.height + (r.height - w.height) / 2)
+                        w.place(lerp(p.width, inset, at), if (apart) 0 else h - r.height + (r.height - w.height) / 2)
                         p.place(0, h - p.height)
                         r.place(limits.maxWidth - r.width, h - r.height)
                     }
