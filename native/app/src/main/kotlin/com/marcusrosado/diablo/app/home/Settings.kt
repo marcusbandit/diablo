@@ -7,7 +7,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,8 +52,8 @@ fun SettingsPage(onBack: () -> Unit, onWelcome: () -> Unit) {
                         sheet.open { close ->
                             Say(S.Settings.unpairAsk, Type.title)
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                BigButton(S.cancel, Modifier.weight(1f), fill = Tint.press, ink = Tint.text, onClick = close)
-                                BigButton(S.Settings.unpairYes, Modifier.weight(1f), fill = Tint.trouble, ink = Tint.bg) {
+                                BigButton(S.cancel, Modifier.weight(1f), quiet = true, onClick = close)
+                                BigButton(S.Settings.unpairYes, Modifier.weight(1f), fill = Tint.scheme.error, ink = Tint.scheme.onError) {
                                     scope.launch { diablo.engine.unpair() }
                                     close()
                                 }
@@ -65,7 +64,7 @@ fun SettingsPage(onBack: () -> Unit, onWelcome: () -> Unit) {
             }
             Group(S.Settings.voice) {
                 Setting(S.Voice.aloud, onClick = { diablo.choices.setAloud(!aloud) }) {
-                    Switch(aloud, null, colors = SwitchDefaults.colors(checkedTrackColor = Tint.listening, checkedThumbColor = Tint.bg))
+                    Switch(aloud, null)
                 }
                 Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (who in listOf(null, "diablo", "milim")) Column(

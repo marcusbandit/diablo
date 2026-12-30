@@ -137,7 +137,7 @@ private fun TrainTile(onClick: () -> Unit) {
 @Composable
 private fun LearnTile(onClick: () -> Unit) {
     val words = rememberWords(pick { it.practice })
-    Tile(Glyph.TORII, S.japanese, onClick, trailing = {
+    Tile(Glyph.KANA, S.japanese, onClick, trailing = {
         if (words != null) {
             Say("${words.words.size}", Type.number(20))
             Say(S.Learn.words.lowercase(), Type.small.strong.quiet)
@@ -172,7 +172,7 @@ private fun ReminderTile() {
         if (next.isEmpty()) Say(S.Glance.nothing, Type.sub.quiet)
         for ((text, due) in next.take(4)) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val left = ((due - now) / 86_400).coerceIn(0.0, 1.0).toFloat()
-            Ring(1f - left, if (left < 0.08f) Tint.attention else Tint.listening, size = 24.dp, thick = 4.dp)
+            Ring(1f - left, if (left < 0.08f) Tint.attention else Tint.accent, size = 24.dp, thick = 4.dp)
             Say(text, Type.body, Modifier.weight(1f), lines = 1)
             Say(took(due - now), Type.sub.quiet.tabular)
         }

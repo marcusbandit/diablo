@@ -147,7 +147,7 @@ private fun Slot(at: String, name: String, sets: List<Int>, timed: Boolean, grou
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Say(at, Type.small.quiet.tabular, Modifier.weight(1f))
-            Icon(if (done) Glyph.CHECK else Glyph.PLUS, tint = ink, size = 18.dp, weight = 2.6f)
+            Icon(if (done) Glyph.CHECK else Glyph.PLUS, tint = ink, size = 18.dp)
         }
         Say(name, Type.body.strong, Modifier.heightIn(min = 42.dp), lines = 2)
         Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.Bottom) {

@@ -143,12 +143,12 @@ fun TalkPane(modifier: Modifier = Modifier, section: String = MAIN, hint: String
                 }
                 val away by remember { derivedStateOf { list.firstVisibleItemIndex > 2 } }
                 androidx.compose.animation.AnimatedVisibility(away, Modifier.align(Alignment.BottomEnd).padding(12.dp), enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()) {
-                    IconButton(Glyph.DOWN, S.Chat.latest, fill = Tint.press, size = 46.dp, icon = 20.dp) { scope.launch { list.animateScrollToItem(0) } }
+                    IconButton(Glyph.DOWN, S.Chat.latest, tint = Tint.text, fill = Tint.press) { scope.launch { list.animateScrollToItem(0) } }
                 }
             }
-            Column(Modifier.align(Alignment.CenterHorizontally).widthIn(max = MOST + 32.dp).padding(horizontal = 10.dp).padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.align(Alignment.CenterHorizontally).widthIn(max = MOST + 32.dp).padding(horizontal = 12.dp).padding(bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (asks) AskChip()
-                Composer(section, hint, where = where, working = since != null, onFocus = onTyping) { scope.launch { list.scrollToItem(0) } }
+                ChatComposer(section, hint, where = where, working = since != null, onFocus = onTyping) { scope.launch { list.scrollToItem(0) } }
             }
         }
         picture?.let { Viewer(it) { picture = null } }
@@ -260,6 +260,6 @@ private fun BoxScope.Viewer(file: Attached, onClose: () -> Unit) {
                 translationY = y
             }, contentScale = ContentScale.Fit)
         }
-        IconButton(Glyph.CLOSE, S.close, Modifier.align(Alignment.TopEnd).padding(top = edges.top + 6.dp, end = edges.right + 6.dp), fill = Tint.raised, onClick = onClose)
+        IconButton(Glyph.CLOSE, S.close, Modifier.align(Alignment.TopEnd).padding(top = edges.top + 6.dp, end = edges.right + 6.dp), tint = Tint.text, fill = Tint.raised, onClick = onClose)
     }
 }

@@ -96,7 +96,7 @@ private fun Asked(b: JsonObject) {
         else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Say(q.question, Type.body.quiet)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (q.state == "answered") Icon(Glyph.CHECK, tint = Tint.speaking, size = 16.dp, weight = 2.6f)
+                if (q.state == "answered") Icon(Glyph.CHECK, tint = Tint.speaking, size = 16.dp)
                 Say(settledLine(q), Type.sub.strong)
             }
         }
@@ -270,7 +270,7 @@ private fun Mail(b: JsonObject) {
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth().clip(Shape.card).background(Tint.raised).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (b.flag("unread")) Box(Modifier.size(9.dp).background(Tint.listening, CircleShape))
+            if (b.flag("unread")) Box(Modifier.size(9.dp).background(Tint.accent, CircleShape))
             Say(b.say("from").ifEmpty { b.say("address") }, Type.row.strong, Modifier.weight(1f), lines = 1)
         }
         if (b.say("subject").isNotEmpty() && b.say("subject") != b.say("summary")) Say(b.say("subject"), Type.sub.quiet)

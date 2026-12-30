@@ -57,7 +57,7 @@ fun written(spans: List<Span>): AnnotatedString = buildAnnotatedString {
             fontSize = if (s.code) 14.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
         )
         val link = s.link?.takeIf { it.startsWith("http://") || it.startsWith("https://") || it.startsWith("mailto:") || it.startsWith("tel:") }
-        if (link != null) withLink(LinkAnnotation.Url(link, TextLinkStyles(look.copy(color = Tint.listening, textDecoration = TextDecoration.Underline)))) { append(s.text) }
+        if (link != null) withLink(LinkAnnotation.Url(link, TextLinkStyles(look.copy(color = Tint.accent, textDecoration = TextDecoration.Underline)))) { append(s.text) }
         else withStyle(look) { append(s.text) }
     }
 }
@@ -108,7 +108,7 @@ private fun Item(b: Md.Item, style: TextStyle) {
         when {
             checked != null -> Box(
                 Modifier.padding(top = 4.dp).size(18.dp).border(1.6.dp, if (checked) Tint.speaking else Tint.dim, RoundedCornerShape(5.dp)), contentAlignment = Alignment.Center,
-            ) { if (checked) Icon(Glyph.CHECK, tint = Tint.speaking, size = 14.dp, weight = 3f) }
+            ) { if (checked) Icon(Glyph.CHECK, tint = Tint.speaking, size = 14.dp) }
             b.ordered -> Text("${b.n}.", Modifier.widthIn(min = 18.dp), style = style.quiet)
             else -> Box(Modifier.padding(start = 4.dp, top = 10.dp, end = 4.dp).size(5.dp).background(Tint.sub, CircleShape))
         }

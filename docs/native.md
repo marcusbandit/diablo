@@ -27,8 +27,20 @@ updater, and readings over the kanji in the conversation.
   sums behind every graph.
 - `native/assist`: the Kotlin of `app/modules/diablo-assist`, compiled from where it lies: the face,
   the recorder and speech to text. The Expo bridge in it is left out.
-- `native/app`: the screens. `ui/Look.kt` holds colours and type, `ui/Charts.kt` the graphs, `ui/Shell.kt`
-  the two slots that every posture arranges, `ui/Fold.kt` the hinge.
+- `native/app`: the screens. `ui/Kit.kt` is the Material 3 Expressive parts every page is made of,
+  `ui/Look.kt` the theme, `ui/Charts.kt` the graphs, `ui/Shell.kt` the two slots that every posture
+  arranges, `ui/Fold.kt` the hinge.
+
+## One composer
+
+`ui/Composer.kt` is the only place he types to Diablo: the add menu, the text, the microphone, and send
+or stop, always in that order. The conversation (`chat/ChatComposer.kt`), the food log
+(`meals/MealComposer.kt`) and practice (`japanese/Japanese.kt`) hand it their words and what their add
+menu holds; none of them draws anything of its own. Everything else that takes text is a `Field`, or a
+`Cell` inside a row, from `ui/Field.kt`. `KitTest` fails when a text field is made anywhere else.
+
+Look for a part in Material 3 before drawing one. Colours come from the phone's own dark scheme through
+`Tint`; only what carries a meaning, such as a muscle group or a verdict, has a fixed colour.
 
 A page is written once. `RoomPage` puts its two columns beside or under each other by width, and `Shell`
 slides the talk and the page to their halves when the phone bends, so nothing crosses the hinge.

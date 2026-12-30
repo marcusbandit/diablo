@@ -1,34 +1,44 @@
 package com.marcusrosado.diablo.app.ui
 
+import android.content.Context
+import android.os.Build
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.marcusrosado.diablo.assist.R as Shared
 
 object Tint {
-    val bg = Color(0xFF131416)
-    val surface = Color(0xFF191A1D)
-    val raised = Color(0xFF222327)
-    val press = Color(0xFF2C2E33)
-    val line = Color(0xFF2A2C30)
-    val text = Color(0xFFECECEE)
-    val sub = Color(0xFFB4B8BE)
-    val dim = Color(0xFF868B92)
-    val hisLine = Color(0xFF3A3D42)
-    val mine = Color(0xFF2C2E33)
-    val scrim = Color(0x8C000000)
+    var scheme by mutableStateOf(darkColorScheme())
+        private set
+
+    fun follow(context: Context) {
+        scheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) dynamicDarkColorScheme(context) else darkColorScheme()
+    }
+
+    val bg get() = scheme.surface
+    val surface get() = scheme.surfaceContainerLow
+    val raised get() = scheme.surfaceContainer
+    val press get() = scheme.surfaceContainerHighest
+    val line get() = scheme.outlineVariant
+    val text get() = scheme.onSurface
+    val sub get() = scheme.onSurfaceVariant
+    val dim get() = scheme.outline
+    val hisLine get() = scheme.outlineVariant
+    val mine get() = scheme.secondaryContainer
+    val accent get() = scheme.primary
     val attention = Color(0xFFE8975F)
     val attentionInk = Color(0xFF22140A)
 
@@ -54,25 +64,19 @@ object Tint {
     val milim = Color(0xFFF07FAE)
 }
 
-private val display = FontFamily(Font(Shared.font.diablo_bricolage_medium, FontWeight.Medium), Font(Shared.font.diablo_bricolage_extrabold, FontWeight.ExtraBold))
-
-private fun style(size: Double, line: Int, weight: FontWeight = FontWeight.Normal, family: FontFamily = FontFamily.Default) = TextStyle(
-    fontFamily = family, fontWeight = weight, fontSize = size.sp, lineHeight = line.sp, color = Tint.text,
-    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
-    platformStyle = PlatformTextStyle(includeFontPadding = false),
-)
+private val base = Typography()
 
 object Type {
-    val small = style(12.0, 16)
-    val sub = style(13.5, 19)
-    val body = style(15.0, 21)
-    val chat = style(16.0, 25)
-    val row = style(16.0, 22)
-    val title = style(20.0, 26, FontWeight.Medium, display)
-    val head = style(28.0, 34, FontWeight.Medium, display)
-    val big = style(52.0, 56, FontWeight.ExtraBold, display)
+    val small get() = base.bodySmall.ink(Tint.text)
+    val sub get() = base.bodyMedium.ink(Tint.text)
+    val body get() = base.bodyLarge.ink(Tint.text)
+    val chat get() = base.bodyLarge.ink(Tint.text)
+    val row get() = base.bodyLarge.ink(Tint.text)
+    val title get() = base.titleLarge.ink(Tint.text)
+    val head get() = base.headlineMediumEmphasized.ink(Tint.text)
+    val big get() = base.displayLargeEmphasized.ink(Tint.text)
 
-    fun number(size: Int, weight: FontWeight = FontWeight.ExtraBold) = style(size.toDouble(), (size * 1.1).toInt(), weight, display).copy(fontFeatureSettings = "tnum")
+    fun number(size: Int) = base.displaySmallEmphasized.copy(color = Tint.text, fontSize = size.sp, lineHeight = (size * 1.1).sp, fontFeatureSettings = "tnum")
 }
 
 val TextStyle.strong: TextStyle get() = copy(fontWeight = FontWeight.Medium)
@@ -82,23 +86,16 @@ val TextStyle.tabular: TextStyle get() = copy(fontFeatureSettings = "tnum")
 fun TextStyle.ink(color: Color): TextStyle = copy(color = color)
 
 object Shape {
-    val tick = RoundedCornerShape(5.dp)
-    val field = RoundedCornerShape(14.dp)
-    val control = RoundedCornerShape(18.dp)
+    val tick = RoundedCornerShape(4.dp)
+    val field = RoundedCornerShape(12.dp)
+    val control = RoundedCornerShape(16.dp)
     val card = RoundedCornerShape(20.dp)
-    val bubble = RoundedCornerShape(22.dp)
-    val composer = RoundedCornerShape(26.dp)
-    val sheet = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+    val bubble = RoundedCornerShape(20.dp)
 }
 
 @Composable
 fun DiabloTheme(content: @Composable () -> Unit) {
-    val scheme = darkColorScheme(
-        primary = Tint.text, onPrimary = Tint.bg, secondary = Tint.sub, background = Tint.bg, onBackground = Tint.text, surface = Tint.bg, onSurface = Tint.text,
-        surfaceContainer = Tint.raised, surfaceContainerLow = Tint.surface, surfaceContainerHigh = Tint.raised, surfaceContainerHighest = Tint.press,
-        surfaceVariant = Tint.raised, onSurfaceVariant = Tint.sub, outline = Tint.hisLine, outlineVariant = Tint.line, error = Tint.trouble, scrim = Color.Black,
-    )
-    MaterialTheme(colorScheme = scheme) {
+    MaterialExpressiveTheme(colorScheme = Tint.scheme, motionScheme = MotionScheme.expressive()) {
         CompositionLocalProvider(LocalContentColor provides Tint.text, content = content)
     }
 }

@@ -10,6 +10,7 @@ import com.marcusrosado.diablo.app.Choices
 import com.marcusrosado.diablo.app.Rooms
 import com.marcusrosado.diablo.app.chat.Ear
 import com.marcusrosado.diablo.app.ui.S
+import com.marcusrosado.diablo.app.ui.joined
 import com.marcusrosado.diablo.assist.Aloud
 import com.marcusrosado.diablo.assist.Question
 import com.marcusrosado.diablo.assist.Timed
@@ -134,7 +135,7 @@ class Lesson(private val engine: Engine, private val rooms: Rooms, private val c
             val body = answerBody(text, open.id, id, spokenBy?.optString("by"), spokenBy?.optLong("words_ms"), spokenBy?.optLong("sent_ms"))
             when (val said = engine.tell { it.send("POST", "/v1/coach/answer", body, ANSWER_MS) }) {
                 is Said.No -> {
-                    draft = draft.ifEmpty { text }
+                    if (draft.isBlank()) draft = text else if (text != HINT && text != UNKNOWN) draft = joined(text, draft)
                     fault = S.offline
                 }
                 is Said.Ok -> if (said.value.flag("other")) {
@@ -147,7 +148,11 @@ class Lesson(private val engine: Engine, private val rooms: Rooms, private val c
 
     fun hear(open: Asked, auto: Boolean = false) {
         owed = false
-        if (!auto) voice.hush()
+        if (!auto) {
+            voice.hush()
+            grace?.cancel()
+            held = null
+        }
         val free = choices.io.value.handsFree
         ear.open(this, patient = true, answers = Question.of(open.id, open.hear), waitMs = if (auto) AUTO_WAIT_MS else null) { got ->
             if (!got.why.isNullOrEmpty()) fault = got.why
@@ -155,12 +160,14 @@ class Lesson(private val engine: Engine, private val rooms: Rooms, private val c
             val words = confirmed(got.text)
             when {
                 words.isEmpty() -> held?.let { send(open, it) } ?: begin(false)
-                !free -> {
-                    spoken = Held(words, got.timed)
-                    draft = words
+                !free || got.cut -> {
+                    val whole = said(words, got.timed)
+                    spoken = whole
+                    draft = whole.text
                 }
                 else -> {
-                    val now = Held(words, got.timed)
+                    val now = said(words, got.timed)
+                    draft = ""
                     held = now
                     grace?.cancel()
                     grace = scope.launch {
@@ -172,7 +179,7 @@ class Lesson(private val engine: Engine, private val rooms: Rooms, private val c
         }
     }
 
-    fun tapMic(open: Asked) = if (ear.owner === this) ear.finish() else hear(open)
+    private fun said(words: String, timed: Timed?) = if (draft.isBlank()) Held(words, timed) else Held(joined(draft, words), null)
 
     private fun send(open: Asked, what: Held) {
         held = null

@@ -1,5 +1,6 @@
 package com.marcusrosado.diablo.app
 
+import android.os.Looper
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performTextInput
@@ -24,7 +26,11 @@ import com.marcusrosado.diablo.core.obj
 import com.marcusrosado.diablo.core.list
 import com.marcusrosado.diablo.core.text
 import com.marcusrosado.diablo.core.texts
+import com.marcusrosado.diablo.assist.Talk
+import com.marcusrosado.diablo.core.room.Open
 import com.marcusrosado.diablo.core.room.Shade
+import java.time.Duration
+import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -33,6 +39,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -52,6 +59,11 @@ class ActsTest {
 
     private fun sees(text: String) = rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
     private fun field(name: String) = rule.onNode(hasSetTextAction() and hasContentDescription(name))
+    private fun Stage.press(label: String) {
+        rule.onNodeWithContentDescription(label).performClick()
+        play(700)
+    }
+
     private fun Stage.tap(text: String) {
         rule.onAllNodesWithText(text).onLast().performClick()
         play(700)
@@ -104,8 +116,6 @@ class ActsTest {
     @Test
     fun severalPhotosMakeOneMeal() = on("meals-photos", Nav(listOf(Place.MEALS)), { gives("/v1/act", """{"message":"ok"}""") }) {
         wait("the meals") { sees("Vegetable curry with rice") }
-        rule.onNodeWithContentDescription(S.Food.photo).assertExists()
-        rule.onNodeWithContentDescription(S.Food.choose).assertExists()
         val extra = photo()
         rule.runOnUiThread { diablo.kitchen.gather(listOf(photo(), photo()), 6) }
         play()
@@ -118,13 +128,13 @@ class ActsTest {
         field(S.Food.note).performTextInput("Half the rice")
         play(300)
         shot("tray")
-        tap(S.Food.estimate)
+        press(S.Food.estimate)
         wait("the photos kept with the fault") { sees(S.Food.photoFailed) }
         assertEquals(2, uploads)
         assertEquals(2, diablo.kitchen.tray.size)
         assertTrue(sees("Half the rice"))
         hub.rooms["POST /v1/meals/photo"] = com.marcusrosado.diablo.core.parseJson(plate).obj!!
-        tap(S.Food.estimate)
+        press(S.Food.estimate)
         wait("the plate") { sees(S.Food.logIt) }
         assertEquals(2, uploads)
         val asked = sent("/v1/meals/photo")
@@ -139,12 +149,20 @@ class ActsTest {
     }
 
     @Test
+    fun theAddMenuHoldsTheCamera() = on("meals-menu", Nav(listOf(Place.MEALS))) {
+        wait("the meals") { sees("Vegetable curry with rice") }
+        press(S.Attach.attach)
+        assertTrue(sees(S.Food.photo) && sees(S.Food.choose) && sees(S.Food.scan))
+    }
+
+    @Test
     fun photosSwitchedOffHideTheCamera() = on("meals-nophotos", Nav(listOf(Place.MEALS)), {
         hub.rooms["GET /v1/meals/days"] = kotlinx.serialization.json.JsonObject(sample("meals") + ("photos" to com.marcusrosado.diablo.core.jsonOf("on" to false, "most" to 6)))
     }) {
         wait("the meals") { sees("Vegetable curry with rice") }
-        rule.onAllNodesWithContentDescription(S.Food.photo).assertCountEquals(0)
-        rule.onAllNodesWithContentDescription(S.Food.choose).assertCountEquals(0)
+        press(S.Attach.attach)
+        assertTrue(sees(S.Food.scan))
+        assertTrue(!sees(S.Food.photo) && !sees(S.Food.choose))
     }
 
     @Test
@@ -176,7 +194,7 @@ class ActsTest {
             shot("look")
             field(S.Pack.code).performTextInput("5700000000011")
             play(300)
-            tap(S.Pack.find)
+            press(S.Pack.find)
             assertEquals("5700000000011", sent("/v1/products/scan").text("text"))
             wait("the product") { sees("Vanilla skyr") }
             everywhere("amount")
@@ -196,7 +214,7 @@ class ActsTest {
     fun anUnknownProductOffersItsLabel() = on("scan-unknown", Nav(listOf(Place.SCAN)), { gives("/v1/products/scan", """{"state":"missing","code":"5700000000028","own":false}""") }) {
         field(S.Pack.code).performTextInput("5700000000028")
         play(300)
-        tap(S.Pack.find)
+        press(S.Pack.find)
         wait("why not") { sees(S.Pack.trouble.getValue("missing")) }
         shot()
         rule.onNodeWithText(S.Pack.byHand).assertIsDisplayed()
@@ -273,6 +291,56 @@ class ActsTest {
         play(300)
         rule.onAllNodesWithContentDescription(S.send).onFirst().performClick()
         assertEquals("weather", sent("/v1/coach/answer").text("text"))
+    }
+
+    private fun Stage.dictate(said: String) = rule.runOnUiThread {
+        diablo.lesson.hear(Open("q1", "say", "", "", "", "", "", null, "", null))
+        Talk.dictated!!.invoke(said, null, null)
+    }
+
+    private fun practising(name: String, handsFree: Boolean, act: Stage.() -> Unit) = on(name, Nav(listOf(Place.JAPANESE)), {
+        room("/v1/coach", "coach-asking")
+        gives("/v1/coach/answer", """{"reply":"Just so.","verdict":"right"}""")
+        diablo.choices.setIo(Io(listening = false, speaking = false, handsFree = handsFree))
+    }) {
+        wait("the question") { sees(S.Learn.hint) }
+        act()
+    }
+
+    @Test
+    fun whatIsSaidJoinsWhatWasTyped() = practising("answer-joined", handsFree = false) {
+        field(S.Learn.placeholder).performTextInput("mizu")
+        play(300)
+        dictate("wo kudasai")
+        play(300)
+        assertEquals("mizu wo kudasai", diablo.lesson.draft)
+    }
+
+    @Test
+    fun sayingItAgainReplacesTheHeldAnswer() = practising("answer-again", handsFree = true) {
+        dictate("mitsu")
+        rule.runOnUiThread { assertEquals("mitsu", diablo.lesson.held?.text) }
+        dictate("mizu")
+        rule.runOnUiThread { assertEquals("mizu", diablo.lesson.held?.text) }
+        rule.runOnUiThread { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2)) }
+        assertEquals("mizu", sent("/v1/coach/answer").text("text"))
+        assertEquals(1, hub.asked.count { it.path == "/v1/coach/answer" })
+    }
+
+    @Test
+    fun anAnswerTypedAheadWaitsForTheLastOne() = practising("answer-ahead", handsFree = false) {
+        val gate = CountDownLatch(1)
+        hub.gates["/v1/coach/answer"] = gate
+        field(S.Learn.placeholder).performTextInput("mizu")
+        play(300)
+        field(S.Learn.placeholder).performImeAction()
+        wait("the first answer") { hub.asked.any { it.path == "/v1/coach/answer" } }
+        field(S.Learn.placeholder).performTextInput("tenki")
+        play(300)
+        field(S.Learn.placeholder).performImeAction()
+        play(300)
+        assertEquals("tenki", diablo.lesson.draft)
+        gate.countDown()
     }
 
     @Test

@@ -31,7 +31,7 @@ fun RoomPage(title: String, onBack: () -> Unit, actions: @Composable RowScope.()
                 }
             }
         }
-        if (foot != null) Box(Modifier.fillMaxWidth().padding(start = 14.dp + edges.left, end = 14.dp + edges.right, top = 8.dp, bottom = 10.dp)) { foot() }
+        if (foot != null) Box(Modifier.fillMaxWidth().padding(start = 12.dp + edges.left, end = 12.dp + edges.right, top = 8.dp, bottom = 8.dp)) { foot() }
     }
 }
 
@@ -45,7 +45,7 @@ fun Waits() {
         when (link) {
             Link.OFFLINE -> BigButton(S.Link.reconnect, onClick = engine::reconnect)
             Link.UNPAIRED, Link.REFUSED -> BigButton(S.Pair.pair) { sheet.open { close -> PairSheet(close) } }
-            else -> Dots(Tint.thinking)
+            else -> Dots()
         }
     }
 }

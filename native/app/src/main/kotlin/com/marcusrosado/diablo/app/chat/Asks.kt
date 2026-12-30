@@ -6,17 +6,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.marcusrosado.diablo.app.LocalDiablo
 import com.marcusrosado.diablo.app.pick
@@ -97,17 +92,6 @@ fun AskRow(ask: Ask, modifier: Modifier = Modifier, kind: Boolean = true) {
 }
 
 @Composable
-fun Field(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier, style: TextStyle = Type.row, lines: Int = 5, fill: androidx.compose.ui.graphics.Color = Tint.raised, trailing: @Composable () -> Unit = {}) {
-    Row(modifier.fillMaxWidth().heightIn(min = 52.dp).clip(Shape.control).background(fill).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f).padding(vertical = 12.dp)) {
-            if (value.isEmpty()) Say(hint, style.dim, lines = 1)
-            BasicTextField(value, onChange, Modifier.fillMaxWidth().semantics { contentDescription = hint }, textStyle = style, cursorBrush = SolidColor(Tint.listening), maxLines = lines)
-        }
-        trailing()
-    }
-}
-
-@Composable
 fun ColumnScope.AskSheet(ask: Ask, first: Int?, close: () -> Unit) {
     val answers = LocalDiablo.current.answers
     var picked by remember(ask.key) { mutableStateOf(listOfNotNull(first)) }
@@ -128,7 +112,7 @@ fun ColumnScope.AskSheet(ask: Ask, first: Int?, close: () -> Unit) {
             ) {
                 val round = if (ask.multi) RoundedCornerShape(6.dp) else CircleShape
                 Box(Modifier.size(22.dp).border(1.8.dp, if (on) Tint.attention else Tint.dim, round).background(if (on) Tint.attention else androidx.compose.ui.graphics.Color.Transparent, round), contentAlignment = Alignment.Center) {
-                    if (on) Icon(Glyph.CHECK, tint = Tint.attentionInk, size = 15.dp, weight = 3f)
+                    if (on) Icon(Glyph.CHECK, tint = Tint.attentionInk, size = 15.dp)
                 }
                 Column(Modifier.weight(1f)) {
                     Say(o.label, Type.row.strong)
@@ -140,7 +124,7 @@ fun ColumnScope.AskSheet(ask: Ask, first: Int?, close: () -> Unit) {
     if (ask.words) Field(words, { words = it }, S.Ask.own)
     answers.failed[ask.key]?.let { Text(it, style = Type.sub.ink(Tint.attention)) }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (ask.always != null) BigButton(ask.approval?.alwaysLabel?.ifEmpty { null } ?: S.Ask.always, Modifier.weight(1f), enabled = !busy, fill = Tint.press, ink = Tint.text) { give(true) }
+        if (ask.always != null) BigButton(ask.approval?.alwaysLabel?.ifEmpty { null } ?: S.Ask.always, Modifier.weight(1f), enabled = !busy, quiet = true) { give(true) }
         BigButton(S.send, Modifier.weight(1f), enabled = !busy && ready(ask, picked, words), fill = Tint.attention, ink = Tint.attentionInk) { give(false) }
     }
 }

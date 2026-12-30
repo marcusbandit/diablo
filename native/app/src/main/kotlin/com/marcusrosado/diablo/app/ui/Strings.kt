@@ -63,6 +63,7 @@ object S {
 
     object Voice {
         const val dictate = "Dictate"
+        const val listening = "Listening"
         const val dictateStop = "Stop dictating"
         const val mic = "Please allow the microphone, sir."
         const val aloud = "Read replies aloud"
