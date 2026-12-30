@@ -3,7 +3,7 @@ what was said.
 
 A day runs from 04:00 to 04:00 by his own clock, whatever clock the hub's box keeps. Every part adds what it logged through
 the "day records" hook. marks() is the part of it that may change the time of a reminder, and changed() tells whether anything
-in it has since a judgement. Time going by is no change: a plan that is over and a reminder that came due drop out without a
+in it has since a judgement. Where he is does not, since a reminder waits by itself until he can do it (place.py). Time going by is no change: a plan that is over and a reminder that came due drop out without a
 word.
 """
 
@@ -56,14 +56,14 @@ def clock_text(at):
     return dt.datetime.fromtimestamp(float(at), ZONE).strftime("%H:%M")
 
 
-def look(rows, now, ask_phone=False):
-    """What is known at this moment. rows are the reminders of the store. ask_phone waits up to athome.WAIT_S for where he is."""
+def look(rows, now):
+    """What is known at this moment. rows are the reminders of the store."""
     start = start_of(day_of(now))
     lines = talk(now)
     before = max((int((row.get("purpose") or {}).get("apart_min") or 0) for row in rows), default=0) * 60
     logged = records(min(start, now - before), now)
     return {"now": now, "start": start, "records": [each for each in logged if each["at"] >= start], "lately": logged, "calendar": calendar(start, now), "words": words(now), "bed": bedtime(rows, now),
-            "asleep": gatekeeper.asleep(now), "where": where(ask_phone, now), "talk": lines,
+            "asleep": gatekeeper.asleep(now), "where": where(now), "talk": lines,
             "line": max((m["id"] for m in lines if m["role"] == "user"), default=0), "rows": rows}
 
 
@@ -119,12 +119,10 @@ def bedtime(rows, now):
         return None
 
 
-def where(ask_phone, now):
-    """Home, away or unknown. Without asking his phone a moment that cannot tell keeps what was known last."""
+def where(now):
+    """Home, away or unknown. His phone is not asked, and a moment that cannot tell keeps what was known last."""
     try:
-        state = athome.look()["state"] if ask_phone else athome.phone_says(now=now)["state"]
-        if state == athome.UNKNOWN and any(there(now) for there in parts.hooks("at desk")):
-            state = athome.HOME
+        state = athome.known(now)["state"]
     except Exception:
         logger.exception("could not tell where he is")
         state = athome.UNKNOWN
@@ -152,7 +150,7 @@ def marks(found):
     for row in found["rows"]:
         if row.get("next_due") and start <= row["next_due"] < start + DAY_S:
             ahead[f"reminder {row['id']} {row.get('anchor_local')} {row.get('repeats')} {row.get('text')} {(row.get('purpose') or {}).get('why', '')}"] = row["next_due"]
-    return {"facts": [f"{int(each['at']) // 60} {each['what']}" for each in found["records"]] + [f"bed {found['bed']}", f"he is {found['where']}"],
+    return {"facts": [f"{int(each['at']) // 60} {each['what']}" for each in found["records"]] + [f"bed {found['bed']}"],
             "ahead": ahead}
 
 

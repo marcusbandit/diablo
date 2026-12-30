@@ -15,7 +15,7 @@ PURPOSE = {
     "why": "he said he would do this himself, so he is asked once whether he did",
     "relates": "what he logs and what he says after his promise",
     "timing": "not needed at all once a log or his own words show that it is done. A little later is better than while he is at it",
-    "room_min": 60, "by": "read"}
+    "room_min": 60, "place": "anywhere", "critical": False, "by": "read"}
 
 FORGOT = {"forgot", "forgotten", "no", "nope", "nah", "not", "didn't", "didnt", "haven't", "havent", "glemt", "glemte", "nej", "ikke"}
 FORGOT_FILL = FORGOT | snooze.SNOOZE_FILL | {"did", "do", "done", "have", "oh", "sorry", "to", "totally", "completely", "damn", "still", "jeg", "det", "har"}

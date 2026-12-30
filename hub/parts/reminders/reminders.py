@@ -51,8 +51,8 @@ TOOLS = owner.fill_all([
                 "home_only": {
                     "type": "boolean",
                     "description": (
-                        "true when he says only at home: silent while his phone is out, sent once "
-                        "he is home that day, dropped at 21:00. Not for a task."
+                        "true when he says only at home. Every reminder already waits until he is where he can do it. "
+                        "Not for a task."
                     ),
                 },
                 "awake": {"type": "boolean", "description": "false when it may wake him"},
@@ -197,7 +197,7 @@ def call(name, arguments):
     if name in ("add_reminder", "update_reminder") and (arguments or {}).get("home_only"):
         from ... import athome
 
-        if athome.home() is None:
+        if not athome.configured():
             message += f"\nBut the hub does not know where home is, so it will mostly stay silent: {athome.KEY} is not set in its local.env."
     if name == "list_reminders" and (arguments or {}).get("include_past"):
         message = ledger.annotate(message)
@@ -269,7 +269,7 @@ def _when(row):
 
 
 def _detail(row):
-    if row.get("home_only") and not row.get("next"):
+    if not row.get("next") and (row.get("last_delivery") or {}).get("status", "pending") in ("pending", "sending"):
         return HELD
     day, clock = _when(row)
     return f"{day} at {clock}" if day and clock else day or row.get("next") or ""

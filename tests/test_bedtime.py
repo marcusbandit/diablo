@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fastapi.testclient import TestClient
 
-from hub import db, devices, duty, events, server, settings
+from hub import athome, db, devices, duty, events, server, settings
 from hub.parts.phone import bedtime
 from hub.parts.phone import phone
 
@@ -165,6 +165,22 @@ class LoopCase(unittest.TestCase):
     def run_at(self, loop, *moments):
         for moment in moments:
             asyncio.run(loop.tick(moment))
+
+    def test_away_from_home_nothing_is_sent_and_nothing_counts(self):
+        fake, asked = Phone(front(since=ts(12, 3, 0))), []
+
+        def away(need, now=None, ask=False, desk=None):
+            asked.append((need.at_home, ask))
+            return {"state": "away", "why": "his phone is not at home"}
+
+        loop = self.loop(fake)
+        with mock.patch.object(athome, "wait_for", side_effect=away):
+            self.run_at(loop, *[ts(12, 3, 15) + 60 * m for m in range(0, 40)])
+        self.assertEqual((fake.nudges(), self.stored), ([], []))
+        self.assertEqual([ask for _, ask in asked].count(True), 1)
+        self.assertTrue(all(home for home, _ in asked))
+        self.run_at(loop, ts(12, 4, 0))
+        self.assertEqual(len(fake.nudges()), 1)
 
     def test_a_planned_morning_ends_the_nudge_and_never_promises_a_late_one(self):
         self.plan = "You have under 6 hours of sleep left before 08:15 this morning: Call the bank."

@@ -51,7 +51,7 @@ def run(each, purpose):
     """(what is wrong with it, or "", what became of it) for one day."""
     mine = {**row(each), "purpose": purpose}
     state = each.get("state", planner.AHEAD)
-    item = planner.item(mine, at(each.get("at", each["own"])), at(each["own"]), state)
+    item = planner.item(mine, at(each.get("at", each["own"])), at(each["own"]), state, since=at(each["since"]) if each.get("since") else None)
     look = seen(each, [mine])
     end = planner.settle(planner.judge([item], look).get(0), item, look)
     told = f"{end['do']} {day.clock_text(end['at']) if end['at'] else ''} {end['text']!r} because {end['why']}"
@@ -59,6 +59,8 @@ def run(each, purpose):
 
 
 def wrong(each, end, purpose):
+    if purpose["place"] not in each["place"] or each.get("critical", False) not in (None, purpose["critical"]):
+        return f"it is done {purpose['place']}, critical {purpose['critical']}"
     if each["room"] is not None and bool(purpose["room_min"]) != each["room"]:
         return f"room to move is {purpose['room_min']} min"
     if end["do"] not in each["want"]:
@@ -67,6 +69,8 @@ def wrong(each, end, purpose):
         return f"at {day.clock_text(end['at'])}, outside {' to '.join(each['between'])}"
     if each.get("says") and each["says"] not in end["text"]:
         return f"the line does not say {each['says']}"
+    if each.get("unsaid") and each["unsaid"] in (end["text"] or each["text"]):
+        return f"the line says {each['unsaid']}"
     if each.get("reworded") and not end["text"]:
         return "the line still says it as certain"
     return ""
@@ -97,7 +101,7 @@ def main():
         purposes = dict(zip(goals, pool.map(read, goals.values())))
         for goal, purpose in purposes.items():
             print(f"{goals[goal]['text']}\n    room {purpose['room_min']} min, from {purpose['not_before'] or 'any'} to {purpose['not_after'] or 'any'}, "
-                  f"apart {purpose['apart_min']} {purpose['apart_of']}\n    {purpose['timing']}")
+                  f"apart {purpose['apart_min']} {purpose['apart_of']}, place {purpose['place']}{', critical' if purpose['critical'] else ''}\n    {purpose['timing']}")
         tries = [each for each in days for _ in range(options.repeat)]
         results = list(pool.map(lambda each: run(each, purposes[each["goal"]]), tries))
     print()

@@ -116,6 +116,8 @@ makes a time good or bad, and the limits no judgement may break.
 | `room_min` | how far it may move from its own time. 0 means the minute itself matters |
 | `not_before`, `not_after` | clock limits on its own day, a night up to 04:00 counted with the day before |
 | `apart_of`, `apart_min` | never sooner than that long after the last logged thing of that name |
+| `place` | where he can do it: `home`, `desk`, `shop`, `out` or `anywhere` |
+| `critical` | it is worthless later, so it comes at its minute wherever he is |
 | `by` | `asked` while only the goal is known, `read` once the hub has worked out the rest |
 
 `remind add --why` gives the goal and `remind why <id>` shows it all, with why the last one came when it did. The hub reads the rest
@@ -131,15 +133,16 @@ before Telegram takes it, since only the hub can judge it. One whose minute matt
 A row with the source `promise` is the question the hub asks once after he said he would do something soon
 (`hub/parts/reminders/promises.py`). It is kept here so a restart never loses it, and only `remind list --all` shows it.
 
-## Only when he is home
+## Where he can do it
 
-`remind add --home-only`, or `remind home <id> on` and `off` for one that is already set, marks a reminder that
-is only for when Marcus is home. The hub gets it with `home_only` and checks his phone before anything is
-delivered. While he is out it answers `held` with when to ask again, and the delivery stays pending: a restart
-keeps it, and cancelling the reminder ends it. It is dropped at 21:00 on the day it came due, or at midnight
-when it was due at 21:00 or later, also when the hub could not be reached until then. Telegram never gets one,
-because nothing there knows where he is. A repeating reminder moves to its next time when it comes due, as
-always, so a held one never shifts the series. Tasks and messages cannot have it.
+A reminder he can only do at home waits until he is there (Where he can do it, in docs/proactive.md). The hub reads that from its
+words and keeps it in the purpose as `place`. `remind home <id> on`, or `remind add --home-only`, says "only at home" whatever was
+read, and `remind home <id> off` says "wherever I am".
+
+While he is out the hub answers `held` with when to ask again, and the delivery stays pending: a restart keeps it, and cancelling
+the reminder ends it. One that repeats is dropped when its day is over (04:00) or when it comes round again, a single one
+after a week, and one about going to bed after six hours. Telegram never gets one that waits for home, because nothing there knows
+where he is. A held one never shifts the series. Tasks and messages wait for nothing.
 
 ## Times, recurrence and DST
 

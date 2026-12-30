@@ -7,6 +7,8 @@ desk, and ping() makes his phone ring. The order is the same for all of them:
     answers   what he asked for, in the chat or in a chat app: shown, whatever the hour
     drop      the same words of the same kind within REPEAT_S
     bundle    he is asleep: a message is kept, a line at the desk is refused and a ping goes unsent
+    place     what he can only do at home waits until he is there. Whoever sends something he has to act on says what it takes
+              (need, an athome.Need) and is told with wait_for() before he is
     the rest  passes. A line at the desk also waits for guests, a stream and GAP_S after the last one
 
 Whether he is asleep is what the parts say (the "asleep" hook). Nobody knowing counts as awake, so nothing is kept back on a guess.
@@ -30,7 +32,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import parts
+from . import athome, parts
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +53,7 @@ LINE_CHARS = 280
 LOG_CHARS = 80
 LOG_BYTES = 512 * 1024
 ASLEEP = "he is asleep"
+ELSEWHERE = "away"
 
 LINES = {"many": "While you slept:"}
 
@@ -138,6 +141,18 @@ def asleep(now=None):
     return False
 
 
+def wait_for(need, now=None, ask=False, desk=None):
+    """The one place that says whether he can do a thing where he is: None when he can, else where he is (athome.wait_for). ask may
+    wait for his phone, so off the loop. desk: whether the sender sees him at his desk."""
+    if need is None:
+        return None
+    try:
+        return athome.wait_for(need, now, ask, desk)
+    except Exception:
+        logger.exception("could not tell whether he can do it where he is")
+        return {"state": athome.UNKNOWN, "why": "it could not be told where he is", "moving": False, "sure": False}
+
+
 def key_of(kind, text):
     return hashlib.sha1(f"{kind}|{' '.join(str(text or '').lower().split())}".encode()).hexdigest()[:20]
 
@@ -212,12 +227,12 @@ def refused(line, kind, anew, now):
     return ""
 
 
-def speak(line, kind, verb="say", persona=None, key=None, urgent=False, anew=False, now=None):
+def speak(line, kind, verb="say", persona=None, key=None, urgent=False, anew=False, now=None, need=None):
     """Says a line of the hub's own at his desk, or answers as deskbox.call does with why not. verb is "say" for one he may
     answer, "tell" for one he need not, and "ask" for one that waits for him. A line with a key of its own, or one put to him
-    anew, may have the words of an earlier one."""
+    anew, may have the words of an earlier one. need: what it takes to do what the line asks."""
     now = time.time() if now is None else now
-    why = "" if urgent else refused(line, kind, bool(key) or anew, now)
+    why = "" if urgent else refused(line, kind, bool(key) or anew, now) or (wait_for(need, now, desk=True) or {}).get("why", "")
     if why:
         log(DROP if why != ASLEEP else BUNDLE, kind, line, f"not said: {why}", now)
         return {"ok": False, "why": why}
@@ -241,14 +256,19 @@ async def phone(spec):
         return await hook(spec)
 
 
-async def ping(spec, kind, send=None, urgent=False, up=False, keep=""):
+async def ping(spec, kind, send=None, urgent=False, up=False, keep="", need=None, ask=False):
     """Makes his phone ring with a notify command, unless he sleeps. up: the sender itself saw that he is awake. keep: the
-    words to have for him later when the ping was the only sign of them. The phone's answer, or a state of "asleep"."""
+    words to have for him later when the ping was the only sign of them. need: what it takes to do what it asks, and ask whether
+    his phone may be asked where he is. The phone's answer, or a state of "asleep" or "away"."""
     if not urgent and not up and await asyncio.to_thread(asleep):
         if keep:
             await asyncio.to_thread(hold, {"text": keep, "kind": kind})
         log(BUNDLE if keep else DROP, kind, spec.get("text"), f"no ping: {ASLEEP}")
         return {"state": "asleep", "detail": ASLEEP}
+    where = None if urgent else await asyncio.to_thread(wait_for, need, None, ask)
+    if where:
+        log(DROP, kind, spec.get("text"), f"no ping: {where['why']}")
+        return {"state": ELSEWHERE, "detail": where["why"]}
     answer = await (send or phone)(spec)
     log(PING, kind, spec.get("text"), "urgent" if urgent else "")
     return answer
@@ -288,6 +308,19 @@ def why_not(item):
     return ""
 
 
+def not_now(item):
+    """Why a kept message still has to wait although he is up, as its part says, or ""."""
+    for hook in parts.hooks("not now"):
+        try:
+            why = hook(item)
+        except Exception:
+            logger.exception("could not tell whether a kept message still has to wait")
+            continue
+        if why:
+            return why
+    return ""
+
+
 def worded(item, now):
     """A kept message in the words that are true now, as its part has them."""
     for hook in parts.hooks("words by now"):
@@ -310,6 +343,8 @@ async def flush(now=None, why="he is up"):
             return 0
         left, gone = [], []
         for item in items:
+            if await asyncio.to_thread(not_now, item):
+                continue
             reason = await asyncio.to_thread(why_not, item)
             (gone if reason else left).append(item)
             if reason:

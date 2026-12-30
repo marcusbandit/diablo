@@ -34,6 +34,7 @@ class Judge:
 
     def __init__(self, world):
         self.world = world
+        self.places, self.placings = {}, []
         self.says, self.purposes, self.prompts, self.bed, self.down, self.gate = {}, {}, [], "", False, None
 
     def ask(self, system, prompt, schema, model, effort, timeout=0):
@@ -41,6 +42,9 @@ class Judge:
             self.gate.wait(5)
         if self.down:
             raise RuntimeError("down")
+        if system == planner.PLACER:
+            self.placings.append(prompt)
+            return {"items": [{"id": number, "place": where, "critical": critical} for number, (where, critical) in self.places.items()]}
         self.prompts.append(prompt)
         if system == planner.READER:
             return {"items": [{"id": number, **purpose} for number, purpose in self.purposes.items()]}
@@ -60,8 +64,9 @@ def life(world, monkeypatch, tmp_path):
     monkeypatch.setattr(checkins, "CREATINE_LOG", tmp_path / "creatine.jsonl")
     monkeypatch.setattr(jev, "choose", lambda *_, **__: None)
     world.place = athome.HOME
-    monkeypatch.setattr(athome, "phone_says", lambda **_: {"state": world.place, "why": ""})
-    monkeypatch.setattr(athome, "look", lambda *_: {"state": world.place, "why": ""})
+    monkeypatch.setattr(athome, "known", lambda *_: {"state": world.place, "why": ""})
+    monkeypatch.setattr(athome, "look", lambda *_, **__: {"state": world.place, "why": ""})
+    monkeypatch.setattr(athome, "can_tell", lambda: True)
     settings.set_setting("bedtime.lights_out", "02:00")
     replan.forget()
     world.now = at(12).timestamp()
@@ -305,22 +310,18 @@ class TestTheBus:
 
 
 def test_a_chore_waits_until_he_is_home(life):
-    number = add(life, "Water the plants.", 16, purpose={"why": "the plants need water today", "timing": "only at home", "room_min": 360, "by": "read"})
+    number = add(life, "Water the plants.", 16, purpose={"why": "the plants need water today", "timing": "only at home", "room_min": 360, "by": "read", "place": "home"})
     look(life)
     life.place = athome.AWAY
-    life.judge.says[number] = {"verdict": "move", "at": "2026-11-10T18:30", "why": "you are out"}
-    go(life, 15, 40)
-    look(life)
-    assert "awake, away from home" in life.judge.prompts[-1]
-    assert row(life, number)["next_local"] == "2026-11-10T18:30"
-    go(life, 17)
+    go(life, 16, 1)
+    asked = len(life.judge.prompts)
+    assert life.tick(0) == ["pending"] and life.tick(60) == ["pending"]
+    assert (life.texts(), life.pings, len(life.judge.prompts)) == ([], [], asked)
     life.place = athome.HOME
-    life.judge.says[number] = {"verdict": "move", "at": "2026-11-10T17:05", "why": "you are home again"}
-    look(life)
-    assert row(life, number)["next_local"] == "2026-11-10T17:05"
     life.judge.says[number] = {"verdict": "say"}
-    go(life, 17, 6)
+    life.now += 180
     assert due(life) == ["sent"] and life.texts() == ["Water the plants."]
+    assert "He does it at home\nIt waited since 16:01" in life.judge.prompts[-1]
 
 
 def test_a_model_that_is_down_delays_nothing_for_long(life):

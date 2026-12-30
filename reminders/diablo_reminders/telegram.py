@@ -128,7 +128,7 @@ class OutboxSender:
 
 
 class Held(Exception):
-    """The reminder is only for when Marcus is home, and the hub does not know him to be there now."""
+    """Marcus cannot do it where he is, as far as the hub knows, or the hub is still judging it."""
 
     def __init__(self, why, retry_after):
         super().__init__(why)
@@ -219,13 +219,12 @@ class HubSender:
     own backoff (30 s, then 60 s), and then counts as down, so a reminder is never dropped. Only that
     last case can show the reminder twice, in the app and on Telegram, if the hub did store it.
 
-    One that is only for when he is home goes with home_only, and the hub asks his phone where it is before
-    it answers, so it gets longer. An answer of held raises Held: nothing was stored or said.
+    The hub may ask his phone where it is before it answers, so it gets long for that. An answer of held raises
+    Held: he cannot do it where he is, and nothing was stored or said.
     """
 
-    def __init__(self, timeout=20, tries=3, window_s=120, clock=time.monotonic, home_timeout=45):
+    def __init__(self, timeout=45, tries=3, window_s=120, clock=time.monotonic):
         self.timeout = timeout
-        self.home_timeout = home_timeout
         self.tries = tries
         self.window_s = window_s
         self.clock = clock
@@ -239,7 +238,7 @@ class HubSender:
                    **({"conditions": meta["conditions"]} if meta.get("conditions") else {}),
                    **({"passed": True} if meta.get("passed") else {})}
         try:
-            reply = post_hub("/v1/notify", payload, self.home_timeout if home_only else self.timeout)
+            reply = post_hub("/v1/notify", payload, self.timeout)
         except HubDown:
             self.failing.pop(client_id, None)
             raise
@@ -261,7 +260,7 @@ class HubSender:
 
 class Fallback:
     """The app through the hub first; Telegram when the hub cannot have it or keeps failing. Only the hub knows
-    whether he is home, so a reminder that is only for then never goes to Telegram: it waits for the hub. So does one
+    whether he is home, so a reminder he can only do there never goes to Telegram: it waits for the hub. So does one
     whose moment has passed (passed), since only the hub knows when to ask how it went. One that may move waits a while for a
     hub that is just starting again, which can judge it."""
 
@@ -272,7 +271,7 @@ class Fallback:
         try:
             return self.first.send(text, meta)
         except HubDown:
-            if any((meta or {}).get(name) for name in ("home_only", "passed", "can_wait")):
+            if any((meta or {}).get(name) for name in ("home_only", "at_home", "passed", "can_wait")):
                 raise
             return self.then.send(text, meta)
 
