@@ -164,8 +164,8 @@ private fun Waits(line: Shown, failed: Boolean, id: String) {
     val why = if (failed) line.error ?: S.Chat.notSent else if (offline || line.held) S.Chat.waiting else S.Chat.queued
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Say(why, Type.small.strong.ink(if (failed) Tint.attention else Tint.dim))
-        IconButton(Glyph.AGAIN, S.retry, size = 40.dp, icon = 17.dp, tint = Tint.sub) { engine.retry(id) }
-        IconButton(Glyph.TRASH, S.remove, size = 40.dp, icon = 17.dp, tint = Tint.sub) { engine.discard(id) }
+        IconButton(Glyph.AGAIN, S.retry, tint = Tint.sub) { engine.retry(id) }
+        IconButton(Glyph.TRASH, S.remove, tint = Tint.sub) { engine.discard(id) }
     }
 }
 
@@ -208,7 +208,7 @@ fun Quote(link: ReplyLink, modifier: Modifier = Modifier, onClose: (() -> Unit)?
             Say(if (mine) Words.YOU else Words.name(link.speaker), Type.small.strong.ink(ink), lines = 1)
             Say(link.excerpt, Type.sub.quiet, lines = 2)
         }
-        if (onClose != null) IconButton(Glyph.CLOSE, S.Chat.cancelReply, size = 40.dp, icon = 18.dp, tint = Tint.sub, onClick = onClose)
+        if (onClose != null) IconButton(Glyph.CLOSE, S.Chat.cancelReply, tint = Tint.sub, onClick = onClose)
     }
 }
 
@@ -281,7 +281,7 @@ fun Working(words: String, line: Shown?, who: String?, modifier: Modifier = Modi
     val work = line?.live?.let { workOf(it.steps, it.notes) }.orEmpty().takeLast(4)
     Column(modifier.fillMaxWidth().padding(top = 22.dp).stripe(inkOf(who)), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.semantics(mergeDescendants = true) { contentDescription = words }, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Dots(Tint.thinking)
+            Dots()
             Say(words, Type.sub.strong.quiet.tabular, lines = 1)
         }
         if (work.size > 1 || work.any { it is Work.Note }) Works(work)

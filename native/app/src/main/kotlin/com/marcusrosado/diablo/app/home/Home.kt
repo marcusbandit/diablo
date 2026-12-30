@@ -126,7 +126,7 @@ private fun Rooms(onWelcome: () -> Unit) {
                     }
                 }
             },
-            drawerState = drawer, gesturesEnabled = !split && (nav.stack.isEmpty() || drawer.isOpen), scrimColor = Tint.scrim,
+            drawerState = drawer, gesturesEnabled = !split && (nav.stack.isEmpty() || drawer.isOpen), 
         ) {
             Shell(
                 typingInTalk = nav.talking, covered = nav.stack.isNotEmpty(),
@@ -245,7 +245,7 @@ private fun Top(onMenu: (() -> Unit)?, onWelcome: () -> Unit) {
                 if (working && link == Link.ONLINE) liveLine(busy, turns, now)?.let { Say(it, Type.small.quiet.tabular, lines = 1) }
             }
         }
-        WorkLine(if (working && link == Link.ONLINE) Tint.thinking else null)
+        WorkLine(working && link == Link.ONLINE)
         val sheet = LocalSheet.current
         val pair = { sheet.open { close -> PairSheet(close) } }
         val confirm = pick { it.pairing.confirm }

@@ -172,8 +172,6 @@ class Lesson(private val engine: Engine, private val rooms: Rooms, private val c
         }
     }
 
-    fun tapMic(open: Asked) = if (ear.owner === this) ear.finish() else hear(open)
-
     private fun send(open: Asked, what: Held) {
         held = null
         answer(open, what.text, what.timed)

@@ -87,7 +87,7 @@ fun Welcome(first: Boolean, onDone: () -> Unit) {
                     for (s in Step.entries) Box(Modifier.size(if (s == step) 22.dp else 8.dp, 8.dp).clip(CircleShape).background(if (s == step) Tint.text else Tint.hisLine))
                     Spacer(Modifier.weight(1f))
                     if (step != Step.PAIR) {
-                        Chip(S.Welcome.skip, fill = Tint.bg) { at = Step.PAIR.ordinal }
+                        Chip(S.Welcome.skip) { at = Step.PAIR.ordinal }
                         BigButton(S.Welcome.next) { at++ }
                     } else if (paired) BigButton(S.Welcome.start, onClick = onDone) else Chip(S.Pair.later, onClick = onDone)
                 }

@@ -23,6 +23,9 @@ Copyright The Draco Authors, Apache License 2.0
 web/public/qrcode.js, QR Code Generator for JavaScript by Kazuhiko Arase
 MIT License, notice in the file
 
+native/app/src/main/kotlin/com/marcusrosado/diablo/app/ui/Icons.kt, paths from Material Symbols
+https://github.com/google/material-design-icons, Copyright Google LLC, Apache License 2.0
+
 watch/gradlew and watch/gradle/wrapper/gradle-wrapper.jar, the Gradle wrapper
 Copyright the original authors, Apache License 2.0
 

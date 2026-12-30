@@ -6,22 +6,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.marcusrosado.diablo.app.LocalDiablo
-import com.marcusrosado.diablo.app.chat.Field
 import com.marcusrosado.diablo.app.chat.rememberPicture
 import com.marcusrosado.diablo.app.ui.*
 import com.marcusrosado.diablo.core.hub.Attached
@@ -84,12 +79,10 @@ private fun ColumnScope.Foods(what: String, foods: List<Food>, photos: List<Stri
             val food = now[i]
             Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Line(edit.name, S.Food.foodName, Modifier.weight(1f)) { edits[i] = edit.copy(name = it) }
-                    Row(Modifier.width(88.dp).clip(Shape.field).background(Tint.press).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Line(edit.grams, "0", Modifier.weight(1f), number = true) { text -> edits[i] = edit.copy(grams = text.filter { it.isDigit() || it == '.' || it == ',' }.take(6)) }
-                        Say(food.unit, Type.small.quiet, Modifier.padding(start = 5.dp))
-                    }
-                    IconButton(Glyph.CLOSE, "${S.remove} ${edit.name}", tint = Tint.dim, size = 44.dp, icon = 18.dp) { edits.removeAt(i) }
+                    Cell(edit.name, { edits[i] = edit.copy(name = it) }, S.Food.foodName, Modifier.weight(1f), Type.body.strong, S.Food.foodName, lines = 2)
+                    Cell(edit.grams, { text -> edits[i] = edit.copy(grams = text.filter { it.isDigit() || it == '.' || it == ',' }.take(6)) }, S.Food.weight, Modifier.width(72.dp), Type.body.strong, "0", number = true, fill = Tint.press)
+                    Say(food.unit, Type.small.quiet)
+                    IconButton(Glyph.CLOSE, "${S.remove} ${edit.name}", tint = Tint.dim) { edits.removeAt(i) }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(end = 12.dp)) {
                     Shares(food.kcal?.roundToInt(), food.n, ((food.kcal ?: 0.0) / most).toFloat(), 7.dp, Modifier.weight(1f))
@@ -106,7 +99,7 @@ private fun ColumnScope.Foods(what: String, foods: List<Food>, photos: List<Stri
         }
     }
     if (kitchen.work != null) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Dots(Tint.thinking)
+        Dots()
         Say(S.Food.estimating, Type.sub.strong)
     }
     kitchen.fault?.let { Say(it, Type.sub.strong.ink(Tint.attention)) }
@@ -121,13 +114,5 @@ private fun Pictures(photos: List<String>) {
             val image = rememberPicture(Attached(id = photo, name = "photo.jpg", mediaType = "image/jpeg"), 640).image
             if (image != null) Image(image, null, Modifier.size(148.dp).clip(Shape.card), contentScale = ContentScale.Crop) else Box(Modifier.size(148.dp).clip(Shape.card).background(Tint.press))
         }
-    }
-}
-
-@Composable
-private fun Line(value: String, hint: String, modifier: Modifier, number: Boolean = false, onChange: (String) -> Unit) {
-    Box(modifier.padding(vertical = 10.dp)) {
-        if (value.isEmpty()) Say(hint, Type.body.dim, lines = 1)
-        BasicTextField(value, onChange, Modifier.fillMaxWidth().semantics { contentDescription = if (number) S.Food.weight else hint }, textStyle = Type.body.strong, cursorBrush = SolidColor(Tint.listening), maxLines = if (number) 1 else 2, keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Decimal) else KeyboardOptions.Default)
     }
 }

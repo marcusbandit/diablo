@@ -5,26 +5,20 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.marcusrosado.diablo.app.LocalDiablo
 import com.marcusrosado.diablo.app.Rooms
-import com.marcusrosado.diablo.app.chat.Field
 import com.marcusrosado.diablo.app.chat.rememberPicture
 import com.marcusrosado.diablo.app.ui.*
 import com.marcusrosado.diablo.core.engine.Engine
@@ -234,7 +228,7 @@ fun Scan(onBack: () -> Unit) {
 private fun State(at: Scanning) {
     val work = at.work
     if (work == Scanning.Work.FINDING || work == Scanning.Work.READING) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Dots(Tint.thinking)
+        Dots()
         Say(if (work == Scanning.Work.FINDING) S.Pack.finding else S.Pack.reading, Type.row.strong, Modifier.weight(1f))
         Chip(S.cancel) { at.undo() }
     }
@@ -249,7 +243,7 @@ private fun Code(at: Scanning) {
         focus.clearFocus()
         at.find(code, "")
     }
-    Field(code, { t -> code = t.filter { it.isDigit() || it == ' ' }.take(20) }, S.Pack.code, lines = 1) { if (code.isNotBlank()) Chip(S.Pack.find, Modifier.padding(end = 4.dp), strong = false, enabled = at.work == null) { go() } }
+    Field(code, { t -> code = t.filter { it.isDigit() || it == ' ' }.take(20) }, S.Pack.code, lines = 1) { if (code.isNotBlank()) IconButton(Glyph.SEND, S.Pack.find, enabled = at.work == null) { go() } }
 }
 
 @Composable
@@ -287,17 +281,14 @@ private fun Much(step: Step.Amount, at: Scanning) {
         val nudge = { by: Double -> change(plainNumber(((typed(step.amount) ?: 0.0) + by).coerceAtLeast(if (step1 == 10.0) 5.0 else 0.5)), step.unit) }
         Row(Modifier.fillMaxWidth().clip(Shape.control).background(Tint.press).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(Glyph.MINUS, S.Train.fewer) { nudge(-step1) }
-            BasicTextField(
-                step.amount, { t -> change(t.filter { it.isDigit() || it == '.' || it == ',' }.take(7), step.unit) }, Modifier.weight(1f).padding(vertical = 10.dp).semantics { contentDescription = S.Pack.amount }, textStyle = Type.number(32).copy(textAlign = TextAlign.Center),
-                singleLine = true, cursorBrush = SolidColor(Tint.listening), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
-            )
+            Cell(step.amount, { t -> change(t.filter { it.isDigit() || it == '.' || it == ',' }.take(7), step.unit) }, S.Pack.amount, Modifier.weight(1f), Type.number(32).copy(textAlign = TextAlign.Center), number = true)
             IconButton(Glyph.PLUS, S.Train.more) { nudge(step1) }
         }
         if (p.units.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (u in p.units) {
                 val size = if (u == "serving") p.serving else if (u == "pack") p.pack else null
                 val on = u == step.unit
-                Chip(S.Pack.units.getValue(u) + size?.let { " (${plainNumber(it.amount)} ${it.unit})" }.orEmpty(), fill = if (on) Tint.listening.copy(alpha = 0.3f) else Tint.press) { if (!on) change(startAmount(p, u), u) }
+                Pick(S.Pack.units.getValue(u) + size?.let { " (${plainNumber(it.amount)} ${it.unit})" }.orEmpty(), on) { if (!on) change(startAmount(p, u), u) }
             }
         }
     }
@@ -323,7 +314,7 @@ private fun Names(step: Step.Label, at: Scanning) {
     d.owners?.let { owners ->
         Say(S.Pack.whose, Type.title)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (o in owners) Chip(listOf(o.name, o.brand).filter { it.isNotEmpty() }.joinToString(), fill = if (o.id == d.id) Tint.listening.copy(alpha = 0.3f) else Tint.press) { change(d.copy(id = o.id, name = o.name, brand = o.brand)) }
+            for (o in owners) Pick(listOf(o.name, o.brand).filter { it.isNotEmpty() }.joinToString(), o.id == d.id) { change(d.copy(id = o.id, name = o.name, brand = o.brand)) }
         }
     }
     Field(d.name, { change(renamed(d, it.take(80))) }, S.Pack.name, lines = 2)
@@ -363,9 +354,7 @@ private fun Sized(name: String, size: Size?, usual: String, onChange: (Size?) ->
 private fun Value(name: String, value: String, unit: String, warn: Boolean = false, onUnit: (() -> Unit)? = null, onChange: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Say(name, Type.body.strong.ink(if (warn) Tint.attention else Tint.text), Modifier.weight(1f))
-        Box(Modifier.width(92.dp).clip(Shape.field).background(if (warn) Tint.attention.copy(alpha = 0.2f) else Tint.press).padding(horizontal = 12.dp, vertical = 11.dp)) {
-            BasicTextField(value, { t -> onChange(t.filter { it.isDigit() || it == '.' || it == ',' }.take(7)) }, Modifier.fillMaxWidth().semantics { contentDescription = name }, textStyle = Type.body.strong.tabular.copy(textAlign = TextAlign.End), singleLine = true, cursorBrush = SolidColor(Tint.listening), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
-        }
-        Box(Modifier.width(38.dp).clip(Shape.field).clickable(enabled = onUnit != null, role = Role.Button) { onUnit?.invoke() }.padding(vertical = 8.dp)) { Say(unit, Type.sub.strong.ink(if (onUnit != null) Tint.listening else Tint.sub)) }
+        Cell(value, { t -> onChange(t.filter { it.isDigit() || it == '.' || it == ',' }.take(7)) }, name, Modifier.width(92.dp), Type.body.strong.tabular.copy(textAlign = TextAlign.End), number = true, fill = if (warn) Tint.attention.copy(alpha = 0.2f) else Tint.press)
+        Box(Modifier.width(38.dp).clip(Shape.field).clickable(enabled = onUnit != null, role = Role.Button) { onUnit?.invoke() }.padding(vertical = 8.dp)) { Say(unit, Type.sub.strong.ink(if (onUnit != null) Tint.accent else Tint.sub)) }
     }
 }

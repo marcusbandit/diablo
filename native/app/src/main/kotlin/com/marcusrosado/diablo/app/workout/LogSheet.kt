@@ -18,7 +18,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.marcusrosado.diablo.app.LocalDiablo
-import com.marcusrosado.diablo.app.chat.Field
 import com.marcusrosado.diablo.app.ui.*
 import com.marcusrosado.diablo.core.engine.Said
 import com.marcusrosado.diablo.core.room.*
@@ -111,7 +110,7 @@ private fun Amounts(logger: Logger, exercise: Exercise, next: Next?, onOther: ()
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Field(kg, { t -> kg = t.filter { it.isDigit() || it == '.' || it == ',' }.take(6) }, S.Train.weight, Modifier.weight(1f), lines = 1) { Say("kg", Type.sub.quiet, Modifier.padding(end = 12.dp)) }
+        Field(kg, { t -> kg = t.filter { it.isDigit() || it == '.' || it == ',' }.take(6) }, S.Train.weight, Modifier.weight(1f), lines = 1, number = true, unit = "kg")
         if (kg.isNotEmpty()) Segments(S.Train.kinds, kind, Modifier.weight(1.7f)) { kind = it }
     }
     fault?.let { Say(it, Type.sub.ink(Tint.attention)) }

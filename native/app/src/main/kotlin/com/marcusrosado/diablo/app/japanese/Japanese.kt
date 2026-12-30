@@ -1,16 +1,10 @@
 package com.marcusrosado.diablo.app.japanese
 
-import android.Manifest
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -20,19 +14,15 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.marcusrosado.diablo.app.LocalDiablo
-import com.marcusrosado.diablo.app.chat.Hears
-import com.marcusrosado.diablo.app.chat.Mic
 import com.marcusrosado.diablo.app.home.LocalNav
 import com.marcusrosado.diablo.app.home.LocalSplit
 import com.marcusrosado.diablo.app.pick
@@ -88,7 +78,7 @@ fun Japanese(onBack: () -> Unit) {
             IconButton(Glyph.SLIDERS, S.Learn.settings) { sheet.open { SettingsSheet() } }
         },
         foot = {
-            if (open != null && round.asking) AnswerBar(open)
+            if (open != null && round.asking) AnswerComposer(open)
             else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 lesson.fault?.let { Say(it, Type.sub.strong.ink(Tint.attention)) }
                 BigButton(if (round != null) S.Learn.resume else S.Learn.start, Modifier.fillMaxWidth(), enabled = coach != null && !lesson.busy, glyph = Glyph.PLAY) { lesson.start() }
@@ -177,7 +167,7 @@ private fun Question(open: Asked, round: Round, coach: Coach) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Say(S.Learn.ask(open.ask, coach.language), Type.row.strong, Modifier.weight(1f))
-            if (open.ask != "say") IconButton(if (voice.playing == "q:${open.id}") Glyph.STOP else Glyph.SPEAKER, S.Learn.playOne(open.big), fill = Tint.press, size = 44.dp) { voice.toggle("q:${open.id}", open.question.ifEmpty { open.big }, round.persona) }
+            if (open.ask != "say") IconButton(if (voice.playing == "q:${open.id}") Glyph.STOP else Glyph.SPEAKER, S.Learn.playOne(open.big), tint = Tint.text, fill = Tint.press) { voice.toggle("q:${open.id}", open.question.ifEmpty { open.big }, round.persona) }
         }
         val tone = round.tone?.takeIf { it.result.isEmpty() }
         val pitch = open.pitch
@@ -207,7 +197,7 @@ fun Change(from: Shade, to: Shade, tall: Dp = 32.dp) {
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         Box(Modifier.size(12.dp).background(from.ink, CircleShape))
-        Icon(Glyph.CHEVRON, tint = Tint.text, size = 14.dp, weight = 2.6f)
+        Icon(Glyph.CHEVRON, tint = Tint.text, size = 14.dp)
         Box(Modifier.size(12.dp).background(to.ink, CircleShape))
     }
 }
@@ -224,7 +214,7 @@ private fun Before(was: Was) {
         val to = was.shade
         val from = was.before
         Box(Modifier.padding(end = 16.dp)) {
-            if (from != null && to != null && from != to) Change(from, to) else Icon(if (was.right) Glyph.CHECK else Glyph.CLOSE, tint = ink, weight = 2.8f)
+            if (from != null && to != null && from != to) Change(from, to) else Icon(if (was.right) Glyph.CHECK else Glyph.CLOSE, tint = ink)
         }
     }
 }
@@ -239,7 +229,7 @@ private fun Said(said: List<Exchange>) {
                 if (x.mine.isNotEmpty()) Say(x.mine, Type.body.strong.quiet)
                 if (x.his.isNotEmpty()) Say(x.his, Type.chat)
             }
-            if (x.his.isNotEmpty()) IconButton(if (voice.playing == "x:${x.key}") Glyph.STOP else Glyph.PLAY, S.Learn.play, tint = Tint.sub, size = 40.dp, icon = 17.dp) { voice.toggle("x:${x.key}", x.his, x.persona) }
+            if (x.his.isNotEmpty()) IconButton(if (voice.playing == "x:${x.key}") Glyph.STOP else Glyph.PLAY, S.Learn.play, tint = Tint.sub) { voice.toggle("x:${x.key}", x.his, x.persona) }
         }
     }
 }
@@ -354,7 +344,7 @@ private fun ColumnScope.WordSheet(w: Word, words: WordList) {
             Fit(w.word, Type.number(46).ink(w.shade.ink))
             Say(w.meaning, Type.title)
         }
-        IconButton(if (voice.playing == key) Glyph.STOP else Glyph.SPEAKER, S.Learn.playOne(w.word), fill = Tint.press, size = 56.dp) { voice.toggle(key, w.word, null) }
+        IconButton(if (voice.playing == key) Glyph.STOP else Glyph.SPEAKER, S.Learn.playOne(w.word), tint = Tint.text, fill = Tint.press) { voice.toggle(key, w.word, null) }
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         repeat(words.need) { Box(Modifier.weight(1f).height(12.dp).background(if (it < w.days) w.shade.ink else Tint.press, CircleShape)) }
@@ -364,54 +354,22 @@ private fun ColumnScope.WordSheet(w: Word, words: WordList) {
 }
 
 @Composable
-private fun AnswerBar(open: Asked) {
-    val diablo = LocalDiablo.current
-    val lesson = diablo.lesson
-    val ear = diablo.ear
-    val mine = ear.owner === lesson
-    val hears = ear.phase.takeIf { mine }
-    val may = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) lesson.tapMic(open) else lesson.fault = S.Voice.mic }
+private fun AnswerComposer(open: Asked) {
+    val lesson = LocalDiablo.current.lesson
+    val mike = rememberMike(lesson, { lesson.fault = S.Voice.mic }, lesson::quiet) { if (!lesson.busy) lesson.hear(open) }
     val held = lesson.held
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        lesson.fault?.let { Say(it, Type.sub.strong.ink(Tint.attention)) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Quick(S.Learn.hint, Tint.yellow, Glyph.BULB, !lesson.busy, Modifier.weight(1f)) { lesson.answer(open, HINT) }
-            Quick(S.Learn.unknown, Tint.red, Glyph.QUESTION, !lesson.busy, Modifier.weight(1f)) { lesson.answer(open, UNKNOWN) }
+            Chip(S.Learn.hint, Modifier.weight(1f), enabled = !lesson.busy, glyph = Glyph.BULB) { lesson.answer(open, HINT) }
+            Chip(S.Learn.unknown, Modifier.weight(1f), enabled = !lesson.busy, glyph = Glyph.QUESTION) { lesson.answer(open, UNKNOWN) }
         }
-        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Shape.composer).background(Tint.raised).padding(start = 18.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f).padding(vertical = 14.dp)) {
-                when {
-                    held != null -> Say(held.text, Type.row, Modifier.fillMaxWidth().clickable { lesson.takeBack() })
-                    lesson.busy -> Dots(Tint.thinking, Modifier.padding(vertical = 7.dp))
-                    hears != null -> Say(ear.words.ifEmpty { S.Learn.listening }, if (ear.words.isEmpty()) Type.row.quiet else Type.row)
-                    else -> {
-                        if (lesson.draft.isEmpty()) Say(S.Learn.placeholder, Type.row.dim, lines = 1)
-                        BasicTextField(
-                            lesson.draft, { lesson.draft = it }, Modifier.fillMaxWidth().semantics { contentDescription = S.Learn.placeholder }, textStyle = Type.row, cursorBrush = SolidColor(Tint.listening), maxLines = 3,
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { lesson.type(open) }),
-                        )
-                    }
-                }
-            }
-            when {
-                held != null -> IconButton(Glyph.SEND, S.send, fill = Tint.text, tint = Tint.bg, size = 44.dp) { lesson.sendHeld(open) }
-                hears == null && lesson.draft.isNotBlank() -> IconButton(Glyph.SEND, S.send, fill = Tint.text, tint = Tint.bg, size = 44.dp, enabled = !lesson.busy) { lesson.type(open) }
-                else -> {
-                    if (hears != null) IconButton(Glyph.CLOSE, S.cancel, size = 44.dp) { lesson.quiet() }
-                    Mic(hears, size = 52.dp, rest = Tint.listening) { if (hears != Hears.THINKING && !lesson.busy) if (ear.allowed) lesson.tapMic(open) else may.launch(Manifest.permission.RECORD_AUDIO) }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Quick(label: String, ink: Color, glyph: Glyph, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Row(
-        modifier.height(44.dp).clip(Shape.control).background(ink.copy(alpha = 0.16f)).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(glyph, tint = ink, size = 18.dp)
-        Say(label, Type.body.strong.ink(ink), lines = 1)
+        Composer(
+            held?.text ?: lesson.draft,
+            { next ->
+                lesson.takeBack()
+                lesson.draft = next
+            },
+            S.Learn.placeholder, onSend = { if (lesson.held != null) lesson.sendHeld(open) else lesson.type(open) }, busy = lesson.busy, mike = mike, fault = lesson.fault, onFault = { lesson.fault = null }, onTouch = lesson::takeBack,
+        )
     }
 }

@@ -61,7 +61,7 @@ fun Finder(modifier: Modifier = Modifier, onCode: (String, String) -> Unit) {
     }
     Box(modifier.fillMaxWidth().clip(Shape.card).background(Color.Black), contentAlignment = Alignment.Center) {
         if (allowed) Live(onCode) else Column(Modifier.fillMaxSize().background(Tint.raised).padding(24.dp), verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Glyph.BARCODE, tint = Tint.listening, size = 64.dp)
+            Icon(Glyph.BARCODE, tint = Tint.accent, size = 64.dp)
             Say(S.Pack.payoff, Type.title.copy(textAlign = TextAlign.Center))
             BigButton(if (never) S.Pack.settings else S.Pack.allow) {
                 if (never) context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))) else ask.launch(Manifest.permission.CAMERA)

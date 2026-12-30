@@ -10,12 +10,14 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.CompositionLocalProvider
 import com.marcusrosado.diablo.app.home.Home
 import com.marcusrosado.diablo.app.ui.DiabloTheme
+import com.marcusrosado.diablo.app.ui.Tint
 import com.marcusrosado.diablo.app.ui.LocalFold
 import com.marcusrosado.diablo.app.ui.rememberFold
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Tint.follow(this)
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         window.isNavigationBarContrastEnforced = false
         if (savedInstanceState == null) open(intent)

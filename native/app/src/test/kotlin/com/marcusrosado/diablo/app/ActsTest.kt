@@ -52,6 +52,11 @@ class ActsTest {
 
     private fun sees(text: String) = rule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
     private fun field(name: String) = rule.onNode(hasSetTextAction() and hasContentDescription(name))
+    private fun Stage.press(label: String) {
+        rule.onNodeWithContentDescription(label).performClick()
+        play(700)
+    }
+
     private fun Stage.tap(text: String) {
         rule.onAllNodesWithText(text).onLast().performClick()
         play(700)
@@ -104,8 +109,6 @@ class ActsTest {
     @Test
     fun severalPhotosMakeOneMeal() = on("meals-photos", Nav(listOf(Place.MEALS)), { gives("/v1/act", """{"message":"ok"}""") }) {
         wait("the meals") { sees("Vegetable curry with rice") }
-        rule.onNodeWithContentDescription(S.Food.photo).assertExists()
-        rule.onNodeWithContentDescription(S.Food.choose).assertExists()
         val extra = photo()
         rule.runOnUiThread { diablo.kitchen.gather(listOf(photo(), photo()), 6) }
         play()
@@ -118,13 +121,13 @@ class ActsTest {
         field(S.Food.note).performTextInput("Half the rice")
         play(300)
         shot("tray")
-        tap(S.Food.estimate)
+        press(S.Food.estimate)
         wait("the photos kept with the fault") { sees(S.Food.photoFailed) }
         assertEquals(2, uploads)
         assertEquals(2, diablo.kitchen.tray.size)
         assertTrue(sees("Half the rice"))
         hub.rooms["POST /v1/meals/photo"] = com.marcusrosado.diablo.core.parseJson(plate).obj!!
-        tap(S.Food.estimate)
+        press(S.Food.estimate)
         wait("the plate") { sees(S.Food.logIt) }
         assertEquals(2, uploads)
         val asked = sent("/v1/meals/photo")
@@ -139,12 +142,20 @@ class ActsTest {
     }
 
     @Test
+    fun theAddMenuHoldsTheCamera() = on("meals-menu", Nav(listOf(Place.MEALS))) {
+        wait("the meals") { sees("Vegetable curry with rice") }
+        press(S.Attach.attach)
+        assertTrue(sees(S.Food.photo) && sees(S.Food.choose) && sees(S.Food.scan))
+    }
+
+    @Test
     fun photosSwitchedOffHideTheCamera() = on("meals-nophotos", Nav(listOf(Place.MEALS)), {
         hub.rooms["GET /v1/meals/days"] = kotlinx.serialization.json.JsonObject(sample("meals") + ("photos" to com.marcusrosado.diablo.core.jsonOf("on" to false, "most" to 6)))
     }) {
         wait("the meals") { sees("Vegetable curry with rice") }
-        rule.onAllNodesWithContentDescription(S.Food.photo).assertCountEquals(0)
-        rule.onAllNodesWithContentDescription(S.Food.choose).assertCountEquals(0)
+        press(S.Attach.attach)
+        assertTrue(sees(S.Food.scan))
+        assertTrue(!sees(S.Food.photo) && !sees(S.Food.choose))
     }
 
     @Test
@@ -176,7 +187,7 @@ class ActsTest {
             shot("look")
             field(S.Pack.code).performTextInput("5700000000011")
             play(300)
-            tap(S.Pack.find)
+            press(S.Pack.find)
             assertEquals("5700000000011", sent("/v1/products/scan").text("text"))
             wait("the product") { sees("Vanilla skyr") }
             everywhere("amount")
@@ -196,7 +207,7 @@ class ActsTest {
     fun anUnknownProductOffersItsLabel() = on("scan-unknown", Nav(listOf(Place.SCAN)), { gives("/v1/products/scan", """{"state":"missing","code":"5700000000028","own":false}""") }) {
         field(S.Pack.code).performTextInput("5700000000028")
         play(300)
-        tap(S.Pack.find)
+        press(S.Pack.find)
         wait("why not") { sees(S.Pack.trouble.getValue("missing")) }
         shot()
         rule.onNodeWithText(S.Pack.byHand).assertIsDisplayed()

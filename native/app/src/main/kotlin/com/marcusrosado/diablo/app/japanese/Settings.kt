@@ -7,7 +7,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,7 +72,7 @@ fun ColumnScope.SettingsSheet() {
         Choice(S.Learn.level) {
             Row(Modifier.fillMaxWidth().height(44.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.Bottom) {
                 for (i in 0..max) Box(Modifier.weight(1f).fillMaxHeight().clickable(onClickLabel = "$i", role = Role.RadioButton) { change("level" to i) }, contentAlignment = Alignment.BottomCenter) {
-                    Box(Modifier.fillMaxWidth().fillMaxHeight(0.3f + 0.7f * i / max.coerceAtLeast(1)).clip(Shape.tick).background(if (i <= value) Tint.listening else Tint.press))
+                    Box(Modifier.fillMaxWidth().fillMaxHeight(0.3f + 0.7f * i / max.coerceAtLeast(1)).clip(Shape.tick).background(if (i <= value) Tint.accent else Tint.press))
                 }
             }
             l.texts("samples").getOrNull(value)?.let { Say(it, Type.row) }
@@ -85,7 +84,7 @@ fun ColumnScope.SettingsSheet() {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (o in k.objects("options")) {
                     val id = o.text("id")
-                    Chip(o.text("name"), glyph = if (id in on) Glyph.CHECK else null, fill = if (id in on) Tint.listening.copy(alpha = 0.26f) else Tint.raised) {
+                    Pick(o.text("name"), id in on) {
                         val next = if (id in on) on - id else on + id
                         if (next.isNotEmpty()) change("kinds" to next)
                     }
@@ -104,8 +103,8 @@ private fun Choice(title: String, content: @Composable ColumnScope.() -> Unit) =
 @Composable
 private fun Flip(glyph: Glyph, label: String, on: Boolean, onFlip: () -> Unit) {
     Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).clickable(role = Role.Switch, onClick = onFlip).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Icon(glyph, tint = if (on) Tint.listening else Tint.dim)
+        Icon(glyph, tint = if (on) Tint.accent else Tint.dim)
         Say(label, Type.row, Modifier.weight(1f))
-        Switch(on, null, colors = SwitchDefaults.colors(checkedTrackColor = Tint.listening, checkedThumbColor = Tint.bg))
+        Switch(on, null)
     }
 }

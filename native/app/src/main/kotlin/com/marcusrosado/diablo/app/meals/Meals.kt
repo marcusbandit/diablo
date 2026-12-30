@@ -116,7 +116,7 @@ fun Meals(onBack: () -> Unit, onScan: () -> Unit) {
             IconButton(Glyph.CHEVRON_LEFT, S.Food.earlier, enabled = log?.first?.isBefore(until.minusDays(6)) == true, tint = if (log?.first?.isBefore(until.minusDays(6)) == true) Tint.text else Tint.hisLine) { go(1) }
             IconButton(Glyph.CHEVRON, S.Food.later, enabled = weeks > 0, tint = if (weeks > 0) Tint.text else Tint.hisLine) { go(-1) }
         },
-        foot = { Logger(log?.photos ?: PhotoRule(), onScan) },
+        foot = { MealComposer(log?.photos ?: PhotoRule(), onScan) },
         first = {
             if (log == null) Waits() else {
                 Hero(log, day, until) { back = (today.toEpochDay() - it.toEpochDay()).toInt() }
@@ -360,7 +360,7 @@ private fun Fill(key: String, value: Double, goal: Goal, running: Boolean, modif
     val ink = if (met) Tint.speaking else Tint.listening
     Under(key, value, aim, if (met) ink else Tint.text, modifier, "${S.Food.nutrients[key]} ${amount(key, value)} ${unitOf(key)}, ${S.Food.atLeast("${amount(key, aim)} ${unitOf(key)}")}") {
         Box(Modifier.size(34.dp, 84.dp).clip(Shape.field).background(ink.copy(alpha = 0.16f)).drawBehind { drawRect(ink, Offset(0f, size.height * (1 - part)), Size(size.width, size.height * part)) }, contentAlignment = Alignment.Center) {
-            if (met) Icon(Glyph.CHECK, tint = Tint.bg, size = 20.dp, weight = 3f)
+            if (met) Icon(Glyph.CHECK, tint = Tint.bg, size = 20.dp)
         }
     }
 }
