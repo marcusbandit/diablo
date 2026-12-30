@@ -28,6 +28,30 @@ class KitTest {
 
     @Test
     fun partsAreDrawnOnce() {
-        assertEquals(listOf("Parts.kt"), using(Regex("""\b(FlowRow|LinearProgressIndicator)\(""")))
+        assertEquals(listOf("Kit.kt", "Parts.kt"), using(Regex("""\b(FlowRow|LinearProgressIndicator|FilterChip)\(""")))
+        assertEquals(listOf("Charts.kt"), using(Regex("""\bCircularProgressIndicator\(""")))
+        assertEquals(listOf("Parts.kt"), using(Regex("""Shape\.tick\b""")))
+        assertEquals(listOf("Parts.kt"), using(Regex("""Box\([^\n]*background\([^\n,]+, CircleShape\)[ })]*$""", RegexOption.MULTILINE)))
+        assertEquals(emptyList<String>(), using(Regex("""\.selectable\(|height\(1\.dp\)\.background""")))
+        assertEquals(listOf("Composer.kt", "Page.kt", "Parts.kt"), using(Regex("""\bDots\(\)""")))
+        assertEquals(listOf("Blocks.kt", "Files.kt", "Talk.kt"), using(Regex("""ContentScale\.Crop|rememberPicture\(""")))
+    }
+
+    @Test
+    fun bigNumbersAreFigures() {
+        assertEquals(emptyList<String>(), using(Regex("""\bSay\([^\n]*Type\.number\(""")))
+    }
+
+    @Test
+    fun faultsAreSaidOneWay() {
+        assertEquals(listOf("Pair.kt", "Parts.kt", "Reminders.kt"), using(Regex("""\bSay\([^\n]*Type\.(sub|row|body)[.a-z]*\.ink\(Tint\.attention\)""")))
+    }
+
+    @Test
+    fun talkLooksTheSameEverywhere() {
+        assertEquals(listOf("Speech.kt", "Welcome.kt"), using(Regex("""Shape\.bubble\b""")))
+        assertEquals(listOf("Asks.kt", "Reminders.kt"), using(Regex("""\bAskRow\(""")))
+        assertEquals(listOf("Blocks.kt", "Japanese.kt", "Speech.kt"), using(Regex("""(?<!\w)Settled\(""")))
+        assertEquals(emptyList<String>(), using(Regex("""IntrinsicSize\.Min|width\([345]\.dp\)\.fillMaxHeight""")))
     }
 }

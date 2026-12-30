@@ -1,14 +1,10 @@
 package com.marcusrosado.diablo.app.workout
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -57,13 +53,10 @@ private fun Amounts(logger: Logger, exercise: Exercise, next: Next?, onOther: ()
         val top = maxOf(each.max(), before.maxOrNull() ?: 1).toFloat()
         each.forEachIndexed { i, n ->
             val on = one == null || one == i
-            Column(
-                Modifier.weight(1f, fill = false).widthIn(max = 52.dp).clip(Shape.field).background(if (one == i) Tint.press else Color.Transparent).selectable(one == i, role = Role.Button) { one = if (one == i) null else i }.semantics { contentDescription = S.Train.setNumber(i + 1) }.padding(vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+            Option(one == i, ink, Modifier.weight(1f, fill = false).widthIn(max = 52.dp).semantics { contentDescription = S.Train.setNumber(i + 1) }, Color.Transparent, onClick = { one = if (one == i) null else i }) {
                 Box(Modifier.fillMaxWidth().height(80.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.BottomCenter) {
-                    before.getOrNull(i)?.let { Box(Modifier.fillMaxWidth().fillMaxHeight((it / top).coerceIn(0.04f, 1f)).clip(Shape.tick).background(Tint.hisLine)) }
-                    Box(Modifier.fillMaxWidth(0.62f).fillMaxHeight(eased((n / top).coerceIn(0.04f, 1f))).clip(Shape.tick).background(if (on) ink else ink.copy(alpha = 0.5f)))
+                    before.getOrNull(i)?.let { Box(Modifier.fillMaxWidth().fillMaxHeight((it / top).coerceIn(0.04f, 1f)).bar(Tint.hisLine)) }
+                    Box(Modifier.fillMaxWidth(0.62f).fillMaxHeight(eased((n / top).coerceIn(0.04f, 1f))).bar(if (on) ink else ink.copy(alpha = 0.5f)))
                 }
                 Say("$n", Type.row.strong.tabular)
             }
@@ -85,7 +78,7 @@ private fun Amounts(logger: Logger, exercise: Exercise, next: Next?, onOther: ()
         Field(kg, { t -> kg = t.filter { it.isDigit() || it == '.' || it == ',' }.take(6) }, S.Train.weight, Modifier.weight(1f), lines = 1, number = true, unit = "kg")
         if (kg.isNotEmpty()) Segments(S.Train.kinds, kind, Modifier.weight(1.7f)) { kind = it }
     }
-    fault?.let { Say(it, Type.sub.ink(Tint.attention)) }
+    Fault(fault)
     BigButton(S.Train.log, Modifier.fillMaxWidth(), enabled = !busy, fill = ink, ink = Color(0xFF0E1013)) {
         busy = true
         fault = null
