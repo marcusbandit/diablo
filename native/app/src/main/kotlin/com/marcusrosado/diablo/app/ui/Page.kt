@@ -62,3 +62,11 @@ fun Titled(title: String, modifier: Modifier = Modifier, trailing: @Composable (
         content()
     }
 }
+
+@Composable
+fun Headed(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (title.isNotEmpty()) Say(title, Type.sub.strong.quiet)
+        content()
+    }
+}

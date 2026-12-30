@@ -2,7 +2,6 @@ package com.marcusrosado.diablo.app.meals
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
@@ -11,9 +10,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.marcusrosado.diablo.app.LocalDiablo
@@ -44,7 +40,7 @@ fun ColumnScope.MealSheet(meal: Meal, close: () -> Unit) {
     val free = kitchen.work == null
     Foods(meal.what, meal.items, meal.photos, clock(meal.ts)) { what, edits ->
         val changed = what != meal.what || edits != meal.items.map(::editOf)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Flow {
             if (meal.twin) Chip(S.Food.keepBoth, strong = true, enabled = free) { kitchen.act(MealActs.keep(meal.id)) { if (it) close() } }
             if (meal.partial && !changed) Chip(S.Food.reestimate, enabled = free, glyph = Glyph.AGAIN) { kitchen.act(MealActs.again(meal.id)) { if (it) close() } }
             Chip(S.remove, enabled = free, glyph = Glyph.TRASH) { kitchen.act(MealActs.remove(meal.id)) { if (it) close() } }
@@ -74,7 +70,7 @@ private fun ColumnScope.Foods(what: String, foods: List<Food>, photos: List<Stri
     Legend(Macro.entries.map { Key(S.Food.nutrients.getValue(it.key), it.ink, "${sum.getValue(it.key).roundToInt()} g") })
     Field(name, { name = it }, S.Food.what, lines = 2)
     val most = now.maxOfOrNull { it.kcal ?: 0.0 }?.coerceAtLeast(1.0) ?: 1.0
-    Column(Modifier.fillMaxWidth().clip(Shape.card).background(Tint.raised)) {
+    Card(Modifier.fillMaxWidth(), pad = 0.dp, gap = 0.dp) {
         edits.forEachIndexed { i, edit ->
             val food = now[i]
             Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 10.dp)) {
@@ -90,13 +86,7 @@ private fun ColumnScope.Foods(what: String, foods: List<Food>, photos: List<Stri
                 }
             }
         }
-        Row(
-            Modifier.fillMaxWidth().height(52.dp).clickable(role = Role.Button) { edits.add(Edit("", "", null)) }.padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Icon(Glyph.PLUS, tint = Tint.sub, size = 20.dp)
-            Say(S.Food.addFood, Type.body.strong.quiet)
-        }
+        Entries(listOf(Entry(S.Food.addFood, lead = { Icon(Glyph.PLUS) }) { edits.add(Edit("", "", null)) }), fill = androidx.compose.ui.graphics.Color.Transparent)
     }
     if (kitchen.work != null) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Dots()

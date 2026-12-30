@@ -116,7 +116,7 @@ private fun Picture(step: Step, short: Boolean) {
         }
         Step.TRAIN -> BodyMap(SETS, Modifier.fillMaxHeight(0.96f))
         Step.LEARN -> Column(verticalArrangement = Arrangement.spacedBy(if (short) 14.dp else 28.dp)) {
-            if (!short) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { for ((i, w) in WORDS.withIndex()) WordTile(Word(w.first, emptyList(), w.first, "", (if (w.second == Shade.GREEN) 3 else i % 3), w.second), 3) {} }
+            if (!short) Flow { for ((i, w) in WORDS.withIndex()) WordTile(Word(w.first, emptyList(), w.first, "", (if (w.second == Shade.GREEN) 3 else i % 3), w.second), 3) {} }
             Pitch(TENKI, Tint.yellow)
         }
         Step.PAIR -> Head(Doing.LISTENING, "diablo", size = if (short) 120.dp else 210.dp)

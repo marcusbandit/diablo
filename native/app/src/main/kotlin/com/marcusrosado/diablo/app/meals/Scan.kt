@@ -5,7 +5,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -13,8 +12,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.marcusrosado.diablo.app.LocalDiablo
@@ -247,7 +244,7 @@ private fun Code(at: Scanning) {
 }
 
 @Composable
-private fun Photos(shots: Shots) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun Photos(shots: Shots) = Flow {
     Chip(S.Pack.take, glyph = Glyph.CAMERA, onClick = shots.take)
     Chip(S.Pack.choose, glyph = Glyph.PICTURE, onClick = shots.choose)
 }
@@ -271,20 +268,18 @@ private fun Much(step: Step.Amount, at: Scanning) {
     }
     step.loggedAt?.let { Say(S.Pack.logged(clock(it)), Type.sub.strong.ink(Tint.attention)) }
     Card(Modifier.fillMaxWidth(), gap = 16.dp) {
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            Fit(sum?.kcal?.let { thousands(it.roundToInt()) } ?: "-", Type.number(52))
-            Say("kcal", Type.sub.quiet, Modifier.padding(bottom = 9.dp))
-        }
+        Figure(sum?.kcal?.let { thousands(it.roundToInt()) } ?: "-", "kcal")
         Shares(sum?.kcal?.roundToInt(), sum?.n.orEmpty(), 1f, 24.dp)
         Legend(Macro.entries.map { Key(S.Food.nutrients.getValue(it.key), it.ink, sum?.n?.get(it.key)?.let { v -> "${plainNumber(v)} g" } ?: "-") })
         val step1 = if (step.unit == "g" || step.unit == "ml") 10.0 else 0.5
-        val nudge = { by: Double -> change(plainNumber(((typed(step.amount) ?: 0.0) + by).coerceAtLeast(if (step1 == 10.0) 5.0 else 0.5)), step.unit) }
-        Row(Modifier.fillMaxWidth().clip(Shape.control).background(Tint.press).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(Glyph.MINUS, S.Train.fewer) { nudge(-step1) }
-            Cell(step.amount, { t -> change(t.filter { it.isDigit() || it == '.' || it == ',' }.take(7), step.unit) }, S.Pack.amount, Modifier.weight(1f), Type.number(32).copy(textAlign = TextAlign.Center), number = true)
-            IconButton(Glyph.PLUS, S.Train.more) { nudge(step1) }
+        val nudge = { by: Int ->
+            val next = plainNumber(((typed(step.amount) ?: 0.0) + by * step1).coerceAtLeast(if (step1 == 10.0) 5.0 else 0.5))
+            (next != step.amount).also { if (it) change(next, step.unit) }
         }
-        if (p.units.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Stepper(S.Train.fewer, S.Train.more, Modifier.fillMaxWidth(), fill = Tint.press, onStep = nudge) { wide ->
+            Cell(step.amount, { t -> change(t.filter { it.isDigit() || it == '.' || it == ',' }.take(7), step.unit) }, S.Pack.amount, wide, Type.number(32).copy(textAlign = TextAlign.Center), number = true)
+        }
+        if (p.units.size > 1) Flow {
             for (u in p.units) {
                 val size = if (u == "serving") p.serving else if (u == "pack") p.pack else null
                 val on = u == step.unit
@@ -313,7 +308,7 @@ private fun Names(step: Step.Label, at: Scanning) {
     val change = { next: Draft -> at.replace(step.copy(draft = next)) }
     d.owners?.let { owners ->
         Say(S.Pack.whose, Type.title)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Flow {
             for (o in owners) Pick(listOf(o.name, o.brand).filter { it.isNotEmpty() }.joinToString(), o.id == d.id) { change(d.copy(id = o.id, name = o.name, brand = o.brand)) }
         }
     }
@@ -326,11 +321,11 @@ private fun Numbers(step: Step.Label, at: Scanning) {
     val d = step.draft
     val change = { next: Draft -> at.replace(step.copy(draft = next)) }
     Segments(S.Pack.per, if ("basis" in d.doubts) "" else d.basis, Modifier.fillMaxWidth()) { change(d.copy(basis = it, doubts = d.doubts - "basis")) }
-    Column(Modifier.fillMaxWidth().clip(Shape.card).background(Tint.raised).padding(vertical = 6.dp)) {
+    Card(Modifier.fillMaxWidth(), pad = 0.dp, gap = 0.dp) {
         for (k in FIELDS) Value(nameOf(k), d.values[k].orEmpty(), unitOf(k), warn = k in d.doubts || d.values[k].orEmpty().let { it.isNotBlank() && typed(it) == null }) { change(d.copy(values = d.values + (k to it), doubts = d.doubts - k)) }
     }
     val unit = if (d.basis == "ml") "ml" else "g"
-    Column(Modifier.fillMaxWidth().clip(Shape.card).background(Tint.raised).padding(vertical = 6.dp)) {
+    Card(Modifier.fillMaxWidth(), pad = 0.dp, gap = 0.dp) {
         Sized(S.Pack.serving, d.serving, unit) { change(d.copy(serving = it)) }
         Sized(S.Pack.pack, d.pack, unit) { change(d.copy(pack = it)) }
     }

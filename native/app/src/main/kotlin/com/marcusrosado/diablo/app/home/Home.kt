@@ -14,9 +14,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.rememberDrawerState
@@ -27,10 +25,8 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -237,7 +233,7 @@ private fun Top(onMenu: (() -> Unit)?, onWelcome: () -> Unit) {
         Row(Modifier.fillMaxWidth().height(60.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (onMenu != null) Box {
                 IconButton(Glyph.MENU, S.menuOpen, onClick = onMenu)
-                if (asks.isNotEmpty()) Box(Modifier.align(Alignment.TopEnd).padding(9.dp).size(9.dp).background(Tint.attention, CircleShape))
+                if (asks.isNotEmpty()) Spot(Tint.attention, 9.dp, Modifier.align(Alignment.TopEnd).padding(9.dp))
             } else Spacer(Modifier.width(10.dp))
             Head(mood, "diablo", Modifier.padding(start = 6.dp), size = 36.dp)
             Column(Modifier.weight(1f).padding(start = 18.dp, end = 10.dp)) {
@@ -251,21 +247,10 @@ private fun Top(onMenu: (() -> Unit)?, onWelcome: () -> Unit) {
         val confirm = pick { it.pairing.confirm }
         LaunchedEffect(confirm) { if (confirm != null) pair() }
         when (link) {
-            Link.OFFLINE -> Notice(S.Link.offline, S.Link.reconnect, engine::reconnect)
-            Link.UNPAIRED -> Notice(S.Link.unpaired, S.Pair.pair, pair)
-            Link.REFUSED -> Notice(S.Link.refused, S.Pair.pair, pair)
+            Link.OFFLINE -> Banner(S.Link.offline, S.Link.reconnect, Modifier.padding(horizontal = 14.dp, vertical = 6.dp), engine::reconnect)
+            Link.UNPAIRED -> Banner(S.Link.unpaired, S.Pair.pair, Modifier.padding(horizontal = 14.dp, vertical = 6.dp), pair)
+            Link.REFUSED -> Banner(S.Link.refused, S.Pair.pair, Modifier.padding(horizontal = 14.dp, vertical = 6.dp), pair)
             else -> Unit
         }
-    }
-}
-
-@Composable
-private fun Notice(text: String, action: String, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp).clip(Shape.control).background(Tint.attention.copy(alpha = 0.14f)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Say(text, Type.sub.strong, Modifier.weight(1f))
-        Say(action, Type.sub.strong.ink(Tint.attention))
     }
 }

@@ -6,7 +6,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Switch
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,14 +47,16 @@ fun ColumnScope.SettingsSheet() {
         Unit
     }
     val may = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) diablo.choices.setIo(io.copy(speaking = true)) else fault = S.Voice.mic }
-    Column(Modifier.fillMaxWidth().clip(Shape.card).background(Tint.raised)) {
-        Flip(Glyph.SPEAKER, S.Learn.listening, io.listening) {
-            if (io.listening) diablo.lesson.voice.hush()
-            diablo.choices.setIo(io.copy(listening = !io.listening))
-        }
-        Flip(Glyph.MIC, S.Learn.speaking, io.speaking) { if (!io.speaking && !diablo.ear.allowed) may.launch(Manifest.permission.RECORD_AUDIO) else diablo.choices.setIo(io.copy(speaking = !io.speaking)) }
-        if (io.speaking) Flip(Glyph.FLASH, S.Learn.handsFree, io.handsFree) { diablo.choices.setIo(io.copy(handsFree = !io.handsFree)) }
-    }
+    Entries(
+        listOfNotNull(
+            flip(S.Learn.listening, io.listening, Glyph.SPEAKER) {
+                if (io.listening) diablo.lesson.voice.hush()
+                diablo.choices.setIo(io.copy(listening = !io.listening))
+            },
+            flip(S.Learn.speaking, io.speaking, Glyph.MIC) { if (!io.speaking && !diablo.ear.allowed) may.launch(Manifest.permission.RECORD_AUDIO) else diablo.choices.setIo(io.copy(speaking = !io.speaking)) },
+            if (io.speaking) flip(S.Learn.handsFree, io.handsFree, Glyph.FLASH) { diablo.choices.setIo(io.copy(handsFree = !io.handsFree)) } else null,
+        ),
+    )
     fault?.let { Say(it, Type.sub.strong.ink(Tint.attention)) }
     if (now == null) return
     now.obj("language")?.let { l ->
@@ -81,7 +82,7 @@ fun ColumnScope.SettingsSheet() {
     now.obj("kinds")?.let { k ->
         val on = k.texts("value")
         Choice(S.Learn.kinds) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Flow {
                 for (o in k.objects("options")) {
                     val id = o.text("id")
                     Pick(o.text("name"), id in on) {
@@ -98,13 +99,4 @@ fun ColumnScope.SettingsSheet() {
 private fun Choice(title: String, content: @Composable ColumnScope.() -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
     Say(title, Type.sub.strong.quiet)
     content()
-}
-
-@Composable
-private fun Flip(glyph: Glyph, label: String, on: Boolean, onFlip: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 58.dp).clickable(role = Role.Switch, onClick = onFlip).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Icon(glyph, tint = if (on) Tint.accent else Tint.dim)
-        Say(label, Type.row, Modifier.weight(1f))
-        Switch(on, null)
-    }
 }

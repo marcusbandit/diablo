@@ -230,7 +230,7 @@ private fun Works(work: List<Work>) {
         for (w in work) when (w) {
             is Work.Note -> Text(w.text, style = Type.sub.quiet)
             is Work.Step -> Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(6.dp).background(Tint.thinking, CircleShape))
+                Spot(Tint.thinking, 6.dp)
                 Say(w.words, Type.sub.dim, lines = 1)
             }
         }

@@ -4,10 +4,8 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,9 +73,9 @@ data class Key(val label: String, val color: Color, val value: String = "", val 
 
 @Composable
 fun Legend(keys: List<Key>, modifier: Modifier = Modifier) {
-    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Flow(modifier, gap = 6.dp, across = 16.dp) {
         for (k in keys) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(10.dp).background(k.color, CircleShape))
+            Spot(k.color, 10.dp)
             Say(k.label, Type.small.quiet)
             if (k.value.isNotEmpty()) Say(k.value, Type.small.strong.tabular)
         }

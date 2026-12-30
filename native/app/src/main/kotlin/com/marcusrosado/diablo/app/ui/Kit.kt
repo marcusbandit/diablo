@@ -119,7 +119,7 @@ fun Card(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, pad: Dp =
 }
 
 @Composable
-fun <T> Segments(options: List<Pair<T, String>>, chosen: T, modifier: Modifier = Modifier, onChoose: (T) -> Unit) {
+fun <T> Segments(options: List<Pair<T, String>>, chosen: T, modifier: Modifier = Modifier, lead: (@Composable (T) -> Unit)? = null, onChoose: (T) -> Unit) {
     Row(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
         options.forEachIndexed { i, (value, label) ->
             ToggleButton(
@@ -130,7 +130,13 @@ fun <T> Segments(options: List<Pair<T, String>>, chosen: T, modifier: Modifier =
                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                 },
                 contentPadding = PaddingValues(horizontal = 4.dp),
-            ) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            ) {
+                if (lead != null) {
+                    lead(value)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }

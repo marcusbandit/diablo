@@ -3,9 +3,7 @@ package com.marcusrosado.diablo.app.meals
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -20,7 +18,6 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -146,10 +143,7 @@ private fun Hero(log: MealLog, day: LocalDate, until: LocalDate, onPick: (LocalD
             Column(Modifier.weight(1f)) {
                 Say(dayTitle(day, log.today), Type.sub.strong.quiet)
                 when {
-                    gap != null && side != null && judged -> Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Fit(thousands(abs(gap)), Type.number(52).ink(if (calm) Tint.text else side.ink), Modifier.weight(1f, fill = false))
-                        Say(S.Food.judged(if (running) S.Food.soFar(side.label) else side.label), Type.sub.strong, Modifier.padding(bottom = 10.dp))
-                    }
+                    gap != null && side != null && judged -> Figure(thousands(abs(gap)), S.Food.judged(if (running) S.Food.soFar(side.label) else side.label), ink = if (calm) Tint.text else side.ink)
                     else -> Say(if (on?.known != true) S.Food.nothing else if (on.state != "whole") S.Food.incomplete else S.Food.burnedPart, Type.head, Modifier.padding(vertical = 9.dp))
                 }
             }
@@ -227,21 +221,20 @@ private fun Eaten(log: MealLog, day: LocalDate, onOpen: (Meal) -> Unit) {
     val most = log.meals.maxOf { it.kcal ?: 0 }.coerceAtLeast(1)
     Card(Modifier.fillMaxWidth(), pad = 0.dp, gap = 0.dp) {
         Clock(log.meals, day, Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp))
-        for (meal in log.meals) Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(meal) }.padding(horizontal = 16.dp, vertical = 11.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Say(clock(meal.ts), Type.sub.quiet.tabular, Modifier.width(40.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Say(meal.what.ifEmpty { meal.items.joinToString { it.name } }, Type.body.strong, Modifier.weight(1f), lines = 1)
+        Entries(log.meals.map { meal ->
+            Entry(
+                meal.what.ifEmpty { meal.items.joinToString { it.name } }, key = meal.id, lines = 1,
+                lead = { Say(clock(meal.ts), Type.sub.quiet.tabular) },
+                under = {
+                    if ((meal.kcal ?: 0) > 0) Shares(meal.kcal, meal.nutrients, (meal.kcal ?: 0) / most.toFloat(), 10.dp)
+                    if (meal.twin) Say(S.Food.twin, Type.small.strong.ink(Tint.attention))
+                },
+                trail = {
                     Say(meal.kcal?.let { thousands(it) } ?: "-", Type.body.strong.tabular)
-                }
-                if ((meal.kcal ?: 0) > 0) Shares(meal.kcal, meal.nutrients, (meal.kcal ?: 0) / most.toFloat(), 10.dp)
-                if (meal.twin) Say(S.Food.twin, Type.small.strong.ink(Tint.attention))
-            }
-            meal.photos.firstOrNull()?.let { Thumb(it, 44.dp) }
-        }
+                    meal.photos.firstOrNull()?.let { Thumb(it, 44.dp) }
+                },
+            ) { onOpen(meal) }
+        }, fill = androidx.compose.ui.graphics.Color.Transparent)
         Spacer(Modifier.height(6.dp))
     }
 }
@@ -411,10 +404,7 @@ private fun PaceCard(pace: Pace) {
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 if (steady) Say(S.Food.steady, Type.title) else {
-                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Fit(plainNumber(abs(pace.kgWeek)), Type.number(40).ink(ink))
-                        Say("kg", Type.sub.strong, Modifier.padding(bottom = 7.dp))
-                    }
+                    Figure(plainNumber(abs(pace.kgWeek)), "kg", size = 40, ink = ink)
                     Say(if (pace.kgWeek < 0) S.Food.lost else S.Food.gained, Type.sub.strong)
                 }
                 Say(S.Food.rests("${thousands(abs(pace.balance))} kcal ${side.label.lowercase()}", pace.days), Type.small.quiet)

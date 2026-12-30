@@ -1,17 +1,11 @@
 package com.marcusrosado.diablo.app.home
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.marcusrosado.diablo.app.chat.AskRow
 import com.marcusrosado.diablo.app.chat.AsksSheet
@@ -47,10 +41,7 @@ fun Overview(shown: Boolean, onOpen: (Place) -> Unit) {
     val needs: @Composable () -> Unit = {
         if (asks.isNotEmpty()) Card(Modifier.fillMaxWidth(), fill = Tint.attention.copy(alpha = 0.13f), gap = 16.dp) {
             AskRow(asks[0], Modifier.fillMaxWidth())
-            if (asks.size > 1) Row(Modifier.fillMaxWidth().touch { sheet.open { close -> AsksSheet(close) } }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Say(S.Glance.more(asks.size - 1), Type.sub.strong.ink(Tint.attention), Modifier.weight(1f))
-                Icon(Glyph.CHEVRON, tint = Tint.attention, size = 18.dp)
-            }
+            if (asks.size > 1) Entries(listOf(Entry(S.Glance.more(asks.size - 1), ink = Tint.attention, trail = { Icon(Glyph.CHEVRON, tint = Tint.attention, size = 18.dp) }) { sheet.open { close -> AsksSheet(close) } }), flat = true)
         }
     }
     Column(
@@ -147,7 +138,7 @@ private fun LearnTile(onClick: () -> Unit) {
             ShadeBar(words, 16.dp)
             Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 for (shade in ORDER) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.size(9.dp).background(shade.ink, CircleShape))
+                    Spot(shade.ink, 9.dp)
                     Say("${words.of(shade).size}", Type.sub.strong.tabular)
                 }
             }
@@ -170,12 +161,10 @@ private fun ReminderTile() {
     if (raw == null) return
     Tile(Glyph.BELL, S.reminders, null) {
         if (next.isEmpty()) Say(S.Glance.nothing, Type.sub.quiet)
-        for ((text, due) in next.take(4)) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Entries(next.take(4).map { (text, due) ->
             val left = ((due - now) / 86_400).coerceIn(0.0, 1.0).toFloat()
-            Ring(1f - left, if (left < 0.08f) Tint.attention else Tint.accent, size = 24.dp, thick = 4.dp)
-            Say(text, Type.body, Modifier.weight(1f), lines = 1)
-            Say(took(due - now), Type.sub.quiet.tabular)
-        }
+            Entry(text, lines = 1, lead = { Ring(1f - left, if (left < 0.08f) Tint.attention else Tint.accent, size = 24.dp, thick = 4.dp) }, trail = { Say(took(due - now), Type.sub.quiet.tabular) })
+        }, flat = true)
     }
 }
 
@@ -184,19 +173,15 @@ private fun WorkTile() {
     val tasks = pick { it.tasks }.filter { it.state != "done" || it.seenAt == null }
     if (tasks.isEmpty()) return
     Tile(Glyph.BRIEFCASE, S.Glance.work, null) {
-        for (t in tasks.take(5)) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Entries(tasks.take(5).map { t ->
             val ink = when (t.state) {
                 "working", "running" -> Tint.thinking
                 "failed" -> Tint.trouble
                 "done" -> Tint.speaking
                 "waiting" -> Tint.attention
-                else -> Color(0xFF5A6473)
+                else -> Tint.resting
             }
-            Box(Modifier.size(11.dp).background(ink, CircleShape))
-            Column(Modifier.weight(1f)) {
-                Say(t.title, Type.body.strong, lines = 1)
-                (S.Glance.states[t.state] ?: t.step).takeIf { it.isNotEmpty() }?.let { Say(it, Type.small.quiet, lines = 1) }
-            }
-        }
+            Entry(t.title, S.Glance.states[t.state] ?: t.step, key = t.id, lines = 1, lead = { Spot(ink, 11.dp) })
+        }, flat = true)
     }
 }

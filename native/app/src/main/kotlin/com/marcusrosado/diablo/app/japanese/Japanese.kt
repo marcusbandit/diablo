@@ -196,9 +196,9 @@ fun Change(from: Shade, to: Shade, tall: Dp = 32.dp) {
             .semantics(mergeDescendants = true) { contentDescription = S.Learn.moved(S.Learn.shades.getValue(from), S.Learn.shades.getValue(to)) },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        Box(Modifier.size(12.dp).background(from.ink, CircleShape))
+        Spot(from.ink, 12.dp)
         Icon(Glyph.CHEVRON, tint = Tint.text, size = 14.dp)
-        Box(Modifier.size(12.dp).background(to.ink, CircleShape))
+        Spot(to.ink, 12.dp)
     }
 }
 
@@ -251,13 +251,7 @@ private fun Recap(last: Last) {
                 Say("${dayTitle(at.toLocalDate(), LocalDate.now())}, ${S.Learn.minutes((last.seconds / 60).toInt())}", Type.sub.quiet)
             }
         }
-        for (m in last.moved) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f)) {
-                Say(m.word, Type.title)
-                Say(listOf(m.reading.takeIf { it != m.word }.orEmpty(), m.meaning).filter { it.isNotEmpty() }.joinToString("  "), Type.sub.quiet, lines = 1)
-            }
-            Change(m.from, m.to)
-        }
+        Entries(last.moved.map { m -> Entry(m.word, listOf(m.reading.takeIf { it != m.word }.orEmpty(), m.meaning).filter { it.isNotEmpty() }.joinToString("  "), trail = { Change(m.from, m.to) }) }, flat = true)
     }
 }
 
@@ -299,10 +293,7 @@ private fun Mosaic(words: WordList) {
     var whole by rememberSaveable { mutableStateOf(false) }
     val list = remember(words, shade) { if (shade == null) listOf(Shade.RED, Shade.YELLOW).flatMap(words::of).ifEmpty { words.words } else words.of(shade!!) }
     Card(Modifier.fillMaxWidth(), gap = 14.dp) {
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            Say("${words.words.size}", Type.number(48))
-            Say(S.Learn.words.lowercase(), Type.sub.quiet, Modifier.padding(bottom = 9.dp))
-        }
+        Figure("${words.words.size}", S.Learn.words.lowercase(), size = 48)
         ShadeBar(words, 26.dp)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for (one in ORDER) {
@@ -317,7 +308,7 @@ private fun Mosaic(words: WordList) {
                 }
             }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Flow(gap = 7.dp) {
             for (w in if (whole) list else list.take(TILES)) WordTile(w, words.need) { sheet.open { WordSheet(w, words) } }
             if (!whole && list.size > TILES) Chip(S.Learn.more(list.size - TILES)) { whole = true }
         }

@@ -13,7 +13,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
@@ -63,10 +62,10 @@ fun Block(b: JsonObject, section: String, onPicture: (Attached) -> Unit) {
         "converter" -> Readout(b.say("title"), listOf(b.say("rate") to "${b.say("a")} to ${b.say("b")}"))
         "code" -> Code(b.text("code"))
         "diff" -> Diff(b)
-        "table" -> Titled(b.say("title")) { Grid(b["head"].list.map { AnnotatedString(it.words) }, b["rows"].list.map { r -> r.list.map { AnnotatedString(it.words) } }) }
-        "list" -> Listed(b.say("title"), b.objects("items").map { Entry(it.say("title"), it.say("detail"), it.say("trailing"), it.say("url")) })
-        "git" -> Listed(b.say("title"), b.objects("commits").map { Entry(it.say("text"), it.say("kind"), it.say("rtime"), "") })
-        "artifact" -> Listed(listOf(b.say("title"), b.say("version")).filter(String::isNotEmpty).joinToString(" "), b.texts("facts").map { Entry(it, "", "", "") })
+        "table" -> Headed(b.say("title")) { Grid(b["head"].list.map { AnnotatedString(it.words) }, b["rows"].list.map { r -> r.list.map { AnnotatedString(it.words) } }) }
+        "list" -> Listed(b.say("title"), b.objects("items").map { Told(it.say("title"), it.say("detail"), it.say("trailing"), it.say("url")) })
+        "git" -> Listed(b.say("title"), b.objects("commits").map { Told(it.say("text"), it.say("kind"), it.say("rtime")) })
+        "artifact" -> Listed(listOf(b.say("title"), b.say("version")).filter(String::isNotEmpty).joinToString(" "), b.texts("facts").map { Told(it) })
         "places" -> Places(b)
         "image" -> Pictured(b, onPicture)
         "flight" -> Flights(b, section)
@@ -81,17 +80,9 @@ fun Block(b: JsonObject, section: String, onPicture: (Attached) -> Unit) {
 }
 
 @Composable
-private fun Titled(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (title.isNotEmpty()) Say(title, Type.body.strong)
-        content()
-    }
-}
-
-@Composable
 private fun Asked(b: JsonObject) {
     val q = remember(b) { Question(b) }
-    Box(Modifier.fillMaxWidth().clip(Shape.card).background(Tint.raised).padding(16.dp)) {
+    Card(Modifier.fillMaxWidth()) {
         if (q.pending) AskRow(asked(q))
         else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Say(q.question, Type.body.quiet)
@@ -104,8 +95,8 @@ private fun Asked(b: JsonObject) {
 }
 
 @Composable
-private fun Readout(title: String, cells: List<Pair<String, String>>) = Titled(title) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+private fun Readout(title: String, cells: List<Pair<String, String>>) = Headed(title) {
+    Flow(gap = 12.dp, across = 24.dp) {
         for ((value, label) in cells) Column {
             Say(value, Type.title)
             Say(label, Type.small.quiet)
@@ -114,7 +105,7 @@ private fun Readout(title: String, cells: List<Pair<String, String>>) = Titled(t
 }
 
 @Composable
-private fun Diff(b: JsonObject) = Titled(b.say("title")) {
+private fun Diff(b: JsonObject) = Headed(b.say("title")) {
     Column(Modifier.fillMaxWidth().clip(Shape.field).background(Tint.raised).horizontalScroll(rememberScrollState()).padding(vertical = 10.dp)) {
         for (l in b.text("diff").split("\n")) {
             val ink = if (l.startsWith("+")) Tint.speaking else if (l.startsWith("-")) Tint.trouble else Tint.sub
@@ -123,56 +114,45 @@ private fun Diff(b: JsonObject) = Titled(b.say("title")) {
     }
 }
 
-private data class Entry(val title: String, val detail: String, val trailing: String, val url: String)
+private class Told(val title: String, val detail: String = "", val trailing: String = "", val url: String = "")
 
 @Composable
-private fun Listed(title: String, items: List<Entry>) = Titled(title) {
+private fun Listed(title: String, items: List<Told>) {
     val context = LocalContext.current
-    Column {
-        items.forEachIndexed { i, it ->
-            if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Tint.line))
+    Entries(
+        items.map {
             val open = it.url.startsWith("https://") || it.url.startsWith("http://")
-            Row(Modifier.fillMaxWidth().clickable(enabled = open) { openLink(context, it.url) }.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Say(it.title, Type.body.strong)
-                    if (it.detail.isNotEmpty()) Say(it.detail, Type.sub.quiet)
-                }
+            Entry(it.title, it.detail, trail = if (it.trailing.isEmpty() && !open) null else ({
                 if (it.trailing.isNotEmpty()) Say(it.trailing, Type.sub.quiet.tabular)
                 if (open) Icon(Glyph.CHEVRON, tint = Tint.dim, size = 16.dp)
-            }
-        }
-    }
+            }), run = if (open) ({ openLink(context, it.url) }) else null)
+        },
+        title = title,
+    )
 }
 
 @Composable
 private fun Places(b: JsonObject) {
     val context = LocalContext.current
-    Titled(b.say("title")) {
-        Column {
-            b.objects("places").filter { it.say("name").isNotEmpty() }.take(12).forEachIndexed { i, p ->
-                if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Tint.line))
-                val walk = p.whole("walk_min")
-                val far = p.number("distance_m")
-                val how = when {
-                    walk != null && walk <= 40 -> S.Places.walk(walk)
-                    far != null -> S.Places.km(String.format(Locale.ROOT, "%.1f", far / 1000))
-                    else -> ""
-                }
-                val maps = p.say("maps_url").takeIf { it.startsWith("https://") } ?: "https://www.google.com/maps/search/?api=1&query=${URLEncoder.encode("${p.say("name")} ${p.say("address")}".trim(), "UTF-8")}"
-                Row(Modifier.fillMaxWidth().clickable(onClickLabel = S.Places.open) { openLink(context, maps) }.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.size(28.dp).background(Tint.attention, CircleShape), contentAlignment = Alignment.Center) { Say("${i + 1}", Type.sub.strong.ink(Tint.attentionInk)) }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Say(p.say("name"), Type.body.strong)
-                        val facts = listOf(p.say("kind_label"), p.say("price"), p.say("hours")).filter(String::isNotEmpty).joinToString(" · ")
-                        if (facts.isNotEmpty()) Say(facts, Type.sub.quiet)
-                        if (p.say("address").isNotEmpty()) Say(p.say("address"), Type.sub.dim)
-                        if (p.say("note").isNotEmpty()) Say(p.say("note"), Type.sub.quiet)
-                    }
-                    if (how.isNotEmpty()) Say(how, Type.sub.strong.tabular)
-                }
+    Entries(
+        b.objects("places").filter { it.say("name").isNotEmpty() }.take(12).mapIndexed { i, p ->
+            val walk = p.whole("walk_min")
+            val far = p.number("distance_m")
+            val how = when {
+                walk != null && walk <= 40 -> S.Places.walk(walk)
+                far != null -> S.Places.km(String.format(Locale.ROOT, "%.1f", far / 1000))
+                else -> ""
             }
-        }
-    }
+            val maps = p.say("maps_url").takeIf { it.startsWith("https://") } ?: "https://www.google.com/maps/search/?api=1&query=${URLEncoder.encode("${p.say("name")} ${p.say("address")}".trim(), "UTF-8")}"
+            val facts = listOf(p.say("kind_label"), p.say("price"), p.say("hours")).filter(String::isNotEmpty).joinToString(" · ")
+            Entry(
+                p.say("name"), listOf(facts, p.say("address"), p.say("note")).filter(String::isNotEmpty).joinToString("\n"), says = S.Places.open,
+                lead = { Box(Modifier.size(28.dp).background(Tint.attention, CircleShape), contentAlignment = Alignment.Center) { Say("${i + 1}", Type.sub.strong.ink(Tint.attentionInk)) } },
+                trail = if (how.isEmpty()) null else ({ Say(how, Type.sub.strong.tabular) }),
+            ) { openLink(context, maps) }
+        },
+        title = b.say("title"),
+    )
 }
 
 @Composable
@@ -200,11 +180,6 @@ private fun day(raw: String): String = runCatching { LocalDate.parse(raw) }.getO
     "$week ${it.dayOfMonth} $month"
 } ?: raw
 
-@Composable
-fun Tag(text: String, ink: Color, modifier: Modifier = Modifier) {
-    Say(text, Type.small.strong.ink(ink), modifier.clip(CircleShape).background(ink.copy(alpha = 0.16f)).padding(horizontal = 10.dp, vertical = 4.dp), lines = 1)
-}
-
 private fun statusInk(s: String) = when (s) {
     "cancelled" -> Tint.trouble
     "delayed", "changed" -> Tint.attention
@@ -218,7 +193,7 @@ private fun Flights(b: JsonObject, section: String) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val title = b.say("title").ifEmpty { b.say("airline") }
         if (title.isNotEmpty()) Say(title, Type.body.strong)
-        for (leg in b.objects("legs")) Column(Modifier.fillMaxWidth().clip(Shape.card).background(Tint.raised).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        for (leg in b.objects("legs")) Card(Modifier.fillMaxWidth()) {
             val from = leg.obj("from")
             val to = leg.obj("to")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -233,7 +208,7 @@ private fun Flights(b: JsonObject, section: String) {
                 }
                 End(to, leg.say("arrive"), leg.say("was_arrive"), Alignment.End)
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+            Flow(gap = 0.dp, across = 20.dp) {
                 for ((label, value) in listOf(S.Flight.terminal to from?.say("terminal"), S.Flight.gate to from?.say("gate"), S.Flight.seat to leg.say("seat"), S.Flight.booking to b.say("booking"))) {
                     if (!value.isNullOrEmpty()) Column {
                         Say(label, Type.small.dim)
@@ -245,7 +220,7 @@ private fun Flights(b: JsonObject, section: String) {
         for (n in b.objects("notices")) Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Say(n.say("title"), Type.body.strong.ink(if (n.text("tone") == "fail") Tint.trouble else Tint.attention))
             if (n.say("text").isNotEmpty()) Say(n.say("text"), Type.sub.quiet)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Flow {
                 for (o in n.objects("options")) if (o.say("label").isNotEmpty()) Chip(o.say("label")) { if (o.say("url").startsWith("https://")) openLink(context, o.say("url")) else if (o.say("say").isNotEmpty()) engine.send(o.say("say"), section) }
             }
         }
@@ -268,9 +243,9 @@ private fun End(at: JsonObject?, time: String, was: String, side: Alignment.Hori
 @Composable
 private fun Mail(b: JsonObject) {
     val context = LocalContext.current
-    Column(Modifier.fillMaxWidth().clip(Shape.card).background(Tint.raised).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Card(Modifier.fillMaxWidth(), gap = 8.dp) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (b.flag("unread")) Box(Modifier.size(9.dp).background(Tint.accent, CircleShape))
+            if (b.flag("unread")) Spot(Tint.accent, 9.dp)
             Say(b.say("from").ifEmpty { b.say("address") }, Type.row.strong, Modifier.weight(1f), lines = 1)
         }
         if (b.say("subject").isNotEmpty() && b.say("subject") != b.say("summary")) Say(b.say("subject"), Type.sub.quiet)
@@ -282,7 +257,7 @@ private fun Mail(b: JsonObject) {
             Chip(S.Chat.copy) { scope.launch { clip.setClipEntry(ClipData.newPlainText("Diablo", b.say("code")).toClipEntry()) } }
         }
         val due = b.say("due_words")
-        if (due.isNotEmpty() || b.say("note").isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (due.isNotEmpty() || b.say("note").isNotEmpty()) Flow {
             if (due.isNotEmpty()) Tag(if (b.text("due_state") == "past") S.Mail.past(due) else S.Mail.due(due), if (b.text("due_state") == "past") Tint.trouble else Tint.attention)
             if (b.say("note").isNotEmpty()) Tag(b.say("note"), Tint.sub)
         }
@@ -299,9 +274,7 @@ private fun Progress(b: JsonObject) {
             Say(b.say("label"), Type.body.strong, Modifier.weight(1f))
             Say("${b["value"].words} / ${b["max"].words}", Type.sub.quiet.tabular)
         }
-        Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(Tint.press)) {
-            Box(Modifier.fillMaxHeight().fillMaxWidth(if (max > 0) (value / max).coerceIn(0.0, 1.0).toFloat() else 0f).background(Tint.speaking, CircleShape))
-        }
+        Meter(if (max > 0) (value / max).toFloat() else 0f, Tint.speaking)
         if (b.say("caption").isNotEmpty()) Say(b.say("caption"), Type.small.quiet)
     }
 }
@@ -313,7 +286,7 @@ private fun Actions(b: JsonObject, section: String) {
     var busy by remember { mutableStateOf(false) }
     var said by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Flow {
             for (it in b.objects("items")) Chip(it.say("label"), enabled = !busy) {
                 val act = it.obj("act")
                 if (act != null) {

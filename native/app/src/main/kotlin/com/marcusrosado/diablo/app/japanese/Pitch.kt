@@ -60,7 +60,7 @@ fun Pitch(phrases: List<Phrase>, ink: Color, modifier: Modifier = Modifier, wide
         val total = phrases.sumOf { it.span.toDouble() }.toFloat()
         val beside = (maxWidth - gap * (phrases.size - 1)) / total
         val each = if (beside >= 34.dp) minOf(widest, beside) else minOf(34.dp, maxWidth / phrases.maxOf { it.span })
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Flow(gap = 14.dp, across = gap) {
             var before = 0
             for (phrase in phrases) {
                 val first = before
@@ -124,7 +124,7 @@ fun ToneView(tone: Tone, standard: String?) {
         label?.let { Say(it, Type.row.strong.ink(if (good) Tint.speaking else Tint.trouble)) }
         val mora = voice.playing?.takeIf { it.startsWith("model:${tone.model}:") }?.substringAfterLast(':')?.toIntOrNull()
         Pitch(tone.phrases, (tone.shade ?: Shade.NEW).ink, playing = mora, onMora = if (tone.model.isEmpty()) null else ({ voice.recording("model", tone.model, it) }))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Flow {
             Source(S.Learn.yours, Tint.text, voice.playing == "take:${tone.take}:", tone.take.isNotEmpty()) { voice.recording("take", tone.take) }
             Source(S.Learn.model(standard), (tone.shade ?: Shade.NEW).ink, voice.playing == "model:${tone.model}:", tone.model.isNotEmpty()) { voice.recording("model", tone.model) }
         }

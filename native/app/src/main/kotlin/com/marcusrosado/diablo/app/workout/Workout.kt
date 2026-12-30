@@ -1,13 +1,10 @@
 package com.marcusrosado.diablo.app.workout
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,10 +70,7 @@ private fun Body(log: TrainLog, group: Group?, onPick: (Group) -> Unit) {
             BodyMap(counts, Modifier.weight(1.45f), group, onPick)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Say(S.Train.week, Type.small.strong.quiet)
-                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Fit("$total", Type.number(52), Modifier.weight(1f, fill = false))
-                    Say(S.Train.unit(total), Type.sub.quiet, Modifier.padding(bottom = 9.dp))
-                }
+                Figure("$total", S.Train.unit(total))
                 Spacer(Modifier.height(8.dp))
                 val most = counts.values.maxOrNull() ?: 0
                 for (g in Group.entries) {
@@ -88,13 +82,11 @@ private fun Body(log: TrainLog, group: Group?, onPick: (Group) -> Unit) {
                             Say(S.Train.groups.getValue(g), Type.sub.strong.ink(if (quiet) Tint.dim else Tint.text), Modifier.weight(1f), lines = 1)
                             Say("$n", Type.sub.strong.tabular.ink(if (quiet) Tint.dim else Tint.text))
                         }
-                        Box(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).background(Tint.press)) {
-                            Box(Modifier.fillMaxHeight().fillMaxWidth(if (most == 0) 0f else eased(n / most.toFloat())).background(if (quiet) g.ink.copy(alpha = 0.35f) else g.ink, CircleShape))
-                        }
+                        Meter(if (most == 0) 0f else n / most.toFloat(), if (quiet) g.ink.copy(alpha = 0.35f) else g.ink, tall = 6.dp)
                     }
                 }
                 if (minutes > 0) Row(Modifier.fillMaxWidth().padding(top = 5.dp), horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(9.dp).background(Group.CARDIO.ink, CircleShape))
+                    Spot(Group.CARDIO.ink, 9.dp)
                     Say(S.Train.groups.getValue(Group.CARDIO), Type.sub.strong, Modifier.weight(1f), lines = 1)
                     Say(S.Train.minutes(minutes), Type.sub.strong.tabular)
                 }
@@ -126,7 +118,7 @@ private fun Today(logger: Logger, onNext: (Next) -> Unit) {
     val plan = logger.plan
     if (logger.today.isEmpty() && logger.next.isEmpty() && plan == null) return
     Titled(plan?.let { if (it.rest) S.Train.rest else it.label } ?: S.Train.today) {
-        if (plan != null && plan.hurting.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { for (h in plan.hurting) com.marcusrosado.diablo.app.chat.Tag(h, Tint.trouble) }
+        if (plan != null && plan.hurting.isNotEmpty()) Flow { for (h in plan.hurting) Tag(h, Tint.trouble) }
         val along = rememberScrollState()
         val past = with(LocalDensity.current) { ((logger.today.size - 1).coerceAtLeast(0) * 158).dp.roundToPx() }
         LaunchedEffect(past, along.maxValue) { if (logger.next.isNotEmpty()) along.scrollTo(minOf(past, along.maxValue)) }
@@ -188,26 +180,14 @@ private fun Climb(log: TrainLog, group: Group?) {
     val unit = if (on.timed) "s" else S.Train.reps.lowercase()
     Titled(S.Train.progress, trailing = { Say(shortDate(at.day), Type.sub.quiet) }) {
         Shelf(gap = 8.dp) {
-            for (e in all) {
-                val chosen = e.id == id
-                Row(
-                    Modifier.height(38.dp).clip(Shape.control).background(if (chosen) e.group.ink.copy(alpha = 0.26f) else Tint.press).clickable(role = Role.Tab) { id = e.id }.padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Box(Modifier.size(9.dp).background(e.group.ink, CircleShape))
-                    Say(e.name, Type.sub.strong.ink(if (chosen) Tint.text else Tint.sub), lines = 1)
-                }
-            }
+            for (e in all) Swatch(e.name, e.group.ink, e.id == id) { id = e.id }
         }
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Say("${at.best}", Type.number(40))
-            Say(unit, Type.sub.quiet, Modifier.padding(bottom = 6.dp))
-            weight(at.kg, at.kind)?.let { Say(it, Type.sub.strong, Modifier.padding(bottom = 6.dp)) }
+        Figure("${at.best}", listOfNotNull(unit, weight(at.kg, at.kind)).joinToString(" "), size = 40) {
             Spacer(Modifier.weight(1f))
             val first = points.first()
             if (points.size > 1) {
                 val by = at.best - first.best
-                Say(S.Train.since(if (by > 0) "+$by" else "$by", shortDate(first.day)), Type.sub.strong.ink(if (by > 0) Tint.speaking else Tint.sub), Modifier.padding(bottom = 6.dp))
+                Say(S.Train.since(if (by > 0) "+$by" else "$by", shortDate(first.day)), Type.sub.strong.ink(if (by > 0) Tint.speaking else Tint.sub), Modifier.alignByBaseline())
             }
         }
         Lines(points.map { Dot(shortDate(it.day), it.best.toFloat(), "${shortDate(it.day)}, ${it.best} $unit") }, on.group.ink, chosen = pick) { pick = it }
