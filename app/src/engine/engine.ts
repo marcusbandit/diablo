@@ -12,7 +12,7 @@ import { Talks } from "./talks";
 import { LiveReplies, type LiveReply } from "./turns";
 import { S } from "../strings";
 import { arrived, elsewhere, hidden, left, reach, said, seenTo, startAt, type Arrival, type Mark } from "./unread";
-import type { WebTouch, WebView, AppRelease, ApprovalRule, Attached, CameraStatus, ChatReply, ClaudeAuth, Block, BusyTurn, Fact, FactDetail, HubEvent, LiveWords, MemoryExport, MemoryFact, MemoryPage, Message, Need, Leaving, Question, Reason, Reminder, ReplyLink, Resolved, Section, Task, Trip } from "./wire";
+import type { Acted, WebTouch, WebView, AppRelease, ApprovalRule, Attached, CameraStatus, ChatReply, ClaudeAuth, Block, BusyTurn, Fact, FactDetail, HubEvent, LiveWords, MemoryExport, MemoryFact, MemoryPage, Message, Need, Leaving, Question, Reason, Reminder, ReplyLink, Resolved, Section, Task, Trip } from "./wire";
 import { AHEAD, empty, isPicture, memoryShelf, picturesOf, shelfName, trim, type Source, type Vault } from "./vault";
 
 /** Where the hub watch is kept on disk. */
@@ -767,7 +767,7 @@ export class Engine {
   }
 
   /** A tap in a panel or a reply. */
-  async act(act: Record<string, unknown>, section = MAIN, timeoutMs?: number): Promise<{ message: string; panel: Block[] | null } | { error: string }> {
+  async act(act: Record<string, unknown>, section = MAIN, timeoutMs?: number): Promise<Acted | { error: string }> {
     const hub = this.hub;
     if (!hub) return { error: "The hub has to be there for that." };
     try {
@@ -2404,7 +2404,7 @@ export class Engine {
       if (l.section !== section) continue;
       this.mine.add(l.clientId);
       const state = l.state === "failed" ? "failed" : this.posts.has(l.clientId) ? "sending" : "queued";
-      out.push({ key: `o${l.clientId}`, id: null, role: "user", text: l.text, ts: l.created, meta: l.files || l.reply ? { ...(l.files ? { attachments: l.files } : {}), ...(l.reply ? { reply_to: l.reply } : {}) } : null, persona: null, state, clientId: l.clientId, error: l.error, held: this.holds(this.hub, l) });
+      out.push({ key: `o${l.clientId}`, id: null, role: "user", text: l.text, ts: l.created, meta: l.files || l.reply ? { ...(l.files ? { attachments: l.files } : {}), ...(l.reply ? { reply_to: l.reply } : {}) } : null, persona: l.agent ?? null, state, clientId: l.clientId, error: l.error, held: this.holds(this.hub, l) });
     }
     for (const { words: w } of this.live.values()) {
       if (w.section !== section) continue;

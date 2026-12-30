@@ -1,6 +1,7 @@
 {
   "eyebrow": "HAVE YOU EATEN?",
   "eyebrow_logged": "LOGGED",
+  "eyebrow_chat": "NOT LOGGED",
   "timer_days": "{d}D {h}H",
   "timer_hours": "{h}H {m}M",
   "timer_minutes": "{m}M",
@@ -14,5 +15,6 @@
   "down": "Could not reach Diablo. Try again soon.",
   "logged_kcal": "{kcal} KCAL",
   "logged_no_kcal": "NO ESTIMATE",
+  "chat": "MILIM WILL REPLY",
   "today": "About {kcal} kcal today"
 }

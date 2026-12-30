@@ -770,7 +770,7 @@ export class FakeHub {
       const reply_to = original
         ? { id: original.id, speaker: original.role === "user" ? "marcus" : ((original.meta?.persona as string) ?? "diablo"), ts: original.ts, source: "phone", excerpt: original.text.replace(/\s+/g, " ").slice(0, 160) }
         : null;
-      const user = this.say(body.text || NO_WORDS, body.section, "user", { client_id: body.client_id, origin: ORIGINS.phone, ...(files.length ? { attachments } : {}), ...(reply_to ? { reply_to } : {}) });
+      const user = this.say(body.text || NO_WORDS, body.section, "user", { client_id: body.client_id, ...(body.agent ? { persona: by } : {}), origin: ORIGINS.phone, ...(files.length ? { attachments } : {}), ...(reply_to ? { reply_to } : {}) });
       this.push({ kind: "message", section: body.section, id: user.id });
       const writing = this.writeMs ? this.begin(body.section, body.client_id, user.id, by) : null;
       const ended = this.chatDelayMs ? await this.slowTurn(body.section) : (_state: "done" | "failed") => undefined;
@@ -934,6 +934,8 @@ export class FakeHub {
         return this.json({ ok: true, message: "cancelled", panel: null });
       }
       if (body.module === "meals") {
+        if (body.action === "log" && body.args.chats === true && /\bchat\b/i.test(String(body.args.text ?? "")))
+          return this.json({ ok: true, message: "", chat: { text: body.args.text, section: "meals", agent: "milim", where: ["Meal log field"], sent: false } });
         if (body.action === "remove") this.meals = this.meals.filter((m) => m.id !== body.args.id);
         if (body.action === "log") this.meals.push({ id: Date.now(), day: daysAgo(0), hour: 15, minute: 10, what: String(body.args.text ?? body.args.what ?? ""), kind: "meal", kcal: 540, nutrients: { protein_g: 24, carbs_g: 60, fat_g: 18 } });
         if (body.action === "target") {

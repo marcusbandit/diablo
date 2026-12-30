@@ -5,6 +5,7 @@ import com.marcusrosado.diablo.core.number
 import com.marcusrosado.diablo.core.obj
 import com.marcusrosado.diablo.core.objects
 import com.marcusrosado.diablo.core.text
+import com.marcusrosado.diablo.core.texts
 import com.marcusrosado.diablo.core.whole
 import com.marcusrosado.diablo.core.words
 import kotlinx.serialization.SerialName
@@ -168,4 +169,10 @@ data class ChatReply(val reply: String, val id: Long, val userId: Long, val obje
 
 data class Paired(val token: String, val deviceId: Long, val deviceName: String, val hubs: List<String>)
 
-data class ActResult(val message: String, val panel: List<JsonObject>?)
+data class ActResult(val message: String, val panel: List<JsonObject>?, val chat: ChatLine? = null)
+
+data class ChatLine(val text: String, val agent: String?, val where: List<String>) {
+    companion object {
+        fun from(o: JsonObject) = o.text("text").takeIf { it.isNotBlank() && !o.flag("sent") }?.let { ChatLine(it, o.text("agent").ifEmpty { null }, o.texts("where")) }
+    }
+}

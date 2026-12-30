@@ -2,12 +2,13 @@
 
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from ... import parts
+from ... import parts, passon
 from . import meals
 from ...events import publish
+from ...web import require_token
 
 router = APIRouter()
 
@@ -24,6 +25,8 @@ class MealIn(BaseModel):
     photo: Optional[str] = None
     # Every stored photo of the meal, in order.
     photos: Optional[list[str]] = None
+    # The client sends words that are no food to the chat itself, as "chat" in the answer has them.
+    chats: bool = False
 
 
 class MealPhotoIn(BaseModel):
@@ -64,7 +67,7 @@ def creatine_state(days: int = 30):
 
 
 @router.post("/v1/meals")
-def meals_log(body: MealIn):
+def meals_log(body: MealIn, caller: dict = Depends(require_token)):
     source = (body.source or "desktop")[:20]
     try:
         if body.items:
@@ -72,6 +75,10 @@ def meals_log(body: MealIn):
                                            client_id=body.client_id, what=body.what, photo=body.photo, photos=body.photos)
         else:
             meal = meals.log(body.text, source=source, ago_min=body.minutes_ago, client_id=body.client_id)
+    except meals.NotFood as words:
+        state = meals.card_state()
+        return {"meal": None, "chat": passon.take(meals.for_chat(words, source, body.client_id, body.chats), caller),
+                "today_kcal": state["today_kcal"], "today": state["today"], "now": state["now"]}
     except meals.MealError as error:
         raise HTTPException(status_code=400, detail=str(error))
     publish({"kind": "panel", "modules": [meals.ID, "today"]})

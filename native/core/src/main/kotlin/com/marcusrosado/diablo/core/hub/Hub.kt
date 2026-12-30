@@ -112,7 +112,7 @@ class Hub(
 
     suspend fun act(act: JsonObject, section: String, timeoutMs: Long = 10_000): ActResult {
         val out = call("POST", "/v1/act", JsonObject(act + jsonOf("section" to section)), timeoutMs = timeoutMs)
-        return ActResult(out.text("message"), out.obj("panel")?.objects("objects"))
+        return ActResult(out.text("message"), out.obj("panel")?.objects("objects"), out.obj("chat")?.let(ChatLine::from))
     }
 
     suspend fun get(path: String, timeoutMs: Long = 10_000): JsonObject = call("GET", path, timeoutMs = timeoutMs)

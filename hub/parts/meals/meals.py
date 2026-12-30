@@ -8,6 +8,11 @@ summary, and how long ago he ate when he said so. Every number is an estimate, a
 says so (estimated true). When the estimate fails the meal is kept anyway, with no calories, so a
 log is never lost.
 
+The same reading says whether the text names food, drink or a supplement at all (says). Text that names
+none is never an entry (NotFood): typed into a meal input it goes on to the chat (hub/passon.py), and meal_log
+answers that nothing was logged. Calories never decide it, since water, black coffee and creatine have none. When
+the model cannot tell, the text is kept in his words with no calories, like one whose estimate failed.
+
 A meal can also come from photos (docs/meals.md): the app stores each with POST /v1/files, POST
 /v1/meals/photo has Claude name each food on them with its weight, judged from the plate, cutlery and
 hands around it, and nothing is logged until he confirms or corrects that list in the app. Several
@@ -44,7 +49,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from ... import clock, images, loops, owner, parts, seeing, settings, think
+from ... import clock, images, loops, owner, parts, passon, personas, seeing, settings, think
 from . import creatine, deficit, goals, store
 from .entries import KEYS, KINDS, MAX_WHAT, MEAL, NUTRIENTS, clean, day_sums, imported, kind_of, places, shape, short, sum_amounts
 from .mealdays import day_rows, recent_days
@@ -59,6 +64,15 @@ class PhotosOff(MealError):
 
 class TooMany(MealError):
     """More photos, or more bytes of them, than one meal may have."""
+
+
+class NotFood(MealError):
+    """Words that name no food, drink or supplement, as he typed them. Nothing was logged."""
+
+    def __init__(self, text):
+        super().__init__(S["not_food"].format(name=clean(text)))
+        self.text = text
+
 
 ID = "meals"
 TITLE = "Meals"
@@ -99,6 +113,7 @@ TWIN_STOP = {"and", "with", "the", "for", "from", "med", "til", "some", "food", 
              "lunch", "dinner"}
 SPOKEN = ("protein_g", "carbs_g", "fat_g", "fibre_g", "sugar_g", "salt_g")
 CONFIDENCE = ("high", "medium", "low")
+FOOD, TALK, UNSURE = SAYS = ("food", "talk", "unsure")
 
 S = {
     "since": "Since last meal",
@@ -110,7 +125,13 @@ S = {
     "remove": "Remove",
     "add": "Log a meal",
     "none": "nothing logged",
+    "not_food": '"{name}" does not look like food.',
+    "no_food_entry": "This entry does not name any food.",
 }
+
+NOT_LOGGED = "Nothing was logged: those words name no food, drink or supplement."
+WHERE = "Meal log field"
+WHERE_WHY = "No food in it, so nothing was logged and it came to you as a message"
 
 AMOUNTS = (
     "kcal and nutrients from typical food composition data for that weight: protein_g, carbs_g "
@@ -134,8 +155,19 @@ KIND_RULE = (
     "food. A supplement on its own is a snack."
 )
 
+SAYS_RULE = (
+    "says is what the note is, and you decide it first, by whether food, drink or a supplement is named and never by "
+    "calories. food: it names or describes something they had, are having or are about to have. Water, black coffee, "
+    "tea, diet soda and creatine are food here and stay in items with their weight and 0 kcal, and so does food in a "
+    "note that also holds other talk: list the food and leave the talk out. talk: it is a message to somebody "
+    "and reports nothing eaten, drunk or taken, such as a greeting, a wish to chat, a question, also one about food or "
+    "about what to eat, or that they are hungry or have not eaten. Then items is empty, kcal 0 and what empty. unsure: you cannot tell, "
+    "such as a word that may be a dish you do not know or a misheard one. Never call a note talk when it may be food."
+)
+
 ESTIMATE_SYSTEM = (
-    "You read a short note about a meal someone ate, typed or dictated, so words may be misheard. "
+    "You read a short note typed or dictated into a food log, mostly about a meal someone ate, so words may be misheard. "
+    f"{SAYS_RULE} "
     "Estimate what it holds. items lists each food with its weight in grams as eaten, for a typical adult "
     f"portion when no amount is given, and its {AMOUNTS}. kcal is the total, your best single number, "
     "and the items' kcal add up to it. minutes_ago is how long ago it was eaten when the note says so "
@@ -154,7 +186,8 @@ SORT_SYSTEM = (
 ITEMS_SYSTEM = (
     "You get foods someone ate, one per line, most with a weight in grams. Give one item per line, in the "
     "same order: its name as given, its weight in grams (as given, or a typical adult portion when the line "
-    f"has none), and its {AMOUNTS}. {CREATINE_RULE}"
+    f"has none), and its {AMOUNTS}. {CREATINE_RULE} food is false only for a line that names no food, drink or "
+    "supplement at all, such as a message to somebody; water, black coffee and creatine are food, and so is a dish you do not know."
 )
 
 PHOTO_SYSTEM = (
@@ -193,6 +226,7 @@ ITEM_SCHEMA = {
 ESTIMATE_SCHEMA = {
     "type": "object",
     "properties": {
+        "says": {"type": "string", "enum": list(SAYS)},
         "kcal": {"type": "integer"},
         "items": {"type": "array", "items": ITEM_SCHEMA},
         "minutes_ago": {"type": "integer"},
@@ -200,7 +234,7 @@ ESTIMATE_SCHEMA = {
         "kind": {"type": "string", "enum": list(KINDS)},
         "creatine_ml": {"type": "number"},
     },
-    "required": ["kcal", "items", "minutes_ago", "what", "kind"],
+    "required": ["says", "kcal", "items", "minutes_ago", "what", "kind"],
 }
 
 SORT_SCHEMA = {
@@ -215,7 +249,8 @@ SORT_SCHEMA = {
 
 ITEMS_SCHEMA = {
     "type": "object",
-    "properties": {"items": {"type": "array", "items": ITEM_SCHEMA}},
+    "properties": {"items": {"type": "array", "items": dict(
+        ITEM_SCHEMA, properties={**ITEM_SCHEMA["properties"], "food": {"type": "boolean"}}, required=[*ITEM_SCHEMA["required"], "food"])}},
     "required": ["items"],
 }
 
@@ -233,7 +268,7 @@ TOOLS = owner.fill_all([
             "6.5 ml\"; the hub turns the ml into estimated grams and adds every dose of the day. When he does not say how "
             "many ml, ask him before you log it. Logging creatine ticks the day's creatine for you and the other voice. "
             "When he sends a photo of what he ate, put what you see in text with amounts in grams (\"about 150 g "
-            "rice and 120 g grilled chicken\"). Say what you logged and the calories in one short line, never a "
+            "rice and 120 g grilled chicken\"). Text that names no food, drink or supplement logs nothing and the answer says so. Say what you logged and the calories in one short line, never a "
             "lecture about food."
         ),
         "inputSchema": {
@@ -399,7 +434,8 @@ def scale(food, grams):
 
 
 def estimate(text):
-    """The model's reading of a meal note, or None when it failed, timed out or made no sense."""
+    """The model's reading of a meal note, or None when it failed, timed out, made no sense or could not tell what
+    was eaten. Raises NotFood for a note that names no food, drink or supplement."""
 
     try:
         out = think.ask(ESTIMATE_SYSTEM, text, ESTIMATE_SCHEMA, MODEL, EFFORT, timeout=ESTIMATE_TIMEOUT)
@@ -411,9 +447,14 @@ def estimate(text):
     kcal = _int(out.get("kcal"), 0, MAX_KCAL)
     if kcal is None:
         return None
+    foods = items_of(out.get("items"))
+    if not foods and not kcal:
+        if out.get("says") == TALK:
+            raise NotFood(text)
+        return None
     return {
         "kcal": kcal,
-        "items": items_of(out.get("items")),
+        "items": foods,
         "minutes_ago": _int(out.get("minutes_ago"), 0, MAX_AGO_MIN) or 0,
         "what": short(out.get("what")),
         "kind": out.get("kind") if out.get("kind") in KINDS else None,
@@ -422,7 +463,8 @@ def estimate(text):
 
 
 def estimate_items(foods):
-    """Each (name, grams) as an item with its numbers, in order; None for any the model left out."""
+    """Each (name, grams) as an item with its numbers, in order; None for any the model left out, and False for one
+    that is no food, drink or supplement."""
 
     if not foods:
         return []
@@ -436,6 +478,9 @@ def estimate_items(foods):
     got = got if isinstance(got, list) else []
     result = []
     for index, (name, grams) in enumerate(foods):
+        if index < len(got) and isinstance(got[index], dict) and got[index].get("food") is False and not got[index].get("kcal"):
+            result.append(False)
+            continue
         found = item(dict(got[index], name=name)) if index < len(got) and isinstance(got[index], dict) else None
         if found and grams and found.get("grams") and found["grams"] != grams:
             found = scale(found, grams)
@@ -449,7 +494,8 @@ def settle(raw_items):
     """The foods he confirmed, each with its numbers. One that still carries the name of the item it came
     from (base) keeps that item's numbers, per gram at its new weight or as they are without one; a new or
     renamed one is estimated again, all of them in one call. One the estimate missed is kept with unknown calories. One off a
-    package (product) is never estimated while it keeps its name: what its label does not say stays unknown."""
+    package (product) is never estimated while it keeps its name: what its label does not say stays unknown.
+    Raises when a line is no food: NotFood when nothing on the list is."""
     ready, ask = [], []
     for raw in (raw_items or [])[:MAX_ITEMS]:
         if not isinstance(raw, dict):
@@ -466,11 +512,16 @@ def settle(raw_items):
         elif base and _key(base["name"]) == _key(name) and not grams and base.get("kcal") is not None:
             ready.append(dict(base, name=name))
         else:
-            ask.append((len(ready), name, grams))
+            ask.append((len(ready), name, grams, str(raw["name"]).strip()))
             ready.append(None)
     if ask:
-        found = estimate_items([(name, grams) for _, name, grams in ask])
-        for (index, name, grams), got in zip(ask, found):
+        found = estimate_items([(name, grams) for _, name, grams, _ in ask])
+        other = [typed for (_, _, _, typed), got in zip(ask, found) if got is False]
+        if len(other) == len(ready):
+            raise NotFood(", ".join(other))
+        if other:
+            raise MealError(S["not_food"].format(name=short(other[0])))
+        for (index, name, grams, _), got in zip(ask, found):
             ready[index] = got or {"name": name, "kcal": None, **({"grams": grams} if grams else {})}
     return [x for x in ready if x], bool(ask)
 
@@ -505,7 +556,7 @@ def _client(client_id):
 
 def log(text, source="diablo", now=None, ago_min=None, client_id=None, kind=None):
     now = time.time() if now is None else now
-    text = clean(text)
+    typed, text = str(text or "").strip(), clean(text)
     if not text:
         raise MealError("nothing to log: say what he ate")
     kind = wanted_kind(kind)
@@ -513,8 +564,13 @@ def log(text, source="diablo", now=None, ago_min=None, client_id=None, kind=None
     seen = already(client_id, now)
     if seen:
         return seen
+    if passon.taken(client_id):
+        raise NotFood(typed)
     ago_min = _ago(ago_min)
-    guess = estimate(text)
+    try:
+        guess = estimate(text)
+    except NotFood:
+        raise NotFood(typed)
     ago = ago_min
     if ago is None:
         ago = guess["minutes_ago"] if guess else 0
@@ -634,7 +690,10 @@ def edit(meal_id, raw_items, what=None, now=None):
 def reestimate(meal_id):
     """Reads a meal's text again, for a meal from before nutrients or one whose estimate failed."""
     row = _row(meal_id)
-    guess = estimate(row["text"])
+    try:
+        guess = estimate(row["text"])
+    except NotFood:
+        raise MealError(S["no_food_entry"])
     if guess is None:
         raise MealError("the estimate failed, try again in a moment")
     row = _row(meal_id)
@@ -1102,9 +1161,17 @@ def call(name, arguments):
         if name == "meal_remove":
             meal = remove(arguments.get("id"))
             return f"Removed {meal['what']} from {time.strftime('%a %H:%M', time.localtime(meal['ts']))}."
+    except NotFood:
+        return NOT_LOGGED
     except MealError as error:
         return f"not done: {error}"
     raise LookupError(name)
+
+
+def for_chat(words, source, client_id=None, sends=False):
+    """What he typed into a meal input that is no food, as a line for Milim, who takes his everyday."""
+    return passon.ForChat(words.text, persona=personas.MILIM, section=ID, where=[TITLE, WHERE, WHERE_WHY], source=source,
+                          client_id=_client(client_id), sends=sends)
 
 
 def act(action, args):
@@ -1140,6 +1207,10 @@ def act(action, args):
             return "Saved."
         if action == "status":
             return status_text()
+    except NotFood as words:
+        if action != "log":
+            raise ActFailed(str(words))
+        raise for_chat(words, source, args.get("client_id"), args.get("chats") is True)
     except MealError as error:
         raise ActFailed(str(error))
     raise ValueError(f"meals has no action {action}")

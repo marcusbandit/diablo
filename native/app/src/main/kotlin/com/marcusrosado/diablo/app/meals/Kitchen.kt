@@ -1,6 +1,7 @@
 package com.marcusrosado.diablo.app.meals
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -41,6 +42,8 @@ class Kitchen(private val engine: Engine, private val rooms: Rooms, private val 
     var words by mutableStateOf("")
     val tray = mutableStateListOf<Snap>()
     var shrinking by mutableStateOf(0)
+        private set
+    var chats by mutableIntStateOf(0)
         private set
     private var job: Job? = null
     private var sent: Pair<String, String>? = null
@@ -96,7 +99,13 @@ class Kitchen(private val engine: Engine, private val rooms: Rooms, private val 
             val out = engine.act(act, "meals", LOG_MS)
             work = null
             fault = (out as? Said.No)?.let { it.why.ifEmpty { S.offline } }
-            if (out is Said.Ok) rooms.again("meals")
+            if (out is Said.Ok) {
+                out.value.chat?.let {
+                    engine.send(it.text, where = it.where, agent = it.agent)
+                    chats++
+                }
+                rooms.again("meals")
+            }
             then(out is Said.Ok)
         }
     }

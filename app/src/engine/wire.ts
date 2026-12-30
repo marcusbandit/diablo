@@ -1,3 +1,5 @@
+import type { Persona } from "../persona";
+
 // What the hub sends, as docs/api.md describes it. Only the fields the app reads are typed;
 // everything else rides along untouched.
 import type { Voice } from "../cues";
@@ -369,3 +371,17 @@ export type HubEvent =
   | { kind: "claude_auth"; needed: boolean }
   | { kind: "restarting"; reason: string; at: number; back_s?: number }
   | { kind: string; [field: string]: unknown };
+
+/** Words typed into a field that is not the chat, such as the meal log, that are for an assistant: this app sends them. */
+export interface ChatLine {
+  text: string;
+  section: string;
+  agent: Persona | null;
+  where: string[];
+}
+
+export interface Acted {
+  message: string;
+  panel: Block[] | null;
+  chat: ChatLine | null;
+}

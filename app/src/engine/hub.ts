@@ -1,4 +1,4 @@
-import type { WebTouch, WebView, AppRelease, ApprovalRule, CameraStatus, ClaudeAuth, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, LiveTurn, LoadSnapshot, MemoryExport, MemoryFact, MemoryPage, Message, Need, Paired, Question, Reason, Reminder, Resolved, Section, StandbyStatus, Talk, TalkEntry, Task, Trip, WhoAmI } from "./wire";
+import type { Acted, ChatLine, WebTouch, WebView, AppRelease, ApprovalRule, CameraStatus, ClaudeAuth, Attached, Block, BusyTurn, ChatReply, Fact, FactDetail, Health, HubEvent, LiveTurn, LoadSnapshot, MemoryExport, MemoryFact, MemoryPage, Message, Need, Paired, Question, Reason, Reminder, Resolved, Section, StandbyStatus, Talk, TalkEntry, Task, Trip, WhoAmI } from "./wire";
 import type { Persona } from "../persona";
 import type { Spoken } from "../practiceVoice.types";
 
@@ -42,6 +42,18 @@ const RELEASE = 30_000;
 const CLAUDE_LOGIN = 45_000;
 /** The hub waits up to 60 s for the token, then checks it with a real claude run of up to 90 s. */
 const CLAUDE_CODE = 200_000;
+
+/** The line in an answer that this app is to send, or null: a hub that sent it itself says so. */
+export function readChatLine(v: unknown): ChatLine | null {
+  const o = (v ?? {}) as Record<string, unknown>;
+  if (typeof o.text !== "string" || !o.text.trim() || o.sent === true) return null;
+  return {
+    text: o.text,
+    section: typeof o.section === "string" && o.section ? o.section : "diablo",
+    agent: o.agent === "milim" || o.agent === "diablo" ? o.agent : null,
+    where: Array.isArray(o.where) ? o.where.filter((x): x is string => typeof x === "string") : [],
+  };
+}
 
 /**
  * The hub's HTTP API at one base URL: the Pi, the standby, or `""` for the same origin in the
@@ -442,10 +454,10 @@ export class Hub {
     return (await this.call<{ objects?: Block[] }>("GET", `/v1/sections/${enc(section)}/panel`)).objects ?? [];
   }
 
-  /** Runs a tap from a panel or a reply. */
-  async act(act: Record<string, unknown>, section: string, timeoutMs?: number): Promise<{ message: string; panel: Block[] | null }> {
-    const out = await this.call<{ message?: string; panel?: { objects?: Block[] } }>("POST", "/v1/act", { ...act, section }, { timeoutMs });
-    return { message: out.message ?? "", panel: out.panel?.objects ?? null };
+  /** Runs a tap from a panel or a reply. `chat` is a line it turned out to be, for this app to send. */
+  async act(act: Record<string, unknown>, section: string, timeoutMs?: number): Promise<Acted> {
+    const out = await this.call<{ message?: string; panel?: { objects?: Block[] }; chat?: unknown }>("POST", "/v1/act", { ...act, section }, { timeoutMs });
+    return { message: out.message ?? "", panel: out.panel?.objects ?? null, chat: readChatLine(out.chat) };
   }
 
   /**

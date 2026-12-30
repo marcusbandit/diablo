@@ -179,9 +179,9 @@ fun itemsOf(edits: List<Edit>): List<JsonObject> = edits.filter { it.name.isNotB
 
 object MealActs {
     private fun act(action: String, vararg args: Pair<String, Any?>) = jsonOf("module" to "meals", "action" to action, "args" to jsonOf(*args))
-    fun say(text: String, clientId: String) = act("log", "text" to text.trim(), "client_id" to clientId)
+    fun say(text: String, clientId: String) = act("log", "text" to text.trim(), "client_id" to clientId, "chats" to true)
     fun items(edits: List<Edit>, what: String, photos: List<String>, clientId: String) =
-        act("log", "items" to itemsOf(edits), "what" to what.trim(), "client_id" to clientId, "photo" to photos.firstOrNull(), "photos" to photos.takeIf { it.isNotEmpty() })
+        act("log", "items" to itemsOf(edits), "what" to what.trim(), "client_id" to clientId, "chats" to true, "photo" to photos.firstOrNull(), "photos" to photos.takeIf { it.isNotEmpty() })
     fun edit(id: Long, edits: List<Edit>, what: String) = act("edit", "id" to id, "items" to itemsOf(edits), "what" to what.trim())
     fun remove(id: Long) = act("remove", "id" to id)
     fun keep(id: Long) = act("keep", "id" to id)

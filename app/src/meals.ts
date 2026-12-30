@@ -174,11 +174,11 @@ export function itemsArg(lines: Line[]): Record<string, unknown>[] {
 
 export const canSave = (lines: Line[]) => usable(lines).length > 0;
 
-export const logTextAct = (text: string, clientId: string) => ({ module: "meals", action: "log", args: { text: text.trim(), client_id: clientId } });
+export const logTextAct = (text: string, clientId: string) => ({ module: "meals", action: "log", args: { text: text.trim(), client_id: clientId, chats: true } });
 export const logItemsAct = (lines: Line[], what: string, photos: string[], clientId: string) => ({
   module: "meals",
   action: "log",
-  args: { items: itemsArg(lines), what: what.trim(), client_id: clientId, ...(photos.length ? { photo: photos[0], photos } : null) },
+  args: { items: itemsArg(lines), what: what.trim(), client_id: clientId, chats: true, ...(photos.length ? { photo: photos[0], photos } : null) },
 });
 export const editAct = (id: number, lines: Line[], what: string) => ({ module: "meals", action: "edit", args: { id, items: itemsArg(lines), what: what.trim() } });
 export const removeAct = (id: number) => ({ module: "meals", action: "remove", args: { id } });

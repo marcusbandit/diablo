@@ -1,4 +1,7 @@
 {
+  "0.88.0": [
+    "Typing something other than food in Meals starts a chat"
+  ],
   "0.87.0": [
     "Take a photo right in Meals",
     "Log one meal from several photos at once",

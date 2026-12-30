@@ -272,6 +272,10 @@ def settle(result, now=None):
         meal = result.get("meal") or {}
         kcal = meal.get("kcal")
         return f"logged {meal.get('what') or 'a meal'}" + (f", {kcal} kcal" if kcal is not None else "")
+    if outcome == "chat":
+        DRAFT.unlink(missing_ok=True)
+        DRAFT_ID.unlink(missing_ok=True)
+        return "no food in it, passed on as a chat"
     if result.get("draft"):
         return "not yet, text kept"
     return {"later": "not yet"}.get(outcome, outcome or "closed")
@@ -436,7 +440,7 @@ def main():
     p.add_argument("--client-id", default="")
     p.add_argument("--arm-delay", type=float, default=1.0)
     p.add_argument("--close-after", type=float, default=0)
-    p.add_argument("--preview", choices=("working", "down", "logged"), default="")
+    p.add_argument("--preview", choices=("working", "down", "logged", "chat"), default="")
     p.add_argument("--logged", default="")
     p.set_defaults(fn=cmd_card)
     args = ap.parse_args()

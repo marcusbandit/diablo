@@ -170,22 +170,31 @@ def manners():
     return parts.ask("speaking up") or MANNERS
 
 
-def moment(now=None):
-    """free, busy or away: whether he can be spoken to at his desk right now."""
-    from . import brains, character, lockguard, needs, selfrestart, streamer
+def shut():
+    """Why nothing may be said to him at his desk, whatever it is, or "" when he can be spoken to there."""
+    from . import character, lockguard, selfrestart, streamer
 
-    now = time.time() if now is None else now
     if character.guests():
-        return "away", "guests are over"
+        return "guests are over"
     if streamer.on():
-        return "away", "streamer mode is on"
+        return "streamer mode is on"
     ears = selfrestart.ears_view()
     state = ears["state"]
     if ears["age"] is None or ears["age"] > EARS_FRESH_S or not state or state in EARS_AWAY:
-        return "away", f"the ears are {state or 'not reporting'}"
+        return f"the ears are {state or 'not reporting'}"
     screen = lockguard.screen()
-    if screen != "unlocked":
-        return "away", f"the screen is {screen or 'unknown'}"
+    return "" if screen == "unlocked" else f"the screen is {screen or 'unknown'}"
+
+
+def moment(now=None):
+    """free, busy or away: whether he can be spoken to at his desk right now."""
+    from . import brains, needs, selfrestart
+
+    now = time.time() if now is None else now
+    why = shut()
+    if why:
+        return "away", why
+    state = selfrestart.ears_view()["state"]
     if state not in EARS_FREE:
         return "busy", f"the ears are {state}"
     if brains.any_busy():
