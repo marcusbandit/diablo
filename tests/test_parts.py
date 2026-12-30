@@ -49,6 +49,7 @@ SPEAKS = {
     "transcripts": {"projects": "the folder Claude Code keeps its transcripts in"},
     "sandbox": {"projects": "the folder Claude Code keeps its transcripts in"},
     "sttbackends": {"health": "whether a speech backend is asked if it is up"},
+    "athome": {"network": "the field of the phone's report that holds the connection it is on"},
     "approval": {"phone": DEVICE}, "db": {"phone": DEVICE}, "doors": {"phone": DEVICE}, "memory": {"phone": DEVICE},
     "origin": {"phone": DEVICE}, "server": {"phone": DEVICE}, "sumup": {"phone": DEVICE}, "voicetimes": {"phone": DEVICE},
 }
