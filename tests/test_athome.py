@@ -295,10 +295,12 @@ class ToolCase(Set):
             self.assertEqual((said[:7], argv), ("not set", None))
 
     def test_a_held_single_one_has_words_in_the_panel(self):
-        row = {"id": 1, "text": "tea", "repeats": "once", "next": None, "next_words": None, "home_only": True}
+        row = {"id": 1, "text": "tea", "repeats": "once", "next": None, "next_words": None, "home_only": True, "last_delivery": {"status": "pending"}}
         with mock.patch.object(reminders, "upcoming", return_value=[row]):
             self.assertEqual(reminders.summary()["value"], reminders.HELD)
             self.assertEqual(reminders.panel({})[0]["items"][0]["detail"], reminders.HELD)
+        for other in ({**row, "home_only": False}, {**row, "last_delivery": None}, {**row, "last_delivery": {"status": "sent"}}):
+            self.assertEqual(reminders._detail(other), "")
 
     def test_a_hub_without_a_home_says_so(self):
         with mock.patch.dict("os.environ", {athome.KEY: ""}):

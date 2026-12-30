@@ -231,6 +231,18 @@ class TestHubDown(Base):
                 scheduler.tick(self.store, Fallback(self.house, bot), local(14, 14))
                 self.assertEqual(len(bot.sent), told)
 
+    def test_one_the_hub_held_by_its_words_alone_waits_like_the_others(self):
+        self.add("daily", home_only=False)
+        held = mock.Mock(side_effect=Held("his phone is not at home", 120, True))
+        with mock.patch.object(self.house, "send", held):
+            scheduler.tick(self.store, self.house, local(14, 14))
+        self.house.down, bot = True, House()
+        scheduler.tick(self.store, Fallback(self.house, bot), local(14, 14, 5))
+        self.assertEqual((bot.asked, self.states()), (0, ["pending"]))
+        self.store.set_home_only(1, False, now=local(14, 14, 6))
+        scheduler.tick(self.store, Fallback(self.house, bot), local(14, 14, 7))
+        self.assertEqual(len(bot.sent), 1)
+
     def test_an_ordinary_one_still_falls_back(self):
         self.add(home_only=False)
         self.house.down = True

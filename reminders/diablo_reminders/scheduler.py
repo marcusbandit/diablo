@@ -103,8 +103,10 @@ def about(row, now):
 
 
 def for_home(row):
-    """Whether it waits until he is home, because he said so or because he can do it nowhere else."""
-    return (row.get("kind") or "remind") == "remind" and (bool(row["home_only"]) or purpose.at_home(purpose.read(row), conditions.read(row)))
+    """Whether it waits until he is home, because he said so, because he can do it nowhere else, or because the hub held it for that."""
+    held_to = conditions.read(row)
+    held = row["held"] == store_mod.ELSEWHERE and not held_to.get("anywhere")
+    return (row.get("kind") or "remind") == "remind" and (bool(row["home_only"]) or held or purpose.at_home(purpose.read(row), held_to))
 
 
 def can_wait(row, now):
@@ -157,7 +159,7 @@ def deliver_ready(store, sender, now):
             late = voice.is_late(row["due_at"], now)
             message_id = sender.send(message, meta)
         except Held as held:
-            store.mark_held(row["id"], held, now.timestamp() + held.retry_after, now, thinking=not home_only)
+            store.mark_held(row["id"], held, now.timestamp() + held.retry_after, now, thinking=not home_only, elsewhere=held.elsewhere)
             if str(held) != row["last_error"]:
                 log.info("reminder %s held: %s", row["reminder_id"], held)
             continue

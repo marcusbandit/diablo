@@ -14,7 +14,7 @@ import logging
 import re
 
 from ... import athome, models, origin as origins, think
-from . import conditions, day, ledger
+from . import conditions, day, ledger, place
 
 logger = logging.getLogger(__name__)
 
@@ -162,8 +162,9 @@ def known(row):
 
 def outlived(each, now):
     """Whether one that repeats waited until all the room it had was gone."""
-    room = each["purpose"].get("room_min") or 0
-    return bool(each["since"] and room and each["repeats"] != "once" and now > each["slot"] + room * 60)
+    room = (each["purpose"].get("room_min") or 0) * 60
+    room = max(room, place.BED_S) if place.bedtime(each["text"]) else room
+    return bool(each["since"] and room and each["repeats"] != "once" and now > each["slot"] + room)
 
 
 def movable(each):
@@ -182,8 +183,10 @@ def soonest(each, found):
 
 def latest(each):
     """The last moment it may come whatever else holds: its clock limit, and the day of one that repeats unless he set how late it
-    may be. None for none."""
+    may be. A bedtime that waited until he was home holds for place.BED_S instead. None for none."""
     ends = [day.on_its_day(each["purpose"]["not_after"], each["slot"])] if each["purpose"].get("not_after") else []
+    if each["since"] and place.bedtime(each["text"]):
+        return min([*ends, each["slot"] + place.BED_S])
     ends += [day.last_minute(each["slot"])] if each["repeats"] != "once" and each["late"] == conditions.AUTO else []
     return min(ends, default=None)
 

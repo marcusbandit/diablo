@@ -241,6 +241,22 @@ class TestWhenItComesDue:
         out(town)
         assert due(town) == ["sent"]
 
+    def test_a_snooze_of_that_one_comes_wherever_he_is_too(self, town):
+        from hub import questions
+        number = add(town, PLANTS, 13, purpose=purpose("home"))
+        town.run(["home", str(number), "off"])
+        go(town, 13)
+        out(town)
+        due(town)
+        [found] = ledger.load()["entries"].values()
+        duereminders.answer(dict(questions.get(found["question"]), answer={"choices": [1]}), town.now)
+        assert wait(town, 14) == ["sent", "sent"] and len(town.pings) == 2
+
+    @pytest.mark.parametrize("text, expected", [("Train leaves at 9:05", ("anywhere", True)), ("Catch train to Example Town", ("anywhere", True)),
+                                                ("Call Alex about the desk", ("anywhere", False)), ("Train your legs", ("home", False))])
+    def test_the_guess(self, text, expected):
+        assert place.guess(text) == expected
+
     def test_run_now_comes_wherever_he_is(self, town):
         number = add(town, PLANTS, 13, purpose=purpose("home"))
         out(town)
@@ -296,6 +312,14 @@ class TestComingHome:
         assert silent(town)
         home(town)
         assert (wait(town, 4), town.store.deliveries()[0]["last_error"]) == (["sent"], None) and row(town, bed)["next_local"] == "2026-11-12T01:00"
+
+    def test_a_bedtime_holds_for_six_hours_past_the_end_of_the_day(self, town):
+        out(town)
+        add(town, "Time for bed, lights out.", 1, recurrence="daily", purpose=purpose("home", room=60))
+        go(town, 1)
+        wait(town, 240, 20)
+        home(town)
+        assert wait(town, 6) == ["sent"]
 
     def test_a_night_that_went_by_ends_a_bedtime(self, town):
         out(town)
@@ -377,6 +401,29 @@ class TestEveryRoad:
         home(town)
         town.flush()
         assert sorted(town.texts()) == sorted([CALL, PLANTS]) and len(gatekeeper.held()) == 0
+
+    def test_a_line_for_several_leaves_out_the_one_he_cannot_do(self, town):
+        add(town, CALL, 13, 1, purpose=purpose("anywhere", room=0))
+        go(town, 13, 2)
+        home(town)
+        due(town)
+        ids = [each["client_id"] for each in ledger.load()["entries"].values()]
+        for client_id in ids:
+            duereminders.note(client_id, together=ids[0])
+        out(town)
+        with mock.patch.object(duereminders, "presence", return_value="desk"), mock.patch.object(duereminders, "show_card"):
+            town.desk_look()
+        assert town.said == [CALL]
+
+    def test_one_kept_here_ends_after_a_week(self, town):
+        out(town)
+        item = {"client_id": f"remind-task-{self.id}-{int(at(13).timestamp())}-{int(town.now)}", "text": PLANTS}
+        town.client.portal.call(wakeup.release, item)
+        for _ in range(8):
+            town.now += 24 * 3600
+            out(town)
+            town.client.portal.call(place.send_kept)
+        assert not place.waiting() and silent(town)
 
     def test_one_the_wake_routine_hands_over_is_kept_here(self, town):
         out(town)

@@ -128,11 +128,12 @@ class OutboxSender:
 
 
 class Held(Exception):
-    """Marcus cannot do it where he is, as far as the hub knows, or the hub is still judging it."""
+    """Marcus cannot do it where he is, as far as the hub knows, or the hub is still judging it.
+    elsewhere tells the two apart."""
 
-    def __init__(self, why, retry_after):
+    def __init__(self, why, retry_after, elsewhere=False):
         super().__init__(why)
-        self.retry_after = retry_after
+        self.retry_after, self.elsewhere = retry_after, elsewhere
 
 
 class Skipped(Exception):
@@ -252,7 +253,7 @@ class HubSender:
             raise
         self.failing.pop(client_id, None)
         if reply.get("held"):
-            raise Held(str(reply.get("why") or "he is not home"), max(HELD_MIN_S, float(reply.get("retry_s") or HELD_S)))
+            raise Held(str(reply.get("why") or "he is not home"), max(HELD_MIN_S, float(reply.get("retry_s") or HELD_S)), bool(reply.get("elsewhere")))
         if reply.get("skipped"):
             raise Skipped(str(reply["skipped"]))
         return reply.get("id")

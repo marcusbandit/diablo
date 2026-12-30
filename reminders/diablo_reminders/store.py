@@ -46,6 +46,7 @@ DONE = "he had done it already"
 NO_PURPOSE = "a task says itself what it is for"
 WHY_MOST = 300
 HIDDEN = "promise"
+HELD, ELSEWHERE = 1, 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS reminders (
@@ -674,14 +675,14 @@ class Store:
                 (str(error)[:500], next_attempt_at, delivery_id),
             )
 
-    def mark_held(self, delivery_id, why, next_attempt_at, now, thinking=False):
+    def mark_held(self, delivery_id, why, next_attempt_at, now, thinking=False, elsewhere=False):
         """He is not known to be home. Tried again later, or at once when it may come wherever he is by now. thinking: the
-        hub is still judging it, which has nothing to do with where he is."""
+        hub is still judging it, which has nothing to do with where he is. elsewhere: the hub said that he cannot do it where he is."""
         with self.transaction() as conn:
             conn.execute(
-                "UPDATE deliveries SET status = 'pending', held = 1, last_error = ?, next_attempt_at = CASE WHEN"
+                "UPDATE deliveries SET status = 'pending', held = MAX(held, ?), last_error = ?, next_attempt_at = CASE WHEN"
                 " (? OR (SELECT home_only FROM reminders WHERE id = reminder_id)) THEN ? ELSE ? END WHERE id = ? AND status = 'sending'",
-                (str(why)[:500], int(thinking), next_attempt_at, now.timestamp(), delivery_id),
+                (ELSEWHERE if elsewhere else HELD, str(why)[:500], int(thinking), next_attempt_at, now.timestamp(), delivery_id),
             )
 
     def mark_dropped(self, delivery_id, why=None):

@@ -269,7 +269,8 @@ def _when(row):
 
 
 def _detail(row):
-    if not row.get("next") and (row.get("last_delivery") or {}).get("status", "pending") in ("pending", "sending"):
+    at_home = row.get("home_only") or (row.get("purpose") or {}).get("place") in ("home", "desk")
+    if at_home and not row.get("next") and (row.get("last_delivery") or {}).get("status") in ("pending", "sending"):
         return HELD
     day, clock = _when(row)
     return f"{day} at {clock}" if day and clock else day or row.get("next") or ""

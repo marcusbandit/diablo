@@ -68,7 +68,7 @@ import re
 import threading
 import time
 
-from ... import deskbox, doors, gatekeeper, loops, needs, origin as origins, owner, parts, personas, settings, snooze, upcoming
+from ... import athome, deskbox, doors, gatekeeper, loops, needs, origin as origins, owner, parts, personas, settings, snooze, upcoming
 from . import conditions, judging, moments, place, promised, reminderfit, reminders
 from .ledger import PASSED, entry, load, local_time, parse_client, prune, update
 
@@ -133,7 +133,6 @@ CANCELLED_LOOK_S = 60
 PUSH_AGAIN_S = 30
 PUSH_AGAIN_MOST_S = 300
 NOT_HOME_S = 120
-BED_S = 6 * 3600
 
 
 def on(value):
@@ -318,7 +317,7 @@ def arrive(client_id, said, now=None, path=None, at_home=False, late=False, held
                **({"place": need.place, "critical": need.critical} if need.place else {}),
                **{name: judged[name] for name in ("purposed", "judged", "movable") if judged.get(name)},
                **({"promise": True} if row.get("source") == promised.PROMISE else {})}
-    if str(client_id) in place.waiting() and moments.is_about(moments.SLEEP_RE, text) and now - due < BED_S:
+    if str(client_id) in place.waiting() and place.bedtime(text) and now - due < place.BED_S:
         kept_as["moment"] = now
     kept_as["conditions"] = row.get("conditions") or held_to or conditions.of(kept_as)
     if late or passed(kept_as, now):
@@ -971,7 +970,8 @@ class Loop:
             if why:
                 note(found["client_id"], self.path, why=", ".join(why))
                 continue
-            group = [f for f in waiting if f.get("together") and f.get("together") == found.get("together")]
+            group = [f for f in waiting if f.get("together") and f.get("together") == found.get("together")
+                     and (f["client_id"] == found["client_id"] or not out_of_place(f, now, self.path, desk=True))]
             if self.speak_together(group, now, look) if len(group) > 1 else self.speak(found, now, look):
                 return found["client_id"]
             return None
@@ -1126,11 +1126,14 @@ def kept_apart(found, text):
 
 def his_minute(found):
     """The purpose a snoozed reminder takes along. He named the minute himself, so it is never moved, but where he can do it stays."""
-    before = own_row(found.get("reminder")).get("purpose") or {}
+    row = own_row(found.get("reminder"))
+    before = row.get("purpose") or {}
     where = {name: before[name] for name in ("place", "critical") if before.get("place") and name in before}
-    if not before.get("why"):
+    if (row.get("conditions") or conditions.of(found)).get("anywhere"):
+        where = {"place": athome.ANYWHERE, "critical": False}
+    elif not before.get("why"):
         return {}
-    return {"purpose": {"why": before["why"], "timing": "he asked for it again at this very minute", "room_min": 0, "by": "read", **where}}
+    return {"purpose": {"why": before.get("why") or "", "timing": "he asked for it again at this very minute", "room_min": 0, "by": "read", **where}}
 
 
 def set_again(text, minutes, **kept):

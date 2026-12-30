@@ -31,16 +31,18 @@ STATE = Path(os.environ.get("DIABLO_PLACE_STATE") or Path.home() / ".local" / "s
 ZONE = owner.zone()
 RETRY_S = 120
 SPACE_S = 15 * 60
-KEEP_S = 8 * 24 * 3600
+KEEP_S = 7 * 24 * 3600
+BED_S = 6 * 3600
 JUST_CAME = "another one that waited for him has just come"
 
 CRITICAL_RE = re.compile(
     r"\b(?:leave|leaving|depart\w*|set off|head (?:out|off|to)|appointments?|flight|(?:the|your|my) train|bus|ferry|taxi|check.?in|meeting|exam|interview|dentist|doctor|"
-    r"alarm|timer|oven|stove|painkillers?|medicine|medication|pills?|antibiotics?|deadline|afgang|aftale|tandlæge|læge|toget|bussen|ovnen|medicin)\b", re.IGNORECASE)
+    r"(?:catch|take) (?:a |the )?train|train (?:leaves|departs|goes|to|at|from)|alarm|timer|oven|stove|painkillers?|medicine|medication|pills?|antibiotics?|deadline|afgang|aftale|tandlæge|læge|toget|bussen|ovnen|medicin)\b", re.IGNORECASE)
+REACH_RE = re.compile(r"^\W*(?:please |remember to |time to )?(?:call|ring|phone|text|message|mail|e-?mail|write|reply|answer|ask|tell|ring til|skriv)\b", re.IGNORECASE)
 SHOP_RE = re.compile(r"\b(?:buy|shop(?:ping)?|groceries|grocery|supermarket|pharmacy|pick up|post office|køb|købe|handle ind|hent|apotek\w*)\b", re.IGNORECASE)
 HOME_RE = re.compile(
     r"\b(?:laundry|washing|dishes|dishwasher|vacuum|clean|tidy|trash|rubbish|bins?|plants?|cook|shower|bed|bedtime|lights? out|sleep|brush|creatine|"
-    r"protein|vitamins?|workout|train|stretch|push.?ups|practi[cs]e|study|desk|computer|vasketøj|opvask\w*|støvsug\w*|skrald\w*|planterne|seng|kreatin|træn\w*)\b",
+    r"protein|vitamins?|workout|train|stretch|push.?ups|practi[cs]e|study|computer|vasketøj|opvask\w*|støvsug\w*|skrald\w*|planterne|seng|kreatin|træn\w*)\b",
     re.IGNORECASE)
 
 _lock = threading.RLock()
@@ -51,11 +53,18 @@ def guess(text, due=None):
     text = str(text or "")
     if CRITICAL_RE.search(text) or moments.wakes(text):
         return athome.ANYWHERE, True
+    if REACH_RE.search(text):
+        return athome.ANYWHERE, False
     if SHOP_RE.search(text):
         return athome.SHOP, False
     if HOME_RE.search(text):
         return athome.HOME, False
     return "", bool(due and moments.stale_at(text, due, ZONE))
+
+
+def bedtime(text):
+    """Whether it is about going to bed, which holds for BED_S when he was not home at its time."""
+    return moments.is_about(moments.SLEEP_RE, moments.squeeze(text))
 
 
 def need_of(found, row=None):
@@ -121,14 +130,14 @@ def hold(client_id, need, text, now=None, item=None):
     asked = bool(where and (where.get("asked") or (kept or {}).get("asked")))
 
     def keep(state):
-        for each in [each for each, was in state["waiting"].items() if now - was["since"] > KEEP_S]:
+        for each in [each for each, was in state["waiting"].items() if each != client_id and now - was["since"] > KEEP_S]:
             del state["waiting"][each]
         before = state["waiting"].get(client_id) or {"since": now, "text": text}
         state["waiting"][client_id] = {**before, "asked": asked, **({"item": item} if item else {})}
 
     update(keep)
     gatekeeper.log("hold", "reminder", text, why, now)
-    return {"held": True, "why": why, "retry_s": retry}
+    return {"held": True, "why": why, "retry_s": retry, "elsewhere": True}
 
 
 def over(client_id, came=False, now=None):
@@ -173,8 +182,9 @@ async def send_kept(now=None):
         item = kept.get("item")
         if not item or now - float(kept.get("tried_at") or kept["since"]) < RETRY_S:
             continue
-        if await asyncio.to_thread(day_over, client_id, item, now):
-            gatekeeper.log(gatekeeper.DROP, "reminder", kept["text"], "its day was over", now)
+        late = now - kept["since"] > KEEP_S
+        if late or await asyncio.to_thread(day_over, client_id, item, now):
+            gatekeeper.log(gatekeeper.DROP, "reminder", kept["text"], "he was not home in time" if late else "its day was over", now)
             over(client_id)
             continue
 
