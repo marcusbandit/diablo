@@ -15,13 +15,14 @@ said, his phone gets it as a notification. It stands in the chat either way.
 """
 
 import asyncio
+import contextvars
 import logging
 import uuid
 
 import anyio.from_thread
 from fastapi import HTTPException
 
-from . import deskbox, gatekeeper, lineup, personas, sections, sumup
+from . import db, deskbox, gatekeeper, lineup, personas, sections, sumup
 
 logger = logging.getLogger(__name__)
 
@@ -31,9 +32,13 @@ DESK = "desktop"
 PHONE = "phone"
 SAY_CHARS = 600
 PING_CHARS = 400
-LINES = {"down": "Nothing was logged. Send that in the chat instead."}
+LINES = {"down": "Nothing was logged. Send that in the chat instead.",
+         "failed": "That did not get an answer. Send it again in the chat."}
 
 _answers = set()
+# Set while the turn of a line from the desk runs: the hub says its answer there, so the brain writes it for the ear.
+# No client can ask for this.
+at_desk = contextvars.ContextVar("passed_on_at_desk", default=False)
 
 
 class ForChat(Exception):
@@ -63,6 +68,12 @@ def take(line, caller):
     return {**told, "client_id": client_id}
 
 
+def taken(client_id):
+    """Whether the hub sent a line on under this id before: a retry after a lost answer is that line again, whatever
+    the model makes of it now."""
+    return bool(client_id) and (lineup.get(client_id) is not None or db.by_client_id(client_id, sections.MAIN_ID)[0] is not None)
+
+
 def answer_soon(out):
     """Says the answer to a line typed at the desk, without holding up the lines that wait behind it."""
     task = asyncio.get_running_loop().create_task(answer(out))
@@ -71,12 +82,19 @@ def answer_soon(out):
 
 
 async def answer(out):
-    """Says it at his desk, else to his phone. Which of them took it: "desk", "phone" or ""."""
-    text = sumup.tidy((out or {}).get("reply"))
+    """Says it at his desk, else to his phone. Which of them took it: "desk", "phone" or "". One he stopped says
+    nothing, and one that broke off only tells his phone."""
+    out = out or {}
+    if out.get("stopped"):
+        return ""
+    text = LINES["failed"] if out.get("failed") else sumup.tidy(out.get("reply"))
     if not text:
         return ""
     persona = personas.of(out.get("persona"))
     try:
+        if out.get("failed"):
+            await notify(text, persona)
+            return "phone"
         why = await asyncio.to_thread(cannot_say)
         if not why:
             line = text
@@ -87,11 +105,15 @@ async def answer(out):
                 return "desk"
             why = said.get("why")
         logger.info("the answer to a passed on line was not said at the desk: %s", why)
-        await gatekeeper.ping({"op": "notify", "title": personas.name(persona), "text": text[:PING_CHARS], "label": KIND}, KIND)
+        await notify(text, persona)
         return "phone"
     except Exception:
         logger.exception("the answer to a passed on line reached him only in the chat")
         return ""
+
+
+async def notify(text, persona):
+    await gatekeeper.ping({"op": "notify", "title": personas.name(persona), "text": text[:PING_CHARS], "label": KIND}, KIND)
 
 
 def cannot_say():

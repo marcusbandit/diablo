@@ -164,7 +164,7 @@ class ChatIn(BaseModel):
     window: str = ""
     # The phone reads the reply to this line aloud by itself, also when it was typed. The brain is told,
     # so it writes for the ear; nothing else changes, and the line is never taken for speech. Source
-    # phone, and desktop for a line the hub passed on itself (hub/passon.py).
+    # phone only, but for a line the hub itself passed on from the desk (hub/passon.py).
     aloud: bool = False
     # The question this line answers, when it was heard in the window the ears reopen after a
     # question asked aloud: {"question", "said" (the reply it was said in), "persona" (who asked),
@@ -189,7 +189,7 @@ async def line_origin(body, caller, source, attached, wait=True):
             kind=body.device_kind, spoken=spoken_turn(source, body.persona), context=body.context,
             images=len(body.images or []), where=body.where, attached=attached, desktop=body.desktop,
             transcript=body.transcript, phone_device=phone_reporter(caller),
-            machine=body.host, window=body.window, aloud=body.aloud and source in ("phone", "desktop"))
+            machine=body.host, window=body.window, aloud=body.aloud and (source == "phone" or passon.at_desk.get()))
     except Exception:
         logger.exception("could not record where the line came from")
         return None
@@ -1496,6 +1496,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         out["act"] = turn.act
     if turn.error:
         out["failed"] = True
+    if turn.error == "stopped":
+        out["stopped"] = True
     if first:
         out["spoken_first"] = first
         out["rest"] = rest
@@ -2587,7 +2589,15 @@ async def stop_in(section_id, persona=None):
 
 async def run_queued(line, caller, joins=None, written=None):
     """One line of the queue as a chat turn, or added to the one it joins (hub/lineup.py)."""
-    out = await run_chat(ChatIn(**line), caller, joins=joins, written=written)
+    passon.at_desk.set(bool(line.get("at_desk")))
+    try:
+        out = await run_chat(ChatIn(**line), caller, joins=joins, written=written)
+    except brains.Unjoined:
+        raise
+    except Exception:
+        if line.get("at_desk"):
+            passon.answer_soon({"failed": True, "persona": line.get("agent")})
+        raise
     if line.get("at_desk"):
         passon.answer_soon(out)
 

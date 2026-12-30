@@ -48,6 +48,17 @@ class TestWhatIsLogged(Case):
             self.assertEqual(raised.exception.text, text)
         self.assertEqual(self.logged(), [])
 
+    def test_his_words_go_on_whole(self):
+        long = "let's talk about the week,\nand then some more. " * 20
+        with self.assertRaises(meals.NotFood) as raised:
+            meals.log(long)
+        self.assertEqual(raised.exception.text, long.strip())
+        name = "let's have a long chat about how the whole week at the workshop went and what comes next"
+        self.thought.return_value = {"items": [{"name": name, "kcal": 0, "food": False}]}
+        with self.assertRaises(meals.NotFood) as raised:
+            meals.log_items([{"name": name}])
+        self.assertEqual(raised.exception.text, name)
+
     def test_food_with_no_calories_is_logged(self):
         for text, name in (("a glass of water", "Water"), ("black coffee", "Black coffee"), ("creatine 5 ml", "Creatine")):
             self.thought.return_value = read("food", 0, [(name, 0)], name)
@@ -128,6 +139,16 @@ class TestWhereTheWordsGo(Case):
         self.assertNotIn("at_desk", body)
         self.assertEqual(caller, {"master": True})
 
+    def test_a_retry_is_the_same_line_whatever_the_model_says_now(self):
+        self.act()
+        self.thought.return_value = None
+        self.assertEqual(self.logged(), [])
+        with mock.patch.object(lineup, "get", return_value={"client_id": "meal-1"}):
+            self.assertEqual(self.act().json()["chat"]["client_id"], "meal-1")
+        db.add_message("phone", "user", CHAT, {"section": "diablo", "client_id": "meal-1"})
+        self.assertEqual(self.act().json()["chat"]["client_id"], "meal-1")
+        self.assertEqual(self.logged(), [])
+
     def test_the_desktop_card_is_answered_aloud(self):
         out = self.client.post("/v1/meals", headers=HEADERS, json={"text": CHAT, "source": "desktop", "client_id": "card-1"}).json()
         self.assertIsNone(out["meal"])
@@ -152,6 +173,28 @@ class TestWhereTheWordsGo(Case):
             said.assert_not_called()
             asyncio.run(server.run_queued({"text": CHAT, "at_desk": True}, {"master": True}))
         said.assert_called_once_with({"reply": "Sure."})
+
+    def test_a_line_that_breaks_off_is_told_to_him(self):
+        said = self.patch(passon, "answer_soon")
+        with mock.patch.object(server, "run_chat", mock.AsyncMock(side_effect=RuntimeError("gone"))):
+            for line in ({"text": CHAT}, {"text": CHAT, "at_desk": True, "agent": "milim"}):
+                with self.assertRaises(RuntimeError):
+                    asyncio.run(server.run_queued(line, {"master": True}))
+        said.assert_called_once_with({"failed": True, "persona": "milim"})
+
+    def test_only_the_hub_has_a_desk_line_written_for_the_ear(self):
+        async def aloud(line):
+            came = {}
+
+            async def turn(body, caller, **_):
+                came.update(await server.line_origin(body, caller, "desktop", []) or {})
+                return {"reply": ""}
+
+            with mock.patch.object(server, "run_chat", turn), mock.patch.object(server, "read_lock", return_value=mock.Mock(screen="")):
+                await server.run_queued({"text": CHAT, "source": "desktop", "aloud": True, **line}, {"master": True})
+            return bool(came.get("aloud"))
+        self.assertTrue(asyncio.run(aloud({"at_desk": True})))
+        self.assertFalse(asyncio.run(aloud({})))
 
     def test_a_client_cannot_ask_for_the_desk(self):
         self.client.post("/v1/queue", headers=HEADERS, json={"text": "hello", "client_id": "a", "at_desk": True})
@@ -184,6 +227,15 @@ class TestTheAnswer(unittest.TestCase):
     def test_in_a_call_or_refused_by_the_gate_it_goes_to_his_phone(self):
         self.assertEqual(self.answer(probe={"call": "a call"})[0], "phone")
         self.assertEqual(self.answer(said={"ok": False, "why": "busy"})[0], "phone")
+
+    def test_one_he_stopped_says_nothing_and_one_that_failed_tells_his_phone(self):
+        went, speak, ping = self.answer(out={"reply": "That failed: stopped", "failed": True, "stopped": True})
+        self.assertEqual(went, "")
+        ping.assert_not_called()
+        went, speak, ping = self.answer(out={"reply": "That failed: no route", "failed": True, "persona": personas.MILIM})
+        self.assertEqual(went, "phone")
+        speak.assert_not_called()
+        self.assertEqual(ping.call_args.args[0]["text"], passon.LINES["failed"])
 
     def test_no_words_say_nothing(self):
         went, speak, ping = self.answer(out={"reply": "", "answered_by": 4})

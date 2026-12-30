@@ -70,7 +70,7 @@ class NotFood(MealError):
     """Words that name no food, drink or supplement, as he typed them. Nothing was logged."""
 
     def __init__(self, text):
-        super().__init__(S["not_food"].format(name=text))
+        super().__init__(S["not_food"].format(name=clean(text)))
         self.text = text
 
 
@@ -512,16 +512,16 @@ def settle(raw_items):
         elif base and _key(base["name"]) == _key(name) and not grams and base.get("kcal") is not None:
             ready.append(dict(base, name=name))
         else:
-            ask.append((len(ready), name, grams))
+            ask.append((len(ready), name, grams, str(raw["name"]).strip()))
             ready.append(None)
     if ask:
-        found = estimate_items([(name, grams) for _, name, grams in ask])
-        other = [name for (_, name, _), got in zip(ask, found) if got is False]
+        found = estimate_items([(name, grams) for _, name, grams, _ in ask])
+        other = [typed for (_, _, _, typed), got in zip(ask, found) if got is False]
         if len(other) == len(ready):
             raise NotFood(", ".join(other))
         if other:
-            raise MealError(S["not_food"].format(name=other[0]))
-        for (index, name, grams), got in zip(ask, found):
+            raise MealError(S["not_food"].format(name=short(other[0])))
+        for (index, name, grams, _), got in zip(ask, found):
             ready[index] = got or {"name": name, "kcal": None, **({"grams": grams} if grams else {})}
     return [x for x in ready if x], bool(ask)
 
@@ -556,7 +556,7 @@ def _client(client_id):
 
 def log(text, source="diablo", now=None, ago_min=None, client_id=None, kind=None):
     now = time.time() if now is None else now
-    text = clean(text)
+    typed, text = str(text or "").strip(), clean(text)
     if not text:
         raise MealError("nothing to log: say what he ate")
     kind = wanted_kind(kind)
@@ -564,8 +564,13 @@ def log(text, source="diablo", now=None, ago_min=None, client_id=None, kind=None
     seen = already(client_id, now)
     if seen:
         return seen
+    if passon.taken(client_id):
+        raise NotFood(typed)
     ago_min = _ago(ago_min)
-    guess = estimate(text)
+    try:
+        guess = estimate(text)
+    except NotFood:
+        raise NotFood(typed)
     ago = ago_min
     if ago is None:
         ago = guess["minutes_ago"] if guess else 0

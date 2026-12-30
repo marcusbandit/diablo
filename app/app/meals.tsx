@@ -366,6 +366,8 @@ export default function MealsRoom() {
   const [settled, setSettled] = useState<number[]>([]);
   const [error, setError] = useState("");
   const [text, setText] = useState("");
+  const typing = useRef("");
+  typing.current = text;
   const split = useSplit();
   const focused = useIsFocused();
   /** The chat a line without food opened here. Unfolded, Talk stands beside the page and has it. */
@@ -403,8 +405,12 @@ export default function MealsRoom() {
     else if (out.chat) {
       const { chat } = out;
       void engine.send(chat.text, chat.section, undefined, undefined, chat.where, undefined, chat.agent);
-      Keyboard.dismiss();
-      setTalk("open");
+      // A next meal he has begun to type keeps the field and the keyboard.
+      if (typing.current.trim()) setTalk("shut");
+      else {
+        Keyboard.dismiss();
+        setTalk("open");
+      }
       return true;
     }
     await load();
