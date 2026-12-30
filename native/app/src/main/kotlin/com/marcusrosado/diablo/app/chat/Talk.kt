@@ -3,7 +3,6 @@ package com.marcusrosado.diablo.app.chat
 import android.content.ClipData
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
@@ -12,7 +11,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,10 +22,8 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.toClipEntry
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.marcusrosado.diablo.app.LocalDiablo
 import com.marcusrosado.diablo.app.pick
@@ -160,14 +156,8 @@ private fun AskChip() {
     val asks = rememberAsks()
     if (asks.isEmpty()) return
     val sheet = LocalSheet.current
-    Row(
-        Modifier.clip(Shape.control).background(Tint.attention).clickable(role = Role.Button) {
-            sheet.open { close -> if (asks.size == 1) AskSheet(asks[0], null, close) else AsksSheet(close) }
-        }.padding(horizontal = 14.dp, vertical = 9.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Glyph.QUESTION, tint = Tint.attentionInk, size = 18.dp)
-        Say(if (asks.size == 1) asks[0].question else S.needs(asks.size), Type.sub.strong.ink(Tint.attentionInk), lines = 1)
+    Chip(if (asks.size == 1) asks[0].question else S.needs(asks.size), strong = true, glyph = Glyph.QUESTION, lines = 1) {
+        sheet.open { close -> if (asks.size == 1) AskSheet(asks[0], null, close) else AsksSheet(close) }
     }
 }
 
@@ -176,18 +166,12 @@ fun AsksSheet(close: () -> Unit) {
     val asks = rememberAsks()
     LaunchedEffect(asks.isEmpty()) { if (asks.isEmpty()) close() }
     Say(S.needs, Type.title)
-    asks.forEachIndexed { i, ask ->
-        if (i > 0) HorizontalDivider()
-        AskRow(ask)
-    }
+    for (ask in asks) AskCard(ask)
 }
 
 @Composable
 private fun Greeting() {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically)) {
-        Head(Doing.RESTING, "diablo", size = 104.dp)
-        Say(S.Chat.greeting, Type.head.copy(textAlign = TextAlign.Center))
-    }
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) { Alone(Doing.RESTING, S.Chat.greeting, Modifier.padding(24.dp)) }
 }
 
 @Composable

@@ -3,7 +3,6 @@ package com.marcusrosado.diablo.app.chat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
@@ -11,23 +10,18 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -36,7 +30,6 @@ import com.marcusrosado.diablo.app.pick
 import com.marcusrosado.diablo.app.ui.*
 import com.marcusrosado.diablo.core.chat.Row as Placed
 import com.marcusrosado.diablo.core.chat.Sender
-import com.marcusrosado.diablo.core.chat.Words
 import com.marcusrosado.diablo.core.chat.dayLabel
 import com.marcusrosado.diablo.core.chat.headTime
 import com.marcusrosado.diablo.core.chat.linkOf
@@ -48,15 +41,12 @@ import com.marcusrosado.diablo.core.engine.Shown
 import com.marcusrosado.diablo.core.engine.ShownState
 import com.marcusrosado.diablo.core.hub.Attached
 import com.marcusrosado.diablo.core.hub.NO_WORDS
-import com.marcusrosado.diablo.core.hub.ReplyLink
 import com.marcusrosado.diablo.core.hub.TurnNote
 import com.marcusrosado.diablo.core.hub.TurnStep
 import com.marcusrosado.diablo.core.jsonOf
 import com.marcusrosado.diablo.core.list
 import com.marcusrosado.diablo.core.objects
 import kotlinx.coroutines.launch
-
-fun inkOf(who: String?) = if (who == "milim") Tint.milim else Tint.diablo
 
 data class Doer(
     val section: String,
@@ -69,9 +59,10 @@ data class Doer(
 @Composable
 fun Divider(text: String, fresh: Boolean) {
     Row(Modifier.fillMaxWidth().padding(top = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.weight(1f).height(1.dp).background(if (fresh) Tint.attention.copy(alpha = 0.6f) else Tint.line))
+        val ink = if (fresh) Tint.attention.copy(alpha = 0.6f) else Tint.line
+        HorizontalDivider(Modifier.weight(1f), color = ink)
         Say(text, Type.small.strong.ink(if (fresh) Tint.attention else Tint.dim))
-        Box(Modifier.weight(1f).height(1.dp).background(if (fresh) Tint.attention.copy(alpha = 0.6f) else Tint.line))
+        HorizontalDivider(Modifier.weight(1f), color = ink)
     }
 }
 
@@ -134,26 +125,18 @@ private fun Mine(line: Shown, at: Placed, receipt: Boolean, now: Double, focused
     val failed = line.state == ShownState.FAILED
     val waits = line.state == ShownState.QUEUED || line.state == ShownState.SENDING
     val said = if (line.files.isNotEmpty() && line.text == NO_WORDS) "" else line.text
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val most = maxWidth * 0.84f
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(Modifier.widthIn(max = most), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (failed) Icon(Glyph.ALERT, tint = Tint.attention)
-                Column(
-                    Modifier.weight(1f, fill = false).graphicsLayer { alpha = if (waits) 0.6f else 1f }.clip(Shape.bubble)
-                        .background(if (failed) Tint.bg else if (focused) Tint.hisLine else Tint.mine)
-                        .let { if (failed) it.border(1.5.dp, Tint.attention, Shape.bubble) else it }.padding(horizontal = 16.dp, vertical = 11.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    linkOf(line.meta)?.let { Quote(it, Modifier.clickable { doer.onQuote(it.id) }) }
-                    for (f in line.files) if (f.picture) Picture(f, Modifier.widthIn(max = 280.dp), doer.onPicture) else Papers(f)
-                    if (said.isNotEmpty()) Text(said, style = Type.chat)
-                }
+    Yours { most ->
+        Row(Modifier.widthIn(max = most), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (failed) Icon(Glyph.ALERT, tint = Tint.attention)
+            Bubble(Modifier.weight(1f, fill = false).graphicsLayer { alpha = if (waits) 0.6f else 1f }, if (failed) Tint.bg else if (focused) Tint.hisLine else Tint.mine, Tint.attention.takeIf { failed }) {
+                linkOf(line.meta)?.let { Quote(it, Modifier.clickable { doer.onQuote(it.id) }) }
+                for (f in line.files) if (f.picture) Picture(f, Modifier.widthIn(max = 280.dp), doer.onPicture) else Papers(f)
+                if (said.isNotEmpty()) Text(said, style = Type.chat)
             }
-            val id = line.clientId
-            if (id != null && (failed || line.state == ShownState.QUEUED)) Waits(line, failed, id)
-            if (receipt) Say(S.Chat.receipt, Type.small.quiet)
         }
+        val id = line.clientId
+        if (id != null && (failed || line.state == ShownState.QUEUED)) Waits(line, failed, id)
+        if (receipt) Say(S.Chat.receipt, Type.small.quiet)
     }
 }
 
@@ -175,41 +158,21 @@ fun Papers(file: Attached, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var fault by remember { mutableStateOf<String?>(null) }
-    Row(
+    Paper(
+        file.name, fault ?: size(file.size),
         modifier.clip(Shape.field).background(Tint.raised).clickable(role = Role.Button) {
             scope.launch {
                 val at = diablo.engine.file(file)
                 fault = if (at == null) S.offline else if (!openFile(context, at, file.mediaType)) S.Attach.noApp else null
             }
         }.padding(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Glyph.FILE, tint = Tint.sub, size = 20.dp)
-        Column(Modifier.weight(1f, fill = false)) {
-            Say(file.name, Type.sub.strong, lines = 1)
-            Say(fault ?: size(file.size), Type.small.dim, lines = 1)
-        }
-    }
+    )
 }
 
 fun size(bytes: Long): String = when {
     bytes >= 1024 * 1024 -> "${(bytes * 10 / (1024 * 1024)) / 10.0} MB"
     bytes >= 1024 -> "${bytes / 1024} KB"
     else -> "$bytes B"
-}
-
-@Composable
-fun Quote(link: ReplyLink, modifier: Modifier = Modifier, onClose: (() -> Unit)? = null) {
-    val mine = link.speaker != "diablo" && link.speaker != "milim"
-    val ink = if (mine) Tint.sub else inkOf(link.speaker)
-    Row(modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(3.dp).fillMaxHeight().background(ink, CircleShape))
-        Column(Modifier.weight(1f, fill = onClose != null)) {
-            Say(if (mine) Words.YOU else Words.name(link.speaker), Type.small.strong.ink(ink), lines = 1)
-            Say(link.excerpt, Type.sub.quiet, lines = 2)
-        }
-        if (onClose != null) IconButton(Glyph.CLOSE, S.Chat.cancelReply, tint = Tint.sub, onClick = onClose)
-    }
 }
 
 private sealed interface Work {
@@ -255,21 +218,12 @@ private fun Did(line: Shown) {
     }
 }
 
-fun Modifier.stripe(ink: androidx.compose.ui.graphics.Color) = drawBehind {
-    val w = 3.dp.toPx()
-    drawRoundRect(ink, Offset.Zero, Size(w, size.height), CornerRadius(w / 2))
-}.padding(start = 15.dp)
-
 @Composable
 private fun His(line: Shown, at: Placed, now: Double, focused: Boolean, doer: Doer) {
     val who = if (at.sender == Sender.MILIM) "milim" else "diablo"
     val blocks = remember(line.objects) { drawn(line.objects) }
     val said = line.text.isNotBlank() && !carriesMail(blocks)
-    Column(Modifier.fillMaxWidth().background(if (focused) Tint.raised else Tint.bg, Shape.field).stripe(inkOf(who)), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (at.head) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Say(Words.name(who), Type.sub.strong.ink(inkOf(who)))
-            Say(headTime(line.ts, now), Type.small.dim.tabular)
-        }
+    Voiced(who, named = at.head, time = headTime(line.ts, now), lit = focused) {
         Did(line)
         if (said) Markdown(if (line.state == ShownState.LIVE) steady(line.text) else line.text)
         blocks.forEach { Block(it, doer.section, doer.onPicture) }
@@ -279,11 +233,8 @@ private fun His(line: Shown, at: Placed, now: Double, focused: Boolean, doer: Do
 @Composable
 fun Working(words: String, line: Shown?, who: String?, modifier: Modifier = Modifier) {
     val work = line?.live?.let { workOf(it.steps, it.notes) }.orEmpty().takeLast(4)
-    Column(modifier.fillMaxWidth().padding(top = 22.dp).stripe(inkOf(who)), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.semantics(mergeDescendants = true) { contentDescription = words }, horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Dots()
-            Say(words, Type.sub.strong.quiet.tabular, lines = 1)
-        }
+    Voiced(who, modifier.padding(top = 22.dp), named = false) {
+        Busy(words)
         if (work.size > 1 || work.any { it is Work.Note }) Works(work)
     }
 }

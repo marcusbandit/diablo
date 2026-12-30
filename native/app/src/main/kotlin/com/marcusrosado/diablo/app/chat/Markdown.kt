@@ -8,16 +8,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -40,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import com.marcusrosado.diablo.app.ui.Glyph
 import com.marcusrosado.diablo.app.ui.Icon
 import com.marcusrosado.diablo.app.ui.Shape
+import com.marcusrosado.diablo.app.ui.Spot
 import com.marcusrosado.diablo.app.ui.Tint
 import com.marcusrosado.diablo.app.ui.Type
 import com.marcusrosado.diablo.app.ui.quiet
@@ -84,20 +83,12 @@ fun Markdown(text: String, modifier: Modifier = Modifier, style: TextStyle = Typ
 @Composable
 private fun Block(b: Md, style: TextStyle) {
     when (b) {
-        is Md.Paragraph -> if (b.quote) Quoted { Text(remember(b) { written(b.spans) }, style = style.quiet) } else Text(remember(b) { written(b.spans) }, style = style)
+        is Md.Paragraph -> if (b.quote) Text(remember(b) { written(b.spans) }, Modifier.stripe(Tint.hisLine), style = style.quiet) else Text(remember(b) { written(b.spans) }, style = style)
         is Md.Heading -> Text(remember(b) { written(b.spans) }, Modifier.padding(top = 4.dp), style = if (b.level <= 2) Type.title else style.strong)
         is Md.Code -> Code(b.text)
         is Md.Table -> Grid(b.head.map(::written), b.rows.map { it.map(::written) })
-        Md.Rule -> Box(Modifier.fillMaxWidth().height(1.dp).background(Tint.line))
+        Md.Rule -> HorizontalDivider()
         is Md.Item -> Unit
-    }
-}
-
-@Composable
-private fun Quoted(content: @Composable () -> Unit) {
-    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Box(Modifier.width(3.dp).fillMaxHeight().background(Tint.hisLine, CircleShape))
-        content()
     }
 }
 
@@ -110,7 +101,7 @@ private fun Item(b: Md.Item, style: TextStyle) {
                 Modifier.padding(top = 4.dp).size(18.dp).border(1.6.dp, if (checked) Tint.speaking else Tint.dim, RoundedCornerShape(5.dp)), contentAlignment = Alignment.Center,
             ) { if (checked) Icon(Glyph.CHECK, tint = Tint.speaking, size = 14.dp) }
             b.ordered -> Text("${b.n}.", Modifier.widthIn(min = 18.dp), style = style.quiet)
-            else -> Box(Modifier.padding(start = 4.dp, top = 10.dp, end = 4.dp).size(5.dp).background(Tint.sub, CircleShape))
+            else -> Spot(Tint.sub, 5.dp, Modifier.padding(start = 4.dp, top = 10.dp, end = 4.dp))
         }
         Text(remember(b) { written(b.spans) }, Modifier.weight(1f), style = style)
     }
@@ -140,6 +131,6 @@ fun Grid(head: List<AnnotatedString>, rows: List<List<AnnotatedString>>) {
 private fun Cell(text: AnnotatedString?, style: TextStyle) {
     Column(Modifier.fillMaxWidth().widthIn(max = 220.dp)) {
         Text(text ?: AnnotatedString(" "), Modifier.padding(end = 18.dp, top = 7.dp, bottom = 7.dp), style = style, maxLines = 1)
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Tint.line))
+        HorizontalDivider()
     }
 }

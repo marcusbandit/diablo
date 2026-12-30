@@ -3,13 +3,11 @@ package com.marcusrosado.diablo.app.japanese
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.marcusrosado.diablo.app.LocalDiablo
@@ -57,23 +55,23 @@ fun ColumnScope.SettingsSheet() {
             if (io.speaking) flip(S.Learn.handsFree, io.handsFree, Glyph.FLASH) { diablo.choices.setIo(io.copy(handsFree = !io.handsFree)) } else null,
         ),
     )
-    fault?.let { Say(it, Type.sub.strong.ink(Tint.attention)) }
+    Fault(fault)
     if (now == null) return
     now.obj("language")?.let { l ->
         val options = l.objects("options").map { it.text("code") to it.text("name") }
-        if (options.size > 1) Choice(S.Learn.language) { Segments(options, l.text("value"), Modifier.fillMaxWidth()) { change("language" to it) } }
+        if (options.size > 1) Headed(S.Learn.language) { Segments(options, l.text("value"), Modifier.fillMaxWidth()) { change("language" to it) } }
     }
     now.obj("length")?.let { l ->
         val options = l["options"].list.mapNotNull { it.whole?.toInt() }.map { it to if (it == 0) "∞" else "$it" }
-        Choice(S.Learn.length) { Segments(options, l.whole("value")?.toInt() ?: 0, Modifier.fillMaxWidth()) { change("length" to it) } }
+        Headed(S.Learn.length) { Segments(options, l.whole("value")?.toInt() ?: 0, Modifier.fillMaxWidth()) { change("length" to it) } }
     }
     now.obj("level")?.let { l ->
         val value = l.whole("value")?.toInt() ?: 0
         val max = l.whole("max")?.toInt() ?: 0
-        Choice(S.Learn.level) {
+        Headed(S.Learn.level) {
             Row(Modifier.fillMaxWidth().height(44.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.Bottom) {
                 for (i in 0..max) Box(Modifier.weight(1f).fillMaxHeight().clickable(onClickLabel = "$i", role = Role.RadioButton) { change("level" to i) }, contentAlignment = Alignment.BottomCenter) {
-                    Box(Modifier.fillMaxWidth().fillMaxHeight(0.3f + 0.7f * i / max.coerceAtLeast(1)).clip(Shape.tick).background(if (i <= value) Tint.accent else Tint.press))
+                    Box(Modifier.fillMaxWidth().fillMaxHeight(0.3f + 0.7f * i / max.coerceAtLeast(1)).bar(if (i <= value) Tint.accent else Tint.press))
                 }
             }
             l.texts("samples").getOrNull(value)?.let { Say(it, Type.row) }
@@ -81,7 +79,7 @@ fun ColumnScope.SettingsSheet() {
     }
     now.obj("kinds")?.let { k ->
         val on = k.texts("value")
-        Choice(S.Learn.kinds) {
+        Headed(S.Learn.kinds) {
             Flow {
                 for (o in k.objects("options")) {
                     val id = o.text("id")
@@ -93,10 +91,4 @@ fun ColumnScope.SettingsSheet() {
             }
         }
     }
-}
-
-@Composable
-private fun Choice(title: String, content: @Composable ColumnScope.() -> Unit) = Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-    Say(title, Type.sub.strong.quiet)
-    content()
 }

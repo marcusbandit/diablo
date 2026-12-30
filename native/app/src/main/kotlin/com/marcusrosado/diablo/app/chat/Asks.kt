@@ -80,8 +80,14 @@ fun AskRow(ask: Ask, modifier: Modifier = Modifier, kind: Boolean = true) {
             }
             if (ask.always != null) Chip(S.Ask.always, enabled = !busy) { if (ask.simple) answers.give(ask, emptyList(), always = true) else open(ask.always) }
         }
-        answers.failed[ask.key]?.let { Say(it, Type.sub.ink(Tint.attention)) }
+        Fault(answers.failed[ask.key])
     }
+}
+
+@Composable
+fun AskCard(ask: Ask, kind: Boolean = true, after: @Composable ColumnScope.() -> Unit = {}) = Asking(Tint.attention) {
+    AskRow(ask, Modifier.fillMaxWidth(), kind)
+    after()
 }
 
 @Composable
@@ -92,13 +98,13 @@ fun ColumnScope.AskSheet(ask: Ask, first: Int?, close: () -> Unit) {
     val busy = answers.busy[ask.key] == true
     val give = { always: Boolean -> answers.give(ask, picked, words, always) { took -> if (took) close() } }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Say(ask.kind, Type.sub.strong.ink(Tint.attention))
+        Say(ask.kind, Type.small.strong.ink(Tint.attention))
         Say(ask.question, Type.title)
     }
     ask.approval?.let { Approves(it, brief = false) }
     Entries(ask.options.mapIndexed { i, o -> Entry(o.label, o.description, on = i in picked, many = ask.multi) { picked = toggle(picked, i, ask.multi) } })
     if (ask.words) Field(words, { words = it }, S.Ask.own)
-    answers.failed[ask.key]?.let { Say(it, Type.sub.ink(Tint.attention)) }
+    Fault(answers.failed[ask.key])
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (ask.always != null) BigButton(ask.approval?.alwaysLabel?.ifEmpty { null } ?: S.Ask.always, Modifier.weight(1f), enabled = !busy, quiet = true) { give(true) }
         BigButton(S.send, Modifier.weight(1f), enabled = !busy && ready(ask, picked, words), fill = Tint.attention, ink = Tint.attentionInk) { give(false) }

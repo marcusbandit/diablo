@@ -4,7 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -73,7 +72,7 @@ fun Pitch(phrases: List<Phrase>, ink: Color, modifier: Modifier = Modifier, wide
                         val top = room.toPx()
                         val tall = rise.toPx()
                         fun y(h: Float) = top + (1 - h) * tall
-                        for (n in phrase.off) drawRoundRect(Tint.trouble.copy(alpha = 0.18f), Offset(n * w + 1.dp.toPx(), 0f), Size(w - 2.dp.toPx(), size.height), CornerRadius(8.dp.toPx()))
+                        for (n in phrase.off) drawRoundRect(Tint.trouble.wash, Offset(n * w + 1.dp.toPx(), 0f), Size(w - 2.dp.toPx(), size.height), CornerRadius(8.dp.toPx()))
                         val path = Path()
                         phrase.moras.forEachIndexed { i, m ->
                             val h = y(if (m.high) 1f else 0f)
@@ -133,12 +132,5 @@ fun ToneView(tone: Tone, standard: String?) {
 
 @Composable
 private fun Source(label: String, ink: Color, playing: Boolean, can: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier.heightIn(min = 40.dp).clip(Shape.control).background(if (playing) Tint.hisLine else Tint.press).clickable(enabled = can, role = Role.Button, onClick = onClick).padding(horizontal = 13.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (can) Icon(if (playing) Glyph.STOP else Glyph.PLAY, tint = ink, size = 16.dp)
-        Box(Modifier.size(16.dp, 4.dp).background(ink, CircleShape))
-        Say(label, Type.sub.strong)
-    }
+    Swatch(label, ink, playing, enabled = can, glyph = if (!can) null else if (playing) Glyph.STOP else Glyph.PLAY, onClick = onClick)
 }

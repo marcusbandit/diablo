@@ -8,6 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -72,26 +73,14 @@ fun Block(b: JsonObject, section: String, onPicture: (Attached) -> Unit) {
         "mail" -> Mail(b)
         "progress" -> Progress(b)
         "actions" -> Actions(b, section)
-        "notice" -> Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (b.say("title").isNotEmpty()) Say(b.say("title"), Type.small.strong.quiet)
-            Say(b.say("text"), Type.sub.ink(if (b.text("tone") == "fail") Tint.trouble else Tint.sub))
-        }
+        "notice" -> Headed(b.say("title")) { Say(b.say("text"), Type.sub.ink(if (b.text("tone") == "fail") Tint.trouble else Tint.sub)) }
     }
 }
 
 @Composable
 private fun Asked(b: JsonObject) {
     val q = remember(b) { Question(b) }
-    Card(Modifier.fillMaxWidth()) {
-        if (q.pending) AskRow(asked(q))
-        else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Say(q.question, Type.body.quiet)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (q.state == "answered") Icon(Glyph.CHECK, tint = Tint.speaking, size = 16.dp)
-                Say(settledLine(q), Type.sub.strong)
-            }
-        }
-    }
+    if (q.pending) AskCard(asked(q)) else Settled(q.question, settledLine(q), true.takeIf { q.state == "answered" })
 }
 
 @Composable
@@ -203,7 +192,7 @@ private fun Flights(b: JsonObject, section: String) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 End(from, leg.say("depart"), leg.say("was_depart"), Alignment.Start)
                 Column(Modifier.weight(1f).padding(horizontal = 14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(Modifier.fillMaxWidth().height(2.dp).background(Tint.hisLine, CircleShape))
+                    HorizontalDivider(thickness = 2.dp)
                     if (leg.say("duration").isNotEmpty()) Say(leg.say("duration"), Type.small.dim)
                 }
                 End(to, leg.say("arrive"), leg.say("was_arrive"), Alignment.End)
@@ -270,11 +259,7 @@ private fun Progress(b: JsonObject) {
     val value = b.number("value") ?: 0.0
     val max = b.number("max") ?: 0.0
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Say(b.say("label"), Type.body.strong, Modifier.weight(1f))
-            Say("${b["value"].words} / ${b["max"].words}", Type.sub.quiet.tabular)
-        }
-        Meter(if (max > 0) (value / max).toFloat() else 0f, Tint.speaking)
+        Measured(b.say("label"), "${b["value"].words} / ${b["max"].words}", lines = Int.MAX_VALUE) { Meter(if (max > 0) (value / max).toFloat() else 0f, Tint.speaking) }
         if (b.say("caption").isNotEmpty()) Say(b.say("caption"), Type.small.quiet)
     }
 }
@@ -301,6 +286,6 @@ private fun Actions(b: JsonObject, section: String) {
                 } else if (it.say("say").isNotEmpty() && it["send"].flag != false) engine.send(it.say("say"), section)
             }
         }
-        said?.let { (text, failed) -> Say(text, Type.sub.ink(if (failed) Tint.trouble else Tint.sub)) }
+        said?.let { (text, failed) -> if (failed) Fault(text) else Say(text, Type.sub.quiet) }
     }
 }

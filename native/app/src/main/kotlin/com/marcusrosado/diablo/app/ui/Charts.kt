@@ -6,9 +6,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
@@ -69,6 +71,24 @@ fun DrawScope.pill(color: Color, left: Float, top: Float, width: Float, height: 
     drawPath(path, color)
 }
 
+fun DrawScope.split(parts: List<Pair<Color, Float>>, wide: Float) {
+    val round = 6.dp.toPx()
+    val sum = parts.sumOf { it.second.toDouble() }.toFloat().coerceAtLeast(0.01f)
+    var x = 0f
+    parts.forEachIndexed { i, (color, v) ->
+        val last = i == parts.lastIndex
+        val w = wide * v / sum
+        pill(color, x, 0f, w - if (last) 0f else 2.dp.toPx(), size.height, if (i == 0) round else 0f, if (last) round else 0f, level = true)
+        x += w
+    }
+}
+
+@Composable
+fun Split(parts: List<Pair<Color, Float>>, modifier: Modifier = Modifier, part: Float = 1f, tall: Dp = 10.dp) {
+    val to = eased(part.coerceIn(0f, 1f)) * grown()
+    Spacer(modifier.fillMaxWidth().height(tall).drawBehind { split(parts, size.width * to) })
+}
+
 data class Key(val label: String, val color: Color, val value: String = "", val hollow: Boolean = false)
 
 @Composable
@@ -76,7 +96,7 @@ fun Legend(keys: List<Key>, modifier: Modifier = Modifier) {
     Flow(modifier, gap = 6.dp, across = 16.dp) {
         for (k in keys) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Spot(k.color, 10.dp)
-            Say(k.label, Type.small.quiet)
+            if (k.label.isNotEmpty()) Say(k.label, Type.small.quiet)
             if (k.value.isNotEmpty()) Say(k.value, Type.small.strong.tabular)
         }
     }
@@ -145,16 +165,13 @@ fun Columns(
 }
 
 @Composable
-fun Ring(part: Float, color: Color, modifier: Modifier = Modifier, size: Dp = 84.dp, thick: Dp = 9.dp, aim: Float? = null, content: @Composable BoxScope.() -> Unit = {}) {
+fun Ring(part: Float, color: Color, modifier: Modifier = Modifier, size: Dp = 84.dp, thick: Dp = 9.dp, aim: Float? = null, rest: Color = color.copy(alpha = 0.2f), content: @Composable BoxScope.() -> Unit = {}) {
     val at = eased(part.coerceIn(0f, 1f)) * grown()
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
+        CircularProgressIndicator({ at }, Modifier.fillMaxSize(), color, thick, rest, gapSize = minOf(4.dp, thick / 3))
+        if (aim != null && aim < 1f) Canvas(Modifier.fillMaxSize()) {
             val t = thick.toPx()
-            val box = Size(this.size.width - t, this.size.height - t)
-            val from = Offset(t / 2, t / 2)
-            drawArc(color.copy(alpha = 0.2f), 0f, 360f, false, from, box, style = Stroke(t))
-            if (at > 0f) drawArc(color, -90f, 360f * at, false, from, box, style = Stroke(t, cap = StrokeCap.Round))
-            if (aim != null && aim < 1f) drawArc(Tint.text, -90f + 360f * aim - 1.5f, 3f, false, from, box, style = Stroke(t + 4.dp.toPx()))
+            drawArc(Tint.text, -90f + 360f * aim - 1.5f, 3f, false, Offset(t / 2, t / 2), Size(this.size.width - t, this.size.height - t), style = Stroke(t + 4.dp.toPx()))
         }
         content()
     }
