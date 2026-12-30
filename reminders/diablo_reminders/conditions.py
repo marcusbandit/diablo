@@ -1,7 +1,8 @@
 """What has to hold before a reminder may reach him. Every reminder has these, a task or message of his has none and runs on time.
 
     awake   he is up. Off for a wake-up, which is there to get him out of bed.
-    home    he is home. Only for one he asked to get there.
+    home    he is home. Only for one he asked to get there. Turned off by him it leaves anywhere, so the place in its purpose
+            (purpose.py) holds it no more either.
     done    it goes unsaid once he has done what it asks.
     late    how long its words hold: auto, a number of minutes after it came due, or never too late.
 
@@ -48,6 +49,9 @@ def changed(conditions, changes):
             out["late"] = clean_late(value)
         elif name in SWITCHES:
             out[name] = bool(value)
+            if name == "home":
+                out.pop("anywhere", None)
+                out.update({} if value else {"anywhere": True})
         else:
             raise ValueError(f"there is no condition {name}")
     return out

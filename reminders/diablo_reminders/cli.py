@@ -74,10 +74,10 @@ def _view(row, store, now):
 
 
 def _home(view):
-    if not view["home_only"]:
-        return ""
     last = view.get("last_delivery") or {}
     waits = last.get("status") in ("pending", "sending")
+    if not view["home_only"]:
+        return ", waits until he is home" if waits and purpose.at_home(view["purpose"], view["conditions"]) else ""
     return ", only when he is home" + (f" (the one from {last['due_local'].replace('T', ' ')} waits until then)" if waits else "")
 
 

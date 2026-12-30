@@ -3,7 +3,8 @@
 at_due() takes the judgement of the model (planner.py). One not older than FRESH_S, made on the same day and after his last line,
 holds, and replan.py sees to it that there is one by the time a reminder comes due. Without one a reminder that may move is held
 while it is judged, for WAIT_MOST_S at most, and then comes as it is. One whose minute matters never waits: it comes, unless a
-judgement that is ready calls it off.
+judgement that is ready calls it off. One that waited until he was where he can do it (place.py) is always judged first, together
+with the others that waited, and without a judgement one that repeats is dropped once its room is gone.
 
 A move is silent. It is for that one time (`remind move`), and its reason stays with the reminder, where list_reminders shows it.
 STATE keeps the day all reminders were last judged on, so a restart judges nothing twice.
@@ -17,7 +18,7 @@ import time
 from pathlib import Path
 
 from ... import gatekeeper
-from . import day, planner, reminders
+from . import day, place, planner, reminders
 from .ledger import parse_client
 
 logger = logging.getLogger(__name__)
@@ -132,14 +133,19 @@ def at_due(client_id, now=None, again=False):
     row = next((row for row in rows if row["id"] == reminder_id), None)
     if row is None or not planner.known(row) or client_id.endswith("-now"):
         return {}
-    each = planner.item(row, due, came(row, due)[0], planner.DUE, came(row, due)[1], client_id)
-    look = day.look(rows, now, ask_phone=False)
+    since = place.waiting().get(client_id, {}).get("since")
+    each = planner.item(row, due, came(row, due)[0], planner.DUE, came(row, due)[1], client_id, since)
+    items = [each, *(others(client_id, rows) if since else [])]
+    look = day.look(rows, now)
     ruling = ready(each, look)
-    if ruling is None and planner.movable(each):
+    if ruling is None and (planner.movable(each) or since):
         if again:
-            ruling = ready(each, look) if judge([each], look) else None
-        elif think_first(each, now):
+            ruling = ready(each, look) if judge(items, look) else None
+        elif think_first(items, now):
             return {"purposed": True, "held": True, "why": THINKING, "retry_s": RETRY_S}
+        if ruling is None and planner.outlived(each, now):
+            gatekeeper.log(gatekeeper.DROP, KIND, each["text"], planner.NO_ROOM, now)
+            return {"purposed": True, "skipped": planner.NO_ROOM}
     end = planner.settle(ruling, each, look)
     _asked.pop(client_id, None)
     settled(client_id, look)
@@ -155,9 +161,26 @@ def at_due(client_id, now=None, again=False):
     return {**out, "own": each["text"], "text": end["text"]}
 
 
-def think_first(each, now):
-    """Whether a due reminder waits for its judgement, which is made in the background. Not once it failed, and never for long."""
-    key = each["client_id"]
+def put_off(client_id):
+    """One that has to wait longer is judged anew when it may come."""
+    _asked.pop(client_id, None)
+
+
+def others(client_id, rows):
+    """The other reminders that waited with this one, as they are judged."""
+    by_id, out = {row["id"]: row for row in rows}, []
+    for each, since in place.beside(client_id, by_id).items():
+        reminder_id, due = parse_client(each)
+        if planner.known(by_id.get(reminder_id) or {}):
+            slot, moves = came(by_id[reminder_id], due)
+            out.append(planner.item(by_id[reminder_id], due, slot, planner.DUE, moves, each, since))
+    return out
+
+
+def think_first(items, now):
+    """Whether a due reminder, the first of items, waits for its judgement, which is made in the background. Not once it failed,
+    and never for long."""
+    key = items[0]["client_id"]
     with _lock:
         kept = _asked.setdefault(key, {"since": now, "busy": False, "failed": False})
         trim(_asked)
@@ -170,7 +193,7 @@ def think_first(each, now):
     def work():
         ok = False
         try:
-            ok = judge([each], day.look(stored(), time.time(), ask_phone=True))
+            ok = judge(items, day.look(stored(), time.time()))
         except Exception:
             logger.exception("a due reminder could not be judged")
         finally:

@@ -13,8 +13,8 @@ import datetime as dt
 import logging
 import re
 
-from ... import models, origin as origins, think
-from . import conditions, day, ledger
+from ... import athome, models, origin as origins, think
+from . import conditions, day, ledger, place
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +52,10 @@ How to judge:
   its ideal moment does not fit.
 - He is asleep from his bedtime on. Nothing goes there unless it says it may wake him. When he said today that he goes to bed at
   another time, that time counts, and what prepares for bed moves with it.
-- When he cannot do the thing where he is or while a plan runs, move it to when he can.
+- Where he is, is no reason to move or drop one: each waits by itself until he is where he can do it. While a plan keeps him from
+  the thing at home, move it to after the plan.
+- One that waited until he was there comes late through no choice of his. Say it only if doing it now still serves its purpose.
+  Drop it when the time for it has gone, and of several that ask much the same, say the one that serves best now and drop the others.
 - Something that has just come up, such as a meal he is having, moves a reminder a little. It does not end it.
 - Work the times out from the log. Say in why which time of which thing you counted from.
 - One whose minute matters is never moved. Drop it only when it is plainly pointless, like leaving for something he called off.
@@ -64,7 +67,8 @@ How to judge:
 at     local time as YYYY-MM-DDTHH:MM, inside the times the reminder may come between. Empty unless you move it
 text   its words, only when they should change for one that is said: they no longer fit, or its time was set by something that
        happened, which they then name in a few words, like "the first was at 17:10". One short natural sentence, no greeting, no
-       dash, nothing he did not already know was asked of him, and no plan the reminder does not name itself. Else empty
+       dash, nothing he did not already know was asked of him, and no plan the reminder does not name itself. It never says or
+       hints that he did something the log does not show: "a second round" with no first one logged becomes "a round". Else empty
 why    the reason in one short plain clause, as he would be told it if he asked: "the first scoop was at 17:10 and you go to bed at 02:00"
 bedtime  when he goes to bed today as HH:MM, his usual time unless he said otherwise
 
@@ -83,6 +87,17 @@ JUDGED = {
     },
     "required": ["bedtime", "items"],
 }
+
+WHERE = """place       where he has to be to do it
+            home      what is done at home: the household, his plants, cooking, sleep and what prepares for bed, his training, and what
+                      he takes or uses there. Take home when he most likely needs his own things for it
+            desk      it needs his computer: study and practice he does there, files, work on a project
+            shop      something to buy or fetch
+            out       he does it on the way or somewhere else than home, leaving home included
+            anywhere  a call, a message, a thought, something he can do on the phone in his pocket
+critical    true only when it is worth nothing later, so it has to reach him at its minute wherever he is: leaving for something,
+            an appointment, something that starts, an alarm, a timer on something that burns or overflows, medicine with set hours,
+            somebody who waits. A habit, a chore and a bedtime are not, however fixed their time is"""
 
 READER = """You work out why each reminder of one man exists, so it can be moved sensibly when his day slips. You get its words, its times,
 what was said when it was set, what is known about him and how it went before. He is never asked, so take the most likely reading
@@ -103,7 +118,21 @@ not_after   HH:MM, only for a real limit: a shop closes, a deadline. Else empty.
 apart_of    one word for a logged thing it may never come too soon after, only for safety, such as a painkiller with a least gap
 apart_min   that gap in minutes, else 0
 
+""" + WHERE + """
+
 A wish such as "spread out" or "ten hours apart" is timing, never apart_min or a limit."""
+
+PLACER = """You work out where one man has to be to do what each of his reminders asks, so none reaches him where he cannot do it. You
+get its words, its times, why it exists and what was said when it was set. He is never asked, so take the most likely reading.
+
+""" + WHERE
+
+PLACE = {"place": {"type": "string", "enum": list(athome.PLACES)}, "critical": {"type": "boolean"}}
+PLACED = {
+    "type": "object",
+    "properties": {"items": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "integer"}, **PLACE}, "required": ["id", *PLACE]}}},
+    "required": ["items"],
+}
 
 READ = {
     "type": "object",
@@ -111,23 +140,31 @@ READ = {
         "type": "object",
         "properties": {"id": {"type": "integer"}, "why": {"type": "string"}, "relates": {"type": "string"}, "timing": {"type": "string"},
                        "room_min": {"type": "integer"}, "not_before": {"type": "string"}, "not_after": {"type": "string"},
-                       "apart_of": {"type": "string"}, "apart_min": {"type": "integer"}},
-        "required": ["id", "why", "relates", "timing", "room_min", "not_before", "not_after", "apart_of", "apart_min"],
+                       "apart_of": {"type": "string"}, "apart_min": {"type": "integer"}, **PLACE},
+        "required": ["id", "why", "relates", "timing", "room_min", "not_before", "not_after", "apart_of", "apart_min", *PLACE],
     }}},
     "required": ["items"],
 }
 
 
-def item(row, at, slot, state, moves=0, client_id=""):
-    """One reminder as it is judged. at is the time it has now, slot the one it had of its own."""
+def item(row, at, slot, state, moves=0, client_id="", since=None):
+    """One reminder as it is judged. at is the time it has now, slot the one it had of its own, since when it waits until he is
+    where he can do it."""
     return {"id": row["id"], "text": str(row.get("text") or ""), "at": float(at), "slot": float(slot), "state": state, "moves": moves,
             "purpose": row.get("purpose") or {}, "repeats": row.get("repeats") or "once", "wakes": conditions.wakes_him(row.get("conditions")),
-            "late": (row.get("conditions") or {}).get("late", conditions.AUTO), "home_only": bool(row.get("home_only")), "did_at": row.get("did_at"), "client_id": client_id}
+            "late": (row.get("conditions") or {}).get("late", conditions.AUTO), "home_only": bool(row.get("home_only")), "did_at": row.get("did_at"), "client_id": client_id, "since": since}
 
 
 def known(row):
     """Whether it is worked out what a reminder is there for."""
     return (row.get("purpose") or {}).get("by") == "read"
+
+
+def outlived(each, now):
+    """Whether one that repeats waited until all the room it had was gone."""
+    room = (each["purpose"].get("room_min") or 0) * 60
+    room = max(room, place.BED_S) if place.bedtime(each["text"]) else room
+    return bool(each["since"] and room and each["repeats"] != "once" and now > each["slot"] + room)
 
 
 def movable(each):
@@ -146,8 +183,10 @@ def soonest(each, found):
 
 def latest(each):
     """The last moment it may come whatever else holds: its clock limit, and the day of one that repeats unless he set how late it
-    may be. None for none."""
+    may be. A bedtime that waited until he was home holds for place.BED_S instead. None for none."""
     ends = [day.on_its_day(each["purpose"]["not_after"], each["slot"])] if each["purpose"].get("not_after") else []
+    if each["since"] and place.bedtime(each["text"]):
+        return min([*ends, each["slot"] + place.BED_S])
     ends += [day.last_minute(each["slot"])] if each["repeats"] != "once" and each["late"] == conditions.AUTO else []
     return min(ends, default=None)
 
@@ -250,8 +289,10 @@ def described(number, each, found):
         lines.append("Its minute matters: it is never moved")
     if each["wakes"]:
         lines.append("It may wake him")
-    if each["home_only"]:
-        lines.append("Only for when he is home")
+    if each["home_only"] or purpose.get("place") in (athome.HOME, athome.DESK):
+        lines.append("He does it at his desk" if purpose.get("place") == athome.DESK else "He does it at home")
+    if each["since"]:
+        lines.append(f"It waited since {day.clock_text(each['since'])}, because he was not where he can do it. Now he is")
     if each["did_at"] and float(each["did_at"]) >= found["start"]:
         lines.append(f"He said at {day.clock_text(each['did_at'])} that he had done it")
     return "\n".join(lines)
@@ -276,6 +317,14 @@ def read_purposes(rows, every, now, bed=None):
     wanted = {row["id"] for row in rows}
     return {each["id"]: {**{name: value for name, value in each.items() if name != "id"}, "by": "read"}
             for each in said.get("items") or [] if each.get("id") in wanted}
+
+
+def read_places(rows, now):
+    """Where he has to be for each of the rows, by id, for those read before that was asked. Raises what think.ask raises."""
+    asked = f"It is {stamp(now)}.\n\nThe reminders to read:\n\n" + "\n\n".join(origins_of(row) for row in rows)
+    said = think.ask(PLACER, asked, PLACED, models.OPUS, EFFORT, READ_S)
+    wanted = {row["id"] for row in rows}
+    return {each["id"]: {name: each[name] for name in PLACE} for each in said.get("items") or [] if each.get("id") in wanted}
 
 
 def origins_of(row):

@@ -36,10 +36,10 @@ Every turn of his now carries the open ones with their ids (open_note), so a lat
 that only told him to get up clears itself once he is talking, and hub/parts/desktop/waiting.py brings what is left up once
 at the desk (bring_back).
 
-A reminder can be only for when he is home (add_reminder's home_only). Then POST /v1/notify asks hub/athome.py
-before arrive() is called: while he is not known to be home it answers that the reminder is held, nothing is
-stored, shown, said or pinged, and the reminder service asks again until he is or the day's limit passes. The
-second tries make the same check: the phone ping (ping_again) and the ask at the desk (say_again).
+Every reminder waits until he is where he can do it (place.py). POST /v1/notify asks that before arrive() is called: while
+he is elsewhere it answers that the reminder is held, nothing is stored, shown, said or pinged, and the reminder service asks
+again. All the later roads ask too: the card and the line at the desk (tick), the phone ping and its second tries
+(ping_again), the ask at the desk (say_again) and what was kept while he slept (elsewhere).
 
 What is said, shown and pinged is worded for what he is doing at that moment (hub/parts/reminders/reminderfit.py): a reminder
 that tells him to put the phone down while he watches a video at the desk says to close the video instead. The
@@ -68,8 +68,8 @@ import re
 import threading
 import time
 
-from ... import deskbox, doors, gatekeeper, loops, needs, origin as origins, owner, parts, personas, settings, snooze, upcoming
-from . import conditions, judging, moments, promised, reminderfit, reminders
+from ... import athome, deskbox, doors, gatekeeper, loops, needs, origin as origins, owner, parts, personas, settings, snooze, upcoming
+from . import conditions, judging, moments, place, promised, reminderfit, reminders
 from .ledger import PASSED, entry, load, local_time, parse_client, prune, update
 
 logger = logging.getLogger(__name__)
@@ -132,7 +132,7 @@ CREATINE_LOOK_S = 60
 CANCELLED_LOOK_S = 60
 PUSH_AGAIN_S = 30
 PUSH_AGAIN_MOST_S = 300
-NOT_HOME_S = 300
+NOT_HOME_S = 120
 
 
 def on(value):
@@ -167,25 +167,39 @@ def home_only(found):
     return bool(own_row(found.get("reminder")).get("home_only", found.get("home_only")))
 
 
-def kept_for_home(found):
-    """Whether it must stay quiet now because he is not known to be home. Asks his phone, so never on the loop."""
-    from ... import athome
+def out_of_place(found, now, path=None, desk=None):
+    """Whether it must stay quiet now because he cannot do it where he is. For the phone (desk None) his phone may be asked where
+    it is, once for each reminder. Blocking, so never on the loop."""
+    if desk is None and now < float(found.get("not_home_until") or 0):
+        return True
+    where = gatekeeper.wait_for(place.need_of(found, own_row(found.get("reminder"))), now, ask=desk is None and not found.get("where_asked"), desk=desk)
+    if where is None:
+        return False
+    note(found["client_id"], path, not_home_until=now + NOT_HOME_S, **({"where_asked": True} if where.get("asked") else {}))
+    return True
 
-    return home_only(found) and not athome.is_home()
 
-
-def called_off(client_id):
-    """What he changed while his phone was asked: "cancelled", "anywhere" for one that may come wherever he is
-    now, or ""."""
-    row = own_row(parse_client(client_id)[0])
+def due_place(told, now):
+    """What the hub answers for a due reminder he cannot do where he is, or None when it may come."""
+    reminder_id, due = parse_client(told.client_id)
+    entry_like = {"text": told.text, "due": due, "home_only": told.home_only, "conditions": told.conditions}
+    need = place.need_of(entry_like, own_row(reminder_id))
+    if told.client_id.endswith("-now") and not need.only:
+        return None
+    item = {"text": told.text, "origin": told.origin, "home_only": told.home_only, "conditions": told.conditions} if told.again else None
+    held = place.hold(told.client_id, need, told.text, now, item)
+    if not need.at_home:
+        return None
+    row = own_row(reminder_id)
     if row.get("status") == "cancelled":
-        return "cancelled"
-    return "anywhere" if row.get("home_only") is False else ""
+        place.over(told.client_id)
+        return {"skipped": "the reminder was cancelled"}
+    return due_place(told, now) if held and place.need_of(entry_like, row) != need else held
 
 
 def moment_of(found):
-    """When a reminder came due: what its words were written for."""
-    return float(found.get("due") or found.get("at") or 0)
+    """When a reminder came due: what its words were written for. For a bedtime that waited until he was home, when it came."""
+    return float(found.get("moment") or found.get("due") or found.get("at") or 0)
 
 
 def own_words(found):
@@ -296,10 +310,15 @@ def arrive(client_id, said, now=None, path=None, at_home=False, late=False, held
     judged = judged or {}
     text = judged.get("text") or str(row.get("text") or "").strip() or " ".join(str(said or "").split())
     repeats = str(row.get("repeats") or "once") != "once"
+    at_home = bool(row.get("home_only", at_home))
+    need = place.need_of({"text": text, "due": due, "home_only": at_home, "conditions": held_to}, row)
     kept_as = {"client_id": str(client_id), "reminder": reminder_id, "due": due, "text": text, "said": str(said or ""), "at": now,
                **({"repeats": True} if repeats else {}), **({"home_only": True} if at_home else {}),
+               **({"place": need.place, "critical": need.critical} if need.place else {}),
                **{name: judged[name] for name in ("purposed", "judged", "movable") if judged.get(name)},
                **({"promise": True} if row.get("source") == promised.PROMISE else {})}
+    if str(client_id) in place.waiting() and place.bedtime(text) and now - due < place.BED_S:
+        kept_as["moment"] = now
     kept_as["conditions"] = row.get("conditions") or held_to or conditions.of(kept_as)
     if late or passed(kept_as, now):
         return arrive_late(kept_as, now, path, asks=late and not row)
@@ -506,8 +525,7 @@ def ask_after(found, now, path=None):
     if needs.just_talked({"id": client_id, "title": "", "text": follow["text"]}, now, now - float(follow["from"]) + moments.SETTLE_S):
         note(client_id, path, follow=dict(follow, closed="he spoke of it himself"))
         return None
-    if kept_for_home(found):
-        note(client_id, path, not_home_until=now + NOT_HOME_S)
+    if home_only(found) and out_of_place(found, now, path, desk=True):
         return None
     said = say(follow["text"], f"{client_id}-after", now)
     if not said.get("ok"):
@@ -533,14 +551,13 @@ def say_again(client_id, now=None, path=None):
     if gets_up(found):
         close(found, "up", "he was already up", now, path)
         return None
-    if kept_for_home(found):
-        note(client_id, path, not_home_until=now + NOT_HOME_S)
+    if out_of_place(found, now, path, desk=True):
         return None
     if still_open(client_id, path) is None or done_by_now(found, now, path) or not_yet(found, now, path):
         return None
     again = f"{client_id}-again"
     text, stays = shown_text(found, now, by=again), shown_text(found, now, stays=True, by=again)
-    said = say(LINES["again"].format(text=text), again, now)
+    said = say(LINES["again"].format(text=text), again, now, need=place.need_of(found))
     if not said.get("ok"):
         logger.info("reminder %s not said again yet: %s", found.get("reminder"), said.get("why"))
         return False
@@ -648,6 +665,12 @@ async def ping(found, send, path=None, now=None):
 async def ping_together(found, send, path=None, now=None):
     """One ping for several that reached him together."""
     now = time.time() if now is None else now
+    later = [each for each in found if await asyncio.to_thread(out_of_place, each, now, path)]
+    for each in later:
+        note(each["client_id"], path, pushed=None, ping_due=True)
+    found = [each for each in found if each not in later]
+    if not found:
+        return
     text = await asyncio.to_thread(said_together, found, now)
     await notify(found, text[:PUSH_TEXT], send, path, {})
 
@@ -659,14 +682,18 @@ async def notify(entries, text, send, path, buttons):
         note(found["client_id"], path, pushed={"state": "sending", "at": time.time(), "tries": tries})
     found = entries[0]
     urgent = conditions.wakes_him(conditions.of(found))
+    need = place.need_of(found) if len(entries) == 1 else None
     try:
         answer = await gatekeeper.ping({"op": "notify", "title": LINES["push_title"], "text": text, "label": "reminder", **buttons}, KIND,
-                                       send=send, urgent=urgent)
+                                       send=send, urgent=urgent, need=need)
     except Exception as error:
         logger.warning("reminder %s: the phone ping failed: %s", found.get("reminder"), error)
         answer = {"state": "failed", "detail": str(error)[:200]}
     answer = answer if isinstance(answer, dict) else {}
     state = answer.get("state")
+    if state == gatekeeper.ELSEWHERE:
+        note(found["client_id"], path, pushed=None, ping_due=True, not_home_until=time.time() + NOT_HOME_S)
+        return
     if state == "done":
         pushed = "shown"
     elif state == "pending" and answer.get("claimed"):
@@ -698,7 +725,8 @@ async def ping_again(send, now=None, path=None):
     for found in load(path)["entries"].values():
         pushed = found.get("pushed") or {}
         if found.get("answer") or pushed.get("state") != "queued":
-            if not found.get("answer") and not pushed and found.get("ping_due") and still_open(found["client_id"], path):
+            if not found.get("answer") and not pushed and found.get("ping_due") and still_open(found["client_id"], path) \
+                    and not passed(found, now) and not day_over(found, now) and not await asyncio.to_thread(out_of_place, found, now, path):
                 ready[found["client_id"]] = [found]
             continue
         record = phone.queue.get(pushed.get("command"))
@@ -715,7 +743,7 @@ async def ping_again(send, now=None, path=None):
             continue
         if passed(found, now) or day_over(found, now):
             continue
-        if await asyncio.to_thread(kept_for_home, found):
+        if await asyncio.to_thread(out_of_place, found, now, path):
             note(found["client_id"], path, pushed=dict(pushed, at=now, tries=int(pushed.get("tries") or 1) + 1))
             continue
         if still_open(found["client_id"], path) is not None:
@@ -809,8 +837,8 @@ def drop_card(found):
     events.publish({"kind": "screen", "drop": card_id})
 
 
-def say(line, key, now=None, wakes=False):
-    return gatekeeper.speak(line, KIND, persona="diablo", key=key, urgent=wakes, now=now)
+def say(line, key, now=None, wakes=False, need=None):
+    return gatekeeper.speak(line, KIND, persona="diablo", key=key, urgent=wakes, now=now, need=need)
 
 
 def last_spoken_s(now):
@@ -906,9 +934,9 @@ class Loop:
             self.drop_passed(now)
         except Exception:
             logger.exception("could not check for reminders whose moment has passed")
-        cfg = config()
+        cfg, elsewhere_now = config(), place.waiting()
         waiting = [dict(f) for f in load(self.path)["entries"].values() if f.get("state") == "waiting"
-                   or f.get("state") == "gathered" and now - float(f.get("at") or 0) >= GATHERED_MOST_S]
+                   or f.get("state") == "gathered" and now - float(f.get("at") or 0) >= GATHERED_MOST_S and f["client_id"] not in elsewhere_now]
         waiting = self.settle(sorted(waiting, key=lambda f: float(f.get("at") or 0)), now)
         self.last = {"at": now, "waiting": len(waiting)}
         if not waiting:
@@ -930,6 +958,8 @@ class Loop:
                 note(found["client_id"], self.path, why="guests are over" if ctx.get("guests") else "streamer mode is on")
                 continue
             look = lambda: self.moment(now, ctx, where)
+            if (not found.get("shown_at") or not why) and out_of_place(found, now, self.path, desk=True):
+                continue
             if not found.get("shown_at") and not_yet(found, now, self.path):
                 continue
             if not found.get("shown_at"):
@@ -940,7 +970,8 @@ class Loop:
             if why:
                 note(found["client_id"], self.path, why=", ".join(why))
                 continue
-            group = [f for f in waiting if f.get("together") and f.get("together") == found.get("together")]
+            group = [f for f in waiting if f.get("together") and f.get("together") == found.get("together")
+                     and (f["client_id"] == found["client_id"] or not out_of_place(f, now, self.path, desk=True))]
             if self.speak_together(group, now, look) if len(group) > 1 else self.speak(found, now, look):
                 return found["client_id"]
             return None
@@ -958,8 +989,11 @@ class Loop:
                 close(found, "cancelled", "the reminder was cancelled", now, self.path)
             elif ticked(row, found.get("at") or now):
                 close(found, "done", conditions.DONE_WHY, now, self.path)
-            elif row.get("conditions") and row["conditions"] != found.get("conditions"):
-                note(found["client_id"], self.path, conditions=row["conditions"])
+            elif row.get("conditions"):
+                need = place.need_of(found, row)
+                now_so = {"conditions": row["conditions"], "home_only": bool(row.get("home_only")), "place": need.place, "critical": need.critical}
+                if any(found.get(name, False if name == "home_only" else None) != value for name, value in now_so.items()):
+                    note(found["client_id"], self.path, **now_so)
 
     def drop_creatine(self, now):
         """Creatine he took after its reminder came due: the reminder is done, whichever voice he told."""
@@ -1012,7 +1046,7 @@ class Loop:
             return False
         line = delivered(found, words(found, now), now, look or (lambda: self.moment(now)))
         said = say(line, found["client_id"], now,
-                   wakes=conditions.wakes_him(conditions.of(found)))
+                   wakes=conditions.wakes_him(conditions.of(found)), need=place.need_of(found))
         if not said.get("ok"):
             note(found["client_id"], self.path, why=f"the ears refused: {said.get('why')}")
             logger.info("reminder %s not said yet: %s", found.get("reminder"), said.get("why"))
@@ -1091,9 +1125,15 @@ def kept_apart(found, text):
 
 
 def his_minute(found):
-    """The purpose a snoozed reminder takes along. He named the minute himself, so it is never moved."""
-    why = (own_row(found.get("reminder")).get("purpose") or {}).get("why") or ""
-    return {"purpose": {"why": why, "timing": "he asked for it again at this very minute", "room_min": 0, "by": "read"}} if why else {}
+    """The purpose a snoozed reminder takes along. He named the minute himself, so it is never moved, but where he can do it stays."""
+    row = own_row(found.get("reminder"))
+    before = row.get("purpose") or {}
+    where = {name: before[name] for name in ("place", "critical") if before.get("place") and name in before}
+    if (row.get("conditions") or conditions.of(found)).get("anywhere"):
+        where = {"place": athome.ANYWHERE, "critical": False}
+    elif not before.get("why"):
+        return {}
+    return {"purpose": {"why": before.get("why") or "", "timing": "he asked for it again at this very minute", "room_min": 0, "by": "read", **where}}
 
 
 def set_again(text, minutes, **kept):
@@ -1172,7 +1212,7 @@ _pushes = set()
 
 async def notice(told):
     """What the hub asks before it tells him something (hub/notices.py). A reminder may be held while he sleeps,
-    be done already, wait until he is home or be past its moment. One that goes out gets its card and pings the phone."""
+    be done already, wait until he can do it where he is or be past its moment. One that goes out gets its card and pings the phone."""
     checkins = parts.other("desktop", "checkins")
     if told.kind != "reminder":
         return None
@@ -1191,14 +1231,14 @@ async def notice(told):
         return {"skipped": checkins.TAKEN_WHY}
     if not ours:
         return None
-    if told.home_only and first:
-        from ... import athome
-
-        found = await asyncio.to_thread(athome.look)
-        changed = await asyncio.to_thread(called_off, told.client_id)
-        if changed == "cancelled" or (found["state"] != athome.HOME and changed != "anywhere"):
-            return {"held": True, "why": found["why"], "retry_s": athome.RETRY_S.get(found["state"], athome.RETRY_S[athome.UNKNOWN])}
+    if first and (told.home_only or not told.mirror):
+        answer = await asyncio.to_thread(due_place, told, time.time())
+        if answer is not None:
+            judging.put_off(told.client_id)
+            return {**answer, **({"kept": True} if told.again and answer.get("held") else {})}
     judged = await asyncio.to_thread(judging.at_due, told.client_id, again=told.again) if first and purposed and not told.mirror else {}
+    if judged.get("skipped"):
+        place.over(told.client_id)
     if judged.get("held") or judged.get("skipped"):
         return {name: judged[name] for name in ("held", "why", "retry_s", "skipped") if name in judged}
     if judged.get("text"):
@@ -1211,9 +1251,12 @@ async def notice(told):
                                       time.time())
         if why:
             gatekeeper.log(gatekeeper.DROP, KIND, told.text, why)
+            place.over(told.client_id)
             return {"skipped": why}
     due = await asyncio.to_thread(arrive, told.client_id, told.text, at_home=told.home_only, late=told.passed, held_to=held_to,
                                   gathered=told.gather, judged=judged)
+    if first:
+        await asyncio.to_thread(place.over, told.client_id, came=True)
     if skipped(due):
         return {"skipped": due["why"]}
     if due:
@@ -1224,6 +1267,18 @@ async def notice(told):
     if due is not None and not told.mirror and not due.get("promise"):
         told.then.append(lambda: _ping_soon(told.client_id))
     return None
+
+
+def elsewhere(item):
+    """Why a reminder kept while he slept still waits although he is up (hub/gatekeeper.py), or "": he cannot do it where he is,
+    or another one that waited came just before it."""
+    found = entry(item.get("client_id")) if item.get("kind") == KIND else None
+    if found is None or found.get("answer") or passed(found, time.time()) or day_over(found, time.time()):
+        return ""
+    held = place.hold(found["client_id"], place.need_of(found), own_words(found))
+    if held is None:
+        place.over(found["client_id"], came=True)
+    return (held or {}).get("why", "")
 
 
 def settled_since(item):
@@ -1279,6 +1334,7 @@ async def run():
     phone = parts.other("phone", "phone")
     await asyncio.gather(
         every_tick(lambda: asyncio.to_thread(_loop.tick), "due reminder look failed"),
+        every_tick(place.send_kept, "could not send the reminders that waited until he could do them"),
         *([every_tick(lambda: ping_again(phone.send), "could not ping the phone again")] if phone else ()))
 
 

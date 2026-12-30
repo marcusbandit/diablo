@@ -5,7 +5,7 @@ The hub gets them with the reminder, keeps them in its ledger entry and looks ag
 it (duereminders.py). Each has one place that knows the answer:
 
     awake   hub/gatekeeper.py, which keeps back what comes while he sleeps. Off means it may wake him
-    home    hub/athome.py
+    home    hub/athome.py. This one is for what he said himself. Where any reminder can be done is place.py's to say
     late    the minutes he gave it, else the reminder's own words and its day (moments.py)
     done    the parts, which keep his creatine and the like (the "already done" hook), and else what he said himself:
             Jev reads the talk since shortly before it came due, once for each new line of his. Only a plain yes counts, and no

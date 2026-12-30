@@ -389,7 +389,7 @@ Every reminder keeps four conditions, old ones too, checked at every run and aga
 
 - `awake`: he is awake. On by default. Off for one that wakes him (its words say so, or `awake: false`), which then goes
   out at its minute.
-- `home`: he is home (next section).
+- `home`: he is home, for one he said that of. Where any other can be done is worked out (Where he can do it).
 - `done`: he has not done it. The parts that know say so first: his creatine, a finished workout, his Japanese practice. Then Jev reads what
   he said since six hours before it came due, and only a plain yes counts. Without an answer the reminder goes out.
 - `late`: minutes after its time when it is too late. By default its own words and its day decide.
@@ -408,7 +408,8 @@ for reminders from before: what it goes with, what makes a time good or bad, how
 that is read a reminder comes at its time.
 
 Then a model judges each reminder against his day (hub/parts/reminders/day.py): what every part logged (the `day records` hook), his
-calendars, his bedtime, where he is, the other reminders and what was said in the last hours. It says one of four things: say it,
+calendars, his bedtime, where he is, the other reminders and what was said in the last hours. Being out moves nothing: such a
+reminder waits by itself (Where he can do it). It says one of four things: say it,
 say it in other words, move it, or drop it. One prompt serves them all, and no reminder has rules of its own. Plain code then
 holds the answer to the limits, whatever the model said:
 
@@ -441,31 +442,40 @@ the desk or on his phone when he is away, with "I did it" and "No, I forgot", an
 names in his answer asks once more then. Said about a reminder still open, it closes that one. A log that shows it is done ends
 it unasked. A question more than three hours late is dropped.
 
-### Only when he is home
+### Where he can do it
 
-A daily reminder that makes sense only at home went off while he was out. `add_reminder` takes `home_only`
-(`remind add --home-only`), and `update_reminder` (`remind home <id> on|off`) sets or clears it on one that
-is already there. It is kept with the reminder, so it holds for every repeat and over restarts.
+Reminders came while he could not act on them, a daily practice round among them while he sat in a car, until he read none of
+them. So every reminder waits until he is where he can do what it asks. Nothing has to be set for that.
 
-When one comes due, the hub asks his phone for a new report before anything is stored, shown, said or pinged
-(hub/athome.py), waits up to 15 seconds in a worker thread, and measures the distance to `DIABLO_HOME_AT`
-in the hub's local.env:
+What a reminder takes is part of its purpose: `place` is `home`, `desk`, `shop`, `out` or `anywhere`, and `critical` says that it
+is worthless later, like leaving for something, an appointment, an alarm or a pan on the stove. The model that reads its purpose
+works both out. One read before there were places is read for that alone, and until then its words are gone by
+(hub/parts/reminders/place.py). `home_only` (`remind home <id> on`) still says "only at home", and `off` says "wherever I am".
 
-- Home is within 200 m, plus what the fix says its own error may be. It is then delivered like any other.
-- Away is farther than that. The hub answers `held`, and nothing shows anywhere.
-- Unknown is a location older than five minutes, one more than 300 m wrong, none, or no home set. A line of
-  his, the pointer or the focused window at his unlocked desk in the last `proactive.active_min` minutes then
-  counts as home. Otherwise it is held too.
+- `home` and `desk` wait until he is home. The rest come at their time: an errand is no use at home, and what is critical is never
+  held, wherever he is and whether or not that is known.
+- Every road asks `wait_for()` in hub/gatekeeper.py: a reminder that comes due (new, repeating, moved or snoozed), what was kept
+  while he slept, the card and the line at the desk, the phone ping and its second tries, and what the hub thinks of by itself,
+  such as the bedtime nudge and the check-ins.
+- One that waits leaves no trace: no message, card, sound or ping. The wait is a delivery still pending in the reminder service, so
+  a restart changes nothing. One the service handed over already is kept in `reminders-elsewhere.json`.
+- One that repeats waits until its day is over or it comes round again, a single one for up to a week, and a bedtime for six hours.
+- Back home they come one at a time, at least 15 minutes apart. The model first judges all that waited together: it drops what
+  has become pointless and, of several alike, keeps one. It may not speak of something as done that is not in the log.
 
-The hold is in the reminder service, as a delivery still pending, so a restart of either changes nothing. It
-asks again every five minutes while he is away and every two while nobody can tell, and a last time just
-before the limit. At 21:00 on the day it
-came due it is dropped without a word (`dropped` in `remind list --all`); one due at 21:00 or later has until
-midnight. A repeating one has moved on to its next time already, and is never brought twice in a day. It
-never falls back to Telegram, since only the hub can tell where he is.
+Where he is comes from hub/athome.py. The first of these that can tell decides:
 
-Once delivered, the second tries look again: the phone ping that no phone took, and the ask at the desk for
-one still open. A snooze of one keeps the flag.
+- His phone is on the Wi-Fi at home, by a report of the last five minutes. `DIABLO_HOME_WIFI` names it. Without it the hub learns
+  the network it sees with a good location at home three times.
+- A location of the last five minutes, within 200 m of `DIABLO_HOME_AT` plus what the fix says its own error may be. When he is
+  moving (faster than walking, on a trip, connected to a car) he is only passing by, so that is away.
+- His hands or his voice at his unlocked desk in the last `proactive.active_min` minutes.
+- Where he was last seen, when that was away from home in the last 12 hours. Last seen at home says nothing.
+
+His phone is never polled for this. It reports by itself about every half hour and whenever the app is used. It is asked for a
+new report only when a reminder that needs him home is due and the last one cannot tell, once for each reminder and at most every ten
+minutes. With no answer ordinary ones wait and critical ones come. Without a home in the local.env, or a phone, only
+`home_only` holds anything back. Telegram never gets one that waits for home while the hub is down.
 
 ## Bedtime reading
 

@@ -76,7 +76,7 @@ import threading
 import time
 from pathlib import Path
 
-from ... import clock, deskbox, gatekeeper, happened, localenv, loops, origin as origins, owner, parts, personas, settings, snooze
+from ... import athome, clock, deskbox, gatekeeper, happened, localenv, loops, origin as origins, owner, parts, personas, settings, snooze
 from . import choices, proactive, t3ask, waiting
 from .deskcards import CONV, KIND, OFFER_TTL_S, TOKEN_RE, pick_choice, plain, reply_choice as yes_or_no, short
 
@@ -1017,7 +1017,7 @@ def meal_ask_line(now=None, path=None):
 
 
 def say(line, persona, ask, now=None):
-    return gatekeeper.speak(line, KIND, "say" if ask else "tell", persona=persona, now=now)
+    return gatekeeper.speak(line, KIND, "say" if ask else "tell", persona=persona, now=now, need=athome.Need(athome.DESK))
 
 
 def offer(kind, line, question, action, now):

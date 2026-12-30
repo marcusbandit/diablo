@@ -12,10 +12,11 @@ retry_after. After 24 h of failures the delivery is marked failed and stays
 visible in `remind list --all`. A crash between the two marks leaves the
 delivery in sending; recovery on the next start retries it, see the README.
 
-A reminder that is only for when Marcus is home goes to the hub like any other,
-and the hub answers that it is held while his phone says he is out. It stays
-pending and is tried again until schedule.held_until, then it is dropped
-without a word.
+A reminder he can only do at home (purpose.py, or only when he is home) goes to the
+hub like any other, and the hub answers that it is held while he is out. It stays
+pending and is tried again: one that repeats until its day is over or it comes
+again, a single one for up to a week. Then it is dropped without a word. One about
+going to bed holds for BED_S then, since he is up until he is home.
 
 Before every try the conditions are looked at again (conditions.py): the scheduler drops what the clock says is too
 late, and the hub answers that one is held, or skipped because he has done it already.
@@ -57,7 +58,7 @@ TASK_STALE_AFTER = 2 * 3600
 CATCH_UP_WITHIN = 7 * 24 * 3600
 LOOK_S = 1.0
 HOME_RETRY_MAX = 300
-LAST_LOOK_S = 60
+BED_S = 6 * 3600
 HUB_BACK_S = 10 * 60
 
 
@@ -68,12 +69,6 @@ def backoff(attempts, retry_after=None):
     return delay
 
 
-def before_limit(delay, until, now):
-    """The wait until the next try, cut short so that the last one comes just before the limit."""
-    last = (until - now).total_seconds() - LAST_LOOK_S
-    return min(delay, last) if last > 0 else delay
-
-
 def out_of_time(row, now):
     """(why the clock no longer lets it go out or "", the question it leaves or "") for a delivery."""
     if (row.get("kind") or "remind") != "remind":
@@ -81,6 +76,8 @@ def out_of_time(row, now):
     due, text, repeats = row["due_at"], str(row["text"]), (row.get("recurrence") or "none") != "none"
     why = conditions.too_late(conditions.read(row), text, due, now.timestamp(), schedule.TZ, repeats and not row.get("manual"),
                               purpose.plan(row).get("slot"))
+    if why == conditions.MOMENT_OVER and row["held"] and for_home(row) and moments.is_about(moments.SLEEP_RE, text):
+        why = conditions.DAY_OVER if now.timestamp() - due >= BED_S else ""
     left = moments.follow_up(text, due, schedule.TZ) if why == conditions.MOMENT_OVER and not repeats else None
     return why, left[0] if left else ""
 
@@ -105,23 +102,30 @@ def about(row, now):
             "source": row.get("source") or "", "options": options}
 
 
+def for_home(row):
+    """Whether it waits until he is home, because he said so, because he can do it nowhere else, or because the hub held it for that."""
+    held_to = conditions.read(row)
+    held = row["held"] == store_mod.ELSEWHERE and not held_to.get("anywhere")
+    return (row.get("kind") or "remind") == "remind" and (bool(row["home_only"]) or held or purpose.at_home(purpose.read(row), held_to))
+
+
 def can_wait(row, now):
     """Whether one may move, and is so fresh that a hub that is starting again may still judge it."""
     return bool(purpose.read(row).get("room_min")) and now.timestamp() - row["due_at"] < HUB_BACK_S
 
 
 def deliver_ready(store, sender, now):
-    """Try every delivery whose attempt is due. Returns how many were sent. The ones that are only for when he
-    is home go last, since the hub waits for his phone before it answers. Each is read again just before it goes,
+    """Try every delivery whose attempt is due. Returns how many were sent. The ones that wait until he is
+    home go last, since the hub may wait for his phone before it answers. Each is read again just before it goes,
     so a change made while the one before it was sent still counts."""
     sent = 0
-    for each in sorted(store.ready(now), key=lambda row: bool(row["home_only"])):
+    for each in sorted(store.ready(now), key=for_home):
         row = store.pending(each["id"])
         if row is None:
             continue
         home_only = bool(row["home_only"])
-        until = schedule.held_until(schedule.parse_wall(row["due_local"])) if home_only else None
-        if home_only and now >= until:
+        at_home = for_home(row)
+        if at_home and now.timestamp() - row["claimed_at"] >= CATCH_UP_WITHIN:
             store.mark_dropped(row["id"])
             log.info("reminder %s dropped: he was not home in time", row["reminder_id"])
             continue
@@ -143,7 +147,7 @@ def deliver_ready(store, sender, now):
             meta = {"reminder": row["reminder_id"], "delivery": row["id"], "kind": kind,
                     "client_id": store_mod.run_id(row),
                     **({"conditions": conditions.read(row)} if kind == "remind" else {}),
-                    **({"home_only": True} if home_only else {}), **({"passed": True} if gone else {}), **({"can_wait": True} if can_wait(row, now) else {})}
+                    **({"home_only": True} if home_only else {}), **({"at_home": True} if at_home else {}), **({"passed": True} if gone else {}), **({"can_wait": True} if can_wait(row, now) else {})}
             if stale:
                 message = voice.stale_task(row, now)
                 meta["kind"] = "remind"
@@ -155,8 +159,7 @@ def deliver_ready(store, sender, now):
             late = voice.is_late(row["due_at"], now)
             message_id = sender.send(message, meta)
         except Held as held:
-            wait = before_limit(held.retry_after, until, now) if home_only else held.retry_after
-            store.mark_held(row["id"], held, now.timestamp() + wait, now, thinking=not home_only)
+            store.mark_held(row["id"], held, now.timestamp() + held.retry_after, now, thinking=not home_only, elsewhere=held.elsewhere)
             if str(held) != row["last_error"]:
                 log.info("reminder %s held: %s", row["reminder_id"], held)
             continue
@@ -165,13 +168,13 @@ def deliver_ready(store, sender, now):
             log.info("reminder %s dropped by the hub: %s", row["reminder_id"], skipped)
             continue
         except Exception as error:
-            if now.timestamp() - row["claimed_at"] >= (GIVE_UP_AFTER if row["kind"] == "remind" else CATCH_UP_WITHIN):
+            if now.timestamp() - row["claimed_at"] >= (GIVE_UP_AFTER if row["kind"] == "remind" and not at_home else CATCH_UP_WITHIN):
                 store.mark_failed(row["id"], error)
                 log.error("reminder %s delivery %s failed for good: %s", row["reminder_id"], row["id"], error)
             else:
                 delay = backoff(attempts, getattr(error, "retry_after", None))
-                if home_only:
-                    delay = before_limit(min(delay, HOME_RETRY_MAX), until, now)
+                if at_home:
+                    delay = min(delay, HOME_RETRY_MAX)
                 store.mark_retry(row["id"], error, now.timestamp() + delay)
                 log.warning("reminder %s send failed (attempt %s), retry in %ss: %s", row["reminder_id"], attempts, int(delay), error)
             continue

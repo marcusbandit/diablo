@@ -40,7 +40,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from ... import deskbox, gatekeeper, loops, settings
+from ... import athome, deskbox, gatekeeper, loops, settings
 from . import waiting
 from .deskcards import CONV, KIND, OFFER_TTL_S
 
@@ -359,7 +359,7 @@ class Loop:
             "options": [{"label": goal.yes}, {"label": goal.no}], "recommended": None,
         }, now=now, ttl_s=OFFER_TTL_S, action={"kind": KIND, "goal": goal.key, "decisions": ["yes", "no"]},
             origin="proactive")
-        said = gatekeeper.speak(line, KIND, persona="diablo", now=now)
+        said = gatekeeper.speak(line, KIND, persona="diablo", now=now, need=athome.Need(athome.DESK))
         if not said.get("ok"):
             questions.cancel(question_id=asked["id"])
             logger.info("proactive %s offer not said: %s", goal.key, said.get("why"))

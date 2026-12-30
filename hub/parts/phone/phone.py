@@ -226,6 +226,11 @@ def current_trip(now=None, within=STALE_S):
     return trip
 
 
+def under_way(now=None):
+    """Whether he navigates somewhere right now."""
+    return current_trip(now) is not None
+
+
 def _lower(text):
     if len(text) > 1 and text[0].isupper() and text[1].islower():
         return text[0].lower() + text[1:]
