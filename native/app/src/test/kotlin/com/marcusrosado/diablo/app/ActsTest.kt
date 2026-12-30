@@ -72,7 +72,10 @@ class ActsTest {
     fun wordsWithoutFoodBecomeAChat() {
         val nav = Nav(listOf(Place.MEALS))
         val chat = """{"message":"","chat":{"text":"Let's have a chat","section":"meals","agent":"milim","where":["Meal log field"],"sent":false}}"""
-        on("meals-chat", nav, { gives("/v1/act", chat) }) {
+        on("meals-chat", nav, {
+            gives("/v1/act", chat)
+            hub.rooms.remove("GET /v1/sections/diablo/messages")
+        }) {
             field(S.Food.placeholder).performTextInput("Let's have a chat")
             play(300)
             rule.onNodeWithContentDescription(S.Food.log).performClick()
@@ -80,8 +83,8 @@ class ActsTest {
             wait("the talk") { nav.top == null }
             val line = sent("/v1/chat")
             assertEquals(listOf("Let's have a chat", "milim", listOf("Meal log field")), listOf(line.text("text"), line.text("agent"), line.texts("where")))
-            wait("his words in the talk") { sees("Let's have a chat") }
-            shot("meals-chat")
+            wait("her answer in the talk") { sees("You said Let's have a chat, sir.") }
+            shot()
         }
     }
 
