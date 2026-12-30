@@ -68,7 +68,7 @@ class MealCase(unittest.TestCase):
         system, prompt, schema, model, effort = self.thought.call_args.args
         self.assertEqual((prompt, model, effort), ("pasta with pesto", "claude-opus-5-6", "medium"))
         self.assertEqual(self.thought.call_args.kwargs["timeout"], meals.ESTIMATE_TIMEOUT)
-        self.assertEqual(set(schema["required"]), {"kcal", "items", "minutes_ago", "what", "kind"})
+        self.assertEqual(set(schema["required"]), {"says", "kcal", "items", "minutes_ago", "what", "kind"})
 
     def test_a_failed_estimate_keeps_the_meal(self):
         for failure in (RuntimeError("claude failed"), subprocess.TimeoutExpired("claude", 60), OSError("no claude")):

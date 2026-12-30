@@ -1579,7 +1579,23 @@ chat: `{"section", "objects": [...], "generated"}`. Every object carries the `mo
 
 `POST /v1/act {"module", "action", "args", "section"}` runs a tap, like a lamp switch, and returns
 `{"ok", "message", "panel"}` with the fresh panel when `section` was given. A tap that did nothing,
-like a lamp switch with the bridge down, is a 502 whose `detail` says why; show it.
+like a lamp switch with the bridge down, is a 502 whose `detail` says why; show it. An answer may carry
+`chat` instead of a panel (Words that go on as a chat, below).
+
+### Words that go on as a chat
+
+A line typed into a field that is not the chat, such as the meal log, can turn out to be meant for an
+assistant. Then nothing is logged and the answer carries `chat`:
+`{text, section, agent, where, sent}`, with `text` his exact words, `agent` who they are for (`milim` for
+the meal log) and `where` the field he typed them in. There are two ways on, told apart by `sent`:
+
+- The client sends it. It asked for that with `chats: true` (in the `args` of the act, or in the body of
+  `POST /v1/meals`), and gets `sent: false`: it sends `text` to `section` with `agent` and `where` like any
+  line of his, and shows the conversation instead of a logged entry.
+- The hub sends it, for a client that does not say `chats`. The line goes into the main conversation under
+  `client_id`, so a retry with the same id is the same line, and `sent` is true. With `source: "desktop"`
+  the answer is also spoken at the desk, under the rules of everything he says there (locked screen, guests, stream,
+  call), or else comes to the phone as a notification. On the standby this is a 503 and nothing is logged.
 
 The `lights` module takes these taps, each with `{module: "lights", action, args}`:
 
@@ -1628,6 +1644,8 @@ entry and `kinds` splits it: `{meal, snack, drink}`.
 `iron_mg`, `potassium_mg`, `vitamin_c_mg`, `creatine_g`; an item keeps them under `n`, the meal's sum is `nutrients`),
 and back-dates the meal when the text says when he ate. Every number is an estimate: `estimated` is
 true on every estimated meal. A meal from before nutrients has `nutrients` null. An empty text is a 400.
+Words that name no food, drink or supplement are never logged: `meal` is null and the answer carries `chat`
+(Words that go on as a chat, above; `chats: true` in the body asks for the line back).
 With `items` instead of text (`[{name, grams, base?}]`, plus `what`?, `photo`? and `photos`?) it logs foods he
 confirmed: an item whose name matches its `base` keeps the base's numbers per gram, any other is
 estimated again; no named item is a 400. `photos` lists every stored photo of the meal and `photo` is the

@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { amount, canSave, editAct, itemsArg, keepAct, lineFood, lineOf, logItemsAct, PHOTO_RULES, readDraft, readMeals, readMealSync, readPhotoRules, scale, split, totals } from "../src/meals";
+import { amount, canSave, editAct, itemsArg, keepAct, lineFood, lineOf, logItemsAct, logTextAct, PHOTO_RULES, readDraft, readMeals, readMealSync, readPhotoRules, scale, split, totals } from "../src/meals";
+import { memoryDisk, memorySecrets } from "../src/engine/disk";
+import { Engine } from "../src/engine/engine";
+import { readChatLine } from "../src/engine/hub";
+import { FakeHub, until } from "./fakehub";
 
 const rice = { name: "Rice", grams: 200, kcal: 260, n: { protein_g: 5, carbs_g: 56, fat_g: 0.6 } };
 
@@ -79,9 +83,50 @@ describe("correcting the foods", () => {
     const lines = [{ ...lineOf(rice), grams: "250" }, { ...lineOf(null), name: "Apple", grams: "x" }, lineOf(null)];
     expect(itemsArg(lines)).toEqual([{ name: "Rice", grams: 250, base: rice }, { name: "Apple", grams: null }]);
     expect(canSave([lineOf(null)])).toBe(false);
-    expect(logItemsAct(lines, " Lunch ", ["p", "q"], "c1")).toEqual({ module: "meals", action: "log", args: { items: itemsArg(lines), what: "Lunch", client_id: "c1", photo: "p", photos: ["p", "q"] } });
+    expect(logItemsAct(lines, " Lunch ", ["p", "q"], "c1")).toEqual({ module: "meals", action: "log", args: { items: itemsArg(lines), what: "Lunch", client_id: "c1", chats: true, photo: "p", photos: ["p", "q"] } });
     expect(logItemsAct(lines, "Lunch", [], "c1").args).not.toHaveProperty("photo");
     expect(editAct(4, lines, "").args).toEqual({ id: 4, items: itemsArg(lines), what: "" });
+  });
+});
+
+describe("words in the meal log that are no food", () => {
+  test("come back as a line for the app to send, and nothing is logged", async () => {
+    const hub = new FakeHub();
+    const engine = new Engine({
+      disk: memoryDisk(),
+      secrets: memorySecrets("tok-known"),
+      fetch: (input, init) => fetch(input, init),
+      hubs: [hub.base],
+      learnHubs: false,
+      deviceName: "Test phone",
+      source: "phone",
+      pollMs: 60_000,
+      retryMs: 40,
+      streamRetryMs: 40,
+      pingS: 5,
+      speakMs: 60,
+    });
+    try {
+      await engine.start();
+      await until(() => engine.state.link === "online");
+      const before = hub.meals.length;
+      const out = await engine.act(logTextAct("Let's have a chat", "meal-1"), "meals");
+      expect(out).toEqual({ message: "", panel: null, chat: { text: "Let's have a chat", section: "meals", agent: "milim", where: ["Meal log field"] } });
+      expect(hub.meals.length).toBe(before);
+      const meal = await engine.act(logTextAct("Two eggs and toast", "meal-2"), "meals");
+      expect(meal).toMatchObject({ chat: null });
+      expect(hub.meals.length).toBe(before + 1);
+    } finally {
+      await engine.stop();
+      hub.stop();
+    }
+  });
+
+  test("a line the hub sent itself, or an odd answer, is not sent again", () => {
+    expect(readChatLine({ text: "Let's have a chat", section: "meals", agent: "milim", where: [], sent: true })).toBeNull();
+    expect(readChatLine({ text: " " })).toBeNull();
+    expect(readChatLine(undefined)).toBeNull();
+    expect(readChatLine({ text: "Hi", agent: "someone", where: "x" })).toEqual({ text: "Hi", section: "diablo", agent: null, where: [] });
   });
 });
 

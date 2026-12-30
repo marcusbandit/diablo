@@ -67,6 +67,24 @@ class ActsTest {
         wait("the line to empty") { sees(S.Food.placeholder) }
     }
 
+    @Test
+    @Config(qualifiers = "w400dp-h900dp-xhdpi")
+    fun wordsWithoutFoodBecomeAChat() {
+        val nav = Nav(listOf(Place.MEALS))
+        val chat = """{"message":"","chat":{"text":"Let's have a chat","section":"meals","agent":"milim","where":["Meal log field"],"sent":false}}"""
+        on("meals-chat", nav, { gives("/v1/act", chat) }) {
+            field(S.Food.placeholder).performTextInput("Let's have a chat")
+            play(300)
+            rule.onNodeWithContentDescription(S.Food.log).performClick()
+            assertEquals("true", sent("/v1/act").obj("args")!!["chats"].toString())
+            wait("the talk") { nav.top == null }
+            val line = sent("/v1/chat")
+            assertEquals(listOf("Let's have a chat", "milim", listOf("Meal log field")), listOf(line.text("text"), line.text("agent"), line.texts("where")))
+            wait("his words in the talk") { sees("Let's have a chat") }
+            shot("meals-chat")
+        }
+    }
+
     private fun Stage.photo(): java.io.File = engine.copyFor("plate.jpg").also { file ->
         rule.runOnUiThread {
             val image = android.graphics.Bitmap.createBitmap(40, 30, android.graphics.Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.rgb(200, 120, 60)) }

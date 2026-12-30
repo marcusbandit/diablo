@@ -28,6 +28,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.marcusrosado.diablo.app.LocalDiablo
 import com.marcusrosado.diablo.app.chat.rememberPicture
+import com.marcusrosado.diablo.app.home.LocalNav
+import com.marcusrosado.diablo.app.home.LocalSplit
 import com.marcusrosado.diablo.app.room
 import com.marcusrosado.diablo.app.ui.*
 import com.marcusrosado.diablo.core.hub.Attached
@@ -98,6 +100,11 @@ fun Meals(onBack: () -> Unit, onScan: () -> Unit) {
             sheet.open { close -> PlateSheet(plate, close) }
         }
     }
+    val nav = LocalNav.current
+    val split = LocalSplit.current
+    val chats = kitchen.chats
+    val met = remember { chats }
+    LaunchedEffect(chats) { if (chats != met && !split) nav.home() }
     val go = { by: Int ->
         val to = (weeks + by).coerceAtLeast(0)
         weeks = to

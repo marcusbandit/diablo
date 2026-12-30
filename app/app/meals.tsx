@@ -1,9 +1,8 @@
-import { router, useFocusEffect } from "expo-router";
+import { router, useFocusEffect, useIsFocused } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { type ComponentRef, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { BackHandler, Image, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
-import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
-import Animated, { useAnimatedStyle } from "react-native-reanimated";
+import { BackHandler, Image, Keyboard, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
+import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { health } from "../modules/diablo-health";
@@ -37,15 +36,19 @@ import { addDays, rangeOf } from "../src/periods";
 import type { Picked } from "../src/drafts";
 import { pickPhotos, shrinkPhoto, takePhoto } from "../src/pick";
 import { forget, gather, roomFor, sendAll, type Shot, withIds, without } from "../src/plate";
+import { useSplit } from "../src/layout";
 import { S } from "../src/strings";
 import { color, font, radius, space, type } from "../src/tokens";
 import { Card, SpanSwitch, Stepper } from "../src/ui/Charts";
 import { Barcode, Camera, Cross, Picture, Plus } from "../src/ui/Icon";
+import { MenuLayer, useDock } from "../src/ui/Dock";
 import { DayGoals, FocusLine, GapLine, PeriodGoals } from "../src/ui/Goals";
 import { BodySheet, GoalSheet } from "../src/ui/GoalSheet";
 import { count, DayCreatine, DayEnergy, EnergyTrend, FatLoss } from "../src/ui/MealCharts";
 import { Group, Line as SettingLine } from "../src/ui/SettingsRows";
 import { Button, Sheet } from "../src/ui/Sheet";
+import { Composer } from "../src/ui/Composer";
+import { RoomTalk } from "../src/ui/RoomTalk";
 import { useStored } from "../src/ui/Stored";
 import { engine, useEngine } from "../src/useEngine";
 import { useDoing, useMood } from "../src/useMood";
@@ -363,6 +366,11 @@ export default function MealsRoom() {
   const [settled, setSettled] = useState<number[]>([]);
   const [error, setError] = useState("");
   const [text, setText] = useState("");
+  const split = useSplit();
+  const focused = useIsFocused();
+  /** The chat a line without food opened here. Unfolded, Talk stands beside the page and has it. */
+  const [talk, setTalk] = useState<"none" | "open" | "shut">("none");
+  const talking = !split && talk === "open";
   const [pending, setPending] = useState<Pending[]>([]);
   const [busyIds, setBusyIds] = useState<number[]>([]);
   const [sheet, setSheet] = useState<Editing | null>(null);
@@ -392,6 +400,13 @@ export default function MealsRoom() {
     setError("");
     const out = await engine.act(act, SECTION, LOG_MS);
     if ("error" in out) setError(out.error);
+    else if (out.chat) {
+      const { chat } = out;
+      void engine.send(chat.text, chat.section, undefined, undefined, chat.where, undefined, chat.agent);
+      Keyboard.dismiss();
+      setTalk("open");
+      return true;
+    }
     await load();
     return !("error" in out);
   };
@@ -560,6 +575,7 @@ export default function MealsRoom() {
       if (Platform.OS === "web") return;
       const sub = BackHandler.addEventListener("hardwareBackPress", () => {
         if (sheet) return close(), true;
+        if (talking) return setTalk("shut"), true;
         if (opened) return setOpened(null), true;
         if (body) return setBody(false), true;
         if (text) return setText(""), true;
@@ -569,14 +585,11 @@ export default function MealsRoom() {
         return true;
       });
       return () => sub.remove();
-    }, [sheet, opened, body, text, undo]),
+    }, [sheet, talking, opened, body, text, undo]),
   );
 
-  const keyboard = useReanimatedKeyboardAnimation();
-  const pad = space(3.5);
+  const dock = useDock(space(3.5));
   const inset = insets.bottom;
-  const lift = useAnimatedStyle(() => ({ paddingBottom: -keyboard.height.value }));
-  const bar = useAnimatedStyle(() => ({ paddingBottom: pad + inset * (1 - keyboard.progress.value) }));
 
   const at = held.view;
   const range = rangeOf(at.span, at.day, known.today);
@@ -661,7 +674,8 @@ export default function MealsRoom() {
   }
 
   return (
-    <Animated.View style={[{ flex: 1, backgroundColor: color.bg }, lift]} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+    <Animated.View style={[{ flex: 1, backgroundColor: color.bg }, dock.lift]} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+      <MenuLayer dock={dock} side={space(3.5)} column={MAX}>
       <StatusBar style={m.fill === color.attention ? "dark" : "light"} />
       <MoodBlock mood={{ ...m, headline: S.rooms.meals }} label={S.state[now]} height={118} inset={insets.top} onBack={leave} backLabel={S.back} />
       <ScrollView ref={scroller} style={{ flex: 1 }} contentContainerStyle={{ padding: space(3.5), paddingBottom: space(6), gap: space(3), width: "100%", maxWidth: MAX, alignSelf: "center" }} keyboardShouldPersistTaps="handled">
@@ -681,58 +695,66 @@ export default function MealsRoom() {
           <View style={{ ...(wide ? { flex: 1 } : null), minWidth: 0, gap: space(3) }}>{right}</View>
         </View>
       </ScrollView>
-      <Animated.View style={[{ flexDirection: "row", gap: space(2), paddingHorizontal: space(3.5), paddingTop: space(2), width: "100%", maxWidth: MAX, alignSelf: "center" }, bar]}>
-        {rules.on ? (
-          <>
+      <Animated.View style={[{ gap: space(2), paddingHorizontal: space(3.5), paddingTop: space(2), width: "100%", maxWidth: MAX, alignSelf: "center" }, dock.bar]}>
+        {split || talk === "none" ? null : <RoomTalk section={SECTION} open={talking} seeing={focused} onOpen={() => setTalk("open")} onClose={() => setTalk("shut")} />}
+        {talking ? (
+          <Composer section={SECTION} placeholder={S.talkAbout(S.rooms.meals)} />
+        ) : (
+          <View style={{ flexDirection: "row", gap: space(2) }}>
+            {rules.on ? (
+              <>
+                <Pressable
+                  onPress={() => void takeShot()}
+                  accessibilityRole="button"
+                  accessibilityLabel={T.takePhoto}
+                  style={({ pressed }) => ({ width: 48, alignItems: "center", justifyContent: "center", backgroundColor: color.raised, borderRadius: radius.field, opacity: pressed ? 0.7 : 1 })}
+                >
+                  <Camera ink={color.text} />
+                </Pressable>
+                <Pressable
+                  onPress={() => void chooseShots()}
+                  accessibilityRole="button"
+                  accessibilityLabel={T.choosePhotos}
+                  style={({ pressed }) => ({ width: 48, alignItems: "center", justifyContent: "center", backgroundColor: color.raised, borderRadius: radius.field, opacity: pressed ? 0.7 : 1 })}
+                >
+                  <Picture ink={color.text} />
+                </Pressable>
+              </>
+            ) : null}
+            {scans ? (
+              <Pressable
+                onPress={() => router.push("/scan")}
+                accessibilityRole="button"
+                accessibilityLabel={S.products.scan}
+                style={({ pressed }) => ({ width: 48, alignItems: "center", justifyContent: "center", backgroundColor: color.raised, borderRadius: radius.field, opacity: pressed ? 0.7 : 1 })}
+              >
+                <Barcode ink={color.text} />
+              </Pressable>
+            ) : null}
+            <TextInput
+              value={text}
+              onChangeText={setText}
+              onSubmitEditing={logText}
+              submitBehavior="submit"
+              returnKeyType="done"
+              autoCapitalize="sentences"
+              placeholder={T.placeholder}
+              placeholderTextColor={color.dim}
+              accessibilityLabel={T.placeholder}
+              style={{ flex: 1, minWidth: 0, backgroundColor: color.raised, borderRadius: radius.field, paddingHorizontal: space(3), paddingVertical: space(2.5), color: color.text, fontFamily: font.regular, ...type.body }}
+            />
             <Pressable
-              onPress={() => void takeShot()}
+              onPress={logText}
+              disabled={!text.trim()}
               accessibilityRole="button"
-              accessibilityLabel={T.takePhoto}
-              style={({ pressed }) => ({ width: 48, alignItems: "center", justifyContent: "center", backgroundColor: color.raised, borderRadius: radius.field, opacity: pressed ? 0.7 : 1 })}
+              style={({ pressed }) => ({ justifyContent: "center", backgroundColor: color.text, opacity: !text.trim() ? 0.4 : pressed ? 0.8 : 1, borderRadius: radius.field, paddingHorizontal: space(4) })}
             >
-              <Camera ink={color.text} />
+              <Text style={{ color: color.bg, fontFamily: font.heavy, ...type.body }}>{T.log}</Text>
             </Pressable>
-            <Pressable
-              onPress={() => void chooseShots()}
-              accessibilityRole="button"
-              accessibilityLabel={T.choosePhotos}
-              style={({ pressed }) => ({ width: 48, alignItems: "center", justifyContent: "center", backgroundColor: color.raised, borderRadius: radius.field, opacity: pressed ? 0.7 : 1 })}
-            >
-              <Picture ink={color.text} />
-            </Pressable>
-          </>
-        ) : null}
-        {scans ? (
-          <Pressable
-            onPress={() => router.push("/scan")}
-            accessibilityRole="button"
-            accessibilityLabel={S.products.scan}
-            style={({ pressed }) => ({ width: 48, alignItems: "center", justifyContent: "center", backgroundColor: color.raised, borderRadius: radius.field, opacity: pressed ? 0.7 : 1 })}
-          >
-            <Barcode ink={color.text} />
-          </Pressable>
-        ) : null}
-        <TextInput
-          value={text}
-          onChangeText={setText}
-          onSubmitEditing={logText}
-          submitBehavior="submit"
-          returnKeyType="done"
-          autoCapitalize="sentences"
-          placeholder={T.placeholder}
-          placeholderTextColor={color.dim}
-          accessibilityLabel={T.placeholder}
-          style={{ flex: 1, minWidth: 0, backgroundColor: color.raised, borderRadius: radius.field, paddingHorizontal: space(3), paddingVertical: space(2.5), color: color.text, fontFamily: font.regular, ...type.body }}
-        />
-        <Pressable
-          onPress={logText}
-          disabled={!text.trim()}
-          accessibilityRole="button"
-          style={({ pressed }) => ({ justifyContent: "center", backgroundColor: color.text, opacity: !text.trim() ? 0.4 : pressed ? 0.8 : 1, borderRadius: radius.field, paddingHorizontal: space(4) })}
-        >
-          <Text style={{ color: color.bg, fontFamily: font.heavy, ...type.body }}>{T.log}</Text>
-        </Pressable>
+          </View>
+        )}
       </Animated.View>
+      </MenuLayer>
       {sheet?.mode === "gather" ? (
         <Tray sheet={sheet} set={setSheet} most={rules.most} shrinking={shrinking > 0} onTake={() => void takeShot()} onChoose={() => void chooseShots()} onLook={() => void lookAtShots()} onCancel={close} inset={inset} />
       ) : sheet ? (

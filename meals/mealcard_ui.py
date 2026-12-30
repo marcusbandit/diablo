@@ -264,6 +264,8 @@ class MealCard:
             self.down()
         elif mode == "logged":
             self.logged(json.loads(self.args.logged or "{}"))
+        elif mode == "chat":
+            self.chatting(self.args.draft)
         return False
 
     def tick(self):
@@ -340,6 +342,9 @@ class MealCard:
             print(f"mealcard: hub unreachable: {error!r}", file=sys.stderr, flush=True)
             GLib.idle_add(self.down)
             return
+        if reply.get("chat"):
+            GLib.idle_add(self.chatting, text)
+            return
         GLib.idle_add(self.logged, {"what": meal.get("what") or text, "kcal": meal.get("kcal"),
                                     "today_kcal": reply.get("today_kcal"), "id": meal.get("id")})
 
@@ -371,19 +376,31 @@ class MealCard:
         self.entry.set_position(-1)
         return False
 
+    def chatting(self, text):
+        """The words were no food: nothing is logged, and the hub has given them to her."""
+        self.done_brow.set_text(self.s["eyebrow_chat"])
+        self.done_kcal.set_text(self.s["chat"])
+        self.done_what.set_text(text)
+        self.done_today.set_text(" ")
+        self.done({"result": "chat"})
+        return False
+
     def logged(self, meal):
         s = self.s
-        self.state = "done"
         kcal = meal.get("kcal")
         self.done_kcal.set_text(s["logged_kcal"].format(kcal=kcal) if kcal is not None else s["logged_no_kcal"])
         self.done_what.set_text(meal.get("what") or "")
         today = meal.get("today_kcal")
         self.done_today.set_text(s["today"].format(kcal=today) if today is not None else " ")
+        self.done({"result": "logged", "meal": meal})
+        return False
+
+    def done(self, result):
+        self.state = "done"
         self.pages.set_visible_child_name("done")
-        self.result_logged = {"result": "logged", "meal": meal}
+        self.result_logged = result
         if not self.args.preview:
             GLib.timeout_add(int(LOGGED_FOR * 1000), lambda: self.finish(self.result_logged))
-        return False
 
 
 def show(args, hub=None):

@@ -78,6 +78,13 @@ class TestDue(unittest.TestCase):
         self.assertFalse(self.mc.DRAFT.exists())
         self.assertEqual(self.mc.read_float(self.mc.LAST_CARD), at(12, 5))
 
+    def test_words_that_became_a_chat_leave_no_draft(self):
+        self.mc.settle({"result": "later", "draft": "let's have a chat"}, now=at(12))
+        self.assertIn("chat", self.mc.settle({"result": "chat"}, now=at(12, 5)))
+        self.assertFalse(self.mc.DRAFT.exists())
+        self.assertFalse(self.mc.DRAFT_ID.exists())
+        self.assertEqual(self.mc.read_float(self.mc.LAST_CARD), at(12, 5))
+
     def test_a_lock_close_is_not_a_card(self):
         self.assertEqual(self.mc.settle({"result": "stopped"}, now=at(12)), "stopped")
         self.assertFalse(self.mc.LAST_CARD.exists())

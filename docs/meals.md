@@ -19,6 +19,17 @@ Meals logged before nutrients keep `nutrients` empty. Nothing rewrites them: the
 them as meals without nutrients, and Estimate nutrients in the room (act `reestimate`) reads the
 meal's text again when he asks. No table changed; the new keys live in the existing JSON column.
 
+## Words that are no food
+
+The estimate also says what the words were (`says`): `food`, `talk` or `unsure`. Only `talk`, with no food
+found and no calories, is kept out of the log. Zero calories say nothing about it: water, black coffee, tea
+and creatine are logged. A line with both food and talk is logged as the food. When the model
+is unsure or cannot be reached, the entry is kept in his words without numbers, so a real meal is never lost.
+
+Every way in goes through the same check. Words typed into a meal field go on to Milim as a message
+(hub/passon.py; docs/api.md, Words that go on as a chat). `meal_log` answers that nothing was logged. A
+corrected or re-estimated entry that names no food keeps what it had and says why.
+
 ## The history
 
 `GET /v1/meals/days` (`meals.days`) gives the room a row per day, worked out from the log and the phone's health

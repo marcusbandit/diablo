@@ -934,6 +934,8 @@ export class FakeHub {
         return this.json({ ok: true, message: "cancelled", panel: null });
       }
       if (body.module === "meals") {
+        if (body.action === "log" && body.args.chats === true && /\bchat\b/i.test(String(body.args.text ?? "")))
+          return this.json({ ok: true, message: "", chat: { text: body.args.text, section: "meals", agent: "milim", where: ["Meal log field"], sent: false } });
         if (body.action === "remove") this.meals = this.meals.filter((m) => m.id !== body.args.id);
         if (body.action === "log") this.meals.push({ id: Date.now(), day: daysAgo(0), hour: 15, minute: 10, what: String(body.args.text ?? body.args.what ?? ""), kind: "meal", kcal: 540, nutrients: { protein_g: 24, carbs_g: 60, fat_g: 18 } });
         if (body.action === "target") {
