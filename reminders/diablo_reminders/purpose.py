@@ -7,6 +7,8 @@
     not_before  a clock time it may never come before, on its own day. A night counts with the day before it, up to 04:00
     not_after   the same for the latest
     apart_of, apart_min   it may never come sooner than that many minutes after the last logged thing named so
+    place       where he can do it: home, desk, shop, out or anywhere. Left out until the hub has worked it out
+    critical    with place: worthless later, so it comes at its minute wherever he is
     by          "asked" while only what came with it is known, "read" once the hub has worked out the rest
 
 The hub judges the reason (hub/parts/reminders/replan.py). room_min, not_before, not_after and apart are limits no judgement
@@ -18,6 +20,8 @@ import re
 
 ASKED, READ = "asked", "read"
 WORDS = ("why", "relates", "timing")
+PLACES = {"home": "at home", "desk": "at his desk", "shop": "in a shop", "out": "out of the house", "anywhere": "anywhere"}
+AT_HOME = ("home", "desk")
 WORDS_MOST = 400
 ROOM_MOST = 14 * 24 * 60
 APART_MOST = 7 * 24 * 60
@@ -39,6 +43,11 @@ def clean(value):
         out[name] = _clock(value.get(name), name)
     of, least = " ".join(str(value.get("apart_of") or "").split())[:60], _minutes(value.get("apart_min"), "apart_min", APART_MOST)
     out["apart_of"], out["apart_min"] = (of, least) if of and least else ("", 0)
+    place = str(value.get("place") or "").strip().lower()
+    if place:
+        if place not in PLACES:
+            raise ValueError(f"place must be one of {', '.join(PLACES)}")
+        out["place"], out["critical"] = place, value.get("critical") is True
     out["by"] = READ if value.get("by") == READ else ASKED
     return out
 
@@ -64,6 +73,11 @@ def _clock(value, name):
 def read(row):
     """The purpose of a stored row, {} for none."""
     return _json(row.get("purpose"))
+
+
+def at_home(found, conditions=None):
+    """Whether it waits until he is home by its purpose, unless he said that it may come wherever he is."""
+    return found.get("place") in AT_HOME and not found.get("critical") and not (conditions or {}).get("anywhere") and (conditions or {}).get("awake") is not False
 
 
 def plan(row):
@@ -92,6 +106,8 @@ def in_words(found):
             lines.append(f"{title}: {found[name]}")
     if found.get("by") == READ:
         lines.append(f"May move: {span(room)} either way" if room else "May move: never, the minute matters")
+    if found.get("place"):
+        lines.append(f"Where: {PLACES.get(found['place'], found['place'])}" + (", at its minute wherever he is" if found.get("critical") else ""))
     lines += [f"{title}: {found[name]}" for name, title in (("not_before", "Never before"), ("not_after", "Never after")) if found.get(name)]
     if found.get("apart_min"):
         lines.append(f"Never sooner than {span(found['apart_min'])} after the last {found['apart_of']}")

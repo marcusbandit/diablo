@@ -23,6 +23,7 @@ PART = Part(
         "card goes": ".duereminders:goes",
         "question": ".duereminders:on_question",
         "told together": ".duereminders:told_together",
+        "not now": ".duereminders:elsewhere",
         "words by now": ".duereminders:by_now",
         "no longer needed": (".duereminders:settled_since", ".replan:no_longer"),
         "action reminder": ".duereminders:answer",

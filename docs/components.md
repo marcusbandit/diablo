@@ -215,6 +215,8 @@ reference, `".file:name"` in the same folder:
   - `day records`, `(start, until)`: what the part logged of his day between two moments, as a list of `{"at", "what"}`, `at` in epoch
     seconds and `what` in words (hub/parts/reminders/day.py).
   - `asleep`, `(now)`: whether he sleeps, for what may go out (hub/gatekeeper.py).
+  - `not now`, `(item)`: why a message kept while he slept still has to wait although he is up, or "".
+  - `under way`, `(now)`: whether he is on a trip right now.
   - `no longer needed`, `(item)`: why a message kept while he slept need not reach him any more, or "".
   - `words by now`, `(item, now)`: such a message in the words that are true now, or "" for as it is.
   - `told together`, `async (items)`: messages that were kept have just gone out as one.

@@ -4,7 +4,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from unittest import mock
 
 from diablo_reminders import cli, scheduler, telegram
@@ -82,14 +82,14 @@ class TestHolding(Base):
         self.assertNotIn("kept this one", text)
         self.assertTrue(meta["home_only"])
 
-    def test_away_all_day_is_silent_and_dropped_at_nine_and_the_next_day_comes(self):
+    def test_away_all_day_is_silent_and_dropped_with_its_day_and_the_next_one_comes(self):
         reminder = self.add()
         self.house.home = False
-        self.run_until(local(14, 14), local(14, 20, 55))
+        self.run_until(local(14, 14), local(15, 3, 55))
         self.assertEqual((self.house.sent, self.states()), ([], ["pending"]))
         asked = self.house.asked
         self.house.home = True
-        self.run_until(local(14, 21), local(15, 13, 55))
+        self.run_until(local(15, 4), local(15, 13, 55))
         self.assertEqual((self.house.sent, self.states(), self.house.asked), ([], ["dropped"], asked))
         self.run_until(local(15, 14), local(15, 23))
         self.assertEqual((len(self.house.sent), self.states()), (1, ["dropped", "sent"]))
@@ -130,13 +130,14 @@ class TestHolding(Base):
         self.run_until(local(15, 10), local(15, 14))
         self.assertEqual((len(self.house.sent), self.states()), (1, ["dropped", "sent"]))
 
-    def test_home_just_before_the_limit_still_gets_it(self):
+    def test_home_late_in_the_evening_still_gets_it(self):
         self.add()
+        self.add(due=datetime(2026, 12, 14, 23, 30))
         self.house.home = False
-        self.run_until(local(14, 14, 1), local(14, 20, 56))
+        self.run_until(local(14, 14, 1), local(15, 0, 40))
         self.house.home = True
-        self.run_until(local(14, 20, 57), local(14, 21, 5), minutes=1)
-        self.assertEqual((len(self.house.sent), self.states()), (1, ["sent"]))
+        self.run_until(local(15, 0, 45), local(15, 1), minutes=1)
+        self.assertEqual((len(self.house.sent), self.states()), (2, ["sent", "sent"]))
 
     def test_the_flag_cleared_while_the_phone_is_asked_brings_it_at_once(self):
         reminder = self.add()
@@ -176,10 +177,22 @@ class TestHolding(Base):
         self.run_until(local(14, 15), local(14, 22))
         self.assertEqual((self.house.sent, self.states()), ([], ["cancelled"]))
 
-    def test_the_limit_of_a_late_one_is_midnight(self):
-        self.assertEqual(s.held_until(datetime(2026, 12, 14, 20, 59)), local(14, 21))
-        self.assertEqual(s.held_until(datetime(2026, 12, 14, 21, 0)), local(15, 0))
-        self.assertEqual(s.held_until(datetime(2026, 10, 25, 1, 0)), datetime(2026, 10, 25, 20, 0, tzinfo=timezone.utc))
+    def test_a_single_one_waits_for_days_and_not_for_ever(self):
+        self.add("none")
+        self.house.home = False
+        self.run_until(local(14, 14), local(21, 13), minutes=60)
+        self.assertEqual(self.states(), ["pending"])
+        self.run_until(local(21, 14), local(21, 15), minutes=60)
+        self.assertEqual((self.house.sent, self.states()), ([], ["dropped"]))
+
+    def test_the_next_time_takes_the_place_of_one_that_still_waits(self):
+        self.add("hourly")
+        self.house.home = False
+        self.run_until(local(14, 14), local(14, 17, 5))
+        self.assertEqual(self.states(), ["dropped"] * 3 + ["pending"])
+        self.house.home = True
+        self.run_until(local(14, 17, 10), local(14, 17, 20))
+        self.assertEqual(len(self.house.sent), 1)
 
     def test_an_ordinary_one_goes_out_though_he_is_away(self):
         self.add(home_only=False)
@@ -205,6 +218,30 @@ class TestHubDown(Base):
         self.house.down = False
         self.run_until(local(14, 16, 5), local(14, 16, 10))
         self.assertEqual((len(self.house.sent), bot.asked), (1, 0))
+
+    def test_one_he_can_only_do_at_home_waits_for_the_hub_too(self):
+        for where, critical, off, told in (("home", False, False, 0), ("desk", False, False, 0), ("home", True, False, 1), ("shop", False, False, 1), ("home", False, True, 1)):
+            with self.subTest(where=where, critical=critical, off=off):
+                self.setUp()
+                self.store.set_purpose(self.add(home_only=False), {"place": where, "critical": critical, "by": "read"}, now=ADDED)
+                if off:
+                    self.store.set_home_only(1, False, now=ADDED)
+                self.house.down = True
+                bot = House()
+                scheduler.tick(self.store, Fallback(self.house, bot), local(14, 14))
+                self.assertEqual(len(bot.sent), told)
+
+    def test_one_the_hub_held_by_its_words_alone_waits_like_the_others(self):
+        self.add("daily", home_only=False)
+        held = mock.Mock(side_effect=Held("his phone is not at home", 120, True))
+        with mock.patch.object(self.house, "send", held):
+            scheduler.tick(self.store, self.house, local(14, 14))
+        self.house.down, bot = True, House()
+        scheduler.tick(self.store, Fallback(self.house, bot), local(14, 14, 5))
+        self.assertEqual((bot.asked, self.states()), (0, ["pending"]))
+        self.store.set_home_only(1, False, now=local(14, 14, 6))
+        scheduler.tick(self.store, Fallback(self.house, bot), local(14, 14, 7))
+        self.assertEqual(len(bot.sent), 1)
 
     def test_an_ordinary_one_still_falls_back(self):
         self.add(home_only=False)

@@ -47,8 +47,8 @@ Reminders (intercept, from POST /v1/notify):
 
 Held reminders sit in STATE and go out through the same road as any due reminder, with their own client id,
 so the reminder service's ledger and the hub's stay one. They are gathered into one message with whatever else
-was kept overnight (hub/gatekeeper.py, which asks asleep() here before it lets anything through). One that is only for when he is home and finds him
-out is tried again later, and given up after GIVE_UP_S.
+was kept overnight (hub/gatekeeper.py, which asks asleep() here before it lets anything through). One he cannot do where he is
+then waits with the reminders (hub/parts/reminders/place.py). Any other the hub still holds is given up after GIVE_UP_S.
 
 Night (night_step): from an hour before lights out until the wake time, asleep at home with a lamp on, every
 lamp goes off (wake.lights_off). A lamp on again after they really went off is him, and counts as a sign he
@@ -676,6 +676,8 @@ class Loop:
                 logger.exception("wake: releasing a held reminder failed, kept for the next look")
                 back.append(dict(item, retry_at=now + RETRY_S))
                 continue
+            if isinstance(answer, dict) and answer.get("kept"):
+                continue
             if isinstance(answer, dict) and answer.get("held"):
                 if now - float(item.get("at") or now) >= GIVE_UP_S:
                     logger.info("wake: a held reminder for when he is home is given up: he was not home in time")
@@ -739,7 +741,7 @@ async def due(notice):
 
 async def release(item):
     """A reminder the routine held while he slept goes out the way it would have when it came due. An answer
-    of held (only for when he is home, and he is out) keeps it with the routine for later."""
+    of held keeps it with the routine for later, one of kept says that the reminders part has it."""
     from ... import notices
 
     return await notices.send(notices.Notice(text=item["text"].strip(), kind="reminder", origin=item.get("origin") or "",

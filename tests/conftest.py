@@ -145,8 +145,11 @@ def lock_state_in_tmp(tmp_path, monkeypatch):
     monkeypatch.setattr(gatekeeper, "STATE", tmp_path / "gatekeeper.json")
     monkeypatch.setattr(gatekeeper, "LOG", tmp_path / "gatekeeper.jsonl")
     gatekeeper._said.clear()
-    from hub.parts.reminders import conditions, promises
+    from hub import athome
+    from hub.parts.reminders import conditions, place, promises
 
+    athome.forget()
+    monkeypatch.setattr(place, "STATE", tmp_path / "elsewhere.json")
     monkeypatch.setattr(promises, "STATE", tmp_path / "promises.json")
     conditions._read.clear()
     from hub.parts.spendwatch import spendwatch

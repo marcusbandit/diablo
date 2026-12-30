@@ -2960,7 +2960,7 @@
      },
      "home_only": {
       "type": "boolean",
-      "description": "true when he says only at home: silent while his phone is out, sent once he is home that day, dropped at 21:00. Not for a task."
+      "description": "true when he says only at home. Every reminder already waits until he is where he can do it. Not for a task."
      },
      "awake": {
       "type": "boolean",

@@ -3,8 +3,8 @@
 The loop (run) looks every TICK_S:
 
     purpose   a reminder nobody has read yet is read (planner.read_purposes), one from before there were purposes included.
-              Until then it comes at its time, as set
-    the day   once something in it changed (day.changed: a log, a plan, his bedtime, where he is, a new reminder) and has been
+              Until then it comes at its time, as set. One read before it was asked where he can do it is read for that alone
+    the day   once something in it changed (day.changed: a log, a plan, his bedtime, a new reminder) and has been
               quiet for SETTLE_S, every reminder of the day that may move is judged again, and so is what is still open on his
               screen. New talk counts as a change when Jev says it bears on the day
     the next  what comes due within LEAD_S is judged ahead of its minute, so nothing waits when it is due
@@ -175,8 +175,10 @@ def learn(rows, now):
     """Reads what the reminders nobody has read yet are there for. Whether any was."""
     active = [row for row in rows if row.get("status") == "active" and "purpose" in row]
     fresh = [row for row in active if not planner.known(row)][:READ_MOST]
-    if not fresh or now - _loop["read_at"] < FAILED_S:
+    if now - _loop["read_at"] < FAILED_S:
         return False
+    if not fresh:
+        return learn_places(active, now)
     try:
         found = planner.read_purposes(fresh, active, now, day.bedtime(rows, now))
     except Exception as error:
@@ -199,6 +201,29 @@ def learn(rows, now):
             logger.warning("what reminder %s is for could not be kept: %s", row["id"], reply.get("error"))
     if not kept:
         _loop["read_at"] = now
+    return bool(kept)
+
+
+def learn_places(active, now):
+    """Reads where he has to be for the reminders that were read before that was asked. Until then their words are gone by. Whether
+    any was kept."""
+    fresh = [row for row in active if not row["purpose"].get("place") and _tries.get(f"place {row['id']}", 0) < READ_TRIES][:READ_MOST]
+    if not fresh:
+        return False
+    try:
+        found = planner.read_places(fresh, now)
+    except Exception as error:
+        logger.warning("where the reminders can be done could not be read: %s", error)
+        _loop["read_at"] = now
+        return False
+    kept = 0
+    for row in fresh:
+        count(f"place {row['id']}")
+        if row["id"] in found:
+            reply = reminders.run(["why", str(row["id"]), "--set", json.dumps({**row["purpose"], **found[row["id"]]})])
+            kept += bool(reply.get("ok"))
+            if not reply.get("ok"):
+                logger.warning("where reminder %s can be done could not be kept: %s", row["id"], reply.get("error"))
     return bool(kept)
 
 

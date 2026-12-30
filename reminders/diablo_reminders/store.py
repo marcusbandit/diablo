@@ -46,6 +46,7 @@ DONE = "he had done it already"
 NO_PURPOSE = "a task says itself what it is for"
 WHY_MOST = 300
 HIDDEN = "promise"
+HELD, ELSEWHERE = 1, 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS reminders (
@@ -243,8 +244,9 @@ class Store:
                 "SELECT * FROM reminders WHERE status IN ('active', 'paused', 'broken') ORDER BY next_due IS NULL, next_due, id")
         else:
             rows = self.conn.execute(
-                "SELECT * FROM reminders WHERE status = 'active' OR (home_only AND status = 'done' AND EXISTS"
-                " (SELECT 1 FROM deliveries d WHERE d.reminder_id = reminders.id AND d.status IN ('pending', 'sending')))"
+                "SELECT * FROM reminders WHERE status = 'active' OR (status = 'done' AND EXISTS"
+                " (SELECT 1 FROM deliveries d WHERE d.reminder_id = reminders.id AND d.status IN ('pending', 'sending')"
+                " AND (d.held OR reminders.home_only)))"
                 " ORDER BY next_due IS NULL, next_due, id")
         return [dict(row) for row in rows if include_past or row["source"] != HIDDEN]
 
@@ -594,6 +596,8 @@ class Store:
                     due_instant = schedule.to_utc(latest)
                 if row["kind"] != "remind":
                     missed += self._replace_waiting(conn, row["id"])
+                else:
+                    self._replace_waiting(conn, row["id"], held=1)
                 cur = conn.execute(
                     "INSERT OR IGNORE INTO deliveries (reminder_id, due_local, due_at, missed, claimed_at, status, next_attempt_at, plan)"
                     " VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)",
@@ -615,12 +619,13 @@ class Store:
         return claimed
 
     @staticmethod
-    def _replace_waiting(conn, reminder_id):
+    def _replace_waiting(conn, reminder_id, held=0):
         """The hub was away for a while: only the latest run of a series is made, never one for each time that
-        passed. Lets the earlier ones that never went out go, and returns how many times that was."""
-        waiting = conn.execute("SELECT id, missed FROM deliveries WHERE reminder_id = ? AND status = 'pending'", (reminder_id,)).fetchall()
-        conn.execute("UPDATE deliveries SET status = 'dropped', last_error = ? WHERE reminder_id = ? AND status = 'pending'",
-                     (REPLACED, reminder_id))
+        passed. Lets the earlier ones that never went out go, and returns how many times that was. held: only those the hub
+        held, such as a reminder that waited until he was home and now comes round again."""
+        waiting = conn.execute("SELECT id, missed FROM deliveries WHERE reminder_id = ? AND status = 'pending' AND held >= ?",
+                               (reminder_id, held)).fetchall()
+        conn.executemany("UPDATE deliveries SET status = 'dropped', last_error = ? WHERE id = ?", [(REPLACED, row["id"]) for row in waiting])
         return sum(1 + int(row["missed"]) for row in waiting)
 
     def recover(self):
@@ -670,14 +675,14 @@ class Store:
                 (str(error)[:500], next_attempt_at, delivery_id),
             )
 
-    def mark_held(self, delivery_id, why, next_attempt_at, now, thinking=False):
+    def mark_held(self, delivery_id, why, next_attempt_at, now, thinking=False, elsewhere=False):
         """He is not known to be home. Tried again later, or at once when it may come wherever he is by now. thinking: the
-        hub is still judging it, which has nothing to do with where he is."""
+        hub is still judging it, which has nothing to do with where he is. elsewhere: the hub said that he cannot do it where he is."""
         with self.transaction() as conn:
             conn.execute(
-                "UPDATE deliveries SET status = 'pending', held = 1, last_error = ?, next_attempt_at = CASE WHEN"
+                "UPDATE deliveries SET status = 'pending', held = MAX(held, ?), last_error = ?, next_attempt_at = CASE WHEN"
                 " (? OR (SELECT home_only FROM reminders WHERE id = reminder_id)) THEN ? ELSE ? END WHERE id = ? AND status = 'sending'",
-                (str(why)[:500], int(thinking), next_attempt_at, now.timestamp(), delivery_id),
+                (ELSEWHERE if elsewhere else HELD, str(why)[:500], int(thinking), next_attempt_at, now.timestamp(), delivery_id),
             )
 
     def mark_dropped(self, delivery_id, why=None):
