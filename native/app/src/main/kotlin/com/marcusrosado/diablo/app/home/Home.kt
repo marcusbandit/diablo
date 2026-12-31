@@ -34,6 +34,7 @@ import com.marcusrosado.diablo.app.LocalDiablo
 import com.marcusrosado.diablo.app.calendar.Calendar
 import com.marcusrosado.diablo.app.chat.TalkPane
 import com.marcusrosado.diablo.app.chat.rememberAsks
+import com.marcusrosado.diablo.app.groceries.Groceries
 import com.marcusrosado.diablo.app.japanese.Japanese
 import com.marcusrosado.diablo.app.meals.Meals
 import com.marcusrosado.diablo.app.meals.Scan
@@ -50,7 +51,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 enum class Place(val about: String? = null) {
-    JAPANESE(S.japanese), WORKOUT(S.workout), MEALS(S.meals), SCAN(S.meals), REMINDERS(S.reminders), CALENDAR(S.calendar), SETTINGS;
+    JAPANESE(S.japanese), WORKOUT(S.workout), MEALS(S.meals), SCAN(S.meals), REMINDERS(S.reminders), CALENDAR(S.calendar), GROCERIES(S.groceries), SETTINGS;
 
     val hint: String get() = about?.let { S.Chat.talkAbout(if (this == JAPANESE) it else it.lowercase()) } ?: S.Chat.talkTo("Diablo")
 }
@@ -215,6 +216,7 @@ private fun Page(split: Boolean, onWelcome: () -> Unit) {
                         Place.SCAN -> Scan(nav::back)
                         Place.REMINDERS -> Reminders(nav::back)
                         Place.CALENDAR -> Calendar(nav::back)
+                        Place.GROCERIES -> Groceries(nav::back)
                         Place.SETTINGS -> SettingsPage(nav::back, onWelcome)
                     }
                 }

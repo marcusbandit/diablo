@@ -16,7 +16,7 @@ class KitTest {
 
     @Test
     fun everyComposerIsTheSharedOne() {
-        assertEquals(listOf("ChatComposer.kt", "Composer.kt", "Japanese.kt", "MealComposer.kt"), using(Regex("""(?<![A-Za-z])Composer\(""")))
+        assertEquals(listOf("ChatComposer.kt", "Composer.kt", "Groceries.kt", "Japanese.kt", "MealComposer.kt"), using(Regex("""(?<![A-Za-z])Composer\(""")))
     }
 
     @Test
