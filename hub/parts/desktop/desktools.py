@@ -119,6 +119,7 @@ TOOLS = owner.fill_all([
                         "required": ["do"],
                     },
                 },
+                "ask_first": {"type": "boolean", "description": "true when an answer said to ask him first: the step then waits for his yes"},
             },
             "required": ["steps"],
         },
@@ -353,11 +354,23 @@ def hands(name, arguments, ctx=None):
     except (TypeError, ValueError) as error:
         return json.dumps({"error": str(error)})
     said = ran(argv)
-    if job and OLD_HANDS in said:
-        # The desk's hands are older than --job and cannot check the step for the job, so it asks as it did before jobs.
-        return json.dumps({"needs_confirm": f"the hands on the desk are older than the hub and cannot check this step for the job; ask "
-                                            f"{owner.called()}, then run the steps again with confirmed true"})
+    if job and old_hands(said):
+        # The desk's hands are older than --job and cannot check the step for the job. Sent again with ask_first it is no ordinary step,
+        # so the gate weighs it as before jobs and the hands keep their own checks.
+        if jobs.PLACED.search(json.dumps(arguments.get("steps"), ensure_ascii=False)):
+            return json.dumps({"error": "the hands on the desk are older than the hub, so a login code cannot be typed for the job until the desk's checkout is updated"})
+        return json.dumps({"error": "the hands on the desk are older than the hub and cannot check this step for the job; nothing ran. Call act_on_desktop "
+                                    "again with the same window and steps and ask_first true, so it waits for his yes"})
     return jobs.hide_codes(conv, said)
+
+
+def old_hands(said):
+    """Whether diablo-hands on the desk refused --job, being older than it."""
+    try:
+        found = json.loads(said)
+    except ValueError:
+        return False
+    return isinstance(found, dict) and str(found.get("error") or "").endswith(OLD_HANDS)
 
 
 def ran(argv):

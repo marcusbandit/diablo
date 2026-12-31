@@ -270,11 +270,27 @@ class TestOnlyHisOwnStepsTeachTheJob(Case):
 
     def test_hands_on_the_desk_older_than_jobs_make_the_step_ask(self):
         self.started_in()
-        with mock.patch.object(desktools, "ran", lambda argv: json.dumps({"error": "unrecognized arguments: --job"})):
-            said = json.loads(desktools.hands("act_on_desktop", desk({"do": "click_text", "text": "Next"}), toolcall.Call(conv="main")))
-        self.assertIn("confirmed true", said["needs_confirm"])
-        # Run again with confirmed true it is no ordinary step, so the gate weighs it as before jobs.
-        self.assertTrue(jobs.desk_step(jobs.current("main"), desk({"do": "click_text", "text": "Next", "confirmed": True})))
+        old = json.dumps({"error": "unrecognized arguments: --job"})
+        step = desk({"do": "click_text", "text": "Next"})
+        with mock.patch.object(desktools, "ran", lambda argv: old):
+            said = json.loads(desktools.hands("act_on_desktop", step, toolcall.Call(conv="main")))
+        self.assertIn("ask_first true", said["error"])
+        self.read_mail()
+        self.assertIn("Not run yet", self.run_tool(arguments=dict(step, ask_first=True)))
+        sent = []
+        with mock.patch.object(desktools, "ran", lambda argv: sent.append(argv) or "{}"):
+            desktools.hands("act_on_desktop", dict(step, ask_first=True), toolcall.Call(conv="main"))
+        self.assertNotIn("--job", sent[0])
+
+    def test_old_hands_type_no_code_and_a_page_that_shows_the_words_is_no_old_hands(self):
+        self.started_in()
+        held = "[[code:abc123def456]]"
+        with mock.patch.object(desktools, "ran", lambda argv: json.dumps({"error": "unrecognized arguments: --job"})), \
+                mock.patch.object(jobs, "fill_codes", lambda conv, arguments, now=None: arguments):
+            self.assertIn("checkout is updated", desktools.hands("act_on_desktop", desk({"do": "type", "text": held}), toolcall.Call(conv="main")))
+        shown = json.dumps({"ok": True, "text": "error: unrecognized arguments: --job"})
+        with mock.patch.object(desktools, "ran", lambda argv: shown):
+            self.assertEqual(desktools.hands("act_on_desktop", desk({"do": "click_text", "text": "Next"}), toolcall.Call(conv="main")), shown)
 
 
 class TestHisAnswerReleasesTheCall(Case):
