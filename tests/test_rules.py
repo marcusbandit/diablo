@@ -305,6 +305,28 @@ class TestMergeAndDelete(Case):
                         "gh pr edit 12 -R acme/lamp --remove-label automerge"):
             self.allowed(command)
 
+    def test_every_pull_request_a_label_goes_on_counts(self):
+        self.says("merge acme/lamp#12")
+        self.refused("gh issue edit 12 13 -R acme/lamp --add-label automerge", "acme/lamp#13")
+        self.refused("gh pr edit https://github.com/acme/lamp/pull/14 https://github.com/acme/lamp/pull/15 --add-label automerge", "acme/lamp#1")
+
+    def test_taking_the_label_off_through_the_api_runs(self):
+        self.allowed("gh api -X DELETE repos/acme/lamp/issues/12/labels/automerge")
+
+    def test_a_gh_line_says_itself_what_it_does(self):
+        for command in ('M=(pr merge 12 -R acme/lamp); gh "${M[@]}"', "for v in merge; do gh pr $v 12 -R acme/lamp; done",
+                        'for l in automerge "full ci"; do gh pr edit 12 -R acme/lamp --add-label "$l"; done', "echo 'pr merge 12 -R acme/lamp' | xargs gh",
+                        "echo merge | xargs -I{} gh pr {} 12 -R acme/lamp", "echo merge 12 | xargs gh pr",
+                        'A="--add-label automerge"; gh pr edit 12 -R acme/lamp $A', "A='12 --add-label automerge'; gh pr edit $A -R acme/lamp", "set -- --add-label automerge; gh pr edit 12 -R acme/lamp \"$@\"",
+                        "echo merge | xargs -I@ gh pr @ 12 -R acme/lamp", "echo automerge | xargs -I@ gh pr edit 12 -R acme/lamp --add-label @",
+                        "echo '--add-label automerge' | xargs gh pr edit 12 -R acme/lamp", 'for c in "gh pr merge 12 -R acme/lamp"; do $c; done',
+                        "for u in repos/acme/lamp/pulls/12/merge; do gh api -X PUT $u; done", "echo 13 | xargs gh issue edit 12 -R acme/lamp --add-label automerge"):
+            self.refused(command)
+        for command in ("gh", "gh --version", "gh pr", "for n in 1 2; do gh pr view $n -R acme/lamp; done", 'A=(--json title); gh pr view 3 -R acme/lamp "${A[@]}"',
+                        "echo 3 | xargs gh pr view -R acme/lamp", "gh api user --jq .login", "gh pr checks 3 -R acme/lamp", 'for l in bug docs; do gh issue list -R acme/lamp --label "$l"; done',
+                        "for n in 1 2; do gh issue edit $n -R acme/lamp --add-label bug; done", "gh pr edit 3 -R acme/lamp --remove-label automerge"):
+            self.allowed(command)
+
     def test_a_merge_that_names_nothing_says_what_to_write(self):
         self.refused("gh pr merge $N --squash", "-R owner/name")
         self.refused("gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'", "gh pr merge")
@@ -389,6 +411,14 @@ class TestPrivate(Case):
             db.add_fact(text, tags)
         db._conn.execute("INSERT INTO settings (key, value) VALUES ('lamp_api_key', ?)", (self.secret,))
         db._conn.commit()
+
+    def test_a_file_named_in_a_list_of_options_is_read_first(self):
+        (self.dir / "body.md").write_text(f"Call {PHONE}")
+        self.refused('A=(-F body.md); gh issue comment 3 -R acme/lamp "${A[@]}"')
+        for command in ('A=(-t "Lamp (warm)" -F body.md); gh issue create -R acme/lamp "${A[@]}"', 'A=(--body "$(cat body.md)"); gh issue comment 3 -R acme/lamp "${A[@]}"',
+                        'A=(-F body.md); gh issue comment 3 -R acme/lamp "${A[@]:0}"', 'A="-F body.md"; gh issue comment 3 -R acme/lamp $A', 'set -- -F body.md; gh issue comment 3 -R acme/lamp "$@"'):
+            self.refused(command)
+        self.allowed('A=(--label bug); gh issue create -R acme/lamp -t Lamp -b hi "${A[@]}"')
 
     def repo(self):
         place = self.dir / "repo"

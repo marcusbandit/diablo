@@ -195,6 +195,10 @@ LEAVES_AS_IS = SAYS | PRINTS_FILES | PRINTS_PARTS | shellread.DECLARES | {"rm", 
 READS_INTO = {"read": "adinNptu", "mapfile": "cCdnOsu", "readarray": "cCdnOsu"}
 LOOPS_OVER = re.compile(r"\bfor\s+(\w+)\s+in\s+([^;\n]*)")
 INNER = re.compile(r"\$\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)")
+OPENED_OUT = re.compile(r"\$\{(\w+)\[[@*]\]")
+PACKED = re.compile(r"^(?:-\w|--[\w-]+)\s+\S")
+ALL_GIVEN = re.compile(r"\$(?:[@*]|\{[@*])")
+SENDS_A_FILE = re.compile(r"(?:^|[\s'\"])(?:-\w*[FTa]|--(?:body-file|notes-file|from-file|env-file|input|field|template|recover|attach|add)\b)|=@")
 ARG_FILE = re.compile(r"\bxargs\b(?:\s+-(?!a)\S+|\s+\d+)*?\s+(?:-a\s*|--arg-file[= ])(\S+)")
 BINARY = re.compile(r"\.(?:apk|aab|zip|gz|tgz|xz|zst|bz2|png|jpe?g|webp|gif|mp4|webm|exe|msi|dmg|deb|rpm|appimage|wasm|so|whl|jar)$", re.I)
 FILTERS_TAKE = {"cut": "dfbc", "head": "nc", "tail": "nc", "sort": "kt", "awk": "Fv", "uniq": "fsw"}
@@ -245,6 +249,13 @@ def outgoing(text, host="", cwd=""):
                 committed = True
             elif command.name == "gh":
                 gh = ghline.read(command.words[1:])
+                if any(ALL_GIVEN.match(word) for word in command.words[1:]):
+                    raise Unread("what $@ holds")
+                if any(PACKED.match(word) and SENDS_A_FILE.search(word) for word in command.words[1:]):
+                    raise Unread("the file a name in it stands for")
+                for name in {name for word in command.words[1:] for name in OPENED_OUT.findall(word)}:
+                    if any(SENDS_A_FILE.search(held) or "$(" in held or "`" in held for held in _held(name, text)):
+                        raise Unread(f"what ${name} holds")
                 if gh.alias:
                     raise Unread("what a new alias would send")
                 told = [value for option, value in gh.options if option not in ("-R", "--repo")] + (list(gh.rest) if gh.group in ("release", "label", "gist") else [])
@@ -267,6 +278,24 @@ def outgoing(text, host="", cwd=""):
         elif command.name == "git" and verb(command)[0] in ("add", "stage", "rm", "mv"):
             adds.append(command)
         _note(command, made)
+
+
+def _held(name, text):
+    """What a line puts in a list, NAME=(...) and NAME+=(...), up to the bracket that closes it."""
+    for start in re.finditer(rf"\b{name}\+?=\(", text):
+        quote, depth, at = "", 1, start.end()
+        while at < len(text) and depth:
+            char = text[at]
+            if char == "\\" and quote != "'":
+                at += 1
+            elif quote:
+                quote = "" if char == quote else quote
+            elif char in "'\"":
+                quote = char
+            else:
+                depth += (char == "(") - (char == ")")
+            at += 1
+        yield text[start.end():at]
 
 
 def _looped(text, commands):

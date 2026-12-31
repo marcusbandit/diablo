@@ -497,6 +497,19 @@ def voice_puts(tmp_path, pick, stored, results=(), key=""):
     return {url.rsplit("/", 1)[1]: body["value"] for method, url, headers, body in system.requests if method == "PUT"}
 
 
+def test_the_brain_step_writes_only_what_changes(tmp_path, no_real_world):
+    for there, wanted in (("claude", []), ("api", ["claude"]), (None, [])):
+        system = FakeSystem(replies=dict(HUB_REPLIES))
+        system.replies[("GET", "/v1/settings/brain.backend")] = Reply(200, {"key": "brain.backend", "value": there})
+        home = tmp_path / str(there) / "home"
+        env = home / ".config/diablo/local.env"
+        env.parent.mkdir(parents=True)
+        env.write_text("DIABLO_HUB_URL=http://hub.example.com:8755\n")
+        (env.parent / "config.toml").write_text('hub_token = "token-from-the-hub-not-real"\n')
+        run_wizard(home, ["brain"], {"welcome.roles": "hub", "brain.kind": "claude"}, system)
+        assert [body["value"] for method, url, _, body in system.requests if method == "PUT" and url.endswith("/brain.backend")] == wanted
+
+
 def test_another_voice_takes_fish_out_of_the_order(tmp_path, no_real_world):
     from hub import voices
     stored = {"fish.api_key": "fish-key-not-real", "tts.order": "fish,cartesia,openai,kokoro,piper"}

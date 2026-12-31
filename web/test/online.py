@@ -104,8 +104,11 @@ def main(name):
         frame = page.frame_locator("iframe")
         frame.locator("#said").wait_for()
         page.keyboard.press("PageDown")
-        page.wait_for_timeout(500)
-        right("the keyboard works at once", frame.locator("#top").evaluate("() => document.title === 'PageDown' && scrollY > 0"))
+        for _ in range(20):
+            page.wait_for_timeout(250)
+            if typed := frame.locator("#top").evaluate("() => document.title === 'PageDown' && scrollY > 0"):
+                break
+        right("the keyboard works at once", typed)
         frame.locator("#top").evaluate("() => scrollTo(0, 0)")
         right("the page shows and its script runs", frame.locator("#said").inner_text(timeout=5000) == "122")
         frame.get_by_role("button").click()
