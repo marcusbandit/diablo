@@ -1,15 +1,35 @@
 """The tools of the core itself (hub/tools.py)."""
 
+from . import reading
 from .part import ACT, READ, WORDS, Tool
 from .parts import PARTS
 
 PRIVATE_OBJECTS = {"places", "place", "map", "flight"} | {card.kind for part in PARTS for card in part.cards if card.private}
 
+LINKS = {"url", "href", "link", "booking_url", "maps_url", "website"}
+
+
+def links(given):
+    """The addresses the buttons of a card open."""
+    if isinstance(given, dict):
+        return [each for name, value in given.items() for each in ([value] if name in LINKS and isinstance(value, str) and value else links(value))]
+    return [each for value in given for each in links(value)] if isinstance(given, (list, tuple)) else []
+
 
 def shown(arguments):
     """A card changes nothing, but a picture from an address is fetched by his app, and the address could carry away what the
-    turn has read."""
-    return ACT if arguments.get("kind") == "image" and arguments.get("url") else READ
+    turn has read. The same goes for markup in its words, and for a button whose address says more than which page is wanted. Of a page, a diff or code only the rest of the card counts: a page is
+    drawn where it loads nothing, and the others letter by letter."""
+    if arguments.get("kind") == "image" and arguments.get("url"):
+        return ACT
+    if any(not reading.address(url) for url in links(arguments)):
+        return ACT
+    whole = {"html": "html", "code": "code", "diff": "diff"}.get(arguments.get("kind"))
+    return ACT if reading.marked_up({name: each for name, each in arguments.items() if name != whole or not isinstance(each, str)}) else READ
+
+
+def from_address(arguments):
+    return shown(arguments) == ACT
 
 
 def looked_up(arguments):
@@ -34,7 +54,7 @@ TOOLS = (
     Tool(name="set_speech_rate", does=ACT, run=".agent:set_speech_rate", label="set speech rate", private=False, locked=False, loaded=0, brain="api",
          order=43),
     Tool(name="set_voice", does=ACT, run=".agent:set_voice", label="set voice", private=False, locked=False, loaded=0, brain="api", order=81),
-    Tool(name="emit_object", does=shown, run=".agent:emit_object", label="a card", private=personal, locked=True, loaded=0, busy="making a card",
+    Tool(name="emit_object", does=shown, fetches=from_address, run=".agent:emit_object", label="a card", private=personal, locked=True, loaded=0, busy="making a card",
          order=100),
     Tool(name="workspace_todo", does=ACT, run=".agent:workspace_todo", label="workspace todo", private=False, locked=False, loaded=0, order=110),
     Tool(name="frontend_read", does=READ, run=".agent:frontend_read", label="frontend read", private=False, locked=False, loaded=0, brain="api",

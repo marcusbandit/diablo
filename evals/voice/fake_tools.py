@@ -16,7 +16,7 @@ import json
 import os
 import sys
 
-from hub import clock, lockguard, mcp_server
+from hub import agent, clock, lockguard, mcp_server
 
 DEFAULTS = {
     "recall_facts": "No saved facts matched.",
@@ -62,6 +62,8 @@ class Fake:
             planned = planned[min(index, len(planned) - 1)] if planned else None
         if planned is not None:
             return str(planned)
+        if name == "emit_object":
+            return agent.put_up(arguments or {})
         if name == "now":
             return clock.now((arguments or {}).get("place"))
         return DEFAULTS.get(name, "Done.")

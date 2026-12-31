@@ -334,6 +334,18 @@ def get(item_id, now=None):
     return {**summary(item, now), "until": item["until"], "show": item["show"], "data": data}
 
 
+def kept_card(item_id):
+    """The card kept under a number, as it would be drawn again, or {} for a drawing or a number that is not there."""
+    try:
+        number = int(item_id)
+    except (TypeError, ValueError):
+        return {}
+    with db.read() as conn:
+        row = conn.execute("SELECT * FROM screen_items WHERE id = ?", (number,)).fetchone()
+    card = _row(row)["data"].get("card") if row else None
+    return card if isinstance(card, dict) else {}
+
+
 class Problem(Exception):
     def __init__(self, status, detail):
         super().__init__(detail)

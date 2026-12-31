@@ -1108,15 +1108,11 @@
           "properties": {
            "label": {
             "type": "string",
-            "description": "the button, like Rebook free"
+            "description": "the button, like Rebook my flight for free. Without a url a tap says exactly these words to you"
            },
            "url": {
             "type": "string",
-            "description": "https page where it is done"
-           },
-           "say": {
-            "type": "string",
-            "description": "what a tap says to you instead, like Rebook my flight for free"
+            "description": "https page where it is done, which the button opens instead"
            }
           },
           "required": [

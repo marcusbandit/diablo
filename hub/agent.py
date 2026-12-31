@@ -132,9 +132,8 @@ TOOLS = owner.fill_all([
                     "tone": {"type": "string", "enum": ["fail", "warn", "info"]},
                     "deadline": {"type": "string", "description": "YYYY-MM-DD, the last day to choose"},
                     "options": {"type": "array", "items": {"type": "object", "properties": {
-                        "label": {"type": "string", "description": "the button, like Rebook free"},
-                        "url": {"type": "string", "description": "https page where it is done"},
-                        "say": {"type": "string", "description": "what a tap says to you instead, like Rebook my flight for free"},
+                        "label": {"type": "string", "description": "the button, like Rebook my flight for free. Without a url a tap says exactly these words to you"},
+                        "url": {"type": "string", "description": "https page where it is done, which the button opens instead"},
                     }, "required": ["label"]}},
                 }}},
                 "html": {"type": "string", "description": "kind html: the page, a full document or a fragment"},
@@ -328,11 +327,24 @@ def picture(head):
     return bool(images.media_type(head)) or b"<svg" in head
 
 
+KINDS = tuple(next(tool for tool in TOOLS if tool["name"] == "emit_object")["inputSchema"]["properties"]["kind"]["enum"])
+TAPS = ("act", "actions", "say", "send", "reply", "open")
+
+
+def untapped(value, left=TAPS):
+    """A value without what a tap on it would do, which only the hub's own cards say. An address stands only on the card itself."""
+    if isinstance(value, dict):
+        return {name: untapped(each, (*TAPS, "url")) for name, each in value.items() if name not in left}
+    return [untapped(each, (*TAPS, "url")) for each in value] if isinstance(value, list) else value
+
+
 def object_problem(arguments):
     """Why an emit_object call cannot be shown, or an empty string when it can."""
     if not isinstance(arguments, dict):
         return "the object is not a JSON object"
     kind = str(arguments.get("kind") or "")
+    if kind not in KINDS:
+        return f"there is no kind {kind[:40]!r}; use one of {', '.join(KINDS)}"
     if kind == "diff":
         return "" if str(arguments.get("diff") or "").strip() else "kind diff needs the diff"
     if kind == "list":
@@ -361,7 +373,7 @@ def clean_object(arguments):
         return flights.clean(arguments)
     if arguments.get("kind") == "places":
         return places.clean(arguments)
-    obj = dict(arguments)
+    obj = untapped(arguments)
     obj["kind"] = str(arguments.get("kind") or "")
     if obj["kind"] == "html":
         obj["title"] = str(arguments.get("title") or "").strip()[:200]
@@ -402,7 +414,12 @@ def emit_object(arguments, ctx):
         raise ValueError(f"not shown: {problem}")
     obj = clean_object(arguments)
     ctx.objects.append(obj)
-    return f"{obj['kind']} object shown in the ledger"
+    return put_up(arguments)
+
+
+def put_up(arguments):
+    """What emit_object answers once the object is shown, and only then."""
+    return f"{arguments.get('kind')} object shown in the ledger"
 
 
 def workspace_todo(arguments, ctx):
@@ -545,7 +562,7 @@ def run_agent(user_text, cfg, brain=None, ctx=None):
                     result = f"tool error: {exc}"
                 logger.info("tool %s(%s) -> %s", function.get("name"), json.dumps(arguments)[:200], result[:200])
                 chat.append({"role": "tool", "tool_call_id": call.get("id"), "content": result})
-                if function.get("name") == "emit_object" and not object_problem(arguments):
+                if function.get("name") == "emit_object" and isinstance(arguments, dict) and result == put_up(arguments):
                     try:
                         objects.append(keep_object(arguments))
                     except (OSError, ValueError):

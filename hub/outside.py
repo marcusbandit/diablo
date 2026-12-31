@@ -9,8 +9,8 @@ gate (hub/gate.py) lets a change through only when one of these covers it:
     his yes          to a card that shows it, and why he is asked
     his Always       for the tools that have one
 
-Looking things up stays free, and so does what may run while his desk is locked, such as the lights, and what only plays,
-pauses or turns his media up and down or moves the focus on his desktop (reading.harmless, Tool.calm): it keeps nothing
+Looking things up stays free, and so does what may run while his desk is locked, such as the lights, unless his apps would
+open an address for it (Tool.fetches), and what only plays, pauses or turns his media up and down or moves the focus on his desktop (reading.harmless, Tool.calm): it keeps nothing
 and sends nothing, so it never asks him. A turn that read nothing from outside is not touched by any of this and costs one
 look for a file.
 

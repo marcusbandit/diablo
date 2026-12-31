@@ -79,15 +79,15 @@ corners, the history and that the pill never moves a bubble; CI runs it, as it r
 
 A bubble shows what its turn shows beside its words (`Visuals.qml`, rules in `visuals.js`). The hub
 sends them with the reply as `visuals` (hub/visuals.py, docs/api.md Talking): every picture the reply
-points at, a Markdown image, a path or an http(s) address of a picture, then each object the brain drew
-with emit_object. The ears make them ready on this machine (voice/visuals.py) and put them on the
+points at on this machine, a Markdown image or a path, then each object the brain drew with emit_object. A
+picture's address in the text stays a link. The ears make them ready on this machine (voice/visuals.py) and put them on the
 reply card in `presence.json` (`presence.attach`, by the turn's client id, on the newest card of
 that turn, whether it is up yet or not). They fetch a picture from the hub's file store into
 `~/.cache/diablo/visuals`, leave out a path that is not on this machine, and write an html page and a
 table under `pages/`. Pictures he sends with his own line come with the hub's `final` live_words
 event, and `busy.py` fetches them the same way before his bubble shows them.
 
-An answer that is only a picture, with nothing to say, gets a card for it alone. A picture's address is loaded as
+An answer that is only a picture, with nothing to say, gets a card for it alone. The address of a drawn picture is loaded as
 the bubble comes up, from the open web only, never from this machine or the home network. A page opened from a bubble
 has the cards' colours as the theme's variables and loads nothing from the network, and only his click opens a link.
 "Enlarge this" shows the reply in the central card with its pictures and objects (`Panel.qml`).

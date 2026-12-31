@@ -94,12 +94,12 @@ class TestFlightCleaning(unittest.TestCase):
             leg.pop("status")
         self.assertNotIn("status", agent.clean_object(quiet))
 
-    def test_options_keep_only_labels_with_safe_links(self):
+    def test_an_option_opens_its_page_or_says_its_label(self):
         options = self.obj["notices"][0]["options"]
         self.assertEqual(options, [
-            {"label": "Rebook free", "say": "Rebook EX 1234 for free"},
+            {"label": "Rebook free", "say": "Rebook free"},
             {"label": "Refund", "url": "https://example.com/refund"},
-            {"label": "Bad link"},
+            {"label": "Bad link", "say": "Bad link"},
         ])
         self.assertEqual(self.obj["notices"][0]["tone"], "fail")
 
@@ -111,7 +111,7 @@ class TestFlightCleaning(unittest.TestCase):
         real = [{"text": f"Notice {n}", "options": [{}] * 5 + [{"label": "Rebook free", "say": "Rebook it"}]} for n in range(flights.MAX_NOTICES)]
         obj = agent.clean_object(booking(notices=[{}] * 3 + real))
         self.assertEqual(len(obj["notices"]), flights.MAX_NOTICES)
-        self.assertEqual(obj["notices"][0]["options"], [{"label": "Rebook free", "say": "Rebook it"}])
+        self.assertEqual(obj["notices"][0]["options"], [{"label": "Rebook free", "say": "Rebook free"}])
 
     def test_an_airport_keeps_only_what_the_card_draws(self):
         leg = agent.clean_object(booking(legs=[{"from": {"code": "OSL", "name": "Example Airport"}, "to": {"code": "LIS", "gate": "A4"}}]))["legs"][0]

@@ -39,12 +39,11 @@ class TestImagesInText(unittest.TestCase):
         self.assertEqual(hubvisuals.images_in(text), [
             {"kind": "image", "path": "/tmp/chart.png", "caption": "the chart"},
             {"kind": "image", "path": "~/Pictures/old.JPG", "caption": ""},
-            {"kind": "image", "url": "https://example.com/logo.webp?size=2", "caption": ""},
         ])
 
-    def test_a_link_to_a_picture_and_a_path_in_brackets_count(self):
+    def test_an_address_stays_a_link_and_a_path_in_brackets_counts(self):
         found = hubvisuals.images_in("See [the plot](https://example.com/plot.png) and (/srv/a b/x.png) or (/srv/shot.gif).")
-        self.assertEqual([v.get("url") or v.get("path") for v in found], ["https://example.com/plot.png", "/srv/shot.gif"])
+        self.assertEqual([v.get("url") or v.get("path") for v in found], ["/srv/shot.gif"])
 
     def test_each_picture_once_and_never_from_code(self):
         text = "![a](/tmp/a.png) again /tmp/a.png\n```\ncp /tmp/b.png /tmp/c.png\n```\n"
@@ -60,8 +59,7 @@ class TestImagesInText(unittest.TestCase):
 
     def test_a_name_with_brackets_stays_whole(self):
         text = "Here ![Chart](/srv/chart (1).png) and ![Map](https://example.com/Foo_(bar).jpg) done."
-        self.assertEqual([v.get("path") or v.get("url") for v in hubvisuals.images_in(text)],
-                         ["/srv/chart (1).png", "https://example.com/Foo_(bar).jpg"])
+        self.assertEqual([v["path"] for v in hubvisuals.images_in(text)], ["/srv/chart (1).png"])
         self.assertEqual(ears.spoken(text, None), "Here and done.")
         splitter = sentences.Splitter()
         streamed = [line for letter in text for line in splitter.feed(letter)] + splitter.flush()

@@ -107,6 +107,8 @@ class Tool:
                when what goes out can be opened whole (GET /v1/publish/pages/{artifact})
     brings     where the text it answers with was written, such as "a mail you received", when that is outside: what the turn
                does after it is held to his own words (hub/outside.py)
+    fetches    a function of the arguments: his apps would open an address this call names, so in such a turn his words or his
+               yes decide, also for a tool that may run while his desk is locked
     unasked    in such a turn, a call his words do not ask for is left undone with no card: for what it does by itself, such
                as keeping a fact
     asks       it asks him by itself and runs only what he said yes to there, so the gate lets it through
@@ -137,6 +139,7 @@ class Tool:
     card: str = ""
     asks: bool = False
     brings: object = ""
+    fetches: object = None
     unasked: bool = False
     looks: bool = False
     calm: bool = False
@@ -160,6 +163,9 @@ class Tool:
 
     def locked_for(self, arguments):
         return bool(self.locked(arguments) if callable(self.locked) else self.locked)
+
+    def fetches_for(self, arguments):
+        return bool(self.fetches and self.fetches(arguments))
 
     def offered_to(self, brain, persona=""):
         return self.brain in ("", brain) and (not self.persona or self.persona == persona)

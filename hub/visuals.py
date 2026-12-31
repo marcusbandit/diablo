@@ -1,8 +1,8 @@
 """What a turn shows beside its words, for the bubbles beside the orb (presence/, docs/presence.md, Pictures and
 objects in the bubbles).
 
-A reply carries `visuals`: the pictures its text points at, a Markdown image, a picture's path or an http(s)
-address of one, then every object the brain drew with emit_object, in order. A picture is
+A reply carries `visuals`: the pictures on this machine its text points at, a Markdown image or a picture's path, then every
+object the brain drew with emit_object, in order. An address in the text stays a link, since showing it would load it. A picture is
 {"kind": "image", "path" | "url" | "file", "caption"}; any other visual is the object as it is stored with the reply.
 His own line carries the pictures he attached, from the file store. They are for the eye: unspoken() takes every
 picture out of a text before it reaches a voice.
@@ -48,19 +48,17 @@ def _key(visual):
 
 
 def images_in(text):
-    """The pictures a text points at, in the order it names them, each once: Markdown images first in place, then
-    bare paths and addresses that end in a picture's type. Code in fences is never searched."""
+    """The pictures on this machine a text points at, in the order it names them, each once: Markdown images first in
+    place, then bare paths that end in a picture's type. Code in fences is never searched."""
     text = _FENCED.sub(" ", str(text or ""))
     found = []
     for match in _MARKDOWN.finditer(text):
         image = _image(match.group(2) or match.group(3), match.group(1))
-        if image is not None:
+        if image is not None and "path" in image:
             found.append((match.start(), image))
-    rest = _MARKDOWN.sub(lambda m: " " * len(m.group(0)), text)
-    for pattern in (_URL, _PATH):
-        for match in pattern.finditer(rest):
-            found.append((match.start(), _image(match.group(1))))
-        rest = pattern.sub(lambda m: " " * len(m.group(0)), rest)
+    rest = _URL.sub(lambda m: " " * len(m.group(0)), _MARKDOWN.sub(lambda m: " " * len(m.group(0)), text))
+    for match in _PATH.finditer(rest):
+        found.append((match.start(), _image(match.group(1))))
     out, seen = [], set()
     for _, image in sorted(found, key=lambda pair: pair[0]):
         if _key(image) not in seen:
