@@ -203,9 +203,9 @@ def kept_beside(meta):
 
 def refuses(text):
     """Whether a line of his says no. That counts also when it was too short to tell his voice by."""
-    from . import plainyes, questions
+    from . import plainyes
 
-    return plainyes.read(text).said == "no" or bool(questions.NEGATIONS.intersection(questions._words(text)[:3]))
+    return plainyes.read(text).said == "no" or bool(plainyes.NEGATIONS.intersection(plainyes.split(text)[:3]))
 
 
 def his_lines(guard, now=None):

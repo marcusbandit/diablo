@@ -220,19 +220,14 @@ def held(key):
 
 
 STEERS = ("brain.", "llm_", "provider.", "route.", "gate_")
+# The settings that name the model a part of the hub works with. hub/brainlist.py puts them here.
+MODELS_KEPT = set()
 
 
 def steers(key):
     """Whether a setting says what answers him or what that may touch (devices.steers)."""
     name = str(key or "").strip()
-    return name.lower().startswith(STEERS) or name in models_kept()
-
-
-def models_kept():
-    """The settings that name the model a part of the hub works with (hub/brainlist.py)."""
-    from . import brainlist
-
-    return {key for part in brainlist.PARTS for key in (part.key, part.effort_key) if key}
+    return name.lower().startswith(STEERS) or name in MODELS_KEPT
 
 
 def keyed(key):

@@ -15,6 +15,15 @@ about something else (beyond). Any other word is no yes. So a doubt refuses, and
 import re
 from typing import NamedTuple
 
+WORD_RE = re.compile(r"[a-z0-9æøå']+")
+NEGATIONS = {"no", "not", "don't", "dont", "never", "nope", "nah", "nej", "ikke", "neither", "nor", "without", "except", "but"}
+
+
+def split(text):
+    """The words of a line in lower case, punctuation left out."""
+    return WORD_RE.findall(str(text or "").lower())
+
+
 TEXT_MAX = 600
 SNIPPET = 160
 
