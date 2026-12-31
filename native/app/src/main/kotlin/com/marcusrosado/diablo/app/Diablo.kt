@@ -20,6 +20,7 @@ import androidx.work.WorkerParameters
 import com.marcusrosado.diablo.app.chat.Answers
 import com.marcusrosado.diablo.app.chat.Drafts
 import com.marcusrosado.diablo.app.chat.Ear
+import com.marcusrosado.diablo.app.groceries.Basket
 import com.marcusrosado.diablo.app.japanese.Lesson
 import com.marcusrosado.diablo.app.japanese.Voice
 import com.marcusrosado.diablo.app.meals.Kitchen
@@ -42,6 +43,7 @@ class Diablo(val engine: Engine, val drafts: Drafts, val choices: Choices, val e
     val rooms = Rooms(engine)
     val answers = Answers(engine, scope)
     val kitchen = Kitchen(engine, rooms, scope)
+    val basket = Basket(engine, rooms, scope)
     val lesson = Lesson(engine, rooms, choices, ear, voice, scope)
 }
 

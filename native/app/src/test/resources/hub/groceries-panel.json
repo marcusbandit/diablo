@@ -1,0 +1,8 @@
+{"section":"groceries","objects":[
+{"kind":"groceries","title":"Groceries",
+"need":[{"id":21,"name":"Oat milk"},{"id":22,"name":"Bananas"},{"id":24,"name":"6 eggs"},{"id":25,"name":"Chickpeas, two tins"},{"id":27,"name":"Wholegrain pasta for the week and a jar of tomato sauce"},{"id":28,"name":"Spinach"},{"id":30,"name":"Olive oil"}],
+"got":[{"id":26,"name":"Rye bread"},{"id":23,"name":"Skyr"}],
+"home":[{"id":19,"name":"Basmati rice"},{"id":17,"name":"Cherry tomatoes"},{"id":16,"name":"Parmesan"},{"id":12,"name":"Frozen peas"}],
+"often":[{"name":"Coffee beans","times":9},{"name":"Tofu","times":7},{"name":"Red onions","times":6},{"name":"Greek yoghurt","times":5},{"name":"Apples","times":4},{"name":"Dark chocolate","times":3}]},
+{"kind":"list","title":"Groceries","icon":"cart","empty":"Nothing to buy, sir.","items":[]},
+{"kind":"actions","items":[{"label":"Add item","icon":"add","say":"Add ","send":false}]}]}

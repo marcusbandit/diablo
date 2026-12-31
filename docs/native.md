@@ -16,10 +16,11 @@ everything it does.
 | Japanese | Practice by voice or typing with the pitch drawn, and his words by colour. |
 | Reminders | What comes, by day, soonest first, and what waits until he is home. A tap opens one, to cancel it. A new one is asked for in the message box at the foot. |
 | Calendar | The month with a mark for every entry and a bar for what lasts days, the days ahead, and the study plan with its credits and the what-if plans beside the real one. A tap on a day shows that day. |
+| Groceries | What to buy as a list to tick, what is bought, what he buys often as one tap, and what is at home until it is used up or thrown away. The message box adds, several at once with commas. A tick shows at once and goes back with the reason when the hub refuses it. |
 | Welcome | First launch, and again from Settings. Notifications are its last step. |
 
 What `app/` has and this does not yet: Voice, the assistant role and wake words, the floating face,
-groceries, usage, health and location, the updater, and readings over the kanji in the conversation.
+usage, health and location, the updater, and readings over the kanji in the conversation.
 
 ## How it is built
 

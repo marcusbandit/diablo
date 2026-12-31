@@ -21,6 +21,7 @@ object S {
     const val settings = "Settings"
     const val reminders = "Reminders"
     const val calendar = "Calendar"
+    const val groceries = "Groceries"
     const val tomorrow = "Tomorrow"
     const val needs = "Needs you"
 
@@ -243,6 +244,21 @@ object S {
         fun grade(g: String) = "Grade $g"
         fun range(from: String, to: String) = "$from to $to"
         fun until(day: String) = "Until $day"
+    }
+
+    object Shop {
+        const val empty = "Nothing to buy, sir."
+        const val buy = "To buy"
+        const val toBuy = "to buy"
+        const val bought = "Bought"
+        const val clear = "Put away"
+        const val often = "Often bought"
+        const val home = "At home"
+        const val used = "Used up"
+        const val tossed = "Thrown away"
+        const val placeholder = "Add an item"
+        const val add = "Add"
+        fun remove(name: String) = "Remove $name"
     }
 
     object Pack {
