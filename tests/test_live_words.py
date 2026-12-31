@@ -201,7 +201,7 @@ class TestHub(Words):
         self.say("turn on the")
 
         async def first_two():
-            response = await server.event_stream(token=TOKEN, ping=None, x_diablo_token=None)
+            response = await server.event_stream(ping=None, x_diablo_token=TOKEN)
             parts = response.body_iterator
             return [await parts.__anext__(), await parts.__anext__()]
 

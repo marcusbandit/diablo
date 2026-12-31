@@ -1005,27 +1005,25 @@ export class Hub {
     return { uri: `${this.base}/v1/camera/stream`, headers: this.headers(true) };
   }
 
-  /** The event stream as a URL with the token in it, for the browser's EventSource. `text` asks for
-   * typed replies word by word too (turn_text). */
-  eventsUrl(ping?: number, text = false): string {
-    const q = new URLSearchParams();
-    if (this.token) q.set("token", this.token);
-    if (ping) q.set("ping", String(ping));
-    if (text) q.set("text", "1");
-    return `${this.base}/v1/events?${q}`;
-  }
-
   /**
    * Holds the event stream open until signal aborts or the hub closes it. Resolves when it
-   * ends, rejects on an HTTP error. The caller reconnects.
+   * ends, rejects on an HTTP error. The caller reconnects. `text` asks for typed replies word
+   * by word too (turn_text), and `onBytes` hears that the hub answered and every piece it sends, keepalives included.
    */
-  async events(onEvent: (event: HubEvent) => void, opts: { ping?: number; signal?: AbortSignal } = {}): Promise<void> {
-    const q = opts.ping ? `?ping=${opts.ping}` : "";
-    const response = await this.fetchFn(`${this.base}/v1/events${q}`, {
+  async events(
+    onEvent: (event: HubEvent) => void,
+    opts: { ping?: number; text?: boolean; signal?: AbortSignal; onBytes?: () => void } = {},
+  ): Promise<void> {
+    const q = new URLSearchParams();
+    if (opts.ping) q.set("ping", String(opts.ping));
+    if (opts.text) q.set("text", "1");
+    const query = q.toString();
+    const response = await this.fetchFn(`${this.base}/v1/events${query ? `?${query}` : ""}`, {
       headers: this.headers(true),
       signal: opts.signal,
     });
     if (!response.ok) throw new HubError(response.status, `events ${response.status}`);
+    opts.onBytes?.();
     const feed = sseParser(onEvent);
     const body = response.body;
     if (!body) {
@@ -1037,6 +1035,7 @@ export class Hub {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
+      opts.onBytes?.();
       feed(decoder.decode(value, { stream: true }));
     }
   }

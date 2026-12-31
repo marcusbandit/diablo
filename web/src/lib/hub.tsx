@@ -1,7 +1,8 @@
 import { Hub, HubError, type HubEvent } from "@diablo/hub";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { follow, type Link } from "./stream";
 
-export type Link = "connecting" | "live" | "down";
+export type { Link };
 
 type Listener = (event: HubEvent) => void;
 
@@ -37,49 +38,13 @@ export function HubProvider({ token, onSignOut, children }: { token: string; onS
   signOut.current = onSignOut;
 
   useEffect(() => {
-    let source: EventSource | null = null;
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    let stopped = false;
-
-    const open = () => {
-      if (stopped) return;
-      source = new EventSource(hub.eventsUrl(30, true));
-      source.onopen = () => setLink("live");
-      source.onmessage = (e) => {
-        let event: HubEvent;
-        try {
-          event = JSON.parse(e.data);
-        } catch {
-          return;
-        }
-        if (!event || typeof event.kind !== "string") return;
+    return follow(hub, {
+      event: (event) => {
         for (const l of listeners.current) l(event);
-      };
-      source.onerror = () => {
-        if (!source || source.readyState !== EventSource.CLOSED) {
-          setLink("connecting");
-          return;
-        }
-        // The browser gave up: a refusal or a hub that is down. Ask which.
-        source = null;
-        setLink("down");
-        hub.whoami().then(
-          () => {
-            retry = setTimeout(open, 3000);
-          },
-          (err: unknown) => {
-            if (err instanceof HubError && err.status === 403) signOut.current("revoked");
-            else retry = setTimeout(open, 5000);
-          },
-        );
-      };
-    };
-    open();
-    return () => {
-      stopped = true;
-      clearTimeout(retry);
-      source?.close();
-    };
+      },
+      link: setLink,
+      revoked: () => signOut.current("revoked"),
+    });
   }, [hub]);
 
   const value = useMemo<HubState>(
