@@ -20,4 +20,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "DiabloNative"
-include(":core", ":assist", ":app")
+include(":core", ":assist", ":phone", ":app")

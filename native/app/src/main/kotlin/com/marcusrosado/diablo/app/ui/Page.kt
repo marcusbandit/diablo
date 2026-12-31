@@ -79,3 +79,15 @@ fun Headed(title: String, modifier: Modifier = Modifier, content: @Composable Co
         content()
     }
 }
+
+@Composable
+fun Tile(glyph: Glyph, title: String, onClick: (() -> Unit)?, trailing: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
+    Card(Modifier.fillMaxWidth(), onClick = onClick, gap = 12.dp) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            Icon(glyph, tint = Tint.sub, size = 19.dp)
+            Say(title, Type.row.strong, Modifier.weight(1f), lines = 1)
+            trailing()
+        }
+        content()
+    }
+}

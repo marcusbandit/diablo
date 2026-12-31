@@ -19,6 +19,7 @@ object S {
     const val japanese = "Japanese"
     const val settings = "Settings"
     const val reminders = "Reminders"
+    const val tomorrow = "Tomorrow"
     const val needs = "Needs you"
 
     fun needs(n: Int) = if (n == 1) "1 needs you" else "$n need you"
@@ -198,6 +199,24 @@ object S {
         fun inTime(time: String) = "in $time"
         const val now = "Now"
         val states = mapOf("failed" to "Failed", "done" to "Done", "waiting" to "Needs you", "queued" to "Queued")
+    }
+
+    object Remind {
+        const val empty = "Nothing set, sir."
+        const val held = "When you are home"
+        const val cancel = "Cancel reminder"
+    }
+
+    object Alerts {
+        const val title = "Notifications"
+        const val off = "Notifications are off"
+        const val turnOn = "Turn on"
+        const val payoff = "Reminders reach you with the app closed"
+        const val ready = "Reminders will reach you here, sir"
+        const val cost = "Android shows a silent notification while I listen."
+        const val refused = "Android is blocking notifications. Allow them in phone settings."
+        const val sample = "Water the plants"
+        val sampleAnswers = listOf("Done, tick off the reminder", "Remind me in 10 minutes", "Dismiss the reminder")
     }
 
     object Pack {

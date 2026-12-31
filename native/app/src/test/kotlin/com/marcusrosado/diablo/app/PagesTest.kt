@@ -82,4 +82,25 @@ class PagesTest {
         rule.onNodeWithText(S.Link.unpaired).assertIsDisplayed()
         Unit
     }
+
+    @Test
+    fun alertsAreTheLastStep(): Unit = Stage(rule, "welcome-alerts").use { stage ->
+        stage.full()
+        stage.show { Home() }
+        rule.onNodeWithText(S.Welcome.skip).performClick()
+        stage.wait("paired") { sees(S.Pair.paired) }
+        rule.onNodeWithText(S.Welcome.next).performClick()
+        stage.wait("the ask") { sees(S.Alerts.payoff) }
+        stage.everywhere()
+        rule.onNodeWithText(S.Pair.later).performClick()
+        stage.play()
+        rule.onNodeWithText(S.Alerts.payoff).assertDoesNotExist()
+        Unit
+    }
+
+    @Test
+    fun settings() = page("settings", Place.SETTINGS) {
+        wait("the page") { sees(S.Alerts.title) }
+        everywhere()
+    }
 }

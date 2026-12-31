@@ -3,6 +3,7 @@ package com.marcusrosado.diablo.core
 import com.marcusrosado.diablo.core.room.*
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -288,5 +289,22 @@ class RoomTest {
         assertEquals(0.04, bodyOf(draftOf(faint)).obj("values")!!.number("salt_g")!!, 0.0)
         assertEquals("10.6", draftOf(faint).values["protein_g"])
         assertEquals(0.0, bodyOf(d.copy(values = d.values + ("salt_g" to "0,0"))).obj("values")!!.number("salt_g")!!, 0.0)
+    }
+
+    @Test
+    fun `reminders come soonest first and one that waits has no day`() {
+        val zone = ZoneId.of("Europe/Copenhagen")
+        val all = readReminders(json("""{"reminders":[
+            {"id":3,"kind":"reminder","text":"Water the plants","next_due_utc":null,"repeats":"once"},
+            {"id":2,"kind":"task","text":"Weekly review","next_due_utc":"2026-03-10T23:30:00+00:00","repeats":"every week on Wednesday at 00:30"},
+            {"id":1,"kind":"reminder","text":"Take out the bins","next_due_utc":"2026-03-10T17:00:00Z","repeats":"once"}
+        ]}"""))!!
+        assertEquals(listOf("1", "2", "3"), all.map { it.id })
+        assertEquals(listOf("", "every week on Wednesday at 00:30", ""), all.map { it.every })
+        assertEquals(listOf(false, true, false), all.map { it.task })
+        assertNull(all.last().local(zone))
+        assertEquals(listOf(day("2026-03-10") to listOf("1"), day("2026-03-11") to listOf("2")), remindersByDay(all, zone).map { (d, r) -> d to r.map { it.id } })
+        assertEquals(60.0, all.first().left(all.first().at!!.epochSecond - 60.0)!!, 0.0)
+        assertNull(readReminders(null))
     }
 }

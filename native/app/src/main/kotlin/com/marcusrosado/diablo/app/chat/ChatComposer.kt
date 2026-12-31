@@ -19,7 +19,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.marcusrosado.diablo.app.LocalDiablo
+import com.marcusrosado.diablo.app.home.LocalNav
+import com.marcusrosado.diablo.app.home.LocalSplit
+import com.marcusrosado.diablo.app.home.Place
 import com.marcusrosado.diablo.app.ui.*
+import com.marcusrosado.diablo.core.hub.MAIN
 import com.marcusrosado.diablo.core.chat.Words
 import java.io.File
 import kotlinx.coroutines.delay
@@ -123,4 +127,10 @@ fun ChatComposer(section: String, hint: String, modifier: Modifier = Modifier, w
             }
         }
     }
+}
+
+@Composable
+fun TalkFoot(place: Place): (@Composable () -> Unit)? {
+    val nav = LocalNav.current
+    return if (LocalSplit.current) null else ({ ChatComposer(MAIN, place.hint, where = nav.where) { nav.home() } })
 }

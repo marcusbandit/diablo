@@ -14,11 +14,12 @@ everything it does.
 | Meals | What was eaten against what was burned, for the day and the last seven. The hub's fixed calorie goal is never shown or used. A day without food is empty, not zero, and a day with a part of its food or burn is faint and gets no verdict. Under it the day's clock, each meal as a bar of its macros, the nutrients to reach and the ones to stay under, and the pace. Log by words, photo, barcode or label. Words that are no food go to the talk as a message to Milim. |
 | Workout | The body coloured by the sets of the last seven days, today's plan, sets a week, and the best set over time. Each set is logged with its own reps. A tap on a muscle group narrows every graph to it. |
 | Japanese | Practice by voice or typing with the pitch drawn, and his words by colour. |
-| Welcome | First launch, and again from Settings. |
+| Reminders | What comes, by day, soonest first, and what waits until he is home. A tap opens one, to cancel it. A new one is asked for in the message box at the foot. |
+| Welcome | First launch, and again from Settings. Notifications are its last step. |
 
 What `app/` has and this does not yet: Voice, the assistant role and wake words, the floating face,
-notifications, reminders and tasks as pages, groceries, calendar, usage, health and location, the
-updater, and readings over the kanji in the conversation.
+groceries, calendar, usage, health and location, the updater, and readings over the kanji in the
+conversation.
 
 ## How it is built
 
@@ -27,6 +28,8 @@ updater, and readings over the kanji in the conversation.
   sums behind every graph.
 - `native/assist`: the Kotlin of `app/modules/diablo-assist`, compiled from where it lies: the face,
   the recorder and speech to text. The Expo bridge in it is left out.
+- `native/phone`: the Kotlin of `app/modules/diablo-phone`, compiled from where it lies: notifications
+  and their answers. Its own part is `Listener.kt`, the service that hears the hub while the app is closed.
 - `native/app`: the screens. `ui/Kit.kt` is the Material 3 Expressive parts every page is made of,
   `ui/Look.kt` the theme, `ui/Charts.kt` the graphs, `ui/Shell.kt` the two slots that every posture
   arranges, `ui/Fold.kt` the hinge.
@@ -56,10 +59,24 @@ A page is put together from these and draws nothing of its own that one of them 
 | A question with its answers | `AskCard` in `chat/Asks.kt` |
 | Tag, meter, number, stepper, banner, fault, working line, question before something is lost | `ui/Parts.kt` |
 | Graphs, rings, a bar split in shares, the legend | `ui/Charts.kt` |
-| The page itself, its two columns, an empty page | `ui/Page.kt` |
+| The page itself, its two columns, the tile that leads to it, an empty page | `ui/Page.kt` |
 | Buttons, segments, sheets, cards | `ui/Kit.kt` |
 
 `KitTest` fails when a page draws one of these itself.
+
+## Notifications
+
+The hub writes `notify` on `/v1/events` when something is due. `Listener` in `native/phone` is a foreground
+service of the kind `remoteMessaging` that keeps that stream open with a ping every four minutes, rings, and
+sends the answer given on the notification back to the hub. `Woken` starts it again after a restart or an
+update, and `Check` looks every fifteen minutes whether it still runs and rings what was missed. It is on
+once he turns notifications on, in the welcome or in Settings, and off again from the same switch.
+
+A command from the hub goes to the first app that claims it. With both apps on one phone and both listening,
+a reminder rings in one of them.
+
+The hub sends to a phone only after one has posted its report to `/v1/phone/report`. The Expo app does that
+with health and location, which this one does not have yet, so a hub that never met the Expo app rings nowhere.
 
 ## Build, test, look
 

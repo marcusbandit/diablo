@@ -9,6 +9,7 @@ import com.marcusrosado.diablo.app.LocalDiablo
 import com.marcusrosado.diablo.app.chat.AgentDot
 import com.marcusrosado.diablo.app.chat.agentName
 import com.marcusrosado.diablo.app.pick
+import com.marcusrosado.diablo.app.reminders.rememberAlerts
 import com.marcusrosado.diablo.app.ui.*
 import com.marcusrosado.diablo.app.welcome.PairSheet
 import com.marcusrosado.diablo.core.engine.Link
@@ -24,6 +25,7 @@ fun SettingsPage(onBack: () -> Unit, onWelcome: () -> Unit) {
     val device = pick { it.device }
     val aloud by diablo.choices.aloud
     val agent by diablo.choices.agent
+    val alerts = rememberAlerts()
     val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty() }
     RoomPage(
         S.settings, onBack,
@@ -54,6 +56,7 @@ fun SettingsPage(onBack: () -> Unit, onWelcome: () -> Unit) {
                 ),
                 title = S.Settings.voice,
             )
+            Entries(listOf(flip(S.Alerts.title, alerts.on, Glyph.BELL) { if (alerts.on) alerts.turnOff() else alerts.turnOn() }), title = S.reminders)
         },
         second = { Entries(listOf(Entry(S.Welcome.again, run = onWelcome), Entry(S.Settings.version, trail = { Say(version, Type.sub.quiet) })), title = S.Settings.app) },
     )
