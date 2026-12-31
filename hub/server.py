@@ -34,6 +34,7 @@ from . import followup
 from . import voiced as voiced_lines
 from . import lineup, liveturns, livewords
 from . import origin as origin_mod
+from . import proof
 from . import readiness
 from . import turnroutes
 from . import settings as app_settings
@@ -60,6 +61,7 @@ app.add_middleware(
 app.add_middleware(lighter.Lighter)
 accesslog.keep()
 app.include_router(brainroutes.router)
+app.include_router(proof.router)
 app.include_router(toolroutes.router)
 app.include_router(settingsroutes.router)
 app.add_exception_handler(settingsroutes.RequestValidationError, settingsroutes.refused_body)
@@ -175,6 +177,9 @@ class ChatIn(BaseModel):
     # "age_s", "options" (optional names)}. The line then runs no quick path, goes to whoever asked,
     # and the intro and the brain read it as the answer (hub/answerwindow.py).
     answering: Optional[dict] = None
+    # Source phone only: whether the phone or watch was locked as he said the line. The lock guard then holds it to what
+    # the locked desk may do (hub/lockguard.py). Left out by a client that does not say.
+    locked: Optional[bool] = None
 
 
 # The message a chat turn answers, so a voice picked in that turn is said in its own reply only.
@@ -198,7 +203,7 @@ async def line_origin(body, caller, source, attached, wait=True):
         logger.exception("could not record where the line came from")
         return None
     try:
-        said = devices.origin_for(caller, source, host, body.client)
+        said = devices.origin_for(caller, source, host, body.client, body.locked)
         if source == "voice" or not wait:
             screen = lockguard.last_seen(said, time.monotonic() - lockguard.CACHE_SECONDS)
         else:
@@ -806,8 +811,8 @@ async def app_apk(tag: str, _: dict = Depends(require_token)):
 
 
 @app.post("/v1/pair/code")
-def pair_code(caller: dict = Depends(require_token)):
-    return devices.mint(devices.public_url(), (caller.get("device") or {}).get("id"), devices.his(caller))
+def pair_code(watch: bool = False, caller: dict = Depends(require_token)):
+    return devices.mint(devices.public_url(), (caller.get("device") or {}).get("id"), devices.his(caller), watch)
 
 
 @app.get("/v1/pair/status")
@@ -961,7 +966,7 @@ async def begin_ahead(body, caller, *, on_say, on_brain, on_persona, on_intro):
     if source == "voice":
         text = hearing.fix(text)
     host = voice_host(caller, body.host)
-    origin = devices.origin_for(caller, source, host, body.client)
+    origin = devices.origin_for(caller, source, host, body.client, body.locked)
     picked = personas.picked(text, body.agent)
     called = spoken_turn(source, body.persona)
 
@@ -1264,7 +1269,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
         alone = not attached and not body.continues and not body.caught and beside is None
         host = voice_host(caller, body.host)
         his = hisline.Line(
-            text=text, source=source, section=section, conv=conv, body=body, origin=devices.origin_for(caller, source, host), host=host,
+            text=text, source=source, section=section, conv=conv, body=body, origin=devices.origin_for(caller, source, host, locked=body.locked), host=host,
             asked=aloud, quiet=quiet, aloud=said_aloud(body, source), picked=picked, to=to, window=window,
             written=written, alone=alone, plain=alone and written is None and conv == brains.MAIN)
         found = await hisline.answer(his)
@@ -1284,7 +1289,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
                                                    unheard=await asyncio.to_thread(followup.unheard, body.unsaid, section["id"]) if body.unsaid else (),
                                                    window=window or picked, called=to, before=written, room=section["id"],
                                                    cards=[each.get("id") for each in ((replied or {}).get("meta") or {}).get("objects") or [] if questions.asks(each)])
-        if found is not None and verdict.answers and await hisline.may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host)),
+        if found is not None and verdict.answers and await hisline.may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host), locked=body.locked),
                                                                               body.voice, text, verdict.choices if verdict.kind == "pick" else None):
             answering = await asyncio.to_thread(answering_mod.record, found, verdict, text, source)
         if found is not None and answering is None:
@@ -1327,7 +1332,7 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     left_alone = also_answered(withdrawn, edited, section["id"]) if edited is not None else []
     if left_alone:
         attached = attached + [record for record in files_of(left_alone) if record["id"] not in {each["id"] for each in attached}]
-    origin, notes = devices.origin_for(caller, source, voice_host(caller, body.host), body.client), None
+    origin, notes = devices.origin_for(caller, source, voice_host(caller, body.host), body.client, body.locked), None
     shown = origin_mod.bracket(origin, came)
     back_line = origin_mod.reply_line(came)
     if back_line:

@@ -18,7 +18,7 @@ PART = Part(
     doc="docs/standby.md",
     keys=("handover",),
     routes=".routes:router",
-    always_open=("/v1/standby/status",),
+    always_open=("/v1/standby/status", "/v1/proof"),
     open_routes=".routes:opened",
     setup=("/v1/standby/status", "/v1/standby/snapshot", "/v1/standby/changes", "/v1/standby/replay"),
 )

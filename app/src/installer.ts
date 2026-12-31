@@ -1,8 +1,9 @@
-// The phone's side of updating: Android reads and installs the APK, expo-file-system downloads it
+// The phone's side of updating: Android reads and installs the APK, the app downloads it
 // into the app's cache, where the installer can read it through expo's file provider. The browser
 // has nothing to install (installer.web.ts).
 import { Directory, File, Paths } from "expo-file-system";
 
+import { download } from "./download";
 import { updater } from "../modules/diablo-update";
 import type { Installer } from "./update";
 
@@ -16,12 +17,8 @@ export const installer: Installer = {
     if (dir.exists) for (const old of dir.list()) old.delete();
     else dir.create({ intermediates: true });
     const target = new File(dir, name);
-    const file = await File.downloadFileAsync(uri, target, {
-      headers,
-      idempotent: true,
-      onProgress: ({ bytesWritten, totalBytes }) => onProgress(bytesWritten, totalBytes),
-    });
-    return file.uri;
+    await download(uri, headers, target, onProgress);
+    return target.uri;
   },
   archive: updater.archive,
   canInstall: updater.canInstall,

@@ -214,7 +214,7 @@ def refuses(text):
 def his_lines(guard, now=None):
     """What he said in this conversation within the hour, oldest first, as far as it tells what he wants. A short line such
     as "yes, do that" comes with what it answers. A turn he did not start, such as a schedule, has only the words it carries
-    out, and what he forwards is not his."""
+    out, and what he forwards is not his. Neither is a line said to a locked screen."""
     from . import approval, db
 
     now = time.time() if now is None else now
@@ -235,7 +235,7 @@ def his_lines(guard, now=None):
                 conn.execute(f"SELECT id, data FROM questions WHERE id IN ({','.join('?' * len(answers))})", answers)} if answers else {}
     for at, (row, meta) in enumerate(rows):
         text = " ".join(str(row["text"] or "").split())
-        if row["role"] != "user" or row["source"] not in approval.HIS and not approval.in_chat_app(meta) or meta.get("forwarded") or meta.get("superseded_by") or not text or meta.get("voice") == "unchecked" and not refuses(text):
+        if row["role"] != "user" or row["source"] not in approval.HIS and not approval.in_chat_app(meta) or meta.get("forwarded") or meta.get("superseded_by") or approval.said_locked(meta) or not text or meta.get("voice") == "unchecked" and not refuses(text):
             continue
         answered = meta.get("answers")
         asked = asks.get(answered, "")

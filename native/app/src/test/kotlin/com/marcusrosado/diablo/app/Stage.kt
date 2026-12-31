@@ -22,6 +22,7 @@ import com.marcusrosado.diablo.app.ui.DiabloTheme
 import com.marcusrosado.diablo.app.ui.Fold
 import com.marcusrosado.diablo.app.ui.LocalFold
 import com.marcusrosado.diablo.app.ui.Seam
+import com.marcusrosado.diablo.assist.HubLink
 import com.marcusrosado.diablo.core.FakeHub
 import com.marcusrosado.diablo.core.engine.Engine
 import com.marcusrosado.diablo.core.engine.EngineOptions
@@ -36,6 +37,7 @@ import java.io.File
 import java.nio.file.Files
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import java.util.concurrent.CountDownLatch
 import kotlinx.serialization.json.JsonObject
 import org.robolectric.Shadows.shadowOf
 
@@ -74,6 +76,13 @@ class Stage(private val rule: ComposeContentTestRule, private val name: String) 
 
     fun gives(path: String, json: String) {
         hub.rooms["POST $path"] = parseJson(json).obj!!
+    }
+
+    /** Lets the phone fetch sound from this hub, which keeps the sound of path back until the stage closes. */
+    fun quiet(path: String) {
+        HubLink.save(context, listOf(hub.base), hub.token)
+        hub.gates[path] = CountDownLatch(1)
+        hub.rooms["GET $path"] = JsonObject(emptyMap())
     }
 
     fun sent(path: String): JsonObject {
@@ -156,6 +165,7 @@ class Stage(private val rule: ComposeContentTestRule, private val name: String) 
     }
 
     override fun close() {
+        hub.gates.values.forEach { it.countDown() }
         engine.stop()
         hub.close()
         home.deleteRecursively()

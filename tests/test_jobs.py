@@ -100,6 +100,12 @@ class Case(unittest.TestCase):
 
 
 class TestOrdinaryStepsOfHisJobAskNothing(Case):
+    def test_a_line_said_to_a_locked_screen_orders_no_job(self):
+        self.say("finish the sign-up and do it all", origin={"attached": [{"kind": "lock", "label": "Screen lock", "value": "Locked"}]})
+        self.assertIsNone(jobs.current("main"))
+        self.say("finish the sign-up", origin={"attached": [{"kind": "lock", "label": "Screen lock", "value": "Unlocked"}]})
+        self.assertIsNotNone(jobs.current("main"))
+
     def test_steps_in_the_window_of_the_job_run_after_a_mail_was_read(self):
         self.started_in()
         self.read_mail()

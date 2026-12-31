@@ -46,6 +46,11 @@ to listening and answering out loud. The phone plays the same listen, done and n
 listen that hears nothing, or any failure, plays the low note and says why in the voice of
 whoever was called, instead of closing without a sound.
 
+Every line said to the phone carries whether the phone was locked at that moment (`locked`, docs/api.md
+Where a line came from): the screen dark, or the lock screen up, also where Android would open it without asking. A line said to a locked phone may do what a line at the locked desk may do, and
+nothing more: he is told to unlock his phone first, or to ask from Telegram (hub/lockguard.py). A line held
+until a hub answers keeps what was read when he said it. The watch app does the same.
+
 Android only starts that service while the app can be seen: opening the app, his session or his
 bubble starts it, and so does Android binding the assistant at boot when it allows it. To check
 the phone's models against the desk's on an emulator, put a 16 kHz wav in the app's external files

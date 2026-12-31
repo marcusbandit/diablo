@@ -22,6 +22,8 @@ updater, and readings over the kanji in the conversation.
 
 ## How it is built
 
+- `native/wire`: `HubProof.kt` of `app/modules/diablo-wire`, compiled from where it lies: a hub on plain http proves
+  itself before anything goes to it.
 - `native/core`: no Android in it. `hub/` is the client, `engine/` keeps the lines, the outbox and the
   stream, `chat/` turns lines into rows, `room/` reads what the rooms' endpoints answer and does the
   sums behind every graph.

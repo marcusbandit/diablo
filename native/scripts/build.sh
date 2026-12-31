@@ -7,7 +7,7 @@ export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
 case "${1:-debug}" in
   debug) shift || true; tasks=(:app:assembleDebug) ;;
   release) shift; tasks=(:app:assembleRelease) ;;
-  test) shift; tasks=(:core:test :assist:testDebugUnitTest :app:testDebugUnitTest) ;;
+  test) shift; tasks=(:wire:test :core:test :assist:testDebugUnitTest :app:testDebugUnitTest) ;;
   *) tasks=() ;;
 esac
 

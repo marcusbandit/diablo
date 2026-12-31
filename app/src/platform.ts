@@ -11,6 +11,7 @@ import type { Disk, Secrets } from "./engine/disk";
 import type { EngineOptions } from "./engine/engine";
 import type { Fetch } from "./engine/hub";
 import type { Shelf, Vault } from "./engine/vault";
+import { download } from "./download";
 import { outbox } from "../modules/diablo-outbox";
 import { known, type Persona } from "./persona";
 
@@ -51,7 +52,7 @@ function folder(name: string): Shelf {
       // Written beside its place and then moved there, so a file is whole or not there.
       const part = new File(dir, safe(file) + PART);
       if ("uri" in from) await new File(from.uri).copy(part, { overwrite: true });
-      else if ("url" in from) await File.downloadFileAsync(from.url, part, { headers: from.headers, idempotent: true });
+      else if ("url" in from) await download(from.url, from.headers, part);
       else await part.write(new Uint8Array(await new Response(await from.bytes()).arrayBuffer()));
       await part.move(at(file), { overwrite: true });
       held().add(safe(file));

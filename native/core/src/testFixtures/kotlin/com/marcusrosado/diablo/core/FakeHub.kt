@@ -1,5 +1,6 @@
 package com.marcusrosado.diablo.core
 
+import com.marcusrosado.diablo.wire.HubProof
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import java.io.OutputStream
@@ -19,6 +20,7 @@ class FakeHub(var role: String = "primary") : AutoCloseable {
     val port = server.address.port
     val base = "http://127.0.0.1:$port"
     var token = "token-1"
+    @Volatile var knows = true
     var code = "ABCD-EFGH"
     var hubs: List<String> = listOf(base)
     var hold: CountDownLatch? = null
@@ -72,6 +74,10 @@ class FakeHub(var role: String = "primary") : AutoCloseable {
     private fun serve(x: HttpExchange) {
         val path = x.requestURI.path
         val query = x.requestURI.query.orEmpty().split("&").filter { "=" in it }.associate { it.substringBefore("=") to it.substringAfter("=") }
+        if (path == HubProof.PATH) {
+            if (!knows) return answer(x, 403, jsonOf("detail" to "unknown"))
+            return answer(x, 200, jsonOf("proof" to HubProof.mark(HubProof.key(token), "hub", query.getValue("nonce"))))
+        }
         val body = parseJson(x.requestBody.readBytes().toString(Charsets.UTF_8)).obj ?: JsonObject(emptyMap())
         asked += Asked(x.requestMethod, path, body)
         if (path == "/v1/health") return answer(x, 200, jsonOf("role" to role, "ok" to true))

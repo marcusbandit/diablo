@@ -97,8 +97,9 @@ def _refusal(name, conv, arguments, cwd, where, now):
         return None
     if shell and not RISKY.search(f"{arguments.get('command') or ''}\n{cwd}"):
         return None
-    if lockguard.armed(conv).get("restricted") and not lockguard.allowed(name, arguments):
-        return lockguard.reason(name)
+    state = lockguard.armed(conv)
+    if state.get("restricted") and not lockguard.allowed(name, arguments):
+        return lockguard.reason(name, state.get("screen") or "locked", state.get("host") or "", state.get("kind") or "")
     from . import risky, shellread
 
     try:

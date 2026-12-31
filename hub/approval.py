@@ -160,6 +160,8 @@ def his_words(conn, talk, key, action, now):
             continue
         if meta.get("answers") or meta.get("superseded_by") or meta.get("forwarded") or meta.get("voice") == "unchecked":
             continue
+        if said_locked(meta):
+            continue
         if orders(row["text"], action):
             yield f"message {row['id']}"
 
@@ -168,6 +170,13 @@ def in_chat_app(meta):
     """Whether he wrote it in a chat app of his, as only the hub says of a line (hub/origin.py, chat_app and posted)."""
     came = meta.get("origin")
     return isinstance(came, dict) and bool(came.get("app"))
+
+
+def said_locked(meta):
+    """Whether the screen he said it to was locked, as his line keeps it (hub/origin.py, with_screen)."""
+    came = meta.get("origin")
+    items = (came.get("attached") if isinstance(came, dict) else None) or ()
+    return any(isinstance(each, dict) and each.get("kind") == "lock" and str(each.get("value") or "").startswith("Locked") for each in items)
 
 
 def words(text):

@@ -14,7 +14,7 @@ import org.junit.Test
 class WireTest {
   private val line = HubLink.Line("one", "Lights off.", "diablo", "diablo", listOf("Home"), 1L, "hub")
 
-  private fun wire(vararg hubs: FakeHub) = Wire(hubs.map { it.base }, "token")
+  private fun wire(vararg hubs: FakeHub) = Wire(hubs.map { it.base }, "token", client())
 
   private fun Wire.ask(path: String = "/x", retrySlow: Boolean = true, readMs: Int = 2_000) =
     post(path, "application/json", readMs, retrySlow = retrySlow) { "{}".toByteArray() }.toString(Charsets.UTF_8)
@@ -323,5 +323,24 @@ class WireTest {
       assertEquals(0, second.asked.size)
       assertNull(wire(first, second).near)
     }
+  }
+
+  @Test
+  fun aHubThatCannotProveItselfGetsNothingAndTheNextOneIsAsked() = FakeHub(knows = false) { FakeHub.Answered("no") }.use { other ->
+    assertThrows(HubLink.Away::class.java) { wire(other).ask() }
+    FakeHub { FakeHub.Answered("ok") }.use { hub -> assertEquals("ok", wire(other, hub).ask()) }
+    assertEquals(0, other.asked.size)
+  }
+
+  @Test
+  fun aSpokenLineSaysWhetherThePhoneWasLockedAlsoAfterItWasHeld() {
+    for (locked in listOf(true, false)) {
+      val held = HubLink.Line.from(JSONObject(line.copy(locked = locked).json().toString()))!!
+      assertEquals(locked, held.locked)
+      assertEquals(locked, HubLink.turn(held, null, "").getBoolean("locked"))
+    }
+    val before = HubLink.Line.from(JSONObject(line.json().toString()))!!
+    assertNull(before.locked)
+    assertFalse(HubLink.turn(before, null, "").has("locked"))
   }
 }

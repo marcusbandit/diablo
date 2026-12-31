@@ -5,11 +5,12 @@ import android.util.Log
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.WearableListenerService
+import com.marcusrosado.diablo.wire.HubProof
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.Executors
 
 class WatchPairService : WearableListenerService() {
@@ -26,8 +27,9 @@ class WatchPairService : WearableListenerService() {
     var refused = false
     for (hub in hubs) {
       try {
-        val link = code(hub, token)
-        if (!link.isNullOrBlank()) return JSONObject().put("link", link)
+        val made = code(hub, token)
+        val link = made.optString("link").ifBlank { null } ?: continue
+        return JSONObject().put("link", link).apply { made.optString("secret").ifBlank { null }?.let { put("secret", it) } }
       } catch (e: Refused) {
         refused = true
       } catch (e: Exception) {
@@ -39,25 +41,13 @@ class WatchPairService : WearableListenerService() {
 
   private class Refused : Exception()
 
-  private fun code(hub: String, token: String): String? {
-    val body = "{}".toByteArray(Charsets.UTF_8)
-    val conn = URL("$hub/v1/pair/code").openConnection() as HttpURLConnection
-    try {
-      conn.requestMethod = "POST"
-      conn.connectTimeout = 5_000
-      conn.readTimeout = 10_000
-      conn.doOutput = true
-      conn.setRequestProperty("X-Diablo-Token", token)
-      conn.setRequestProperty("Content-Type", "application/json")
-      conn.setFixedLengthStreamingMode(body.size)
-      conn.outputStream.use { it.write(body) }
-      val status = conn.responseCode
-      if (status == 401 || status == 403) throw Refused()
-      if (status !in 200..299) throw IOException("the hub answered $status")
-      val text = conn.inputStream.use { s -> ByteArrayOutputStream().also { s.copyTo(it) }.toString("UTF-8") }
-      return JSONObject(text).optString("link").ifBlank { null }
-    } finally {
-      conn.disconnect()
+  private fun code(hub: String, token: String): JSONObject {
+    val ask = Request.Builder().url("$hub/v1/pair/code?watch=1").header(HubProof.TOKEN_HEADER, token)
+      .post("{}".toRequestBody("application/json".toMediaType())).build()
+    PhoneLink.client(applicationContext, connectMs = 5_000, readMs = 10_000).newCall(ask).execute().use { answer ->
+      if (answer.code == 401 || answer.code == 403) throw Refused()
+      if (!answer.isSuccessful) throw IOException("the hub answered ${answer.code}")
+      return JSONObject(answer.body?.string().orEmpty())
     }
   }
 

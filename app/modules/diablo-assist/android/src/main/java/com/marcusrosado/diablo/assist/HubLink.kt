@@ -1,12 +1,15 @@
 package com.marcusrosado.diablo.assist
 
 import android.content.Context
+import com.marcusrosado.diablo.wire.HubProof
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.File
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.UUID
+import okhttp3.OkHttpClient
 
 /**
  * The assistant's own line to the hub. The app hands it the hubs and this device's token
@@ -47,7 +50,11 @@ object HubLink {
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("token", null)
 
   /** The way to the hubs, for one line and all that belongs to it. */
-  fun wire(context: Context): Wire = Wire(hubs(context), token(context) ?: throw Failure(Wire.UNPAIRED))
+  fun wire(context: Context): Wire = Wire(hubs(context), token(context) ?: throw Failure(Wire.UNPAIRED), client(context))
+
+  @Volatile private var http: OkHttpClient? = null
+
+  private fun client(context: Context): OkHttpClient = http ?: Wire.client(HubProof(File(context.applicationContext.filesDir, "hub-proof"))).also { http = it }
 
   fun paired(context: Context) = token(context) != null && hubs(context).isNotEmpty()
 
@@ -102,7 +109,8 @@ object HubLink {
   /**
    * One line he said, fixed when he said it: its client id stays the same on every try, so the
    * hub runs it once however often it is sent. persona is the name he was called by, when a wake
-   * word opened it. timed goes along with an answer in practice, for the hub's log.
+   * word opened it. timed goes along with an answer in practice, for the hub's log. locked is whether
+   * the phone was locked when he said it, and null for a typed line.
    */
   data class Line(
     val clientId: String,
@@ -113,6 +121,7 @@ object HubLink {
     val created: Long,
     val heardBy: String? = null,
     val timed: Timed? = null,
+    val locked: Boolean? = null,
   ) {
     fun json(): JSONObject = JSONObject()
       .put("client_id", clientId)
@@ -122,6 +131,7 @@ object HubLink {
       .put("where", JSONArray(where))
       .put("created", created)
       .put("heard_by", heardBy ?: JSONObject.NULL)
+      .apply { locked?.let { put("locked", it) } }
 
     companion object {
       fun from(o: JSONObject): Line? {
@@ -135,6 +145,7 @@ object HubLink {
           (0 until list.length()).map { list.optString(it) },
           o.optLong("created"),
           if (o.isNull("heard_by")) null else o.optString("heard_by").ifBlank { null },
+          locked = if (o.has("locked")) o.optBoolean("locked") else null,
         )
       }
     }
@@ -144,8 +155,8 @@ object HubLink {
   const val HEARD_BY_HUB = "hub"
   const val HEARD_BY_DEVICE = "device"
 
-  fun line(text: String, persona: String?, heardBy: String? = null, timed: Timed? = null) =
-    Line("assist-" + UUID.randomUUID(), text, persona, placeSection ?: SECTION, placeParts, System.currentTimeMillis(), heardBy, timed)
+  fun line(text: String, persona: String?, heardBy: String? = null, timed: Timed? = null, locked: Boolean? = null) =
+    Line("assist-" + UUID.randomUUID(), text, persona, placeSection ?: SECTION, placeParts, System.currentTimeMillis(), heardBy, timed, locked)
 
   private val heldLock = Any()
 
@@ -174,7 +185,7 @@ object HubLink {
     keep(context, held(context).filter { it.clientId != clientId })
   }
 
-  private fun turn(line: Line, screen: ScreenRead?, base: String): JSONObject {
+  internal fun turn(line: Line, screen: ScreenRead?, base: String): JSONObject {
     val body = JSONObject()
       .put("text", line.text)
       .put("source", "phone")
@@ -184,6 +195,7 @@ object HubLink {
       .put("client_id", line.clientId)
     line.persona?.let { body.put("persona", it) }
     line.heardBy?.let { body.put("transcript", it) }
+    line.locked?.let { body.put("locked", it) }
     line.timed?.let { body.put("spoken", it.json(System.currentTimeMillis())) }
     if (line.where.isNotEmpty()) body.put("where", JSONArray(line.where))
     screen?.let {

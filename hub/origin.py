@@ -11,7 +11,7 @@ import re
 import time
 
 from . import devices, parts
-from .doors import CLIENT_SOURCES
+from .doors import CARRIED, CLIENT_SOURCES
 
 LINE_ORIGIN = contextvars.ContextVar("line_origin", default=None)
 
@@ -268,7 +268,7 @@ def with_screen(rec, screen):
         return rec
     device = str(rec.get("device") or "").lower()
     read = devices.desk_host()
-    if device and rec.get("client") != "ears" and read not in device:
+    if device and rec.get("client") not in ("ears", *CARRIED) and read not in device:
         word = f"{word} on {read}"
     out = dict(rec)
     out["attached"] = [thing for thing in rec.get("attached") or [] if thing.get("kind") != "lock"]

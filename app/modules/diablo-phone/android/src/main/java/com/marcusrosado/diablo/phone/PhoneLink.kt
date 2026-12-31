@@ -2,15 +2,18 @@ package com.marcusrosado.diablo.phone
 
 import android.content.Context
 import android.util.Log
+import com.marcusrosado.diablo.wire.HubProof
+import com.marcusrosado.diablo.wire.hubProof
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.io.InputStreamReader
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPOutputStream
 
 /**
@@ -45,6 +48,13 @@ object PhoneLink {
     val list = JSONArray(raw)
     return (0 until list.length()).map { list.getString(it).trimEnd('/') }.filter { it.isNotEmpty() }
   }
+
+  private val JSON = "application/json".toMediaType()
+  @Volatile private var http: OkHttpClient? = null
+
+  internal fun client(context: Context, connectMs: Int, readMs: Int): OkHttpClient =
+    (http ?: HubProof.client(hubProof(context.applicationContext)).build().also { http = it }).newBuilder()
+      .connectTimeout(connectMs.toLong(), TimeUnit.MILLISECONDS).readTimeout(readMs.toLong(), TimeUnit.MILLISECONDS).build()
 
   internal fun token(context: Context): String? = prefs(context).getString("token", null)
 
@@ -92,30 +102,23 @@ object PhoneLink {
 
   private fun stream(context: Context, hub: String) {
     val token = token(context) ?: return
-    val conn = URL("$hub/v1/events?ping=$PING_S").openConnection() as HttpURLConnection
-    conn.connectTimeout = 5_000
-    conn.readTimeout = (PING_S + 30) * 1000
-    conn.setRequestProperty("X-Diablo-Token", token)
-    conn.setRequestProperty("Accept", "text/event-stream")
-    try {
-      if (conn.responseCode !in 200..299) throw Failure("the hub answered ${conn.responseCode}", conn.responseCode)
+    val ask = Request.Builder().url("$hub/v1/events?ping=$PING_S").header(HubProof.TOKEN_HEADER, token).header("Accept", "text/event-stream").build()
+    client(context, connectMs = 5_000, readMs = (PING_S + 30) * 1000).newCall(ask).execute().use { answer ->
+      if (!answer.isSuccessful) throw Failure("the hub answered ${answer.code}", answer.code)
       connected = true
       runs.execute { catchUp(context) }
-      BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8)).use { reader ->
-        val data = StringBuilder()
-        while (true) {
-          val line = reader.readLine() ?: break
-          if (line.startsWith("data:")) {
-            data.append(line.removePrefix("data:").trimStart())
-          } else if (line.isEmpty() && data.isNotEmpty()) {
-            val raw = data.toString()
-            data.setLength(0)
-            onEvent(context, raw)
-          }
+      val lines = answer.body?.source() ?: return
+      val data = StringBuilder()
+      while (true) {
+        val line = lines.readUtf8Line() ?: break
+        if (line.startsWith("data:")) {
+          data.append(line.removePrefix("data:").trimStart())
+        } else if (line.isEmpty() && data.isNotEmpty()) {
+          val raw = data.toString()
+          data.setLength(0)
+          onEvent(context, raw)
         }
       }
-    } finally {
-      conn.disconnect()
     }
   }
 
@@ -205,31 +208,19 @@ object PhoneLink {
     val data = body?.toByteArray()?.let { if (gzip) gzipped(it) else it }
     var last: Exception? = null
     for (hub in list) {
-      val conn = URL(hub + path).openConnection() as HttpURLConnection
+      val ask = Request.Builder().url(hub + path).header(HubProof.TOKEN_HEADER, token)
+        .method(method, data?.toRequestBody(JSON) ?: if (method == "GET") null else ByteArray(0).toRequestBody())
+        .apply { if (gzip && data != null) header("Content-Encoding", "gzip") }
+        .build()
       try {
-        conn.requestMethod = method
-        conn.connectTimeout = 4_000
-        conn.readTimeout = readMs
-        conn.setRequestProperty("X-Diablo-Token", token)
-        if (data != null) {
-          conn.doOutput = true
-          conn.setRequestProperty("Content-Type", "application/json")
-          if (gzip) conn.setRequestProperty("Content-Encoding", "gzip")
-          conn.setFixedLengthStreamingMode(data.size)
-          conn.outputStream.use { it.write(data) }
+        client(context, connectMs = 4_000, readMs = readMs).newCall(ask).execute().use { answer ->
+          val text = answer.body?.string().orEmpty()
+          if (answer.code in 400..499) throw Failure("the hub answered ${answer.code}", answer.code)
+          if (!answer.isSuccessful) throw IOException("the hub answered ${answer.code}")
+          return text
         }
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val text = stream?.use { s -> ByteArrayOutputStream().also { s.copyTo(it) }.toString("UTF-8") } ?: ""
-        if (code in 400..499) throw Failure("the hub answered $code", code)
-        if (code !in 200..299) throw IOException("the hub answered $code")
-        return text
-      } catch (e: Failure) {
-        throw e
       } catch (e: IOException) {
         last = e
-      } finally {
-        conn.disconnect()
       }
     }
     throw last ?: Failure("no hub answered")

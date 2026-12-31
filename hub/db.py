@@ -1432,6 +1432,13 @@ def burn_pair_codes():
         _conn.commit()
 
 
+def end_pair_code(code_hash):
+    """Ends one code that was not used."""
+    with _lock:
+        _conn.execute("UPDATE pair_codes SET expires = ? WHERE code_hash = ? AND used IS NULL", (time.time(), code_hash))
+        _conn.commit()
+
+
 def device_by_token(token_hash):
     with _lock:
         row = _conn.execute(
@@ -1439,6 +1446,13 @@ def device_by_token(token_hash):
             (token_hash,),
         ).fetchone()
     return dict(row) if row else None
+
+
+def proof_keys():
+    """The hashes of every token there ever was, one that was revoked too: his hub has to tell that app so."""
+    with _lock:
+        rows = _conn.execute("SELECT token_hash FROM devices ORDER BY revoked IS NOT NULL, last_seen DESC").fetchall()
+    return [row[0] for row in rows if row[0]]
 
 
 def touch_device(device_id):

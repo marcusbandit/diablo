@@ -232,6 +232,8 @@ class ConfirmTest(Base):
         self.answer(self.question_id(), 0)
         with mock.patch.object(lockguard, "armed", return_value={"restricted": True, "screen": "locked"}):
             self.assertIn("screen is locked", self.confirm(quote_id))
+        with mock.patch.object(lockguard, "armed", return_value={"restricted": True, "screen": "locked", "kind": "phone", "host": "watch"}):
+            self.assertIn("his watch is locked", self.confirm(quote_id))
         self.assertEqual(self.shop.placed, [])
 
     def test_a_shop_failure_is_final_for_that_quote(self):

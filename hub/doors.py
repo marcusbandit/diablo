@@ -19,6 +19,9 @@ KINDS = {
 }
 SPOKEN_ON = "spoken aloud on {host}, transcribed by Whisper, the reply is spoken aloud"
 CLIENT_SOURCES = {"launcher": "desktop", "assist": "phone", "watch": "phone"}
+WITH_LOCK = " with its screen locked"
+PHONE = "phone"
+CARRIED = {PHONE: PHONE, "assist": PHONE, "watch": "watch"}
 
 
 ROOM = "room-"
@@ -59,6 +62,12 @@ def chat_app(origin):
 def clean_host(host):
     """A box name as the tailnet knows it: lower case, short name, nothing but name characters."""
     return re.sub(r"[^\w-]", "", str(host or "").strip().lower().split(".")[0])[:40]
+
+
+def locked_phone(origin):
+    """"phone" or "watch" when the line was said to one whose screen was locked, else empty."""
+    text = " ".join(str(origin or "").split())
+    return next((what for kind, what in CARRIED.items() if re.match(re.escape(KINDS[kind] + WITH_LOCK) + r"\b", text)), "")
 
 
 def spoken(origin):

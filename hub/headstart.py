@@ -281,7 +281,7 @@ class Start:
         guard = await looking
         self._mark("guarded")
         if guard.restricted:
-            raise Halt("the desk is locked")
+            raise Halt("the screen is locked")
         self._go_on()
         self.showed = True
         if self.gate is not None:

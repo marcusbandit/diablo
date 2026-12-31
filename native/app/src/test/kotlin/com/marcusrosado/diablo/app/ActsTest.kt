@@ -322,7 +322,7 @@ class ActsTest {
     }
 
     @Test
-    fun aNewWordIsTaught() = on("taught", Nav(listOf(Place.JAPANESE)), { room("/v1/coach", "coach-taught") }) {
+    fun aNewWordIsTaught() = on("taught", Nav(listOf(Place.JAPANESE)), { room("/v1/coach", "coach-taught"); quiet("/v1/coach/say") }) {
         wait("the lesson") { sees(S.Learn.newWord) }
         val card = sample("coach-taught").obj("session")!!.obj("was")!!.obj("card")!!
         assertTrue(sees(card.text("tip")) && sees(card.text("meaning")))
