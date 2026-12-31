@@ -51,7 +51,7 @@ async function upload(hub: Hub, room: string, { key, file, name }: Attached, tel
   try {
     const sent = await inTurn(async () => (waits(room, key) ? hub.uploadFile(file, name, stop.signal) : null));
     if (!sent) return;
-    keepLocal(sent.id, file);
+    keepLocal(sent.id, new Blob([file], { type: sent.media_type }));
     patch(room, key, { state: "ready", sent });
   } catch (e) {
     if (!waits(room, key)) return;

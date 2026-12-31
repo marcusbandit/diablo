@@ -2,8 +2,9 @@ import type { Hub } from "@diablo/hub";
 import { HubError } from "@diablo/hub";
 import { useCallback, useEffect, useState } from "react";
 import { useHub } from "../../lib/hub";
+import { seenUrl } from "../../lib/seen";
 
-type Held = { users: number; blob: Promise<Blob>; url?: string };
+type Held = { users: number; blob: Promise<Blob>; url?: Promise<string | null> };
 
 const held = new Map<string, Held>();
 const local = new Map<string, Blob>();
@@ -32,7 +33,7 @@ function hold(hub: Hub, id: string): Held {
 function release(id: string, it: Held): void {
   if (--it.users > 0) return;
   if (held.get(id) === it) held.delete(id);
-  if (it.url) URL.revokeObjectURL(it.url);
+  void it.url?.then((url) => url && URL.revokeObjectURL(url));
 }
 
 export type Picture = { url: string | null; state: "loading" | "shown" | "gone" | "failed"; again: () => void };
@@ -46,12 +47,8 @@ export function usePicture(id: string, wanted = true): Picture {
     if (!wanted) return;
     let left = false;
     const it = hold(hub, id);
-    it.blob.then(
-      (blob) => {
-        if (left) return;
-        it.url ??= URL.createObjectURL(blob);
-        setPicture({ url: it.url, state: "shown" });
-      },
+    it.blob.then((blob) => (left ? null : (it.url ??= seenUrl(blob)))).then(
+      (url) => !left && setPicture({ url, state: url ? "shown" : "failed" }),
       (e) => !left && setPicture({ url: null, state: isGone(e) ? "gone" : "failed" }),
     );
     return () => {

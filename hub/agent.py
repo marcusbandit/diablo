@@ -296,7 +296,13 @@ def image_problem(arguments):
     from . import files
     path, url, file_id = (str(arguments.get(key) or "").strip() for key in ("path", "url", "file"))
     if file_id:
-        return "" if files.get(file_id) else f"no attached file {file_id[:40]}"
+        record = files.get(file_id)
+        if record is None:
+            return f"no attached file {file_id[:40]}"
+        if not record["media_type"].startswith("image/"):
+            return "the picture must be png, jpeg, webp, gif or svg"
+        with open(record["path"], "rb") as handle:
+            return "" if picture(handle.read(4096)) else f"the file {file_id} is no picture"
     if url:
         return "" if url.startswith(("https://", "http://")) else "the url must be http or https"
     if not path:

@@ -8,6 +8,7 @@ import { errorText, useHub, useHubEvents } from "../../lib/hub";
 import { newClientId } from "../../lib/messages";
 import { routeHash } from "../../lib/route";
 import type { FrameNews } from "../../lib/sandbox";
+import { saveBlob } from "../../lib/save";
 import { useToast } from "../../lib/toast";
 import { fill } from "../../lib/words";
 import { Icon } from "../../ui/Icon";
@@ -189,13 +190,8 @@ async function whenDone<T>(ask: () => Promise<T>): Promise<T> {
 }
 
 async function save(found: Artifact, hub: Hub) {
-  const { name, type } = fileOf(found);
-  const url = URL.createObjectURL(found.file ? await hub.fileBytes(found.file) : new Blob([found.content], { type: `${type};charset=utf-8` }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  const { name } = fileOf(found);
+  saveBlob(found.file ? await hub.fileBytes(found.file) : new Blob([found.content]), name);
 }
 
 /** The last line about an artifact that failed, and the id it went under. It outlives the viewer, as his words do. */

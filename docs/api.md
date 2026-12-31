@@ -975,7 +975,7 @@ A client attaches files to a message by uploading each one first, then naming th
   20 MB a file (413 above it), an empty body is a 400. The name is cut to its last part, so it can
   never point outside the store. A type the client leaves out or sends as
   `application/octet-stream` is guessed from the name.
-- `GET /v1/files/{id}` gives the bytes back with their type and name.
+- `GET /v1/files/{id}` gives the bytes back with their type and name, `nosniff` and a `sandbox` policy.
 - `GET /v1/files/{id}/where` says where the file is kept: the upload answer plus `path` and `host`,
   the machine that path is on.
 - `GET /v1/people/chat-images?since=<unix time>` lists the pictures kept after that time, oldest

@@ -1,5 +1,5 @@
-/** What the app does with an address a page wants to open. */
-export type Door = "inside" | "browser" | "refuse";
+/** What the app does with an address a page wants to open. A "still" one opens in a window without scripts. */
+export type Door = "inside" | "still" | "browser" | "refuse";
 
 const OUTSIDE = new Set(["http:", "https:", "mailto:", "tel:"]);
 
@@ -10,7 +10,10 @@ export function doorFor(target: string, hub: string | null): Door {
   } catch {
     return "refuse";
   }
-  if (hub && (url.protocol === "blob:" || /^https?:$/.test(url.protocol)) && url.origin === hub) return "inside";
+  if (hub && url.origin === hub) {
+    if (url.protocol === "blob:") return "still";
+    if (/^https?:$/.test(url.protocol)) return "inside";
+  }
   return OUTSIDE.has(url.protocol) ? "browser" : "refuse";
 }
 
