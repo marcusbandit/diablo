@@ -51,6 +51,7 @@ slides the talk and the page to their halves when the phone bends, so nothing cr
 and the colour of each word, and the app works out neither. A text without paint is drawn plain, as an older hub sends it. Whatever
 the hub leaves empty while a question is open stays off the screen.
 A clip of a word or an example goes through `Voice.clip`, the same player as the pitch recordings.
+`CouldNot` says beside it when it could not be played, until the next clip starts or the text leaves the screen.
 
 ## Build, test, look
 
