@@ -281,9 +281,14 @@ class Context:
         reply = self.api("GET", "/v1/health", token=False, timeout=5)
         return bool(reply and reply.ok)
 
-    def put_settings(self, values):
+    def put_settings(self, values, usual=None):
+        """Writes these settings on the hub. One that holds the value already is left alone, and so is one that was never set
+        and gets its usual value."""
         failed = []
         for key, value in values.items():
+            there = self.api("GET", f"/v1/settings/{key}")
+            if there and there.ok and isinstance(there.data, dict) and str(value) == (there.data.get("value") if there.data.get("value") is not None else (usual or {}).get(key)):
+                continue
             reply = self.api("PUT", f"/v1/settings/{key}", {"value": str(value)})
             if not reply or not reply.ok:
                 failed.append(key)
