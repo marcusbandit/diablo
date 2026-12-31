@@ -62,6 +62,8 @@ NUMBER_RE = re.compile(r"0x[0-9a-f]+|\b[0-9a-f]{8,}\b|\d+", re.IGNORECASE)
 PHONE_RE = re.compile(r"pixel|phone|galaxy|android", re.IGNORECASE)
 EMULATOR_RE = re.compile(r"sdk_|emulator", re.IGNORECASE)
 MARK = "@@selftest "
+ESCAPE = r"\x1b\[[0-9;]*m"
+LEVEL = r"^[[:space:]]*([0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9:.,]+Z?[[:space:]]+)?(ERROR|CRITICAL)([: ]|$)"  # where a logger writes it, for grep
 
 
 def _number(key, low=0.0):
@@ -132,7 +134,7 @@ def probe_script(names, claude, window_min):
         scope = "" if system else "--user "
         lines.append(f"echo '{MARK}unit {name}'; systemctl {scope}show -p LoadState -p ActiveState -p UnitFileState {unit}.service 2>&1")
         lines.append(f"echo '{MARK}log {name}'; journalctl {scope}-u {unit}.service --since -{int(window_min)}min "
-                     f"--no-pager -o cat 2>/dev/null | grep -E '\\b(ERROR|CRITICAL)\\b' | cut -c1-240 "
+                     f"--no-pager -o cat 2>/dev/null | sed -E 's/{ESCAPE}//g' | grep -E '{LEVEL}' | cut -c1-240 "
                      f"| sed -E 's/0x[0-9a-fA-F]+|[0-9a-f]{{8,}}|[0-9]+/#/g' | sort | uniq -c | sort -rn | head -8")
     if claude:
         lines.append(f"echo '{MARK}claude'; command -v claude >/dev/null && timeout 25 claude auth status 2>&1 | head -c 3000")
@@ -193,10 +195,10 @@ def problem_lines(text, repeat):
 
 
 def what_of_log(host, unit, line):
-    if "hub.parts.mail.mailbox" in line or "mail:" in line:
+    """The fault in the check's own words. What was logged stands only in the detail."""
+    if re.match(r"(?:ERROR|CRITICAL):hub\.parts\.mail\.mailbox:", line):
         return f"Mail fetch keeps failing on {host}"
-    message = re.sub(r"^(ERROR|CRITICAL):[\w.]+:", "", line).strip()
-    return f"{unit} on {host} keeps logging: {message[:70]}"
+    return f"{unit} on {host} keeps logging errors"
 
 
 def claude_finding(host, text, now):

@@ -61,7 +61,7 @@ def notify(account_email, rule, env):
         f"From: {html.escape(sender)} &lt;{html.escape(frm.get('addr') or '')}&gt;\n"
         f"Subject: {html.escape(env.get('subject') or '(no subject)')}"
     )
-    telegram_api('sendMessage', {'chat_id': chat_id(), 'text': text, 'parse_mode': 'HTML'})
+    telegram_api('sendMessage', {'chat_id': chat_id(), 'text': text, 'parse_mode': 'HTML', 'link_preview_options': json.dumps({'is_disabled': True})})
 
 
 def main():

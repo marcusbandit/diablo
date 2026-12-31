@@ -109,16 +109,38 @@ class TestPolling(unittest.TestCase):
         for name in ("initialize", "start", "bot.set_my_commands", "updater.start_polling"):
             app.configure_mock(**{name: mock.AsyncMock()})
         builder = mock.MagicMock()
-        for name in ("token", "get_updates_request", "concurrent_updates"):
+        for name in ("token", "defaults", "get_updates_request", "concurrent_updates"):
             getattr(builder, name).return_value = builder
         builder.build.return_value = app
         with mock.patch.object(bot.Application, "builder", return_value=builder), \
              mock.patch.multiple(bot, _app=None, _cfg=None, _loop=None), \
              mock.patch.object(bot.questions, "listeners", []):
             asyncio.run(bot.start_bot({}, "token"))
+        builder.defaults.assert_called_once_with(bot.DEFAULTS)
         poll = builder.get_updates_request.call_args.args[0]
         self.assertIsInstance(poll, bot.PollRequest)
         self.assertEqual(app.updater.start_polling.await_args.kwargs["error_callback"], poll.on_error)
+
+
+class TestPreviews(unittest.TestCase):
+    def test_a_message_and_its_edit_show_an_address_as_text(self):
+        sent = {}
+
+        async def answer(url, method, request_data=None, **_):
+            sent[url.rpartition("/")[2]] = request_data.parameters
+            return 200, b'{"ok": true, "result": {"message_id": 1, "date": 0, "chat": {"id": 1, "type": "private"}}}'
+
+        async def write():
+            app = bot.Application.builder().token("1:token").defaults(bot.DEFAULTS).build()
+            message = await app.bot.send_message(1, "https://example.com")
+            await message.reply_text("https://example.com", parse_mode="HTML")
+            await message.edit_text("https://example.com")
+
+        with mock.patch.object(HTTPXRequest, "do_request", side_effect=answer):
+            asyncio.run(write())
+        self.assertEqual(sorted(sent), ["editMessageText", "sendMessage"])
+        for parameters in sent.values():
+            self.assertEqual(parameters["link_preview_options"], {"is_disabled": True})
 
 
 class TestText(BotCase):

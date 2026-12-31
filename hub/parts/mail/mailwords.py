@@ -60,12 +60,49 @@ def never_surfaced(sender, subject, message_id="", headers=None):
     return failed_run_mail(sender, subject, headers) and not (checkins and checkins.builds_told())
 
 
+def clauses(results):
+    """The clauses of an Authentication-Results header without their comments and quoted words, or [] when a comment or a quote in it
+    is not closed, or holds what belongs in a clause of its own."""
+    out, comments, depth, quoted, held, at = [""], [], 0, False, "", 0
+    while at < len(results):
+        char = results[at]
+        if char == "\\":
+            at += 2
+            continue
+        if quoted:
+            quoted = char != '"'
+            held += char
+        elif char == '"':
+            if depth:
+                return []
+            quoted = True
+        elif char == "(":
+            if not depth:
+                comments.append([out[-1], ""])
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth < 0:
+                return []
+        elif depth:
+            comments[-1][1] += char
+        elif char == ";":
+            out.append("")
+        else:
+            out[-1] += char
+        at += 1
+    if depth or quoted or "dmarc=" in held or any("dmarc=" in said and not clause.strip().startswith("arc=") for clause, said in comments):
+        return []
+    return [each.split() for each in out]
+
+
 def verified(headers, sender):
     """True when Gmail itself saw DMARC pass for the sender's own domain. A From line alone proves nothing."""
-    results = headers.get("authentication-results", "").lower()
-    domain = sender.rpartition("@")[2]
-    return bool(domain) and results.startswith("mx.google.com") and "dmarc=pass" in results \
-        and f"header.from={domain}" in results
+    first, *rest = clauses(headers.get("authentication-results", "").lower()) or [[]]
+    domain = sender.rpartition("@")[2].lower()
+    found = [words for words in rest if words and words[0].startswith("dmarc=")]
+    return bool(domain) and first[:1] == ["mx.google.com"] and len(found) == 1 \
+        and found[0][0] == "dmarc=pass" and [w for w in found[0] if w.startswith("header.from=")] == [f"header.from={domain}"]
 
 
 def due_words(ts, now=None):

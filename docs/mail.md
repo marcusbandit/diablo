@@ -15,8 +15,9 @@ own. Code: `hub/parts/mail/mailbox.py` (the handler), `hub/mailcode.py` and `hub
    counts as failed. The unread search keeps 180 seconds a try, twice. Sends are never retried: one that timed
    out may still have gone out.
 2. Trust comes first, from headers, never from what the mail says. A mail counts as verified only when
-   the topmost `Authentication-Results`, written by `mx.google.com`, has `dmarc=pass` for the From
-   address's own domain. Then:
+   the topmost `Authentication-Results`, written by `mx.google.com`, says `dmarc=pass` in its one dmarc clause for the From
+   address's own domain. The hub reads that header itself over IMAP (`hub/parts/mail/mailproof.py`), with the account and
+   password himalaya is set up with. Then:
    - `agent`: verified, from an allowlisted agent address (`mail.autoreply`, `DIABLO_MAIL_AGENT` in local.env),
      and signed by that agent (its name, `DIABLO_PEER_NAME`, on one of the last lines before any quote). The only mail
      Diablo acts on.
