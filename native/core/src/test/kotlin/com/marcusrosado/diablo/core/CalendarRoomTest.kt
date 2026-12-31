@@ -56,6 +56,26 @@ class CalendarRoomTest {
     }
 
     @Test
+    fun `it knows how far ahead was asked`() {
+        assertEquals(day("2026-05-10"), dates.seen)
+        assertEquals(day("2026-03-16"), readDates(null, panel, day("2026-03-11"))!!.seen)
+    }
+
+    @Test
+    fun `an empty real plan does not hide a filled what-if`() {
+        fun plans(vararg totals: Int) = json("""{"objects":[{"kind":"calendar","today":"2026-03-10","entries":[],"study":{"plans":[${totals.withIndex().joinToString { (i, n) -> """{"id":$i,"name":"$i","real":${i == 0},"totals":{"total":$n}}""" }}]}}]}""")
+        assertEquals(listOf(0L, 1L), readDates(null, plans(0, 60), day("2026-03-10"))!!.plans.map { it.id })
+        assertTrue(readDates(null, plans(0, 0), day("2026-03-10"))!!.plans.isEmpty())
+    }
+
+    @Test
+    fun `a night out is over once its end has passed`() {
+        val night = json("""{"today":"2026-03-10","entries":[{"kind":"event","title":"Party","day":"2026-03-09","until":"2026-03-10","at":"22:00","end":"02:00"}]}""")
+        val party = readDates(night, null, day("2026-03-10"))!!.entries.single()
+        assertEquals(listOf(false, false, true), listOf("2026-03-09T23:00", "2026-03-10T01:00", "2026-03-10T12:00").map { party.over(java.time.LocalDateTime.parse(it)) })
+    }
+
+    @Test
     fun `this month runs from today, another month is whole`() {
         assertEquals(listOf(day("2026-03-10") to listOf("Fair"), day("2026-03-12") to listOf("Example exam", "Swim")), agendaFor(dates, YearMonth.of(2026, 3)).map { (d, e) -> d to e.map { it.title } })
         assertEquals(listOf(day("2026-01-08")), agendaFor(dates, YearMonth.of(2026, 1)).map { it.first })

@@ -12,6 +12,8 @@ import com.marcusrosado.diablo.app.home.Home
 import com.marcusrosado.diablo.app.home.Nav
 import com.marcusrosado.diablo.app.home.Place
 import com.marcusrosado.diablo.app.ui.S
+import com.marcusrosado.diablo.core.jsonOf
+import com.marcusrosado.diablo.core.room.dayTitle
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -82,7 +84,7 @@ class CalendarTest {
     }
 
     @Test
-    fun aWhatIfAndItsTerms() = page("calendar") {
+    fun aWhatIfAndItsTerms() = page("calendar") { nav ->
         wait("the plan") { sees("Extra half year") }
         assertTrue(sees("Example Physics"))
         assertTrue(sees("${S.Dates.owed}, ${S.Dates.ects("15")}"))
@@ -92,7 +94,37 @@ class CalendarTest {
         rule.onNodeWithText("Extra half year").performClick()
         play()
         assertFalse(sees("${S.Dates.owed}, ${S.Dates.ects("15")}"))
+        assertEquals("What-if Extra half year", nav.where.last())
         shot("what-if")
+    }
+
+    @Test
+    fun aNightThatBeganYesterdaySaysWhenItEnds() {
+        val today = LocalDate.now()
+        val night = jsonOf("kind" to "event", "title" to "Night train", "day" to "${today.minusDays(1)}", "until" to "$today", "at" to "22:00", "end" to "23:59", "source" to "Home")
+        page("calendar-night", { hub.rooms["GET /v1/calendars/agenda"] = jsonOf("today" to "$today", "entries" to listOf(night)) }) {
+            wait("the night") { sees("Night train") }
+            assertTrue(sees("${S.Dates.until("23:59")}, Home"))
+            assertFalse(sees("22:00"))
+        }
+    }
+
+    @Test
+    fun aDayNobodyAskedAboutIsNotCalledFree() {
+        val today = LocalDate.now()
+        val far = jsonOf("kind" to "exam", "title" to "Far exam", "day" to "${today.plusDays(120)}")
+        page("calendar-far", { hub.rooms["GET /v1/calendars/agenda"] = jsonOf("today" to "$today", "entries" to listOf(far)) }) {
+            wait("the month") { sees(S.Dates.free) || sees("Far exam") }
+            repeat(3) {
+                rule.onNodeWithContentDescription(S.Dates.later).performClick()
+                play()
+            }
+            val day = today.withDayOfMonth(15).plusMonths(3)
+            rule.onNode(hasContentDescription(dayTitle(day, today))).performClick()
+            play()
+            assertTrue(sees(S.Dates.far))
+            assertFalse(sees(S.Dates.free))
+        }
     }
 
     @Test

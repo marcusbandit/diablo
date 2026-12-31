@@ -11,7 +11,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
 import android.os.IBinder
-import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.app.ServiceCompat
 import com.marcusrosado.diablo.core.hub.Hub
@@ -35,13 +35,30 @@ private const val PING_S = 240
 private const val FIRST_MS = 10_000L
 private const val MOST_MS = 300_000L
 private const val HOLD_MS = 30_000L
+private const val QUIET_MS = (PING_S + 60) * 1_000L
 
 class Listener : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val poke = Channel<Unit>(Channel.CONFLATED)
     private var job: Job? = null
     @Volatile private var stream: Job? = null
+    @Volatile private var heard = 0L
+    @Volatile private var pair: Any? = null
     private var shown = false
+
+    val fresh: Boolean get() = heard > 0 && SystemClock.elapsedRealtime() - heard < QUIET_MS
+
+    private fun hear() {
+        heard = SystemClock.elapsedRealtime()
+    }
+
+    private fun paired() = PhoneLink.hubs(this) to PhoneLink.token(this)
+
+    fun look() {
+        val before = pair
+        if (before != null && before != paired() || heard > 0 && !fresh) stream?.cancel()
+        poke.trySend(Unit)
+    }
 
     private val network = object : ConnectivityManager.NetworkCallback() {
         private var last: Network? = null
@@ -63,6 +80,7 @@ class Listener : Service() {
         val type = if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING else 0
         shown = runCatching { ServiceCompat.startForeground(this, NOTE, note, type) }.isSuccess
         runCatching { getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(network) }
+        if (shown) live = this
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -70,11 +88,12 @@ class Listener : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        if (job?.isActive == true) poke.trySend(Unit) else job = scope.launch { listen() }
+        if (job?.isActive == true) look() else job = scope.launch { listen() }
         return START_STICKY
     }
 
     override fun onDestroy() {
+        if (live === this) live = null
         runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(network) }
         scope.cancel()
         super.onDestroy()
@@ -83,11 +102,15 @@ class Listener : Service() {
     private suspend fun listen() {
         var wait = FIRST_MS
         while (Alerts.wanted(this)) {
-            for (base in PhoneLink.hubs(this)) {
+            val now = paired()
+            pair = now
+            for (base in now.first) {
+                hear()
                 val one = scope.launch {
                     try {
-                        Hub(base, PhoneLink.token(this@Listener)).events(PING_S, words = false, onOpen = {
+                        Hub(base, now.second).events(PING_S, ::hear, words = false, onOpen = {
                             wait = FIRST_MS
+                            Alerts.rouse(this@Listener, LOOK_MS)
                             scope.launch { held { Alerts.catchUp(this@Listener) } }
                         }) { event -> if (concerns(event)) scope.launch { held { on(event) } } }
                     } catch (e: CancellationException) {
@@ -98,7 +121,10 @@ class Listener : Service() {
                 }
                 stream = one
                 one.join()
+                if (paired() != now) break
             }
+            heard = 0
+            if (wait == FIRST_MS) Alerts.hold(this, wait + CONNECT_MS) else Alerts.rouse(this, wait)
             withTimeoutOrNull(wait) { poke.receive() }
             wait = (wait * 2).coerceAtMost(MOST_MS)
         }
@@ -115,8 +141,7 @@ class Listener : Service() {
     }
 
     private fun held(run: () -> Unit) {
-        val wake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "diablo:listener")
-        wake.acquire(HOLD_MS)
+        val wake = Alerts.hold(this, HOLD_MS)
         try {
             run()
         } catch (e: Exception) {
@@ -124,5 +149,10 @@ class Listener : Service() {
         } finally {
             if (wake.isHeld) wake.release()
         }
+    }
+
+    companion object {
+        @Volatile var live: Listener? = null
+            private set
     }
 }

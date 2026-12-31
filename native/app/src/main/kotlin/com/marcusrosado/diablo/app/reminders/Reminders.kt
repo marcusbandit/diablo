@@ -27,9 +27,12 @@ private const val DAY_S = 86_400.0
 private const val PANEL = "reminders"
 
 @Composable
-fun rememberReminders(): List<Coming>? {
-    val raw = room(PANEL, "/v1/reminders", PANEL).data
-    return remember(raw) { readReminders(raw) }
+private fun rememberDue() = rememberAsks().filter { it.from?.conv?.startsWith(PANEL) == true }
+
+@Composable
+fun rememberReminders(now: Double): List<Coming>? {
+    val raw = room(PANEL, "/v1/reminders", PANEL, rememberDue().map { it.key }).data
+    return remember(raw, now) { readReminders(raw)?.filter { r -> r.left(now).let { it == null || it > 0 } } }
 }
 
 fun took(s: Double): String = when {
@@ -53,9 +56,9 @@ fun reminderEntry(r: Coming, now: Double, brief: Boolean = false, onClick: (() -
 
 @Composable
 fun Reminders(onBack: () -> Unit) {
-    val all = rememberReminders()
-    val asks = rememberAsks().filter { it.from?.conv?.startsWith(PANEL) == true }
     val now = rememberNow(30_000)
+    val all = rememberReminders(now)
+    val asks = rememberDue()
     val today = LocalDate.now()
     val sheet = LocalSheet.current
     val alerts = rememberAlerts()
@@ -113,8 +116,8 @@ private fun ColumnScope.ReminderSheet(r: Coming, now: Double, today: LocalDate, 
 
 @Composable
 fun ReminderTile(onClick: () -> Unit) {
-    val all = rememberReminders() ?: return
     val now = rememberNow(30_000)
+    val all = rememberReminders(now) ?: return
     val next = all.filter { it.at != null }.take(4)
     Tile(Glyph.BELL, S.reminders, onClick) { if (next.isEmpty()) Say(S.Glance.nothing, Type.sub.quiet) else Entries(next.map { reminderEntry(it, now, brief = true) }, flat = true) }
 }

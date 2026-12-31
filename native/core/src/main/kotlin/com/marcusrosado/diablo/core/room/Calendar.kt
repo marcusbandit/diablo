@@ -14,6 +14,7 @@ import java.time.YearMonth
 import kotlinx.serialization.json.JsonObject
 
 const val AHEAD = 62
+private const val PANEL_AHEAD = 7
 
 private val KINDS = listOf("exam", "deadline", "event")
 
@@ -23,7 +24,7 @@ data class Dated(
 ) {
     val long: Boolean get() = until > day
     fun on(one: LocalDate) = one in day..until
-    fun over(now: LocalDateTime): Boolean = until < now.toLocalDate() || !long && day == now.toLocalDate() && at != null && end != null && end > at && end < now.toLocalTime()
+    fun over(now: LocalDateTime): Boolean = until < now.toLocalDate() || until == now.toLocalDate() && at != null && end != null && (long || end > at) && end < now.toLocalTime()
 }
 
 enum class Stand { PASSED, ENROLLED, PLANNED, FAILED, UNPLACED }
@@ -51,7 +52,7 @@ data class StudyPlan(
     val running: Term? get() = terms.firstOrNull { it.now } ?: terms.firstOrNull { t -> t.courses.any { it.stand != Stand.PASSED } } ?: terms.lastOrNull()
 }
 
-data class Dates(val today: LocalDate, val entries: List<Dated>, val plans: List<StudyPlan>) {
+data class Dates(val today: LocalDate, val entries: List<Dated>, val plans: List<StudyPlan>, val seen: LocalDate) {
     val first: YearMonth get() = YearMonth.from(entries.minOfOrNull { it.day }?.coerceAtMost(today) ?: today)
     val last: YearMonth get() = YearMonth.from(entries.maxOfOrNull { it.until }?.coerceAtLeast(today.plusDays(AHEAD - 1L)) ?: today.plusDays(AHEAD - 1L))
     fun plan(id: Long?): StudyPlan? = plans.firstOrNull { it.id == id } ?: plans.firstOrNull { it.real }
@@ -101,9 +102,11 @@ fun readDates(agenda: JsonObject?, panel: JsonObject?, now: LocalDate): Dates? {
     val from = isoDay(whole?.text("today"))
     val entries = if (from == null) own else whole!!.objects("entries").mapNotNull(::dated) + own.filter { it.source.isEmpty() && (it.until < from || it.day > from.plusDays(AHEAD - 1L)) }
     val today = listOfNotNull(from, isoDay(block?.text("today")), now).max()
+    val plans = block?.obj("study")?.objects("plans").orEmpty().map(::studyPlan)
     return Dates(
         today, entries.sortedWith(compareBy({ it.day }, { it.at ?: LocalTime.MIN })),
-        block?.obj("study")?.objects("plans").orEmpty().map(::studyPlan).filterNot { it.empty },
+        plans.takeUnless { all -> all.all { it.empty } }.orEmpty(),
+        from?.plusDays(AHEAD - 1L) ?: (isoDay(block?.text("today")) ?: today).plusDays(PANEL_AHEAD - 1L),
     )
 }
 
