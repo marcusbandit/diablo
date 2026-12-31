@@ -390,6 +390,7 @@ Item {
                     x: settings.slim ? 44 : 52
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width - x - (railItem.flag.a > 0 ? 34 : 10)
+                    textFormat: Text.PlainText
                     text: railItem.modelData.label
                     color: railItem.lit ? settings.style.strong : railMouse.containsMouse ? settings.style.text : settings.style.quiet
                     font.family: settings.style.family
@@ -820,6 +821,7 @@ Item {
                     x: 48
                     y: pane.wide ? (parent.height - height) / 2 : 20
                     width: parent.width - x - (pane.wide ? contact.implicitWidth + 44 : 22)
+                    textFormat: Text.PlainText
                     text: settings.hubLoad === null ? "No word from the hub yet." : settings.hubLoad?.line || (settings.hubLoad?.ok_at ? "Reachable." : "No word from the hub yet.")
                     color: settings.style.strong
                     font.family: settings.style.family
@@ -834,6 +836,7 @@ Item {
                     x: pane.wide ? parent.width - width - 22 : 48
                     y: pane.wide ? (parent.height - height) / 2 : hubLine.y + hubLine.height + 6
                     visible: settings.hubLoad !== null
+                    textFormat: Text.PlainText
                     text: `${settings.words.lastContact} ${settings.hubLoad?.ok_at ? `${settings.span(settings.hubNow - settings.hubLoad.ok_at)} ago` : "never"}`
                     color: settings.hubDown ? settings.style.trouble : settings.style.quiet
                     font.family: settings.style.family
@@ -909,6 +912,7 @@ Item {
 
         Text {
             x: 4
+            textFormat: Text.PlainText
             text: group.title
             color: settings.style.quiet
             font.family: settings.style.family
@@ -976,6 +980,7 @@ Item {
             x: 20
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width - x - 96
+            textFormat: Text.PlainText
             text: row.label
             color: settings.style.strong
             font.family: settings.style.family
@@ -1038,6 +1043,7 @@ Item {
         Text {
             x: 20
             anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: settings.words.dockRow
             color: settings.style.text
             font.family: settings.style.family
@@ -1137,6 +1143,7 @@ Item {
         Text {
             x: 20
             anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: choice.label
             color: settings.style.text
             font.family: settings.style.family
@@ -1180,6 +1187,7 @@ Item {
                             id: segmentText
 
                             anchors.centerIn: parent
+                            textFormat: Text.PlainText
                             text: choice.names[segment.index] ?? `${segment.modelData}${choice.unit}`
                             color: segment.lit ? settings.style.strong : settings.style.quiet
                             font.family: settings.style.family
@@ -1215,6 +1223,7 @@ Item {
         Text {
             x: 20
             anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: valueRow.label
             color: settings.style.text
             font.family: settings.style.family
@@ -1225,6 +1234,7 @@ Item {
             anchors.right: parent.right
             anchors.rightMargin: 20
             anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: valueRow.value
             color: valueRow.warn ? settings.style.trouble : settings.style.strong
             font.family: settings.style.family
@@ -1257,6 +1267,7 @@ Item {
             x: 20
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width - x - rowButton.width - 36
+            textFormat: Text.PlainText
             text: buttonRow.label
             color: settings.style.strong
             font.family: settings.style.family
@@ -1306,6 +1317,7 @@ Item {
             x: 20
             width: 150
             anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: meter.label
             color: settings.style.text
             font.family: settings.style.family
@@ -1368,6 +1380,7 @@ Item {
             id: buttonText
 
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: button.text
             color: button.filled ? settings.style.base : settings.style.strong
             font.family: settings.style.family
@@ -1388,6 +1401,7 @@ Item {
 
     component ErrorLine: Text {
         width: pane.width
+        textFormat: Text.PlainText
         color: settings.style.trouble
         font.family: settings.style.family
         font.pixelSize: settings.style.body
@@ -1405,6 +1419,7 @@ Item {
         spacing: 2
 
         Text {
+            textFormat: Text.PlainText
             text: figure.value
             // Amber, not the trouble pink, which reads as Milim's own colour on her tile.
             color: figure.warn ? settings.style.warn : settings.style.strong
@@ -1415,6 +1430,7 @@ Item {
 
         Text {
             width: figure.width
+            textFormat: Text.PlainText
             text: figure.label
             wrapMode: Text.Wrap
             color: settings.style.quiet
@@ -1508,6 +1524,7 @@ Item {
                     spacing: 2
 
                     Text {
+                        textFormat: Text.PlainText
                         text: tile.info.name
                         color: tile.hue
                         font.family: settings.style.family
@@ -1516,6 +1533,7 @@ Item {
                     }
 
                     Text {
+                        textFormat: Text.PlainText
                         text: tile.info.trained ? settings.words.learnedOn.replace("{date}", settings.dayOf(tile.model?.trained_at ?? ""))
                             : settings.words.notTaught
                         color: settings.style.quiet
@@ -1617,6 +1635,7 @@ Item {
 
                 x: 4
                 width: parent.width - groupCount.implicitWidth - 16
+                textFormat: Text.PlainText
                 text: clipGroup.title
                 color: settings.style.quiet
                 font.family: settings.style.family
@@ -1630,6 +1649,7 @@ Item {
 
                 anchors.right: parent.right
                 anchors.rightMargin: 4
+                textFormat: Text.PlainText
                 text: String(clipGroup.rows.length)
                 color: clipGroup.hue
                 font.family: settings.style.family
@@ -1657,6 +1677,7 @@ Item {
                     x: 20
                     height: 58
                     verticalAlignment: Text.AlignVCenter
+                    textFormat: Text.PlainText
                     text: settings.words.noneYet
                     color: settings.style.quiet
                     font.family: settings.style.family
@@ -1689,6 +1710,7 @@ Item {
 
                     Text {
                         anchors.centerIn: parent
+                        textFormat: Text.PlainText
                         text: settings.words.showMore.replace("{n}", Math.min(24, moreRow.hidden))
                         color: moreMouse.containsMouse ? settings.style.strong : settings.style.text
                         font.family: settings.style.family
@@ -1777,6 +1799,7 @@ Item {
             x: 64
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width - x - clipScore.implicitWidth - bin.width - 52
+            textFormat: Text.PlainText
             text: clipRow.group === "training" ? settings.words.take.replace("{n}", clipRow.info.take ?? Number(clipRow.info.id) + 1)
                 : settings.clockOf(clipRow.info.at ?? 0)
             color: clipRow.playing ? clipRow.hue : settings.style.strong
@@ -1791,6 +1814,7 @@ Item {
             anchors.right: bin.left
             anchors.rightMargin: 16
             anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: clipRow.info.score != null ? Number(clipRow.info.score).toFixed(2) : ""
             color: settings.style.quiet
             font.family: settings.style.family
@@ -1832,6 +1856,7 @@ Item {
 
                 visible: clipRow.armed
                 anchors.centerIn: parent
+                textFormat: Text.PlainText
                 text: settings.words.deleteClip
                 color: settings.style.base
                 font.family: settings.style.family
@@ -1888,6 +1913,7 @@ Item {
 
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
+                        textFormat: Text.PlainText
                         text: settings.trainingWord === "milim" ? "Milim" : "Diablo"
                         color: run.hue
                         font.family: settings.style.family
@@ -1900,6 +1926,7 @@ Item {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     visible: run.takes.length > 0
+                    textFormat: Text.PlainText
                     text: run.kept === run.takes.length ? settings.words.takesAll.replace("{total}", run.takes.length)
                         : settings.words.takesKept.replace("{kept}", run.kept).replace("{total}", run.takes.length)
                     color: settings.style.text
@@ -1910,6 +1937,7 @@ Item {
 
             Text {
                 width: parent.width
+                textFormat: Text.PlainText
                 text: settings.session?.said || (settings.session?.stage === "learning" ? settings.words.learning : "")
                 visible: text.length > 0
                 color: settings.style.strong
@@ -1951,6 +1979,7 @@ Item {
                     Text {
                         required property var modelData
 
+                        textFormat: Text.PlainText
                         text: `Take ${modelData.number}: ${run.reasons[modelData.take.why] ?? "left out"}`
                         color: settings.style.trouble
                         font.family: settings.style.family

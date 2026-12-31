@@ -63,6 +63,7 @@ Item {
                 id: who
 
                 anchors.horizontalCenter: parent.horizontalCenter
+                textFormat: Text.PlainText
                 text: status.face.persona === "milim" ? "Milim" : "Diablo"
                 color: status.face.hornHue
                 font.family: status.style.family
@@ -78,6 +79,7 @@ Item {
                 wrapMode: Text.WrapAtWordBoundaryOrAnywhere
                 maximumLineCount: 3
                 elide: Text.ElideRight
+                textFormat: Text.PlainText
                 text: status.said
                 color: status.style.text
                 font.family: status.style.family

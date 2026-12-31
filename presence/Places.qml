@@ -40,6 +40,7 @@ Item {
                 x: 12
                 anchors.verticalCenter: parent.verticalCenter
                 width: parent.width - 24
+                textFormat: Text.PlainText
                 text: places.model.title.toUpperCase()
                 color: places.style.quiet
                 font.family: places.style.family
@@ -196,6 +197,7 @@ Item {
         Text {
             anchors.centerIn: parent
             anchors.verticalCenterOffset: -1
+            textFormat: Text.PlainText
             text: arrow.sign
             color: arrowMouse.containsMouse ? places.style.strong : places.style.text
             font.family: places.style.family
@@ -265,6 +267,7 @@ Item {
 
                     Text {
                         anchors.centerIn: parent
+                        textFormat: Text.PlainText
                         text: String(card.place?.n ?? "")
                         color: card.lit ? places.style.emberText : places.style.strong
                         font.family: places.style.family
@@ -278,6 +281,7 @@ Item {
 
                     x: badge.width + 10
                     width: parent.width - x - (chip.visible ? chip.width + 8 : 0)
+                    textFormat: Text.PlainText
                     text: card.place?.name ?? ""
                     color: places.style.strong
                     font.family: places.style.family
@@ -306,6 +310,7 @@ Item {
 
                         anchors.centerIn: parent
                         width: Math.min(implicitWidth, parent.width - 16)
+                        textFormat: Text.PlainText
                         text: card.place?.kind ?? ""
                         color: places.style.quiet
                         font.family: places.style.family
@@ -319,6 +324,7 @@ Item {
                 x: badge.width + 10
                 width: parent.width - x
                 visible: text.length > 0
+                textFormat: Text.PlainText
                 text: card.place?.note ?? ""
                 color: places.style.text
                 font.family: places.style.family
@@ -332,6 +338,7 @@ Item {
                 x: badge.width + 10
                 width: parent.width - x
                 visible: (card.full || card.place?.pinned === false) && text.length > 0
+                textFormat: Text.PlainText
                 text: card.place?.address ?? ""
                 color: places.style.quiet
                 font.family: places.style.family
@@ -343,6 +350,7 @@ Item {
                 x: badge.width + 10
                 width: parent.width - x
                 visible: text.length > 0
+                textFormat: Text.PlainText
                 text: Geo.meta(card.place)
                 color: places.style.quiet
                 font.family: places.style.family
@@ -376,6 +384,7 @@ Item {
                         id: openText
 
                         anchors.centerIn: parent
+                        textFormat: Text.PlainText
                         text: Geo.openLabel() + "  ↗"
                         color: places.style.strong
                         font.family: places.style.family
@@ -411,6 +420,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         width: Math.max(implicitWidth, 40)
                         horizontalAlignment: Text.AlignHCenter
+                        textFormat: Text.PlainText
                         text: Geo.counter(places.selected, places.count)
                         color: places.style.text
                         font.family: places.style.family

@@ -235,6 +235,7 @@ Rectangle {
 
         Text {
             width: parent.width - (closer.visible ? 28 : 0) - (cueChip.visible ? cueChip.width + 8 : 0)
+            textFormat: Text.PlainText
             text: card.title.toUpperCase() + (card.spokenBy ? "   " + (card.info.voice?.dropped ? "Cues not spoken" : card.spokenBy) : "")
             visible: text.length > 0
             color: card.practising ? card.style.text : card.style.shade(card.accent, card.persona, 0.7)
@@ -246,6 +247,7 @@ Rectangle {
 
         Text {
             width: parent.width - (closer.visible && (card.info.title ?? "") === "" ? 28 : 0)
+            textFormat: Text.PlainText
             text: card.info.big ?? ""
             visible: text.length > 0
             color: card.persona !== "" ? card.style.strong : card.accent
@@ -411,6 +413,7 @@ Rectangle {
                         id: choiceLabel
 
                         anchors.centerIn: parent
+                        textFormat: Text.PlainText
                         text: modelData
                         color: card.style.text
                         font.family: card.style.family
@@ -453,6 +456,7 @@ Rectangle {
                 id: openLabel
 
                 anchors.centerIn: parent
+                textFormat: Text.PlainText
                 text: card.info.open?.label ?? ""
                 color: card.style.text
                 font.family: card.style.family

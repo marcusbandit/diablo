@@ -1,5 +1,6 @@
 import QtQuick
 import "cues.js" as Cues
+import "markdown.js" as Markdown
 
 // History: everything Marcus said to him on every channel, spoken or typed, and every reply,
 // oldest at the top and newest at the bottom. Pages come from the hub (GET /v1/history, the
@@ -130,7 +131,8 @@ Item {
     function row(m: var): var {
         return { mid: m.id, ts: m.ts, role: m.role ?? "", body: m.text ?? "", channel: m.channel ?? "", spoken: !!m.spoken,
             persona: m.persona ?? "", aloud: m.aloud ?? "", acted: m.expressive ?? "", voice: Cues.voiceName(m.voice),
-            dropped: Cues.dropped(m.text ?? "", m.expressive ?? "", m.voice), day: history.dayOf(m.ts) };
+            dropped: Cues.dropped(m.text ?? "", m.expressive ?? "", m.voice), day: history.dayOf(m.ts),
+            sought: history.query !== "" };
     }
 
     function showsWords(w: var): bool {
@@ -496,7 +498,7 @@ Item {
 
                         anchors.centerIn: parent
                         textFormat: Text.StyledText
-                        text: (who.modelData ? history.speaker(who.modelData) : "Everyone")
+                        text: (who.modelData ? history.escaped(history.speaker(who.modelData)) : "Everyone")
                             + (whoMouse.containsMouse || who.chosen ? `&nbsp;&nbsp;<font color="${history.style.quiet}">${who.count}</font>` : "")
                         color: who.modelData && who.chosen ? history.accentOf(who.modelData) : who.chosen ? history.style.strong : history.style.text
                         font.family: history.style.family
@@ -550,7 +552,7 @@ Item {
 
                         anchors.centerIn: parent
                         textFormat: Text.StyledText
-                        text: (chip.modelData ? history.nameOf(chip.modelData) : "All")
+                        text: (chip.modelData ? history.escaped(history.nameOf(chip.modelData)) : "All")
                             + (chipMouse.containsMouse || chip.chosen ? `&nbsp;&nbsp;<font color="${history.style.quiet}">${chip.count}</font>` : "")
                         color: chip.chosen ? history.style.strong : history.style.text
                         font.family: history.style.family
@@ -605,6 +607,7 @@ Item {
             required property string acted
             required property string voice
             required property bool dropped
+            required property bool sought
             readonly property bool cued: history.expressive && line.acted !== "" && line.acted !== line.body
             readonly property string shown: Cues.shown(line.body, line.acted, history.expressive)
             readonly property bool mine: line.role === "user"
@@ -652,6 +655,7 @@ Item {
 
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: 14
+                        textFormat: Text.PlainText
                         text: history.dayTitle(line.ts)
                         color: history.style.quiet
                         font.family: history.style.family
@@ -701,6 +705,7 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
 
                                 Text {
+                                    textFormat: Text.PlainText
                                     text: line.mine ? "You" : history.speaker(line.persona)
                                     color: line.mine ? history.style.strong : history.accentOf(line.persona)
                                     font.family: history.style.family
@@ -722,6 +727,7 @@ Item {
                                         id: howText
 
                                         anchors.centerIn: parent
+                                        textFormat: Text.PlainText
                                         text: line.spoken ? "spoken" : "typed"
                                         color: line.spoken ? history.style.listening : history.style.quiet
                                         font.family: history.style.family
@@ -731,6 +737,7 @@ Item {
 
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
+                                    textFormat: Text.PlainText
                                     text: history.nameOf(line.channel)
                                     color: history.style.quiet
                                     font.family: history.style.family
@@ -740,6 +747,7 @@ Item {
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
                                     visible: !line.mine && text !== ""
+                                    textFormat: Text.PlainText
                                     text: history.saidAs[line.aloud] ?? ""
                                     color: history.style.quiet
                                     font.family: history.style.family
@@ -749,6 +757,7 @@ Item {
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
                                     visible: history.expressive && text !== ""
+                                    textFormat: Text.PlainText
                                     text: line.voice
                                     color: history.style.speaking
                                     font.family: history.style.family
@@ -768,6 +777,7 @@ Item {
                             Text {
                                 anchors.right: parent.right
                                 anchors.verticalCenter: parent.verticalCenter
+                                textFormat: Text.PlainText
                                 text: hover.hovered ? Qt.formatDateTime(new Date(line.ts * 1000), "dddd d MMMM yyyy, HH:mm:ss")
                                     : Qt.formatTime(new Date(line.ts * 1000), "HH:mm")
                                 color: hover.hovered ? history.style.text : history.style.quiet
@@ -811,8 +821,9 @@ Item {
                                 readOnly: true
                                 selectByMouse: true
                                 wrapMode: TextEdit.Wrap
-                                textFormat: history.query ? TextEdit.RichText : line.mine ? TextEdit.PlainText : TextEdit.MarkdownText
-                                text: history.query ? history.marked(line.shown) : line.cued ? Cues.markdown(line.body, line.acted) : line.body
+                                textFormat: line.sought ? TextEdit.RichText : line.mine ? TextEdit.PlainText : TextEdit.MarkdownText
+                                text: line.sought ? history.marked(line.shown) : line.mine ? line.body
+                                    : Markdown.reply(line.cued ? Cues.markdown(line.body, line.acted) : line.body)
                                 color: line.mine ? history.style.strong : history.style.text
                                 selectionColor: history.style.line
                                 selectedTextColor: history.style.strong
@@ -834,6 +845,7 @@ Item {
                                 id: moreText
 
                                 anchors.centerIn: parent
+                                textFormat: Text.PlainText
                                 text: line.open ? "Show less" : "Show all"
                                 color: history.style.text
                                 font.family: history.style.family
@@ -872,6 +884,7 @@ Item {
     Text {
         anchors.centerIn: list
         visible: rows.count === 0 && (history.loaded || history.error !== "")
+        textFormat: Text.PlainText
         text: history.error || (history.query || history.channel || history.persona ? "Nothing matches." : "Nothing said yet.")
         color: history.error ? history.style.trouble : history.style.quiet
         font.family: history.style.family

@@ -135,6 +135,7 @@ Item {
 
                         Text {
                             anchors.centerIn: parent
+                            textFormat: Text.PlainText
                             text: list.words[row.modelData.state] ?? row.modelData.state
                             color: list.hue(row.modelData.state)
                             font.family: list.style.family
@@ -153,6 +154,7 @@ Item {
 
                         Text {
                             width: parent.width
+                            textFormat: Text.PlainText
                             text: row.modelData.title || row.modelData.id
                             color: list.style.strong
                             font.family: list.style.family
@@ -165,6 +167,7 @@ Item {
 
                         Text {
                             width: parent.width
+                            textFormat: Text.PlainText
                             text: row.step
                             visible: text.length > 0
                             color: row.waiting ? list.style.listening : list.style.text
@@ -182,6 +185,7 @@ Item {
                         anchors.right: parent.right
                         anchors.rightMargin: 18
                         y: 20
+                        textFormat: Text.PlainText
                         text: row.modelData.started_at ? TaskRows.taken(TaskRows.takenSeconds(row.modelData, list.now), list.words) : ""
                         color: list.style.quiet
                         font.family: list.style.family
@@ -219,6 +223,7 @@ Item {
                             id: tip
 
                             anchors.centerIn: parent
+                            textFormat: Text.PlainText
                             text: parent.detail
                             color: list.style.text
                             font.family: list.style.family
@@ -234,6 +239,7 @@ Item {
     Text {
         anchors.centerIn: parent
         visible: list.rows.length === 0
+        textFormat: Text.PlainText
         text: list.words.emptyList
         color: list.style.quiet
         font.family: list.style.family

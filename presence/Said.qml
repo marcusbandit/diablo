@@ -119,6 +119,7 @@ Item {
             }
 
             Text {
+                textFormat: Text.PlainText
                 text: said.labels[said.mark] ?? ""
                 color: said.ink
                 font.family: said.style.family

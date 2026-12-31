@@ -62,6 +62,7 @@ Column {
         }
 
         Text {
+            textFormat: Text.PlainText
             text: (controls.words[controls.state] ?? controls.words.active).toUpperCase()
             color: controls.style.quiet
             font.family: controls.style.family
@@ -72,6 +73,7 @@ Column {
 
     Text {
         width: parent.width
+        textFormat: Text.PlainText
         text: controls.who
         color: controls.style.strong
         font.family: controls.style.family
@@ -83,6 +85,7 @@ Column {
     Text {
         width: parent.width
         visible: controls.second !== ""
+        textFormat: Text.PlainText
         text: controls.second
         color: controls.style.text
         font.family: controls.style.family
@@ -92,6 +95,7 @@ Column {
 
     Text {
         visible: controls.live && controls.since > 0
+        textFormat: Text.PlainText
         text: controls.elapsed(controls.clock - controls.since)
         color: controls.style.text
         font.family: controls.style.family
@@ -137,6 +141,7 @@ Column {
                     id: label
 
                     anchors.centerIn: parent
+                    textFormat: Text.PlainText
                     text: modelData.label
                     color: parent.toned ? modelData.tone : controls.style.text
                     font.family: controls.style.family

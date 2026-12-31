@@ -30,6 +30,7 @@ Column {
 
     Text {
         visible: text !== ""
+        textFormat: Text.PlainText
         text: Tone.label(graph.tone)
         color: graph.mark
         font.family: graph.style.family
@@ -244,6 +245,7 @@ Column {
                     }
 
                     Text {
+                        textFormat: Text.PlainText
                         text: key.modelData.name
                         color: keyArea.containsMouse ? graph.style.strong : graph.style.text
                         font.family: graph.style.family

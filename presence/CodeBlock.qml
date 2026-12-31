@@ -120,6 +120,7 @@ Rectangle {
                     id: label
 
                     anchors.centerIn: parent
+                    textFormat: Text.PlainText
                     text: view.running ? "Stop" : "Execute"
                     color: view.term.background
                     font.family: view.style.family
@@ -228,6 +229,7 @@ Rectangle {
             Text {
                 id: state
 
+                textFormat: Text.PlainText
                 text: view.phases[view.phase]?.word ?? ""
                 color: view.phases[view.phase]?.color ?? "transparent"
                 font.family: view.style.family

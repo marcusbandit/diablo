@@ -32,6 +32,7 @@ Row {
                 id: label
 
                 anchors.centerIn: parent
+                textFormat: Text.PlainText
                 text: modelData.label
                 color: actions.style.text
                 font.family: actions.style.family

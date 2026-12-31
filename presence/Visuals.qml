@@ -88,6 +88,7 @@ Column {
                     Text {
                         width: box.width
                         visible: text.length > 0
+                        textFormat: Text.PlainText
                         text: box.shown.caption
                         color: visuals.style.quiet
                         font.family: visuals.style.family
@@ -107,6 +108,7 @@ Column {
                     Text {
                         visible: text.length > 0
                         width: box.width - 24
+                        textFormat: Text.PlainText
                         text: box.shown.title.toUpperCase()
                         color: visuals.style.quiet
                         font.family: visuals.style.family
@@ -130,6 +132,7 @@ Column {
 
                                 Text {
                                     width: parent.width
+                                    textFormat: Text.PlainText
                                     text: modelData.v
                                     color: visuals.style.strong
                                     font.family: visuals.style.family
@@ -140,6 +143,7 @@ Column {
 
                                 Text {
                                     width: parent.width
+                                    textFormat: Text.PlainText
                                     text: modelData.k
                                     color: visuals.style.quiet
                                     font.family: visuals.style.family
@@ -162,6 +166,7 @@ Column {
                     Text {
                         visible: text.length > 0
                         width: box.width - 24
+                        textFormat: Text.PlainText
                         text: box.shown.title.toUpperCase()
                         color: visuals.style.quiet
                         font.family: visuals.style.family
@@ -182,6 +187,7 @@ Column {
                                 required property var modelData
 
                                 width: (box.width - 24 - 10 * (box.shown.columns - 1)) / box.shown.columns
+                                textFormat: Text.PlainText
                                 text: modelData.text
                                 color: modelData.header ? visuals.style.quiet : visuals.style.text
                                 font.family: visuals.style.family
@@ -212,6 +218,7 @@ Column {
                     Text {
                         visible: text.length > 0
                         width: box.width - 24
+                        textFormat: Text.PlainText
                         text: box.shown.title.toUpperCase()
                         color: visuals.style.quiet
                         font.family: visuals.style.family
@@ -236,6 +243,7 @@ Column {
 
                                 Text {
                                     width: parent.width
+                                    textFormat: Text.PlainText
                                     text: modelData.title
                                     color: visuals.style.text
                                     font.family: visuals.style.family
@@ -246,6 +254,7 @@ Column {
                                 Text {
                                     width: parent.width
                                     visible: text.length > 0
+                                    textFormat: Text.PlainText
                                     text: modelData.detail
                                     color: visuals.style.quiet
                                     font.family: visuals.style.family
@@ -258,6 +267,7 @@ Column {
                                 id: trailing
 
                                 anchors.right: parent.right
+                                textFormat: Text.PlainText
                                 text: modelData.trailing
                                 color: visuals.style.strong
                                 font.family: visuals.style.family
@@ -313,6 +323,7 @@ Column {
 
                         Text {
                             width: parent.width
+                            textFormat: Text.PlainText
                             text: box.shown.kind.toUpperCase()
                             color: visuals.style.quiet
                             font.family: visuals.style.family
@@ -323,6 +334,7 @@ Column {
 
                         Text {
                             width: parent.width
+                            textFormat: Text.PlainText
                             text: box.shown.title
                             color: visuals.style.text
                             font.family: visuals.style.family
@@ -333,6 +345,7 @@ Column {
                         Text {
                             width: parent.width
                             visible: text.length > 0
+                            textFormat: Text.PlainText
                             text: box.shown.detail
                             color: visuals.style.quiet
                             font.family: visuals.style.family

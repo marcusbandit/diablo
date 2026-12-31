@@ -272,6 +272,7 @@ Item {
 
             Text {
                 anchors.centerIn: parent
+                textFormat: Text.PlainText
                 text: String(pin.modelData.n)
                 color: pin.lit ? map.style.emberText : map.style.strong
                 font.family: map.style.family
@@ -316,6 +317,7 @@ Item {
 
                 Text {
                     anchors.centerIn: parent
+                    textFormat: Text.PlainText
                     text: zoomButton.modelData.sign
                     color: map.style.strong
                     font.family: map.style.family
@@ -345,6 +347,7 @@ Item {
             id: credit
 
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: Geo.credit()
             color: map.style.quiet
             font.family: map.style.family

@@ -234,6 +234,7 @@ ShellRoot {
 
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
+                    textFormat: Text.PlainText
                     text: `${root.signed(root.delay)} ms`
                     color: theme.strong
                     font.family: theme.family
@@ -244,6 +245,7 @@ ShellRoot {
 
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
+                    textFormat: Text.PlainText
                     text: root.delay === 0 ? "mouth exactly on the sound"
                         : root.delay > 0 ? "mouth after the sound" : "mouth before the sound"
                     color: theme.quiet
@@ -346,6 +348,7 @@ ShellRoot {
                 height: 18
 
                 Text {
+                    textFormat: Text.PlainText
                     text: `earlier  ${-root.limit}`
                     color: theme.faint
                     font.family: theme.family
@@ -362,6 +365,7 @@ ShellRoot {
 
                 Text {
                     anchors.right: parent.right
+                    textFormat: Text.PlainText
                     text: `+${root.limit}  later`
                     color: theme.faint
                     font.family: theme.family
@@ -387,6 +391,7 @@ ShellRoot {
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: 34
                 width: parent.width - buttons.width - 80
+                textFormat: Text.PlainText
                 text: root.changed && root.status.startsWith("Saved") ? `Saved is ${root.signed(root.saved)} ms` : root.status
                 color: root.trouble ? theme.trouble : theme.quiet
                 font.family: theme.family
@@ -438,6 +443,7 @@ ShellRoot {
                 id: keyLabel
 
                 anchors.centerIn: parent
+                textFormat: Text.PlainText
                 text: parent.parent.keyText
                 color: theme.text
                 font.family: theme.family
@@ -447,6 +453,7 @@ ShellRoot {
 
         Text {
             anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: parent.what
             color: theme.quiet
             font.family: theme.family
@@ -473,6 +480,7 @@ ShellRoot {
             id: buttonText
 
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: button.text
             color: button.accent ? theme.base : theme.text
             font.family: theme.family

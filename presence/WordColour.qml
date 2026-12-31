@@ -27,6 +27,7 @@ Row {
     }
 
     Text {
+        textFormat: Text.PlainText
         text: Practice.colourName(standing.colour)
         color: standing.ink
         font.family: standing.style.family
@@ -36,6 +37,7 @@ Row {
 
     Text {
         visible: text !== ""
+        textFormat: Text.PlainText
         text: standing.word
         color: standing.style.text
         font.family: standing.style.family

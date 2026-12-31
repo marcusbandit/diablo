@@ -18,6 +18,7 @@ Rectangle {
         id: words
 
         anchors.centerIn: parent
+        textFormat: Text.PlainText
         text: Mk.tagText(tag.item)
         color: tag.style.emberInk
         font.family: tag.style.family

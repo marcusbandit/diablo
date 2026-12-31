@@ -238,6 +238,7 @@ PanelWindow {
 
             x: 36
             anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
             text: panel.face.persona === "milim" ? "Milim" : "Diablo"
             color: panel.style.speakerColor(panel.face.persona)
             font.family: panel.style.family

@@ -141,6 +141,7 @@ Item {
 
                     x: 6
                     width: parent.width - 12 - (tally.visible ? tally.implicitWidth + 12 : 0)
+                    textFormat: Text.PlainText
                     text: block.info.title ?? ""
                     visible: text !== ""
                     color: block.accent
@@ -157,6 +158,7 @@ Item {
                     anchors.right: parent.right
                     anchors.rightMargin: 6
                     anchors.baseline: headText.baseline
+                    textFormat: Text.PlainText
                     text: `${block.ticked}/${(block.info.items ?? []).length}`
                     color: grid.style.text
                     font.family: grid.style.family
@@ -241,6 +243,7 @@ Item {
             x: 40
             y: 5
             width: parent.width - x - 6
+            textFormat: Text.PlainText
             text: String(check.item.text ?? "")
             color: grid.style.text
             opacity: check.done ? 0.6 : 1

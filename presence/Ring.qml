@@ -109,6 +109,7 @@ PanelWindow {
 
                 Text {
                     anchors.centerIn: parent
+                    textFormat: Text.PlainText
                     text: one.index + 1
                     color: overlay.style.emberText
                     font.family: overlay.style.family
