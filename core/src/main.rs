@@ -1,4 +1,4 @@
-use diablo_core::{config, offline, serve, sessions, turn};
+use diablo_core::{access, config, offline, serve, sessions, turn};
 use std::path::PathBuf;
 
 fn main() {
@@ -142,7 +142,7 @@ async fn run_main(args: &[String]) -> anyhow::Result<()> {
 }
 
 async fn serve_main(args: &[String]) -> anyhow::Result<()> {
-    let mut port: u16 = 8766;
+    let mut port: u16 = access::PORT;
     let mut cwd = None;
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
