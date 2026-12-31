@@ -164,7 +164,8 @@ in the central card's Settings (`checkins.meal`, `checkins.github`, `checkins.gi
   tick. Then all of it stops. The tick is hub/parts/practice/daily.py, kept in the table `practice_days` and read with `GET /v1/coach/days`. It is set by a
   finished session (`session`: he answered in it and it ran to its end or he ended it; one that closed by itself needs five answers), a yes on
   the card (`card`), done on a reminder to practise (`reminder`), and a line of his that says he practised today, or a yes when either
-  persona asked him (`said`). Any reminder that asks for practice and nothing else reads the tick: it stays silent, and one that is up goes. The
+  persona asked him (`said`). Any reminder that asks for practice and nothing else reads the tick: it stays silent, and one that is up goes. One
+  whose purpose is known, such as a second round, is judged by that instead (`reminders/judging.py`) and goes once he practised after it came due. The
   gate below holds the ask while he is away, asleep or busy. Neither persona may say he practised without reading the day's log, which
   `japanese_coach` status gives.
 

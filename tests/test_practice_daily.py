@@ -1,3 +1,4 @@
+import asyncio
 import json
 import sys
 import unittest
@@ -309,6 +310,28 @@ class ReminderCase(DayBase):
             session(NOON + 60)
             loop.drop_practised(NOON + 120)
         self.assertEqual(close.call_args.args[:3], (found, "done", daily.WHY))
+
+    def test_a_second_round_he_set_outlives_the_first(self):
+        found = {"client_id": "remind-task-1-2-3", "text": OURS[1], "state": "waiting", "question": "q1", "at": NOON, "purposed": True}
+        session(NOON - 7200)
+        with mock.patch.object(duereminders, "open_ones", return_value=[found]), mock.patch.object(duereminders, "close") as close:
+            loop = duereminders.Loop()
+            loop.drop_practised(NOON + 60)
+            close.assert_not_called()
+            session(NOON + 600)
+            loop.drop_practised(NOON + 660)
+        self.assertEqual(close.call_args.args[:3], (found, "done", daily.WHY))
+
+    def test_one_that_comes_due_is_judged_when_its_purpose_is_known(self):
+        session(NOON - 7200)
+        self.now = NOON
+        for purposed in (False, True):
+            told = mock.Mock(kind="reminder", client_id=f"reminder-7-{int(NOON)}", text=OURS[1], passed=False, mirror=True, again=False, conditions=None, home_only=False)
+            with mock.patch.object(duereminders.judging, "reads", return_value=purposed), mock.patch.object(duereminders, "parse_client", return_value=(7, NOON)), \
+                    mock.patch.object(duereminders, "entry", return_value=None), mock.patch.object(duereminders, "arrive", return_value=None) as arrive, \
+                    mock.patch.object(duereminders.time, "time", return_value=NOON):
+                out = asyncio.run(duereminders.notice(told))
+            self.assertEqual((out, arrive.called), (None, True) if purposed else ({"skipped": daily.WHY}, False))
 
 
 if __name__ == "__main__":

@@ -1013,14 +1013,15 @@ class Loop:
             logger.info("reminder %s settled: %s", found.get("reminder"), checkins.TAKEN_WHY)
 
     def drop_practised(self, now):
-        """A reminder to practise is done once today's practice has its tick (hub/parts/practice/daily.py)."""
+        """A reminder to practise is done once today's practice has its tick (hub/parts/practice/daily.py), and one whose purpose is
+        known, such as a second round, once he practised after it came due."""
         daily = parts.other("practice", "daily")
         found_open = [f for f in open_ones(now, self.path) if daily and daily.asks_for_it(f.get("text"))]
         if not found_open or all(f.get("state") != "waiting" for f in found_open) and now - self.practice_at < CREATINE_LOOK_S:
             return
         self.practice_at = now
         for found in found_open:
-            why = daily.needless(found["text"], now)
+            why = daily.needless(found["text"], now, float(found.get("at") or now) if found.get("purposed") else None)
             if why:
                 close(found, "done", why, now, self.path)
                 logger.info("reminder %s settled: %s", found.get("reminder"), why)
@@ -1256,7 +1257,7 @@ async def notice(told):
         logger.info("a creatine reminder stayed quiet: he took it today")
         return {"skipped": checkins.TAKEN_WHY}
     daily = parts.other("practice", "daily")
-    practised = await asyncio.to_thread(daily.needless, told.text, time.time()) if daily else ""
+    practised = await asyncio.to_thread(daily.needless, told.text, time.time()) if daily and not purposed else ""
     if practised:
         logger.info("a reminder to practise stayed quiet: %s", practised)
         return {"skipped": practised}

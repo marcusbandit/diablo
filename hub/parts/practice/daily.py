@@ -98,11 +98,11 @@ def agrees(text):
     return bool(words) and "?" not in line and not NOT_SO.search(line) and not OTHER_DAY.search(line) and not WANTS.search(line) and (words[0] in YES or tuple(words[:2]) in I_DID)
 
 
-def evidence(now, messages=None):
-    """How he has practised today as far as the hub's own log shows, SESSION or SAID, or None."""
+def evidence(now, messages=None, since=None):
+    """How he has practised today, or since a moment, as far as the hub's own log shows, SESSION or SAID, or None."""
     from ... import db
 
-    start = day_start(now)
+    start = day_start(now) if since is None else since
     if any(map(finished, store.coach_ended_since(start, now))):
         return SESSION
     open_question = {}
@@ -138,9 +138,10 @@ def tick(source, now, on=None):
         logger.info("practice of the day settled by %s", source)
 
 
-def needless(text, now):
-    """Why a reminder need not reach him, when it asks for nothing but practice and today has its tick, else ""."""
-    return WHY if asks_for_it(text) and done(now) else ""
+def needless(text, now, since=None):
+    """Why a reminder need not reach him, when it asks for nothing but practice and today has its tick, else "". With since only
+    practice after that moment counts: a second round he set for himself outlives the tick of the first."""
+    return WHY if asks_for_it(text) and (done(now) if since is None else evidence(now, since=since)) else ""
 
 
 def reminder_done(text, now, due):
