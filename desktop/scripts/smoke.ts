@@ -102,7 +102,7 @@ async function closeWindow(): Promise<void> {
   else console.log(await out(["uv", "run", "-q", "--no-project", "--with", "python-xlib", join(import.meta.dir, "x11-close.py")]));
 }
 
-/** The hub is written for Linux. On Windows its file locks do nothing, it goes without uvloop and brings the time zones along. */
+/** The hub is written for Linux. On Windows its file locks do nothing, a folder it flushes to disk is a file beside it, it goes without uvloop and brings the time zones along. */
 let needs = join(REPO, "requirements.txt");
 const env = { ...process.env };
 if (process.platform === "win32") {
@@ -110,6 +110,18 @@ if (process.platform === "win32") {
   needs = join(data, "requirements.txt");
   writeFileSync(needs, [...lines.filter((l) => l !== "uvloop"), "tzdata"].join("\n"));
   writeFileSync(join(data, "fcntl.py"), "LOCK_SH, LOCK_EX, LOCK_NB, LOCK_UN = 1, 2, 4, 8\ndef flock(*_): pass\ndef lockf(*_): pass\n");
+  writeFileSync(join(data, "sitecustomize.py"), `import os
+from pathlib import Path
+
+opened = os.open
+
+def open_folders_too(path, flags, *rest, **more):
+    if isinstance(path, (str, os.PathLike)) and os.path.isdir(path):
+        path, flags = Path(__file__).with_name("folder"), os.O_RDWR | os.O_CREAT
+    return opened(path, flags, *rest, **more)
+
+os.open = open_folders_too
+`);
   Object.assign(env, { PYTHONPATH: data, PYTHONUTF8: "1" });
 }
 const startHub = () => Bun.spawn(["uv", "run", "-q", "--python", "3.12", "--no-project", "--with-requirements", needs, "web/dev/fakehub.py", "--host", "0.0.0.0", "--port", String(PORT), "--pace", "0.3", "--data", join(data, "hub")], { cwd: REPO, env, stdout: "ignore", stderr: Bun.file(join(SHOTS, "hub.log")) });
