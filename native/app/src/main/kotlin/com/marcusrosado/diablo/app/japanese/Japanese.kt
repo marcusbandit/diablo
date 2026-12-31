@@ -101,7 +101,8 @@ fun Japanese(onBack: () -> Unit) {
         },
         second = {
             if (round != null) {
-                for (x in exchangesOf(round.lines + listOfNotNull(live?.let { Spoken(true, it.text, "", it.id, null) }))) Said(x, x.persona ?: round.persona)
+                val said = exchangesOf(round.lines + listOfNotNull(live?.let { Spoken(true, it.text, "", it.id, null) }))
+                said.forEachIndexed { i, x -> Said(x, x.persona ?: round.persona, named = x.mine.isNotEmpty() || said.getOrNull(i - 1)?.his.isNullOrEmpty()) }
             } else if (coach?.last != null && words != null && words.words.isNotEmpty()) Mosaic(words)
         },
     )
@@ -162,7 +163,7 @@ private fun Question(open: Asked, round: Round, coach: Coach) {
     Asking(ink) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Say(S.Learn.ask(open.ask, coach.language), Type.row.strong, Modifier.weight(1f))
-            if (open.ask != "say") IconButton(if (voice.playing == "q:${open.id}") Glyph.STOP else Glyph.SPEAKER, S.Learn.playOne(open.big), tint = Tint.text, fill = Tint.press) { voice.toggle("q:${open.id}", open.question.ifEmpty { open.big }, round.persona) }
+            if (open.ask != "say") IconButton(if (voice.playing == "q:${open.id}") Glyph.STOP else Glyph.SPEAKER, S.Learn.playOne(open.big), tint = Tint.text) { voice.toggle("q:${open.id}", open.question.ifEmpty { open.big }, round.persona) }
         }
         val tone = round.tone?.takeIf { it.result.isEmpty() }
         val pitch = open.pitch
@@ -198,10 +199,10 @@ fun Change(from: Shade, to: Shade, tall: Dp = 32.dp) {
 }
 
 @Composable
-private fun Said(x: Exchange, who: String?) {
+private fun Said(x: Exchange, who: String?, named: Boolean) {
     val voice = LocalDiablo.current.lesson.voice
     if (x.mine.isNotEmpty()) Yours { most -> Bubble(Modifier.widthIn(max = most), edge = x.verdict?.ink) { Say(x.mine, Type.chat) } }
-    if (x.his.isNotEmpty()) Voiced(who) {
+    if (x.his.isNotEmpty()) Voiced(who, named = named) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Say(x.his, Type.chat, Modifier.weight(1f))
             IconButton(if (voice.playing == "x:${x.key}") Glyph.STOP else Glyph.PLAY, S.Learn.play, tint = Tint.sub) { voice.toggle("x:${x.key}", x.his, x.persona) }
