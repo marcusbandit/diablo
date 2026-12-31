@@ -66,6 +66,10 @@ class Voice(private val context: Context) {
         }, clip))
     }
 
+    fun forget(keys: Array<out String>) {
+        if (failed in keys) failed = null
+    }
+
     fun clip(path: String) = toggle(path, "", null, path)
 
     fun recording(which: String, key: String, mora: Int? = null) = toggle("$which:$key:${mora ?: ""}", "", null, "/v1/coach/$which/${inPath(key)}${mora?.let { "?mora=$it" }.orEmpty()}")

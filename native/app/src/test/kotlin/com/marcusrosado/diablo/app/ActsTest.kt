@@ -301,6 +301,18 @@ class ActsTest {
     }
 
     @Test
+    fun aRecordingThatFailedIsForgottenWithItsWord() = on("word-failed", Nav(listOf(Place.JAPANESE))) {
+        wait("the words") { sees(S.Learn.last) }
+        word("examples")
+        rule.onNodeWithContentDescription(S.Learn.playSlower("ありがとう")).performSemanticsAction(SemanticsActions.OnClick)
+        wait("the failure") { sees(S.Learn.playFailed) }
+        back()
+        rule.onNodeWithText("ありがとう").performSemanticsAction(SemanticsActions.OnClick)
+        wait("the examples") { sees("I drink tea") }
+        assertTrue(!sees(S.Learn.playFailed))
+    }
+
+    @Test
     fun anExampleKeepsBackWhatTheHubKeepsBack() = on("word-asked", Nav(listOf(Place.JAPANESE))) {
         wait("the words") { sees(S.Learn.last) }
         word("examples-while-asked")

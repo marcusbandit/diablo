@@ -16,6 +16,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.Density
@@ -30,6 +31,7 @@ import com.marcusrosado.diablo.core.room.Paint
 import kotlin.math.floor
 
 private val JAPANESE = LocaleList("ja")
+private val PHRASES = LineBreak(LineBreak.Strategy.HighQuality, LineBreak.Strictness.Normal, LineBreak.WordBreak.Phrase)
 private const val LEAST = 10f
 private const val KANJI = 0.88f
 private const val KANA = 0.12f
@@ -43,11 +45,11 @@ fun inked(text: String, paint: Paint): AnnotatedString = buildAnnotatedString {
 }
 
 private fun TextStyle.under(over: List<Over>): TextStyle {
-    if (over.isEmpty()) return copy(localeList = JAPANESE)
+    if (over.isEmpty()) return copy(localeList = JAPANESE, lineBreak = PHRASES)
     val first = over.first()
     val wider = if (first.at == 0) (first.reading.length * this.over - first.end * fontSize.value) / 2 else 0f
     return copy(
-        localeList = JAPANESE, lineHeight = (fontSize.value * 1.15f + this.over).sp, lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Bottom, LineHeightStyle.Trim.None),
+        localeList = JAPANESE, lineBreak = PHRASES, lineHeight = (fontSize.value * 1.15f + this.over).sp, lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Bottom, LineHeightStyle.Trim.None),
         textIndent = TextIndent(firstLine = wider.coerceAtLeast(0f).sp),
     )
 }
@@ -121,7 +123,9 @@ fun Clip(path: String, glyph: Glyph, label: String) {
 
 @Composable
 fun CouldNot(vararg keys: String) {
-    if (LocalDiablo.current.lesson.voice.failed?.let { it in keys } == true) Say(S.Learn.playFailed, Type.sub.ink(Tint.trouble))
+    val voice = LocalDiablo.current.lesson.voice
+    DisposableEffect(keys.toList()) { onDispose { voice.forget(keys) } }
+    if (voice.failed?.let { it in keys } == true) Say(S.Learn.playFailed, Type.sub.ink(Tint.trouble))
 }
 
 @Composable
