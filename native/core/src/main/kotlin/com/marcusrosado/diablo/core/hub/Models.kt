@@ -121,9 +121,9 @@ data class BusyTurn(val conv: String, val since: Double, val words: String, val 
     }
 }
 
-data class Reminder(val id: String, val text: String, val due: String?) {
+data class Reminder(val id: String, val text: String, val due: String?, val kind: String = "", val repeats: String = "") {
     companion object {
-        fun from(o: JsonObject) = Reminder(o["id"].words, o.text("text"), o["next_due_utc"].text)
+        fun from(o: JsonObject) = Reminder(o["id"].words, o.text("text"), o["next_due_utc"].text, o.text("kind"), o.text("repeats"))
     }
 }
 

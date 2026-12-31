@@ -3,6 +3,7 @@ package com.marcusrosado.diablo.core
 import com.marcusrosado.diablo.core.room.*
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -288,5 +289,35 @@ class RoomTest {
         assertEquals(0.04, bodyOf(draftOf(faint)).obj("values")!!.number("salt_g")!!, 0.0)
         assertEquals("10.6", draftOf(faint).values["protein_g"])
         assertEquals(0.0, bodyOf(d.copy(values = d.values + ("salt_g" to "0,0"))).obj("values")!!.number("salt_g")!!, 0.0)
+    }
+
+    @Test
+    fun `reminders come soonest first and one that waits has no day`() {
+        val zone = ZoneId.of("Europe/Copenhagen")
+        val all = readReminders(json("""{"reminders":[
+            {"id":3,"kind":"reminder","text":"Water the plants","next_due_utc":null,"repeats":"once"},
+            {"id":2,"kind":"task","text":"Weekly review","next_due_utc":"2026-03-10T23:30:00+00:00","repeats":"every week on Wednesday at 00:30"},
+            {"id":1,"kind":"reminder","text":"Take out the bins","next_due_utc":"2026-03-10T17:00:00Z","repeats":"once"}
+        ]}"""))!!
+        assertEquals(listOf("1", "2", "3"), all.map { it.id })
+        assertEquals(listOf("", "every week on Wednesday at 00:30", ""), all.map { it.every })
+        assertEquals(listOf(false, true, false), all.map { it.task })
+        assertNull(all.last().local(zone))
+        assertEquals(listOf(day("2026-03-10") to listOf("1"), day("2026-03-11") to listOf("2")), remindersByDay(all, zone).map { (d, r) -> d to r.map { it.id } })
+        assertEquals(60.0, all.first().left(all.first().at!!.epochSecond - 60.0)!!, 0.0)
+        assertNull(readReminders(null))
+    }
+
+    @Test
+    fun `a repeating reminder stands on the day and time the hub says, in winter and in summer`() {
+        val zone = ZoneId.of("Europe/Copenhagen")
+        val all = readReminders(json("""{"reminders":[
+            {"id":11,"text":"Daily night check","kind":"remind","repeats":"every day at 01:31","next_local":"2027-01-01T01:31","next_due_utc":"2027-01-01T00:31:00Z"},
+            {"id":10,"text":"Weekly Wednesday check","kind":"remind","repeats":"every Wednesday at 01:31","next_local":"2027-01-06T01:31","next_due_utc":"2027-01-06T00:31:00Z"},
+            {"id":13,"text":"Weekly in summer time","kind":"remind","repeats":"every Wednesday at 01:31","next_local":"2027-04-07T01:31","next_due_utc":"2027-04-06T23:31:00Z"}
+        ]}"""))!!
+        assertEquals(listOf("2027-01-01T01:31", "2027-01-06T01:31", "2027-04-07T01:31"), all.map { it.local(zone).toString() })
+        assertEquals(listOf(day("2027-01-01"), day("2027-01-06"), day("2027-04-07")), remindersByDay(all, zone).map { it.first })
+        assertEquals(listOf("FRIDAY", "WEDNESDAY", "WEDNESDAY"), all.map { "${it.local(zone)!!.dayOfWeek}" })
     }
 }

@@ -2,6 +2,7 @@ package com.marcusrosado.diablo.app
 
 import android.app.Application
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -25,6 +26,9 @@ import com.marcusrosado.diablo.app.meals.Kitchen
 import com.marcusrosado.diablo.app.ui.S
 import com.marcusrosado.diablo.assist.Aloud
 import com.marcusrosado.diablo.assist.HubLink
+import com.marcusrosado.diablo.phone.Alerts
+import com.marcusrosado.diablo.phone.R as PhoneR
+import com.marcusrosado.diablo.phone.PhoneLink
 import com.marcusrosado.diablo.core.engine.Engine
 import com.marcusrosado.diablo.core.engine.EngineOptions
 import com.marcusrosado.diablo.core.engine.FileDisk
@@ -43,6 +47,9 @@ class Diablo(val engine: Engine, val drafts: Drafts, val choices: Choices, val e
 
 class DiabloApp : Application() {
     val diablo: Diablo by lazy { make(this) }
+    private val marked by lazy { ApplicationInfo(super.getApplicationInfo()).apply { icon = PhoneR.drawable.ic_stat_diablo } }
+
+    override fun getApplicationInfo(): ApplicationInfo = marked
 
     override fun onCreate() {
         super.onCreate()
@@ -74,7 +81,11 @@ class DiabloApp : Application() {
             val engine = Engine(
                 EngineOptions(
                     disk = FileDisk(File(home, "store")), secrets = Vault(app), deviceName = "$name native", files = home, aloud = aloud,
-                    linked = { hubs, token -> HubLink.save(app, hubs, token) }, later = { left -> Deliver.plan(app, left) }, notSent = S.Chat.notSent,
+                    linked = { hubs, token ->
+                        HubLink.save(app, hubs, token)
+                        PhoneLink.save(app, hubs, token)
+                        main.post { Alerts.follow(app) }
+                    }, later = { left -> Deliver.plan(app, left) }, notSent = S.Chat.notSent,
                 ),
             )
             return Diablo(engine, Drafts(app, engine, home), choices, Ear(app), Voice(app))

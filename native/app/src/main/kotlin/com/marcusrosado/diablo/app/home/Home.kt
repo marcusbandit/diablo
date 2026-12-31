@@ -37,6 +37,7 @@ import com.marcusrosado.diablo.app.japanese.Japanese
 import com.marcusrosado.diablo.app.meals.Meals
 import com.marcusrosado.diablo.app.meals.Scan
 import com.marcusrosado.diablo.app.pick
+import com.marcusrosado.diablo.app.reminders.Reminders
 import com.marcusrosado.diablo.app.ui.*
 import com.marcusrosado.diablo.app.welcome.PairSheet
 import com.marcusrosado.diablo.app.welcome.Welcome
@@ -47,13 +48,18 @@ import com.marcusrosado.diablo.core.engine.Link
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-enum class Place { JAPANESE, WORKOUT, MEALS, SCAN, SETTINGS }
+enum class Place(val about: String? = null) {
+    JAPANESE(S.japanese), WORKOUT(S.workout), MEALS(S.meals), SCAN(S.meals), REMINDERS(S.reminders), SETTINGS;
+
+    val hint: String get() = about?.let { S.Chat.talkAbout(if (this == JAPANESE) it else it.lowercase()) } ?: S.Chat.talkTo("Diablo")
+}
 
 @Stable
 class Nav(first: List<Place> = emptyList()) {
     val stack: SnapshotStateList<Place> = mutableStateListOf(*first.toTypedArray())
     val top: Place? get() = stack.lastOrNull()
     var talking by mutableStateOf(false)
+    val where: List<String> get() = listOfNotNull(top?.about)
 
     fun open(place: Place) {
         stack.clear()
@@ -128,7 +134,7 @@ private fun Rooms(onWelcome: () -> Unit) {
                 typingInTalk = nav.talking, covered = nav.stack.isNotEmpty(),
                 talk = { apart ->
                     Pane {
-                        TalkPane(seeing = apart || nav.stack.isEmpty(), asks = !apart || nav.stack.isNotEmpty(), hint = hintFor(nav.top.takeIf { apart }), where = whereOf(nav.top.takeIf { apart }), onTyping = { nav.talking = it }) {
+                        TalkPane(seeing = apart || nav.stack.isEmpty(), asks = !apart || nav.stack.isNotEmpty(), hint = nav.top.takeIf { apart }?.hint ?: S.Chat.talkTo("Diablo"), where = if (apart) nav.where else emptyList(), onTyping = { nav.talking = it }) {
                             Top(if (apart) null else ({
                                 focus.clearFocus()
                                 scope.launch { drawer.open() }
@@ -141,20 +147,6 @@ private fun Rooms(onWelcome: () -> Unit) {
         }
         BackHandler(drawer.isOpen) { shut() }
     }
-}
-
-private fun hintFor(place: Place?) = when (place) {
-    Place.JAPANESE -> S.Chat.talkAbout(S.japanese)
-    Place.WORKOUT -> S.Chat.talkAbout(S.workout)
-    Place.MEALS, Place.SCAN -> S.Chat.talkAbout(S.meals)
-    else -> S.Chat.talkTo("Diablo")
-}
-
-private fun whereOf(place: Place?) = when (place) {
-    Place.JAPANESE -> listOf(S.japanese)
-    Place.WORKOUT -> listOf(S.workout)
-    Place.MEALS, Place.SCAN -> listOf(S.meals)
-    else -> emptyList()
 }
 
 @Composable
@@ -210,6 +202,7 @@ private fun Page(split: Boolean, onWelcome: () -> Unit) {
                         Place.WORKOUT -> Workout(nav::back)
                         Place.MEALS -> Meals(nav::back) { nav.push(Place.SCAN) }
                         Place.SCAN -> Scan(nav::back)
+                        Place.REMINDERS -> Reminders(nav::back)
                         Place.SETTINGS -> SettingsPage(nav::back, onWelcome)
                     }
                 }

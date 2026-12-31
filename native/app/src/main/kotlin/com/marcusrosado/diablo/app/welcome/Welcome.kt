@@ -8,8 +8,8 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -29,18 +29,22 @@ import com.marcusrosado.diablo.app.meals.BURNED
 import com.marcusrosado.diablo.app.meals.ink
 import com.marcusrosado.diablo.app.meals.kcalParts
 import com.marcusrosado.diablo.app.pick
+import com.marcusrosado.diablo.app.reminders.rememberAlerts
+import com.marcusrosado.diablo.app.reminders.rememberReminders
 import com.marcusrosado.diablo.app.ui.*
 import com.marcusrosado.diablo.core.chat.Doing
 import com.marcusrosado.diablo.core.room.*
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
 
-private enum class Step { CHAT, FOOD, TRAIN, LEARN, PAIR }
+private enum class Step { CHAT, FOOD, TRAIN, LEARN, PAIR, ALERTS }
 
 @Composable
 fun Welcome(first: Boolean, onDone: () -> Unit) {
     var at by rememberSaveable { mutableIntStateOf(0) }
     val step = Step.entries[at]
     val paired = pick { it.device } != null
+    val alerts = rememberAlerts()
     val asked = pick { it.pairing.confirm } != null
     LaunchedEffect(asked) { if (asked) at = Step.PAIR.ordinal }
     PredictiveBackHandler(at > 0 || !first) { progress ->
@@ -79,18 +83,28 @@ fun Welcome(first: Boolean, onDone: () -> Unit) {
                             Step.TRAIN -> S.Welcome.train
                             Step.LEARN -> S.Welcome.learn
                             Step.PAIR -> if (paired) S.Pair.paired else S.Pair.title
+                            Step.ALERTS -> if (alerts.on) S.Alerts.ready else S.Alerts.payoff
                         },
                         Type.head,
                     )
+                    if (step == Step.ALERTS && !alerts.on) Say(if (alerts.refused) S.Alerts.refused else S.Alerts.cost, Type.row.quiet)
                     if (step == Step.PAIR && !paired) PairForm()
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (s in Step.entries) Box(Modifier.size(if (s == step) 22.dp else 8.dp, 8.dp).clip(CircleShape).background(if (s == step) Tint.text else Tint.hisLine))
                     Spacer(Modifier.weight(1f))
-                    if (step != Step.PAIR) {
-                        Chip(S.Welcome.skip) { at = Step.PAIR.ordinal }
-                        BigButton(S.Welcome.next) { at++ }
-                    } else if (paired) BigButton(S.Welcome.start, onClick = onDone) else Chip(S.Pair.later, onClick = onDone)
+                    when {
+                        step < Step.PAIR -> {
+                            Chip(S.Welcome.skip) { at = Step.PAIR.ordinal }
+                            BigButton(S.Welcome.next) { at++ }
+                        }
+                        step == Step.PAIR && paired -> BigButton(S.Welcome.next) { at++ }
+                        step == Step.ALERTS && alerts.on -> BigButton(S.Welcome.start, onClick = onDone)
+                        else -> {
+                            Chip(S.Pair.later, onClick = onDone)
+                            if (step == Step.ALERTS) BigButton(S.Alerts.turnOn, glyph = Glyph.BELL, onClick = alerts.turnOn)
+                        }
+                    }
                 }
             }
         },
@@ -121,5 +135,21 @@ private fun Picture(step: Step, short: Boolean) {
             Pitch(TENKI, Tint.yellow)
         }
         Step.PAIR -> Head(Doing.LISTENING, "diablo", size = if (short) 120.dp else 210.dp)
+        Step.ALERTS -> {
+            val next = rememberReminders(rememberNow(30_000))?.firstOrNull { it.at != null }
+            Column(verticalArrangement = Arrangement.spacedBy(if (short) 14.dp else 34.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (!short) Fit(next?.local()?.format(DateTimeFormatter.ofPattern("HH:mm")) ?: "18:00", Type.number(84))
+                Card(Modifier.fillMaxWidth()) {
+                    Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(22.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Head(Doing.SPEAKING, "diablo", size = 40.dp)
+                        Column {
+                            Say("Diablo", Type.sub.strong.quiet)
+                            Say(next?.text ?: S.Alerts.sample, Type.row.strong)
+                        }
+                    }
+                    Flow { for (label in S.Alerts.sampleAnswers) Tag(label, Tint.accent) }
+                }
+            }
+        }
     }
 }

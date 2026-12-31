@@ -19,14 +19,11 @@ import com.marcusrosado.diablo.app.meals.ink
 import com.marcusrosado.diablo.app.meals.label
 import com.marcusrosado.diablo.app.meals.rememberMeals
 import com.marcusrosado.diablo.app.pick
-import com.marcusrosado.diablo.app.room
+import com.marcusrosado.diablo.app.reminders.ReminderTile
 import com.marcusrosado.diablo.app.ui.*
 import com.marcusrosado.diablo.app.workout.Days
 import com.marcusrosado.diablo.app.workout.rememberTraining
-import com.marcusrosado.diablo.core.hub.Reminder
-import com.marcusrosado.diablo.core.objects
 import com.marcusrosado.diablo.core.room.*
-import java.time.Instant
 import java.time.LocalDate
 import kotlin.math.abs
 
@@ -55,7 +52,7 @@ fun Overview(shown: Boolean, onOpen: (Place) -> Unit) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 needs()
                 MealTile { onOpen(Place.MEALS) }
-                ReminderTile()
+                ReminderTile { onOpen(Place.REMINDERS) }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 TrainTile { onOpen(Place.WORKOUT) }
@@ -68,23 +65,11 @@ fun Overview(shown: Boolean, onOpen: (Place) -> Unit) {
                 MealTile { onOpen(Place.MEALS) }
                 TrainTile { onOpen(Place.WORKOUT) }
                 LearnTile { onOpen(Place.JAPANESE) }
-                ReminderTile()
+                ReminderTile { onOpen(Place.REMINDERS) }
                 WorkTile()
             }
         }
     }
-    }
-}
-
-@Composable
-private fun Tile(glyph: Glyph, title: String, onClick: (() -> Unit)?, trailing: @Composable RowScope.() -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
-    Card(Modifier.fillMaxWidth(), onClick = onClick, gap = 12.dp) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            Icon(glyph, tint = Tint.sub, size = 19.dp)
-            Say(title, Type.row.strong, Modifier.weight(1f), lines = 1)
-            trailing()
-        }
-        content()
     }
 }
 
@@ -128,28 +113,6 @@ private fun LearnTile(onClick: () -> Unit) {
             ShadeBar(words, 16.dp)
             Legend(ORDER.map { Key("", it.ink, "${words.of(it).size}") })
         }
-    }
-}
-
-private fun took(s: Double): String = when {
-    s < 60 -> S.Glance.now
-    s < 3_600 -> S.Glance.inTime("${(s / 60).toInt()} min")
-    s < 86_400 -> S.Glance.inTime("${(s / 3_600).toInt()} h")
-    else -> S.Glance.inTime("${(s / 86_400).toInt()} d")
-}
-
-@Composable
-private fun ReminderTile() {
-    val raw = room("reminders", "/v1/reminders", "reminders").data
-    val now = rememberNow(30_000)
-    val next = remember(raw) { raw?.objects("reminders").orEmpty().map(Reminder::from).mapNotNull { r -> r.due?.let { runCatching { Instant.parse(it).epochSecond.toDouble() }.getOrNull() }?.let { r.text to it } }.sortedBy { it.second } }
-    if (raw == null) return
-    Tile(Glyph.BELL, S.reminders, null) {
-        if (next.isEmpty()) Say(S.Glance.nothing, Type.sub.quiet)
-        Entries(next.take(4).map { (text, due) ->
-            val left = ((due - now) / 86_400).coerceIn(0.0, 1.0).toFloat()
-            Entry(text, lines = 1, lead = { Ring(1f - left, if (left < 0.08f) Tint.attention else Tint.accent, size = 24.dp, thick = 4.dp) }, trail = { Say(took(due - now), Type.sub.quiet.tabular) })
-        }, flat = true)
     }
 }
 
