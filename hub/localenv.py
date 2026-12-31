@@ -114,3 +114,8 @@ def home_subnet():
 
 
 load()
+
+
+def own_addresses():
+    """His own mail addresses, as the box lists his accounts."""
+    return {address.strip().lower() for part in get("DIABLO_MAIL_ACCOUNTS").split(",") for address in [part.partition("=")[2]] if "@" in address}

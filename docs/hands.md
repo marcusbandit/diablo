@@ -145,7 +145,8 @@ Name the field to keep it.
 
 Risky actions: these words are risky: delete, remove, pay, buy, purchase, send, submit order,
 place order, sign out, log out, uninstall, format or transfer, or the Danish slet, fjern, betal,
-køb, indsend, bestil, afgiv ordre, log ud, afinstaller, formater or overfør. A step that may act
+køb, indsend, bestil, afgiv ordre, log ud, afinstaller, formater or overfør. Send a new code, a PIN or a new
+login link is not risky; Send link is. A step that may act
 on one is refused unless it carries `confirmed: true`:
 
 - click_text, when its text or the match found says one.
@@ -161,6 +162,10 @@ Words known before the plan runs (click_text text, control names, the point's la
 title for Enter) are checked before any step runs; a match found while acting stops the plan at
 that step, and click_at and Enter are checked again then, since earlier steps may have changed
 the screen. The reply is `{"needs_confirm": "..."}` with exit 3, and the brain asks the owner first.
+
+`act --job` is how the hub runs an ordinary step of a job he ordered (hub/jobs.py): then sharing, posting,
+publishing, replying, messaging, agreeing, allowing, granting, confirming, signing up and making an account are
+risky too (`JOB_RISKY`), and a window whose class runs commands, or no window at all, gives `needs_confirm` before any step.
 
 What this does not catch: Enter in a web form whose submit button AT-SPI does not mark as the
 default, when neither the page title nor the focused field says a risky word (a field named

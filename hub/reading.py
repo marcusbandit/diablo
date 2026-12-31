@@ -26,6 +26,8 @@ SHOWS = {"cat": re.compile(r"^-[AbEnstTuv]*$"),
 AFTER_XARGS = {"grep", "cat", "head", "tail", "wc", "ls", "stat", "du", "basename", "dirname", "echo", "cut", "jq"}
 LOOSE = FREE | {"grep", "egrep", "fgrep", "rg", "sed", "sort"}
 QUIET_ENV = re.compile(r"^(?:(?:LANG|LC_\w+|TZ|NO_COLOR|TERM|DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|HYPRLAND_INSTANCE_SIGNATURE)=[\w./:,@+-]*|COLUMNS=\d+)$", re.A)
+# What may be given the words a $(...) puts out: those only print them back, so they cannot be made options that act.
+SPLIT_ONLY = {"basename", "dirname", "echo"}
 PASSING = re.compile(r"^/tmp/[\w-]{1,80}\.(?:txt|json|jsonl|csv|tsv|md|log|out|err|html|xml|png|jpe?g|webp|pdf|diff|patch)$")
 SET = r"\[(?:\^?[\w .:;=+-]+|\[:\w+:\])\]"
 PART = rf"(?:\\[^/|#,\n]|{SET}|[^/|#,\\\n\[])*"
@@ -84,6 +86,10 @@ def _all_look(text, folders, controls=False):
     """folders are all those the line may stand in by now, since a cd can fail. None on another machine."""
     found = plainline.read(text)
     for each in found:
+        if each.split and re.sub(r"^/(?:usr/)?bin/", "", next((word for word in each.words if not QUIET_ENV.match(word)), "")) not in SPLIT_ONLY:
+            return False
+        if not all(_all_look(inner, folders, False) for inner in each.asked):
+            return False
         if not all(target in NOWHERE or _passing(target) for target in each.into):
             return False
         words = list(each.words)
@@ -481,7 +487,7 @@ OWN = {
     "wpctl": lambda words: bool(words) and words[0] in ("status", "get-volume") and _wpctl(words), "pactl": _verb({"list", "info", "get-default-sink", "get-default-source", "get-sink-volume", "get-sink-mute"}),
     "pacman": lambda words: bool(words) and re.match(r"^-(?:Q[a-z]*|S[si]+|F[lxq]*)$", words[0]) and not any(word.startswith("-") for word in words[1:]),
     "command": lambda words: words[:1] in (["-v"], ["-V"]),
-    "grim": lambda words: bool(words) and _passing(words[-1]) and all(re.match(r"^(?:-[cgosqtl]|[\w,. x-]+)$", word) for word in words[:-1]),
+    "grim": lambda words: bool(words) and (_passing(words[-1]) or words[-1] == "-") and all(re.match(r"^(?:-[cgosqtl]|[\w,. x-]+)$", word) for word in words[:-1]),
 }
 OWN["podman"] = OWN["docker"]
 # What may also run in a harmless line: what plays, how loud, and where the focus is.

@@ -337,7 +337,7 @@ def check_in_hub(name, arguments, post=None):
         data = response.json()
     except (httpx.HTTPError, ValueError) as error:
         return gate.Verdict(False, said=f"not run: the hub could not say whether this may run ({type(error).__name__})")
-    return gate.Verdict(data["run"] is True, said=str(data.get("said") or ""))
+    return gate.Verdict(data["run"] is True, said=str(data.get("said") or ""), his=data.get("his") is True)
 
 
 def caller():

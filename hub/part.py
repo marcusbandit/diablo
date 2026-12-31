@@ -116,6 +116,8 @@ class Tool:
                with his line (hub/headstart.py)
     calm       what it changes is only where the focus is or what plays, nothing that stays and nothing sent: a turn that read
                text from outside does it without asking him (hub/outside.py)
+    job        what a call of it is to the job he ordered (hub/jobs.py): "steps" for steps on his desktop, which are weighed
+               as the job's ordinary steps, "opens" for opening a page, whose site the job may then use
     rooms      with asks: in a room with several assistants it does what takes no yes and turns down the rest by itself
 
     private, locked, does and brings may be a function of the arguments, for a tool that is one thing or the other by what it is asked."""
@@ -143,6 +145,7 @@ class Tool:
     unasked: bool = False
     looks: bool = False
     calm: bool = False
+    job: str = ""
     rooms: bool = False
     order: int = 100000
     package: str = "hub"

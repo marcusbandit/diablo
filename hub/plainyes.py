@@ -39,6 +39,12 @@ BACK = re.compile(r"(?:(?:and|but|so|oh|um|uh|well|og|men) )*(?:what|what's|what
 NO = re.compile(r"(?:no|nope|nah|not|never|don't|dont|do not|stop|cancel|abort|leave (?:it|that|them)|skip (?:it|that)|forget (?:it|that|about it)"
                 r"|hell no|no way|absolutely not|nej|næ|ikke|aldrig|lad være)\b", re.I)
 
+# Words that hand the rest of a job over, and so are no condition on the yes beside them (ASIDES; broad reads the narrower HANDS_OVER).
+BROAD_SAID = (r"\b(?:(?:just )?do (?:it all|all of it|everything|the rest|whatever it takes)|(?:you(?:'re| are)|you're) (?:completely |fully |totally |entirely |now )?"
+              r"in (?:control|charge)(?: (?:right )?now| here| of (?:this|it|everything|the rest))?|you (?:have|got) (?:all|everything)(?: the)?(?: (?:info|information|details|you need))?"
+              r"|(?:be|you can be|you may be|go) (?:fully |completely )?autonomous|(?:you )?(?:decide|take it from here|handle (?:it|the rest))|i trust you|carry on|keep going"
+              r"|stop (?:asking|bothering)(?: me)?(?: (?:questions|for (?:permission|a yes)|every time|all the time))*|no more (?:questions|cards)"
+              r"|(?:gør|klar) det hele|du bestemmer|bare kør på)\b")
 REST = r"(?:(?!\b(?:but|and|wait|until|till|unless|if|only|before|after|now|later|tonight|tomorrow|men|og|vent)\b)[^,.;:!?\n])*(?=\s*(?:$|[,.;:!?\n]|\b(?:and|but|og|men)\b))"
 NEGATED = r"(?:don't|dont|do not|never|stop|without|needn't|no need to|no need for|no more|no|instead of|ikke|uden)"
 BETWEEN = (r"(?: (?:you|ever|even|always|just|keep|have to|need to|want to|want|like|need|use|using|show|showing|send|sending|give|giving|put|rely on|relying on"
@@ -50,7 +56,7 @@ ASIDES = tuple(re.compile(pattern, re.I) for pattern in (
     r"\b(?:(?:just|only) )?(?:this once|for once|at once|once again|once more|one time)\b",
     r"\bso (?:that )?(?:you|we|i) (?:don't|dont|do not|won't|wont|will not|wouldn't|never|no longer)(?: ever| again)* (?:have|need|needed|got) to\b" + REST,
     r"\b" + NEGATED + r"(?: (?:you|ever|even|have to|need to|keep|always|to))* (?:ask|asking|spørge?)\b"
-    r"(?: (?:me|mig|again|igen|about|it|this|that|these|those|every|time|each|for|permission|next|anymore|any more|lov))*" + END,
+    r"(?: (?:me|mig|again|igen|about|it|this|that|these|those|every|time|each|for|permission|next|anymore|any more|lov|questions?|spørgsmål|so much|all the time))*" + END,
     r"\b" + NEGATED + BETWEEN + r" (?:cards?|buttons?|multiple choice|pop-?ups?)\b" + END,
     r"\b(?:as soon as (?:possible|you can)|that(?:'s| is) (?:exactly )?what i want)\b",
     r"\b(?:tell me|let me know|say so|report back|ping me|notify me|text me|message me)"
@@ -59,7 +65,25 @@ ASIDES = tuple(re.compile(pattern, re.I) for pattern in (
     r"| if (?:it|anything|something|that) (?:fails|failed|breaks|broke|goes wrong|went wrong)| how (?:it|that) (?:went|goes)|(?=\s*(?:$|[,.;:!?\n])))",
     r"\b(?:sig til|giv besked)(?: når (?:det|den|de|du) er (?:færdige?|færdigt|ovre|gjort|klaret)|(?=\s*(?:$|[,.;:!?\n])))",
     r"\b(?:good (?:morning|evening|afternoon)|godmorgen|godaften)\b",
+    BROAD_SAID,
 ))
+
+# The narrower part of BROAD_SAID that hands a whole job over, as words of their own: a bare "decide" or "keep going" is said of
+# many other things.
+HANDS_OVER = re.compile(
+    r"\b(?:(?:just )?do (?:it all|all of it|everything|the rest)|(?:you(?:'re| are)) (?:completely |fully |totally |entirely |now )?in (?:control|charge)"
+    r"|you (?:have|got) all (?:the )?(?:info|information|details)(?: you need)?|(?:be|you can be|go) (?:fully |completely )?autonomous"
+    r"|take it from here|handle the rest|stop asking(?: me)?(?: (?:questions|for (?:permission|a yes)|every time|all the time))*|no more (?:questions|cards)"
+    r"|gør det hele|klar det hele)\b", re.I)
+REFUSED = re.compile(r"\b(?:\w+n't|not|never|cannot|dont|no|ikke|aldrig)\b(?:\W+\w+){0,3}\W*$", re.I)
+
+
+def broad(text):
+    """Whether a line of his hands over the rest of the job: "do it all", "you are in control", "stop asking me", "be autonomous".
+    Not when a no stands right before it, as in "I can't do it all" or "don't stop asking"."""
+    text = plain(text)
+    return any(not REFUSED.search(text[:found.start()]) for found in HANDS_OVER.finditer(text))
+
 
 AMOUNT = r"(?:a|an|one|two|three|four|five|ten|fifteen|twenty|thirty|half|some|couple|few|et|en|to|tre|fem|ti|\d+)"
 LIMIT = re.compile(

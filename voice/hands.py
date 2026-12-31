@@ -54,12 +54,24 @@ LABEL_GAP = 24
 SETTLE = {"click_text": 0.3, "click": 0.3, "click_at": 0.3, "key": 0.2, "type": 0.1, "fill": 0.1,
           "scroll": 0.2, "open": 0.5, "focus": 0.15}
 
+# "Send new code" and the like only ask a site to mail him a code of his own, so they are no send.
 RISKY = re.compile(
-    r"\b(delete|remove|pay|pay now|buy|buy now|purchase|send|submit order|place order|sign out|"
+    r"\b(delete|remove|pay|pay now|buy|buy now|purchase|"
+    r"send(?! (?:a |the |me |another |one more )?(?:(?:new |fresh |verification |login |security |sms |text |one[- ]time |confirmation )?(?:code|pin)s?|(?:new |fresh |verification |login |sign[- ]in |magic |confirmation )links?)\b)|"
+    r"submit order|place order|sign out|"
     r"log out|logout|uninstall|format|transfer|"
     r"slet|fjern|betal|køb|indsend|bestil|afgiv ordre|log ud|afinstaller|formater|overfør)\b",
     re.I,
 )
+# With --job (an ordinary step of a job he ordered, hub/jobs.py) these are risky too, as hub/jobs.RISKY has them: words to other
+# people, publishing, agreeing or granting in his name. And a window that runs commands is no place for such a step.
+JOB_RISKY = re.compile(
+    r"\b(?:order now|checkout|check out|subscribe|donate|tip|share|post|publish|invite|reply|forward|comment|message|tweet|erase|wipe|discard|"
+    r"cancel (?:my |the )?(?:account|subscription|plan|order)|close (?:my |the )?account|unsubscribe|deactivate|reset|"
+    r"agree|accept (?:the |all )?(?:terms|conditions|agreement|policy|policies)|terms|consent|sign (?:the )?(?:contract|agreement)|"
+    r"allow|authori[sz]e|grant|confirm|sign up|signup|register|create (?:an |my |your |the )?account|"
+    r"afmeld|accepter|godkend|tillad|bekræft|opret konto|tilmeld)\b", re.I)
+TERMINAL_CLASS = re.compile(r"term|kitty|alacritty|^foot|wezterm|konsole|ghostty|tilix|terminator|urxvt|^st(?:-|$)|tmux|xterm|warp", re.I)
 ADDRESS_FIELD = re.compile(r"\b(?:address|location|url) bar\b|\baddress and search bar\b|\benter (?:an )?address\b|"
                            r"\btype a url\b|\benter (?:a )?url\b|\bomnibox\b", re.I)
 BROWSERS = {"firefox", "zen", "chromium", "chrome", "brave", "vivaldi", "librewolf", "epiphany", "edge", "opera",
@@ -1611,8 +1623,11 @@ def media_action(action, chooser=None, tree=None):
 class Hands:
     """One act call: the target window, a lazily walked tree, and the pointer to put back."""
 
-    def __init__(self, target):
+    job = False  # an ordinary step of a job he ordered: JOB_RISKY asks too
+
+    def __init__(self, target, job=False):
         self.target = target
+        self.job = job
         try:
             self.client, self.monitors = resolve(target)
         except HandsError:
@@ -1667,7 +1682,7 @@ class Hands:
         return None
 
     def check(self, label, step, doing=None):
-        if risky(label) and not step.get("confirmed"):
+        if (risky(label) or self.job and JOB_RISKY.search(str(label or ""))) and not step.get("confirmed"):
             doing = doing or f'clicking "{str(label)[:80]}"'
             raise NeedsConfirm(f"{doing} may delete, pay, send or sign out; ask {owner.called()}, then run the step again with confirmed true")
 
@@ -1897,8 +1912,9 @@ def _last_click_xy(step, events):
     return None
 
 
-def act(target, steps):
-    """Runs a plan; the result names each step and ends with the front window and its controls."""
+def act(target, steps, job=False):
+    """Runs a plan; the result names each step and ends with the front window and its controls. job: the hub let it run as an
+    ordinary step of a job he ordered, so wider words ask (JOB_RISKY) and a window that runs commands asks as well."""
     from . import desktop
 
     started = time.monotonic()
@@ -1909,7 +1925,10 @@ def act(target, steps):
     if state:
         raise HandsError(f"the screen is locked; nothing on it can be clicked or typed into until {owner.called()} unlocks it")
     deskmode.touch_by_hand()
-    hands = Hands(target)
+    hands = Hands(target, job=job)
+    if job and (hands.client is None or any(TERMINAL_CLASS.search(str(hands.client.get(field) or "")) for field in ("class", "initialClass"))):
+        return {"ok": False, "steps": [], "input_events": [],
+                "needs_confirm": f"this window may run commands, or no window was found; ask {owner.called()}, then run the steps again with confirmed true"}, EXIT_CONFIRM
     plan, note = rewrite(plan, hands.client)
     result = {"ok": False, "steps": [], "input_events": []}
     if note:
@@ -2021,6 +2040,7 @@ def parser():
     acting = sub.add_parser("act", help="run a plan of steps")
     acting.add_argument("--window", default="front")
     acting.add_argument("--steps", required=True)
+    acting.add_argument("--job", action="store_true", help="an ordinary step of a job he ordered: wider words ask")
     aud = sub.add_parser("audit", help="read recent computer control audit entries")
     aud.add_argument("--last", type=int, default=10)
     return top
@@ -2044,7 +2064,7 @@ def run(argv):
         return out, 0
     prepare_env()
     if args.command == "act":
-        return act(args.window, args.steps)
+        return act(args.window, args.steps, job=args.job)
     if args.command == "front":
         out = front()
         out["locked"] = locked()

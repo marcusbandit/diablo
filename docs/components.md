@@ -370,7 +370,9 @@ reference, `".file:name"` in the same folder:
 
   A tool that is asked about needs no code for it. The first call answers "Not run yet" and puts up a card with every
   argument on it; after his yes the brain makes the same call again and it runs once. His yes holds for exactly those
-  arguments and that card, for an hour. A plain "yes" said or typed is one; a yes with a change in it is none. `MONEY`, `PUBLISH` and `SIGN_IN` take his yes only from a device of his or
+  arguments and that card, for an hour. A plain "yes" said or typed is one, and so is a picked yes with words around it that do not limit it,
+  such as "yes, and stop asking"; a yes with a change in it is none. The same call again while its card still waits
+  puts up no second card. `MONEY`, `PUBLISH` and `SIGN_IN` take his yes only from a device of his or
   Telegram. Such a call runs in the hub's own process, not in the session's.
   The card's question is one sentence that says what is about to happen, to what and where, never a bare "Do this?"
   (gate.asked): a command is asked about in its own `description` and the machines it reaches, such as "Shall I
@@ -392,6 +394,16 @@ reference, `".file:name"` in the same folder:
   the turn is marked (hub/outside.py): a call that changes something runs only when his own words ask for it, and else puts
   up a card that says where the text came from. A tool with `locked=True`, such as the lights, and everything that is `READ` stay free. The
   mark lasts an hour from the last thing read, over his next lines too: what those ask for is his own words.
+- One order of his is a job (hub/jobs.py): his lines of the last hour that follow each other within twenty minutes.
+  In a marked turn its ordinary steps run with no card: on act_on_desktop, a step in a window the job already
+  works in, a page opened on a site his words or the job named, closing a tab the job opened, switching tabs,
+  filling in what holds no secret, foreign address or unnamed site, and a click on a button that only goes on.
+  A step that pays, sends to somebody, deletes, signs out, agrees to terms, grants access, signs up, publishes, says it was
+  confirmed, uses a terminal, or reaches a site, address or window only the outside text named still goes to Jev and then a
+  card. A job learns its windows and sites only from calls that ran on his words or his yes and went through: a look or a
+  move of the focus in a marked turn teaches it nothing. Such a step runs on the desk with `--job`, so the hands check the
+  real button against the wider words and refuse a terminal (docs/hands.md). A broad yes of his ("do it all", "you are in
+  control") lets the job reach any window he named by name but a terminal. A turn the hub starts itself has no job.
 - `unasked=True` is for what the brain does by itself, such as keeping a fact: in a marked turn, a call his words do not ask
   for is left undone with no card.
 - A turn the hub starts itself says what it stands on: `brains.ask(..., order="what he asked for, in his words",
