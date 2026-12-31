@@ -1,6 +1,7 @@
 import asyncio
 import datetime as dt
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -93,6 +94,23 @@ class ProbeCase(unittest.TestCase):
         self.assertIn("journalctl --user -u diablo-ears.service --since -60min", script)
         self.assertNotIn("claude auth status", script)
         self.assertIn("claude auth status", selftest.probe_script([], True, 60))
+
+    def test_a_line_counts_by_the_level_its_logger_gave_it(self):
+        lines = ["ERROR:hub.load:late", "ERROR:    Exception in ASGI application", "2026-12-31 04:13:29,576 CRITICAL diablo.ears no microphone",
+                 "\x1b[31m ERROR \x1b[97m qml: late\x1b[0m",
+                 'INFO:     198.51.100.7:5000 - "GET /ERROR/word HTTP/1.1" 404 Not Found', "INFO:hub.load:an ERROR: in words",
+                 "2026-12-31 04:13:29,576 INFO diablo.ears ERROR said"]
+        script = selftest.probe_script(["diablo-ears"], False, 60)
+        taken = re.search(r"2>/dev/null \| (sed .*? \| grep -E '.*?') \|", script)[1]
+        kept = subprocess.run(["bash", "-c", taken], input="\n".join(lines), capture_output=True, text=True).stdout.splitlines()
+        self.assertEqual(kept, [*lines[:3], " ERROR  qml: late"])
+
+    def test_what_was_logged_stands_only_in_the_detail(self):
+        found, _ = self.check(PROBE.replace("hub.parts.mail.mailbox:mail: could not read what is unread in gmail inbox", "hub.load:some words"))
+        fault = next(f for f in found if f["key"].startswith("log:"))
+        self.assertEqual(fault["what"], "diablo-hub on hubbox keeps logging errors")
+        self.assertIn("some words", fault["detail"])
+        self.assertEqual(selftest.what_of_log("hubbox", "diablo-hub", "ERROR:    some words"), "diablo-hub on hubbox keeps logging errors")
 
     def test_the_log_key_is_stable_across_numbers(self):
         a, _ = self.check(PROBE.replace("gmail inbox", "gmail inbox 17"))

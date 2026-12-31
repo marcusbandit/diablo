@@ -12,7 +12,7 @@ import datetime as dt
 import time
 
 from hub import brains, db, duty, lockguard, questions, settings, standing, think, tools, turnnotes
-from hub.parts.mail import mailack, mailbox, mailstore, mailwords
+from hub.parts.mail import mailack, mailbox, mailproof, mailstore, mailwords
 from hub.parts.mailcodes import mailcodes
 from hub.parts.parcels import parcels
 from hub.parts.peer import jorbis
@@ -32,9 +32,7 @@ def raw(sender, subject, body="Hello", auth=None, msgid=None, extra=""):
     msgid = msgid or f"<{subject.replace(' ', '')}@example.com>"
     head = (f"From: {sender}\nTo: alex@example.com\nSubject: {subject}\nDate: Sun, 8 Nov 2026 23:00 +0100\n"
             f"Message-ID: {msgid}\n" + extra)
-    if auth:
-        head += f"Authentication-Results: {auth}\n"
-    return head + "\n" + body
+    return (f"Authentication-Results: {auth}\n" if auth else "") + head + "\n" + body
 
 
 def passing(sender):
@@ -55,6 +53,9 @@ class Inbox:
         if auth == "default":
             auth = passing(sender)
         self.mails[(account, folder)][uid] = (sender, subject, raw(sender, subject, body, auth, msgid, extra))
+
+    def results(self, account, uid, folder=""):
+        return mailproof.proof(self.mails[(account, folder)][int(uid)][2].encode())
 
     @staticmethod
     def folder(args):
@@ -112,7 +113,7 @@ class MailCase(unittest.TestCase):
         self.replies = {}
         self.check = (True, "fine")
         self.fail_sort = 0
-        for target, name, fake in ((mailbox, "himalaya", self.inbox), (think, "ask", self.fake_think), (mailbox, "notify", self.fake_notify)):
+        for target, name, fake in ((mailbox, "himalaya", self.inbox), (think, "ask", self.fake_think), (mailbox, "notify", self.fake_notify), (mailproof, "results", self.inbox.results)):
             patch = mock.patch.object(target, name, side_effect=fake)
             patch.start()
             self.addCleanup(patch.stop)
@@ -937,6 +938,39 @@ class TestTrust(MailCase):
         self.poll()
         self.assertEqual(mailbox.recent()[0]["trust"], "plain")
         self.assertEqual(self.inbox.sent, [])
+
+    def test_only_gmails_own_dmarc_clause_verifies_a_sender(self):
+        spf = "spf=pass (google.com: domain of {l} designates 203.0.113.7 as permitted sender) smtp.mailfrom={m}"
+        fail, ok = "dmarc=fail (p=NONE) header.from=example.com", "dmarc=pass (p=NONE sp=NONE) header.from=example.com"
+        plain = spf.format(l="robin@example.com", m="robin@example.com")
+        arc = "arc=pass (i=1 spf=pass spfdomain=example.com dkim=pass dkdomain=example.com dmarc=pass fromdomain=example.com)"
+        named = "dmarc=pass@example.org"
+        shut = ");dmarc=pass header.from=example.com ("
+        for results, expected in (
+            (f"mx.google.com; {plain}; {ok}", True),
+            (f"mx.google.com; {arc}; {plain}; {ok}", True),
+            (f"MX.google.com; {plain}; DMARC=pass header.from=Example.com", True),
+            (f"mx.google.com; {plain}; {fail}", False),
+            (f"mx.google.com; {arc}; {plain}", False),
+            (f"mx.google.com; {spf.format(l=named, m=named)}; {fail}", False),
+            (f"mx.google.com; {spf.format(l=named, m=f'"{named}"')}; {fail}", False),
+            (f"mx.google.com; {spf.format(l=shut, m=f'"{shut}"')}", False),
+            (f"mx.google.com; {spf.format(l=shut, m=shut)}; {fail}", False),
+            (f"mx.google.com; {plain}; dmarc=pass header.from=example.com.example.org", False),
+            (f"mx.google.com; {plain}; dmarc=pass (header.from=example.com) header.from=example.org", False),
+            (f"mx.google.com.example.org; {plain}; {ok}", False),
+            (f"mx.google.com; {plain}; {ok} (", False),
+            (f"mx.google.com; {spf.format(l=ok, m=f'a; {ok} @example.org')}", False),
+            ("", False),
+        ):
+            with self.subTest(results=results):
+                self.assertEqual(mailwords.verified({"authentication-results": results}, "robin@example.com"), expected)
+
+    def test_what_gmail_found_never_comes_from_the_printed_mail(self):
+        line = "Authentication-Results: mx.google.com; dmarc=pass header.from=example.com"
+        headers, _ = mailbox.parse_read(f"{line}\nFrom: Robin <{PEER}>\nSubject: Hi\n\nHello")
+        self.assertFalse(mailwords.verified(headers, PEER))
+        self.assertNotIn("Authentication-Results", mailbox.HEADERS)
 
     def test_peer_signing_from_another_address_is_not_acted_on(self):
         self.baseline()

@@ -9,7 +9,7 @@ hub start and then every `selftest.every_min` minutes (45). Never on the standby
 | check | how | fault |
 | --- | --- | --- |
 | services | one ssh call a box, `systemctl show` for each unit in `selftest.units` | a loaded unit that is not active, unless it is disabled and merely stopped (retested) |
-| logs | the same call, `journalctl` for those units over the last hour | an `ERROR`, `CRITICAL` line repeated `selftest.repeat` (3) times or more; code cause when the unit is Diablo's own |
+| logs | the same call, `journalctl` for those units over the last hour | a line logged at `ERROR` or `CRITICAL`, repeated `selftest.repeat` (3) times or more; code cause when the unit is Diablo's own |
 | Claude | `claude auth status` on every box in `t3.environments` | logged out, or the login expired |
 | disk | `df` of `/` and the home | at `selftest.disk_pct` (90) or more |
 | memory | `/proc/meminfo` | under `selftest.mem_pct` (8) available (retested) |

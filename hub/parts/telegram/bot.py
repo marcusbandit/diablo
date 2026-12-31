@@ -6,16 +6,17 @@ import tempfile
 import time
 
 import httpx
-from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, InputFile, MessageOrigin, Update
+from telegram import BotCommand, InlineKeyboardButton, InlineKeyboardMarkup, InputFile, LinkPreviewOptions, MessageOrigin, Update
 from telegram.constants import ChatAction, ParseMode
 from telegram.error import BadRequest, NetworkError, TimedOut
-from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, MessageHandler, filters
+from telegram.ext import Application, CallbackQueryHandler, CommandHandler, ContextTypes, Defaults, MessageHandler, filters
 from telegram.request import HTTPXRequest
 
 from ... import brains, chatapps, deviceask, devices, doors, files, llm, parts as hubparts, places, questions, settings, watchlist
 from . import claim, copies
 
 logging.basicConfig(level=logging.INFO)
+DEFAULTS = Defaults(link_preview_options=LinkPreviewOptions(is_disabled=True))
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
@@ -211,7 +212,7 @@ def place_cards(objects):
 
 async def send_commands(message, objects):
     for card in command_cards(objects) + place_cards(objects):
-        await message.reply_text(card, parse_mode=ParseMode.HTML, disable_web_page_preview=True)
+        await message.reply_text(card, parse_mode=ParseMode.HTML)
 
 
 async def send_pictures(message, objects):
@@ -597,7 +598,7 @@ async def push_card(text, buttons=None):
         markup = InlineKeyboardMarkup([[InlineKeyboardButton(label, callback_data=data) for label, data in row] for row in buttons])
     try:
         await _app.bot.send_message(int(chat_id), text[:4000], parse_mode=ParseMode.HTML,
-                                    reply_markup=markup, disable_web_page_preview=True)
+                                    reply_markup=markup)
     except Exception:
         logger.exception("telegram card failed")
         return False
@@ -669,7 +670,7 @@ async def start_bot(cfg, token):
     global _app, _cfg, _loop
     _cfg = cfg
     poll = PollRequest()
-    app = Application.builder().token(token).get_updates_request(poll).concurrent_updates(True).build()
+    app = Application.builder().token(token).defaults(DEFAULTS).get_updates_request(poll).concurrent_updates(True).build()
     _app = app
     _loop = asyncio.get_running_loop()
     app.add_handler(CommandHandler("start", _on_start))

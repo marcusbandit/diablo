@@ -35,7 +35,7 @@ from email.utils import formatdate, make_msgid, parseaddr
 from typing import NamedTuple
 
 from ... import events, happened, loops, mailcode, models, owner, parts, settings, standing, think
-from . import mailack, mailnews, mailstore, tools
+from . import mailack, mailnews, mailproof, mailstore, tools
 from .mailstore import accounts, addresses, agent_name, mail_row, number, query, setting, write
 from .mailwords import SPAM, THEIRS, ZONE, automated, due_words, mail_object, mail_text, never_surfaced, own_github, ping_text, plain, verified
 
@@ -291,7 +291,7 @@ def spam_folder(account):
     return flagged_folder(account, "junk")
 
 
-HEADERS = ("From", "To", "Cc", "Reply-To", "Subject", "Date", "Message-ID", "References", "In-Reply-To", "Authentication-Results",
+HEADERS = ("From", "To", "Cc", "Reply-To", "Subject", "Date", "Message-ID", "References", "In-Reply-To",
            "List-Unsubscribe", "List-Id", "Precedence", "Auto-Submitted",
            "X-GitHub-Reason", "X-GitHub-Sender", "X-GitHub-Recipient")
 
@@ -305,7 +305,15 @@ def read(account, uid, folder="", timeout=LIST_TIMEOUT, tries=LIST_TRIES):
     return parse_read(listing(*args, str(uid), timeout=timeout, tries=tries))
 
 
+def read_proven(account, uid, folder=""):
+    """read(), with who sent it and what Gmail found about that as the server has them (mailproof.py)."""
+    headers, body = read(account, uid, folder)
+    headers.update(mailproof.results(account, uid, folder))
+    return headers, body
+
+
 def parse_read(text):
+    """(headers, body) of a mail as himalaya prints it. What Gmail found about the sender never comes from here (mailproof.py)."""
     head, _, body = text.partition("\n\n")
     headers = {}
     last = None
@@ -314,7 +322,7 @@ def parse_read(text):
             headers[last] += " " + line.strip()
             continue
         name, sep, value = line.partition(":")
-        if sep:
+        if sep and name.strip().lower() != mailproof.FIELD.lower():
             last = name.strip().lower()
             headers.setdefault(last, value.strip())
     return headers, body.strip()
@@ -900,7 +908,7 @@ def first_verdict(sender, headers, body, level, box):
 
 
 async def handle_mail(account, account_email, uid, envelope, box="inbox", folder=""):
-    headers, body = await asyncio.to_thread(read, account, uid, folder)
+    headers, body = await asyncio.to_thread(read_proven, account, uid, folder)
     name, sender = parseaddr(headers.get("from", ""))
     sender = sender.lower() or str((envelope.get("from") or {}).get("addr") or "").lower()
     name = name or str((envelope.get("from") or {}).get("name") or "")
@@ -960,7 +968,7 @@ async def tell_again(account, box, folder):
         if box_of(row["uid"]) != box:
             continue
         try:
-            headers, body = await asyncio.to_thread(read, account, raw_uid(row["uid"]), folder)
+            headers, body = await asyncio.to_thread(read_proven, account, raw_uid(row["uid"]), folder)
             await tell_arrival(row, headers, body, box)
         except Exception:
             if await log_failure("mail #%s: could not be read again to tell of it", row["id"]):
