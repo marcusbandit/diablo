@@ -165,7 +165,8 @@ the screen. The reply is `{"needs_confirm": "..."}` with exit 3, and the brain a
 
 `act --job` is how the hub runs an ordinary step of a job he ordered (hub/jobs.py): then sharing, posting,
 publishing, replying, messaging, agreeing, allowing, granting, confirming, signing up and making an account are
-risky too (`JOB_RISKY`), and a window whose class runs commands, or no window at all, gives `needs_confirm` before any step.
+risky too (`JOB_RISKY`). A window whose class runs commands, or no window at all, gives `needs_confirm` before any step, and
+so does writing or Enter in a window whose class or title is a chat or mail app (`TALKS`).
 
 What this does not catch: Enter in a web form whose submit button AT-SPI does not mark as the
 default, when neither the page title nor the focused field says a risky word (a field named

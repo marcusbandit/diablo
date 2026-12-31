@@ -338,6 +338,29 @@ class Acting(unittest.TestCase):
         self.assertIn("run commands", result["needs_confirm"])
         self.assertEqual(self.clicks, [])
 
+    def test_a_step_of_his_job_that_writes_where_people_read_it_asks(self):
+        chat = dict(CLIENTS[1], **{"class": "zen", "title": "Discord | #general"})
+        with mock.patch.object(hands, "hypr", lambda *args: chat if args == ("activewindow",) else fake_hypr(*args)):
+            result, code = hands.act("front", [{"do": "type", "text": "on my way"}, {"do": "key", "key": "Return"}], job=True)
+            self.assertEqual(code, hands.EXIT_CONFIRM)
+            self.assertIn("reach other people", result["needs_confirm"])
+            self.assertEqual(hands.act("front", [{"do": "click", "id": 2}], job=True)[1], 0)
+
+    def test_a_step_of_his_job_looks_again_before_it_types(self):
+        moved = {"now": False}
+        terminal = dict(CLIENTS[1], **{"class": "kitty", "address": "0xd", "title": "notes"})
+        real_run = hands.Hands.run
+
+        def run(hand, step):
+            moved["now"] = True
+            return real_run(hand, step)
+        with mock.patch.object(hands, "hypr", lambda *args: terminal if args == ("activewindow",) and moved["now"] else fake_hypr(*args)), \
+                mock.patch.object(hands.Hands, "run", run), mock.patch.object(hands.time, "sleep", lambda seconds: None):
+            result, code = hands.act("front", [{"do": "wait", "seconds": 1}, {"do": "type", "text": "rm -rf ~/notes"}], job=True)
+        self.assertEqual(code, hands.EXIT_CONFIRM)
+        self.assertEqual(result["failed_step"], 2)
+        self.assertIn("run commands", result["needs_confirm"])
+
     def test_send_link_still_asks_everywhere(self):
         for label in ("Send link", "Send the link", "Send a link"):
             self.assertTrue(hands.risky(label), label)

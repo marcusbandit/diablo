@@ -395,16 +395,21 @@ reference, `".file:name"` in the same folder:
   the turn is marked (hub/outside.py): a call that changes something runs only when his own words ask for it, and else puts
   up a card that says where the text came from. A tool with `locked=True`, such as the lights, and everything that is `READ` stay free. The
   mark lasts an hour from the last thing read, over his next lines too: what those ask for is his own words.
-- One order of his is a job (hub/jobs.py): his lines of the last hour that follow each other within twenty minutes.
-  In a marked turn its ordinary steps run with no card: on act_on_desktop, a step in a window the job already
-  works in, a page opened on a site his words or the job named, closing a tab the job opened, switching tabs,
-  filling in what holds no secret, foreign address or unnamed site, and a click on a button that only goes on.
-  A step that pays, sends to somebody, deletes, signs out, agrees to terms, grants access, signs up, publishes, says it was
-  confirmed, uses a terminal, or reaches a site, address or window only the outside text named still goes to Jev and then a
-  card. A job learns its windows and sites only from calls that ran on his words or his yes and went through: a look or a
-  move of the focus in a marked turn teaches it nothing. Such a step runs on the desk with `--job`, so the hands check the
-  real button against the wider words and refuse a terminal (docs/hands.md). A broad yes of his ("do it all", "you are in
-  control") lets the job reach any window he named by name but a terminal. A turn the hub starts itself has no job.
+- One order of his is a job (hub/jobs.py): his lines of the last hour that follow each other within twenty minutes, so a
+  follow-on line such as "let's continue to the next step" or "why did you stop?" carries it on. In a marked turn its
+  ordinary steps run with no card: on act_on_desktop, in any window named by name that runs no commands, clicking,
+  choosing, keys, tabs, scrolling, opening an app or a plain address (one that carries nothing away, reading.address),
+  closing a tab the job opened, and filling in what holds no secret, foreign address or unnamed site. Writing or Enter in
+  a chat or mail window is no ordinary step. A step that pays, sends to somebody, deletes, signs out, agrees to terms,
+  grants access, signs up, publishes, says it was confirmed, uses a terminal, or writes a site or address only the outside
+  text named still goes to Jev and then a card. Such a step runs on the desk with `--job`, so the hands check the real
+  button and window against the wider words and refuse a terminal or a chat (docs/hands.md). A plain address the job opened
+  is no site of the job: sites come only from his words and from calls that ran on his words or his yes, and only they get
+  presses on a page (browser_act). A login code mailed by a site the job opened is typed only on a page of that same site,
+  as far as the steps tell what is in front. Writing or Enter after a step that may have put another app, tab or unnamed
+  page in front, pasting, and any step in a window that keeps secrets or settings (password managers, system settings) is
+  no ordinary step. A card about an ordinary step is marked `ordinary`, and a short yes he
+  says at his desk answers it (answering.costly). A turn the hub starts itself has no job.
 - `unasked=True` is for what the brain does by itself, such as keeping a fact: in a marked turn, a call his words do not ask
   for is left undone with no card.
 - A turn the hub starts itself says what it stands on: `brains.ask(..., order="what he asked for, in his words",

@@ -11,16 +11,19 @@ so a job never widens to a window, a site or a person that only such text named.
 One job is kept for each conversation in jobs.json beside the hub's other state, where no session can read or write it:
 
     began    when his line that began it came; a line after GAP_S of quiet from him begins a new job
-    windows  the windows on his desktop its steps worked in
-    sites    the sites its steps opened
+    windows  the windows on his desktop its steps worked in, kept for the record: a step may work in any window (desk_step)
+    sites    the sites his yes or his words had its steps open: only those get presses on a page (page_step)
+    visited  every site its steps opened: one of them may mail a login code, typed only on that same site
+    pages    the site in front in each window, as far as its steps tell (page_after)
     opened   how many tabs it opened and has not closed, so closing one of its own is ordinary
 
-It ends when he has said nothing for JOB_S. "Do it all", "you are in control" and the like in a line of his (plainyes.broad) make
-it broad: then any window but a terminal is one of its own.
+It ends when he has said nothing for JOB_S. A line of his that goes on with the same work ("let's continue to the next step",
+"why did you stop?") keeps it going, so does a yes.
 
-An ordinary step (desk_step) is a call of the desktop's steps tool (Tool.job "steps") that keeps to the job: in a window of the job, opening only sites the job
-opened or his lines name, writing no key or card number and no mail address of somebody he did not name, and pressing no key that
-closes a window or deletes. What voice/hands.py calls risky still stops there with needs_confirm. A step on a page in the browser
+An ordinary step (desk_step) is a call of the desktop's steps tool (Tool.job "steps") in a window he names by name that runs no
+commands: clicking, choosing, filling in, keys, tabs, scrolling, opening an app or a plain address (one that carries nothing away,
+reading.address), writing no key or card number, no mail address of somebody he did not name and no site the job did not name,
+writing nothing into a window where words reach other people (chats, mail), and pressing no key that closes a window or deletes. What voice/hands.py calls risky still stops there with needs_confirm. A step on a page in the browser
 (page_step) is ordinary on a site of the job when its button only goes on. Spending money, sending to other people, deleting,
 root, merging, publishing and agreeing to terms are never ordinary, so those cards stay.
 
@@ -39,7 +42,7 @@ import threading
 import time
 import urllib.parse
 
-from . import db, lockguard, localenv, plainyes, sensitive
+from . import db, lockguard, localenv, reading, sensitive
 
 JOB_S = 3600
 GAP_S = 20 * 60
@@ -49,7 +52,15 @@ CODE_S = 15 * 60
 SLACK_S = 120
 DESK = "steps"  # Tool.job of the tool that takes steps on his desktop
 OPENS = "opens"  # Tool.job of the tool that opens a page for him
-TERMINALS = re.compile(r"term|kitty|alacritty|^foot|wezterm|konsole|ghostty|tilix|terminator|urxvt|^st$|tmux|xterm|warp", re.I)
+TERMINALS = re.compile(r"term|kitty|alacritty|^foot|wezterm|konsole|ghostty|tilix|terminator|urxvt|^st$|tmux|xterm|warp|console|ptyxis|kgx|tabby|"
+                       r"guake|yakuake|tilda|cool-retro|contour|rio\b|blackbox|shell", re.I)
+# Windows that keep his secrets or set up his machine: never a place for a step that only a job let run.
+KEEPS = re.compile(r"keepass|bitwarden|1password|proton ?pass|seahorse|kwallet|keyring|passwords?\b|authenticator|"
+                   r"settings|control ?cent(?:er|re)|systemsettings|gnome-control|polkit|pavucontrol|nm-connection|firewall", re.I)
+# Keys that paste, which could put what the turn read, or a secret, where nobody sees it typed.
+PASTES = re.compile(r"^(?:ctrl\+(?:shift\+)?v|shift\+insert|ctrl\+shift\+insert)$", re.I)
+# Keys that move the focus to another window or tab: after one, a step no longer knows where it writes.
+MOVES_FOCUS = re.compile(r"^(?:alt\+(?:shift\+)?tab|ctrl\+(?:shift\+)?tab|ctrl\+page_?(?:up|down)|ctrl\+(?:prior|next|t|w|[1-9])|alt\+[1-9])$", re.I)
 TAB_KEYS = {"ctrl+tab", "ctrl+shift+tab", "ctrl+pageup", "ctrl+pagedown", "ctrl+page_up", "ctrl+page_down", "ctrl+prior", "ctrl+next",
             *(f"alt+{n}" for n in range(1, 10)), *(f"ctrl+{n}" for n in range(1, 10))}
 CLOSES_TAB = {"ctrl+w", "ctrl+f4"}
@@ -83,6 +94,11 @@ FILES = {"md", "py", "txt", "json", "js", "ts", "sh", "png", "jpg", "jpeg", "gif
          "log", "conf", "cfg", "ini", "zip", "tar", "gz", "rs", "go", "kt", "qml", "css", "lock", "env", "xml", "svg", "mp3", "mp4", "webp"}
 # Window names that are no window of their own: whatever is in front then, or an address the brain read somewhere.
 NO_WINDOW = re.compile(r"^(?:front|active|focused|current|top|this|that|it|0x[0-9a-f]+)$", re.I)
+# Windows where what is typed reaches other people: writing there, or Enter, is never a step of a job by itself.
+TALKS = re.compile(r"\b(?:discord|vesktop|webcord|slack|telegram|signal|whatsapp|messenger|caprine|microsoft teams|beeper|zulip|mattermost|"
+                   r"thunderbird|evolution|geary|outlook|gmail|proton mail|weechat|hexchat|irssi)\b", re.I)
+APP = re.compile(r"[\w][\w .+-]{0,39}")
+SUBMITS = re.compile(r"(?:^|\+)(?:return|enter|kp_enter)$", re.I)
 PLACE = "[[code:{}]]"
 PLACED = re.compile(r"\[\[code:([\w-]{6,40})\]\]")
 
@@ -151,8 +167,9 @@ def current(conv, now=None):
         kept = _load().get(str(conv or "main")) or {}
     if abs(float(kept.get("began") or 0) - began) > 1:
         kept = {}
-    return {"conv": str(conv or "main"), "began": began, "last": rows[0][0], "words": " ".join(words), "broad": any(map(plainyes.broad, words)),
-            "windows": list(kept.get("windows") or []), "sites": list(kept.get("sites") or []), "opened": int(kept.get("opened") or 0)}
+    return {"conv": str(conv or "main"), "began": began, "last": rows[0][0], "words": " ".join(words),
+            "windows": list(kept.get("windows") or []), "sites": list(kept.get("sites") or []), "opened": int(kept.get("opened") or 0),
+            "pages": dict(kept.get("pages") or {}), "visited": list(kept.get("visited") or [])}
 
 
 def _keep(job):
@@ -161,7 +178,9 @@ def _keep(job):
         now = time.time()
         for conv in [conv for conv, each in kept.items() if now - float((each or {}).get("at") or 0) > LOOK_BACK_S]:
             del kept[conv]
-        kept[job["conv"]] = {"began": job["began"], "at": now, "windows": job["windows"][-20:], "sites": job["sites"][-40:], "opened": max(0, job["opened"])}
+        pages = dict(list((job.get("pages") or {}).items())[-20:])
+        kept[job["conv"]] = {"began": job["began"], "at": now, "windows": job["windows"][-20:], "sites": job["sites"][-40:], "opened": max(0, job["opened"]),
+                             "pages": pages, "visited": (job.get("visited") or [])[-40:]}
         _save(kept)
 
 
@@ -231,9 +250,10 @@ def desk_step(job, arguments):
         return "it names no steps"
     if not window or NO_WINDOW.match(window) or TERMINALS.search(window):
         return "it does not name its window, or the window runs commands"
-    if window not in job["windows"] and not job["broad"]:
-        return f"the job has not worked in {window} yet"
+    if KEEPS.search(window):
+        return f"{window} keeps his secrets or sets up his machine"
     sites, words, opened = sites_of(job), heard(job["words"]), job["opened"]
+    elsewhere = ""  # set once a step may have put another window, app or unnamed page in front: writing after it is no ordinary step
     for step in steps:
         kind = step.get("do")
         if kind not in STEPS:
@@ -241,12 +261,24 @@ def desk_step(job, arguments):
         if step.get("confirmed"):
             return "a step of it says he confirmed it"
         if kind == "open":
-            host = host_of(step.get("target"))
+            target = str(step.get("target") or "").strip()
+            host = host_of(target)
+            if host and domain(host) not in sites and not reading.address(target):
+                return f"it opens {target[:80]}, which could carry away what was read and which neither his words nor the job named"
+            if not host and (not APP.fullmatch(target) or TERMINALS.search(target) or KEEPS.search(target)):
+                return f"it opens {target[:80]}, which is no plain address or app it may open"
             if not host or domain(host) not in sites:
-                return f"it opens {str(step.get('target'))[:80]}, which neither his words nor the job named"
-            opened += 1
+                elsewhere = target[:80]
+            opened += bool(host)
         if kind == "key" and key_of(step) == "ctrl+t":
             opened += 1
+        writes = kind in ("type", "fill") or kind == "key" and (SUBMITS.search(key_of(step)) or PASTES.search(key_of(step)))
+        if writes and TALKS.search(window):
+            return f"it writes in {window}, where words reach other people"
+        if writes and elsewhere:
+            return f"it writes after opening {elsewhere}, without looking at what is in front first"
+        if kind == "key" and PASTES.search(key_of(step)):
+            return "it pastes what nobody sees typed"
         if kind in ("type", "fill"):
             text = PLACED.sub("", str(step.get("text") or ""))
             if sensitive.problem(text, False):
@@ -269,7 +301,18 @@ def desk_step(job, arguments):
                 if opened <= 0:
                     return "it closes a tab the job did not open"
                 opened -= 1
+            if MOVES_FOCUS.search(key):
+                elsewhere = key
     return ""
+
+
+def ordinary(arguments):
+    """Whether a card about this call of the steps tool is about an ordinary step, one a short yes may answer: what it does, not
+    whether he ordered it, and every click names what it clicks."""
+    steps = steps_of(arguments or {}) or []
+    if any(step.get("do") == "click_at" or step.get("do") == "click" and not str(step.get("name") or "").strip() for step in steps):
+        return False
+    return not desk_step({"conv": "", "began": 0, "last": 0, "words": "", "windows": [], "sites": [], "opened": 99}, arguments or {})
 
 
 def page_step(job, about):
@@ -307,18 +350,30 @@ def failed(said):
     return isinstance(found, dict) and any(found.get(key) for key in ("error", "needs_confirm", "failed_step", "asks"))
 
 
-def note(conv, kind, arguments, said=""):
+def note(conv, kind, arguments, said="", sites=True, learn=True):
     """What a call that ran, on his words or his yes, tells about the job: the window it works in, the sites it opens, the tabs it
-    opens and closes. A call that did not go through says nothing."""
+    opens and closes. A call that did not go through says nothing. sites is False for a call that ran only as an ordinary step: a
+    plain address it opened is no site of the job, so it gets no press on its page (page_step); a login code it mails is typed only
+    on its own page (fill_codes). learn is False for a call that did not run on his words or his yes: it only tells which page is in
+    front of each window."""
     if kind not in (DESK, OPENS) or failed(said):
         return
     job = current(conv)
     if job is None:
         return
+    if not learn:
+        window = window_of(arguments)
+        if kind == DESK and window:
+            for step in steps_of(arguments) or []:
+                job["pages"][window] = page_after(step, job["pages"].get(window, ""))
+            _keep(job)
+        return
     if kind == OPENS:
         host = host_of(arguments.get("address") or arguments.get("url"))
-        if host and host not in job["sites"]:
+        if sites and host and host not in job["sites"]:
             job["sites"].append(host)
+        if host and host not in job["visited"]:
+            job["visited"].append(host)
         _keep(job)
         return
     window = window_of(arguments)
@@ -327,13 +382,17 @@ def note(conv, kind, arguments, said=""):
     for step in steps_of(arguments) or []:
         if step.get("do") == "open":
             host = host_of(step.get("target"))
-            if host and host not in job["sites"]:
+            if sites and host and host not in job["sites"]:
                 job["sites"].append(host)
+            if host and host not in job["visited"]:
+                job["visited"].append(host)
             job["opened"] += bool(host)
         elif step.get("do") == "key" and key_of(step) in CLOSES_TAB:
             job["opened"] -= 1
         elif step.get("do") == "key" and key_of(step) == "ctrl+t":
             job["opened"] += 1
+        if window:
+            job["pages"][window] = page_after(step, job["pages"].get(window, ""))
     _keep(job)
 
 
@@ -351,7 +410,8 @@ def arrived(date):
 
 
 def grant_code(conv, sender, date, code, now=None):
-    """The place holder for a login code that a site of the job mailed him since the job began, or "" when the code stays his alone."""
+    """The place holder for a login code that a site of the job mailed him since the job began, or "" when the code stays his alone. A
+    site of the job is one his words or his yes gave it, or one its steps opened: the code is typed only on a page of that very site."""
     now = time.time() if now is None else now
     job = current(conv, now)
     if job is None or not code:
@@ -359,13 +419,14 @@ def grant_code(conv, sender, date, code, now=None):
     at = arrived(date)
     if not at or at < job["began"] - SLACK_S or at > now + SLACK_S:
         return ""
-    if sender_domain(sender) not in sites_of(job):
+    site = sender_domain(sender)
+    if site not in sites_of(job) | {domain(host) for host in job["visited"]}:
         return ""
     with _lock:
         for token in [token for token, each in _codes.items() if now - each["at"] > CODE_S]:
             del _codes[token]
         token = next((token for token, each in _codes.items() if each["code"] == code and each["conv"] == job["conv"]), "") or secrets.token_hex(6)
-        _codes[token] = {"code": code, "conv": job["conv"], "began": job["began"], "at": now}
+        _codes[token] = {"code": code, "conv": job["conv"], "began": job["began"], "at": now, "site": site}
     return PLACE.format(token)
 
 
@@ -385,16 +446,36 @@ def fill_codes(conv, arguments, now=None):
         return arguments
     job = current(conv, now)
     if job is None or desk_step(job, arguments):
-        raise LookupError("a login code is typed only as an ordinary step of the job he ordered: in a window it works in, with no step that waits for his yes")
+        raise LookupError("a login code is typed only as an ordinary step of the job he ordered, with no step that waits for his yes")
+
+    page = job["pages"].get(window_of(arguments), "")
 
     def put(found):
         with _lock:
             each = _codes.get(found[1])
         if not each or job is None or each["conv"] != job["conv"] or abs(each["began"] - job["began"]) > 1 or now - each["at"] > CODE_S:
             raise LookupError("that code is no longer kept for this job; read the mail again")
+        if not page or domain(page) != each.get("site"):
+            raise LookupError("a login code is typed only on a page of the site that mailed it: open that site in this window first")
         return each["code"]
-    filled = [dict(step, text=PLACED.sub(put, str(step["text"]))) if isinstance(step.get("text"), str) else step for step in steps]
+    filled = []
+    for step in steps:
+        filled.append(dict(step, text=PLACED.sub(put, str(step["text"]))) if isinstance(step.get("text"), str) else step)
+        page = page_after(step, page)
     return dict(arguments, steps=filled)
+
+
+def page_after(step, page):
+    """The site in front after a step, as far as the steps tell: an open names it, and another tab, an app or an address typed
+    leaves it unknown. A click stays on the page it was on."""
+    kind = step.get("do")
+    if kind == "open":
+        return host_of(step.get("target"))
+    if kind == "key" and MOVES_FOCUS.search(key_of(step)):
+        return ""
+    if kind in ("type", "fill") and HOST.search(EMAIL.sub("", PLACED.sub("", str(step.get("text") or "")))):
+        return ""
+    return page
 
 
 def hide_codes(conv, text, now=None):

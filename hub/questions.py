@@ -736,7 +736,7 @@ turns = {}
 
 
 def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin="", kinds=standing.ASKED, persona=None,
-        about=None, paired=False, gate="", notes=(), once=False, exact=False, page="", written=False):
+        about=None, paired=False, gate="", notes=(), once=False, exact=False, page="", written=False, ordinary=False):
     """Store a new pending question in conv; the pending ones there are superseded, except those the other
     persona asked. Raises ValueError.
 
@@ -751,7 +751,8 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
     too, and its yes covers that call and nothing else. notes are fields the hub itself puts under the approval, and once
     takes Always off it, for what holds a key or a code (outside.noted). exact alone only shows everything
     as it is. page is the id of a part's page (hub/part.py Screen) he answers it on, and the card has a button that opens it.
-    written is a question the brain wrote itself (clean()).
+    written is a question the brain wrote itself (clean()). ordinary marks a gate card about an ordinary step on his desktop, which a
+    short yes said at his desk may answer (answering.costly).
 
     In a room with several assistants no card offers Always, since that holds for all of them.
 
@@ -793,6 +794,8 @@ def ask(conv, arguments, now=None, turn=None, ttl_s=None, action=None, origin=""
         question["paired"] = True
     if gate:
         question["gate"] = gate
+    if gate and ordinary:
+        question["ordinary"] = True
     if exact:
         question["exact"] = True
     if page:
