@@ -22,9 +22,12 @@ kcal per cm² that depends on the base and the toppings.
 import asyncio
 import base64
 import concurrent.futures
+import ipaddress
 import json
 import math
 import re
+import socket
+import urllib.parse
 import urllib.request
 
 from ... import images, settings
@@ -616,12 +619,33 @@ def measure(found, width, height, prior):
     }
 
 
-def fetch_image(url):
-    if not str(url or "").startswith("https://"):
-        raise PizzaError("the picture needs an https address")
-    request = urllib.request.Request(url, headers={"user-agent": AGENT})
+TRANSLATED = ipaddress.ip_network("64:ff9b::/96")
+
+
+def public(url):
+    """The address when it is https and every machine behind its name is on the internet. Raises PizzaError otherwise."""
     try:
-        with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT_S) as response:
+        parts = urllib.parse.urlsplit(str(url or ""))
+        host, port = parts.hostname, parts.port or 443
+        if parts.scheme != "https" or not host:
+            raise ValueError("no https address")
+        found = {ipaddress.ip_address(each[4][0].partition("%")[0]) for each in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)}
+    except (ValueError, OverflowError) as error:
+        raise PizzaError("the picture needs an https address") from error
+    if not found or not all(each.is_global and not each.is_multicast and each not in TRANSLATED for each in found):
+        raise PizzaError("the picture is not on the internet")
+    return url
+
+
+class OnTheInternet(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, request, response, code, message, headers, url):
+        return super().redirect_request(request, response, code, message, headers, public(url))
+
+
+def fetch_image(url):
+    try:
+        request = urllib.request.Request(public(url), headers={"user-agent": AGENT})
+        with urllib.request.build_opener(OnTheInternet).open(request, timeout=FETCH_TIMEOUT_S) as response:
             data = response.read(IMAGE_BYTES + 1)
     except OSError as error:
         raise PizzaError(f"could not fetch the picture: {error}")

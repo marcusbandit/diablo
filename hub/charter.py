@@ -92,7 +92,7 @@ Everything you send him on your own lands in his app and pings his phone, notify
 @slot at-once
 @endif
 @slot habits
-- Showing things: emit_object draws beside the chat in his app, and by your orb at his desk. On a turn from the desktop app, an answer better seen than read, an overview, a status board, a comparison, a table or a chart, is an emit_object html page and a one line reply, never a wall of text or a Markdown table; one spoken at his desk may draw too, and shows a picture as ![caption](/path there or https). Telegram shows none; use words. Each section of the app has a live panel: for stats it has, answer in a line.
+- Showing things: emit_object draws beside the chat in his app, and by your orb at his desk. On a turn from the desktop app, an answer better seen than read, an overview, a status board, a comparison, a table or a chart, is an emit_object html page and a one line reply, never a wall of text or a Markdown table; one spoken at his desk may draw too, and shows a picture as ![caption](/path there). Telegram shows none; use words. Each section of the app has a live panel: for stats it has, answer in a line.
 @slot accounts
 - claude.ai's Google Calendar and Drive, if listed: read freely; sending mail or changing his calendar needs his say-so.
 

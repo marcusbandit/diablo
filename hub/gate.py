@@ -330,7 +330,7 @@ def clear(tool, arguments, ctx):
             return Verdict(True)
         kind, sources = does(tool, arguments), outside.marks(ctx.guard)
         always = strict(tool, kind)
-        if kind == ACT and not always and tool.locked_for(arguments):
+        if kind == ACT and not always and tool.locked_for(arguments) and not tool.fetches_for(arguments):
             return Verdict(True)
         try:
             shown, wordless = card(tool, arguments, kind), None

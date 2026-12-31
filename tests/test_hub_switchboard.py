@@ -90,7 +90,15 @@ class TestClaudeEvents(DbCase):
                 {"type": "tool_use", "name": "mcp__t3-sparebox__t3_thread_launch", "input": {"title": "Timer app"}},
             ]}},
             {"type": "assistant", "message": {"content": [
-                {"type": "tool_use", "name": "mcp__diablo__emit_object", "input": {"kind": "readout", "cells": []}},
+                {"type": "tool_use", "id": "c1", "name": "mcp__diablo__emit_object", "input": {"kind": "readout", "cells": []}},
+                {"type": "tool_use", "id": "c2", "name": "mcp__diablo__emit_object", "input": {"kind": "readout", "title": "Asks first", "cells": []}},
+                {"type": "tool_use", "id": "c3", "name": "mcp__diablo__emit_object", "input": {"kind": "readout", "title": "Failed", "cells": []}},
+                {"type": "tool_use", "id": "c4", "name": "mcp__diablo__emit_object", "input": {"kind": "readout", "title": "No answer yet", "cells": []}},
+            ]}},
+            {"type": "user", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": "c1", "content": [{"type": "text", "text": "readout object shown in the ledger"}]},
+                {"type": "tool_result", "tool_use_id": "c2", "content": "Not run yet: he has a card about it."},
+                {"type": "tool_result", "tool_use_id": "c3", "is_error": True, "content": "readout object shown in the ledger"},
             ]}},
             {"type": "assistant", "message": {"content": [{"type": "text", "text": "Started."}]}},
             {"type": "result", "subtype": "success", "result": "Started.", "total_cost_usd": 0.01},

@@ -78,14 +78,8 @@ def _option(value):
     label = _text(value.get("label"), 40)
     if not label:
         return None
-    out = {"label": label}
     url = _text(value.get("url"), 2000)
-    if url.startswith("https://"):
-        out["url"] = url
-    say = _text(value.get("say"), 400)
-    if say:
-        out["say"] = say
-    return out
+    return {"label": label, "url": url} if url.startswith("https://") else {"label": label, "say": label}
 
 
 def _notice(value):

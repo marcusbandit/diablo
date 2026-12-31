@@ -304,6 +304,17 @@ def stage_times(turn, started, arrived=None):
     return out
 
 
+def answers(event):
+    """(id of the call, text) for each tool that answered in this event of the CLI."""
+    content = (event.get("message") or {}).get("content")
+    for block in content if isinstance(content, list) else []:
+        if isinstance(block, dict) and block.get("type") == "tool_result":
+            said = block.get("content")
+            if isinstance(said, list):
+                said = "".join(str(each.get("text") or "") for each in said if isinstance(each, dict))
+            yield block.get("tool_use_id"), "" if block.get("is_error") else str(said or "")
+
+
 def collect_object(turn, name, arguments):
     short = tools.plain(name)
     if short == "load_pack":
@@ -1026,6 +1037,7 @@ class ClaudeSession:
             await say(lines)
 
         early = False
+        emitted = {}
         self.open = acked
 
         while True:
@@ -1130,9 +1142,17 @@ class ClaudeSession:
                         arguments = block.get("input") or {}
                         label = step_label(name, arguments)
                         result.steps.append(label)
-                        collect_object(result, name, arguments)
+                        if tools.plain(name) == "emit_object":
+                            emitted[block.get("id")] = arguments
+                        else:
+                            collect_object(result, name, arguments)
                         if on_step:
                             await on_step(label)
+            elif kind == "user":
+                for use, said in answers(event):
+                    arguments = emitted.pop(use, None)
+                    if arguments is not None and said == agent.put_up(arguments):
+                        collect_object(result, "emit_object", arguments)
             elif kind == "result":
                 final = str(event.get("result") or "").strip()
                 failed = event.get("is_error") or str(event.get("subtype", "")).startswith("error")

@@ -357,6 +357,25 @@ def fake_post(endpoint, body, lat, lon):
     return MENUS[body["storeUuid"]]
 
 
+class FetchTest(unittest.TestCase):
+    def found(self, *addresses):
+        return mock.patch.object(pizza.socket, "getaddrinfo", return_value=[(2, 1, 6, "", (each, 443)) for each in addresses])
+
+    def test_a_picture_comes_from_the_internet_over_https(self):
+        with self.found("93.184.215.14"):
+            self.assertEqual(pizza.public("https://example.com/a.jpg"), "https://example.com/a.jpg")
+            for url in ("http://example.com/a.jpg", "file:///a.jpg", "https:///a.jpg", "", "https://[::1/a.jpg", "https://example.com:99999999/a.jpg"):
+                self.assertRaises(pizza.PizzaError, pizza.public, url)
+        for addresses in (("127.0.0.1",), ("192.0.2.1",), ("100.64.0.1",), ("fe80::1%eth0",), ("224.0.0.1",), ("64:ff9b::7f00:1",), ("93.184.215.14", "10.0.0.1"), ()):
+            with self.found(*addresses):
+                self.assertRaises(pizza.PizzaError, pizza.public, "https://example.com/a.jpg")
+
+    def test_the_address_it_is_sent_on_to_is_held_to_the_same(self):
+        with self.found("93.184.215.14"):
+            self.assertRaises(pizza.PizzaError, pizza.OnTheInternet().redirect_request, pizza.urllib.request.Request("https://example.com/a.jpg"), None, 302, "Found",
+                              {}, "http://example.com/a.jpg")
+
+
 class ToolTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

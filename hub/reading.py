@@ -512,6 +512,26 @@ def reaches_out(html):
     return REACHES_OUT.search(str(html or "")) is not None
 
 
+MARKUP = re.compile(r"<\s*[a-z!?/]", re.I)
+
+
+def texts(given):
+    """Every text in a value, however deep."""
+    if isinstance(given, str):
+        yield given
+    elif isinstance(given, (list, tuple)):
+        for each in given:
+            yield from texts(each)
+    elif isinstance(given, dict):
+        for each in given.values():
+            yield from texts(each)
+
+
+def marked_up(given):
+    """Whether a text in this value holds markup with an address or a script in it."""
+    return any(MARKUP.search(text) and reaches_out(text) for text in texts(given))
+
+
 def brings(command):
     """Whether a shell line brings in text from outside: a page, an issue, a repository, what a service answers. The hub's own
     address is not outside. This goes by the words in the line, so one that only names an address counts too."""
