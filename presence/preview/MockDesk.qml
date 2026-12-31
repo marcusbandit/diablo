@@ -61,6 +61,7 @@ Rectangle {
                             id: menuText
 
                             anchors.centerIn: parent
+                            textFormat: Text.PlainText
                             text: menu.modelData
                             color: "#2b2a28"
                             font.pixelSize: 14
@@ -131,6 +132,7 @@ Rectangle {
                         required property string modelData
                         required property int index
 
+                        textFormat: Text.PlainText
                         text: modelData
                         color: "#4a4844"
                         font.pixelSize: 14

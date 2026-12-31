@@ -263,7 +263,7 @@ class TestReady(Disk):
                                   {"kind": "code", "code": "x" * 30000}])
         self.assertEqual(out[0]["kind"], "html")
         board = Path(out[0]["page"]).read_text()
-        self.assertIn("<body><p>hi</p></body>", board)
+        self.assertTrue(board.endswith("</head><p>hi</p>"))
         self.assertIn("default-src 'none'", board)
         self.assertIn("--ink:", board)
         self.assertNotIn("html", out[0])
@@ -278,8 +278,8 @@ class TestReady(Disk):
     def test_a_whole_page_keeps_its_own_head_after_the_policy(self):
         page = visuals.sealed("<!doctype html><html lang='en'><head><title>T</title></head><body>x</body></html>")
         self.assertLess(page.index("Content-Security-Policy"), page.index("<title>"))
-        self.assertEqual(page.count("<head>"), 1)
-        self.assertIn("<head><meta", visuals.sealed("<html><body><header>x</header></body></html>"))
+        for given in ("<html><body><header>x</header></body></html>", "<!-- <head> --><p>x</p>", "<script>x</script><head></head>"):
+            self.assertTrue(visuals.sealed(given).startswith("<!doctype html><html><head><meta"))
 
     def test_an_address_at_home_is_never_called(self):
         for url in ("http://localhost/a.png", "http://127.0.0.1/a.png", "http://192.0.2.1/a.png", "http://[::1]/a.png",

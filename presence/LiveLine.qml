@@ -53,6 +53,7 @@ Rectangle {
         wrapMode: Text.WrapAtWordBoundaryOrAnywhere
         maximumLineCount: 3
         elide: Text.ElideRight
+        textFormat: Text.PlainText
         text: line.shown
         color: line.receipt ? line.style.text : line.style.quiet
         font.family: line.style.family

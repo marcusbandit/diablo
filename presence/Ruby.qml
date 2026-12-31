@@ -25,7 +25,6 @@ Item {
     property bool whole: false
     property bool practised: false
     property var style: null
-    property int format: Text.PlainText
     // The text comes in instead of appearing: letters rise out of nothing in `accent` and settle into
     // `color`, and a word the text changes later is written over where it stands (typeover.js). It
     // starts when the text first shows. Only the plain path does it; readings wait until it is done.
@@ -50,7 +49,8 @@ Item {
     // A tip over the next line needs this Ruby above its siblings; a rebuilt row never sends its unhover.
     z: ruby.pointed ? 5 : 0
     onRowsChanged: ruby.pointed = null
-    readonly property real used: ruby.lit ? ruby.widest : fallback.contentWidth
+    readonly property Text drawn: ruby.arrive ? rising : fallback
+    readonly property real used: ruby.lit ? ruby.widest : ruby.drawn.contentWidth
 
     function measure() {
         let wide = 0;
@@ -59,8 +59,8 @@ Item {
         ruby.widest = wide;
     }
 
-    implicitWidth: fallback.implicitWidth
-    implicitHeight: ruby.lit ? paragraphs.implicitHeight : ruby.plain ? fallback.implicitHeight : 0
+    implicitWidth: ruby.drawn.implicitWidth
+    implicitHeight: ruby.lit ? paragraphs.implicitHeight : ruby.plain ? ruby.drawn.implicitHeight : 0
 
     readonly property string source: ruby.whole ? Furi.joined(ruby.text, ruby.parts) : ruby.text
 
@@ -137,13 +137,26 @@ Item {
         id: fallback
 
         width: parent.width
-        visible: !ruby.lit && ruby.plain
-        text: ruby.arrive ? (ruby.typed ? ruby.markup : "") : ruby.source
+        visible: !ruby.lit && ruby.plain && !ruby.arrive
+        text: ruby.arrive ? "" : ruby.source
         color: ruby.color
         font.family: ruby.family
         font.pixelSize: ruby.size
         wrapMode: Text.Wrap
-        textFormat: ruby.arrive ? Text.StyledText : ruby.format
+        textFormat: Text.PlainText
+    }
+
+    Text {
+        id: rising
+
+        width: parent.width
+        visible: !ruby.lit && ruby.plain && ruby.arrive
+        text: ruby.arrive && ruby.typed ? ruby.markup : ""
+        color: ruby.color
+        font.family: ruby.family
+        font.pixelSize: ruby.size
+        wrapMode: Text.Wrap
+        textFormat: Text.StyledText
     }
 
     Column {

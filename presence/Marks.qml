@@ -285,6 +285,7 @@ Item {
                     x: 11
                     y: 6
                     width: label.caption ? Math.min(implicitWidth, 380) : implicitWidth
+                    textFormat: Text.PlainText
                     text: label.mark.text ?? ""
                     wrapMode: label.caption ? Text.Wrap : Text.NoWrap
                     color: marksRoot.style.ink
@@ -380,6 +381,7 @@ Item {
 
                 Text {
                     anchors.centerIn: parent
+                    textFormat: Text.PlainText
                     text: String(num.mark.n ?? 1)
                     color: marksRoot.style.emberText
                     font.family: marksRoot.style.family
@@ -494,6 +496,7 @@ Item {
                 width: node.box.w - 16
                 height: node.box.h
                 opacity: node.fill
+                textFormat: Text.PlainText
                 text: node.mark.text ?? ""
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
@@ -616,6 +619,7 @@ Item {
                 height: choice.badge.h
                 visible: choice.numbered
                 opacity: choice.words
+                textFormat: Text.PlainText
                 text: `${choice.mark.num ?? ""}`
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
@@ -634,6 +638,7 @@ Item {
                 height: text !== "" ? choice.badge.h + choice.pad * 0.4 : 0
                 visible: text !== ""
                 opacity: choice.words
+                textFormat: Text.PlainText
                 text: choice.mark.text ?? ""
                 verticalAlignment: Text.AlignVCenter
                 wrapMode: Text.WordWrap
@@ -655,6 +660,7 @@ Item {
                 height: choice.box.y + choice.box.h - choice.pad * 0.7 - y
                 visible: text !== ""
                 opacity: choice.words * 0.92
+                textFormat: Text.PlainText
                 text: choice.mark.detail ?? ""
                 wrapMode: Text.WordWrap
                 maximumLineCount: 6
@@ -777,6 +783,7 @@ Item {
                     id: tag
 
                     anchors.centerIn: parent
+                    textFormat: Text.PlainText
                     text: edge.mark.text ?? ""
                     color: marksRoot.style.ink
                     font.family: marksRoot.hand
@@ -823,6 +830,7 @@ Item {
                     x: 4
                     width: heading.box.w
                     height: parent.height
+                    textFormat: Text.PlainText
                     text: heading.mark.text ?? ""
                     verticalAlignment: Text.AlignBottom
                     color: marksRoot.style.strong
@@ -899,6 +907,7 @@ Item {
                 width: bar.labelW - 12
                 height: bar.box.h
                 opacity: Mk.phase(bar.t, 0.05, 0.35)
+                textFormat: Text.PlainText
                 text: bar.mark.text ?? ""
                 verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
@@ -925,6 +934,7 @@ Item {
                 y: bar.box.y
                 height: bar.box.h
                 opacity: Mk.phase(bar.t, 0.7, 1)
+                textFormat: Text.PlainText
                 text: bar.mark.value ?? ""
                 verticalAlignment: Text.AlignVCenter
                 color: marksRoot.style.ink
@@ -970,6 +980,7 @@ Item {
 
                     width: note.box.w - 32
                     height: note.box.h
+                    textFormat: Text.PlainText
                     text: note.mark.text ?? ""
                     verticalAlignment: Text.AlignVCenter
                     fontSizeMode: Text.HorizontalFit

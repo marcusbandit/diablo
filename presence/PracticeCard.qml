@@ -63,6 +63,7 @@ Column {
 
             anchors.right: parent.right
             visible: !pips.visible && practice.asked > 0
+            textFormat: Text.PlainText
             text: `${practice.info.right ?? 0}/${practice.asked}`
             color: practice.style.text
             font.family: practice.style.family
@@ -88,6 +89,7 @@ Column {
                 visible: pips.shown.cut > 0
                 anchors.verticalCenter: parent.verticalCenter
                 rightPadding: 4
+                textFormat: Text.PlainText
                 text: Practice.fill(Practice.WORDS.pipMore, { n: pips.shown.cut })
                 color: practice.style.quiet
                 font.family: practice.style.family
@@ -360,6 +362,7 @@ Column {
         Text {
             width: parent.width
             visible: text !== ""
+            textFormat: Text.PlainText
             text: practice.was?.meaning ?? ""
             color: practice.style.text
             font.family: practice.style.family
@@ -399,6 +402,7 @@ Column {
                 readonly property var row: parts.rows[Math.floor(index / 2)] ?? ({})
 
                 width: term ? implicitWidth : parts.rest
+                textFormat: Text.PlainText
                 text: (term ? row.word : row.does) ?? ""
                 color: term ? practice.style.strong : practice.style.text
                 font.family: practice.style.family
@@ -427,6 +431,7 @@ Column {
         }
 
         Text {
+            textFormat: Text.PlainText
             text: ink.name
             color: ink.ink
             font.family: ink.style.family

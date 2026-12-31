@@ -73,6 +73,7 @@ Item {
             id: countText
 
             anchors.centerIn: parent
+            textFormat: Text.PlainText
             text: needs.count > 9 ? "9+" : String(needs.count)
             color: needs.style.emberText
             font.family: needs.style.family
@@ -112,6 +113,7 @@ Item {
 
             Text {
                 width: parent.width
+                textFormat: Text.PlainText
                 text: needs.heading().toUpperCase()
                 color: needs.style.listening
                 font.family: needs.style.family

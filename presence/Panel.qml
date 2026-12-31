@@ -253,6 +253,7 @@ Rectangle {
                 id: waitingText
 
                 anchors.centerIn: parent
+                textFormat: Text.PlainText
                 text: waitingChip.fits || panel.waiting === 0 ? waitingChip.whole : String(panel.waiting)
                 color: panel.waiting > 0 ? panel.style.strong : panel.style.quiet
                 font.family: panel.style.family
@@ -297,6 +298,7 @@ Rectangle {
                         id: tabText
 
                         anchors.centerIn: parent
+                        textFormat: Text.PlainText
                         text: tab.modelData.label
                         color: tab.lit ? panel.style.strong : panel.style.text
                         font.family: panel.style.family
@@ -399,6 +401,7 @@ Rectangle {
                 Text {
                     id: subText
 
+                    textFormat: Text.PlainText
                     text: subTab.modelData.label
                     color: subTab.lit ? panel.style.strong : (subMouse.containsMouse ? panel.style.text : panel.style.quiet)
                     font.family: panel.style.family
@@ -480,6 +483,7 @@ Rectangle {
 
             Text {
                 width: parent.width
+                textFormat: Text.PlainText
                 text: panel.card?.title ?? ""
                 visible: text.length > 0
                 color: panel.listing || panel.coding ? panel.style.strong : panel.accent
@@ -491,6 +495,7 @@ Rectangle {
 
             Text {
                 width: parent.width
+                textFormat: Text.PlainText
                 text: panel.card?.big ?? ""
                 visible: text.length > 0
                 color: panel.accent
@@ -560,7 +565,6 @@ Rectangle {
                         color: panel.style.text
                         family: panel.style.family
                         size: 22
-                        format: Text.AutoText
                     }
                 }
             }
@@ -698,6 +702,7 @@ Rectangle {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.Wrap
                 visible: pageArea.bare
+                textFormat: Text.PlainText
                 text: panel.words.undrawn
                 color: panel.style.quiet
                 font.family: panel.style.family

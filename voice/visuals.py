@@ -14,7 +14,6 @@ import json
 import logging
 import mimetypes
 import os
-import re
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -117,14 +116,9 @@ def image(cfg, visual, client=None):
 
 
 def sealed(text):
-    """The page with the cards' colours as the theme's variables, and a policy that loads nothing from the network:
-    the same promise emit_object makes for the app (web/src/blocks/pure.ts sandboxDoc)."""
-    for tag in (r"<head(?:\s[^>]*)?>", r"<html(?:\s[^>]*)?>"):
-        found = re.search(tag, text, re.I)
-        if found:
-            head = HEAD if "head" in tag else f"<head>{HEAD}</head>"
-            return text[:found.end()] + head + text[found.end():]
-    return f"<!doctype html><html><head>{HEAD}</head><body>{text}</body></html>"
+    """The page after the cards' colours as the theme's variables and a policy that loads nothing from the network, so nothing
+    in it comes before them: the same promise emit_object makes for the app (web/src/blocks/pure.ts sandboxDoc)."""
+    return f"<!doctype html><html><head>{HEAD}</head>{text}"
 
 
 def page(text):
