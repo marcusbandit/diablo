@@ -22,7 +22,7 @@ from . import answering as answering_mod
 from . import replies
 from . import deviceask, pairask
 from . import talk
-from . import agent, answerwindow, approval, begun, brains, busy, character, claudeauth, closing, components, cutoffs, db, deskcan, devices, duty, events, feelings, files, flights, furigana, gatekeeper, grams, headstart, hearing, hisline, intro, jev, lighter, llm, load, lockguard, loops, memory, modules, needs, outside, permissions, personas, questions, readmarks, releases, revision, sections, selfrestart, sentences, shots, speechframes, standing, stt, sttlines, sumup, tasks, threads, tts, usage, voicetimes
+from . import accesslog, agent, answerwindow, approval, begun, brains, busy, character, claudeauth, closing, components, cutoffs, db, deskcan, devices, duty, events, feelings, files, flights, furigana, gatekeeper, grams, headstart, hearing, hisline, intro, jev, lighter, llm, load, lockguard, loops, memory, modules, needs, outside, permissions, personas, questions, readmarks, releases, revision, sections, selfrestart, sentences, shots, speechframes, standing, stt, sttlines, sumup, tasks, threads, tts, usage, voicetimes
 from . import backup, cues, fleet, transcripts
 from . import notices
 from . import owner
@@ -58,6 +58,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.add_middleware(lighter.Lighter)
+accesslog.keep()
 app.include_router(brainroutes.router)
 app.include_router(toolroutes.router)
 app.include_router(settingsroutes.router)
@@ -448,9 +449,8 @@ def ping_interval(value: Optional[int]) -> int:
 
 
 @app.get("/v1/events")
-async def event_stream(token: Optional[str] = None, ping: Optional[int] = None, text: bool = False, x_diablo_token: Optional[str] = Header(default=None)):
-    token = x_diablo_token or token
-    caller = devices.authorized(token)
+async def event_stream(ping: Optional[int] = None, text: bool = False, x_diablo_token: Optional[str] = Header(default=None)):
+    caller = devices.authorized(x_diablo_token)
     if caller is None:
         raise HTTPException(status_code=403, detail="forbidden")
     desk = desk_caller(caller)
@@ -468,7 +468,7 @@ async def event_stream(token: Optional[str] = None, ping: Optional[int] = None, 
                 if event is not None:
                     yield f"data: {json.dumps(event)}\n\n"
             while duty.serving():
-                if devices.authorized(token) is None:
+                if devices.authorized(x_diablo_token) is None:
                     break
                 try:
                     event = await asyncio.wait_for(q.get(), timeout=every)

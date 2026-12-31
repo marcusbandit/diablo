@@ -1908,7 +1908,8 @@ no hook and are not listed. `DELETE /v1/phone/recipes/{name}` forgets one, a 404
 
 ## Events
 
-`GET /v1/events` is a server-sent event stream. Each `data:` line is JSON with a `kind`:
+`GET /v1/events` is a server-sent event stream. It takes the token in `X-Diablo-Token` alone, so a browser reads it with
+`fetch` (`web/src/lib/stream.ts`). Each `data:` line is JSON with a `kind`:
 
 - `message`: a message was added to `section`. Fetch it.
 - `sections`: the section list changed. Fetch it.

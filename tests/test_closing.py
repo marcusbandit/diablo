@@ -132,7 +132,7 @@ class TestHubStreams(Case):
 
     def test_the_event_stream_ends_when_the_hub_closes(self):
         async def go():
-            response = await server.event_stream(token=TOKEN, ping=60, x_diablo_token=None)
+            response = await server.event_stream(ping=60, x_diablo_token=TOKEN)
             body = response.body_iterator
             first = await asyncio.wait_for(body.__anext__(), 1)
             closing.begin()
@@ -146,7 +146,7 @@ class TestHubStreams(Case):
 
     def test_the_restarting_event_still_reaches_the_stream(self):
         async def go():
-            response = await server.event_stream(token=TOKEN, ping=60, x_diablo_token=None)
+            response = await server.event_stream(ping=60, x_diablo_token=TOKEN)
             body = response.body_iterator
             await asyncio.wait_for(body.__anext__(), 1)
             events.publish({"kind": "restarting"})

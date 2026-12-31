@@ -78,9 +78,18 @@ describe("Hub", () => {
         c.close();
       },
     });
-    const hub = new Hub("http://hub.example.com", "t", { fetch: fake(() => new Response(stream)) });
+    const asked: [string, unknown][] = [];
+    const hub = new Hub("http://hub.example.com", "t", {
+      fetch: fake((url, init) => {
+        asked.push([url, init?.headers]);
+        return new Response(stream);
+      }),
+    });
     const got: unknown[] = [];
-    await hub.events((e) => got.push(e));
+    let pieces = 0;
+    await hub.events((e) => got.push(e), { ping: 30, text: true, onBytes: () => pieces++ });
+    expect(asked).toEqual([["http://hub.example.com/v1/events?ping=30&text=1", { "X-Diablo-Token": "t" }]]);
+    expect(pieces).toBe(2);
     expect(got).toEqual([{ kind: "turn", section: "diablo", state: "thinking" }]);
   });
 
