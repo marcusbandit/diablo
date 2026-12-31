@@ -35,8 +35,10 @@ fun rememberAlerts(): AlertSwitch {
         look()
     }
     LifecycleResumeEffect(Unit) {
-        if (hoping && Alerts.allowed(context)) turn(true) else look()
-        hoping = false
+        if (hoping && Alerts.allowed(context)) {
+            hoping = false
+            turn(true)
+        } else look()
         onPauseOrDispose {}
     }
     val may = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { given ->
@@ -55,5 +57,8 @@ fun rememberAlerts(): AlertSwitch {
             hoping = true
             settings(context)
         }
-    }) { turn(false) }
+    }) {
+        hoping = false
+        turn(false)
+    }
 }

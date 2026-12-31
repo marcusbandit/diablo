@@ -136,7 +136,7 @@ private fun Picture(step: Step, short: Boolean) {
         }
         Step.PAIR -> Head(Doing.LISTENING, "diablo", size = if (short) 120.dp else 210.dp)
         Step.ALERTS -> {
-            val next = rememberReminders()?.firstOrNull { it.at != null }
+            val next = rememberReminders(rememberNow(30_000))?.firstOrNull { it.at != null }
             Column(verticalArrangement = Arrangement.spacedBy(if (short) 14.dp else 34.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (!short) Fit(next?.local()?.format(DateTimeFormatter.ofPattern("HH:mm")) ?: "18:00", Type.number(84))
                 Card(Modifier.fillMaxWidth()) {
