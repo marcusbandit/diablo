@@ -307,4 +307,17 @@ class RoomTest {
         assertEquals(60.0, all.first().left(all.first().at!!.epochSecond - 60.0)!!, 0.0)
         assertNull(readReminders(null))
     }
+
+    @Test
+    fun `a repeating reminder stands on the day and time the hub says, in winter and in summer`() {
+        val zone = ZoneId.of("Europe/Copenhagen")
+        val all = readReminders(json("""{"reminders":[
+            {"id":11,"text":"Daily night check","kind":"remind","repeats":"every day at 01:31","next_local":"2027-01-01T01:31","next_due_utc":"2027-01-01T00:31:00Z"},
+            {"id":10,"text":"Weekly Wednesday check","kind":"remind","repeats":"every Wednesday at 01:31","next_local":"2027-01-06T01:31","next_due_utc":"2027-01-06T00:31:00Z"},
+            {"id":13,"text":"Weekly in summer time","kind":"remind","repeats":"every Wednesday at 01:31","next_local":"2027-04-07T01:31","next_due_utc":"2027-04-06T23:31:00Z"}
+        ]}"""))!!
+        assertEquals(listOf("2027-01-01T01:31", "2027-01-06T01:31", "2027-04-07T01:31"), all.map { it.local(zone).toString() })
+        assertEquals(listOf(day("2027-01-01"), day("2027-01-06"), day("2027-04-07")), remindersByDay(all, zone).map { it.first })
+        assertEquals(listOf("FRIDAY", "WEDNESDAY", "WEDNESDAY"), all.map { "${it.local(zone)!!.dayOfWeek}" })
+    }
 }

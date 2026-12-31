@@ -86,6 +86,7 @@ android {
             all {
                 it.maxHeapSize = "1536m"
                 it.maxParallelForks = 2
+                it.systemProperty("user.timezone", "GMT+01:00")
                 it.systemProperty("robolectric.graphicsMode", "NATIVE")
                 it.systemProperty("robolectric.pixelCopyRenderMode", "hardware")
                 it.systemProperty("diablo.shots", System.getenv("DIABLO_SHOTS").orEmpty())

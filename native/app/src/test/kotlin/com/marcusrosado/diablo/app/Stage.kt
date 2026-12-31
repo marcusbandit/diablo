@@ -34,8 +34,11 @@ import com.marcusrosado.diablo.core.room.MEAL_ROLL
 import com.marcusrosado.diablo.core.room.dayAt
 import java.io.File
 import java.nio.file.Files
+import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 import kotlinx.serialization.json.JsonObject
 import org.robolectric.Shadows.shadowOf
 
@@ -52,11 +55,17 @@ private val TAKEN: LocalDate = LocalDate.parse("2026-12-26")
 private val DATE = Regex("\\b20\\d\\d-\\d\\d-\\d\\d")
 private val STAMP = Regex("(?<=[:\\[ ])1[78]\\d{8}(?=[.,}\\] ])")
 
+fun nameOf(day: DayOfWeek): String = day.getDisplayName(TextStyle.FULL, Locale.ENGLISH)
+
+private val WEEKDAYS = DayOfWeek.entries.associateBy(::nameOf)
+private val WEEKDAY = Regex("(?<=every )(${WEEKDAYS.keys.joinToString("|")})")
+
 fun sample(name: String): JsonObject {
     val off = ChronoUnit.DAYS.between(TAKEN, dayAt(MEAL_ROLL))
     val raw = Stage::class.java.getResource("/hub/$name.json")!!.readText()
-    val moved = STAMP.replace(DATE.replace(raw) { LocalDate.parse(it.value).plusDays(off).toString() }) { (it.value.toLong() + off * 86_400).toString() }
-    return parseJson(moved).obj!!
+    val dated = DATE.replace(raw) { LocalDate.parse(it.value).plusDays(off).toString() }
+    val named = WEEKDAY.replace(dated) { nameOf(WEEKDAYS.getValue(it.value).plus(off)) }
+    return parseJson(STAMP.replace(named) { (it.value.toLong() + off * 86_400).toString() }).obj!!
 }
 
 class Stage(private val rule: ComposeContentTestRule, private val name: String) : AutoCloseable {
