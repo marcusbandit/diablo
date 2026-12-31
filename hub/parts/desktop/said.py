@@ -30,7 +30,7 @@ async def offered(line):
     if not line.plain:
         return None
     out = await _offered(line)
-    if out is None and (line.to is None or questions.theirs(proactive.pending_offer(), line.to)):
+    if out is None and not line.note and (line.to is None or questions.theirs(proactive.pending_offer(), line.to)):
         proactive.withdraw()
     return out
 

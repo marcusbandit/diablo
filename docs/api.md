@@ -27,8 +27,11 @@ redirects. `POST /v1/pair/tailnet` answers `hubs` too.
 
 The hub's own token can make a code too, and his brain can reach that token. So a device paired with such a
 code, or let in by `POST /v1/pair/tailnet`, waits for him (`hub/deviceask.py`): it may use the hub like any other,
-but counts for nothing that takes a device of his. That is a card with `paired` on it, his character, connections,
-sign ins, installing a skill, and who he is on Telegram. The hub asks him with a card, header "New device", which only
+but counts for nothing that takes a device of his. That is a card with `paired` on it, also to withdraw it, his
+character, connections, sign ins, installing a skill, who he is on Telegram, and what answers him: every write under
+`/v1/brain`, `/v1/keys` and `/v1/claude/login`, and the settings that start with `brain.`, `llm_`, `provider.`, `route.` or `gate_` or name the model of a part. The
+hub's own token writes those only while no device was ever his, so the setup of a new hub can. Every other key, and
+an address a key is sent to, takes a device of his or the hub's own token. The hub asks him with a card, header "New device", which only
 a device that is already his or Telegram can answer. `POST /v1/devices/{id}/approve` does the same from such a
 device, and `/devices approve <number>` in Telegram. `waits` is true on it in the pair reply, `GET /v1/whoami`,
 `GET /v1/devices` and `GET /v1/pair/status`. The first device a hub ever had is his at once while it has no Telegram
@@ -370,7 +373,7 @@ A client that hears a short quiet may send the words it has before it knows that
 beside `stream` and a `client_id`, when `GET /v1/health` says `"tentative": true` (hub/headstart.py). The lines come as usual. The client
 may have their sound made, and shows and plays nothing of them until it has settled:
 
-`POST /v1/chat/settle {"client_id", "keep", "text", "speech_end_ms_ago"}` answers `{"state"}`:
+`POST /v1/chat/settle {"client_id", "keep", "text", "speech_end_ms_ago", "voice"}` answers `{"state"}`:
 
 - `kept`, for `keep` true: it is an ordinary turn from here on, and the stream goes on to its `done`.
 - `dropped`, for `keep` false: the turn is stopped and nothing is left of it. The stream ends with `{"dropped": true}`.
@@ -513,6 +516,9 @@ A reply points at one earlier line, the way a chat app quotes one (hub/replies.p
 
 Sending both is a 400. Clients decide how to show superseded messages; the desktop app folds old
 replies into the new one as versions and greys out a withdrawn branch.
+
+A spoken line may say `"voice": "unchecked"`: no name opened it and it was too short to tell the voice by, so it says no
+yes to a question that costs something (docs/ears.md).
 
 A line that answers a question asked aloud says so (hub/answerwindow.py, 2026-12-11):
 

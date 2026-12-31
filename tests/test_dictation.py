@@ -90,6 +90,16 @@ class TalkCheck(unittest.TestCase):
                 self.assertIsNone(wake.talk_score(word))
                 embed.assert_not_called()
 
+    def test_a_line_the_check_could_not_tell_is_said_to_be_so(self):
+        with mock.patch.object(wake, "meta", return_value={"talk_min": 0.62}):
+            self.assertTrue(ears.untold({}, None))
+            self.assertFalse(ears.untold({}, 0.8))
+            self.assertFalse(ears.untold({"ears_speaker_check": "off"}, None))
+        with mock.patch.object(wake, "meta", return_value={}):
+            self.assertFalse(ears.untold({}, None))
+        self.assertEqual(ears.chat_body("Yes.", voice=ears.UNCHECKED)["voice"], "unchecked")
+        self.assertNotIn("voice", ears.chat_body("Yes."))
+
     def test_no_print_or_check_off_lets_it_through(self):
         self.assertEqual(self.check({}, 0.1), (True, None))
         self.assertEqual(self.check({"talk_min": 0.62}, None), (True, None))

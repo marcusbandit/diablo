@@ -17,6 +17,13 @@ def require_token(x_diablo_token: Optional[str] = Header(default=None)) -> dict:
     return caller
 
 
+def require_steering(caller: dict = Depends(require_token)) -> dict:
+    """Whoever may say what answers him (devices.steers)."""
+    if not devices.steers(caller):
+        raise HTTPException(status_code=403, detail="You can only do that on an approved device.")
+    return caller
+
+
 def require_api_token(
     x_diablo_token: Optional[str] = Header(default=None),
     authorization: Optional[str] = Header(default=None),

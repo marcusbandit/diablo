@@ -85,7 +85,11 @@ the score of every 80 ms lands in logcat under DiabloWake.
    costs a window that times out. A question Diablo asked with ask_user always does: the hub
    sends it back as `say`, he reads it with its numbered options, and the mic reopens even
    while other work is still running. "One", "option two" or an option's label then answers
-   the open question in the hub (`questions.match_reply`). A reply that carries a question card
+   the open question in the hub (`questions.match_reply`). A line with no name before it that is too
+   short for the voice check goes out with `"voice": "unchecked"`. The hub takes its no, and its yes to
+   anything but a question that runs a command as root, approves something, spends money, merges or deletes: there Diablo
+   asks for a whole sentence or a tap (`answering.unknown_voice`). A bare yes, no or number also answers only
+   the newest thing he was asked, and an older question takes the words of its option. A reply that carries a question card
    with no `say` (the hub's own read-out of a waiting T3 request, and each next pick) is read
    the same way: in full, never summed up or cut, and the mic reopens after it whatever
    its words. Saying the name, dictation or the voice loop spends a question, and one said to

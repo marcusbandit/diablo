@@ -10,7 +10,7 @@ DELETE /v1/dialogues/{dialogue}/words forget require_token
 DELETE /v1/group/lines clear his require_token
 DELETE /v1/group/members/{member} remove his require_token
 DELETE /v1/hooks/{number} delete_hook his require_token
-DELETE /v1/keys/{service} remove_key require_token
+DELETE /v1/keys/{service} remove_key require_steering require_token
 DELETE /v1/meetings/coming/{meeting} call_off require_token
 DELETE /v1/orders/{number} delete_order require_token
 DELETE /v1/phone/recipes/{name} phone_recipe_remove require_token
@@ -200,8 +200,8 @@ POST /v1/chatapps/{app_id} set_up require_token
 POST /v1/chatapps/{app_id}/check check require_token
 POST /v1/chatapps/{app_id}/code new_code require_token
 POST /v1/chats/{chat_id}/settle settle_chat require_token
-POST /v1/claude/login claude_login require_token
-POST /v1/claude/login/code claude_login_code require_token
+POST /v1/claude/login claude_login require_steering
+POST /v1/claude/login/code claude_login_code require_steering
 POST /v1/coach/answer coach_answer require_token
 POST /v1/coach/peek coach_peek require_token
 POST /v1/coach/silence coach_silence require_token
@@ -334,9 +334,9 @@ POST /v1/voice/timing voice_timing_in require_token
 POST /v1/workspaces create_workspace require_token
 POST /v1/workspaces/{ws_id}/chats add_chat require_token
 POST /v1/workspaces/{ws_id}/todos add_todo require_token
-PUT /v1/brain write_brain require_token
-PUT /v1/brain/fallbacks/{case} write_fallback require_token
-PUT /v1/brain/parts/{part} write_part require_token
+PUT /v1/brain write_brain require_steering require_token
+PUT /v1/brain/fallbacks/{case} write_fallback require_steering require_token
+PUT /v1/brain/parts/{part} write_part require_steering require_token
 PUT /v1/browser/use use require_token
 PUT /v1/calls change require_token
 PUT /v1/calls/account account require_token
@@ -344,7 +344,7 @@ PUT /v1/character write_character require_token
 PUT /v1/coach/settings coach_settings_put require_token
 PUT /v1/connections/{connection_id}/tools gate require_token
 PUT /v1/hooks/{number}/key sign_hook his require_token
-PUT /v1/keys/{service} write_key require_token
+PUT /v1/keys/{service} write_key require_steering require_token
 PUT /v1/meetings change require_token
 PUT /v1/permissions/{tool} write_permission require_token
 PUT /v1/pictures change require_token

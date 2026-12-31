@@ -8,14 +8,15 @@ before the brain has the turn.
 import asyncio
 from dataclasses import dataclass
 
-from . import db, deliver, events, lockguard, parts, personas, questions
+from . import answering, db, deliver, events, lockguard, parts, personas, questions
 from .origin import LINE_ORIGIN, with_origin
 
 
-async def may_answer(question, origin):
+async def may_answer(question, origin, voice="", text="", choices=None):
     """Whether an answer from this origin counts: a locked desktop only answers harmless questions, and the hub's own
-    token none that take a device he paired."""
-    if questions.barred(question):
+    token none that take a device he paired. voice, text and choices are of a line he said: a yes that costs something
+    takes a voice the ears could tell (answering.unknown_voice)."""
+    if questions.barred(question) or question and answering.unknown_voice(question, voice, text, choices):
         return False
     if question.get("harmless"):
         return True
@@ -55,18 +56,27 @@ class Line:
     fresh: bool = True
     alone: bool = True
     plain: bool = True
+    # What the brain is told of this line when nothing answers it at once.
+    note: str = ""
 
     @property
     def own(self):
         """Whether it is Diablo's: said to him, or to nobody in particular."""
         return (self.window or self.picked) in (None, personas.DIABLO)
 
-    async def may_answer(self, question):
-        return await may_answer(question, self.origin)
+    async def may_answer(self, question, choices=None):
+        voice = getattr(self.body, "voice", None) or ""
+        if self.untold(question, choices):
+            self.note = answering.voice_note(question)
+        return await may_answer(question, self.origin, voice, self.text, choices)
+
+    def untold(self, question, choices=None):
+        """Whether it would say yes to this in a voice the ears could not tell."""
+        return answering.unknown_voice(question, getattr(self.body, "voice", None) or "", self.text, choices)
 
     async def settle(self, question, choice, words=""):
         """Answers a card that carries out something (hub/deliver.py) with this line, or None when it cannot."""
-        if choice is None or not await self.may_answer(question):
+        if choice is None or not await self.may_answer(question, [choice]):
             return None
         try:
             return await deliver.answer_action(question, [choice], words, self.source, self.body.client_id, origin=LINE_ORIGIN.get())

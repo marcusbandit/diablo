@@ -176,6 +176,192 @@ class Judge(unittest.TestCase):
         self.assertIsNone(answering.still_open_note(found, verdict))
 
 
+class TestAskedSince(unittest.TestCase):
+    """A short answer goes to what he was asked last, and only words that name the option reach an older question."""
+
+    ASKED = "Merge pull request 12 in example?"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        db.init(str(Path(self.tmp.name) / "diablo.db"))
+        self.question = questions.ask("main", {"question": self.ASKED, "options": ["Yes, merge it", "No, leave it open"], "allow_text": True})
+
+    def reply(self, text):
+        db.add_message("voice", "assistant", text, {"section": "diablo", "persona": personas.DIABLO})
+
+    def match(self, text, **more):
+        return asyncio.run(answering.match("main", text, judged=False, **more))
+
+    def test_a_bare_yes_right_after_the_question_answers_it(self):
+        for text in ("Yes.", "Yes please", "No"):
+            self.assertTrue(self.match(text)[1].answers, text)
+
+    def test_a_bare_answer_after_another_question_leaves_it_open(self):
+        self.reply("Dry until six. Shall I put the lights on?")
+        for text in ("Yes", "Yes please", "Sure", "Go ahead", "Okay", "No"):
+            found, verdict = self.match(text)
+            self.assertFalse(found is not None and verdict.answers, text)
+
+    def test_the_words_of_an_option_still_answer_it(self):
+        self.reply("Dry until six. Shall I put the lights on?")
+        self.assertEqual(self.match("Yes, merge it")[1].choices, [0])
+
+    def test_a_question_about_another_thing_of_the_kind_is_another_question(self):
+        for asked in ("Shall I also merge pull request 13 in example?", "Merge pull request 13 in example?", "Merge pull request 12 in desk?",
+                      "Shall I put the lights on? And did you want me to merge pull request 12 in example?"):
+            self.assertFalse(self.match("Yes", about=asked)[1].answers, asked)
+        self.reply("Shall I also merge pull request 13 in example?")
+        self.assertFalse(self.match("Yes")[1].answers)
+
+    def test_the_reply_that_showed_the_card_may_ask_it_in_other_words(self):
+        said = "It is green. Shall I put it in?"
+        db.add_message("voice", "assistant", said, {"section": "diablo", "persona": personas.DIABLO, "objects": [questions.public(self.question)]})
+        self.assertEqual(self.match("Yes", about="Shall I put it in?")[1].choices, [0])
+
+    def test_asking_it_again_is_no_other_question(self):
+        self.reply("Still open. Shall I merge pull request 12 in example now?")
+        self.assertEqual(self.match("Yes")[1].choices, [0])
+
+    def test_a_number_alone_names_nothing(self):
+        questions.choose(self.question, [1], "", "voice")
+        light = questions.ask("main", {"question": "Which lamp in the living room shall I dim?", "options": ["Desk", "Window"], "allow_text": True})
+        self.reply("Two rooms are warm. Which one shall I cool, 1 or 2?")
+        for text in ("2", "two", "option 2"):
+            self.assertFalse(self.match(text)[1].answers, text)
+        found, verdict = self.match("Window")
+        self.assertEqual((found["id"], verdict.choices), (light["id"], [1]))
+
+    def test_words_both_questions_share_name_neither(self):
+        self.reply("Pull request 13 is green too. Shall I merge it?")
+        for text in ("Merge it", "Yes, merge it"):
+            self.assertFalse(self.match(text)[1].answers, text)
+            self.assertFalse(self.match(text, about="Shall I merge it now that 13 is green?")[1].answers, text)
+        self.assertEqual(self.match("No, leave it open")[1].choices, [1])
+
+    def test_a_bare_yes_after_another_line_of_his_leaves_a_costly_one_open(self):
+        db.add_message("voice", "user", "Is it dry out?", {"section": "diablo"})
+        self.reply("Dry until six.")
+        for text in ("Okay.", "Okay, thanks.", "Sure", "Yes"):
+            self.assertFalse(self.match(text)[1].answers, text)
+        self.assertEqual(self.match("Yes, merge it")[1].choices, [0])
+        self.reply("So now: merge pull request 12 in example?")
+        self.assertEqual(self.match("Yes")[1].choices, [0])
+
+    def test_a_reply_that_shows_the_card_and_asks_something_else(self):
+        said = "It is green. Shall I put the lights on too?"
+        db.add_message("voice", "assistant", said, {"section": "diablo", "persona": personas.DIABLO, "objects": [questions.public(self.question)]})
+        self.assertFalse(self.match("Yes")[1].answers)
+        self.assertFalse(self.match("Yes", about="Shall I put the lights on too?")[1].answers)
+
+    def test_a_small_word_in_common_makes_it_no_question_about_the_card(self):
+        for asked in ("Shall I put the lights on in the kitchen?", "Shall I leave the lights on?", "Shall I open the window?"):
+            question = questions.ask("main", {"question": self.ASKED, "options": ["Yes, merge it", "No, leave it open"]})
+            db.add_message("voice", "assistant", f"It is green. {asked}", {"section": "diablo", "persona": personas.DIABLO, "objects": [questions.public(question)]})
+            self.assertFalse(self.match("Yes")[1].answers, asked)
+            self.assertFalse(self.match("Yes", about=asked)[1].answers, asked)
+
+    def test_his_own_line_stored_first_is_no_other_line(self):
+        said = db.add_message("voice", "user", "Yes", {"section": "diablo"})
+        self.assertEqual(self.match("Yes", skip=said)[1].choices, [0])
+
+    def test_naming_it_after_small_talk_when_its_own_reply_asked_in_other_words(self):
+        db.add_message("voice", "assistant", "Twelve is green. Shall I merge it?", {"section": "diablo", "persona": personas.DIABLO, "objects": [questions.public(self.question)]})
+        db.add_message("voice", "user", "is it dry", {"section": "diablo"})
+        self.reply("Dry until six.")
+        self.assertEqual(self.match("Yes, merge it")[1].choices, [0])
+
+    def test_a_line_he_speaks_may_be_for_any_room(self):
+        db.add_message("voice", "assistant", "Shall I dim the lamp?", {"section": "garden", "persona": personas.DIABLO})
+        self.assertTrue(self.match("Yes")[1].answers)
+        self.assertFalse(self.match("Yes", spoken=True)[1].answers)
+
+    def test_a_chat_of_the_web_app_reads_its_own_lines(self):
+        asked = questions.ask("web-abc", {"question": self.ASKED, "options": ["Yes, merge it", "No, leave it open"]})
+        found, verdict = asyncio.run(answering.match("web-abc", "Yes", judged=False))
+        self.assertEqual((found["id"], verdict.answers), (asked["id"], True))
+        db.add_message("api", "assistant", "Shall I put the lights on?", {"chat": "abc"})
+        self.assertFalse(asyncio.run(answering.match("web-abc", "Yes", judged=False))[1].answers)
+
+    def test_a_room_that_keeps_its_own_lines_hands_them_over(self):
+        self.assertFalse(self.match("Yes", later=["Shall I put the lights on?"])[1].answers)
+        self.assertTrue(self.match("Yes", later=["Dry until six.", self.ASKED])[1].answers)
+
+    def test_a_reply_that_asks_nothing_changes_nothing(self):
+        self.reply("Dry until six.")
+        self.assertEqual(self.match("Yes")[1].choices, [0])
+
+    def test_an_answer_to_this_question_or_its_card_still_counts(self):
+        self.reply("Dry until six. Shall I put the lights on?")
+        self.assertEqual(self.match("Yes", about=self.ASKED)[1].choices, [0])
+        self.assertEqual(self.match("Yes", cards=[self.question["id"]])[1].choices, [0])
+        self.assertFalse(self.match("Yes", about="Shall I put the lights on?")[1].answers)
+
+
+class TestUntoldVoice(unittest.TestCase):
+    """A line too short to tell the voice by says no yes that costs something."""
+
+    def ask(self, asked, yes="Yes, do it", no="No, leave it"):
+        return {"id": "q", "question": asked, "options": [{"label": yes}, {"label": no}]}
+
+    def test_a_yes_that_costs_something_does_not_count(self):
+        for asked in ("Merge pull request 12?", "Delete the old backup?", "Run it with sudo?", "Skal jeg slette den?", "Buy two tickets?", "Ship it to production?", "Push it to main?",
+                      "Skal jeg fjerne den?", "Trash the photos?", "Format the disk?", "Drop the table?", "Transfer the money?", "Book the flight?"):
+            self.assertTrue(answering.unknown_voice(self.ask(asked), "unchecked", "Yes."), asked)
+            self.assertFalse(answering.unknown_voice(self.ask(asked), "unchecked", "No."), asked)
+            self.assertFalse(answering.unknown_voice(self.ask(asked), "", "Yes."), asked)
+
+    def test_a_harmless_question_is_answered_as_before(self):
+        self.assertFalse(answering.unknown_voice(self.ask("Shall I put the lights on?"), "unchecked", "Yes."))
+
+    def test_what_he_says_yes_to_is_read_from_the_start_of_the_option(self):
+        asked = self.ask("Delete the old backup?", "Yes, delete it without a copy", "Keep it")
+        self.assertTrue(answering.unknown_voice(asked, "unchecked", "yes"))
+        for text in ("no", "keep it", "2", "never mind"):
+            self.assertFalse(answering.unknown_voice(asked, "unchecked", text), text)
+
+    def test_an_approval_and_a_plain_question_need_his_voice(self):
+        self.assertTrue(answering.unknown_voice(dict(self.ask("Go on?"), approval={"title": "Go on"}), "unchecked", "Yes."))
+        plain = {"id": "q", "question": "Shall I restart nginx?", "plain": True, "options": []}
+        self.assertTrue(answering.unknown_voice(plain, "unchecked", "Yes, go ahead."))
+        self.assertFalse(answering.unknown_voice(plain, "unchecked", "No."))
+
+    def test_a_pick_already_read_is_judged_by_its_option(self):
+        asked = self.ask("Merge pull request 12?")
+        self.assertTrue(answering.unknown_voice(asked, "unchecked", "the first", [0]))
+        self.assertFalse(answering.unknown_voice(asked, "unchecked", "the second", [1]))
+
+    def test_calling_something_off_is_a_yes_too(self):
+        for asked, yes in ((self.ask("Shall I cancel the meeting?", "Cancel the meeting", "Keep it"), 0), (self.ask("Stop the release?", "Stop it", "Leave it running"), 0),
+                           (self.ask("Shall I call off the subscription?", "Cancel the subscription", "Let it renew"), 0)):
+            self.assertTrue(answering.unknown_voice(asked, "unchecked", "one", [yes]), asked["question"])
+            self.assertFalse(answering.unknown_voice(asked, "unchecked", "two", [1]), asked["question"])
+        self.assertFalse(answering.unknown_voice(self.ask("Buy the blue lamp?", "Buy it", "Cancel"), "unchecked", "cancel", [1]))
+
+    def test_letting_in_and_leaving_are_a_yes(self):
+        for asked, said in ((self.ask("Open the front door?", "Let him in", "Keep it shut"), 0), (self.ask("Open the gate?", "Let them in", "Ignore it"), 0),
+                            (self.ask("Leave and delete the group chat?", "Leave it", "Stay"), 0)):
+            self.assertTrue(answering.unknown_voice(asked, "unchecked", "one", [said]), asked["question"])
+
+    def test_a_card_that_asks_for_a_thread_is_judged_by_its_words(self):
+        asked = self.ask("The lamp thread asks: merge pull request 12?", "Yes, merge it", "Not yet")
+        for kind in ("t3_held", "t3_pick"):
+            self.assertTrue(answering.unknown_voice(dict(asked, action={"kind": "proactive", "checkin": kind}), "unchecked", "one", [0]))
+        self.assertFalse(answering.unknown_voice(dict(asked, action={"kind": "proactive", "goal": "x"}), "unchecked", "one", [0]))
+
+    def test_a_no_with_more_behind_it_is_no_plain_no(self):
+        asked = self.ask("Delete the old backup?", "Yes, delete it", "Keep it")
+        for text in ("No, delete everything", "No, all of them", "no send it now"):
+            self.assertTrue(answering.unknown_voice(asked, "unchecked", text), text)
+
+    def test_what_costs_him_and_what_does_not(self):
+        for words in ("Kill the process?", "Make the repo public?", "Text Alex?", "Forward it?", "Renew the domain?", "Commit it to main?", "Open the front door?", "Let him in?"):
+            self.assertTrue(answering.costly({"question": words}), words)
+        for words in ("Shall I dim the bookshelf lamp?", "Show the signal in the plot?", "Open the live view?"):
+            self.assertFalse(answering.costly({"question": words}), words)
+        self.assertFalse(answering.costly({"question": "Did you pay the rent?", "action": {"kind": "reminder"}}))
+
+
 class TestTwoWhoAsk(unittest.TestCase):
     """Both have a question open: his line goes to the one it was for."""
 

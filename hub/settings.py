@@ -219,6 +219,32 @@ def held(key):
     return str(key or "") == "gate.tools" or str(key or "") in parts.guarded()
 
 
+STEERS = ("brain.", "llm_", "provider.", "route.", "gate_")
+
+
+def steers(key):
+    """Whether a setting says what answers him or what that may touch (devices.steers)."""
+    name = str(key or "").strip()
+    return name.lower().startswith(STEERS) or name in models_kept()
+
+
+def models_kept():
+    """The settings that name the model a part of the hub works with (hub/brainlist.py)."""
+    from . import brainlist
+
+    return {key for part in brainlist.PARTS for key in (part.key, part.effort_key) if key}
+
+
+def keyed(key):
+    """Whether a setting is a key, or the address one is sent to."""
+    return secret(key) or str(key or "").strip().endswith("base_url")
+
+
+def minds(key):
+    """Whether a setting says who may speak at the desk, or whether his line is read as an answer."""
+    return str(key or "").strip().lower() in ("lock.enabled", "lock.host", "questions.judge")
+
+
 def set_setting(key, value):
     db.set_setting(key, models.setting(key, value))
 

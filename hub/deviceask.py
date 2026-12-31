@@ -37,6 +37,11 @@ def conv(device_id):
     return f"device-{device_id}"
 
 
+def about(question):
+    """Whether this is the card that asks whether a new device is his."""
+    return str((question or {}).get("conv") or "").startswith(conv(""))
+
+
 def waiting(device_id):
     return next((row for row in db.list_devices() if row["id"] == device_id and row["waits"]), None)
 

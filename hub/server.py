@@ -40,7 +40,7 @@ from . import settings as app_settings
 from . import context as history_context
 from .config import get_config
 from .origin import LINE_ORIGIN, with_origin
-from .web import desk_caller, for_desk, gate, messages_for_desk, require_api_token, require_token
+from .web import desk_caller, for_desk, gate, messages_for_desk, require_api_token, require_steering, require_token
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +99,9 @@ class ChatIn(BaseModel):
     # What the client saw when he spoke: the ears send the focused window and recent
     # dictations as lines, and a screenshot when the words point at the screen.
     context: Optional[list[str]] = None
+    # From the ears: "unchecked" for a line with no wake word that was too short to tell his voice by. It says no yes that
+    # costs something (hub/answering.py, unknown_voice).
+    voice: str = ""
     images: Optional[list[dict]] = None
     # An edit sends the new text with the id of the message it replaces; an answer again sends
     # the id of the reply to replace and asks the same question once more (docs/api.md, Chat).
@@ -927,12 +930,13 @@ class SettleLineIn(BaseModel):
     keep: bool
     text: Optional[str] = None
     speech_end_ms_ago: Optional[float] = None
+    voice: str = ""
 
 
 @app.post("/v1/chat/settle")
 async def settle_line(body: SettleLineIn, caller: dict = Depends(require_token)):
     """What came of a line sent with "tentative": {"state": "kept" | "dropped" | "gone"} (hub/headstart.py)."""
-    return {"state": await headstart.settle(who_sent(caller), body.client_id, body.keep, body.text)}
+    return {"state": await headstart.settle(who_sent(caller), body.client_id, body.keep, body.text, body.voice)}
 
 
 def who_sent(caller):
@@ -1054,6 +1058,7 @@ async def chat_lines(body, caller, gone=None):
                 if await start.outcome(gone) != "kept":
                     lines.put_nowait({"dropped": True})
                     return
+                body.voice = start.voice or body.voice
                 begun.CURRENT.set(start)
             lines.put_nowait({"done": await run_chat(body, caller, on_say=on_say, on_brain=on_brain, on_work=on_work,
                                                      on_persona=on_persona, on_intro=on_intro, on_cover=on_cover)})
@@ -1246,19 +1251,21 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
     to = window or (personas.valid(body.persona) if source == "voice" else None) or picked
     came = await line_origin(body, caller, source, attached)
     LINE_ORIGIN.set(came if question is None else None)
+    left_open = None
     begun_on = start is not None and start.fits(conv, text) and start.running
     if begun_on:
         pass
     elif picking is None and question is None and edited is None and replied is None:
         alone = not attached and not body.continues and not body.caught and beside is None
         host = voice_host(caller, body.host)
-        found = await hisline.answer(hisline.Line(
+        his = hisline.Line(
             text=text, source=source, section=section, conv=conv, body=body, origin=devices.origin_for(caller, source, host), host=host,
             asked=aloud, quiet=quiet, aloud=said_aloud(body, source), picked=picked, to=to, window=window,
-            written=written, alone=alone, plain=alone and written is None and conv == brains.MAIN))
+            written=written, alone=alone, plain=alone and written is None and conv == brains.MAIN)
+        found = await hisline.answer(his)
         if found is not None:
             return found
-    left_open = None
+        left_open = his.note or None
     if picking is not None:
         try:
             answering = questions.choose(picking[0], picking[1], picking[2], source,
@@ -1270,11 +1277,14 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
                                                    spoken=spoken_turn(source, body.persona), to=body.persona or (aloud.persona if aloud is not None else None) or picked,
                                                    about=(replied.get("text") if replied is not None else aloud.question if aloud is not None else "") or "",
                                                    unheard=await asyncio.to_thread(followup.unheard, body.unsaid, section["id"]) if body.unsaid else (),
-                                                   window=window or picked, called=to, before=written)
-        if found is not None and verdict.answers and await hisline.may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host))):
+                                                   window=window or picked, called=to, before=written, room=section["id"],
+                                                   cards=[each.get("id") for each in ((replied or {}).get("meta") or {}).get("objects") or [] if questions.asks(each)])
+        if found is not None and verdict.answers and await hisline.may_answer(found, devices.origin_for(caller, source, voice_host(caller, body.host)),
+                                                                              body.voice, text, verdict.choices if verdict.kind == "pick" else None):
             answering = await asyncio.to_thread(answering_mod.record, found, verdict, text, source)
         if found is not None and answering is None:
-            left_open = answering_mod.elsewhere_note(found) or answering_mod.still_open_note(found, verdict)
+            unknown = answering_mod.unknown_voice(found, body.voice, text, verdict.choices if verdict.kind == "pick" else None)
+            left_open = answering_mod.elsewhere_note(found) or (answering_mod.voice_note(found) if unknown else answering_mod.still_open_note(found, verdict))
     if question is not None:
         persona = personas.of_message(question)
     else:
@@ -1295,6 +1305,8 @@ async def chat_turn(body, caller, picking, on_say, on_brain, on_work, on_persona
             meta_in["answers_aloud"] = aloud.question
         if edited is not None:
             meta_in["edits"] = edited["id"]
+        if body.voice == answering_mod.UNCHECKED:
+            meta_in["voice"] = body.voice
         if attached:
             meta_in["attachments"] = [files.public(record) for record in attached]
         if replied is not None:
@@ -1585,6 +1597,8 @@ def ask_question(body: QuestionIn, caller: dict = Depends(require_token)):
     turn = str(arguments.pop("turn", None) or "")[:40] or None
     persona = str(arguments.pop("persona", None) or "")
     guard = str(arguments.pop("guard", None) or conv)
+    if deviceask.about({"conv": conv}):
+        raise HTTPException(status_code=403, detail="only the hub asks about a device")
     try:
         ttl_s = arguments.pop("ttl_s", None)
         ttl_s = min(max(float(ttl_s), 60.0), questions.TTL_S) if ttl_s else None
@@ -1662,7 +1676,13 @@ def list_questions(state: str = "pending", caller: dict = Depends(require_token)
 
 @app.post("/v1/questions/cancel")
 def cancel_question(body: CancelIn, caller: dict = Depends(require_token)):
-    done = questions.cancel(body.conv if caller.get("master") else None, body.id, persona=body.persona if caller.get("master") else None)
+    conv = body.conv if caller.get("master") else None
+    asked = questions.get(body.id) if body.id else next(iter(questions.pending(conv)), None)
+    # The hub's token stands for his brain here, which may withdraw what it asked itself.
+    its_own = asked and conv == asked["conv"] and not deviceask.about(asked)
+    if asked and questions.barred(asked) and not its_own:
+        raise HTTPException(status_code=403, detail="You can only do that on an approved device.")
+    done = questions.cancel(conv, body.id, persona=body.persona if caller.get("master") else None)
     return {"question": questions.public(done) if done else None}
 
 
@@ -2514,7 +2534,7 @@ def write_setting(key: str, body: SettingIn, caller: dict = Depends(require_toke
         raise HTTPException(status_code=403, detail="only a device he approved changes this setting")
     if not master and app_settings.machine_only(key):
         raise HTTPException(status_code=403, detail="only the machine token changes this address")
-    if app_settings.held(key) and not devices.his(caller):
+    if app_settings.held(key) and not devices.his(caller) or not devices.may_set(caller, key):
         raise HTTPException(status_code=403, detail="You can only do that on an approved device.")
     before = components.showing()
     dropped = []
@@ -2661,7 +2681,7 @@ def claude_auth(_: dict = Depends(require_token)):
 
 
 @app.post("/v1/claude/login")
-async def claude_login(_: dict = Depends(require_token)):
+async def claude_login(_: dict = Depends(require_steering)):
     """Starts `claude setup-token` and answers the sign-in link to open."""
     binary = brains.executable("claude")
     if not binary:
@@ -2676,7 +2696,7 @@ async def claude_login(_: dict = Depends(require_token)):
 
 
 @app.post("/v1/claude/login/code")
-async def claude_login_code(body: ClaudeCodeIn, _: dict = Depends(require_token)):
+async def claude_login_code(body: ClaudeCodeIn, _: dict = Depends(require_steering)):
     """Takes the code the sign-in page showed, keeps the one-year token, and restarts the brains on it."""
     binary = brains.executable("claude")
     if not binary:

@@ -1005,8 +1005,11 @@ def transcribe(audio, cfg, tl=None, fallback=False, japanese=False, expect=(), m
         Path(path).unlink(missing_ok=True)
 
 
+UNCHECKED = "unchecked"
+
+
 def chat_body(text, context=None, shot=None, desktop=None, client_id=None, answering=None, practised="", heard=(), continues=None,
-              caught_line=""):
+              caught_line="", voice=""):
     """What the hub is sent of a line, whether he is done with it or not (voice/headstart.py)."""
     import base64
 
@@ -1018,6 +1021,8 @@ def chat_body(text, context=None, shot=None, desktop=None, client_id=None, answe
         body["persona"] = called
     if answering:
         body["answering"] = answering_body(answering)
+    if voice:
+        body["voice"] = voice
     if continues:
         body["continues"] = continues
     if caught_line:
@@ -1041,7 +1046,7 @@ def chat_body(text, context=None, shot=None, desktop=None, client_id=None, answe
 
 def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=None, on_work=None, on_persona=None,
         on_expect=None, on_intro=None, client_id=None, answering=None, practised="", heard=(), on_cover=None, continues=None, caught_line="", head=None,
-        ended_ms_ago=None):
+        ended_ms_ago=None, voice=""):
     """The hub's answer to the words, as it sent it: reply, say, backend and maybe act.
 
     With on_say the answer streams: his first line comes to on_say the moment the hub has it,
@@ -1056,7 +1061,8 @@ def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=
     the line answers (voice/practice.py), and heard every way that line was written down. continues is the
     client id of the line this one goes straight on from (voice/goeson.py), and caught_line what was caught of a line a crash
     cut off, never answered, which the hub hands the brain beside this one. head is the head start the line has
-    (voice/headstart.py), whose answer is the one when the hub keeps it, and ended_ms_ago how long he has been quiet.
+    (voice/headstart.py), whose answer is the one when the hub keeps it, and ended_ms_ago how long he has been quiet. voice is
+    UNCHECKED for a line too short to tell his voice by that no wake word opened.
     With one, a connection lost on the way costs no answer: send_again() gets the one the hub is making."""
     named = personas.named(text)
     if SPEAKER["speaker"] is not None:
@@ -1080,7 +1086,7 @@ def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=
 
     def send():
         body = chat_body(text, context, shot, desktop, client_id=client_id, answering=answering, practised=practised, heard=heard,
-                         continues=continues, caught_line=caught_line)
+                         continues=continues, caught_line=caught_line, voice=voice)
         if on_say is not None:
             body["stream"] = True
         if on_cover is not None:
@@ -1111,7 +1117,7 @@ def ask(cfg, text, context=None, shot=None, desktop=None, on_say=None, on_brain=
     if head is None:
         return send()
     client_id = head.client_id
-    kept = head.keep(text, ended_ms_ago)
+    kept = head.keep(text, ended_ms_ago, voice)
     if kept:
         caught.handled(client_id)
         try:
@@ -2381,6 +2387,7 @@ def answer_words(cfg, text, context, shot, desktop, tl=None, on_say=None, on_bra
                     **({"answering": answering} if answering else {}),
                     **({"continues": continues} if continues else {}),
                     **({"caught_line": beside} if beside else {}),
+                    **({"voice": UNCHECKED} if tl.info.get("unchecked") else {}),
                     **(headed(head, tl) if head is not None else {}),
                     **({"practised": practised, "heard": readings} if practised else {}),
                     on_say=heard_first if on_say is not None else None,
@@ -2660,6 +2667,11 @@ def speaker_ok(audio, cfg, slack=0.0, word=None):
 def name_ok(audio, cfg, word=None):
     """(passed, score) for the name that woke the ears: the bare bar, whatever the speakers play."""
     return speaker_ok(audio, cfg, word=word)
+
+
+def untold(cfg, voice):
+    """Whether his voice is checked here and this line was too short for it, or the check was held up."""
+    return voice is None and str(cfg.get("ears_speaker_check", "1")).lower() not in ("0", "false", "no", "off") and wake.meta().get("talk_min") is not None
 
 
 def talk_ok(audio, cfg, slack=0.0):
@@ -3215,7 +3227,7 @@ def turn(mic, settings, speaker, vad, detector=None, tap=None, woke_at=None, lea
     known = getattr(heard, "voice", None)
     ok, voice = known if known is not None and known[0] else talk_ok(audio, cfg, slack=slack)
     tl.mark("voice_ok")
-    tl.note(voice_check_ms=round((time.monotonic() - checked) * 1000))
+    tl.note(voice_check_ms=round((time.monotonic() - checked) * 1000), unchecked=woke_at is None and untold(cfg, voice) or None)
     if not ok or went is not None and voice is None:
         if bridge is not None and tl.live is not None:
             bridge.drop(tl.live.id)
@@ -3747,7 +3759,7 @@ def _loop_line(mic, settings, speaker, vad, detector, tap, dictation, cfg, heard
     checked = time.monotonic()
     ok, voice = talk_ok(audio, cfg, BARGE_SLACK if over else 0.0)
     tl.mark("voice_ok")
-    tl.note(voice_check_ms=round((time.monotonic() - checked) * 1000))
+    tl.note(voice_check_ms=round((time.monotonic() - checked) * 1000), unchecked=untold(cfg, voice) or None)
     if not ok:
         log.info("loop: line refused, voice %.3f against his talk", voice)
         tl.note(outcome=f"refused, voice {voice:.2f}")
@@ -4170,6 +4182,7 @@ def live_heard(cfg, heard, tl, desk, ours):
     noise = False
     try:
         ok, voice = talk_ok(heard[0], cfg) if ours else (False, None)
+        tl.note(unchecked=ours and untold(cfg, voice) or None)
         text = transcribe(heard[0], cfg, tl) if ok else ""
         noise = not ok or stt.is_noise(text)
         tl.note(text=text, recording=recordings.keep(heard[0], text, "live", False) if text else None)
@@ -5201,6 +5214,7 @@ class PracticeDesk:
             return practice.Answer(why="off" if not self.may() else "other" if PENDING.has_speech() else "silence")
         ok, voice = talk_ok(audio, cfg)
         tl.mark("voice_ok")
+        tl.note(unchecked=untold(cfg, voice) or None)
         if not ok:
             log.info("practice answer refused, voice %.3f against his talk", voice)
             return practice.Answer(why="not him")

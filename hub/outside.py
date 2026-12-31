@@ -192,11 +192,20 @@ def turn(guard):
 
 def kept_beside(meta):
     """What is kept beside a message, or nothing when it cannot be read."""
+    if isinstance(meta, dict):
+        return meta
     try:
         found = json.loads(meta or "{}")
     except (ValueError, TypeError):
         return {}
     return found if isinstance(found, dict) else {}
+
+
+def refuses(text):
+    """Whether a line of his says no. That counts also when it was too short to tell his voice by."""
+    from . import plainyes, questions
+
+    return plainyes.read(text).said == "no" or bool(questions.NEGATIONS.intersection(questions._words(text)[:3]))
 
 
 def his_lines(guard, now=None):
@@ -210,6 +219,8 @@ def his_lines(guard, now=None):
     order = " ".join(str(told.get("order") or "").split())
     if told and told.get("message") is None:
         return [json.dumps(order[:LINE_CHARS * 3], ensure_ascii=False)] if order else []
+    if order and not refuses(order) and kept_beside((db.get_message(told["message"]) or {}).get("meta")).get("voice") == "unchecked":
+        order = ""
     talk = str(guard or "main").partition("|")[0]
     chat = talk[4:] if talk.startswith("web-") else None
     with db.read() as conn:
@@ -221,7 +232,7 @@ def his_lines(guard, now=None):
                 conn.execute(f"SELECT id, data FROM questions WHERE id IN ({','.join('?' * len(answers))})", answers)} if answers else {}
     for at, (row, meta) in enumerate(rows):
         text = " ".join(str(row["text"] or "").split())
-        if row["role"] != "user" or row["source"] not in approval.HIS and not approval.in_chat_app(meta) or meta.get("forwarded") or meta.get("superseded_by") or not text:
+        if row["role"] != "user" or row["source"] not in approval.HIS and not approval.in_chat_app(meta) or meta.get("forwarded") or meta.get("superseded_by") or not text or meta.get("voice") == "unchecked" and not refuses(text):
             continue
         answered = meta.get("answers")
         asked = asks.get(answered, "")
