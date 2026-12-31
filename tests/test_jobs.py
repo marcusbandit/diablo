@@ -268,6 +268,14 @@ class TestOnlyHisOwnStepsTeachTheJob(Case):
             desktools.hands("act_on_desktop", desk({"do": "click_text", "text": "Next"}, window="chat"), toolcall.Call(conv="main"))
         self.assertEqual(["--job" in argv for argv in sent], [True, False])
 
+    def test_hands_on_the_desk_older_than_jobs_make_the_step_ask(self):
+        self.started_in()
+        with mock.patch.object(desktools, "ran", lambda argv: json.dumps({"error": "unrecognized arguments: --job"})):
+            said = json.loads(desktools.hands("act_on_desktop", desk({"do": "click_text", "text": "Next"}), toolcall.Call(conv="main")))
+        self.assertIn("confirmed true", said["needs_confirm"])
+        # Run again with confirmed true it is no ordinary step, so the gate weighs it as before jobs.
+        self.assertTrue(jobs.desk_step(jobs.current("main"), desk({"do": "click_text", "text": "Next", "confirmed": True})))
+
 
 class TestHisAnswerReleasesTheCall(Case):
     def gate_card(self):

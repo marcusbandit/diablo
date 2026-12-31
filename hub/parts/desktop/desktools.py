@@ -312,6 +312,9 @@ def window_tool(name, arguments):
 HANDS_COMMANDS = {"desktop_front": "front", "read_window": "ui", "find_on_screen": "find-text", "act_on_desktop": "act", "computer_audit": "audit"}
 
 
+OLD_HANDS = "unrecognized arguments: --job"
+
+
 def hands_argv(name, arguments, job=False):
     """The diablo-hands command line for one hands tool call. job: an act call that runs as an ordinary step of his job."""
     command = HANDS_COMMANDS[name]
@@ -349,7 +352,12 @@ def hands(name, arguments, ctx=None):
         return json.dumps({"error": str(error)})
     except (TypeError, ValueError) as error:
         return json.dumps({"error": str(error)})
-    return jobs.hide_codes(conv, ran(argv))
+    said = ran(argv)
+    if job and OLD_HANDS in said:
+        # The desk's hands are older than --job and cannot check the step for the job, so it asks as it did before jobs.
+        return json.dumps({"needs_confirm": f"the hands on the desk are older than the hub and cannot check this step for the job; ask "
+                                            f"{owner.called()}, then run the steps again with confirmed true"})
+    return jobs.hide_codes(conv, said)
 
 
 def ran(argv):
