@@ -96,7 +96,7 @@ def wanted(arguments, now=None):
 
 def card(arguments):
     asked = wanted(arguments)
-    when = f"{dt.datetime.fromtimestamp(asked.at, owner.zone()):%A %-d %B, %H:%M}" if arguments.get("at") else "Now"
+    when = "{0:%A} {0.day} {0:%B, %H:%M}".format(dt.datetime.fromtimestamp(asked.at, owner.zone())) if arguments.get("at") else "Now"
     parts = [("Writes in the chat", asked.notice), ("May tell when asked", asked.may_say or "Nothing about you"), *([("Notes on", asked.look_for)] if asked.look_for else [])]
     return {
         "header": "Online meeting",
