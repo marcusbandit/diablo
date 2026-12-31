@@ -32,7 +32,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: "Diablo next",
   slug: "diablo-next",
-  version: "0.88.0",
+  version: "0.89.0",
   scheme: "diablo-next",
   orientation: "default",
   userInterfaceStyle: "dark",
@@ -40,7 +40,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   icon: "./assets/images/icon.png",
   android: {
     package: APP_ID,
-    versionCode: 107,
+    versionCode: 108,
     allowBackup: false,
     predictiveBackGestureEnabled: true,
     softwareKeyboardLayoutMode: "resize",

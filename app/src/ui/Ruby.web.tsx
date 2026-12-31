@@ -1,13 +1,18 @@
 import type { GestureResponderEvent, TextStyle } from "react-native";
 
-import { rubySize } from "./rubySize";
+import type { Run } from "../furigana";
+import type { Colour } from "../paint";
+import { learnedInk } from "../tokens";
+import { RUBY_OPACITY, rubySize } from "./rubySize";
+import { Runs } from "./Runs";
 
-export function Ruby({ base, ruby, style }: { base: string; ruby: string; style: TextStyle; onPress?: (e: GestureResponderEvent) => void }) {
+export function Ruby({ base, ruby, colour, runs, style }: { base: string; ruby: string; colour?: Colour; runs?: Run[]; style: TextStyle; onPress?: (e: GestureResponderEvent) => void }) {
   const small = rubySize(style.fontSize ?? 16);
+  const ink = colour ? { color: learnedInk[colour] } : null;
   return (
-    <ruby>
-      {base}
-      <rt style={{ fontSize: small.size, lineHeight: 1, opacity: 0.72 }}>{ruby}</rt>
+    <ruby style={runs ? undefined : (ink ?? undefined)}>
+      {runs ? <Runs runs={runs} /> : base}
+      <rt style={{ fontSize: small.size, lineHeight: 1, opacity: RUBY_OPACITY, ...ink }}>{ruby}</rt>
     </ruby>
   );
 }

@@ -23,6 +23,8 @@ export type Ears = {
   replay: (text: string, persona: string | null) => Promise<Played>;
   /** Plays a practice recording from the hub: the model reading of a line or his own try, cut to one mora when given. */
   clip: (which: "model" | "take", key: string, mora?: number) => Promise<Played>;
+  /** Plays the recording at a path the hub gave, such as that of a word or an example. */
+  recording: (path: string) => Promise<Played>;
   hush: () => void;
   saying: { subscribe: (fn: () => void) => () => void; get: () => boolean };
   allowed: () => Promise<Allowed>;

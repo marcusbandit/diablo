@@ -57,6 +57,7 @@ export const ears: Ears = {
   say: (text, persona) => assist.aloud.say({ id: 0, text, persona, asked: Date.now() / 1000 }),
   replay: (text, persona) => assist.aloud.replay(text, persona),
   clip: (which, key, mora) => assist.aloud.clip(`/v1/coach/${which}/${encodeURIComponent(key)}${mora == null ? "" : `?mora=${mora}`}`),
+  recording: (path) => assist.aloud.clip(path),
   hush: () => assist.aloud.stop(),
   saying: { subscribe: watchSaying, get: () => assist.aloud.now() !== "idle" },
   allowed,

@@ -1,5 +1,7 @@
 // A hub that answers the calls the engine makes, in memory, on a free local port. Every value in
 // it is invented.
+import { readFileSync } from "node:fs";
+
 import type { Server } from "bun";
 
 import type { ApprovalRule, Attached, Block, ClaudeAuth, BusyTurn, FactSource, LoadSnapshot, MemoryFact, Message, Need, Question, Reminder, Section, Stage, Talk, Task, Trip } from "../src/engine/wire";
@@ -161,8 +163,24 @@ export class FakeCoach {
     this.lines.push({ id: this.lines.length + 1, ts: Date.now() / 1000, role, text, verdict });
   }
 
+  /** A practice as the real hub answered it (test/samples), shown in place of the questions here, and what a tapped word is taught with. */
+  sample: Record<string, any> | null = null;
+  taught: { examples: unknown[]; audio: string; slow: string } | null = null;
+  show(name: string | null) {
+    this.sample = name ? JSON.parse(readFileSync(`${import.meta.dir}/samples/coach-${name}.json`, "utf8")) : null;
+    this.taught = name ? JSON.parse(readFileSync(`${import.meta.dir}/samples/examples${name === "new-asked" ? "-while-asked" : ""}.json`, "utf8")) : null;
+  }
+
+  /** What a tapped word is taught with: that of the word he just answered, else the kept one. */
+  teach(surface: string) {
+    const card = this.sample?.session.was?.card;
+    const from = card?.word === surface ? card : this.taught;
+    return from ? { examples: from.examples, audio: from.audio, slow: from.slow } : {};
+  }
+
   /** The practice the way GET /v1/coach shows it. */
-  view() {
+  view(): Record<string, any> {
+    if (this.sample) return this.sample;
     const it = this.item;
     const hidden = it.kind === "say";
     const item = { id: `q${this.at}`, kind: it.kind, question: it.ask, line: hidden ? "" : it.line, reading: hidden ? "" : it.reading, meaning: hidden ? it.meaning : "", colour: it.colour, word: hidden || it.word === it.line ? "" : it.word, pitch: hidden ? null : it.pitch, tone: ("tone" in it && it.tone) || null };
@@ -254,6 +272,7 @@ const PARTICLES = new Set(["は", "が", "を", "に", "で", "の", "も", "と
 const LOOKED: Record<string, { reading: string; meaning: string | null; pitch: unknown }> = {
   天気: { reading: "てんき", meaning: "weather", pitch: [{ moras: [["て", 1], ["ん", 0], ["き", 0]], drop: false }] },
   買いました: { reading: "かいました", meaning: "bought", pitch: null },
+  水: { reading: "みず", meaning: "water", pitch: [{ moras: [["み", 0], ["ず", 1]], drop: false }] },
   本: { reading: "ほん", meaning: null, pitch: [{ moras: [["ほ", 1], ["ん", 0]], drop: false }] },
 };
 
@@ -1013,7 +1032,7 @@ export class FakeHub {
     if (path === "/v1/japanese/word" && req.method === "POST") {
       const { surface, reading, lemma } = (await req.json()) as { surface: string; reading: string; lemma: string };
       this.wordAsked.push(surface);
-      return this.json({ ...fakeWord(surface, reading, lemma), practice: this.coach.standing(surface) ?? this.coach.standing(lemma) });
+      return this.json({ ...fakeWord(surface, reading, lemma), practice: this.coach.standing(surface) ?? this.coach.standing(lemma), ...this.coach.teach(surface) });
     }
     if (path === "/v1/stt" && req.method === "POST") {
       this.sttHeard.push({ bytes: (await req.arrayBuffer()).byteLength, caller: req.headers.get("x-stt-for") ?? "" });
@@ -1038,6 +1057,10 @@ export class FakeHub {
     const clip = path.match(/^\/v1\/coach\/(model|take)\/([^/]+)$/);
     if (clip) {
       this.clipsAsked.push(`${clip[1]} ${decodeURIComponent(clip[2])}${url.searchParams.has("mora") ? ` ${url.searchParams.get("mora")}` : ""}`);
+      return new Response(new Uint8Array([82, 73, 70, 70, 36, 0, 0, 0, 87, 65, 86, 69]), { headers: { "Content-Type": "audio/wav" } });
+    }
+    if (path === "/v1/coach/say") {
+      this.clipsAsked.push(`say ${url.searchParams.get("text")}${url.searchParams.get("slow") ? " slow" : ""}`);
       return new Response(new Uint8Array([82, 73, 70, 70, 36, 0, 0, 0, 87, 65, 86, 69]), { headers: { "Content-Type": "audio/wav" } });
     }
     const coach = path.match(/^\/v1\/coach\/(start|stop|answer)$/);

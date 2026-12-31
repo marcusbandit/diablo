@@ -1203,6 +1203,12 @@ export class Engine {
     return this.hub.practiceClip(which, key, mora).catch(() => null);
   }
 
+  /** The recording at a path the hub gave as a wav, or null when it cannot be had. */
+  async recording(path: string): Promise<ArrayBuffer | null> {
+    if (!this.hub || !this.token) return null;
+    return this.hub.recording(path).catch(() => null);
+  }
+
   /** A line said in a persona's voice as a wav, or null when no voice answers. */
   async speech(text: string, persona: string | null): Promise<ArrayBuffer | null> {
     if (!this.hub || !this.token) return null;

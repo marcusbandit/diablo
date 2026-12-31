@@ -361,10 +361,14 @@ export class Hub {
   }
 
   /** A practice recording as a wav: the model reading of a line or his own try (GET /v1/coach/model|take/{key}), cut to one mora when given. */
-  async practiceClip(which: "model" | "take", key: string, mora?: number): Promise<ArrayBuffer> {
-    const query = mora == null ? "" : `?mora=${mora}`;
-    const response = await this.fetchFn(`${this.base}/v1/coach/${which}/${enc(key)}${query}`, { headers: this.headers(true, false) });
-    if (!response.ok) throw new HubError(response.status, `${which} ${response.status}`);
+  practiceClip(which: "model" | "take", key: string, mora?: number): Promise<ArrayBuffer> {
+    return this.recording(`/v1/coach/${which}/${enc(key)}${mora == null ? "" : `?mora=${mora}`}`);
+  }
+
+  /** The recording at a path the hub gave, such as that of a word or an example, as a wav. */
+  async recording(path: string): Promise<ArrayBuffer> {
+    const response = await this.fetchFn(`${this.base}${path}`, { headers: this.headers(true, false) });
+    if (!response.ok) throw new HubError(response.status, `recording ${response.status}`);
     return response.arrayBuffer();
   }
 

@@ -1,0 +1,67 @@
+{
+ "on": true,
+ "last": null,
+ "language": {
+  "code": "ja",
+  "name": "Japanese",
+  "pitch_standard": "Tokyo",
+  "reading_aid": "furigana"
+ },
+ "session": {
+  "id": 1,
+  "persona": "diablo",
+  "status": "asking",
+  "started": 1800000000,
+  "right": 0,
+  "missed": 0,
+  "item": {
+   "id": "e46f5ef1ef25",
+   "kind": "mean",
+   "question": "?",
+   "asked_at": 1800000000,
+   "line": "水",
+   "reading": "みず",
+   "paint": {
+    "ruby": [
+     [
+      "水",
+      "みず"
+     ]
+    ],
+    "marks": [
+     [
+      0,
+      1,
+      "new"
+     ]
+    ]
+   },
+   "asked": null,
+   "meaning": "",
+   "colour": "new",
+   "word": "",
+   "pitch": null,
+   "tone": null,
+   "hear": "en-US"
+  },
+  "was": null,
+  "last": null,
+  "session_type": "learning",
+  "size": null,
+  "results": [],
+  "tone": null,
+  "lines": [
+   {
+    "id": 1,
+    "ts": 1800000000.0,
+    "role": "assistant",
+    "text": "Let's begin. Your host puts the kettle on after lunch and asks your preference. Which word means tea? Say it in Japanese.",
+    "paint": null,
+    "verdict": "",
+    "understood": "",
+    "client_id": null,
+    "persona": "diablo"
+   }
+  ]
+ }
+}

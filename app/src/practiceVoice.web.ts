@@ -159,6 +159,7 @@ export const ears: Ears = {
   },
   replay,
   clip: (which, key, mora) => play(() => engine.practiceClip(which, key, mora)),
+  recording: (path) => play(() => engine.recording(path)),
   hush,
   saying: {
     subscribe: (fn) => {

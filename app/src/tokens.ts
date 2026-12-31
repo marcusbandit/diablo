@@ -54,6 +54,9 @@ export const learned = {
   red: state.trouble,
 } as const;
 
+/** The same in text, with the ink of a word he was never asked. */
+export const learnedInk = { ...learned, new: color.sub } as const;
+
 /**
  * Training groups in the workout charts, in this fixed order: the dataviz reference palette's
  * dark steps (blue, aqua, yellow, violet), checked against bg with its validator. Orange stays
