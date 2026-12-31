@@ -1,3 +1,4 @@
+use crate::access::{self, Access};
 use crate::brains;
 use crate::config;
 use crate::sessions::{self, Store};
@@ -79,15 +80,16 @@ struct CreateBody {
     system: Option<String>,
 }
 
-pub async fn serve(port: u16, cwd: PathBuf) -> Result<()> {
+pub fn router(store: Store, cwd: PathBuf, access: Access) -> Router {
     let state = Arc::new(AppState {
-        store: Store::new(),
+        store,
         sessions: Mutex::new(HashMap::new()),
         cancels: Mutex::new(HashMap::new()),
         interjects: Mutex::new(HashMap::new()),
         cwd,
     });
-    let app = Router::new()
+    Router::new()
+        .route(access::HEALTH, get(health))
         .route("/sessions", get(list_sessions))
         .route("/sessions", post(create_session))
         .route("/sessions/{id}/turn", post(turn))
@@ -95,11 +97,22 @@ pub async fn serve(port: u16, cwd: PathBuf) -> Result<()> {
         .route("/sessions/{id}/cancel", post(cancel_turn))
         .route("/sessions/{id}/interject", post(interject))
         .route("/sessions/{id}", axum::routing::get(one_session))
-        .with_state(state);
+        .with_state(state)
+        .layer(axum::middleware::from_fn_with_state(Arc::new(access), access::check))
+}
+
+pub async fn serve(port: u16, cwd: PathBuf) -> Result<()> {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+    let port = listener.local_addr()?.port();
+    let token = access::ensure_token(&access::token_path())?;
+    let app = router(Store::new(), cwd, Access::new(port, token));
     println!("diablo core listening on 127.0.0.1:{port}");
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+async fn health() -> Json<Value> {
+    Json(json!({"ok": true}))
 }
 
 async fn list_sessions(State(state): State<Arc<AppState>>) -> Json<Value> {

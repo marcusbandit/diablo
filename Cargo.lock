@@ -280,6 +280,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "subtle",
  "tempfile",
  "tokio",
  "tokio-stream",
@@ -292,7 +293,9 @@ name = "diablo-tui"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "axum",
  "crossterm",
+ "diablo-core",
  "futures",
  "ratatui",
  "reqwest",

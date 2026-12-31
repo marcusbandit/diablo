@@ -16,13 +16,16 @@ pub struct Store {
     dir: PathBuf,
 }
 
-pub fn sessions_dir() -> PathBuf {
+pub fn state_dir() -> PathBuf {
     let override_dir = std::env::var("DIABLO_POOL_STATE_DIR").ok();
-    let base = override_dir
+    override_dir
         .map(PathBuf::from)
         .or_else(|| dirs::home_dir().map(|home| home.join(".local/state/diablo")))
-        .unwrap_or_else(|| PathBuf::from("."));
-    base.join("sessions")
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+pub fn sessions_dir() -> PathBuf {
+    state_dir().join("sessions")
 }
 
 impl Store {

@@ -222,7 +222,7 @@ fn relaunch_tui() -> String {
         return format!("failed: no TUI checkout at {}", repo.display());
     }
     let build = std::process::Command::new("cargo")
-        .args(["build", "--release", "-p", "diablo-tui"])
+        .args(["build", "--release", "-p", "diablo-core", "-p", "diablo-tui"])
         .current_dir(&repo)
         .output();
     let out = match build {
@@ -241,16 +241,22 @@ fn relaunch_tui() -> String {
             .join("\n");
         return format!("build failed:\n{tail}");
     }
-    let built = repo.join("target/release/diablo-tui");
-    let staged = home.join(".local/bin/.diablo-tui.new");
-    let target = home.join(".local/bin/diablo-tui");
-    if std::fs::copy(&built, &staged).is_err() {
-        return "failed: could not stage the new binary".to_string();
+    match install_built(&repo.join("target/release"), &home.join(".local/bin")) {
+        Err(error) => format!("failed: could not install the new binaries: {error}"),
+        Ok(()) => "rebuilt and installed; the TUI relaunches when this turn ends".to_string(),
     }
-    if std::fs::rename(&staged, &target).is_err() {
-        return "failed: could not move it into place".to_string();
+}
+
+pub fn install_built(built: &Path, bin: &Path) -> std::io::Result<()> {
+    let names = ["diablo-core", "diablo-tui"];
+    let staged = names.map(|name| bin.join(format!(".{name}.new")));
+    for (name, staged) in names.iter().zip(&staged) {
+        std::fs::copy(built.join(name), staged)?;
     }
-    "rebuilt and installed; the TUI relaunches when this turn ends".to_string()
+    for (name, staged) in names.iter().zip(&staged) {
+        std::fs::rename(staged, bin.join(name))?;
+    }
+    Ok(())
 }
 
 fn edit_file(path: &Path, old: &str, new: &str) -> String {

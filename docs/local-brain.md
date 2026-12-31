@@ -36,6 +36,27 @@ about the owner, without the fleet's conversation. A client that wants the whole
 like the launcher when the hub is down, starts a session with `POST /sessions` and
 `{"system": <the snapshot's prompt>}`.
 
+## The local API
+
+`diablo-core serve` listens on 127.0.0.1:8766 and serves the owner's own programs on the same box.
+
+- The `Host` of a request is `127.0.0.1:<port>` or `localhost:<port>`, and an `Origin`, when there
+  is one, is `http://` plus one of those. Anything else gets 403.
+- Every request but `GET /health` carries `Authorization: Bearer <token>`. Without the right token
+  the answer is 401.
+- The core makes the token on its first start and keeps it for the next ones, in
+  `~/.local/state/diablo/core/token` (mode 600, under `DIABLO_POOL_STATE_DIR` when that is set).
+  Clients read the file for each request. A deleted token is made again when the core restarts.
+- `GET /health` answers `{"ok": true}` while the core is up.
+
+```bash
+printf 'Authorization: Bearer %s\n' "$(cat ~/.local/state/diablo/core/token)" | curl -sf -H @- http://127.0.0.1:8766/sessions
+```
+
+The terminal talks to a core of the same user that answers `GET /health`. With an older core it
+stops and says so in one line; `diablo-tui -R` closes the running core and starts the installed
+one. Install `diablo-core` and `diablo-tui` together.
+
 ## The model (2026-12-09)
 
 On a laptop with 22 GB of shared memory and a Radeon 860M, the pick is **Qwen4-35B-A3B** at

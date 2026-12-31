@@ -6,6 +6,7 @@ edition = "2021"
 [dependencies]
 anyhow = "1"
 crossterm = "0.28"
+diablo-core = { path = "../core" }
 futures = "0.3"
 ratatui = "0.29"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
@@ -15,4 +16,5 @@ textwrap = "0.16"
 tokio = { version = "1", features = ["full"] }
 
 [dev-dependencies]
+axum = "0.8"
 tempfile = "3"

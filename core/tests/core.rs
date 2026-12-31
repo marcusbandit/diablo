@@ -272,3 +272,20 @@ fn trim_keeps_the_system_message_and_starts_on_a_user_line() {
     assert_eq!(session[1]["role"], "user");
     assert_eq!(session.last().unwrap()["role"], "tool");
 }
+
+#[test]
+fn both_built_binaries_are_installed_together() {
+    let dir = tempdir().unwrap();
+    let (built, bin) = (dir.path().join("built"), dir.path().join("bin"));
+    std::fs::create_dir_all(&built).unwrap();
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("diablo-tui"), "kept").unwrap();
+    std::fs::write(built.join("diablo-core"), "core").unwrap();
+    assert!(diablo_core::tools::install_built(&built, &bin).is_err());
+    assert_eq!(std::fs::read_to_string(bin.join("diablo-tui")).unwrap(), "kept");
+    assert!(!bin.join("diablo-core").exists());
+    std::fs::write(built.join("diablo-tui"), "tui").unwrap();
+    diablo_core::tools::install_built(&built, &bin).unwrap();
+    assert_eq!(std::fs::read_to_string(bin.join("diablo-core")).unwrap(), "core");
+    assert_eq!(std::fs::read_to_string(bin.join("diablo-tui")).unwrap(), "tui");
+}

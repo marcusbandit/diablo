@@ -1,9 +1,12 @@
+use crate::listener;
 use anyhow::{anyhow, bail, Result};
+use diablo_core::access;
 use futures::StreamExt;
+use reqwest::Method;
 use serde_json::{json, Value};
-use std::path::Path;
-
-pub const PORT: u16 = 8766;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+use tokio::time::Instant;
 
 #[derive(Clone, Debug)]
 pub struct SessionInfo {
@@ -23,43 +26,125 @@ pub enum TurnEvent {
     Done,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Probe {
+    Quiet,
+    Foreign,
+    Older,
+    Refused,
+    Ready,
+}
+
+impl Probe {
+    fn line(self) -> &'static str {
+        match self {
+            Probe::Quiet => "the core does not answer",
+            Probe::Foreign => "the core's port is held by another user on this box",
+            Probe::Older => "an older core is running; diablo-tui -R closes it and starts the installed one",
+            Probe::Refused => "the running core does not take this token; diablo-tui -R restarts it",
+            Probe::Ready => "the core is up",
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Core {
     client: reqwest::Client,
+    port: u16,
+    token: PathBuf,
 }
 
 impl Core {
     pub fn new() -> Self {
-        Core { client: reqwest::Client::new() }
+        Core::at(access::PORT, access::token_path())
+    }
+
+    pub fn at(port: u16, token: PathBuf) -> Self {
+        let client = reqwest::Client::builder().no_proxy().build().unwrap_or_default();
+        Core { client, port, token }
     }
 
     fn url(&self, path: &str) -> String {
-        format!("http://127.0.0.1:{PORT}{path}")
+        format!("http://127.0.0.1:{}{path}", self.port)
     }
 
-    pub async fn up(&self) -> bool {
-        self.client
-            .get(self.url("/sessions"))
-            .timeout(std::time::Duration::from_secs(2))
+    async fn health(&self) -> Probe {
+        let answer = self
+            .client
+            .get(self.url(access::HEALTH))
+            .timeout(Duration::from_secs(2))
             .send()
-            .await
-            .map(|response| response.status().is_success())
-            .unwrap_or(false)
+            .await;
+        let Ok(response) = answer else {
+            return Probe::Quiet;
+        };
+        if !listener::ours(self.port) {
+            return Probe::Foreign;
+        }
+        if !response.status().is_success() {
+            return Probe::Older;
+        }
+        match response.json::<Value>().await {
+            Ok(body) if body["ok"] == true => Probe::Ready,
+            _ => Probe::Older,
+        }
+    }
+
+    async fn request(&self, method: Method, path: &str) -> Result<reqwest::RequestBuilder> {
+        match self.health().await {
+            Probe::Ready => {}
+            found => bail!(found.line()),
+        }
+        let request = self.client.request(method, self.url(path));
+        Ok(match access::read_token(&self.token) {
+            Some(token) => request.bearer_auth(token),
+            None => request,
+        })
+    }
+
+    pub async fn probe(&self) -> Probe {
+        let found = self.health().await;
+        if found != Probe::Ready {
+            return found;
+        }
+        let Ok(request) = self.request(Method::GET, "/sessions").await else {
+            return Probe::Quiet;
+        };
+        match request.timeout(Duration::from_secs(2)).send().await {
+            Err(_) => Probe::Quiet,
+            Ok(response) if response.status().is_success() => Probe::Ready,
+            Ok(_) => Probe::Refused,
+        }
+    }
+
+    async fn settle(&self, wait: Duration, done: impl Fn(Probe) -> bool) -> Probe {
+        let deadline = Instant::now() + wait;
+        loop {
+            let found = self.probe().await;
+            if done(found) || Instant::now() >= deadline {
+                return found;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
     }
 
     pub async fn wait_or_spawn(&self) -> Result<()> {
-        if self.up().await {
-            return Ok(());
+        match self.settle(Duration::from_secs(2), |found| found != Probe::Refused).await {
+            Probe::Ready => Ok(()),
+            Probe::Quiet => self.spawn_and_wait("diablo-core serve did not come up").await,
+            found => bail!(found.line()),
         }
+    }
+
+    async fn spawn_and_wait(&self, failure: &str) -> Result<()> {
         spawn_detached_core().await?;
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
-        while tokio::time::Instant::now() < deadline {
-            if self.up().await {
-                return Ok(());
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        let settled = |found| !matches!(found, Probe::Quiet | Probe::Refused);
+        match self.settle(Duration::from_secs(30), settled).await {
+            Probe::Ready => Ok(()),
+            Probe::Older => bail!("the installed diablo-core is older than this terminal; install both"),
+            Probe::Foreign => bail!(Probe::Foreign.line()),
+            _ => bail!("{failure}"),
         }
-        bail!("diablo-core serve did not come up")
     }
 
     /// Stops the running core and starts the freshly installed binary.
@@ -71,29 +156,19 @@ impl Core {
                 let _ = std::process::Command::new("kill").arg(pid.trim()).status();
             }
         }
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
-        while tokio::time::Instant::now() < deadline {
-            if !self.up().await {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        match self.settle(Duration::from_secs(10), |found| found == Probe::Quiet).await {
+            Probe::Quiet => {}
+            Probe::Foreign => bail!(Probe::Foreign.line()),
+            _ => bail!("the running core did not stop"),
         }
-        spawn_detached_core().await?;
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(30);
-        while tokio::time::Instant::now() < deadline {
-            if self.up().await {
-                return Ok(());
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-        }
-        bail!("diablo-core serve did not come back up")
+        self.spawn_and_wait("diablo-core serve did not come back up").await
     }
 
     pub async fn list_sessions(&self) -> Result<Vec<SessionInfo>> {
         let body: Value = self
-            .client
-            .get(self.url("/sessions"))
-            .timeout(std::time::Duration::from_secs(5))
+            .request(Method::GET, "/sessions")
+            .await?
+            .timeout(Duration::from_secs(5))
             .send()
             .await?
             .error_for_ref()
@@ -120,9 +195,9 @@ impl Core {
 
     pub async fn load_session(&self, id: &str) -> Result<Value> {
         Ok(self
-            .client
-            .get(self.url(&format!("/sessions/{id}")))
-            .timeout(std::time::Duration::from_secs(5))
+            .request(Method::GET, &format!("/sessions/{id}"))
+            .await?
+            .timeout(Duration::from_secs(5))
             .send()
             .await?
             .error_for_ref()
@@ -133,10 +208,10 @@ impl Core {
 
     pub async fn create_session(&self, cwd: &Path) -> Result<SessionInfo> {
         let body: Value = self
-            .client
-            .post(self.url("/sessions"))
+            .request(Method::POST, "/sessions")
+            .await?
             .json(&json!({"cwd": cwd.display().to_string()}))
-            .timeout(std::time::Duration::from_secs(30))
+            .timeout(Duration::from_secs(30))
             .send()
             .await?
             .error_for_ref()
@@ -152,9 +227,9 @@ impl Core {
     }
 
     pub async fn cancel(&self, id: &str) -> Result<()> {
-        self.client
-            .post(self.url(&format!("/sessions/{id}/cancel")))
-            .timeout(std::time::Duration::from_secs(3))
+        self.request(Method::POST, &format!("/sessions/{id}/cancel"))
+            .await?
+            .timeout(Duration::from_secs(3))
             .send()
             .await?
             .error_for_ref()
@@ -163,10 +238,10 @@ impl Core {
     }
 
     pub async fn interject(&self, id: &str, text: &str) -> Result<()> {
-        self.client
-            .post(self.url(&format!("/sessions/{id}/interject")))
+        self.request(Method::POST, &format!("/sessions/{id}/interject"))
+            .await?
             .json(&json!({"text": text}))
-            .timeout(std::time::Duration::from_secs(3))
+            .timeout(Duration::from_secs(3))
             .send()
             .await?
             .error_for_ref()
@@ -181,10 +256,10 @@ impl Core {
         mut on_event: impl FnMut(TurnEvent) + Send,
     ) -> Result<()> {
         let response = self
-            .client
-            .post(self.url(&format!("/sessions/{id}/turn/stream")))
+            .request(Method::POST, &format!("/sessions/{id}/turn/stream"))
+            .await?
             .json(&json!({"text": text}))
-            .timeout(std::time::Duration::from_secs(1000))
+            .timeout(Duration::from_secs(1000))
             .send()
             .await?
             .error_for_ref()
@@ -252,7 +327,7 @@ impl ErrorForRef for reqwest::Response {
     }
 }
 
-fn find_core_exe() -> Option<std::path::PathBuf> {
+fn find_core_exe() -> Option<PathBuf> {
     if let Ok(exe) = std::env::current_exe() {
         let sibling = exe.parent()?.join("diablo-core");
         if sibling.exists() {
@@ -260,7 +335,7 @@ fn find_core_exe() -> Option<std::path::PathBuf> {
         }
     }
     for path in std::env::var("PATH").ok()?.split(':') {
-        let candidate = std::path::PathBuf::from(path).join("diablo-core");
+        let candidate = PathBuf::from(path).join("diablo-core");
         if candidate.exists() {
             return Some(candidate);
         }
