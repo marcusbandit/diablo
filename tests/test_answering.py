@@ -438,6 +438,18 @@ class TestUntoldVoice(unittest.TestCase):
         self.assertFalse(answering.costly({"question": "Did you pay the rent?", "action": {"kind": "reminder"}}))
 
 
+class TestWhichOne(unittest.TestCase):
+    """A question between things is asked again by its short form, never by one about other things or what was done."""
+
+    def test_the_same_question_in_other_words(self):
+        branches = {"question": "Which branch shall I delete?", "options": [{"label": "old-login"}, {"label": "old-shop"}], "action": {"kind": "example"}}
+        for words, same in (("Which branch shall I delete?", True), ("The copy has finished. Which branch shall I delete?", True), ("Which branch did I delete?", False),
+                            ("Which branch shall I merge?", False), ("Which backup shall I delete?", False)):
+            self.assertEqual(answering._fits(words, branches), same, words)
+        projects = {"question": "Which project gets the new thread?", "options": [{"label": "example-shop"}, {"label": "Diablo"}], "action": {"kind": "newthread"}}
+        self.assertTrue(answering._fits("Which project?", projects))
+
+
 class TestTwoWhoAsk(unittest.TestCase):
     """Both have a question open: his line goes to the one it was for."""
 

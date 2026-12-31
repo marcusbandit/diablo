@@ -68,6 +68,9 @@ MERGED = {"files", "lines", "commits", "tests", "check", "checks", "fix", "chang
 OTHER_RE = re.compile(r"\bthat one\b|\bput (?:it|that|this|them|things) right\b", re.I)
 # How a sentence asks whether something has happened or how it stands, which a yes to a card never answers.
 HAPPENED_RE = re.compile(r"^\W*(?:(?:so|and|ok|okay|but|well|oh|sir|then)\W+)*(?:did(?! you want)|has|have|had|was|were|is|isn't|er|har|blev|when|which|who|what|how|why|where)\b", re.I)
+# The short form of a question between things: "Which project?" for "Which project gets the new thread?".
+WHICH_RE = re.compile(r"^(?:which|who|what|where|when)\b", re.I)
+WAS = {"did", "has", "have", "had", "was", "were", "har", "blev"}
 # Words that ask for leave, or say where a merge goes when the card does not.
 MAY_I_RE = re.compile(r"\b(?:is (?:it|that) |(?:are )?(?:we|you) )?(?:all )?(?:ok(?:ay)?|fine|alright|all right|good|set)(?: with you)? (?:if i|for me to|to)\b", re.I)
 # "Is that okay with you?" asks to go on.
@@ -418,8 +421,8 @@ def _shows(line, question):
 def _fits(text, question):
     """Whether everything a text asks can be this question in other words: it shares a telling word, or only says to go on.
     When a wrong yes could cost him it has to ask for the same action, and the text names no number the card does not."""
-    if weighty(question):
-        return not _names_a_number(text, question) and all(_asks_for_it(part, question) for part in questions_in(text))
+    if costly(question):
+        return not _names_a_number(text, question) and all(is_it(part, question) or _asks_for_it(part, question) for part in questions_in(text))
     options = [option.get("label") for index, option in enumerate(question.get("options") or []) if not leaves_it(question, index)]
     known = {word for said in (question.get("question"), *options) for word in _telling(said) if len(word) > 2 and word not in SMALL}
     return all(_telling(part) & known or _telling(part) <= GO_ON for part in questions_in(text))
@@ -436,7 +439,8 @@ def _asks_for_it(part, question):
     part = MAY_I_RE.sub("shall i", part)
     if not re.search(r"\binto\b", doing, re.I):
         part = INTO_MAIN_RE.sub(" ", part)
-    if _says_no(part, question) or HAPPENED_RE.match(part):
+    which = questions._words(part)[:1] == questions._words(question.get("question"))[:1] and WHICH_RE.match(part) and not _was_done(part, question)
+    if _says_no(part, question) or HAPPENED_RE.match(part) and not which:
         return False
     said = _telling(part)
     if said <= GO_SAYS:
@@ -494,11 +498,17 @@ def _telling(text):
     return set(questions._words(text)) - questions.FILLER - questions.POLITE - ASKING
 
 
+def _was_done(part, question):
+    """Whether a sentence speaks of what was done and the question does not: "Which one did I delete?"."""
+    return bool(set(questions._words(part)) & WAS - set(questions._words(question.get("question"))))
+
+
 def is_it(part, question):
     """Whether a sentence asks this very question: the same telling words in the same order and no other, and not whether it
     was done already."""
     wanted, given = (list(dict.fromkeys(word for word in questions._words(said) if word in _telling(said))) for said in (question.get("question"), part))
-    return bool(wanted) and wanted == given and (not HAPPENED_RE.match(str(part)) or HAPPENED_RE.match(str(question.get("question"))) is not None)
+    return bool(wanted) and wanted == given and (not HAPPENED_RE.match(str(part)) or HAPPENED_RE.match(str(question.get("question"))) is not None
+                                                 and not _was_done(part, question))
 
 
 def asks_about(text, question):
