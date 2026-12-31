@@ -1,25 +1,20 @@
 package com.marcusrosado.diablo.app.meals
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.marcusrosado.diablo.app.LocalDiablo
 import com.marcusrosado.diablo.app.Rooms
-import com.marcusrosado.diablo.app.chat.rememberPicture
+import com.marcusrosado.diablo.app.chat.Photo
+import com.marcusrosado.diablo.app.chat.photo
 import com.marcusrosado.diablo.app.ui.*
 import com.marcusrosado.diablo.core.engine.Engine
 import com.marcusrosado.diablo.core.engine.Said
@@ -195,7 +190,7 @@ fun Scan(onBack: () -> Unit) {
                 }
                 is Step.Amount -> Much(step, at)
                 is Step.Label -> {
-                    step.shot?.let { Shot(Attached(name = "label.jpg", mediaType = "image/jpeg", local = it.path)) } ?: step.draft.photo?.let { Shot(Attached(id = it, name = "label.jpg", mediaType = "image/jpeg")) }
+                    step.shot?.let { Shot(Attached(name = "label.jpg", mediaType = "image/jpeg", local = it.path)) } ?: step.draft.photo?.let { Shot(photo(it)) }
                     Names(step, at)
                 }
             }
@@ -213,7 +208,7 @@ fun Scan(onBack: () -> Unit) {
                 is Step.Amount -> {
                     Per(step.product)
                     if (step.product.missing.isNotEmpty()) {
-                        Say(S.Pack.missing(step.product.missing.joinToString { nameOf(it).lowercase() }), Type.sub.strong.ink(Tint.attention))
+                        Fault(S.Pack.missing(step.product.missing.joinToString { nameOf(it).lowercase() }))
                         Photos(shots)
                     }
                     Chip(S.Pack.edit, glyph = Glyph.EDIT) { at.steps.add(Step.Label(draftOf(step.product), null)) }
@@ -227,12 +222,8 @@ fun Scan(onBack: () -> Unit) {
 @Composable
 private fun State(at: Scanning) {
     val work = at.work
-    if (work == Scanning.Work.FINDING || work == Scanning.Work.READING) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Dots()
-        Say(if (work == Scanning.Work.FINDING) S.Pack.finding else S.Pack.reading, Type.row.strong, Modifier.weight(1f))
-        Chip(S.cancel) { at.undo() }
-    }
-    at.note?.let { Say(it, Type.row.strong.ink(Tint.attention)) }
+    if (work == Scanning.Work.FINDING || work == Scanning.Work.READING) Busy(if (work == Scanning.Work.FINDING) S.Pack.finding else S.Pack.reading) { Chip(S.cancel) { at.undo() } }
+    Fault(at.note)
 }
 
 @Composable
@@ -247,15 +238,13 @@ private fun Code(at: Scanning) {
 }
 
 @Composable
-private fun Photos(shots: Shots) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun Photos(shots: Shots) = Flow {
     Chip(S.Pack.take, glyph = Glyph.CAMERA, onClick = shots.take)
     Chip(S.Pack.choose, glyph = Glyph.PICTURE, onClick = shots.choose)
 }
 
 @Composable
-private fun Shot(file: Attached) {
-    rememberPicture(file).image?.let { Image(it, null, Modifier.fillMaxWidth().heightIn(max = 240.dp).clip(Shape.card), contentScale = ContentScale.Crop) }
-}
+private fun Shot(file: Attached) = Photo(file, Modifier.fillMaxWidth().heightIn(max = 240.dp))
 
 private fun nameOf(key: String) = if (key == "kcal") S.Food.energy else S.Food.nutrients[key] ?: key
 private fun unitOf(key: String) = if (key == "kcal") "kcal" else if (key.endsWith("_mg")) "mg" else "g"
@@ -269,22 +258,20 @@ private fun Much(step: Step.Amount, at: Scanning) {
         Say(p.name.ifEmpty { S.Pack.unnamed }, Type.head)
         if (p.brand.isNotEmpty()) Say(p.brand, Type.row.quiet)
     }
-    step.loggedAt?.let { Say(S.Pack.logged(clock(it)), Type.sub.strong.ink(Tint.attention)) }
+    Fault(step.loggedAt?.let { S.Pack.logged(clock(it)) })
     Card(Modifier.fillMaxWidth(), gap = 16.dp) {
-        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            Fit(sum?.kcal?.let { thousands(it.roundToInt()) } ?: "-", Type.number(52))
-            Say("kcal", Type.sub.quiet, Modifier.padding(bottom = 9.dp))
-        }
-        Shares(sum?.kcal?.roundToInt(), sum?.n.orEmpty(), 1f, 24.dp)
+        Figure(sum?.kcal?.let { thousands(it.roundToInt()) } ?: "-", "kcal")
+        Split(kcalParts(sum?.kcal?.roundToInt(), sum?.n.orEmpty()), tall = 24.dp)
         Legend(Macro.entries.map { Key(S.Food.nutrients.getValue(it.key), it.ink, sum?.n?.get(it.key)?.let { v -> "${plainNumber(v)} g" } ?: "-") })
         val step1 = if (step.unit == "g" || step.unit == "ml") 10.0 else 0.5
-        val nudge = { by: Double -> change(plainNumber(((typed(step.amount) ?: 0.0) + by).coerceAtLeast(if (step1 == 10.0) 5.0 else 0.5)), step.unit) }
-        Row(Modifier.fillMaxWidth().clip(Shape.control).background(Tint.press).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(Glyph.MINUS, S.Train.fewer) { nudge(-step1) }
-            Cell(step.amount, { t -> change(t.filter { it.isDigit() || it == '.' || it == ',' }.take(7), step.unit) }, S.Pack.amount, Modifier.weight(1f), Type.number(32).copy(textAlign = TextAlign.Center), number = true)
-            IconButton(Glyph.PLUS, S.Train.more) { nudge(step1) }
+        val nudge = { by: Int ->
+            val next = plainNumber(((typed(step.amount) ?: 0.0) + by * step1).coerceAtLeast(if (step1 == 10.0) 5.0 else 0.5))
+            (next != step.amount).also { if (it) change(next, step.unit) }
         }
-        if (p.units.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Stepper(S.Train.fewer, S.Train.more, Modifier.fillMaxWidth(), fill = Tint.press, onStep = nudge) { wide ->
+            Cell(step.amount, { t -> change(t.filter { it.isDigit() || it == '.' || it == ',' }.take(7), step.unit) }, S.Pack.amount, wide, Type.number(32).copy(textAlign = TextAlign.Center), number = true)
+        }
+        if (p.units.size > 1) Flow {
             for (u in p.units) {
                 val size = if (u == "serving") p.serving else if (u == "pack") p.pack else null
                 val on = u == step.unit
@@ -299,11 +286,7 @@ private fun Per(p: Product) {
     val grams = FIELDS.filter { it != "kcal" }.mapNotNull { k -> p.n[k]?.let { k to it } }
     val most = grams.maxOfOrNull { it.second }?.coerceAtLeast(1.0) ?: return
     Titled(S.Pack.per.toMap().getValue(p.basis), trailing = { p.kcal?.let { Say("${it.roundToInt()} kcal", Type.sub.strong.tabular) } }) {
-        for ((k, v) in grams) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Say(nameOf(k), Type.sub.strong, Modifier.width(104.dp), lines = 1)
-            Box(Modifier.weight(1f)) { Box(Modifier.fillMaxWidth((v / most).toFloat().coerceIn(0.01f, 1f)).height(10.dp).clip(Shape.tick).background(Macro.entries.firstOrNull { it.key == k }?.ink ?: Tint.hisLine)) }
-            Say("${plainNumber(v)} g", Type.sub.strong.tabular.copy(textAlign = TextAlign.End), Modifier.width(58.dp))
-        }
+        for ((k, v) in grams) Measured(nameOf(k), "${plainNumber(v)} g") { Meter((v / most).toFloat(), Macro.entries.firstOrNull { it.key == k }?.ink ?: Tint.dim, tall = 6.dp) }
     }
 }
 
@@ -313,7 +296,7 @@ private fun Names(step: Step.Label, at: Scanning) {
     val change = { next: Draft -> at.replace(step.copy(draft = next)) }
     d.owners?.let { owners ->
         Say(S.Pack.whose, Type.title)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Flow {
             for (o in owners) Pick(listOf(o.name, o.brand).filter { it.isNotEmpty() }.joinToString(), o.id == d.id) { change(d.copy(id = o.id, name = o.name, brand = o.brand)) }
         }
     }
@@ -326,22 +309,17 @@ private fun Numbers(step: Step.Label, at: Scanning) {
     val d = step.draft
     val change = { next: Draft -> at.replace(step.copy(draft = next)) }
     Segments(S.Pack.per, if ("basis" in d.doubts) "" else d.basis, Modifier.fillMaxWidth()) { change(d.copy(basis = it, doubts = d.doubts - "basis")) }
-    Column(Modifier.fillMaxWidth().clip(Shape.card).background(Tint.raised).padding(vertical = 6.dp)) {
-        for (k in FIELDS) Value(nameOf(k), d.values[k].orEmpty(), unitOf(k), warn = k in d.doubts || d.values[k].orEmpty().let { it.isNotBlank() && typed(it) == null }) { change(d.copy(values = d.values + (k to it), doubts = d.doubts - k)) }
-    }
+    Entries(FIELDS.map { k -> valued(nameOf(k), d.values[k].orEmpty(), unitOf(k), warn = k in d.doubts || d.values[k].orEmpty().let { it.isNotBlank() && typed(it) == null }) { change(d.copy(values = d.values + (k to it), doubts = d.doubts - k)) } })
     val unit = if (d.basis == "ml") "ml" else "g"
-    Column(Modifier.fillMaxWidth().clip(Shape.card).background(Tint.raised).padding(vertical = 6.dp)) {
-        Sized(S.Pack.serving, d.serving, unit) { change(d.copy(serving = it)) }
-        Sized(S.Pack.pack, d.pack, unit) { change(d.copy(pack = it)) }
-    }
+    Entries(listOf(sized(S.Pack.serving, d.serving, unit) { change(d.copy(serving = it)) }, sized(S.Pack.pack, d.pack, unit) { change(d.copy(pack = it)) }))
 }
 
 @Composable
-private fun Sized(name: String, size: Size?, usual: String, onChange: (Size?) -> Unit) {
+private fun sized(name: String, size: Size?, usual: String, onChange: (Size?) -> Unit): Entry {
     var text by remember { mutableStateOf(size?.let { plainNumber(it.amount) }.orEmpty()) }
     var unit by remember { mutableStateOf(size?.unit ?: usual) }
     val tell = { onChange(typed(text)?.takeIf { it > 0 }?.let { Size(it, unit) }) }
-    Value(name, text, unit, onUnit = {
+    return valued(name, text, unit, onUnit = {
         unit = if (unit == "g") "ml" else "g"
         tell()
     }) {
@@ -350,11 +328,7 @@ private fun Sized(name: String, size: Size?, usual: String, onChange: (Size?) ->
     }
 }
 
-@Composable
-private fun Value(name: String, value: String, unit: String, warn: Boolean = false, onUnit: (() -> Unit)? = null, onChange: (String) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Say(name, Type.body.strong.ink(if (warn) Tint.attention else Tint.text), Modifier.weight(1f))
-        Cell(value, { t -> onChange(t.filter { it.isDigit() || it == '.' || it == ',' }.take(7)) }, name, Modifier.width(92.dp), Type.body.strong.tabular.copy(textAlign = TextAlign.End), number = true, fill = if (warn) Tint.attention.copy(alpha = 0.2f) else Tint.press)
-        Box(Modifier.width(38.dp).clip(Shape.field).clickable(enabled = onUnit != null, role = Role.Button) { onUnit?.invoke() }.padding(vertical = 8.dp)) { Say(unit, Type.sub.strong.ink(if (onUnit != null) Tint.accent else Tint.sub)) }
-    }
-}
+private fun valued(name: String, value: String, unit: String, warn: Boolean = false, onUnit: (() -> Unit)? = null, onChange: (String) -> Unit) = Entry(name, ink = if (warn) Tint.attention else Color.Unspecified, trail = {
+    Cell(value, { t -> onChange(t.filter { it.isDigit() || it == '.' || it == ',' }.take(7)) }, name, Modifier.width(92.dp), Type.body.strong.tabular.copy(textAlign = TextAlign.End), number = true, fill = if (warn) Tint.attention.wash else Tint.press)
+    Box(Modifier.widthIn(min = 38.dp).clip(Shape.field).clickable(enabled = onUnit != null, role = Role.Button) { onUnit?.invoke() }.padding(horizontal = 4.dp, vertical = 8.dp)) { Say(unit, Type.sub.strong.ink(if (onUnit != null) Tint.accent else Tint.sub), lines = 1) }
+})

@@ -84,6 +84,7 @@ val TextStyle.quiet: TextStyle get() = copy(color = Tint.sub)
 val TextStyle.dim: TextStyle get() = copy(color = Tint.dim)
 val TextStyle.tabular: TextStyle get() = copy(fontFeatureSettings = "tnum")
 fun TextStyle.ink(color: Color): TextStyle = copy(color = color)
+val Color.wash: Color get() = copy(alpha = 0.16f)
 
 object Shape {
     val tick = RoundedCornerShape(4.dp)

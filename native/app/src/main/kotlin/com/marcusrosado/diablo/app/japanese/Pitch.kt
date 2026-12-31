@@ -4,7 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,7 +59,7 @@ fun Pitch(phrases: List<Phrase>, ink: Color, modifier: Modifier = Modifier, wide
         val total = phrases.sumOf { it.span.toDouble() }.toFloat()
         val beside = (maxWidth - gap * (phrases.size - 1)) / total
         val each = if (beside >= 34.dp) minOf(widest, beside) else minOf(34.dp, maxWidth / phrases.maxOf { it.span })
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(gap), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Flow(gap = 14.dp, across = gap) {
             var before = 0
             for (phrase in phrases) {
                 val first = before
@@ -73,7 +72,7 @@ fun Pitch(phrases: List<Phrase>, ink: Color, modifier: Modifier = Modifier, wide
                         val top = room.toPx()
                         val tall = rise.toPx()
                         fun y(h: Float) = top + (1 - h) * tall
-                        for (n in phrase.off) drawRoundRect(Tint.trouble.copy(alpha = 0.18f), Offset(n * w + 1.dp.toPx(), 0f), Size(w - 2.dp.toPx(), size.height), CornerRadius(8.dp.toPx()))
+                        for (n in phrase.off) drawRoundRect(Tint.trouble.wash, Offset(n * w + 1.dp.toPx(), 0f), Size(w - 2.dp.toPx(), size.height), CornerRadius(8.dp.toPx()))
                         val path = Path()
                         phrase.moras.forEachIndexed { i, m ->
                             val h = y(if (m.high) 1f else 0f)
@@ -124,7 +123,7 @@ fun ToneView(tone: Tone, standard: String?) {
         label?.let { Say(it, Type.row.strong.ink(if (good) Tint.speaking else Tint.trouble)) }
         val mora = voice.playing?.takeIf { it.startsWith("model:${tone.model}:") }?.substringAfterLast(':')?.toIntOrNull()
         Pitch(tone.phrases, (tone.shade ?: Shade.NEW).ink, playing = mora, onMora = if (tone.model.isEmpty()) null else ({ voice.recording("model", tone.model, it) }))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Flow {
             Source(S.Learn.yours, Tint.text, voice.playing == "take:${tone.take}:", tone.take.isNotEmpty()) { voice.recording("take", tone.take) }
             Source(S.Learn.model(standard), (tone.shade ?: Shade.NEW).ink, voice.playing == "model:${tone.model}:", tone.model.isNotEmpty()) { voice.recording("model", tone.model) }
         }
@@ -133,12 +132,5 @@ fun ToneView(tone: Tone, standard: String?) {
 
 @Composable
 private fun Source(label: String, ink: Color, playing: Boolean, can: Boolean, onClick: () -> Unit) {
-    Row(
-        Modifier.heightIn(min = 40.dp).clip(Shape.control).background(if (playing) Tint.hisLine else Tint.press).clickable(enabled = can, role = Role.Button, onClick = onClick).padding(horizontal = 13.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (can) Icon(if (playing) Glyph.STOP else Glyph.PLAY, tint = ink, size = 16.dp)
-        Box(Modifier.size(16.dp, 4.dp).background(ink, CircleShape))
-        Say(label, Type.sub.strong)
-    }
+    Swatch(label, ink, playing, enabled = can, glyph = if (!can) null else if (playing) Glyph.STOP else Glyph.PLAY, onClick = onClick)
 }

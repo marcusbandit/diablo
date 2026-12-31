@@ -3,7 +3,6 @@ package com.marcusrosado.diablo.app.chat
 import android.content.ClipData
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
@@ -11,7 +10,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -20,16 +18,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.toClipEntry
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.marcusrosado.diablo.app.LocalDiablo
 import com.marcusrosado.diablo.app.pick
@@ -162,14 +156,8 @@ private fun AskChip() {
     val asks = rememberAsks()
     if (asks.isEmpty()) return
     val sheet = LocalSheet.current
-    Row(
-        Modifier.clip(Shape.control).background(Tint.attention).clickable(role = Role.Button) {
-            sheet.open { close -> if (asks.size == 1) AskSheet(asks[0], null, close) else AsksSheet(close) }
-        }.padding(horizontal = 14.dp, vertical = 9.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Glyph.QUESTION, tint = Tint.attentionInk, size = 18.dp)
-        Say(if (asks.size == 1) asks[0].question else S.needs(asks.size), Type.sub.strong.ink(Tint.attentionInk), lines = 1)
+    Chip(if (asks.size == 1) asks[0].question else S.needs(asks.size), strong = true, glyph = Glyph.QUESTION, lines = 1) {
+        sheet.open { close -> if (asks.size == 1) AskSheet(asks[0], null, close) else AsksSheet(close) }
     }
 }
 
@@ -178,18 +166,12 @@ fun AsksSheet(close: () -> Unit) {
     val asks = rememberAsks()
     LaunchedEffect(asks.isEmpty()) { if (asks.isEmpty()) close() }
     Say(S.needs, Type.title)
-    asks.forEachIndexed { i, ask ->
-        if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Tint.line))
-        AskRow(ask)
-    }
+    for (ask in asks) AskCard(ask)
 }
 
 @Composable
 private fun Greeting() {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically)) {
-        Head(Doing.RESTING, "diablo", size = 104.dp)
-        Say(S.Chat.greeting, Type.head.copy(textAlign = TextAlign.Center))
-    }
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.Center) { Alone(Doing.RESTING, S.Chat.greeting, Modifier.padding(24.dp)) }
 }
 
 @Composable
@@ -205,23 +187,16 @@ private fun ColumnScope.LineSheet(line: Shown, reply: (Shown) -> Unit, close: ()
         close()
     }
     if (words.isNotEmpty()) Say(words, Type.sub.quiet, lines = 2)
-    Column(Modifier.padding(horizontal = 0.dp)) {
-        if (line.id != null) Do(Glyph.REPLY, S.Chat.reply) { act { reply(line) } }
-        if (words.isNotEmpty()) Do(Glyph.COPY, S.Chat.copy) { act { scope.launch { clip.setClipEntry(ClipData.newPlainText("Diablo", words).toClipEntry()) } } }
-        if (line.role == "assistant" && line.id != null && words.isNotEmpty()) Do(Glyph.SPEAKER, S.Chat.readAloud) { act { Aloud.replay(context, Aloud.Reply(line.id!!, line.text, line.persona, System.currentTimeMillis())) } }
+    val does = { glyph: Glyph, label: String, run: () -> Unit -> Entry(label, lead = { Icon(glyph) }) { act(run) } }
+    Entries(buildList {
+        if (line.id != null) add(does(Glyph.REPLY, S.Chat.reply) { reply(line) })
+        if (words.isNotEmpty()) add(does(Glyph.COPY, S.Chat.copy) { scope.launch { clip.setClipEntry(ClipData.newPlainText("Diablo", words).toClipEntry()) } })
+        if (line.role == "assistant" && line.id != null && words.isNotEmpty()) add(does(Glyph.SPEAKER, S.Chat.readAloud) { Aloud.replay(context, Aloud.Reply(line.id!!, line.text, line.persona, System.currentTimeMillis())) })
         if (waits != null && (line.state == ShownState.QUEUED || line.state == ShownState.FAILED)) {
-            Do(Glyph.AGAIN, S.retry) { act { diablo.engine.retry(waits) } }
-            Do(Glyph.TRASH, S.remove) { act { diablo.engine.discard(waits) } }
+            add(does(Glyph.AGAIN, S.retry) { diablo.engine.retry(waits) })
+            add(does(Glyph.TRASH, S.remove) { diablo.engine.discard(waits) })
         }
-    }
-}
-
-@Composable
-fun Do(glyph: Glyph, label: String, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).clip(Shape.field).clickable(role = Role.Button, onClick = onClick), horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(glyph, tint = Tint.sub)
-        Say(label, Type.row)
-    }
+    })
 }
 
 @Composable

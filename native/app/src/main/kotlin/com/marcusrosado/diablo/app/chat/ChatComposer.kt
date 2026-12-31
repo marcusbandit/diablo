@@ -6,9 +6,7 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -32,8 +30,8 @@ fun agentName(who: String?) = if (who == null) S.Agent.auto else Words.name(who)
 @Composable
 fun AgentDot(who: String?, modifier: Modifier = Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy((-4).dp)) {
-        if (who != "milim") Box(Modifier.size(13.dp).background(Tint.diablo, CircleShape))
-        if (who != "diablo") Box(Modifier.size(13.dp).background(Tint.milim, CircleShape))
+        if (who != "milim") Spot(Tint.diablo, 13.dp)
+        if (who != "diablo") Spot(Tint.milim, 13.dp)
     }
 }
 

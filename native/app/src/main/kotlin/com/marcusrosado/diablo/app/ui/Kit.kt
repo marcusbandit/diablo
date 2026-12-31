@@ -3,6 +3,7 @@ package com.marcusrosado.diablo.app.ui
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -71,18 +72,18 @@ fun IconButton(glyph: Glyph, label: String, modifier: Modifier = Modifier, tint:
 }
 
 @Composable
-private fun RowScope.Inside(label: String, glyph: Glyph?) {
+private fun RowScope.Inside(label: String, glyph: Glyph?, lines: Int = Int.MAX_VALUE) {
     if (glyph != null) {
         Icon(glyph, size = ButtonDefaults.IconSize)
         Spacer(Modifier.width(ButtonDefaults.IconSpacing))
     }
-    Text(label, textAlign = TextAlign.Center)
+    Text(label, textAlign = TextAlign.Center, maxLines = lines, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
-fun Chip(label: String, modifier: Modifier = Modifier, strong: Boolean = false, enabled: Boolean = true, glyph: Glyph? = null, onClick: () -> Unit) {
+fun Chip(label: String, modifier: Modifier = Modifier, strong: Boolean = false, enabled: Boolean = true, glyph: Glyph? = null, lines: Int = Int.MAX_VALUE, onClick: () -> Unit) {
     val colors = if (strong) ButtonDefaults.buttonColors(containerColor = Tint.attention, contentColor = Tint.attentionInk) else ButtonDefaults.filledTonalButtonColors()
-    Button(onClick, ButtonDefaults.shapes(), modifier, enabled, colors) { Inside(label, glyph) }
+    Button(onClick, ButtonDefaults.shapes(), modifier, enabled, colors) { Inside(label, glyph, lines) }
 }
 
 @Composable
@@ -112,14 +113,14 @@ fun Shelf(modifier: Modifier = Modifier, state: ScrollState = rememberScrollStat
 }
 
 @Composable
-fun Card(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, pad: Dp = 16.dp, gap: Dp = 12.dp, fill: Color = Tint.raised, shape: Outline = Shape.card, content: @Composable ColumnScope.() -> Unit) {
+fun Card(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, pad: Dp = 16.dp, gap: Dp = 12.dp, fill: Color = Tint.raised, shape: Outline = Shape.card, border: BorderStroke? = null, content: @Composable ColumnScope.() -> Unit) {
     val colors = CardDefaults.cardColors(containerColor = fill, contentColor = Tint.text)
     val inside: @Composable ColumnScope.() -> Unit = { Column(Modifier.padding(pad), verticalArrangement = Arrangement.spacedBy(gap), content = content) }
-    if (onClick != null) Card(onClick, modifier, shape = shape, colors = colors, content = inside) else Card(modifier, shape, colors, content = inside)
+    if (onClick != null) Card(onClick, modifier, shape = shape, colors = colors, border = border, content = inside) else Card(modifier, shape, colors, border = border, content = inside)
 }
 
 @Composable
-fun <T> Segments(options: List<Pair<T, String>>, chosen: T, modifier: Modifier = Modifier, onChoose: (T) -> Unit) {
+fun <T> Segments(options: List<Pair<T, String>>, chosen: T, modifier: Modifier = Modifier, lead: (@Composable (T) -> Unit)? = null, onChoose: (T) -> Unit) {
     Row(modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)) {
         options.forEachIndexed { i, (value, label) ->
             ToggleButton(
@@ -130,7 +131,13 @@ fun <T> Segments(options: List<Pair<T, String>>, chosen: T, modifier: Modifier =
                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                 },
                 contentPadding = PaddingValues(horizontal = 4.dp),
-            ) { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            ) {
+                if (lead != null) {
+                    lead(value)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }

@@ -4,7 +4,6 @@ import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -27,7 +26,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -41,8 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.marcusrosado.diablo.app.LocalDiablo
 import com.marcusrosado.diablo.app.chat.Hears
+import com.marcusrosado.diablo.app.chat.Photo
 import com.marcusrosado.diablo.app.chat.picture
-import com.marcusrosado.diablo.app.chat.rememberPicture
 import com.marcusrosado.diablo.app.chat.size
 import com.marcusrosado.diablo.core.hub.Attached
 
@@ -163,17 +161,8 @@ private fun Busy() = Box(Modifier.size(48.dp), contentAlignment = Alignment.Cent
 @Composable
 private fun Tile(file: Attached, removeLabel: String, fixed: Boolean, onRemove: () -> Unit) {
     Box(Modifier.height(72.dp).alpha(if (fixed) 0.5f else 1f)) {
-        if (file.picture) Surface(Modifier.size(72.dp), shape = MaterialTheme.shapes.medium, color = Tint.press) {
-            rememberPicture(file, 320).image?.let { Image(it, file.name, contentScale = ContentScale.Crop) }
-        } else Surface(Modifier.fillMaxHeight().widthIn(max = 216.dp), shape = MaterialTheme.shapes.medium, color = Tint.press) {
-            Row(Modifier.padding(start = 12.dp, end = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(Glyph.FILE, tint = Tint.sub)
-                Column {
-                    Say(file.name, Type.sub.strong, lines = 1)
-                    Say(size(file.size), Type.small.quiet)
-                }
-            }
-        }
+        if (file.picture) Photo(file, Modifier.size(72.dp), Shape.field, 320, blank = true, says = file.name)
+        else Surface(Modifier.fillMaxHeight().widthIn(max = 216.dp), shape = Shape.field, color = Tint.press) { Paper(file.name, size(file.size), Modifier.padding(start = 12.dp, end = 44.dp)) }
         if (!fixed) Surface(onRemove, Modifier.align(Alignment.TopEnd).semantics { contentDescription = removeLabel }, shape = MaterialTheme.shapes.extraLarge, color = Color.Transparent) {
             Box(Modifier.padding(4.dp)) { Surface(shape = MaterialTheme.shapes.extraLarge, color = Tint.bg.copy(alpha = 0.85f), contentColor = Tint.text) { Icon(Glyph.CLOSE, Modifier.padding(4.dp), size = 16.dp) } }
         }

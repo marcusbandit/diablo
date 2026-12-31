@@ -1,17 +1,10 @@
 package com.marcusrosado.diablo.app.chat
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.marcusrosado.diablo.app.LocalDiablo
 import com.marcusrosado.diablo.app.pick
@@ -81,14 +74,20 @@ fun AskRow(ask: Ask, modifier: Modifier = Modifier, kind: Boolean = true) {
             Say(ask.question, Type.row.strong)
             ask.approval?.let { Approves(it, brief = true) }
         }
-        if (ask.options.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (ask.options.isNotEmpty()) Flow {
             ask.options.forEachIndexed { i, o ->
                 Chip(o.label, strong = o.recommended, enabled = !busy) { if (ask.simple) answers.give(ask, listOf(i)) else open(i) }
             }
             if (ask.always != null) Chip(S.Ask.always, enabled = !busy) { if (ask.simple) answers.give(ask, emptyList(), always = true) else open(ask.always) }
         }
-        answers.failed[ask.key]?.let { Say(it, Type.sub.ink(Tint.attention)) }
+        Fault(answers.failed[ask.key])
     }
+}
+
+@Composable
+fun AskCard(ask: Ask, kind: Boolean = true, after: @Composable ColumnScope.() -> Unit = {}) = Asking(Tint.attention) {
+    AskRow(ask, Modifier.fillMaxWidth(), kind)
+    after()
 }
 
 @Composable
@@ -99,30 +98,13 @@ fun ColumnScope.AskSheet(ask: Ask, first: Int?, close: () -> Unit) {
     val busy = answers.busy[ask.key] == true
     val give = { always: Boolean -> answers.give(ask, picked, words, always) { took -> if (took) close() } }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Say(ask.kind, Type.sub.strong.ink(Tint.attention))
+        Say(ask.kind, Type.small.strong.ink(Tint.attention))
         Say(ask.question, Type.title)
     }
     ask.approval?.let { Approves(it, brief = false) }
-    if (ask.options.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        ask.options.forEachIndexed { i, o ->
-            val on = i in picked
-            Row(
-                Modifier.fillMaxWidth().clip(Shape.control).background(if (on) Tint.press else Tint.raised).clickable(role = if (ask.multi) Role.Checkbox else Role.RadioButton) { picked = toggle(picked, i, ask.multi) }.padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val round = if (ask.multi) RoundedCornerShape(6.dp) else CircleShape
-                Box(Modifier.size(22.dp).border(1.8.dp, if (on) Tint.attention else Tint.dim, round).background(if (on) Tint.attention else androidx.compose.ui.graphics.Color.Transparent, round), contentAlignment = Alignment.Center) {
-                    if (on) Icon(Glyph.CHECK, tint = Tint.attentionInk, size = 15.dp)
-                }
-                Column(Modifier.weight(1f)) {
-                    Say(o.label, Type.row.strong)
-                    if (o.description.isNotEmpty()) Say(o.description, Type.sub.quiet)
-                }
-            }
-        }
-    }
+    Entries(ask.options.mapIndexed { i, o -> Entry(o.label, o.description, on = i in picked, many = ask.multi) { picked = toggle(picked, i, ask.multi) } })
     if (ask.words) Field(words, { words = it }, S.Ask.own)
-    answers.failed[ask.key]?.let { Text(it, style = Type.sub.ink(Tint.attention)) }
+    Fault(answers.failed[ask.key])
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (ask.always != null) BigButton(ask.approval?.alwaysLabel?.ifEmpty { null } ?: S.Ask.always, Modifier.weight(1f), enabled = !busy, quiet = true) { give(true) }
         BigButton(S.send, Modifier.weight(1f), enabled = !busy && ready(ask, picked, words), fill = Tint.attention, ink = Tint.attentionInk) { give(false) }

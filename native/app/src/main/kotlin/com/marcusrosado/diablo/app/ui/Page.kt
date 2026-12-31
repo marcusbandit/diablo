@@ -7,6 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.marcusrosado.diablo.app.LocalDiablo
 import com.marcusrosado.diablo.app.pick
@@ -40,8 +41,7 @@ fun Waits() {
     val engine = LocalDiablo.current.engine
     val sheet = LocalSheet.current
     val link = pick { it.link }
-    Column(Modifier.fillMaxWidth().padding(vertical = 72.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(40.dp)) {
-        Head(if (link == Link.ONLINE || link == Link.STARTING) Doing.THINKING else Doing.TROUBLE, "diablo", size = 96.dp)
+    Alone(if (link == Link.ONLINE || link == Link.STARTING) Doing.THINKING else Doing.TROUBLE) {
         when (link) {
             Link.OFFLINE -> BigButton(S.Link.reconnect, onClick = engine::reconnect)
             Link.UNPAIRED, Link.REFUSED -> BigButton(S.Pair.pair) { sheet.open { close -> PairSheet(close) } }
@@ -50,15 +50,32 @@ fun Waits() {
     }
 }
 
+@Composable
+fun Alone(doing: Doing, words: String = "", modifier: Modifier = Modifier.padding(vertical = 72.dp), after: @Composable ColumnScope.() -> Unit = {}) {
+    Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(36.dp)) {
+        Head(doing, "diablo", size = 96.dp)
+        if (words.isNotEmpty()) Say(words, Type.head.copy(textAlign = TextAlign.Center))
+        after()
+    }
+}
+
 val TWO_COLUMNS = 640.dp
 
 @Composable
 fun Titled(title: String, modifier: Modifier = Modifier, trailing: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit) {
     Card(modifier.fillMaxWidth(), gap = 14.dp) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Say(title, Type.row.strong, Modifier.weight(1f), lines = 1)
             trailing()
         }
+        content()
+    }
+}
+
+@Composable
+fun Headed(title: String, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (title.isNotEmpty()) Say(title, Type.sub.strong.quiet)
         content()
     }
 }

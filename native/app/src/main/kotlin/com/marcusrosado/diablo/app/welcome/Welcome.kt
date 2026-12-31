@@ -20,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import com.marcusrosado.diablo.app.chat.Bubble
 import com.marcusrosado.diablo.app.chat.stripe
 import com.marcusrosado.diablo.app.japanese.Pitch
 import com.marcusrosado.diablo.app.japanese.WordTile
@@ -107,8 +108,8 @@ private fun Picture(step: Step, short: Boolean) {
     when (step) {
         Step.CHAT -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (short) 16.dp else 30.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Head(Doing.SPEAKING, "diablo", size = if (short) 72.dp else 132.dp)
-            Box(Modifier.align(Alignment.End).clip(Shape.bubble).background(Tint.mine).padding(horizontal = 16.dp, vertical = 11.dp)) { Say(S.Welcome.sampleAsk, Type.chat) }
-            Box(Modifier.align(Alignment.Start).stripe(Tint.diablo).padding(start = 14.dp)) { Say(S.Welcome.sampleReply, Type.chat) }
+            Bubble(Modifier.align(Alignment.End)) { Say(S.Welcome.sampleAsk, Type.chat) }
+            Box(Modifier.align(Alignment.Start).stripe(Tint.diablo)) { Say(S.Welcome.sampleReply, Type.chat) }
         }
         Step.FOOD -> Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
             Against(1660, PLATE, 2150, Side.DEFICIT, null)
@@ -116,7 +117,7 @@ private fun Picture(step: Step, short: Boolean) {
         }
         Step.TRAIN -> BodyMap(SETS, Modifier.fillMaxHeight(0.96f))
         Step.LEARN -> Column(verticalArrangement = Arrangement.spacedBy(if (short) 14.dp else 28.dp)) {
-            if (!short) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { for ((i, w) in WORDS.withIndex()) WordTile(Word(w.first, emptyList(), w.first, "", (if (w.second == Shade.GREEN) 3 else i % 3), w.second), 3) {} }
+            if (!short) Flow { for ((i, w) in WORDS.withIndex()) WordTile(Word(w.first, emptyList(), w.first, "", (if (w.second == Shade.GREEN) 3 else i % 3), w.second), 3) {} }
             Pitch(TENKI, Tint.yellow)
         }
         Step.PAIR -> Head(Doing.LISTENING, "diablo", size = if (short) 120.dp else 210.dp)
