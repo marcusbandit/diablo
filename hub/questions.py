@@ -1405,16 +1405,14 @@ NUMBER_WORDS = {
 FILLER = set("""the a an option number choice pick go with i'll ill take let's lets do say
 choose please it one thanks thank you that's thats is yes ok okay sure and or i want would like
 diablo sir answer""".split())
-WORD_RE = re.compile(r"[a-z0-9æøå']+")
 # A reply that is only a yes or a no picks the one option that begins with Yes or No, like "Yes, play the song", but for money.
 SAYS = {"yes": {"yes", "yeah", "yep", "yup", "sure", "ok", "okay", "ja", "jo", "do it", "go ahead", "yes do it", "yes go ahead", "yes please"},
         "no": {"no", "nope", "nah", "nej", "don't", "dont", "no don't", "no dont", "don't do it", "dont do it"}}
-NEGATIONS = {"no", "not", "don't", "dont", "never", "nope", "nah", "nej", "ikke", "neither", "nor", "without", "except", "but"}
+NEGATIONS = plainyes.NEGATIONS
 POLITE = {"please", "thanks", "thank", "you", "sir", "diablo", "milim", "then", "just", "oh", "well"}
 
 
-def _words(text):
-    return WORD_RE.findall(str(text or "").lower())
+_words = plainyes.split
 
 
 def _action(label):

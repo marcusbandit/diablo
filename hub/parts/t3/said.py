@@ -4,7 +4,7 @@ import asyncio
 import functools
 import logging
 
-from ... import devices, lockguard, personas, questions
+from ... import answering, devices, lockguard, personas, questions
 from . import newthread, t3settle, t3threads, threadwords
 
 logger = logging.getLogger(__name__)
@@ -43,6 +43,10 @@ async def opened(line):
         rows = await asyncio.to_thread(newthread.projects)
         choices = newthread.reply_choices(found, text, rows)
         if choices is None:
+            return None
+        verdict = answering.Verdict("pick", choices=list(choices))
+        if not answering.names_its_pick(found, text, verdict, line.aloud) and await asyncio.to_thread(
+                answering.asked_elsewhere, found, conv, line.section["id"], line.asked.question if line.asked is not None else "", window):
             return None
     guard = await asyncio.to_thread(lockguard.for_turn, line.origin)
     if guard.restricted:

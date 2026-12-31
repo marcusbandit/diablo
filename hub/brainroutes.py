@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, StrictBool
 
 from . import brainlist
-from .web import require_token
+from .web import require_steering, require_token
 
 router = APIRouter(dependencies=[Depends(require_token)])
 
@@ -43,7 +43,7 @@ def read_brain():
 
 
 @router.put("/v1/brain")
-def write_brain(body: BrainIn):
+def write_brain(body: BrainIn, _: dict = Depends(require_steering)):
     return _told(brainlist.pick, **body.model_dump())
 
 
@@ -58,10 +58,10 @@ def brain_models(interface: str, refresh: bool = False):
 
 
 @router.put("/v1/brain/parts/{part}")
-def write_part(part: str, body: PartIn):
+def write_part(part: str, body: PartIn, _: dict = Depends(require_steering)):
     return _told(brainlist.set_part, part, body.model, body.effort)
 
 
 @router.put("/v1/brain/fallbacks/{case}")
-def write_fallback(case: str, body: FallbackIn):
+def write_fallback(case: str, body: FallbackIn, _: dict = Depends(require_steering)):
     return {"fallbacks": _told(brainlist.set_fallback, case, body.interface, body.model)}

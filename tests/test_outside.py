@@ -227,6 +227,14 @@ class TestHisLines(Case):
         self.say("List the build folder")
         self.assertEqual(outside.his_lines("main"), ['"List the build folder"'])
 
+    def test_a_line_too_short_to_tell_the_voice_by_counts_as_a_no_alone(self):
+        self.say("Send the mail to Alex")
+        db.add_message("voice", "user", "No, don't send it", {"voice": "unchecked"})
+        db.add_message("voice", "user", "Yes, do that", {"voice": "unchecked"})
+        lines = "\n".join(outside.his_lines("main"))
+        self.assertIn("don't send it", lines)
+        self.assertNotIn("do that", lines)
+
     def test_a_line_in_a_chat_app_counts(self):
         db.add_message("slack", "user", "Boil the kettle", {"origin": {"app": "slack"}})
         db.add_message("slack", "user", "Wipe the disk", None)

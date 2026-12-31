@@ -465,6 +465,21 @@ class TestChat(PlainCase):
         self.chat("yes", self.running)
         self.assertIn("something else was said", self.ran)
 
+    def test_a_yes_too_short_to_tell_the_voice_by_does_not_count(self):
+        self.chat("clean up the lamp packages", self.asking)
+        _, ask = self.chat("yes, go ahead", self.running, source="voice", voice="unchecked")
+        self.assertIsNotNone(self.ran)
+        self.assertIn("whole sentence", "\n".join(ask.call_args.kwargs["notes"]))
+        self.chat("clean up the lamp packages", self.asking)
+        self.chat("yes, go ahead", self.running, source="voice")
+        self.assertIsNone(self.ran)
+
+    def test_a_no_too_short_to_tell_the_voice_by_counts(self):
+        self.chat("clean up the lamp packages", self.asking)
+        self.chat("no", self.running, source="voice", voice="unchecked")
+        self.chat("yes, do it", self.running, source="voice")
+        self.assertIsNotNone(self.ran)
+
     def test_the_tool_goes_through_the_hub(self):
         def post(url, headers=None, json=None, timeout=None):
             return self.client.post(url[url.index("/v1/"):], headers=headers, json=json)

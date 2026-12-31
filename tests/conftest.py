@@ -158,6 +158,9 @@ def lock_state_in_tmp(tmp_path, monkeypatch):
     from hub.parts.desktop import checkins
 
     monkeypatch.setattr(checkins, "STATE", tmp_path / "checkins.json")
+    from hub.parts.desktop import interview
+
+    monkeypatch.setattr(interview, "STATE", tmp_path / "interviews.json")
     monkeypatch.setattr(checkins, "CREATINE_LOG", tmp_path / "creatine.jsonl")
     from hub import needs
     from hub.parts.desktop import waiting

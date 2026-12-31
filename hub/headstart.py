@@ -151,6 +151,7 @@ class Start:
         self.known = None
         self.marks = {}
         self.told_brain = False
+        self.voice = ""
         self.showed = False
         self.entry = None
         self.said = []
@@ -453,7 +454,7 @@ def stands(start):
     return not (start.running and start.line.conv and awaited(start.line))
 
 
-async def settle(who, client_id, keep, text=None):
+async def settle(who, client_id, keep, text=None, voice=""):
     """What came of a start: kept, dropped, or gone when the client has to send the line the ordinary way. Asked again within
     SETTLED_S it says the same, so a client whose settle got no answer just asks once more."""
     key = str(client_id)
@@ -470,6 +471,7 @@ async def settle(who, client_id, keep, text=None):
         elif text is not None and sentences.key(hearing.fix(text)) != sentences.key(hearing.fix(start.line.text)):
             start.settle("gone")
         else:
+            start.voice = voice
             same = await asyncio.to_thread(stands, start)
             start.settle("kept" if same and start.alone() else "gone")
         state = start.state

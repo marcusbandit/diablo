@@ -1397,6 +1397,12 @@ def _add_device(name, token_hash, now, his, first, parent=None):
     ).lastrowid
 
 
+def ever_his():
+    """Whether a device was ever his, one locked out since included."""
+    with _lock:
+        return _conn.execute("SELECT 1 FROM devices WHERE waits IS NULL LIMIT 1").fetchone() is not None
+
+
 def create_device(name, token_hash, first=True):
     """Creates a device with no code, for a browser the tailnet door let in. It waits for his approval like one paired
     with the hub's own token."""

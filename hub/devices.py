@@ -106,6 +106,20 @@ def his(caller):
     return bool(device) and device.get("waits") is None
 
 
+def steers(caller):
+    """Whether a caller may say what answers him: the brain and the address behind it, the sign-in of Claude, the keys and
+    the sandbox. That is him on a device that counts as his, and the setup of a hub that never had one."""
+    return his(caller) or bool((caller or {}).get("master")) and not db.ever_his()
+
+
+def may_set(caller, key):
+    """Whether a caller may write this setting. The keys and addresses of the voices, and what minds the desk, also take a
+    device that is his, or the hub's own token, which the setup of its boxes writes them with."""
+    if settings.steers(key):
+        return steers(caller)
+    return not (settings.keyed(key) or settings.minds(key)) or his(caller) or bool((caller or {}).get("master"))
+
+
 def desk_host():
     return clean_host(lockguard.host())
 

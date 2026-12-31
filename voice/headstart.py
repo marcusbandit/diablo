@@ -140,7 +140,7 @@ class Head:
         response.raise_for_status()
         return str(response.json().get("state") or "")
 
-    def keep(self, text, speech_end_ms_ago=None):
+    def keep(self, text, speech_end_ms_ago=None, voice=""):
         """He is done and this is the line: True when the answer goes on as an ordinary turn (lines()). False when
         it has to be sent the ordinary way. None when the hub gave no answer, asked twice: it may have kept it and be
         answering, so the line is sent the ordinary way under the same client id, and lines() or leave() come after."""
@@ -150,7 +150,7 @@ class Head:
             if self.failed is not None or not self.fits(text):
                 self._drop()
                 return False
-            state = self._keep({"text": text, **({"speech_end_ms_ago": int(speech_end_ms_ago)}
+            state = self._keep({"text": text, **({"voice": voice} if voice else {}), **({"speech_end_ms_ago": int(speech_end_ms_ago)}
                                                  if speech_end_ms_ago is not None else {})})
             if state is None:
                 self.settled.set()

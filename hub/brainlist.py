@@ -491,6 +491,7 @@ PARTS = (
       for part in components.COMPONENTS for use in part.uses),
 )
 BY_ID = {part.id: part for part in PARTS}
+settings.MODELS_KEPT.update(key for part in PARTS for key in (part.key, part.effort_key) if key)
 
 
 def _part_value(part):

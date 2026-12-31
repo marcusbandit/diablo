@@ -8,6 +8,8 @@ desk, until he really answers it. Each line he says or types while one is open i
   is an answer in his own words. A short line that only asks for time
   ("give me a moment", "let me think", "hold on") and a question about the options ("what does
   option two mean?") are no answer, also at once.
+- a pick by a bare yes, no or number, or one Jev read out of a line that names nothing of the option, is
+  unsure when he was asked something else since the question went up (asked_elsewhere).
 - jev: anything else goes to Jev (hub/jev.py), who says which option he chooses, own (a real
   answer in his own words) or no (he defers, asks about the options, or talks about something
   else), and how sure he is. He gets the question, its options and the line, nothing else. It
@@ -47,12 +49,16 @@ PICK_SURE = 0.65
 OWN_SURE = 0.6
 NO_SURE = 0.7
 WEIGHTY_SURE = 0.9
+UNCHECKED = "unchecked"
+ASKING = {"shall", "should", "can", "may", "could", "would", "want", "wants", "did", "does", "me", "now", "still", "so", "sir", "right", "skal", "må", "kan", "jeg", "nu"}
+SMALL = {"the", "for", "with", "from", "into", "out", "off", "and", "too", "all", "new", "put", "get", "til", "med", "fra", "ind", "ud"}
+GO_ON = {"go", "ahead", "do", "it", "that", "this", "them", "one", "ones", "put", "in", "proceed", "continue", "start", "run", "yes", "no", "det", "den", "gør"}
 OWN, NO, SOME = "own", "no", "some"
 OWN_MEANS = "he really answers the question, but with something that is none of the options, or with a condition"
 NO_MEANS = "he does not answer it: he hesitates, asks for time, asks something back, only comments, or talks about something else"
 WEIGHTY_RE = re.compile(
-    r"\b(?:buy|order|pay|purchas|subscrib|book|merg|deploy|ship|releas|publish|post|send|repl[yi]|delet|remov|eras|wip(?:e|ing)|overwrit"
-    r"|cancel|install|uninstall|reboot|restart|shut(?:ting)? ?down|root|sudo|approv|allow|live\b|køb|bestil|betal|slet)", re.I)
+    r"\b(?:buy|order|pay|purchas|subscrib|book(?:s|ed|ing)?\b|merg|deploy|ship|releas|publish|post|send|repl[yi]|delet|remov|eras|wip(?:e|ing)|overwrit"
+    r"|cancel|install|uninstall|reboot|restart|shut(?:ting)? ?down|root|sudo|approv|allow|live\b(?! view)|køb|bestil|betal|slet)", re.I)
 
 DEFER_RE = re.compile(
     r"\b(give me (a|one|some) (moment|minute|min|sec|second|bit)( more)?|(one|a|just a) (moment|minute|min|sec|second)"
@@ -225,7 +231,8 @@ async def judge(question, text, spoken=False):
     return verdict
 
 
-async def match(conv, text, judged=True, spoken=False, about="", to=None, skip=None, unheard=(), window=None, called=None, before=None):
+async def match(conv, text, judged=True, spoken=False, about="", to=None, skip=None, unheard=(), window=None, called=None, before=None,
+                room=sections.MAIN_ID, cards=(), later=()):
     """The question in conv he was asked last and the verdict on this line, or (None, None). In the main
     conversation the questions the hub asks about task cards count too. judged false keeps to the rules,
     for lines that are not his, like another agent's. about, to, skip and unheard tell whether his line can be meant
@@ -237,7 +244,10 @@ async def match(conv, text, judged=True, spoken=False, about="", to=None, skip=N
     next one may answer it. One that was for the other persona then still answers their own question.
 
     before is when he wrote a line that waited in the queue (hub/lineup.py): what he was asked after that he had
-    not seen, so the line neither answers nor closes it."""
+    not seen, so the line neither answers nor closes it.
+
+    room is the section he says it in, and cards are the ids of the questions on the message it replies to.
+    later is what he was told since in a room that keeps its own lines."""
     if judged:
         questions.take_back(conv, text)
     found = [question for question in open_in(conv) if before is None or questions.seen_at(question) <= before]
@@ -260,8 +270,122 @@ async def match(conv, text, judged=True, spoken=False, about="", to=None, skip=N
         return plain, verdict
     if not judged:
         verdict = by_rule(found[0], text)
-        return found[0], verdict if verdict is not None and verdict.kind == "pick" else Verdict("other", by="unjudged")
-    return found[0], await judge(found[0], text, spoken)
+        verdict = verdict if verdict is not None and verdict.kind == "pick" else Verdict("other", by="unjudged")
+    else:
+        verdict = await judge(found[0], text, spoken)
+    if verdict.kind == "pick" and found[0]["id"] not in cards and not (about and _is_for(found[0], about)):
+        where = None if spoken and weighty(found[0]) else room
+        if not names_its_pick(found[0], text, verdict, spoken, _asked_words(found[0], conv, where, about, later, skip)) and (
+                asked_elsewhere(found[0], conv, where, about, later=later, to=questions.whose(found[0]) if questions.whose(found[0]) in (called, window) else None)
+                or weighty(found[0]) and moved_on(found[0], conv, where, skip)):
+            return found[0], Verdict("unsure", by="asked since")
+    return found[0], verdict
+
+
+def names_its_pick(question, text, verdict, spoken=False, besides=()):
+    """Whether his line says in words which option it takes. A bare yes, no or number does not, and neither does a line Jev
+    read as a yes that could cost him. besides are the words of what else he was asked: they tell nothing apart."""
+    options = question.get("options") or []
+    taken = {word for index in verdict.choices for word in questions._words(options[index].get("label"))}
+    said = set(questions._words(text)) - questions.FILLER - questions.POLITE - questions.NEGATIONS - set(questions.NUMBER_WORDS) - questions.ANSWER_ONLY
+    said = {word for word in said if not word.isdigit() and word not in besides}
+    left = " ".join(word for word in questions._words(text) if word not in besides)
+    if any(len(word) > 2 and word in taken for word in said) or spoken and by_sound(question, left) is not None:
+        return True
+    return bool(said) and not weighty(question)
+
+
+def _lines(question, conv, room, skip=None):
+    """What was said since this question where he can see it, without the line skip. A room of None is every room, for a
+    line he speaks: he hears them all."""
+    lines = _since(question, room)
+    if str(conv).startswith("web-"):
+        lines = (line for line in db.messages_since(questions.stamp(question)) if (line["meta"] or {}).get("chat") == conv[len("web-"):])
+    return [line for line in lines if skip is None or line["id"] != skip]
+
+
+def _asked_words(question, conv, room, about="", later=(), skip=None):
+    """The words of everything else he was asked since this question."""
+    moment = questions.stamp(question)
+    texts = [about, *later, *(line["text"] for line in _lines(question, conv, room, skip)
+                              if line["role"] != "user" and not (_shows(line, question) and _fits(line["text"], question)))]
+    asked = [part for text in texts for part in questions_in(text) if not is_it(part, question)]
+    asked += [str(each.get("question") or "") for each in questions.live(None) if each["id"] != question["id"] and questions.seen_at(each) > moment]
+    return {word for part in asked for word in questions._words(part)}
+
+
+def moved_on(question, conv, room=sections.MAIN_ID, skip=None):
+    """Whether he said something since he was last asked this, so a bare yes may be for what came back."""
+    said = False
+    for line in _lines(question, conv, room, skip):
+        if line["role"] == "user":
+            said = True
+        elif any(is_it(part, question) for part in questions_in(line["text"])) or _shows(line, question):
+            said = False
+    return said
+
+
+def _shows(line, question):
+    return any(questions.asks(each) and each.get("id") == question["id"] for each in (line["meta"] or {}).get("objects") or [])
+
+
+def _fits(text, question):
+    """Whether everything a text asks can be this question in other words: it shares a telling word, or only says to go on."""
+    options = [option.get("label") for index, option in enumerate(question.get("options") or []) if not leaves_it(question, index)]
+    known = {word for said in (question.get("question"), *options) for word in _telling(said) if len(word) > 2 and word not in SMALL}
+    return all(_telling(part) & known or _telling(part) <= GO_ON for part in questions_in(text))
+
+
+def _is_for(question, about):
+    """Whether the text his line answers asks this question."""
+    return asks_about(about, question) or _said_with(question, about)
+
+
+def asked_elsewhere(question, conv, room=sections.MAIN_ID, about="", to=None, later=()):
+    """Whether he was asked something else after this question, so a short answer may be for that. about, the text his line
+    answers, settles it when it holds this question's words."""
+    if about and _is_for(question, about):
+        return False
+    if about and ASKS_RE.search(about):
+        return True
+    if any(ASKS_RE.search(text) and not asks_about(text, question) for text in later):
+        return True
+    if conv == questions.MAIN:
+        return asked_since(question, room, to)
+    if str(conv).startswith("web-"):
+        return _asks_in(question, _lines(question, conv, room), to)
+    moment = questions.stamp(question)
+    return any(questions.seen_at(each) > moment and questions.theirs(each, to) for each in questions.live(conv)) \
+        or room != sections.MAIN_ID and _asks_in(question, [line for line in _since(question, room) if room is None or (line["meta"] or {}).get("section") == room], to)
+
+
+def _said_with(question, text):
+    """Whether these words stand in the reply that showed the card of this question, which may ask it in other words."""
+    said = " ".join(str(text).split())
+    if weighty(question) and not _fits(text, question):
+        return False
+    return any(said in " ".join(line["text"].split()) for line in db.messages_since(questions.stamp(question)) if _shows(line, question))
+
+
+def questions_in(text):
+    """The sentences of a text that ask something."""
+    return [part for part in re.split(r"(?<=[.!?\uff1f])\s*(?![A-Za-z0-9_])|\n+", str(text or "")) if ASKS_RE.search(part)]
+
+
+def _telling(text):
+    return set(questions._words(text)) - questions.FILLER - questions.POLITE - ASKING
+
+
+def is_it(part, question):
+    """Whether a sentence asks this very question: the same telling words and no other."""
+    wanted = _telling(question.get("question"))
+    return bool(wanted) and wanted == _telling(part)
+
+
+def asks_about(text, question):
+    """Whether a text asks this question and nothing else."""
+    asked = questions_in(text) or [text]
+    return all(is_it(part, question) for part in asked)
 
 
 def settle(question, text, about="", to=None, skip=None, unheard=(), spoken=False):
@@ -297,6 +421,64 @@ def record(question, verdict, text, source):
         return questions.choose(question, verdict.choices, words, source, always=verdict.always)
     except questions.Problem:
         return None
+
+
+COSTLY_RE = re.compile(
+    r"\b(?:push|transfer|trash|format|reset|drop|purge|clear|empty|discard|destroy|send money|donat|tip\b|sign(?:s|ed|ing)?\b|share|grant|unlock|disable|turn off|publicer|udgiv|fjern|send"
+    r"|call\b|text\b|forward|invit|accept|upgrad|renew|commit|kill|public\b|door\b|gate\b|let \w+ in\b|ring til|opgrader|forny|accepter|åbn"
+    r"|overfør|del\b|nulstil|tøm|afbestil|installer|afinstaller|genstart)", re.I)
+LEAVES = questions.NEGATIONS | {"leave", "keep", "wait", "later", "lad", "behold", "vent"}
+CALLS_OFF = {"cancel", "skip", "stop", "annuller"}
+SAFE_KINDS = {"reminder", "proactive"}
+FOR_A_THREAD = {"t3_held", "t3_pick"}
+
+
+def costly(question):
+    """Whether a yes to this question runs a command as root, approves or sets off something, spends money, or deletes, sends or merges."""
+    action = question.get("action") or {}
+    if action.get("kind") in SAFE_KINDS and action.get("checkin") not in FOR_A_THREAD:
+        return False
+    said = [question.get("question")] + [option.get("label") for option in question.get("options") or []]
+    return bool(question.get("plain") or money.spends(question) or weighty(question) or COSTLY_RE.search(" ".join(str(each or "") for each in said)))
+
+
+def leaves_it(question, index):
+    """Whether an option leaves things as they are, by the word it starts with: "No, keep it", "Leave it open". A bare
+    "Cancel" does too, unless the question is about calling something off."""
+    first = [questions._words(option.get("label"))[:2] for option in question.get("options") or []]
+    asked = questions._words(question.get("question"))
+    stays = [each[:1] != [] and (each[0] in LEAVES and not (each[0] == "leave" and "leave" in asked) or each == ["let", "it"]) for each in first]
+    words = questions._words((question.get("options") or [])[index].get("label"))
+    return stays[index] or len(words) == 1 and words[0] in CALLS_OFF and not any(stays) and words[0] not in asked
+
+
+def only_no(text):
+    """Whether a whole line says no and nothing more."""
+    words = questions._words(text)
+    return bool(questions.NEGATIONS.intersection(words)) and not set(words) - questions.NEGATIONS - questions.FILLER - questions.POLITE
+
+
+def unknown_voice(question, voice, text="", choices=None):
+    """Whether this line would say yes to a costly question in a voice the ears could not tell. A no always counts."""
+    if not question or voice != UNCHECKED or not costly(question) or needs.is_let_go(text):
+        return False
+    if question.get("plain"):
+        return questions.hears(question, text).said != "no"
+    options = question.get("options") or []
+    if choices is None:
+        choices, _ = questions.parse_answer(question, text)
+    if not choices:
+        return not only_no(text)
+    return not all(leaves_it(question, index) for index in choices)
+
+
+def voice_note(question):
+    """The note on a turn whose line was too short to tell by the voice whose yes it is."""
+    if question.get("plain"):
+        return ("[his line was too short to tell his voice, so when it was a yes to your question about running a command as root, it does not "
+                "count: call ask_user with that question again and ask him to answer in a whole sentence.]")
+    return (f"[question {question['id']} is still open: his line was too short to tell his voice, and a yes to this one has to be told. When this "
+            "line is his answer to it, ask him for the answer in a whole sentence, or a tap on the card.]")
 
 
 def elsewhere_note(question):
@@ -345,7 +527,7 @@ def _since(question, room):
     web app is a conversation of its own."""
     for line in db.messages_since(questions.stamp(question)):
         meta = line["meta"] or {}
-        if meta.get("section", sections.MAIN_ID) in (sections.MAIN_ID, room) and meta.get("chat") in (None, "", "scratch", questions.MAIN):
+        if (room is None or meta.get("section", sections.MAIN_ID) in (sections.MAIN_ID, room)) and meta.get("chat") in (None, "", "scratch", questions.MAIN):
             yield line
 
 
@@ -357,11 +539,20 @@ def asked_since(question, room=sections.MAIN_ID, to=None, now=None, lines=True):
     if any(questions.seen_at(each) > moment and questions.theirs(each, to) and not doors.apart(each["conv"])
            for each in questions.live(None, now)):
         return True
-    for line in _since(question, room) if lines else ():
+    return bool(lines) and _asks_in(question, _since(question, room), to)
+
+
+def _asks_in(question, lines, to=None):
+    """Whether one of these lines asks him anything but this question."""
+    for line in lines:
         blocks = [each for each in (line["meta"] or {}).get("objects") or [] if questions.asks(each)]
-        if line["role"] == "user" or any(each.get("id") == question["id"] for each in blocks) or to and personas.of_message(line) != to:
+        if line["role"] == "user" or to and personas.of_message(line) != to:
             continue
-        if blocks or ASKS_RE.search(line["text"]):
+        if any(each.get("id") == question["id"] for each in blocks):
+            if weighty(question) and not _fits(line["text"], question):
+                return True
+            continue
+        if blocks or ASKS_RE.search(line["text"]) and not asks_about(line["text"], question):
             return True
     return False
 

@@ -67,7 +67,10 @@ async def answers(line, named):
     if len(asked) != 1:
         return
     said = members.said(line.text, members.listed())
-    found, verdict = await answering.match(CONV, said, window=asked.pop())
+    who = asked.pop()
+    since = min((at for each in waiting if questions.whose(each) == who for at in [lines.cards().get(each["id"], 0)]), default=0)
+    later = [each["text"] for each in lines.last() if since < each["at"] <= line.at and each["who"] != lines.HIM]
+    found, verdict = await answering.match(CONV, said, window=who, later=later)
     if found is None or found["id"] not in shown:
         return
     if verdict.answers and await hisline.may_answer(found, line.origin):

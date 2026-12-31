@@ -72,6 +72,42 @@ class TestWaiting(Case):
         with mock.patch.object(server.brains, "ask", mock.AsyncMock(return_value=server.brains.Turn("noted"))), mock.patch.object(server, "publish"):
             self.assertEqual(self.tap(asked, self.his).status_code, 200)
 
+    def test_a_waiting_device_does_not_say_what_answers_him(self):
+        for headers in (HUB, self.other):
+            for method, path, body in (
+                    ("PUT", "/v1/brain", {"model": "claude-opus-5-6"}), ("PUT", "/v1/brain/parts/scheduled", {}), ("PUT", "/v1/brain/fallbacks/failed", {}),
+                    ("PUT", "/v1/keys/other", {"address": "https://models.example.com/v1", "new": True}), ("DELETE", "/v1/keys/other", None),
+                    ("POST", "/v1/claude/login", None), ("POST", "/v1/claude/login/code", {"code": "x"}),
+                    ("PUT", "/v1/settings/brain.sandbox", {"value": "off"}), ("PUT", "/v1/settings-info/brain.sandbox", {"value": "off"}),
+                    ("PUT", "/v1/settings/route.tier.deep", {"value": "x"}), ("PUT", "/v1/settings/reply.model", {"value": "x"}),
+                    ("PUT", "/v1/settings/llm_base_url", {"value": "https://models.example.com/v1"})):
+                self.assertEqual(self.client.request(method, path, headers=headers, json=body).status_code, 403, (method, path))
+            self.assertEqual(self.client.put("/v1/settings/voice.intro", headers=headers, json={"value": "on"}).status_code, 200)
+        self.assertEqual(self.client.put("/v1/settings/brain.sandbox", headers=self.his, json={"value": "off"}).status_code, 200)
+
+    def test_a_key_takes_a_device_of_his_or_the_hubs_own_token(self):
+        for key, value in (("fish.api_key", "made-up"), ("transcription.cloud.base_url", "https://voices.example.com/v1")):
+            for headers, code in ((self.other, 403), (HUB, 200), (self.his, 200)):
+                self.assertEqual(self.client.put(f"/v1/settings/{key}", headers=headers, json={"value": value}).status_code, code, key)
+
+    def test_no_question_is_put_in_the_place_of_its_card(self):
+        card = self.card(self.device)
+        self.assertEqual(self.client.post("/v1/questions", headers=HUB, json={"question": "Tea?", "options": ["Yes", "No"], "conv": card["conv"]}).status_code, 403)
+        self.assertEqual(self.card(self.device)["id"], card["id"])
+
+    def test_a_waiting_device_does_not_withdraw_its_card(self):
+        card = self.card(self.device)
+        for headers in (HUB, self.other):
+            for body in ({"id": card["id"]}, {"id": card["id"], "conv": card["conv"]}, {"conv": card["conv"]}, {}):
+                self.assertEqual(self.client.post("/v1/questions/cancel", headers=headers, json=body).status_code, 403, body)
+        self.assertEqual(self.card(self.device)["id"], card["id"])
+        self.assertEqual(self.client.post("/v1/questions/cancel", headers=self.his, json={"id": card["id"]}).status_code, 200)
+
+    def test_his_brain_still_withdraws_what_it_asked(self):
+        asked = questions.ask("main", {"question": "Shall I send the mail to Alex?", "options": ["Yes, send the mail", "No, don't send it"]}, paired=True)
+        self.assertEqual(self.client.post("/v1/questions/cancel", headers=HUB, json={"id": asked["id"], "conv": "main"}).status_code, 200)
+        self.assertEqual(questions.get(asked["id"])["state"], "cancelled")
+
     def test_it_cannot_approve_itself_or_one_it_paired(self):
         child, device = self.pair(self.other, "Example child")
         self.assertTrue(device["waits"])

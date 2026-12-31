@@ -27,7 +27,7 @@ async def carded(line):
     if not line.plain:
         return None
     found, choice = await asyncio.to_thread(answering.card_said, line.text, line.to, room=line.section["id"])
-    if found is None or not await line.may_answer(found):
+    if found is None or not await line.may_answer(found, [choice]):
         return None
     try:
         out = await deliver.answer_action(found, [choice], "", line.source, line.body.client_id, origin=LINE_ORIGIN.get())
