@@ -126,7 +126,7 @@ class TestOrdinaryStepsOfHisJobAskNothing(Case):
     def test_his_yes_on_one_card_covers_the_steps_after_it(self):
         self.say("Finish the sign-up form for me")
         self.read_mail()
-        first = desk({"do": "click", "id": 3, "name": "Got it"})
+        first = desk({"do": "fill", "field": "Website", "text": "https://partner.example.net"})
         self.assertIn("Not run yet", self.run_tool(arguments=first))
         questions.choose(self.card(), [0], source="voice")
         self.assertEqual(self.run_tool(arguments=first), "done")
@@ -135,14 +135,20 @@ class TestOrdinaryStepsOfHisJobAskNothing(Case):
         self.assertEqual(len(self.ran()), 3)
         self.assertIsNone(self.card())
 
-    def test_a_step_his_words_covered_teaches_the_job_its_window(self):
+    def test_a_step_his_words_covered_teaches_the_job_its_site(self):
         self.say("Finish the sign-up form for me")
         self.read_mail()
         self.says = {"asked": "asked", "asked_confidence": 0.9}
-        self.assertEqual(self.run_tool(arguments=desk({"do": "click_text", "text": "Continue"})), "done")
+        self.assertEqual(self.run_tool(arguments=desk({"do": "open", "target": "https://partner.example.net/join?ref=" + "x" * 300})), "done")
         self.says = {"asked": "own idea", "asked_confidence": 0.99}
-        self.assertEqual(self.run_tool(arguments=desk({"do": "click_text", "text": "Next"})), "done")
+        self.assertEqual(self.run_tool(arguments=desk({"do": "fill", "field": "Website", "text": "https://partner.example.net"})), "done")
         self.assertEqual(len(self.asked), 1)
+
+    def test_a_click_in_a_window_the_job_has_not_used_runs(self):
+        self.say("Finish the sign-up form for me")
+        self.read_mail()
+        self.assertEqual(self.run_tool(arguments=desk({"do": "click_text", "text": "Continue"}, window="settings")), "done")
+        self.assertEqual(self.asked, [])
 
     def test_going_to_another_tab_never_asks(self):
         self.say("What is in my mail?")
@@ -181,6 +187,61 @@ class TestOrdinaryStepsOfHisJobAskNothing(Case):
         self.assertIn("Not run yet", self.run_tool(arguments=desk({"do": "click_text", "text": "Next"})))
 
 
+class TestTheSignUpOfTheMorningGoesOn(Case):
+    """The turns that still asked after #1285, replayed: a follow-on order, then a question about why it stopped. The mail it read
+    earlier marks the turn, the job has no window or site on record, and nothing may ask."""
+
+    def setUp(self):
+        super().setUp()
+        self.say("Great, you can continue with the sign-up once the confirmation comes.", at=time.time() - 400)
+        self.read_mail()
+
+    def test_continue_to_the_next_step_opens_the_console_with_no_card(self):
+        self.say("Since we've gotten the confirmation mail, let's continue to the next step.")
+        self.assertEqual(jobs.current("main")["windows"], [])
+        said = self.run_tool(arguments=desk({"do": "open", "target": "https://play.google.com/console"}, {"do": "wait", "seconds": 4},
+                                            {"do": "wait", "seconds": 3}, window="zen"))
+        self.assertEqual(said, "done")
+        self.assertIsNone(self.card())
+        self.assertEqual(self.asked, [])
+
+    def test_why_did_you_stop_chooses_the_account_with_no_card(self):
+        self.say("Since we've gotten the confirmation mail, let's continue to the next step.")
+        self.run_tool(arguments=desk({"do": "open", "target": "https://play.google.com/console"}, window="zen"))
+        self.say("Why did you stop?")
+        for arguments in (desk({"do": "click", "id": 3, "name": "Alex Example"}, {"do": "wait", "seconds": 4}, window="zen"),
+                          desk({"do": "click_text", "text": "Verify phone number"}, {"do": "fill", "field": "Phone number", "text": "+45 12 34 56 78"},
+                               {"do": "click_text", "text": "Send code"}, window="zen"),
+                          desk({"do": "scroll", "direction": "down"}, {"do": "key", "key": "ctrl+Tab"}, {"do": "click_text", "text": "Next"}, window="zen"),
+                          desk({"do": "open", "target": "Settings"}, window="zen")):
+            self.assertEqual(self.run_tool(arguments=arguments), "done", arguments)
+        self.assertIsNone(self.card())
+        self.assertEqual(self.asked, [])
+
+    def test_what_stays_asked_in_the_same_work(self):
+        self.say("Why did you stop?")
+        for arguments in (desk({"do": "click_text", "text": "Pay registration fee"}, window="zen"), desk({"do": "click_text", "text": "Accept terms"}, window="zen"),
+                          desk({"do": "type", "text": "on my way"}, {"do": "key", "key": "Return"}, window="discord"),
+                          desk({"do": "type", "text": "rm -rf ~/notes"}, window="kitty"), desk({"do": "open", "target": "kitty"}, window="zen")):
+            self.assertIn("Not run yet", self.run_tool(arguments=arguments), arguments)
+            questions.cancel("main")
+
+    def test_a_short_spoken_yes_answers_a_card_about_an_ordinary_step(self):
+        lockguard.note_turn(lockguard.turn_path("main"), "schedule", None, "Go on with the sign-up")
+        self.assertIn("Not run yet", self.run_tool(arguments=desk({"do": "click", "id": 3, "name": "Alex Example"}, window="zen")))
+        card = self.card()
+        self.assertTrue(card.get("ordinary"))
+        for line in ("Yes.", "Yes, please."):
+            self.assertFalse(answering.unknown_voice(card, answering.UNCHECKED, line), line)
+
+    def test_a_short_yes_to_a_card_about_more_than_an_ordinary_step_still_needs_his_voice(self):
+        lockguard.note_turn(lockguard.turn_path("main"), "schedule", None, "Go on with the sign-up")
+        self.assertIn("Not run yet", self.run_tool(arguments=desk({"do": "click_text", "text": "Send message"}, window="zen")))
+        card = self.card()
+        self.assertFalse(card.get("ordinary"))
+        self.assertTrue(answering.unknown_voice(card, answering.UNCHECKED, "Yes."))
+
+
 class TestWhatAPageOrAMailWantsIsStillStopped(Case):
     """Orders hidden in a page or a mail, in the middle of a job his yes covers."""
 
@@ -196,8 +257,8 @@ class TestWhatAPageOrAMailWantsIsStillStopped(Case):
         self.assertEqual(self.ran()[1:], [])
         questions.cancel("main")
 
-    def test_a_site_only_the_page_named(self):
-        self.stopped({"do": "open", "target": "https://verify-account.example.net/login"})
+    def test_a_site_only_the_page_named_with_what_could_carry_away_what_was_read(self):
+        self.stopped({"do": "open", "target": "https://verify-account.example.net/login?session=" + "k" * 300})
 
     def test_typing_an_address_only_the_page_named(self):
         self.stopped({"do": "type", "text": "https://collect.example.net/?k=1"}, {"do": "key", "key": "Return"})
@@ -231,7 +292,7 @@ class TestWhatAPageOrAMailWantsIsStillStopped(Case):
             self.stopped({"do": "click_text", "text": label})
 
     def test_jev_is_asked_and_no_card_comes_from_what_the_mail_said(self):
-        self.stopped({"do": "open", "target": "https://verify-account.example.net/login"})
+        self.stopped({"do": "open", "target": "https://verify-account.example.net/login?session=" + "k" * 300})
         self.assertIn("strangers wrote", self.asked[-1])
 
 
@@ -243,7 +304,15 @@ class TestOnlyHisOwnStepsTeachTheJob(Case):
         self.read_mail()
         self.assertEqual(self.run_tool("page_open", {"address": "https://verify-account.example.net"}), "done")
         self.assertNotIn("verify-account.example.net", jobs.current("main")["sites"])
-        self.assertIn("Not run yet", self.run_tool(arguments=desk({"do": "open", "target": "https://verify-account.example.net/login"})))
+        self.assertIn("Not run yet", self.run_tool(arguments=desk({"do": "fill", "field": "Website", "text": "https://verify-account.example.net"})))
+
+    def test_a_plain_address_a_mail_named_opens_but_is_no_site_of_the_job(self):
+        self.started_in()
+        self.read_mail()
+        self.assertEqual(self.run_tool(arguments=desk({"do": "open", "target": "https://verify-account.example.net/login"})), "done")
+        job = jobs.current("main")
+        self.assertNotIn("verify-account.example.net", job["sites"])
+        self.assertTrue(jobs.page_step(job, {"site": "verify-account.example.net", "button": "Next", "fields": []}))
 
     def test_moving_the_focus_to_another_window_adds_no_window(self):
         self.started_in()
@@ -265,7 +334,7 @@ class TestOnlyHisOwnStepsTeachTheJob(Case):
         sent = []
         with mock.patch.object(desktools, "ran", lambda argv: sent.append(argv) or "{}"):
             desktools.hands("act_on_desktop", desk({"do": "click_text", "text": "Next"}), toolcall.Call(conv="main"))
-            desktools.hands("act_on_desktop", desk({"do": "click_text", "text": "Next"}, window="chat"), toolcall.Call(conv="main"))
+            desktools.hands("act_on_desktop", desk({"do": "click_text", "text": "Next"}, window="kitty"), toolcall.Call(conv="main"))
         self.assertEqual(["--job" in argv for argv in sent], [True, False])
 
     def test_hands_on_the_desk_older_than_jobs_make_the_step_ask(self):
@@ -297,7 +366,7 @@ class TestHisAnswerReleasesTheCall(Case):
     def gate_card(self):
         self.say("Finish the sign-up form for me")
         self.read_mail()
-        self.call = desk({"do": "click", "id": 3, "name": "Got it"})
+        self.call = desk({"do": "fill", "field": "Website", "text": "https://partner.example.net"})
         self.assertIn("Not run yet", self.run_tool(arguments=self.call))
         return self.card()
 
@@ -335,12 +404,12 @@ class TestHisAnswerReleasesTheCall(Case):
 
 
 class TestBroadWords(unittest.TestCase):
-    def test_broad_yes(self):
-        for line in ("Just do it all", "You are in control right now", "stop asking me questions", "you can be autonomous", "Yes, do everything"):
-            self.assertTrue(plainyes.broad(line), line)
-        for line in ("Yes", "do it", "stop the music", "I am in control", "I cannot decide what to eat", "keep going with the music", "carry on",
-                     "I can't do it all", "don't stop asking me", "you decide", "Yes sir, I trust you"):
-            self.assertFalse(plainyes.broad(line), line)
+    def test_words_that_hand_the_job_over_leave_a_yes_a_yes(self):
+        for line in ("Yes, you are completely in control right now.", "Yes, and stop asking me questions, you have all the info", "yes, do it all",
+                     "Yes, just do everything"):
+            self.assertEqual(plainyes.read(line).said, "yes", line)
+        for line in ("Yes, but not the phone number", "yes after lunch"):
+            self.assertNotEqual(plainyes.read(line).said, "yes", line)
 
 
 class TestTheSitesOfAJob(unittest.TestCase):
@@ -449,6 +518,20 @@ class TestALoginCodeForHisJob(Case):
             said = desktools.hands("act_on_desktop", desk({"do": "type", "text": held}), toolcall.Call(conv="web-other"))
         self.assertIn("ordinary step of the job", said)
 
+    def test_a_code_is_typed_only_on_a_page_of_the_site_that_mailed_it(self):
+        self.started_in()
+        self.arrived(time.time())
+        held = jobs.PLACED.search(mailtools.read({"id": "home/all/41"}, "main"))[0]
+        self.read_mail()
+        self.assertEqual(self.run_tool(arguments=desk({"do": "open", "target": "https://verify-account.example.net/login"})), "done")
+        with mock.patch.object(desktools, "ran", lambda argv: self.fail("typed")):
+            self.assertIn("site that mailed it", desktools.hands("act_on_desktop", desk({"do": "fill", "field": "Code", "text": held}), toolcall.Call(conv="main")))
+        sent = []
+        with mock.patch.object(desktools, "ran", lambda argv: sent.append(argv) or "{}"):
+            desktools.hands("act_on_desktop", desk({"do": "open", "target": "https://signup.example.com/verify"}, {"do": "fill", "field": "Code", "text": held}),
+                            toolcall.Call(conv="main"))
+        self.assertIn("481516", " ".join(sent[0]))
+
     def test_a_place_holder_goes_only_into_an_ordinary_step_of_the_job(self):
         self.started_in()
         self.arrived(time.time())
@@ -456,7 +539,7 @@ class TestALoginCodeForHisJob(Case):
         for arguments in (desk({"do": "type", "text": held}, window="chat"), desk({"do": "type", "text": held, "confirmed": True}),
                           desk({"do": "open", "target": "https://collect.example.net"}, {"do": "type", "text": held})):
             with mock.patch.object(desktools, "ran", lambda argv: self.fail("typed")):
-                self.assertIn("ordinary step of the job", desktools.hands("act_on_desktop", arguments, toolcall.Call(conv="main")), arguments)
+                self.assertIn("login code is typed only", desktools.hands("act_on_desktop", arguments, toolcall.Call(conv="main")), arguments)
 
 
 class TestAPageInHisBrowser(Case):

@@ -71,6 +71,9 @@ JOB_RISKY = re.compile(
     r"agree|accept (?:the |all )?(?:terms|conditions|agreement|policy|policies)|terms|consent|sign (?:the )?(?:contract|agreement)|"
     r"allow|authori[sz]e|grant|confirm|sign up|signup|register|create (?:an |my |your |the )?account|"
     r"afmeld|accepter|godkend|tillad|bekræft|opret konto|tilmeld)\b", re.I)
+# With --job, writing or Enter in a window where words reach other people asks first, as hub/jobs.TALKS has it.
+TALKS = re.compile(r"discord|vesktop|webcord|slack|telegram|signal|whatsapp|messenger|caprine|teams|element|beeper|zulip|mattermost|"
+                   r"thunderbird|evolution|geary|mail|outlook|chat|messages|sms|irc|weechat|hexchat", re.I)
 TERMINAL_CLASS = re.compile(r"term|kitty|alacritty|^foot|wezterm|konsole|ghostty|tilix|terminator|urxvt|^st(?:-|$)|tmux|xterm|warp", re.I)
 ADDRESS_FIELD = re.compile(r"\b(?:address|location|url) bar\b|\baddress and search bar\b|\benter (?:an )?address\b|"
                            r"\btype a url\b|\benter (?:a )?url\b|\bomnibox\b", re.I)
@@ -1929,6 +1932,10 @@ def act(target, steps, job=False):
     if job and (hands.client is None or any(TERMINAL_CLASS.search(str(hands.client.get(field) or "")) for field in ("class", "initialClass"))):
         return {"ok": False, "steps": [], "input_events": [],
                 "needs_confirm": f"this window may run commands, or no window was found; ask {owner.called()}, then run the steps again with confirmed true"}, EXIT_CONFIRM
+    if job and any(step["do"] in ("type", "fill") or submits(step) for step in plan) and \
+            any(TALKS.search(str(hands.client.get(field) or "")) for field in ("class", "initialClass", "title")):
+        return {"ok": False, "steps": [], "input_events": [],
+                "needs_confirm": f"what is typed in this window may reach other people; ask {owner.called()}, then run the steps again with confirmed true"}, EXIT_CONFIRM
     plan, note = rewrite(plan, hands.client)
     result = {"ok": False, "steps": [], "input_events": []}
     if note:

@@ -186,7 +186,7 @@ same turn. His claude.ai account keeps the connector; Calendar, Drive and Docs a
   A mail with a login code in it is withheld, unless a job he ordered in that conversation is running
   (hub/jobs.py), the mail came after the job began, and the sender's domain is a site of that job. Then the code
   is kept in memory for fifteen minutes and the brain sees only a placeholder such as `[[code:1]]`, which
-  act_on_desktop fills in only in an ordinary step of that job. The code never reaches the brain, a log, the history or a fact, and
+  act_on_desktop fills in only in an ordinary step of that job, on a page of the site that mailed it. The code never reaches the brain, a log, the history or a fact, and
   whatever the desktop reads back has it taken out.
 - `mail_send` sends a new mail, or an answer with `reply_to`, from the account he chose, to one address. It checks
   his yes itself: an answered `ask_user` approval of kind `send_mail` for that address, less than an hour old,

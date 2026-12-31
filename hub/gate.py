@@ -80,6 +80,7 @@ class Verdict:
     yes: str = ""
     said: str = ""
     his: bool = False  # it runs on his own words or his yes, not only because it reads or moves the focus in a turn that read outside text
+    job: bool = False  # it runs only as an ordinary step of his job: what it opens is no site of the job
 
 
 def does(tool, arguments):
@@ -343,7 +344,7 @@ def noted(tool, arguments, ctx, verdict, said):
     if not verdict.his or not tool.job:
         return
     try:
-        jobs.note(ctx.conv, tool.job, arguments, said)
+        jobs.note(ctx.conv, tool.job, arguments, said, sites=not verdict.job)
     except Exception:
         logger.exception("the job could not note %s", tool.name)
 
@@ -386,7 +387,7 @@ def weigh(tool, arguments, ctx):
     if kind == ACT and not always:
         if job_covers(tool, arguments, ctx):
             rules.log("outside", "his job", tool.name, "", "gate", ctx.guard)
-            return Verdict(True, his=True)
+            return Verdict(True, his=True, job=True)
         if outside.covers(ctx.guard, outside.told(f"{tool.label} ({tool.name})", bound(tool, kind, arguments, {})[0]), sources):
             rules.log("outside", "his words", tool.name, "", "gate", ctx.guard)
             return Verdict(True, his=True)
@@ -398,7 +399,7 @@ def weigh(tool, arguments, ctx):
         return Verdict(False, said=f"Not run: {wordless}")
     if sources:
         shown["approval"]["fields"].append({"label": outside.WHY, "value": outside.because(sources)})
-    return ask(tool, kind, shown, mark, ctx)
+    return ask(tool, kind, shown, mark, ctx, ordinary=kind == ACT and not always and tool.job == jobs.DESK and jobs.ordinary(arguments))
 
 
 LABELS = {"Bash": "a command", "Write": "a file", "Edit": "a file", "MultiEdit": "a file", "NotebookEdit": "a file", "WebFetch": "a web page"}
@@ -461,8 +462,9 @@ def give_back(question_id):
         conn.execute("UPDATE gate_calls SET used = NULL WHERE question = ?", (question_id,))
 
 
-def ask(tool, kind, shown, mark, ctx):
-    """Asks him about one call, or takes his Always for it."""
+def ask(tool, kind, shown, mark, ctx, ordinary=False):
+    """Asks him about one call, or takes his Always for it. ordinary: a step on his desktop that pays, sends, deletes, agrees, publishes
+    and runs commands nowhere, so a short yes he says at his desk counts (answering.costly)."""
     turn = ctx.turn or questions.turns.get(ctx.conv)
     same = asked_already(mark, ctx)
     if same:
@@ -473,7 +475,7 @@ def ask(tool, kind, shown, mark, ctx):
         return Verdict(False, said="Not run: another question of this turn already waits on him, and he gets one at a time. End your turn, and call this again after his answer.")
     try:
         asked = questions.ask(ctx.conv, shown, turn=ctx.turn or None, origin=str(lockguard.armed(ctx.guard).get("origin") or ""),
-                              persona=ctx.persona, kinds=standing.CALLS, paired=kind in PAIRED, gate=tool.name)
+                              persona=ctx.persona, kinds=standing.CALLS, paired=kind in PAIRED, gate=tool.name, ordinary=ordinary)
     except ValueError as error:
         return Verdict(False, said=f"Not run, and he cannot be asked about it: {error}." + ("" if str(error) == questions.BARE else " Send less at once."))
     if questions.answered_by_rule(asked):
