@@ -34,6 +34,7 @@ ENABLED_KEY = "restart.listen"
 SHOWN_KEY = "restart.shown_at"
 GAP_S = 10 * 60
 WAIT_S = 120
+HOLD_S = 45
 LOOK_S = 1.0
 PROBE_S = 3.0
 OPENED_S = 6.0
@@ -42,7 +43,7 @@ AWAY = "nothing shows that he is at the desk"
 HIS_TURN = ("waking", "listening", "thinking")
 TALKING = (*HIS_TURN, "speaking")
 
-_now = {"looking": False, "why": "", "opened_at": 0.0}
+_now = {"ran": False, "looking": False, "since": 0.0, "why": "", "opened_at": 0.0}
 
 
 def stamp(key):
@@ -56,6 +57,17 @@ def ordered(now):
     """Whether he told him to restart, and has not seen him come back from that one yet."""
     at = stamp(selfrestart.ASKED_KEY)
     return at > stamp(SHOWN_KEY) and 0 <= now - at <= selfrestart.ANNOUNCE_MAX_AGE_S
+
+
+def listens():
+    """Whether the ears take a line without the name at all: a 0 in one of these keeps the window after a question shut."""
+    for key in ("ears.follow_s", "ears.question_follow_s"):
+        try:
+            if float(settings.get(key) or 1) <= 0:
+                return False
+        except ValueError:
+            continue
+    return True
 
 
 class Back:
@@ -80,6 +92,8 @@ class Back:
     def wanted(self, now, asked):
         if not settings.is_on(settings.get(ENABLED_KEY)):
             return STOP, f"it is switched off in the setting {ENABLED_KEY}"
+        if not listens():
+            return STOP, "listening without the name is switched off"
         if not asked and 0 <= now - stamp(SHOWN_KEY) < GAP_S:
             return STOP, "he was shown a moment ago"
 
@@ -87,8 +101,6 @@ class Back:
         ears = selfrestart.ears_view()
         if ears["age"] is None or ears["age"] > deskbox.EARS_FRESH_S or not ears["state"]:
             return WAIT, "the ears have not come back to this hub"
-        if ears["state"] in deskbox.EARS_AWAY:
-            return STOP, f"the ears are {ears['state']}"
         if ears["state"] in HIS_TURN or any(at > self.began for at in waiting.desk_lines(now)):
             return STOP, "he talks to him already"
         if ears["state"] not in deskbox.EARS_FREE:
@@ -155,9 +167,10 @@ class Back:
 
 def holds():
     """Whether the line in the app about the restart still waits: he is about to be listened to, or is being. Somebody who is
-    not at the desk is told at once."""
+    not at the desk is told at once, and a desk that has not come back within HOLD_S, such as one that is switched off, holds
+    nothing."""
     if _now["looking"]:
-        return _now["why"] != AWAY
+        return _now["why"] != AWAY and time.time() - _now["since"] < HOLD_S
     if time.time() - _now["opened_at"] < OPENED_S:
         return True
     ears = selfrestart.ears_view()
@@ -165,9 +178,12 @@ def holds():
 
 
 async def run():
-    """Once per start of the hub: shows him at the desk as soon as that is right, or writes down why not."""
+    """Once per start of the hub, also when his desk is switched off and on again: shows him at the desk as soon as that is
+    right, or writes down why not."""
+    if _now["ran"]:
+        return
     back, until = Back(), time.monotonic() + WAIT_S
-    _now.update(looking=True, why="")
+    _now.update(ran=True, looking=True, since=time.time(), why="")
     try:
         while True:
             try:

@@ -5,7 +5,7 @@ import os
 import signal
 import time
 
-from . import brains, closing, devices, doors, events, owner, parts, settings, watchlist
+from . import brains, busy, closing, devices, doors, events, owner, parts, settings, watchlist
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +26,7 @@ ANNOUNCE_MAX_AGE_S = 600
 ANNOUNCE_HOLD_S = 180
 BACK_S = 15
 ASKED_LONG_S = 36 * 3600
+HIS_WAYS = (*doors.KINDS.values(), "telegram", "voice note")
 
 _ears = {"state": None, "detail": "", "at": 0.0}
 _elsewhere = {}
@@ -191,6 +192,11 @@ def scheduled():
     return _scheduled["conv"] is not None
 
 
+def ordered(conv):
+    """Whether the turn that asks for the restart is an answer to him, and not one the hub or an agent began."""
+    return any(turn["conv"] == conv and (doors.spoken(turn["origin"]) or turn["origin"] in HIS_WAYS) for turn in busy.snapshot()["turns"])
+
+
 def request(conv, reason, dry_run=False, handover=True):
     conv = conv or brains.MAIN
     reason = " ".join(str(reason or "").split())[:300]
@@ -209,15 +215,16 @@ def request(conv, reason, dry_run=False, handover=True):
     if not verdict["safe"]:
         record("refused", reason, conv, "; ".join(verdict["reasons"]))
         return verdict
+    asked = ordered(conv)
     conv = doors.lasting(conv)
     _scheduled["conv"] = conv
     verdict["restarting"] = True
     record("scheduled", reason, conv)
-    _scheduled["task"] = asyncio.get_running_loop().create_task(perform(conv, reason, handover))
+    _scheduled["task"] = asyncio.get_running_loop().create_task(perform(conv, reason, handover, asked))
     return verdict
 
 
-async def perform(conv, reason, handover=True):
+async def perform(conv, reason, handover=True, asked=False):
     """Wait until everything has been quiet for a few seconds, which covers the reply reaching him, then end the process for systemd to bring back."""
     try:
         deadline = time.monotonic() + WAIT_S
@@ -240,7 +247,7 @@ async def perform(conv, reason, handover=True):
             await asyncio.sleep(POLL_S)
         settings.set_setting(LAST_KEY, str(time.time()))
         settings.set_setting(ANNOUNCE_KEY, json.dumps({"conv": conv, "reason": reason, "at": time.time()}))
-        if handover:
+        if asked:
             settings.set_setting(ASKED_KEY, str(time.time()))
         record("restarting", reason, conv)
         events.publish({"kind": "restarting", "reason": reason, "at": time.time(), "back_s": BACK_S})
@@ -283,11 +290,12 @@ async def announce(deliver):
         note = None
     if not isinstance(note, dict):
         return
-    settings.set_setting(ANNOUNCE_KEY, "")
     if time.time() - float(note.get("at") or 0) > ANNOUNCE_MAX_AGE_S:
+        settings.set_setting(ANNOUNCE_KEY, "")
         return
     await asyncio.sleep(ANNOUNCE_DELAY_S)
     await mic_closed()
+    settings.set_setting(ANNOUNCE_KEY, "")
     conv = note.get("conv") or brains.MAIN
     try:
         turn = await brains.ask(conv, announce_text(note), origin="restart watcher", machine=True)

@@ -55,7 +55,7 @@ class HubCase(unittest.TestCase):
         self.streaming = self.asleep = self.practising = False
         self.screen = "unlocked"
         selfrestart._scheduled.update(conv=None, task=None)
-        back._now.update(looking=False, why="", opened_at=0.0)
+        back._now.update(ran=False, looking=False, since=0.0, why="", opened_at=0.0)
         self.back = back.Back(began=self.now - 10)
 
     def call(self, args, timeout=None, persona=None, key=None):
@@ -161,9 +161,17 @@ class TestQuiet(HubCase):
         self.practising = True
         self.stops("practice")
 
-    def test_ears_switched_off(self):
+    def test_ears_that_restart_beside_the_hub_are_waited_for(self):
         self.ears = "off"
-        self.stops("off")
+        self.waits("off")
+        self.ears = "asleep"
+        self.assertEqual(self.step(1)[0], back.OPEN)
+
+    def test_listening_without_the_name_switched_off(self):
+        for key in ("ears.follow_s", "ears.question_follow_s"):
+            settings.set_setting(key, "0")
+            self.stops("without the name")
+            settings.set_setting(key, "")
 
     def test_he_talks_to_him_already(self):
         self.ears = "listening"
@@ -231,11 +239,15 @@ class TestRepeats(HubCase):
         self.assertEqual(len(self.opens), 2)
 
     def test_only_an_ordered_restart_is_marked_as_one(self):
-        for handover, marked in ((False, False), (True, True)):
+        for origin, marked in ((None, False), ("restart watcher", False), (devices.KINDS["voice"], True)):
             settings.set_setting(selfrestart.ASKED_KEY, "")
+            turns = [{"conv": "main", "origin": origin}] if origin else []
+            with mock.patch.object(selfrestart.busy, "snapshot", return_value={"turns": turns}):
+                asked = selfrestart.ordered("main")
+                self.assertFalse(selfrestart.ordered("web-7"))
             with mock.patch.object(selfrestart, "assess", return_value={"safe": True, "reasons": [], "threads": []}), \
                     mock.patch.object(selfrestart, "SETTLE_S", 0), mock.patch.object(selfrestart.os, "kill"), mock.patch.object(selfrestart.closing, "begin"):
-                asyncio.run(selfrestart.perform("main", "an update", handover))
+                asyncio.run(selfrestart.perform("main", "an update", asked=asked))
             self.assertEqual(bool(settings.get(selfrestart.ASKED_KEY)), marked)
 
 
@@ -251,6 +263,13 @@ class TestTheRun(HubCase):
         self.assertEqual(len(self.opens), 1)
         self.assertFalse(back._now["looking"])
 
+    def test_his_desk_switched_off_and_on_again_opens_nothing(self):
+        self.go()
+        self.now += 2 * back.GAP_S
+        self.touched = self.now
+        self.assertEqual(self.go(), ["listening"])
+        self.assertEqual(len(self.opens), 1)
+
     def test_it_gives_up_quietly(self):
         self.touched = 0.0
         self.assertEqual(self.go(wait_s=0.05), ["quiet"])
@@ -264,8 +283,11 @@ class TestTheRun(HubCase):
 class TestTheLineInTheApp(HubCase):
     def test_it_waits_while_he_is_about_to_be_or_is_listened_to(self):
         self.assertFalse(back.holds())
-        back._now.update(looking=True, why="no brain is up yet")
+        back._now.update(looking=True, why="no brain is up yet", since=time.time())
         self.assertTrue(back.holds())
+        back._now.update(since=time.time() - back.HOLD_S)
+        self.assertFalse(back.holds(), "a desk that is switched off holds nothing")
+        back._now.update(since=time.time())
         back._now.update(why=back.AWAY)
         self.assertFalse(back.holds(), "he is not there, so the app tells him at once")
         back._now.update(looking=False, opened_at=time.time())
@@ -290,6 +312,7 @@ class TestTheLineInTheApp(HubCase):
             line = asyncio.create_task(selfrestart.announce(deliver))
             await asyncio.sleep(0.05)
             self.assertEqual(seen, [])
+            self.assertTrue(settings.get(selfrestart.ANNOUNCE_KEY), "another restart now still has it to tell")
             self.ears = "asleep"
             await line
 
@@ -400,6 +423,9 @@ class TestTheEars(EarsCase):
             self.refused("not listening")
         with mock.patch.object(ears, "busy", return_value="an answer on its way"):
             self.refused("an answer on its way")
+        for live in ({"active": True}, {"want": True}):
+            with mock.patch.dict(ears.LIVE_STATE, live):
+                self.refused("live session")
         self.refused("switched off", {"ears.follow_s": "0"})
         ears._last_state = "speaking"
         self.refused("speaking")
@@ -506,13 +532,15 @@ class TestTheWayThere(EarsCase):
 class TestTheReport(unittest.TestCase):
     def test_a_report_the_hub_did_not_take_is_told_again_soon(self):
         report = ears.HubReport.__new__(ears.HubReport)
-        report.cfg, report.stopped, report.lock, report.stamp, report.taken = {}, False, "", "", True
+        report.cfg, report.stopped, report.lock, report.stamp, report.lost_at = {}, False, "", "", None
         waited = []
         report.changed = SimpleNamespace(wait=lambda seconds: waited.append(seconds))
         with mock.patch.object(ears, "screen_lock", return_value=""), mock.patch.object(ears, "desk_can", return_value={}), \
-                mock.patch.object(ears.hubclient, "report_ears", side_effect=[None, {"stamp": "s", "guests": False}]):
-            for most in (report.AGAIN_S, report.EVERY_S):
+                mock.patch.object(ears.hubclient, "report_ears", side_effect=[None, None, {"stamp": "s", "guests": False}]):
+            for most in (report.AGAIN_S, report.EVERY_S, report.EVERY_S):
                 report._tell()
+                if len(waited) == 1:
+                    report.lost_at -= report.AGAIN_FOR_S
                 report._wait()
                 self.assertAlmostEqual(waited[-1], most, delta=0.5)
 

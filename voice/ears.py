@@ -267,6 +267,7 @@ class HubReport:
 
     EVERY_S = 15.0
     AGAIN_S = 2.0
+    AGAIN_FOR_S = 90.0
     LOOK_S = 2.0
     LATE_S = 1.0
     TURN = ("waking", "listening", "thinking")
@@ -275,7 +276,7 @@ class HubReport:
     def __init__(self, cfg):
         self.cfg = cfg
         self.guests, self.told_at = None, 0.0
-        self.lock, self.stamp, self.taken = "", "", True
+        self.lock, self.stamp, self.lost_at = "", "", None
         self.changed = threading.Event()
         self.stopped = False
         self.thread = threading.Thread(target=self._run, name="hub-report", daemon=True)
@@ -289,8 +290,10 @@ class HubReport:
                 self._tell()
 
     def _wait(self):
-        """Until the state changes, a report is due, which is soon after one the hub did not take, or a locked screen opens."""
-        due = time.monotonic() + (self.EVERY_S if self.taken else self.AGAIN_S)
+        """Until the state changes, a report is due, or a locked screen opens. A hub that just went
+        away is told again soon for AGAIN_FOR_S, long enough for a restart."""
+        lost = self.lost_at is not None and time.monotonic() - self.lost_at < self.AGAIN_FOR_S
+        due = time.monotonic() + (self.AGAIN_S if lost else self.EVERY_S)
         while self.lock == "locked" and time.monotonic() + self.LOOK_S < due:
             if self.changed.wait(self.LOOK_S) or not within(self.LATE_S, still_locked, True):
                 return
@@ -305,8 +308,11 @@ class HubReport:
         if can := desk_can():
             more["can"] = can
         found = hubclient.report_ears(self.cfg, _last_state or "asleep", **more)
-        self.stamp, self.taken = str((found or {}).get("stamp") or ""), found is not None
-        if found is not None:
+        self.stamp = str((found or {}).get("stamp") or "")
+        if found is None:
+            self.lost_at = time.monotonic() if self.lost_at is None else self.lost_at
+        else:
+            self.lost_at = None
             self.guests, self.told_at = found.get("guests"), time.monotonic()
         return bool(self.stamp)
 
@@ -1453,6 +1459,8 @@ def open_up(cfg, key=None):
         return False, "listening without the name is switched off"
     if practice.WAITING.running or practice.waiting():
         return False, "practice is running"
+    if LIVE_STATE.get("active") or LIVE_STATE.get("want") is True:
+        return False, "busy (a live session)"
     if _last_state != "asleep" or busy():
         return False, f"busy ({busy() or _last_state or 'starting'})"
     held = open_mic_guarded(OVER["dictation"], fresh=True)

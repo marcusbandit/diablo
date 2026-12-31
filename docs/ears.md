@@ -1139,7 +1139,7 @@ closes it with no sound. `restart.listen` off switches it off, and so does `ears
 
 `hub/parts/desktop/back.py` decides, once per start of the hub. For up to two minutes it waits until the ears have
 reported to this very process, the orb's event stream is open on it (`GET /v1/events?orb=<box>`), the brain's session is up
-and no turn runs. The ears report again every 2 s while the hub does not answer, so this takes seconds. It waits out a
+and no turn runs. The ears report again every 2 s for the first 90 s a hub does not answer, so this takes seconds. It waits out a
 dictation, and for a sign that he is at the desk: the pointer or the focused window moved, or he said something there, in the
 last `proactive.active_min` minutes. It stays away with the screen locked, while he sleeps, with guests, in streamer mode, in
 a call or a recording, with a window fullscreen, during practice, in the quiet hours, and when he talks to Diablo already. One he ordered
